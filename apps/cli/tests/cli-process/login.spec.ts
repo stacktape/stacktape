@@ -93,18 +93,19 @@ const environment = (home: string, endpoint: string) => ({
   STP_CUSTOM_TRPC_API_ENDPOINT: endpoint
 });
 
-const commandLine = () => [
+const commandLine = (extraArguments: string[] = []) => [
   process.execPath,
   '--preload',
   join(cliDirectory, 'scripts/network-guard-preload.ts'),
   cli.path,
   'login',
-  '--noBrowser'
+  '--noBrowser',
+  ...extraArguments
 ];
 
 /** `stacktape login` without a terminal, as an agent or a script runs it. */
-const loginWithoutTerminal = (home: string, endpoint: string) => {
-  const child = Bun.spawn(commandLine(), {
+const loginWithoutTerminal = (home: string, endpoint: string, extraArguments: string[] = []) => {
+  const child = Bun.spawn(commandLine(extraArguments), {
     cwd: home,
     stdout: 'pipe',
     stderr: 'pipe',
@@ -238,6 +239,56 @@ test('a user in several organizations chooses one in the terminal', async () => 
   expect(exchangeCalls(api).at(-1)).toEqual({ sessionToken: LOOPBACK_SESSION_TOKEN, organizationId: 'org_operations' });
   expect(await storedKey(home, api.endpoint)).toBe(LOOPBACK_API_KEY);
   expect(screen).not.toContain(LOOPBACK_SESSION_TOKEN);
+}, 120_000);
+
+test('without a terminal, a user in several organizations is told to name one, and --organization-id signs in to it', async () => {
+  const organizations = [
+    { id: 'org_personal', name: 'dev-personal-org' },
+    { id: 'org_operations', name: 'Operations Org' }
+  ];
+
+  // An agent's first run: the sign-in is approved, but nobody can answer the organization question.
+  const first = await startConsole({ answers: ['approve'] });
+  first.api.on('exchangeTokenForApiKey', exchangeFor(organizations));
+  const home = await emptyHome();
+  const refused = await loginWithoutTerminal(home, first.api.endpoint).result;
+
+  expect(refused.exitCode, refused.output).not.toBe(0);
+  expect(refused.output.replace(/\s+/g, ' ')).toContain(
+    'Run stacktape login again with --organization-id set to one of: Default organization (org_personal), Operations Org (org_operations).'
+  );
+  expect(exchangeCalls(first.api)).toEqual([{ sessionToken: LOOPBACK_SESSION_TOKEN, listOrganizationsOnly: true }]);
+  expect(await storedKey(home, first.api.endpoint)).toBeUndefined();
+
+  // The second run names the organization and needs no terminal.
+  const second = await startConsole({ answers: ['approve'] });
+  second.api.on('exchangeTokenForApiKey', exchangeFor(organizations));
+  const signedIn = await loginWithoutTerminal(home, second.api.endpoint, ['--organization-id', 'org_operations'])
+    .result;
+
+  expect(signedIn.exitCode, signedIn.output).toBe(0);
+  expect(signedIn.output).toContain('Login successful!');
+  expect(exchangeCalls(second.api).at(-1)).toEqual({
+    sessionToken: LOOPBACK_SESSION_TOKEN,
+    organizationId: 'org_operations'
+  });
+  expect(await storedKey(home, second.api.endpoint)).toBe(LOOPBACK_API_KEY);
+}, 120_000);
+
+test('--organization-id naming an organization the account is not in fails the login and stores nothing', async () => {
+  const { api } = await startConsole({ answers: ['approve'] });
+  api.on('exchangeTokenForApiKey', exchangeFor([{ id: 'org_operations', name: 'Operations Org' }]));
+  const home = await emptyHome();
+
+  const { output, exitCode } = await loginWithoutTerminal(home, api.endpoint, ['--organization-id', 'org_other'])
+    .result;
+
+  expect(exitCode, output).not.toBe(0);
+  expect(output.replace(/\s+/g, ' ')).toContain(
+    'Your account is not a member of organization org_other. Your organizations: Operations Org (org_operations).'
+  );
+  expect(exchangeCalls(api)).toEqual([{ sessionToken: LOOPBACK_SESSION_TOKEN, listOrganizationsOnly: true }]);
+  expect(await storedKey(home, api.endpoint)).toBeUndefined();
 }, 120_000);
 
 test('slow_down adds five seconds to the polling interval', async () => {

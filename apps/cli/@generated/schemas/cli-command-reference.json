@@ -1336,6 +1336,15 @@
         "flag": "no-browser"
       },
       {
+        "name": "organizationId",
+        "description": "#### Organization ID\n---\nThe ID of the Stacktape organization.",
+        "required": false,
+        "allowedTypes": [
+          "string"
+        ],
+        "flag": "organization-id"
+      },
+      {
         "name": "profile",
         "description": "#### AWS Profile\n---\nThe AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`.\n\nFor commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected.",
         "required": false,
@@ -4252,6 +4261,15 @@
           "boolean"
         ],
         "flag": "no-browser"
+      },
+      {
+        "name": "organizationId",
+        "description": "#### Organization ID\n---\nThe ID of the Stacktape organization.",
+        "required": false,
+        "allowedTypes": [
+          "string"
+        ],
+        "flag": "organization-id"
       },
       {
         "name": "profile",

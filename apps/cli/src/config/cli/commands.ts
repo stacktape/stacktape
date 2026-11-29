@@ -842,11 +842,12 @@ To install a specific version instead, pass it as an argument, for example \`sta
   login: {
     description: `Authenticates this system with Stacktape.
 
-In a local terminal, this prints a sign-in address and a code, and opens the address in your browser. Sign in to the Stacktape Console there with any sign-in method, check that it shows the same code, and approve. Over SSH or without a browser, open the address on any device. The CLI then stores the CLI login session for subsequent commands in the operating system's credential store, or in a file only you can read where no credential store is available. In CI, configure a dedicated Stacktape API key as a masked secret such as \`STACKTAPE_API_KEY\`; do not paste API keys into chat transcripts or command logs. Manual API keys are bearer secrets and are shown only once when created.`,
+In a local terminal, this prints a sign-in address and a code, and opens the address in your browser. Sign in to the Stacktape Console there with any sign-in method, check that it shows the same code, and approve. Over SSH or without a browser, open the address on any device. If your account belongs to several organizations, the CLI asks which one to use; without a terminal, as when an AI coding agent runs the command, pass \`--organization-id\`. The CLI then stores the CLI login session for subsequent commands in the operating system's credential store, or in a file only you can read where no credential store is available. In CI, configure a dedicated Stacktape API key as a masked secret such as \`STACKTAPE_API_KEY\`; do not paste API keys into chat transcripts or command logs. Manual API keys are bearer secrets and are shown only once when created.`,
     args: {
       ...universalArgs,
       apiKey: apiKey.optional(),
-      noBrowser: noBrowser.optional()
+      noBrowser: noBrowser.optional(),
+      organizationId: organizationId.optional()
     },
     requiredArgs: [] as const
   },
@@ -873,7 +874,8 @@ To return the CLI to working without the Console, run \`stacktape logout\`. Noth
       logLevel: logLevel.optional(),
       agent: agent.optional(),
       outputFormat: outputFormat.optional(),
-      noBrowser: noBrowser.optional()
+      noBrowser: noBrowser.optional(),
+      organizationId: organizationId.optional()
     },
     requiredArgs: [] as const
   },
