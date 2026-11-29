@@ -1110,7 +1110,8 @@ const writeLlmsFiles = async (pages: LlmDocPage[], outputDirectory: string) => {
     '## Machine-Readable Reference',
     '- [Full documentation and generated configuration reference](/llms-full.txt): all guide content plus the property-level API reference in one file.',
     '- [Configuration API reference](/llms-api-reference.txt): API-reference definitions, properties, defaults, union choices, descriptions, and examples without the narrative guides.',
-    '- [XML sitemap](/sitemap-index.xml): canonical crawlable documentation URLs.'
+    '- [XML sitemap](/sitemap-index.xml): canonical crawlable documentation URLs.',
+    '- [auth.md](https://stacktape.com/auth.md): how an AI agent signs a user in to Stacktape, and when no account is needed.'
   ];
   await writeFile(join(outputDirectory, 'llms.txt'), `${lines.join('\n')}\n`, 'utf-8');
 

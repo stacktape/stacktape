@@ -86,3 +86,11 @@ test('the release excludes studies and publishes crawlable site files', () => {
   assert.match(readFileSync(join(directory, 'robots.txt'), 'utf8'), /Sitemap: https:\/\/stacktape\.com\/sitemap\.xml/);
   assert.match(readFileSync(join(directory, '404.html'), 'utf8'), /Page not found/);
 });
+
+test('the release publishes auth.md, which sends agents to the CLI sign-in', () => {
+  const authMd = readFileSync(join(directory, 'auth.md'), 'utf8');
+  assert.match(authMd, /^# auth\.md\n/);
+  assert.match(authMd, /stacktape login --no-browser/);
+  // Agents fetch it as plain text; a character outside ASCII would depend on the charset the CDN declares.
+  assert.ok([...authMd].every((character) => character === '\n' || (character >= ' ' && character <= '~')));
+});
