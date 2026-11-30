@@ -1,4 +1,5 @@
 import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
+import type { DurableWorkflowOutputs } from '@domain-services/calculated-stack-overview-manager/resource-resolvers/durable-workflows';
 
 import type { SupportedPrivateCfResourceType } from '@domain-services/cloudformation-registry-manager/types';
 import type {
@@ -76,13 +77,15 @@ export type OutputValue = string | number | boolean | Intrinsic;
 
 export type StackInfoMapResource = StackInfoMap['resources'][string];
 
-export type StacktapeResourceOutput<T extends StpResourceType> = T extends 'http-api-gateway'
-  ? HttpApiGatewayOutputs
-  : T extends 'application-load-balancer'
-    ? ApplicationLoadBalancerOutputs
-    : T extends 'web-app-firewall'
-      ? Intrinsic
-      : never;
+export type StacktapeResourceOutput<T extends StpResourceType> = T extends 'durable-workflow'
+  ? DurableWorkflowOutputs
+  : T extends 'http-api-gateway'
+    ? HttpApiGatewayOutputs
+    : T extends 'application-load-balancer'
+      ? ApplicationLoadBalancerOutputs
+      : T extends 'web-app-firewall'
+        ? Intrinsic
+        : never;
 
 export type StackMetadata = {
   name: string;

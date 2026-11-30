@@ -64,6 +64,7 @@ export const getDevNetworkSession = () => session;
 /**
  * The dev stack's functions that run in the dev network, each with the local databases it reaches through the relay:
  * every VPC function, and every function that uses a locally emulated database (`connectTo` or `$ResourceParam`).
+ * Durable workflows are Lambda functions in AWS too and are placed the same way, under their own names.
  * Batch jobs always run in a VPC, so a dev stack with batch jobs places their compute environments in the network too,
  * and each job reaches the local databases it uses.
  *
@@ -84,18 +85,23 @@ export const getDevNetworkDemand = ({ noTunnel }: { noTunnel: boolean }) => {
   ).some(
     (resource) =>
       resource.type !== 'batch-job' &&
-      !('configParentResourceType' in resource && resource.configParentResourceType === 'function')
+      !(
+        'configParentResourceType' in resource &&
+        (resource.configParentResourceType === 'function' || resource.configParentResourceType === 'durable-workflow')
+      )
   );
   const usedLocalResources = (resource: { connectTo?: string[] }, environmentOwner: unknown) =>
     [...new Set([...(resource.connectTo || []), ...getResourceParamReferences(environmentOwner)])].filter((name) =>
       localNames.has(name)
     );
   const functions: Record<string, string[]> = {};
-  const unreachable: Array<{ kind: 'Function' | 'Batch job'; name: string; resources: string[] }> = [];
-  for (const lambda of configManager.functions) {
+  const unreachable: Array<{ kind: 'Function' | 'Durable workflow' | 'Batch job'; name: string; resources: string[] }> =
+    [];
+  for (const lambda of [...configManager.functions, ...configManager.durableWorkflowFunctions]) {
     const local = usedLocalResources(lambda, lambda);
     if (lambda.joinDefaultVpc && stackKeepsOwnVpc) {
-      if (local.length && !noTunnel) unreachable.push({ kind: 'Function', name: lambda.name, resources: local });
+      const kind = lambda.configParentResourceType === 'durable-workflow' ? 'Durable workflow' : 'Function';
+      if (local.length && !noTunnel) unreachable.push({ kind, name: lambda.name, resources: local });
       continue;
     }
     const relayed = noTunnel ? [] : local;

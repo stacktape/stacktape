@@ -31,6 +31,7 @@ export type AwsQualificationScenario = {
     | 'alarm-notifications'
     | 'static-site'
     | 'batch-job'
+    | 'durable-workflows'
     | 'v3-upgrade';
   fixture?: 'express-basic' | 'express-postgres-migration' | 'vite-static' | 'fastapi-basic';
   policy: 'routine' | 'periodic' | 'deep';
@@ -57,6 +58,23 @@ export const AWS_QUALIFICATION_SCENARIOS: readonly AwsQualificationScenario[] = 
     coverage: ['lambda', 'codedeploy-alias', 'version-publication', 'environment-update', 'no-op-update', 'cleanup'],
     reason:
       'A configuration-only change must publish a version the alias serves, and an unchanged redeploy must publish none.'
+  },
+  {
+    id: 'durable-workflows',
+    runner: 'durable-workflows',
+    policy: 'routine',
+    costClass: 'negligible',
+    coverage: [
+      'lambda',
+      'durable-functions',
+      'version-publication',
+      'fast-deploy',
+      'alarms',
+      'delete-guard',
+      'cleanup'
+    ],
+    reason:
+      'A run must keep the code it started on across a fast deploy, a failed run must raise the built-in alarm, and deleting a workflow with runs in progress must need confirmation.'
   },
   {
     id: 'nat-instance-failover',

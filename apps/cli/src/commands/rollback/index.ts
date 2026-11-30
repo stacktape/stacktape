@@ -10,6 +10,7 @@ import { getNumericVersion } from '@utils/versioning';
 import { initializeRollbackOperation } from '../_utils/initialization';
 import { recordSourceMapActivation, recordSourceMapsBeforeSwitch } from '../_utils/source-map-manifest';
 import { deleteSupersededSharedLayerVersions } from '../_utils/fn-deployment';
+import { potentiallyPromptBeforeEndingWorkflowRuns } from '../_utils/common';
 import { getSharedLayersOfTemplate } from '@domain-services/deployment-artifact-manager/shared-layers';
 
 type RollbackOperation = Awaited<ReturnType<typeof initializeRollbackOperation>>;
@@ -20,6 +21,8 @@ type RollbackSpinner = {
 };
 
 type RollbackExecutionOperation = {
+  /** Asks before the target release deletes or replaces durable workflows with runs in progress. */
+  confirmWorkflowRuns?: (targetVersion: string) => Promise<{ abort: boolean }>;
   args: Pick<RollbackOperation['args'], 'listVersions' | 'rollbackSteps' | 'targetVersion'>;
   deployedStackOverview: Pick<RollbackOperation['deployedStackOverview'], 'getStackMetadata'>;
   deploymentArtifacts: Pick<
@@ -180,7 +183,14 @@ export const commandRollback = async () => {
   });
 };
 
+/** Checks the target release's template against the deployed one, before the rollback copies anything for it. */
+const confirmWorkflowRunsBeforeRollback = async (targetVersion: string) =>
+  potentiallyPromptBeforeEndingWorkflowRuns({
+    newTemplate: await deploymentArtifactManager.getTemplate({ version: targetVersion })
+  });
+
 export const executeRollbackOperation = async ({
+  confirmWorkflowRuns = confirmWorkflowRunsBeforeRollback,
   args,
   deployedStackOverview,
   deploymentArtifacts,
@@ -214,6 +224,10 @@ export const executeRollbackOperation = async ({
 
   // Verify target version artifacts exist
   await verifyArtifactsExist({ deploymentArtifacts, targetVersion, tui });
+
+  // The target release may predate a durable workflow, or replace its function: its runs in progress would fail.
+  const { abort } = await confirmWorkflowRuns(targetVersion);
+  if (abort) return null;
 
   // Check rollback safety and warn
   const { warnings } = checkRollbackSafety({ deployedStackOverview });

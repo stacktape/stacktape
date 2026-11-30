@@ -57,6 +57,7 @@ type DiagramOnlyResourceType = 'cloudfront' | 'nat-gateway' | 'schedule';
  */
 export const RESOURCE_VISUALS = {
   function: visual('compute', 'lambda'),
+  'durable-workflow': visual('compute', 'lambda'),
   'web-service': visual('compute', 'fargate'),
   'private-service': visual('compute', 'fargate'),
   'worker-service': visual('compute', 'fargate'),

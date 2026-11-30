@@ -719,6 +719,43 @@
       ]
     },
     {
+      "id": "config-reference:DurableWorkflowAlarm",
+      "title": "DurableWorkflowAlarm API Reference",
+      "route": "/config-reference/alarms",
+      "sourcePath": "packages/config/src/alarms.ts",
+      "outputPath": "config-reference/alarms/durableworkflowalarm.md",
+      "docKind": "config-reference",
+      "definitionNames": [
+        "DurableWorkflowAlarm"
+      ],
+      "tags": [
+        "config-reference",
+        "DurableWorkflowAlarm",
+        "trigger",
+        "description",
+        "evaluation",
+        "includeInHistory",
+        "notificationChannels"
+      ],
+      "chunks": [
+        "config-reference:DurableWorkflowAlarm#durableworkflowalarm-api-reference",
+        "config-reference:DurableWorkflowAlarm#typescript-definition",
+        "config-reference:DurableWorkflowAlarm#property-trigger",
+        "config-reference:DurableWorkflowAlarm#property-description",
+        "config-reference:DurableWorkflowAlarm#example-1-yaml",
+        "config-reference:DurableWorkflowAlarm#example-2-typescript",
+        "config-reference:DurableWorkflowAlarm#property-evaluation",
+        "config-reference:DurableWorkflowAlarm#example-1-yaml-2",
+        "config-reference:DurableWorkflowAlarm#example-2-typescript-2",
+        "config-reference:DurableWorkflowAlarm#property-includeinhistory",
+        "config-reference:DurableWorkflowAlarm#example-1-yaml-3",
+        "config-reference:DurableWorkflowAlarm#example-2-typescript-3",
+        "config-reference:DurableWorkflowAlarm#property-notificationchannels",
+        "config-reference:DurableWorkflowAlarm#example-1-yaml-4",
+        "config-reference:DurableWorkflowAlarm#example-2-typescript-4"
+      ]
+    },
+    {
       "id": "config-reference:HttpApiGatewayAlarm",
       "title": "HttpApiGatewayAlarm API Reference",
       "route": "/config-reference/alarms",
@@ -5607,6 +5644,104 @@
         "config-reference:DsqlDatabaseProps#typescript-definition",
         "config-reference:DsqlDatabaseProps#property-deletionprotection",
         "config-reference:DsqlDatabaseProps#property-kmskeyarn"
+      ]
+    },
+    {
+      "id": "config-reference:DurableWorkflow",
+      "title": "DurableWorkflow API Reference",
+      "route": "/config-reference/durable-workflow",
+      "sourcePath": "packages/config/src/durable-workflows.ts",
+      "outputPath": "config-reference/durable-workflow/durableworkflow.md",
+      "docKind": "config-reference",
+      "resourceType": "durable-workflow",
+      "definitionNames": [
+        "DurableWorkflow"
+      ],
+      "tags": [
+        "config-reference",
+        "DurableWorkflow",
+        "properties",
+        "overrides",
+        "durable-workflow"
+      ],
+      "chunks": [
+        "config-reference:DurableWorkflow#durableworkflow-api-reference",
+        "config-reference:DurableWorkflow#typescript-definition",
+        "config-reference:DurableWorkflow#property-properties",
+        "config-reference:DurableWorkflow#property-overrides",
+        "config-reference:DurableWorkflow#example-1-yaml",
+        "config-reference:DurableWorkflow#example-2-typescript"
+      ]
+    },
+    {
+      "id": "config-reference:DurableWorkflowProps",
+      "title": "DurableWorkflowProps API Reference",
+      "route": "/config-reference/durable-workflow",
+      "sourcePath": "packages/config/src/durable-workflows.ts",
+      "outputPath": "config-reference/durable-workflow/durableworkflowprops.md",
+      "docKind": "config-reference",
+      "resourceType": "durable-workflow",
+      "definitionNames": [
+        "DurableWorkflowProps"
+      ],
+      "tags": [
+        "config-reference",
+        "DurableWorkflowProps",
+        "packaging",
+        "alarms",
+        "architecture",
+        "connectTo",
+        "disabledGlobalAlarms",
+        "environment",
+        "events",
+        "historyRetentionDays",
+        "iamRoleStatements",
+        "joinDefaultVpc",
+        "layers",
+        "logging",
+        "memory",
+        "reservedConcurrency",
+        "runTimeout",
+        "runtime",
+        "storage",
+        "tags",
+        "timeout",
+        "volumeMounts",
+        "durable-workflow"
+      ],
+      "chunks": [
+        "config-reference:DurableWorkflowProps#durableworkflowprops-api-reference",
+        "config-reference:DurableWorkflowProps#typescript-definition",
+        "config-reference:DurableWorkflowProps#property-packaging",
+        "config-reference:DurableWorkflowProps#example-1-yaml",
+        "config-reference:DurableWorkflowProps#example-2-typescript",
+        "config-reference:DurableWorkflowProps#property-alarms",
+        "config-reference:DurableWorkflowProps#property-architecture",
+        "config-reference:DurableWorkflowProps#property-connectto",
+        "config-reference:DurableWorkflowProps#example-1-yaml-2",
+        "config-reference:DurableWorkflowProps#example-2-typescript-2",
+        "config-reference:DurableWorkflowProps#property-disabledglobalalarms",
+        "config-reference:DurableWorkflowProps#property-environment",
+        "config-reference:DurableWorkflowProps#property-events",
+        "config-reference:DurableWorkflowProps#example-1-yaml-3",
+        "config-reference:DurableWorkflowProps#example-2-typescript-3",
+        "config-reference:DurableWorkflowProps#property-historyretentiondays",
+        "config-reference:DurableWorkflowProps#property-iamrolestatements",
+        "config-reference:DurableWorkflowProps#example-1-yaml-4",
+        "config-reference:DurableWorkflowProps#example-2-typescript-4",
+        "config-reference:DurableWorkflowProps#property-joindefaultvpc",
+        "config-reference:DurableWorkflowProps#property-layers",
+        "config-reference:DurableWorkflowProps#property-logging",
+        "config-reference:DurableWorkflowProps#property-memory",
+        "config-reference:DurableWorkflowProps#property-reservedconcurrency",
+        "config-reference:DurableWorkflowProps#property-runtimeout",
+        "config-reference:DurableWorkflowProps#example-1-yaml-5",
+        "config-reference:DurableWorkflowProps#example-2-typescript-5",
+        "config-reference:DurableWorkflowProps#property-runtime",
+        "config-reference:DurableWorkflowProps#property-storage",
+        "config-reference:DurableWorkflowProps#property-tags",
+        "config-reference:DurableWorkflowProps#property-timeout",
+        "config-reference:DurableWorkflowProps#property-volumemounts"
       ]
     },
     {
@@ -20679,6 +20814,40 @@
         "page:/resources/compute/convex#how-do-i-back-up-my-convex-data",
         "page:/resources/compute/convex#can-i-point-convex-at-my-existing-postgresql-database",
         "page:/resources/compute/convex#does-dev-mode-run-against-my-deployed-aws-backend-or-locally"
+      ]
+    },
+    {
+      "id": "page:/resources/compute/durable-workflow",
+      "title": "Durable Workflow",
+      "route": "/resources/compute/durable-workflow",
+      "sourcePath": "apps/docs/content/resources/compute/durable-workflow.mdx",
+      "outputPath": "pages/resources/compute/durable-workflow.md",
+      "docKind": "docs-page",
+      "resourceType": "durable-workflow",
+      "definitionNames": [
+        "DurableWorkflowProps"
+      ],
+      "tags": [
+        "resources",
+        "compute",
+        "durable-workflow",
+        "DurableWorkflowProps"
+      ],
+      "chunks": [
+        "page:/resources/compute/durable-workflow#durable-workflow",
+        "page:/resources/compute/durable-workflow#when-to-use",
+        "page:/resources/compute/durable-workflow#when-not-to-use",
+        "page:/resources/compute/durable-workflow#basic-example",
+        "page:/resources/compute/durable-workflow#runs-keep-their-code",
+        "page:/resources/compute/durable-workflow#triggers",
+        "page:/resources/compute/durable-workflow#timeouts",
+        "page:/resources/compute/durable-workflow#alerts",
+        "page:/resources/compute/durable-workflow#deleting-a-workflow",
+        "page:/resources/compute/durable-workflow#what-data-reaches-stacktape",
+        "page:/resources/compute/durable-workflow#api-reference",
+        "page:/resources/compute/durable-workflow#definition-durableworkflowprops",
+        "page:/resources/compute/durable-workflow#referenceable-parameters",
+        "page:/resources/compute/durable-workflow#referenceable-parameters-durable-workflow"
       ]
     },
     {

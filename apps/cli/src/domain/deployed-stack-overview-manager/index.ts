@@ -36,6 +36,7 @@ import { pRateLimit } from 'p-ratelimit';
 import {
   getTriggerOfUnchangedDeploymentScript,
   isCodeOnlyFunctionChange,
+  isCodeOnlyWorkflowVersionChange,
   isContentOnlyLayerChange,
   isImageOnlyTaskDefinitionChange,
   isOnlyBlueGreenOrderChange,
@@ -96,7 +97,7 @@ class DeployedStackOverviewManager {
     traverseResourcesInMap({
       stackInfoMapResources: this.stackInfoMap.resources,
       applyFn: ({ nameChain, resource, stpResourceName }) => {
-        if (resource.resourceType === 'function') {
+        if (resource.resourceType === 'function' || resource.resourceType === 'durable-workflow') {
           workloads.push({ nameChain, resource: resource as StackInfoMapResource, stpResourceName });
         }
       }
@@ -344,7 +345,15 @@ class DeployedStackOverviewManager {
         if (isOnlyReleaseCommandRunChange(change)) return undefined;
         const publishedFunction = (change.newValue?.Properties as Record<string, any> | undefined)?.publishLambdaVersion
           ?.functionName?.Ref;
-        if (publishedFunction) return `${publishedFunction} is invoked through an alias`;
+        if (publishedFunction) {
+          const isWorkflow = this.deployedFunctions.some(
+            ({ resource }) =>
+              resource.resourceType === 'durable-workflow' && cfLogicalName in resource.cloudformationChildResources
+          );
+          return isWorkflow && isCodeOnlyWorkflowVersionChange(change)
+            ? undefined
+            : `${publishedFunction} is invoked through an alias`;
+        }
         const scriptTrigger = getTriggerOfUnchangedDeploymentScript(change);
         if (!scriptTrigger) return changed;
         return scriptTrigger === 'after:deploy'
