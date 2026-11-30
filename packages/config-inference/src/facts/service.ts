@@ -460,7 +460,7 @@ export const serviceShape = {
    */
   functionHandler: z.string().min(1).optional(),
   /** The function timeout a deployment manifest declares, in seconds. */
-  functionTimeoutSeconds: z.number().int().positive().max(900).optional(),
+  functionTimeoutSeconds: z.number().int().positive().max(1800).optional(),
   /** The function memory a deployment manifest declares, in MB. */
   functionMemoryMb: z.number().int().min(128).max(10240).optional(),
   /** Lambda layer ARNs a deployment manifest attaches; the handler may load code from them (`/opt/nodejs/...`). */

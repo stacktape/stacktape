@@ -559,6 +559,29 @@ export const configErrors = {
       )} is set to true, you must also specify ${inlineCode('customCertificateArn')}.`
     });
   },
+  durableWorkflowRunExceedsQueueVisibilityTimeout({
+    workflowName,
+    sqsQueueName,
+    runTimeout,
+    visibilityTimeout,
+    visibilityTimeoutIsDefault
+  }: {
+    workflowName: string;
+    sqsQueueName: string;
+    runTimeout: number;
+    visibilityTimeout: number;
+    visibilityTimeoutIsDefault: boolean;
+  }): CliError {
+    return new CliError({
+      category: 'CONFIG_VALIDATION',
+      code: 'CONFIG_DURABLE_WORKFLOW_RUN_EXCEEDS_QUEUE_VISIBILITY_TIMEOUT',
+      message: `Durable workflow ${inlineCode(workflowName)} can run for ${runTimeout} s, longer than the visibility timeout of its trigger queue ${inlineCode(sqsQueueName)} (${visibilityTimeout} s${visibilityTimeoutIsDefault ? ', the default' : ''}). A message stays in flight until its run ends, so another run would start for the same message.`,
+      hints: [
+        `Set ${inlineCode('visibilityTimeoutSeconds')} of ${inlineCode(sqsQueueName)} to at least ${runTimeout}.`,
+        `Or lower the ${inlineCode('runTimeout')} of ${inlineCode(workflowName)} to ${visibilityTimeout} or less.`
+      ]
+    });
+  },
   lambdaTimeoutExceedsQueueVisibilityTimeout({
     lambdaStpResourceName,
     sqsQueueName,

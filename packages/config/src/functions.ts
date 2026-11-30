@@ -344,7 +344,7 @@ export interface LambdaFunctionProps extends ResourceAccessProps {
    *
    * ---
    *
-   * Maximum: 900 seconds (15 minutes). For longer tasks, use a `batch-job` or `worker-service`.
+   * Maximum: 1,800 seconds (30 minutes). For longer tasks, use a `durable-workflow`, a `batch-job` or a `worker-service`.
    *
    *
    * **Example (YAML):**

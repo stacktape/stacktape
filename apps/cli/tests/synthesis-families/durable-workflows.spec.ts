@@ -52,7 +52,7 @@ const roleStatements = (template: CloudFormationTemplate, roleLogicalId: string)
 
 const baseConfig = () =>
   defineConfig(() => {
-    const jobs = new SqsQueue({});
+    const jobs = new SqsQueue({ visibilityTimeoutSeconds: 1800 });
     const onboarding = new DurableWorkflow({
       packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
       events: [new ScheduleIntegration({ scheduleRate: 'rate(1 day)' })]
@@ -162,5 +162,75 @@ describe('durable workflows', () => {
     (changed.Resources.OnboardingVersionCustomResource.Properties as { codeDigest: unknown }).codeDigest = 'older-code';
     const third = await synthesizeWithInvocation(baseConfig(), 'deploy-3', changed);
     expect(publisher(third).publishLambdaVersion.description).toBe('stacktape:invocation=deploy-3');
+  });
+});
+
+describe('durable workflow validation', () => {
+  const workflowConfig = (properties: Record<string, unknown>) =>
+    defineConfig(() => ({
+      resources: {
+        jobs: new SqsQueue({}),
+        flow: new DurableWorkflow({
+          packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
+          ...(properties as object)
+        } as ConstructorParameters<typeof DurableWorkflow>[0])
+      }
+    }));
+  const rejects = (properties: Record<string, unknown>, message: RegExp, synthesisContext = {}) =>
+    expect(
+      synthesizeFixture({
+        compiledConfig: workflowConfig(properties)(authoringParams),
+        workingDir: fixturesDir,
+        synthesisContext
+      })
+    ).rejects.toThrow(message);
+
+  test('synchronous events and function-only properties are refused with what to do instead', async () => {
+    await rejects(
+      { events: [{ type: 'http-api-gateway', properties: { httpApiGatewayName: 'api', method: 'GET', path: '/' } }] },
+      /cannot be triggered by a `http-api-gateway` event\. A HTTP API waits for a response/
+    );
+    await rejects({ url: { enabled: true } }, /cannot use `url`/);
+    await rejects({ retries: 3 }, /Set retries in your workflow code/);
+    await rejects({ deployment: { strategy: 'AllAtOnce' } }, /cannot use `deployment`/);
+  });
+
+  test('queue and stream events need a run timeout of at most 30 minutes', async () => {
+    await rejects(
+      { events: [{ type: 'sqs', properties: { sqsQueueName: 'jobs' } }] },
+      /has a `sqs` event, so its runs can last at most 30 minutes\. Its `runTimeout` is 31622400 seconds/
+    );
+    await rejects({ events: [{ type: 'sqs', properties: { sqsQueueName: 'jobs' } }], runTimeout: 1801 }, /at most 30/);
+    await rejects(
+      { events: [{ type: 'sqs', properties: { sqsQueueName: 'jobs' } }], runTimeout: 600 },
+      /can run for 600 s, longer than the visibility timeout of its trigger queue `jobs` \(30 s, the default\)/
+    );
+  });
+
+  test('limits, runtimes and regions are checked before anything is built', async () => {
+    await rejects({ timeout: 1801 }, /One invocation can run from 1 to 1800 seconds/);
+    await rejects({ runTimeout: 31_622_401 }, /A run can last from 1 to 31622400 seconds/);
+    await rejects({ runTimeout: 100, timeout: 300 }, /shorter than one invocation/);
+    await rejects({ historyRetentionDays: 91 }, /run history for 1 to 90 days/);
+    await rejects(
+      { runtime: 'nodejs20.x' },
+      /Invalid value `"nodejs20\.x"` at `\.resources\.flow\.properties\.runtime`/
+    );
+    await rejects({}, /cannot be deployed to me-south-1/, { region: 'me-south-1' });
+  });
+
+  test('a function may run for up to 30 minutes per invocation', async () => {
+    const template = await synthesizeFixture({
+      compiledConfig: defineConfig(() => ({
+        resources: {
+          slow: new LambdaFunction({
+            packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
+            timeout: 1800
+          })
+        }
+      }))(authoringParams),
+      workingDir: fixturesDir
+    });
+    expect((template.Resources.SlowFunction.Properties as { Timeout: number }).Timeout).toBe(1800);
   });
 });
