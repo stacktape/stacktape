@@ -70,6 +70,7 @@ const FLOW_TARGET_TYPES = new Set([
   'event-bus',
   'kinesis-stream',
   'state-machine',
+  'durable-workflow',
   'function',
   'web-service',
   'private-service',

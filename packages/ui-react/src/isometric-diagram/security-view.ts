@@ -99,6 +99,7 @@ const FORWARDING_TYPES: Record<string, string> = {
  */
 const AWS_PERMISSION_TYPES: ReadonlySet<string> = new Set([
   'function',
+  'durable-workflow',
   'dynamo-db-table',
   'bucket',
   'sqs-queue',

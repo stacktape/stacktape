@@ -1,5 +1,6 @@
 import type { StacktapeConfig } from '@stacktape/config';
 import type { DurableWorkflowRuntime } from '@stacktape/config/durable-workflows';
+import type { LambdaPackaging } from '@stacktape/config/deployment-artifacts';
 import type { StpDurableWorkflow } from '@domain-services/config-manager/resolved-types/durable-workflows';
 import { CliError } from '@utils/errors';
 import { getLambdaRuntime } from './lambdas';
@@ -74,6 +75,16 @@ export const validateDurableWorkflowsBeforeSchema = ({ config }: { config: Stack
       }
     }
   }
+};
+
+/**
+ * A workflow bundles the AWS SDK by default. The durable execution SDK calls `@aws-sdk/client-lambda` to record every
+ * step, and the version the Lambda runtime ships may lag behind the one the durable SDK was built for, so the whole
+ * stack runs on the versions in the project's lockfile. `bundleAwsSdk: false` opts out.
+ */
+export const withBundledDurableSdk = <Packaging extends LambdaPackaging>(packaging: Packaging): Packaging => {
+  if (packaging.type !== 'js-bundle' || packaging.properties.bundleAwsSdk !== undefined) return packaging;
+  return { ...packaging, properties: { ...packaging.properties, bundleAwsSdk: true } };
 };
 
 /** Checks of a resolved workflow: limits, runtime, region and queue triggers. */

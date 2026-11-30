@@ -264,6 +264,15 @@ export const RESOURCE_EXPLANATIONS: Record<string, DiagramExplanation> = {
       'By default it lives in a shared stack, so several stacks can send from the same domain.'
     ]
   },
+  'durable-workflow': {
+    name: 'Durable Workflow',
+    summary: 'Runs background work as named steps that survive crashes, deploys and waits.',
+    facts: [
+      'AWS records each finished step, so a run continues where it stopped.',
+      'A run keeps the code of the deploy that started it.',
+      'Waiting costs nothing. You pay per step and for the time the code runs.'
+    ]
+  },
   'state-machine': {
     name: 'Step Functions State Machine',
     summary: 'A workflow that runs several steps in order.',

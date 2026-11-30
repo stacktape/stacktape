@@ -130,6 +130,7 @@ export const getMetricTargets = ({
         break;
       }
       case 'function':
+      case 'durable-workflow':
         addTarget('lambda', physicalIdOf('AWS::Lambda::Function'));
         break;
       case 'dynamo-db-table':

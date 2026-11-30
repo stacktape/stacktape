@@ -22,6 +22,7 @@ import type {
   StpLambdaFunction
 } from '@domain-services/config-manager/resolved-types/functions';
 import type { StpDurableWorkflow } from '@domain-services/config-manager/resolved-types/durable-workflows';
+import { withBundledDurableSdk } from '@domain-services/config-manager/utils/durable-workflows';
 import type { GuardrailDefinition } from '@domain-services/config-manager/resolved-types/guardrails';
 import type { StpHostingBucket } from '@domain-services/config-manager/resolved-types/hosting-buckets';
 import type { StpContainerWorkload } from '@domain-services/config-manager/resolved-types/multi-container-workloads';
@@ -615,7 +616,8 @@ export class ConfigManager {
   get durableWorkflows(): StpDurableWorkflow[] {
     const isDevStack = this.#stackContext?.command === 'dev';
     return this.getResourcesFromConfig('durable-workflow').map(
-      ({ name, packaging: configuredPackaging, runTimeout, historyRetentionDays, ...definition }) => {
+      ({ name, packaging: authoredPackaging, runTimeout, historyRetentionDays, ...definition }) => {
+        const configuredPackaging = withBundledDurableSdk(authoredPackaging);
         const packaging = isDevStack ? withSourceMapsInPackage(configuredPackaging) : configuredPackaging;
         return {
           ...definition,

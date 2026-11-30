@@ -2,6 +2,8 @@
 
 Background work written as named steps that survives crashes, deploys and long waits.
 
+Resource type: `durable-workflow`
+
 ## TypeScript definition
 
 ```typescript

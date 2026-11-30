@@ -95,8 +95,9 @@ export interface DurableWorkflowProps extends ResourceAccessProps {
    *
    * ---
    *
-   * Use `js-bundle` for TypeScript and JavaScript. Stacktape bundles the durable execution SDK with your code, so the
-   * workflow runs on the SDK version from your lockfile rather than on the one the Lambda runtime ships.
+   * Use `js-bundle` for TypeScript and JavaScript. Stacktape bundles the durable execution SDK and the AWS SDK with your
+   * code, so the workflow runs on the versions from your lockfile rather than on the ones the Lambda runtime ships. Set
+   * `bundleAwsSdk: false` to use the runtime's AWS SDK instead.
    *
    * **Example (YAML):**
    *

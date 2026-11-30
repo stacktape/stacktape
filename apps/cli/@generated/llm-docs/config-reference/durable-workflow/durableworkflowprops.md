@@ -1,5 +1,7 @@
 # DurableWorkflowProps API Reference
 
+Resource type: `durable-workflow`
+
 ## TypeScript definition
 
 ```typescript
@@ -78,8 +80,9 @@ type DurableWorkflowVolumeMounts =
 
 How the workflow code is built and packaged.
 
-Use `js-bundle` for TypeScript and JavaScript. Stacktape bundles the durable execution SDK with your code, so the
-workflow runs on the SDK version from your lockfile rather than on the one the Lambda runtime ships.
+Use `js-bundle` for TypeScript and JavaScript. Stacktape bundles the durable execution SDK and the AWS SDK with your
+code, so the workflow runs on the versions from your lockfile rather than on the ones the Lambda runtime ships. Set
+`bundleAwsSdk: false` to use the runtime's AWS SDK instead.
 
 Choices:
 - `js-bundle` (`JsBundleLambdaPackaging`) — Bundles a JavaScript or TypeScript Lambda function with Stacktape's bundler.. Properties: `handlerFunction?: string`, `keepSourceMapsInPackage?: boolean`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.

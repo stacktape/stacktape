@@ -27582,7 +27582,7 @@
         "name": "packaging",
         "required": true,
         "shortDescription": "<p> How the workflow code is built and packaged.</p>",
-        "longDescription": "<p>Use <code>js-bundle</code> for TypeScript and JavaScript. Stacktape bundles the durable execution SDK with your code, so the\nworkflow runs on the SDK version from your lockfile rather than on the one the Lambda runtime ships.</p>",
+        "longDescription": "<p>Use <code>js-bundle</code> for TypeScript and JavaScript. Stacktape bundles the durable execution SDK and the AWS SDK with your\ncode, so the workflow runs on the versions from your lockfile rather than on the ones the Lambda runtime ships. Set\n<code>bundleAwsSdk: false</code> to use the runtime&#39;s AWS SDK instead.</p>",
         "typeInfo": {
           "kind": "union",
           "discriminator": "type",

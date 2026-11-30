@@ -1152,6 +1152,30 @@ const getPricingInformationForResource = async ({
       underTheHoodLink: 'https://docs.stacktape.com/other-resources/event-buses/#overview'
     };
   }
+  // A workflow pays for its invocations like a function, including the replays after each wait. Durable operations,
+  // data written and history retained are billed on top; they are not in the price catalog yet.
+  if (resource.type === 'durable-workflow') {
+    const priceInfo = await getCumulatedPriceInfoForProducts({
+      dynamoDbTableName,
+      region,
+      products: [
+        { ...productsInfo.AWSLambda.duration(), multiplier: (resource.properties.memory || 1024) / 1024 },
+        {
+          ...productsInfo.AWSLambda.ephemeralStorage(),
+          multiplier: ((resource.properties.storage || 512) - 512) / 1024
+        },
+        productsInfo.AWSLambda.request()
+      ]
+    });
+    return {
+      priceInfo,
+      relatedAwsPricingDocs: {
+        'AWS Lambda pricing (durable functions: operations, data written and retained)':
+          'https://aws.amazon.com/lambda/pricing/'
+      },
+      underTheHoodLink: 'https://docs.stacktape.com/compute-resources/durable-workflows/'
+    };
+  }
   if (resource.type === 'function') {
     const priceInfo = await getCumulatedPriceInfoForProducts({
       dynamoDbTableName,

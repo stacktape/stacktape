@@ -5649,10 +5649,11 @@
     {
       "id": "config-reference:DurableWorkflow",
       "title": "DurableWorkflow API Reference",
-      "route": "/config-reference/durable-workflows",
+      "route": "/config-reference/durable-workflow",
       "sourcePath": "packages/config/src/durable-workflows.ts",
-      "outputPath": "config-reference/durable-workflows/durableworkflow.md",
+      "outputPath": "config-reference/durable-workflow/durableworkflow.md",
       "docKind": "config-reference",
+      "resourceType": "durable-workflow",
       "definitionNames": [
         "DurableWorkflow"
       ],
@@ -5660,7 +5661,8 @@
         "config-reference",
         "DurableWorkflow",
         "properties",
-        "overrides"
+        "overrides",
+        "durable-workflow"
       ],
       "chunks": [
         "config-reference:DurableWorkflow#durableworkflow-api-reference",
@@ -5674,10 +5676,11 @@
     {
       "id": "config-reference:DurableWorkflowProps",
       "title": "DurableWorkflowProps API Reference",
-      "route": "/config-reference/durable-workflows",
+      "route": "/config-reference/durable-workflow",
       "sourcePath": "packages/config/src/durable-workflows.ts",
-      "outputPath": "config-reference/durable-workflows/durableworkflowprops.md",
+      "outputPath": "config-reference/durable-workflow/durableworkflowprops.md",
       "docKind": "config-reference",
+      "resourceType": "durable-workflow",
       "definitionNames": [
         "DurableWorkflowProps"
       ],
@@ -5703,7 +5706,8 @@
         "storage",
         "tags",
         "timeout",
-        "volumeMounts"
+        "volumeMounts",
+        "durable-workflow"
       ],
       "chunks": [
         "config-reference:DurableWorkflowProps#durableworkflowprops-api-reference",
@@ -20810,6 +20814,39 @@
         "page:/resources/compute/convex#how-do-i-back-up-my-convex-data",
         "page:/resources/compute/convex#can-i-point-convex-at-my-existing-postgresql-database",
         "page:/resources/compute/convex#does-dev-mode-run-against-my-deployed-aws-backend-or-locally"
+      ]
+    },
+    {
+      "id": "page:/resources/compute/durable-workflow",
+      "title": "Durable Workflow",
+      "route": "/resources/compute/durable-workflow",
+      "sourcePath": "apps/docs/content/resources/compute/durable-workflow.mdx",
+      "outputPath": "pages/resources/compute/durable-workflow.md",
+      "docKind": "docs-page",
+      "resourceType": "durable-workflow",
+      "definitionNames": [
+        "DurableWorkflowProps"
+      ],
+      "tags": [
+        "resources",
+        "compute",
+        "durable-workflow",
+        "DurableWorkflowProps"
+      ],
+      "chunks": [
+        "page:/resources/compute/durable-workflow#durable-workflow",
+        "page:/resources/compute/durable-workflow#when-to-use",
+        "page:/resources/compute/durable-workflow#when-not-to-use",
+        "page:/resources/compute/durable-workflow#basic-example",
+        "page:/resources/compute/durable-workflow#runs-keep-their-code",
+        "page:/resources/compute/durable-workflow#triggers",
+        "page:/resources/compute/durable-workflow#timeouts",
+        "page:/resources/compute/durable-workflow#alerts",
+        "page:/resources/compute/durable-workflow#deleting-a-workflow",
+        "page:/resources/compute/durable-workflow#api-reference",
+        "page:/resources/compute/durable-workflow#definition-durableworkflowprops",
+        "page:/resources/compute/durable-workflow#referenceable-parameters",
+        "page:/resources/compute/durable-workflow#referenceable-parameters-durable-workflow"
       ]
     },
     {
