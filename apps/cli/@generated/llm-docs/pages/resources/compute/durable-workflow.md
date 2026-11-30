@@ -80,7 +80,13 @@ Each workflow has two alarms without any configuration: one for failed runs and 
 
 ## Deleting a workflow
 
-When a deploy deletes a workflow, or you delete the stack, its runs in progress cannot finish: each one fails the next time it continues, for example when its wait ends. Stacktape lists them first and asks for confirmation. Without a terminal, or in agent mode, the command stops unless you pass `--autoConfirmOperation`.
+When a deploy deletes a workflow, or you delete the stack, its runs in progress cannot finish: each one fails the next time it continues, for example when its wait ends. A paused run can't be resumed either. Stacktape lists the running and paused runs first and asks for confirmation. It does the same before a deploy replaces the workflow's function, before `stacktape dev` updates a dev stage without the workflow, and before `stacktape rollback` returns to a release that did not have it. Without a terminal, or in agent mode, the command stops unless you pass `--yes`.
+
+## What data reaches Stacktape
+
+Run inputs, outputs and step results stay in your AWS account. The Console reads them from your account in your browser, and the CLI with your AWS credentials.
+
+Errors in a workflow's logs are tracked like errors of a [Lambda function](/observability/error-tracking): when error tracking is on, the error message, stack frames and the matching log line go to Stacktape, with known shapes of sensitive text masked first. An error message can still contain values your code put into it, so don't put customer data in error messages. The two built-in alarms send only the alarm and its metric, never run data.
 
 ## API Reference
 

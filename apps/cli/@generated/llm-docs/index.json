@@ -20843,6 +20843,7 @@
         "page:/resources/compute/durable-workflow#timeouts",
         "page:/resources/compute/durable-workflow#alerts",
         "page:/resources/compute/durable-workflow#deleting-a-workflow",
+        "page:/resources/compute/durable-workflow#what-data-reaches-stacktape",
         "page:/resources/compute/durable-workflow#api-reference",
         "page:/resources/compute/durable-workflow#definition-durableworkflowprops",
         "page:/resources/compute/durable-workflow#referenceable-parameters",
