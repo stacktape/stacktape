@@ -48,7 +48,12 @@ import {
   type MetricAlarm,
   type MetricDataQuery
 } from '@aws-sdk/client-cloudwatch';
-import { CloudWatchLogsClient, DeleteLogGroupCommand, DescribeLogGroupsCommand } from '@aws-sdk/client-cloudwatch-logs';
+import {
+  CloudWatchLogsClient,
+  DeleteLogGroupCommand,
+  DescribeLogGroupsCommand,
+  FilterLogEventsCommand
+} from '@aws-sdk/client-cloudwatch-logs';
 import {
   GetAliasCommand,
   GetDurableExecutionCommand,
@@ -141,7 +146,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-const runMetricQuery = (namespace: string, metricName: string, functionName: string): MetricDataQuery => ({
+const runMetricQuery = (
+  namespace: string,
+  metricName: string,
+  functionName: string,
+  stat: 'Sum' | 'Maximum' = 'Sum'
+): MetricDataQuery => ({
   Id: 'runs',
   MetricStat: {
     Metric: {
@@ -150,11 +160,11 @@ const runMetricQuery = (namespace: string, metricName: string, functionName: str
       Dimensions: [{ Name: 'FunctionName', Value: functionName }]
     },
     Period: 60,
-    Stat: 'Sum'
+    Stat: stat
   }
 });
 
-const getMetricValues = async (clients: Clients, queries: MetricDataQuery[], since: number) => {
+const getMetricPoints = async (clients: Clients, queries: MetricDataQuery[], since: number) => {
   const { MetricDataResults } = await clients.cloudWatch.send(
     new GetMetricDataCommand({
       MetricDataQueries: queries,
@@ -162,7 +172,29 @@ const getMetricValues = async (clients: Clients, queries: MetricDataQuery[], sin
       EndTime: new Date(Date.now() + 60_000)
     })
   );
-  return MetricDataResults?.find(({ Id }) => Id === 'runs')?.Values ?? [];
+  const result = MetricDataResults?.find(({ Id }) => Id === 'runs');
+  return (result?.Values ?? []).map((value, index) => ({ value, timestamp: result?.Timestamps?.[index] }));
+};
+
+const getMetricValues = async (clients: Clients, queries: MetricDataQuery[], since: number) =>
+  (await getMetricPoints(clients, queries, since)).map(({ value }) => value);
+
+/**
+ * The billed durations of the service Lambda's invocations since a time, from its REPORT log lines. After the deploys,
+ * nearly all of them are the minute checks.
+ */
+const serviceLambdaBilledMs = async (clients: Clients, stackName: string, since: number) => {
+  const logGroupName = awsResourceNames.lambdaLogGroup({
+    lambdaAwsResourceName: awsResourceNames.stpServiceLambda(stackName)
+  });
+  const { events } = await clients.logs.send(
+    new FilterLogEventsCommand({ logGroupName, startTime: since, filterPattern: '"REPORT RequestId"', limit: 100 })
+  );
+  const billed = (events ?? [])
+    .flatMap(({ message }) => message?.match(/Billed Duration: (\d+) ms/u)?.[1] ?? [])
+    .map(Number)
+    .toSorted((a, b) => a - b);
+  return { invocations: billed.length, medianMs: billed[Math.floor(billed.length / 2)], maxMs: billed.at(-1) };
 };
 
 /** How many runs a run metric of the workflow counted since a time. */
@@ -1023,6 +1055,23 @@ export const runDurableWorkflowsCanary = async ({ cleanupOnly = false }: { clean
     // The alarm's own expression, with AWS's metric swapped for one that has no data: it must still count the run, so
     // the minute check alone raises the alarm.
     const withoutAwsMetric = await evaluateAlarmWithoutAwsMetric(clients, alarm!, failedAt - 10 * 60 * 1000);
+    // The check's datapoint carries the minute the run ended (the minute AWS's metric uses), with the count of one run.
+    const checkedPoints = (
+      await getMetricPoints(
+        clients,
+        [
+          runMetricQuery(
+            DURABLE_WORKFLOW_RUN_METRIC_NAMESPACE,
+            DURABLE_WORKFLOW_RUN_METRICS.FAILED.stacktape,
+            functionName,
+            'Maximum'
+          )
+        ],
+        failedAt - 10 * 60 * 1000
+      )
+    ).filter(({ value }) => value > 0);
+    const endedMinute = Math.floor(finishedC.EndTimestamp!.getTime() / 60_000) * 60_000;
+    const runChecks = await serviceLambdaBilledMs(clients, stackName, failedAt - 2 * 60 * 1000);
     report.failedRun = {
       status: finishedC.Status,
       error: finishedC.Error,
@@ -1030,11 +1079,20 @@ export const runDurableWorkflowsCanary = async ({ cleanupOnly = false }: { clean
       alarmState: alarm?.StateValue,
       alarmReason: alarm?.StateReason,
       checkedCount,
+      checkedPoints: checkedPoints.map(({ value, timestamp }) => ({ value, minute: timestamp?.toISOString() })),
+      runEndedMinute: new Date(endedMinute).toISOString(),
       awsMetricCount: awsCount,
-      alarmExpressionWithoutAwsMetric: withoutAwsMetric
+      alarmExpressionWithoutAwsMetric: withoutAwsMetric,
+      runChecks
     };
     await writeReport();
     assert(checkedCount >= 1, "The service Lambda's minute check did not count failed run C.");
+    assert(
+      checkedPoints.length === 1 &&
+        checkedPoints[0]!.value === 1 &&
+        checkedPoints[0]!.timestamp?.getTime() === endedMinute,
+      `The minute check's datapoints ${JSON.stringify(checkedPoints)} are not one run in the minute run C ended.`
+    );
     assert(alarm?.StateValue === 'ALARM', `The failed-runs alarm ${alarmName} stayed ${alarm?.StateValue}.`);
     assert(
       withoutAwsMetric >= 1,

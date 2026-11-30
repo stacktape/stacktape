@@ -1153,7 +1153,8 @@ const getPricingInformationForResource = async ({
     };
   }
   // A workflow pays for its invocations like a function, including the replays after each wait. Durable operations,
-  // data written and history retained are billed on top; they are not in the price catalog yet.
+  // data written and history retained are billed on top; they are not in the price catalog yet. Neither are CloudWatch
+  // alarms, so the fixed monitoring cost (run alarms and the minute check) is stated in the comment.
   if (resource.type === 'durable-workflow') {
     const priceInfo = await getCumulatedPriceInfoForProducts({
       dynamoDbTableName,
@@ -1169,9 +1170,12 @@ const getPricingInformationForResource = async ({
     });
     return {
       priceInfo,
+      customComment:
+        'Besides its runs, each workflow costs about $0.85 a month in us-east-1 even when idle: two run alarms that watch two metrics each ($0.40) and the check of failed runs once a minute, 43,200 short invocations of the stack service function (about $0.45). The AWS free tiers cover most of it in small accounts.',
       relatedAwsPricingDocs: {
         'AWS Lambda pricing (durable functions: operations, data written and retained)':
-          'https://aws.amazon.com/lambda/pricing/'
+          'https://aws.amazon.com/lambda/pricing/',
+        'CloudWatch pricing (alarms and custom metrics)': 'https://aws.amazon.com/cloudwatch/pricing/'
       },
       underTheHoodLink: 'https://docs.stacktape.com/compute-resources/durable-workflows/'
     };

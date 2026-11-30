@@ -222,9 +222,9 @@ You can change all three on a deployed workflow.
 
 Every workflow has two alarms without any configuration: one for failed runs and one for timed-out runs. They raise incidents in the Stacktape Console like other alarms. To get notified on a channel, define an alarm with the `durable-workflow-failed-runs` or `durable-workflow-timed-out-runs` trigger and add channels to it; it replaces the built-in one.
 
-AWS doesn't emit the `DurableExecutionFailed` metric for every failed run. So once a minute, your stack also lists the workflow's runs that ended as failed or timed out, and counts them in the `Stacktape/DurableWorkflows` namespace. Each alarm fires when either the AWS metric or this count sees a run. A run the check finds alerts about two minutes after it ended. A failure that both count is still one alarm and one notification.
+AWS doesn't emit the `DurableExecutionFailed` metric for every failed run. So once a minute, your stack also lists the workflow's runs that ended as failed or timed out, and counts them in the `Stacktape/DurableWorkflows` namespace under the minute they ended. Each alarm fires when either the AWS metric or this count sees a run. A run the check finds alerts about two minutes after it ended. A failure that both count is still one alarm and one notification.
 
-A burst of failures sends one notification, with the number of failed runs, and one more when the workflow has had no failed run for five minutes. Set `evaluation` on your own alarm to change that window.
+A burst of failures sends one notification, with the number of failed runs, and one more when the workflow has had no failed run for five minutes. Set `evaluationPeriods` on your own alarm to change that window; it is at least 5, because a failed run is counted up to about three minutes after it ends. `period` stays 60 seconds.
 
 ## Deleting a workflow
 
@@ -234,7 +234,16 @@ To end runs cleanly, stop them first with [`workflow stop`](/cli/workflow-stop) 
 
 ## What data reaches Stacktape
 
-Run inputs, outputs and step results stay in your AWS account. The Console reads them from your account in your browser, and the CLI with your AWS credentials.
+Run inputs, outputs and step results stay in your AWS account. Stacktape doesn't store them.
+
+- **Reading runs.** The Console's Runs tab reads runs, inputs, results, step results, errors and logs straight from your AWS account into your browser. They don't pass through Stacktape's servers. The CLI reads them with your AWS credentials.
+- **Changing runs from the Console.** These actions go through the Stacktape API, which calls Lambda in your account. What passes through is sent on to Lambda and not stored or logged:
+  - Start: the input you enter.
+  - Run again and Run all failed again: the API reads each original run's input from Lambda and sends it back to Lambda.
+  - Approve: the callback ID and the result you enter.
+  - Reject: the callback ID and the reason you enter.
+  - Stop and Resume: only the run.
+- **Audit log.** Each action records the AWS account, region, stage, workflow, run ID, the step name of an answered approval and the outcome. Never inputs, results or callback IDs.
 
 Errors in a workflow's logs are tracked like errors of a [Lambda function](/observability/error-tracking): when error tracking is on, the error message, stack frames and the matching log line go to Stacktape, with known shapes of sensitive text masked first. An error message can still contain values your code put into it, so don't put customer data in error messages. The run alarms send only the alarm, its metric and the number of runs, never run data. The minute check reads only the runs' status and times, in your account.
 
@@ -262,6 +271,14 @@ AWS charges for durable workflows on top of Lambda compute. In us-east-1:
 - Lambda compute for each invocation, including the replay of finished steps after a wait. Replays are short, because finished steps return their saved result.
 
 Waiting costs no compute. A run with four steps and a three-day wait uses about 5 operations and a few seconds of compute, so 100,000 such runs cost about $4 in operations. Stacktape adds no fee per run.
+
+Each workflow also has a fixed monitoring cost, even when no run starts. In us-east-1, about $0.85 a month:
+
+- The two run alarms watch two metrics each: $0.40 a month ($0.10 per metric in an alarm). The first 10 alarm metrics in an account are free.
+- The check of failed runs, once a minute in your stack's service function (2,048 MB, about 0.3 seconds when few runs failed): 43,200 invocations, about $0.45 a month. The Lambda free tier covers it in most accounts.
+- In hours with failed or timed-out runs, the check writes a custom metric: about $0.0004 per hour for each of the two ($0.30 per metric-month, billed by the hour).
+
+The price estimate shows this in its note, because the price catalog has no CloudWatch alarm prices.
 
 ## FAQ
 

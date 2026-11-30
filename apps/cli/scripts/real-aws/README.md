@@ -358,11 +358,15 @@ pnpm test:aws --aws-scenario=batch-job-sqs-run
 
 `test:real-aws-durable-cli-canary` deploys `_test-stacks/durable-workflow-cli` on local AWS credentials, without the
 Console: a durable workflow and a function connected to it. It drives runs with the `workflow` commands in agent mode:
-start with an ID twice (one run), a different payload under that ID (refused), list, show, approve and reject a
-callback, stop a run during its wait, rerun a failed run and every failed run since the start, and `start --wait`. The
-connected function starts and approves runs through `@stacktape/workflows` from source. Deletion is verified for the
-stack, functions and roles; the log groups are deleted. A run takes about 10 minutes. The project name starts with
-`stp-dw-cli-`.
+start with an ID twice (one run), two starts of one ID at the same moment (one `started`, one `existing`), a different
+payload under that ID (refused), list, show, approve and reject a callback, stop a run during its wait, rerun a failed
+run and every failed run since the start, and `start --wait`. The connected function starts and approves runs through
+`@stacktape/workflows` from source. Before the deploy it checks that the deployment bucket and image repository do not
+exist yet. Cleanup stops the workflow's open runs (the function is found by its logical ID in the owned stack), deletes
+the stack, and verifies the stack, functions and roles are gone; the log groups are deleted, and the bucket and
+repository are deleted only when they carry the run's owner tag. A recovery run (`-- --cleanup-only`) needs the region
+the state file names, and fills in names that state files from earlier canary versions lack. A run takes about 10
+minutes. The project name starts with `stp-dw-cli-`.
 
 ```sh
 export STP_AWS_DURABLE_CLI_CANARY_DEPLOY=1

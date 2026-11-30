@@ -12,15 +12,8 @@
 
   The Stacktape Console shows the same run under the `onboarding` resource, on the **Runs** tab.
 
-- After the wait, the run asks for approval. Approve it through the API, with the callback ID from `workflow show`:
-
-  ```bash
-  curl -X POST <API_GATEWAY_URL>/approvals \
-    -H "Content-Type: application/json" \
-    -d '{"callbackId": "<callback-id>", "approvedBy": "ana"}'
-  ```
-
-  Or approve it from the CLI:
+- After the wait, the run waits for a teammate's approval. Approve it from the CLI, or with the **Approve** button on
+  the run in the Console:
 
   ```bash
   stacktape workflow approve onboarding onboarding-u_1 --stage <stage> --region <region> --result '{"approvedBy":"ana"}'
@@ -31,3 +24,7 @@
   ```bash
   npm test
   ```
+
+- To approve from your own app, make `src/email.ts` send real email. The approval email then carries a callback ID,
+  and the approver's link can call `POST /approvals` with it. Anyone who has the callback ID can answer the run, so keep
+  it out of logs and public pages.

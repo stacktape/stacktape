@@ -15,6 +15,7 @@ import {
   SendDurableExecutionCallbackSuccessCommand,
   StopDurableExecutionCommand
 } from '@aws-sdk/client-lambda';
+import { randomBytes } from 'node:crypto';
 import { fromUtf8 } from '@smithy/util-utf8';
 import { samePayload } from '@stacktape/workflows/payload';
 import { CliError } from '@utils/errors';
@@ -53,11 +54,29 @@ export const withoutRequestData = (error: unknown, safeMessages = ERRORS_WITH_SA
 
 /**
  * A run with this name that started this long before the invoke is older than the invoke. The server time of the
- * response has whole seconds, and a run AWS starts for the invoke starts while the request is handled.
+ * response has whole seconds, and a run AWS starts for the invoke starts while the request is handled. Used only when
+ * the run carries no trace ID to compare.
  */
 const CLEARLY_OLDER_MS = 2000;
 /** Read-back attempts after an invoke. A new run is readable at once, but listing it takes up to about a second. */
 const READ_BACK_ATTEMPTS = 4;
+
+/**
+ * What a named start found out (the Console's named start reports the same strings):
+ * - `started`: this start created the run.
+ * - `existing`: a run with this ID and the same input existed already, or another start created it at the same
+ *   moment. Nothing new started.
+ * - `started-or-existing`: a run with this ID and the same input runs, and the start cannot tell which of the two.
+ */
+export type StartOutcome = 'started' | 'existing' | 'started-or-existing';
+
+/** A fresh X-Ray trace root, `1-<epoch seconds in 8 hex digits>-<24 random hex digits>`. */
+export const newTraceRoot = () =>
+  `1-${Math.floor(Date.now() / 1000)
+    .toString(16)
+    .padStart(8, '0')}-${randomBytes(12).toString('hex')}`;
+/** The `Root` of an `X-Amzn-Trace-Id` value, lowercased: AWS echoes the header lowercased. */
+const traceRootOf = (header: string | undefined) => header?.match(/(?:^|;)\s*root=([^;\s]+)/iu)?.[1]?.toLowerCase();
 const READ_BACK_DELAY_MS = 400;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -66,19 +85,23 @@ export class AwsDurableExecutions {
   readonly #createClient: () => LambdaClient;
   readonly #getErrorHandler: ErrorHandlerFactory;
   readonly #readBackDelayMs: number;
+  readonly #createTraceRoot: () => string;
 
   constructor({
     createClient,
     getErrorHandler,
-    readBackDelayMs = READ_BACK_DELAY_MS
+    readBackDelayMs = READ_BACK_DELAY_MS,
+    createTraceRoot = newTraceRoot
   }: {
     createClient: () => LambdaClient;
     getErrorHandler: ErrorHandlerFactory;
     readBackDelayMs?: number;
+    createTraceRoot?: () => string;
   }) {
     this.#createClient = createClient;
     this.#getErrorHandler = getErrorHandler;
     this.#readBackDelayMs = readBackDelayMs;
+    this.#createTraceRoot = createTraceRoot;
   }
 
   /** The error handler for a request that carried run data: AWS's message only when it cannot quote that data. */
@@ -92,9 +115,13 @@ export class AwsDurableExecutions {
    * and an ARN even when nothing starts (whatever the old run's status or input), and that ARN can point at a version
    * where the run does not exist. So the run is looked up by name before the invoke and read back after it.
    *
-   * - `started: true`: a run with this name and input started during this call. Two starts of one name within about
-   *   two seconds cannot be told apart (AWS answers both the same way); both report `true`, and there is one run.
-   * - `started: false`: a run with this name and the same input existed already; nothing new started.
+   * The invoke carries a fresh trace ID, and a run keeps the trace ID of the invoke that created it (tested on AWS on
+   * 30 Nov 2026: a second invoke of the name gets the same ARN, and the run keeps the first trace ID). So the read-back
+   * proves whether this call created the run, also when another start of the same name runs at the same moment.
+   *
+   * - `started`: the run carries this call's trace ID.
+   * - `existing`: a run with this name and the same input existed before, or carries another start's trace ID.
+   * - `started-or-existing`: the run carries no trace ID and started too recently to be clearly older.
    * - A run with this name and a different input: `WORKFLOW_RUN_ID_TAKEN`.
    * - AWS accepted the start, but the run cannot be read back: `WORKFLOW_RUN_UNCONFIRMED`.
    */
@@ -108,7 +135,12 @@ export class AwsDurableExecutions {
     functionName: string;
     runName: string;
     payload: string;
-  }): Promise<{ runArn: string; started: boolean; execution: GetDurableExecutionResponse }> => {
+  }): Promise<{
+    runArn: string;
+    started: boolean;
+    outcome: StartOutcome;
+    execution: GetDurableExecutionResponse;
+  }> => {
     const existing = await this.#findByName({ functionName, runName });
     if (existing) return this.#existingOrThrow({ execution: existing, runName, payload });
 
@@ -118,6 +150,16 @@ export class AwsDurableExecutions {
       DurableExecutionName: runName,
       Payload: fromUtf8(payload)
     });
+    const traceRoot = this.#createTraceRoot();
+    command.middlewareStack.add(
+      (next) => (args) => {
+        const request = args.request as { headers?: Record<string, string> };
+        // Before the SDK's recursion detection, which keeps a trace header that is already set.
+        if (request.headers) request.headers['x-amzn-trace-id'] = `Root=${traceRoot};Sampled=0`;
+        return next(args);
+      },
+      { step: 'build', name: 'stacktapeStartTraceId', priority: 'high' }
+    );
     let serverTime: number | undefined;
     command.middlewareStack.add(
       (next) => async (args) => {
@@ -149,10 +191,17 @@ export class AwsDurableExecutions {
     }
     if (execution) {
       if (!samePayload(execution.InputPayload, payload)) throw this.#runIdTaken(runName);
+      const runTraceRoot = traceRootOf(execution.TraceHeader?.XAmznTraceId);
       const startedAt = execution.StartTimestamp?.getTime();
       // Without the server's time (a substituted client), the local clock stands in.
       const clearlyOlder = startedAt !== undefined && startedAt < (serverTime ?? sentAt) - CLEARLY_OLDER_MS;
-      return { runArn: response.DurableExecutionArn, started: !clearlyOlder, execution };
+      const outcome: StartOutcome =
+        runTraceRoot === traceRoot.toLowerCase()
+          ? 'started'
+          : runTraceRoot || clearlyOlder
+            ? 'existing'
+            : 'started-or-existing';
+      return { runArn: response.DurableExecutionArn, started: outcome === 'started', outcome, execution };
     }
     // The returned ARN names the version the alias points at now, and no run has this name there: the name belongs to a
     // run on older code, and nothing new started. A run that started a moment ago can take a second to be listed.
@@ -195,7 +244,7 @@ export class AwsDurableExecutions {
     payload: string;
   }) => {
     if (!samePayload(execution.InputPayload, payload)) throw this.#runIdTaken(runName);
-    return { runArn: execution.DurableExecutionArn, started: false, execution };
+    return { runArn: execution.DurableExecutionArn, started: false, outcome: 'existing' as const, execution };
   };
 
   #runIdTaken = (runName: string) =>

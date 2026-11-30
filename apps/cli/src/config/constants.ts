@@ -39,6 +39,14 @@ export const DURABLE_WORKFLOW_RUN_METRICS = {
   FAILED: { stacktape: 'FailedRuns', aws: 'DurableExecutionFailed' },
   TIMED_OUT: { stacktape: 'TimedOutRuns', aws: 'DurableExecutionTimedOut' }
 } as const;
+/** Run alarms count runs per minute: the minute check writes one count per minute in which runs ended. */
+export const DURABLE_WORKFLOW_RUN_ALARM_PERIOD = 60;
+/**
+ * A run alarm stays in ALARM until this many minutes in a row had no failed run, so a burst of failures sends one
+ * notification and one recovery. It is also the fewest minutes a run alarm may look back: the minute check writes a
+ * minute's count about two minutes after it, and AWS's own metric arrived up to three minutes late on 30 Nov 2026.
+ */
+export const DURABLE_WORKFLOW_RUN_ALARM_MIN_PERIODS = 5;
 
 export const MONGODB_PROVIDER_DEFAULT_CREDENTIALS_ID = 'MONGODB_DEFAULT';
 export const UPSTASH_PROVIDER_DEFAULT_CREDENTIALS_ID = 'UPSTASH_DEFAULT';

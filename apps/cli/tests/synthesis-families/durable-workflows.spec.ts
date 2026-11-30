@@ -248,6 +248,7 @@ describe('durable workflow alerts', () => {
       .map(([logicalId, resource]) => ({ logicalId, properties: resource.Properties as Record<string, unknown> }));
     const functionDimension = [{ Name: 'FunctionName', Value: 'characterization-baseline-onboarding' }];
     // Each alarm takes the larger of AWS's metric and the Stacktape count from the minute check, so either one raises it.
+    // Both count per minute; the check's count is read with Maximum, so a check repeated for a minute counts once.
     const watched = alarms
       .map(({ properties }) =>
         (properties.Metrics as { Id: string; MetricStat?: { Metric: Record<string, unknown> } }[])
@@ -264,7 +265,7 @@ describe('durable workflow alerts', () => {
         Metrics: [
           { Id: 'runs', Expression: 'MAX([FILL(aws, 0), FILL(checked, 0)])', ReturnData: true },
           { Id: 'aws', MetricStat: { Metric: { Dimensions: functionDimension }, Period: 60, Stat: 'Sum' } },
-          { Id: 'checked', MetricStat: { Metric: { Dimensions: functionDimension }, Period: 60, Stat: 'Sum' } }
+          { Id: 'checked', MetricStat: { Metric: { Dimensions: functionDimension }, Period: 60, Stat: 'Maximum' } }
         ],
         // One failed run in the last five minutes keeps the alarm firing: a burst is one notification.
         EvaluationPeriods: 5,
@@ -316,7 +317,6 @@ describe('durable workflow alerts', () => {
       durableWorkflowRunCheck: {
         functionName: 'characterization-baseline-onboarding',
         workflowName: 'onboarding',
-        runTimeoutSeconds: 31622400,
         time: '<time>'
       }
     });
@@ -429,6 +429,25 @@ describe('durable workflow validation', () => {
       /Invalid value `"nodejs20\.x"` at `\.resources\.flow\.properties\.runtime`/
     );
     await rejects({}, /cannot be deployed to me-south-1/, { region: 'me-south-1' });
+  });
+
+  test('a run alarm counts per minute and looks back at least five minutes', async () => {
+    const runAlarm = (evaluation: Record<string, number>) => ({
+      alarms: [{ trigger: { type: 'durable-workflow-failed-runs' }, evaluation }]
+    });
+    await rejects(runAlarm({ period: 300 }), /sets `period: 300`\. Run alarms count runs per minute/);
+    await rejects(runAlarm({ evaluationPeriods: 2 }), /sets `evaluationPeriods: 2`\. Run alarms look back at least 5/);
+    await rejects(runAlarm({ breachedPeriods: 6 }), /sets `breachedPeriods: 6`, more than its `evaluationPeriods`/);
+    const template = await synthesizeFixture({
+      compiledConfig: workflowConfig(runAlarm({ period: 60, evaluationPeriods: 10, breachedPeriods: 2 }))(
+        authoringParams
+      ),
+      workingDir: fixturesDir
+    });
+    const failedRunsAlarm = Object.entries(template.Resources).find(
+      ([logicalId, resource]) => resource.Type === 'AWS::CloudWatch::Alarm' && logicalId.includes('FailedRuns')
+    )![1].Properties;
+    expect(failedRunsAlarm).toMatchObject({ EvaluationPeriods: 10, DatapointsToAlarm: 2 });
   });
 
   test('a function may run for up to 30 minutes per invocation', async () => {

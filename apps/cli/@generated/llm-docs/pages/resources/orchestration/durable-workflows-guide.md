@@ -102,7 +102,7 @@ const runId = await start<typeof onboarding>('onboarding', { userId }, { id: `on
 - The same ID with a different input throws.
 - A finished run keeps its ID until its history retention ends (`historyRetentionDays`). To run the same work again, use another ID.
 
-`start` returns once AWS has accepted the run. It does not wait for the run to finish. Read a run later with `getRun('onboarding', runId)`.
+`start` returns once AWS has accepted the run. It does not wait for the run to finish. Read a run later with `getRun('onboarding', runId)`. It returns the run's input, result and error, so check who asks before an API returns it.
 
 ### From Python
 
@@ -284,7 +284,12 @@ See [State machine or durable workflow](/resources/orchestration/state-machine#s
 The workflow, its runs and their data live in your AWS account. Stacktape does not copy them.
 
 - **Read in your browser.** The Console's Runs tab reads runs straight from Lambda and CloudWatch Logs in your account, with credentials limited to that workflow: the list of runs, statuses, inputs, results, step results, errors, approval answers and logs. These never pass through Stacktape's servers.
-- **Passed through, not stored.** Actions go through the Stacktape API, which calls Lambda in your account: start, stop, resume, run again, run all failed again, approve and reject. The input of a start, the answer of an approval and the reason of a rejection pass through the API to Lambda. Run again reads the original input inside the API and sends it back to Lambda. The API does not store or log these values.
+- **Passed through, not stored.** Actions go through the Stacktape API, which calls Lambda in your account. The API sends these values on to Lambda and does not store or log them:
+  - Start: the input you enter.
+  - Run again and Run all failed again: the API reads each original run's input from Lambda and sends it back.
+  - Approve: the callback ID and the result you enter.
+  - Reject: the callback ID and the reason you enter.
+  - Stop and Resume send only the run.
 - **Stored in the audit log.** Each action records the AWS account, region, stage, workflow, run ID, the step name of an answered approval and the outcome. Never inputs, results or callback IDs.
 - **Error tracking.** Error messages from the workflow's logs are tracked like those of a [Lambda function](/observability/error-tracking). Run inputs and outputs stay in your account.
 

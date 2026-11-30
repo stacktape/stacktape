@@ -566,7 +566,8 @@ export interface DurableWorkflowFailedRunsTrigger {
    *
    * It counts failed runs from Lambda's `DurableExecutionFailed` metric and from a check of the workflow's runs once a
    * minute, because AWS doesn't emit the metric for every failed run. It stays in alarm until five minutes pass without
-   * a failed run (`evaluationPeriods` defaults to 5 here), so a burst of failures is one notification.
+   * a failed run (`evaluationPeriods` defaults to 5 here), so a burst of failures is one notification. The check counts
+   * a run up to about three minutes after it ends, so `evaluationPeriods` is at least 5 and `period` stays 60.
    *
    * **Example (YAML):**
    *
@@ -630,7 +631,8 @@ export interface DurableWorkflowTimedOutRunsTrigger {
    * or change its evaluation; your definition replaces the built-in one.
    *
    * Like `durable-workflow-failed-runs`, it counts runs from both the `DurableExecutionTimedOut` metric and the check
-   * once a minute, and stays in alarm until five minutes pass without a timed-out run.
+   * once a minute, and stays in alarm until five minutes pass without a timed-out run. `evaluationPeriods` is at least 5
+   * and `period` stays 60.
    */
   type: 'durable-workflow-timed-out-runs';
 }
