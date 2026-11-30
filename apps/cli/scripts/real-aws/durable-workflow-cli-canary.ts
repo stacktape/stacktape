@@ -311,6 +311,16 @@ const runControlSteps = async ({
     ({ runId }) => runId === helperId
   );
   assert(sameIdRuns.length === 1, `The helper's two starts with one ID made ${sameIdRuns.length} runs.`);
+
+  // Lambda keeps a durable function in `Deleting` until its runs end, and the rerun of the rejected approval waits for
+  // an answer again. Stop every run still in progress so the delete finishes.
+  const running = await cli.call('runs', [...workflow, '--runStatus', 'RUNNING', '--limit', '50']);
+  const stoppedAtEnd: string[] = [];
+  for (const { runId } of Array.isArray(running.runs) ? (running.runs as Json[]) : []) {
+    await cli.call('stop', [...workflow, '--runId', String(runId)]);
+    stoppedAtEnd.push(String(runId));
+  }
+  await record('stoppedBeforeDelete', stoppedAtEnd);
 };
 
 const cleanup = async (clients: Clients, options: CanaryOptions, runner: Runner, stackName: string) => {
