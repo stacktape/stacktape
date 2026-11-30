@@ -1388,7 +1388,8 @@ export const lanes: readonly Lane[] = [
       'apps/cli/scripts/install-scripts/installers.spec.ts',
       'apps/cli/src/commands/upgrade/upgrade.spec.ts',
       'apps/cli/scripts/release/dispatch.spec.ts',
-      'apps/cli/scripts/release/npm-package/bin/stacktape.spec.ts'
+      'apps/cli/scripts/release/npm-package/bin/stacktape.spec.ts',
+      'apps/cli/scripts/release/pypi-package/launcher.spec.ts'
     ],
     requires: [],
     release: 'every-candidate',
@@ -1445,6 +1446,7 @@ export const lanes: readonly Lane[] = [
       'apps/cli/scripts/platform-runtime.spec.ts',
       'apps/cli/scripts/release/dispatch.spec.ts',
       'apps/cli/scripts/release/npm-package/bin/stacktape.spec.ts',
+      'apps/cli/scripts/release/pypi-package/launcher.spec.ts',
       'apps/cli/scripts/install-scripts/checksums.spec.ts'
     ],
     requires: [],
@@ -2702,6 +2704,7 @@ export const lanes: readonly Lane[] = [
       'apps/cli/scripts/real-aws/packaging-canary.spec.ts',
       'apps/cli/scripts/release-workflow.spec.ts',
       'apps/cli/scripts/release/npm-package/bin/stacktape.spec.ts',
+      'apps/cli/scripts/release/pypi-package/launcher.spec.ts',
       'apps/cli/scripts/release/pnpm-pack.spec.ts',
       'apps/cli/scripts/release/validate-release-input.spec.ts',
       'apps/cli/scripts/release/verify-published-release.spec.ts',
@@ -5498,6 +5501,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/scripts/platform-runtime.spec.ts',
       'apps/cli/scripts/release/dispatch.spec.ts',
       'apps/cli/scripts/release/npm-package/bin/stacktape.spec.ts',
+      'apps/cli/scripts/release/pypi-package/launcher.spec.ts',
       'apps/cli/scripts/release/pnpm-pack.spec.ts',
       'apps/cli/scripts/release/validate-release-input.spec.ts',
       'apps/cli/scripts/release/verify-published-release.spec.ts',

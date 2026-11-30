@@ -56,6 +56,18 @@ const PREVIEW_INSTALLS_URL = 'https://installs-preview.stacktape.com';
 export const getInstallsUrl = (version: string) =>
   version.includes('-preview') ? PREVIEW_INSTALLS_URL : STABLE_INSTALLS_URL;
 
+/**
+ * The PyPI version of the `stacktape` launcher package for a CLI release. PEP 440 spells `4.1.0-preview.3` as
+ * `4.1.0rc3`, which installers treat as a prerelease too.
+ */
+export const toPythonPackageVersion = (version: string) => {
+  const match = /^(\d+\.\d+\.\d+)(?:-preview\.(\d+))?$/.exec(version);
+  if (!match) {
+    throw new Error(`Stacktape version ${version} has no Python package version.`);
+  }
+  return match[2] === undefined ? match[1] : `${match[1]}rc${match[2]}`;
+};
+
 export type StacktapeRelease = { version: string; installsUrl: string };
 
 /**

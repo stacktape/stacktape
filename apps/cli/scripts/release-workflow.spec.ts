@@ -82,7 +82,10 @@ describe('release publication policy', () => {
         .map((step) => (typeof step.run === 'string' ? step.run : ''))
         .join('\n');
       const isPrivileged = permissions.contents === 'write' || permissions['id-token'] === 'write';
-      const publishes = commands.includes('npm publish') || commands.includes('repos/$GITHUB_REPOSITORY/releases');
+      const publishes =
+        commands.includes('npm publish') ||
+        commands.includes('uv publish') ||
+        commands.includes('repos/$GITHUB_REPOSITORY/releases');
       if (isPrivileged || publishes) {
         privilegedJobNames.push(jobName);
         expect(typeof jobValue.environment).toBe('string');
@@ -93,9 +96,18 @@ describe('release publication policy', () => {
       'cleanup-release-publication',
       'publish',
       'publish-installers',
+      'publish-pypi',
       'recover',
       'verify'
     ]);
+    // PyPI trusted publishing exchanges this job's OIDC token for a short-lived upload token; it reads Actions
+    // artifacts to publish a recovered run's candidate.
+    expect(isRecord(jobs['publish-pypi']) && jobs['publish-pypi'].permissions).toEqual({
+      contents: 'read',
+      actions: 'read',
+      'id-token': 'write'
+    });
+    expect(isRecord(jobs['publish-pypi']) && jobs['publish-pypi'].environment).toBe('release-pypi');
     expect(isRecord(jobs.publish) && jobs.publish.permissions).toEqual({
       contents: 'write',
       'id-token': 'write'
@@ -138,7 +150,9 @@ describe('release publication policy', () => {
   test('publishes both channels without allowing either to move the other npm tag', async () => {
     const workflow = await readReleaseWorkflow();
     const releaseIndex = workflow.indexOf('name: Create GitHub release and upload exact candidate bytes');
-    const publicVerificationIndex = workflow.indexOf('name: Verify public assets and npm launcher end to end');
+    const publicVerificationIndex = workflow.indexOf(
+      'name: Verify public assets and the npm and PyPI launchers end to end'
+    );
     const npmPublishIndex = workflow.indexOf('name: Publish npm release');
 
     expect(releaseIndex).toBeGreaterThan(-1);

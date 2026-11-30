@@ -117,7 +117,22 @@ pnpm add stacktape
 ```
 
 
-    Or install the standalone binary, which needs no Node.js, and start `stacktape init` in the same command. The
+Example (uv (global)):
+
+```bash
+uv tool install stacktape
+```
+
+
+Example (uv (local)):
+
+```bash
+uv add --dev stacktape
+```
+
+
+    Python projects can use the `uv` commands, which need no Node.js, or run any command without installing, for example
+    `uvx stacktape init`. Or install the standalone binary, which needs no Node.js, and start `stacktape init` in the same command. The
     installer picks the build for your processor, including Apple silicon, ARM64 and Alpine Linux. Leave out `init` to
     only install. For a new project, pass `init --starter-project`.
 

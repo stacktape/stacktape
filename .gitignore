@@ -28,6 +28,7 @@ __publish-gh-repo-dir/
 __publish-starters-repo-dir/
 __release/
 __release-npm/
+__release-pypi/
 __source-maps/
 __stacktape-dist/
 __starter-projects/

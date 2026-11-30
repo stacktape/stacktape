@@ -5,13 +5,16 @@ This is the reusable publishing procedure. Track v4-specific launch actions in
 [owner's checklist](../apps/console/documents/releases/v4-product-checklist.md). Publication does not deploy Console.
 
 `.github/workflows/release.yml` is the only release path. It always builds and verifies the same seven platform archives
-(Linux x64 and arm64, Alpine x64, macOS x64 and arm64, Windows x64 and arm64), checksum manifest, and npm tarball. The
-explicit channel changes only the public pointers:
+(Linux x64 and arm64, Alpine x64, macOS x64 and arm64, Windows x64 and arm64), checksum manifest, npm tarball and PyPI
+wheel. The explicit channel changes only the public pointers:
 
-| Channel   | Version example   | npm tag   | GitHub release | Installer endpoint                       |
-| --------- | ----------------- | --------- | -------------- | ---------------------------------------- |
-| `preview` | `4.0.0-preview.1` | `preview` | Prerelease     | `https://installs-preview.stacktape.com` |
-| `stable`  | `4.0.0`           | `latest`  | Latest         | `https://installs.stacktape.com`         |
+| Channel   | Version example   | npm tag   | PyPI version     | GitHub release | Installer endpoint                       |
+| --------- | ----------------- | --------- | ---------------- | -------------- | ---------------------------------------- |
+| `preview` | `4.0.0-preview.1` | `preview` | `4.0.0rc1` (pre) | Prerelease     | `https://installs-preview.stacktape.com` |
+| `stable`  | `4.0.0`           | `latest`  | `4.0.0`          | Latest         | `https://installs.stacktape.com`         |
+
+PyPI has no tags. uv and pip skip prerelease versions unless the user names one (`uvx stacktape@4.0.0rc1`), so a preview
+never becomes the default.
 
 Both top-level release commands dispatch the workflow from `main`, and stable releases are accepted only from `main`.
 Neither channel deploys a Stacktape project or uses `STACKTAPE_API_KEY`.
@@ -230,8 +233,9 @@ Name the exact version in `pnpm dlx`. pnpm 11 skips versions younger than its mi
 so `pnpm dlx stacktape@preview` and `pnpm add --global stacktape@latest` keep resolving to the previous release for
 about a day after publication. npm and the installers are not affected.
 
-The installer upload is a separate dependent job. If only that job fails, use GitHub's **Re-run failed jobs** action;
-the already successful npm publication is not repeated.
+The installer upload and the PyPI upload are separate dependent jobs. If only one of them fails, use GitHub's **Re-run
+failed jobs** action; the already successful npm publication is not repeated. The PyPI job skips a wheel PyPI already
+has with the same bytes, then waits until `uvx` installs `stacktape==<version>` from PyPI and runs it.
 
 npm can accept an upload before the version becomes publicly available. The workflow waits up to 15 minutes for its
 dist-tag and preserves the GitHub assets once npm publication has been attempted. A temporary registry 404 does not
@@ -259,6 +263,7 @@ The workflow uses no long-lived publishing secret. Its one long-lived credential
 
 - `release-publish` grants the npm/GitHub publication job GitHub OIDC. npm trusts only `release.yml` in this
   environment.
+- `release-pypi` grants the PyPI publication job GitHub OIDC. PyPI trusts only `release.yml` in this environment.
 - `release-installers` grants a separate job GitHub OIDC access to the AWS role
   `arn:aws:iam::977946299200:role/stacktape-github-release-installers`.
 - `release-registry` grants the verify job GitHub OIDC access to the AWS role
@@ -281,9 +286,9 @@ completion, and verifies every public response byte-for-byte.
 ## Configuration
 
 AWS account `977946299200` contains GitHub's OIDC provider, the narrow installer role and the registry pull role. GitHub
-environments `release-publish`, `release-installers` and `release-registry` must allow only `main`. The installer
-environment holds the account, role, region, bucket, distribution and public-URL identifiers for both channels. The
-registry environment holds `STACKTAPE_RELEASE_REGISTRY_ROLE_ARN`.
+environments `release-publish`, `release-pypi`, `release-installers` and `release-registry` must allow only `main`. The
+installer environment holds the account, role, region, bucket, distribution and public-URL identifiers for both
+channels. The registry environment holds `STACKTAPE_RELEASE_REGISTRY_ROLE_ARN`.
 
 For a new setup, configure npm trusted publishing as the package owner. npm supports one trusted publisher per package,
 so both channels intentionally use the same `release-publish` environment:
@@ -299,7 +304,10 @@ npm trust list stacktape
 npm permits only one trusted publisher per package. If `npm trust list stacktape` shows the old release setup, first
 replace it with `npm trust revoke stacktape --id <existing-id>`, then run the `npm trust github` command above.
 
-Do not add `NPM_TOKEN`, AWS access keys, or `STACKTAPE_API_KEY` to the workflow.
+For PyPI, an owner of the `stacktape` project adds a trusted publisher under **Manage project → Publishing**: GitHub,
+owner `stacktape`, repository `stacktape`, workflow `release.yml`, environment `release-pypi`.
+
+Do not add `NPM_TOKEN`, a PyPI API token, AWS access keys, or `STACKTAPE_API_KEY` to the workflow.
 
 ### Error-tracking source maps
 

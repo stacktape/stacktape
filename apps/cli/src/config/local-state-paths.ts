@@ -8,7 +8,7 @@ import { getHomeDir } from '@utils/misc';
  *
  * - User-persistent: CLI defaults, machine identity and authentication state in `persistedStateFile`; native-install
  *   binaries in `nativeInstallBinDirectory`; local development proxy routes, CA and private keys in
- *   `devProxyDirectory`; downloaded, checksum-verified tool binaries (the scanner with its caches, railpack and
+ *   `devProxyDirectory`; releases the PyPI package's launcher downloaded in `pythonPackageReleasesDirectory`; downloaded, checksum-verified tool binaries (the scanner with its caches, railpack and
  *   the Session Manager plugin) in `toolsDirectory` (one directory per tool and version, so an upgrade never
  *   overwrites a binary in use; old versions may be deleted);
  *   the last fetched update notice and announcements in `noticesCacheFile`, replaced by a newer fetch and safe to
@@ -62,6 +62,13 @@ export const localStatePaths = {
   },
   nativeInstallBinDirectory() {
     return join(localStatePaths.userDataDirectory(), 'bin');
+  },
+  /**
+   * The releases the `stacktape` PyPI package's launcher downloads, one directory per version. The launcher writes
+   * them; the CLI only reads the path to tell that it runs from the Python package. Old versions may be deleted.
+   */
+  pythonPackageReleasesDirectory() {
+    return join(localStatePaths.userDataDirectory(), 'pypi');
   },
   devProxyDirectory() {
     return process.env.STACKTAPE_DEV_PROXY_STATE_DIR || join(localStatePaths.userDataDirectory(), 'dev-proxy');

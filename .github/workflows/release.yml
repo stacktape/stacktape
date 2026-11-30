@@ -2,8 +2,9 @@ name: Stacktape release
 run-name: ${{ inputs.bytecode_qualification && 'Qualify bytecode for macOS, Linux ARM and Windows ARM' || format('Publish v4 {0} {1}', inputs.channel, inputs.version) }}
 
 # Preview and stable releases build the same verified artifacts. The selected channel changes only the npm dist-tag,
-# GitHub release classification, protected publishing environment, and installer endpoint. npm and AWS authenticate
-# independently with short-lived OIDC credentials; no long-lived npm, Stacktape, or AWS credential enters this workflow.
+# GitHub release classification, protected publishing environment, and installer endpoint. npm, PyPI and AWS
+# authenticate independently with short-lived OIDC credentials; no long-lived npm, PyPI, Stacktape, or AWS credential
+# enters this workflow.
 # The one long-lived credential, a PostHog key limited to uploading error-tracking source maps, is only given to the
 # upload job behind its own environment.
 on:
@@ -434,6 +435,13 @@ jobs:
           pnpm run build:npm --version "$RELEASE_VERSION" --require-checksums
           bun scripts/verify-npm-package.ts --require-checksums --expected-version "$RELEASE_VERSION"
           pnpm --dir ./__release-npm pack --pack-destination ../__dist
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: 0.12.23
+          enable-cache: false
+      - name: Build PyPI launcher package
+        working-directory: apps/cli
+        run: bun scripts/build-pypi.ts --version "$RELEASE_VERSION" --checksums-path __dist/SHA256SUMS
       - name: Upload complete release candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -443,6 +451,7 @@ jobs:
             apps/cli/__dist/*.zip
             apps/cli/__dist/SHA256SUMS
             apps/cli/__dist/stacktape-*.tgz
+            apps/cli/__dist/stacktape-*.whl
           if-no-files-found: error
           retention-days: 14
 
@@ -527,6 +536,10 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: npm install --global npm@11.16.0
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: 0.12.23
+          enable-cache: false
       - run: pnpm install --frozen-lockfile
       - name: Download verified candidate
         uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
@@ -592,7 +605,7 @@ jobs:
             apps/cli/__dist/*.zip \
             apps/cli/__dist/SHA256SUMS \
             --repo "$GITHUB_REPOSITORY"
-      - name: Verify public assets and npm launcher end to end
+      - name: Verify public assets and the npm and PyPI launchers end to end
         working-directory: apps/cli
         env:
           RELEASE_DIST_DIRECTORY: ${{ github.workspace }}/apps/cli/__dist
@@ -674,6 +687,10 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: 0.12.23
+          enable-cache: false
       - run: pnpm install --frozen-lockfile
       - name: Verify the original release run
         id: original
@@ -742,11 +759,64 @@ jobs:
           if [ "${#missing_assets[@]}" -gt 0 ]; then
             gh release upload "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" "${missing_assets[@]}"
           fi
-      - name: Verify recovered public assets and npm launcher
+      - name: Verify recovered public assets and the npm and PyPI launchers
         working-directory: apps/cli
         env:
           RELEASE_DIST_DIRECTORY: ${{ github.workspace }}/apps/cli/__dist
         run: bun scripts/release/verify-published-release.ts
+
+  # PyPI is published after npm and in its own job, so a PyPI failure never blocks or rolls back the npm release, and
+  # re-running this job alone retries it. PyPI authenticates the job through trusted publishing (OIDC).
+  publish-pypi:
+    name: Publish ${{ inputs.channel }} PyPI package
+    needs: [publish, recover]
+    if: always() && (needs.publish.result == 'success' || needs.recover.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release-pypi
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+        with:
+          version: 11.17.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: 0.12.23
+          enable-cache: false
+      - run: pnpm install --frozen-lockfile
+      - name: Download verified candidate
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: stacktape-${{ inputs.version }}-candidate
+          path: apps/cli/__dist
+          run-id: ${{ inputs.recovery_run_id != '' && inputs.recovery_run_id || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Publish PyPI package
+        working-directory: apps/cli
+        run: |
+          wheels=(./__dist/stacktape-*.whl)
+          if [ "${#wheels[@]}" -ne 1 ] || [ ! -f "${wheels[0]}" ]; then
+            printf 'Expected exactly one local wheel; found: %s\n' "${wheels[*]}"
+            exit 1
+          fi
+          # --check-url skips a file PyPI already has with the same bytes, so a retry does not fail on it.
+          uv publish --trusted-publishing always --check-url https://pypi.org/simple/ "${wheels[0]}"
+      - name: Verify uvx installs the published package
+        working-directory: apps/cli
+        run: bun scripts/release/verify-pypi-release.ts
 
   publish-installers:
     name: Publish ${{ inputs.channel }} installers
