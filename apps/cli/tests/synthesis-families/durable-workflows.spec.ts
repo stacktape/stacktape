@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import {
   DurableWorkflow,
   JsBundleLambdaPackaging,
+  KafkaCluster,
   LambdaFunction,
   ScheduleIntegration,
   SqsIntegration,
@@ -121,14 +122,21 @@ describe('durable workflows', () => {
     expect(checkpoint?.resource).toContain(':function:characterization-baseline-onboarding:*');
     expect(checkpoint?.resource).not.toContain('Fn::GetAtt');
 
-    // connectTo gives the caller the alias ARN and the durable actions on the qualified ARN.
+    // connectTo gives the caller the alias ARN, Invoke on that alias only, and the per-run actions on the qualified ARN.
     const environment = (properties('ApiFunction').Environment as { Variables: Record<string, unknown> }).Variables;
     expect(json(environment.STP_ONBOARDING_ARN)).toBe(aliasRef);
     expect(environment.STP_ONBOARDING_FUNCTION_NAME).toBe('characterization-baseline-onboarding');
     const apiStatements = roleStatements(template, 'ApiRole');
+    // A run started on `$LATEST` or a version number would not be pinned to a deploy's code, so no statement lets the
+    // caller invoke the workflow other than through `stp-live`.
+    const invokeResources = apiStatements
+      .filter(({ actions }) => actions.some((action) => action === 'lambda:InvokeFunction' || action === 'lambda:*'))
+      .map(({ resource }) => resource);
+    expect(invokeResources).toEqual([
+      json('arn:aws:lambda:eu-west-1:123456789999:function:characterization-baseline-onboarding:stp-live')
+    ]);
     expect(apiStatements).toContainEqual({
       actions: [
-        'lambda:InvokeFunction',
         'lambda:GetDurableExecution',
         'lambda:GetDurableExecutionHistory',
         'lambda:StopDurableExecution',
@@ -174,6 +182,31 @@ describe('durable workflows', () => {
     (changed.Resources.OnboardingVersionCustomResource.Properties as { codeDigest: unknown }).codeDigest = 'older-code';
     const third = await synthesizeWithInvocation(baseConfig(), 'deploy-3', changed);
     expect(publisher(third).publishLambdaVersion.description).toBe('stacktape:invocation=deploy-3');
+  });
+});
+
+describe('durable workflow connections', () => {
+  test('a workflow in the VPC can connect to a Kafka cluster', async () => {
+    const template = await synthesize(
+      defineConfig(() => {
+        const events = new KafkaCluster({});
+        const ingest = new DurableWorkflow({
+          packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
+          joinDefaultVpc: true,
+          connectTo: [events]
+        });
+        return { resources: { events, ingest } };
+      }),
+      'durable-workflow-kafka'
+    );
+    const workflow = template.Resources.IngestFunction.Properties as {
+      VpcConfig?: { SecurityGroupIds: unknown[] };
+      Environment: { Variables: Record<string, unknown> };
+    };
+    expect(workflow.VpcConfig?.SecurityGroupIds.length).toBeGreaterThan(0);
+    expect(Object.keys(workflow.Environment.Variables).some((name) => name.startsWith('STP_EVENTS_'))).toBe(true);
+    const actions = roleStatements(template, 'IngestRole').flatMap(({ actions }) => actions);
+    expect(actions).toEqual(expect.arrayContaining(['kafka-cluster:Connect', 'kafka-cluster:ReadData']));
   });
 });
 
