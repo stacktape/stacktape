@@ -35,8 +35,10 @@ onboarding:
 Starts runs and answers the approval with `@stacktape/workflows`:
 
 - `POST /users/{userId}/onboarding` starts the onboarding run of a user.
-- `GET /users/{userId}/onboarding` reads that run.
-- `POST /approvals` answers the approval step.
+- `POST /approvals` answers the approval step with the callback ID from the approval email.
+
+The API has no sign-in, to keep the example short; put it behind your app's auth before real use. It does not return
+runs, because a run holds its input and result. Follow runs with `stacktape workflow show` or in the Stacktape Console.
 
 `connectTo` gives the function the workflow's address in `STP_ONBOARDING_ARN` and the permissions to start runs, read
 them and answer callbacks. `bundleAwsSdk` bundles the Lambda client this project pins, because the client in the Lambda
@@ -60,11 +62,6 @@ api:
           httpApiGatewayName: apiGateway
           path: /users/{userId}/onboarding
           method: POST
-      - type: http-api-gateway
-        properties:
-          httpApiGatewayName: apiGateway
-          path: /users/{userId}/onboarding
-          method: GET
       - type: http-api-gateway
         properties:
           httpApiGatewayName: apiGateway

@@ -29,8 +29,9 @@ export const onboarding = async (event: OnboardingInput, context: DurableContext
   // Waiting costs nothing: the function is not running while the run waits.
   await context.wait('wait-a-day', { days: 1 });
 
-  // Waits until someone answers with the callback ID, through POST /approvals, `stacktape workflow approve` or the
-  // Stacktape Console. `defaultSerdes` parses the answer as JSON; without it, the answer is a string.
+  // Waits for a teammate's answer: `stacktape workflow approve`, the Approve button in the Stacktape Console, or
+  // POST /approvals with the callback ID from the email. `defaultSerdes` parses the answer as JSON; without it, the
+  // answer is a string.
   const approval = await context.waitForCallback<Approval>(
     'manager-approval',
     async (callbackId, callbackContext) => {

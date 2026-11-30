@@ -34,11 +34,6 @@ export default defineConfig(() => {
       }),
       new HttpApiIntegration({
         httpApiGatewayName: 'apiGateway',
-        path: '/users/{userId}/onboarding',
-        method: 'GET'
-      }),
-      new HttpApiIntegration({
-        httpApiGatewayName: 'apiGateway',
         path: '/approvals',
         method: 'POST'
       })

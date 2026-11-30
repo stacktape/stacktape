@@ -34,10 +34,5 @@ resources:
         - type: http-api-gateway
           properties:
             httpApiGatewayName: apiGateway
-            path: /users/{userId}/onboarding
-            method: GET
-        - type: http-api-gateway
-          properties:
-            httpApiGatewayName: apiGateway
             path: /approvals
             method: POST
