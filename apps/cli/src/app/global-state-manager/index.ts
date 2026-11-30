@@ -36,7 +36,7 @@ import type { AwsCredentialsProvider } from 'src/aws/context';
 import { SUPPORTED_AWS_REGIONS, type SupportedAWSRegion as AWSRegion } from '@stacktape/config/aws-regions';
 import { getRoleArnFromSessionArn } from '@stacktape/naming/arns';
 import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
-import { confirmationRequiredError } from '@utils/errors';
+import { CliError, confirmationRequiredError } from '@utils/errors';
 import { propertyFromObjectOrNull } from '@utils/misc';
 import { listAwsProfiles, loadAwsConfigFileContent, profileRegionFromConfig } from '@utils/aws-config';
 import { loadHelperLambdaDetails } from '@utils/helper-lambdas';
@@ -848,14 +848,25 @@ export class GlobalStateManager {
     this.configPath = configPath;
   };
 
-  loadTargetStackInfo = async ({ configProjectName }: { configProjectName?: string } = {}) => {
+  loadTargetStackInfo = async ({
+    configProjectName,
+    allowProjectCreation = true
+  }: {
+    configProjectName?: string;
+    /** False for commands that act on an existing stage: a missing project is an error instead of a new project. */
+    allowProjectCreation?: boolean;
+  } = {}) => {
     // await operationReporter.startEvent({
     //   eventType: 'LOAD_TARGET_STACK_INFO',
     //   description: 'Loading target stack info'
     // });
     // The stage first: a project created below must fit the stack name together with it.
     const stage = await this.#resolveStage();
-    const { id: projectId, name: projectName } = await this.#resolveTargetProject({ configProjectName, stage });
+    const { id: projectId, name: projectName } = await this.#resolveTargetProject({
+      configProjectName,
+      stage,
+      allowProjectCreation
+    });
     const stackName = validateStackName({ projectName, stage });
     const globallyUniqueStackHash = getGloballyUniqueStackHash({
       region: this.region,
@@ -914,8 +925,26 @@ export class GlobalStateManager {
     return stage;
   };
 
-  #resolveTargetProject = async ({ configProjectName, stage }: { configProjectName?: string; stage: string }) => {
+  #resolveTargetProject = async ({
+    configProjectName,
+    stage,
+    allowProjectCreation
+  }: {
+    configProjectName?: string;
+    stage: string;
+    allowProjectCreation: boolean;
+  }) => {
     const createNewProject = async (projectName?: string) => {
+      if (!allowProjectCreation) {
+        throw new CliError({
+          category: 'NON_EXISTING_RESOURCE',
+          code: 'PROJECT_NOT_FOUND',
+          message: projectName
+            ? `Project "${projectName}" does not exist in organization ${this.organizationData?.name ?? 'of this API key'}.`
+            : 'Choose the project with --projectName.',
+          hints: `${tuiManager.prettyCommand(this.command)} works on a deployed stage and does not create projects. Check the project name, or deploy the stack first.`
+        });
+      }
       let chosenProjectName = projectName;
       if (!chosenProjectName) {
         chosenProjectName = await tuiManager.promptText({
@@ -955,6 +984,7 @@ export class GlobalStateManager {
       if ((this.args as StacktapeCliArgs).autoConfirmOperation || !canPromptPerson(this.args as StacktapeCliArgs)) {
         throw stpErrors.e103(null);
       }
+      if (this.projects.length && !allowProjectCreation) return chooseExistingProject();
       if (this.projects.length) {
         const newOrExisting = await tuiManager.promptSelect({
           message: `Which project do you want to use? (You can also specify it using ${tuiManager.prettyOption('projectName')}).`,
@@ -975,6 +1005,8 @@ export class GlobalStateManager {
     if (userSpecifiedExistingProject) {
       return userSpecifiedExistingProject;
     }
+    // Commands that act on a deployed stage refuse a missing project before any creation prompt.
+    if (!allowProjectCreation) return createNewProject(projectName);
 
     // Arguments carry a config-declared name too, so the resolved target, not the argument, tells where it came from.
     const projectNameComesFromConfig =

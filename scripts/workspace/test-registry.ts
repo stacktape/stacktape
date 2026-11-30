@@ -310,6 +310,58 @@ export const lanes: readonly Lane[] = [
     proves: 'CLI deployment target names remain strings; missing stage values cannot select a saved default.'
   },
   {
+    id: 'durable-workflow-runs',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'src/domain/durable-workflows/run-history.spec.ts',
+      'src/domain/durable-workflows/run-output.spec.ts',
+      'src/domain/durable-workflows/run-rules.spec.ts',
+      'src/aws/durable-executions.spec.ts',
+      'src/app/global-state-manager/project-must-exist.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'apps/cli/src/domain/durable-workflows/run-history.spec.ts',
+      'apps/cli/src/domain/durable-workflows/run-output.spec.ts',
+      'apps/cli/src/domain/durable-workflows/run-rules.spec.ts',
+      'apps/cli/src/aws/durable-executions.spec.ts',
+      'apps/cli/src/app/global-state-manager/project-must-exist.spec.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'Durable workflow histories recorded on AWS become ordered, nested steps; run output never shows callback IDs; runs outside the workflow are refused; starts tell a repeat from a new run; rerun ids are stable per run; AWS errors never carry run data; workflow commands never create a Console project.'
+  },
+  {
+    id: 'workflows-package',
+    command: ['pnpm', '--filter', '@stacktape/workflows', 'test'],
+    level: 'focused',
+    tier: 'pr',
+    tests: ['packages/workflows/src/index.test.ts', 'packages/workflows/src/payload.test.ts'],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'The start helper invokes the alias with the run id, refuses $LATEST and unqualified ARNs, compares payloads as JSON without losing number digits, separates list and read failures, and answers callbacks.',
+    selections: ['workflows-package']
+  },
+  {
+    id: 'workflows-package-2',
+    command: ['pnpm', '--filter', '@stacktape/workflows', 'typecheck'],
+    level: 'focused',
+    tier: 'pr',
+    tests: ['packages/workflows/src/index.type-test.ts'],
+    requires: [],
+    release: 'every-candidate',
+    proves: 'The payload type of start comes from the workflow function, and a wrapped handler is refused with a hint.',
+    selections: ['workflows-package']
+  },
+  {
     id: 'naming',
     command: ['pnpm', '--filter', '@stacktape/naming', 'test'],
     level: 'focused',
@@ -995,6 +1047,17 @@ export const lanes: readonly Lane[] = [
     release: 'affected-external-contract',
     proves:
       "A batch job deploys on Amazon Linux 2023 compute environments that AWS Batch accepts, runs for a message of its SQS queue with the launch template's 100 GB root volume, a deploy that CloudFormation's pre-deployment validation rejects names the resource, property path and reason, and deletion leaves no compute environment, job queue or other resource."
+  },
+  {
+    id: 'durable-workflow-cli-live',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-durable-cli-canary'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/durable-workflow-cli-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'On real AWS, the workflow commands start a run once per ID, list, show, approve, reject, stop and rerun runs, start --wait returns the output, @stacktape/workflows starts and approves runs through connectTo, and deletion leaves no function or role.'
   },
   {
     id: 'v3-upgrade-live',
@@ -6707,6 +6770,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/utils/telemetry.ts',
       'apps/cli/src/utils/telemetry-completion.fixture.ts',
       'apps/cli/src/utils/telemetry-signed-in.fixture.ts',
+      'apps/cli/src/aws/durable-executions-privacy.fixture.ts',
       'apps/cli/src/utils/telemetry-allowlist.ts',
       'apps/cli/src/utils/telemetry-notice.ts',
       'apps/cli/src/utils/file-error-stacks.ts',
@@ -6980,6 +7044,33 @@ export const slices: readonly Slice[] = [
       'apps/cli/scripts/real-aws/nat-instance-canary.ts'
     ],
     lanes: ['nat-instances', 'nat-instances-live']
+  },
+  {
+    id: 'durable-workflow-runs',
+    promise:
+      'Developers start, read, stop, rerun and answer durable workflow runs from the CLI, MCP and their app code with stable output.',
+    status: 'active',
+    journeys: ['J2'],
+    paths: [
+      'apps/cli/src/aws/durable-executions.ts',
+      'apps/cli/src/domain/durable-workflows/**',
+      'apps/cli/src/commands/workflow/**',
+      'apps/cli/scripts/real-aws/durable-workflow-cli-canary.ts',
+      'apps/cli/_test-stacks/durable-workflow-cli/**',
+      'packages/workflows/**'
+    ],
+    tests: [
+      'apps/cli/src/domain/durable-workflows/run-history.spec.ts',
+      'apps/cli/src/domain/durable-workflows/run-output.spec.ts',
+      'apps/cli/src/domain/durable-workflows/run-rules.spec.ts',
+      'apps/cli/src/aws/durable-executions.spec.ts',
+      'apps/cli/src/app/global-state-manager/project-must-exist.spec.ts',
+      'packages/workflows/src/index.test.ts',
+      'packages/workflows/src/payload.test.ts',
+      'packages/workflows/src/index.type-test.ts',
+      'apps/cli/scripts/real-aws/durable-workflow-cli-canary.ts'
+    ],
+    lanes: ['durable-workflow-runs', 'workflows-package', 'workflows-package-2', 'durable-workflow-cli-live']
   }
 ];
 

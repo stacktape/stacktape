@@ -76,8 +76,8 @@
     "yauzl": "^3.4.0"
   },
   "devDependencies": {
-    "@aws-sdk/client-dynamodb": "3.1121.0",
-    "@aws-sdk/lib-dynamodb": "3.1121.0",
+    "@aws-sdk/client-dynamodb": "3.1171.0",
+    "@aws-sdk/lib-dynamodb": "3.1171.0",
     "@types/archiver": "^8.0.0",
     "@types/bun": "catalog:",
     "@types/fs-extra": "^11.0.4",

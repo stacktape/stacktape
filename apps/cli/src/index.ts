@@ -101,7 +101,15 @@ const commandUi: Record<StacktapeCommand, CommandUi> = {
   'bastion:tunnel': { ui: 'none' },
   'container:session': { ui: 'none' },
   'domain:add': { ui: 'none' },
-  'cf-module:update': { ui: 'none' }
+  'cf-module:update': { ui: 'none' },
+  'workflow:start': { ui: 'none' },
+  'workflow:runs': { ui: 'none' },
+  'workflow:show': { ui: 'none' },
+  'workflow:stop': { ui: 'none' },
+  'workflow:resume': { ui: 'none' },
+  'workflow:rerun': { ui: 'none' },
+  'workflow:approve': { ui: 'none' },
+  'workflow:reject': { ui: 'none' }
 };
 
 export const runCommand = async (opts: RunCommandOptions, bootstrapError?: unknown) => {
@@ -360,7 +368,15 @@ const commandLoaders = {
   'info:stack': async () => (await import('./commands/info-stack')).commandInfoStack,
   mcp: async () => (await import('./commands/mcp')).commandMcp,
   'mcp:add': async () => (await import('./commands/mcp-add')).commandMcpAdd,
-  'mcp:remove': async () => (await import('./commands/mcp-add')).commandMcpRemove
+  'mcp:remove': async () => (await import('./commands/mcp-add')).commandMcpRemove,
+  'workflow:start': async () => (await import('./commands/workflow')).commandWorkflowStart,
+  'workflow:runs': async () => (await import('./commands/workflow')).commandWorkflowRuns,
+  'workflow:show': async () => (await import('./commands/workflow')).commandWorkflowShow,
+  'workflow:stop': async () => (await import('./commands/workflow')).commandWorkflowStop,
+  'workflow:resume': async () => (await import('./commands/workflow')).commandWorkflowResume,
+  'workflow:rerun': async () => (await import('./commands/workflow')).commandWorkflowRerun,
+  'workflow:approve': async () => (await import('./commands/workflow')).commandWorkflowApprove,
+  'workflow:reject': async () => (await import('./commands/workflow')).commandWorkflowReject
 } satisfies Record<StacktapeCommand, () => Promise<CommandExecutor>>;
 
 const getCommandExecutor = (command: StacktapeCommand): Promise<CommandExecutor> => commandLoaders[command]();

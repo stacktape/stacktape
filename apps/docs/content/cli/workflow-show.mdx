@@ -1,0 +1,35 @@
+---
+title: 'workflow show'
+order: 196
+seoTitle: 'workflow show CLI Command | Stacktape Docs'
+seoDescription: 'Show one run of a Stacktape durable workflow from the CLI: its steps with status, attempts, durations and errors, waits, callbacks waiting for an answer, input and output.'
+---
+
+# workflow show
+
+The `workflow show` command prints one run of a durable workflow: its steps in order with status, attempts, durations and errors, waits with their end time, callbacks waiting for an answer, and the run's input and output. Nested operations (parallel branches, map items, child contexts) are indented under their parent.
+
+## Usage
+
+```bash
+stacktape workflow show <workflow> <run-id> --stage <stage> --region <region>
+```
+
+With `--agent`, the command prints JSON with stable field names: `steps` (each with `status`, `attempts`, `errors`, `waitUntil`, `output` and nested `children`), `waitingCallbacks` (each with its `stepId`, which `workflow approve --step` takes), `input`, `output`, `error`, and `invocations` with the Lambda request ID of each invocation. Callback IDs are never printed. The Stacktape Console shows the same run with live updates.
+
+## Flags reference
+
+<CliCommandsApiReference command="workflow:show" />
+
+## Examples
+
+```bash
+stacktape workflow show onboarding onboarding-u_1 --stage prod --region eu-west-1
+```
+
+## Related commands
+
+- [`workflow start`](/cli/workflow-start) — start a run
+- [`workflow runs`](/cli/workflow-runs) — list runs
+- [`workflow show`](/cli/workflow-show) — show one run's steps
+- [`workflow rerun`](/cli/workflow-rerun) — run a run again
