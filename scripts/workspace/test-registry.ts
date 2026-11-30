@@ -310,6 +310,54 @@ export const lanes: readonly Lane[] = [
     proves: 'CLI deployment target names remain strings; missing stage values cannot select a saved default.'
   },
   {
+    id: 'durable-workflow-runs',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'src/domain/durable-workflows/run-history.spec.ts',
+      'src/domain/durable-workflows/run-output.spec.ts',
+      'src/domain/durable-workflows/run-rules.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'apps/cli/src/domain/durable-workflows/run-history.spec.ts',
+      'apps/cli/src/domain/durable-workflows/run-output.spec.ts',
+      'apps/cli/src/domain/durable-workflows/run-rules.spec.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'Durable workflow histories recorded on AWS become ordered, nested steps; run output, rerun ids and callback choice stay stable.'
+  },
+  {
+    id: 'workflows-package',
+    command: ['pnpm', '--filter', '@stacktape/workflows', 'test'],
+    level: 'focused',
+    tier: 'pr',
+    tests: ['packages/workflows/src/index.test.ts'],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'The start helper invokes the alias with the run id, reads the variable connectTo sets, and answers callbacks.',
+    selections: ['workflows-package']
+  },
+  {
+    id: 'workflows-package-2',
+    command: ['pnpm', '--filter', '@stacktape/workflows', 'typecheck'],
+    level: 'focused',
+    tier: 'pr',
+    tests: ['packages/workflows/src/index.type-test.ts'],
+    requires: [],
+    release: 'every-candidate',
+    proves: 'The payload type of start comes from the workflow function, and a wrapped handler is refused with a hint.',
+    selections: ['workflows-package']
+  },
+  {
     id: 'naming',
     command: ['pnpm', '--filter', '@stacktape/naming', 'test'],
     level: 'focused',
@@ -6978,6 +7026,27 @@ export const slices: readonly Slice[] = [
       'apps/cli/scripts/real-aws/nat-instance-canary.ts'
     ],
     lanes: ['nat-instances', 'nat-instances-live']
+  },
+  {
+    id: 'durable-workflow-runs',
+    promise:
+      'Developers start, read, stop, rerun and answer durable workflow runs from the CLI, MCP and their app code with stable output.',
+    status: 'active',
+    journeys: ['J2'],
+    paths: [
+      'apps/cli/src/aws/durable-executions.ts',
+      'apps/cli/src/domain/durable-workflows/**',
+      'apps/cli/src/commands/workflow/**',
+      'packages/workflows/**'
+    ],
+    tests: [
+      'apps/cli/src/domain/durable-workflows/run-history.spec.ts',
+      'apps/cli/src/domain/durable-workflows/run-output.spec.ts',
+      'apps/cli/src/domain/durable-workflows/run-rules.spec.ts',
+      'packages/workflows/src/index.test.ts',
+      'packages/workflows/src/index.type-test.ts'
+    ],
+    lanes: ['durable-workflow-runs', 'workflows-package', 'workflows-package-2']
   }
 ];
 

@@ -220,7 +220,15 @@ const commandPolicies: Record<StacktapeCommand, Omit<CliCommandPolicy, 'requires
   help: { category: 'utility', safety: 'readOnly' },
   version: { category: 'utility', safety: 'readOnly' },
   upgrade: { category: 'utility', safety: 'mutating' },
-  'bucket:sync': { category: 'deployment', safety: 'mutating' }
+  'bucket:sync': { category: 'deployment', safety: 'mutating' },
+
+  'workflow:runs': { category: 'diagnostics', safety: 'readOnly' },
+  'workflow:show': { category: 'diagnostics', safety: 'readOnly' },
+  'workflow:start': { category: 'deployment', safety: 'mutating' },
+  'workflow:stop': { category: 'deployment', safety: 'mutating' },
+  'workflow:rerun': { category: 'deployment', safety: 'mutating' },
+  'workflow:approve': { category: 'deployment', safety: 'mutating' },
+  'workflow:reject': { category: 'deployment', safety: 'mutating' }
 };
 
 export const normalizeCliArgs = (args?: Record<string, unknown>): Record<string, unknown> =>
