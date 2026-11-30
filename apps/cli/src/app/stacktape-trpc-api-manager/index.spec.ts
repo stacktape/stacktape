@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { configErrors } from '@domain-services/config-manager/errors';
 import { createCliPackagingError } from '@domain-services/packaging-manager/errors';
 import { createEsBundle } from '@stacktape/packaging/bundlers/es';
 import { CliError } from '@utils/errors';
@@ -162,6 +163,30 @@ test('a recorded build failure names the source position without the source line
     expect(payload.description).toContain('Unexpected ;');
     expect(JSON.stringify(payload)).not.toContain('REVIEW_CANARY_NOT_A_SECRET');
     expect(JSON.stringify(payload)).not.toContain('const broken');
+  } finally {
+    record.mockRestore();
+    if (!definedVersion) Reflect.deleteProperty(globalThis, 'STACKTAPE_VERSION');
+  }
+});
+
+// 30 Nov 2026: a config that threw showed only "Failed to execute TypeScript config" in the Console, without the cause.
+test('a recorded TypeScript config failure carries the exception the config threw, without its code frame', async () => {
+  const error = configErrors.typescriptExecutionFailed({
+    configPath: 'stacktape.ts',
+    errorMessage: 'ReferenceError: QUEUE_NAME is not defined',
+    userStackTrace: '> 3 | const token = "REVIEW_CANARY_NOT_A_SECRET";'
+  });
+
+  const record = spyOn(stacktapeTrpcApiManager.apiClient, 'recordStackOperation').mockResolvedValue(undefined as never);
+  const definedVersion = 'STACKTAPE_VERSION' in globalThis;
+  if (!definedVersion) Reflect.set(globalThis, 'STACKTAPE_VERSION', '4.0.0-test');
+  try {
+    await recordStackOperationEnd({ success: false, interrupted: false, error });
+    const [payload] = record.mock.calls[0]!;
+    expect(payload.description).toBe(
+      'Failed to execute TypeScript config `stacktape.ts`.\nReferenceError: QUEUE_NAME is not defined'
+    );
+    expect(JSON.stringify(payload)).not.toContain('REVIEW_CANARY_NOT_A_SECRET');
   } finally {
     record.mockRestore();
     if (!definedVersion) Reflect.deleteProperty(globalThis, 'STACKTAPE_VERSION');
