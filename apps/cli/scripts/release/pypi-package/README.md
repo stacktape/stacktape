@@ -34,7 +34,7 @@ uv run stacktape deploy --project my-api --stage dev --region eu-west-1
 The package contains a small launcher, not the CLI itself. The first time you run `stacktape`, the launcher downloads
 the CLI build for your operating system from the [GitHub release](https://github.com/stacktape/stacktape/releases) of
 the same version. It checks the download against the SHA-256 checksums shipped in this package and keeps it in
-`~/.stacktape/pypi/<version>`. Later runs start it directly.
+`~/.stacktape/pypi/<version>/<platform>`. Later runs start it directly.
 
 Prerelease versions such as `4.1.0rc1` match the CLI's `4.1.0-preview.1` releases.
 

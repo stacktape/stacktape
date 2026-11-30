@@ -1,7 +1,7 @@
 """Runs the Stacktape CLI release this package was built for.
 
 The first run downloads the release archive for this machine from GitHub, checks it against the SHA256SUMS file
-shipped in this package and unpacks it into ~/.stacktape/pypi/<version>. Later runs start the cached binary.
+shipped in this package and unpacks it into ~/.stacktape/pypi/<version>/<platform>. Later runs start the cached binary.
 """
 
 from __future__ import annotations
@@ -20,9 +20,10 @@ import tempfile
 import time
 import urllib.request
 import zipfile
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, Iterator, List, Optional
 
 from ._release import RELEASE_VERSION
 
@@ -49,6 +50,9 @@ REQUIRED_HELPER_LAMBDA_PREFIXES = (
 
 DOWNLOAD_ATTEMPTS = 3
 DOWNLOAD_TIMEOUT_SECONDS = 60
+# The lock covers only the final check and rename, which take milliseconds.
+LOCK_WAIT_SECONDS = 60
+STALE_LOCK_SECONDS = 120
 
 
 class LauncherError(Exception):
@@ -217,8 +221,9 @@ def make_executable(directory: Path) -> None:
             path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
-def install_directory() -> Path:
-    return Path.home() / ".stacktape" / "pypi" / RELEASE_VERSION
+def install_directory(platform_key: str) -> Path:
+    # Per platform too: a glibc and a musl Python can share one home directory, for example in a mounted volume.
+    return Path.home() / ".stacktape" / "pypi" / RELEASE_VERSION / platform_key
 
 
 def install(directory: Path, platform_key: str) -> None:
@@ -250,22 +255,48 @@ def install(directory: Path, platform_key: str) -> None:
         )
         if not is_install_complete(staging, platform_key):
             raise LauncherError(f"The {archive_name} release archive is incomplete.")
-        if directory.exists() and not is_install_complete(directory, platform_key):
-            shutil.rmtree(directory, ignore_errors=True)
-        try:
-            os.replace(staging, directory)
-        except OSError:
-            # Another run finished first; its installation is used instead.
+        # The lock keeps a run from deleting an incomplete directory that another run has just replaced with a
+        # complete installation.
+        with install_lock(directory):
             if not is_install_complete(directory, platform_key):
-                raise
+                if directory.exists():
+                    shutil.rmtree(directory)
+                os.replace(staging, directory)
         info(f"Installed Stacktape {RELEASE_VERSION}.")
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 
 
+@contextmanager
+def install_lock(directory: Path) -> Iterator[None]:
+    lock = directory.with_name(f"{directory.name}.lock")
+    deadline = time.monotonic() + LOCK_WAIT_SECONDS
+    while True:
+        try:
+            lock.mkdir()
+            break
+        except FileExistsError:
+            try:
+                if time.time() - lock.stat().st_mtime > STALE_LOCK_SECONDS:
+                    lock.rmdir()
+                    continue
+            except OSError:
+                continue  # The holder released it between the two calls.
+            if time.monotonic() > deadline:
+                raise LauncherError(f"Timed out waiting for another Stacktape installation to finish ({lock}).")
+            time.sleep(0.2)
+    try:
+        yield
+    finally:
+        try:
+            lock.rmdir()
+        except OSError:
+            pass
+
+
 def ensure_binary() -> Path:
     platform_key = current_platform_key()
-    directory = install_directory()
+    directory = install_directory(platform_key)
     if not is_install_complete(directory, platform_key):
         install(directory, platform_key)
     return directory / binary_name()

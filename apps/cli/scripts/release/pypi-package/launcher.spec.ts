@@ -85,7 +85,8 @@ test.skipIf(process.platform === 'win32' || !PYTHON)(
       await mkdir(home);
       const packageRoot = await launcherPackage(root, version);
       const manifestPath = join(packageRoot, 'stacktape', 'SHA256SUMS');
-      const installDir = join(home, '.stacktape', 'pypi', version);
+      const platformKey = `${process.platform}-${process.arch === 'arm64' ? 'arm64' : 'x64'}`;
+      const installDir = join(home, '.stacktape', 'pypi', version, platformKey);
       // The release executable reports its version, echoes its arguments, and `--fail` exits 7.
       const payload = join(root, 'payload');
       await mkdir(join(payload, 'helper-lambdas'), { recursive: true });
@@ -150,6 +151,15 @@ test.skipIf(process.platform === 'win32' || !PYTHON)(
       const repaired = await run();
       expect(repaired.exitCode, repaired.stderr).toBe(0);
       expect(downloads).toBe(2);
+
+      // Concurrent runs repairing the same broken directory all start the CLI, and none deletes another's install.
+      await rm(join(installDir, 'helper-lambdas'), { recursive: true });
+      const concurrent = await Promise.all(Array.from({ length: 6 }, () => run()));
+      for (const result of concurrent) {
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).toBe(`Stacktape version: ${version}.\n`);
+      }
+      expect(existsSync(join(installDir, 'helper-lambdas'))).toBe(true);
 
       server.stop(true);
       const cached = await run();
