@@ -4,6 +4,51 @@ import { redactAwsRequestInput } from './redact-request-input';
 const sentinel = 'SENTINEL-sensitive-aws-value';
 
 describe('AWS request debug redaction', () => {
+  test('keeps only the run, function and listing fields of durable execution requests', () => {
+    const callbackId = 'Ab9hZXiH-callback-token';
+    const requests: [string, Record<string, unknown>][] = [
+      [
+        'SendDurableExecutionCallbackSuccessCommand',
+        { CallbackId: callbackId, Result: new TextEncoder().encode(sentinel) }
+      ],
+      ['SendDurableExecutionCallbackFailureCommand', { CallbackId: callbackId, Error: { ErrorMessage: sentinel } }],
+      ['SendDurableExecutionCallbackHeartbeatCommand', { CallbackId: callbackId }],
+      ['ResumeDurableExecutionCommand', { DurableExecutionArn: 'arn:run', Reason: sentinel }],
+      ['StopDurableExecutionCommand', { DurableExecutionArn: 'arn:run', Error: { ErrorMessage: sentinel } }],
+      [
+        'InvokeCommand',
+        {
+          FunctionName: 'arn:fn:stp-live',
+          DurableExecutionName: 'run-1',
+          InvocationType: 'Event',
+          Payload: sentinel,
+          ClientContext: sentinel
+        }
+      ]
+    ];
+    for (const [commandName, input] of requests) {
+      const logged = JSON.stringify(redactAwsRequestInput({ commandName, input }));
+      expect(logged).not.toContain(sentinel);
+      expect(logged).not.toContain(callbackId);
+    }
+    expect(
+      redactAwsRequestInput({
+        commandName: 'InvokeCommand',
+        input: { FunctionName: 'arn:fn:stp-live', DurableExecutionName: 'run-1', Payload: sentinel }
+      })
+    ).toEqual({
+      FunctionName: 'arn:fn:stp-live',
+      DurableExecutionName: 'run-1',
+      Payload: '...hidden sensitive content...'
+    });
+    expect(
+      redactAwsRequestInput({
+        commandName: 'ListDurableExecutionsByFunctionCommand',
+        input: { FunctionName: 'fn', Statuses: ['FAILED'], MaxItems: 10 }
+      })
+    ).toEqual({ FunctionName: 'fn', Statuses: ['FAILED'], MaxItems: 10 });
+  });
+
   test('redacts modeled secret values without mutating the request', () => {
     const input = { SecretBinary: new Uint8Array([1, 2, 3]), SecretId: 'customer-secret', SecretString: sentinel };
     const redacted = redactAwsRequestInput({

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import {
   $ResourceParam,
   defineConfig,
+  DurableWorkflow,
   EmailSender,
   JsBundleLambdaPackaging,
   LambdaFunction,
@@ -29,6 +30,7 @@ import { deploymentArtifactManager } from '../../src/domain/deployment-artifact-
 import { packagingManager } from '../../src/domain/packaging-manager';
 import { assertNoUnresolvedPlaceholders, findUnresolvedPlaceholders } from '../../src/domain/template-manager/finalize';
 import { getDevNetworkDemand } from '../../src/commands/dev/dev-network-session';
+import { publishChangedDurableWorkflowCode } from '../../src/commands/dev/durable-workflow-code';
 import { prepareDevStackReferences } from '../../src/commands/dev/dev-stack-references';
 import { getDevStackConfigFingerprint } from '../../src/commands/dev/dev-stack-config-fingerprint';
 import { synthesizeFixture } from './synthesis-fixture';
@@ -191,6 +193,113 @@ test('dev functions that need the dev box run in the shared dev network with rel
   const types = Object.values(template.Resources).map(({ Type }) => Type);
   expect(types.filter((type) => type.startsWith('AWS::EC2::'))).toEqual([]);
   expect(JSON.stringify(template)).not.toContain('"Ref":"StpVpc"');
+});
+
+// Review of the durable workflows core: dev placement and relay demand counted only functions, so a workflow that used
+// a local database got neither the dev network nor the database's address.
+test('a dev workflow that uses a local database runs in the dev network with the relay address', async () => {
+  const relayHost = '10.230.0.10';
+  const devNetwork = {
+    subnetIds: ['subnet-private-a'],
+    securityGroupId: 'sg-dev-lambdas',
+    functions: { onboarding: ['db'] },
+    localResources: {
+      db: {
+        params: {
+          host: relayHost,
+          port: '20123',
+          connectionString: `postgresql://postgres:<password>@${relayHost}:20123/app`
+        },
+        environment: {}
+      }
+    }
+  };
+  const compiledConfig = defineConfig(() => {
+    const db = new RelationalDatabase({
+      credentials: { masterUserPassword: 'deployed-only' },
+      engine: new RdsEnginePostgres({ version: '16.4', primaryInstance: { instanceSize: 'db.t3.micro' } })
+    });
+    const onboarding = new DurableWorkflow({
+      packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),
+      joinDefaultVpc: true,
+      connectTo: [db]
+    });
+    return { resources: { db, onboarding } };
+  })({
+    projectName: 'characterization',
+    stage: 'baseline',
+    region: 'eu-west-1',
+    command: 'dev',
+    awsProfile: '',
+    cliArgs: {}
+  });
+  const template = await synthesizeFixture({
+    compiledConfig,
+    command: 'dev',
+    devNetwork,
+    workingDir: join(import.meta.dir, 'fixtures', 'dense-application')
+  });
+  expect(getDevNetworkDemand({ noTunnel: false })).toEqual({
+    functions: devNetwork.functions,
+    batchJobs: undefined,
+    unreachable: []
+  });
+  const workflow = template.Resources.OnboardingFunction.Properties as {
+    VpcConfig?: unknown;
+    DurableConfig?: unknown;
+    Environment?: { Variables: Record<string, string> };
+  };
+  expect(workflow.DurableConfig).toBeDefined();
+  expect(workflow.VpcConfig).toEqual({ SecurityGroupIds: ['sg-dev-lambdas'], SubnetIds: ['subnet-private-a'] });
+  expect(workflow.Environment?.Variables).toMatchObject({
+    STP_DB_CONNECTION_STRING: `postgresql://postgres:<password>@${relayHost}:20123/app`,
+    STP_DB_HOST: relayHost,
+    STP_DB_PORT: '20123'
+  });
+  const types = Object.values(template.Resources).map(({ Type }) => Type);
+  expect(types.filter((type) => type.startsWith('AWS::EC2::'))).toEqual([]);
+});
+
+// Review of the durable workflows core: a warm dev start deployed nothing when only a workflow's code changed.
+test('a dev start that keeps the dev stack checks each workflow and publishes changed code, going on after a failure', async () => {
+  const compiledConfig = defineConfig(() => {
+    const packaging = new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' });
+    return {
+      resources: {
+        onboarding: new DurableWorkflow({ packaging }),
+        reports: new DurableWorkflow({ packaging }),
+        broken: new DurableWorkflow({ packaging }),
+        api: new LambdaFunction({ packaging })
+      }
+    };
+  })({
+    projectName: 'characterization',
+    stage: 'baseline',
+    region: 'eu-west-1',
+    command: 'dev',
+    awsProfile: '',
+    cliArgs: {}
+  });
+  await synthesizeFixture({
+    compiledConfig,
+    command: 'dev',
+    workingDir: join(import.meta.dir, 'fixtures', 'dense-application')
+  });
+  const calls: [string, unknown][] = [];
+  const published = await publishChangedDurableWorkflowCode({
+    buildAndUpdate: (async (name: string, options: unknown) => {
+      calls.push([name, options]);
+      if (name === 'broken') throw new Error('Build failed');
+      return { codeUnchanged: name === 'reports' };
+    }) as unknown as Parameters<typeof publishChangedDurableWorkflowCode>[0]['buildAndUpdate']
+  });
+  // Every workflow is built and compared with the digest it runs; the function is the session's business.
+  expect(calls).toEqual([
+    ['onboarding', { devMode: true, skipUnchangedCode: true }],
+    ['reports', { devMode: true, skipUnchangedCode: true }],
+    ['broken', { devMode: true, skipUnchangedCode: true }]
+  ]);
+  expect(published).toEqual(['onboarding']);
 });
 
 test('dev stacks leave out alarms, and their schedule rules do not wait for the function', async () => {

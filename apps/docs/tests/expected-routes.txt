@@ -73,6 +73,14 @@
 /cli/upgrade
 /cli/validate
 /cli/version
+/cli/workflow-approve
+/cli/workflow-reject
+/cli/workflow-rerun
+/cli/workflow-resume
+/cli/workflow-runs
+/cli/workflow-show
+/cli/workflow-start
+/cli/workflow-stop
 /configuration/configuration-files
 /configuration/connecting-resources
 /configuration/directives
@@ -150,6 +158,7 @@
 /resources/ai/agentcore-runtime
 /resources/compute/batch-job
 /resources/compute/convex
+/resources/compute/durable-workflow
 /resources/compute/edge-function
 /resources/compute/lambda-function
 /resources/compute/multi-container-workload
@@ -184,6 +193,7 @@
 /resources/networking/http-api-gateway
 /resources/networking/network-load-balancer
 /resources/networking/websocket-api-gateway
+/resources/orchestration/durable-workflows-guide
 /resources/orchestration/state-machine
 /resources/security/bastion-host
 /resources/security/user-auth-pool

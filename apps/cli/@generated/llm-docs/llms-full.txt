@@ -7848,6 +7848,7 @@ If the stack includes static hosting with bucket-synced content, Stacktape attem
 | Option | Required | Type | Description | Values |
 | --- | --- | --- | --- | --- |
 | `-r, --region` | yes | `string` | AWS Region — The AWS region for the operation. For a list of available regions, see the [AWS documentation](https://docs.aws.amazon.com/general/latest/gr/rande.html). For commands such as `deploy`, this flag overrides the project's configured region. If you omit it, Stacktape checks the project's config, `AWS_DEFAULT_REGION`, the default saved with `defaults set`, then the AWS profile. | `us-east-2`, `us-east-1`, `us-west-1`, `us-west-2`, `ap-east-1`, `ap-south-1`, `ap-northeast-3`, `ap-northeast-2`, `ap-southeast-1`, `ap-southeast-2`, `ap-northeast-1`, `ca-central-1`, `eu-central-1`, `eu-west-1`, `eu-west-2`, `eu-west-3`, `eu-north-1`, `me-south-1`, `sa-east-1`, `af-south-1`, `eu-south-1` |
+| `-y, --yes` | no | `boolean` | Auto-Confirm Operation — Confirms an operation that would otherwise ask first: deleting a stack, an update that may delete stateful resources, creating a project that does not exist yet, and the other deletions that ask. Without a terminal to ask in (CI, `--agent`, machine-readable output), such an operation fails with `CONFIRMATION_REQUIRED` unless this flag is set. `--agent` does not confirm anything. | - |
 | `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
 | `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
 | `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
@@ -8749,6 +8750,484 @@ Run `stacktape version` to see what you have installed, then run [`stacktape upg
 
 ---
 
+# workflow approve
+
+Source: `apps/docs/content/cli/workflow-approve.mdx`
+Route: `/cli/workflow-approve`
+
+The `workflow approve` command answers a run that waits in `waitForCallback` or `createCallback`. The workflow continues with the result you pass with `--result` (JSON).
+
+## Usage
+
+```bash
+stacktape workflow approve <workflow> <run-id> --stage <stage> --region <region> --result '<json>'
+```
+
+When the run waits for more than one answer at a time, choose the step with `--step` (its step ID or name). [`workflow show`](/cli/workflow-show) lists the waiting steps. The CLI never prints a callback ID: anyone with it and the IAM permission can answer the run. To reject instead, use [`workflow reject`](/cli/workflow-reject).
+
+On a production stage the command asks for confirmation; `--yes` confirms it. In agent mode `--yes` is required.
+
+## Flags reference
+
+
+## CLI Options: `stacktape workflow approve`
+
+| Option | Required | Type | Description | Values |
+| --- | --- | --- | --- | --- |
+| `-r, --region` | yes | `string` | AWS Region — The AWS region for the operation. For a list of available regions, see the [AWS documentation](https://docs.aws.amazon.com/general/latest/gr/rande.html). For commands such as `deploy`, this flag overrides the project's configured region. If you omit it, Stacktape checks the project's config, `AWS_DEFAULT_REGION`, the default saved with `defaults set`, then the AWS profile. | `us-east-2`, `us-east-1`, `us-west-1`, `us-west-2`, `ap-east-1`, `ap-south-1`, `ap-northeast-3`, `ap-northeast-2`, `ap-southeast-1`, `ap-southeast-2`, `ap-northeast-1`, `ca-central-1`, `eu-central-1`, `eu-west-1`, `eu-west-2`, `eu-west-3`, `eu-north-1`, `me-south-1`, `sa-east-1`, `af-south-1`, `eu-south-1` |
+| `--resource-name (positional 1)` | yes | `string` | Resource Name — The name of the resource as defined in your Stacktape configuration. | - |
+| `--run-id (positional 2)` | yes | `string` | Run ID — The ID of a durable workflow run, as `workflow start` printed it or `workflow runs` lists it. | - |
+| `-s, --stage` | yes | `string` | Stage — The stage for the operation (e.g., `production`, `staging`, `dev-john`). You can set a default stage using the `defaults set` command. Stage names use lowercase letters, numbers and dashes, with at least 2 characters. The project name, a dash and the stage form the CloudFormation stack name, which can have at most 128 characters. Stacktape shortens an AWS resource name that would be too long and adds a hash. | - |
+| `-y, --yes` | no | `boolean` | Auto-Confirm Operation — Confirms an operation that would otherwise ask first: deleting a stack, an update that may delete stateful resources, creating a project that does not exist yet, and the other deletions that ask. Without a terminal to ask in (CI, `--agent`, machine-readable output), such an operation fails with `CONFIRMATION_REQUIRED` unless this flag is set. `--agent` does not confirm anything. | - |
+| `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
+| `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
+| `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
+| `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
+| `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
+| `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
+| `--project` | no | `string` | Project Name — The name of the Stacktape project for this operation. Commands that target a stack take it from `projectName` in the project's config when the flag is absent. | - |
+| `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
+| `--result` | no | `string` | Result — JSON passed to the workflow as the answer, for example `'{"approvedBy":"ana"}'`. Without it, the answer is empty. | - |
+| `--step` | no | `string` | Step — The step to answer, by its step ID or name. Needed only when a run waits for more than one answer at a time; `workflow show` lists the waiting steps. | - |
+
+
+## Examples
+
+```bash
+stacktape workflow approve onboarding onboarding-u_1 --stage prod --region eu-west-1 --result '{"approvedBy":"ana"}'
+```
+
+## Related commands
+
+- [`workflow start`](/cli/workflow-start) — start a run
+- [`workflow runs`](/cli/workflow-runs) — list runs
+- [`workflow show`](/cli/workflow-show) — show one run's steps
+- [`workflow stop`](/cli/workflow-stop) — stop a run
+- [`workflow resume`](/cli/workflow-resume) — continue a paused run
+- [`workflow rerun`](/cli/workflow-rerun) — run a run again
+- [`workflow reject`](/cli/workflow-reject) — reject a waiting callback
+- [Durable workflow](/resources/compute/durable-workflow) — the resource
+- [Durable workflows guide](/resources/orchestration/durable-workflows-guide) — starting, retrying and testing runs
+
+---
+
+# workflow reject
+
+Source: `apps/docs/content/cli/workflow-reject.mdx`
+Route: `/cli/workflow-reject`
+
+The `workflow reject` command answers a run that waits for a callback with a failure. The workflow's wait throws an error with your reason, and the workflow code decides what happens next.
+
+## Usage
+
+```bash
+stacktape workflow reject <workflow> <run-id> --stage <stage> --region <region> --reason '<why>'
+```
+
+When the run waits for more than one answer at a time, choose the step with `--step` (its step ID or name). On a production stage the command asks for confirmation; `--yes` confirms it. In agent mode `--yes` is required.
+
+## Flags reference
+
+
+## CLI Options: `stacktape workflow reject`
+
+| Option | Required | Type | Description | Values |
+| --- | --- | --- | --- | --- |
+| `-r, --region` | yes | `string` | AWS Region — The AWS region for the operation. For a list of available regions, see the [AWS documentation](https://docs.aws.amazon.com/general/latest/gr/rande.html). For commands such as `deploy`, this flag overrides the project's configured region. If you omit it, Stacktape checks the project's config, `AWS_DEFAULT_REGION`, the default saved with `defaults set`, then the AWS profile. | `us-east-2`, `us-east-1`, `us-west-1`, `us-west-2`, `ap-east-1`, `ap-south-1`, `ap-northeast-3`, `ap-northeast-2`, `ap-southeast-1`, `ap-southeast-2`, `ap-northeast-1`, `ca-central-1`, `eu-central-1`, `eu-west-1`, `eu-west-2`, `eu-west-3`, `eu-north-1`, `me-south-1`, `sa-east-1`, `af-south-1`, `eu-south-1` |
+| `--resource-name (positional 1)` | yes | `string` | Resource Name — The name of the resource as defined in your Stacktape configuration. | - |
+| `--run-id (positional 2)` | yes | `string` | Run ID — The ID of a durable workflow run, as `workflow start` printed it or `workflow runs` lists it. | - |
+| `-s, --stage` | yes | `string` | Stage — The stage for the operation (e.g., `production`, `staging`, `dev-john`). You can set a default stage using the `defaults set` command. Stage names use lowercase letters, numbers and dashes, with at least 2 characters. The project name, a dash and the stage form the CloudFormation stack name, which can have at most 128 characters. Stacktape shortens an AWS resource name that would be too long and adds a hash. | - |
+| `-y, --yes` | no | `boolean` | Auto-Confirm Operation — Confirms an operation that would otherwise ask first: deleting a stack, an update that may delete stateful resources, creating a project that does not exist yet, and the other deletions that ask. Without a terminal to ask in (CI, `--agent`, machine-readable output), such an operation fails with `CONFIRMATION_REQUIRED` unless this flag is set. `--agent` does not confirm anything. | - |
+| `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
+| `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
+| `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
+| `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
+| `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
+| `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
+| `--project` | no | `string` | Project Name — The name of the Stacktape project for this operation. Commands that target a stack take it from `projectName` in the project's config when the flag is absent. | - |
+| `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
+| `--reason` | no | `string` | Reason — Why the callback is rejected. The workflow receives it as the error message. | - |
+| `--step` | no | `string` | Step — The step to answer, by its step ID or name. Needed only when a run waits for more than one answer at a time; `workflow show` lists the waiting steps. | - |
+
+
+## Examples
+
+```bash
+stacktape workflow reject onboarding onboarding-u_1 --stage prod --region eu-west-1 --reason 'Budget too high'
+```
+
+## Related commands
+
+- [`workflow start`](/cli/workflow-start) — start a run
+- [`workflow runs`](/cli/workflow-runs) — list runs
+- [`workflow show`](/cli/workflow-show) — show one run's steps
+- [`workflow stop`](/cli/workflow-stop) — stop a run
+- [`workflow resume`](/cli/workflow-resume) — continue a paused run
+- [`workflow rerun`](/cli/workflow-rerun) — run a run again
+- [`workflow approve`](/cli/workflow-approve) — answer a waiting callback
+- [Durable workflow](/resources/compute/durable-workflow) — the resource
+- [Durable workflows guide](/resources/orchestration/durable-workflows-guide) — starting, retrying and testing runs
+
+---
+
+# workflow rerun
+
+Source: `apps/docs/content/cli/workflow-rerun.mdx`
+Route: `/cli/workflow-rerun`
+
+The `workflow rerun` command starts a run again with its original input. AWS does not continue a failed run, so the rerun is a new run with a new ID (the old ID with a `-rerun-` suffix) on the code deployed now. The suffix derives from the original run, so rerunning the same run again finds the earlier rerun and starts nothing new; to rerun a rerun that failed, give its ID.
+
+## Usage
+
+```bash
+stacktape workflow rerun <workflow> <run-id> --stage <stage> --region <region>
+stacktape workflow rerun <workflow> --since <time> --stage <stage> --region <region>
+```
+
+Without a run ID, `--since` reruns every run that failed since then, counted by when it failed. Timed-out runs are left out, because a timeout usually needs a config change first; rerun them one by one.
+
+`--since` starts at most 100 new runs per command (`--limit` changes that). When more runs failed, the output says how many remain (`remaining`, and `complete: false` with `--agent`); run the same command again to continue. If a start fails halfway, run the command again: runs that started already are not started twice.
+
+On a production stage the command asks for confirmation; `--yes` confirms it. In agent mode `--yes` is required.
+
+## Flags reference
+
+
+## CLI Options: `stacktape workflow rerun`
+
+| Option | Required | Type | Description | Values |
+| --- | --- | --- | --- | --- |
+| `-r, --region` | yes | `string` | AWS Region — The AWS region for the operation. For a list of available regions, see the [AWS documentation](https://docs.aws.amazon.com/general/latest/gr/rande.html). For commands such as `deploy`, this flag overrides the project's configured region. If you omit it, Stacktape checks the project's config, `AWS_DEFAULT_REGION`, the default saved with `defaults set`, then the AWS profile. | `us-east-2`, `us-east-1`, `us-west-1`, `us-west-2`, `ap-east-1`, `ap-south-1`, `ap-northeast-3`, `ap-northeast-2`, `ap-southeast-1`, `ap-southeast-2`, `ap-northeast-1`, `ca-central-1`, `eu-central-1`, `eu-west-1`, `eu-west-2`, `eu-west-3`, `eu-north-1`, `me-south-1`, `sa-east-1`, `af-south-1`, `eu-south-1` |
+| `--resource-name (positional 1)` | yes | `string` | Resource Name — The name of the resource as defined in your Stacktape configuration. | - |
+| `-s, --stage` | yes | `string` | Stage — The stage for the operation (e.g., `production`, `staging`, `dev-john`). You can set a default stage using the `defaults set` command. Stage names use lowercase letters, numbers and dashes, with at least 2 characters. The project name, a dash and the stage form the CloudFormation stack name, which can have at most 128 characters. Stacktape shortens an AWS resource name that would be too long and adds a hash. | - |
+| `-y, --yes` | no | `boolean` | Auto-Confirm Operation — Confirms an operation that would otherwise ask first: deleting a stack, an update that may delete stateful resources, creating a project that does not exist yet, and the other deletions that ask. Without a terminal to ask in (CI, `--agent`, machine-readable output), such an operation fails with `CONFIRMATION_REQUIRED` unless this flag is set. `--agent` does not confirm anything. | - |
+| `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
+| `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
+| `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
+| `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
+| `--limit` | no | `number` | Limit — With `--since`: the most new runs one command starts. Defaults to 100. When more runs failed, the output says how many remain; run the same command again to continue. | - |
+| `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
+| `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
+| `--project` | no | `string` | Project Name — The name of the Stacktape project for this operation. Commands that target a stack take it from `projectName` in the project's config when the flag is absent. | - |
+| `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
+| `--run-id (positional 2)` | no | `string` | Run ID — The ID of a durable workflow run, as `workflow start` printed it or `workflow runs` lists it. | - |
+| `--since` | no | `number \| string` | Start Time — The query start time: a relative duration such as `30m`, an ISO timestamp or a supported numeric date value. Relative durations count back from `--until` (now by default). | - |
+
+
+## Examples
+
+```bash
+stacktape workflow rerun onboarding onboarding-u_1 --stage prod --region eu-west-1
+stacktape workflow rerun onboarding --since 24h --stage prod --region eu-west-1
+```
+
+## Related commands
+
+- [`workflow start`](/cli/workflow-start) — start a run
+- [`workflow runs`](/cli/workflow-runs) — list runs
+- [`workflow show`](/cli/workflow-show) — show one run's steps
+- [`workflow stop`](/cli/workflow-stop) — stop a run
+- [`workflow resume`](/cli/workflow-resume) — continue a paused run
+- [`workflow approve`](/cli/workflow-approve) — answer a waiting callback
+- [`workflow reject`](/cli/workflow-reject) — reject a waiting callback
+- [Durable workflow](/resources/compute/durable-workflow) — the resource
+- [Durable workflows guide](/resources/orchestration/durable-workflows-guide) — starting, retrying and testing runs
+
+---
+
+# workflow resume
+
+Source: `apps/docs/content/cli/workflow-resume.mdx`
+Route: `/cli/workflow-resume`
+
+The `workflow resume` command continues a paused run. A run pauses only when the workflow's retry strategy asks for it, for example to wait for a fix outside the code, such as a missing parameter.
+
+The run continues with the step that paused it, on the code and configuration of the deploy that started it. A fix in your code does not reach a resumed run; use [`workflow rerun`](/cli/workflow-rerun) to start it again on the code deployed now. While a run is paused, its run timeout does not count. A run started on `$LATEST` outside Stacktape is not resumed, because it would continue on whatever code is deployed now. On a production stage the command asks for confirmation; `--yes` confirms it.
+
+## Usage
+
+```bash
+stacktape workflow resume <workflow> <run-id> --stage <stage> --region <region>
+```
+
+## Flags reference
+
+
+## CLI Options: `stacktape workflow resume`
+
+| Option | Required | Type | Description | Values |
+| --- | --- | --- | --- | --- |
+| `-r, --region` | yes | `string` | AWS Region — The AWS region for the operation. For a list of available regions, see the [AWS documentation](https://docs.aws.amazon.com/general/latest/gr/rande.html). For commands such as `deploy`, this flag overrides the project's configured region. If you omit it, Stacktape checks the project's config, `AWS_DEFAULT_REGION`, the default saved with `defaults set`, then the AWS profile. | `us-east-2`, `us-east-1`, `us-west-1`, `us-west-2`, `ap-east-1`, `ap-south-1`, `ap-northeast-3`, `ap-northeast-2`, `ap-southeast-1`, `ap-southeast-2`, `ap-northeast-1`, `ca-central-1`, `eu-central-1`, `eu-west-1`, `eu-west-2`, `eu-west-3`, `eu-north-1`, `me-south-1`, `sa-east-1`, `af-south-1`, `eu-south-1` |
+| `--resource-name (positional 1)` | yes | `string` | Resource Name — The name of the resource as defined in your Stacktape configuration. | - |
+| `--run-id (positional 2)` | yes | `string` | Run ID — The ID of a durable workflow run, as `workflow start` printed it or `workflow runs` lists it. | - |
+| `-s, --stage` | yes | `string` | Stage — The stage for the operation (e.g., `production`, `staging`, `dev-john`). You can set a default stage using the `defaults set` command. Stage names use lowercase letters, numbers and dashes, with at least 2 characters. The project name, a dash and the stage form the CloudFormation stack name, which can have at most 128 characters. Stacktape shortens an AWS resource name that would be too long and adds a hash. | - |
+| `-y, --yes` | no | `boolean` | Auto-Confirm Operation — Confirms an operation that would otherwise ask first: deleting a stack, an update that may delete stateful resources, creating a project that does not exist yet, and the other deletions that ask. Without a terminal to ask in (CI, `--agent`, machine-readable output), such an operation fails with `CONFIRMATION_REQUIRED` unless this flag is set. `--agent` does not confirm anything. | - |
+| `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
+| `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
+| `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
+| `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
+| `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
+| `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
+| `--project` | no | `string` | Project Name — The name of the Stacktape project for this operation. Commands that target a stack take it from `projectName` in the project's config when the flag is absent. | - |
+| `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
+| `--reason` | no | `string` | Reason — A note saved with the resume in the run's history, for example what you fixed. | - |
+
+
+## Examples
+
+```bash
+stacktape workflow resume onboarding onboarding-u_1 --stage prod --region eu-west-1 --reason 'Created the missing parameter'
+```
+
+## Related commands
+
+- [`workflow start`](/cli/workflow-start) — start a run
+- [`workflow runs`](/cli/workflow-runs) — list runs
+- [`workflow show`](/cli/workflow-show) — show one run's steps
+- [`workflow stop`](/cli/workflow-stop) — stop a run
+- [`workflow rerun`](/cli/workflow-rerun) — run a run again
+- [`workflow approve`](/cli/workflow-approve) — answer a waiting callback
+- [`workflow reject`](/cli/workflow-reject) — reject a waiting callback
+- [Durable workflow](/resources/compute/durable-workflow) — the resource
+- [Durable workflows guide](/resources/orchestration/durable-workflows-guide) — starting, retrying and testing runs
+
+---
+
+# workflow runs
+
+Source: `apps/docs/content/cli/workflow-runs.mdx`
+Route: `/cli/workflow-runs`
+
+The `workflow runs` command lists the runs of a deployed durable workflow, newest first: run ID, status, start time, duration and the code version the run is pinned to.
+
+## Usage
+
+```bash
+stacktape workflow runs <workflow> --stage <stage> --region <region>
+```
+
+Filter with `--status` (`RUNNING`, `PAUSING`, `PAUSED`, `SUCCEEDED`, `FAILED`, `TIMED_OUT`, `STOPPED` or `DELETING`) and `--since` (`30m`, `24h`, `7d` or a date). `--limit` defaults to 25. AWS lists runs with a short delay, so a run started a second ago can be missing.
+
+## Flags reference
+
+
+## CLI Options: `stacktape workflow runs`
+
+| Option | Required | Type | Description | Values |
+| --- | --- | --- | --- | --- |
+| `-r, --region` | yes | `string` | AWS Region — The AWS region for the operation. For a list of available regions, see the [AWS documentation](https://docs.aws.amazon.com/general/latest/gr/rande.html). For commands such as `deploy`, this flag overrides the project's configured region. If you omit it, Stacktape checks the project's config, `AWS_DEFAULT_REGION`, the default saved with `defaults set`, then the AWS profile. | `us-east-2`, `us-east-1`, `us-west-1`, `us-west-2`, `ap-east-1`, `ap-south-1`, `ap-northeast-3`, `ap-northeast-2`, `ap-southeast-1`, `ap-southeast-2`, `ap-northeast-1`, `ca-central-1`, `eu-central-1`, `eu-west-1`, `eu-west-2`, `eu-west-3`, `eu-north-1`, `me-south-1`, `sa-east-1`, `af-south-1`, `eu-south-1` |
+| `--resource-name (positional 1)` | yes | `string` | Resource Name — The name of the resource as defined in your Stacktape configuration. | - |
+| `-s, --stage` | yes | `string` | Stage — The stage for the operation (e.g., `production`, `staging`, `dev-john`). You can set a default stage using the `defaults set` command. Stage names use lowercase letters, numbers and dashes, with at least 2 characters. The project name, a dash and the stage form the CloudFormation stack name, which can have at most 128 characters. Stacktape shortens an AWS resource name that would be too long and adds a hash. | - |
+| `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
+| `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
+| `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
+| `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
+| `--limit` | no | `number` | Limit — Maximum number of items to return. | - |
+| `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
+| `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
+| `--project` | no | `string` | Project Name — The name of the Stacktape project for this operation. Commands that target a stack take it from `projectName` in the project's config when the flag is absent. | - |
+| `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
+| `--status` | no | `string` | Run Status Filter — Lists only runs with this status. | `RUNNING`, `PAUSING`, `PAUSED`, `SUCCEEDED`, `FAILED`, `TIMED_OUT`, `STOPPED`, `DELETING` |
+| `--since` | no | `number \| string` | Start Time — The query start time: a relative duration such as `30m`, an ISO timestamp or a supported numeric date value. Relative durations count back from `--until` (now by default). | - |
+
+
+## Examples
+
+```bash
+stacktape workflow runs onboarding --stage prod --region eu-west-1 --status FAILED --since 24h
+stacktape workflow runs onboarding --stage prod --region eu-west-1 --agent
+```
+
+## Related commands
+
+- [`workflow start`](/cli/workflow-start) — start a run
+- [`workflow show`](/cli/workflow-show) — show one run's steps
+- [`workflow stop`](/cli/workflow-stop) — stop a run
+- [`workflow resume`](/cli/workflow-resume) — continue a paused run
+- [`workflow rerun`](/cli/workflow-rerun) — run a run again
+- [`workflow approve`](/cli/workflow-approve) — answer a waiting callback
+- [`workflow reject`](/cli/workflow-reject) — reject a waiting callback
+- [Durable workflow](/resources/compute/durable-workflow) — the resource
+- [Durable workflows guide](/resources/orchestration/durable-workflows-guide) — starting, retrying and testing runs
+
+---
+
+# workflow show
+
+Source: `apps/docs/content/cli/workflow-show.mdx`
+Route: `/cli/workflow-show`
+
+The `workflow show` command prints one run of a durable workflow: its steps in order with status, attempts, durations and errors, waits with their end time, callbacks waiting for an answer, and the run's input and output. Nested operations (parallel branches, map items, child contexts) are indented under their parent.
+
+## Usage
+
+```bash
+stacktape workflow show <workflow> <run-id> --stage <stage> --region <region>
+```
+
+With `--agent`, the command prints JSON with stable field names: `steps` (each with `status`, `attempts`, `errors`, `waitUntil`, `output` and nested `children`), `waitingCallbacks` (each with its `stepId`, which `workflow approve --step` takes), `input`, `output`, `error`, and `invocations` with the Lambda request ID of each invocation. Callback IDs are never printed. The Stacktape Console shows the same run with live updates.
+
+## Flags reference
+
+
+## CLI Options: `stacktape workflow show`
+
+| Option | Required | Type | Description | Values |
+| --- | --- | --- | --- | --- |
+| `-r, --region` | yes | `string` | AWS Region — The AWS region for the operation. For a list of available regions, see the [AWS documentation](https://docs.aws.amazon.com/general/latest/gr/rande.html). For commands such as `deploy`, this flag overrides the project's configured region. If you omit it, Stacktape checks the project's config, `AWS_DEFAULT_REGION`, the default saved with `defaults set`, then the AWS profile. | `us-east-2`, `us-east-1`, `us-west-1`, `us-west-2`, `ap-east-1`, `ap-south-1`, `ap-northeast-3`, `ap-northeast-2`, `ap-southeast-1`, `ap-southeast-2`, `ap-northeast-1`, `ca-central-1`, `eu-central-1`, `eu-west-1`, `eu-west-2`, `eu-west-3`, `eu-north-1`, `me-south-1`, `sa-east-1`, `af-south-1`, `eu-south-1` |
+| `--resource-name (positional 1)` | yes | `string` | Resource Name — The name of the resource as defined in your Stacktape configuration. | - |
+| `--run-id (positional 2)` | yes | `string` | Run ID — The ID of a durable workflow run, as `workflow start` printed it or `workflow runs` lists it. | - |
+| `-s, --stage` | yes | `string` | Stage — The stage for the operation (e.g., `production`, `staging`, `dev-john`). You can set a default stage using the `defaults set` command. Stage names use lowercase letters, numbers and dashes, with at least 2 characters. The project name, a dash and the stage form the CloudFormation stack name, which can have at most 128 characters. Stacktape shortens an AWS resource name that would be too long and adds a hash. | - |
+| `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
+| `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
+| `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
+| `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
+| `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
+| `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
+| `--project` | no | `string` | Project Name — The name of the Stacktape project for this operation. Commands that target a stack take it from `projectName` in the project's config when the flag is absent. | - |
+| `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
+
+
+## Examples
+
+```bash
+stacktape workflow show onboarding onboarding-u_1 --stage prod --region eu-west-1
+```
+
+## Related commands
+
+- [`workflow start`](/cli/workflow-start) — start a run
+- [`workflow runs`](/cli/workflow-runs) — list runs
+- [`workflow stop`](/cli/workflow-stop) — stop a run
+- [`workflow resume`](/cli/workflow-resume) — continue a paused run
+- [`workflow rerun`](/cli/workflow-rerun) — run a run again
+- [`workflow approve`](/cli/workflow-approve) — answer a waiting callback
+- [`workflow reject`](/cli/workflow-reject) — reject a waiting callback
+- [Durable workflow](/resources/compute/durable-workflow) — the resource
+- [Durable workflows guide](/resources/orchestration/durable-workflows-guide) — starting, retrying and testing runs
+
+---
+
+# workflow start
+
+Source: `apps/docs/content/cli/workflow-start.mdx`
+Route: `/cli/workflow-start`
+
+The `workflow start` command starts a run of a deployed durable workflow. The payload is the run's input as JSON. The run starts in the background; the command prints its ID and status.
+
+## Usage
+
+```bash
+stacktape workflow start <workflow> --stage <stage> --region <region> --payload '<json>'
+```
+
+Give the run an ID with `--run-id` when the same work must not run twice, for example `onboarding-<userId>`. Starting the same ID with the same payload again returns the existing run and starts nothing new (`outcome: "existing"` and `started: false` in JSON output). The same ID with a different payload is refused. Payloads are compared as JSON: whitespace and key order do not matter, and numbers compare by their exact digits (`1` and `1.0` differ). When two starts of one ID run at the same moment, only the one that created the run reports `outcome: "started"`. In the rare case the CLI can't tell, it reports `outcome: "started-or-existing"`; there is still one run. AWS keeps the ID of a finished run until its history retention ends, so to run the same work again later, use [`workflow rerun`](/cli/workflow-rerun).
+
+With `--wait`, the command waits up to 15 minutes for the run to finish and prints its output. It fails when the run fails, and stops with `WORKFLOW_RUN_PAUSED` when the run pauses; a paused run has not failed and can be resumed with [`workflow resume`](/cli/workflow-resume).
+
+On a production stage the command asks for confirmation; `--yes` confirms it. In agent mode `--yes` is required.
+
+## Flags reference
+
+
+## CLI Options: `stacktape workflow start`
+
+| Option | Required | Type | Description | Values |
+| --- | --- | --- | --- | --- |
+| `-r, --region` | yes | `string` | AWS Region — The AWS region for the operation. For a list of available regions, see the [AWS documentation](https://docs.aws.amazon.com/general/latest/gr/rande.html). For commands such as `deploy`, this flag overrides the project's configured region. If you omit it, Stacktape checks the project's config, `AWS_DEFAULT_REGION`, the default saved with `defaults set`, then the AWS profile. | `us-east-2`, `us-east-1`, `us-west-1`, `us-west-2`, `ap-east-1`, `ap-south-1`, `ap-northeast-3`, `ap-northeast-2`, `ap-southeast-1`, `ap-southeast-2`, `ap-northeast-1`, `ca-central-1`, `eu-central-1`, `eu-west-1`, `eu-west-2`, `eu-west-3`, `eu-north-1`, `me-south-1`, `sa-east-1`, `af-south-1`, `eu-south-1` |
+| `--resource-name (positional 1)` | yes | `string` | Resource Name — The name of the resource as defined in your Stacktape configuration. | - |
+| `-s, --stage` | yes | `string` | Stage — The stage for the operation (e.g., `production`, `staging`, `dev-john`). You can set a default stage using the `defaults set` command. Stage names use lowercase letters, numbers and dashes, with at least 2 characters. The project name, a dash and the stage form the CloudFormation stack name, which can have at most 128 characters. Stacktape shortens an AWS resource name that would be too long and adds a hash. | - |
+| `-y, --yes` | no | `boolean` | Auto-Confirm Operation — Confirms an operation that would otherwise ask first: deleting a stack, an update that may delete stateful resources, creating a project that does not exist yet, and the other deletions that ask. Without a terminal to ask in (CI, `--agent`, machine-readable output), such an operation fails with `CONFIRMATION_REQUIRED` unless this flag is set. `--agent` does not confirm anything. | - |
+| `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
+| `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
+| `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
+| `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
+| `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
+| `--payload` | no | `string` | Payload — The run's input as JSON, for example `'{"userId":"u_1"}'`. Defaults to `{}`. | - |
+| `--payload-file` | no | `string` | Payload File — Path to a JSON file with the run's input. Use it instead of `--payload` for larger inputs. | - |
+| `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
+| `--project` | no | `string` | Project Name — The name of the Stacktape project for this operation. Commands that target a stack take it from `projectName` in the project's config when the flag is absent. | - |
+| `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
+| `--run-id` | no | `string` | Run ID — The ID of the new run: 1–64 letters, digits, `-` or `_`. Starting the same ID with the same payload again returns the existing run instead of starting a second one. AWS keeps the ID of a finished run until its history retention ends. Without it, a random ID is used. | - |
+| `--wait` | no | `boolean` | Wait — Waits up to 15 minutes for the run to finish and prints its output. Fails when the run fails, and stops with `WORKFLOW_RUN_PAUSED` when the run pauses (it can be resumed). A run that is still going after 15 minutes is left running. | - |
+
+
+## Examples
+
+```bash
+stacktape workflow start onboarding --stage prod --region eu-west-1 --payload '{"userId":"u_1"}' --run-id onboarding-u_1
+stacktape workflow start report --stage prod --region eu-west-1 --payload-file input.json --wait
+```
+
+## Related commands
+
+- [`workflow runs`](/cli/workflow-runs) — list runs
+- [`workflow show`](/cli/workflow-show) — show one run's steps
+- [`workflow stop`](/cli/workflow-stop) — stop a run
+- [`workflow resume`](/cli/workflow-resume) — continue a paused run
+- [`workflow rerun`](/cli/workflow-rerun) — run a run again
+- [`workflow approve`](/cli/workflow-approve) — answer a waiting callback
+- [`workflow reject`](/cli/workflow-reject) — reject a waiting callback
+- [Durable workflow](/resources/compute/durable-workflow) — the resource
+- [Durable workflows guide](/resources/orchestration/durable-workflows-guide) — starting, retrying and testing runs
+
+---
+
+# workflow stop
+
+Source: `apps/docs/content/cli/workflow-stop.mdx`
+Route: `/cli/workflow-stop`
+
+The `workflow stop` command stops a running or paused run. The step in progress is not interrupted, but no further step starts. A stopped run cannot continue; start it again with [`workflow rerun`](/cli/workflow-rerun). On a production stage the command asks for confirmation; `--yes` confirms it.
+
+## Usage
+
+```bash
+stacktape workflow stop <workflow> <run-id> --stage <stage> --region <region>
+```
+
+## Flags reference
+
+
+## CLI Options: `stacktape workflow stop`
+
+| Option | Required | Type | Description | Values |
+| --- | --- | --- | --- | --- |
+| `-r, --region` | yes | `string` | AWS Region — The AWS region for the operation. For a list of available regions, see the [AWS documentation](https://docs.aws.amazon.com/general/latest/gr/rande.html). For commands such as `deploy`, this flag overrides the project's configured region. If you omit it, Stacktape checks the project's config, `AWS_DEFAULT_REGION`, the default saved with `defaults set`, then the AWS profile. | `us-east-2`, `us-east-1`, `us-west-1`, `us-west-2`, `ap-east-1`, `ap-south-1`, `ap-northeast-3`, `ap-northeast-2`, `ap-southeast-1`, `ap-southeast-2`, `ap-northeast-1`, `ca-central-1`, `eu-central-1`, `eu-west-1`, `eu-west-2`, `eu-west-3`, `eu-north-1`, `me-south-1`, `sa-east-1`, `af-south-1`, `eu-south-1` |
+| `--resource-name (positional 1)` | yes | `string` | Resource Name — The name of the resource as defined in your Stacktape configuration. | - |
+| `--run-id (positional 2)` | yes | `string` | Run ID — The ID of a durable workflow run, as `workflow start` printed it or `workflow runs` lists it. | - |
+| `-s, --stage` | yes | `string` | Stage — The stage for the operation (e.g., `production`, `staging`, `dev-john`). You can set a default stage using the `defaults set` command. Stage names use lowercase letters, numbers and dashes, with at least 2 characters. The project name, a dash and the stage form the CloudFormation stack name, which can have at most 128 characters. Stacktape shortens an AWS resource name that would be too long and adds a hash. | - |
+| `-y, --yes` | no | `boolean` | Auto-Confirm Operation — Confirms an operation that would otherwise ask first: deleting a stack, an update that may delete stateful resources, creating a project that does not exist yet, and the other deletions that ask. Without a terminal to ask in (CI, `--agent`, machine-readable output), such an operation fails with `CONFIRMATION_REQUIRED` unless this flag is set. `--agent` does not confirm anything. | - |
+| `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
+| `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
+| `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
+| `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
+| `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
+| `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
+| `--project` | no | `string` | Project Name — The name of the Stacktape project for this operation. Commands that target a stack take it from `projectName` in the project's config when the flag is absent. | - |
+| `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
+
+
+## Examples
+
+```bash
+stacktape workflow stop onboarding onboarding-u_1 --stage prod --region eu-west-1
+```
+
+## Related commands
+
+- [`workflow start`](/cli/workflow-start) — start a run
+- [`workflow runs`](/cli/workflow-runs) — list runs
+- [`workflow show`](/cli/workflow-show) — show one run's steps
+- [`workflow resume`](/cli/workflow-resume) — continue a paused run
+- [`workflow rerun`](/cli/workflow-rerun) — run a run again
+- [`workflow approve`](/cli/workflow-approve) — answer a waiting callback
+- [`workflow reject`](/cli/workflow-reject) — reject a waiting callback
+- [Durable workflow](/resources/compute/durable-workflow) — the resource
+- [Durable workflows guide](/resources/orchestration/durable-workflows-guide) — starting, retrying and testing runs
+
+---
+
 # Configuration Files
 
 Source: `apps/docs/content/configuration/configuration-files.mdx`
@@ -9490,6 +9969,16 @@ Assuming a resource named `myJob`:
 | `jobDefinitionArn` | `STP_MY_JOB_JOB_DEFINITION_ARN` | Batch job definition ARN |
 | `stateMachineArn` | `STP_MY_JOB_STATE_MACHINE_ARN` | Step Functions state machine ARN (wraps the batch job) |
 
+### Durable workflow
+
+Assuming a resource named `onboarding`:
+
+| Parameter | Example env var | Description |
+|---|---|---|
+| `arn` | `STP_ONBOARDING_ARN` | ARN of the workflow's `stp-live` alias. `start()` from `@stacktape/workflows` reads it |
+| `functionName` | `STP_ONBOARDING_FUNCTION_NAME` | Lambda function name |
+| `logGroupArn` | `STP_ONBOARDING_LOG_GROUP_ARN` | Log group ARN |
+
 ### MongoDB Atlas cluster
 
 Assuming a resource named `mongo`:
@@ -9642,6 +10131,7 @@ Stacktape generates IAM policies at deploy time based on the target resource typ
 | [Event bus](/resources/messaging/event-bus) | Publish events |
 | [Lambda function](/resources/compute/lambda-function) | Invoke the function |
 | [Batch job](/resources/compute/batch-job) | Submit, list, and terminate jobs |
+| [Durable workflow](/resources/compute/durable-workflow) | Start runs, read, stop and resume them, and answer their callbacks |
 | [User auth pool](/resources/security/user-auth-pool) | Full Cognito User Pool control |
 | [MongoDB Atlas cluster](/resources/databases/mongodb-atlas) | Temporary credential-less access |
 | [Relational database](/resources/databases/relational-database) | Network access (security group rules, not IAM) |
@@ -11951,13 +12441,13 @@ Stacktape groups resources by purpose. Each category maps to a set of AWS servic
 
 | Category | Resources | AWS services |
 |----------|-----------|--------------|
-| **Compute** | [Lambda function](/resources/compute/lambda-function), [web service](/resources/compute/web-service), [private service](/resources/compute/private-service), [worker service](/resources/compute/worker-service), [multi-container workload](/resources/compute/multi-container-workload), [batch job](/resources/compute/batch-job), [edge function](/resources/compute/edge-function) | Lambda, ECS Fargate/EC2, AWS Batch, Lambda@Edge |
+| **Compute** | [Lambda function](/resources/compute/lambda-function), [web service](/resources/compute/web-service), [private service](/resources/compute/private-service), [worker service](/resources/compute/worker-service), [multi-container workload](/resources/compute/multi-container-workload), [batch job](/resources/compute/batch-job), [durable workflow](/resources/compute/durable-workflow), [edge function](/resources/compute/edge-function) | Lambda, ECS Fargate/EC2, AWS Batch, Lambda durable functions, Lambda@Edge |
 | **Frontend** | [Static hosting](/resources/frontend/static-hosting), [Next.js](/resources/frontend/nextjs), [Astro](/resources/frontend/astro), [Nuxt](/resources/frontend/nuxt), [SvelteKit](/resources/frontend/sveltekit), [SolidStart](/resources/frontend/solidstart), [TanStack Start](/resources/frontend/tanstack-start), [Remix](/resources/frontend/remix) | S3, CloudFront, Lambda |
 | **Databases** | [Relational database](/resources/databases/relational-database), [Aurora DSQL](/resources/databases/dsql), [DynamoDB](/resources/databases/dynamodb), [Redis](/resources/databases/redis), [MongoDB Atlas](/resources/databases/mongodb-atlas), [Upstash Redis](/resources/databases/upstash-redis), [OpenSearch](/resources/databases/opensearch) | RDS, Aurora, Aurora DSQL, DynamoDB, ElastiCache, OpenSearch Service |
 | **Storage** | [S3 bucket](/resources/storage/s3-bucket), [EFS filesystem](/resources/storage/efs-filesystem) | S3, EFS |
 | **Networking** | [HTTP API Gateway](/resources/networking/http-api-gateway), [WebSocket API Gateway](/resources/networking/websocket-api-gateway), [AppSync API](/resources/networking/appsync-api), [Application Load Balancer](/resources/networking/application-load-balancer), [Network Load Balancer](/resources/networking/network-load-balancer), [CDN](/resources/networking/cdn), [custom domains](/resources/networking/custom-domains) | API Gateway, AppSync, ALB, NLB, CloudFront, Route 53, ACM |
 | **Messaging** | [Event bus](/resources/messaging/event-bus), [SQS queue](/resources/messaging/sqs-queue), [SNS topic](/resources/messaging/sns-topic), [Kinesis stream](/resources/messaging/kinesis-stream), [Kafka cluster](/resources/messaging/kafka-cluster), [Email sender](/resources/messaging/email-sender) | EventBridge, SQS, SNS, Kinesis, MSK Serverless, SES |
-| **Orchestration** | [State machine](/resources/orchestration/state-machine) | Step Functions |
+| **Orchestration** | [State machine](/resources/orchestration/state-machine), [durable workflows guide](/resources/orchestration/durable-workflows-guide) | Step Functions, Lambda durable functions |
 | **Security** | [User auth pool](/resources/security/user-auth-pool), [Web application firewall](/resources/security/web-application-firewall), [Bastion host](/resources/security/bastion-host) | Cognito, WAF, EC2 (bastion) |
 | **Advanced** | [Custom resources](/resources/advanced/custom-resources), [deployment scripts](/resources/advanced/deployment-scripts), [CDK constructs](/resources/advanced/aws-cdk-constructs), [raw CloudFormation](/resources/advanced/raw-cloudformation-resources) | Any AWS resource |
 
@@ -22101,7 +22591,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | Property | Required | Type | Default |
 | --- | --- | --- | --- |
 | `name` | yes | `string` | - |
-| `trigger` | yes | `application-load-balancer-custom \| application-load-balancer-error-rate \| application-load-balancer-unhealthy-targets \| sqs-queue-received-messages-count \| sqs-queue-not-empty \| lambda-error-rate \| lambda-duration \| http-api-gateway-error-rate \| http-api-gateway-latency \| database-read-latency \| database-write-latency \| database-cpu-utilization \| database-free-storage \| database-free-memory \| database-connection-count` | - |
+| `trigger` | yes | `application-load-balancer-custom \| application-load-balancer-error-rate \| application-load-balancer-unhealthy-targets \| sqs-queue-received-messages-count \| sqs-queue-not-empty \| lambda-error-rate \| lambda-duration \| durable-workflow-failed-runs \| durable-workflow-timed-out-runs \| http-api-gateway-error-rate \| http-api-gateway-latency \| database-read-latency \| database-write-latency \| database-cpu-utilization \| database-free-storage \| database-free-memory \| database-connection-count` | - |
 | `description` | no | `string` | - |
 | `evaluation` | no | `AlarmEvaluation` | - |
 | `forServices` | no | `Array<string>` | - |
@@ -29706,6 +30196,7 @@ A batch job is the right choice when the workload should start, do a defined uni
 - **Internal always-on services** — use a [private-service](/resources/compute/private-service) for long-lived containers reachable only within your stack or VPC.
 - **Continuous background workers** — use a [worker-service](/resources/compute/worker-service) for containers that run continuously rather than starting per job.
 - **Short event handlers** — use a [Lambda function](/resources/compute/lambda-function) for short-lived, event-driven tasks where per-invocation billing is preferable.
+- **Jobs made of short steps, waits or approvals** — use a [durable workflow](/resources/compute/durable-workflow). Each step can take up to 30 minutes, a failed step does not repeat the finished ones, and the run can wait for days without running.
 - **Non-idempotent side effects on Spot** — keep `useSpotInstances` disabled for jobs that charge payments, send emails, or perform work that cannot safely be repeated.
 
 ## Basic example
@@ -29972,7 +30463,7 @@ export default defineConfig(() => {
 
 ### When should I use a batch-job vs a Lambda function or worker-service?
 
-Use a [Lambda function](/resources/compute/lambda-function) for short-lived, event-driven tasks billed per invocation. Use a [worker-service](/resources/compute/worker-service) when the container should stay running continuously. Use a batch job when the work is long-running, container-native, compute-heavy, possibly GPU-backed, and has a clear end state where the process starts, does a unit of work, and exits.
+Use a [Lambda function](/resources/compute/lambda-function) for short-lived, event-driven tasks billed per invocation. Use a [worker-service](/resources/compute/worker-service) when the container should stay running continuously. Use a batch job when the work is long-running, container-native, compute-heavy, possibly GPU-backed, and has a clear end state where the process starts, does a unit of work, and exits. Use a [durable workflow](/resources/compute/durable-workflow) when the job splits into steps of up to 30 minutes each, or waits for time or for a person between them.
 
 ### Should I use Spot instances for batch jobs?
 
@@ -30606,6 +31097,333 @@ By default, [`stacktape dev`](/local-development/dev-mode-overview) runs convex-
 
 ---
 
+# Durable Workflow
+
+Source: `apps/docs/content/resources/compute/durable-workflow.mdx`
+Route: `/resources/compute/durable-workflow`
+
+A durable workflow runs background work as named steps on AWS Lambda durable functions. AWS saves the result of each finished step, so after a crash, a deploy or a long wait, the run continues with the next step instead of starting over.
+
+You write the steps with AWS's SDK, `@aws/durable-execution-sdk-js` (or `aws-durable-execution-sdk-python`). Stacktape deploys the workflow with your app, keeps runs in progress on their code across deploys, gives your app a typed way to start runs, alerts you when a run fails, and shows every run in the Stacktape Console.
+
+**Pricing:** Lambda compute like a function, plus AWS's charge per step and wait (about $8 per million). Waiting costs nothing. See [Pricing](#pricing).
+
+## When to use
+
+- **Background jobs** started from your API: reports, imports, emails, syncs. A step that already finished does not run again when a later step fails.
+- **Scheduled jobs** with several steps, where a failure in step 4 should not repeat steps 1–3.
+- **Long workflows** that wait hours or days: onboarding emails, trial reminders, approvals by a person.
+
+## When NOT to use
+
+- **Answering an HTTP request.** A run starts in the background and cannot return a response. Put a [Lambda function](/resources/compute/lambda-function) behind the API and start the run from it.
+- **One step longer than 30 minutes.** Each invocation stops after `timeout` (at most 1,800 seconds). Split the work into steps, or use a [batch job](/resources/compute/batch-job).
+- **Java, .NET, Go or containers.** Durable workflows support Node.js and Python runtimes.
+- **A visual flow built from AWS service calls without code.** Use a [state machine](/resources/orchestration/state-machine). See [state machine or durable workflow](/resources/orchestration/state-machine#state-machine-or-durable-workflow).
+
+## Basic example: a background job
+
+An API endpoint starts a run that builds a report and emails it. `connectTo` gives the `api` function the workflow's address and the permissions to start runs.
+
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, DurableWorkflow, HttpApiGateway, JsBundleLambdaPackaging, LambdaFunction } from 'stacktape';
+
+export default defineConfig(() => {
+  const apiGateway = new HttpApiGateway({});
+  const report = new DurableWorkflow({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/workflows/report.ts' })
+  });
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts', bundleAwsSdk: true }),
+    connectTo: [report],
+    events: [
+      {
+        type: 'http-api-gateway',
+        properties: { httpApiGatewayName: 'apiGateway', method: 'POST', path: '/accounts/{accountId}/report' }
+      }
+    ]
+  });
+  return { resources: { apiGateway, report, api } };
+});
+```
+
+
+The workflow is a function that takes the run's input and a `context`. Each `context.step` runs once, and AWS saves what it returns. Export the function, then export the handler that wraps it:
+
+```ts
+// src/workflows/report.ts
+import { withDurableExecution, type DurableContext } from '@aws/durable-execution-sdk-js';
+import { buildReport, emailReport } from '../reports';
+
+export const report = async (event: { accountId: string; month: string }, context: DurableContext) => {
+  const fileKey = await context.step('build-report', async () => buildReport(event.accountId, event.month));
+  await context.step('email-report', async () => emailReport(event.accountId, fileKey));
+  return { fileKey };
+};
+
+export const handler = withDurableExecution(report);
+```
+
+The API starts a run with `start` from `@stacktape/workflows`. The type parameter checks the input against the workflow function. The run ID makes the start safe to repeat: the same ID with the same input returns the existing run.
+
+```ts
+// src/api.ts
+import { start } from '@stacktape/workflows';
+import type { report } from './workflows/report';
+
+export const handler = async (event: { pathParameters: { accountId: string } }) => {
+  const { accountId } = event.pathParameters;
+  const runId = await start<typeof report>(
+    'report',
+    { accountId, month: '2026-11' },
+    { id: `report-${accountId}-2026-11` }
+  );
+  return { statusCode: 202, body: JSON.stringify({ runId }) };
+};
+```
+
+Install the packages in your project: `npm install @aws/durable-execution-sdk-js @stacktape/workflows @aws-sdk/client-lambda`. `bundleAwsSdk: true` bundles the Lambda client from your lockfile instead of using the one in the Lambda runtime, which can be older than the durable APIs.
+
+## Scheduled workflow
+
+A `schedule` event starts a run on a cron or rate expression. If the sync of one customer fails, the run fails and alerts you, and the customers synced before it are not synced again when you [run it again](/resources/orchestration/durable-workflows-guide#failures-and-retries).
+
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, DurableWorkflow, JsBundleLambdaPackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const nightlySync = new DurableWorkflow({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/workflows/nightly-sync.ts' }),
+    events: [{ type: 'schedule', properties: { scheduleRate: 'cron(0 3 * * ? *)' } }]
+  });
+  return { resources: { nightlySync } };
+});
+```
+
+
+```ts
+// src/workflows/nightly-sync.ts
+import { withDurableExecution, type DurableContext } from '@aws/durable-execution-sdk-js';
+import { listChangedCustomers, syncCustomer } from '../crm';
+
+export const nightlySync = async (_event: unknown, context: DurableContext) => {
+  const customerIds = await context.step('list-changed', async () => listChangedCustomers());
+  for (const customerId of customerIds) {
+    await context.step(`sync-${customerId}`, async () => syncCustomer(customerId));
+  }
+  return { synced: customerIds.length };
+};
+
+export const handler = withDurableExecution(nightlySync);
+```
+
+The loop is safe on replay: `customerIds` comes from a saved step, so every replay calls the same steps in the same order.
+
+## Long workflow: a wait and an approval
+
+Onboarding sends a welcome email, waits a day, waits for a teammate to approve the account, and then sends tips. The run uses no compute while it waits.
+
+```ts
+// src/workflows/onboarding.ts
+import { defaultSerdes, withDurableExecution, type DurableContext } from '@aws/durable-execution-sdk-js';
+import { sendEmail } from '../email';
+import { getUser } from '../users';
+
+export const onboarding = async (event: { userId: string }, context: DurableContext) => {
+  const user = await context.step('load-user', async () => getUser(event.userId));
+  await context.step('send-welcome', async () =>
+    sendEmail({ to: user.email, template: 'welcome', idempotencyKey: `welcome-${user.id}` })
+  );
+
+  await context.wait('wait-a-day', { days: 1 });
+
+  const approval = await context.waitForCallback<{ approvedBy: string }>(
+    'manager-approval',
+    async (callbackId) => {
+      // Send the callback ID to whoever approves: an email, a Slack message, a row in your admin tool.
+      await sendEmail({ to: 'team@example.com', template: 'approve-account', data: { callbackId } });
+    },
+    { timeout: { days: 7 }, serdes: defaultSerdes }
+  );
+
+  await context.step('send-tips', async () =>
+    sendEmail({ to: user.email, template: 'tips', idempotencyKey: `tips-${user.id}` })
+  );
+  return { approvedBy: approval.approvedBy };
+};
+
+export const handler = withDurableExecution(onboarding);
+```
+
+The answer to a callback reaches the workflow as a string. `serdes: defaultSerdes` parses it as JSON, so `approval` is an object. Without it, parse the string yourself with `JSON.parse`.
+
+Answer the callback from your app with `approve` or `reject`:
+
+```ts
+import { approve, reject } from '@stacktape/workflows';
+
+await approve(callbackId, { approvedBy: 'ana' });
+await reject(callbackId, 'Not a real company'); // waitForCallback throws in the workflow
+```
+
+You can also approve from the CLI with [`workflow approve`](/cli/workflow-approve), or with the Approve button on the run in the Stacktape Console. The [`durable-workflow-onboarding` starter](/getting-started/starter-projects) is this workflow with an API, a local test and the ESLint rules.
+
+## Starting runs
+
+| From | How |
+|---|---|
+| Your app code | `start()` from `@stacktape/workflows`, in a resource that has the workflow in `connectTo` |
+| A schedule | A `schedule` event |
+| Events | `event-bus`, `sns`, `s3`, `cloudwatch-log` and `cloudwatch-alarm` events |
+| A queue or stream | `sqs`, `kinesis-stream`, `dynamo-db-stream` and `kafka-topic` events, only with `runTimeout` of 1,800 seconds or less |
+| The CLI | [`stacktape workflow start`](/cli/workflow-start) |
+| The Stacktape Console | The Start button on the workflow's Runs tab |
+
+AWS caps runs started from a queue or a stream at 30 minutes, so these events need `runTimeout` of 1,800 seconds or less. HTTP API, load balancer, AppSync, WebSocket and function URL events wait for a response, so a workflow cannot use them. Python apps start runs with boto3; see the [guide](/resources/orchestration/durable-workflows-guide#starting-runs).
+
+## Runs keep their code
+
+Every deploy publishes a new version of the workflow and moves its `stp-live` alias to it. A run stays on the version that started it, including the environment variables of that deploy. A run that waits for a week wakes up with the code and configuration of the deploy that started it. Runs started after the deploy use the new code. [Fast deploys](/deployment-and-lifecycle/code-swap) work the same way.
+
+So a code fix does not reach runs in progress. Stop them and [run them again](/cli/workflow-rerun), or let them finish on the old code.
+
+Stacktape does not delete old versions. AWS allows 300 GB of function code per region. If an account gets close, delete old versions that no run uses in the Lambda console.
+
+## Timeouts
+
+- `timeout` limits one invocation (default 300 seconds, at most 1,800). An invocation replays the finished steps and runs until the workflow waits or ends, so a step must finish within it.
+- `runTimeout` limits the whole run, waits included (default and maximum 366 days). A run that exceeds it ends as timed out.
+- `historyRetentionDays` keeps the history of a finished run for 1–90 days (default 14). Until it ends, the run ID cannot be used for a new run.
+
+You can change all three on a deployed workflow.
+
+## Alerts
+
+Every workflow has two alarms without any configuration: one for failed runs and one for timed-out runs. They raise incidents in the Stacktape Console like other alarms. To get notified on a channel, define an alarm with the `durable-workflow-failed-runs` or `durable-workflow-timed-out-runs` trigger and add channels to it; it replaces the built-in one.
+
+AWS doesn't emit the `DurableExecutionFailed` metric for every failed run. So once a minute, your stack also lists the workflow's runs that ended as failed or timed out, and counts them in the `Stacktape/DurableWorkflows` namespace under the minute they ended. Each alarm fires when either the AWS metric or this count sees a run. A run the check finds alerts about two minutes after it ended. A failure that both count is still one alarm and one notification.
+
+A burst of failures sends one notification, with the number of failed runs, and one more when the workflow has had no failed run for five minutes. Set `evaluationPeriods` on your own alarm to change that window; it is at least 5, because a failed run is counted up to about three minutes after it ends. `period` stays 60 seconds.
+
+## Deleting a workflow
+
+When a deploy deletes a workflow, or you delete the stack, its runs in progress cannot finish: each one fails the next time it continues, for example when its wait ends. A paused run can't be resumed either. Stacktape lists the running and paused runs first and asks for confirmation. It does the same before a deploy replaces the workflow's function, before `stacktape dev` updates a dev stage without the workflow, and before `stacktape rollback` returns to a release that did not have it. Without a terminal, or in agent mode, the command stops unless you pass `--yes`.
+
+To end runs cleanly, stop them first with [`workflow stop`](/cli/workflow-stop) or in the Console.
+
+## What data reaches Stacktape
+
+Run inputs, outputs and step results stay in your AWS account. Stacktape doesn't store them.
+
+- **Reading runs.** The Console's Runs tab reads runs, inputs, results, step results, errors and logs straight from your AWS account into your browser. They don't pass through Stacktape's servers. The CLI reads them with your AWS credentials.
+- **Changing runs from the Console.** These actions go through the Stacktape API, which calls Lambda in your account. What passes through is sent on to Lambda and not stored or logged:
+  - Start: the input you enter.
+  - Run again and Run all failed again: the API reads each original run's input from Lambda and sends it back to Lambda.
+  - Approve: the callback ID and the result you enter.
+  - Reject: the callback ID and the reason you enter.
+  - Stop and Resume: only the run.
+- **Audit log.** Each action records the AWS account, region, stage, workflow, run ID, the step name of an answered approval and the outcome. Never inputs, results or callback IDs.
+
+Errors in a workflow's logs are tracked like errors of a [Lambda function](/observability/error-tracking): when error tracking is on, the error message, stack frames and the matching log line go to Stacktape, with known shapes of sensitive text masked first. An error message can still contain values your code put into it, so don't put customer data in error messages. The run alarms send only the alarm, its metric and the number of runs, never run data. The minute check reads only the runs' status and times, in your account.
+
+## Limits
+
+| Limit | Value |
+|---|---|
+| Run length (`runTimeout`) | Up to 366 days |
+| One invocation (`timeout`) | Up to 30 minutes |
+| Operations per run (steps, waits, callbacks, retries) | 30,000 |
+| Size of one step result, callback answer or run input | 1 MB |
+| Data written per run | 100 MB |
+| History kept after a run ends (`historyRetentionDays`) | 1–90 days |
+| Run ID | 1–64 letters, digits, `-` or `_` |
+| Runs started by queue and stream events | 30 minutes |
+| Runtimes | `nodejs24.x`, `nodejs22.x`, `python3.14`, `python3.13` |
+| Regions | Every region Stacktape supports except `me-south-1` (Bahrain) |
+
+## Pricing
+
+AWS charges for durable workflows on top of Lambda compute. In us-east-1:
+
+- $8 per million operations. A step, a wait, a callback and each retry of a step count as one operation each.
+- $0.25 per GB of data written (step results and inputs) and $0.15 per GB-month of history kept.
+- Lambda compute for each invocation, including the replay of finished steps after a wait. Replays are short, because finished steps return their saved result.
+
+Waiting costs no compute. A run with four steps and a three-day wait uses about 5 operations and a few seconds of compute, so 100,000 such runs cost about $4 in operations. Stacktape adds no fee per run.
+
+Each workflow also has a fixed monitoring cost, even when no run starts. In us-east-1, about $0.70 a month:
+
+- The two run alarms watch two metrics each: $0.40 a month ($0.10 per metric in an alarm). The first 10 alarm metrics in an account are free.
+- The check of failed runs, once a minute in your stack's service function (2,048 MB, about 0.2 seconds when few runs failed): 43,200 invocations, about $0.30 a month. The Lambda free tier covers it in most accounts.
+- In hours with failed or timed-out runs, the check writes a custom metric: about $0.0004 per hour for each of the two ($0.30 per metric-month, billed by the hour).
+
+The price estimate shows this in its note, because the price catalog has no CloudWatch alarm prices.
+
+## FAQ
+
+### Does a step run exactly once?
+
+No. A step that finished is not run again, but a step can run more than once if it fails, or if its invocation crashes after the work and before AWS saves the result. Make outside writes safe to repeat, for example with an idempotency key. See [writing safe steps](/resources/orchestration/durable-workflows-guide#writing-safe-steps).
+
+### Can I start a run from code that is not deployed with Stacktape?
+
+Yes. Set `STP_<NAME>_ARN` (for `onboarding`: `STP_ONBOARDING_ARN`) to the workflow's alias ARN, or pass the ARN to `start()` instead of the name. The caller needs `lambda:InvokeFunction` on the alias ARN and `lambda:GetDurableExecution` on the function's runs (`<function ARN>:*`). The [referenceable parameter](#referenceable-parameters) `arn` is the alias ARN.
+
+### How do I see what a run is doing?
+
+Open the workflow's Runs tab in the Stacktape Console, or run [`stacktape workflow show`](/cli/workflow-show). Both list each step with its attempts, errors, input and output.
+
+## API Reference
+
+
+### Definition: `DurableWorkflowProps`
+
+The complete property-level reference is included in `llms-api-reference.txt` and indexed under route `/config-reference/durable-workflow` with definition name `DurableWorkflowProps`.
+
+| Property | Required | Type | Default |
+| --- | --- | --- | --- |
+| `packaging` | yes | `js-bundle \| buildpack \| custom-artifact` | - |
+| `alarms` | no | `Array<DurableWorkflowAlarm>` | - |
+| `architecture` | no | `string: "arm64" \| "x86_64"` | `x86_64` |
+| `connectTo` | no | `Array<string>` | - |
+| `disabledGlobalAlarms` | no | `Array<string>` | - |
+| `environment` | no | `Array<EnvironmentVar>` | - |
+| `events` | no | `Array<kafka-topic \| sns \| sqs \| kinesis-stream \| dynamo-db-stream \| s3 \| schedule \| cloudwatch-alarm \| cloudwatch-log \| event-bus>` | - |
+| `historyRetentionDays` | no | `number` | `14` |
+| `iamRoleStatements` | no | `Array<StpIamRoleStatement>` | - |
+| `joinDefaultVpc` | no | `boolean` | `false` |
+| `layers` | no | `Array<string>` | - |
+| `logging` | no | `LambdaFunctionLogging` | - |
+| `memory` | no | `number` | `1024` |
+| `reservedConcurrency` | no | `number` | - |
+| `runTimeout` | no | `number` | `31622400` |
+| `runtime` | no | `string: "nodejs22.x" \| "nodejs24.x" \| "python3.13" \| "python3.14"` | - |
+| `storage` | no | `number` | `512` |
+| `tags` | no | `Array<CloudformationTag>` | - |
+| `timeout` | no | `number` | `300` |
+| `volumeMounts` | no | `Array<efs \| s3files>` | - |
+
+
+## Referenceable parameters
+
+
+## Referenceable Parameters: `durable-workflow`
+These values can be referenced with `$ResourceParam("<<resource-name>>", "<<parameter-name>>")`.
+
+| Parameter | Description | Usage |
+| --- | --- | --- |
+| `arn` | ARN of the `stp-live` alias. Start every run with it: AWS refuses unqualified calls | `$ResourceParam("<<resource-name>>", "arn")` |
+| `functionName` | Name of the workflow function | `$ResourceParam("<<resource-name>>", "functionName")` |
+| `logGroupArn` | Log group ARN | `$ResourceParam("<<resource-name>>", "logGroupArn")` |
+
+---
+
 # Edge Function
 
 Source: `apps/docs/content/resources/compute/edge-function.mdx`
@@ -30867,7 +31685,8 @@ A Lambda function is the right default for event-driven code that finishes withi
 
 ## When NOT to use
 
-- **Tasks longer than 15 minutes** — the maximum `timeout` is `900` seconds. For processing that can exceed 15 minutes, use a [batch job](/resources/compute/batch-job) or [worker service](/resources/compute/worker-service).
+- **Tasks longer than 30 minutes** — the maximum `timeout` is `1800` seconds. For processing that can exceed 30 minutes, use a [batch job](/resources/compute/batch-job) or [worker service](/resources/compute/worker-service). For work that can be split into steps, use a [durable workflow](/resources/compute/durable-workflow).
+- **Background work with several steps, waits or approvals** — use a [durable workflow](/resources/compute/durable-workflow). Finished steps are not repeated after a failure, and a run can wait for days without running. Start runs from your function with `connectTo`.
 - **Always-on HTTP servers** — use a [web service](/resources/compute/web-service) when you need a continuously running container or a container-native web framework.
 - **VPC access with heavy internet egress** — `joinDefaultVpc` removes direct internet access (S3 and DynamoDB stay reachable via VPC endpoints). Setting `stackConfig.nat` gives VPC functions internet access through NAT; for a workload that pushes a lot of traffic out, a [web service](/resources/compute/web-service) or [worker service](/resources/compute/worker-service) in the public subnets avoids the NAT entirely.
 - **Persistent local state** — `/tmp` is ephemeral per invocation. Use [EFS](/resources/storage/efs-filesystem), an [S3 bucket](/resources/storage/s3-bucket), or a database for persistent data.
@@ -30913,7 +31732,7 @@ export default defineConfig(() => {
 ```
 
 
-`entryfilePath` points to the handler source file relative to the config file. `memory: 1024` allocates 1,024 MB and proportional CPU (1,769 MB = 1 vCPU). `timeout: 30` stops the invocation after 30 seconds; the default is `10` and the maximum is `900`.
+`entryfilePath` points to the handler source file relative to the config file. `memory: 1024` allocates 1,024 MB and proportional CPU (1,769 MB = 1 vCPU). `timeout: 30` stops the invocation after 30 seconds; the default is `10` and the maximum is `1800`.
 
 A minimal TypeScript handler for this route:
 
@@ -31288,7 +32107,7 @@ export default defineConfig(() => {
 `storage` controls the ephemeral `/tmp` directory size from `512` (default) to `10,240` MB. This space is only available during one invocation and is not shared. Use it for temporary downloads or intermediate files, not persistent data.
 
 
-> **Warning:** A Lambda function is stopped when it exceeds `timeout`. The default is `10` seconds and the maximum is `900` seconds (15 minutes). For processing that can exceed 15 minutes, use a [batch job](/resources/compute/batch-job) or [worker service](/resources/compute/worker-service).
+> **Warning:** A Lambda function is stopped when it exceeds `timeout`. The default is `10` seconds and the maximum is `1800` seconds (30 minutes). For processing that can exceed 30 minutes, use a [batch job](/resources/compute/batch-job), a [worker service](/resources/compute/worker-service) or a [durable workflow](/resources/compute/durable-workflow) split into steps.
 
 
 ## Concurrency
@@ -31614,7 +32433,7 @@ Use `connectTo` to reference the database resource — Stacktape grants IAM perm
 
 ### When should I use a Lambda function instead of a web service?
 
-Use a Lambda function for short-lived, event-driven work that finishes within 15 minutes and does not need a persistent process. Use a [web service](/resources/compute/web-service) for always-on containers, workloads needing both VPC and internet access, or tasks requiring more than 10,240 MB of memory. Lambda scales to zero and bills per invocation; a web service bills per running container-hour.
+Use a Lambda function for short-lived, event-driven work that finishes within 30 minutes and does not need a persistent process. Use a [web service](/resources/compute/web-service) for always-on containers, workloads needing both VPC and internet access, or tasks requiring more than 10,240 MB of memory. Lambda scales to zero and bills per invocation; a web service bills per running container-hour.
 
 ### How much memory should I allocate, and how do I lower cost?
 
@@ -40776,6 +41595,7 @@ Use an SQS queue when you need to decouple a producer from a consumer. Common sc
 
 - **Fan-out to multiple consumers** — SQS is designed for one logical consumer workflow per message. Standard queues use at-least-once delivery, so a message can occasionally be delivered more than once; use an [SNS topic](/resources/messaging/sns-topic) or an [EventBridge event bus](/resources/messaging/event-bus) when every service needs its own copy.
 - **Real-time streaming** — for ordered, high-throughput data streams where consumers need to replay data, use a [Kinesis stream](/resources/messaging/kinesis-stream).
+- **Jobs with several steps** — a queue retries a whole message. When a job has several steps and a failure should not repeat the finished ones, or it waits for hours or for an approval, start a [durable workflow](/resources/compute/durable-workflow) run instead. A workflow can also read from a queue when its `runTimeout` is 1,800 seconds or less.
 - **Request-response** — SQS is one-way. If your caller needs a synchronous response, invoke the downstream service directly or use an [HTTP API Gateway](/resources/networking/http-api-gateway).
 - **Sub-second latency requirements** — SQS standard queues have at-least-once delivery with occasional re-ordering. For strict real-time guarantees, consider direct invocation or WebSockets.
 
@@ -43541,6 +44361,308 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ---
 
+# Durable Workflows Guide
+
+Source: `apps/docs/content/resources/orchestration/durable-workflows-guide.mdx`
+Route: `/resources/orchestration/durable-workflows-guide`
+
+This guide explains how a [durable workflow](/resources/compute/durable-workflow) runs and how to write, start, test and operate one. The resource page has the configuration options and limits.
+
+## How a run works
+
+A workflow is a function that receives the run's input and a `context`. You do the work inside `context.step` calls, and you pause with `context.wait` or `context.waitForCallback`.
+
+- **A step runs, and AWS saves its result.** This saved result is a checkpoint.
+- **A wait ends the invocation.** Lambda stops the function. Nothing runs and nothing is billed while the run waits.
+- **When the run continues, Lambda calls the function again from the top.** This is a replay. Each step that already finished returns its saved result at once, without running its code. The first step that has not finished runs for real.
+
+The same happens after a crash, a timeout of one invocation or a failed attempt that is retried. So a run never repeats a finished step, and it continues where it stopped.
+
+```ts
+export const onboarding = async (event: { userId: string }, context: DurableContext) => {
+  const user = await context.step('load-user', async () => getUser(event.userId)); // replay: saved result
+  await context.step('send-welcome', async () => sendWelcome(user)); // replay: saved result
+  await context.wait('wait-a-day', { days: 1 }); // the first invocation ends here
+  await context.step('send-tips', async () => sendTips(user)); // runs in the second invocation
+};
+```
+
+## Writing safe steps
+
+### Keep code outside steps deterministic
+
+The code outside the steps runs again on every replay. On each replay it must call the same steps in the same order. The SDK matches each call to the saved operation at the same position, so a different order breaks the run.
+
+Anything that can give a different answer the second time belongs inside a step:
+
+- the current time (`Date.now()`, `new Date()`)
+- random values and generated IDs (`Math.random()`, `crypto.randomUUID()`)
+- reads from a database or an API
+
+```ts
+// Wrong: a replay gets a new date and a new ID.
+const invoiceId = crypto.randomUUID();
+
+// Right: the step saves the ID, and replays get the same one.
+const invoiceId = await context.step('new-invoice-id', async () => crypto.randomUUID());
+```
+
+Return values from steps instead of changing variables declared outside them. A step that finished does not run on replay, so a change it made to an outside variable is lost.
+
+Environment variables are safe outside steps: a run keeps the environment of the deploy that started it.
+
+### Make outside writes safe to repeat
+
+A finished step never runs again. A step can still run more than once:
+
+- An attempt fails and the step is retried.
+- The invocation crashes or times out after the step did its work and before AWS saved the result.
+
+So Stacktape and AWS do not promise that a step runs exactly once. Give every write to another system a key that makes a repeat harmless:
+
+- Pass an idempotency key to APIs that accept one, such as Stripe and most email providers. For a welcome email, `welcome-` plus the user ID works.
+- Use the run's input or a value saved by an earlier step in the key, never a value created inside the same step.
+- For your own database, write with a unique key or an upsert, so a second write changes nothing.
+
+For a step that must not run twice even at the cost of not running, use `semantics: StepSemantics.AtMostOnce` together with `retryStrategy: () => ({ shouldRetry: false })`.
+
+### Check the code with ESLint
+
+AWS's ESLint plugin reports code that breaks replay: time and random values outside a step, a step that changes an outside variable, and durable operations inside a step.
+
+```bash
+npm install --save-dev eslint @aws/durable-execution-sdk-js-eslint-plugin @typescript-eslint/parser
+```
+
+```js
+// eslint.config.js
+import durableExecution from '@aws/durable-execution-sdk-js-eslint-plugin';
+import typescriptParser from '@typescript-eslint/parser';
+
+export default [
+  { files: ['**/*.ts'], languageOptions: { parser: typescriptParser } },
+  { ...durableExecution.configs['flat/recommended'], files: ['src/workflows/**/*.ts'] }
+];
+```
+
+Write the workflow as an arrow function, as in the examples here. The plugin does not find the context in a `function` declaration.
+
+## Starting runs
+
+### From your code
+
+Add the workflow to `connectTo` of the resource that starts runs. Stacktape gives that resource the workflow's alias ARN in `STP_<NAME>_ARN` (for `onboarding`: `STP_ONBOARDING_ARN`) and the permissions to start runs, read them and answer callbacks.
+
+Then start a run with `@stacktape/workflows`:
+
+```ts
+import { start } from '@stacktape/workflows';
+import type { onboarding } from './workflows/onboarding';
+
+const runId = await start<typeof onboarding>('onboarding', { userId }, { id: `onboarding-${userId}` });
+```
+
+- Pass the type of the workflow function, not of the wrapped `handler`. `withDurableExecution` drops the input type, so `start<typeof handler>` is refused with a type error.
+- The run ID is optional. Without it, `start` uses a random one.
+- The same ID with the same input returns the existing run and starts nothing new. Use an ID made from the input, such as `onboarding-${userId}`, when the same work must not run twice.
+- The same ID with a different input throws.
+- A finished run keeps its ID until its history retention ends (`historyRetentionDays`). To run the same work again, use another ID.
+
+`start` returns once AWS has accepted the run. It does not wait for the run to finish. Read a run later with `getRun('onboarding', runId)`. It returns the run's input, result and error, so check who asks before an API returns it.
+
+### From Python
+
+Python code starts runs with boto3. Use a boto3 version that knows `DurableExecutionName`; the one in the Lambda runtime can be older, so add `boto3` to your requirements.
+
+```python
+import json
+import os
+
+import boto3
+
+lambda_client = boto3.client("lambda")
+
+
+def start_onboarding(user_id: str) -> str:
+    response = lambda_client.invoke(
+        FunctionName=os.environ["STP_ONBOARDING_ARN"],
+        InvocationType="Event",
+        DurableExecutionName=f"onboarding-{user_id}",
+        Payload=json.dumps({"userId": user_id}),
+    )
+    return response["DurableExecutionArn"]
+
+
+def approve(callback_id: str, approved_by: str) -> None:
+    lambda_client.send_durable_execution_callback_success(
+        CallbackId=callback_id,
+        Result=json.dumps({"approvedBy": approved_by}),
+    )
+```
+
+AWS accepts an existing `DurableExecutionName` without an error and starts nothing. To detect a second start with a different input, read the run with `get_durable_execution(DurableExecutionArn=..., IncludeExecutionData=True)` and compare `InputPayload`. `@stacktape/workflows` does this for you in Node.js.
+
+### From schedules, events and queues
+
+Add an event to the workflow, as for a [Lambda function](/resources/compute/lambda-function#triggers). Schedules, event bus, SNS, S3, CloudWatch Logs and CloudWatch alarm events start runs in the background, and the event is the run's input.
+
+Queue and stream events (`sqs`, `kinesis-stream`, `dynamo-db-stream`, `kafka-topic`) are different. AWS caps a run started from them at 30 minutes, so they need `runTimeout` of 1,800 seconds or less, and Stacktape refuses the config otherwise. These runs cannot be given an ID. For longer runs, read the queue in a [Lambda function](/resources/compute/lambda-function) and call `start` with an ID from the message.
+
+### From the CLI and the Console
+
+- [`stacktape workflow start`](/cli/workflow-start) starts a run with a JSON input. `--wait` waits up to 15 minutes and prints the result.
+- The Stacktape Console has a Start button on the workflow's Runs tab.
+
+## Approvals
+
+`context.waitForCallback` pauses the run until someone answers. Its second argument receives a callback ID; send that ID to whoever decides, in an email, a Slack message or a row in your admin tool.
+
+```ts
+const approval = await context.waitForCallback<{ approvedBy: string }>(
+  'manager-approval',
+  async (callbackId) => notifyApprovers({ userId: event.userId, callbackId }),
+  { timeout: { days: 7 }, serdes: defaultSerdes }
+);
+```
+
+- The answer arrives as a string. `serdes: defaultSerdes` (from `@aws/durable-execution-sdk-js`) parses it as JSON. Without it, call `JSON.parse` yourself.
+- `timeout` ends the wait with an error when nobody answers in time. Without it, the run waits until its `runTimeout`.
+- A rejection or a timeout makes `waitForCallback` throw. Catch the error to take another path, or let the run fail.
+- The callback ID works like a password for this one decision. Do not log it in places many people can read.
+
+Answer a callback in one of three ways:
+
+| Where | Approve | Reject |
+|---|---|---|
+| Your app | `approve(callbackId, { approvedBy })` | `reject(callbackId, 'reason')` |
+| The CLI | [`stacktape workflow approve`](/cli/workflow-approve) | [`stacktape workflow reject`](/cli/workflow-reject) |
+| The Stacktape Console | Approve on the waiting step | Reject on the waiting step |
+
+The CLI and the Console find the callback ID of a waiting step themselves. Answering a callback twice fails.
+
+## Failures and retries
+
+### Retries
+
+A step that throws is retried. With the default strategy, a step that always fails is tried 6 times over about a minute, and then the run fails. Set the retries of a step in code:
+
+```ts
+import { createRetryStrategy } from '@aws/durable-execution-sdk-js';
+
+await context.step('charge-card', async () => chargeCard(order), {
+  retryStrategy: createRetryStrategy({ maxAttempts: 3, initialDelay: { seconds: 10 } })
+});
+
+// Never retry this step.
+await context.step('send-sms', async () => sendSms(user), { retryStrategy: () => ({ shouldRetry: false }) });
+```
+
+There is no retries option in the Stacktape config. Each retry counts as one more operation in AWS's price.
+
+### When a run fails
+
+A failed or timed-out run raises an incident in the Stacktape Console through the workflow's built-in alarms. Find the step that failed with [`stacktape workflow show`](/cli/workflow-show) or on the run's page in the Console: each attempt has its error and the logs of its invocation.
+
+A failed run cannot continue. AWS does not retry it from the failed step. To recover:
+
+- **Run it again.** [`stacktape workflow rerun`](/cli/workflow-rerun) or Run again in the Console starts a new run with the same input, on the code deployed now. It starts from the first step. Finished steps of the old run are not reused, so outside writes must be safe to repeat. The new run's ID comes from the old run, the same in the CLI and the Console, so running the same run again finds the rerun that already started.
+- **Run all failed runs again.** `stacktape workflow rerun <workflow> --since 24h` or Run all failed again in the Console, for example after you deploy a fix. Both take the runs that failed in that period, also ones that started long before it, and failed runs only. A timed-out run usually needs a config change first, so run those again one by one.
+- **Stop a run.** [`stacktape workflow stop`](/cli/workflow-stop) or Stop in the Console. The step in progress finishes, and no further step starts.
+
+### Pause and resume
+
+A retry strategy can pause the run instead of failing it, for example while a missing parameter or an outside outage is fixed. Return `pause: true` with `shouldRetry: true`. AWS marks this option as experimental.
+
+A paused run waits until you resume it with [`stacktape workflow resume`](/cli/workflow-resume) or Resume in the Console. It continues with the next attempt of the step that paused, on its original code and configuration. So resume helps after a fix outside your code. After a code fix, run the run again instead. While a run is paused, its `runTimeout` does not count. A run started outside Stacktape on `$LATEST` can't be resumed, because it would continue on whatever code is deployed by then; stop it or run it again.
+
+## Deploys
+
+### Runs keep their code and environment
+
+Each deploy publishes a new version of the workflow and moves its `stp-live` alias to it. Every run stays on the version that started it, with the environment variables of that deploy. A run that waits for a week wakes up with the code and configuration it started with. Runs started after the deploy use the new code.
+
+This has two consequences:
+
+- You can change the steps of a workflow freely. A run in progress never replays against new code.
+- A fix does not reach runs in progress. Stop them and run them again, or let them finish.
+
+[Fast deploys](/deployment-and-lifecycle/code-swap) of a workflow publish a version and move the alias too. `stacktape dev` deploys workflows to the AWS dev stage, but it does not run them locally or rebuild them when their code changes. Restart dev mode or deploy to publish new workflow code.
+
+### Deleting a workflow
+
+Deleting a workflow, by removing it from the config or by deleting the stack, does not stop its runs at once. Lambda keeps the function while runs wait, and each run fails the next time it continues. Stacktape counts the runs in progress and asks before it deletes. Stop the runs first if they should end cleanly.
+
+## Testing locally
+
+AWS's testing library runs a workflow in your test process against a local checkpoint server. `skipTime: true` skips waits and retry delays, so a test of a workflow that waits a day takes milliseconds.
+
+```bash
+npm install --save-dev @aws/durable-execution-sdk-js-testing vitest
+```
+
+```ts
+// src/workflows/onboarding.test.ts
+import { LocalDurableTestRunner, WaitingOperationStatus } from '@aws/durable-execution-sdk-js-testing';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { handler } from './onboarding';
+
+beforeAll(() => LocalDurableTestRunner.setupTestEnvironment({ skipTime: true }));
+afterAll(() => LocalDurableTestRunner.teardownTestEnvironment());
+
+it('onboards a user after approval', async () => {
+  const runner = new LocalDurableTestRunner({ handlerFunction: handler });
+
+  // Start without await: the run stops at the approval until the test answers.
+  const running = runner.run({ payload: { userId: 'u_1' } });
+  const approval = runner.getOperation('manager-approval');
+  await approval.waitForData(WaitingOperationStatus.SUBMITTED);
+  await approval.sendCallbackSuccess(JSON.stringify({ approvedBy: 'ana' }));
+
+  const execution = await running;
+  expect(execution.getStatus()).toBe('SUCCEEDED');
+  expect(execution.getResult()).toEqual({ approvedBy: 'ana' });
+});
+```
+
+- `runner.getOperation(name)` returns one operation: `getStepDetails()` has its result, error and attempt; `getWaitDetails()` has the wait.
+- `sendCallbackFailure` tests a rejection.
+- Steps run in the test process, so your test framework's module mocks work inside them.
+- `skipTime` installs fake timers. Do not combine it with `vi.useFakeTimers()`.
+
+## How a coding agent tests a workflow
+
+An agent with the [Stacktape MCP server](/using-with-ai/mcp-server-setup) or the CLI can check a workflow end to end:
+
+1. **Test locally.** Run the `LocalDurableTestRunner` tests with `skipTime`. They cover the order of steps, waits and approvals without AWS.
+2. **Deploy to a dev stage.** `stacktape deploy --stage dev --region eu-west-1`. Later code changes take the fast path.
+3. **Start a run and wait for it.** `stacktape workflow start onboarding --stage dev --region eu-west-1 --payload '{"userId":"u_test"}' --wait --agent`. The command fails when the run fails. For a workflow with a long wait or an approval, start without `--wait`, then answer with `stacktape workflow approve`.
+4. **Read the failing step.** `stacktape workflow show onboarding <run-id> --stage dev --region eu-west-1 --agent` prints JSON with each step's `status`, `attempts` and `errors`, and the Lambda `requestId` of each invocation. `stacktape logs onboarding --stage dev --region eu-west-1 --filter '"<requestId>"'` prints the logs of that invocation.
+5. **Fix, deploy and run again.** `stacktape workflow rerun onboarding <run-id> --stage dev --region eu-west-1` starts the same input on the new code.
+
+Through MCP, `workflow runs` and `workflow show` run without confirmation. `workflow start`, `stop`, `resume`, `rerun`, `approve` and `reject` change runs, so the agent needs your go-ahead first.
+
+## Durable workflow or state machine
+
+See [State machine or durable workflow](/resources/orchestration/state-machine#state-machine-or-durable-workflow).
+
+## Data and the Stacktape Console
+
+The workflow, its runs and their data live in your AWS account. Stacktape does not copy them.
+
+- **Read in your browser.** The Console's Runs tab reads runs straight from Lambda and CloudWatch Logs in your account, with credentials limited to that workflow: the list of runs, statuses, inputs, results, step results, errors, approval answers and logs. These never pass through Stacktape's servers.
+- **Passed through, not stored.** Actions go through the Stacktape API, which calls Lambda in your account. The API sends these values on to Lambda and does not store or log them:
+  - Start: the input you enter.
+  - Run again and Run all failed again: the API reads each original run's input from Lambda and sends it back.
+  - Approve: the callback ID and the result you enter.
+  - Reject: the callback ID and the reason you enter.
+  - Stop and Resume send only the run.
+- **Stored in the audit log.** Each action records the AWS account, region, stage, workflow, run ID, the step name of an answered approval and the outcome. Never inputs, results or callback IDs.
+- **Error tracking.** Error messages from the workflow's logs are tracked like those of a [Lambda function](/observability/error-tracking). Run inputs and outputs stay in your account.
+
+Starting, stopping and answering runs in the Console needs permission to manage resources. On a production stage, the Console asks you to confirm each action. The CLI reads and changes runs in AWS directly with your credentials, and run data does not go to Stacktape.
+
+---
+
 # State Machine
 
 Source: `apps/docs/content/resources/orchestration/state-machine.mdx`
@@ -43570,6 +44692,22 @@ Not every coordination problem needs a state machine. For straightforward async 
 | Fan-out to multiple consumers | [SNS topic](/resources/messaging/sns-topic) or [EventBridge event bus](/resources/messaging/event-bus) |
 | High-throughput stream processing | [Kinesis stream](/resources/messaging/kinesis-stream) with a Lambda consumer |
 | Simple scheduled task | A Lambda function with a [schedule trigger](/resources/triggers/schedule-triggers) |
+| Steps written as code, with waits or approvals | [Durable workflow](/resources/compute/durable-workflow) |
+
+## State machine or durable workflow
+
+Both run work in steps, retry failed steps and can wait for up to a year. They differ in where the steps live.
+
+| | State machine | [Durable workflow](/resources/compute/durable-workflow) |
+|---|---|---|
+| Steps are written in | Amazon States Language (JSON); each task is a Lambda function or an AWS service call | TypeScript or Python in one function, with AWS's durable SDK |
+| Branches and loops | `Choice` and `Map` states | `if`, `for` and `try` in code |
+| AWS service calls | Direct integrations, no code | AWS SDK calls inside steps |
+| Waiting for a person | Task tokens | `waitForCallback`, answered with `approve()` from `@stacktape/workflows` |
+| Tests | Deploy and run, or AWS's `TestState` API for one state | Unit tests with AWS's testing library, waits skipped |
+| Price | Per state transition (~$25 per million) | Per operation ($8 per million) plus Lambda compute |
+
+Pick a state machine when the flow is mostly calls to AWS services, or when people who do not read code should see the flow as a diagram. Pick a durable workflow when the steps are your own code, and you want to write, test and review them like the rest of your app. The [durable workflows guide](/resources/orchestration/durable-workflows-guide) explains how they run.
 
 ## Basic example
 
@@ -52229,10 +53367,10 @@ The MCP server categorizes every CLI command by safety level and enforces approp
 
 | Safety level | Behavior | Examples |
 |---|---|---|
-| `readOnly` | Runs without confirmation | `status`, `stack list`, `logs`, `metrics` |
+| `readOnly` | Runs without confirmation | `status`, `stack list`, `logs`, `metrics`, `workflow show` |
 | `diagnostic` | Runs without confirmation | `query sql`, `query dynamodb`, `query redis`, `query opensearch` |
 | `local` | Runs without confirmation | `synth`, `validate`, `package` |
-| `mutating` | Requires explicit user approval (`confirm: true`) | `deploy`, `secret set`, `domain add` |
+| `mutating` | Requires explicit user approval (`confirm: true`) | `deploy`, `secret set`, `domain add`, `workflow start` |
 | `destructive` | Requires direct user confirmation for the exact command and target | `delete`, `secret delete` |
 | `interactive` | Rejected — must use user's terminal or `stacktape_dev` | `dev`, `init` |
 
@@ -52245,6 +53383,17 @@ Interactive commands like [`stacktape dev`](/cli/dev) and [`stacktape init`](/cl
 The MCP server rejects raw Stacktape credential arguments passed through the AI assistant, masks sensitive output (secrets, passwords, API keys, connection strings) before returning results, and instructs assistants not to read credential files or ask for API keys in chat. The MCP server reuses the Stacktape CLI authentication state. If execution fails with an auth error, the server directs the user to run [`stacktape login`](/cli/login) in their own terminal. For CI, configure a dedicated `STACKTAPE_API_KEY` secret outside the conversation rather than passing credentials through chat or MCP arguments.
 
 For full setup instructions, see the [MCP server setup guide](/using-with-ai/mcp-server-setup).
+
+### Testing durable workflows
+
+An assistant can test a [durable workflow](/resources/compute/durable-workflow) without a person watching the run:
+
+1. Run the local tests, which use AWS's `LocalDurableTestRunner` with `skipTime` to skip waits.
+2. Deploy to a dev stage.
+3. Start a run with `stacktape workflow start <workflow> --wait`. The command fails when the run fails.
+4. Read the failing step with `stacktape workflow show <workflow> <run-id> --agent`: each step's status, attempts and errors, and the request ID of each invocation for `stacktape logs`.
+
+`workflow runs` and `workflow show` run without confirmation. Starting, stopping, rerunning and answering runs need your go-ahead. See [how a coding agent tests a workflow](/resources/orchestration/durable-workflows-guide#how-a-coding-agent-tests-a-workflow).
 
 ## Agent mode
 
@@ -53823,7 +54972,7 @@ Route: `/config-reference/alarms`
 ## TypeScript definition
 
 ```typescript
-import type { AlarmEvaluation, ApplicationLoadBalancerCustomTrigger, ApplicationLoadBalancerErrorRateTrigger, ApplicationLoadBalancerUnhealthyTargetsTrigger, ConsoleChannelIntegration, DiscordIntegration, EmailIntegration, HttpApiGatewayErrorRateTrigger, HttpApiGatewayLatencyTrigger, LambdaDurationTrigger, LambdaErrorRateTrigger, MsTeamsIntegration, RelationalDatabaseCPUUtilizationTrigger, RelationalDatabaseConnectionCountTrigger, RelationalDatabaseFreeMemoryTrigger, RelationalDatabaseFreeStorageTrigger, RelationalDatabaseReadLatencyTrigger, RelationalDatabaseWriteLatencyTrigger, SlackAppIntegration, SlackIntegration, SqsQueueNotEmptyTrigger, SqsQueueReceivedMessagesCountTrigger, WebhookIntegration } from 'stacktape';
+import type { AlarmEvaluation, ApplicationLoadBalancerCustomTrigger, ApplicationLoadBalancerErrorRateTrigger, ApplicationLoadBalancerUnhealthyTargetsTrigger, ConsoleChannelIntegration, DiscordIntegration, DurableWorkflowFailedRunsTrigger, DurableWorkflowTimedOutRunsTrigger, EmailIntegration, HttpApiGatewayErrorRateTrigger, HttpApiGatewayLatencyTrigger, LambdaDurationTrigger, LambdaErrorRateTrigger, MsTeamsIntegration, RelationalDatabaseCPUUtilizationTrigger, RelationalDatabaseConnectionCountTrigger, RelationalDatabaseFreeMemoryTrigger, RelationalDatabaseFreeStorageTrigger, RelationalDatabaseReadLatencyTrigger, RelationalDatabaseWriteLatencyTrigger, SlackAppIntegration, SlackIntegration, SqsQueueNotEmptyTrigger, SqsQueueReceivedMessagesCountTrigger, WebhookIntegration } from 'stacktape';
 
 type AlarmDefinition = {
   /** A unique name for this alarm (e.g., `api-error-rate`, `db-cpu-high`). */
@@ -53853,6 +55002,8 @@ type AlarmDefinitionTrigger =
   | SqsQueueNotEmptyTrigger
   | LambdaErrorRateTrigger
   | LambdaDurationTrigger
+  | DurableWorkflowFailedRunsTrigger
+  | DurableWorkflowTimedOutRunsTrigger
   | HttpApiGatewayErrorRateTrigger
   | HttpApiGatewayLatencyTrigger
   | RelationalDatabaseReadLatencyTrigger
@@ -53882,7 +55033,7 @@ A unique name for this alarm (e.g., `api-error-rate`, `db-cpu-high`).
 ## Property: `trigger`
 
 - Required: yes
-- Type: `application-load-balancer-custom | application-load-balancer-error-rate | application-load-balancer-unhealthy-targets | sqs-queue-received-messages-count | sqs-queue-not-empty | lambda-error-rate | lambda-duration | http-api-gateway-error-rate | http-api-gateway-latency | database-read-latency | database-write-latency | database-cpu-utilization | database-free-storage | database-free-memory | database-connection-count`
+- Type: `application-load-balancer-custom | application-load-balancer-error-rate | application-load-balancer-unhealthy-targets | sqs-queue-received-messages-count | sqs-queue-not-empty | lambda-error-rate | lambda-duration | durable-workflow-failed-runs | durable-workflow-timed-out-runs | http-api-gateway-error-rate | http-api-gateway-latency | database-read-latency | database-write-latency | database-cpu-utilization | database-free-storage | database-free-memory | database-connection-count`
 
 The metric and threshold that fires this alarm.
 
@@ -53896,6 +55047,8 @@ Choices:
 - `sqs-queue-not-empty` (`SqsQueueNotEmptyTrigger`)
 - `lambda-error-rate` (`LambdaErrorRateTrigger`). Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
 - `lambda-duration` (`LambdaDurationTrigger`). Properties: `thresholdMilliseconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `durable-workflow-failed-runs` (`DurableWorkflowFailedRunsTrigger`)
+- `durable-workflow-timed-out-runs` (`DurableWorkflowTimedOutRunsTrigger`)
 - `http-api-gateway-error-rate` (`HttpApiGatewayErrorRateTrigger`). Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
 - `http-api-gateway-latency` (`HttpApiGatewayLatencyTrigger`). Properties: `thresholdMilliseconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
 - `database-read-latency` (`RelationalDatabaseReadLatencyTrigger`). Properties: `thresholdSeconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
@@ -55143,6 +56296,322 @@ export default defineConfig(() => {
   });
 
   return { resources: { loadBalancer, apiService } };
+});
+```
+
+---
+
+# DurableWorkflowAlarm API Reference
+
+Source: `packages/config/src/alarms.ts`
+Route: `/config-reference/alarms`
+
+## TypeScript definition
+
+```typescript
+import type { AlarmEvaluation, ConsoleChannelIntegration, DiscordIntegration, DurableWorkflowFailedRunsTrigger, DurableWorkflowTimedOutRunsTrigger, EmailIntegration, LambdaDurationTrigger, LambdaErrorRateTrigger, MsTeamsIntegration, SlackAppIntegration, SlackIntegration, WebhookIntegration } from 'stacktape';
+
+type DurableWorkflowAlarm = {
+  trigger: DurableWorkflowAlarmTrigger;
+  /** Custom alarm description used in notification messages and the AWS console. */
+  description?: string;
+  /** How long and how often to evaluate the metric before triggering. */
+  evaluation?: AlarmEvaluation;
+  /** Whether alarm state changes should appear in monitoring history. */
+  includeInHistory?: boolean;
+  /** Where to send notifications when the alarm fires and when it recovers. */
+  notificationChannels?: Array<DurableWorkflowAlarmNotificationChannels>;
+};
+
+/** Union choices used by the properties above. */
+type DurableWorkflowAlarmTrigger =
+  | LambdaErrorRateTrigger
+  | LambdaDurationTrigger
+  | DurableWorkflowFailedRunsTrigger
+  | DurableWorkflowTimedOutRunsTrigger;
+
+type DurableWorkflowAlarmNotificationChannels =
+  | SlackIntegration
+  | SlackAppIntegration
+  | MsTeamsIntegration
+  | EmailIntegration
+  | DiscordIntegration
+  | WebhookIntegration
+  | ConsoleChannelIntegration;
+```
+
+## Property: `trigger`
+
+- Required: yes
+- Type: `lambda-error-rate | lambda-duration | durable-workflow-failed-runs | durable-workflow-timed-out-runs`
+
+Choices:
+- `lambda-error-rate` (`LambdaErrorRateTrigger`). Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
+- `lambda-duration` (`LambdaDurationTrigger`). Properties: `thresholdMilliseconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `durable-workflow-failed-runs` (`DurableWorkflowFailedRunsTrigger`)
+- `durable-workflow-timed-out-runs` (`DurableWorkflowTimedOutRunsTrigger`)
+
+## Property: `description`
+
+- Required: no
+- Type: `string`
+
+Custom alarm description used in notification messages and the AWS console.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  mainDatabase:
+    type: relational-database
+    properties:
+      credentials:
+        masterUserName: admin
+        masterUserPassword: $Secret('db-password')
+      engine:
+        type: postgres
+        properties:
+          version: '16'
+          primaryInstance:
+            instanceSize: db.t3.micro
+      alarms:
+        - trigger:
+            type: database-cpu-utilization
+            properties:
+              thresholdPercent: 80
+          description: Database CPU sustained above 80% — consider scaling up
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
+
+export default defineConfig(() => {
+  const mainDatabase = new RelationalDatabase({
+    credentials: {
+      masterUserName: 'admin',
+      masterUserPassword: $Secret('db-password')
+    },
+    engine: {
+      type: 'postgres',
+      properties: {
+        version: '16',
+        primaryInstance: { instanceSize: 'db.t3.micro' }
+      }
+    },
+    alarms: [
+      {
+        trigger: {
+          type: 'database-cpu-utilization',
+          properties: { thresholdPercent: 80 }
+        },
+        description: 'Database CPU sustained above 80% — consider scaling up'
+      }
+    ]
+  });
+
+  return { resources: { mainDatabase } };
+});
+```
+
+## Property: `evaluation`
+
+- Required: no
+- Type: `AlarmEvaluation`
+
+How long and how often to evaluate the metric before triggering.
+
+Controls the evaluation window (period), how many periods to look at, and how many must breach
+the threshold to fire the alarm. Useful for filtering out short spikes.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  apiFunction:
+    type: function
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: ./src/api.ts
+      memory: 512
+      timeout: 10
+      alarms:
+        - description: API error rate too high
+          trigger:
+            type: lambda-error-rate
+            properties:
+              thresholdPercent: 5
+          evaluation:
+            period: 60
+            evaluationPeriods: 5
+            breachedPeriods: 3
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { LambdaFunction, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const apiFunction = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),
+    memory: 512,
+    timeout: 10,
+    alarms: [
+      {
+        description: 'API error rate too high',
+        trigger: {
+          type: 'lambda-error-rate',
+          properties: { thresholdPercent: 5 }
+        },
+        evaluation: {
+          period: 60,
+          evaluationPeriods: 5,
+          breachedPeriods: 3
+        }
+      }
+    ]
+  });
+
+  return { resources: { apiFunction } };
+});
+```
+
+## Property: `includeInHistory`
+
+- Required: no
+- Type: `boolean`
+- Default: `true`
+
+Whether alarm state changes should appear in monitoring history.
+
+When `false`, the alarm's state changes are not reported to the Stacktape Console, so they open no incident and
+appear in no history. Inline notification channels are still delivered from your account. `console-channel` and
+`slack-app` channels are delivered by the Console, so they need this to stay `true`.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  jobsQueue:
+    type: sqs-queue
+    properties:
+      alarms:
+        - description: Jobs queue backing up
+          trigger:
+            type: sqs-queue-received-messages-count
+            properties:
+              thresholdCount: 1000
+          includeInHistory: false
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { SqsQueue, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const jobsQueue = new SqsQueue({
+    alarms: [
+      {
+        description: 'Jobs queue backing up',
+        trigger: {
+          type: 'sqs-queue-received-messages-count',
+          properties: { thresholdCount: 1000 }
+        },
+        includeInHistory: false
+      }
+    ]
+  });
+
+  return { resources: { jobsQueue } };
+});
+```
+
+## Property: `notificationChannels`
+
+- Required: no
+- Type: `Array<slack | slack-app | ms-teams | email | discord | webhook | console-channel>`
+
+Where to send notifications when the alarm fires and when it recovers.
+
+Inline channels (`slack`, `ms-teams`, `discord`, `email`, `webhook`) are delivered by the stack's own service
+Lambda, from your AWS account. Their tokens, webhook URLs, signing secrets and headers, including values from
+`$Secret` and secure SSM parameters, are read there and never sent to Stacktape. `console-channel` and `slack-app`
+channels are delivered by the Stacktape Console, which keeps their credentials.
+
+Choices:
+- `slack` (`SlackIntegration`). Properties: `conversationId: string`, `accessToken: string`.
+- `slack-app` (`SlackAppIntegration`). Properties: `channel: string`.
+- `ms-teams` (`MsTeamsIntegration`). Properties: `webhookUrl: string`.
+- `email` (`EmailIntegration`). Properties: `sender: string`, `recipient: string`.
+- `discord` (`DiscordIntegration`). Properties: `webhookUrl: string`.
+- `webhook` (`WebhookIntegration`). Properties: `url: string`, `secret?: string`, `headers?: unknown`.
+- `console-channel` (`ConsoleChannelIntegration`). Properties: `channelName: string`.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  api:
+    type: http-api-gateway
+    properties:
+      alarms:
+        - description: API returning too many errors
+          trigger:
+            type: http-api-gateway-error-rate
+            properties:
+              thresholdPercent: 2
+          notificationChannels:
+            - type: slack
+              properties:
+                conversationId: C12345678
+                accessToken: $Secret('slack-bot-token')
+            - type: email
+              properties:
+                sender: alerts@example.com
+                recipient: oncall@example.com
+            - type: ms-teams
+              properties:
+                webhookUrl: $Secret('teams-webhook-url')
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { HttpApiGateway, defineConfig, $Secret } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new HttpApiGateway({
+    alarms: [
+      {
+        description: 'API returning too many errors',
+        trigger: {
+          type: 'http-api-gateway-error-rate',
+          properties: { thresholdPercent: 2 }
+        },
+        notificationChannels: [
+          {
+            type: 'slack',
+            properties: { conversationId: 'C12345678', accessToken: $Secret('slack-bot-token') }
+          },
+          {
+            type: 'email',
+            properties: { sender: 'alerts@example.com', recipient: 'oncall@example.com' }
+          },
+          {
+            type: 'ms-teams',
+            properties: { webhookUrl: $Secret('teams-webhook-url') }
+          }
+        ]
+      }
+    ]
+  });
+
+  return { resources: { api } };
 });
 ```
 
@@ -81028,6 +82497,615 @@ gives you control over its policy and lifecycle, and makes keeping that key avai
 
 ---
 
+# DurableWorkflow API Reference
+
+Source: `packages/config/src/durable-workflows.ts`
+Route: `/config-reference/durable-workflow`
+
+Background work written as named steps that survives crashes, deploys and long waits.
+
+Resource type: `durable-workflow`
+
+## TypeScript definition
+
+```typescript
+import type { DurableWorkflowProps } from 'stacktape';
+
+type DurableWorkflow = {
+  properties: DurableWorkflowProps;
+  /** Escape hatch to modify the underlying CloudFormation resources Stacktape creates. */
+  overrides?: unknown;
+};
+```
+
+## Property: `properties`
+
+- Required: yes
+- Type: `DurableWorkflowProps`
+
+## Property: `overrides`
+
+- Required: no
+- Type: `unknown`
+
+Escape hatch to modify the underlying CloudFormation resources Stacktape creates.
+
+Each key is the logical ID of one of the resource's CloudFormation child resources, as it appears in the template
+(`stacktape synth` writes it). Each path inside it is relative to that child resource's `Properties`: write
+`StorageEncrypted`, not `Properties.StorageEncrypted`. Use dot-notation for nested properties.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  mainDb:
+    type: relational-database
+    properties:
+      credentials:
+        masterUserPassword: $Secret('db-password')
+      engine:
+        type: postgres
+        properties:
+          version: '16'
+          primaryInstance:
+            instanceSize: db.t3.micro
+    overrides:
+      MainDbDbInstance:
+        StorageEncrypted: true
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { RelationalDatabase, RdsEnginePostgres, $Secret, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const mainDb = new RelationalDatabase({
+    credentials: { masterUserPassword: $Secret('db-password') },
+    engine: new RdsEnginePostgres({
+      version: '16',
+      primaryInstance: { instanceSize: 'db.t3.micro' }
+    }),
+    overrides: {
+      MainDbDbInstance: { StorageEncrypted: true }
+    }
+  });
+
+  return { resources: { mainDb } };
+});
+```
+
+---
+
+# DurableWorkflowProps API Reference
+
+Source: `packages/config/src/durable-workflows.ts`
+Route: `/config-reference/durable-workflow`
+
+Resource type: `durable-workflow`
+
+## TypeScript definition
+
+```typescript
+import type { AlarmIntegration, BuildpackLambdaPackaging, CloudformationTag, CloudwatchLogIntegration, CustomArtifactLambdaPackaging, DurableWorkflowAlarm, DynamoDbIntegration, EnvironmentVar, EventBusIntegration, JsBundleLambdaPackaging, KafkaTopicIntegration, KinesisIntegration, LambdaEfsMount, LambdaFunctionLogging, LambdaS3FilesMount, S3Integration, ScheduleIntegration, SnsIntegration, SqsIntegration, StpIamRoleStatement } from 'stacktape';
+
+type DurableWorkflowProps = {
+  /** How the workflow code is built and packaged. */
+  packaging: DurableWorkflowPackaging;
+  /** Alarms on the workflow's runs and invocations. */
+  alarms?: Array<DurableWorkflowAlarm>;
+  /** Processor architecture: `x86_64` (default) or `arm64` (Graviton, ~20% cheaper). */
+  architecture?: "arm64" | "x86_64";
+  /** Give this resource access to other resources in your stack. */
+  connectTo?: Array<string>;
+  /** Global alarm names to exclude from this workflow. */
+  disabledGlobalAlarms?: Array<string>;
+  /** Environment variables available to the workflow. */
+  environment?: Array<EnvironmentVar>;
+  /** Events that start a run: schedules, event bus events, queues, file uploads and other asynchronous events. */
+  events?: Array<DurableWorkflowEvents>;
+  /** How many days AWS keeps the history of a finished run (1 - 90). */
+  historyRetentionDays?: number;
+  /** Raw IAM policy statements for permissions not covered by `connectTo`. */
+  iamRoleStatements?: Array<StpIamRoleStatement>;
+  /** Connects the workflow to your VPC so it can reach databases, Redis, and other VPC-only resources. */
+  joinDefaultVpc?: boolean;
+  /** Lambda layer ARNs to attach (max 5). */
+  layers?: Array<string>;
+  /** Logging settings: retention and log forwarding. */
+  logging?: LambdaFunctionLogging;
+  /** Memory in MB (128 - 10,240). Also determines CPU power. */
+  memory?: number;
+  /** How many invocations of this workflow may run at the same time. */
+  reservedConcurrency?: number;
+  /** How long a whole run may last, in seconds, waits included. */
+  runTimeout?: number;
+  /** The language runtime. */
+  runtime?: "nodejs22.x" | "nodejs24.x" | "python3.13" | "python3.14";
+  /** Temporary disk space in MB at `/tmp` (512 - 10,240). */
+  storage?: number;
+  /** Additional tags for the workflow's function. */
+  tags?: Array<CloudformationTag>;
+  /** How long one invocation may run, in seconds (at most 1,800). */
+  timeout?: number;
+  /** Persistent storage volumes (EFS or S3 Files) mounted into the workflow. */
+  volumeMounts?: Array<DurableWorkflowVolumeMounts>;
+};
+
+/** Union choices used by the properties above. */
+type DurableWorkflowPackaging =
+  | JsBundleLambdaPackaging
+  | BuildpackLambdaPackaging
+  | CustomArtifactLambdaPackaging;
+
+type DurableWorkflowEvents =
+  | KafkaTopicIntegration
+  | SnsIntegration
+  | SqsIntegration
+  | KinesisIntegration
+  | DynamoDbIntegration
+  | S3Integration
+  | ScheduleIntegration
+  | AlarmIntegration
+  | CloudwatchLogIntegration
+  | EventBusIntegration;
+
+type DurableWorkflowVolumeMounts =
+  | LambdaEfsMount
+  | LambdaS3FilesMount;
+```
+
+## Property: `packaging`
+
+- Required: yes
+- Type: `js-bundle | buildpack | custom-artifact`
+
+How the workflow code is built and packaged.
+
+Use `js-bundle` for TypeScript and JavaScript. Stacktape bundles the durable execution SDK and the AWS SDK with your
+code, so the workflow runs on the versions from your lockfile rather than on the ones the Lambda runtime ships. Set
+`bundleAwsSdk: false` to use the runtime's AWS SDK instead.
+
+Choices:
+- `js-bundle` (`JsBundleLambdaPackaging`) — Bundles a JavaScript or TypeScript Lambda function with Stacktape's bundler.. Properties: `handlerFunction?: string`, `keepSourceMapsInPackage?: boolean`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
+- `buildpack` (`BuildpackLambdaPackaging`) — Builds a Python, Java, Go, Ruby, .NET or Rust Lambda function from its source.. Properties: `entryfilePath: string`, `handlerFunction?: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `python?: PythonBuildpackConfig`, `java?: JavaBuildpackConfig`, `dotnet?: DotnetBuildpackConfig`.
+- `custom-artifact` (`CustomArtifactLambdaPackaging`) — Uses a pre-built artifact for Lambda deployment.. Properties: `packagePath: string`, `handler: string`.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  onboarding:
+    type: durable-workflow
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: src/workflows/onboarding.ts
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { DurableWorkflow, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const onboarding = new DurableWorkflow({
+    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/workflows/onboarding.ts' } }
+  });
+  return { resources: { onboarding } };
+});
+```
+
+## Property: `alarms`
+
+- Required: no
+- Type: `Array<DurableWorkflowAlarm>`
+
+Alarms on the workflow's runs and invocations.
+
+Failed and timed-out runs raise an alert without any configuration: each workflow has built-in
+`durable-workflow-failed-runs` and `durable-workflow-timed-out-runs` alarms. Define one of them here to add
+notification channels; your definition replaces the built-in one. `lambda-error-rate` and `lambda-duration` watch
+single invocations.
+
+## Property: `architecture`
+
+- Required: no
+- Type: `string: "arm64" | "x86_64"`
+- Default: `x86_64`
+
+Processor architecture: `x86_64` (default) or `arm64` (Graviton, ~20% cheaper).
+
+## Property: `connectTo`
+
+- Required: no
+- Type: `Array<string>`
+
+Give this resource access to other resources in your stack.
+
+List the names of resources this workload needs to communicate with. Stacktape automatically:
+
+**Grants IAM permissions** (e.g., S3 read/write, SQS send/receive)
+**Opens network access** (security group rules for databases, Redis)
+**Injects environment variables** with connection details: `STP_[RESOURCE_NAME]_[PARAM]`
+
+Example: `connectTo: ["myDatabase", "myBucket"]` gives this workload full access to both
+resources and injects `STP_MY_DATABASE_CONNECTION_STRING`, `STP_MY_BUCKET_NAME`, etc.
+
+ What each resource type provides:
+
+**`Bucket`** — read/write/delete objects → `NAME`, `ARN`
+
+**`DynamoDbTable`** — CRUD + scan/query → `NAME`, `ARN`, `STREAM_ARN`
+
+**`RelationalDatabase`** — network access + connection details → `CONNECTION_STRING`, `HOST`, `PORT`.
+Aurora also gets `READER_CONNECTION_STRING`, `READER_HOST`.
+
+**`MongoDbAtlasCluster`** — temporary credential-less access → `CONNECTION_STRING`
+
+**`Redis`** — network access → `HOST`, `READER_HOST`, `PORT`
+
+**`Function`** — invoke permission → `ARN`
+
+**`BatchJob`** — submit/list/terminate → `JOB_DEFINITION_ARN`, `STATE_MACHINE_ARN`
+
+**`EventBus`** — publish events → `ARN`
+
+**`UserAuthPool`** — full control → `ID`, `CLIENT_ID`, `ARN`
+
+**`SqsQueue`** — send/receive/delete → `ARN`, `NAME`, `URL`
+
+**`SnsTopic`** — publish/subscribe → `ARN`, `NAME`
+
+**`UpstashRedis`** → `HOST`, `PORT`, `PASSWORD`, `REST_TOKEN`, `REST_URL`, `REDIS_URL`
+
+**`PrivateService`** → `ADDRESS`
+
+**`EmailSender`** — scoped SES sending permission → `IDENTITY`, `IDENTITY_ARN`, `REGION`, `CONFIGURATION_SET_NAME`
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  api:
+    type: web-service
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: src/server.ts
+      resources:
+        cpu: 0.5
+        memory: 1024
+      connectTo:
+        - mainDb
+        - uploads
+  mainDb:
+    type: relational-database
+    properties:
+      credentials:
+        masterUserPassword: $Secret('db-password')
+      engine:
+        type: postgres
+        properties:
+          version: '16'
+          primaryInstance:
+            instanceSize: db.t4g.micro
+  uploads:
+    type: bucket
+    properties: {}
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { WebService, RelationalDatabase, Bucket, RdsEnginePostgres, $Secret, defineConfig, JsBundleImagePackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const mainDb = new RelationalDatabase({
+    credentials: { masterUserPassword: $Secret('db-password') },
+    engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
+  });
+  const uploads = new Bucket({});
+  const api = new WebService({
+    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
+    resources: { cpu: 0.5, memory: 1024 },
+    connectTo: [mainDb, uploads]
+  });
+
+  return { resources: { api, mainDb, uploads } };
+});
+```
+
+## Property: `disabledGlobalAlarms`
+
+- Required: no
+- Type: `Array<string>`
+
+Global alarm names to exclude from this workflow.
+
+## Property: `environment`
+
+- Required: no
+- Type: `Array<EnvironmentVar>`
+
+Environment variables available to the workflow.
+
+Variables from `connectTo` are added automatically. A run keeps the variables of the deploy that started it: a run
+that waits for a week wakes up with the values it started with, not with the values of a later deploy.
+
+## Property: `events`
+
+- Required: no
+- Type: `Array<kafka-topic | sns | sqs | kinesis-stream | dynamo-db-stream | s3 | schedule | cloudwatch-alarm | cloudwatch-log | event-bus>`
+
+Events that start a run: schedules, event bus events, queues, file uploads and other asynchronous events.
+
+HTTP API, load balancer, AppSync, WebSocket and function URL events wait for a response, so a workflow cannot use
+them. Start the run from a function behind the API instead (`connectTo` the workflow).
+
+Queue and stream events (`sqs`, `kinesis-stream`, `dynamo-db-stream`, `kafka-topic`) need `runTimeout` of 1,800
+seconds or less, because AWS caps runs started by an event source mapping at 30 minutes.
+
+Choices:
+- `kafka-topic` (`KafkaTopicIntegration`) — Triggers a function when new messages are available in a Kafka topic.
+- `sns` (`SnsIntegration`) — Triggers a function when a new message is published to an SNS topic.. Properties: `snsTopicName?: string`, `snsTopicArn?: string`, `filterPolicy?: unknown`, `onDeliveryFailure?: SnsOnDeliveryFailure`.
+- `sqs` (`SqsIntegration`) — Triggers a function when new messages are available in an SQS queue.. Properties: `sqsQueueName?: string`, `sqsQueueArn?: string`, `batchSize?: number`, `maxBatchWindowSeconds?: number`, `reportBatchItemFailures?: boolean`, `maximumConcurrency?: number`.
+- `kinesis-stream` (`KinesisIntegration`) — Triggers a function when new records are available in a Kinesis Data Stream.. Properties: `kinesisStreamName?: string`, `streamArn?: string`, `consumerArn?: string`, `autoCreateConsumer?: boolean`, `maxBatchWindowSeconds?: number`, `batchSize?: number`, `startingPosition?: string: "LATEST" | "TRIM_HORIZON"`, `maximumRetryAttempts?: number`, `onFailure?: DestinationOnFailure`, `parallelizationFactor?: number`, `bisectBatchOnFunctionError?: boolean`, `reportBatchItemFailures?: boolean`.
+- `dynamo-db-stream` (`DynamoDbIntegration`) — Triggers a function when items are created, updated, or deleted in a DynamoDB table.. Properties: `streamArn: string`, `maxBatchWindowSeconds?: number`, `batchSize?: number`, `startingPosition?: string`, `maximumRetryAttempts?: number`, `onFailure?: DestinationOnFailure`, `parallelizationFactor?: number`, `bisectBatchOnFunctionError?: boolean`, `reportBatchItemFailures?: boolean`.
+- `s3` (`S3Integration`) — Triggers a function when files are created, deleted, or restored in an S3 bucket.. Properties: `bucketArn: string`, `s3EventType: string: "s3:ObjectCreated:*" | "s3:ObjectCreated:CompleteMultipartUpload" | "s3:ObjectCreated:Copy" | "s3:ObjectCreated:Post" | "s3:ObjectCreated:Put" | "s3:ObjectRemoved:*" | "s3:ObjectRemoved:Delete" | "s3:ObjectRemoved:DeleteMarkerCreated" | "s3:ObjectRestore:*" | "s3:ObjectRestore:Completed" | "s3:ObjectRestore:Post" | "s3:ReducedRedundancyLostObject" | "s3:Replication:*" | "s3:Replication:OperationFailedReplication" | "s3:Replication:OperationMissedThreshold" | "s3:Replication:OperationNotTracked" | "s3:Replication:OperationReplicatedAfterThreshold"`, `filterRule?: S3FilterRule`.
+- `schedule` (`ScheduleIntegration`) — Triggers a function on a recurring schedule (cron jobs, periodic tasks).. Properties: `scheduleRate: string`, `enabled?: boolean`, `input?: unknown`, `inputPath?: string`, `inputTransformer?: EventInputTransformer`.
+- `cloudwatch-alarm` (`AlarmIntegration`). Properties: `alarmName: string`.
+- `cloudwatch-log` (`CloudwatchLogIntegration`) — Triggers a function when new log records appear in a CloudWatch log group.. Properties: `logGroupArn: string`, `filter?: string`.
+- `event-bus` (`EventBusIntegration`) — Triggers a batch job when an event matching a specified pattern is received by an event bus.. Properties: `eventBusArn?: string`, `eventBusName?: string`, `useDefaultBus?: boolean`, `eventPattern: EventBusIntegrationPattern`, `onDeliveryFailure?: EventBusOnDeliveryFailure`, `input?: unknown`, `inputPath?: string`, `inputTransformer?: EventInputTransformer`.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  nightlyReport:
+    type: durable-workflow
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: src/workflows/nightly-report.ts
+      events:
+        - type: schedule
+          properties:
+            scheduleRate: cron(0 3 * * ? *)
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { DurableWorkflow, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const nightlyReport = new DurableWorkflow({
+    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/workflows/nightly-report.ts' } },
+    events: [{ type: 'schedule', properties: { scheduleRate: 'cron(0 3 * * ? *)' } }]
+  });
+  return { resources: { nightlyReport } };
+});
+```
+
+## Property: `historyRetentionDays`
+
+- Required: no
+- Type: `number`
+- Default: `14`
+
+How many days AWS keeps the history of a finished run (1 - 90).
+
+The history holds each step's input, output and errors. The Console and `stacktape workflow` commands read it from
+your AWS account. A failed run keeps its id until its history expires.
+
+## Property: `iamRoleStatements`
+
+- Required: no
+- Type: `Array<StpIamRoleStatement>`
+
+Raw IAM policy statements for permissions not covered by `connectTo`.
+
+Added as a separate policy alongside auto-generated permissions. Use this for
+accessing AWS services directly (e.g., Rekognition, Textract, Bedrock).
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  processor:
+    type: batch-job
+    properties:
+      container:
+        packaging:
+          type: js-bundle
+          properties:
+            entryfilePath: src/job.ts
+      resources:
+        cpu: 1
+        memory: 2048
+      iamRoleStatements:
+        - Effect: Allow
+          Action:
+            - textract:AnalyzeDocument
+          Resource:
+            - '*'
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { BatchJob, defineConfig, JsBundleImagePackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const processor = new BatchJob({
+    container: { packaging: new JsBundleImagePackaging({ entryfilePath: 'src/job.ts' }) },
+    resources: { cpu: 1, memory: 2048 },
+    iamRoleStatements: [
+      {
+        Effect: 'Allow',
+        Action: ['textract:AnalyzeDocument'],
+        Resource: ['*']
+      }
+    ]
+  });
+
+  return { resources: { processor } };
+});
+```
+
+## Property: `joinDefaultVpc`
+
+- Required: no
+- Type: `boolean`
+- Default: `false`
+
+Connects the workflow to your VPC so it can reach databases, Redis, and other VPC-only resources.
+
+The workflow loses direct internet access, the same as a function in the VPC.
+
+## Property: `layers`
+
+- Required: no
+- Type: `Array<string>`
+
+Lambda layer ARNs to attach (max 5).
+
+## Property: `logging`
+
+- Required: no
+- Type: `LambdaFunctionLogging`
+
+Logging settings: retention and log forwarding.
+
+Logs are sent to CloudWatch, the same as for a function.
+
+## Property: `memory`
+
+- Required: no
+- Type: `number`
+- Default: `1024`
+
+Memory in MB (128 - 10,240). Also determines CPU power.
+
+## Property: `reservedConcurrency`
+
+- Required: no
+- Type: `number`
+
+How many invocations of this workflow may run at the same time.
+
+Lambda throttles invocations above the limit and retries them later.
+
+## Property: `runTimeout`
+
+- Required: no
+- Type: `number`
+- Default: `31622400`
+
+How long a whole run may last, in seconds, waits included.
+
+At most 31,622,400 seconds (366 days), which is also the default: waiting costs nothing, and a short limit would
+end long waits without warning. A run that exceeds it ends as timed out and raises an alert.
+
+Set it to 1,800 seconds or less to use queue and stream events (`sqs`, `kinesis-stream`, `dynamo-db-stream`,
+`kafka-topic`).
+
+You can change it later; the deploy updates the workflow in place.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  resizeImages:
+    type: durable-workflow
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: src/workflows/resize-images.ts
+      runTimeout: 1800
+      events:
+        - type: sqs
+          properties:
+            sqsQueueName: uploads
+  uploads:
+    type: sqs-queue
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { DurableWorkflow, SqsQueue, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const uploads = new SqsQueue({});
+  const resizeImages = new DurableWorkflow({
+    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/workflows/resize-images.ts' } },
+    runTimeout: 1800,
+    events: [{ type: 'sqs', properties: { sqsQueueName: 'uploads' } }]
+  });
+  return { resources: { uploads, resizeImages } };
+});
+```
+
+## Property: `runtime`
+
+- Required: no
+- Type: `string: "nodejs22.x" | "nodejs24.x" | "python3.13" | "python3.14"`
+
+The language runtime.
+
+Durable workflows support Node.js 22 and 24 and Python 3.13 and 3.14. Stacktape picks the runtime from the
+entry file when you leave this out.
+
+## Property: `storage`
+
+- Required: no
+- Type: `number`
+- Default: `512`
+
+Temporary disk space in MB at `/tmp` (512 - 10,240).
+
+## Property: `tags`
+
+- Required: no
+- Type: `Array<CloudformationTag>`
+
+Additional tags for the workflow's function.
+
+Tags help with cost tracking in AWS Cost Explorer. Up to 50 tags.
+
+## Property: `timeout`
+
+- Required: no
+- Type: `number`
+- Default: `300`
+
+How long one invocation may run, in seconds (at most 1,800).
+
+A run is made of invocations. Each invocation replays the finished steps from their recorded results and runs
+steps until the workflow waits or ends. This limit applies to one invocation, not to the whole run: a run that
+waits for three days still needs only a few seconds per invocation. For the whole run, see `runTimeout`.
+
+## Property: `volumeMounts`
+
+- Required: no
+- Type: `Array<efs | s3files>`
+
+Persistent storage volumes (EFS or S3 Files) mounted into the workflow.
+
+Requires `joinDefaultVpc: true`.
+
+Choices:
+- `efs` (`LambdaEfsMount`). Properties: `efsFilesystemName: string`, `rootDirectory?: string`, `mountPath: string`.
+- `s3files` (`LambdaS3FilesMount`). Properties: `accessPointArn: option-1 | option-2`, `mountPath: string`.
+
+---
+
 # DynamoDbAttribute API Reference
 
 Source: `packages/config/src/dynamo-db-tables.ts`
@@ -90122,7 +92200,7 @@ export default defineConfig(() => {
 
 Max execution time in seconds. Function is killed if it exceeds this.
 
-Maximum: 900 seconds (15 minutes). For longer tasks, use a `batch-job` or `worker-service`.
+Maximum: 1,800 seconds (30 minutes). For longer tasks, use a `durable-workflow`, a `batch-job` or a `worker-service`.
 
 ### Example 1 (yaml)
 

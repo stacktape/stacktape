@@ -12,6 +12,7 @@ import type { ContainerWorkloadContainerPackaging } from './deployment-artifacts
 import type { DeploymentScript } from './deployment-script';
 import type { DynamoDbTable } from './dynamo-db-tables';
 import type { DsqlDatabase } from './dsql-databases';
+import type { DurableWorkflow } from './durable-workflows';
 import type { EmailSender } from './email-senders';
 import type { EdgeLambdaFunction } from './edge-lambda-functions';
 import type { EfsFilesystem } from './efs-filesystem';
@@ -347,7 +348,8 @@ export type StacktapeWorkloadDefinition =
   | WebService
   | PrivateService
   | WorkerService
-  | EdgeLambdaFunction;
+  | EdgeLambdaFunction
+  | DurableWorkflow;
 
 
 /**

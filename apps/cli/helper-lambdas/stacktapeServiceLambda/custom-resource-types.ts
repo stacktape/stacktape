@@ -85,6 +85,8 @@ export type StpServiceCustomResourceSensitiveDataProps = {
 
 type StpServiceCustomResourcePublishLambdaVersionProps = {
   functionName: string | Intrinsic;
+  /** Set for durable workflows: which CLI invocation published the version (`getPublishedVersionDescription`). */
+  description?: string;
 };
 
 export type StpServiceCustomResourceFirewallProps = WebAppFirewallProps & {

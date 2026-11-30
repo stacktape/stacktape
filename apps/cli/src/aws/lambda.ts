@@ -1,5 +1,5 @@
 import { pRateLimit } from 'p-ratelimit';
-import type { LambdaClient, Runtime } from '@aws-sdk/client-lambda';
+import type { ExecutionStatus, LambdaClient, Runtime } from '@aws-sdk/client-lambda';
 import {
   DeleteFunctionUrlConfigCommand,
   DeleteLayerVersionCommand,
@@ -10,6 +10,7 @@ import {
   GetFunctionUrlConfigCommand,
   GetProvisionedConcurrencyConfigCommand,
   InvokeCommand,
+  ListDurableExecutionsByFunctionCommand,
   ListFunctionsCommand,
   ListLayerVersionsCommand,
   ListTagsCommand,
@@ -29,6 +30,9 @@ type ErrorHandlerFactory = (message: string) => (error: Error) => never;
 export type InvokeLambdaReturnValue = Omit<import('@aws-sdk/client-lambda').InvokeCommandOutput, 'Payload'> & {
   Payload: string;
 };
+
+/** The statuses of a durable run that has not ended. A paused run resumes on its original function and role. */
+export const OPEN_DURABLE_EXECUTION_STATUSES = ['RUNNING', 'PAUSING', 'PAUSED'] as const;
 
 export class AwsLambda {
   /**
@@ -303,13 +307,46 @@ export class AwsLambda {
     }
   };
 
-  publishVersion = async ({ lambdaResourceName }: { lambdaResourceName: string }) => {
+  publishVersion = async ({
+    lambdaResourceName,
+    description
+  }: {
+    lambdaResourceName: string;
+    description?: string;
+  }) => {
     const errorHandler = this.#getErrorHandler(
       `Failure when publishing lambda function ${lambdaResourceName} version.`
     );
     return this.#createClient()
-      .send(new PublishVersionCommand({ FunctionName: lambdaResourceName }))
+      .send(new PublishVersionCommand({ FunctionName: lambdaResourceName, Description: description }))
       .catch(errorHandler);
+  };
+
+  /**
+   * Runs of a durable function that have not ended: running, pausing or paused, up to `maxItems` of each. AWS filters by
+   * one status per call, so each status is listed on its own and a run seen twice (it changed status in between) counts
+   * once. A function that does not exist has none. Any other failure rejects, so the caller can treat the count as
+   * unknown.
+   */
+  listOpenDurableExecutions = async ({ functionName, maxItems }: { functionName: string; maxItems: number }) => {
+    const errorHandler = this.#getErrorHandler(`Failed to list the runs in progress of ${functionName}.`);
+    const client = this.#createClient();
+    const pages = await Promise.all(
+      OPEN_DURABLE_EXECUTION_STATUSES.map((status) =>
+        client
+          .send(
+            new ListDurableExecutionsByFunctionCommand({
+              FunctionName: functionName,
+              // The pinned SDK predates pause and resume, so its type does not list PAUSING and PAUSED yet.
+              Statuses: [status as ExecutionStatus],
+              MaxItems: maxItems
+            })
+          )
+          .then(({ DurableExecutions }) => DurableExecutions ?? [])
+      )
+    ).catch((error) => (error?.name === 'ResourceNotFoundException' ? [] : errorHandler(error)));
+    const byArn = new Map(pages.flat().map((execution) => [execution.DurableExecutionArn, execution]));
+    return [...byArn.values()];
   };
 
   getAlias = async ({ lambdaResourceName, aliasName }: { lambdaResourceName: string; aliasName: string }) => {
@@ -318,6 +355,16 @@ export class AwsLambda {
       .send(new GetAliasCommand({ FunctionName: lambdaResourceName, Name: aliasName }))
       .catch(errorHandler);
   };
+
+  /** The version an alias serves, or `null` when the function or the alias does not exist. */
+  getAliasVersion = async ({ lambdaResourceName, aliasName }: { lambdaResourceName: string; aliasName: string }) =>
+    this.#createClient()
+      .send(new GetAliasCommand({ FunctionName: lambdaResourceName, Name: aliasName }))
+      .then(({ FunctionVersion }) => FunctionVersion ?? null)
+      .catch((error) => {
+        if (error instanceof Error && error.name === 'ResourceNotFoundException') return null;
+        return this.#getErrorHandler(`Failed to get alias ${aliasName} of function ${lambdaResourceName}.`)(error);
+      });
 
   updateAlias = async ({
     lambdaResourceName,

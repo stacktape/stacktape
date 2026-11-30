@@ -347,6 +347,16 @@ Assuming a resource named `myJob`:
 | `jobDefinitionArn` | `STP_MY_JOB_JOB_DEFINITION_ARN` | Batch job definition ARN |
 | `stateMachineArn` | `STP_MY_JOB_STATE_MACHINE_ARN` | Step Functions state machine ARN (wraps the batch job) |
 
+### Durable workflow
+
+Assuming a resource named `onboarding`:
+
+| Parameter | Example env var | Description |
+|---|---|---|
+| `arn` | `STP_ONBOARDING_ARN` | ARN of the workflow's `stp-live` alias. `start()` from `@stacktape/workflows` reads it |
+| `functionName` | `STP_ONBOARDING_FUNCTION_NAME` | Lambda function name |
+| `logGroupArn` | `STP_ONBOARDING_LOG_GROUP_ARN` | Log group ARN |
+
 ### MongoDB Atlas cluster
 
 Assuming a resource named `mongo`:
@@ -499,6 +509,7 @@ Stacktape generates IAM policies at deploy time based on the target resource typ
 | [Event bus](/resources/messaging/event-bus) | Publish events |
 | [Lambda function](/resources/compute/lambda-function) | Invoke the function |
 | [Batch job](/resources/compute/batch-job) | Submit, list, and terminate jobs |
+| [Durable workflow](/resources/compute/durable-workflow) | Start runs, read, stop and resume them, and answer their callbacks |
 | [User auth pool](/resources/security/user-auth-pool) | Full Cognito User Pool control |
 | [MongoDB Atlas cluster](/resources/databases/mongodb-atlas) | Temporary credential-less access |
 | [Relational database](/resources/databases/relational-database) | Network access (security group rules, not IAM) |

@@ -12,6 +12,18 @@ import { sourceMapManifestSchema } from './source-maps.js';
  * deployment needs; the server decides that, and it is deliberately not described here.
  */
 
+export const workflowVersionsSchema = z
+  .array(
+    z.object({
+      /** The workflow's function name. */
+      functionName: z.string().min(1).max(140),
+      /** The published version its `stp-live` alias serves after this operation. */
+      version: z.string().regex(/^\d{1,10}$/)
+    })
+  )
+  .max(500);
+export type WorkflowVersions = z.infer<typeof workflowVersionsSchema>;
+
 const recordStackOperationFieldsSchema = z.object({
   invocationId: z.string(),
   command: z.string().optional().nullable(),
@@ -52,6 +64,12 @@ const recordStackOperationFieldsSchema = z.object({
    * code switches and again with each function's `activeSince` once it has.
    */
   sourceMaps: sourceMapManifestSchema.optional().nullable(),
+  /**
+   * The versions this operation published for durable workflows: each workflow whose `stp-live` alias it moved, with
+   * the version the alias serves now. The CLI reads the alias with `GetAlias`, which returns no environment. The
+   * Console shows which deploy the code of a run came from, from its own records.
+   */
+  workflowVersions: workflowVersionsSchema.optional().nullable(),
   /**
    * @deprecated Stacktape 3 CLIs send the project name in this field. The Console reads it as `projectName`, so their
    * deployments still belong to the project. Send `projectName`.
@@ -626,6 +644,11 @@ export type CurrentUserAndOrgDataResponse = {
      * when the config declares no `stackConfig.stageType`; an older Console omits it.
      */
     consoleStageTypes?: Record<string, StageType>;
+    /**
+     * The `stackConfig.stageType` each stage's last deploy declared, by stage name. The Console's own production checks
+     * use it before the Console stage type, and the CLI's run commands follow them; an older Console omits it.
+     */
+    deployedStageTypes?: Record<string, StageType>;
     [otherProperties: string]: unknown;
   }>;
   permissions: string[];

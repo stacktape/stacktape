@@ -21,6 +21,8 @@ import type {
   StpHelperLambdaFunction,
   StpLambdaFunction
 } from '@domain-services/config-manager/resolved-types/functions';
+import type { StpDurableWorkflow } from '@domain-services/config-manager/resolved-types/durable-workflows';
+import { withBundledDurableSdk } from '@domain-services/config-manager/utils/durable-workflows';
 import type { GuardrailDefinition } from '@domain-services/config-manager/resolved-types/guardrails';
 import type { StpHostingBucket } from '@domain-services/config-manager/resolved-types/hosting-buckets';
 import type { StpContainerWorkload } from '@domain-services/config-manager/resolved-types/multi-container-workloads';
@@ -606,6 +608,55 @@ export class ConfigManager {
     });
   }
 
+  /**
+   * Durable workflows: Lambda functions with `DurableConfig`. Each one always has the version publisher and the
+   * `stp-live` alias, because AWS refuses unqualified invocations of a durable function and pins each run to the
+   * version that started it.
+   */
+  get durableWorkflows(): StpDurableWorkflow[] {
+    const isDevStack = this.#stackContext?.command === 'dev';
+    return this.getResourcesFromConfig('durable-workflow').map(
+      ({ name, packaging: authoredPackaging, runTimeout, historyRetentionDays, ...definition }) => {
+        const configuredPackaging = withBundledDurableSdk(authoredPackaging);
+        const packaging = isDevStack ? withSourceMapsInPackage(configuredPackaging) : configuredPackaging;
+        return {
+          ...definition,
+          name,
+          type: 'durable-workflow',
+          packaging,
+          artifactName: name,
+          handler: getLambdaHandler({
+            name,
+            packaging,
+            workingDir: this.stackContext.workingDir,
+            runtime: definition.runtime
+          }),
+          resourceName: awsResourceNames.lambda(name, this.stackContext.stackName),
+          cfLogicalName: cfLogicalNames.lambda(name),
+          aliasLogicalName: cfLogicalNames.lambdaStpAlias(name),
+          runTimeout,
+          historyRetentionDays,
+          events: definition.events || [],
+          configParentResourceType: 'durable-workflow'
+        };
+      }
+    );
+  }
+
+  /**
+   * Each durable workflow as the Lambda function it compiles to, for everything that treats it like a function:
+   * packaging, events, fast deployment and the function resolver. `durableConfig` marks it as a workflow there.
+   */
+  get durableWorkflowFunctions(): StpLambdaFunction[] {
+    return this.durableWorkflows.map(
+      ({ type: _type, runTimeout, historyRetentionDays, ...workflow }): StpLambdaFunction => ({
+        ...workflow,
+        type: 'function',
+        durableConfig: { runTimeout, historyRetentionDays }
+      })
+    );
+  }
+
   get containerWorkloads() {
     const fromConvex = this.convexes.flatMap((c) => {
       const out: StpContainerWorkload[] = [c._nestedResources.backendContainerWorkload];
@@ -1072,6 +1123,7 @@ export class ConfigManager {
     const used = new Set<string>();
     [
       ...this.functions,
+      ...this.durableWorkflowFunctions,
       ...this.deploymentScripts.map(({ _nestedResources }) => _nestedResources.scriptFunction),
       ...this.customResourceDefinitions.map(({ _nestedResources }) => _nestedResources.backingFunction)
     ].forEach((lambda) =>
@@ -2402,6 +2454,7 @@ export class ConfigManager {
   get allConfigResources(): StpResource[] {
     return [
       ...this.functions,
+      ...this.durableWorkflows,
       ...this.containerWorkloads,
       ...this.batchJobs,
       ...this.buckets,
@@ -2490,10 +2543,10 @@ export class ConfigManager {
     ];
   }
 
-  /** A dev stack's function that runs in the shared dev network instead of a VPC of the stack. */
+  /** A dev stack's function or durable workflow that runs in the shared dev network instead of a VPC of the stack. */
   isInDevNetwork = (lambda: Pick<StpLambdaFunction, 'name' | 'configParentResourceType'>) =>
     this.#stackContext?.command === 'dev' &&
-    lambda.configParentResourceType === 'function' &&
+    (lambda.configParentResourceType === 'function' || lambda.configParentResourceType === 'durable-workflow') &&
     Boolean(this.#devNetworkPlacement?.functions[lambda.name]);
 
   /** Whether a dev stack runs its batch jobs' compute environments in the shared dev network (see `getDevNetworkDemand`). */
@@ -2845,7 +2898,11 @@ export class ConfigManager {
   }
 
   get allS3Events() {
-    return [...this.functions, ...this.batchJobs.map(({ _nestedResources: { triggerFunction } }) => triggerFunction)]
+    return [
+      ...this.functions,
+      ...this.durableWorkflowFunctions,
+      ...this.batchJobs.map(({ _nestedResources: { triggerFunction } }) => triggerFunction)
+    ]
       .map((lambdaResource) =>
         (lambdaResource.events || [])
           .filter((event: S3Integration) => event.type === 's3')
@@ -2929,6 +2986,7 @@ export class ConfigManager {
   get allUserCodeLambdas() {
     return [
       ...this.functions,
+      ...this.durableWorkflowFunctions,
       ...this.deploymentScripts.map(({ _nestedResources: { scriptFunction } }) => scriptFunction),
       ...this.customResourceDefinitions.map(({ _nestedResources: { backingFunction } }) => backingFunction),
       ...this.edgeLambdaFunctions
@@ -2965,6 +3023,7 @@ export class ConfigManager {
   get allLambdasEligibleForHotswap() {
     return [
       ...this.functions,
+      ...this.durableWorkflowFunctions,
       ...this.deploymentScripts.map(({ _nestedResources: { scriptFunction } }) => scriptFunction),
       ...this.customResourceDefinitions.map(({ _nestedResources: { backingFunction } }) => backingFunction),
       ...this.allNextjsLambdaFunctions.filter(({ type }) => type === 'function'),
@@ -2993,6 +3052,7 @@ export class ConfigManager {
   get allLambdasTriggerableUsingEvents() {
     return [
       ...this.functions,
+      ...this.durableWorkflowFunctions,
       ...this.batchJobs.map(({ _nestedResources: { triggerFunction } }) => triggerFunction),
       this.stacktapeServiceLambdaProps
     ];

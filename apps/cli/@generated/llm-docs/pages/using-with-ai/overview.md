@@ -63,10 +63,10 @@ The MCP server categorizes every CLI command by safety level and enforces approp
 
 | Safety level | Behavior | Examples |
 |---|---|---|
-| `readOnly` | Runs without confirmation | `status`, `stack list`, `logs`, `metrics` |
+| `readOnly` | Runs without confirmation | `status`, `stack list`, `logs`, `metrics`, `workflow show` |
 | `diagnostic` | Runs without confirmation | `query sql`, `query dynamodb`, `query redis`, `query opensearch` |
 | `local` | Runs without confirmation | `synth`, `validate`, `package` |
-| `mutating` | Requires explicit user approval (`confirm: true`) | `deploy`, `secret set`, `domain add` |
+| `mutating` | Requires explicit user approval (`confirm: true`) | `deploy`, `secret set`, `domain add`, `workflow start` |
 | `destructive` | Requires direct user confirmation for the exact command and target | `delete`, `secret delete` |
 | `interactive` | Rejected — must use user's terminal or `stacktape_dev` | `dev`, `init` |
 
@@ -79,6 +79,17 @@ Interactive commands like [`stacktape dev`](/cli/dev) and [`stacktape init`](/cl
 The MCP server rejects raw Stacktape credential arguments passed through the AI assistant, masks sensitive output (secrets, passwords, API keys, connection strings) before returning results, and instructs assistants not to read credential files or ask for API keys in chat. The MCP server reuses the Stacktape CLI authentication state. If execution fails with an auth error, the server directs the user to run [`stacktape login`](/cli/login) in their own terminal. For CI, configure a dedicated `STACKTAPE_API_KEY` secret outside the conversation rather than passing credentials through chat or MCP arguments.
 
 For full setup instructions, see the [MCP server setup guide](/using-with-ai/mcp-server-setup).
+
+### Testing durable workflows
+
+An assistant can test a [durable workflow](/resources/compute/durable-workflow) without a person watching the run:
+
+1. Run the local tests, which use AWS's `LocalDurableTestRunner` with `skipTime` to skip waits.
+2. Deploy to a dev stage.
+3. Start a run with `stacktape workflow start <workflow> --wait`. The command fails when the run fails.
+4. Read the failing step with `stacktape workflow show <workflow> <run-id> --agent`: each step's status, attempts and errors, and the request ID of each invocation for `stacktape logs`.
+
+`workflow runs` and `workflow show` run without confirmation. Starting, stopping, rerunning and answering runs need your go-ahead. See [how a coding agent tests a workflow](/resources/orchestration/durable-workflows-guide#how-a-coding-agent-tests-a-workflow).
 
 ## Agent mode
 

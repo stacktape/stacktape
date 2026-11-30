@@ -9,7 +9,9 @@ import { getNumericVersion } from '@utils/versioning';
 
 import { initializeRollbackOperation } from '../_utils/initialization';
 import { recordSourceMapActivation, recordSourceMapsBeforeSwitch } from '../_utils/source-map-manifest';
+import { readWorkflowVersionsBeforeSwitch, recordPublishedWorkflowVersions } from '../_utils/workflow-versions';
 import { deleteSupersededSharedLayerVersions } from '../_utils/fn-deployment';
+import { potentiallyPromptBeforeEndingWorkflowRuns } from '../_utils/common';
 import { getSharedLayersOfTemplate } from '@domain-services/deployment-artifact-manager/shared-layers';
 
 type RollbackOperation = Awaited<ReturnType<typeof initializeRollbackOperation>>;
@@ -20,6 +22,8 @@ type RollbackSpinner = {
 };
 
 type RollbackExecutionOperation = {
+  /** Asks before the target release deletes or replaces durable workflows with runs in progress. */
+  confirmWorkflowRuns?: (targetVersion: string) => Promise<{ abort: boolean }>;
   args: Pick<RollbackOperation['args'], 'listVersions' | 'rollbackSteps' | 'targetVersion'>;
   deployedStackOverview: Pick<RollbackOperation['deployedStackOverview'], 'getStackMetadata'>;
   deploymentArtifacts: Pick<
@@ -180,7 +184,14 @@ export const commandRollback = async () => {
   });
 };
 
+/** Checks the target release's template against the deployed one, before the rollback copies anything for it. */
+const confirmWorkflowRunsBeforeRollback = async (targetVersion: string) =>
+  potentiallyPromptBeforeEndingWorkflowRuns({
+    newTemplate: await deploymentArtifactManager.getTemplate({ version: targetVersion })
+  });
+
 export const executeRollbackOperation = async ({
+  confirmWorkflowRuns = confirmWorkflowRunsBeforeRollback,
   args,
   deployedStackOverview,
   deploymentArtifacts,
@@ -215,6 +226,10 @@ export const executeRollbackOperation = async ({
   // Verify target version artifacts exist
   await verifyArtifactsExist({ deploymentArtifacts, targetVersion, tui });
 
+  // The target release may predate a durable workflow, or replace its function: its runs in progress would fail.
+  const { abort } = await confirmWorkflowRuns(targetVersion);
+  if (abort) return null;
+
   // Check rollback safety and warn
   const { warnings } = checkRollbackSafety({ deployedStackOverview });
   for (const warning of warnings) {
@@ -239,6 +254,7 @@ export const executeRollbackOperation = async ({
 
   // Preparing copies artifacts and can take long. A paused rollback that lost the lock must not overwrite the newer one.
   await lock.confirm();
+  const workflowVersionsBefore = await readWorkflowVersionsBeforeSwitch(template);
   try {
     codeSwapBeginMutation();
     await stack.deployStackForRollback(templateUrl);
@@ -250,8 +266,11 @@ export const executeRollbackOperation = async ({
     spinner.error(`Rollback deployment failed`);
     throw err;
   } finally {
-    // Records what the rollback switched, also when it failed partway. It never throws.
-    await recordSourceMapActivation(sourceMapManifest);
+    // Records what the rollback switched, also when it failed partway. Neither throws.
+    await Promise.all([
+      recordSourceMapActivation(sourceMapManifest),
+      recordPublishedWorkflowVersions(workflowVersionsBefore)
+    ]);
   }
 
   await codeSwapRollbackComplete(newVersion, targetVersion, Boolean(template.Resources.StacktapeCodeSwapTable));

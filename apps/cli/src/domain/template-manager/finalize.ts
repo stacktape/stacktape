@@ -21,6 +21,7 @@ import { shouldExcludeResourceInDevMode } from '@domain-services/config-manager/
 import { templateManager } from '.';
 import { applyResourceOverride, getPropertiesPrefixMistake } from './resource-overrides';
 import { validateImmutableLogGroupClasses, validateInfrequentAccessSubscriptions } from './log-group-class';
+import { validateDurableConfigTransitions } from './durable-config';
 import { deriveAuroraInstanceAddressesForNewFunctions } from './aurora-instance-addresses';
 import { keepDeployedBatchComputeEnvironmentImages } from './batch-compute-environment-images';
 import { createNewQueuesAndRulesThroughServiceLambda } from './service-lambda-created-resources';
@@ -314,8 +315,16 @@ export const finalizeTemplate = async () => {
   });
   // Last, so that each version publisher sees its function exactly as it will be deployed.
   await codeSwapIntegration.template(templateManager.template);
-  stampLambdaVersionPublishers(templateManager.template);
+  stampLambdaVersionPublishers(templateManager.template, {
+    deployedTemplate: templateManager.oldTemplate,
+    invocationId: calculatedStackOverviewManager.context.invocationId
+  });
 
+  validateDurableConfigTransitions({
+    previousTemplate: templateManager.oldTemplate,
+    candidateTemplate: templateManager.template,
+    getResourceName: (cfLogicalName) => calculatedStackOverviewManager.findStpParentNameOfCfResource({ cfLogicalName })
+  });
   validateInfrequentAccessSubscriptions({ candidateTemplate: templateManager.template });
   validateImmutableLogGroupClasses({
     previousTemplate: templateManager.oldTemplate,

@@ -91,6 +91,14 @@ Use the concise index below to locate the canonical documentation page for a tas
 - [upgrade](/cli/upgrade) - source: apps/docs/content/cli/upgrade.mdx
 - [validate](/cli/validate) - source: apps/docs/content/cli/validate.mdx
 - [version](/cli/version) - source: apps/docs/content/cli/version.mdx
+- [workflow approve](/cli/workflow-approve) - source: apps/docs/content/cli/workflow-approve.mdx
+- [workflow reject](/cli/workflow-reject) - source: apps/docs/content/cli/workflow-reject.mdx
+- [workflow rerun](/cli/workflow-rerun) - source: apps/docs/content/cli/workflow-rerun.mdx
+- [workflow resume](/cli/workflow-resume) - source: apps/docs/content/cli/workflow-resume.mdx
+- [workflow runs](/cli/workflow-runs) - source: apps/docs/content/cli/workflow-runs.mdx
+- [workflow show](/cli/workflow-show) - source: apps/docs/content/cli/workflow-show.mdx
+- [workflow start](/cli/workflow-start) - source: apps/docs/content/cli/workflow-start.mdx
+- [workflow stop](/cli/workflow-stop) - source: apps/docs/content/cli/workflow-stop.mdx
 - [Configuration Files](/configuration/configuration-files) - source: apps/docs/content/configuration/configuration-files.mdx
 - [Connecting Resources](/configuration/connecting-resources) - source: apps/docs/content/configuration/connecting-resources.mdx
 - [Directives](/configuration/directives) - source: apps/docs/content/configuration/directives.mdx
@@ -169,6 +177,7 @@ Use the concise index below to locate the canonical documentation page for a tas
 - [AgentCore Runtime](/resources/ai/agentcore-runtime) - source: apps/docs/content/resources/ai/agentcore-runtime.mdx
 - [Batch Job](/resources/compute/batch-job) - source: apps/docs/content/resources/compute/batch-job.mdx
 - [Convex](/resources/compute/convex) - source: apps/docs/content/resources/compute/convex.mdx
+- [Durable Workflow](/resources/compute/durable-workflow) - source: apps/docs/content/resources/compute/durable-workflow.mdx
 - [Edge Function](/resources/compute/edge-function) - source: apps/docs/content/resources/compute/edge-function.mdx
 - [Lambda Function](/resources/compute/lambda-function) - source: apps/docs/content/resources/compute/lambda-function.mdx
 - [Multi-Container Workload](/resources/compute/multi-container-workload) - source: apps/docs/content/resources/compute/multi-container-workload.mdx
@@ -203,6 +212,7 @@ Use the concise index below to locate the canonical documentation page for a tas
 - [HTTP API Gateway](/resources/networking/http-api-gateway) - source: apps/docs/content/resources/networking/http-api-gateway.mdx
 - [Network Load Balancer](/resources/networking/network-load-balancer) - source: apps/docs/content/resources/networking/network-load-balancer.mdx
 - [WebSocket API Gateway](/resources/networking/websocket-api-gateway) - source: apps/docs/content/resources/networking/websocket-api-gateway.mdx
+- [Durable Workflows Guide](/resources/orchestration/durable-workflows-guide) - source: apps/docs/content/resources/orchestration/durable-workflows-guide.mdx
 - [State Machine](/resources/orchestration/state-machine) - source: apps/docs/content/resources/orchestration/state-machine.mdx
 - [Bastion Host](/resources/security/bastion-host) - source: apps/docs/content/resources/security/bastion-host.mdx
 - [User Authentication Pool](/resources/security/user-auth-pool) - source: apps/docs/content/resources/security/user-auth-pool.mdx

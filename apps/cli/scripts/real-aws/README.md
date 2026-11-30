@@ -70,6 +70,44 @@ pnpm test:aws --aws-scenario=lambda-alias-configuration-update
 The project name defaults to a new `v4aliascanary-` name and the region to `eu-west-1`. If cleanup does not finish, the
 canary prints one exact `--cleanup-only` command for the same run.
 
+## Durable workflows canary
+
+`test:real-aws-durable-workflows-canary` (scenario `durable-workflows`) writes a YAML project with one
+`durable-workflow` (its handler uses `@aws/durable-execution-sdk-js`, installed with npm) into a temporary folder and
+drives it with the source CLI. The CLI runs without a Stacktape account: it gets an empty temporary home, so no stored
+login applies, and AWS credentials come from the profile. The scenario:
+
+1. deploys, and requires `DurableConfig` on the function and a `stp-live` version described as this deploy;
+2. starts a run that holds at a callback, changes only the handler code and deploys again. The deploy must take the fast
+   path and publish a version described as the second deploy. The run must still be held once the alias serves the new
+   version; then the canary releases it;
+3. requires a new run to use the new code and the held run to finish both of its steps on the old version;
+4. deploys through CloudFormation right after the fast deploy (`--fullDeploy`) and requires a new run to use the current
+   code;
+5. fails a run and requires four things: the service Lambda's minute check counts it (`Stacktape/DurableWorkflows`
+   `FailedRuns`) as one datapoint of 1 at the minute the run ended, the built-in failed-runs alarm goes to ALARM, and
+   the alarm's expression still counts the run when AWS's `DurableExecutionFailed` metric is replaced by one without
+   data (AWS does not emit it for every failed run). The report records whether AWS's metric arrived and the service
+   Lambda's billed durations;
+6. starts a waiting run and requires `stacktape delete` without `--autoConfirmOperation` to refuse and name it;
+7. deletes the stack and verifies that the stack, the deployment bucket and image repository, the function (Lambda
+   deletes a durable function asynchronously) and log group are gone. The CLI creates the bucket and repository outside
+   CloudFormation; the canary records their names before the first deploy, and when `stacktape delete` fails it deletes
+   the stack directly and then them, after checking their owner tag.
+
+It uses the alias canary's guardrails with the `STP_AWS_DW_CANARY_` prefix and an `stp-dw-` project name tagged
+`owner=durable-workflows`. A run takes about 10 minutes; most of it is the deploys and the alarm.
+
+```sh
+export STP_AWS_DW_CANARY_DEPLOY=1
+export STP_AWS_DW_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_DW_CANARY_PROFILE='<profile>'
+export STP_AWS_DW_CANARY_OWNER="local-dw-$(date -u +%s)"
+export STP_AWS_DW_CANARY_STATE_FILE="$(pwd)/.stacktape-dw-canary-${STP_AWS_DW_CANARY_OWNER}.json"
+export STP_AWS_DW_CANARY_REPORT="$(pwd)/.stacktape-dw-canary-${STP_AWS_DW_CANARY_OWNER}.report.json"
+pnpm test:aws --aws-scenario=durable-workflows
+```
+
 ## NAT instance canaries
 
 Two runners for `stackConfig.nat` on `_test-stacks/nat-instance` (one VPC function that returns the public IP its
@@ -315,6 +353,29 @@ export STP_AWS_BATCH_CANARY_PROFILE='<profile>'
 export STP_AWS_BATCH_CANARY_OWNER="local-batch-$(date -u +%s)"
 export STP_AWS_BATCH_CANARY_STATE_FILE="$(pwd)/.stacktape-batch-canary-${STP_AWS_BATCH_CANARY_OWNER}.json"
 pnpm test:aws --aws-scenario=batch-job-sqs-run
+```
+
+## Durable workflow CLI canary
+
+`test:real-aws-durable-cli-canary` deploys `_test-stacks/durable-workflow-cli` on local AWS credentials, without the
+Console: a durable workflow and a function connected to it. It drives runs with the `workflow` commands in agent mode:
+start with an ID twice (one run), two starts of one ID at the same moment (one `started`, one `existing`), a different
+payload under that ID (refused), list, show, approve and reject a callback, stop a run during its wait, rerun a failed
+run and every failed run since the start, and `start --wait`. The connected function starts and approves runs through
+`@stacktape/workflows` from source. Before the deploy it checks that the deployment bucket and image repository do not
+exist yet. Cleanup stops the workflow's open runs (the function is found by its logical ID in the owned stack), deletes
+the stack, and verifies the stack, functions and roles are gone; the log groups are deleted, and the bucket and
+repository are deleted only when they carry the run's owner tag. A recovery run (`-- --cleanup-only`) needs the region
+the state file names, and fills in names that state files from earlier canary versions lack. A run takes about 10
+minutes. The project name starts with `stp-dw-cli-`.
+
+```sh
+export STP_AWS_DURABLE_CLI_CANARY_DEPLOY=1
+export STP_AWS_DURABLE_CLI_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_DURABLE_CLI_CANARY_PROFILE='<profile>'
+export STP_AWS_DURABLE_CLI_CANARY_OWNER="local-durable-$(date -u +%s)"
+export STP_AWS_DURABLE_CLI_CANARY_STATE_FILE="$(pwd)/.stacktape-durable-cli-canary-${STP_AWS_DURABLE_CLI_CANARY_OWNER}.json"
+pnpm --filter @stacktape/cli run test:real-aws-durable-cli-canary
 ```
 
 ## v3 upgrade canary

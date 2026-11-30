@@ -719,6 +719,43 @@
       ]
     },
     {
+      "id": "config-reference:DurableWorkflowAlarm",
+      "title": "DurableWorkflowAlarm API Reference",
+      "route": "/config-reference/alarms",
+      "sourcePath": "packages/config/src/alarms.ts",
+      "outputPath": "config-reference/alarms/durableworkflowalarm.md",
+      "docKind": "config-reference",
+      "definitionNames": [
+        "DurableWorkflowAlarm"
+      ],
+      "tags": [
+        "config-reference",
+        "DurableWorkflowAlarm",
+        "trigger",
+        "description",
+        "evaluation",
+        "includeInHistory",
+        "notificationChannels"
+      ],
+      "chunks": [
+        "config-reference:DurableWorkflowAlarm#durableworkflowalarm-api-reference",
+        "config-reference:DurableWorkflowAlarm#typescript-definition",
+        "config-reference:DurableWorkflowAlarm#property-trigger",
+        "config-reference:DurableWorkflowAlarm#property-description",
+        "config-reference:DurableWorkflowAlarm#example-1-yaml",
+        "config-reference:DurableWorkflowAlarm#example-2-typescript",
+        "config-reference:DurableWorkflowAlarm#property-evaluation",
+        "config-reference:DurableWorkflowAlarm#example-1-yaml-2",
+        "config-reference:DurableWorkflowAlarm#example-2-typescript-2",
+        "config-reference:DurableWorkflowAlarm#property-includeinhistory",
+        "config-reference:DurableWorkflowAlarm#example-1-yaml-3",
+        "config-reference:DurableWorkflowAlarm#example-2-typescript-3",
+        "config-reference:DurableWorkflowAlarm#property-notificationchannels",
+        "config-reference:DurableWorkflowAlarm#example-1-yaml-4",
+        "config-reference:DurableWorkflowAlarm#example-2-typescript-4"
+      ]
+    },
+    {
       "id": "config-reference:HttpApiGatewayAlarm",
       "title": "HttpApiGatewayAlarm API Reference",
       "route": "/config-reference/alarms",
@@ -5607,6 +5644,104 @@
         "config-reference:DsqlDatabaseProps#typescript-definition",
         "config-reference:DsqlDatabaseProps#property-deletionprotection",
         "config-reference:DsqlDatabaseProps#property-kmskeyarn"
+      ]
+    },
+    {
+      "id": "config-reference:DurableWorkflow",
+      "title": "DurableWorkflow API Reference",
+      "route": "/config-reference/durable-workflow",
+      "sourcePath": "packages/config/src/durable-workflows.ts",
+      "outputPath": "config-reference/durable-workflow/durableworkflow.md",
+      "docKind": "config-reference",
+      "resourceType": "durable-workflow",
+      "definitionNames": [
+        "DurableWorkflow"
+      ],
+      "tags": [
+        "config-reference",
+        "DurableWorkflow",
+        "properties",
+        "overrides",
+        "durable-workflow"
+      ],
+      "chunks": [
+        "config-reference:DurableWorkflow#durableworkflow-api-reference",
+        "config-reference:DurableWorkflow#typescript-definition",
+        "config-reference:DurableWorkflow#property-properties",
+        "config-reference:DurableWorkflow#property-overrides",
+        "config-reference:DurableWorkflow#example-1-yaml",
+        "config-reference:DurableWorkflow#example-2-typescript"
+      ]
+    },
+    {
+      "id": "config-reference:DurableWorkflowProps",
+      "title": "DurableWorkflowProps API Reference",
+      "route": "/config-reference/durable-workflow",
+      "sourcePath": "packages/config/src/durable-workflows.ts",
+      "outputPath": "config-reference/durable-workflow/durableworkflowprops.md",
+      "docKind": "config-reference",
+      "resourceType": "durable-workflow",
+      "definitionNames": [
+        "DurableWorkflowProps"
+      ],
+      "tags": [
+        "config-reference",
+        "DurableWorkflowProps",
+        "packaging",
+        "alarms",
+        "architecture",
+        "connectTo",
+        "disabledGlobalAlarms",
+        "environment",
+        "events",
+        "historyRetentionDays",
+        "iamRoleStatements",
+        "joinDefaultVpc",
+        "layers",
+        "logging",
+        "memory",
+        "reservedConcurrency",
+        "runTimeout",
+        "runtime",
+        "storage",
+        "tags",
+        "timeout",
+        "volumeMounts",
+        "durable-workflow"
+      ],
+      "chunks": [
+        "config-reference:DurableWorkflowProps#durableworkflowprops-api-reference",
+        "config-reference:DurableWorkflowProps#typescript-definition",
+        "config-reference:DurableWorkflowProps#property-packaging",
+        "config-reference:DurableWorkflowProps#example-1-yaml",
+        "config-reference:DurableWorkflowProps#example-2-typescript",
+        "config-reference:DurableWorkflowProps#property-alarms",
+        "config-reference:DurableWorkflowProps#property-architecture",
+        "config-reference:DurableWorkflowProps#property-connectto",
+        "config-reference:DurableWorkflowProps#example-1-yaml-2",
+        "config-reference:DurableWorkflowProps#example-2-typescript-2",
+        "config-reference:DurableWorkflowProps#property-disabledglobalalarms",
+        "config-reference:DurableWorkflowProps#property-environment",
+        "config-reference:DurableWorkflowProps#property-events",
+        "config-reference:DurableWorkflowProps#example-1-yaml-3",
+        "config-reference:DurableWorkflowProps#example-2-typescript-3",
+        "config-reference:DurableWorkflowProps#property-historyretentiondays",
+        "config-reference:DurableWorkflowProps#property-iamrolestatements",
+        "config-reference:DurableWorkflowProps#example-1-yaml-4",
+        "config-reference:DurableWorkflowProps#example-2-typescript-4",
+        "config-reference:DurableWorkflowProps#property-joindefaultvpc",
+        "config-reference:DurableWorkflowProps#property-layers",
+        "config-reference:DurableWorkflowProps#property-logging",
+        "config-reference:DurableWorkflowProps#property-memory",
+        "config-reference:DurableWorkflowProps#property-reservedconcurrency",
+        "config-reference:DurableWorkflowProps#property-runtimeout",
+        "config-reference:DurableWorkflowProps#example-1-yaml-5",
+        "config-reference:DurableWorkflowProps#example-2-typescript-5",
+        "config-reference:DurableWorkflowProps#property-runtime",
+        "config-reference:DurableWorkflowProps#property-storage",
+        "config-reference:DurableWorkflowProps#property-tags",
+        "config-reference:DurableWorkflowProps#property-timeout",
+        "config-reference:DurableWorkflowProps#property-volumemounts"
       ]
     },
     {
@@ -17669,6 +17804,174 @@
       ]
     },
     {
+      "id": "page:/cli/workflow-approve",
+      "title": "workflow approve",
+      "route": "/cli/workflow-approve",
+      "sourcePath": "apps/docs/content/cli/workflow-approve.mdx",
+      "outputPath": "pages/cli/workflow-approve.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-approve"
+      ],
+      "chunks": [
+        "page:/cli/workflow-approve#workflow-approve",
+        "page:/cli/workflow-approve#usage",
+        "page:/cli/workflow-approve#flags-reference",
+        "page:/cli/workflow-approve#cli-options-stacktape-workflow-approve",
+        "page:/cli/workflow-approve#examples",
+        "page:/cli/workflow-approve#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-reject",
+      "title": "workflow reject",
+      "route": "/cli/workflow-reject",
+      "sourcePath": "apps/docs/content/cli/workflow-reject.mdx",
+      "outputPath": "pages/cli/workflow-reject.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-reject"
+      ],
+      "chunks": [
+        "page:/cli/workflow-reject#workflow-reject",
+        "page:/cli/workflow-reject#usage",
+        "page:/cli/workflow-reject#flags-reference",
+        "page:/cli/workflow-reject#cli-options-stacktape-workflow-reject",
+        "page:/cli/workflow-reject#examples",
+        "page:/cli/workflow-reject#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-rerun",
+      "title": "workflow rerun",
+      "route": "/cli/workflow-rerun",
+      "sourcePath": "apps/docs/content/cli/workflow-rerun.mdx",
+      "outputPath": "pages/cli/workflow-rerun.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-rerun"
+      ],
+      "chunks": [
+        "page:/cli/workflow-rerun#workflow-rerun",
+        "page:/cli/workflow-rerun#usage",
+        "page:/cli/workflow-rerun#flags-reference",
+        "page:/cli/workflow-rerun#cli-options-stacktape-workflow-rerun",
+        "page:/cli/workflow-rerun#examples",
+        "page:/cli/workflow-rerun#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-resume",
+      "title": "workflow resume",
+      "route": "/cli/workflow-resume",
+      "sourcePath": "apps/docs/content/cli/workflow-resume.mdx",
+      "outputPath": "pages/cli/workflow-resume.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-resume"
+      ],
+      "chunks": [
+        "page:/cli/workflow-resume#workflow-resume",
+        "page:/cli/workflow-resume#usage",
+        "page:/cli/workflow-resume#flags-reference",
+        "page:/cli/workflow-resume#cli-options-stacktape-workflow-resume",
+        "page:/cli/workflow-resume#examples",
+        "page:/cli/workflow-resume#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-runs",
+      "title": "workflow runs",
+      "route": "/cli/workflow-runs",
+      "sourcePath": "apps/docs/content/cli/workflow-runs.mdx",
+      "outputPath": "pages/cli/workflow-runs.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-runs"
+      ],
+      "chunks": [
+        "page:/cli/workflow-runs#workflow-runs",
+        "page:/cli/workflow-runs#usage",
+        "page:/cli/workflow-runs#flags-reference",
+        "page:/cli/workflow-runs#cli-options-stacktape-workflow-runs",
+        "page:/cli/workflow-runs#examples",
+        "page:/cli/workflow-runs#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-show",
+      "title": "workflow show",
+      "route": "/cli/workflow-show",
+      "sourcePath": "apps/docs/content/cli/workflow-show.mdx",
+      "outputPath": "pages/cli/workflow-show.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-show"
+      ],
+      "chunks": [
+        "page:/cli/workflow-show#workflow-show",
+        "page:/cli/workflow-show#usage",
+        "page:/cli/workflow-show#flags-reference",
+        "page:/cli/workflow-show#cli-options-stacktape-workflow-show",
+        "page:/cli/workflow-show#examples",
+        "page:/cli/workflow-show#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-start",
+      "title": "workflow start",
+      "route": "/cli/workflow-start",
+      "sourcePath": "apps/docs/content/cli/workflow-start.mdx",
+      "outputPath": "pages/cli/workflow-start.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-start"
+      ],
+      "chunks": [
+        "page:/cli/workflow-start#workflow-start",
+        "page:/cli/workflow-start#usage",
+        "page:/cli/workflow-start#flags-reference",
+        "page:/cli/workflow-start#cli-options-stacktape-workflow-start",
+        "page:/cli/workflow-start#examples",
+        "page:/cli/workflow-start#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-stop",
+      "title": "workflow stop",
+      "route": "/cli/workflow-stop",
+      "sourcePath": "apps/docs/content/cli/workflow-stop.mdx",
+      "outputPath": "pages/cli/workflow-stop.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-stop"
+      ],
+      "chunks": [
+        "page:/cli/workflow-stop#workflow-stop",
+        "page:/cli/workflow-stop#usage",
+        "page:/cli/workflow-stop#flags-reference",
+        "page:/cli/workflow-stop#cli-options-stacktape-workflow-stop",
+        "page:/cli/workflow-stop#examples",
+        "page:/cli/workflow-stop#related-commands"
+      ]
+    },
+    {
       "id": "page:/configuration/configuration-files",
       "title": "Configuration Files",
       "route": "/configuration/configuration-files",
@@ -17744,6 +18047,7 @@
         "page:/configuration/connecting-resources#user-auth-pool",
         "page:/configuration/connecting-resources#lambda-function",
         "page:/configuration/connecting-resources#batch-job",
+        "page:/configuration/connecting-resources#durable-workflow",
         "page:/configuration/connecting-resources#mongodb-atlas-cluster",
         "page:/configuration/connecting-resources#upstash-redis",
         "page:/configuration/connecting-resources#private-service",
@@ -20682,6 +20986,48 @@
       ]
     },
     {
+      "id": "page:/resources/compute/durable-workflow",
+      "title": "Durable Workflow",
+      "route": "/resources/compute/durable-workflow",
+      "sourcePath": "apps/docs/content/resources/compute/durable-workflow.mdx",
+      "outputPath": "pages/resources/compute/durable-workflow.md",
+      "docKind": "docs-page",
+      "resourceType": "durable-workflow",
+      "definitionNames": [
+        "DurableWorkflowProps"
+      ],
+      "tags": [
+        "resources",
+        "compute",
+        "durable-workflow",
+        "DurableWorkflowProps"
+      ],
+      "chunks": [
+        "page:/resources/compute/durable-workflow#durable-workflow",
+        "page:/resources/compute/durable-workflow#when-to-use",
+        "page:/resources/compute/durable-workflow#when-not-to-use",
+        "page:/resources/compute/durable-workflow#basic-example-a-background-job",
+        "page:/resources/compute/durable-workflow#scheduled-workflow",
+        "page:/resources/compute/durable-workflow#long-workflow-a-wait-and-an-approval",
+        "page:/resources/compute/durable-workflow#starting-runs",
+        "page:/resources/compute/durable-workflow#runs-keep-their-code",
+        "page:/resources/compute/durable-workflow#timeouts",
+        "page:/resources/compute/durable-workflow#alerts",
+        "page:/resources/compute/durable-workflow#deleting-a-workflow",
+        "page:/resources/compute/durable-workflow#what-data-reaches-stacktape",
+        "page:/resources/compute/durable-workflow#limits",
+        "page:/resources/compute/durable-workflow#pricing",
+        "page:/resources/compute/durable-workflow#faq",
+        "page:/resources/compute/durable-workflow#does-a-step-run-exactly-once",
+        "page:/resources/compute/durable-workflow#can-i-start-a-run-from-code-that-is-not-deployed-with-stacktape",
+        "page:/resources/compute/durable-workflow#how-do-i-see-what-a-run-is-doing",
+        "page:/resources/compute/durable-workflow#api-reference",
+        "page:/resources/compute/durable-workflow#definition-durableworkflowprops",
+        "page:/resources/compute/durable-workflow#referenceable-parameters",
+        "page:/resources/compute/durable-workflow#referenceable-parameters-durable-workflow"
+      ]
+    },
+    {
       "id": "page:/resources/compute/edge-function",
       "title": "Edge Function",
       "route": "/resources/compute/edge-function",
@@ -22169,6 +22515,47 @@
       ]
     },
     {
+      "id": "page:/resources/orchestration/durable-workflows-guide",
+      "title": "Durable Workflows Guide",
+      "route": "/resources/orchestration/durable-workflows-guide",
+      "sourcePath": "apps/docs/content/resources/orchestration/durable-workflows-guide.mdx",
+      "outputPath": "pages/resources/orchestration/durable-workflows-guide.md",
+      "docKind": "docs-page",
+      "resourceType": "durable-workflow",
+      "definitionNames": [],
+      "tags": [
+        "resources",
+        "orchestration",
+        "durable-workflows-guide",
+        "durable-workflow"
+      ],
+      "chunks": [
+        "page:/resources/orchestration/durable-workflows-guide#durable-workflows-guide",
+        "page:/resources/orchestration/durable-workflows-guide#how-a-run-works",
+        "page:/resources/orchestration/durable-workflows-guide#writing-safe-steps",
+        "page:/resources/orchestration/durable-workflows-guide#keep-code-outside-steps-deterministic",
+        "page:/resources/orchestration/durable-workflows-guide#make-outside-writes-safe-to-repeat",
+        "page:/resources/orchestration/durable-workflows-guide#check-the-code-with-eslint",
+        "page:/resources/orchestration/durable-workflows-guide#starting-runs",
+        "page:/resources/orchestration/durable-workflows-guide#from-your-code",
+        "page:/resources/orchestration/durable-workflows-guide#from-python",
+        "page:/resources/orchestration/durable-workflows-guide#from-schedules-events-and-queues",
+        "page:/resources/orchestration/durable-workflows-guide#from-the-cli-and-the-console",
+        "page:/resources/orchestration/durable-workflows-guide#approvals",
+        "page:/resources/orchestration/durable-workflows-guide#failures-and-retries",
+        "page:/resources/orchestration/durable-workflows-guide#retries",
+        "page:/resources/orchestration/durable-workflows-guide#when-a-run-fails",
+        "page:/resources/orchestration/durable-workflows-guide#pause-and-resume",
+        "page:/resources/orchestration/durable-workflows-guide#deploys",
+        "page:/resources/orchestration/durable-workflows-guide#runs-keep-their-code-and-environment",
+        "page:/resources/orchestration/durable-workflows-guide#deleting-a-workflow",
+        "page:/resources/orchestration/durable-workflows-guide#testing-locally",
+        "page:/resources/orchestration/durable-workflows-guide#how-a-coding-agent-tests-a-workflow",
+        "page:/resources/orchestration/durable-workflows-guide#durable-workflow-or-state-machine",
+        "page:/resources/orchestration/durable-workflows-guide#data-and-the-stacktape-console"
+      ]
+    },
+    {
       "id": "page:/resources/orchestration/state-machine",
       "title": "State Machine",
       "route": "/resources/orchestration/state-machine",
@@ -22189,6 +22576,7 @@
         "page:/resources/orchestration/state-machine#state-machine",
         "page:/resources/orchestration/state-machine#when-to-use",
         "page:/resources/orchestration/state-machine#when-not-to-use",
+        "page:/resources/orchestration/state-machine#state-machine-or-durable-workflow",
         "page:/resources/orchestration/state-machine#basic-example",
         "page:/resources/orchestration/state-machine#workflow-definition",
         "page:/resources/orchestration/state-machine#state-types",
@@ -23443,6 +23831,7 @@
         "page:/using-with-ai/overview#how-assistants-use-the-mcp-server",
         "page:/using-with-ai/overview#safety-model",
         "page:/using-with-ai/overview#credential-handling",
+        "page:/using-with-ai/overview#testing-durable-workflows",
         "page:/using-with-ai/overview#agent-mode",
         "page:/using-with-ai/overview#when-to-use-agent-mode",
         "page:/using-with-ai/overview#when-not-to-use-agent-mode",

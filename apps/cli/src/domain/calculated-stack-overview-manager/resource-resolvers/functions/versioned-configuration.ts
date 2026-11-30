@@ -1,5 +1,6 @@
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { isIntrinsic } from '@stacktape/cloudformation/intrinsics';
 
 /**
@@ -58,6 +59,46 @@ const getVersionedConfiguration = (functionProperties: Record<string, unknown>) 
 };
 
 /**
+ * The description of every version Stacktape publishes for a durable workflow: the CLI invocation that published it,
+ * which is the Console's stack operation ID. The Console reads it to show which deploy a run's code came from.
+ */
+export const getPublishedVersionDescription = (invocationId: string) => `stacktape:invocation=${invocationId}`;
+
+/** The publisher properties that make CloudFormation run it again, and with it publish a version. */
+const PUBLISHING_PROPERTIES = ['publishLambdaVersion', 'codeDigest', 'versionedConfiguration', 'codeLocation'];
+
+/**
+ * The description a durable workflow's publisher passes to `PublishVersion`. While nothing that publishes a version
+ * changes, it keeps the deployed description, so an unchanged workflow shows no difference and publishes nothing.
+ */
+const getVersionDescription = ({
+  properties,
+  deployedProperties,
+  invocationId
+}: {
+  properties: Record<string, unknown>;
+  deployedProperties: Record<string, unknown> | undefined;
+  invocationId: string;
+}) => {
+  const deployedDescription = (deployedProperties?.publishLambdaVersion as { description?: unknown } | undefined)
+    ?.description;
+  const withoutDescription = (props: Record<string, unknown>) =>
+    PUBLISHING_PROPERTIES.map((key) => {
+      if (key !== 'publishLambdaVersion') return props[key];
+      const { description: _description, ...rest } = (props[key] ?? {}) as Record<string, unknown>;
+      return rest;
+    });
+  if (
+    typeof deployedDescription === 'string' &&
+    deployedProperties &&
+    isDeepStrictEqual(withoutDescription(properties), withoutDescription(deployedProperties))
+  ) {
+    return deployedDescription;
+  }
+  return getPublishedVersionDescription(invocationId);
+};
+
+/**
  * Gives every Lambda version publisher the identity of its function's final configuration.
  *
  * A function behind an alias (`deployment` or `provisionedConcurrency`) is invoked through the version its publisher
@@ -66,8 +107,11 @@ const getVersionedConfiguration = (functionProperties: Record<string, unknown>) 
  * moves the alias instead of leaving it on the old configuration. It runs last in finalization because `connectTo`
  * variables, resource overrides and transforms all change a function after its resolver ran.
  */
-export const stampLambdaVersionPublishers = (template: CloudFormationTemplate) => {
-  for (const resource of Object.values(template.Resources)) {
+export const stampLambdaVersionPublishers = (
+  template: CloudFormationTemplate,
+  { deployedTemplate, invocationId }: { deployedTemplate?: CloudFormationTemplate; invocationId: string }
+) => {
+  for (const [logicalName, resource] of Object.entries(template.Resources)) {
     if (resource.Type !== 'AWS::CloudFormation::CustomResource' || !resource.Properties) continue;
     const properties = resource.Properties as Record<string, unknown>;
     const publishLambdaVersion = properties.publishLambdaVersion as { functionName?: { Ref?: unknown } } | undefined;
@@ -78,5 +122,14 @@ export const stampLambdaVersionPublishers = (template: CloudFormationTemplate) =
     properties.versionedConfiguration = getVersionedConfiguration(lambda.Properties as Record<string, unknown>);
     // The same code stored under a new key (after a fast deployment changed the function) must be published too.
     properties.codeLocation = (lambda.Properties as Record<string, unknown>).Code;
+    if ((lambda.Properties as Record<string, unknown>).DurableConfig) {
+      (properties.publishLambdaVersion as Record<string, unknown>).description = getVersionDescription({
+        properties,
+        deployedProperties: deployedTemplate?.Resources?.[logicalName]?.Properties as
+          | Record<string, unknown>
+          | undefined,
+        invocationId
+      });
+    }
   }
 };

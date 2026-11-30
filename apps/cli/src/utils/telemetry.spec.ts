@@ -20,7 +20,7 @@ const collector = (status = 200) => {
   });
 
   const run = async (
-    mode: 'completion' | 'failure' | 'init' | 'exception',
+    mode: 'completion' | 'failure' | 'init' | 'exception' | 'workflow',
     disabled = false,
     { signedIn = true }: { signedIn?: boolean } = {}
   ) => {
@@ -33,7 +33,9 @@ const collector = (status = 200) => {
         ...(signedIn ? ['--preload', join(import.meta.dir, 'telemetry-signed-in.fixture.ts')] : []),
         mode === 'init'
           ? join(import.meta.dir, '../init/telemetry-init.fixture.ts')
-          : join(import.meta.dir, 'telemetry-completion.fixture.ts'),
+          : mode === 'workflow'
+            ? join(import.meta.dir, '../aws/durable-executions-privacy.fixture.ts')
+            : join(import.meta.dir, 'telemetry-completion.fixture.ts'),
         mode
       ],
       {
@@ -134,6 +136,37 @@ test('unexpected CLI errors send a useful exception envelope without user or cre
     ]);
     for (const value of ['user@example.com', '123456789012', 'secret-value', 'synthetic-user']) {
       expect(requests[0]!.body).not.toContain(value);
+    }
+  } finally {
+    stop();
+  }
+});
+
+test('a failed workflow callback or start sends no callback ID, payload, answer or reason anywhere', async () => {
+  const secrets = [
+    'Ab9hZXiHsyntheticCallbackToken0001',
+    'synthetic-workflow-payload-value',
+    'synthetic-approval-answer-value',
+    'synthetic-rejection-reason-value'
+  ];
+  const { requests, run, stop } = collector();
+  try {
+    const shown = JSON.parse(await run('workflow')) as { command: string; code: string; recordedArgs: object }[];
+    expect(shown.map(({ command, code }) => [command, code])).toEqual([
+      ['workflow:approve', 'AWS_REQUEST_FAILED'],
+      ['workflow:reject', 'AWS_REQUEST_FAILED'],
+      ['workflow:start', 'AWS_REQUEST_FAILED'],
+      ['workflow:resume', 'AWS_REQUEST_FAILED']
+    ]);
+    // The Console operation record keeps the target, never the run data.
+    expect(shown[0]!.recordedArgs).toEqual({ resourceName: 'jobs', stage: 'prod' });
+    // PostHog got a completion event and an exception report per failure.
+    const events = requests.flatMap(({ body }) => JSON.parse(body).batch as { event: string }[]);
+    expect(events.filter(({ event }) => event === 'cli_command_completed')).toHaveLength(4);
+    expect(events.filter(({ event }) => event === '$exception')).toHaveLength(4);
+    for (const secret of secrets) {
+      expect(JSON.stringify(shown)).not.toContain(secret);
+      for (const { body } of requests) expect(body).not.toContain(secret);
     }
   } finally {
     stop();

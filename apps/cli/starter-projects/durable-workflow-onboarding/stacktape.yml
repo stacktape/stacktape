@@ -1,0 +1,38 @@
+resources:
+  apiGateway:
+    type: http-api-gateway
+    properties:
+      cors:
+        enabled: true
+
+  onboarding:
+    type: durable-workflow
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: ./src/workflows/onboarding.ts
+      historyRetentionDays: 30
+
+  api:
+    type: function
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: ./src/api.ts
+          bundleAwsSdk: true
+      memory: 512
+      connectTo:
+        - onboarding
+      events:
+        - type: http-api-gateway
+          properties:
+            httpApiGatewayName: apiGateway
+            path: /users/{userId}/onboarding
+            method: POST
+        - type: http-api-gateway
+          properties:
+            httpApiGatewayName: apiGateway
+            path: /approvals
+            method: POST
