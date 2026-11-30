@@ -42,7 +42,9 @@ import {
   GetFunctionCommand,
   GetFunctionConfigurationCommand,
   InvokeCommand,
-  LambdaClient
+  LambdaClient,
+  ListDurableExecutionsByFunctionCommand,
+  StopDurableExecutionCommand
 } from '@aws-sdk/client-lambda';
 import { HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
@@ -447,6 +449,30 @@ const waitForRun = async (clients: Clients, arn: string, deadlineMs: number) => 
   }
 };
 
+/**
+ * Stops the canary's runs that are still in progress. Lambda keeps a durable function in the Deleting state until its
+ * runs end, so the deletion check would otherwise wait for the longest of them.
+ */
+const stopRunsInProgress = async (clients: Clients, functionName: string) => {
+  const { DurableExecutions } = await clients.lambda
+    .send(
+      new ListDurableExecutionsByFunctionCommand({ FunctionName: functionName, Statuses: ['RUNNING'], MaxItems: 50 })
+    )
+    .catch((error: unknown) => {
+      if (error instanceof Error && error.name === 'ResourceNotFoundException') return { DurableExecutions: [] };
+      throw error;
+    });
+  for (const { DurableExecutionArn } of DurableExecutions ?? []) {
+    await clients.lambda.send(
+      new StopDurableExecutionCommand({
+        DurableExecutionArn,
+        Error: { ErrorType: 'CanaryCleanup', ErrorMessage: 'Stopped by the canary before deleting the stack.' }
+      })
+    );
+  }
+  return DurableExecutions?.length ?? 0;
+};
+
 const isMissing = (error: unknown, names: string[]) =>
   error instanceof Error && (names.includes(error.name) || /not ?found|does not exist/i.test(error.message));
 
@@ -459,6 +485,10 @@ const cleanup = async (clients: Clients, options: Options, stackName: string, ho
     assertOwned(stack, options, state);
     Object.assign(state, describeOwnedResources(await readStackResources(clients, stackName)));
     await writeState(options, state);
+    let stoppedRuns = 0;
+    for (const functionName of state.functionNames ?? [])
+      stoppedRuns += await stopRunsInProgress(clients, functionName);
+    verification.runsStoppedBeforeDelete = stoppedRuns;
     const startedAt = Date.now();
     try {
       await runSourceCli({
