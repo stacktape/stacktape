@@ -641,6 +641,20 @@ export class ConfigManager {
     );
   }
 
+  /**
+   * Each durable workflow as the Lambda function it compiles to, for everything that treats it like a function:
+   * packaging, events, fast deployment and the function resolver. `durableConfig` marks it as a workflow there.
+   */
+  get durableWorkflowFunctions(): StpLambdaFunction[] {
+    return this.durableWorkflows.map(
+      ({ type: _type, runTimeout, historyRetentionDays, ...workflow }): StpLambdaFunction => ({
+        ...workflow,
+        type: 'function',
+        durableConfig: { runTimeout, historyRetentionDays }
+      })
+    );
+  }
+
   get containerWorkloads() {
     const fromConvex = this.convexes.flatMap((c) => {
       const out: StpContainerWorkload[] = [c._nestedResources.backendContainerWorkload];
@@ -1107,6 +1121,7 @@ export class ConfigManager {
     const used = new Set<string>();
     [
       ...this.functions,
+      ...this.durableWorkflowFunctions,
       ...this.deploymentScripts.map(({ _nestedResources }) => _nestedResources.scriptFunction),
       ...this.customResourceDefinitions.map(({ _nestedResources }) => _nestedResources.backingFunction)
     ].forEach((lambda) =>
@@ -2881,7 +2896,11 @@ export class ConfigManager {
   }
 
   get allS3Events() {
-    return [...this.functions, ...this.batchJobs.map(({ _nestedResources: { triggerFunction } }) => triggerFunction)]
+    return [
+      ...this.functions,
+      ...this.durableWorkflowFunctions,
+      ...this.batchJobs.map(({ _nestedResources: { triggerFunction } }) => triggerFunction)
+    ]
       .map((lambdaResource) =>
         (lambdaResource.events || [])
           .filter((event: S3Integration) => event.type === 's3')
@@ -2965,6 +2984,7 @@ export class ConfigManager {
   get allUserCodeLambdas() {
     return [
       ...this.functions,
+      ...this.durableWorkflowFunctions,
       ...this.deploymentScripts.map(({ _nestedResources: { scriptFunction } }) => scriptFunction),
       ...this.customResourceDefinitions.map(({ _nestedResources: { backingFunction } }) => backingFunction),
       ...this.edgeLambdaFunctions
@@ -3001,6 +3021,7 @@ export class ConfigManager {
   get allLambdasEligibleForHotswap() {
     return [
       ...this.functions,
+      ...this.durableWorkflowFunctions,
       ...this.deploymentScripts.map(({ _nestedResources: { scriptFunction } }) => scriptFunction),
       ...this.customResourceDefinitions.map(({ _nestedResources: { backingFunction } }) => backingFunction),
       ...this.allNextjsLambdaFunctions.filter(({ type }) => type === 'function'),
@@ -3029,6 +3050,7 @@ export class ConfigManager {
   get allLambdasTriggerableUsingEvents() {
     return [
       ...this.functions,
+      ...this.durableWorkflowFunctions,
       ...this.batchJobs.map(({ _nestedResources: { triggerFunction } }) => triggerFunction),
       this.stacktapeServiceLambdaProps
     ];

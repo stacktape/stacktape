@@ -1,0 +1,166 @@
+import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
+import { describe, expect, test } from 'bun:test';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+  DurableWorkflow,
+  JsBundleLambdaPackaging,
+  LambdaFunction,
+  ScheduleIntegration,
+  SqsIntegration,
+  SqsQueue,
+  defineConfig
+} from '@stacktape/config-authoring';
+import { synthesizeFixture } from '../characterization/synthesis-fixture';
+import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
+
+const fixturesDir = join(import.meta.dir, 'fixtures');
+const templateOutputDirectory = process.env.STACKTAPE_SYNTHESIS_FAMILY_TEMPLATE_OUTPUT_DIR;
+
+const authoringParams: Parameters<ReturnType<typeof defineConfig>>[0] = {
+  projectName: 'characterization',
+  stage: 'baseline',
+  region: 'eu-west-1',
+  cliArgs: {} as never,
+  command: 'synth',
+  awsProfile: '',
+  user: { id: 'test-user', name: 'Test User', email: 'test@example.com' }
+};
+
+const synthesize = async (definedConfig: ReturnType<typeof defineConfig>, name = 'durable-workflows') => {
+  const template = await synthesizeFixture({ compiledConfig: definedConfig(authoringParams), workingDir: fixturesDir });
+  if (templateOutputDirectory) {
+    await mkdir(templateOutputDirectory, { recursive: true });
+    await writeFile(join(templateOutputDirectory, `${name}.json`), `${JSON.stringify(template, null, 2)}\n`);
+  }
+  return template;
+};
+
+const json = (value: unknown) => JSON.stringify(value);
+
+const roleStatements = (template: CloudFormationTemplate, roleLogicalId: string) => {
+  const properties = template.Resources[roleLogicalId].Properties as {
+    Policies?: { PolicyDocument: { Statement: { Action: string | string[]; Resource: unknown }[] } }[];
+  };
+  return (properties.Policies ?? []).flatMap((policy: NonNullable<typeof properties.Policies>[number]) =>
+    policy.PolicyDocument.Statement.map((statement) => ({
+      actions: [statement.Action].flat(),
+      resource: json(statement.Resource)
+    }))
+  );
+};
+
+const baseConfig = () =>
+  defineConfig(() => {
+    const jobs = new SqsQueue({});
+    const onboarding = new DurableWorkflow({
+      packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
+      events: [new ScheduleIntegration({ scheduleRate: 'rate(1 day)' })]
+    });
+    const resize = new DurableWorkflow({
+      packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
+      runTimeout: 1800,
+      historyRetentionDays: 30,
+      events: [new SqsIntegration({ sqsQueueName: 'jobs' })]
+    });
+    const api = new LambdaFunction({
+      packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
+      connectTo: [onboarding]
+    });
+    return { resources: { jobs, onboarding, resize, api } };
+  });
+
+const synthesizeWithInvocation = (
+  definedConfig: ReturnType<typeof defineConfig>,
+  invocationId: string,
+  deployedTemplate?: CloudFormationTemplate
+) =>
+  synthesizeFixture({
+    compiledConfig: definedConfig(authoringParams),
+    workingDir: fixturesDir,
+    synthesisContext: { invocationId },
+    deployedTemplate
+  });
+
+describe('durable workflows', () => {
+  test('a workflow compiles to a durable function that every trigger and caller reaches through its alias', async () => {
+    const template = await synthesize(baseConfig());
+    const properties = (logicalId: string) => template.Resources[logicalId].Properties as Record<string, unknown>;
+    expect(template.Resources.OnboardingFunction.Type).toBe('AWS::Lambda::Function');
+    expect(properties('OnboardingFunction').DurableConfig).toEqual({
+      ExecutionTimeout: 31622400,
+      RetentionPeriodInDays: 14
+    });
+    expect(properties('OnboardingFunction').Timeout).toBe(300);
+    expect(properties('ResizeFunction').DurableConfig).toEqual({ ExecutionTimeout: 1800, RetentionPeriodInDays: 30 });
+    // A plain function stays without DurableConfig and without an alias.
+    expect(properties('ApiFunction').DurableConfig).toBeUndefined();
+    expect(template.Resources.ApiStpAlias).toBeUndefined();
+
+    // The version publisher and alias always exist, and every invocation path names the alias.
+    expect(template.Resources.OnboardingVersionCustomResource.Type).toBe('AWS::CloudFormation::CustomResource');
+    expect(properties('OnboardingStpAlias')).toMatchObject({
+      FunctionName: { Ref: 'OnboardingFunction' },
+      FunctionVersion: { 'Fn::GetAtt': ['OnboardingVersionCustomResource', 'version'] },
+      Name: 'stp-live'
+    });
+    const aliasRef = json({ Ref: 'OnboardingStpAlias' });
+    expect(json((properties('OnboardingEvent0Rule').Targets as { Arn: unknown }[])[0].Arn)).toBe(aliasRef);
+    expect(json(properties('OnboardingEvent0Permission').FunctionName)).toBe(aliasRef);
+    expect(json(properties('ResizeEvent0EventSourceMapping').FunctionName)).toBe(json({ Ref: 'ResizeStpAlias' }));
+
+    // The workflow's role can checkpoint, built from the known name so the role does not depend on the function.
+    const checkpoint = roleStatements(template, 'OnboardingRole').find(({ actions }) =>
+      actions.includes('lambda:CheckpointDurableExecution')
+    );
+    expect(checkpoint?.actions).toEqual(['lambda:CheckpointDurableExecution', 'lambda:GetDurableExecutionState']);
+    expect(checkpoint?.resource).toContain(':function:characterization-baseline-onboarding:*');
+    expect(checkpoint?.resource).not.toContain('Fn::GetAtt');
+
+    // connectTo gives the caller the alias ARN and the durable actions on the qualified ARN.
+    const environment = (properties('ApiFunction').Environment as { Variables: Record<string, unknown> }).Variables;
+    expect(json(environment.STP_ONBOARDING_ARN)).toBe(aliasRef);
+    expect(environment.STP_ONBOARDING_FUNCTION_NAME).toBe('characterization-baseline-onboarding');
+    const invoke = roleStatements(template, 'ApiRole').find(({ actions }) => actions.includes('lambda:InvokeFunction'));
+    expect(invoke).toEqual({
+      actions: [
+        'lambda:InvokeFunction',
+        'lambda:GetDurableExecution',
+        'lambda:SendDurableExecutionCallbackSuccess',
+        'lambda:SendDurableExecutionCallbackFailure',
+        'lambda:SendDurableExecutionCallbackHeartbeat'
+      ],
+      resource: json('arn:aws:lambda:eu-west-1:123456789999:function:characterization-baseline-onboarding:*')
+    });
+
+    // Stack info: the contract other tools read.
+    const info = calculatedStackOverviewManager.stackInfoMap.resources.onboarding;
+    expect(info.resourceType).toBe('durable-workflow');
+    expect(json(info.referencableParams.arn?.value)).toBe(aliasRef);
+    expect(info.referencableParams.functionName?.value).toBe('characterization-baseline-onboarding');
+    expect(info.outputs).toMatchObject({
+      functionName: 'characterization-baseline-onboarding',
+      aliasName: 'stp-live',
+      aliasArn: { Ref: 'OnboardingStpAlias' },
+      runTimeout: 31622400,
+      historyRetentionDays: 14
+    });
+  });
+
+  test('each published version names the deploy that published it, and an unchanged workflow keeps its version', async () => {
+    const first = await synthesizeWithInvocation(baseConfig(), 'deploy-1');
+    const publisher = (template: CloudFormationTemplate) =>
+      template.Resources.OnboardingVersionCustomResource.Properties as {
+        publishLambdaVersion: { description?: string };
+      };
+    expect(publisher(first).publishLambdaVersion.description).toBe('stacktape:invocation=deploy-1');
+    const second = await synthesizeWithInvocation(baseConfig(), 'deploy-2', first);
+    expect(publisher(second).publishLambdaVersion.description).toBe('stacktape:invocation=deploy-1');
+    expect(json(publisher(second))).toBe(json(publisher(first)));
+    // Anything that publishes a new version records the new deploy.
+    const changed = structuredClone(first);
+    (changed.Resources.OnboardingVersionCustomResource.Properties as { codeDigest: unknown }).codeDigest = 'older-code';
+    const third = await synthesizeWithInvocation(baseConfig(), 'deploy-3', changed);
+    expect(publisher(third).publishLambdaVersion.description).toBe('stacktape:invocation=deploy-3');
+  });
+});

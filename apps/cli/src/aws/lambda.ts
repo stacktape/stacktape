@@ -303,12 +303,18 @@ export class AwsLambda {
     }
   };
 
-  publishVersion = async ({ lambdaResourceName }: { lambdaResourceName: string }) => {
+  publishVersion = async ({
+    lambdaResourceName,
+    description
+  }: {
+    lambdaResourceName: string;
+    description?: string;
+  }) => {
     const errorHandler = this.#getErrorHandler(
       `Failure when publishing lambda function ${lambdaResourceName} version.`
     );
     return this.#createClient()
-      .send(new PublishVersionCommand({ FunctionName: lambdaResourceName }))
+      .send(new PublishVersionCommand({ FunctionName: lambdaResourceName, Description: description }))
       .catch(errorHandler);
   };
 

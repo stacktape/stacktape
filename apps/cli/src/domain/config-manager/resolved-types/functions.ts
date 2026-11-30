@@ -3,6 +3,7 @@ import type { AstroWeb } from '@stacktape/config/astro-web';
 import type { BatchJob } from '@stacktape/config/batch-jobs';
 import type { CustomResourceDefinition } from '@stacktape/config/custom-resources';
 import type { DeploymentScript } from '@stacktape/config/deployment-script';
+import type { DurableWorkflow } from '@stacktape/config/durable-workflows';
 import type { LambdaFunction, LambdaFunctionProps } from '@stacktape/config/functions';
 import type { NextjsWeb } from '@stacktape/config/nextjs-web';
 import type { NuxtWeb } from '@stacktape/config/nuxt-web';
@@ -20,6 +21,7 @@ export type StpLambdaFunction = LambdaFunctionProps & {
     | LambdaFunction['type']
     | CustomResourceDefinition['type']
     | DeploymentScript['type']
+    | DurableWorkflow['type']
     | NextjsWeb['type']
     | AstroWeb['type']
     | NuxtWeb['type']
@@ -33,6 +35,11 @@ export type StpLambdaFunction = LambdaFunctionProps & {
   artifactName: string;
   resourceName: string;
   aliasLogicalName?: string;
+  /**
+   * Set only on the function of a durable workflow (`configManager.durableWorkflowFunctions`). The function is created
+   * with `DurableConfig` and is always invoked through its `stp-live` alias.
+   */
+  durableConfig?: { runTimeout: number; historyRetentionDays: number };
 };
 export type StpHelperLambdaFunction = Omit<StpLambdaFunction, 'packaging'> & {
   packaging: HelperLambdaPackaging;

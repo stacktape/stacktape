@@ -314,7 +314,10 @@ export const finalizeTemplate = async () => {
   });
   // Last, so that each version publisher sees its function exactly as it will be deployed.
   await codeSwapIntegration.template(templateManager.template);
-  stampLambdaVersionPublishers(templateManager.template);
+  stampLambdaVersionPublishers(templateManager.template, {
+    deployedTemplate: templateManager.oldTemplate,
+    invocationId: calculatedStackOverviewManager.context.invocationId
+  });
 
   validateInfrequentAccessSubscriptions({ candidateTemplate: templateManager.template });
   validateImmutableLogGroupClasses({

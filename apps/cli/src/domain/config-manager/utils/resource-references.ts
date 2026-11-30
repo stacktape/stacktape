@@ -153,6 +153,7 @@ export const resolveConnectToList = ({
     }
     if (
       resourceType === 'function' ||
+      resourceType === 'durable-workflow' ||
       resourceType === 'multi-container-workload' ||
       resourceType === 'batch-job' ||
       resourceType === 'state-machine' ||

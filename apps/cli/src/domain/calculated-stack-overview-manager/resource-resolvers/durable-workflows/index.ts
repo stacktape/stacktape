@@ -1,0 +1,75 @@
+import { ref, sub } from '@stacktape/cloudformation/intrinsics';
+import type { StpIamRoleStatement } from '@stacktape/config/shared';
+import type { StpLambdaFunction } from '@domain-services/config-manager/resolved-types/functions';
+import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
+import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
+
+/** What the stack info of a durable workflow records besides its referenceable parameters. */
+export type DurableWorkflowOutputs = {
+  functionName: string;
+  aliasName: string;
+  aliasArn: string;
+  /** Seconds. */
+  runTimeout: number;
+  historyRetentionDays: number;
+};
+
+/** The function ARN built from the known name, so the role does not depend on the function it belongs to. */
+const getFunctionArn = (lambdaResourceName: string, suffix = '') =>
+  sub(`arn:\${AWS::Partition}:lambda:\${AWS::Region}:\${AWS::AccountId}:function:${lambdaResourceName}${suffix}`);
+
+/**
+ * What the workflow's own role needs to record finished steps and read them back on replay (the actions of AWS's
+ * `AWSLambdaBasicDurableExecutionRolePolicy`). A run executes as a version, so both the unqualified and the qualified
+ * ARNs are listed.
+ */
+export const getDurableWorkflowRoleStatements = ({
+  lambdaResourceName
+}: {
+  lambdaResourceName: string;
+}): StpIamRoleStatement[] => {
+  return [
+    {
+      Effect: 'Allow',
+      Action: ['lambda:CheckpointDurableExecution', 'lambda:GetDurableExecutionState'],
+      Resource: [getFunctionArn(lambdaResourceName), getFunctionArn(lambdaResourceName, ':*')] as unknown as string[]
+    }
+  ];
+};
+
+/**
+ * The stack info of a workflow. `arn` is the alias ARN, because AWS refuses unqualified invocations of a durable
+ * function: `connectTo` injects it as `STP_<NAME>_ARN`, which `@stacktape/workflows` reads to start runs.
+ */
+export const resolveDurableWorkflowStackInfo = ({
+  lambdaProps,
+  durableConfig
+}: {
+  lambdaProps: StpLambdaFunction;
+  durableConfig: NonNullable<StpLambdaFunction['durableConfig']>;
+}) => {
+  const { nameChain, aliasLogicalName, resourceName } = lambdaProps;
+  const aliasArn = ref(aliasLogicalName!);
+  calculatedStackOverviewManager.addStacktapeResourceReferenceableParam({
+    nameChain,
+    paramName: 'arn',
+    paramValue: aliasArn,
+    showDuringPrint: true
+  });
+  calculatedStackOverviewManager.addStacktapeResourceReferenceableParam({
+    nameChain,
+    paramName: 'functionName',
+    paramValue: resourceName,
+    showDuringPrint: false
+  });
+  calculatedStackOverviewManager.addStacktapeResourceOutput<'durable-workflow'>({
+    nameChain,
+    output: {
+      functionName: resourceName,
+      aliasName: awsResourceNames.lambdaStpAlias(),
+      aliasArn: aliasArn as unknown as string,
+      runTimeout: durableConfig.runTimeout,
+      historyRetentionDays: durableConfig.historyRetentionDays
+    }
+  });
+};

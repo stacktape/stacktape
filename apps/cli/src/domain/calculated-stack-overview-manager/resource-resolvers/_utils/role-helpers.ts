@@ -86,6 +86,24 @@ const getStatementsForAccessingLambda = (statementProps: StatementProps) => [
   }
 ];
 
+/**
+ * Starting runs, reading them and answering callbacks. AWS matches these actions only against the qualified ARN
+ * (`function:name:<version or alias>`), so the resource ends with `:*`: the alias and every version a run is pinned to.
+ */
+const getStatementsForAccessingDurableWorkflow = (statementProps: StatementProps) => [
+  {
+    Effect: 'Allow',
+    Action: [
+      'lambda:InvokeFunction',
+      'lambda:GetDurableExecution',
+      'lambda:SendDurableExecutionCallbackSuccess',
+      'lambda:SendDurableExecutionCallbackFailure',
+      'lambda:SendDurableExecutionCallbackHeartbeat'
+    ],
+    Resource: `${arns.lambda(statementProps)}:*`
+  }
+];
+
 const getStatementsForAccessingContainerWorkloads = (statementProps: StatementProps) => [
   {
     Effect: 'Allow',
@@ -586,6 +604,10 @@ export const getPoliciesForRoles = ({
       switch (resource.type) {
         case 'function': {
           connectToStatements.push(...getStatementsForAccessingLambda(statementProps));
+          break;
+        }
+        case 'durable-workflow': {
+          connectToStatements.push(...getStatementsForAccessingDurableWorkflow(statementProps));
           break;
         }
         // case 'web-service':
