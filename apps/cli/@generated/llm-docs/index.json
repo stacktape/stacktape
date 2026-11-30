@@ -17804,6 +17804,174 @@
       ]
     },
     {
+      "id": "page:/cli/workflow-approve",
+      "title": "workflow approve",
+      "route": "/cli/workflow-approve",
+      "sourcePath": "apps/docs/content/cli/workflow-approve.mdx",
+      "outputPath": "pages/cli/workflow-approve.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-approve"
+      ],
+      "chunks": [
+        "page:/cli/workflow-approve#workflow-approve",
+        "page:/cli/workflow-approve#usage",
+        "page:/cli/workflow-approve#flags-reference",
+        "page:/cli/workflow-approve#cli-options-stacktape-workflow-approve",
+        "page:/cli/workflow-approve#examples",
+        "page:/cli/workflow-approve#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-reject",
+      "title": "workflow reject",
+      "route": "/cli/workflow-reject",
+      "sourcePath": "apps/docs/content/cli/workflow-reject.mdx",
+      "outputPath": "pages/cli/workflow-reject.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-reject"
+      ],
+      "chunks": [
+        "page:/cli/workflow-reject#workflow-reject",
+        "page:/cli/workflow-reject#usage",
+        "page:/cli/workflow-reject#flags-reference",
+        "page:/cli/workflow-reject#cli-options-stacktape-workflow-reject",
+        "page:/cli/workflow-reject#examples",
+        "page:/cli/workflow-reject#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-rerun",
+      "title": "workflow rerun",
+      "route": "/cli/workflow-rerun",
+      "sourcePath": "apps/docs/content/cli/workflow-rerun.mdx",
+      "outputPath": "pages/cli/workflow-rerun.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-rerun"
+      ],
+      "chunks": [
+        "page:/cli/workflow-rerun#workflow-rerun",
+        "page:/cli/workflow-rerun#usage",
+        "page:/cli/workflow-rerun#flags-reference",
+        "page:/cli/workflow-rerun#cli-options-stacktape-workflow-rerun",
+        "page:/cli/workflow-rerun#examples",
+        "page:/cli/workflow-rerun#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-resume",
+      "title": "workflow resume",
+      "route": "/cli/workflow-resume",
+      "sourcePath": "apps/docs/content/cli/workflow-resume.mdx",
+      "outputPath": "pages/cli/workflow-resume.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-resume"
+      ],
+      "chunks": [
+        "page:/cli/workflow-resume#workflow-resume",
+        "page:/cli/workflow-resume#usage",
+        "page:/cli/workflow-resume#flags-reference",
+        "page:/cli/workflow-resume#cli-options-stacktape-workflow-resume",
+        "page:/cli/workflow-resume#examples",
+        "page:/cli/workflow-resume#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-runs",
+      "title": "workflow runs",
+      "route": "/cli/workflow-runs",
+      "sourcePath": "apps/docs/content/cli/workflow-runs.mdx",
+      "outputPath": "pages/cli/workflow-runs.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-runs"
+      ],
+      "chunks": [
+        "page:/cli/workflow-runs#workflow-runs",
+        "page:/cli/workflow-runs#usage",
+        "page:/cli/workflow-runs#flags-reference",
+        "page:/cli/workflow-runs#cli-options-stacktape-workflow-runs",
+        "page:/cli/workflow-runs#examples",
+        "page:/cli/workflow-runs#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-show",
+      "title": "workflow show",
+      "route": "/cli/workflow-show",
+      "sourcePath": "apps/docs/content/cli/workflow-show.mdx",
+      "outputPath": "pages/cli/workflow-show.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-show"
+      ],
+      "chunks": [
+        "page:/cli/workflow-show#workflow-show",
+        "page:/cli/workflow-show#usage",
+        "page:/cli/workflow-show#flags-reference",
+        "page:/cli/workflow-show#cli-options-stacktape-workflow-show",
+        "page:/cli/workflow-show#examples",
+        "page:/cli/workflow-show#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-start",
+      "title": "workflow start",
+      "route": "/cli/workflow-start",
+      "sourcePath": "apps/docs/content/cli/workflow-start.mdx",
+      "outputPath": "pages/cli/workflow-start.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-start"
+      ],
+      "chunks": [
+        "page:/cli/workflow-start#workflow-start",
+        "page:/cli/workflow-start#usage",
+        "page:/cli/workflow-start#flags-reference",
+        "page:/cli/workflow-start#cli-options-stacktape-workflow-start",
+        "page:/cli/workflow-start#examples",
+        "page:/cli/workflow-start#related-commands"
+      ]
+    },
+    {
+      "id": "page:/cli/workflow-stop",
+      "title": "workflow stop",
+      "route": "/cli/workflow-stop",
+      "sourcePath": "apps/docs/content/cli/workflow-stop.mdx",
+      "outputPath": "pages/cli/workflow-stop.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "workflow-stop"
+      ],
+      "chunks": [
+        "page:/cli/workflow-stop#workflow-stop",
+        "page:/cli/workflow-stop#usage",
+        "page:/cli/workflow-stop#flags-reference",
+        "page:/cli/workflow-stop#cli-options-stacktape-workflow-stop",
+        "page:/cli/workflow-stop#examples",
+        "page:/cli/workflow-stop#related-commands"
+      ]
+    },
+    {
       "id": "page:/configuration/configuration-files",
       "title": "Configuration Files",
       "route": "/configuration/configuration-files",

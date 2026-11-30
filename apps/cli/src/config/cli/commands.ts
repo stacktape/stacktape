@@ -110,7 +110,17 @@ import {
   redisSection,
   documentId,
   deployRunner,
-  onlyWorkloads
+  onlyWorkloads,
+  workflowCallbackId,
+  workflowCallbackResult,
+  workflowPayload,
+  workflowPayloadFile,
+  workflowRejectReason,
+  workflowResumeReason,
+  workflowRunId,
+  workflowRunStatus,
+  workflowStartRunId,
+  workflowWait
 } from './options';
 
 // ============ Command Definitions ============
@@ -1199,6 +1209,127 @@ Shows error message, type, function name, project/stage, occurrence count, and s
       issueId
     },
     requiredArgs: ['issueId'] as const
+  },
+  'workflow:start': {
+    description: `Starts a run of a deployed durable workflow.
+
+The payload is the run's input (JSON). Give the run an ID with \`--run-id\` when the same work must not run twice: starting the same ID with the same payload returns the existing run. With \`--wait\`, the command waits for the result and prints it.
+
+Examples:
+  stacktape workflow start onboarding --stage prod --payload '{"userId":"u_1"}' --run-id onboarding-u_1
+  stacktape workflow start report --stage prod --payload-file input.json --wait`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      payload: workflowPayload.optional(),
+      payloadFile: workflowPayloadFile.optional(),
+      runId: workflowStartRunId.optional(),
+      wait: workflowWait.optional()
+    },
+    requiredArgs: ['stage', 'region', 'resourceName'] as const
+  },
+  'workflow:runs': {
+    description: `Lists the runs of a deployed durable workflow, newest first.
+
+Shows each run's ID, status, start time, duration and the code version it runs on. Filter by status, or by start time with \`--since\`.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      runStatus: workflowRunStatus.optional(),
+      startTime: startTime.optional(),
+      limit: limit.optional()
+    },
+    requiredArgs: ['stage', 'region', 'resourceName'] as const
+  },
+  'workflow:show': {
+    description: `Shows one run of a durable workflow: its steps in order, with status, attempts, durations and errors, waits with their end time, callbacks waiting for an answer, and the run's input and output.
+
+Nested operations (parallel branches, map items, child contexts) are indented under their parent. The Stacktape Console shows the same run with live updates.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      runId: workflowRunId.optional()
+    },
+    requiredArgs: ['stage', 'region', 'resourceName', 'runId'] as const
+  },
+  'workflow:stop': {
+    description: `Stops a running durable workflow run. The step in progress is not interrupted, but no further step starts. A stopped run cannot continue; start it again with \`workflow rerun\`.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      runId: workflowRunId.optional()
+    },
+    requiredArgs: ['stage', 'region', 'resourceName', 'runId'] as const
+  },
+  'workflow:resume': {
+    description: `Resumes a paused durable workflow run. A run pauses only when the workflow's retry strategy asks for it, for example while it waits for a fix outside the code.
+
+The run continues with the step that paused it, on the code and configuration of the deploy that started it. To run it on newly deployed code, use \`workflow rerun\`.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      runId: workflowRunId.optional(),
+      reason: workflowResumeReason.optional()
+    },
+    requiredArgs: ['stage', 'region', 'resourceName', 'runId'] as const
+  },
+  'workflow:rerun': {
+    description: `Starts a run again with its original input, as a new run with a new ID. The new run uses the code deployed now.
+
+Give a run ID to rerun one run. Without it, \`--since\` reruns every run that failed or timed out since that time.
+
+Examples:
+  stacktape workflow rerun onboarding onboarding-u_1 --stage prod
+  stacktape workflow rerun onboarding --since 24h --stage prod`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      runId: workflowRunId.optional(),
+      startTime: startTime.optional()
+    },
+    requiredArgs: ['stage', 'region', 'resourceName'] as const
+  },
+  'workflow:approve': {
+    description: `Approves a run that waits for an answer (a callback). The workflow continues with the result you pass.
+
+When the run waits for more than one answer, choose one with \`--callback-id\`.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      runId: workflowRunId.optional(),
+      callbackId: workflowCallbackId.optional(),
+      result: workflowCallbackResult.optional()
+    },
+    requiredArgs: ['stage', 'region', 'resourceName'] as const
+  },
+  'workflow:reject': {
+    description: `Rejects a run that waits for an answer (a callback). The workflow's wait fails with your reason, and the workflow code decides what happens next.
+
+When the run waits for more than one answer, choose one with \`--callback-id\`.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      runId: workflowRunId.optional(),
+      callbackId: workflowCallbackId.optional(),
+      reason: workflowRejectReason.optional()
+    },
+    requiredArgs: ['stage', 'region', 'resourceName'] as const
   }
 } as const;
 

@@ -1,0 +1,42 @@
+{
+  "name": "@stacktape/workflows",
+  "version": "4.0.0-dev.0",
+  "description": "Start Stacktape durable workflow runs and answer their callbacks from application code, with typed payloads.",
+  "license": "MIT",
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    },
+    "access": "public"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "test": "bun test src",
+    "typecheck": "bun check -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-lambda": "3.1171.0",
+    "@aws/durable-execution-sdk-js": "3.2.0",
+    "@stacktape/naming": "workspace:*",
+    "@types/bun": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  },
+  "peerDependencies": {
+    "@aws-sdk/client-lambda": ">=3.943.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

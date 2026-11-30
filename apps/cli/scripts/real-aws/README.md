@@ -346,6 +346,25 @@ export STP_AWS_BATCH_CANARY_STATE_FILE="$(pwd)/.stacktape-batch-canary-${STP_AWS
 pnpm test:aws --aws-scenario=batch-job-sqs-run
 ```
 
+## Durable workflow CLI canary
+
+`test:real-aws-durable-cli-canary` deploys `_test-stacks/durable-workflow-cli` on local AWS credentials, without the
+Console: a durable workflow and a function connected to it. It drives runs with the `workflow` commands in agent mode:
+start with an ID twice (one run), a different payload under that ID (refused), list, show, approve and reject a
+callback, stop a run during its wait, rerun a failed run and every failed run since the start, and `start --wait`. The
+connected function starts and approves runs through `@stacktape/workflows` from source. Deletion is verified for the
+stack, functions and roles; the log groups are deleted. A run takes about 10 minutes. The project name starts with
+`stp-dw-cli-`.
+
+```sh
+export STP_AWS_DURABLE_CLI_CANARY_DEPLOY=1
+export STP_AWS_DURABLE_CLI_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_DURABLE_CLI_CANARY_PROFILE='<profile>'
+export STP_AWS_DURABLE_CLI_CANARY_OWNER="local-durable-$(date -u +%s)"
+export STP_AWS_DURABLE_CLI_CANARY_STATE_FILE="$(pwd)/.stacktape-durable-cli-canary-${STP_AWS_DURABLE_CLI_CANARY_OWNER}.json"
+pnpm --filter @stacktape/cli run test:real-aws-durable-cli-canary
+```
+
 ## v3 upgrade canary
 
 `test:real-aws-v3-upgrade` (scenario `v3-upgrade-customer-shapes`) proves that stacks created by the released 3.x CLIs

@@ -48,6 +48,7 @@ import { AwsIam } from '../iam';
 import { AwsSts } from '../identity';
 import { AwsEcr } from '../ecr';
 import { AwsLambda } from '../lambda';
+import { AwsDurableExecutions } from '../durable-executions';
 import { AwsEdgeFunctions } from '../edge-functions';
 import { AwsEcs } from '../ecs';
 import { AwsSystemsManager } from '../systems-manager';
@@ -77,6 +78,7 @@ export class AwsSdkManager {
   #sts?: AwsSts;
   #ecr?: AwsEcr;
   #lambda?: AwsLambda;
+  #durableExecutions?: AwsDurableExecutions;
   #edgeFunctions?: AwsEdgeFunctions;
   #ecs?: AwsEcs;
   #systemsManager?: AwsSystemsManager;
@@ -166,6 +168,11 @@ export class AwsSdkManager {
     });
     this.#lambda = new AwsLambda({
       createClient: () => this.#lambdaClient(),
+      getErrorHandler: this.#getErrorHandler
+    });
+    this.#durableExecutions = new AwsDurableExecutions({
+      // Plain request timeout: these calls never wait for a function to finish.
+      createClient: () => this.#applyPlugins(new LambdaClient(this.#getClientArgs())),
       getErrorHandler: this.#getErrorHandler
     });
     this.#edgeFunctions = new AwsEdgeFunctions({
@@ -322,6 +329,15 @@ export class AwsSdkManager {
       throw new Error('AWS Lambda has not been initialized.');
     }
     return this.#lambda;
+  }
+
+  /** Runs of durable workflows (Lambda durable functions). */
+  get durableExecutions() {
+    this.#getContext();
+    if (!this.#durableExecutions) {
+      throw new Error('AWS Lambda durable executions have not been initialized.');
+    }
+    return this.#durableExecutions;
   }
 
   /** Lambda@Edge functions, which live in us-east-1. */

@@ -1,0 +1,37 @@
+---
+title: 'workflow rerun'
+order: 198
+seoTitle: 'workflow rerun CLI Command | Stacktape Docs'
+seoDescription: 'Run a Stacktape durable workflow run again with its original input, or rerun every failed run since a time, from the CLI.'
+---
+
+# workflow rerun
+
+The `workflow rerun` command starts a run again with its original input. AWS does not continue a failed run, so the rerun is a new run with a new ID (the old ID with a `-rerun-` suffix) on the code deployed now.
+
+## Usage
+
+```bash
+stacktape workflow rerun <workflow> <run-id> --stage <stage> --region <region>
+stacktape workflow rerun <workflow> --since <time> --stage <stage> --region <region>
+```
+
+Without a run ID, `--since` reruns every run that failed or timed out since then. Running the command twice starts the runs twice.
+
+## Flags reference
+
+<CliCommandsApiReference command="workflow:rerun" />
+
+## Examples
+
+```bash
+stacktape workflow rerun onboarding onboarding-u_1 --stage prod --region eu-west-1
+stacktape workflow rerun onboarding --since 24h --stage prod --region eu-west-1
+```
+
+## Related commands
+
+- [`workflow start`](/cli/workflow-start) — start a run
+- [`workflow runs`](/cli/workflow-runs) — list runs
+- [`workflow show`](/cli/workflow-show) — show one run's steps
+- [`workflow rerun`](/cli/workflow-rerun) — run a run again

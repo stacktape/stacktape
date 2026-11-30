@@ -1,0 +1,35 @@
+---
+title: 'workflow approve'
+order: 199
+seoTitle: 'workflow approve CLI Command | Stacktape Docs'
+seoDescription: 'Approve a Stacktape durable workflow run that waits for an answer (a callback) from the CLI, with an optional JSON result.'
+---
+
+# workflow approve
+
+The `workflow approve` command answers a run that waits in `waitForCallback` or `createCallback`. The workflow continues with the result you pass with `--result` (JSON).
+
+## Usage
+
+```bash
+stacktape workflow approve <workflow> <run-id> --stage <stage> --region <region> --result '<json>'
+```
+
+When the run waits for more than one answer at a time, choose one with `--callback-id`. [`workflow show`](/cli/workflow-show) lists the callback IDs. To reject instead, use [`workflow reject`](/cli/workflow-reject).
+
+## Flags reference
+
+<CliCommandsApiReference command="workflow:approve" />
+
+## Examples
+
+```bash
+stacktape workflow approve onboarding onboarding-u_1 --stage prod --region eu-west-1 --result '{"approvedBy":"ana"}'
+```
+
+## Related commands
+
+- [`workflow start`](/cli/workflow-start) — start a run
+- [`workflow runs`](/cli/workflow-runs) — list runs
+- [`workflow show`](/cli/workflow-show) — show one run's steps
+- [`workflow rerun`](/cli/workflow-rerun) — run a run again

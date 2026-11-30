@@ -95,6 +95,47 @@ export const incidentWatchStabilitySeconds = z.number().int().min(0).max(3_600)
 ---
 Number of continuous seconds the incident must remain resolved before the command succeeds. A recurring signal resets the window. Defaults to 30 seconds.`);
 
+export const workflowRunId = z.string().describe(`#### Run ID
+---
+The ID of a durable workflow run, as \`workflow start\` printed it or \`workflow runs\` lists it.`);
+
+export const workflowStartRunId = z.string().describe(`#### Run ID
+---
+The ID of the new run: 1–64 letters, digits, \`-\` or \`_\`. Starting the same ID with the same payload again returns the existing run instead of starting a second one. AWS keeps the ID of a finished run until its history retention ends. Without it, a random ID is used.`);
+
+export const workflowPayload = z.string().describe(`#### Payload
+---
+The run's input as JSON, for example \`'{"userId":"u_1"}'\`. Defaults to \`{}\`.`);
+
+export const workflowPayloadFile = z.string().describe(`#### Payload File
+---
+Path to a JSON file with the run's input. Use it instead of \`--payload\` for larger inputs.`);
+
+export const workflowWait = z.boolean().describe(`#### Wait
+---
+Waits up to 15 minutes for the run to finish and prints its output. Fails when the run fails. A run that is still going after 15 minutes is left running.`);
+
+export const workflowRunStatus = z.enum(['RUNNING', 'PAUSED', 'SUCCEEDED', 'FAILED', 'TIMED_OUT', 'STOPPED'])
+  .describe(`#### Run Status Filter
+---
+Lists only runs with this status.`);
+
+export const workflowCallbackId = z.string().describe(`#### Callback ID
+---
+The callback to answer. Needed only when a run waits for more than one answer at a time; \`workflow show\` lists the callback IDs.`);
+
+export const workflowCallbackResult = z.string().describe(`#### Result
+---
+JSON passed to the workflow as the answer, for example \`'{"approvedBy":"ana"}'\`. Without it, the answer is empty.`);
+
+export const workflowResumeReason = z.string().describe(`#### Reason
+---
+A note saved with the resume in the run's history, for example what you fixed.`);
+
+export const workflowRejectReason = z.string().describe(`#### Reason
+---
+Why the callback is rejected. The workflow receives it as the error message.`);
+
 export const resourceName = z.string().describe(`#### Resource Name
 ---
 The name of the resource as defined in your Stacktape configuration.`);

@@ -1,0 +1,22 @@
+{
+  "DurableExecutionArn": "arn:aws:lambda:eu-west-1:977946299200:function:stp-durable-spike-996383:1/durable-execution/run-fail/00288d01-62d0-3cc2-8ae1-96939585ba77",
+  "DurableExecutionName": "run-fail",
+  "FunctionArn": "arn:aws:lambda:eu-west-1:977946299200:function:stp-durable-spike-996383:1",
+  "InputPayload": "{\"fail\":true}",
+  "Error": {
+    "ErrorMessage": "boom from v1",
+    "ErrorType": "StepError"
+  },
+  "StartTimestamp": "2026-11-30T00:53:24.769000+01:00",
+  "Status": "FAILED",
+  "EndTimestamp": "2026-11-30T00:54:21.277000+01:00",
+  "Version": "1",
+  "TraceHeader": {
+    "XAmznTraceId": "Root=1-6b0cbaf4-1dbdb18d3caafffa0b1a0c50;Parent=22dd3b6b7f7764fd;Sampled=0"
+  },
+  "ExecutionDataIncluded": true,
+  "DurableConfig": {
+    "RetentionPeriodInDays": 1,
+    "ExecutionTimeout": 3600
+  }
+}
