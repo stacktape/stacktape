@@ -106,6 +106,7 @@ const commandUi: Record<StacktapeCommand, CommandUi> = {
   'workflow:runs': { ui: 'none' },
   'workflow:show': { ui: 'none' },
   'workflow:stop': { ui: 'none' },
+  'workflow:resume': { ui: 'none' },
   'workflow:rerun': { ui: 'none' },
   'workflow:approve': { ui: 'none' },
   'workflow:reject': { ui: 'none' }
@@ -372,6 +373,7 @@ const commandLoaders = {
   'workflow:runs': async () => (await import('./commands/workflow')).commandWorkflowRuns,
   'workflow:show': async () => (await import('./commands/workflow')).commandWorkflowShow,
   'workflow:stop': async () => (await import('./commands/workflow')).commandWorkflowStop,
+  'workflow:resume': async () => (await import('./commands/workflow')).commandWorkflowResume,
   'workflow:rerun': async () => (await import('./commands/workflow')).commandWorkflowRerun,
   'workflow:approve': async () => (await import('./commands/workflow')).commandWorkflowApprove,
   'workflow:reject': async () => (await import('./commands/workflow')).commandWorkflowReject

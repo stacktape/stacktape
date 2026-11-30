@@ -40,6 +40,7 @@ describe('--since', () => {
 describe('callback choice', () => {
   const callback = (callbackId: string): RunStep => ({
     id: callbackId,
+    displayName: 'approval (callback)',
     kind: 'callback',
     status: 'waiting-for-callback',
     callbackId,

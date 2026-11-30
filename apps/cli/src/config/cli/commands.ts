@@ -116,6 +116,7 @@ import {
   workflowPayload,
   workflowPayloadFile,
   workflowRejectReason,
+  workflowResumeReason,
   workflowRunId,
   workflowRunStatus,
   workflowStartRunId,
@@ -1265,6 +1266,20 @@ Nested operations (parallel branches, map items, child contexts) are indented un
       ...configDependentArgs,
       resourceName: resourceName.optional(),
       runId: workflowRunId.optional()
+    },
+    requiredArgs: ['stage', 'region', 'resourceName', 'runId'] as const
+  },
+  'workflow:resume': {
+    description: `Resumes a paused durable workflow run. A run pauses only when the workflow's retry strategy asks for it, for example while it waits for a fix outside the code.
+
+The run continues with the step that paused it, on the code and configuration of the deploy that started it. To run it on newly deployed code, use \`workflow rerun\`.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      runId: workflowRunId.optional(),
+      reason: workflowResumeReason.optional()
     },
     requiredArgs: ['stage', 'region', 'resourceName', 'runId'] as const
   },

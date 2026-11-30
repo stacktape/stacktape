@@ -115,7 +115,7 @@ export const workflowWait = z.boolean().describe(`#### Wait
 ---
 Waits up to 15 minutes for the run to finish and prints its output. Fails when the run fails. A run that is still going after 15 minutes is left running.`);
 
-export const workflowRunStatus = z.enum(['RUNNING', 'SUCCEEDED', 'FAILED', 'TIMED_OUT', 'STOPPED'])
+export const workflowRunStatus = z.enum(['RUNNING', 'PAUSED', 'SUCCEEDED', 'FAILED', 'TIMED_OUT', 'STOPPED'])
   .describe(`#### Run Status Filter
 ---
 Lists only runs with this status.`);
@@ -127,6 +127,10 @@ The callback to answer. Needed only when a run waits for more than one answer at
 export const workflowCallbackResult = z.string().describe(`#### Result
 ---
 JSON passed to the workflow as the answer, for example \`'{"approvedBy":"ana"}'\`. Without it, the answer is empty.`);
+
+export const workflowResumeReason = z.string().describe(`#### Reason
+---
+A note saved with the resume in the run's history, for example what you fixed.`);
 
 export const workflowRejectReason = z.string().describe(`#### Reason
 ---

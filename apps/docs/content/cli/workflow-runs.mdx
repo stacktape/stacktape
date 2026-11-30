@@ -15,7 +15,7 @@ The `workflow runs` command lists the runs of a deployed durable workflow, newes
 stacktape workflow runs <workflow> --stage <stage> --region <region>
 ```
 
-Filter with `--status` (`RUNNING`, `SUCCEEDED`, `FAILED`, `TIMED_OUT` or `STOPPED`) and `--since` (`30m`, `24h`, `7d` or a date). `--limit` defaults to 25. AWS lists runs with a short delay, so a run started a second ago can be missing.
+Filter with `--status` (`RUNNING`, `PAUSED`, `SUCCEEDED`, `FAILED`, `TIMED_OUT` or `STOPPED`) and `--since` (`30m`, `24h`, `7d` or a date). `--limit` defaults to 25. AWS lists runs with a short delay, so a run started a second ago can be missing.
 
 ## Flags reference
 

@@ -10,6 +10,7 @@ import {
   GetDurableExecutionHistoryCommand,
   InvokeCommand,
   ListDurableExecutionsByFunctionCommand,
+  ResumeDurableExecutionCommand,
   SendDurableExecutionCallbackFailureCommand,
   SendDurableExecutionCallbackSuccessCommand,
   StopDurableExecutionCommand
@@ -20,6 +21,17 @@ import { CliError } from '@utils/errors';
 type ErrorHandlerFactory = (message: string) => (error: Error) => never;
 
 const errorName = (error: unknown) => (error as { name?: string } | undefined)?.name;
+
+/** Inputs compared as JSON, so whitespace and number formatting do not matter. */
+const canonicalJson = (value: string | undefined) => {
+  try {
+    return JSON.stringify(JSON.parse(value ?? 'null'));
+  } catch {
+    return value;
+  }
+};
+
+export const samePayload = (stored: string | undefined, sent: string) => canonicalJson(stored) === canonicalJson(sent);
 
 /** Runs of Lambda durable functions: start, read, stop, and answer callbacks. */
 export class AwsDurableExecutions {
@@ -38,18 +50,28 @@ export class AwsDurableExecutions {
   }
 
   /**
-   * Starts a run asynchronously. The same name with the same payload returns the existing run; the same name with a
-   * different payload is refused by AWS.
+   * Starts a run unless a run with this name exists already. AWS answers an async invoke of an existing name with 202
+   * and an ARN even when nothing starts (whatever the old run's status or input), and that ARN can point at a version
+   * where the run does not exist. So the run is looked up by name before the invoke and read back after it.
+   *
+   * - `started: true`: a new run started with this input.
+   * - `started: false`: a run with this name and the same input exists; nothing new started.
+   * - A run with this name and a different input: `WORKFLOW_RUN_ID_TAKEN`.
    */
   start = async ({
     qualifiedFunctionArn,
+    functionName,
     runName,
     payload
   }: {
     qualifiedFunctionArn: string;
+    functionName: string;
     runName: string;
     payload: string;
-  }): Promise<{ runArn: string }> => {
+  }): Promise<{ runArn: string; started: boolean; execution: GetDurableExecutionResponse }> => {
+    const existing = await this.#findByName({ functionName, runName });
+    if (existing) return this.#sameInputOrThrow({ execution: existing, runName, payload });
+
     const response = await this.#createClient()
       .send(
         new InvokeCommand({
@@ -60,18 +82,7 @@ export class AwsDurableExecutions {
         })
       )
       .catch((error) => {
-        if (errorName(error) === 'DurableExecutionAlreadyStartedException') {
-          throw new CliError({
-            category: 'INPUT',
-            code: 'WORKFLOW_RUN_ID_TAKEN',
-            message: `A run with the id "${runName}" already exists with a different payload.`,
-            hints: [
-              'Start it with the same payload to get the existing run, or choose another id.',
-              'AWS keeps the id of a finished run until its history retention ends.'
-            ],
-            cause: error
-          });
-        }
+        if (errorName(error) === 'DurableExecutionAlreadyStartedException') throw this.#runIdTaken(runName, error);
         return this.#getErrorHandler(`Failed to start a run of ${qualifiedFunctionArn}.`)(error);
       });
     if (!response.DurableExecutionArn) {
@@ -81,8 +92,60 @@ export class AwsDurableExecutions {
         message: `AWS did not return a run for ${qualifiedFunctionArn}. The function is not a durable function.`
       });
     }
-    return { runArn: response.DurableExecutionArn };
+    const execution = await this.#getIfExists(response.DurableExecutionArn);
+    if (execution && samePayload(execution.InputPayload, payload)) {
+      return { runArn: response.DurableExecutionArn, started: true, execution };
+    }
+    // Another start with this name won the race, or the name belongs to a run on another version.
+    const other = await this.#findByName({ functionName, runName });
+    if (!other) {
+      throw new CliError({
+        category: 'AWS',
+        code: 'WORKFLOW_RUN_NOT_STARTED',
+        message: `AWS accepted the start of run "${runName}" but the run cannot be found.`,
+        hints: 'Check the run list in a few seconds; start it again with the same ID if it does not appear.'
+      });
+    }
+    return this.#sameInputOrThrow({ execution: other, runName, payload });
   };
+
+  #findByName = async ({ functionName, runName }: { functionName: string; runName: string }) => {
+    const [listed] = await this.list({ functionName, runName, limit: 1 });
+    return listed?.DurableExecutionArn ? this.get({ runArn: listed.DurableExecutionArn }) : undefined;
+  };
+
+  #getIfExists = async (runArn: string) =>
+    this.#createClient()
+      .send(new GetDurableExecutionCommand({ DurableExecutionArn: runArn, IncludeExecutionData: true }))
+      .catch((error) => {
+        if (errorName(error) === 'ResourceNotFoundException') return undefined;
+        return this.#getErrorHandler(`Failed to read the run ${runArn}.`)(error);
+      });
+
+  #sameInputOrThrow = ({
+    execution,
+    runName,
+    payload
+  }: {
+    execution: GetDurableExecutionResponse;
+    runName: string;
+    payload: string;
+  }) => {
+    if (!samePayload(execution.InputPayload, payload)) throw this.#runIdTaken(runName);
+    return { runArn: execution.DurableExecutionArn, started: false, execution };
+  };
+
+  #runIdTaken = (runName: string, cause?: unknown) =>
+    new CliError({
+      category: 'INPUT',
+      code: 'WORKFLOW_RUN_ID_TAKEN',
+      message: `A run with the ID "${runName}" already exists with a different payload.`,
+      hints: [
+        'Start it with the same payload to get the existing run, or choose another ID.',
+        'AWS keeps the ID of a finished run until its history retention ends. To run the same work again, use `workflow rerun`.'
+      ],
+      ...(cause !== undefined && { cause })
+    });
 
   /** Runs of a function, newest first. `statuses` filters on the AWS side. */
   list = async ({
@@ -157,6 +220,13 @@ export class AwsDurableExecutions {
         })
       )
       .catch(this.#getErrorHandler(`Failed to stop the run ${runArn}.`));
+  };
+
+  /** Continues a paused run. It runs on the code version that started it. */
+  resume = async ({ runArn, reason }: { runArn: string; reason?: string }) => {
+    await this.#createClient()
+      .send(new ResumeDurableExecutionCommand({ DurableExecutionArn: runArn, ...(reason && { Reason: reason }) }))
+      .catch(this.#getErrorHandler(`Failed to resume the run ${runArn}.`));
   };
 
   approveCallback = async ({ callbackId, result }: { callbackId: string; result?: string }) => {

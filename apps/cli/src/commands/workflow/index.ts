@@ -189,13 +189,14 @@ export const commandWorkflowStart = async () => {
     });
   }
   const payload = await readPayload(args);
-  const { runArn } = await awsSdkManager.durableExecutions.start({
+  const started = await awsSdkManager.durableExecutions.start({
     qualifiedFunctionArn: workflow.aliasArn,
+    functionName: workflow.functionName,
     runName: runId,
     payload
   });
-
-  let execution = await awsSdkManager.durableExecutions.get({ runArn });
+  const { runArn } = started;
+  let { execution } = started;
   if (args.wait) {
     const deadline = Date.now() + WAIT_LIMIT_MS;
     while (execution.Status === 'RUNNING' && Date.now() < deadline) {
@@ -206,6 +207,8 @@ export const commandWorkflowStart = async () => {
   const summary = toRunSummary(execution);
   const result = {
     workflow: workflow.name,
+    /** False when a run with this ID and the same payload existed already; nothing new started. */
+    started: started.started,
     ...summary,
     ...(args.wait && execution.Result !== undefined && { output: parsePayload(execution.Result) }),
     ...(execution.Error && { error: { type: execution.Error.ErrorType, message: execution.Error.ErrorMessage } })
@@ -222,8 +225,11 @@ export const commandWorkflowStart = async () => {
   }
 
   print(result, () => {
+    const startedAt = new Date(summary.startedAt).toLocaleString();
     const lines = [
-      `Run ${runId} of ${workflow.name}: ${formatRunStatus(summary.status)}, started ${new Date(summary.startedAt).toLocaleString()}.`
+      started.started
+        ? `Started run ${runId} of ${workflow.name}: ${formatRunStatus(summary.status)}.`
+        : `Run ${runId} of ${workflow.name} already exists with this payload (started ${startedAt}): ${formatRunStatus(summary.status)}. Nothing new started.`
     ];
     if (args.wait && summary.status === 'RUNNING') {
       lines.push('It is still running after 15 minutes; the command stopped waiting.');
@@ -290,6 +296,9 @@ export const commandWorkflowShow = async () => {
   const result: RunDetailJson & { workflow: string } = { workflow: workflow.name, ...detail };
   print(result, () => {
     const lines = [formatRunDetail({ workflowName: workflow.name, detail, history })];
+    if (detail.status === 'PAUSED') {
+      lines.push('', `Resume it with: ${commandHint('resume', workflow, detail.runId)}`);
+    }
     for (const callback of detail.waitingCallbacks) {
       const target =
         detail.waitingCallbacks.length > 1 ? [detail.runId, '--callback-id', callback.callbackId] : [detail.runId];
@@ -325,6 +334,38 @@ export const commandWorkflowStop = async () => {
   print(
     result,
     () => `Stopped run ${runId} of ${workflow.name}. Start it again with: ${commandHint('rerun', workflow, runId)}`
+  );
+  return result;
+};
+
+// ============ resume ============
+
+export const commandWorkflowResume = async () => {
+  const { args, workflow } = await setUp();
+  const execution = await findRun(workflow, args.runId);
+  const runId = execution.DurableExecutionName;
+  if (execution.Status !== 'PAUSED') {
+    throw new CliError({
+      category: 'INPUT',
+      code: 'WORKFLOW_RUN_NOT_PAUSED',
+      message: `Run ${runId} of ${workflow.name} is not paused; its status is ${formatRunStatus(execution.Status)}.`,
+      ...(execution.Status !== 'RUNNING' && {
+        hints: `To start it again on the code deployed now, use \`${commandHint('rerun', workflow, runId)}\`.`
+      })
+    });
+  }
+  await awsSdkManager.durableExecutions.resume({ runArn: execution.DurableExecutionArn, reason: args.reason });
+  const result = {
+    workflow: workflow.name,
+    runId,
+    runArn: execution.DurableExecutionArn,
+    status: 'RUNNING',
+    ...(execution.Version && { codeVersion: execution.Version })
+  };
+  print(
+    result,
+    () =>
+      `Resumed run ${runId} of ${workflow.name}. It continues on the code it started with${execution.Version ? ` (version ${execution.Version})` : ''}.`
   );
   return result;
 };
@@ -369,6 +410,7 @@ export const commandWorkflowRerun = async () => {
     const runId = rerunRunId(execution.DurableExecutionName);
     const { runArn } = await awsSdkManager.durableExecutions.start({
       qualifiedFunctionArn: workflow.aliasArn,
+      functionName: workflow.functionName,
       runName: runId,
       payload: (execution as { InputPayload?: string }).InputPayload ?? '{}'
     });

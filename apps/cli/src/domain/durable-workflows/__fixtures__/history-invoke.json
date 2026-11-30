@@ -1,0 +1,82 @@
+{
+  "Events": [
+    {
+      "EventType": "ExecutionStarted",
+      "EventId": 1,
+      "Id": "b51662d6-25da-3679-8e2b-d12dc9ec5f1a",
+      "Name": "invoke-4",
+      "EventTimestamp": "2026-11-30T01:27:38.533Z",
+      "ExecutionStartedDetails": {
+        "Input": {
+          "Payload": "{\"case\":\"invoke\"}",
+          "Truncated": false
+        },
+        "ExecutionTimeout": 3600
+      }
+    },
+    {
+      "EventType": "ChainedInvokeStarted",
+      "SubType": "ChainedInvoke",
+      "EventId": 2,
+      "Id": "c4ca4238a0b92382",
+      "Name": "call-child-workflow",
+      "EventTimestamp": "2026-11-30T01:27:40.044Z",
+      "ChainedInvokeStartedDetails": {
+        "FunctionName": "stp-dw-spike-01499-leaf:live",
+        "Input": {
+          "Payload": "{\"case\":\"leaf\",\"n\":7}",
+          "Truncated": false
+        },
+        "ExecutedVersion": "2",
+        "DurableExecutionArn": "arn:aws:lambda:eu-west-1:977946299200:function:stp-dw-spike-01499-leaf:2/durable-execution/b4272161-d041-4c33-8ae8-3c3a6b3ff512/d13a13b9-bd43-3966-92e2-5838bd094b05"
+      }
+    },
+    {
+      "EventType": "InvocationCompleted",
+      "EventId": 3,
+      "EventTimestamp": "2026-11-30T01:27:40.082Z",
+      "InvocationCompletedDetails": {
+        "StartTimestamp": "2026-11-30T01:27:38.570Z",
+        "EndTimestamp": "2026-11-30T01:27:40.075Z",
+        "RequestId": "d6bd0dc6-583b-47fe-a93b-75af2f372afb"
+      }
+    },
+    {
+      "EventType": "ChainedInvokeSucceeded",
+      "SubType": "ChainedInvoke",
+      "EventId": 4,
+      "Id": "c4ca4238a0b92382",
+      "Name": "call-child-workflow",
+      "EventTimestamp": "2026-11-30T01:27:41.615Z",
+      "ChainedInvokeSucceededDetails": {
+        "Result": {
+          "Payload": "{\"doubled\":14,\"code\":\"leaf-v1\"}",
+          "Truncated": false
+        }
+      }
+    },
+    {
+      "EventType": "InvocationCompleted",
+      "EventId": 5,
+      "EventTimestamp": "2026-11-30T01:27:41.677Z",
+      "InvocationCompletedDetails": {
+        "StartTimestamp": "2026-11-30T01:27:41.653Z",
+        "EndTimestamp": "2026-11-30T01:27:41.670Z",
+        "RequestId": "5b5e5d2b-cba3-4cc7-884a-277e369d9e54"
+      }
+    },
+    {
+      "EventType": "ExecutionSucceeded",
+      "EventId": 6,
+      "Id": "b51662d6-25da-3679-8e2b-d12dc9ec5f1a",
+      "Name": "invoke-4",
+      "EventTimestamp": "2026-11-30T01:27:41.677Z",
+      "ExecutionSucceededDetails": {
+        "Result": {
+          "Payload": "{\"res\":{\"doubled\":14,\"code\":\"leaf-v1\"}}",
+          "Truncated": false
+        }
+      }
+    }
+  ]
+}

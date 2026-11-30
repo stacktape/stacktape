@@ -76,6 +76,7 @@
 /cli/workflow-approve
 /cli/workflow-reject
 /cli/workflow-rerun
+/cli/workflow-resume
 /cli/workflow-runs
 /cli/workflow-show
 /cli/workflow-start

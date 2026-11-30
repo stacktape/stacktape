@@ -19,7 +19,7 @@ const fakeClient = (answer: (sent: Sent) => unknown = () => ({})) => {
 };
 
 const decode = (value: unknown) => new TextDecoder().decode(value as Uint8Array);
-const ALIAS_ARN = 'arn:aws:lambda:eu-west-1:123456789012:function:shop-prod-onboarding:live';
+const ALIAS_ARN = 'arn:aws:lambda:eu-west-1:123456789012:function:shop-prod-onboarding:stp-live';
 
 afterEach(() => {
   delete process.env.STP_ONBOARDING_ARN;
@@ -33,28 +33,41 @@ describe('workflow environment variable', () => {
   });
 });
 
+const RUN_ARN = `${ALIAS_ARN.replace(':stp-live', ':3')}/durable-execution/onboarding-u_1/abc`;
+const notFound = () => {
+  throw Object.assign(new Error('not found'), { name: 'ResourceNotFoundException' });
+};
+/** Answers the invoke with an ARN and the read-back with a stored run (or 404). */
+const startClient = ({ stored, listed }: { stored?: unknown; listed?: () => unknown }) =>
+  fakeClient(({ command, input }) => {
+    if (command === 'InvokeCommand') return { StatusCode: 202, DurableExecutionArn: RUN_ARN };
+    if (command === 'ListDurableExecutionsByFunctionCommand') return listed!();
+    if (command === 'GetDurableExecutionCommand') {
+      if (input.DurableExecutionArn === RUN_ARN && stored === undefined) return notFound();
+      return { DurableExecutionArn: input.DurableExecutionArn, InputPayload: JSON.stringify(stored) };
+    }
+    throw new Error(`unexpected ${command}`);
+  });
+
 describe('start', () => {
-  test('invokes the alias asynchronously with the run id and payload', async () => {
+  test('invokes the alias asynchronously with the run id and payload, then reads the run back', async () => {
     process.env.STP_ONBOARDING_ARN = ALIAS_ARN;
-    const { client, sent } = fakeClient(() => ({
-      StatusCode: 202,
-      DurableExecutionArn: `${ALIAS_ARN}/durable-execution/x/y`
-    }));
+    const { client, sent } = startClient({ stored: { userId: 'u_1' } });
     const id = await start('onboarding', { userId: 'u_1' }, { id: 'onboarding-u_1', client });
     expect(id).toBe('onboarding-u_1');
-    expect(sent).toHaveLength(1);
-    const { command, input } = sent[0]!;
-    expect(command).toBe('InvokeCommand');
+    expect(sent.map(({ command }) => command)).toEqual(['InvokeCommand', 'GetDurableExecutionCommand']);
+    const { input } = sent[0]!;
     expect(input).toMatchObject({
       FunctionName: ALIAS_ARN,
       InvocationType: 'Event',
       DurableExecutionName: 'onboarding-u_1'
     });
     expect(JSON.parse(decode(input.Payload))).toEqual({ userId: 'u_1' });
+    expect(sent[1]!.input).toEqual({ DurableExecutionArn: RUN_ARN, IncludeExecutionData: true });
   });
 
   test('generates an id and accepts an ARN instead of a name', async () => {
-    const { client, sent } = fakeClient();
+    const { client, sent } = startClient({ stored: null });
     const id = await start(ALIAS_ARN, null, { client });
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
     expect(sent[0]!.input).toMatchObject({ FunctionName: ALIAS_ARN, DurableExecutionName: id });
@@ -72,13 +85,50 @@ describe('start', () => {
     expect(sent).toEqual([]);
   });
 
-  test('names the conflict when the id was used with another payload', async () => {
+  test('the same id with another payload throws, although AWS accepted the invoke', async () => {
     process.env.STP_ONBOARDING_ARN = ALIAS_ARN;
-    const { client } = fakeClient(() => {
-      throw Object.assign(new Error('already started'), { name: 'DurableExecutionAlreadyStartedException' });
-    });
+    const { client } = startClient({ stored: { userId: 'u_1' } });
     await expect(start('onboarding', { userId: 'u_2' }, { client, id: 'onboarding-u_1' })).rejects.toThrow(
       'A run of "onboarding" with id "onboarding-u_1" already exists with a different payload.'
+    );
+  });
+
+  test('a run of the id on older code is found by listing, and compared', async () => {
+    process.env.STP_ONBOARDING_ARN = ALIAS_ARN;
+    const olderArn = RUN_ARN.replace(':3/', ':2/');
+    const listed = () => ({ DurableExecutions: [{ DurableExecutionArn: olderArn }] });
+    const same = startClient({ stored: undefined, listed });
+    // The older run's read-back answers with the payload stored under `stored`, which is undefined → "null".
+    await expect(start('onboarding', null, { client: same.client, id: 'onboarding-u_1' })).resolves.toBe(
+      'onboarding-u_1'
+    );
+    expect(same.sent.map(({ command }) => command)).toEqual([
+      'InvokeCommand',
+      'GetDurableExecutionCommand',
+      'ListDurableExecutionsByFunctionCommand',
+      'GetDurableExecutionCommand'
+    ]);
+    expect(same.sent[2]!.input).toEqual({
+      FunctionName: 'arn:aws:lambda:eu-west-1:123456789012:function:shop-prod-onboarding',
+      DurableExecutionName: 'onboarding-u_1',
+      MaxItems: 1
+    });
+    const different = startClient({ stored: undefined, listed });
+    await expect(
+      start('onboarding', { userId: 'u_2' }, { client: different.client, id: 'onboarding-u_1' })
+    ).rejects.toThrow('already exists with a different payload');
+  });
+
+  test('without the list permission it fails closed', async () => {
+    process.env.STP_ONBOARDING_ARN = ALIAS_ARN;
+    const { client } = startClient({
+      stored: undefined,
+      listed: () => {
+        throw Object.assign(new Error('denied'), { name: 'AccessDeniedException' });
+      }
+    });
+    await expect(start('onboarding', {}, { client, id: 'onboarding-u_1' })).rejects.toThrow(
+      'its payload cannot be compared without lambda:ListDurableExecutionsByFunction. Nothing new started.'
     );
   });
 });
@@ -112,7 +162,7 @@ describe('callbacks', () => {
 describe('getRun', () => {
   test('finds a run by id on the unqualified function', async () => {
     process.env.STP_ONBOARDING_ARN = ALIAS_ARN;
-    const runArn = `${ALIAS_ARN.replace(':live', ':3')}/durable-execution/onboarding-u_1/abc`;
+    const runArn = RUN_ARN;
     const { client, sent } = fakeClient(({ command }) =>
       command === 'ListDurableExecutionsByFunctionCommand'
         ? { DurableExecutions: [{ DurableExecutionArn: runArn }] }

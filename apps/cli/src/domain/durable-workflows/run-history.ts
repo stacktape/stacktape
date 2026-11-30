@@ -25,6 +25,12 @@ export type DurableHistoryEvent = {
   ExecutionFailedDetails?: { Error?: HistoryError };
   ExecutionTimedOutDetails?: { Error?: HistoryError };
   ExecutionStoppedDetails?: { Error?: HistoryError };
+  ExecutionPausedDetails?: {
+    PauseRequestTimestamp?: Timestamp;
+    ExecutionTimeoutPaused?: boolean;
+    Reason?: HistoryPayload;
+  };
+  ExecutionResumedDetails?: { ResumeRequestTimestamp?: Timestamp; Reason?: HistoryPayload };
   ContextSucceededDetails?: { Result?: HistoryPayload };
   ContextFailedDetails?: { Error?: HistoryError };
   WaitStartedDetails?: { Duration?: number; ScheduledEndTimestamp?: Timestamp };
@@ -55,13 +61,16 @@ export type RunStepKind = 'step' | 'wait' | 'callback' | 'invoke' | 'group';
 /**
  * - `running`: started and not finished.
  * - `retrying`: the last attempt failed and AWS scheduled another one (`nextAttemptAt`).
- * - `waiting`: a wait that has not ended yet (`waitUntil`).
+ * - `paused`: the last attempt failed and the workflow's retry strategy paused the run instead of retrying.
+ * - `waiting`: a wait that has not ended yet (`waitUntil`), or a `waitForCondition` check that runs again at
+ *   `nextAttemptAt`.
  * - `waiting-for-callback`: a callback that nobody has answered yet (`callbackId`).
  * - `not-finished`: the run ended (stopped, failed elsewhere or timed out) before this operation finished.
  */
 export type RunStepStatus =
   | 'running'
   | 'retrying'
+  | 'paused'
   | 'waiting'
   | 'waiting-for-callback'
   | 'succeeded'
@@ -81,6 +90,11 @@ export type RunStep = {
   /** AWS operation id. Stable within one run. */
   id: string;
   name?: string;
+  /**
+   * `name`, or for an unnamed operation its role under the nearest named ancestor, for example the callback and the
+   * submitter step that `waitForCallback('approval', ...)` creates: `approval (callback)`, `approval (submitter)`.
+   */
+  displayName: string;
   kind: RunStepKind;
   /** AWS sub type, for example `Step`, `Wait`, `Parallel`, `Map`, `RunInChildContext`, `WaitForCallback`. */
   subType?: string;
@@ -107,7 +121,9 @@ export type RunStep = {
 export type RunInvocation = { requestId?: string; startedAt?: string; endedAt?: string; error?: RunError };
 
 export type RunHistory = {
-  status?: 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'TIMED_OUT' | 'STOPPED';
+  status?: 'RUNNING' | 'PAUSED' | 'SUCCEEDED' | 'FAILED' | 'TIMED_OUT' | 'STOPPED';
+  /** Why the run paused, while it is paused. */
+  pauseReason?: string;
   startedAt?: string;
   endedAt?: string;
   runTimeoutSeconds?: number;
@@ -154,7 +170,11 @@ const addSeconds = (iso: string | undefined, seconds: number) =>
   iso === undefined ? undefined : new Date(Date.parse(iso) + seconds * 1000).toISOString();
 
 const isUnfinished = (status: RunStepStatus) =>
-  status === 'running' || status === 'retrying' || status === 'waiting' || status === 'waiting-for-callback';
+  status === 'running' ||
+  status === 'retrying' ||
+  status === 'paused' ||
+  status === 'waiting' ||
+  status === 'waiting-for-callback';
 
 const applyEvent = (step: RunStep, event: DurableHistoryEvent, at: string | undefined) => {
   switch (event.EventType) {
@@ -166,10 +186,17 @@ const applyEvent = (step: RunStep, event: DurableHistoryEvent, at: string | unde
     }
     case 'StepSucceeded': {
       const details = event.StepSucceededDetails;
-      step.status = 'succeeded';
       step.output = toPayload(details?.Result);
       step.attempts = Math.max(step.attempts ?? 0, details?.RetryDetails?.CurrentAttempt ?? 1);
-      step.endedAt = at;
+      // A waitForCondition check that is not satisfied yet succeeds with the state and a delay before the next check.
+      const delay = details?.RetryDetails?.NextAttemptDelaySeconds;
+      if (delay !== undefined) {
+        step.status = 'waiting';
+        step.nextAttemptAt = addSeconds(at, delay);
+      } else {
+        step.status = 'succeeded';
+        step.endedAt = at;
+      }
       break;
     }
     case 'StepFailed': {
@@ -307,6 +334,12 @@ export const buildRunHistory = (events: readonly DurableHistoryEvent[]): RunHist
       run.startedAt = at;
       run.input = toPayload(event.ExecutionStartedDetails?.Input);
       run.runTimeoutSeconds = event.ExecutionStartedDetails?.ExecutionTimeout;
+    } else if (eventType === 'ExecutionPaused') {
+      run.status = 'PAUSED';
+      run.pauseReason = event.ExecutionPausedDetails?.Reason?.Payload;
+    } else if (eventType === 'ExecutionResumed') {
+      run.status = 'RUNNING';
+      run.pauseReason = undefined;
     } else if (terminalExecutionStatus[eventType]) {
       run.status = terminalExecutionStatus[eventType];
       run.endedAt = at;
@@ -332,6 +365,7 @@ export const buildRunHistory = (events: readonly DurableHistoryEvent[]): RunHist
           step = {
             id: event.Id,
             ...(event.Name !== undefined && { name: event.Name }),
+            displayName: event.Name ?? '',
             kind,
             ...(event.SubType !== undefined && { subType: event.SubType }),
             status: 'running',
@@ -350,7 +384,10 @@ export const buildRunHistory = (events: readonly DurableHistoryEvent[]): RunHist
   }
 
   for (const step of steps.values()) {
-    if (run.status && run.status !== 'RUNNING' && isUnfinished(step.status)) {
+    if (run.status === 'PAUSED' && step.status === 'retrying') {
+      step.status = 'paused';
+      step.nextAttemptAt = undefined;
+    } else if (run.status && run.status !== 'RUNNING' && run.status !== 'PAUSED' && isUnfinished(step.status)) {
       step.status = 'not-finished';
       step.nextAttemptAt = undefined;
     }
@@ -361,8 +398,31 @@ export const buildRunHistory = (events: readonly DurableHistoryEvent[]): RunHist
     const parentId = parents.get(id);
     const parent = parentId ? steps.get(parentId) : undefined;
     (parent ? parent.children : run.steps).push(step);
+    if (!step.displayName) step.displayName = displayNameOf(step, id, parents, steps);
   }
   return run;
+};
+
+const roleOf = (step: RunStep, parent: RunStep | undefined) => {
+  if (step.kind === 'step' && parent?.subType === 'WaitForCallback') return 'submitter';
+  if (step.kind === 'group') return (step.subType ?? 'group').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+  return step.kind;
+};
+
+const displayNameOf = (
+  step: RunStep,
+  id: string,
+  parents: Map<string, string | undefined>,
+  steps: Map<string, RunStep>
+): string => {
+  const parent = steps.get(parents.get(id) ?? '');
+  let ancestorId = parents.get(id);
+  while (ancestorId) {
+    const ancestor = steps.get(ancestorId);
+    if (ancestor?.name) return `${ancestor.name} (${roleOf(step, parent)})`;
+    ancestorId = parents.get(ancestorId);
+  }
+  return roleOf(step, parent);
 };
 
 /**

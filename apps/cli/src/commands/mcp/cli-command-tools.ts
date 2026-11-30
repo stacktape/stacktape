@@ -226,6 +226,7 @@ const commandPolicies: Record<StacktapeCommand, Omit<CliCommandPolicy, 'requires
   'workflow:show': { category: 'diagnostics', safety: 'readOnly' },
   'workflow:start': { category: 'deployment', safety: 'mutating' },
   'workflow:stop': { category: 'deployment', safety: 'mutating' },
+  'workflow:resume': { category: 'deployment', safety: 'mutating' },
   'workflow:rerun': { category: 'deployment', safety: 'mutating' },
   'workflow:approve': { category: 'deployment', safety: 'mutating' },
   'workflow:reject': { category: 'deployment', safety: 'mutating' }

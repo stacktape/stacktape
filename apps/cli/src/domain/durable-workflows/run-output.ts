@@ -35,6 +35,7 @@ export type RunSummaryJson = {
 export type RunStepJson = {
   id: string;
   name?: string;
+  displayName: string;
   kind: RunStep['kind'];
   subType?: string;
   status: RunStep['status'];
@@ -56,11 +57,19 @@ export type RunStepJson = {
 };
 
 export type RunDetailJson = RunSummaryJson & {
+  /** Why the run paused, while it is paused. */
+  pauseReason?: string;
   input?: unknown;
   output?: unknown;
   error?: RunError;
   steps: RunStepJson[];
-  waitingCallbacks: { stepId: string; name?: string; callbackId: string; timeoutSeconds?: number }[];
+  waitingCallbacks: {
+    stepId: string;
+    name?: string;
+    displayName: string;
+    callbackId: string;
+    timeoutSeconds?: number;
+  }[];
   /** Lambda request ids of the run's invocations, oldest first. Each one finds that invocation's log lines. */
   invocations: RunHistory['invocations'];
 };
@@ -108,6 +117,7 @@ const payloadFields = (key: 'input' | 'output', payload: RunPayload | undefined)
 const toStepJson = (step: RunStep): RunStepJson => ({
   id: step.id,
   ...(step.name !== undefined && { name: step.name }),
+  displayName: step.displayName,
   kind: step.kind,
   ...(step.subType !== undefined && { subType: step.subType }),
   status: step.status,
@@ -137,6 +147,7 @@ export const toRunDetail = (execution: RunExecution, history: RunHistory, now = 
     : history.error;
   return {
     ...toRunSummary(execution, now),
+    ...(history.pauseReason !== undefined && { pauseReason: history.pauseReason }),
     ...(execution.InputPayload !== undefined
       ? { input: parsePayload(execution.InputPayload) }
       : payloadFields('input', history.input)),
@@ -148,6 +159,7 @@ export const toRunDetail = (execution: RunExecution, history: RunHistory, now = 
     waitingCallbacks: pendingCallbacks(history).map((step) => ({
       stepId: step.id,
       ...(step.name !== undefined && { name: step.name }),
+      displayName: step.displayName,
       callbackId: step.callbackId,
       ...(step.callbackTimeoutSeconds !== undefined && { timeoutSeconds: step.callbackTimeoutSeconds })
     })),
@@ -186,6 +198,8 @@ export const formatDuration = (ms: number | undefined): string => {
 
 const statusWords: Record<string, string> = {
   RUNNING: 'Running',
+  PAUSED: 'Paused',
+  PAUSING: 'Pausing',
   SUCCEEDED: 'Succeeded',
   FAILED: 'Failed',
   TIMED_OUT: 'Timed out',
@@ -197,6 +211,7 @@ export const formatRunStatus = (status: string) => statusWords[status] ?? status
 const stepStatusWords: Record<RunStep['status'], string> = {
   running: 'running',
   retrying: 'retrying',
+  paused: 'paused',
   waiting: 'waiting',
   'waiting-for-callback': 'needs answer',
   succeeded: 'done',
@@ -226,18 +241,24 @@ const prettyPayload = (value: unknown) =>
   (typeof value === 'string' ? value : JSON.stringify(value, null, 2)).replace(/\n/g, '\n  ');
 
 const kindLabel = (step: RunStep) => {
-  if (step.kind === 'group') {
-    const subType = step.subType ?? 'group';
-    return subType.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+  if (step.kind === 'group' || step.subType === 'WaitForCondition') {
+    return (step.subType ?? 'group').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
   }
   return step.kind;
 };
 
+/** In the indented tree the parent is visible, so an unnamed operation shows only its role. */
+const treeLabel = (step: RunStep) => step.name ?? step.displayName.replace(/^.* \((.+)\)$/, '$1');
+
 const stepDetail = (step: RunStep, { formatTime }: Required<Pick<TextOptions, 'formatTime'>>) => {
   const parts: string[] = [];
   if (step.durationMs !== undefined) parts.push(formatDuration(step.durationMs));
-  if ((step.attempts ?? 0) > 1) parts.push(`${step.attempts} attempts`);
-  if (step.status === 'retrying' && step.nextAttemptAt) parts.push(`next attempt ${formatTime(step.nextAttemptAt)}`);
+  const isCondition = step.subType === 'WaitForCondition';
+  if (isCondition && step.attempts) parts.push(`${step.attempts} check${step.attempts === 1 ? '' : 's'}`);
+  else if ((step.attempts ?? 0) > 1) parts.push(`${step.attempts} attempts`);
+  if (step.nextAttemptAt && (step.status === 'retrying' || step.status === 'waiting')) {
+    parts.push(`${isCondition ? 'next check' : 'next attempt'} ${formatTime(step.nextAttemptAt)}`);
+  }
   if (step.kind === 'wait' && step.waitUntil && (step.status === 'waiting' || step.status === 'not-finished')) {
     parts.push(`until ${formatTime(step.waitUntil)}`);
   }
@@ -249,14 +270,14 @@ const stepDetail = (step: RunStep, { formatTime }: Required<Pick<TextOptions, 'f
 export const formatRunSteps = (steps: readonly RunStep[], options: TextOptions = {}): string[] => {
   const formatTime = options.formatTime ?? defaultFormatTime;
   const rows = flattenRunSteps(steps);
-  const labels = rows.map(({ step, depth }) => `${'  '.repeat(depth)}${step.name ?? kindLabel(step)}`);
+  const labels = rows.map(({ step, depth }) => `${'  '.repeat(depth)}${treeLabel(step)}`);
   const width = Math.min(40, Math.max(...labels.map((label) => label.length), 4));
   const lines: string[] = [];
   rows.forEach(({ step, depth }, index) => {
     const indent = `  ${' '.repeat(14)}${'  '.repeat(depth)}  `;
     const detail = stepDetail(step, { formatTime });
     lines.push(
-      `  ${stepStatusWords[step.status].padEnd(12)}  ${labels[index].padEnd(width)}${step.name && step.kind !== 'step' ? `  ${kindLabel(step)}` : ''}${detail ? `  ${detail}` : ''}`.trimEnd()
+      `  ${stepStatusWords[step.status].padEnd(12)}  ${labels[index].padEnd(width)}${step.name && (step.kind !== 'step' || step.subType === 'WaitForCondition') ? `  ${kindLabel(step)}` : ''}${detail ? `  ${detail}` : ''}`.trimEnd()
     );
     const shownErrors =
       step.errors.length > 3 && step.errors.every((error) => errorText(error) === errorText(step.errors[0]))
@@ -288,10 +309,22 @@ export const formatRunDetail = (
     detail.codeVersion && `code version ${detail.codeVersion}`
   ].filter(Boolean);
   const lines = [`${workflowName} run ${detail.runId}`, header.join(' · '), ''];
+  if (detail.pauseReason) lines.push(`Paused: ${detail.pauseReason}`, '');
   if (history.steps.length) {
     lines.push('Steps', ...formatRunSteps(history.steps, { ...options, formatTime }), '');
   } else {
-    lines.push('No steps yet.', '');
+    lines.push(detail.status === 'RUNNING' ? 'No steps yet.' : 'No steps.', '');
+  }
+  const failedInvocations = history.invocations.filter((invocation) => invocation.error);
+  if (failedInvocations.length) {
+    // Errors outside any step, for example a crash while the code loads, appear only here.
+    const counts = new Map<string, number>();
+    for (const { error } of failedInvocations) counts.set(errorText(error), (counts.get(errorText(error)) ?? 0) + 1);
+    lines.push(
+      'Invocation errors',
+      ...[...counts].map(([text, count]) => `  ${count > 1 ? `${count} invocations: ` : ''}${oneLine(text)}`),
+      ''
+    );
   }
   if (detail.input !== undefined) lines.push(`Input\n  ${prettyPayload(detail.input)}`, '');
   if (detail.output !== undefined) lines.push(`Output\n  ${prettyPayload(detail.output)}`, '');

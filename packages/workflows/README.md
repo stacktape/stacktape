@@ -27,8 +27,9 @@ const runId = await start<typeof onboarding>('onboarding', { userId }, { id: `on
 
 - The payload is type-checked against the workflow function. Pass the type of the function you give to
   `withDurableExecution`, or the payload type itself. The wrapped `handler` does not carry the payload type.
-- Starting the same `id` with the same payload again returns the same run instead of starting a second one. Without an
-  `id`, a random one is used.
+- Starting the same `id` with the same payload again returns the id without starting a second run; a different payload
+  throws. Without an `id`, a random one is used. When the id belongs to a run on older code, comparing the payload needs
+  `lambda:ListDurableExecutionsByFunction` on the workflow function.
 - `approve(callbackId, result)` and `reject(callbackId, reason)` answer a run that waits in `waitForCallback`.
 - `getRun(workflow, id)` reads a run. It needs `lambda:ListDurableExecutionsByFunction` on the workflow function.
 

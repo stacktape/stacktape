@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { DurableHistoryEvent } from './run-history';
 import retriesFailed from './__fixtures__/history-retries-failed.json';
 import stepWaitStep from './__fixtures__/history-step-wait-step.json';
@@ -81,119 +83,143 @@ describe('history recorded on AWS', () => {
   });
 });
 
-// Shapes follow the SDK's Event model (ParentId links an operation to the context that started it). Replace them with
-// recorded AWS histories once the spike saves them.
-describe('nested operations and callbacks', () => {
-  const at = (second: number) => new Date(Date.UTC(2026, 10, 30, 10, 0, second));
-  let eventId = 0;
-  const event = (fields: DurableHistoryEvent): DurableHistoryEvent => ({ EventId: ++eventId, ...fields });
-  const history: DurableHistoryEvent[] = [
-    event({ EventType: 'ExecutionStarted', Id: 'run', Name: 'run-1', EventTimestamp: at(0) }),
-    event({ EventType: 'ContextStarted', SubType: 'Parallel', Id: 'p', Name: 'notify', EventTimestamp: at(1) }),
-    event({ EventType: 'ContextStarted', SubType: 'ParallelBranch', Id: 'b1', ParentId: 'p', EventTimestamp: at(1) }),
-    event({ EventType: 'ContextStarted', SubType: 'ParallelBranch', Id: 'b2', ParentId: 'p', EventTimestamp: at(1) }),
-    event({
-      EventType: 'StepStarted',
-      SubType: 'Step',
-      Id: 's1',
-      Name: 'email',
-      ParentId: 'b1',
-      EventTimestamp: at(2)
-    }),
-    event({
-      EventType: 'StepSucceeded',
-      SubType: 'Step',
-      Id: 's1',
-      Name: 'email',
-      ParentId: 'b1',
-      EventTimestamp: at(3),
-      StepSucceededDetails: { Result: { Payload: '"sent"' }, RetryDetails: { CurrentAttempt: 1 } }
-    }),
-    event({
-      EventType: 'StepStarted',
-      SubType: 'Step',
-      Id: 's2',
-      Name: 'slack',
-      ParentId: 'b2',
-      EventTimestamp: at(2)
-    }),
-    event({
-      EventType: 'StepFailed',
-      SubType: 'Step',
-      Id: 's2',
-      Name: 'slack',
-      ParentId: 'b2',
-      EventTimestamp: at(4),
-      StepFailedDetails: { Error: { Payload: { ErrorMessage: 'rate limited' } }, RetryDetails: { CurrentAttempt: 1 } }
-    }),
-    event({ EventType: 'ContextSucceeded', SubType: 'ParallelBranch', Id: 'b1', ParentId: 'p', EventTimestamp: at(4) }),
-    event({
-      EventType: 'ContextFailed',
-      SubType: 'ParallelBranch',
-      Id: 'b2',
-      ParentId: 'p',
-      EventTimestamp: at(4),
-      ContextFailedDetails: { Error: { Payload: { ErrorMessage: 'rate limited' } } }
-    }),
-    event({
-      EventType: 'ContextSucceeded',
-      SubType: 'Parallel',
-      Id: 'p',
-      Name: 'notify',
-      EventTimestamp: at(5),
-      ContextSucceededDetails: { Result: { Payload: '{"successCount":1}' } }
-    }),
-    event({
-      EventType: 'ContextStarted',
-      SubType: 'WaitForCallback',
-      Id: 'w',
-      Name: 'manager-approval',
-      EventTimestamp: at(6)
-    }),
-    event({
-      EventType: 'CallbackStarted',
-      SubType: 'Callback',
-      Id: 'c',
-      ParentId: 'w',
-      EventTimestamp: at(6),
-      CallbackStartedDetails: { CallbackId: 'cb-123', Timeout: 86400 }
-    })
-  ];
+const recorded = (name: string) =>
+  buildRunHistory(
+    (
+      JSON.parse(readFileSync(join(import.meta.dir, '__fixtures__', `history-${name}.json`), 'utf8')) as {
+        Events: DurableHistoryEvent[];
+      }
+    ).Events
+  );
+const tree = (history: ReturnType<typeof buildRunHistory>) =>
+  flattenRunSteps(history.steps).map(({ step, depth }) => [depth, step.subType, step.displayName, step.status]);
 
-  test('builds a tree and finds the waiting callback', () => {
-    const run = buildRunHistory(history);
-    expect(run.status).toBe('RUNNING');
-    expect(
-      flattenRunSteps(run.steps).map(({ step, depth }) => [depth, step.subType, step.name ?? step.id, step.status])
-    ).toEqual([
-      [0, 'Parallel', 'notify', 'succeeded'],
-      [1, 'ParallelBranch', 'b1', 'succeeded'],
-      [2, 'Step', 'email', 'succeeded'],
-      [1, 'ParallelBranch', 'b2', 'failed'],
-      [2, 'Step', 'slack', 'failed'],
-      [0, 'WaitForCallback', 'manager-approval', 'running'],
-      [1, 'Callback', 'c', 'waiting-for-callback']
+describe('nested operations recorded on AWS', () => {
+  test('waitForCallback answered: a named context with an unnamed callback and submitter', () => {
+    const run = recorded('callback-success');
+    expect(run.status).toBe('SUCCEEDED');
+    expect(tree(run)).toEqual([
+      [0, 'WaitForCallback', 'approval', 'succeeded'],
+      [1, 'Callback', 'approval (callback)', 'succeeded'],
+      [1, 'Step', 'approval (submitter)', 'succeeded'],
+      [0, 'Step', 'after-approval', 'succeeded']
     ]);
-    expect(
-      pendingCallbacks(run).map(({ callbackId, callbackTimeoutSeconds }) => [callbackId, callbackTimeoutSeconds])
-    ).toEqual([['cb-123', 86400]]);
-    expect(currentStep(run)?.callbackId).toBe('cb-123');
+    const callback = run.steps[0].children[0];
+    expect(callback.output).toEqual({ value: '{"approved":true,"by":"alice"}', truncated: false });
+    expect(callback.callbackId).toStartWith('Ab9hZXiH');
   });
 
-  test('an answered callback carries its result', () => {
-    const run = buildRunHistory([
-      ...history,
-      event({
-        EventType: 'CallbackSucceeded',
-        SubType: 'Callback',
-        Id: 'c',
-        ParentId: 'w',
-        EventTimestamp: at(9),
-        CallbackSucceededDetails: { Result: { Payload: '{"approved":true}' } }
-      })
+  test('a callback that is waiting is listed for an answer', () => {
+    const partial = recorded('callback-success');
+    expect(partial.steps).toHaveLength(2);
+    const events = (
+      JSON.parse(readFileSync(join(import.meta.dir, '__fixtures__', 'history-callback-success.json'), 'utf8')) as {
+        Events: DurableHistoryEvent[];
+      }
+    ).Events.filter(({ EventId }) => EventId <= 6);
+    const waiting = buildRunHistory(events);
+    expect(pendingCallbacks(waiting).map(({ displayName }) => displayName)).toEqual(['approval (callback)']);
+    expect(currentStep(waiting)?.displayName).toBe('approval (callback)');
+  });
+
+  test('waitForCallback that timed out', () => {
+    const run = recorded('callback-timeout');
+    expect(run.error).toEqual({ type: 'CallbackTimeoutError', message: 'Callback timed out' });
+    expect(tree(run).slice(0, 2)).toEqual([
+      [0, 'WaitForCallback', 'approval', 'failed'],
+      [1, 'Callback', 'approval (callback)', 'timed-out']
     ]);
-    expect(pendingCallbacks(run)).toEqual([]);
-    const callback = flattenRunSteps(run.steps).find(({ step }) => step.kind === 'callback').step;
-    expect(callback).toMatchObject({ status: 'succeeded', output: { value: '{"approved":true}' }, durationMs: 3000 });
+  });
+
+  test('parallel with a failing branch: the run succeeds and the branch that never ended is not finished', () => {
+    const run = recorded('parallel');
+    expect(run.status).toBe('SUCCEEDED');
+    expect(tree(run)).toEqual([
+      [0, 'Parallel', 'fan-out', 'succeeded'],
+      [1, 'ParallelBranch', 'branch-ok', 'succeeded'],
+      [2, 'Step', 'ok-step', 'succeeded'],
+      [1, 'ParallelBranch', 'branch-fails', 'failed'],
+      [2, 'Step', 'bad-step', 'failed'],
+      [1, 'ParallelBranch', 'branch-waits', 'not-finished'],
+      [2, 'Wait', 'short-wait', 'not-finished'],
+      [0, 'Step', 'summarize', 'succeeded']
+    ]);
+  });
+
+  test('map items are nested under the map', () => {
+    const run = recorded('map');
+    expect(run.steps[0]).toMatchObject({ subType: 'Map', name: 'process-items' });
+    expect(run.steps[0].children.map(({ name, subType, children }) => [name, subType, children[0].name])).toEqual([
+      ['item-1', 'MapIteration', 'square-1'],
+      ['item-2', 'MapIteration', 'square-2'],
+      ['item-3', 'MapIteration', 'square-3'],
+      ['item-4', 'MapIteration', 'square-4'],
+      ['item-5', 'MapIteration', 'square-5']
+    ]);
+  });
+
+  test('a child context and an invoke of another workflow', () => {
+    expect(tree(recorded('child-context'))[0]).toEqual([0, 'RunInChildContext', 'billing', 'succeeded']);
+    const [invoke] = recorded('invoke').steps;
+    expect(invoke).toMatchObject({
+      kind: 'invoke',
+      status: 'succeeded',
+      invokedFunction: 'stp-dw-spike-01499-leaf:live'
+    });
+    expect(recorded('invoke-without-permission').steps[0].errors[0].type).toBe('AccessDeniedException');
+  });
+
+  test('waitForCondition: each check is an attempt; it is done after the last one', () => {
+    const run = recorded('wait-for-condition');
+    expect(run.steps[0]).toMatchObject({ subType: 'WaitForCondition', status: 'succeeded', attempts: 3 });
+    const events = (
+      JSON.parse(readFileSync(join(import.meta.dir, '__fixtures__', 'history-wait-for-condition.json'), 'utf8')) as {
+        Events: DurableHistoryEvent[];
+      }
+    ).Events.filter(({ EventId }) => EventId <= 4);
+    expect(buildRunHistory(events).steps[0]).toMatchObject({
+      status: 'waiting',
+      output: { value: '1' },
+      nextAttemptAt: '2026-11-30T01:21:29.034Z'
+    });
+  });
+
+  test('a paused run, and the same run after two resumes', () => {
+    const paused = recorded('pause-paused');
+    expect(paused).toMatchObject({ status: 'PAUSED', pauseReason: 'Step "gate" failed attempt 1' });
+    expect(paused.steps.map(({ name, status }) => [name, status])).toEqual([
+      ['before-gate', 'succeeded'],
+      ['gate', 'paused']
+    ]);
+    expect(currentStep(paused)?.name).toBe('gate');
+
+    const resumed = recorded('pause-resumed');
+    expect(resumed.status).toBe('SUCCEEDED');
+    expect(resumed.pauseReason).toBeUndefined();
+    expect(resumed.steps[1]).toMatchObject({ name: 'gate', status: 'succeeded', attempts: 3 });
+    expect(resumed.steps[1].errors).toHaveLength(2);
+  });
+
+  test('a crash while the code loads shows only as invocation errors', () => {
+    const run = recorded('init-error');
+    expect(run.status).toBe('FAILED');
+    expect(run.steps).toEqual([]);
+    expect(run.invocations).toHaveLength(4);
+    expect(run.invocations.every(({ error }) => error?.type === 'Runtime.UserCodeSyntaxError')).toBe(true);
+  });
+
+  test('a stopped run leaves its wait open', () => {
+    const run = recorded('stopped');
+    expect(run.status).toBe('STOPPED');
+    expect(run.steps.map(({ status }) => status)).toEqual(['succeeded', 'not-finished']);
+  });
+
+  test('events arrive out of order and are sorted by id', () => {
+    const events = (
+      JSON.parse(readFileSync(join(import.meta.dir, '__fixtures__', 'history-step-wait-step.json'), 'utf8')) as {
+        Events: DurableHistoryEvent[];
+      }
+    ).Events;
+    expect(buildRunHistory(events.toReversed())).toEqual(buildRunHistory(events));
   });
 });

@@ -7810,6 +7810,167 @@
       }
     ]
   },
+  "workflow:resume": {
+    "publicName": "workflow resume",
+    "positionals": [
+      "resourceName",
+      "runId"
+    ],
+    "args": [
+      {
+        "name": "region",
+        "description": "#### AWS Region\n---\nThe AWS region for the operation. For a list of available regions, see the [AWS documentation](https://docs.aws.amazon.com/general/latest/gr/rande.html).\n\nFor commands such as `deploy`, this flag overrides the project's configured region. If you omit it, Stacktape checks the project's config, `AWS_DEFAULT_REGION`, the default saved with `defaults set`, then the AWS profile.",
+        "required": true,
+        "alias": "r",
+        "allowedTypes": [
+          "string"
+        ],
+        "allowedValues": [
+          "us-east-2",
+          "us-east-1",
+          "us-west-1",
+          "us-west-2",
+          "ap-east-1",
+          "ap-south-1",
+          "ap-northeast-3",
+          "ap-northeast-2",
+          "ap-southeast-1",
+          "ap-southeast-2",
+          "ap-northeast-1",
+          "ca-central-1",
+          "eu-central-1",
+          "eu-west-1",
+          "eu-west-2",
+          "eu-west-3",
+          "eu-north-1",
+          "me-south-1",
+          "sa-east-1",
+          "af-south-1",
+          "eu-south-1"
+        ],
+        "flag": "region"
+      },
+      {
+        "name": "resourceName",
+        "description": "#### Resource Name\n---\nThe name of the resource as defined in your Stacktape configuration.",
+        "required": true,
+        "allowedTypes": [
+          "string"
+        ],
+        "flag": "resource-name",
+        "positional": 0
+      },
+      {
+        "name": "runId",
+        "description": "#### Run ID\n---\nThe ID of a durable workflow run, as `workflow start` printed it or `workflow runs` lists it.",
+        "required": true,
+        "allowedTypes": [
+          "string"
+        ],
+        "flag": "run-id",
+        "positional": 1
+      },
+      {
+        "name": "stage",
+        "description": "#### Stage\n---\nThe stage for the operation (e.g., `production`, `staging`, `dev-john`). You can set a default stage using the `defaults set` command. Stage names use lowercase letters, numbers and dashes, with at least 2 characters. The project name, a dash and the stage form the CloudFormation stack name, which can have at most 128 characters. Stacktape shortens an AWS resource name that would be too long and adds a hash.",
+        "required": true,
+        "alias": "s",
+        "allowedTypes": [
+          "string"
+        ],
+        "flag": "stage"
+      },
+      {
+        "name": "awsAccount",
+        "description": "#### AWS Account\n---\nThe name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts).\n\nWithout it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account.",
+        "required": false,
+        "allowedTypes": [
+          "string"
+        ],
+        "flag": "aws-account"
+      },
+      {
+        "name": "configPath",
+        "description": "#### Config File Path\n---\nThe path to your Stacktape configuration file, relative to the current working directory.\nWithout it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option.",
+        "required": false,
+        "alias": "c",
+        "allowedTypes": [
+          "string"
+        ],
+        "flag": "config"
+      },
+      {
+        "name": "currentWorkingDirectory",
+        "description": "#### Current Working Directory\n---\nThe working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file.",
+        "required": false,
+        "allowedTypes": [
+          "string"
+        ],
+        "flag": "cwd"
+      },
+      {
+        "name": "help",
+        "description": "#### Show Help\n---\nIf provided, the command will not execute and will instead print help information.",
+        "required": false,
+        "alias": "h",
+        "allowedTypes": [
+          "string"
+        ],
+        "flag": "help"
+      },
+      {
+        "name": "logLevel",
+        "description": "#### Log Level\n---\nThe level of logs to print to the console.\n- `info`: Basic information about the operation.\n- `error`: Only errors.\n- `debug`: Detailed information for debugging.",
+        "required": false,
+        "allowedTypes": [
+          "string"
+        ],
+        "allowedValues": [
+          "info",
+          "debug",
+          "error"
+        ],
+        "flag": "log-level"
+      },
+      {
+        "name": "profile",
+        "description": "#### AWS Profile\n---\nThe AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`.\n\nFor commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected.",
+        "required": false,
+        "alias": "p",
+        "allowedTypes": [
+          "string"
+        ],
+        "flag": "profile"
+      },
+      {
+        "name": "projectName",
+        "description": "#### Project Name\n---\nThe name of the Stacktape project for this operation.\n\nCommands that target a stack take it from `projectName` in the project's config when the flag is absent.",
+        "required": false,
+        "allowedTypes": [
+          "string"
+        ],
+        "flag": "project"
+      },
+      {
+        "name": "quiet",
+        "description": "#### Quiet\n---\nHide progress, banners, success messages and hints. Command output, warnings and errors are still printed.",
+        "required": false,
+        "allowedTypes": [
+          "boolean"
+        ],
+        "flag": "quiet"
+      },
+      {
+        "name": "reason",
+        "description": "#### Reason\n---\nA note saved with the resume in the run's history, for example what you fixed.",
+        "required": false,
+        "allowedTypes": [
+          "string"
+        ],
+        "flag": "reason"
+      }
+    ]
+  },
   "workflow:runs": {
     "publicName": "workflow runs",
     "positionals": [
@@ -7967,6 +8128,7 @@
         ],
         "allowedValues": [
           "RUNNING",
+          "PAUSED",
           "SUCCEEDED",
           "FAILED",
           "TIMED_OUT",

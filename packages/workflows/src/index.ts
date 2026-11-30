@@ -104,6 +104,9 @@ const parse = (value: string | undefined) => {
 /**
  * Starts a run and returns its id. The run starts asynchronously; this does not wait for it.
  *
+ * Starting an id again with the same payload returns the id without starting a second run. The same id with a
+ * different payload throws.
+ *
  * ```ts
  * import type { onboarding } from './workflows/onboarding';
  * await start<typeof onboarding>('onboarding', { userId }, { id: `onboarding-${userId}` });
@@ -119,26 +122,80 @@ export const start = async <T = unknown>(
     throw new Error(`Run id "${id}" is not valid. Use 1–64 letters, digits, "-" or "_".`);
   }
   const functionArn = resolveWorkflowArn(workflow);
+  const client = getClient(options);
+  const body = JSON.stringify(payload ?? null);
+  const conflict = (cause?: unknown) =>
+    new Error(
+      `A run of "${workflow}" with id "${id}" already exists with a different payload. Use the same payload to get the existing run, or another id.`,
+      cause === undefined ? undefined : { cause }
+    );
+  let runArn: string | undefined;
   try {
-    await getClient(options).send(
+    ({ DurableExecutionArn: runArn } = await client.send(
       new InvokeCommand({
         FunctionName: functionArn,
         InvocationType: 'Event',
         DurableExecutionName: id,
-        Payload: encode(JSON.stringify(payload ?? null))
+        Payload: encode(body)
       })
-    );
+    ));
   } catch (error) {
-    if (errorName(error) === 'DurableExecutionAlreadyStartedException') {
-      throw new Error(
-        `A run of "${workflow}" with id "${id}" already exists with a different payload. Use the same payload to get the existing run, or another id.`,
-        { cause: error }
-      );
-    }
+    if (errorName(error) === 'DurableExecutionAlreadyStartedException') throw conflict(error);
     throw error;
   }
+  // AWS answers a start with an id that exists with 202 and an ARN even when nothing starts, so read the run back.
+  const run = runArn ? await getIfExists(client, runArn) : undefined;
+  if (run) {
+    if (!samePayload(run.InputPayload, body)) throw conflict();
+    return id;
+  }
+  // The id belongs to a run on an older code version, where the returned ARN does not point.
+  let existingInput: string | undefined;
+  try {
+    const listed = await client.send(
+      new ListDurableExecutionsByFunctionCommand({
+        FunctionName: unqualified(functionArn),
+        DurableExecutionName: id,
+        MaxItems: 1
+      })
+    );
+    const existingArn = listed.DurableExecutions?.[0]?.DurableExecutionArn;
+    if (!existingArn) throw new Error(`AWS accepted run "${id}" of "${workflow}", but the run cannot be found.`);
+    existingInput = (await getIfExists(client, existingArn))?.InputPayload;
+  } catch (error) {
+    if (errorName(error) !== 'AccessDeniedException') throw error;
+    throw new Error(
+      `A run of "${workflow}" with id "${id}" already exists, and its payload cannot be compared without lambda:ListDurableExecutionsByFunction. Nothing new started.`,
+      { cause: error }
+    );
+  }
+  if (!samePayload(existingInput, body)) throw conflict();
   return id;
 };
+
+const unqualified = (functionArn: string) =>
+  functionArn.replace(/^(arn:[^:]+:lambda:[^:]+:\d+:function:[^:]+).*$/, '$1');
+
+const getIfExists = async (client: LambdaClient, runArn: string) => {
+  try {
+    return await client.send(
+      new GetDurableExecutionCommand({ DurableExecutionArn: runArn, IncludeExecutionData: true })
+    );
+  } catch (error) {
+    if (errorName(error) === 'ResourceNotFoundException') return undefined;
+    throw error;
+  }
+};
+
+const canonicalJson = (value: string | undefined) => {
+  try {
+    return JSON.stringify(JSON.parse(value ?? 'null'));
+  } catch {
+    return value;
+  }
+};
+
+const samePayload = (stored: string | undefined, sent: string) => canonicalJson(stored) === canonicalJson(sent);
 
 /** Answers a callback that waits for approval. `result` is passed to the workflow as JSON. */
 export const approve = async (callbackId: string, result?: unknown, options?: ClientOptions): Promise<void> => {
@@ -180,7 +237,7 @@ export const getRun = async <Output = unknown>(
   options?: ClientOptions
 ): Promise<Run<Output> | undefined> => {
   const client = getClient(options);
-  const functionName = resolveWorkflowArn(workflow).replace(/^(arn:[^:]+:lambda:[^:]+:\d+:function:[^:]+).*$/, '$1');
+  const functionName = unqualified(resolveWorkflowArn(workflow));
   const listed = await client.send(
     new ListDurableExecutionsByFunctionCommand({ FunctionName: functionName, DurableExecutionName: id, MaxItems: 1 })
   );
