@@ -123,7 +123,7 @@ export const resolveDurableWorkflowRunCheck = ({
     resource: cfnResource('AWS::Events::Rule', {
       State: 'ENABLED',
       // Under the alarm-rule prefix, so the shared permission lets the rule invoke the service Lambda.
-      Name: awsResourceNames.cloudwatchAlarmNotificationRule(stackName, `${resource.name}-runs`),
+      Name: awsResourceNames.cloudwatchAlarmNotificationRule(stackName, `${resource.name}-run-check`),
       ScheduleExpression: 'rate(1 minute)',
       Targets: [
         {
