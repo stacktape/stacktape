@@ -73,6 +73,13 @@
 /cli/upgrade
 /cli/validate
 /cli/version
+/cli/workflow-approve
+/cli/workflow-reject
+/cli/workflow-rerun
+/cli/workflow-runs
+/cli/workflow-show
+/cli/workflow-start
+/cli/workflow-stop
 /configuration/configuration-files
 /configuration/connecting-resources
 /configuration/directives

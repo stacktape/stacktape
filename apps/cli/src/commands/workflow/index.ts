@@ -35,7 +35,7 @@ type WorkflowArgs = StacktapeCliArgs & {
   reason?: string;
 };
 
-type DeployedWorkflow = { name: string; aliasArn: string; functionName: string; stage: string };
+type DeployedWorkflow = { name: string; aliasArn: string; functionName: string; stage: string; region: string };
 
 const WAIT_LIMIT_MS = 15 * 60_000;
 const WAIT_POLL_MS = 2000;
@@ -52,10 +52,13 @@ const setUp = async () => {
     commandRequiresConfig: false
   });
   const workflowArgs = args as WorkflowArgs;
-  return { args: workflowArgs, workflow: resolveWorkflow(workflowArgs.resourceName, stackContext.stage) };
+  return { args: workflowArgs, workflow: resolveWorkflow(workflowArgs.resourceName, stackContext) };
 };
 
-const resolveWorkflow = (resourceName: string | undefined, stage: string): DeployedWorkflow => {
+const resolveWorkflow = (
+  resourceName: string | undefined,
+  { stage, region }: { stage: string; region: string }
+): DeployedWorkflow => {
   const workflowNames = Object.entries(deployedStackOverviewManager.stackInfoMap?.resources ?? {})
     .filter(([, resource]) => resource.resourceType === 'durable-workflow')
     .map(([name]) => name);
@@ -99,11 +102,13 @@ const resolveWorkflow = (resourceName: string | undefined, stage: string): Deplo
       hints: 'Deploy the stack again with the current Stacktape version.'
     });
   }
-  return { name: resourceName, aliasArn, functionName, stage };
+  return { name: resourceName, aliasArn, functionName, stage, region };
 };
 
 const commandHint = (command: string, workflow: DeployedWorkflow, ...rest: string[]) =>
-  ['stacktape workflow', command, workflow.name, ...rest, '--stage', workflow.stage].join(' ');
+  ['stacktape workflow', command, workflow.name, ...rest, '--stage', workflow.stage, '--region', workflow.region].join(
+    ' '
+  );
 
 /** A run ARN as given, or the run with this id. Listing is eventually consistent, so a brand-new run can be missing. */
 const findRun = async (workflow: DeployedWorkflow, runId: string | undefined) => {

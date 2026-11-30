@@ -1,0 +1,36 @@
+---
+title: 'workflow runs'
+order: 195
+seoTitle: 'workflow runs CLI Command | Stacktape Docs'
+seoDescription: 'List the runs of a Stacktape durable workflow from the CLI, newest first, filtered by status or start time.'
+---
+
+# workflow runs
+
+The `workflow runs` command lists the runs of a deployed durable workflow, newest first: run ID, status, start time, duration and the code version the run is pinned to.
+
+## Usage
+
+```bash
+stacktape workflow runs <workflow> --stage <stage> --region <region>
+```
+
+Filter with `--status` (`RUNNING`, `SUCCEEDED`, `FAILED`, `TIMED_OUT` or `STOPPED`) and `--since` (`30m`, `24h`, `7d` or a date). `--limit` defaults to 25. AWS lists runs with a short delay, so a run started a second ago can be missing.
+
+## Flags reference
+
+<CliCommandsApiReference command="workflow:runs" />
+
+## Examples
+
+```bash
+stacktape workflow runs onboarding --stage prod --region eu-west-1 --status FAILED --since 24h
+stacktape workflow runs onboarding --stage prod --region eu-west-1 --agent
+```
+
+## Related commands
+
+- [`workflow start`](/cli/workflow-start) — start a run
+- [`workflow runs`](/cli/workflow-runs) — list runs
+- [`workflow show`](/cli/workflow-show) — show one run's steps
+- [`workflow rerun`](/cli/workflow-rerun) — run a run again
