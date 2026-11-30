@@ -255,10 +255,10 @@ AWS charges for durable workflows on top of Lambda compute. In us-east-1:
 
 Waiting costs no compute. A run with four steps and a three-day wait uses about 5 operations and a few seconds of compute, so 100,000 such runs cost about $4 in operations. Stacktape adds no fee per run.
 
-Each workflow also has a fixed monitoring cost, even when no run starts. In us-east-1, about $0.85 a month:
+Each workflow also has a fixed monitoring cost, even when no run starts. In us-east-1, about $0.70 a month:
 
 - The two run alarms watch two metrics each: $0.40 a month ($0.10 per metric in an alarm). The first 10 alarm metrics in an account are free.
-- The check of failed runs, once a minute in your stack's service function (2,048 MB, about 0.3 seconds when few runs failed): 43,200 invocations, about $0.45 a month. The Lambda free tier covers it in most accounts.
+- The check of failed runs, once a minute in your stack's service function (2,048 MB, about 0.2 seconds when few runs failed): 43,200 invocations, about $0.30 a month. The Lambda free tier covers it in most accounts.
 - In hours with failed or timed-out runs, the check writes a custom metric: about $0.0004 per hour for each of the two ($0.30 per metric-month, billed by the hour).
 
 The price estimate shows this in its note, because the price catalog has no CloudWatch alarm prices.

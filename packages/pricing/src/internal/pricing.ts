@@ -1171,7 +1171,7 @@ const getPricingInformationForResource = async ({
     return {
       priceInfo,
       customComment:
-        'Besides its runs, each workflow costs about $0.85 a month in us-east-1 even when idle: two run alarms that watch two metrics each ($0.40) and the check of failed runs once a minute, 43,200 short invocations of the stack service function (about $0.45). The AWS free tiers cover most of it in small accounts.',
+        'Besides its runs, each workflow costs about $0.70 a month in us-east-1 even when idle: two run alarms that watch two metrics each ($0.40) and the check of failed runs once a minute, 43,200 short invocations of the stack service function (about $0.30). The AWS free tiers cover most of it in small accounts.',
       relatedAwsPricingDocs: {
         'AWS Lambda pricing (durable functions: operations, data written and retained)':
           'https://aws.amazon.com/lambda/pricing/',
