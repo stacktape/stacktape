@@ -12,7 +12,7 @@
  * 3. start run B: it runs entirely on V2. Run A, which started on V1, must finish both of its steps on V1;
  * 4. deploy through CloudFormation right after the fast deploy (`--fullDeploy`): the stack must update, and a new run must
  *    still use the new code;
- * 5. start run C, which fails. The service Lambda must count it from Lambda's FAILED status event, the workflow's
+ * 5. start run C, which fails. The service Lambda's minute check must count it, the workflow's
  *    built-in failed-runs alarm must go to ALARM, and the alarm's expression must still count the run with AWS's
  *    `DurableExecutionFailed` metric replaced by an empty one (AWS does not always emit it);
  * 6. start run D, which waits, and require `stacktape delete` without `--autoConfirmOperation` to refuse because a run
@@ -995,9 +995,9 @@ export const runDurableWorkflowsCanary = async ({ cleanupOnly = false }: { clean
         alarmIndexOrGlobalAlarmName: 'BuiltIn'
       })
     );
-    // The event path: Lambda's FAILED status event reaches the service Lambda, which counts the run.
+    // The service Lambda's minute check lists the run through Lambda's API and counts it, about two minutes later.
     const failedAt = Date.now();
-    const eventCount = await waitForMetricSum(clients, {
+    const checkedCount = await waitForMetricSum(clients, {
       namespace: DURABLE_WORKFLOW_RUN_METRIC_NAMESPACE,
       metricName: DURABLE_WORKFLOW_RUN_METRICS.FAILED.stacktape,
       functionName,
@@ -1013,7 +1013,7 @@ export const runDurableWorkflowsCanary = async ({ cleanupOnly = false }: { clean
       if (alarm.StateValue !== 'ALARM') await sleep(10_000);
     }
     mark('failedRunAlarm');
-    // Whether AWS emitted its own metric this time. Run 2 (30 Nov) shows it can stay missing.
+    // Whether AWS emitted its own metric this time. It misses some failed runs (6 of 22 in a probe on 30 Nov).
     const awsCount = await sumMetric(clients, {
       namespace: 'AWS/Lambda',
       metricName: DURABLE_WORKFLOW_RUN_METRICS.FAILED.aws,
@@ -1021,7 +1021,7 @@ export const runDurableWorkflowsCanary = async ({ cleanupOnly = false }: { clean
       since: failedAt - 10 * 60 * 1000
     });
     // The alarm's own expression, with AWS's metric swapped for one that has no data: it must still count the run, so
-    // the event path alone raises the alarm.
+    // the minute check alone raises the alarm.
     const withoutAwsMetric = await evaluateAlarmWithoutAwsMetric(clients, alarm!, failedAt - 10 * 60 * 1000);
     report.failedRun = {
       status: finishedC.Status,
@@ -1029,12 +1029,12 @@ export const runDurableWorkflowsCanary = async ({ cleanupOnly = false }: { clean
       alarmName,
       alarmState: alarm?.StateValue,
       alarmReason: alarm?.StateReason,
-      eventPathCount: eventCount,
+      checkedCount,
       awsMetricCount: awsCount,
       alarmExpressionWithoutAwsMetric: withoutAwsMetric
     };
     await writeReport();
-    assert(eventCount >= 1, "Lambda's FAILED status event for run C was not counted by the service Lambda.");
+    assert(checkedCount >= 1, "The service Lambda's minute check did not count failed run C.");
     assert(alarm?.StateValue === 'ALARM', `The failed-runs alarm ${alarmName} stayed ${alarm?.StateValue}.`);
     assert(
       withoutAwsMetric >= 1,

@@ -235,7 +235,7 @@ describe('durable workflow alerts', () => {
       .filter(([, resource]) => resource.Type === 'AWS::CloudWatch::Alarm')
       .map(([logicalId, resource]) => ({ logicalId, properties: resource.Properties as Record<string, unknown> }));
     const functionDimension = [{ Name: 'FunctionName', Value: 'characterization-baseline-onboarding' }];
-    // Each alarm takes the larger of AWS's metric and the Stacktape count from run events, so either one raises it.
+    // Each alarm takes the larger of AWS's metric and the Stacktape count from the minute check, so either one raises it.
     const watched = alarms
       .map(({ properties }) =>
         (properties.Metrics as { Id: string; MetricStat?: { Metric: Record<string, unknown> } }[])
@@ -250,9 +250,9 @@ describe('durable workflow alerts', () => {
     for (const { properties } of alarms) {
       expect(properties).toMatchObject({
         Metrics: [
-          { Id: 'runs', Expression: 'MAX([FILL(aws, 0), FILL(events, 0)])', ReturnData: true },
+          { Id: 'runs', Expression: 'MAX([FILL(aws, 0), FILL(checked, 0)])', ReturnData: true },
           { Id: 'aws', MetricStat: { Metric: { Dimensions: functionDimension }, Period: 60, Stat: 'Sum' } },
-          { Id: 'events', MetricStat: { Metric: { Dimensions: functionDimension }, Period: 60, Stat: 'Sum' } }
+          { Id: 'checked', MetricStat: { Metric: { Dimensions: functionDimension }, Period: 60, Stat: 'Sum' } }
         ],
         // One failed run in the last five minutes keeps the alarm firing: a burst is one notification.
         EvaluationPeriods: 5,
@@ -270,7 +270,9 @@ describe('durable workflow alerts', () => {
     ]);
     const rules = Object.values(template.Resources).filter((resource) => resource.Type === 'AWS::Events::Rule');
     const alarmRules = rules.filter((resource) =>
-      json((resource.Properties as { EventPattern?: unknown }).EventPattern).includes('CloudWatch Alarm State Change')
+      String(json((resource.Properties as { EventPattern?: unknown }).EventPattern)).includes(
+        'CloudWatch Alarm State Change'
+      )
     );
     expect(alarmRules).toHaveLength(2);
     // Run alarms pass CloudWatch's reason on, which lists how many runs ended; other alarms do not.
@@ -280,74 +282,72 @@ describe('durable workflow alerts', () => {
       expect(target.InputTransformer.InputPathsMap.stateReason).toBe('$.detail.state.reason');
     }
 
-    // One rule per workflow sends its failed and timed-out run events to the service Lambda.
-    const runRules = rules.filter((resource) =>
-      json((resource.Properties as { EventPattern?: unknown }).EventPattern).includes('Durable Execution Status Change')
+    // One rule per workflow has the service Lambda count its ended runs from Lambda's API once a minute.
+    const checkRules = rules.filter(
+      (resource) => (resource.Properties as { ScheduleExpression?: string }).ScheduleExpression === 'rate(1 minute)'
     );
-    expect(runRules).toHaveLength(1);
-    const runRule = runRules[0].Properties as {
+    expect(checkRules).toHaveLength(1);
+    const checkRule = checkRules[0].Properties as {
       Name: string;
-      EventPattern: Record<string, unknown>;
       Targets: { Arn: unknown; InputTransformer: { InputPathsMap: Record<string, string>; InputTemplate: string } }[];
     };
-    const functionArn =
-      'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:characterization-baseline-onboarding';
-    expect(runRule.EventPattern).toEqual({
-      source: ['aws.lambda'],
-      'detail-type': ['Durable Execution Status Change'],
-      detail: {
-        status: ['FAILED', 'TIMED_OUT'],
-        functionArn: [{ 'Fn::Sub': functionArn }, { prefix: { 'Fn::Sub': `${functionArn}:` } }]
-      }
-    });
     // Its name is under the alarm-rule prefix, which the shared permission lets invoke the service Lambda.
     const permissionSourceArn = Object.values(template.Resources)
       .filter((resource) => resource.Type === 'AWS::Lambda::Permission')
       .map((resource) => (resource.Properties as { SourceArn?: { 'Fn::Sub'?: string } }).SourceArn?.['Fn::Sub'])
       .find((sourceArn) => sourceArn?.includes(':rule/characterization-baseline-alarm-'));
     const rulePrefix = permissionSourceArn!.split(':rule/')[1]!.replace(/\*$/u, '');
-    expect(runRule.Name.startsWith(rulePrefix)).toBe(true);
-    expect(json(runRule.Targets[0].Arn)).toContain('StacktapeServiceLambda');
-    // Only the run's name, status and times reach the service Lambda; never its input, output or error.
-    expect(Object.values(runRule.Targets[0].InputTransformer.InputPathsMap).toSorted()).toEqual([
-      '$.detail.durableExecutionName',
-      '$.detail.endTimestamp',
-      '$.detail.startTimestamp',
-      '$.detail.status'
-    ]);
-    expect(JSON.parse(runRule.Targets[0].InputTransformer.InputTemplate)).toEqual({
-      durableWorkflowRunStatusChange: {
+    expect(checkRule.Name.startsWith(rulePrefix)).toBe(true);
+    expect(json(checkRule.Targets[0].Arn)).toContain('StacktapeServiceLambda');
+    expect(checkRule.Targets[0].InputTransformer.InputPathsMap).toEqual({ time: '$.time' });
+    expect(JSON.parse(checkRule.Targets[0].InputTransformer.InputTemplate)).toEqual({
+      durableWorkflowRunCheck: {
         functionName: 'characterization-baseline-onboarding',
         workflowName: 'onboarding',
-        runName: '<runName>',
-        status: '<status>',
-        startTime: '<startTime>',
-        endTime: '<endTime>'
+        runTimeoutSeconds: 31622400,
+        time: '<time>'
       }
     });
 
-    // The service Lambda may write the run counts, and only into the Stacktape namespace.
+    // The service Lambda may list the workflow's runs, and write the counts only into the Stacktape namespace.
     const serviceRoleStatements = Object.values(template.Resources)
       .filter((resource) => resource.Type === 'AWS::IAM::Role')
       .flatMap(
         (resource) =>
           (
             resource.Properties as {
-              Policies?: { PolicyDocument: { Statement: { Action: string | string[]; Condition?: unknown }[] } }[];
+              Policies?: {
+                PolicyDocument: { Statement: { Action: string | string[]; Resource: unknown; Condition?: unknown }[] };
+              }[];
             }
           ).Policies ?? []
       )
-      .flatMap((policy) => policy.PolicyDocument.Statement)
-      .filter((statement) => [statement.Action].flat().includes('cloudwatch:PutMetricData'));
-    expect(serviceRoleStatements).toEqual([
+      .flatMap((policy) => policy.PolicyDocument.Statement);
+    expect(
+      serviceRoleStatements.filter((statement) => [statement.Action].flat().includes('cloudwatch:PutMetricData'))
+    ).toEqual([
       expect.objectContaining({
         Resource: ['*'],
         Condition: { StringEquals: { 'cloudwatch:namespace': 'Stacktape/DurableWorkflows' } }
       })
     ]);
+    const listStatements = serviceRoleStatements.filter(
+      (statement) =>
+        json(statement.Action) === json(['lambda:ListDurableExecutionsByFunction']) &&
+        json(statement.Resource).includes('function:characterization-baseline-onboarding')
+    );
+    expect(listStatements).toHaveLength(1);
+    expect(json(listStatements[0]!.Resource)).toBe(
+      json([
+        {
+          'Fn::Sub':
+            'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:characterization-baseline-onboarding'
+        }
+      ])
+    );
   });
 
-  test('a stack without workflows gets no run rule and no run-count permission', async () => {
+  test('a stack without workflows gets no run check and no run-count permission', async () => {
     const template = await synthesize(
       defineConfig(() => ({
         resources: {
@@ -359,7 +359,7 @@ describe('durable workflow alerts', () => {
       })),
       'durable-workflow-alarms-none'
     );
-    expect(json(template)).not.toContain('Durable Execution Status Change');
+    expect(json(template)).not.toContain('durableWorkflowRunCheck');
     expect(json(template)).not.toContain('cloudwatch:PutMetricData');
     expect(json(template)).not.toContain('stateReason');
   });

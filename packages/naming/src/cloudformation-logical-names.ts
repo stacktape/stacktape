@@ -1787,10 +1787,10 @@ export const cfLogicalNames = {
       suffix: { cloudformationResourceType: 'AWS::Lambda::Permission' }
     }).replaceAll('_', '');
   },
-  durableWorkflowRunStatusRule(stpResourceName: string) {
+  durableWorkflowRunCheckRule(stpResourceName: string) {
     return buildCfLogicalName({
       stpResourceName,
-      specifier: { type: 'RunStatus' },
+      specifier: { type: 'RunCheck' },
       suffix: { cloudformationResourceType: 'AWS::Events::Rule' }
     }).replaceAll('_', '');
   },

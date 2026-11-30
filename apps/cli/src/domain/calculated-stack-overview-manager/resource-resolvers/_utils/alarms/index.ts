@@ -31,7 +31,7 @@ import { getHttpApiGatewayErrorRateAlarm, getHttpApiGatewayLatencyAlarm } from '
 import {
   getDurableWorkflowRunsAlarm,
   isDurableWorkflowRunAlarm,
-  resolveDurableWorkflowRunEvents
+  resolveDurableWorkflowRunCheck
 } from './durable-workflow-alarms';
 import { getLambdaDurationAlarm, getLambdaErrorRateAlarm } from './lambda-alarms';
 import {
@@ -55,7 +55,7 @@ export const resolveAlarmsForResource = ({ resource }: { resource: StpAlarmEnabl
   addSharedAlarmNotificationPermission();
   const alarms = getAlarmsToBeAppliedToResource({ resource, globalAlarms: configManager.globalConfigAlarms });
   if ('durableConfig' in resource && resource.durableConfig) {
-    resolveDurableWorkflowRunEvents({ resource, alarms });
+    resolveDurableWorkflowRunCheck({ resource, alarms });
   }
   alarms.forEach((alarm) => {
     calculatedStackOverviewManager.addCfChildResource({

@@ -514,12 +514,20 @@ export const getStacktapeServiceLambdaAlarmNotificationInducedStatements = ({
     hasInlineAlarmNotificationChannels
   } = activeConfig;
   const allEmailSenders = Array.from(senders);
-  // Dev stacks get no alarms, so nothing reads the run counts there.
-  const countsDurableWorkflowRuns =
-    activeConfig.durableWorkflows.length > 0 && activeConfig.deploymentContext.command !== 'dev';
+  // Dev stacks get no alarms, so nothing checks or reads the run counts there.
+  const checkedWorkflows = activeConfig.deploymentContext.command === 'dev' ? [] : activeConfig.durableWorkflows;
   return [
-    // Counts ended durable workflow runs from Lambda's status-change events for the workflows' run alarms.
-    countsDurableWorkflowRuns && {
+    // Counts the workflows' failed and timed-out runs once a minute for their run alarms.
+    checkedWorkflows.length && {
+      Resource: checkedWorkflows.map(
+        ({ resourceName }) =>
+          sub(
+            `arn:\${AWS::Partition}:lambda:\${AWS::Region}:\${AWS::AccountId}:function:${resourceName}`
+          ) as unknown as string
+      ),
+      Action: ['lambda:ListDurableExecutionsByFunction']
+    },
+    checkedWorkflows.length && {
       Resource: ['*'],
       Action: ['cloudwatch:PutMetricData'],
       Condition: { StringEquals: { 'cloudwatch:namespace': DURABLE_WORKFLOW_RUN_METRIC_NAMESPACE } }

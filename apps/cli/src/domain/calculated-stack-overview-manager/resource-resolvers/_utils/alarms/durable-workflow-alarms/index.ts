@@ -1,9 +1,6 @@
 import { cfnResource } from '@stacktape/cloudformation/resource';
-import { getAtt, sub } from '@stacktape/cloudformation/intrinsics';
-import type {
-  DurableWorkflowRunStatusChangeInput,
-  StpAlarm
-} from '@domain-services/config-manager/resolved-types/alarms';
+import { getAtt } from '@stacktape/cloudformation/intrinsics';
+import type { DurableWorkflowRunCheckInput, StpAlarm } from '@domain-services/config-manager/resolved-types/alarms';
 import type { StpLambdaFunction } from '@domain-services/config-manager/resolved-types/functions';
 import type { AlarmDefinition, DurableWorkflowAlarmTrigger } from '@stacktape/config/alarms';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
@@ -30,10 +27,10 @@ const DEFAULT_QUIET_PERIODS = 5;
 /**
  * Fires when at least one run of the workflow failed (or timed out) within the last evaluation periods.
  *
- * It counts each run twice over: AWS's own metric, and the count the service Lambda keeps from Lambda's
- * `Durable Execution Status Change` events. AWS sometimes does not emit its metric for a failed run (seen on 30 Nov
- * 2026), and the event path can be delayed or fail too. The alarm takes the larger of the two counts per period, so
- * either path alone raises it, and a failure seen by both is still one alarm and one notification.
+ * It counts each run twice over: AWS's own metric, and the count the service Lambda takes from Lambda's API once a
+ * minute (see `resolveDurableWorkflowRunCheck`). AWS does not emit its metric for every failed run (seen on 30 Nov
+ * 2026), and the check lags about two minutes behind. The alarm takes the larger of the two counts per period, so
+ * either source alone raises it, and a failure seen by both is still one alarm and one notification.
  */
 export const getDurableWorkflowRunsAlarm = ({
   alarm,
@@ -62,7 +59,7 @@ export const getDurableWorkflowRunsAlarm = ({
       {
         Id: 'runs',
         Label: metrics.stacktape,
-        Expression: 'MAX([FILL(aws, 0), FILL(events, 0)])',
+        Expression: 'MAX([FILL(aws, 0), FILL(checked, 0)])',
         ReturnData: true
       },
       {
@@ -75,7 +72,7 @@ export const getDurableWorkflowRunsAlarm = ({
         ReturnData: false
       },
       {
-        Id: 'events',
+        Id: 'checked',
         MetricStat: {
           Metric: {
             Namespace: DURABLE_WORKFLOW_RUN_METRIC_NAMESPACE,
@@ -98,57 +95,43 @@ export const getDurableWorkflowRunsAlarm = ({
 };
 
 /**
- * The EventBridge rule that sends a workflow's FAILED and TIMED_OUT run events to the service Lambda, which counts
- * them for the run alarms. The rule passes on only the workflow, run name, status and times; Lambda's event carries no
- * run input or output either.
+ * A rule that has the service Lambda check the workflow's ended runs once a minute. It lists the runs that ended as
+ * FAILED or TIMED_OUT in the minute before the previous one (Lambda's API, which has every run) and adds their number
+ * to the run alarms' Stacktape count. Lambda's own `DurableExecutionFailed` metric and its `Durable Execution Status
+ * Change` events miss some failed runs (16 of 22 reached either on 30 Nov 2026), so they cannot be the only source.
  */
-export const resolveDurableWorkflowRunEvents = ({
+export const resolveDurableWorkflowRunCheck = ({
   resource,
   alarms
 }: {
   resource: StpLambdaFunction;
   alarms: StpAlarm[];
 }) => {
-  if (!alarms.some(isDurableWorkflowRunAlarm)) return;
+  if (!alarms.some(isDurableWorkflowRunAlarm) || !resource.durableConfig) return;
   const { stackName } = calculatedStackOverviewManager.context;
-  const functionArn = `arn:\${AWS::Partition}:lambda:\${AWS::Region}:\${AWS::AccountId}:function:${resource.resourceName}`;
-  const input: DurableWorkflowRunStatusChangeInput = {
-    durableWorkflowRunStatusChange: {
+  const input: DurableWorkflowRunCheckInput = {
+    durableWorkflowRunCheck: {
       functionName: resource.resourceName,
       workflowName: resource.name,
-      runName: '<runName>',
-      status: '<status>',
-      startTime: '<startTime>',
-      endTime: '<endTime>'
+      runTimeoutSeconds: resource.durableConfig.runTimeout,
+      time: '<time>'
     }
   };
   calculatedStackOverviewManager.addCfChildResource({
     nameChain: resource.nameChain,
-    cfLogicalName: cfLogicalNames.durableWorkflowRunStatusRule(resource.name),
+    cfLogicalName: cfLogicalNames.durableWorkflowRunCheckRule(resource.name),
     resource: cfnResource('AWS::Events::Rule', {
       State: 'ENABLED',
       // Under the alarm-rule prefix, so the shared permission lets the rule invoke the service Lambda.
       Name: awsResourceNames.cloudwatchAlarmNotificationRule(stackName, `${resource.name}-runs`),
-      EventPattern: {
-        source: ['aws.lambda'],
-        'detail-type': ['Durable Execution Status Change'],
-        detail: {
-          status: ['FAILED', 'TIMED_OUT'],
-          // Lambda names the version that ran; the trailing colon keeps `flow` from matching `flow-2`.
-          functionArn: [sub(functionArn), { prefix: sub(`${functionArn}:`) }]
-        }
-      },
+      ScheduleExpression: 'rate(1 minute)',
       Targets: [
         {
-          Id: 'run-alerts',
+          Id: 'run-check',
           Arn: getAtt(configManager.stacktapeServiceLambdaProps.cfLogicalName, 'Arn'),
           InputTransformer: {
-            InputPathsMap: {
-              runName: '$.detail.durableExecutionName',
-              status: '$.detail.status',
-              startTime: '$.detail.startTimestamp',
-              endTime: '$.detail.endTimestamp'
-            },
+            // The scheduled event's time, on the minute: it names the minute the check counts.
+            InputPathsMap: { time: '$.time' },
             InputTemplate: JSON.stringify(input)
           }
         }
