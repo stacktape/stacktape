@@ -35,7 +35,7 @@ The assistant writes or edits the config in step 1 using Stacktape docs for refe
 
 The Stacktape MCP server gives AI coding assistants direct access to Stacktape operations through the [Model Context Protocol](https://modelcontextprotocol.io). Instead of asking the assistant to run raw shell commands itself, the MCP server plans and runs Stacktape CLI operations through structured tools with validation, safety gates, and credential handling. The server runs locally via stdio transport and reuses your existing Stacktape CLI authentication.
 
-The server exposes five tools:
+The server exposes six tools:
 
 | Tool | Purpose | Typical use |
 |---|---|---|
@@ -44,6 +44,7 @@ The server exposes five tools:
 | `stacktape_project` | Inspect a local Stacktape project | Discover config files, parse package.json scripts, infer CLI defaults |
 | `stacktape_cli` | List, describe, plan, and run CLI commands | Deploy, preview changes, read logs, query databases, manage secrets |
 | `stacktape_dev` | Control dev mode lifecycle | Start, stop, check status, read logs, rebuild workloads |
+| `stacktape_sign_in` | Sign this machine in to the Console | Returns a link and a code that you approve in your browser when a command needs the Console |
 
 ### How assistants use the MCP server
 
@@ -162,7 +163,7 @@ Standard [dev mode](/local-development/dev-mode-overview) runs an interactive te
 
 ### Does the MCP server require separate authentication?
 
-No. The MCP server reuses the Stacktape CLI authentication state. If execution fails with an auth error, run [`stacktape login`](/cli/login) in your own terminal. For CI, configure a dedicated `STACKTAPE_API_KEY` secret outside the conversation rather than passing credentials through chat. The MCP server rejects raw credential arguments passed through the AI assistant and instructs assistants not to ask for API keys in chat.
+No. The MCP server reuses the Stacktape CLI authentication state. If a command needs the Stacktape Console and this machine is not signed in, the assistant can start a browser sign-in with `stacktape_sign_in`: it shows you a link and a code, you approve in your browser, and the key is stored on your machine without passing through the conversation. You can also run [`stacktape login`](/cli/login) in your own terminal. For CI, configure a dedicated `STACKTAPE_API_KEY` secret outside the conversation rather than passing credentials through chat. The MCP server rejects raw credential arguments passed through the AI assistant and instructs assistants not to ask for API keys in chat.
 
 ### What databases can AI assistants query through agent mode?
 
