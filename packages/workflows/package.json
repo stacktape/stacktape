@@ -9,13 +9,18 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./payload": "./src/payload.ts"
   },
   "publishConfig": {
     "exports": {
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
+      },
+      "./payload": {
+        "types": "./dist/payload.d.ts",
+        "default": "./dist/payload.js"
       }
     },
     "access": "public"

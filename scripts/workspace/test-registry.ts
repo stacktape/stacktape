@@ -320,30 +320,34 @@ export const lanes: readonly Lane[] = [
       'test',
       'src/domain/durable-workflows/run-history.spec.ts',
       'src/domain/durable-workflows/run-output.spec.ts',
-      'src/domain/durable-workflows/run-rules.spec.ts'
+      'src/domain/durable-workflows/run-rules.spec.ts',
+      'src/aws/durable-executions.spec.ts',
+      'src/app/global-state-manager/project-must-exist.spec.ts'
     ],
     level: 'focused',
     tier: 'pr',
     tests: [
       'apps/cli/src/domain/durable-workflows/run-history.spec.ts',
       'apps/cli/src/domain/durable-workflows/run-output.spec.ts',
-      'apps/cli/src/domain/durable-workflows/run-rules.spec.ts'
+      'apps/cli/src/domain/durable-workflows/run-rules.spec.ts',
+      'apps/cli/src/aws/durable-executions.spec.ts',
+      'apps/cli/src/app/global-state-manager/project-must-exist.spec.ts'
     ],
     requires: [],
     release: 'every-candidate',
     proves:
-      'Durable workflow histories recorded on AWS become ordered, nested steps; run output, rerun ids and callback choice stay stable.'
+      'Durable workflow histories recorded on AWS become ordered, nested steps; run output never shows callback IDs; runs outside the workflow are refused; starts tell a repeat from a new run; rerun ids are stable per run; AWS errors never carry run data; workflow commands never create a Console project.'
   },
   {
     id: 'workflows-package',
     command: ['pnpm', '--filter', '@stacktape/workflows', 'test'],
     level: 'focused',
     tier: 'pr',
-    tests: ['packages/workflows/src/index.test.ts'],
+    tests: ['packages/workflows/src/index.test.ts', 'packages/workflows/src/payload.test.ts'],
     requires: [],
     release: 'every-candidate',
     proves:
-      'The start helper invokes the alias with the run id, reads the variable connectTo sets, and answers callbacks.',
+      'The start helper invokes the alias with the run id, refuses $LATEST and unqualified ARNs, compares payloads as JSON without losing number digits, separates list and read failures, and answers callbacks.',
     selections: ['workflows-package']
   },
   {
@@ -6766,6 +6770,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/utils/telemetry.ts',
       'apps/cli/src/utils/telemetry-completion.fixture.ts',
       'apps/cli/src/utils/telemetry-signed-in.fixture.ts',
+      'apps/cli/src/aws/durable-executions-privacy.fixture.ts',
       'apps/cli/src/utils/telemetry-allowlist.ts',
       'apps/cli/src/utils/telemetry-notice.ts',
       'apps/cli/src/utils/file-error-stacks.ts',
@@ -7058,7 +7063,10 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/durable-workflows/run-history.spec.ts',
       'apps/cli/src/domain/durable-workflows/run-output.spec.ts',
       'apps/cli/src/domain/durable-workflows/run-rules.spec.ts',
+      'apps/cli/src/aws/durable-executions.spec.ts',
+      'apps/cli/src/app/global-state-manager/project-must-exist.spec.ts',
       'packages/workflows/src/index.test.ts',
+      'packages/workflows/src/payload.test.ts',
       'packages/workflows/src/index.type-test.ts',
       'apps/cli/scripts/real-aws/durable-workflow-cli-canary.ts'
     ],

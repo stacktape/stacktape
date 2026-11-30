@@ -16,47 +16,87 @@ import {
   StopDurableExecutionCommand
 } from '@aws-sdk/client-lambda';
 import { fromUtf8 } from '@smithy/util-utf8';
+import { samePayload } from '@stacktape/workflows/payload';
 import { CliError } from '@utils/errors';
 
 type ErrorHandlerFactory = (message: string) => (error: Error) => never;
 
 const errorName = (error: unknown) => (error as { name?: string } | undefined)?.name;
 
-/** Inputs compared as JSON, so whitespace and number formatting do not matter. */
-const canonicalJson = (value: string | undefined) => {
-  try {
-    return JSON.stringify(JSON.parse(value ?? 'null'));
-  } catch {
-    return value;
+/**
+ * AWS errors whose message names only ARNs, IAM principals, limits or states. Other messages, validation errors above
+ * all, can quote what the request carried: a run's payload, a callback ID or answer, a reason someone typed.
+ */
+const ERRORS_WITH_SAFE_MESSAGES =
+  /AccessDenied|NotAuthorized|Unauthorized|ExpiredToken|InvalidSignature|UnrecognizedClient|Throttl|TooManyRequests|ServiceUnavailable|ServiceException|ResourceNotFound|ResourceConflict|KMS/;
+/** A callback request carries only the callback ID and the answer; a "not found" message could quote the ID. */
+const CALLBACK_ERRORS_WITH_SAFE_MESSAGES =
+  /AccessDenied|NotAuthorized|Unauthorized|ExpiredToken|InvalidSignature|UnrecognizedClient|Throttl|TooManyRequests|ServiceUnavailable/;
+
+/**
+ * The AWS error of a request that carried run data, with its message only when the message cannot quote that data. CLI
+ * errors reach the terminal, agent transcripts and, as an operation's outcome, the Stacktape Console.
+ */
+export const withoutRequestData = (error: unknown, safeMessages = ERRORS_WITH_SAFE_MESSAGES): Error => {
+  const name = errorName(error) ?? 'Error';
+  if (safeMessages.test(name) && error instanceof Error) {
+    return Object.assign(new Error(error.message), { name });
   }
+  const status = (error as { $metadata?: { httpStatusCode?: number } } | undefined)?.$metadata?.httpStatusCode;
+  return Object.assign(
+    new Error(
+      `AWS refused the request${status ? ` (HTTP ${status})` : ''}. Its message is left out because it can quote the request's payload.`
+    ),
+    { name }
+  );
 };
 
-export const samePayload = (stored: string | undefined, sent: string) => canonicalJson(stored) === canonicalJson(sent);
+/**
+ * A run with this name that started this long before the invoke is older than the invoke. The server time of the
+ * response has whole seconds, and a run AWS starts for the invoke starts while the request is handled.
+ */
+const CLEARLY_OLDER_MS = 2000;
+/** Read-back attempts after an invoke. A new run is readable at once, but listing it takes up to about a second. */
+const READ_BACK_ATTEMPTS = 4;
+const READ_BACK_DELAY_MS = 400;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Runs of Lambda durable functions: start, read, stop, and answer callbacks. */
 export class AwsDurableExecutions {
   readonly #createClient: () => LambdaClient;
   readonly #getErrorHandler: ErrorHandlerFactory;
+  readonly #readBackDelayMs: number;
 
   constructor({
     createClient,
-    getErrorHandler
+    getErrorHandler,
+    readBackDelayMs = READ_BACK_DELAY_MS
   }: {
     createClient: () => LambdaClient;
     getErrorHandler: ErrorHandlerFactory;
+    readBackDelayMs?: number;
   }) {
     this.#createClient = createClient;
     this.#getErrorHandler = getErrorHandler;
+    this.#readBackDelayMs = readBackDelayMs;
   }
+
+  /** The error handler for a request that carried run data: AWS's message only when it cannot quote that data. */
+  #dataSafeErrorHandler =
+    (message: string, safeMessages = ERRORS_WITH_SAFE_MESSAGES) =>
+    (error: Error) =>
+      this.#getErrorHandler(message)(withoutRequestData(error, safeMessages));
 
   /**
    * Starts a run unless a run with this name exists already. AWS answers an async invoke of an existing name with 202
    * and an ARN even when nothing starts (whatever the old run's status or input), and that ARN can point at a version
    * where the run does not exist. So the run is looked up by name before the invoke and read back after it.
    *
-   * - `started: true`: a new run started with this input.
-   * - `started: false`: a run with this name and the same input exists; nothing new started.
+   * - `started: true`: a run with this name and input started during this call. Two starts of one name within about
+   *   two seconds cannot be told apart (AWS answers both the same way); both report `true`, and there is one run.
+   * - `started: false`: a run with this name and the same input existed already; nothing new started.
    * - A run with this name and a different input: `WORKFLOW_RUN_ID_TAKEN`.
+   * - AWS accepted the start, but the run cannot be read back: `WORKFLOW_RUN_UNCONFIRMED`.
    */
   start = async ({
     qualifiedFunctionArn,
@@ -70,20 +110,30 @@ export class AwsDurableExecutions {
     payload: string;
   }): Promise<{ runArn: string; started: boolean; execution: GetDurableExecutionResponse }> => {
     const existing = await this.#findByName({ functionName, runName });
-    if (existing) return this.#sameInputOrThrow({ execution: existing, runName, payload });
+    if (existing) return this.#existingOrThrow({ execution: existing, runName, payload });
 
+    const command = new InvokeCommand({
+      FunctionName: qualifiedFunctionArn,
+      InvocationType: 'Event',
+      DurableExecutionName: runName,
+      Payload: fromUtf8(payload)
+    });
+    let serverTime: number | undefined;
+    command.middlewareStack.add(
+      (next) => async (args) => {
+        const result = await next(args);
+        const date = (result.response as { headers?: Record<string, string> } | undefined)?.headers?.date;
+        if (date && !Number.isNaN(Date.parse(date))) serverTime = Date.parse(date);
+        return result;
+      },
+      { step: 'deserialize', name: 'stacktapeInvokeServerTime' }
+    );
+    const sentAt = Date.now();
     const response = await this.#createClient()
-      .send(
-        new InvokeCommand({
-          FunctionName: qualifiedFunctionArn,
-          InvocationType: 'Event',
-          DurableExecutionName: runName,
-          Payload: fromUtf8(payload)
-        })
-      )
+      .send(command)
       .catch((error) => {
-        if (errorName(error) === 'DurableExecutionAlreadyStartedException') throw this.#runIdTaken(runName, error);
-        return this.#getErrorHandler(`Failed to start a run of ${qualifiedFunctionArn}.`)(error);
+        if (errorName(error) === 'DurableExecutionAlreadyStartedException') throw this.#runIdTaken(runName);
+        return this.#dataSafeErrorHandler(`Failed to start run "${runName}" of ${qualifiedFunctionArn}.`)(error);
       });
     if (!response.DurableExecutionArn) {
       throw new CliError({
@@ -92,26 +142,39 @@ export class AwsDurableExecutions {
         message: `AWS did not return a run for ${qualifiedFunctionArn}. The function is not a durable function.`
       });
     }
-    const execution = await this.#getIfExists(response.DurableExecutionArn);
-    if (execution && samePayload(execution.InputPayload, payload)) {
-      return { runArn: response.DurableExecutionArn, started: true, execution };
+    let execution: GetDurableExecutionResponse | undefined;
+    for (let attempt = 1; !execution && attempt <= 2; attempt++) {
+      if (attempt > 1) await sleep(this.#readBackDelayMs);
+      execution = await this.#getIfExists(response.DurableExecutionArn);
     }
-    // Another start with this name won the race, or the name belongs to a run on another version.
-    const other = await this.#findByName({ functionName, runName });
-    if (!other) {
-      throw new CliError({
-        category: 'AWS',
-        code: 'WORKFLOW_RUN_NOT_STARTED',
-        message: `AWS accepted the start of run "${runName}" but the run cannot be found.`,
-        hints: 'Check the run list in a few seconds; start it again with the same ID if it does not appear.'
-      });
+    if (execution) {
+      if (!samePayload(execution.InputPayload, payload)) throw this.#runIdTaken(runName);
+      const startedAt = execution.StartTimestamp?.getTime();
+      // Without the server's time (a substituted client), the local clock stands in.
+      const clearlyOlder = startedAt !== undefined && startedAt < (serverTime ?? sentAt) - CLEARLY_OLDER_MS;
+      return { runArn: response.DurableExecutionArn, started: !clearlyOlder, execution };
     }
-    return this.#sameInputOrThrow({ execution: other, runName, payload });
+    // The returned ARN names the version the alias points at now, and no run has this name there: the name belongs to a
+    // run on older code, and nothing new started. A run that started a moment ago can take a second to be listed.
+    for (let attempt = 1; attempt <= READ_BACK_ATTEMPTS; attempt++) {
+      if (attempt > 1) await sleep(this.#readBackDelayMs);
+      const other = await this.#findByName({ functionName, runName });
+      if (other) return this.#existingOrThrow({ execution: other, runName, payload });
+    }
+    throw new CliError({
+      category: 'AWS',
+      code: 'WORKFLOW_RUN_UNCONFIRMED',
+      message: `AWS accepted the start of run "${runName}", but the run cannot be read back, so the CLI cannot confirm it started.`,
+      hints: [
+        'Check it in a few seconds with `workflow show`.',
+        'Starting it again with the same ID and payload is safe: it never starts a second run.'
+      ]
+    });
   };
 
   #findByName = async ({ functionName, runName }: { functionName: string; runName: string }) => {
     const [listed] = await this.list({ functionName, runName, limit: 1 });
-    return listed?.DurableExecutionArn ? this.get({ runArn: listed.DurableExecutionArn }) : undefined;
+    return listed?.DurableExecutionArn ? this.#getIfExists(listed.DurableExecutionArn) : undefined;
   };
 
   #getIfExists = async (runArn: string) =>
@@ -122,7 +185,7 @@ export class AwsDurableExecutions {
         return this.#getErrorHandler(`Failed to read the run ${runArn}.`)(error);
       });
 
-  #sameInputOrThrow = ({
+  #existingOrThrow = ({
     execution,
     runName,
     payload
@@ -135,19 +198,21 @@ export class AwsDurableExecutions {
     return { runArn: execution.DurableExecutionArn, started: false, execution };
   };
 
-  #runIdTaken = (runName: string, cause?: unknown) =>
+  #runIdTaken = (runName: string) =>
     new CliError({
       category: 'INPUT',
       code: 'WORKFLOW_RUN_ID_TAKEN',
       message: `A run with the ID "${runName}" already exists with a different payload.`,
       hints: [
-        'Start it with the same payload to get the existing run, or choose another ID.',
+        'Start it with the same payload to get the existing run, or choose another ID. Payloads are compared as JSON: whitespace and key order do not matter, numbers compare by their exact digits.',
         'AWS keeps the ID of a finished run until its history retention ends. To run the same work again, use `workflow rerun`.'
-      ],
-      ...(cause !== undefined && { cause })
+      ]
     });
 
-  /** Runs of a function, newest first. `statuses` filters on the AWS side, one call per status. */
+  /**
+   * Runs of a function, newest first (AWS's default order). `statuses` filters on the AWS side, one call per status.
+   * Without `limit`, every page is read.
+   */
   list = async ({
     functionName,
     statuses,
@@ -159,19 +224,19 @@ export class AwsDurableExecutions {
     statuses?: ExecutionStatus[];
     runName?: string;
     startedAfter?: Date;
-    limit: number;
+    limit?: number;
   }): Promise<Execution[]> => {
+    const newestFirst = (runs: Execution[]) =>
+      runs.sort((a, b) => (b.StartTimestamp?.getTime() ?? 0) - (a.StartTimestamp?.getTime() ?? 0)).slice(0, limit);
     // AWS filters by one status per call.
     if (statuses && statuses.length > 1) {
       const perStatus = await Promise.all(
         statuses.map((status) => this.list({ functionName, statuses: [status], runName, startedAfter, limit }))
       );
-      return perStatus
-        .flat()
-        .sort((a, b) => (b.StartTimestamp?.getTime() ?? 0) - (a.StartTimestamp?.getTime() ?? 0))
-        .slice(0, limit);
+      return newestFirst(perStatus.flat());
     }
     const errorHandler = this.#getErrorHandler(`Failed to list the runs of ${functionName}.`);
+    const wanted = limit ?? Number.POSITIVE_INFINITY;
     const runs: Execution[] = [];
     let marker: string | undefined;
     do {
@@ -182,16 +247,15 @@ export class AwsDurableExecutions {
             ...(statuses?.length && { Statuses: statuses }),
             ...(runName && { DurableExecutionName: runName }),
             ...(startedAfter && { StartedAfter: startedAfter }),
-            ReverseOrder: true,
-            MaxItems: Math.min(1000, limit - runs.length),
+            MaxItems: Math.min(1000, wanted - runs.length),
             Marker: marker
           })
         )
         .catch(errorHandler);
       runs.push(...(response.DurableExecutions ?? []));
       marker = response.NextMarker;
-    } while (marker && runs.length < limit);
-    return runs.sort((a, b) => (b.StartTimestamp?.getTime() ?? 0) - (a.StartTimestamp?.getTime() ?? 0)).slice(0, limit);
+    } while (marker && runs.length < wanted);
+    return newestFirst(runs);
   };
 
   get = async ({ runArn }: { runArn: string }): Promise<GetDurableExecutionResponse> =>
@@ -229,17 +293,21 @@ export class AwsDurableExecutions {
           ...(reason && { Error: { ErrorType: 'Stopped', ErrorMessage: reason } })
         })
       )
-      .catch(this.#getErrorHandler(`Failed to stop the run ${runArn}.`));
+      .catch(this.#dataSafeErrorHandler(`Failed to stop the run ${runArn}.`));
   };
 
   /** Continues a paused run. It runs on the code version that started it. */
   resume = async ({ runArn, reason }: { runArn: string; reason?: string }) => {
     await this.#createClient()
       .send(new ResumeDurableExecutionCommand({ DurableExecutionArn: runArn, ...(reason && { Reason: reason }) }))
-      .catch(this.#getErrorHandler(`Failed to resume the run ${runArn}.`));
+      .catch(this.#dataSafeErrorHandler(`Failed to resume the run ${runArn}.`));
   };
 
-  approveCallback = async ({ callbackId, result }: { callbackId: string; result?: string }) => {
+  /**
+   * Answers the callback of a run's step. `step` names it for messages (`step "approval" of run r-1`). The callback ID
+   * never appears in them, because anyone with it and the IAM permission can answer the run.
+   */
+  approveCallback = async ({ callbackId, step, result }: { callbackId: string; step: string; result?: string }) => {
     await this.#createClient()
       .send(
         new SendDurableExecutionCallbackSuccessCommand({
@@ -247,10 +315,20 @@ export class AwsDurableExecutions {
           ...(result !== undefined && { Result: fromUtf8(result) })
         })
       )
-      .catch(this.#callbackErrorHandler(callbackId));
+      .catch(this.#callbackErrorHandler(step));
   };
 
-  rejectCallback = async ({ callbackId, message, type }: { callbackId: string; message?: string; type?: string }) => {
+  rejectCallback = async ({
+    callbackId,
+    step,
+    message,
+    type
+  }: {
+    callbackId: string;
+    step: string;
+    message?: string;
+    type?: string;
+  }) => {
     await this.#createClient()
       .send(
         new SendDurableExecutionCallbackFailureCommand({
@@ -258,18 +336,18 @@ export class AwsDurableExecutions {
           Error: { ErrorType: type ?? 'Rejected', ...(message && { ErrorMessage: message }) }
         })
       )
-      .catch(this.#callbackErrorHandler(callbackId));
+      .catch(this.#callbackErrorHandler(step));
   };
 
-  #callbackErrorHandler = (callbackId: string) => (error: Error) => {
+  #callbackErrorHandler = (step: string) => (error: Error) => {
     if (errorName(error) === 'CallbackTimeoutException' || errorName(error) === 'ResourceNotFoundException') {
       throw new CliError({
         category: 'INPUT',
         code: 'WORKFLOW_CALLBACK_NOT_WAITING',
-        message: `The callback ${callbackId} is not waiting for an answer. It was answered already, timed out, or its run ended.`,
-        cause: error
+        message: `The ${step} is not waiting for an answer any more. It was answered already, timed out, or its run ended.`,
+        cause: withoutRequestData(error, CALLBACK_ERRORS_WITH_SAFE_MESSAGES)
       });
     }
-    return this.#getErrorHandler(`Failed to answer the callback ${callbackId}.`)(error);
+    return this.#dataSafeErrorHandler(`Failed to answer the ${step}.`, CALLBACK_ERRORS_WITH_SAFE_MESSAGES)(error);
   };
 }

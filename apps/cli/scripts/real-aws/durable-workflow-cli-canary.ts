@@ -5,15 +5,21 @@
  * It deploys `_test-stacks/durable-workflow-cli` through the source-built CLI on local AWS credentials (no Console),
  * then, with `--agent` output:
  * 1. starts a run with an ID twice: the second start returns the same run and starts nothing; the same ID with
- *    another payload is refused;
+ *    another payload is refused; a payload with other whitespace, key order and a number beyond 2^53 compares as the
+ *    same JSON, and one digit more is a different payload;
  * 2. lists the runs and shows one;
  * 3. waits until a run asks for approval, approves it from the CLI, and reads the answer in the run's output;
  * 4. rejects another approval run;
  * 5. stops a run during its 30-minute wait;
- * 6. reruns a failed run (new ID, same input), then reruns every failed run since the canary started;
+ * 6. reruns a failed run (new ID, same input), then reruns every failed run since the canary started, first with
+ *    `--limit 1` (the rest is reported as remaining) and then again, which finds the earlier reruns instead of starting
+ *    them twice;
  * 7. starts a run with `--wait` and reads its output;
- * 8. starts and approves runs from the connected function through `@stacktape/workflows`;
- * 9. deletes the stack and checks with AWS that the functions, roles and log groups are gone.
+ * 8. starts and approves runs from the connected function through `@stacktape/workflows` (the callback ID comes from
+ *    AWS: the CLI never prints it);
+ * 9. stops every run still open with direct AWS calls and confirms they stopped (cleanup does this also after a
+ *    failure), deletes the stack, and checks with AWS that the functions, roles, log groups, deployment bucket and image
+ *    repository are gone.
  *
  * A run takes about 10 minutes and a few cents. The guardrails are those of `source-cli-canary.ts`.
  *
@@ -30,10 +36,23 @@ import {
   type StackResource
 } from '@aws-sdk/client-cloudformation';
 import { CloudWatchLogsClient } from '@aws-sdk/client-cloudwatch-logs';
+import { DeleteRepositoryCommand, DescribeRepositoriesCommand, ECRClient } from '@aws-sdk/client-ecr';
 import { GetRoleCommand, IAMClient } from '@aws-sdk/client-iam';
-import { GetFunctionCommand, InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
+import {
+  type ExecutionStatus,
+  GetDurableExecutionCommand,
+  GetDurableExecutionHistoryCommand,
+  GetFunctionCommand,
+  InvokeCommand,
+  LambdaClient,
+  ListDurableExecutionsByFunctionCommand,
+  StopDurableExecutionCommand
+} from '@aws-sdk/client-lambda';
+import { DeleteBucketCommand, GetBucketTaggingCommand, HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { fromIni } from '@aws-sdk/credential-providers';
+import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
+import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -46,6 +65,7 @@ import {
   createSourceCliRunner,
   deleteLogGroups,
   describeStack,
+  emptyBucket,
   gone,
   isRecord,
   readStackResources,
@@ -55,13 +75,23 @@ import {
   writeState
 } from './source-cli-canary';
 
-type State = BaseState & { functionNames?: string[]; roleNames?: string[]; logGroupNames?: string[] };
+type State = BaseState & {
+  functionNames?: string[];
+  roleNames?: string[];
+  logGroupNames?: string[];
+  /** Recorded before the deploy: the CLI creates these before the stack exists, and `delete` removes them after it. */
+  workflowFunctionName?: string;
+  deploymentBucket?: string;
+  imageRepository?: string;
+};
 type Runner = ReturnType<typeof createSourceCliRunner>;
 type Clients = {
   cloudFormation: CloudFormationClient;
+  ecr: ECRClient;
   iam: IAMClient;
   lambda: LambdaClient;
   logs: CloudWatchLogsClient;
+  s3: S3Client;
   sts: STSClient;
 };
 type Json = Record<string, unknown>;
@@ -81,9 +111,11 @@ const createClients = ({ profile, region }: CanaryOptions): Clients => {
   const config = { credentials: fromIni({ profile }), region, maxAttempts: 6, ignoreConfiguredEndpointUrls: true };
   return {
     cloudFormation: new CloudFormationClient(config),
+    ecr: new ECRClient(config),
     iam: new IAMClient(config),
     lambda: new LambdaClient(config),
     logs: new CloudWatchLogsClient(config),
+    s3: new S3Client(config),
     sts: new STSClient(config)
   };
 };
@@ -143,7 +175,67 @@ const workflowCli = (runner: Runner, options: CanaryOptions, run: string) => {
 
 const steps = (run: Json) => (Array.isArray(run.steps) ? (run.steps as Json[]) : []);
 const waitingCallbacks = (run: Json) =>
-  Array.isArray(run.waitingCallbacks) ? (run.waitingCallbacks as { callbackId: string }[]) : [];
+  Array.isArray(run.waitingCallbacks) ? (run.waitingCallbacks as { stepId: string }[]) : [];
+
+/** The callback ID a waiting run gives its submitter step, read from AWS: the CLI never shows it. */
+const callbackIdFromAws = async (clients: Clients, runArn: string) => {
+  const history = await clients.lambda.send(
+    new GetDurableExecutionHistoryCommand({ DurableExecutionArn: runArn, IncludeExecutionData: false })
+  );
+  const callbackId = history.Events?.find((event) => event.CallbackStartedDetails?.CallbackId)?.CallbackStartedDetails
+    ?.CallbackId;
+  assert(callbackId, `Run ${runArn} has no callback.`);
+  return callbackId;
+};
+
+const OPEN_STATUSES: ExecutionStatus[] = ['RUNNING', 'PAUSING', 'PAUSED'];
+
+/**
+ * Stops every open run of the workflow with direct AWS calls and waits until AWS reports each one stopped. Lambda keeps
+ * a durable function in `Deleting` until its runs end, so a run left waiting would hold up the stack deletion.
+ */
+const drainRuns = async (clients: Clients, functionName: string) => {
+  const open: string[] = [];
+  for (const status of OPEN_STATUSES) {
+    let marker: string | undefined;
+    do {
+      const page = await clients.lambda
+        .send(
+          new ListDurableExecutionsByFunctionCommand({
+            FunctionName: functionName,
+            Statuses: [status],
+            MaxItems: 1000,
+            Marker: marker
+          })
+        )
+        .catch((error: unknown) => {
+          if ((error as Error).name === 'ResourceNotFoundException')
+            return { DurableExecutions: [], NextMarker: undefined };
+          throw error;
+        });
+      open.push(...(page.DurableExecutions ?? []).flatMap(({ DurableExecutionArn }) => DurableExecutionArn ?? []));
+      marker = page.NextMarker;
+    } while (marker);
+  }
+  for (const runArn of open) {
+    await clients.lambda.send(
+      new StopDurableExecutionCommand({
+        DurableExecutionArn: runArn,
+        Error: { ErrorType: 'CanaryCleanup', ErrorMessage: 'Stopped before deleting the canary stack.' }
+      })
+    );
+  }
+  const deadline = Date.now() + 2 * 60_000;
+  for (const runArn of open) {
+    for (;;) {
+      const { Status } = await clients.lambda.send(new GetDurableExecutionCommand({ DurableExecutionArn: runArn }));
+      if (Status && !OPEN_STATUSES.includes(Status)) break;
+      assert(Date.now() < deadline, `Run ${runArn} did not stop within 2 minutes (status ${String(Status)}).`);
+      await sleep(3000);
+    }
+  }
+  return open.length;
+};
 
 const invokeStarter = async (clients: Clients, functionName: string, request: Json) => {
   const response = await clients.lambda.send(
@@ -188,6 +280,37 @@ const runControlSteps = async ({
   const conflict = await cli.refusal('start', [...workflow, '--runId', approvalId, '--payload', '{"case":"quick"}']);
   await record('startConflict', conflict.slice(0, 600));
   assert(conflict.includes('WORKFLOW_RUN_ID_TAKEN'), 'The same ID with another payload was not refused.');
+
+  // Payloads compare as JSON: whitespace and key order do not matter, numbers keep every digit.
+  const exactId = `exact-${run}`.slice(0, 64);
+  const exactPayload = '{ "note": "exact",\n  "case": "quick", "big": 9007199254740993 }';
+  const exactFirst = await cli.call('start', [...workflow, '--runId', exactId, '--payload', exactPayload]);
+  const exactAgain = await cli.call('start', [
+    ...workflow,
+    '--runId',
+    exactId,
+    '--payload',
+    '{"big":9007199254740993,"case":"quick","note":"exact"}'
+  ]);
+  const exactConflict = await cli.refusal('start', [
+    ...workflow,
+    '--runId',
+    exactId,
+    '--payload',
+    '{"big":9007199254740992,"case":"quick","note":"exact"}'
+  ]);
+  const stored = await clients.lambda.send(
+    new GetDurableExecutionCommand({ DurableExecutionArn: String(exactFirst.runArn), IncludeExecutionData: true })
+  );
+  await record('exactPayload', {
+    first: exactFirst.started,
+    again: exactAgain.started,
+    conflict: exactConflict.slice(0, 300),
+    storedInputPayload: stored.InputPayload
+  });
+  assert(exactFirst.started === true, 'The exact-payload run did not start.');
+  assert(exactAgain.started === false, 'The same JSON with other whitespace and key order started another run.');
+  assert(exactConflict.includes('WORKFLOW_RUN_ID_TAKEN'), 'A number one digit apart was taken for the same payload.');
 
   // 2. List and show.
   await sleep(2000);
@@ -262,14 +385,34 @@ const runControlSteps = async ({
     'The rerun did not use the original input.'
   );
   await sleep(2000);
-  const rerunAll = await cli.call('rerun', [...workflow, '--startTime', canaryStartedAt]);
-  const rerunAllIds = (Array.isArray(rerunAll.reruns) ? (rerunAll.reruns as Json[]) : []).map(
-    ({ fromRunId }) => fromRunId
+  const reruns = (result: Json) => (Array.isArray(result.reruns) ? (result.reruns as Json[]) : []);
+  const rerunFirstBatch = await cli.call('rerun', [...workflow, '--startTime', canaryStartedAt, '--limit', '1']);
+  await record('rerunAllFailedLimited', rerunFirstBatch);
+  assert(
+    reruns(rerunFirstBatch).length === 1 && reruns(rerunFirstBatch)[0]!.started === true,
+    'The limited rerun did not start exactly one run.'
   );
+  assert(
+    rerunFirstBatch.remaining === 2 && rerunFirstBatch.complete === false,
+    `The limited rerun reported ${String(rerunFirstBatch.remaining)} remaining runs, not 2.`
+  );
+  const rerunAll = await cli.call('rerun', [...workflow, '--startTime', canaryStartedAt]);
   await record('rerunAllFailed', rerunAll);
+  const rerunAllIds = reruns(rerunAll).map(({ fromRunId }) => fromRunId);
   for (const expected of [failId, rejectId, rerunOne.runId]) {
     assert(rerunAllIds.includes(expected), `Rerunning all failed runs skipped ${String(expected)}.`);
   }
+  // The run the limited batch started, and the single rerun of the failed run, are found again, not started twice.
+  const firstBatchRerun = reruns(rerunFirstBatch)[0]!;
+  assert(
+    reruns(rerunAll).some(({ runId, started }) => runId === firstBatchRerun.runId && started === false),
+    'The second batch started the rerun of the first batch again.'
+  );
+  assert(
+    reruns(rerunAll).some(({ runId, started }) => runId === rerunOne.runId && started === false),
+    'The batch started a second rerun of the run rerun before.'
+  );
+  assert(rerunAll.complete === true && rerunAll.remaining === 0, 'The second batch left runs.');
 
   // 7. --wait returns the output.
   const quick = await cli.call('start', [...workflow, '--payload', '{"case":"quick","note":"waited"}', '--wait']);
@@ -286,15 +429,22 @@ const runControlSteps = async ({
   });
   const helperRun = await cli.awaitRun(helperId, (r) => r.status === 'SUCCEEDED', 'succeeded');
   const helperApprovalId = `helper-approval-${run}`.slice(0, 64);
-  await cli.call('start', [...workflow, '--runId', helperApprovalId, '--payload', '{"case":"approval"}']);
+  const helperApprovalRun = await cli.call('start', [
+    ...workflow,
+    '--runId',
+    helperApprovalId,
+    '--payload',
+    '{"case":"approval"}'
+  ]);
   const helperWaiting = await cli.awaitRun(
     helperApprovalId,
     (r) => waitingCallbacks(r).length === 1,
     'waiting for approval'
   );
+  assert(!JSON.stringify(helperWaiting).includes('callbackId'), 'workflow show returned a callback ID.');
   await invokeStarter(clients, starterFunctionName, {
     action: 'approve',
-    callbackId: waitingCallbacks(helperWaiting)[0]!.callbackId,
+    callbackId: await callbackIdFromAws(clients, String(helperApprovalRun.runArn)),
     by: 'helper'
   });
   const helperApproved = await cli.awaitRun(helperApprovalId, (r) => r.status === 'SUCCEEDED', 'succeeded');
@@ -312,15 +462,7 @@ const runControlSteps = async ({
   );
   assert(sameIdRuns.length === 1, `The helper's two starts with one ID made ${sameIdRuns.length} runs.`);
 
-  // Lambda keeps a durable function in `Deleting` until its runs end, and the rerun of the rejected approval waits for
-  // an answer again. Stop every run still in progress so the delete finishes.
-  const running = await cli.call('runs', [...workflow, '--runStatus', 'RUNNING', '--limit', '50']);
-  const stoppedAtEnd: string[] = [];
-  for (const { runId } of Array.isArray(running.runs) ? (running.runs as Json[]) : []) {
-    await cli.call('stop', [...workflow, '--runId', String(runId)]);
-    stoppedAtEnd.push(String(runId));
-  }
-  await record('stoppedBeforeDelete', stoppedAtEnd);
+  // The rerun of the rejected approval waits for an answer again; cleanup stops it and every other open run.
 };
 
 const cleanup = async (clients: Clients, options: CanaryOptions, runner: Runner, stackName: string) => {
@@ -331,6 +473,12 @@ const cleanup = async (clients: Clients, options: CanaryOptions, runner: Runner,
     assertOwned(stack, options.owner, state.stackId);
     mergeOwned(state, describeOwned(await readStackResources(clients.cloudFormation, stackName)));
     await writeState(options, state);
+    // The workflow function is a resource of the owned stack. Its open runs are stopped with direct AWS calls, so
+    // recovery works even when the CLI's run controls are what failed.
+    const workflowFunction = state.workflowFunctionName;
+    if (workflowFunction && state.functionNames?.includes(workflowFunction)) {
+      verification.runsStopped = await drainRuns(clients, workflowFunction);
+    }
     try {
       await runner.run({
         args: [
@@ -403,9 +551,52 @@ const cleanup = async (clients: Clients, options: CanaryOptions, runner: Runner,
     ...(state.logGroupNames ?? []),
     ...(state.functionNames ?? []).map((name) => `/aws/lambda/${name}`)
   ]);
+  verification.artifactStores = await deleteArtifactStores(clients, options, state);
   state.cleanupVerifiedAt = new Date().toISOString();
   await writeState(options, state);
   return verification;
+};
+
+/**
+ * The deployment bucket and image repository, which the CLI creates before the stack exists and `stacktape delete`
+ * removes after it. A deploy interrupted before the stack, or a fallback deletion of the stack alone, leaves them. Their
+ * names derive from this run's unique stack name; the bucket must also carry this run's owner tag when it has tags.
+ */
+const deleteArtifactStores = async (clients: Clients, options: CanaryOptions, state: State) => {
+  const result: Json = {};
+  const bucket = state.deploymentBucket;
+  if (bucket) {
+    const bucketGone = () =>
+      gone(() => clients.s3.send(new HeadBucketCommand({ Bucket: bucket })), ['NotFound', 'NoSuchBucket']);
+    if (!(await bucketGone())) {
+      const tags = await clients.s3.send(new GetBucketTaggingCommand({ Bucket: bucket })).then(
+        ({ TagSet }) => TagSet ?? [],
+        () => []
+      );
+      const owner = tags.find(({ Key }) => Key === 'stacktape-canary-owner')?.Value;
+      assert(!owner || owner === options.owner, `Refusing to delete ${bucket}: it belongs to canary owner ${owner}.`);
+      await emptyBucket(clients.s3, bucket);
+      await clients.s3.send(new DeleteBucketCommand({ Bucket: bucket }));
+      result.deploymentBucketDeleted = bucket;
+    }
+    assert(await bucketGone(), `The deployment bucket ${bucket} still exists.`);
+    result.deploymentBucket = 'absent';
+  }
+  const repository = state.imageRepository;
+  if (repository) {
+    const repositoryGone = () =>
+      gone(
+        () => clients.ecr.send(new DescribeRepositoriesCommand({ repositoryNames: [repository] })),
+        ['RepositoryNotFoundException']
+      );
+    if (!(await repositoryGone())) {
+      await clients.ecr.send(new DeleteRepositoryCommand({ repositoryName: repository, force: true }));
+      result.imageRepositoryDeleted = repository;
+    }
+    assert(await repositoryGone(), `The image repository ${repository} still exists.`);
+    result.imageRepository = 'absent';
+  }
+  return result;
 };
 
 const installFixture = async () => {
@@ -455,6 +646,11 @@ export const runDurableWorkflowCliCanary = async ({ cleanupOnly = false }: { cle
       `Refusing to mutate existing stack ${stackName}.`
     );
     const run = options.owner.replace(/[^\w-]/g, '-').slice(0, 24);
+    const stackHash = getGloballyUniqueStackHash({
+      region: options.region,
+      stackName,
+      accountId: options.expectedAccountId
+    });
     const state: State = {
       accountId: options.expectedAccountId,
       region: options.region,
@@ -462,7 +658,10 @@ export const runDurableWorkflowCliCanary = async ({ cleanupOnly = false }: { cle
       stage: STAGE,
       stackName,
       owner: options.owner,
-      awsAccountName: 'local credentials'
+      awsAccountName: 'local credentials',
+      workflowFunctionName: awsResourceNames.lambda(WORKFLOW, stackName),
+      deploymentBucket: awsResourceNames.deploymentBucket(stackHash),
+      imageRepository: awsResourceNames.deploymentEcrRepo(stackHash)
     };
     await writeState(options, state);
     await installFixture();

@@ -1,10 +1,13 @@
-import type { ExecutionStatus } from '@aws-sdk/client-lambda';
+import type { ExecutionStatus, GetDurableExecutionResponse } from '@aws-sdk/client-lambda';
 import type { StacktapeCliArgs } from 'src/config/cli/types';
 import type { RunDetailJson, RunSummaryJson } from '@domain-services/durable-workflows/run-output';
+import type { RunStep } from '@domain-services/durable-workflows/run-history';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { tuiManager } from '@application-services/tui-manager';
+import { globalStateManager } from '@application-services/global-state-manager';
+import { tuiManager, UserCancelledError } from '@application-services/tui-manager';
+import { configManager } from '@domain-services/config-manager';
 import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
 import { buildRunHistory, pendingCallbacks } from '@domain-services/durable-workflows/run-history';
 import {
@@ -16,10 +19,22 @@ import {
   toRunDetail,
   toRunSummary
 } from '@domain-services/durable-workflows/run-output';
-import { chooseCallback, parseSince, rerunRunId, RUN_ID_PATTERN } from '@domain-services/durable-workflows/run-rules';
+import {
+  chooseCallback,
+  isMutableRunQualifier,
+  isRunOfFunction,
+  parseFunctionArn,
+  parseRunArn,
+  parseSince,
+  productionConfirmation,
+  rerunRunId,
+  RUN_ID_PATTERN,
+  WORKFLOW_ALIAS
+} from '@domain-services/durable-workflows/run-rules';
+import { classifyStage, parseStageType } from '@stacktape/console-api/stages';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
-import { CliError } from '@utils/errors';
-import { isAgentMode } from '../_utils/agent-mode';
+import { CliError, confirmationRequiredError } from '@utils/errors';
+import { canAskForConfirmation, isAgentMode } from '../_utils/agent-mode';
 import { initializeStackServicesForWorkingWithDeployedStack } from '../_utils/initialization';
 
 type WorkflowArgs = StacktapeCliArgs & {
@@ -30,34 +45,63 @@ type WorkflowArgs = StacktapeCliArgs & {
   runStatus?: ExecutionStatus;
   startTime?: string | number;
   limit?: number;
-  callbackId?: string;
+  step?: string;
   result?: string;
   reason?: string;
+  autoConfirmOperation?: boolean;
 };
 
-type DeployedWorkflow = { name: string; aliasArn: string; functionName: string; stage: string; region: string };
+type DeployedWorkflow = {
+  name: string;
+  aliasArn: string;
+  functionName: string;
+  accountId: string;
+  stage: string;
+  region: string;
+  /** The whole-run timeout in seconds, from the stack information. */
+  runTimeoutSeconds?: number;
+  production: boolean;
+};
 
 const WAIT_LIMIT_MS = 15 * 60_000;
 const WAIT_POLL_MS = 2000;
-/** Bulk reruns start runs one after another, well below Lambda's invoke quota. */
-const MAX_BULK_RERUNS = 1000;
+/** `workflow rerun --since` starts at most this many new runs per command unless `--limit` says otherwise. */
+const DEFAULT_BULK_RERUN_LIMIT = 100;
+/** Statuses a run leaves on its own. `PAUSING` ends in `PAUSED`. */
+const IN_PROGRESS = new Set(['RUNNING', 'PAUSING']);
+/** Statuses `StopDurableExecution` accepts. */
+const STOPPABLE = new Set(['RUNNING', 'PAUSING', 'PAUSED']);
 
 const print = (json: unknown, text: () => string) => {
   tuiManager.info(isAgentMode() ? JSON.stringify(json, null, 2) : text());
 };
 
+/**
+ * Loads the deployed stack and the workflow. `workflow` commands act on an existing stage, so they never create a
+ * Console project.
+ */
 const setUp = async () => {
   const { args, stackContext } = await initializeStackServicesForWorkingWithDeployedStack({
     commandModifiesStack: false,
-    commandRequiresConfig: false
+    commandRequiresConfig: false,
+    projectMustExist: true
   });
   const workflowArgs = args as WorkflowArgs;
   return { args: workflowArgs, workflow: resolveWorkflow(workflowArgs.resourceName, stackContext) };
 };
 
+const isProductionStage = ({ stage, projectName }: { stage: string; projectName: string }) =>
+  classifyStage({
+    stageName: stage,
+    explicitStageType: parseStageType(configManager.config?.stackConfig?.stageType),
+    consoleStageType: parseStageType(
+      globalStateManager.projects?.find(({ name }) => name === projectName)?.consoleStageTypes?.[stage]
+    )
+  }).isProduction;
+
 const resolveWorkflow = (
   resourceName: string | undefined,
-  { stage, region }: { stage: string; region: string }
+  context: { stage: string; region: string; accountId: string; projectName: string }
 ): DeployedWorkflow => {
   const workflowNames = Object.entries(deployedStackOverviewManager.stackInfoMap?.resources ?? {})
     .filter(([, resource]) => resource.resourceType === 'durable-workflow')
@@ -91,18 +135,37 @@ const resolveWorkflow = (
     });
   }
   const params = resource.referencableParams as Record<string, { value?: unknown } | undefined>;
-  const outputs = resource.outputs as Record<string, unknown>;
+  const outputs = (resource.outputs ?? {}) as Record<string, unknown>;
   const aliasArn = (params.arn?.value ?? outputs.aliasArn) as string | undefined;
   const functionName = (params.functionName?.value ?? outputs.functionName) as string | undefined;
-  if (!aliasArn || !functionName) {
+  const alias = aliasArn ? parseFunctionArn(aliasArn) : undefined;
+  // Every run and callback is checked against this function, so it must be the stage's own workflow, on its alias.
+  if (
+    !aliasArn ||
+    !functionName ||
+    alias?.qualifier !== WORKFLOW_ALIAS ||
+    alias.functionName !== functionName ||
+    alias.region !== context.region ||
+    alias.accountId !== context.accountId
+  ) {
     throw new CliError({
       category: 'MISSING_OUTPUT',
       code: 'WORKFLOW_STACK_INFO_INCOMPLETE',
-      message: `The stack information of "${resourceName}" has no function name or alias ARN.`,
+      message: `The stack information of "${resourceName}" does not name the workflow's ${WORKFLOW_ALIAS} alias in this account and region.`,
       hints: 'Deploy the stack again with the current Stacktape version.'
     });
   }
-  return { name: resourceName, aliasArn, functionName, stage, region };
+  const runTimeout = Number(outputs.runTimeout);
+  return {
+    name: resourceName,
+    aliasArn,
+    functionName,
+    accountId: context.accountId,
+    stage: context.stage,
+    region: context.region,
+    ...(Number.isFinite(runTimeout) && runTimeout > 0 && { runTimeoutSeconds: runTimeout }),
+    production: isProductionStage(context)
+  };
 };
 
 const commandHint = (command: string, workflow: DeployedWorkflow, ...rest: string[]) =>
@@ -110,7 +173,42 @@ const commandHint = (command: string, workflow: DeployedWorkflow, ...rest: strin
     ' '
   );
 
-/** A run ARN as given, or the run with this id. Listing is eventually consistent, so a brand-new run can be missing. */
+/**
+ * Production stages ask before a workflow command changes a run, like a deploy that replaces resources. `--yes`
+ * confirms; agent mode and machine output cannot answer, so they need it.
+ */
+const confirmProductionChange = async (workflow: DeployedWorkflow, args: WorkflowArgs, action: string) => {
+  const confirmation = productionConfirmation({
+    production: workflow.production,
+    autoConfirmOperation: args.autoConfirmOperation,
+    canAsk: canAskForConfirmation()
+  });
+  if (confirmation === 'none') return;
+  if (confirmation === 'refuse') {
+    throw confirmationRequiredError({
+      message: `${action} changes the production stage ${workflow.stage}, which needs confirmation.`,
+      hints: 'Run it in a terminal, or add --yes. --agent does not confirm it.'
+    });
+  }
+  const proceed = await tuiManager.promptConfirm({ message: `${action} in the production stage ${workflow.stage}?` });
+  if (!proceed) throw new UserCancelledError();
+};
+
+/** Refuses a run that belongs to another function, account or region than the selected workflow. */
+const assertRunOfWorkflow = (workflow: DeployedWorkflow, runArn: string | undefined) => {
+  if (runArn && isRunOfFunction(runArn, workflow)) return;
+  throw new CliError({
+    category: 'INPUT',
+    code: 'WORKFLOW_RUN_NOT_IN_WORKFLOW',
+    message: `That run is not a run of the workflow "${workflow.name}" in stage ${workflow.stage} (${workflow.region}).`,
+    hints: `Give the run ID as \`${commandHint('runs', workflow)}\` lists it.`
+  });
+};
+
+/**
+ * The run with this ID, or the run ARN as given, of the selected workflow only. Listing is eventually consistent, so a
+ * brand-new run can be missing for a second.
+ */
 const findRun = async (workflow: DeployedWorkflow, runId: string | undefined) => {
   if (!runId) {
     throw new CliError({
@@ -120,24 +218,30 @@ const findRun = async (workflow: DeployedWorkflow, runId: string | undefined) =>
       hints: `List runs with \`${commandHint('runs', workflow)}\`.`
     });
   }
-  if (runId.startsWith('arn:')) return awsSdkManager.durableExecutions.get({ runArn: runId });
-  const [listed] = await awsSdkManager.durableExecutions.list({
-    functionName: workflow.functionName,
-    runName: runId,
-    limit: 1
-  });
-  if (!listed?.DurableExecutionArn) {
-    throw new CliError({
-      category: 'NON_EXISTING_RESOURCE',
-      code: 'WORKFLOW_RUN_NOT_FOUND',
-      message: `Workflow "${workflow.name}" has no run with the ID "${runId}".`,
-      hints: [
-        'A run that started a few seconds ago can take a moment to appear.',
-        `List runs with \`${commandHint('runs', workflow)}\`.`
-      ]
+  let runArn: string | undefined = runId;
+  if (!runId.startsWith('arn:')) {
+    const [listed] = await awsSdkManager.durableExecutions.list({
+      functionName: workflow.functionName,
+      runName: runId,
+      limit: 1
     });
+    runArn = listed?.DurableExecutionArn;
+    if (!runArn) {
+      throw new CliError({
+        category: 'NON_EXISTING_RESOURCE',
+        code: 'WORKFLOW_RUN_NOT_FOUND',
+        message: `Workflow "${workflow.name}" has no run with the ID "${runId}".`,
+        hints: [
+          'A run that started a few seconds ago can take a moment to appear.',
+          `List runs with \`${commandHint('runs', workflow)}\`.`
+        ]
+      });
+    }
   }
-  return awsSdkManager.durableExecutions.get({ runArn: listed.DurableExecutionArn });
+  assertRunOfWorkflow(workflow, runArn);
+  const execution = await awsSdkManager.durableExecutions.get({ runArn });
+  assertRunOfWorkflow(workflow, execution.DurableExecutionArn);
+  return execution;
 };
 
 const readPayload = async ({ payload, payloadFile }: WorkflowArgs): Promise<string> => {
@@ -155,7 +259,7 @@ const readPayload = async ({ payload, payloadFile }: WorkflowArgs): Promise<stri
     throw new CliError({
       category: 'INPUT',
       code: 'WORKFLOW_PAYLOAD_INVALID',
-      message: `${payloadFile !== undefined ? `The file ${payloadFile}` : '`--payload`'} does not contain valid JSON.`,
+      message: `${payloadFile !== undefined ? 'The payload file' : '`--payload`'} does not contain valid JSON.`,
       hints: 'For example: `--payload \'{"userId":"u_1"}\'`.'
     });
   }
@@ -176,6 +280,9 @@ const parseJsonFlag = (value: string, flag: string) => {
   }
 };
 
+const runErrorText = (execution: GetDurableExecutionResponse) =>
+  execution.Error ? [execution.Error.ErrorType, execution.Error.ErrorMessage].filter(Boolean).join(': ') : undefined;
+
 // ============ start ============
 
 export const commandWorkflowStart = async () => {
@@ -185,10 +292,11 @@ export const commandWorkflowStart = async () => {
     throw new CliError({
       category: 'INPUT',
       code: 'WORKFLOW_RUN_ID_INVALID',
-      message: `"${runId}" is not a valid run ID. Use 1–64 letters, digits, \`-\` or \`_\`.`
+      message: 'The run ID is not valid. Use 1–64 letters, digits, `-` or `_`.'
     });
   }
   const payload = await readPayload(args);
+  await confirmProductionChange(workflow, args, `Starting run ${runId} of ${workflow.name}`);
   const started = await awsSdkManager.durableExecutions.start({
     qualifiedFunctionArn: workflow.aliasArn,
     functionName: workflow.functionName,
@@ -199,12 +307,13 @@ export const commandWorkflowStart = async () => {
   let { execution } = started;
   if (args.wait) {
     const deadline = Date.now() + WAIT_LIMIT_MS;
-    while (execution.Status === 'RUNNING' && Date.now() < deadline) {
+    while (IN_PROGRESS.has(execution.Status ?? '') && Date.now() < deadline) {
       await sleep(WAIT_POLL_MS);
       execution = await awsSdkManager.durableExecutions.get({ runArn });
     }
   }
   const summary = toRunSummary(execution);
+  const errorText = runErrorText(execution);
   const result = {
     workflow: workflow.name,
     /** False when a run with this ID and the same payload existed already; nothing new started. */
@@ -214,24 +323,40 @@ export const commandWorkflowStart = async () => {
     ...(execution.Error && { error: { type: execution.Error.ErrorType, message: execution.Error.ErrorMessage } })
   };
 
-  if (args.wait && summary.status !== 'RUNNING' && summary.status !== 'SUCCEEDED') {
+  if (args.wait && summary.status === 'PAUSED') {
+    throw new CliError({
+      category: 'SCRIPT',
+      code: 'WORKFLOW_RUN_PAUSED',
+      message: `Run ${runId} of ${workflow.name} paused. It has not failed and can continue.`,
+      hints: [
+        `See why with \`${commandHint('show', workflow, runId)}\`.`,
+        `Resume it with \`${commandHint('resume', workflow, runId)}\`. It continues on the code it started with.`
+      ],
+      data: result
+    });
+  }
+  if (args.wait && !IN_PROGRESS.has(summary.status) && summary.status !== 'SUCCEEDED') {
+    // The run's error stays out of the message: an operation's message reaches the Stacktape Console, run data does not.
     throw new CliError({
       category: 'SCRIPT',
       code: 'WORKFLOW_RUN_FAILED',
-      message: `Run ${runId} of ${workflow.name} ended with status ${formatRunStatus(summary.status)}${execution.Error ? `: ${[execution.Error.ErrorType, execution.Error.ErrorMessage].filter(Boolean).join(': ')}` : '.'}`,
-      hints: `See its steps with \`${commandHint('show', workflow, runId)}\`.`,
+      message: `Run ${runId} of ${workflow.name} ended with status ${formatRunStatus(summary.status)}.`,
+      hints: [
+        ...(errorText ? [`Error: ${errorText}`] : []),
+        `See its steps with \`${commandHint('show', workflow, runId)}\`.`
+      ],
       data: result
     });
   }
 
   print(result, () => {
-    const startedAt = new Date(summary.startedAt).toLocaleString();
+    const startedAt = summary.startedAt ? new Date(summary.startedAt).toLocaleString() : 'earlier';
     const lines = [
       started.started
         ? `Started run ${runId} of ${workflow.name}: ${formatRunStatus(summary.status)}.`
         : `Run ${runId} of ${workflow.name} already exists with this payload (started ${startedAt}): ${formatRunStatus(summary.status)}. Nothing new started.`
     ];
-    if (args.wait && summary.status === 'RUNNING') {
+    if (args.wait && IN_PROGRESS.has(summary.status)) {
       lines.push('It is still running after 15 minutes; the command stopped waiting.');
     }
     if ('output' in result)
@@ -253,7 +378,9 @@ export const commandWorkflowRuns = async () => {
     startedAfter,
     limit: args.limit ?? 25
   });
-  const summaries: RunSummaryJson[] = runs.map((run) => toRunSummary(run));
+  const summaries: RunSummaryJson[] = runs
+    .filter((run) => run.DurableExecutionArn && isRunOfFunction(run.DurableExecutionArn, workflow))
+    .map((run) => toRunSummary(run));
   const result = { workflow: workflow.name, runs: summaries };
   if (isAgentMode()) {
     tuiManager.info(JSON.stringify(result, null, 2));
@@ -300,11 +427,10 @@ export const commandWorkflowShow = async () => {
       lines.push('', `Resume it with: ${commandHint('resume', workflow, detail.runId)}`);
     }
     for (const callback of detail.waitingCallbacks) {
-      const target =
-        detail.waitingCallbacks.length > 1 ? [detail.runId, '--callback-id', callback.callbackId] : [detail.runId];
+      const target = detail.waitingCallbacks.length > 1 ? [detail.runId, '--step', callback.stepId] : [detail.runId];
       lines.push(
         '',
-        `${callback.name ?? 'A callback'} waits for an answer. Approve it with: ${commandHint('approve', workflow, ...target)}`,
+        `${callback.name ?? callback.displayName} waits for an answer. Approve it with: ${commandHint('approve', workflow, ...target)}`,
         `Or reject it with: ${commandHint('reject', workflow, ...target, '--reason "<why>"')}`
       );
     }
@@ -319,13 +445,14 @@ export const commandWorkflowStop = async () => {
   const { args, workflow } = await setUp();
   const execution = await findRun(workflow, args.runId);
   const runId = execution.DurableExecutionName;
-  if (execution.Status !== 'RUNNING') {
+  if (!STOPPABLE.has(execution.Status ?? '')) {
     throw new CliError({
       category: 'INPUT',
       code: 'WORKFLOW_RUN_NOT_RUNNING',
-      message: `Run ${runId} of ${workflow.name} is not running; it ended with status ${formatRunStatus(execution.Status)}.`
+      message: `Run ${runId} of ${workflow.name} cannot be stopped; its status is ${formatRunStatus(execution.Status ?? 'UNKNOWN')}.`
     });
   }
+  await confirmProductionChange(workflow, args, `Stopping run ${runId} of ${workflow.name}`);
   await awsSdkManager.durableExecutions.stop({
     runArn: execution.DurableExecutionArn,
     reason: 'Stopped with stacktape workflow stop.'
@@ -344,33 +471,85 @@ export const commandWorkflowResume = async () => {
   const { args, workflow } = await setUp();
   const execution = await findRun(workflow, args.runId);
   const runId = execution.DurableExecutionName;
+  const qualifier = parseRunArn(execution.DurableExecutionArn)?.qualifier ?? '';
+  if (isMutableRunQualifier(qualifier)) {
+    throw new CliError({
+      category: 'INPUT',
+      code: 'WORKFLOW_RUN_NOT_PINNED',
+      message: `Run ${runId} of ${workflow.name} was started on ${qualifier || 'unpublished code'}, outside Stacktape. Resumed, it would continue on whatever code is deployed now, so Stacktape does not resume it.`,
+      hints: `To run it on the code deployed now, use \`${commandHint('rerun', workflow, runId)}\`.`
+    });
+  }
   if (execution.Status !== 'PAUSED') {
     throw new CliError({
       category: 'INPUT',
       code: 'WORKFLOW_RUN_NOT_PAUSED',
-      message: `Run ${runId} of ${workflow.name} is not paused; its status is ${formatRunStatus(execution.Status)}.`,
-      ...(execution.Status !== 'RUNNING' && {
+      message: `Run ${runId} of ${workflow.name} is not paused; its status is ${formatRunStatus(execution.Status ?? 'UNKNOWN')}.`,
+      ...(!IN_PROGRESS.has(execution.Status ?? '') && {
         hints: `To start it again on the code deployed now, use \`${commandHint('rerun', workflow, runId)}\`.`
       })
     });
   }
+  await confirmProductionChange(workflow, args, `Resuming run ${runId} of ${workflow.name}`);
   await awsSdkManager.durableExecutions.resume({ runArn: execution.DurableExecutionArn, reason: args.reason });
   const result = {
     workflow: workflow.name,
     runId,
     runArn: execution.DurableExecutionArn,
     status: 'RUNNING',
-    ...(execution.Version && { codeVersion: execution.Version })
+    codeVersion: qualifier
   };
   print(
     result,
-    () =>
-      `Resumed run ${runId} of ${workflow.name}. It continues on the code it started with${execution.Version ? ` (version ${execution.Version})` : ''}.`
+    () => `Resumed run ${runId} of ${workflow.name}. It continues on the code it started with (version ${qualifier}).`
   );
   return result;
 };
 
 // ============ rerun ============
+
+type Rerun = { fromRunId: string; runId: string; runArn: string; started: boolean };
+
+/** Starts the rerun of one run, or finds the rerun a previous command started (its ID derives from the run). */
+const startRerun = async (
+  workflow: DeployedWorkflow,
+  original: { DurableExecutionArn?: string; DurableExecutionName?: string; InputPayload?: string }
+): Promise<Rerun> => {
+  assertRunOfWorkflow(workflow, original.DurableExecutionArn);
+  // Listed runs carry no input; read each one.
+  const execution =
+    original.InputPayload !== undefined
+      ? original
+      : await awsSdkManager.durableExecutions.get({ runArn: original.DurableExecutionArn! });
+  const fromRunId = execution.DurableExecutionName ?? '';
+  const runId = rerunRunId({ runId: fromRunId, originalArn: original.DurableExecutionArn! });
+  const { runArn, started } = await awsSdkManager.durableExecutions.start({
+    qualifiedFunctionArn: workflow.aliasArn,
+    functionName: workflow.functionName,
+    runName: runId,
+    payload: execution.InputPayload ?? '{}'
+  });
+  return { fromRunId, runId, runArn, started };
+};
+
+/**
+ * FAILED runs that ended at or after `since`, oldest failure first. AWS filters runs by start time only, so the list
+ * starts one run timeout before `since` (no run that started earlier can end later) and reads every page.
+ */
+const failedRunsSince = async (workflow: DeployedWorkflow, since: Date) => {
+  const startedAfter =
+    workflow.runTimeoutSeconds !== undefined
+      ? new Date(since.getTime() - workflow.runTimeoutSeconds * 1000 - 60_000)
+      : undefined;
+  const failed = await awsSdkManager.durableExecutions.list({
+    functionName: workflow.functionName,
+    statuses: ['FAILED'],
+    ...(startedAfter && { startedAfter })
+  });
+  return failed
+    .filter((run) => (run.EndTimestamp?.getTime() ?? 0) >= since.getTime())
+    .sort((a, b) => (a.EndTimestamp?.getTime() ?? 0) - (b.EndTimestamp?.getTime() ?? 0));
+};
 
 export const commandWorkflowRerun = async () => {
   const { args, workflow } = await setUp();
@@ -381,113 +560,163 @@ export const commandWorkflowRerun = async () => {
       message: 'Give either a run ID or `--since`, not both.'
     });
   }
-  let originals: { DurableExecutionName?: string; DurableExecutionArn?: string }[];
   if (args.runId) {
-    originals = [await findRun(workflow, args.runId)];
-  } else if (args.startTime !== undefined) {
-    originals = await awsSdkManager.durableExecutions.list({
-      functionName: workflow.functionName,
-      statuses: ['FAILED', 'TIMED_OUT'],
-      startedAfter: parseSinceFlag(args.startTime),
-      limit: MAX_BULK_RERUNS
-    });
-  } else {
+    const original = await findRun(workflow, args.runId);
+    await confirmProductionChange(workflow, args, `Rerunning run ${original.DurableExecutionName} of ${workflow.name}`);
+    const rerun = await startRerun(workflow, original);
+    const result = { workflow: workflow.name, reruns: [rerun], remaining: 0, complete: true };
+    print(result, () =>
+      [
+        rerun.started
+          ? `Started run ${rerun.runId} of ${workflow.name} with the input of run ${rerun.fromRunId}.`
+          : `Run ${rerun.fromRunId} was rerun before as ${rerun.runId}; nothing new started. To rerun that run, give its ID.`,
+        '',
+        `Follow it with: ${commandHint('show', workflow, rerun.runId)}`
+      ].join('\n')
+    );
+    return result;
+  }
+  if (args.startTime === undefined) {
     throw new CliError({
       category: 'INPUT',
       code: 'WORKFLOW_RERUN_TARGET_REQUIRED',
-      message: 'Give the ID of the run to rerun, or `--since` to rerun every failed run since then.',
+      message: 'Give the ID of the run to rerun, or `--since` to rerun every run that failed since then.',
       hints: `For example: \`${commandHint('rerun', workflow, '--since 24h')}\`.`
     });
   }
 
-  const reruns: { fromRunId: string; runId: string; runArn: string }[] = [];
-  for (const original of originals) {
-    // Listed runs carry no input; read each one.
-    const execution =
-      'InputPayload' in original
-        ? original
-        : await awsSdkManager.durableExecutions.get({ runArn: original.DurableExecutionArn });
-    const runId = rerunRunId(execution.DurableExecutionName);
-    const { runArn } = await awsSdkManager.durableExecutions.start({
-      qualifiedFunctionArn: workflow.aliasArn,
-      functionName: workflow.functionName,
-      runName: runId,
-      payload: (execution as { InputPayload?: string }).InputPayload ?? '{}'
-    });
-    reruns.push({ fromRunId: execution.DurableExecutionName, runId, runArn });
+  const since = parseSinceFlag(args.startTime);
+  const limit = args.limit ?? DEFAULT_BULK_RERUN_LIMIT;
+  const failed = await failedRunsSince(workflow, since);
+  if (failed.length) {
+    await confirmProductionChange(
+      workflow,
+      args,
+      `Rerunning ${failed.length} failed run${failed.length === 1 ? '' : 's'} of ${workflow.name}`
+    );
   }
-
-  const result = { workflow: workflow.name, reruns };
+  const reruns: Rerun[] = [];
+  let newRuns = 0;
+  let next = 0;
+  for (; next < failed.length && newRuns < limit; next++) {
+    try {
+      const rerun = await startRerun(workflow, failed[next]!);
+      reruns.push(rerun);
+      if (rerun.started) newRuns++;
+    } catch (error) {
+      const failedRunId = failed[next]!.DurableExecutionName;
+      throw new CliError({
+        category: 'AWS',
+        code: 'WORKFLOW_RERUN_INCOMPLETE',
+        message: `Rerunning the failed runs of ${workflow.name} stopped at run ${failedRunId}: ${error instanceof CliError ? error.code : 'UNEXPECTED_ERROR'}.`,
+        hints: [
+          `${reruns.length} of ${failed.length} failed runs are rerun; ${failed.length - next} are not.`,
+          'Run the same command again to continue. Each rerun ID derives from its original run, so nothing that started already starts twice.'
+        ],
+        data: { workflow: workflow.name, reruns, failedRunId, remaining: failed.length - next },
+        cause: error
+      });
+    }
+  }
+  const remaining = failed.length - next;
+  const result = {
+    workflow: workflow.name,
+    failedSince: since.toISOString(),
+    reruns,
+    /** Failed runs in the period that this command did not reach because of `--limit`. */
+    remaining,
+    complete: remaining === 0
+  };
   print(result, () => {
-    if (!reruns.length) return `No failed runs of ${workflow.name} in that period.`;
-    return [
-      `Started ${reruns.length} new run${reruns.length === 1 ? '' : 's'} of ${workflow.name} with the original input:`,
-      ...reruns.map(({ fromRunId, runId }) => `  ${fromRunId} → ${runId}`),
-      '',
-      `Follow one with: ${commandHint('show', workflow, reruns[0].runId)}`
-    ].join('\n');
+    if (!failed.length) return `No runs of ${workflow.name} failed in that period.`;
+    const lines = [
+      `Started ${newRuns} new run${newRuns === 1 ? '' : 's'} of ${workflow.name} with the original input:`,
+      ...reruns.map(
+        ({ fromRunId, runId, started }) =>
+          `  ${fromRunId} → ${runId}${started ? '' : ' (rerun before; not started again)'}`
+      )
+    ];
+    if (remaining) {
+      lines.push(
+        '',
+        `${remaining} more failed run${remaining === 1 ? '' : 's'} not rerun yet: the limit is ${limit} new runs per command. Run the same command again to continue, or raise --limit.`
+      );
+    }
+    if (reruns[0]) lines.push('', `Follow one with: ${commandHint('show', workflow, reruns[0].runId)}`);
+    return lines.join('\n');
   });
   return result;
 };
 
 // ============ approve and reject ============
 
+const stepLabel = (step: RunStep, runId: string) => `step "${step.name ?? step.displayName}" of run ${runId}`;
+
+/** The waiting callback step of the given run. The callback ID is read from the run's history and never shown. */
 const resolveCallback = async (workflow: DeployedWorkflow, args: WorkflowArgs) => {
   if (!args.runId) {
-    if (args.callbackId) return { callbackId: args.callbackId, runId: undefined };
     throw new CliError({
       category: 'INPUT',
       code: 'WORKFLOW_RUN_ID_REQUIRED',
-      message: 'Give the ID of the run that waits for an answer, or `--callback-id`.'
+      message: 'Give the ID of the run that waits for an answer.',
+      hints: `List runs with \`${commandHint('runs', workflow)}\`.`
     });
   }
   const { history, detail } = await readRun(workflow, args.runId);
-  const choice = chooseCallback(pendingCallbacks(history), args.callbackId);
+  const choice = chooseCallback(pendingCallbacks(history), args.step);
   if (choice.ok === false) {
-    const listed = choice.waiting.map((step) => `${step.name ?? step.id}: ${step.callbackId}`);
+    const listed = choice.waiting.map((step) => `${step.id} (${step.name ?? step.displayName})`);
     const message = {
       'none-waiting': `Run ${detail.runId} of ${workflow.name} does not wait for an answer (status ${formatRunStatus(detail.status)}).`,
-      'several-waiting': `Run ${detail.runId} of ${workflow.name} waits for ${choice.waiting.length} answers. Choose one with \`--callback-id\`.`,
-      'not-in-run': `Run ${detail.runId} of ${workflow.name} does not wait for the callback ${args.callbackId}.`
+      'several-waiting': `Run ${detail.runId} of ${workflow.name} waits for ${choice.waiting.length} answers. Choose one with \`--step\`.`,
+      'not-waiting': `Run ${detail.runId} of ${workflow.name} has no step "${args.step}" that waits for an answer.`,
+      ambiguous: `Several steps named "${args.step}" in run ${detail.runId} of ${workflow.name} wait for an answer. Choose one by its step ID.`
     }[choice.reason];
     throw new CliError({
       category: 'INPUT',
       code: 'WORKFLOW_CALLBACK_NOT_FOUND',
       message,
-      ...(listed.length && { hints: [`Waiting callbacks: ${listed.join(', ')}.`] })
+      ...(listed.length && { hints: [`Steps waiting for an answer: ${listed.join(', ')}.`] })
     });
   }
-  return { callbackId: choice.callbackId, runId: detail.runId };
+  return { step: choice.step, runId: detail.runId };
 };
 
 export const commandWorkflowApprove = async () => {
   const { args, workflow } = await setUp();
   const answer = args.result !== undefined ? parseJsonFlag(args.result, '--result') : undefined;
-  const { callbackId, runId } = await resolveCallback(workflow, args);
-  await awsSdkManager.durableExecutions.approveCallback({ callbackId, result: answer });
-  const result = { workflow: workflow.name, ...(runId && { runId }), callbackId, answer: 'approved' as const };
-  print(
-    result,
-    () => `Approved${runId ? ` run ${runId} of ${workflow.name}` : ` callback ${callbackId}`}. The workflow continues.`
-  );
+  const { step, runId } = await resolveCallback(workflow, args);
+  const label = stepLabel(step, runId);
+  await confirmProductionChange(workflow, args, `Approving the ${label}`);
+  await awsSdkManager.durableExecutions.approveCallback({ callbackId: step.callbackId, step: label, result: answer });
+  const result = {
+    workflow: workflow.name,
+    runId,
+    stepId: step.id,
+    step: step.name ?? step.displayName,
+    answer: 'approved' as const
+  };
+  print(result, () => `Approved the ${label}. The workflow continues.`);
   return result;
 };
 
 export const commandWorkflowReject = async () => {
   const { args, workflow } = await setUp();
-  const { callbackId, runId } = await resolveCallback(workflow, args);
-  await awsSdkManager.durableExecutions.rejectCallback({ callbackId, message: args.reason });
+  const { step, runId } = await resolveCallback(workflow, args);
+  const label = stepLabel(step, runId);
+  await confirmProductionChange(workflow, args, `Rejecting the ${label}`);
+  await awsSdkManager.durableExecutions.rejectCallback({
+    callbackId: step.callbackId,
+    step: label,
+    message: args.reason
+  });
   const result = {
     workflow: workflow.name,
-    ...(runId && { runId }),
-    callbackId,
-    answer: 'rejected' as const,
-    ...(args.reason && { reason: args.reason })
+    runId,
+    stepId: step.id,
+    step: step.name ?? step.displayName,
+    answer: 'rejected' as const
   };
-  print(
-    result,
-    () =>
-      `Rejected${runId ? ` run ${runId} of ${workflow.name}` : ` callback ${callbackId}`}. The workflow's wait fails with your reason.`
-  );
+  print(result, () => `Rejected the ${label}. The workflow's wait fails with your reason.`);
   return result;
 };

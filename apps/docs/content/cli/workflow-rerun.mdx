@@ -2,12 +2,12 @@
 title: 'workflow rerun'
 order: 198
 seoTitle: 'workflow rerun CLI Command | Stacktape Docs'
-seoDescription: 'Run a Stacktape durable workflow run again with its original input, or rerun every failed run since a time, from the CLI.'
+seoDescription: 'Run a Stacktape durable workflow run again with its original input, or rerun every run that failed since a time, from the CLI.'
 ---
 
 # workflow rerun
 
-The `workflow rerun` command starts a run again with its original input. AWS does not continue a failed run, so the rerun is a new run with a new ID (the old ID with a `-rerun-` suffix) on the code deployed now.
+The `workflow rerun` command starts a run again with its original input. AWS does not continue a failed run, so the rerun is a new run with a new ID (the old ID with a `-rerun-` suffix) on the code deployed now. The suffix derives from the original run, so rerunning the same run again finds the earlier rerun and starts nothing new; to rerun a rerun that failed, give its ID.
 
 ## Usage
 
@@ -16,7 +16,11 @@ stacktape workflow rerun <workflow> <run-id> --stage <stage> --region <region>
 stacktape workflow rerun <workflow> --since <time> --stage <stage> --region <region>
 ```
 
-Without a run ID, `--since` reruns every run that failed or timed out since then. Running the command twice starts the runs twice.
+Without a run ID, `--since` reruns every run that failed since then, counted by when it failed. Timed-out runs are left out, because a timeout usually needs a config change first; rerun them one by one.
+
+`--since` starts at most 100 new runs per command (`--limit` changes that). When more runs failed, the output says how many remain (`remaining`, and `complete: false` with `--agent`); run the same command again to continue. If a start fails halfway, run the command again: runs that started already are not started twice.
+
+On a production stage the command asks for confirmation; `--yes` confirms it. In agent mode `--yes` is required.
 
 ## Flags reference
 

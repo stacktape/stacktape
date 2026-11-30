@@ -15,7 +15,7 @@ The `workflow show` command prints one run of a durable workflow: its steps in o
 stacktape workflow show <workflow> <run-id> --stage <stage> --region <region>
 ```
 
-With `--agent`, the command prints JSON with stable field names: `steps` (each with `status`, `attempts`, `errors`, `waitUntil`, `callbackId`, `output` and nested `children`), `waitingCallbacks`, `input`, `output`, `error`, and `invocations` with the Lambda request ID of each invocation. The Stacktape Console shows the same run with live updates.
+With `--agent`, the command prints JSON with stable field names: `steps` (each with `status`, `attempts`, `errors`, `waitUntil`, `output` and nested `children`), `waitingCallbacks` (each with its `stepId`, which `workflow approve --step` takes), `input`, `output`, `error`, and `invocations` with the Lambda request ID of each invocation. Callback IDs are never printed. The Stacktape Console shows the same run with live updates.
 
 ## Flags reference
 

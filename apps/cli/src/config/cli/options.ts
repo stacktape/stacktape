@@ -113,16 +113,28 @@ Path to a JSON file with the run's input. Use it instead of \`--payload\` for la
 
 export const workflowWait = z.boolean().describe(`#### Wait
 ---
-Waits up to 15 minutes for the run to finish and prints its output. Fails when the run fails. A run that is still going after 15 minutes is left running.`);
+Waits up to 15 minutes for the run to finish and prints its output. Fails when the run fails, and stops with \`WORKFLOW_RUN_PAUSED\` when the run pauses (it can be resumed). A run that is still going after 15 minutes is left running.`);
 
-export const workflowRunStatus = z.enum(['RUNNING', 'PAUSED', 'SUCCEEDED', 'FAILED', 'TIMED_OUT', 'STOPPED'])
-  .describe(`#### Run Status Filter
+export const workflowRunStatus = z.enum([
+  'RUNNING',
+  'PAUSING',
+  'PAUSED',
+  'SUCCEEDED',
+  'FAILED',
+  'TIMED_OUT',
+  'STOPPED',
+  'DELETING'
+]).describe(`#### Run Status Filter
 ---
 Lists only runs with this status.`);
 
-export const workflowCallbackId = z.string().describe(`#### Callback ID
+export const workflowStep = z.string().describe(`#### Step
 ---
-The callback to answer. Needed only when a run waits for more than one answer at a time; \`workflow show\` lists the callback IDs.`);
+The step to answer, by its step ID or name. Needed only when a run waits for more than one answer at a time; \`workflow show\` lists the waiting steps.`);
+
+export const workflowRerunLimit = z.number().int().min(1).max(1000).describe(`#### Limit
+---
+With \`--since\`: the most new runs one command starts. Defaults to 100. When more runs failed, the output says how many remain; run the same command again to continue.`);
 
 export const workflowCallbackResult = z.string().describe(`#### Result
 ---

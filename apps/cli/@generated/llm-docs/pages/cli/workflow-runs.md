@@ -8,7 +8,7 @@ The `workflow runs` command lists the runs of a deployed durable workflow, newes
 stacktape workflow runs <workflow> --stage <stage> --region <region>
 ```
 
-Filter with `--status` (`RUNNING`, `PAUSED`, `SUCCEEDED`, `FAILED`, `TIMED_OUT` or `STOPPED`) and `--since` (`30m`, `24h`, `7d` or a date). `--limit` defaults to 25. AWS lists runs with a short delay, so a run started a second ago can be missing.
+Filter with `--status` (`RUNNING`, `PAUSING`, `PAUSED`, `SUCCEEDED`, `FAILED`, `TIMED_OUT`, `STOPPED` or `DELETING`) and `--since` (`30m`, `24h`, `7d` or a date). `--limit` defaults to 25. AWS lists runs with a short delay, so a run started a second ago can be missing.
 
 ## Flags reference
 
@@ -29,7 +29,7 @@ Filter with `--status` (`RUNNING`, `PAUSED`, `SUCCEEDED`, `FAILED`, `TIMED_OUT` 
 | `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
 | `--project` | no | `string` | Project Name — The name of the Stacktape project for this operation. Commands that target a stack take it from `projectName` in the project's config when the flag is absent. | - |
 | `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
-| `--status` | no | `string` | Run Status Filter — Lists only runs with this status. | `RUNNING`, `PAUSED`, `SUCCEEDED`, `FAILED`, `TIMED_OUT`, `STOPPED` |
+| `--status` | no | `string` | Run Status Filter — Lists only runs with this status. | `RUNNING`, `PAUSING`, `PAUSED`, `SUCCEEDED`, `FAILED`, `TIMED_OUT`, `STOPPED`, `DELETING` |
 | `--since` | no | `number \| string` | Start Time — The query start time: a relative duration such as `30m`, an ISO timestamp or a supported numeric date value. Relative durations count back from `--until` (now by default). | - |
 
 

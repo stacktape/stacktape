@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { DurableHistoryEvent } from './run-history';
 import executionFailed from './__fixtures__/execution-retries-failed.json';
 import retriesFailed from './__fixtures__/history-retries-failed.json';
+import callbackSuccess from './__fixtures__/history-callback-success.json';
 import stepWaitStep from './__fixtures__/history-step-wait-step.json';
 import { buildRunHistory } from './run-history';
 import { formatDuration, formatRunDetail, toRunDetail, toRunSummary, versionFromFunctionArn } from './run-output';
@@ -9,6 +10,22 @@ import { formatDuration, formatRunDetail, toRunDetail, toRunSummary, versionFrom
 const formatTime = (iso: string) => iso.replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
 
 describe('run output', () => {
+  test('a run waiting for an answer names the step, never the callback ID', () => {
+    const waiting = buildRunHistory(
+      (callbackSuccess.Events as DurableHistoryEvent[]).filter(({ EventId }) => (EventId ?? 0) <= 6)
+    );
+    const callbackId = waiting.steps[0]!.children[0]!.callbackId!;
+    expect(callbackId).toStartWith('Ab9hZXiH');
+    const detail = toRunDetail({ DurableExecutionName: 'run-1', Status: 'RUNNING' }, waiting);
+    expect(detail.waitingCallbacks).toEqual([
+      expect.objectContaining({ stepId: waiting.steps[0]!.children[0]!.id, displayName: 'approval (callback)' })
+    ]);
+    const text = formatRunDetail({ workflowName: 'jobs', detail, history: waiting }, { formatTime });
+    expect(JSON.stringify(detail)).not.toContain(callbackId);
+    expect(text).not.toContain(callbackId);
+    expect(text).toContain(`step id: ${waiting.steps[0]!.children[0]!.id}`);
+  });
+
   test('summary of a listed run', () => {
     expect(
       toRunSummary({

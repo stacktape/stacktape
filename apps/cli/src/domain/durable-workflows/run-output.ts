@@ -4,6 +4,9 @@ import { flattenRunSteps, pendingCallbacks } from './run-history';
 /**
  * Stable shapes for agent-mode JSON and the plain text people read. Field names here are a public contract for coding
  * agents: add fields, do not rename them.
+ *
+ * Callback IDs never appear here. Anyone with the ID and the IAM permission can answer the run, and this output reaches
+ * terminals, logs and coding agents' transcripts. `workflow approve` and `workflow reject` take the run and the step.
  */
 
 type Timestamp = Date | string | undefined;
@@ -46,7 +49,6 @@ export type RunStepJson = {
   errors: RunStep['errors'];
   nextAttemptAt?: string;
   waitUntil?: string;
-  callbackId?: string;
   callbackTimeoutSeconds?: number;
   invokedFunction?: string;
   input?: unknown;
@@ -67,7 +69,6 @@ export type RunDetailJson = RunSummaryJson & {
     stepId: string;
     name?: string;
     displayName: string;
-    callbackId: string;
     timeoutSeconds?: number;
   }[];
   /** Lambda request ids of the run's invocations, oldest first. Each one finds that invocation's log lines. */
@@ -128,7 +129,6 @@ const toStepJson = (step: RunStep): RunStepJson => ({
   errors: step.errors,
   ...(step.nextAttemptAt && { nextAttemptAt: step.nextAttemptAt }),
   ...(step.waitUntil && { waitUntil: step.waitUntil }),
-  ...(step.callbackId && { callbackId: step.callbackId }),
   ...(step.callbackTimeoutSeconds !== undefined && { callbackTimeoutSeconds: step.callbackTimeoutSeconds }),
   ...(step.invokedFunction && { invokedFunction: step.invokedFunction }),
   ...payloadFields('input', step.input),
@@ -160,7 +160,6 @@ export const toRunDetail = (execution: RunExecution, history: RunHistory, now = 
       stepId: step.id,
       ...(step.name !== undefined && { name: step.name }),
       displayName: step.displayName,
-      callbackId: step.callbackId,
       ...(step.callbackTimeoutSeconds !== undefined && { timeoutSeconds: step.callbackTimeoutSeconds })
     })),
     invocations: history.invocations
@@ -203,7 +202,8 @@ const statusWords: Record<string, string> = {
   SUCCEEDED: 'Succeeded',
   FAILED: 'Failed',
   TIMED_OUT: 'Timed out',
-  STOPPED: 'Stopped'
+  STOPPED: 'Stopped',
+  DELETING: 'Deleting'
 };
 
 export const formatRunStatus = (status: string) => statusWords[status] ?? status;
@@ -287,9 +287,7 @@ export const formatRunSteps = (steps: readonly RunStep[], options: TextOptions =
             label: error.attempt !== undefined ? `attempt ${error.attempt} failed` : 'failed'
           }));
     for (const error of shownErrors) lines.push(`${indent}${error.label}: ${oneLine(errorText(error))}`);
-    if (step.status === 'waiting-for-callback' && step.callbackId) {
-      lines.push(`${indent}callback id: ${step.callbackId}`);
-    }
+    if (step.status === 'waiting-for-callback') lines.push(`${indent}step id: ${step.id}`);
     const output = payloadText(step.output);
     if (output !== undefined && step.kind !== 'group') lines.push(`${indent}output: ${output}`);
   });

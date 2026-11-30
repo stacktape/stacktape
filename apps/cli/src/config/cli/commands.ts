@@ -111,15 +111,16 @@ import {
   documentId,
   deployRunner,
   onlyWorkloads,
-  workflowCallbackId,
   workflowCallbackResult,
   workflowPayload,
   workflowPayloadFile,
   workflowRejectReason,
   workflowResumeReason,
   workflowRunId,
+  workflowRerunLimit,
   workflowRunStatus,
   workflowStartRunId,
+  workflowStep,
   workflowWait
 } from './options';
 
@@ -1213,7 +1214,9 @@ Shows error message, type, function name, project/stage, occurrence count, and s
   'workflow:start': {
     description: `Starts a run of a deployed durable workflow.
 
-The payload is the run's input (JSON). Give the run an ID with \`--run-id\` when the same work must not run twice: starting the same ID with the same payload returns the existing run. With \`--wait\`, the command waits for the result and prints it.
+The payload is the run's input (JSON). Give the run an ID with \`--run-id\` when the same work must not run twice: starting the same ID with the same payload returns the existing run. Payloads are compared as JSON: whitespace and key order do not matter, numbers compare by their exact digits. With \`--wait\`, the command waits for the result and prints it.
+
+On a production stage the command asks for confirmation; \`--yes\` confirms it.
 
 Examples:
   stacktape workflow start onboarding --stage prod --payload '{"userId":"u_1"}' --run-id onboarding-u_1
@@ -1226,7 +1229,8 @@ Examples:
       payload: workflowPayload.optional(),
       payloadFile: workflowPayloadFile.optional(),
       runId: workflowStartRunId.optional(),
-      wait: workflowWait.optional()
+      wait: workflowWait.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional()
     },
     requiredArgs: ['stage', 'region', 'resourceName'] as const
   },
@@ -1259,34 +1263,44 @@ Nested operations (parallel branches, map items, child contexts) are indented un
     requiredArgs: ['stage', 'region', 'resourceName', 'runId'] as const
   },
   'workflow:stop': {
-    description: `Stops a running durable workflow run. The step in progress is not interrupted, but no further step starts. A stopped run cannot continue; start it again with \`workflow rerun\`.`,
-    args: {
-      ...universalArgs,
-      ...stackArgs,
-      ...configDependentArgs,
-      resourceName: resourceName.optional(),
-      runId: workflowRunId.optional()
-    },
-    requiredArgs: ['stage', 'region', 'resourceName', 'runId'] as const
-  },
-  'workflow:resume': {
-    description: `Resumes a paused durable workflow run. A run pauses only when the workflow's retry strategy asks for it, for example while it waits for a fix outside the code.
+    description: `Stops a running or paused durable workflow run. The step in progress is not interrupted, but no further step starts. A stopped run cannot continue; start it again with \`workflow rerun\`.
 
-The run continues with the step that paused it, on the code and configuration of the deploy that started it. To run it on newly deployed code, use \`workflow rerun\`.`,
+On a production stage the command asks for confirmation; \`--yes\` confirms it.`,
     args: {
       ...universalArgs,
       ...stackArgs,
       ...configDependentArgs,
       resourceName: resourceName.optional(),
       runId: workflowRunId.optional(),
-      reason: workflowResumeReason.optional()
+      autoConfirmOperation: autoConfirmOperation.optional()
+    },
+    requiredArgs: ['stage', 'region', 'resourceName', 'runId'] as const
+  },
+  'workflow:resume': {
+    description: `Resumes a paused durable workflow run. A run pauses only when the workflow's retry strategy asks for it, for example while it waits for a fix outside the code.
+
+The run continues with the step that paused it, on the code and configuration of the deploy that started it. To run it on newly deployed code, use \`workflow rerun\`. A run started on \`$LATEST\` outside Stacktape is not resumed, because it would continue on new code.
+
+On a production stage the command asks for confirmation; \`--yes\` confirms it.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      runId: workflowRunId.optional(),
+      reason: workflowResumeReason.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional()
     },
     requiredArgs: ['stage', 'region', 'resourceName', 'runId'] as const
   },
   'workflow:rerun': {
     description: `Starts a run again with its original input, as a new run with a new ID. The new run uses the code deployed now.
 
-Give a run ID to rerun one run. Without it, \`--since\` reruns every run that failed or timed out since that time.
+Give a run ID to rerun one run. Without it, \`--since\` reruns every run that failed since that time, counted by when it failed. Timed-out runs are left out: a timeout usually needs a config change first; rerun them one by one.
+
+The new run's ID derives from the original run, so running the command again never starts a second rerun of the same run. \`--since\` starts at most 100 new runs (\`--limit\`); the output says how many failed runs remain, and the same command continues with them.
+
+On a production stage the command asks for confirmation; \`--yes\` confirms it.
 
 Examples:
   stacktape workflow rerun onboarding onboarding-u_1 --stage prod
@@ -1297,39 +1311,43 @@ Examples:
       ...configDependentArgs,
       resourceName: resourceName.optional(),
       runId: workflowRunId.optional(),
-      startTime: startTime.optional()
+      startTime: startTime.optional(),
+      limit: workflowRerunLimit.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional()
     },
     requiredArgs: ['stage', 'region', 'resourceName'] as const
   },
   'workflow:approve': {
     description: `Approves a run that waits for an answer (a callback). The workflow continues with the result you pass.
 
-When the run waits for more than one answer, choose one with \`--callback-id\`.`,
+When the run waits for more than one answer, choose the step with \`--step\`. On a production stage the command asks for confirmation; \`--yes\` confirms it.`,
     args: {
       ...universalArgs,
       ...stackArgs,
       ...configDependentArgs,
       resourceName: resourceName.optional(),
       runId: workflowRunId.optional(),
-      callbackId: workflowCallbackId.optional(),
-      result: workflowCallbackResult.optional()
+      step: workflowStep.optional(),
+      result: workflowCallbackResult.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional()
     },
-    requiredArgs: ['stage', 'region', 'resourceName'] as const
+    requiredArgs: ['stage', 'region', 'resourceName', 'runId'] as const
   },
   'workflow:reject': {
     description: `Rejects a run that waits for an answer (a callback). The workflow's wait fails with your reason, and the workflow code decides what happens next.
 
-When the run waits for more than one answer, choose one with \`--callback-id\`.`,
+When the run waits for more than one answer, choose the step with \`--step\`. On a production stage the command asks for confirmation; \`--yes\` confirms it.`,
     args: {
       ...universalArgs,
       ...stackArgs,
       ...configDependentArgs,
       resourceName: resourceName.optional(),
       runId: workflowRunId.optional(),
-      callbackId: workflowCallbackId.optional(),
-      reason: workflowRejectReason.optional()
+      step: workflowStep.optional(),
+      reason: workflowRejectReason.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional()
     },
-    requiredArgs: ['stage', 'region', 'resourceName'] as const
+    requiredArgs: ['stage', 'region', 'resourceName', 'runId'] as const
   }
 } as const;
 

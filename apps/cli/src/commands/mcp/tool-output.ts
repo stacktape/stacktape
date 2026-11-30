@@ -501,7 +501,7 @@ export const buildCliRunOutput = ({
     };
   };
   command: string;
-  policy: { category: string; safety: string; sensitiveOutput?: boolean };
+  policy: { category: string; safety: string; sensitiveOutput?: boolean; runData?: boolean };
   /** The arguments the command ran with. */
   args?: Record<string, unknown>;
 }): ToolOutput => {
@@ -510,8 +510,9 @@ export const buildCliRunOutput = ({
     // A sensitive command's printed payload holds the value itself (secret:get); it never reaches the agent.
     data: policy.sensitiveOutput ? result.data : withLogPayload(result.data, result.rawTail)
   });
+  // A workflow run's payloads may reach the agent, but never a file on disk.
   const outputLog =
-    !result.ok && result.cliReportedResult && result.rawTail && !policy.sensitiveOutput
+    !result.ok && result.cliReportedResult && result.rawTail && !policy.sensitiveOutput && !policy.runData
       ? keepRawTailInLogFile({ command, rawTail: result.rawTail })
       : undefined;
   let rawTail = (result.ok && data) || outputLog ? undefined : result.rawTail;

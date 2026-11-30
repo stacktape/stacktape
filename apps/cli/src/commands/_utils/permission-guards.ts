@@ -77,6 +77,20 @@ export const assertCommandPermissions = ({
     return;
   }
 
+  if (command.startsWith('workflow:')) {
+    // The Console's run actions need `resources:manage`; reading runs needs access to the project.
+    if (command !== 'workflow:runs' && command !== 'workflow:show') {
+      assertPermission({
+        permission: 'resources:manage',
+        reason: 'changing workflow runs is not allowed for your role.',
+        role,
+        permissions
+      });
+    }
+    assertScopedProjectAccess({ role, projectName, projects });
+    return;
+  }
+
   if (command !== 'delete') return;
   const requiredPermission = getRequiredDeletePermission({ stage });
   assertPermission({

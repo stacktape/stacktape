@@ -383,3 +383,22 @@ export const RECORDED_STACKTAPE_COMMANDS = [
 ] as const satisfies readonly StacktapeCommand[];
 
 export type StacktapeRecordedCommand = (typeof RECORDED_STACKTAPE_COMMANDS)[number];
+
+/**
+ * Commands recorded as operations (who changed which run of which workflow, and whether it worked) without their
+ * output: their output can hold run payloads, which never go to Stacktape or to the operation log. The record keeps
+ * only the flags `recordedCommandArgs` allows (stage, region, resource name), never payloads, answers, reasons or
+ * callback IDs.
+ */
+export const RECORDED_COMMANDS_WITHOUT_LOGS = [
+  'workflow:start',
+  'workflow:stop',
+  'workflow:resume',
+  'workflow:rerun',
+  'workflow:approve',
+  'workflow:reject'
+] as const satisfies readonly StacktapeCommand[];
+
+export const isRecordedCommand = (command: string) =>
+  (RECORDED_STACKTAPE_COMMANDS as readonly string[]).includes(command) ||
+  (RECORDED_COMMANDS_WITHOUT_LOGS as readonly string[]).includes(command);

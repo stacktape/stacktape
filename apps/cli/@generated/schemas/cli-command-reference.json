@@ -7359,6 +7359,16 @@
         "positional": 0
       },
       {
+        "name": "runId",
+        "description": "#### Run ID\n---\nThe ID of a durable workflow run, as `workflow start` printed it or `workflow runs` lists it.",
+        "required": true,
+        "allowedTypes": [
+          "string"
+        ],
+        "flag": "run-id",
+        "positional": 1
+      },
+      {
         "name": "stage",
         "description": "#### Stage\n---\nThe stage for the operation (e.g., `production`, `staging`, `dev-john`). You can set a default stage using the `defaults set` command. Stage names use lowercase letters, numbers and dashes, with at least 2 characters. The project name, a dash and the stage form the CloudFormation stack name, which can have at most 128 characters. Stacktape shortens an AWS resource name that would be too long and adds a hash.",
         "required": true,
@@ -7369,6 +7379,16 @@
         "flag": "stage"
       },
       {
+        "name": "autoConfirmOperation",
+        "description": "#### Auto-Confirm Operation\n---\nConfirms an operation that would otherwise ask first: deleting a stack, an update that may delete stateful resources, creating a project that does not exist yet, and the other deletions that ask.\nWithout a terminal to ask in (CI, `--agent`, machine-readable output), such an operation fails with `CONFIRMATION_REQUIRED` unless this flag is set. `--agent` does not confirm anything.",
+        "required": false,
+        "alias": "y",
+        "allowedTypes": [
+          "boolean"
+        ],
+        "flag": "yes"
+      },
+      {
         "name": "awsAccount",
         "description": "#### AWS Account\n---\nThe name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts).\n\nWithout it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account.",
         "required": false,
@@ -7376,15 +7396,6 @@
           "string"
         ],
         "flag": "aws-account"
-      },
-      {
-        "name": "callbackId",
-        "description": "#### Callback ID\n---\nThe callback to answer. Needed only when a run waits for more than one answer at a time; `workflow show` lists the callback IDs.",
-        "required": false,
-        "allowedTypes": [
-          "string"
-        ],
-        "flag": "callback-id"
       },
       {
         "name": "configPath",
@@ -7467,14 +7478,13 @@
         "flag": "result"
       },
       {
-        "name": "runId",
-        "description": "#### Run ID\n---\nThe ID of a durable workflow run, as `workflow start` printed it or `workflow runs` lists it.",
+        "name": "step",
+        "description": "#### Step\n---\nThe step to answer, by its step ID or name. Needed only when a run waits for more than one answer at a time; `workflow show` lists the waiting steps.",
         "required": false,
         "allowedTypes": [
           "string"
         ],
-        "flag": "run-id",
-        "positional": 1
+        "flag": "step"
       }
     ]
   },
@@ -7529,6 +7539,16 @@
         "positional": 0
       },
       {
+        "name": "runId",
+        "description": "#### Run ID\n---\nThe ID of a durable workflow run, as `workflow start` printed it or `workflow runs` lists it.",
+        "required": true,
+        "allowedTypes": [
+          "string"
+        ],
+        "flag": "run-id",
+        "positional": 1
+      },
+      {
         "name": "stage",
         "description": "#### Stage\n---\nThe stage for the operation (e.g., `production`, `staging`, `dev-john`). You can set a default stage using the `defaults set` command. Stage names use lowercase letters, numbers and dashes, with at least 2 characters. The project name, a dash and the stage form the CloudFormation stack name, which can have at most 128 characters. Stacktape shortens an AWS resource name that would be too long and adds a hash.",
         "required": true,
@@ -7539,6 +7559,16 @@
         "flag": "stage"
       },
       {
+        "name": "autoConfirmOperation",
+        "description": "#### Auto-Confirm Operation\n---\nConfirms an operation that would otherwise ask first: deleting a stack, an update that may delete stateful resources, creating a project that does not exist yet, and the other deletions that ask.\nWithout a terminal to ask in (CI, `--agent`, machine-readable output), such an operation fails with `CONFIRMATION_REQUIRED` unless this flag is set. `--agent` does not confirm anything.",
+        "required": false,
+        "alias": "y",
+        "allowedTypes": [
+          "boolean"
+        ],
+        "flag": "yes"
+      },
+      {
         "name": "awsAccount",
         "description": "#### AWS Account\n---\nThe name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts).\n\nWithout it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account.",
         "required": false,
@@ -7546,15 +7576,6 @@
           "string"
         ],
         "flag": "aws-account"
-      },
-      {
-        "name": "callbackId",
-        "description": "#### Callback ID\n---\nThe callback to answer. Needed only when a run waits for more than one answer at a time; `workflow show` lists the callback IDs.",
-        "required": false,
-        "allowedTypes": [
-          "string"
-        ],
-        "flag": "callback-id"
       },
       {
         "name": "configPath",
@@ -7637,14 +7658,13 @@
         "flag": "reason"
       },
       {
-        "name": "runId",
-        "description": "#### Run ID\n---\nThe ID of a durable workflow run, as `workflow start` printed it or `workflow runs` lists it.",
+        "name": "step",
+        "description": "#### Step\n---\nThe step to answer, by its step ID or name. Needed only when a run waits for more than one answer at a time; `workflow show` lists the waiting steps.",
         "required": false,
         "allowedTypes": [
           "string"
         ],
-        "flag": "run-id",
-        "positional": 1
+        "flag": "step"
       }
     ]
   },
@@ -7709,6 +7729,16 @@
         "flag": "stage"
       },
       {
+        "name": "autoConfirmOperation",
+        "description": "#### Auto-Confirm Operation\n---\nConfirms an operation that would otherwise ask first: deleting a stack, an update that may delete stateful resources, creating a project that does not exist yet, and the other deletions that ask.\nWithout a terminal to ask in (CI, `--agent`, machine-readable output), such an operation fails with `CONFIRMATION_REQUIRED` unless this flag is set. `--agent` does not confirm anything.",
+        "required": false,
+        "alias": "y",
+        "allowedTypes": [
+          "boolean"
+        ],
+        "flag": "yes"
+      },
+      {
         "name": "awsAccount",
         "description": "#### AWS Account\n---\nThe name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts).\n\nWithout it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account.",
         "required": false,
@@ -7745,6 +7775,15 @@
           "string"
         ],
         "flag": "help"
+      },
+      {
+        "name": "limit",
+        "description": "#### Limit\n---\nWith `--since`: the most new runs one command starts. Defaults to 100. When more runs failed, the output says how many remain; run the same command again to continue.",
+        "required": false,
+        "allowedTypes": [
+          "number"
+        ],
+        "flag": "limit"
       },
       {
         "name": "logLevel",
@@ -7879,6 +7918,16 @@
           "string"
         ],
         "flag": "stage"
+      },
+      {
+        "name": "autoConfirmOperation",
+        "description": "#### Auto-Confirm Operation\n---\nConfirms an operation that would otherwise ask first: deleting a stack, an update that may delete stateful resources, creating a project that does not exist yet, and the other deletions that ask.\nWithout a terminal to ask in (CI, `--agent`, machine-readable output), such an operation fails with `CONFIRMATION_REQUIRED` unless this flag is set. `--agent` does not confirm anything.",
+        "required": false,
+        "alias": "y",
+        "allowedTypes": [
+          "boolean"
+        ],
+        "flag": "yes"
       },
       {
         "name": "awsAccount",
@@ -8128,11 +8177,13 @@
         ],
         "allowedValues": [
           "RUNNING",
+          "PAUSING",
           "PAUSED",
           "SUCCEEDED",
           "FAILED",
           "TIMED_OUT",
-          "STOPPED"
+          "STOPPED",
+          "DELETING"
         ],
         "flag": "status"
       },
@@ -8360,6 +8411,16 @@
         "flag": "stage"
       },
       {
+        "name": "autoConfirmOperation",
+        "description": "#### Auto-Confirm Operation\n---\nConfirms an operation that would otherwise ask first: deleting a stack, an update that may delete stateful resources, creating a project that does not exist yet, and the other deletions that ask.\nWithout a terminal to ask in (CI, `--agent`, machine-readable output), such an operation fails with `CONFIRMATION_REQUIRED` unless this flag is set. `--agent` does not confirm anything.",
+        "required": false,
+        "alias": "y",
+        "allowedTypes": [
+          "boolean"
+        ],
+        "flag": "yes"
+      },
+      {
         "name": "awsAccount",
         "description": "#### AWS Account\n---\nThe name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts).\n\nWithout it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account.",
         "required": false,
@@ -8468,7 +8529,7 @@
       },
       {
         "name": "wait",
-        "description": "#### Wait\n---\nWaits up to 15 minutes for the run to finish and prints its output. Fails when the run fails. A run that is still going after 15 minutes is left running.",
+        "description": "#### Wait\n---\nWaits up to 15 minutes for the run to finish and prints its output. Fails when the run fails, and stops with `WORKFLOW_RUN_PAUSED` when the run pauses (it can be resumed). A run that is still going after 15 minutes is left running.",
         "required": false,
         "allowedTypes": [
           "boolean"
@@ -8546,6 +8607,16 @@
           "string"
         ],
         "flag": "stage"
+      },
+      {
+        "name": "autoConfirmOperation",
+        "description": "#### Auto-Confirm Operation\n---\nConfirms an operation that would otherwise ask first: deleting a stack, an update that may delete stateful resources, creating a project that does not exist yet, and the other deletions that ask.\nWithout a terminal to ask in (CI, `--agent`, machine-readable output), such an operation fails with `CONFIRMATION_REQUIRED` unless this flag is set. `--agent` does not confirm anything.",
+        "required": false,
+        "alias": "y",
+        "allowedTypes": [
+          "boolean"
+        ],
+        "flag": "yes"
       },
       {
         "name": "awsAccount",

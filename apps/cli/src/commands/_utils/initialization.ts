@@ -11,7 +11,7 @@ import { operationReporter } from '@application-services/operation-manager';
 import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-api-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { takeStackLockAtStart, type StackLockOperation } from '@domain-services/stack-operation-lock';
-import { RECORDED_STACKTAPE_COMMANDS } from '@config';
+import { isRecordedCommand, RECORDED_STACKTAPE_COMMANDS } from '@config';
 import { budgetManager } from '@domain-services/budget-manager';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { cloudformationRegistryManager } from '@domain-services/cloudformation-registry-manager';
@@ -162,7 +162,14 @@ const detectConfigPath = () => {
   globalStateManager.setConfigPath(getConfigPath());
 };
 
-export const loadTargetStackContext = async ({ skipRawConfig = false }: { skipRawConfig?: boolean } = {}) => {
+export const loadTargetStackContext = async ({
+  skipRawConfig = false,
+  projectMustExist = false
+}: {
+  skipRawConfig?: boolean;
+  /** The command acts on an existing stage, so a missing Console project is an error, not something to create. */
+  projectMustExist?: boolean;
+} = {}) => {
   // Without the Console there is no project to create or choose: the stack is resolved from the arguments and config.
   if (globalStateManager.isAccountFree) return loadLocalTargetStackContext();
   detectConfigPath();
@@ -171,7 +178,8 @@ export const loadTargetStackContext = async ({ skipRawConfig = false }: { skipRa
   }
   await timeAsync('context:target-stack', () =>
     globalStateManager.loadTargetStackInfo({
-      configProjectName: skipRawConfig ? undefined : configManager.configResolver.rawConfig?.projectName
+      configProjectName: skipRawConfig ? undefined : configManager.configResolver.rawConfig?.projectName,
+      allowProjectCreation: !projectMustExist
     })
   );
 };
@@ -797,17 +805,20 @@ export const initializeStackServicesForDevPhase2 = async (stackContext: StackCon
 export const initializeStackServicesForWorkingWithDeployedStack = async ({
   commandModifiesStack,
   commandRequiresConfig,
-  stackLockOperation
+  stackLockOperation,
+  projectMustExist = false
 }: {
   commandModifiesStack: boolean;
   commandRequiresConfig: boolean;
   /** The command holds the stack's lock from its start. */
   stackLockOperation?: StackLockOperation;
+  /** Fail instead of creating a Console project that does not exist (commands that only act on a deployed stage). */
+  projectMustExist?: boolean;
 }) => {
   await loadUserCredentials();
   await recordStackOperationStart();
 
-  await loadTargetStackContext();
+  await loadTargetStackContext({ projectMustExist });
   if (!globalStateManager.isAccountFree) {
     assertCommandPermissions({
       command: globalStateManager.command,
@@ -973,9 +984,7 @@ export const loadUserCredentials = async () => {
 
 const recordStackOperationStart = async () => {
   if (globalStateManager.isAccountFree) return;
-  const command = globalStateManager.command;
-  const isCommandToBeRecorded = RECORDED_STACKTAPE_COMMANDS.includes(command as StacktapeRecordedCommand);
-  if (isCommandToBeRecorded) {
+  if (isRecordedCommand(globalStateManager.command)) {
     await reportStackOperationStart();
     if (!isRemoteRunnerDeployInvocation()) {
       // stack operation end
@@ -1001,10 +1010,12 @@ const startStackOperationRecording = async ({ stackName, projectName }: { stackN
   // for recorded stacktape commands we are sending logs into cloudwatch
   // we are also recording the start and end of operation through Stacktape API
   const command = globalStateManager.command;
-  const isCommandToBeRecorded = RECORDED_STACKTAPE_COMMANDS.includes(command as StacktapeRecordedCommand);
+  const isCommandToBeRecorded = isRecordedCommand(command);
 
-  // Remote runner launchers collect logs inside the remote execution.
-  const shouldCollectLogs = isCommandToBeRecorded && !isRemoteRunnerDeployInvocation();
+  // Remote runner launchers collect logs inside the remote execution. Commands recorded without logs keep their output
+  // (which can hold run payloads) on this machine.
+  const shouldCollectLogs =
+    RECORDED_STACKTAPE_COMMANDS.includes(command as StacktapeRecordedCommand) && !isRemoteRunnerDeployInvocation();
 
   // The remote runner records the terminal operation itself, so its local launcher must not collect or finalize it.
   const logStreamName = globalStateManager.getStackOperationLogStreamName({ stackName });

@@ -34,25 +34,36 @@ describe('workflow environment variable', () => {
 });
 
 const RUN_ARN = `${ALIAS_ARN.replace(':stp-live', ':3')}/durable-execution/onboarding-u_1/abc`;
-const notFound = () => {
-  throw Object.assign(new Error('not found'), { name: 'ResourceNotFoundException' });
+const OLDER_RUN_ARN = RUN_ARN.replace(':3/', ':2/');
+const FUNCTION_ARN = 'arn:aws:lambda:eu-west-1:123456789012:function:shop-prod-onboarding';
+const awsError = (name: string) => () => {
+  throw Object.assign(new Error(name), { name });
 };
-/** Answers the invoke with an ARN and the read-back with a stored run (or 404). */
-const startClient = ({ stored, listed }: { stored?: unknown; listed?: () => unknown }) =>
+const notFound = awsError('ResourceNotFoundException');
+type Answer = (input: Record<string, unknown>) => unknown;
+/** Answers the invoke with RUN_ARN; GET and list answer from the given scripts. */
+const startClient = ({ get, list }: { get: Answer; list?: Answer }) =>
   fakeClient(({ command, input }) => {
     if (command === 'InvokeCommand') return { StatusCode: 202, DurableExecutionArn: RUN_ARN };
-    if (command === 'ListDurableExecutionsByFunctionCommand') return listed!();
-    if (command === 'GetDurableExecutionCommand') {
-      if (input.DurableExecutionArn === RUN_ARN && stored === undefined) return notFound();
-      return { DurableExecutionArn: input.DurableExecutionArn, InputPayload: JSON.stringify(stored) };
-    }
+    if (command === 'ListDurableExecutionsByFunctionCommand') return list!(input);
+    if (command === 'GetDurableExecutionCommand') return get(input);
     throw new Error(`unexpected ${command}`);
   });
+const storedRun = (payload: string) => (input: Record<string, unknown>) => ({
+  DurableExecutionArn: input.DurableExecutionArn,
+  InputPayload: payload
+});
+/** The run lives on an older version: the returned ARN 404s and the listed older run answers. */
+const olderRun =
+  (payload: string): Answer =>
+  (input) =>
+    input.DurableExecutionArn === OLDER_RUN_ARN ? storedRun(payload)(input) : notFound();
+const listedOlder = () => ({ DurableExecutions: [{ DurableExecutionArn: OLDER_RUN_ARN }] });
 
 describe('start', () => {
   test('invokes the alias asynchronously with the run id and payload, then reads the run back', async () => {
     process.env.STP_ONBOARDING_ARN = ALIAS_ARN;
-    const { client, sent } = startClient({ stored: { userId: 'u_1' } });
+    const { client, sent } = startClient({ get: storedRun('{"userId":"u_1"}') });
     const id = await start('onboarding', { userId: 'u_1' }, { id: 'onboarding-u_1', client });
     expect(id).toBe('onboarding-u_1');
     expect(sent.map(({ command }) => command)).toEqual(['InvokeCommand', 'GetDurableExecutionCommand']);
@@ -67,10 +78,14 @@ describe('start', () => {
   });
 
   test('generates an id and accepts an ARN instead of a name', async () => {
-    const { client, sent } = startClient({ stored: null });
+    const { client, sent } = startClient({ get: storedRun('null') });
     const id = await start(ALIAS_ARN, null, { client });
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
     expect(sent[0]!.input).toMatchObject({ FunctionName: ALIAS_ARN, DurableExecutionName: id });
+    // A version number is immutable too.
+    const versioned = startClient({ get: storedRun('null') });
+    await start(ALIAS_ARN.replace(':stp-live', ':7'), null, { client: versioned.client });
+    expect(versioned.sent[0]!.input.FunctionName).toBe(ALIAS_ARN.replace(':stp-live', ':7'));
   });
 
   test('explains a missing connection and an invalid id before calling AWS', async () => {
@@ -85,51 +100,97 @@ describe('start', () => {
     expect(sent).toEqual([]);
   });
 
-  test('the same id with another payload throws, although AWS accepted the invoke', async () => {
+  test.each([
+    ['$LATEST', `${FUNCTION_ARN}:$LATEST`, 'a run started on $LATEST would continue on newly deployed code'],
+    ['another alias', `${FUNCTION_ARN}:live`, 'a run started on another alias would continue'],
+    ['an unqualified ARN', FUNCTION_ARN, "is not the ARN of a workflow's stp-live alias"],
+    ['a malformed ARN', 'arn:nonsense', "is not the ARN of a workflow's stp-live alias"]
+  ])('refuses %s from the variable and as a direct ARN, before calling AWS', async (_, arn, message) => {
+    const { client, sent } = fakeClient();
+    process.env.STP_ONBOARDING_ARN = arn;
+    await expect(start('onboarding', {}, { client })).rejects.toThrow(message);
+    await expect(start('onboarding', {}, { client })).rejects.toThrow('STP_ONBOARDING_ARN');
+    await expect(start(arn, {}, { client })).rejects.toThrow(message);
+    await expect(getRun(arn, 'any', { client })).rejects.toThrow(message);
+    expect(sent).toEqual([]);
+  });
+
+  test('the same id with another payload throws as soon as the read-back shows it', async () => {
     process.env.STP_ONBOARDING_ARN = ALIAS_ARN;
-    const { client } = startClient({ stored: { userId: 'u_1' } });
+    const { client, sent } = startClient({ get: storedRun('{"userId":"u_1"}') });
     await expect(start('onboarding', { userId: 'u_2' }, { client, id: 'onboarding-u_1' })).rejects.toThrow(
       'A run of "onboarding" with id "onboarding-u_1" already exists with a different payload.'
+    );
+    expect(sent.map(({ command }) => command)).toEqual(['InvokeCommand', 'GetDurableExecutionCommand']);
+  });
+
+  test('payloads compare as JSON without losing number digits', async () => {
+    process.env.STP_ONBOARDING_ARN = ALIAS_ARN;
+    const reordered = startClient({ get: storedRun('{ "b": 2, "a": 1 }') });
+    await expect(start('onboarding', { a: 1, b: 2 }, { client: reordered.client, id: 'x' })).resolves.toBe('x');
+    const precise = startClient({ get: storedRun('{"id":9007199254740993}') });
+    await expect(start('onboarding', { id: 9007199254740992 }, { client: precise.client, id: 'x' })).rejects.toThrow(
+      'different payload'
     );
   });
 
   test('a run of the id on older code is found by listing, and compared', async () => {
     process.env.STP_ONBOARDING_ARN = ALIAS_ARN;
-    const olderArn = RUN_ARN.replace(':3/', ':2/');
-    const listed = () => ({ DurableExecutions: [{ DurableExecutionArn: olderArn }] });
-    const same = startClient({ stored: undefined, listed });
-    // The older run's read-back answers with the payload stored under `stored`, which is undefined → "null".
+    const same = startClient({ get: olderRun('null'), list: listedOlder });
     await expect(start('onboarding', null, { client: same.client, id: 'onboarding-u_1' })).resolves.toBe(
       'onboarding-u_1'
     );
     expect(same.sent.map(({ command }) => command)).toEqual([
       'InvokeCommand',
       'GetDurableExecutionCommand',
+      'GetDurableExecutionCommand',
       'ListDurableExecutionsByFunctionCommand',
       'GetDurableExecutionCommand'
     ]);
-    expect(same.sent[2]!.input).toEqual({
-      FunctionName: 'arn:aws:lambda:eu-west-1:123456789012:function:shop-prod-onboarding',
+    expect(same.sent[3]!.input).toEqual({
+      FunctionName: FUNCTION_ARN,
       DurableExecutionName: 'onboarding-u_1',
       MaxItems: 1
     });
-    const different = startClient({ stored: undefined, listed });
+    const different = startClient({ get: olderRun('null'), list: listedOlder });
     await expect(
       start('onboarding', { userId: 'u_2' }, { client: different.client, id: 'onboarding-u_1' })
     ).rejects.toThrow('already exists with a different payload');
   });
 
-  test('without the list permission it fails closed', async () => {
+  test('without the list permission it fails closed and names that permission', async () => {
     process.env.STP_ONBOARDING_ARN = ALIAS_ARN;
-    const { client } = startClient({
-      stored: undefined,
-      listed: () => {
-        throw Object.assign(new Error('denied'), { name: 'AccessDeniedException' });
-      }
-    });
+    const { client } = startClient({ get: notFound, list: awsError('AccessDeniedException') });
     await expect(start('onboarding', {}, { client, id: 'onboarding-u_1' })).rejects.toThrow(
-      'its payload cannot be compared without lambda:ListDurableExecutionsByFunction. Nothing new started.'
+      `its payload could not be compared. Nothing new started. Listing runs needs lambda:ListDurableExecutionsByFunction on ${FUNCTION_ARN}.`
     );
+  });
+
+  test('a denied read of the older run names the read permission, not the list permission', async () => {
+    process.env.STP_ONBOARDING_ARN = ALIAS_ARN;
+    const get: Answer = (input) =>
+      input.DurableExecutionArn === OLDER_RUN_ARN ? awsError('AccessDeniedException')() : notFound();
+    const { client } = startClient({ get, list: listedOlder });
+    const error = await start('onboarding', {}, { client, id: 'onboarding-u_1' }).catch((caught: Error) => caught);
+    expect(String(error)).toContain(`needs lambda:GetDurableExecution on ${FUNCTION_ARN}:*`);
+    expect(String(error)).not.toContain('ListDurableExecutionsByFunction');
+  });
+
+  test('a listed run that is gone when read is unverified, even for a null payload', async () => {
+    process.env.STP_ONBOARDING_ARN = ALIAS_ARN;
+    const { client } = startClient({ get: notFound, list: listedOlder });
+    await expect(start('onboarding', null, { client, id: 'onboarding-u_1' })).rejects.toThrow(
+      'its payload could not be compared. Nothing new started. The run disappeared while it was read'
+    );
+  });
+
+  test('a run that cannot be found after the read-back attempts is reported, not assumed', async () => {
+    process.env.STP_ONBOARDING_ARN = ALIAS_ARN;
+    const { client, sent } = startClient({ get: notFound, list: () => ({ DurableExecutions: [] }) });
+    await expect(start('onboarding', {}, { client, id: 'onboarding-u_1' })).rejects.toThrow(
+      'AWS accepted the start of run "onboarding-u_1" of "onboarding", but the run cannot be found. Nothing was verified'
+    );
+    expect(sent.filter(({ command }) => command === 'ListDurableExecutionsByFunctionCommand')).toHaveLength(4);
   });
 });
 
@@ -190,6 +251,29 @@ describe('getRun', () => {
       input: { userId: 'u_1' },
       output: { welcomed: true }
     });
+  });
+
+  test('keeps paused statuses and marks a status this version does not know', async () => {
+    const answer = (Status: string) =>
+      fakeClient(({ command }) =>
+        command === 'ListDurableExecutionsByFunctionCommand'
+          ? { DurableExecutions: [{ DurableExecutionArn: RUN_ARN }] }
+          : { Status, StartTimestamp: new Date('2026-11-30T10:00:00Z') }
+      ).client;
+    const statuses = ['PAUSING', 'PAUSED', 'DELETING'] as const;
+    const runs = await Promise.all(statuses.map((status) => getRun(ALIAS_ARN, 'x', { client: answer(status) })));
+    expect(runs.map((run) => run?.status)).toEqual([...statuses]);
+    const future = await getRun(ALIAS_ARN, 'x', { client: answer('ARCHIVED') });
+    expect(future).toMatchObject({ status: 'UNKNOWN', awsStatus: 'ARCHIVED' });
+  });
+
+  test('a run deleted between the list and the read is undefined', async () => {
+    const { client } = fakeClient(({ command }) =>
+      command === 'ListDurableExecutionsByFunctionCommand'
+        ? { DurableExecutions: [{ DurableExecutionArn: RUN_ARN }] }
+        : notFound()
+    );
+    expect(await getRun(ALIAS_ARN, 'x', { client })).toBeUndefined();
   });
 
   test('returns undefined for an unknown id', async () => {

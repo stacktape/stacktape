@@ -37,6 +37,11 @@ export type CliCommandPolicy = {
   safety: CliCommandSafety;
   requiresConfirmation: boolean;
   sensitiveOutput?: boolean;
+  /**
+   * The output can hold a workflow run's input, output or errors. The agent may read them, as it reads logs, but a failed
+   * run's output is never kept in a log file.
+   */
+  runData?: boolean;
   unsupportedReason?: string;
 };
 
@@ -222,14 +227,14 @@ const commandPolicies: Record<StacktapeCommand, Omit<CliCommandPolicy, 'requires
   upgrade: { category: 'utility', safety: 'mutating' },
   'bucket:sync': { category: 'deployment', safety: 'mutating' },
 
-  'workflow:runs': { category: 'diagnostics', safety: 'readOnly' },
-  'workflow:show': { category: 'diagnostics', safety: 'readOnly' },
-  'workflow:start': { category: 'deployment', safety: 'mutating' },
-  'workflow:stop': { category: 'deployment', safety: 'mutating' },
-  'workflow:resume': { category: 'deployment', safety: 'mutating' },
-  'workflow:rerun': { category: 'deployment', safety: 'mutating' },
-  'workflow:approve': { category: 'deployment', safety: 'mutating' },
-  'workflow:reject': { category: 'deployment', safety: 'mutating' }
+  'workflow:runs': { category: 'diagnostics', safety: 'readOnly', runData: true },
+  'workflow:show': { category: 'diagnostics', safety: 'readOnly', runData: true },
+  'workflow:start': { category: 'deployment', safety: 'mutating', runData: true },
+  'workflow:stop': { category: 'deployment', safety: 'mutating', runData: true },
+  'workflow:resume': { category: 'deployment', safety: 'mutating', runData: true },
+  'workflow:rerun': { category: 'deployment', safety: 'mutating', runData: true },
+  'workflow:approve': { category: 'deployment', safety: 'mutating', runData: true },
+  'workflow:reject': { category: 'deployment', safety: 'mutating', runData: true }
 };
 
 export const normalizeCliArgs = (args?: Record<string, unknown>): Record<string, unknown> =>

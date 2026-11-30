@@ -2,12 +2,12 @@
 title: 'workflow stop'
 order: 197
 seoTitle: 'workflow stop CLI Command | Stacktape Docs'
-seoDescription: 'Stop a running Stacktape durable workflow run from the CLI.'
+seoDescription: 'Stop a running or paused Stacktape durable workflow run from the CLI.'
 ---
 
 # workflow stop
 
-The `workflow stop` command stops a running run. The step in progress is not interrupted, but no further step starts. A stopped run cannot continue; start it again with [`workflow rerun`](/cli/workflow-rerun).
+The `workflow stop` command stops a running or paused run. The step in progress is not interrupted, but no further step starts. A stopped run cannot continue; start it again with [`workflow rerun`](/cli/workflow-rerun). On a production stage the command asks for confirmation; `--yes` confirms it.
 
 ## Usage
 

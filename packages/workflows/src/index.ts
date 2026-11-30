@@ -1,3 +1,4 @@
+import type { GetDurableExecutionResponse } from '@aws-sdk/client-lambda';
 import {
   GetDurableExecutionCommand,
   InvokeCommand,
@@ -6,6 +7,7 @@ import {
   SendDurableExecutionCallbackFailureCommand,
   SendDurableExecutionCallbackSuccessCommand
 } from '@aws-sdk/client-lambda';
+import { samePayload } from './payload.js';
 
 /**
  * Start runs of Stacktape durable workflows and answer their callbacks from application code.
@@ -43,12 +45,29 @@ export type StartOptions = ClientOptions & {
   id?: string;
 };
 
-export type RunStatus = 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'TIMED_OUT' | 'STOPPED';
+const KNOWN_RUN_STATUSES = [
+  'RUNNING',
+  'PAUSING',
+  'PAUSED',
+  'SUCCEEDED',
+  'FAILED',
+  'TIMED_OUT',
+  'STOPPED',
+  'DELETING'
+] as const;
+
+/**
+ * The run statuses AWS returns. `PAUSING` and `PAUSED` runs can continue (`PAUSED` after a resume); `DELETING` runs are
+ * being deleted. `UNKNOWN` stands for a status this version does not know yet; `Run.awsStatus` then holds it.
+ */
+export type RunStatus = (typeof KNOWN_RUN_STATUSES)[number] | 'UNKNOWN';
 
 export type Run<Output = unknown> = {
   id: string;
   arn: string;
   status: RunStatus;
+  /** The status as AWS returned it, set only when `status` is `UNKNOWN`. */
+  awsStatus?: string;
   startedAt: Date;
   endedAt?: Date;
   input?: unknown;
@@ -59,6 +78,12 @@ export type Run<Output = unknown> = {
 const RUN_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 /** The `connectTo` parameter that holds the workflow's alias ARN. */
 const WORKFLOW_ENV_PARAMETER = 'ARN';
+/** The alias Stacktape points at a workflow's current version. */
+const WORKFLOW_ALIAS = 'stp-live';
+const QUALIFIED_FUNCTION_ARN = /^(arn:aws[a-z-]*:lambda:[a-z0-9-]+:\d{12}:function:[A-Za-z0-9_-]{1,140}):([^:/]+)$/;
+/** Read-back attempts after an invoke. A new run is readable at once, but listing it takes up to about a second. */
+const READ_BACK_ATTEMPTS = 4;
+const READ_BACK_DELAY_MS = 400;
 
 let defaultClient: LambdaClient | undefined;
 const getClient = (options: ClientOptions | undefined) => options?.client ?? (defaultClient ??= new LambdaClient({}));
@@ -78,20 +103,42 @@ const toSnakeCase = (value: string) =>
     .filter(Boolean)
     .join('_');
 
-const resolveWorkflowArn = (workflow: string) => {
-  if (workflow.startsWith('arn:')) return workflow;
+type ResolvedWorkflow = { label: string; arn: string; functionArn: string };
+
+/**
+ * The workflow's ARN, which must name the `stp-live` alias or a version. A run started on `$LATEST` (or on another
+ * mutable alias) continues on whatever code is deployed when it wakes up; AWS refuses an unqualified ARN.
+ */
+const resolveWorkflow = (workflow: string): ResolvedWorkflow => {
+  const fromVariable = !workflow.startsWith('arn:');
   const variable = workflowEnvVarName(workflow);
-  const arn = process.env[variable];
+  const arn = fromVariable ? process.env[variable] : workflow;
   if (!arn) {
     throw new Error(
       `Workflow "${workflow}" is not connected to this code: ${variable} is not set. Add the workflow to connectTo of this resource in the Stacktape config and deploy, or set ${variable} to the workflow's alias ARN.`
     );
   }
-  return arn;
+  const source = fromVariable ? `${variable} (${arn})` : `"${arn}"`;
+  const match = QUALIFIED_FUNCTION_ARN.exec(arn);
+  if (!match) {
+    throw new Error(
+      `${source} is not the ARN of a workflow's ${WORKFLOW_ALIAS} alias. Use the alias ARN Stacktape sets in ${variable}, for example arn:aws:lambda:eu-west-1:123456789012:function:shop-prod-onboarding:${WORKFLOW_ALIAS}.`
+    );
+  }
+  const functionArn = match[1]!;
+  const qualifier = match[2]!;
+  if (qualifier !== WORKFLOW_ALIAS && !/^\d+$/.test(qualifier)) {
+    throw new Error(
+      `${source} points at "${qualifier}". Runs start only on the ${WORKFLOW_ALIAS} alias or a version number: a run started on ${qualifier === '$LATEST' ? '$LATEST' : 'another alias'} would continue on newly deployed code after a deploy.`
+    );
+  }
+  return { label: fromVariable ? workflow : arn, arn, functionArn };
 };
 
 const errorName = (error: unknown) => (error as { name?: string } | undefined)?.name;
+const isAccessDenied = (error: unknown) => /AccessDenied|NotAuthorized/.test(errorName(error) ?? '');
 const encode = (value: string) => new TextEncoder().encode(value);
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const parse = (value: string | undefined) => {
   if (value === undefined) return undefined;
   try {
@@ -105,7 +152,8 @@ const parse = (value: string | undefined) => {
  * Starts a run and returns its id. The run starts asynchronously; this does not wait for it.
  *
  * Starting an id again with the same payload returns the id without starting a second run. The same id with a
- * different payload throws.
+ * different payload throws. Payloads are compared as JSON: whitespace and key order do not matter, numbers compare by
+ * their exact digits.
  *
  * ```ts
  * import type { onboarding } from './workflows/onboarding';
@@ -121,19 +169,19 @@ export const start = async <T = unknown>(
   if (!RUN_ID_PATTERN.test(id)) {
     throw new Error(`Run id "${id}" is not valid. Use 1–64 letters, digits, "-" or "_".`);
   }
-  const functionArn = resolveWorkflowArn(workflow);
+  const target = resolveWorkflow(workflow);
   const client = getClient(options);
   const body = JSON.stringify(payload ?? null);
   const conflict = (cause?: unknown) =>
     new Error(
-      `A run of "${workflow}" with id "${id}" already exists with a different payload. Use the same payload to get the existing run, or another id.`,
+      `A run of "${target.label}" with id "${id}" already exists with a different payload. Use the same payload to get the existing run, or another id.`,
       cause === undefined ? undefined : { cause }
     );
   let runArn: string | undefined;
   try {
     ({ DurableExecutionArn: runArn } = await client.send(
       new InvokeCommand({
-        FunctionName: functionArn,
+        FunctionName: target.arn,
         InvocationType: 'Event',
         DurableExecutionName: id,
         Payload: encode(body)
@@ -143,59 +191,81 @@ export const start = async <T = unknown>(
     if (errorName(error) === 'DurableExecutionAlreadyStartedException') throw conflict(error);
     throw error;
   }
+  if (!runArn) {
+    throw new Error(`AWS started no run of "${target.label}": ${target.arn} is not a durable function.`);
+  }
   // AWS answers a start with an id that exists with 202 and an ARN even when nothing starts, so read the run back.
-  const run = runArn ? await getIfExists(client, runArn) : undefined;
+  let run: GetDurableExecutionResponse | undefined;
+  for (let attempt = 1; !run && attempt <= 2; attempt++) {
+    // oxlint-disable-next-line no-await-in-loop -- read-back attempts wait for each other.
+    if (attempt > 1) await sleep(READ_BACK_DELAY_MS);
+    // oxlint-disable-next-line no-await-in-loop -- read-back attempts wait for each other.
+    run = await readRun(client, runArn, target);
+  }
   if (run) {
     if (!samePayload(run.InputPayload, body)) throw conflict();
     return id;
   }
-  // The id belongs to a run on an older code version, where the returned ARN does not point.
-  let existingInput: string | undefined;
-  try {
-    const listed = await client.send(
-      new ListDurableExecutionsByFunctionCommand({
-        FunctionName: unqualified(functionArn),
-        DurableExecutionName: id,
-        MaxItems: 1
-      })
-    );
-    const existingArn = listed.DurableExecutions?.[0]?.DurableExecutionArn;
-    if (!existingArn) throw new Error(`AWS accepted run "${id}" of "${workflow}", but the run cannot be found.`);
-    existingInput = (await getIfExists(client, existingArn))?.InputPayload;
-  } catch (error) {
-    if (errorName(error) !== 'AccessDeniedException') throw error;
-    throw new Error(
-      `A run of "${workflow}" with id "${id}" already exists, and its payload cannot be compared without lambda:ListDurableExecutionsByFunction. Nothing new started.`,
-      { cause: error }
-    );
-  }
-  if (!samePayload(existingInput, body)) throw conflict();
+  // The returned ARN names the version the alias points at now, and no run has this id there: the id belongs to a run
+  // on older code, and nothing new started. Find that run to compare its payload.
+  const existing = await findRunOnOtherVersion(client, target, id);
+  if (!samePayload(existing.InputPayload, body)) throw conflict();
   return id;
 };
 
-const unqualified = (functionArn: string) =>
-  functionArn.replace(/^(arn:[^:]+:lambda:[^:]+:\d+:function:[^:]+).*$/, '$1');
-
-const getIfExists = async (client: LambdaClient, runArn: string) => {
+/** The run, or `undefined` when AWS has no run at this ARN. */
+const readRun = async (client: LambdaClient, runArn: string, target: ResolvedWorkflow) => {
   try {
     return await client.send(
       new GetDurableExecutionCommand({ DurableExecutionArn: runArn, IncludeExecutionData: true })
     );
   } catch (error) {
     if (errorName(error) === 'ResourceNotFoundException') return undefined;
+    if (isAccessDenied(error)) {
+      throw new Error(
+        `Reading runs of "${target.label}" needs lambda:GetDurableExecution on ${target.functionArn}:* (every version's runs). connectTo grants it.`,
+        { cause: error }
+      );
+    }
     throw error;
   }
 };
 
-const canonicalJson = (value: string | undefined) => {
-  try {
-    return JSON.stringify(JSON.parse(value ?? 'null'));
-  } catch {
-    return value;
+const findRunOnOtherVersion = async (client: LambdaClient, target: ResolvedWorkflow, id: string) => {
+  const unverified = `A run of "${target.label}" with id "${id}" already exists on older code, and its payload could not be compared. Nothing new started.`;
+  let existingArn: string | undefined;
+  for (let attempt = 1; !existingArn && attempt <= READ_BACK_ATTEMPTS; attempt++) {
+    // oxlint-disable-next-line no-await-in-loop -- read-back attempts wait for each other.
+    if (attempt > 1) await sleep(READ_BACK_DELAY_MS);
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- read-back attempts wait for each other.
+      const listed = await client.send(
+        new ListDurableExecutionsByFunctionCommand({
+          FunctionName: target.functionArn,
+          DurableExecutionName: id,
+          MaxItems: 1
+        })
+      );
+      existingArn = listed.DurableExecutions?.[0]?.DurableExecutionArn;
+    } catch (error) {
+      if (!isAccessDenied(error)) throw error;
+      throw new Error(
+        `${unverified} Listing runs needs lambda:ListDurableExecutionsByFunction on ${target.functionArn}.`,
+        {
+          cause: error
+        }
+      );
+    }
   }
+  if (!existingArn) {
+    throw new Error(
+      `AWS accepted the start of run "${id}" of "${target.label}", but the run cannot be found. Nothing was verified; check with getRun() or start it again with the same id and payload.`
+    );
+  }
+  const existing = await readRun(client, existingArn, target);
+  if (!existing) throw new Error(`${unverified} The run disappeared while it was read; it was probably deleted.`);
+  return existing;
 };
-
-const samePayload = (stored: string | undefined, sent: string) => canonicalJson(stored) === canonicalJson(sent);
 
 /** Answers a callback that waits for approval. `result` is passed to the workflow as JSON. */
 export const approve = async (callbackId: string, result?: unknown, options?: ClientOptions): Promise<void> => {
@@ -227,9 +297,14 @@ export const reject = async (
   );
 };
 
+const toRunStatus = (status: string | undefined): Pick<Run, 'status' | 'awsStatus'> =>
+  KNOWN_RUN_STATUSES.includes(status as (typeof KNOWN_RUN_STATUSES)[number])
+    ? { status: status as RunStatus }
+    : { status: 'UNKNOWN', awsStatus: status ?? '' };
+
 /**
  * Reads a run by its id, or `undefined` when there is none. Needs `lambda:ListDurableExecutionsByFunction` on the
- * workflow function and `lambda:GetDurableExecution` on its runs.
+ * workflow function and `lambda:GetDurableExecution` on its runs (`function:<name>:*`); `connectTo` grants both.
  */
 export const getRun = async <Output = unknown>(
   workflow: string,
@@ -237,19 +312,33 @@ export const getRun = async <Output = unknown>(
   options?: ClientOptions
 ): Promise<Run<Output> | undefined> => {
   const client = getClient(options);
-  const functionName = unqualified(resolveWorkflowArn(workflow));
-  const listed = await client.send(
-    new ListDurableExecutionsByFunctionCommand({ FunctionName: functionName, DurableExecutionName: id, MaxItems: 1 })
-  );
+  const target = resolveWorkflow(workflow);
+  let listed;
+  try {
+    listed = await client.send(
+      new ListDurableExecutionsByFunctionCommand({
+        FunctionName: target.functionArn,
+        DurableExecutionName: id,
+        MaxItems: 1
+      })
+    );
+  } catch (error) {
+    if (!isAccessDenied(error)) throw error;
+    throw new Error(
+      `Listing runs of "${target.label}" needs lambda:ListDurableExecutionsByFunction on ${target.functionArn}.`,
+      {
+        cause: error
+      }
+    );
+  }
   const arn = listed.DurableExecutions?.[0]?.DurableExecutionArn;
   if (!arn) return undefined;
-  const run = await client.send(
-    new GetDurableExecutionCommand({ DurableExecutionArn: arn, IncludeExecutionData: true })
-  );
+  const run = await readRun(client, arn, target);
+  if (!run) return undefined;
   return {
     id: run.DurableExecutionName ?? id,
     arn,
-    status: run.Status as RunStatus,
+    ...toRunStatus(run.Status),
     startedAt: run.StartTimestamp ?? new Date(0),
     ...(run.EndTimestamp && { endedAt: run.EndTimestamp }),
     ...(run.InputPayload !== undefined && { input: parse(run.InputPayload) }),
