@@ -38,8 +38,6 @@ export type DurableWorkflowRunCheckInput = {
     functionName: string;
     /** The Stacktape resource name of the workflow. */
     workflowName: string;
-    /** The workflow's `runTimeout`: no run ends later than this after it started. */
-    runTimeoutSeconds: number;
     /** The scheduled event's time (ISO 8601, on the minute). */
     time: string;
   };

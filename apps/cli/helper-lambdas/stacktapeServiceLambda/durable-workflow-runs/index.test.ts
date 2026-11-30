@@ -8,9 +8,9 @@ type Run = { DurableExecutionArn: string; Status: string; StartTimestamp: Date; 
 type ListInput = {
   FunctionName: string;
   Statuses: string[];
-  StartedAfter: Date;
-  StartedBefore: Date;
-  ReverseOrder: boolean;
+  StartedAfter?: Date;
+  StartedBefore?: Date;
+  ReverseOrder?: boolean;
   MaxItems: number;
   Marker?: string;
 };
@@ -18,20 +18,25 @@ type ListInput = {
 let runs: Run[] = [];
 let listCalls: ListInput[] = [];
 let written: Record<string, unknown>[] = [];
+let warnings: string[] = [];
 let failWrites = 0;
 let pageSize = 1000;
 
 const originalFetch = globalThis.fetch;
 const originalInfo = console.info;
+const originalWarn = console.warn;
 afterAll(() => {
   globalThis.fetch = originalFetch;
   console.info = originalInfo;
+  console.warn = originalWarn;
 });
 
 beforeAll(async () => {
   console.info = () => {};
-  // Only the clients' transport is replaced; the commands are the SDK's own. Lambda answers like the real API: the
-  // status and start filters, newest first, and pages of `pageSize` runs.
+  console.warn = (message: string) => warnings.push(message);
+  // Only the clients' transport is replaced; the commands are the SDK's own. Lambda answers like the real API (spike
+  // `list-all.json` and `list-reverse.json`, 30 Nov 2026): the status and start filters, newest first by start time
+  // unless `ReverseOrder` asks for oldest first, and pages of `pageSize` runs.
   const cloudWatchModule = await import('@aws-sdk/client-cloudwatch');
   mock.module('@aws-sdk/client-cloudwatch', () => ({
     ...cloudWatchModule,
@@ -57,15 +62,20 @@ beforeAll(async () => {
           .filter(
             (run) =>
               input.Statuses.includes(run.Status) &&
-              run.StartTimestamp >= input.StartedAfter &&
-              run.StartTimestamp < input.StartedBefore
+              (!input.StartedAfter || run.StartTimestamp >= input.StartedAfter) &&
+              (!input.StartedBefore || run.StartTimestamp < input.StartedBefore)
           )
-          .toSorted((a, b) => b.StartTimestamp.getTime() - a.StartTimestamp.getTime());
+          .toSorted((a, b) =>
+            input.ReverseOrder
+              ? a.StartTimestamp.getTime() - b.StartTimestamp.getTime()
+              : b.StartTimestamp.getTime() - a.StartTimestamp.getTime()
+          );
         const offset = Number(input.Marker ?? 0);
-        const page = matching.slice(offset, offset + pageSize);
+        const page = matching.slice(offset, offset + Math.min(pageSize, input.MaxItems));
+        const next = offset + page.length;
         return Promise.resolve({
           DurableExecutions: page,
-          NextMarker: offset + pageSize < matching.length ? String(offset + pageSize) : undefined
+          NextMarker: next < matching.length ? String(next) : undefined
         });
       }
     }
@@ -80,11 +90,12 @@ beforeEach(() => {
   runs = [];
   listCalls = [];
   written = [];
+  warnings = [];
   failWrites = 0;
   pageSize = 1000;
 });
 
-const at = (time: string) => new Date(`2026-11-30T${time}Z`);
+const at = (time: string) => new Date(time.includes('T') ? time : `2026-11-30T${time}Z`);
 let runIndex = 0;
 const run = (status: string, started: string, ended?: string): Run => ({
   DurableExecutionArn: `arn:aws:lambda:eu-west-1:123456789012:function:shop-production-onboarding:1/durable-execution/run-${runIndex++}/id`,
@@ -93,13 +104,8 @@ const run = (status: string, started: string, ended?: string): Run => ({
   ...(ended ? { EndTimestamp: at(ended) } : {})
 });
 // Scheduled at 10:05: the check counts runs that ended from 10:03:00 to before 10:04:00.
-const check = (time = '2026-11-30T10:05:00Z', runTimeoutSeconds = 3600): DurableWorkflowRunCheckInput => ({
-  durableWorkflowRunCheck: {
-    functionName: 'shop-production-onboarding',
-    workflowName: 'onboarding',
-    runTimeoutSeconds,
-    time
-  }
+const check = (time = '2026-11-30T10:05:00Z'): DurableWorkflowRunCheckInput => ({
+  durableWorkflowRunCheck: { functionName: 'shop-production-onboarding', workflowName: 'onboarding', time }
 });
 
 const loadHandler = async () => {
@@ -111,13 +117,17 @@ const loadHandler = async () => {
 };
 const datapoints = () =>
   written.flatMap((input) =>
-    (input.MetricData as { MetricName: string; Value: number; Dimensions: unknown }[]).map(
-      ({ MetricName, Value, Dimensions }) => ({ MetricName, Value, Dimensions })
+    (input.MetricData as { MetricName: string; Value: number; Dimensions: unknown; Timestamp: Date }[]).map(
+      ({ MetricName, Value, Dimensions, Timestamp }) => ({ MetricName, Value, Dimensions, Timestamp })
     )
   );
+const failedCount = () =>
+  datapoints()
+    .filter(({ MetricName }) => MetricName === 'FailedRuns')
+    .reduce((sum, { Value }) => sum + Value, 0);
 
 describe('the minute check of a durable workflow', () => {
-  test('counts the failed and timed-out runs that ended in the checked minute, in the Stacktape namespace', async () => {
+  test('counts the failed and timed-out runs that ended in the checked minute, stamped with that minute', async () => {
     runs = [
       run('FAILED', '10:02:50', '10:03:01'),
       run('FAILED', '09:30:00', '10:03:59'),
@@ -131,28 +141,25 @@ describe('the minute check of a durable workflow', () => {
     await handler(check());
     expect(written).toHaveLength(1);
     expect(written[0]!.Namespace).toBe('Stacktape/DurableWorkflows');
+    const dimensions = [{ Name: 'FunctionName', Value: 'shop-production-onboarding' }];
     expect(datapoints()).toEqual([
-      {
-        MetricName: 'FailedRuns',
-        Value: 2,
-        Dimensions: [{ Name: 'FunctionName', Value: 'shop-production-onboarding' }]
-      },
-      {
-        MetricName: 'TimedOutRuns',
-        Value: 1,
-        Dimensions: [{ Name: 'FunctionName', Value: 'shop-production-onboarding' }]
-      }
+      { MetricName: 'FailedRuns', Value: 2, Dimensions: dimensions, Timestamp: at('10:03:00') },
+      { MetricName: 'TimedOutRuns', Value: 1, Dimensions: dimensions, Timestamp: at('10:03:00') }
     ]);
   });
 
-  test('consecutive checks count every run once', async () => {
+  test('consecutive checks count every run once, each in the minute it ended', async () => {
     runs = Array.from({ length: 30 }, (_, index) => {
       const minute = index * 6 < 60 ? '03' : '04';
       return run('FAILED', '10:00:00', `10:${minute}:${String((index * 6) % 60).padStart(2, '0')}`);
     });
     const handler = await loadHandler();
     for (const time of ['10:04:00', '10:05:00', '10:06:00', '10:07:00']) await handler(check(`2026-11-30T${time}Z`));
-    expect(datapoints().reduce((sum, { Value }) => sum + Value, 0)).toBe(30);
+    expect(failedCount()).toBe(30);
+    expect(datapoints().map(({ Timestamp, Value }) => [Timestamp, Value])).toEqual([
+      [at('10:03:00'), 10],
+      [at('10:04:00'), 20]
+    ]);
   });
 
   test('a burst of 100 failed runs in one minute is one datapoint of 100, and no message from the check', async () => {
@@ -171,29 +178,84 @@ describe('the minute check of a durable workflow', () => {
     expect(written).toEqual([]);
   });
 
-  test('looks back as far as the run timeout for failures, and exactly one run timeout for timeouts', async () => {
+  test('lists newest first with no lower start bound, up to the end of the checked minute', async () => {
     const handler = await loadHandler();
-    await handler(check('2026-11-30T10:05:00Z', 600));
-    const failed = listCalls.find(({ Statuses }) => Statuses[0] === 'FAILED')!;
-    const timedOut = listCalls.find(({ Statuses }) => Statuses[0] === 'TIMED_OUT')!;
-    expect([failed.StartedAfter, failed.StartedBefore]).toEqual([at('09:53:00'), at('10:04:00')]);
-    expect([timedOut.StartedAfter, timedOut.StartedBefore]).toEqual([at('09:51:00'), at('09:56:00')]);
-    expect(failed).toMatchObject({ FunctionName: 'shop-production-onboarding', ReverseOrder: true });
+    await handler(check());
+    expect(listCalls.map(({ Statuses }) => Statuses)).toEqual([['FAILED'], ['TIMED_OUT']]);
+    for (const call of listCalls) {
+      expect(call).toMatchObject({ FunctionName: 'shop-production-onboarding', StartedBefore: at('10:04:00') });
+      expect(call.ReverseOrder).toBeUndefined();
+      expect(call.StartedAfter).toBeUndefined();
+    }
   });
 
-  test('reads every page, up to a bound', async () => {
-    pageSize = 3;
-    runs = Array.from({ length: 10 }, () => run('FAILED', '10:03:00', '10:03:30'));
+  test('finds a failure in the checked minute behind 5,000 older failures, on the sixth page', async () => {
+    // The review's case: five full pages of earlier failures. The run that failed in the checked minute started
+    // before all of them (it was paused for a day), so it is listed last.
+    runs = [
+      run('FAILED', '2026-11-29T09:00:00Z', '10:03:20'),
+      ...Array.from({ length: 5000 }, (_, index) =>
+        run(
+          'FAILED',
+          `2026-11-30T0${Math.floor(index / 1000)}:00:00Z`,
+          `2026-11-30T0${Math.floor(index / 1000)}:00:01Z`
+        )
+      )
+    ];
     const handler = await loadHandler();
     await handler(check());
-    expect(datapoints()).toEqual([expect.objectContaining({ MetricName: 'FailedRuns', Value: 10 })]);
-    runs = Array.from({ length: 40 }, () => run('FAILED', '10:03:00', '10:03:30'));
-    listCalls = [];
-    written = [];
+    expect(listCalls.filter(({ Statuses }) => Statuses[0] === 'FAILED')).toHaveLength(6);
+    expect(failedCount()).toBe(1);
+    expect(warnings).toEqual([]);
+  });
+
+  test('counts a run paused overnight on a one-hour timeout when it fails or times out after resuming', async () => {
+    runs = [
+      run('FAILED', '2026-11-29T18:00:00Z', '10:03:10'),
+      run('TIMED_OUT', '2026-11-29T18:30:00Z', '10:03:40'),
+      // Started under an earlier version's 30-day timeout.
+      run('TIMED_OUT', '2026-10-31T10:03:15Z', '10:03:15')
+    ];
+    const handler = await loadHandler();
     await handler(check());
-    // Five pages of three: the count is a floor, which is enough to raise the alarm.
-    expect(listCalls.filter(({ Statuses }) => Statuses[0] === 'FAILED')).toHaveLength(5);
-    expect(datapoints()).toEqual([expect.objectContaining({ Value: 15 })]);
+    expect(datapoints().map(({ MetricName, Value }) => [MetricName, Value])).toEqual([
+      ['FailedRuns', 1],
+      ['TimedOutRuns', 2]
+    ]);
+  });
+
+  test('a check that runs again for the same minute writes the same datapoint, also when it runs later', async () => {
+    runs = [run('FAILED', '10:03:00', '10:03:30'), run('FAILED', '10:02:00', '10:03:45')];
+    const handler = await loadHandler();
+    // Lambda's retry after a failed write, a redelivered scheduled event, and a late retry two minutes on.
+    await handler(check());
+    await handler(check());
+    const realNow = Date.now;
+    Date.now = () => at('10:07:30').getTime();
+    try {
+      await handler(check());
+    } finally {
+      Date.now = realNow;
+    }
+    const [first, ...repeats] = datapoints();
+    expect(first).toEqual(expect.objectContaining({ MetricName: 'FailedRuns', Value: 2, Timestamp: at('10:03:00') }));
+    // The alarm reads this series with Maximum per minute, so identical repeats count once.
+    expect(repeats).toEqual([first, first]);
+  });
+
+  test('a listing that reaches the page bound writes the count it has as a floor and logs it', async () => {
+    const { MAX_PAGES } = await import('./index');
+    pageSize = 2;
+    runs = [
+      ...Array.from({ length: MAX_PAGES * 2 }, () => run('FAILED', '10:03:00', '10:03:30')),
+      run('FAILED', '2026-11-01T00:00:00Z', '10:03:40')
+    ];
+    const handler = await loadHandler();
+    await handler(check());
+    expect(listCalls.filter(({ Statuses }) => Statuses[0] === 'FAILED')).toHaveLength(MAX_PAGES);
+    expect(failedCount()).toBe(MAX_PAGES * 2);
+    expect(warnings).toHaveLength(1);
+    expect(JSON.parse(warnings[0]!)).toMatchObject({ status: 'FAILED', listed: MAX_PAGES * 2, count: MAX_PAGES * 2 });
   });
 
   test('a write that fails after the SDK retries fails the invocation, so Lambda retries the check', async () => {

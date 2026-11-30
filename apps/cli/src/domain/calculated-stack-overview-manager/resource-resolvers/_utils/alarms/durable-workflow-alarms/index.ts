@@ -7,7 +7,12 @@ import { calculatedStackOverviewManager } from '@domain-services/calculated-stac
 import { configManager } from '@domain-services/config-manager';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
-import { DURABLE_WORKFLOW_RUN_METRIC_NAMESPACE, DURABLE_WORKFLOW_RUN_METRICS } from 'src/config/constants';
+import {
+  DURABLE_WORKFLOW_RUN_ALARM_MIN_PERIODS,
+  DURABLE_WORKFLOW_RUN_ALARM_PERIOD,
+  DURABLE_WORKFLOW_RUN_METRIC_NAMESPACE,
+  DURABLE_WORKFLOW_RUN_METRICS
+} from 'src/config/constants';
 import { getAlarmDescription } from '../descriptions';
 
 /** The run status each run alarm counts. */
@@ -19,18 +24,14 @@ const RUN_STATUSES: Record<DurableWorkflowAlarmTrigger['type'], keyof typeof DUR
 export const isDurableWorkflowRunAlarm = (alarm: AlarmDefinition) => alarm.trigger.type in RUN_STATUSES;
 
 /**
- * An alarm stays in ALARM until this many periods in a row had no failed run, so a burst of failures sends one
- * notification and one recovery instead of one per minute.
- */
-const DEFAULT_QUIET_PERIODS = 5;
-
-/**
  * Fires when at least one run of the workflow failed (or timed out) within the last evaluation periods.
  *
  * It counts each run twice over: AWS's own metric, and the count the service Lambda takes from Lambda's API once a
  * minute (see `resolveDurableWorkflowRunCheck`). AWS does not emit its metric for every failed run (seen on 30 Nov
- * 2026), and the check lags about two minutes behind. The alarm takes the larger of the two counts per period, so
- * either source alone raises it, and a failure seen by both is still one alarm and one notification.
+ * 2026), and the check lags about two minutes behind. Both series carry the minute the runs ended, and the alarm takes
+ * the larger of the two counts per minute, so either source alone raises it, and a run seen by both is one breaching
+ * minute, one alarm and one notification. The check's series is read with Maximum: a check repeated for a minute
+ * writes the same count again, which Maximum does not add up.
  */
 export const getDurableWorkflowRunsAlarm = ({
   alarm,
@@ -41,7 +42,7 @@ export const getDurableWorkflowRunsAlarm = ({
 }) => {
   const triggerType = alarm.trigger.type as DurableWorkflowAlarmTrigger['type'];
   const metrics = DURABLE_WORKFLOW_RUN_METRICS[RUN_STATUSES[triggerType]];
-  const period = alarm.evaluation?.period || 60;
+  const period = DURABLE_WORKFLOW_RUN_ALARM_PERIOD;
   const dimensions = [{ Name: 'FunctionName', Value: resource.resourceName }];
   return cfnResource('AWS::CloudWatch::Alarm', {
     AlarmName: awsResourceNames.cloudwatchAlarm(calculatedStackOverviewManager.context.stackName, alarm.name),
@@ -80,12 +81,12 @@ export const getDurableWorkflowRunsAlarm = ({
             Dimensions: dimensions
           },
           Period: period,
-          Stat: 'Sum'
+          Stat: 'Maximum'
         },
         ReturnData: false
       }
     ],
-    EvaluationPeriods: alarm.evaluation?.evaluationPeriods || DEFAULT_QUIET_PERIODS,
+    EvaluationPeriods: alarm.evaluation?.evaluationPeriods || DURABLE_WORKFLOW_RUN_ALARM_MIN_PERIODS,
     DatapointsToAlarm: alarm.evaluation?.breachedPeriods || 1,
     ComparisonOperator: 'GreaterThanThreshold',
     Threshold: 0,
@@ -96,8 +97,8 @@ export const getDurableWorkflowRunsAlarm = ({
 
 /**
  * A rule that has the service Lambda check the workflow's ended runs once a minute. It lists the runs that ended as
- * FAILED or TIMED_OUT in the minute before the previous one (Lambda's API, which has every run) and adds their number
- * to the run alarms' Stacktape count. Lambda's own `DurableExecutionFailed` metric and its `Durable Execution Status
+ * FAILED or TIMED_OUT in the minute before the previous one (Lambda's API, which has every run) and writes their number
+ * for that minute to the run alarms' Stacktape count. Lambda's own `DurableExecutionFailed` metric and its `Durable Execution Status
  * Change` events miss some failed runs (16 of 22 reached either on 30 Nov 2026), so they cannot be the only source.
  */
 export const resolveDurableWorkflowRunCheck = ({
@@ -113,7 +114,6 @@ export const resolveDurableWorkflowRunCheck = ({
     durableWorkflowRunCheck: {
       functionName: resource.resourceName,
       workflowName: resource.name,
-      runTimeoutSeconds: resource.durableConfig.runTimeout,
       time: '<time>'
     }
   };

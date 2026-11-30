@@ -7,6 +7,7 @@ import type { StpResource, StpResourceType } from '@domain-services/config-manag
 import type { AlarmDefinition } from '@stacktape/config/alarms';
 import { getStpNameForAlarm } from '@stacktape/naming/alarm-names';
 import isEqual from 'lodash/isEqual';
+import { DURABLE_WORKFLOW_RUN_ALARM_MIN_PERIODS, DURABLE_WORKFLOW_RUN_ALARM_PERIOD } from 'src/config/constants';
 import type { ConfigManager } from '../index';
 import { configErrors } from '../errors';
 
@@ -128,6 +129,30 @@ const validateAlarmNotificationChannels = (alarm: StpAlarm) => {
   return alarm;
 };
 
+/**
+ * A run alarm counts runs per minute, and the minute check writes a minute's count about two minutes after it, so the
+ * alarm needs one-minute periods and a window that still holds that minute when the count arrives.
+ */
+const validateDurableWorkflowRunAlarmEvaluation = (alarm: StpAlarm) => {
+  if (!(BUILT_IN_DURABLE_WORKFLOW_TRIGGERS as readonly string[]).includes(alarm.trigger.type)) return alarm;
+  const { period, evaluationPeriods, breachedPeriods } = alarm.evaluation ?? {};
+  const periods = evaluationPeriods ?? DURABLE_WORKFLOW_RUN_ALARM_MIN_PERIODS;
+  if (
+    (period !== undefined && period !== DURABLE_WORKFLOW_RUN_ALARM_PERIOD) ||
+    periods < DURABLE_WORKFLOW_RUN_ALARM_MIN_PERIODS ||
+    (breachedPeriods !== undefined && breachedPeriods > periods)
+  ) {
+    throw configErrors.durableWorkflowRunAlarmEvaluationInvalid({
+      alarmName: alarm.nameChain.join('.'),
+      period,
+      evaluationPeriods,
+      minPeriods: DURABLE_WORKFLOW_RUN_ALARM_MIN_PERIODS,
+      breachedPeriods
+    });
+  }
+  return alarm;
+};
+
 export const getAlarmsToBeAppliedToResource = ({
   resource,
   globalAlarms
@@ -165,5 +190,6 @@ export const getAlarmsToBeAppliedToResource = ({
     ...getBuiltInAlarms(resource)
   ]
     .filter((alarm) => isAlarmTypeEligibleForResource({ alarm, resource }))
-    .map(validateAlarmNotificationChannels);
+    .map(validateAlarmNotificationChannels)
+    .map(validateDurableWorkflowRunAlarmEvaluation);
 };
