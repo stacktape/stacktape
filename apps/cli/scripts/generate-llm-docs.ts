@@ -136,6 +136,7 @@ const RESOURCE_TYPE_BY_DOC_BASENAME: Record<string, string> = {
   'private-service': 'private-service',
   'batch-job': 'batch-job',
   'durable-workflow': 'durable-workflow',
+  'durable-workflows-guide': 'durable-workflow',
   'multi-container-workload': 'multi-container-workload',
   'edge-function': 'edge-lambda-function',
   nextjs: 'nextjs-web',

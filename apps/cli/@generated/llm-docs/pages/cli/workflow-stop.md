@@ -40,4 +40,9 @@ stacktape workflow stop onboarding onboarding-u_1 --stage prod --region eu-west-
 - [`workflow start`](/cli/workflow-start) — start a run
 - [`workflow runs`](/cli/workflow-runs) — list runs
 - [`workflow show`](/cli/workflow-show) — show one run's steps
+- [`workflow resume`](/cli/workflow-resume) — continue a paused run
 - [`workflow rerun`](/cli/workflow-rerun) — run a run again
+- [`workflow approve`](/cli/workflow-approve) — answer a waiting callback
+- [`workflow reject`](/cli/workflow-reject) — reject a waiting callback
+- [Durable workflow](/resources/compute/durable-workflow) — the resource
+- [Durable workflows guide](/resources/orchestration/durable-workflows-guide) — starting, retrying and testing runs

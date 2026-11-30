@@ -193,6 +193,7 @@
 /resources/networking/http-api-gateway
 /resources/networking/network-load-balancer
 /resources/networking/websocket-api-gateway
+/resources/orchestration/durable-workflows-guide
 /resources/orchestration/state-machine
 /resources/security/bastion-host
 /resources/security/user-auth-pool
