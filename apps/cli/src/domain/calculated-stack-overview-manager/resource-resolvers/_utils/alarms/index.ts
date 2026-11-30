@@ -28,6 +28,7 @@ import {
   getApplicationLoadBalancerUnhealthyTargetsAlarm
 } from './application-load-balancer-alarms';
 import { getHttpApiGatewayErrorRateAlarm, getHttpApiGatewayLatencyAlarm } from './http-api-gateway-alarms';
+import { getDurableWorkflowRunsAlarm } from './durable-workflow-alarms';
 import { getLambdaDurationAlarm, getLambdaErrorRateAlarm } from './lambda-alarms';
 import {
   getDatabaseConnectionCountAlarm,
@@ -135,6 +136,9 @@ const getCloudwatchAlarmResource = ({ alarm, resource }: { alarm: AlarmDefinitio
       return getSqsQueueReceivedMessagesCountAlarm({ resource: resource as StpSqsQueue, alarm });
     case 'sqs-queue-not-empty':
       return getSqsQueueNotEmptyAlarm({ resource: resource as StpSqsQueue, alarm });
+    case 'durable-workflow-failed-runs':
+    case 'durable-workflow-timed-out-runs':
+      return getDurableWorkflowRunsAlarm({ resource: resource as StpLambdaFunction, alarm });
     default:
       // @note this is to ensure that we handle all possible types, even when new types are added
       const _alarmTriggerCheck: never = alarm.trigger;

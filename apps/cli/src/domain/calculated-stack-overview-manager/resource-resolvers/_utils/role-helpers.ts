@@ -86,6 +86,35 @@ const getStatementsForAccessingLambda = (statementProps: StatementProps) => [
   }
 ];
 
+/**
+ * Starting, reading and controlling runs, and answering callbacks. `Invoke` is checked against the alias ARN and every
+ * per-run API against the run's ARN (`function:name:<version>/durable-execution/...`), so they are granted on
+ * `function:name:*`. Listing is checked against the unqualified function ARN. A workflow that starts another one with
+ * `ctx.invoke` does so under its own role, through the same grant.
+ */
+const getStatementsForAccessingDurableWorkflow = (statementProps: StatementProps) => [
+  {
+    Effect: 'Allow',
+    Action: [
+      'lambda:InvokeFunction',
+      'lambda:GetDurableExecution',
+      'lambda:GetDurableExecutionHistory',
+      'lambda:StopDurableExecution',
+      'lambda:ResumeDurableExecution',
+      'lambda:DeleteDurableExecution',
+      'lambda:SendDurableExecutionCallbackSuccess',
+      'lambda:SendDurableExecutionCallbackFailure',
+      'lambda:SendDurableExecutionCallbackHeartbeat'
+    ],
+    Resource: `${arns.lambda(statementProps)}:*`
+  },
+  {
+    Effect: 'Allow',
+    Action: ['lambda:ListDurableExecutionsByFunction'],
+    Resource: arns.lambda(statementProps)
+  }
+];
+
 const getStatementsForAccessingContainerWorkloads = (statementProps: StatementProps) => [
   {
     Effect: 'Allow',
@@ -586,6 +615,10 @@ export const getPoliciesForRoles = ({
       switch (resource.type) {
         case 'function': {
           connectToStatements.push(...getStatementsForAccessingLambda(statementProps));
+          break;
+        }
+        case 'durable-workflow': {
+          connectToStatements.push(...getStatementsForAccessingDurableWorkflow(statementProps));
           break;
         }
         // case 'web-service':

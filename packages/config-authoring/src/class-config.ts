@@ -1157,6 +1157,24 @@ export const MISC_TYPES_CONVERTIBLE_TO_CLASSES = [
     jsdoc: 'Triggers an alarm when the number of messages received from an SQS queue crosses the threshold.'
   },
   {
+    className: 'DurableWorkflowFailedRunsTrigger',
+    typeValue: 'durable-workflow-failed-runs',
+    propsType: 'DurableWorkflowFailedRunsTrigger',
+    interfaceName: 'DurableWorkflowFailedRunsTrigger',
+    sourceFile: 'alarms.d.ts',
+    typeOnly: true,
+    jsdoc: 'Triggers an alarm when a run of a durable workflow fails.'
+  },
+  {
+    className: 'DurableWorkflowTimedOutRunsTrigger',
+    typeValue: 'durable-workflow-timed-out-runs',
+    propsType: 'DurableWorkflowTimedOutRunsTrigger',
+    interfaceName: 'DurableWorkflowTimedOutRunsTrigger',
+    sourceFile: 'alarms.d.ts',
+    typeOnly: true,
+    jsdoc: 'Triggers an alarm when a run of a durable workflow exceeds its run timeout.'
+  },
+  {
     className: 'SqsQueueNotEmptyTrigger',
     typeValue: 'sqs-queue-not-empty',
     propsType: 'SqsQueueNotEmptyTrigger',

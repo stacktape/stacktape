@@ -2604,6 +2604,16 @@
               ]
             },
             {
+              "label": "durable-workflow-failed-runs",
+              "typeName": "DurableWorkflowFailedRunsTrigger",
+              "properties": []
+            },
+            {
+              "label": "durable-workflow-timed-out-runs",
+              "typeName": "DurableWorkflowTimedOutRunsTrigger",
+              "properties": []
+            },
+            {
               "label": "http-api-gateway-error-rate",
               "typeName": "HttpApiGatewayErrorRateTrigger",
               "properties": [
@@ -3682,7 +3692,7 @@
       "requiredCount": 2,
       "optionalCount": 6
     },
-    "typeDeclaration": "import type { AlarmEvaluation, ApplicationLoadBalancerCustomTrigger, ApplicationLoadBalancerErrorRateTrigger, ApplicationLoadBalancerUnhealthyTargetsTrigger, ConsoleChannelIntegration, DiscordIntegration, EmailIntegration, HttpApiGatewayErrorRateTrigger, HttpApiGatewayLatencyTrigger, LambdaDurationTrigger, LambdaErrorRateTrigger, MsTeamsIntegration, RelationalDatabaseCPUUtilizationTrigger, RelationalDatabaseConnectionCountTrigger, RelationalDatabaseFreeMemoryTrigger, RelationalDatabaseFreeStorageTrigger, RelationalDatabaseReadLatencyTrigger, RelationalDatabaseWriteLatencyTrigger, SlackAppIntegration, SlackIntegration, SqsQueueNotEmptyTrigger, SqsQueueReceivedMessagesCountTrigger, WebhookIntegration } from 'stacktape';\n\n// [!code focus-start]\ntype AlarmDefinition = {\n  /** A unique name for this alarm (e.g., `api-error-rate`, `db-cpu-high`). */\n  name: string;\n  /** The metric and threshold that fires this alarm. */\n  trigger: AlarmDefinitionTrigger;\n  /** Custom alarm description used in notification messages and the AWS console. */\n  description?: string;\n  /** How long and how often to evaluate the metric before triggering. */\n  evaluation?: AlarmEvaluation;\n  /** Only activate this alarm for these services. If omitted, applies to all services. */\n  forServices?: Array<string>;\n  /** Only activate this alarm for these stages (e.g., `production`). If omitted, applies to all stages. */\n  forStages?: Array<string>;\n  /** Whether alarm state changes should appear in monitoring history. */\n  includeInHistory?: boolean;\n  /** Where to send notifications when the alarm fires and when it recovers. */\n  notificationChannels?: Array<AlarmDefinitionNotificationChannels>;\n};\n\n/** Union choices used by the properties above. */\ntype AlarmDefinitionTrigger =\n  | ApplicationLoadBalancerCustomTrigger\n  | ApplicationLoadBalancerErrorRateTrigger\n  | ApplicationLoadBalancerUnhealthyTargetsTrigger\n  | SqsQueueReceivedMessagesCountTrigger\n  | SqsQueueNotEmptyTrigger\n  | LambdaErrorRateTrigger\n  | LambdaDurationTrigger\n  | HttpApiGatewayErrorRateTrigger\n  | HttpApiGatewayLatencyTrigger\n  | RelationalDatabaseReadLatencyTrigger\n  | RelationalDatabaseWriteLatencyTrigger\n  | RelationalDatabaseCPUUtilizationTrigger\n  | RelationalDatabaseFreeStorageTrigger\n  | RelationalDatabaseFreeMemoryTrigger\n  | RelationalDatabaseConnectionCountTrigger;\n\ntype AlarmDefinitionNotificationChannels =\n  | SlackIntegration\n  | SlackAppIntegration\n  | MsTeamsIntegration\n  | EmailIntegration\n  | DiscordIntegration\n  | WebhookIntegration\n  | ConsoleChannelIntegration;\n// [!code focus-end]"
+    "typeDeclaration": "import type { AlarmEvaluation, ApplicationLoadBalancerCustomTrigger, ApplicationLoadBalancerErrorRateTrigger, ApplicationLoadBalancerUnhealthyTargetsTrigger, ConsoleChannelIntegration, DiscordIntegration, DurableWorkflowFailedRunsTrigger, DurableWorkflowTimedOutRunsTrigger, EmailIntegration, HttpApiGatewayErrorRateTrigger, HttpApiGatewayLatencyTrigger, LambdaDurationTrigger, LambdaErrorRateTrigger, MsTeamsIntegration, RelationalDatabaseCPUUtilizationTrigger, RelationalDatabaseConnectionCountTrigger, RelationalDatabaseFreeMemoryTrigger, RelationalDatabaseFreeStorageTrigger, RelationalDatabaseReadLatencyTrigger, RelationalDatabaseWriteLatencyTrigger, SlackAppIntegration, SlackIntegration, SqsQueueNotEmptyTrigger, SqsQueueReceivedMessagesCountTrigger, WebhookIntegration } from 'stacktape';\n\n// [!code focus-start]\ntype AlarmDefinition = {\n  /** A unique name for this alarm (e.g., `api-error-rate`, `db-cpu-high`). */\n  name: string;\n  /** The metric and threshold that fires this alarm. */\n  trigger: AlarmDefinitionTrigger;\n  /** Custom alarm description used in notification messages and the AWS console. */\n  description?: string;\n  /** How long and how often to evaluate the metric before triggering. */\n  evaluation?: AlarmEvaluation;\n  /** Only activate this alarm for these services. If omitted, applies to all services. */\n  forServices?: Array<string>;\n  /** Only activate this alarm for these stages (e.g., `production`). If omitted, applies to all stages. */\n  forStages?: Array<string>;\n  /** Whether alarm state changes should appear in monitoring history. */\n  includeInHistory?: boolean;\n  /** Where to send notifications when the alarm fires and when it recovers. */\n  notificationChannels?: Array<AlarmDefinitionNotificationChannels>;\n};\n\n/** Union choices used by the properties above. */\ntype AlarmDefinitionTrigger =\n  | ApplicationLoadBalancerCustomTrigger\n  | ApplicationLoadBalancerErrorRateTrigger\n  | ApplicationLoadBalancerUnhealthyTargetsTrigger\n  | SqsQueueReceivedMessagesCountTrigger\n  | SqsQueueNotEmptyTrigger\n  | LambdaErrorRateTrigger\n  | LambdaDurationTrigger\n  | DurableWorkflowFailedRunsTrigger\n  | DurableWorkflowTimedOutRunsTrigger\n  | HttpApiGatewayErrorRateTrigger\n  | HttpApiGatewayLatencyTrigger\n  | RelationalDatabaseReadLatencyTrigger\n  | RelationalDatabaseWriteLatencyTrigger\n  | RelationalDatabaseCPUUtilizationTrigger\n  | RelationalDatabaseFreeStorageTrigger\n  | RelationalDatabaseFreeMemoryTrigger\n  | RelationalDatabaseConnectionCountTrigger;\n\ntype AlarmDefinitionNotificationChannels =\n  | SlackIntegration\n  | SlackAppIntegration\n  | MsTeamsIntegration\n  | EmailIntegration\n  | DiscordIntegration\n  | WebhookIntegration\n  | ConsoleChannelIntegration;\n// [!code focus-end]"
   },
   "AlarmEvaluation": {
     "definitionName": "AlarmEvaluation",
@@ -27026,6 +27036,545 @@
     },
     "typeDeclaration": "import type { DurableWorkflowProps } from 'stacktape';\n\n// [!code focus-start]\ntype DurableWorkflow = {\n  properties: DurableWorkflowProps;\n  /** Escape hatch to modify the underlying CloudFormation resources Stacktape creates. */\n  overrides?: unknown;\n};\n// [!code focus-end]"
   },
+  "DurableWorkflowAlarm": {
+    "definitionName": "DurableWorkflowAlarm",
+    "properties": [
+      {
+        "name": "trigger",
+        "required": true,
+        "shortDescription": "",
+        "longDescription": "",
+        "typeInfo": {
+          "kind": "union",
+          "discriminator": "type",
+          "branches": [
+            {
+              "label": "lambda-error-rate",
+              "typeName": "LambdaErrorRateTrigger",
+              "properties": [
+                {
+                  "name": "thresholdPercent",
+                  "required": true,
+                  "shortDescription": "<p> Fires when the percentage of failed Lambda invocations exceeds this value.</p>",
+                  "longDescription": "",
+                  "typeInfo": {
+                    "kind": "primitive",
+                    "types": [
+                      "number"
+                    ]
+                  },
+                  "examples": [
+                    {
+                      "lang": "yaml",
+                      "code": "resources:\n  worker:\n    type: function\n    properties:\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: ./src/worker.ts\n      alarms:\n        - description: Worker failing too often\n          trigger:\n            type: lambda-error-rate\n            properties:\n              # [!code focus-start]\n              thresholdPercent: 5\n              # [!code focus-end]"
+                    },
+                    {
+                      "lang": "typescript",
+                      "code": "import { LambdaFunction, defineConfig, JsBundleLambdaPackaging } from 'stacktape';\n\nexport default defineConfig(() => {\n  const worker = new LambdaFunction({\n    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/worker.ts' }),\n    alarms: [\n      {\n        description: 'Worker failing too often',\n        trigger: {\n          type: 'lambda-error-rate',\n          properties: {\n            // [!code focus-start]\n            thresholdPercent: 5\n            // [!code focus-end]\n          }\n        }\n      }\n    ]\n  });\n\n  return { resources: { worker } };\n});"
+                    }
+                  ]
+                },
+                {
+                  "name": "comparisonOperator",
+                  "required": false,
+                  "shortDescription": "<p> How to compare the metric value against the threshold.</p>",
+                  "longDescription": "",
+                  "defaultValue": "GreaterThanThreshold",
+                  "typeInfo": {
+                    "kind": "primitive",
+                    "types": [
+                      "string"
+                    ],
+                    "enumValues": [
+                      "GreaterThanOrEqualToThreshold",
+                      "GreaterThanThreshold",
+                      "LessThanOrEqualToThreshold",
+                      "LessThanThreshold"
+                    ]
+                  },
+                  "examples": [
+                    {
+                      "lang": "yaml",
+                      "code": "resources:\n  mainDatabase:\n    type: relational-database\n    properties:\n      credentials:\n        masterUserName: admin\n        masterUserPassword: $Secret('db-password')\n      engine:\n        type: postgres\n        properties:\n          version: '16'\n          primaryInstance:\n            instanceSize: db.t3.micro\n      alarms:\n        - description: Database free memory dropped below threshold\n          trigger:\n            type: database-free-memory\n            properties:\n              thresholdMB: 512\n              # [!code focus-start]\n              comparisonOperator: LessThanThreshold\n              # [!code focus-end]"
+                    },
+                    {
+                      "lang": "typescript",
+                      "code": "import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';\n\nexport default defineConfig(() => {\n  const mainDatabase = new RelationalDatabase({\n    credentials: {\n      masterUserName: 'admin',\n      masterUserPassword: $Secret('db-password')\n    },\n    engine: {\n      type: 'postgres',\n      properties: {\n        version: '16',\n        primaryInstance: { instanceSize: 'db.t3.micro' }\n      }\n    },\n    alarms: [\n      {\n        description: 'Database free memory dropped below threshold',\n        trigger: {\n          type: 'database-free-memory',\n          properties: {\n            thresholdMB: 512,\n            // [!code focus-start]\n            comparisonOperator: 'LessThanThreshold'\n            // [!code focus-end]\n          }\n        }\n      }\n    ]\n  });\n\n  return { resources: { mainDatabase } };\n});"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "label": "lambda-duration",
+              "typeName": "LambdaDurationTrigger",
+              "properties": [
+                {
+                  "name": "thresholdMilliseconds",
+                  "required": true,
+                  "shortDescription": "<p> Fires when Lambda execution time exceeds this value (ms).</p>",
+                  "longDescription": "<p>Default: fires if <strong>average</strong> duration &gt; threshold. Customize with <code>statistic</code> and <code>comparisonOperator</code>.</p>",
+                  "typeInfo": {
+                    "kind": "primitive",
+                    "types": [
+                      "number"
+                    ]
+                  },
+                  "examples": [
+                    {
+                      "lang": "yaml",
+                      "code": "resources:\n  imageProcessor:\n    type: function\n    properties:\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: ./src/process-image.ts\n      timeout: 30\n      alarms:\n        - description: Image processing approaching timeout\n          trigger:\n            type: lambda-duration\n            properties:\n              # [!code focus-start]\n              thresholdMilliseconds: 25000\n              # [!code focus-end]\n              statistic: max"
+                    },
+                    {
+                      "lang": "typescript",
+                      "code": "import { LambdaFunction, defineConfig, JsBundleLambdaPackaging } from 'stacktape';\n\nexport default defineConfig(() => {\n  const imageProcessor = new LambdaFunction({\n    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/process-image.ts' }),\n    timeout: 30,\n    alarms: [\n      {\n        description: 'Image processing approaching timeout',\n        trigger: {\n          type: 'lambda-duration',\n          properties: {\n            // [!code focus-start]\n            thresholdMilliseconds: 25000,\n            // [!code focus-end]\n            statistic: 'max'\n          }\n        }\n      }\n    ]\n  });\n\n  return { resources: { imageProcessor } };\n});"
+                    }
+                  ]
+                },
+                {
+                  "name": "comparisonOperator",
+                  "required": false,
+                  "shortDescription": "<p> How to compare the metric value against the threshold.</p>",
+                  "longDescription": "",
+                  "defaultValue": "GreaterThanThreshold",
+                  "typeInfo": {
+                    "kind": "primitive",
+                    "types": [
+                      "string"
+                    ],
+                    "enumValues": [
+                      "GreaterThanOrEqualToThreshold",
+                      "GreaterThanThreshold",
+                      "LessThanOrEqualToThreshold",
+                      "LessThanThreshold"
+                    ]
+                  },
+                  "examples": [
+                    {
+                      "lang": "yaml",
+                      "code": "resources:\n  mainDatabase:\n    type: relational-database\n    properties:\n      credentials:\n        masterUserName: admin\n        masterUserPassword: $Secret('db-password')\n      engine:\n        type: postgres\n        properties:\n          version: '16'\n          primaryInstance:\n            instanceSize: db.t3.micro\n      alarms:\n        - description: Database free memory dropped below threshold\n          trigger:\n            type: database-free-memory\n            properties:\n              thresholdMB: 512\n              # [!code focus-start]\n              comparisonOperator: LessThanThreshold\n              # [!code focus-end]"
+                    },
+                    {
+                      "lang": "typescript",
+                      "code": "import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';\n\nexport default defineConfig(() => {\n  const mainDatabase = new RelationalDatabase({\n    credentials: {\n      masterUserName: 'admin',\n      masterUserPassword: $Secret('db-password')\n    },\n    engine: {\n      type: 'postgres',\n      properties: {\n        version: '16',\n        primaryInstance: { instanceSize: 'db.t3.micro' }\n      }\n    },\n    alarms: [\n      {\n        description: 'Database free memory dropped below threshold',\n        trigger: {\n          type: 'database-free-memory',\n          properties: {\n            thresholdMB: 512,\n            // [!code focus-start]\n            comparisonOperator: 'LessThanThreshold'\n            // [!code focus-end]\n          }\n        }\n      }\n    ]\n  });\n\n  return { resources: { mainDatabase } };\n});"
+                    }
+                  ]
+                },
+                {
+                  "name": "statistic",
+                  "required": false,
+                  "shortDescription": "<p> How to aggregate metric values within each period: <code>avg</code>, <code>sum</code>, <code>min</code>, <code>max</code>, <code>p90</code>, <code>p95</code>, <code>p99</code>.</p>",
+                  "longDescription": "",
+                  "defaultValue": "avg",
+                  "typeInfo": {
+                    "kind": "primitive",
+                    "types": [
+                      "string"
+                    ],
+                    "enumValues": [
+                      "avg",
+                      "max",
+                      "min",
+                      "p90",
+                      "p95",
+                      "p99",
+                      "sum"
+                    ]
+                  },
+                  "examples": [
+                    {
+                      "lang": "yaml",
+                      "code": "resources:\n  worker:\n    type: function\n    properties:\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: ./src/worker.ts\n      alarms:\n        - description: 99th-percentile duration too high\n          trigger:\n            type: lambda-duration\n            properties:\n              thresholdMilliseconds: 3000\n              # [!code focus-start]\n              statistic: p99\n              # [!code focus-end]"
+                    },
+                    {
+                      "lang": "typescript",
+                      "code": "import { LambdaFunction, defineConfig, JsBundleLambdaPackaging } from 'stacktape';\n\nexport default defineConfig(() => {\n  const worker = new LambdaFunction({\n    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/worker.ts' }),\n    alarms: [\n      {\n        description: '99th-percentile duration too high',\n        trigger: {\n          type: 'lambda-duration',\n          properties: {\n            thresholdMilliseconds: 3000,\n            // [!code focus-start]\n            statistic: 'p99'\n            // [!code focus-end]\n          }\n        }\n      }\n    ]\n  });\n\n  return { resources: { worker } };\n});"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "label": "durable-workflow-failed-runs",
+              "typeName": "DurableWorkflowFailedRunsTrigger",
+              "properties": []
+            },
+            {
+              "label": "durable-workflow-timed-out-runs",
+              "typeName": "DurableWorkflowTimedOutRunsTrigger",
+              "properties": []
+            }
+          ]
+        }
+      },
+      {
+        "name": "description",
+        "required": false,
+        "shortDescription": "<p> Custom alarm description used in notification messages and the AWS console.</p>",
+        "longDescription": "",
+        "typeInfo": {
+          "kind": "primitive",
+          "types": [
+            "string"
+          ]
+        },
+        "examples": [
+          {
+            "lang": "yaml",
+            "code": "resources:\n  mainDatabase:\n    type: relational-database\n    properties:\n      credentials:\n        masterUserName: admin\n        masterUserPassword: $Secret('db-password')\n      engine:\n        type: postgres\n        properties:\n          version: '16'\n          primaryInstance:\n            instanceSize: db.t3.micro\n      alarms:\n        - trigger:\n            type: database-cpu-utilization\n            properties:\n              thresholdPercent: 80\n          # [!code focus-start]\n          description: Database CPU sustained above 80% — consider scaling up\n          # [!code focus-end]"
+          },
+          {
+            "lang": "typescript",
+            "code": "import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';\n\nexport default defineConfig(() => {\n  const mainDatabase = new RelationalDatabase({\n    credentials: {\n      masterUserName: 'admin',\n      masterUserPassword: $Secret('db-password')\n    },\n    engine: {\n      type: 'postgres',\n      properties: {\n        version: '16',\n        primaryInstance: { instanceSize: 'db.t3.micro' }\n      }\n    },\n    alarms: [\n      {\n        trigger: {\n          type: 'database-cpu-utilization',\n          properties: { thresholdPercent: 80 }\n        },\n        // [!code focus-start]\n        description: 'Database CPU sustained above 80% — consider scaling up'\n        // [!code focus-end]\n      }\n    ]\n  });\n\n  return { resources: { mainDatabase } };\n});"
+          }
+        ]
+      },
+      {
+        "name": "evaluation",
+        "required": false,
+        "shortDescription": "<p> How long and how often to evaluate the metric before triggering.</p>",
+        "longDescription": "<p>Controls the evaluation window (period), how many periods to look at, and how many must breach\nthe threshold to fire the alarm. Useful for filtering out short spikes.</p>",
+        "typeInfo": {
+          "kind": "reference",
+          "typeName": "AlarmEvaluation"
+        },
+        "examples": [
+          {
+            "lang": "yaml",
+            "code": "resources:\n  apiFunction:\n    type: function\n    properties:\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: ./src/api.ts\n      memory: 512\n      timeout: 10\n      alarms:\n        - description: API error rate too high\n          trigger:\n            type: lambda-error-rate\n            properties:\n              thresholdPercent: 5\n          # [!code focus-start]\n          evaluation:\n            period: 60\n            evaluationPeriods: 5\n            breachedPeriods: 3\n          # [!code focus-end]"
+          },
+          {
+            "lang": "typescript",
+            "code": "import { LambdaFunction, defineConfig, JsBundleLambdaPackaging } from 'stacktape';\n\nexport default defineConfig(() => {\n  const apiFunction = new LambdaFunction({\n    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),\n    memory: 512,\n    timeout: 10,\n    alarms: [\n      {\n        description: 'API error rate too high',\n        trigger: {\n          type: 'lambda-error-rate',\n          properties: { thresholdPercent: 5 }\n        },\n        // [!code focus-start]\n        evaluation: {\n          period: 60,\n          evaluationPeriods: 5,\n          breachedPeriods: 3\n        }\n        // [!code focus-end]\n      }\n    ]\n  });\n\n  return { resources: { apiFunction } };\n});"
+          }
+        ]
+      },
+      {
+        "name": "includeInHistory",
+        "required": false,
+        "shortDescription": "<p> Whether alarm state changes should appear in monitoring history.</p>",
+        "longDescription": "<p>When <code>false</code>, the alarm&#39;s state changes are not reported to the Stacktape Console, so they open no incident and\nappear in no history. Inline notification channels are still delivered from your account. <code>console-channel</code> and\n<code>slack-app</code> channels are delivered by the Console, so they need this to stay <code>true</code>.</p>",
+        "defaultValue": "true",
+        "typeInfo": {
+          "kind": "primitive",
+          "types": [
+            "boolean"
+          ]
+        },
+        "examples": [
+          {
+            "lang": "yaml",
+            "code": "resources:\n  jobsQueue:\n    type: sqs-queue\n    properties:\n      alarms:\n        - description: Jobs queue backing up\n          trigger:\n            type: sqs-queue-received-messages-count\n            properties:\n              thresholdCount: 1000\n          # [!code focus-start]\n          includeInHistory: false\n          # [!code focus-end]"
+          },
+          {
+            "lang": "typescript",
+            "code": "import { SqsQueue, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const jobsQueue = new SqsQueue({\n    alarms: [\n      {\n        description: 'Jobs queue backing up',\n        trigger: {\n          type: 'sqs-queue-received-messages-count',\n          properties: { thresholdCount: 1000 }\n        },\n        // [!code focus-start]\n        includeInHistory: false\n        // [!code focus-end]\n      }\n    ]\n  });\n\n  return { resources: { jobsQueue } };\n});"
+          }
+        ]
+      },
+      {
+        "name": "notificationChannels",
+        "required": false,
+        "shortDescription": "<p> Where to send notifications when the alarm fires and when it recovers.</p>",
+        "longDescription": "<p>Inline channels (<code>slack</code>, <code>ms-teams</code>, <code>discord</code>, <code>email</code>, <code>webhook</code>) are delivered by the stack&#39;s own service\nLambda, from your AWS account. Their tokens, webhook URLs, signing secrets and headers, including values from\n<code>$Secret</code> and secure SSM parameters, are read there and never sent to Stacktape. <code>console-channel</code> and <code>slack-app</code>\nchannels are delivered by the Stacktape Console, which keeps their credentials.</p>",
+        "typeInfo": {
+          "kind": "array",
+          "itemType": {
+            "kind": "union",
+            "discriminator": "type",
+            "branches": [
+              {
+                "label": "slack",
+                "typeName": "SlackIntegration",
+                "properties": [
+                  {
+                    "name": "conversationId",
+                    "required": true,
+                    "shortDescription": "<p> The Slack channel or DM ID to send notifications to.</p>",
+                    "longDescription": "<p>To find the ID: open the channel, click its name, and look at the bottom of the <strong>About</strong> tab.</p>",
+                    "typeInfo": {
+                      "kind": "primitive",
+                      "types": [
+                        "string"
+                      ]
+                    },
+                    "examples": [
+                      {
+                        "lang": "yaml",
+                        "code": "resources:\n  workerFunction:\n    type: function\n    properties:\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: src/worker.ts\n      memory: 512\n      timeout: 30\n      alarms:\n        - trigger:\n            type: lambda-error-rate\n            properties:\n              thresholdPercent: 5\n          description: Worker error rate is too high\n          notificationChannels:\n            - type: slack\n              properties:\n                # [!code focus-start]\n                conversationId: C0123456789\n                # [!code focus-end]\n                accessToken: $Secret('slack-bot-token')"
+                      },
+                      {
+                        "lang": "typescript",
+                        "code": "import { LambdaFunction, defineConfig, $Secret } from 'stacktape';\n\nexport default defineConfig(() => {\n  const workerFunction = new LambdaFunction({\n    packaging: {\n      type: 'js-bundle',\n      properties: { entryfilePath: 'src/worker.ts' }\n    },\n    memory: 512,\n    timeout: 30,\n    alarms: [\n      {\n        trigger: { type: 'lambda-error-rate', properties: { thresholdPercent: 5 } },\n        description: 'Worker error rate is too high',\n        notificationChannels: [\n          {\n            type: 'slack',\n            properties: {\n              // [!code focus-start]\n              conversationId: 'C0123456789',\n              // [!code focus-end]\n              accessToken: $Secret('slack-bot-token')\n            }\n          }\n        ]\n      }\n    ]\n  });\n  return { resources: { workerFunction } };\n});"
+                      }
+                    ]
+                  },
+                  {
+                    "name": "accessToken",
+                    "required": true,
+                    "shortDescription": "<p> Bot User OAuth Token for your Slack app. Store as <code>$Secret()</code> for security.</p>",
+                    "longDescription": "<p>Create a Slack app, add the <code>chat:write</code> scope, install it to your workspace, then copy the Bot User OAuth Token.</p>",
+                    "typeInfo": {
+                      "kind": "primitive",
+                      "types": [
+                        "string"
+                      ]
+                    },
+                    "examples": [
+                      {
+                        "lang": "yaml",
+                        "code": "resources:\n  workerFunction:\n    type: function\n    properties:\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: src/worker.ts\n      memory: 512\n      timeout: 30\n      alarms:\n        - trigger:\n            type: lambda-error-rate\n            properties:\n              thresholdPercent: 5\n          description: Worker error rate is too high\n          notificationChannels:\n            - type: slack\n              properties:\n                conversationId: C0123456789\n                # [!code focus-start]\n                accessToken: $Secret('slack-bot-token')\n                # [!code focus-end]"
+                      },
+                      {
+                        "lang": "typescript",
+                        "code": "import { LambdaFunction, defineConfig, $Secret } from 'stacktape';\n\nexport default defineConfig(() => {\n  const workerFunction = new LambdaFunction({\n    packaging: {\n      type: 'js-bundle',\n      properties: { entryfilePath: 'src/worker.ts' }\n    },\n    memory: 512,\n    timeout: 30,\n    alarms: [\n      {\n        trigger: { type: 'lambda-error-rate', properties: { thresholdPercent: 5 } },\n        description: 'Worker error rate is too high',\n        notificationChannels: [\n          {\n            type: 'slack',\n            properties: {\n              conversationId: 'C0123456789',\n              // [!code focus-start]\n              accessToken: $Secret('slack-bot-token')\n              // [!code focus-end]\n            }\n          }\n        ]\n      }\n    ]\n  });\n  return { resources: { workerFunction } };\n});"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "label": "slack-app",
+                "typeName": "SlackAppIntegration",
+                "properties": [
+                  {
+                    "name": "channel",
+                    "required": true,
+                    "shortDescription": "<p> The Slack channel to notify, in the workspace connected to your organization through the Stacktape Slack app.</p>",
+                    "longDescription": "<p>Write the channel name (<code>#alerts</code> or <code>alerts</code>) or its ID. The name is resolved to the channel ID when you deploy,\nso renaming the channel in Slack later does not break delivery. Public channels are joined by the app\nautomatically; invite the app to a private channel first (`/invite</p>",
+                    "typeInfo": {
+                      "kind": "primitive",
+                      "types": [
+                        "string"
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "label": "ms-teams",
+                "typeName": "MsTeamsIntegration",
+                "properties": [
+                  {
+                    "name": "webhookUrl",
+                    "required": true,
+                    "shortDescription": "<p> Incoming Webhook URL for the MS Teams channel. Store as <code>$Secret()</code> for security.</p>",
+                    "longDescription": "<p>Create an Incoming Webhook connector in your Teams channel settings to get this URL.</p>",
+                    "typeInfo": {
+                      "kind": "primitive",
+                      "types": [
+                        "string"
+                      ]
+                    },
+                    "examples": [
+                      {
+                        "lang": "yaml",
+                        "code": "resources:\n  apiFunction:\n    type: function\n    properties:\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: src/api.ts\n      memory: 1024\n      timeout: 15\n      alarms:\n        - trigger:\n            type: lambda-duration\n            properties:\n              thresholdMilliseconds: 5000\n          description: API function is running slow\n          notificationChannels:\n            - type: ms-teams\n              properties:\n                # [!code focus-start]\n                webhookUrl: $Secret('ms-teams-webhook-url')\n                # [!code focus-end]"
+                      },
+                      {
+                        "lang": "typescript",
+                        "code": "import { LambdaFunction, defineConfig, $Secret } from 'stacktape';\n\nexport default defineConfig(() => {\n  const apiFunction = new LambdaFunction({\n    packaging: {\n      type: 'js-bundle',\n      properties: { entryfilePath: 'src/api.ts' }\n    },\n    memory: 1024,\n    timeout: 15,\n    alarms: [\n      {\n        trigger: { type: 'lambda-duration', properties: { thresholdMilliseconds: 5000 } },\n        description: 'API function is running slow',\n        notificationChannels: [\n          {\n            type: 'ms-teams',\n            properties: {\n              // [!code focus-start]\n              webhookUrl: $Secret('ms-teams-webhook-url')\n              // [!code focus-end]\n            }\n          }\n        ]\n      }\n    ]\n  });\n  return { resources: { apiFunction } };\n});"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "label": "email",
+                "typeName": "EmailIntegration",
+                "properties": [
+                  {
+                    "name": "sender",
+                    "required": true,
+                    "shortDescription": "<p> The email address of the sender.</p>",
+                    "longDescription": "",
+                    "typeInfo": {
+                      "kind": "primitive",
+                      "types": [
+                        "string"
+                      ]
+                    },
+                    "examples": [
+                      {
+                        "lang": "yaml",
+                        "code": "resources:\n  paymentsFunction:\n    type: function\n    properties:\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: src/payments.ts\n      memory: 512\n      timeout: 30\n      alarms:\n        - trigger:\n            type: lambda-error-rate\n            properties:\n              thresholdPercent: 1\n          description: Payment processing failures detected\n          notificationChannels:\n            - type: email\n              properties:\n                # [!code focus-start]\n                sender: alerts@mycompany.com\n                # [!code focus-end]\n                recipient: oncall@mycompany.com"
+                      },
+                      {
+                        "lang": "typescript",
+                        "code": "import { LambdaFunction, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const paymentsFunction = new LambdaFunction({\n    packaging: {\n      type: 'js-bundle',\n      properties: { entryfilePath: 'src/payments.ts' }\n    },\n    memory: 512,\n    timeout: 30,\n    alarms: [\n      {\n        trigger: { type: 'lambda-error-rate', properties: { thresholdPercent: 1 } },\n        description: 'Payment processing failures detected',\n        notificationChannels: [\n          {\n            type: 'email',\n            properties: {\n              // [!code focus-start]\n              sender: 'alerts@mycompany.com',\n              // [!code focus-end]\n              recipient: 'oncall@mycompany.com'\n            }\n          }\n        ]\n      }\n    ]\n  });\n  return { resources: { paymentsFunction } };\n});"
+                      }
+                    ]
+                  },
+                  {
+                    "name": "recipient",
+                    "required": true,
+                    "shortDescription": "<p> The email address of the recipient.</p>",
+                    "longDescription": "",
+                    "typeInfo": {
+                      "kind": "primitive",
+                      "types": [
+                        "string"
+                      ]
+                    },
+                    "examples": [
+                      {
+                        "lang": "yaml",
+                        "code": "resources:\n  paymentsFunction:\n    type: function\n    properties:\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: src/payments.ts\n      memory: 512\n      timeout: 30\n      alarms:\n        - trigger:\n            type: lambda-error-rate\n            properties:\n              thresholdPercent: 1\n          description: Payment processing failures detected\n          notificationChannels:\n            - type: email\n              properties:\n                sender: alerts@mycompany.com\n                # [!code focus-start]\n                recipient: oncall@mycompany.com\n                # [!code focus-end]"
+                      },
+                      {
+                        "lang": "typescript",
+                        "code": "import { LambdaFunction, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const paymentsFunction = new LambdaFunction({\n    packaging: {\n      type: 'js-bundle',\n      properties: { entryfilePath: 'src/payments.ts' }\n    },\n    memory: 512,\n    timeout: 30,\n    alarms: [\n      {\n        trigger: { type: 'lambda-error-rate', properties: { thresholdPercent: 1 } },\n        description: 'Payment processing failures detected',\n        notificationChannels: [\n          {\n            type: 'email',\n            properties: {\n              sender: 'alerts@mycompany.com',\n              // [!code focus-start]\n              recipient: 'oncall@mycompany.com'\n              // [!code focus-end]\n            }\n          }\n        ]\n      }\n    ]\n  });\n  return { resources: { paymentsFunction } };\n});"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "label": "discord",
+                "typeName": "DiscordIntegration",
+                "properties": [
+                  {
+                    "name": "webhookUrl",
+                    "required": true,
+                    "shortDescription": "<p> Discord Webhook URL for the channel. Store as <code>$Secret()</code> for security.</p>",
+                    "longDescription": "<p>Create a webhook in your Discord channel settings (Edit Channel → Integrations → Webhooks).</p>",
+                    "typeInfo": {
+                      "kind": "primitive",
+                      "types": [
+                        "string"
+                      ]
+                    },
+                    "examples": [
+                      {
+                        "lang": "yaml",
+                        "code": "resources:\n  ingestFunction:\n    type: function\n    properties:\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: src/ingest.ts\n      memory: 256\n      timeout: 60\n      alarms:\n        - trigger:\n            type: lambda-duration\n            properties:\n              thresholdMilliseconds: 30000\n          description: Ingest job is taking too long\n          notificationChannels:\n            - type: discord\n              properties:\n                # [!code focus-start]\n                webhookUrl: $Secret('discord-webhook-url')\n                # [!code focus-end]"
+                      },
+                      {
+                        "lang": "typescript",
+                        "code": "import { LambdaFunction, defineConfig, $Secret } from 'stacktape';\n\nexport default defineConfig(() => {\n  const ingestFunction = new LambdaFunction({\n    packaging: {\n      type: 'js-bundle',\n      properties: { entryfilePath: 'src/ingest.ts' }\n    },\n    memory: 256,\n    timeout: 60,\n    alarms: [\n      {\n        trigger: { type: 'lambda-duration', properties: { thresholdMilliseconds: 30000 } },\n        description: 'Ingest job is taking too long',\n        notificationChannels: [\n          {\n            type: 'discord',\n            properties: {\n              // [!code focus-start]\n              webhookUrl: $Secret('discord-webhook-url')\n              // [!code focus-end]\n            }\n          }\n        ]\n      }\n    ]\n  });\n  return { resources: { ingestFunction } };\n});"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "label": "webhook",
+                "typeName": "WebhookIntegration",
+                "properties": [
+                  {
+                    "name": "url",
+                    "required": true,
+                    "shortDescription": "<p> The URL to send webhook POST requests to.</p>",
+                    "longDescription": "",
+                    "typeInfo": {
+                      "kind": "primitive",
+                      "types": [
+                        "string"
+                      ]
+                    },
+                    "examples": [
+                      {
+                        "lang": "yaml",
+                        "code": "resources:\n  schedulerFunction:\n    type: function\n    properties:\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: src/scheduler.ts\n      memory: 256\n      timeout: 30\n      alarms:\n        - trigger:\n            type: lambda-error-rate\n            properties:\n              thresholdPercent: 10\n          description: Scheduler errors detected\n          notificationChannels:\n            - type: webhook\n              properties:\n                # [!code focus-start]\n                url: https://ops.mycompany.com/hooks/stacktape-alarms\n                # [!code focus-end]\n                secret: $Secret('webhook-signing-secret')"
+                      },
+                      {
+                        "lang": "typescript",
+                        "code": "import { LambdaFunction, defineConfig, $Secret } from 'stacktape';\n\nexport default defineConfig(() => {\n  const schedulerFunction = new LambdaFunction({\n    packaging: {\n      type: 'js-bundle',\n      properties: { entryfilePath: 'src/scheduler.ts' }\n    },\n    memory: 256,\n    timeout: 30,\n    alarms: [\n      {\n        trigger: { type: 'lambda-error-rate', properties: { thresholdPercent: 10 } },\n        description: 'Scheduler errors detected',\n        notificationChannels: [\n          {\n            type: 'webhook',\n            properties: {\n              // [!code focus-start]\n              url: 'https://ops.mycompany.com/hooks/stacktape-alarms',\n              // [!code focus-end]\n              secret: $Secret('webhook-signing-secret')\n            }\n          }\n        ]\n      }\n    ]\n  });\n  return { resources: { schedulerFunction } };\n});"
+                      }
+                    ]
+                  },
+                  {
+                    "name": "secret",
+                    "required": false,
+                    "shortDescription": "<p> Optional signing secret for HMAC-SHA256 payload verification.</p>",
+                    "longDescription": "<p>If provided, each request includes an <code>X-Stacktape-Signature</code> header.</p>",
+                    "typeInfo": {
+                      "kind": "primitive",
+                      "types": [
+                        "string"
+                      ]
+                    },
+                    "examples": [
+                      {
+                        "lang": "yaml",
+                        "code": "resources:\n  schedulerFunction:\n    type: function\n    properties:\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: src/scheduler.ts\n      memory: 256\n      timeout: 30\n      alarms:\n        - trigger:\n            type: lambda-error-rate\n            properties:\n              thresholdPercent: 10\n          description: Scheduler errors detected\n          notificationChannels:\n            - type: webhook\n              properties:\n                url: https://ops.mycompany.com/hooks/stacktape-alarms\n                # [!code focus-start]\n                secret: $Secret('webhook-signing-secret')\n                # [!code focus-end]"
+                      },
+                      {
+                        "lang": "typescript",
+                        "code": "import { LambdaFunction, defineConfig, $Secret } from 'stacktape';\n\nexport default defineConfig(() => {\n  const schedulerFunction = new LambdaFunction({\n    packaging: {\n      type: 'js-bundle',\n      properties: { entryfilePath: 'src/scheduler.ts' }\n    },\n    memory: 256,\n    timeout: 30,\n    alarms: [\n      {\n        trigger: { type: 'lambda-error-rate', properties: { thresholdPercent: 10 } },\n        description: 'Scheduler errors detected',\n        notificationChannels: [\n          {\n            type: 'webhook',\n            properties: {\n              url: 'https://ops.mycompany.com/hooks/stacktape-alarms',\n              // [!code focus-start]\n              secret: $Secret('webhook-signing-secret')\n              // [!code focus-end]\n            }\n          }\n        ]\n      }\n    ]\n  });\n  return { resources: { schedulerFunction } };\n});"
+                      }
+                    ]
+                  },
+                  {
+                    "name": "headers",
+                    "required": false,
+                    "shortDescription": "<p> Optional custom headers to include in each request.</p>",
+                    "longDescription": "",
+                    "typeInfo": {
+                      "kind": "unknown"
+                    },
+                    "examples": [
+                      {
+                        "lang": "yaml",
+                        "code": "resources:\n  schedulerFunction:\n    type: function\n    properties:\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: src/scheduler.ts\n      memory: 256\n      timeout: 30\n      alarms:\n        - trigger:\n            type: lambda-error-rate\n            properties:\n              thresholdPercent: 10\n          description: Scheduler errors detected\n          notificationChannels:\n            - type: webhook\n              properties:\n                url: https://ops.mycompany.com/hooks/stacktape-alarms\n                secret: $Secret('webhook-signing-secret')\n                # [!code focus-start]\n                headers:\n                  X-Environment: production\n                  Authorization: $Secret('webhook-auth-header')\n                # [!code focus-end]"
+                      },
+                      {
+                        "lang": "typescript",
+                        "code": "import { LambdaFunction, defineConfig, $Secret } from 'stacktape';\n\nexport default defineConfig(() => {\n  const schedulerFunction = new LambdaFunction({\n    packaging: {\n      type: 'js-bundle',\n      properties: { entryfilePath: 'src/scheduler.ts' }\n    },\n    memory: 256,\n    timeout: 30,\n    alarms: [\n      {\n        trigger: { type: 'lambda-error-rate', properties: { thresholdPercent: 10 } },\n        description: 'Scheduler errors detected',\n        notificationChannels: [\n          {\n            type: 'webhook',\n            properties: {\n              url: 'https://ops.mycompany.com/hooks/stacktape-alarms',\n              secret: $Secret('webhook-signing-secret'),\n              // [!code focus-start]\n              headers: {\n                'X-Environment': 'production',\n                Authorization: $Secret('webhook-auth-header')\n              }\n              // [!code focus-end]\n            }\n          }\n        ]\n      }\n    ]\n  });\n  return { resources: { schedulerFunction } };\n});"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "label": "console-channel",
+                "typeName": "ConsoleChannelIntegration",
+                "properties": [
+                  {
+                    "name": "channelName",
+                    "required": true,
+                    "shortDescription": "<p> Name of a notification channel configured in the Stacktape Console.</p>",
+                    "longDescription": "<p>Channels are created once per organization in the Console (<strong>Monitoring</strong> → <strong>Channels</strong>) and hold the\ndelivery credentials (Slack tokens, webhook URLs, ...). Referencing a channel by name lets many alarms and\nuptime checks share one destination without repeating credentials in the config.</p>\n<p>The referenced channel must exist in your organization — the deployment fails with a clear error if it\ndoesn&#39;t. Delivery happens through the Stacktape Console, so events routed to a console channel always\nappear in the alert history.</p>",
+                    "typeInfo": {
+                      "kind": "primitive",
+                      "types": [
+                        "string"
+                      ]
+                    },
+                    "examples": [
+                      {
+                        "lang": "yaml",
+                        "code": "resources:\n  apiHealth:\n    type: uptime-check\n    properties:\n      url: https://api.example.com/health\n      notificationChannels:\n        - type: console-channel\n          properties:\n            # [!code focus-start]\n            channelName: engineering-slack\n            # [!code focus-end]"
+                      },
+                      {
+                        "lang": "typescript",
+                        "code": "import { UptimeCheck, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const apiHealth = new UptimeCheck({\n    url: 'https://api.example.com/health',\n    notificationChannels: [\n      {\n        type: 'console-channel',\n        properties: {\n          // [!code focus-start]\n          channelName: 'engineering-slack'\n          // [!code focus-end]\n        }\n      }\n    ]\n  });\n  return { resources: { apiHealth } };\n});"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "examples": [
+          {
+            "lang": "yaml",
+            "code": "resources:\n  api:\n    type: http-api-gateway\n    properties:\n      alarms:\n        - description: API returning too many errors\n          trigger:\n            type: http-api-gateway-error-rate\n            properties:\n              thresholdPercent: 2\n          # [!code focus-start]\n          notificationChannels:\n            - type: slack\n              properties:\n                conversationId: C12345678\n                accessToken: $Secret('slack-bot-token')\n            - type: email\n              properties:\n                sender: alerts@example.com\n                recipient: oncall@example.com\n            - type: ms-teams\n              properties:\n                webhookUrl: $Secret('teams-webhook-url')\n          # [!code focus-end]"
+          },
+          {
+            "lang": "typescript",
+            "code": "import { HttpApiGateway, defineConfig, $Secret } from 'stacktape';\n\nexport default defineConfig(() => {\n  const api = new HttpApiGateway({\n    alarms: [\n      {\n        description: 'API returning too many errors',\n        trigger: {\n          type: 'http-api-gateway-error-rate',\n          properties: { thresholdPercent: 2 }\n        },\n        // [!code focus-start]\n        notificationChannels: [\n          {\n            type: 'slack',\n            properties: { conversationId: 'C12345678', accessToken: $Secret('slack-bot-token') }\n          },\n          {\n            type: 'email',\n            properties: { sender: 'alerts@example.com', recipient: 'oncall@example.com' }\n          },\n          {\n            type: 'ms-teams',\n            properties: { webhookUrl: $Secret('teams-webhook-url') }\n          }\n        ]\n        // [!code focus-end]\n      }\n    ]\n  });\n\n  return { resources: { api } };\n});"
+          }
+        ]
+      }
+    ],
+    "stats": {
+      "requiredCount": 1,
+      "optionalCount": 4
+    },
+    "typeDeclaration": "import type { AlarmEvaluation, ConsoleChannelIntegration, DiscordIntegration, DurableWorkflowFailedRunsTrigger, DurableWorkflowTimedOutRunsTrigger, EmailIntegration, LambdaDurationTrigger, LambdaErrorRateTrigger, MsTeamsIntegration, SlackAppIntegration, SlackIntegration, WebhookIntegration } from 'stacktape';\n\n// [!code focus-start]\ntype DurableWorkflowAlarm = {\n  trigger: DurableWorkflowAlarmTrigger;\n  /** Custom alarm description used in notification messages and the AWS console. */\n  description?: string;\n  /** How long and how often to evaluate the metric before triggering. */\n  evaluation?: AlarmEvaluation;\n  /** Whether alarm state changes should appear in monitoring history. */\n  includeInHistory?: boolean;\n  /** Where to send notifications when the alarm fires and when it recovers. */\n  notificationChannels?: Array<DurableWorkflowAlarmNotificationChannels>;\n};\n\n/** Union choices used by the properties above. */\ntype DurableWorkflowAlarmTrigger =\n  | LambdaErrorRateTrigger\n  | LambdaDurationTrigger\n  | DurableWorkflowFailedRunsTrigger\n  | DurableWorkflowTimedOutRunsTrigger;\n\ntype DurableWorkflowAlarmNotificationChannels =\n  | SlackIntegration\n  | SlackAppIntegration\n  | MsTeamsIntegration\n  | EmailIntegration\n  | DiscordIntegration\n  | WebhookIntegration\n  | ConsoleChannelIntegration;\n// [!code focus-end]"
+  },
   "DurableWorkflowProps": {
     "definitionName": "DurableWorkflowProps",
     "properties": [
@@ -27033,7 +27582,7 @@
         "name": "packaging",
         "required": true,
         "shortDescription": "<p> How the workflow code is built and packaged.</p>",
-        "longDescription": "<p>Use <code>js-bundle</code> for TypeScript and JavaScript. Stacktape bundles the durable execution SDK with your code, so the\nworkflow runs on the SDK version from your lockfile rather than on the one the Lambda runtime ships.</p>",
+        "longDescription": "<p>Use <code>js-bundle</code> for TypeScript and JavaScript. Stacktape bundles the durable execution SDK and the AWS SDK with your\ncode, so the workflow runs on the versions from your lockfile rather than on the ones the Lambda runtime ships. Set\n<code>bundleAwsSdk: false</code> to use the runtime&#39;s AWS SDK instead.</p>",
         "typeInfo": {
           "kind": "union",
           "discriminator": "type",
@@ -27681,13 +28230,13 @@
       {
         "name": "alarms",
         "required": false,
-        "shortDescription": "<p> Alarms on the workflow&#39;s invocations, for example their error rate or duration.</p>",
-        "longDescription": "<p>Failed and timed-out runs raise an alert without any configuration.</p>",
+        "shortDescription": "<p> Alarms on the workflow&#39;s runs and invocations.</p>",
+        "longDescription": "<p>Failed and timed-out runs raise an alert without any configuration: each workflow has built-in\n<code>durable-workflow-failed-runs</code> and <code>durable-workflow-timed-out-runs</code> alarms. Define one of them here to add\nnotification channels; your definition replaces the built-in one. <code>lambda-error-rate</code> and <code>lambda-duration</code> watch\nsingle invocations.</p>",
         "typeInfo": {
           "kind": "array",
           "itemType": {
             "kind": "reference",
-            "typeName": "LambdaAlarm"
+            "typeName": "DurableWorkflowAlarm"
           }
         }
       },
@@ -28505,7 +29054,7 @@
         "name": "historyRetentionDays",
         "required": false,
         "shortDescription": "<p> How many days AWS keeps the history of a finished run (1 - 90).</p>",
-        "longDescription": "<p>The history holds each step&#39;s input, output and errors. The Console and <code>stacktape workflow</code> commands read it from\nyour AWS account. A failed run keeps its id until its history expires.</p>\n<p>AWS lets you set this only when the workflow is created. Changing it later replaces the workflow.</p>",
+        "longDescription": "<p>The history holds each step&#39;s input, output and errors. The Console and <code>stacktape workflow</code> commands read it from\nyour AWS account. A failed run keeps its id until its history expires.</p>",
         "defaultValue": "14",
         "typeInfo": {
           "kind": "primitive",
@@ -28604,7 +29153,7 @@
         "name": "runTimeout",
         "required": false,
         "shortDescription": "<p> How long a whole run may last, in seconds, waits included.</p>",
-        "longDescription": "<p>At most 31,622,400 seconds (366 days), which is also the default: waiting costs nothing, and a short limit would\nend long waits without warning. A run that exceeds it ends as timed out and raises an alert.</p>\n<p>Set it to 1,800 seconds or less to use queue and stream events (<code>sqs</code>, <code>kinesis-stream</code>, <code>dynamo-db-stream</code>,\n<code>kafka-topic</code>).</p>\n<p>AWS lets you set this only when the workflow is created. Changing it later replaces the workflow, and Stacktape\nasks for confirmation when runs are in progress.</p>",
+        "longDescription": "<p>At most 31,622,400 seconds (366 days), which is also the default: waiting costs nothing, and a short limit would\nend long waits without warning. A run that exceeds it ends as timed out and raises an alert.</p>\n<p>Set it to 1,800 seconds or less to use queue and stream events (<code>sqs</code>, <code>kinesis-stream</code>, <code>dynamo-db-stream</code>,\n<code>kafka-topic</code>).</p>\n<p>You can change it later; the deploy updates the workflow in place.</p>",
         "defaultValue": "31622400",
         "typeInfo": {
           "kind": "primitive",
@@ -28976,7 +29525,7 @@
       "requiredCount": 1,
       "optionalCount": 19
     },
-    "typeDeclaration": "import type { AlarmIntegration, BuildpackLambdaPackaging, CloudformationTag, CloudwatchLogIntegration, CustomArtifactLambdaPackaging, DynamoDbIntegration, EnvironmentVar, EventBusIntegration, JsBundleLambdaPackaging, KafkaTopicIntegration, KinesisIntegration, LambdaAlarm, LambdaEfsMount, LambdaFunctionLogging, LambdaS3FilesMount, S3Integration, ScheduleIntegration, SnsIntegration, SqsIntegration, StpIamRoleStatement } from 'stacktape';\n\n// [!code focus-start]\ntype DurableWorkflowProps = {\n  /** How the workflow code is built and packaged. */\n  packaging: DurableWorkflowPackaging;\n  /** Alarms on the workflow's invocations, for example their error rate or duration. */\n  alarms?: Array<LambdaAlarm>;\n  /** Processor architecture: `x86_64` (default) or `arm64` (Graviton, ~20% cheaper). */\n  architecture?: \"arm64\" | \"x86_64\";\n  /** Give this resource access to other resources in your stack. */\n  connectTo?: Array<string>;\n  /** Global alarm names to exclude from this workflow. */\n  disabledGlobalAlarms?: Array<string>;\n  /** Environment variables available to the workflow. */\n  environment?: Array<EnvironmentVar>;\n  /** Events that start a run: schedules, event bus events, queues, file uploads and other asynchronous events. */\n  events?: Array<DurableWorkflowEvents>;\n  /** How many days AWS keeps the history of a finished run (1 - 90). */\n  historyRetentionDays?: number;\n  /** Raw IAM policy statements for permissions not covered by `connectTo`. */\n  iamRoleStatements?: Array<StpIamRoleStatement>;\n  /** Connects the workflow to your VPC so it can reach databases, Redis, and other VPC-only resources. */\n  joinDefaultVpc?: boolean;\n  /** Lambda layer ARNs to attach (max 5). */\n  layers?: Array<string>;\n  /** Logging settings: retention and log forwarding. */\n  logging?: LambdaFunctionLogging;\n  /** Memory in MB (128 - 10,240). Also determines CPU power. */\n  memory?: number;\n  /** How many invocations of this workflow may run at the same time. */\n  reservedConcurrency?: number;\n  /** How long a whole run may last, in seconds, waits included. */\n  runTimeout?: number;\n  /** The language runtime. */\n  runtime?: \"nodejs22.x\" | \"nodejs24.x\" | \"python3.13\" | \"python3.14\";\n  /** Temporary disk space in MB at `/tmp` (512 - 10,240). */\n  storage?: number;\n  /** Additional tags for the workflow's function. */\n  tags?: Array<CloudformationTag>;\n  /** How long one invocation may run, in seconds (at most 1,800). */\n  timeout?: number;\n  /** Persistent storage volumes (EFS or S3 Files) mounted into the workflow. */\n  volumeMounts?: Array<DurableWorkflowVolumeMounts>;\n};\n\n/** Union choices used by the properties above. */\ntype DurableWorkflowPackaging =\n  | JsBundleLambdaPackaging\n  | BuildpackLambdaPackaging\n  | CustomArtifactLambdaPackaging;\n\ntype DurableWorkflowEvents =\n  | KafkaTopicIntegration\n  | SnsIntegration\n  | SqsIntegration\n  | KinesisIntegration\n  | DynamoDbIntegration\n  | S3Integration\n  | ScheduleIntegration\n  | AlarmIntegration\n  | CloudwatchLogIntegration\n  | EventBusIntegration;\n\ntype DurableWorkflowVolumeMounts =\n  | LambdaEfsMount\n  | LambdaS3FilesMount;\n// [!code focus-end]"
+    "typeDeclaration": "import type { AlarmIntegration, BuildpackLambdaPackaging, CloudformationTag, CloudwatchLogIntegration, CustomArtifactLambdaPackaging, DurableWorkflowAlarm, DynamoDbIntegration, EnvironmentVar, EventBusIntegration, JsBundleLambdaPackaging, KafkaTopicIntegration, KinesisIntegration, LambdaEfsMount, LambdaFunctionLogging, LambdaS3FilesMount, S3Integration, ScheduleIntegration, SnsIntegration, SqsIntegration, StpIamRoleStatement } from 'stacktape';\n\n// [!code focus-start]\ntype DurableWorkflowProps = {\n  /** How the workflow code is built and packaged. */\n  packaging: DurableWorkflowPackaging;\n  /** Alarms on the workflow's runs and invocations. */\n  alarms?: Array<DurableWorkflowAlarm>;\n  /** Processor architecture: `x86_64` (default) or `arm64` (Graviton, ~20% cheaper). */\n  architecture?: \"arm64\" | \"x86_64\";\n  /** Give this resource access to other resources in your stack. */\n  connectTo?: Array<string>;\n  /** Global alarm names to exclude from this workflow. */\n  disabledGlobalAlarms?: Array<string>;\n  /** Environment variables available to the workflow. */\n  environment?: Array<EnvironmentVar>;\n  /** Events that start a run: schedules, event bus events, queues, file uploads and other asynchronous events. */\n  events?: Array<DurableWorkflowEvents>;\n  /** How many days AWS keeps the history of a finished run (1 - 90). */\n  historyRetentionDays?: number;\n  /** Raw IAM policy statements for permissions not covered by `connectTo`. */\n  iamRoleStatements?: Array<StpIamRoleStatement>;\n  /** Connects the workflow to your VPC so it can reach databases, Redis, and other VPC-only resources. */\n  joinDefaultVpc?: boolean;\n  /** Lambda layer ARNs to attach (max 5). */\n  layers?: Array<string>;\n  /** Logging settings: retention and log forwarding. */\n  logging?: LambdaFunctionLogging;\n  /** Memory in MB (128 - 10,240). Also determines CPU power. */\n  memory?: number;\n  /** How many invocations of this workflow may run at the same time. */\n  reservedConcurrency?: number;\n  /** How long a whole run may last, in seconds, waits included. */\n  runTimeout?: number;\n  /** The language runtime. */\n  runtime?: \"nodejs22.x\" | \"nodejs24.x\" | \"python3.13\" | \"python3.14\";\n  /** Temporary disk space in MB at `/tmp` (512 - 10,240). */\n  storage?: number;\n  /** Additional tags for the workflow's function. */\n  tags?: Array<CloudformationTag>;\n  /** How long one invocation may run, in seconds (at most 1,800). */\n  timeout?: number;\n  /** Persistent storage volumes (EFS or S3 Files) mounted into the workflow. */\n  volumeMounts?: Array<DurableWorkflowVolumeMounts>;\n};\n\n/** Union choices used by the properties above. */\ntype DurableWorkflowPackaging =\n  | JsBundleLambdaPackaging\n  | BuildpackLambdaPackaging\n  | CustomArtifactLambdaPackaging;\n\ntype DurableWorkflowEvents =\n  | KafkaTopicIntegration\n  | SnsIntegration\n  | SqsIntegration\n  | KinesisIntegration\n  | DynamoDbIntegration\n  | S3Integration\n  | ScheduleIntegration\n  | AlarmIntegration\n  | CloudwatchLogIntegration\n  | EventBusIntegration;\n\ntype DurableWorkflowVolumeMounts =\n  | LambdaEfsMount\n  | LambdaS3FilesMount;\n// [!code focus-end]"
   },
   "DynamoDbAttribute": {
     "definitionName": "DynamoDbAttribute",
@@ -41332,7 +41881,7 @@
         "name": "timeout",
         "required": false,
         "shortDescription": "<p> Max execution time in seconds. Function is killed if it exceeds this.</p>",
-        "longDescription": "<p>Maximum: 900 seconds (15 minutes). For longer tasks, use a <code>batch-job</code> or <code>worker-service</code>.</p>",
+        "longDescription": "<p>Maximum: 1,800 seconds (30 minutes). For longer tasks, use a <code>durable-workflow</code>, a <code>batch-job</code> or a <code>worker-service</code>.</p>",
         "defaultValue": "10",
         "typeInfo": {
           "kind": "primitive",

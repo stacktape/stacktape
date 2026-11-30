@@ -187,6 +187,7 @@ export type StpDomainAttachableResourceType =
   | 'cdn';
 export type StpResourceScopableByConnectToAffectingRole =
   | Subtype<StpResource, StpLambdaFunction>
+  | Subtype<StpResource, StpDurableWorkflow>
   | Subtype<StpResource, StpContainerWorkload>
   | Subtype<StpResource, StpBatchJob>
   | Subtype<StpResource, StpStateMachine>

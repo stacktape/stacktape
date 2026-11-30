@@ -1,5 +1,5 @@
 import type { CloudformationTag, EnvironmentVar, ResourceAccessProps, ResourceOverrides } from './shared';
-import type { LambdaAlarm } from './alarms';
+import type { DurableWorkflowAlarm } from './alarms';
 import type { LambdaPackaging } from './deployment-artifacts';
 import type { AlarmIntegration, CloudwatchLogIntegration, DynamoDbIntegration, EventBusIntegration, KafkaTopicIntegration, KinesisIntegration, S3Integration, ScheduleIntegration, SnsIntegration, SqsIntegration } from './events';
 import type { LambdaEfsMount, LambdaFunctionLogging, LambdaS3FilesMount } from './functions';
@@ -95,8 +95,9 @@ export interface DurableWorkflowProps extends ResourceAccessProps {
    *
    * ---
    *
-   * Use `js-bundle` for TypeScript and JavaScript. Stacktape bundles the durable execution SDK with your code, so the
-   * workflow runs on the SDK version from your lockfile rather than on the one the Lambda runtime ships.
+   * Use `js-bundle` for TypeScript and JavaScript. Stacktape bundles the durable execution SDK and the AWS SDK with your
+   * code, so the workflow runs on the versions from your lockfile rather than on the ones the Lambda runtime ships. Set
+   * `bundleAwsSdk: false` to use the runtime's AWS SDK instead.
    *
    * **Example (YAML):**
    *
@@ -233,8 +234,7 @@ export interface DurableWorkflowProps extends ResourceAccessProps {
    * Set it to 1,800 seconds or less to use queue and stream events (`sqs`, `kinesis-stream`, `dynamo-db-stream`,
    * `kafka-topic`).
    *
-   * AWS lets you set this only when the workflow is created. Changing it later replaces the workflow, and Stacktape
-   * asks for confirmation when runs are in progress.
+   * You can change it later; the deploy updates the workflow in place.
    *
    * **Example (YAML):**
    *
@@ -287,8 +287,6 @@ export interface DurableWorkflowProps extends ResourceAccessProps {
    * The history holds each step's input, output and errors. The Console and `stacktape workflow` commands read it from
    * your AWS account. A failed run keeps its id until its history expires.
    *
-   * AWS lets you set this only when the workflow is created. Changing it later replaces the workflow.
-   *
    * @default 14
    */
   historyRetentionDays?: number;
@@ -331,13 +329,16 @@ export interface DurableWorkflowProps extends ResourceAccessProps {
    */
   layers?: string[];
   /**
-   * #### Alarms on the workflow's invocations, for example their error rate or duration.
+   * #### Alarms on the workflow's runs and invocations.
    *
    * ---
    *
-   * Failed and timed-out runs raise an alert without any configuration.
+   * Failed and timed-out runs raise an alert without any configuration: each workflow has built-in
+   * `durable-workflow-failed-runs` and `durable-workflow-timed-out-runs` alarms. Define one of them here to add
+   * notification channels; your definition replaces the built-in one. `lambda-error-rate` and `lambda-duration` watch
+   * single invocations.
    */
-  alarms?: LambdaAlarm[];
+  alarms?: DurableWorkflowAlarm[];
   /**
    * #### Global alarm names to exclude from this workflow.
    */

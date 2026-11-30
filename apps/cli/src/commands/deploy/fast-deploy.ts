@@ -85,9 +85,14 @@ export const planFastDeploy = async ({
     .map((lambdaProps) => getLambdaFunctionHotswapInformation({ lambdaProps, sharedLayers }))
     .filter(({ needsUpdate }) => needsUpdate);
   // CloudFormation publishes versions for an alias, which can shift traffic gradually or keep provisioned capacity.
-  const aliasedFunction = functions.find(({ aliasName }) => aliasName);
+  // A durable workflow has neither: the direct update publishes its version and moves the alias the same way.
+  const aliasedFunction = functions.find(({ aliasName, durable }) => aliasName && !durable);
   if (aliasedFunction) {
     return { reason: `${aliasedFunction.workloadName} is invoked through an alias` };
+  }
+  const workflowWithoutAlias = functions.find(({ aliasName, durable }) => durable && !aliasName);
+  if (workflowWithoutAlias) {
+    return { reason: `${workflowWithoutAlias.workloadName} has no alias yet` };
   }
   // Every function that shares a changed layer must be updated here, or it would keep running the old shared code.
   const outsideFunction = findLambdaOutsideFastPathUsingLayers({

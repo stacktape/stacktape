@@ -1,15 +1,17 @@
 # DurableWorkflowProps API Reference
 
+Resource type: `durable-workflow`
+
 ## TypeScript definition
 
 ```typescript
-import type { AlarmIntegration, BuildpackLambdaPackaging, CloudformationTag, CloudwatchLogIntegration, CustomArtifactLambdaPackaging, DynamoDbIntegration, EnvironmentVar, EventBusIntegration, JsBundleLambdaPackaging, KafkaTopicIntegration, KinesisIntegration, LambdaAlarm, LambdaEfsMount, LambdaFunctionLogging, LambdaS3FilesMount, S3Integration, ScheduleIntegration, SnsIntegration, SqsIntegration, StpIamRoleStatement } from 'stacktape';
+import type { AlarmIntegration, BuildpackLambdaPackaging, CloudformationTag, CloudwatchLogIntegration, CustomArtifactLambdaPackaging, DurableWorkflowAlarm, DynamoDbIntegration, EnvironmentVar, EventBusIntegration, JsBundleLambdaPackaging, KafkaTopicIntegration, KinesisIntegration, LambdaEfsMount, LambdaFunctionLogging, LambdaS3FilesMount, S3Integration, ScheduleIntegration, SnsIntegration, SqsIntegration, StpIamRoleStatement } from 'stacktape';
 
 type DurableWorkflowProps = {
   /** How the workflow code is built and packaged. */
   packaging: DurableWorkflowPackaging;
-  /** Alarms on the workflow's invocations, for example their error rate or duration. */
-  alarms?: Array<LambdaAlarm>;
+  /** Alarms on the workflow's runs and invocations. */
+  alarms?: Array<DurableWorkflowAlarm>;
   /** Processor architecture: `x86_64` (default) or `arm64` (Graviton, ~20% cheaper). */
   architecture?: "arm64" | "x86_64";
   /** Give this resource access to other resources in your stack. */
@@ -78,8 +80,9 @@ type DurableWorkflowVolumeMounts =
 
 How the workflow code is built and packaged.
 
-Use `js-bundle` for TypeScript and JavaScript. Stacktape bundles the durable execution SDK with your code, so the
-workflow runs on the SDK version from your lockfile rather than on the one the Lambda runtime ships.
+Use `js-bundle` for TypeScript and JavaScript. Stacktape bundles the durable execution SDK and the AWS SDK with your
+code, so the workflow runs on the versions from your lockfile rather than on the ones the Lambda runtime ships. Set
+`bundleAwsSdk: false` to use the runtime's AWS SDK instead.
 
 Choices:
 - `js-bundle` (`JsBundleLambdaPackaging`) — Bundles a JavaScript or TypeScript Lambda function with Stacktape's bundler.. Properties: `handlerFunction?: string`, `keepSourceMapsInPackage?: boolean`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
@@ -115,11 +118,14 @@ export default defineConfig(() => {
 ## Property: `alarms`
 
 - Required: no
-- Type: `Array<LambdaAlarm>`
+- Type: `Array<DurableWorkflowAlarm>`
 
-Alarms on the workflow's invocations, for example their error rate or duration.
+Alarms on the workflow's runs and invocations.
 
-Failed and timed-out runs raise an alert without any configuration.
+Failed and timed-out runs raise an alert without any configuration: each workflow has built-in
+`durable-workflow-failed-runs` and `durable-workflow-timed-out-runs` alarms. Define one of them here to add
+notification channels; your definition replaces the built-in one. `lambda-error-rate` and `lambda-duration` watch
+single invocations.
 
 ## Property: `architecture`
 
@@ -314,8 +320,6 @@ How many days AWS keeps the history of a finished run (1 - 90).
 The history holds each step's input, output and errors. The Console and `stacktape workflow` commands read it from
 your AWS account. A failed run keeps its id until its history expires.
 
-AWS lets you set this only when the workflow is created. Changing it later replaces the workflow.
-
 ## Property: `iamRoleStatements`
 
 - Required: no
@@ -428,8 +432,7 @@ end long waits without warning. A run that exceeds it ends as timed out and rais
 Set it to 1,800 seconds or less to use queue and stream events (`sqs`, `kinesis-stream`, `dynamo-db-stream`,
 `kafka-topic`).
 
-AWS lets you set this only when the workflow is created. Changing it later replaces the workflow, and Stacktape
-asks for confirmation when runs are in progress.
+You can change it later; the deploy updates the workflow in place.
 
 ### Example 1 (yaml)
 

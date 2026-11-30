@@ -158,6 +158,7 @@
 /resources/ai/agentcore-runtime
 /resources/compute/batch-job
 /resources/compute/convex
+/resources/compute/durable-workflow
 /resources/compute/edge-function
 /resources/compute/lambda-function
 /resources/compute/multi-container-workload

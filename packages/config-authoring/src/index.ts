@@ -191,6 +191,8 @@ import {
   SqsIntegration,
   SqsQueueEventBusIntegration,
   SqsQueueNotEmptyTrigger,
+  DurableWorkflowFailedRunsTrigger,
+  DurableWorkflowTimedOutRunsTrigger,
   SqsQueueReceivedMessagesCountTrigger,
   JsBundleImagePackaging,
   JsBundleLambdaPackaging
@@ -323,6 +325,8 @@ export {
   SqsQueue,
   SqsQueueEventBusIntegration,
   SqsQueueNotEmptyTrigger,
+  DurableWorkflowFailedRunsTrigger,
+  DurableWorkflowTimedOutRunsTrigger,
   SqsQueueReceivedMessagesCountTrigger,
   JsBundleImagePackaging,
   JsBundleLambdaPackaging,

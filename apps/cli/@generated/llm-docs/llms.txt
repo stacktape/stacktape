@@ -177,6 +177,7 @@ Use the concise index below to locate the canonical documentation page for a tas
 - [AgentCore Runtime](/resources/ai/agentcore-runtime) - source: apps/docs/content/resources/ai/agentcore-runtime.mdx
 - [Batch Job](/resources/compute/batch-job) - source: apps/docs/content/resources/compute/batch-job.mdx
 - [Convex](/resources/compute/convex) - source: apps/docs/content/resources/compute/convex.mdx
+- [Durable Workflow](/resources/compute/durable-workflow) - source: apps/docs/content/resources/compute/durable-workflow.mdx
 - [Edge Function](/resources/compute/edge-function) - source: apps/docs/content/resources/compute/edge-function.mdx
 - [Lambda Function](/resources/compute/lambda-function) - source: apps/docs/content/resources/compute/lambda-function.mdx
 - [Multi-Container Workload](/resources/compute/multi-container-workload) - source: apps/docs/content/resources/compute/multi-container-workload.mdx

@@ -18,6 +18,13 @@ import { canAskForConfirmation } from './agent-mode';
 
 import { stringifyToYaml } from '@utils/yaml';
 import { getCriticalResourcesPotentiallyEndangeredByOperation } from '@utils/stack-info-map-diff';
+import { awsSdkManager } from '@utils/aws-sdk-manager';
+import {
+  describeWorkflowRunsAtRisk,
+  findWorkflowFunctionsEndedByOperation,
+  findWorkflowRunsAtRisk,
+  toEndangeredResources
+} from './durable-workflow-guard';
 import { parse as dotenvParse } from 'dotenv';
 import dotenvStringify from 'dotenv-stringify';
 import { existsSync, outputFile, readFile, writeFile } from 'fs-extra';
@@ -45,11 +52,24 @@ export const potentiallyPromptBeforeOperation = async ({
   cfTemplateDiff: TemplateDiff;
   confirmed?: EndangeredResources;
 }): Promise<{ abort: boolean; possiblyImpactedResources: EndangeredResources }> => {
-  const possiblyImpactedResources = getCriticalResourcesPotentiallyEndangeredByOperation({
-    calculatedStackInfoMap: calculatedStackOverviewManager.stackInfoMap,
-    deployedStackInfoMap: deployedStackOverviewManager.stackInfoMap,
-    cfTemplateDiff
+  // Deleting a durable workflow's function ends its runs in progress, so they are confirmed like stateful resources.
+  const workflowRunsAtRisk = await findWorkflowRunsAtRisk({
+    workflows: findWorkflowFunctionsEndedByOperation({
+      operation: stackManager.stackActionType,
+      cfTemplateDiff,
+      deployedStackInfoMap: deployedStackOverviewManager.stackInfoMap,
+      existingStackResources: stackManager.existingStackResources
+    }),
+    listRunningDurableExecutions: awsSdkManager.lambda.listRunningDurableExecutions
   });
+  const possiblyImpactedResources: EndangeredResources = [
+    ...getCriticalResourcesPotentiallyEndangeredByOperation({
+      calculatedStackInfoMap: calculatedStackOverviewManager.stackInfoMap,
+      deployedStackInfoMap: deployedStackOverviewManager.stackInfoMap,
+      cfTemplateDiff
+    }),
+    ...toEndangeredResources(workflowRunsAtRisk)
+  ];
   if (confirmed) {
     const alreadyConfirmed = new Set(describeEndangeredResources(confirmed));
     if (describeEndangeredResources(possiblyImpactedResources).every((entry) => alreadyConfirmed.has(entry))) {
@@ -87,11 +107,15 @@ export const potentiallyPromptBeforeOperation = async ({
     if (possiblyImpactedResourcesPart) {
       tuiManager.warn(possiblyImpactedResourcesPart);
     }
+    const workflowRunsPart = workflowRunsAtRisk.length ? describeWorkflowRunsAtRisk(workflowRunsAtRisk) : undefined;
+    if (workflowRunsPart) {
+      tuiManager.warn(workflowRunsPart);
+    }
     if (!canAskForConfirmation()) {
       throw confirmationRequiredError({
         message: `${tuiManager.prettyCommand(globalStateManager.command)} needs confirmation, and this run cannot ask for it.${
           possiblyImpactedResourcesPart ? `\n${possiblyImpactedResourcesPart}` : ''
-        }`,
+        }${workflowRunsPart ? `\n${workflowRunsPart}` : ''}`,
         hints: `Review the operation, then run it again with ${tuiManager.prettyOption('autoConfirmOperation')}. --agent and machine-readable output do not confirm an operation.`
       });
     }

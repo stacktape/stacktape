@@ -6,7 +6,15 @@ const getCustomMetricFromAlarm = (alarm: AlarmDefinition): string => {
   return (alarm.trigger as any).properties?.metric;
 };
 
+/** What a durable workflow's run alarms report: the run outcome, not a metric comparison. */
+const DURABLE_WORKFLOW_CAUSES: Partial<Record<AlarmDefinition['trigger']['type'], string>> = {
+  'durable-workflow-failed-runs': 'A run failed',
+  'durable-workflow-timed-out-runs': 'A run timed out'
+};
+
 export const getCauseString = ({ alarmDetail }: { alarmDetail: AlarmNotificationEventRuleInput }) => {
+  const durableWorkflowCause = DURABLE_WORKFLOW_CAUSES[alarmDetail.alarmConfig.trigger.type];
+  if (durableWorkflowCause) return `${durableWorkflowCause} `;
   const customMetric = getCustomMetricFromAlarm(alarmDetail.alarmConfig);
   const monitoredMetric = customMetric
     ? `${alarmDetail.statFunction} ${customMetric}`
