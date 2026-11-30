@@ -7,7 +7,7 @@ import type { StackContext } from '@domain-services/stack-context';
 import { shouldDeployResourceInDevMode } from '@domain-services/config-manager/dev-mode';
 import { IS_DEV } from '../../../config/random';
 import { STACKTAPE_TRPC_API_ENDPOINT } from '../../../config/params';
-import { ALARM_DELIVERY_MARKER_PREFIX } from '../../../config/constants';
+import { ALARM_DELIVERY_MARKER_PREFIX, DURABLE_WORKFLOW_RUN_METRIC_NAMESPACE } from '../../../config/constants';
 import { sesManager } from '@domain-services/ses-manager';
 import { vpcManager } from '@domain-services/vpc-manager';
 import { arns } from '@stacktape/naming/arns';
@@ -514,7 +514,24 @@ export const getStacktapeServiceLambdaAlarmNotificationInducedStatements = ({
     hasInlineAlarmNotificationChannels
   } = activeConfig;
   const allEmailSenders = Array.from(senders);
+  // Dev stacks get no alarms, so nothing checks or reads the run counts there.
+  const checkedWorkflows = activeConfig.deploymentContext.command === 'dev' ? [] : activeConfig.durableWorkflows;
   return [
+    // Counts the workflows' failed and timed-out runs once a minute for their run alarms.
+    checkedWorkflows.length && {
+      Resource: checkedWorkflows.map(
+        ({ resourceName }) =>
+          sub(
+            `arn:\${AWS::Partition}:lambda:\${AWS::Region}:\${AWS::AccountId}:function:${resourceName}`
+          ) as unknown as string
+      ),
+      Action: ['lambda:ListDurableExecutionsByFunction']
+    },
+    checkedWorkflows.length && {
+      Resource: ['*'],
+      Action: ['cloudwatch:PutMetricData'],
+      Condition: { StringEquals: { 'cloudwatch:namespace': DURABLE_WORKFLOW_RUN_METRIC_NAMESPACE } }
+    },
     // Records which notifications of an alarm event were sent, so a retried invocation sends each one once.
     hasInlineAlarmNotificationChannels && {
       Resource: [

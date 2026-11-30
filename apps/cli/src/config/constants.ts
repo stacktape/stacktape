@@ -29,6 +29,17 @@ export const CF_ESCAPED_DYNAMIC_REFERENCE_END = '#!stp-sec#';
  */
 export const ALARM_DELIVERY_MARKER_PREFIX = 'alarm-notification-deliveries/';
 
+/**
+ * Where a stack's service Lambda counts the durable workflow runs that ended as FAILED or TIMED_OUT, from Lambda's
+ * API once a minute. A workflow's run alarms watch these counts besides AWS's own `DurableExecutionFailed` and
+ * `DurableExecutionTimedOut` metrics, which AWS does not emit for every run.
+ */
+export const DURABLE_WORKFLOW_RUN_METRIC_NAMESPACE = 'Stacktape/DurableWorkflows';
+export const DURABLE_WORKFLOW_RUN_METRICS = {
+  FAILED: { stacktape: 'FailedRuns', aws: 'DurableExecutionFailed' },
+  TIMED_OUT: { stacktape: 'TimedOutRuns', aws: 'DurableExecutionTimedOut' }
+} as const;
+
 export const MONGODB_PROVIDER_DEFAULT_CREDENTIALS_ID = 'MONGODB_DEFAULT';
 export const UPSTASH_PROVIDER_DEFAULT_CREDENTIALS_ID = 'UPSTASH_DEFAULT';
 export const THIRD_PARTY_PROVIDER_CREDENTIALS_REGION = 'eu-west-1';

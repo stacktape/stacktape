@@ -28,7 +28,11 @@ import {
   getApplicationLoadBalancerUnhealthyTargetsAlarm
 } from './application-load-balancer-alarms';
 import { getHttpApiGatewayErrorRateAlarm, getHttpApiGatewayLatencyAlarm } from './http-api-gateway-alarms';
-import { getDurableWorkflowRunsAlarm } from './durable-workflow-alarms';
+import {
+  getDurableWorkflowRunsAlarm,
+  isDurableWorkflowRunAlarm,
+  resolveDurableWorkflowRunCheck
+} from './durable-workflow-alarms';
 import { getLambdaDurationAlarm, getLambdaErrorRateAlarm } from './lambda-alarms';
 import {
   getDatabaseConnectionCountAlarm,
@@ -49,7 +53,11 @@ export const isAlarmFreeStack = () => calculatedStackOverviewManager.context.com
 export const resolveAlarmsForResource = ({ resource }: { resource: StpAlarmEnabledResource }) => {
   if (isAlarmFreeStack()) return;
   addSharedAlarmNotificationPermission();
-  getAlarmsToBeAppliedToResource({ resource, globalAlarms: configManager.globalConfigAlarms }).forEach((alarm) => {
+  const alarms = getAlarmsToBeAppliedToResource({ resource, globalAlarms: configManager.globalConfigAlarms });
+  if ('durableConfig' in resource && resource.durableConfig) {
+    resolveDurableWorkflowRunCheck({ resource, alarms });
+  }
+  alarms.forEach((alarm) => {
     calculatedStackOverviewManager.addCfChildResource({
       nameChain: resource.nameChain,
       cfLogicalName: cfLogicalNames.cloudwatchAlarm(alarm.name),
@@ -163,7 +171,8 @@ const getInputTemplate = ({ alarm, resource }: { alarm: AlarmDefinition; resourc
     comparisonOperator: getComparisonOperator({ alarm }),
     measuringUnit: measuringUnits[alarm.trigger.type],
     alarmLink: cfEvaluatedLinks.cloudwatchAlarm(encodeURIComponent(alarmAwsResourceName)) as unknown as string,
-    statFunction: getStatFunction({ alarm })
+    statFunction: getStatFunction({ alarm }),
+    ...(isDurableWorkflowRunAlarm(alarm) ? { stateReason: '<stateReason>' } : {})
   };
   return inputTemplate;
 };
@@ -207,7 +216,10 @@ const getEventRuleForAlarmNotification = ({ alarm, resource }: { alarm: AlarmDef
             description: '$.detail.configuration.description',
             time: '$.time',
             stateValue: '$.detail.state.value',
-            previousStateValue: '$.detail.previousState.value'
+            previousStateValue: '$.detail.previousState.value',
+            // CloudWatch writes the reason itself ("... [3.0 (30/11/26 10:01:00)] was greater than ..."), never
+            // with quotes, so it is safe inside the template's JSON string. It tells how many runs ended.
+            ...(isDurableWorkflowRunAlarm(alarm) ? { stateReason: '$.detail.state.reason' } : {})
           },
           InputTemplate: JSON.stringify(getInputTemplate({ resource, alarm }))
         },

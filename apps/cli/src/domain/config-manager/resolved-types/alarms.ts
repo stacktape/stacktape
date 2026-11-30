@@ -28,6 +28,21 @@ export type AlarmNotificationEventRuleInput = {
   measuringUnit: string;
   alarmLink: string;
   statFunction: string;
+  /** CloudWatch's reason for the state change. Only durable workflow run alarms pass it, to tell how many runs ended. */
+  stateReason?: string;
+};
+/** What the service Lambda receives once a minute for each durable workflow, to count its failed and timed-out runs. */
+export type DurableWorkflowRunCheckInput = {
+  durableWorkflowRunCheck: {
+    /** The workflow's function name, set by the deploy. The metric dimension. */
+    functionName: string;
+    /** The Stacktape resource name of the workflow. */
+    workflowName: string;
+    /** The workflow's `runTimeout`: no run ends later than this after it started. */
+    runTimeoutSeconds: number;
+    /** The scheduled event's time (ISO 8601, on the minute). */
+    time: string;
+  };
 };
 export type AlarmAffectedResourceInfo = {
   displayName: string;

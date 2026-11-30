@@ -84,7 +84,10 @@ login applies, and AWS credentials come from the profile. The scenario:
 3. requires a new run to use the new code and the held run to finish both of its steps on the old version;
 4. deploys through CloudFormation right after the fast deploy (`--fullDeploy`) and requires a new run to use the current
    code;
-5. fails a run and waits for the built-in failed-runs alarm to go to ALARM;
+5. fails a run and requires three things: the service Lambda's minute check counts it (`Stacktape/DurableWorkflows`
+   `FailedRuns`), the built-in failed-runs alarm goes to ALARM, and the alarm's expression still counts the run when
+   AWS's `DurableExecutionFailed` metric is replaced by one without data (AWS does not emit it for every failed run).
+   The report records whether AWS's metric arrived;
 6. starts a waiting run and requires `stacktape delete` without `--autoConfirmOperation` to refuse and name it;
 7. deletes the stack and verifies that the stack, the deployment bucket and image repository, the function (Lambda
    deletes a durable function asynchronously) and log group are gone. The CLI creates the bucket and repository outside

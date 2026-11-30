@@ -1787,6 +1787,13 @@ export const cfLogicalNames = {
       suffix: { cloudformationResourceType: 'AWS::Lambda::Permission' }
     }).replaceAll('_', '');
   },
+  durableWorkflowRunCheckRule(stpResourceName: string) {
+    return buildCfLogicalName({
+      stpResourceName,
+      specifier: { type: 'RunCheck' },
+      suffix: { cloudformationResourceType: 'AWS::Events::Rule' }
+    }).replaceAll('_', '');
+  },
   cloudwatchAlarmSharedEventBusNotificationRuleLambdaPermission() {
     return buildCfLogicalName({
       specifier: { type: 'CloudwatchAlarmNotificationShared' },
