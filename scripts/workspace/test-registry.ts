@@ -1045,6 +1045,17 @@ export const lanes: readonly Lane[] = [
       "A batch job deploys on Amazon Linux 2023 compute environments that AWS Batch accepts, runs for a message of its SQS queue with the launch template's 100 GB root volume, a deploy that CloudFormation's pre-deployment validation rejects names the resource, property path and reason, and deletion leaves no compute environment, job queue or other resource."
   },
   {
+    id: 'durable-workflow-cli-live',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-durable-cli-canary'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/durable-workflow-cli-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'On real AWS, the workflow commands start a run once per ID, list, show, approve, reject, stop and rerun runs, start --wait returns the output, @stacktape/workflows starts and approves runs through connectTo, and deletion leaves no function or role.'
+  },
+  {
     id: 'v3-upgrade-live',
     command: ['pnpm', 'test:aws', '--aws-scenario=v3-upgrade-customer-shapes'],
     level: 'live-aws',
@@ -7037,6 +7048,8 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/aws/durable-executions.ts',
       'apps/cli/src/domain/durable-workflows/**',
       'apps/cli/src/commands/workflow/**',
+      'apps/cli/scripts/real-aws/durable-workflow-cli-canary.ts',
+      'apps/cli/_test-stacks/durable-workflow-cli/**',
       'packages/workflows/**'
     ],
     tests: [
@@ -7044,9 +7057,10 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/durable-workflows/run-output.spec.ts',
       'apps/cli/src/domain/durable-workflows/run-rules.spec.ts',
       'packages/workflows/src/index.test.ts',
-      'packages/workflows/src/index.type-test.ts'
+      'packages/workflows/src/index.type-test.ts',
+      'apps/cli/scripts/real-aws/durable-workflow-cli-canary.ts'
     ],
-    lanes: ['durable-workflow-runs', 'workflows-package', 'workflows-package-2']
+    lanes: ['durable-workflow-runs', 'workflows-package', 'workflows-package-2', 'durable-workflow-cli-live']
   }
 ];
 

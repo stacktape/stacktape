@@ -147,7 +147,7 @@ export class AwsDurableExecutions {
       ...(cause !== undefined && { cause })
     });
 
-  /** Runs of a function, newest first. `statuses` filters on the AWS side. */
+  /** Runs of a function, newest first. `statuses` filters on the AWS side, one call per status. */
   list = async ({
     functionName,
     statuses,
@@ -161,6 +161,16 @@ export class AwsDurableExecutions {
     startedAfter?: Date;
     limit: number;
   }): Promise<Execution[]> => {
+    // AWS filters by one status per call.
+    if (statuses && statuses.length > 1) {
+      const perStatus = await Promise.all(
+        statuses.map((status) => this.list({ functionName, statuses: [status], runName, startedAfter, limit }))
+      );
+      return perStatus
+        .flat()
+        .sort((a, b) => (b.StartTimestamp?.getTime() ?? 0) - (a.StartTimestamp?.getTime() ?? 0))
+        .slice(0, limit);
+    }
     const errorHandler = this.#getErrorHandler(`Failed to list the runs of ${functionName}.`);
     const runs: Execution[] = [];
     let marker: string | undefined;
