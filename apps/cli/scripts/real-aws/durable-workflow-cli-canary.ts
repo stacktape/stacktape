@@ -4,8 +4,8 @@
  *
  * It deploys `_test-stacks/durable-workflow-cli` through the source-built CLI on local AWS credentials (no Console),
  * then, with `--agent` output:
- * 1. starts a run with an ID twice: the second start returns the same run and starts nothing; the same ID with
- *    another payload is refused; a payload with other whitespace, key order and a number beyond 2^53 compares as the
+ * 1. starts a run with an ID twice: the second start returns the same run and starts nothing; two starts of one ID at
+ *    the same moment report one `started` and one `existing`; the same ID with another payload is refused; a payload with other whitespace, key order and a number beyond 2^53 compares as the
  *    same JSON, and one digit more is a different payload;
  * 2. lists the runs and shows one;
  * 3. waits until a run asks for approval, approves it from the CLI, and reads the answer in the run's output;
@@ -36,7 +36,12 @@ import {
   type StackResource
 } from '@aws-sdk/client-cloudformation';
 import { CloudWatchLogsClient } from '@aws-sdk/client-cloudwatch-logs';
-import { DeleteRepositoryCommand, DescribeRepositoriesCommand, ECRClient } from '@aws-sdk/client-ecr';
+import {
+  DeleteRepositoryCommand,
+  DescribeRepositoriesCommand,
+  ECRClient,
+  ListTagsForResourceCommand
+} from '@aws-sdk/client-ecr';
 import { GetRoleCommand, IAMClient } from '@aws-sdk/client-iam';
 import {
   type ExecutionStatus,
@@ -52,6 +57,7 @@ import { DeleteBucketCommand, GetBucketTaggingCommand, HeadBucketCommand, S3Clie
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { fromIni } from '@aws-sdk/credential-providers';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
+import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -67,7 +73,9 @@ import {
   describeStack,
   emptyBucket,
   gone,
+  isMissing,
   isRecord,
+  OWNER_TAG,
   readStackResources,
   readState,
   resolveCanaryOptions,
@@ -131,6 +139,38 @@ const describeOwned = (resources: StackResource[]) => {
     logGroupNames: physical('AWS::Logs::LogGroup')
   };
 };
+
+/**
+ * The names this run's stack gets outside CloudFormation: the workflow function, and the deployment bucket and image
+ * repository the CLI creates before the stack. They derive from the unique stack name, account and region, so state
+ * files written before they were recorded get the same names.
+ */
+const derivedNames = ({ accountId, region, stackName }: Pick<State, 'accountId' | 'region' | 'stackName'>) => {
+  const stackHash = getGloballyUniqueStackHash({ region, stackName, accountId });
+  return {
+    workflowFunctionName: awsResourceNames.lambda(WORKFLOW, stackName),
+    deploymentBucket: awsResourceNames.deploymentBucket(stackHash),
+    imageRepository: awsResourceNames.deploymentEcrRepo(stackHash)
+  };
+};
+
+const bucketExists = (clients: Clients, bucket: string) =>
+  clients.s3.send(new HeadBucketCommand({ Bucket: bucket })).then(
+    () => true,
+    (error: unknown) => {
+      if (isMissing(error, ['NotFound', 'NoSuchBucket'])) return false;
+      throw error;
+    }
+  );
+
+const findRepository = (clients: Clients, repositoryName: string) =>
+  clients.ecr.send(new DescribeRepositoriesCommand({ repositoryNames: [repositoryName] })).then(
+    ({ repositories }) => repositories?.[0],
+    (error: unknown) => {
+      if (isMissing(error, ['RepositoryNotFoundException'])) return undefined;
+      throw error;
+    }
+  );
 
 const mergeOwned = (state: State, owned: ReturnType<typeof describeOwned>) => {
   for (const [key, values] of Object.entries(owned) as [keyof typeof owned, string[]][]) {
@@ -274,9 +314,29 @@ const runControlSteps = async ({
   const first = await cli.call('start', [...workflow, '--runId', approvalId, '--payload', '{"case":"approval"}']);
   const second = await cli.call('start', [...workflow, '--runId', approvalId, '--payload', '{"case":"approval"}']);
   await record('startTwice', { first, second });
-  assert(first.started === true, 'The first start did not start a run.');
-  assert(second.started === false, 'The second start with the same ID and payload started another run.');
+  assert(first.started === true && first.outcome === 'started', 'The first start did not start a run.');
+  assert(
+    second.started === false && second.outcome === 'existing',
+    'The second start with the same ID and payload started another run.'
+  );
   assert(first.runArn === second.runArn, 'The two starts with one ID returned different runs.');
+  // Two starts of one new ID at the same moment: the run carries the trace ID of the start that created it, so exactly
+  // one of them reports it started the run.
+  const raceId = `race-${run}`.slice(0, 64);
+  const race = await Promise.all(
+    [1, 2].map(() => cli.call('start', [...workflow, '--runId', raceId, '--payload', '{"case":"quick"}']))
+  );
+  await record(
+    'startRace',
+    race.map(({ outcome, runArn }) => ({ outcome, runArn }))
+  );
+  assert(
+    race
+      .map(({ outcome }) => String(outcome))
+      .toSorted()
+      .join(',') === 'existing,started',
+    `Two concurrent starts of one ID reported ${race.map(({ outcome }) => String(outcome)).join(' and ')}.`
+  );
   const conflict = await cli.refusal('start', [...workflow, '--runId', approvalId, '--payload', '{"case":"quick"}']);
   await record('startConflict', conflict.slice(0, 600));
   assert(conflict.includes('WORKFLOW_RUN_ID_TAKEN'), 'The same ID with another payload was not refused.');
@@ -467,18 +527,32 @@ const runControlSteps = async ({
 
 const cleanup = async (clients: Clients, options: CanaryOptions, runner: Runner, stackName: string) => {
   const state = await readState<State>(options, stackName);
+  // Every name below is looked up in the options' region; a state file from another region would find nothing there
+  // and pass as cleaned up.
+  assert(
+    state.region === options.region,
+    `The state file is for region ${state.region}, not ${options.region}. Run the cleanup with ${PREFIX}REGION=${state.region}.`
+  );
+  const names = derivedNames(state);
+  state.workflowFunctionName ??= names.workflowFunctionName;
+  state.deploymentBucket ??= names.deploymentBucket;
+  state.imageRepository ??= names.imageRepository;
   const stack = await describeStack(clients.cloudFormation, stackName);
   const verification: Json = {};
   if (stack) {
     assertOwned(stack, options.owner, state.stackId);
-    mergeOwned(state, describeOwned(await readStackResources(clients.cloudFormation, stackName)));
+    const resources = await readStackResources(clients.cloudFormation, stackName);
+    mergeOwned(state, describeOwned(resources));
+    // The workflow function is the owned stack's resource with the workflow's logical ID, whatever the state recorded.
+    const workflowFunction = resources.find(
+      ({ LogicalResourceId, ResourceType }) =>
+        LogicalResourceId === cfLogicalNames.lambda(WORKFLOW) && ResourceType === 'AWS::Lambda::Function'
+    )?.PhysicalResourceId;
+    if (workflowFunction) state.workflowFunctionName = workflowFunction;
     await writeState(options, state);
-    // The workflow function is a resource of the owned stack. Its open runs are stopped with direct AWS calls, so
-    // recovery works even when the CLI's run controls are what failed.
-    const workflowFunction = state.workflowFunctionName;
-    if (workflowFunction && state.functionNames?.includes(workflowFunction)) {
-      verification.runsStopped = await drainRuns(clients, workflowFunction);
-    }
+    // Its open runs are stopped with direct AWS calls before the delete, so recovery works even when the CLI's run
+    // controls are what failed.
+    if (workflowFunction) verification.runsStopped = await drainRuns(clients, workflowFunction);
     try {
       await runner.run({
         args: [
@@ -559,41 +633,41 @@ const cleanup = async (clients: Clients, options: CanaryOptions, runner: Runner,
 
 /**
  * The deployment bucket and image repository, which the CLI creates before the stack exists and `stacktape delete`
- * removes after it. A deploy interrupted before the stack, or a fallback deletion of the stack alone, leaves them. Their
- * names derive from this run's unique stack name; the bucket must also carry this run's owner tag when it has tags.
+ * removes after it. A deploy interrupted before the stack, or a fallback deletion of the stack alone, leaves them. The
+ * canary checked before the deploy that neither existed, and each must carry this run's owner tag (the stack's tags):
+ * one without it, or whose tags cannot be read, is not deleted.
  */
 const deleteArtifactStores = async (clients: Clients, options: CanaryOptions, state: State) => {
   const result: Json = {};
   const bucket = state.deploymentBucket;
   if (bucket) {
-    const bucketGone = () =>
-      gone(() => clients.s3.send(new HeadBucketCommand({ Bucket: bucket })), ['NotFound', 'NoSuchBucket']);
-    if (!(await bucketGone())) {
-      const tags = await clients.s3.send(new GetBucketTaggingCommand({ Bucket: bucket })).then(
-        ({ TagSet }) => TagSet ?? [],
-        () => []
-      );
-      const owner = tags.find(({ Key }) => Key === 'stacktape-canary-owner')?.Value;
-      assert(!owner || owner === options.owner, `Refusing to delete ${bucket}: it belongs to canary owner ${owner}.`);
+    if (await bucketExists(clients, bucket)) {
+      const { TagSet } = await clients.s3.send(new GetBucketTaggingCommand({ Bucket: bucket }));
+      const owner = TagSet?.find(({ Key }) => Key === OWNER_TAG)?.Value;
+      assert(owner === options.owner, `Refusing to delete bucket ${bucket}: its owner tag is ${owner ?? 'missing'}.`);
       await emptyBucket(clients.s3, bucket);
       await clients.s3.send(new DeleteBucketCommand({ Bucket: bucket }));
       result.deploymentBucketDeleted = bucket;
     }
-    assert(await bucketGone(), `The deployment bucket ${bucket} still exists.`);
+    assert(!(await bucketExists(clients, bucket)), `The deployment bucket ${bucket} still exists.`);
     result.deploymentBucket = 'absent';
   }
-  const repository = state.imageRepository;
-  if (repository) {
-    const repositoryGone = () =>
-      gone(
-        () => clients.ecr.send(new DescribeRepositoriesCommand({ repositoryNames: [repository] })),
-        ['RepositoryNotFoundException']
+  const repositoryName = state.imageRepository;
+  if (repositoryName) {
+    const repository = await findRepository(clients, repositoryName);
+    if (repository) {
+      const { tags } = await clients.ecr.send(
+        new ListTagsForResourceCommand({ resourceArn: repository.repositoryArn })
       );
-    if (!(await repositoryGone())) {
-      await clients.ecr.send(new DeleteRepositoryCommand({ repositoryName: repository, force: true }));
-      result.imageRepositoryDeleted = repository;
+      const owner = tags?.find(({ Key }) => Key === OWNER_TAG)?.Value;
+      assert(
+        owner === options.owner,
+        `Refusing to delete repository ${repositoryName}: its owner tag is ${owner ?? 'missing'}.`
+      );
+      await clients.ecr.send(new DeleteRepositoryCommand({ repositoryName, force: true }));
+      result.imageRepositoryDeleted = repositoryName;
     }
-    assert(await repositoryGone(), `The image repository ${repository} still exists.`);
+    assert(!(await findRepository(clients, repositoryName)), `The image repository ${repositoryName} still exists.`);
     result.imageRepository = 'absent';
   }
   return result;
@@ -646,23 +720,23 @@ export const runDurableWorkflowCliCanary = async ({ cleanupOnly = false }: { cle
       `Refusing to mutate existing stack ${stackName}.`
     );
     const run = options.owner.replace(/[^\w-]/g, '-').slice(0, 24);
-    const stackHash = getGloballyUniqueStackHash({
-      region: options.region,
-      stackName,
-      accountId: options.expectedAccountId
-    });
-    const state: State = {
+    const base = {
       accountId: options.expectedAccountId,
       region: options.region,
       projectName: options.projectName,
       stage: STAGE,
       stackName,
       owner: options.owner,
-      awsAccountName: 'local credentials',
-      workflowFunctionName: awsResourceNames.lambda(WORKFLOW, stackName),
-      deploymentBucket: awsResourceNames.deploymentBucket(stackHash),
-      imageRepository: awsResourceNames.deploymentEcrRepo(stackHash)
+      awsAccountName: 'local credentials'
     };
+    const state: State = { ...base, ...derivedNames(base) };
+    // The CLI creates these outside CloudFormation before the stack. They must not exist yet, so whatever cleanup finds
+    // under these names was created by this run (it also checks their owner tag).
+    assert(!(await bucketExists(clients, state.deploymentBucket!)), `Bucket ${state.deploymentBucket} already exists.`);
+    assert(
+      !(await findRepository(clients, state.imageRepository!)),
+      `Image repository ${state.imageRepository} already exists.`
+    );
     await writeState(options, state);
     await installFixture();
 
