@@ -7,7 +7,7 @@ import type { StackInfoMap } from '@domain-services/stack-info/types';
 /** At most this many runs are counted per workflow; the warning says "50 or more" beyond it. */
 export const MAX_COUNTED_RUNS = 50;
 
-/** A deployed durable workflow whose function this operation deletes, which ends its runs in progress. */
+/** A deployed durable workflow whose function this operation deletes, so its runs in progress cannot finish. */
 export type WorkflowRunsAtRisk = {
   stpResourceName: string;
   functionLogicalId: string;
@@ -19,8 +19,9 @@ export type WorkflowRunsAtRisk = {
 
 /**
  * The deployed workflows whose function the operation deletes or replaces: every workflow when the stack is deleted,
- * otherwise those whose function the template removes or replaces. Lambda does not wait for runs in progress when a
- * function is deleted, so their runs end at once.
+ * otherwise those whose function the template removes or replaces. Lambda keeps the function in the Deleting state
+ * while its runs wait, but each run fails the next time it continues, because what it runs with (its role) is gone.
+ * Observed on AWS: a run woke 15 minutes after its stack was deleted and failed with AccessDeniedException.
  */
 export const findWorkflowFunctionsEndedByOperation = ({
   operation,
@@ -84,7 +85,7 @@ export const findWorkflowRunsAtRisk = async ({
 /** The warning shown before asking, and in the error when the run cannot ask. */
 export const describeWorkflowRunsAtRisk = (workflows: WorkflowRunsAtRisk[]) =>
   [
-    'Runs in progress will end. Lambda stops them when it deletes the function, and they cannot be resumed:',
+    'Runs in progress will fail. Each one fails the next time it continues, because its workflow is deleted, and it cannot be resumed:',
     ...workflows.map(({ stpResourceName, runsInProgress, impact }) => {
       const what = impact === 'deleted' ? 'its function is deleted' : 'its function is replaced';
       if (runsInProgress === 'unknown') return `- ${stpResourceName}: its runs could not be listed (${what})`;

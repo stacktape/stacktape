@@ -80,7 +80,7 @@ Each workflow has two alarms without any configuration: one for failed runs and 
 
 ## Deleting a workflow
 
-When a deploy deletes a workflow, or you delete the stack, Lambda ends its runs in progress at once. Stacktape lists them first and asks for confirmation. Without a terminal, or in agent mode, the command stops unless you pass `--autoConfirmOperation`.
+When a deploy deletes a workflow, or you delete the stack, its runs in progress cannot finish: each one fails the next time it continues, for example when its wait ends. Stacktape lists them first and asks for confirmation. Without a terminal, or in agent mode, the command stops unless you pass `--autoConfirmOperation`.
 
 ## API Reference
 

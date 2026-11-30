@@ -70,6 +70,35 @@ pnpm test:aws --aws-scenario=lambda-alias-configuration-update
 The project name defaults to a new `v4aliascanary-` name and the region to `eu-west-1`. If cleanup does not finish, the
 canary prints one exact `--cleanup-only` command for the same run.
 
+## Durable workflows canary
+
+`test:real-aws-durable-workflows-canary` (scenario `durable-workflows`) writes a YAML project with one
+`durable-workflow` (its handler uses `@aws/durable-execution-sdk-js`, installed with npm) into a temporary folder and
+drives it with the source CLI. The CLI runs without a Stacktape account: it gets an empty temporary home, so no stored
+login applies, and AWS credentials come from the profile. The scenario:
+
+1. deploys, and requires `DurableConfig` on the function and a `stp-live` version described as this deploy;
+2. starts a run with a 75-second wait, changes only the handler code and deploys again. The deploy must take the fast
+   path and publish a version described as the second deploy;
+3. requires a new run to use the new code and the waiting run to finish both of its steps on the old version;
+4. fails a run and waits for the built-in failed-runs alarm to go to ALARM;
+5. starts a waiting run and requires `stacktape delete` without `--autoConfirmOperation` to refuse and name it;
+6. deletes the stack and verifies that the stack, deployment bucket, function (Lambda deletes a durable function
+   asynchronously) and log group are gone.
+
+It uses the alias canary's guardrails with the `STP_AWS_DW_CANARY_` prefix and an `stp-dw-` project name tagged
+`owner=durable-workflows`. A run takes about 10 minutes; most of it is the first deploy, the wait and the alarm.
+
+```sh
+export STP_AWS_DW_CANARY_DEPLOY=1
+export STP_AWS_DW_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_DW_CANARY_PROFILE='<profile>'
+export STP_AWS_DW_CANARY_OWNER="local-dw-$(date -u +%s)"
+export STP_AWS_DW_CANARY_STATE_FILE="$(pwd)/.stacktape-dw-canary-${STP_AWS_DW_CANARY_OWNER}.json"
+export STP_AWS_DW_CANARY_REPORT="$(pwd)/.stacktape-dw-canary-${STP_AWS_DW_CANARY_OWNER}.report.json"
+pnpm test:aws --aws-scenario=durable-workflows
+```
+
 ## NAT instance canaries
 
 Two runners for `stackConfig.nat` on `_test-stacks/nat-instance` (one VPC function that returns the public IP its
