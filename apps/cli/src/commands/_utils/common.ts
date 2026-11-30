@@ -4,7 +4,9 @@ import type { DetailedStackInfoMap } from '@domain-services/stack-info/types';
 import type { SupportedPrivateCfResourceType } from '@domain-services/cloudformation-registry-manager/types';
 import type { StacktapeCliArgs } from 'src/config/cli/types';
 import type { StpHostingBucket } from '@domain-services/config-manager/resolved-types/hosting-buckets';
-import type { ResourceImpact, TemplateDiff } from '@aws-cdk/cloudformation-diff';
+import { type ResourceImpact, type TemplateDiff, diffTemplate } from '@aws-cdk/cloudformation-diff';
+import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
+import { templateManager } from '@domain-services/template-manager';
 import { join } from 'node:path';
 import { operationReporter } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
@@ -20,6 +22,7 @@ import { stringifyToYaml } from '@utils/yaml';
 import { getCriticalResourcesPotentiallyEndangeredByOperation } from '@utils/stack-info-map-diff';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import {
+  type WorkflowRunsAtRisk,
   describeWorkflowRunsAtRisk,
   findWorkflowFunctionsEndedByOperation,
   findWorkflowRunsAtRisk,
@@ -41,9 +44,64 @@ const describeEndangeredResources = (resources: EndangeredResources) =>
   );
 
 /**
+ * The deployed durable workflows that the operation's template deletes or replaces, with their runs in progress
+ * (running or paused). Such runs cannot finish, so they are confirmed like stateful resources. `newTemplate` is the
+ * template `cfTemplateDiff` compares with the deployed one.
+ */
+const findWorkflowRunsEndedByOperation = (cfTemplateDiff: TemplateDiff, newTemplate: CloudFormationTemplate) =>
+  findWorkflowRunsAtRisk({
+    workflows: findWorkflowFunctionsEndedByOperation({
+      operation: stackManager.stackActionType,
+      cfTemplateDiff,
+      templates: { old: templateManager.oldTemplate, new: newTemplate },
+      deployedStackInfoMap: deployedStackOverviewManager.stackInfoMap,
+      existingStackResources: stackManager.existingStackResources
+    }),
+    listOpenDurableExecutions: awsSdkManager.lambda.listOpenDurableExecutions
+  });
+
+const requireConfirmation = (parts: (string | false | 0 | undefined)[]) =>
+  confirmationRequiredError({
+    message: [
+      `${tuiManager.prettyCommand(globalStateManager.command)} needs confirmation, and this run cannot ask for it.`,
+      ...parts.filter(Boolean)
+    ].join('\n'),
+    hints: `Review the operation, then run it again with ${tuiManager.prettyOption('autoConfirmOperation')}. --agent and machine-readable output do not confirm an operation.`
+  });
+
+/**
+ * Asks before a rollback whose template deletes or replaces durable workflows with runs in progress. A rollback to a
+ * release from before a workflow was added deletes it, and its waiting runs fail the next time they continue.
+ */
+export const potentiallyPromptBeforeEndingWorkflowRuns = async ({
+  newTemplate
+}: {
+  newTemplate: CloudFormationTemplate;
+}): Promise<{ abort: boolean }> => {
+  const workflowRunsAtRisk = await findWorkflowRunsEndedByOperation(
+    diffTemplate(templateManager.oldTemplate, newTemplate),
+    newTemplate
+  );
+  if (!workflowRunsAtRisk.length) return { abort: false };
+  const workflowRunsPart = describeWorkflowRunsAtRisk(workflowRunsAtRisk);
+  tuiManager.warn(workflowRunsPart);
+  if ((globalStateManager.args as StacktapeCliArgs).autoConfirmOperation) return { abort: false };
+  if (!canAskForConfirmation()) throw requireConfirmation([workflowRunsPart]);
+  const proceed = await tuiManager.promptConfirm({
+    message: 'Proceed? The runs in progress listed above will fail.'
+  });
+  if (!proceed) {
+    tuiManager.info('Operation canceled.');
+    return { abort: true };
+  }
+  return { abort: false };
+};
+
+/**
  * Asks before an operation that deletes or replaces stateful resources, or deletes the stack. `confirmed` lists what
  * was already confirmed for this operation: a deploy asks before its hooks and packaging, from a template built without
- * them, and asks again here only when the final template endangers something that one did not.
+ * them, and asks again here only when the final template endangers something that one did not. A `dev` update asks
+ * only before it ends runs in progress of a durable workflow: its databases run locally.
  */
 export const potentiallyPromptBeforeOperation = async ({
   cfTemplateDiff,
@@ -52,16 +110,8 @@ export const potentiallyPromptBeforeOperation = async ({
   cfTemplateDiff: TemplateDiff;
   confirmed?: EndangeredResources;
 }): Promise<{ abort: boolean; possiblyImpactedResources: EndangeredResources }> => {
-  // Runs in progress of a deleted durable workflow cannot finish, so they are confirmed like stateful resources.
-  const workflowRunsAtRisk = await findWorkflowRunsAtRisk({
-    workflows: findWorkflowFunctionsEndedByOperation({
-      operation: stackManager.stackActionType,
-      cfTemplateDiff,
-      deployedStackInfoMap: deployedStackOverviewManager.stackInfoMap,
-      existingStackResources: stackManager.existingStackResources
-    }),
-    listRunningDurableExecutions: awsSdkManager.lambda.listRunningDurableExecutions
-  });
+  // Every caller diffs the deployed template against the template manager's current one.
+  const workflowRunsAtRisk = await findWorkflowRunsEndedByOperation(cfTemplateDiff, templateManager.getTemplate());
   const possiblyImpactedResources: EndangeredResources = [
     ...getCriticalResourcesPotentiallyEndangeredByOperation({
       calculatedStackInfoMap: calculatedStackOverviewManager.stackInfoMap,
@@ -79,13 +129,19 @@ export const potentiallyPromptBeforeOperation = async ({
       'The template built after the beforeDeploy hooks and packaging endangers resources that the check before them did not list.'
     );
   }
-  if (isPromptBeforeOperationNeeded({ possiblyImpactedResources, operation: stackManager.stackActionType })) {
+  if (
+    isPromptBeforeOperationNeeded({
+      possiblyImpactedResources,
+      workflowRunsAtRisk,
+      operation: stackManager.stackActionType
+    })
+  ) {
     const stackName = stackManager.existingStackDetails.StackName;
     const created = stackManager.existingStackDetails.CreationTime?.toLocaleString();
     const updated = stackManager.existingStackDetails.LastUpdatedTime?.toLocaleString();
     tuiManager.warn(
       [
-        `About to ${stackManager.stackActionType} stack:`,
+        `About to ${stackManager.stackActionType === 'delete' ? 'delete' : 'update'} stack:`,
         `    ${tuiManager.colorize('yellow', 'Stack name')}: ${tuiManager.prettyStackName(stackName)}`,
         created && `    ${tuiManager.colorize('yellow', 'Creation time')}: ${created}`,
         updated && `    ${tuiManager.colorize('yellow', 'Last updated time')}: ${updated}`,
@@ -112,12 +168,7 @@ export const potentiallyPromptBeforeOperation = async ({
       tuiManager.warn(workflowRunsPart);
     }
     if (!canAskForConfirmation()) {
-      throw confirmationRequiredError({
-        message: `${tuiManager.prettyCommand(globalStateManager.command)} needs confirmation, and this run cannot ask for it.${
-          possiblyImpactedResourcesPart ? `\n${possiblyImpactedResourcesPart}` : ''
-        }${workflowRunsPart ? `\n${workflowRunsPart}` : ''}`,
-        hints: `Review the operation, then run it again with ${tuiManager.prettyOption('autoConfirmOperation')}. --agent and machine-readable output do not confirm an operation.`
-      });
+      throw requireConfirmation([possiblyImpactedResourcesPart, workflowRunsPart]);
     }
     // The active prompt is what the user's eyes are on — it must carry the
     // stakes itself, not just reference warnings that scrolled by above.
@@ -140,8 +191,10 @@ export const potentiallyPromptBeforeOperation = async ({
 
 const isPromptBeforeOperationNeeded = ({
   possiblyImpactedResources,
+  workflowRunsAtRisk,
   operation
 }: {
+  workflowRunsAtRisk: WorkflowRunsAtRisk[];
   possiblyImpactedResources: {
     stpResourceName: string;
     resourceType: string;
@@ -161,6 +214,9 @@ const isPromptBeforeOperationNeeded = ({
       return true;
     }
     if (operation === 'delete') {
+      return true;
+    }
+    if (operation === 'dev' && workflowRunsAtRisk.length) {
       return true;
     }
   }
