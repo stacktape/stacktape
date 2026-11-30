@@ -29054,7 +29054,7 @@
         "name": "historyRetentionDays",
         "required": false,
         "shortDescription": "<p> How many days AWS keeps the history of a finished run (1 - 90).</p>",
-        "longDescription": "<p>The history holds each step&#39;s input, output and errors. The Console and <code>stacktape workflow</code> commands read it from\nyour AWS account. A failed run keeps its id until its history expires.</p>\n<p>AWS lets you set this only when the workflow is created. Changing it later replaces the workflow.</p>",
+        "longDescription": "<p>The history holds each step&#39;s input, output and errors. The Console and <code>stacktape workflow</code> commands read it from\nyour AWS account. A failed run keeps its id until its history expires.</p>",
         "defaultValue": "14",
         "typeInfo": {
           "kind": "primitive",
@@ -29153,7 +29153,7 @@
         "name": "runTimeout",
         "required": false,
         "shortDescription": "<p> How long a whole run may last, in seconds, waits included.</p>",
-        "longDescription": "<p>At most 31,622,400 seconds (366 days), which is also the default: waiting costs nothing, and a short limit would\nend long waits without warning. A run that exceeds it ends as timed out and raises an alert.</p>\n<p>Set it to 1,800 seconds or less to use queue and stream events (<code>sqs</code>, <code>kinesis-stream</code>, <code>dynamo-db-stream</code>,\n<code>kafka-topic</code>).</p>\n<p>AWS lets you set this only when the workflow is created. Changing it later replaces the workflow, and Stacktape\nasks for confirmation when runs are in progress.</p>",
+        "longDescription": "<p>At most 31,622,400 seconds (366 days), which is also the default: waiting costs nothing, and a short limit would\nend long waits without warning. A run that exceeds it ends as timed out and raises an alert.</p>\n<p>Set it to 1,800 seconds or less to use queue and stream events (<code>sqs</code>, <code>kinesis-stream</code>, <code>dynamo-db-stream</code>,\n<code>kafka-topic</code>).</p>\n<p>You can change it later; the deploy updates the workflow in place.</p>",
         "defaultValue": "31622400",
         "typeInfo": {
           "kind": "primitive",

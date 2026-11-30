@@ -113,7 +113,11 @@ describe('durable workflows', () => {
     const checkpoint = roleStatements(template, 'OnboardingRole').find(({ actions }) =>
       actions.includes('lambda:CheckpointDurableExecution')
     );
-    expect(checkpoint?.actions).toEqual(['lambda:CheckpointDurableExecution', 'lambda:GetDurableExecutionState']);
+    expect(checkpoint?.actions).toEqual([
+      'lambda:CheckpointDurableExecution',
+      'lambda:GetDurableExecutionState',
+      'lambda:PauseDurableExecution'
+    ]);
     expect(checkpoint?.resource).toContain(':function:characterization-baseline-onboarding:*');
     expect(checkpoint?.resource).not.toContain('Fn::GetAtt');
 
@@ -121,16 +125,24 @@ describe('durable workflows', () => {
     const environment = (properties('ApiFunction').Environment as { Variables: Record<string, unknown> }).Variables;
     expect(json(environment.STP_ONBOARDING_ARN)).toBe(aliasRef);
     expect(environment.STP_ONBOARDING_FUNCTION_NAME).toBe('characterization-baseline-onboarding');
-    const invoke = roleStatements(template, 'ApiRole').find(({ actions }) => actions.includes('lambda:InvokeFunction'));
-    expect(invoke).toEqual({
+    const apiStatements = roleStatements(template, 'ApiRole');
+    expect(apiStatements).toContainEqual({
       actions: [
         'lambda:InvokeFunction',
         'lambda:GetDurableExecution',
+        'lambda:GetDurableExecutionHistory',
+        'lambda:StopDurableExecution',
+        'lambda:ResumeDurableExecution',
+        'lambda:DeleteDurableExecution',
         'lambda:SendDurableExecutionCallbackSuccess',
         'lambda:SendDurableExecutionCallbackFailure',
         'lambda:SendDurableExecutionCallbackHeartbeat'
       ],
       resource: json('arn:aws:lambda:eu-west-1:123456789999:function:characterization-baseline-onboarding:*')
+    });
+    expect(apiStatements).toContainEqual({
+      actions: ['lambda:ListDurableExecutionsByFunction'],
+      resource: json('arn:aws:lambda:eu-west-1:123456789999:function:characterization-baseline-onboarding')
     });
 
     // Stack info: the contract other tools read.
@@ -284,5 +296,62 @@ describe('durable workflow validation', () => {
       workingDir: fixturesDir
     });
     expect((template.Resources.SlowFunction.Properties as { Timeout: number }).Timeout).toBe(1800);
+  });
+});
+
+describe('changing a deployed resource between function and durable workflow', () => {
+  const asFunction = defineConfig(() => ({
+    resources: {
+      onboarding: new LambdaFunction({ packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }) })
+    }
+  }));
+  const asWorkflow = defineConfig(() => ({
+    resources: {
+      onboarding: new DurableWorkflow({
+        packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
+        runTimeout: 3600
+      })
+    }
+  }));
+
+  test('is refused before the deploy, with a rename as the way out', async () => {
+    const deployedFunction = await synthesize(asFunction, 'onboarding-as-function');
+    await expect(
+      synthesizeFixture({
+        compiledConfig: asWorkflow(authoringParams),
+        workingDir: fixturesDir,
+        deployedTemplate: deployedFunction
+      })
+    ).rejects.toThrow(/`onboarding` is deployed as a function and is now a durable workflow/);
+    const deployedWorkflow = await synthesize(asWorkflow, 'onboarding-as-workflow');
+    await expect(
+      synthesizeFixture({
+        compiledConfig: asFunction(authoringParams),
+        workingDir: fixturesDir,
+        deployedTemplate: deployedWorkflow
+      })
+    ).rejects.toThrow(/is deployed as a durable workflow and is now a function/);
+  });
+
+  test('a changed run timeout or retention updates the deployed workflow in place', async () => {
+    const deployedWorkflow = await synthesize(asWorkflow, 'onboarding-as-workflow');
+    const longer = defineConfig(() => ({
+      resources: {
+        onboarding: new DurableWorkflow({
+          packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
+          runTimeout: 7200,
+          historyRetentionDays: 30
+        })
+      }
+    }));
+    const template = await synthesizeFixture({
+      compiledConfig: longer(authoringParams),
+      workingDir: fixturesDir,
+      deployedTemplate: deployedWorkflow
+    });
+    expect((template.Resources.OnboardingFunction.Properties as Record<string, unknown>).DurableConfig).toEqual({
+      ExecutionTimeout: 7200,
+      RetentionPeriodInDays: 30
+    });
   });
 });

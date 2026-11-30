@@ -133,8 +133,7 @@ export const validateDurableWorkflowConfig = ({
       `Durable workflow \`${name}\` has a \`${mappingEvent.type}\` event, so its runs can last at most 30 minutes. Its \`runTimeout\` is ${runTimeout} seconds.`,
       [
         `Set \`runTimeout: ${MAX_EVENT_SOURCE_MAPPING_RUN_TIMEOUT_SECONDS}\` or less. AWS caps runs started from queues and streams at 30 minutes.`,
-        'For longer runs, process the queue in a function that `connectTo`s the workflow and starts a run for each message.',
-        'AWS sets `runTimeout` when the workflow is created. Changing it on a deployed workflow replaces the workflow.'
+        'For longer runs, process the queue in a function that `connectTo`s the workflow and starts a run for each message.'
       ]
     );
   }

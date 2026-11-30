@@ -10,6 +10,7 @@ import {
   GetFunctionUrlConfigCommand,
   GetProvisionedConcurrencyConfigCommand,
   InvokeCommand,
+  ListDurableExecutionsByFunctionCommand,
   ListFunctionsCommand,
   ListLayerVersionsCommand,
   ListTagsCommand,
@@ -316,6 +317,21 @@ export class AwsLambda {
     return this.#createClient()
       .send(new PublishVersionCommand({ FunctionName: lambdaResourceName, Description: description }))
       .catch(errorHandler);
+  };
+
+  /** Runs of a durable function that have not ended, up to `maxItems`. A function that does not exist has none. */
+  listRunningDurableExecutions = async ({ functionName, maxItems }: { functionName: string; maxItems: number }) => {
+    const errorHandler = this.#getErrorHandler(`Failed to list the runs in progress of ${functionName}.`);
+    return this.#createClient()
+      .send(
+        new ListDurableExecutionsByFunctionCommand({
+          FunctionName: functionName,
+          Statuses: ['RUNNING'],
+          MaxItems: maxItems
+        })
+      )
+      .then(({ DurableExecutions }) => DurableExecutions ?? [])
+      .catch((error) => (error?.name === 'ResourceNotFoundException' ? [] : errorHandler(error)));
   };
 
   getAlias = async ({ lambdaResourceName, aliasName }: { lambdaResourceName: string; aliasName: string }) => {

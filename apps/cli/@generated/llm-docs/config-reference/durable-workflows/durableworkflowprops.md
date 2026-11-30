@@ -317,8 +317,6 @@ How many days AWS keeps the history of a finished run (1 - 90).
 The history holds each step's input, output and errors. The Console and `stacktape workflow` commands read it from
 your AWS account. A failed run keeps its id until its history expires.
 
-AWS lets you set this only when the workflow is created. Changing it later replaces the workflow.
-
 ## Property: `iamRoleStatements`
 
 - Required: no
@@ -431,8 +429,7 @@ end long waits without warning. A run that exceeds it ends as timed out and rais
 Set it to 1,800 seconds or less to use queue and stream events (`sqs`, `kinesis-stream`, `dynamo-db-stream`,
 `kafka-topic`).
 
-AWS lets you set this only when the workflow is created. Changing it later replaces the workflow, and Stacktape
-asks for confirmation when runs are in progress.
+You can change it later; the deploy updates the workflow in place.
 
 ### Example 1 (yaml)
 

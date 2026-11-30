@@ -20,8 +20,9 @@ const getFunctionArn = (lambdaResourceName: string, suffix = '') =>
 
 /**
  * What the workflow's own role needs to record finished steps and read them back on replay (the actions of AWS's
- * `AWSLambdaBasicDurableExecutionRolePolicy`). A run executes as a version, so both the unqualified and the qualified
- * ARNs are listed.
+ * `AWSLambdaBasicDurableExecutionRolePolicy`), and to pause a run when a retry strategy asks for it: without
+ * `PauseDurableExecution` the SDK silently retries instead. A run executes as a version, so both the unqualified and
+ * the qualified ARNs are listed.
  */
 export const getDurableWorkflowRoleStatements = ({
   lambdaResourceName
@@ -31,7 +32,7 @@ export const getDurableWorkflowRoleStatements = ({
   return [
     {
       Effect: 'Allow',
-      Action: ['lambda:CheckpointDurableExecution', 'lambda:GetDurableExecutionState'],
+      Action: ['lambda:CheckpointDurableExecution', 'lambda:GetDurableExecutionState', 'lambda:PauseDurableExecution'],
       Resource: [getFunctionArn(lambdaResourceName), getFunctionArn(lambdaResourceName, ':*')] as unknown as string[]
     }
   ];

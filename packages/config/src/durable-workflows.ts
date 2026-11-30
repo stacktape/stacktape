@@ -233,8 +233,7 @@ export interface DurableWorkflowProps extends ResourceAccessProps {
    * Set it to 1,800 seconds or less to use queue and stream events (`sqs`, `kinesis-stream`, `dynamo-db-stream`,
    * `kafka-topic`).
    *
-   * AWS lets you set this only when the workflow is created. Changing it later replaces the workflow, and Stacktape
-   * asks for confirmation when runs are in progress.
+   * You can change it later; the deploy updates the workflow in place.
    *
    * **Example (YAML):**
    *
@@ -286,8 +285,6 @@ export interface DurableWorkflowProps extends ResourceAccessProps {
    *
    * The history holds each step's input, output and errors. The Console and `stacktape workflow` commands read it from
    * your AWS account. A failed run keeps its id until its history expires.
-   *
-   * AWS lets you set this only when the workflow is created. Changing it later replaces the workflow.
    *
    * @default 14
    */

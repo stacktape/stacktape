@@ -87,8 +87,10 @@ const getStatementsForAccessingLambda = (statementProps: StatementProps) => [
 ];
 
 /**
- * Starting runs, reading them and answering callbacks. AWS matches these actions only against the qualified ARN
- * (`function:name:<version or alias>`), so the resource ends with `:*`: the alias and every version a run is pinned to.
+ * Starting, reading and controlling runs, and answering callbacks. `Invoke` is checked against the alias ARN and every
+ * per-run API against the run's ARN (`function:name:<version>/durable-execution/...`), so they are granted on
+ * `function:name:*`. Listing is checked against the unqualified function ARN. A workflow that starts another one with
+ * `ctx.invoke` does so under its own role, through the same grant.
  */
 const getStatementsForAccessingDurableWorkflow = (statementProps: StatementProps) => [
   {
@@ -96,11 +98,20 @@ const getStatementsForAccessingDurableWorkflow = (statementProps: StatementProps
     Action: [
       'lambda:InvokeFunction',
       'lambda:GetDurableExecution',
+      'lambda:GetDurableExecutionHistory',
+      'lambda:StopDurableExecution',
+      'lambda:ResumeDurableExecution',
+      'lambda:DeleteDurableExecution',
       'lambda:SendDurableExecutionCallbackSuccess',
       'lambda:SendDurableExecutionCallbackFailure',
       'lambda:SendDurableExecutionCallbackHeartbeat'
     ],
     Resource: `${arns.lambda(statementProps)}:*`
+  },
+  {
+    Effect: 'Allow',
+    Action: ['lambda:ListDurableExecutionsByFunction'],
+    Resource: arns.lambda(statementProps)
   }
 ];
 
