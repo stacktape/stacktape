@@ -550,6 +550,8 @@ const cleanup = async (clients: Clients, options: Options, stackName: string, ho
   }
   verification.logGroups = `${logGroupNames.length} absent`;
   await writeState(options, { ...state, cleanupVerifiedAt: new Date().toISOString() });
+  // The temporary project is needed only to delete the stack with the CLI.
+  await rm(state.projectDirectory, { recursive: true, force: true });
   return verification;
 };
 
@@ -768,7 +770,7 @@ export const runDurableWorkflowsCanary = async ({ cleanupOnly = false }: { clean
     report.unconfirmedDelete = { code: refused.result.code, message: refusal.slice(0, 1200) };
     await writeReport();
     assert(
-      /Runs in progress will end/.test(refusal) && refusal.includes(`${WORKFLOW}: 1 run in progress`),
+      /Runs in progress will fail/.test(refusal) && refusal.includes(`${WORKFLOW}: 1 run in progress`),
       `The unconfirmed delete did not name the run in progress: ${refusal.slice(0, 600)}`
     );
     assert(await describeStack(clients.cloudFormation, stackName), 'The refused delete removed the stack.');

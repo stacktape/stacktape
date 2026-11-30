@@ -100,7 +100,7 @@ describe('runs in progress before a delete, removal or replacement', () => {
     ]);
     expect(describeWorkflowRunsAtRisk(atRisk)).toBe(
       [
-        'Runs in progress will end. Lambda stops them when it deletes the function, and they cannot be resumed:',
+        'Runs in progress will fail. Each one fails the next time it continues, because its workflow is deleted, and it cannot be resumed:',
         '- onboarding: 3 runs in progress (its function is deleted)',
         '- reports: its runs could not be listed (its function is deleted)'
       ].join('\n')

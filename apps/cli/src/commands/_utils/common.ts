@@ -52,7 +52,7 @@ export const potentiallyPromptBeforeOperation = async ({
   cfTemplateDiff: TemplateDiff;
   confirmed?: EndangeredResources;
 }): Promise<{ abort: boolean; possiblyImpactedResources: EndangeredResources }> => {
-  // Deleting a durable workflow's function ends its runs in progress, so they are confirmed like stateful resources.
+  // Runs in progress of a deleted durable workflow cannot finish, so they are confirmed like stateful resources.
   const workflowRunsAtRisk = await findWorkflowRunsAtRisk({
     workflows: findWorkflowFunctionsEndedByOperation({
       operation: stackManager.stackActionType,
