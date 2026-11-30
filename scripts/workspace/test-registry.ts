@@ -347,6 +347,20 @@ export const lanes: readonly Lane[] = [
     selections: ['workflows-package']
   },
   {
+    id: 'starter-own-tests',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:starter-tests'],
+    level: 'process',
+    tier: 'change',
+    tests: [
+      'apps/cli/scripts/starter-projects/run-starter-tests.ts',
+      'apps/cli/starter-projects/durable-workflow-onboarding/src/workflows/onboarding.test.ts'
+    ],
+    requires: ['network'],
+    release: 'every-candidate',
+    proves:
+      'Starters that ship tests pass npm test and npm run lint as users get them, with unpublished workspace packages packed from source.'
+  },
+  {
     id: 'workflows-package-2',
     command: ['pnpm', '--filter', '@stacktape/workflows', 'typecheck'],
     level: 'focused',
@@ -7052,6 +7066,8 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/commands/workflow/**',
       'apps/cli/scripts/real-aws/durable-workflow-cli-canary.ts',
       'apps/cli/_test-stacks/durable-workflow-cli/**',
+      'apps/cli/starter-projects/durable-workflow-onboarding/**',
+      'apps/cli/scripts/starter-projects/run-starter-tests.ts',
       'packages/workflows/**'
     ],
     tests: [
@@ -7060,9 +7076,17 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/durable-workflows/run-rules.spec.ts',
       'packages/workflows/src/index.test.ts',
       'packages/workflows/src/index.type-test.ts',
-      'apps/cli/scripts/real-aws/durable-workflow-cli-canary.ts'
+      'apps/cli/scripts/real-aws/durable-workflow-cli-canary.ts',
+      'apps/cli/scripts/starter-projects/run-starter-tests.ts',
+      'apps/cli/starter-projects/durable-workflow-onboarding/src/workflows/onboarding.test.ts'
     ],
-    lanes: ['durable-workflow-runs', 'workflows-package', 'workflows-package-2', 'durable-workflow-cli-live']
+    lanes: [
+      'durable-workflow-runs',
+      'workflows-package',
+      'workflows-package-2',
+      'durable-workflow-cli-live',
+      'starter-own-tests'
+    ]
   }
 ];
 
