@@ -191,6 +191,12 @@ export const RESOURCE_DEFAULTS = {
     memory: 128,
     timeout: 3
   },
+  'durable-workflow': {
+    memory: 1024,
+    timeout: 300,
+    runTimeout: 31622400,
+    historyRetentionDays: 14
+  },
   'application-load-balancer': {},
   'custom-resource-instance': {},
   'custom-resource-definition': {},

@@ -55,6 +55,7 @@ export const WorkerService = createResourceClass('WorkerService', 'worker-servic
 export const MultiContainerWorkload = createResourceClass('MultiContainerWorkload', 'multi-container-workload');
 export const LambdaFunction = createResourceClass('LambdaFunction', 'function');
 export const BatchJob = createResourceClass('BatchJob', 'batch-job');
+export const DurableWorkflow = createResourceClass('DurableWorkflow', 'durable-workflow');
 export const Convex = createResourceClass('Convex', 'convex');
 export const Bucket = createResourceClass('Bucket', 'bucket');
 export const HostingBucket = createResourceClass('HostingBucket', 'hosting-bucket');
