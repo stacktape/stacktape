@@ -200,7 +200,7 @@ A failed or timed-out run raises an incident in the Stacktape Console through th
 A failed run cannot continue. AWS does not retry it from the failed step. To recover:
 
 - **Run it again.** [`stacktape workflow rerun`](/cli/workflow-rerun) or Run again in the Console starts a new run with the same input, on the code deployed now. It starts from the first step. Finished steps of the old run are not reused, so outside writes must be safe to repeat.
-- **Run all failed runs again.** `stacktape workflow rerun <workflow> --since 24h` or Run all failed again in the Console, for example after you deploy a fix.
+- **Run all failed runs again.** `stacktape workflow rerun <workflow> --since 24h` or Run all failed again in the Console, for example after you deploy a fix. Both take failed runs only. A timed-out run usually needs a config change first, so run those again one by one.
 - **Stop a run.** [`stacktape workflow stop`](/cli/workflow-stop) or Stop in the Console. The step in progress finishes, and no further step starts.
 
 ### Pause and resume
