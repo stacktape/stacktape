@@ -179,6 +179,26 @@ export const CHILD_RESOURCES: Record<
     }
   ],
 
+  // ===== DURABLE WORKFLOW =====
+  // A function with `DurableConfig` that is always invoked through its version publisher and alias.
+  'durable-workflow': [
+    { logicalName: cfLogicalNames.lambdaRole, resourceType: 'AWS::IAM::Role' },
+    { logicalName: cfLogicalNames.lambda, resourceType: 'AWS::Lambda::Function' },
+    {
+      logicalName: cfLogicalNames.lambdaVersionPublisherCustomResource,
+      resourceType: 'AWS::CloudFormation::CustomResource'
+    },
+    { logicalName: cfLogicalNames.lambdaStpAlias, resourceType: 'AWS::Lambda::Alias' },
+    { logicalName: cfLogicalNames.efsAccessPoint, resourceType: 'AWS::EFS::AccessPoint', conditional: true },
+    { logicalName: cfLogicalNames.lambdaLogGroup, resourceType: 'AWS::Logs::LogGroup', conditional: true },
+    {
+      logicalName: cfLogicalNames.lambdaPermission,
+      resourceType: 'AWS::Lambda::Permission',
+      conditional: true,
+      unresolvable: true
+    }
+  ],
+
   // ===== RELATIONAL DATABASE =====
   'relational-database': [
     { logicalName: cfLogicalNames.dbSubnetGroup, resourceType: 'AWS::RDS::DBSubnetGroup' },

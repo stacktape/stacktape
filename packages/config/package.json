@@ -27,6 +27,7 @@
     "./deployment-artifacts": "./src/deployment-artifacts.ts",
     "./deployment-script": "./src/deployment-script.ts",
     "./dsql-databases": "./src/dsql-databases.ts",
+    "./durable-workflows": "./src/durable-workflows.ts",
     "./dynamo-db-tables": "./src/dynamo-db-tables.ts",
     "./edge-lambda-functions": "./src/edge-lambda-functions.ts",
     "./efs-filesystem": "./src/efs-filesystem.ts",

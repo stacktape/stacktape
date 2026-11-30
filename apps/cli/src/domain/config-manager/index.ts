@@ -21,6 +21,7 @@ import type {
   StpHelperLambdaFunction,
   StpLambdaFunction
 } from '@domain-services/config-manager/resolved-types/functions';
+import type { StpDurableWorkflow } from '@domain-services/config-manager/resolved-types/durable-workflows';
 import type { GuardrailDefinition } from '@domain-services/config-manager/resolved-types/guardrails';
 import type { StpHostingBucket } from '@domain-services/config-manager/resolved-types/hosting-buckets';
 import type { StpContainerWorkload } from '@domain-services/config-manager/resolved-types/multi-container-workloads';
@@ -604,6 +605,40 @@ export class ConfigManager {
         configParentResourceType: 'function'
       } as StpLambdaFunction;
     });
+  }
+
+  /**
+   * Durable workflows: Lambda functions with `DurableConfig`. Each one always has the version publisher and the
+   * `stp-live` alias, because AWS refuses unqualified invocations of a durable function and pins each run to the
+   * version that started it.
+   */
+  get durableWorkflows(): StpDurableWorkflow[] {
+    const isDevStack = this.#stackContext?.command === 'dev';
+    return this.getResourcesFromConfig('durable-workflow').map(
+      ({ name, packaging: configuredPackaging, runTimeout, historyRetentionDays, ...definition }) => {
+        const packaging = isDevStack ? withSourceMapsInPackage(configuredPackaging) : configuredPackaging;
+        return {
+          ...definition,
+          name,
+          type: 'durable-workflow',
+          packaging,
+          artifactName: name,
+          handler: getLambdaHandler({
+            name,
+            packaging,
+            workingDir: this.stackContext.workingDir,
+            runtime: definition.runtime
+          }),
+          resourceName: awsResourceNames.lambda(name, this.stackContext.stackName),
+          cfLogicalName: cfLogicalNames.lambda(name),
+          aliasLogicalName: cfLogicalNames.lambdaStpAlias(name),
+          runTimeout,
+          historyRetentionDays,
+          events: definition.events || [],
+          configParentResourceType: 'durable-workflow'
+        };
+      }
+    );
   }
 
   get containerWorkloads() {
@@ -2402,6 +2437,7 @@ export class ConfigManager {
   get allConfigResources(): StpResource[] {
     return [
       ...this.functions,
+      ...this.durableWorkflows,
       ...this.containerWorkloads,
       ...this.batchJobs,
       ...this.buckets,
