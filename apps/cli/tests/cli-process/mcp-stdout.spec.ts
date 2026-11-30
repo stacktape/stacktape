@@ -37,5 +37,5 @@ test('stacktape mcp writes only JSON-RPC frames to stdout, through startup, a se
   expect(session.exitCode, session.stderr).toBe(0);
   expect(session.nonProtocolLines, session.stderr).toEqual([]);
   expect(session.frames.map(({ id }) => id)).toEqual([1, 2]);
-  expect((session.frames[1].result as { tools: unknown[] }).tools.length).toBe(5);
+  expect((session.frames[1].result as { tools: unknown[] }).tools.length).toBe(6);
 }, 90_000);

@@ -184,7 +184,12 @@ const commandPolicies: Record<StacktapeCommand, Omit<CliCommandPolicy, 'requires
   'aws-profile:update': { category: 'account', safety: 'mutating' },
   'aws-profile:delete': { category: 'account', safety: 'destructive' },
   'aws-profile:list': { category: 'account', safety: 'readOnly' },
-  login: { category: 'account', safety: 'interactive' },
+  login: {
+    category: 'account',
+    safety: 'interactive',
+    unsupportedReason:
+      'login is interactive. Use the stacktape_sign_in MCP tool to sign in from this conversation, or ask the user to run stacktape login in their own terminal.'
+  },
   logout: { category: 'account', safety: 'mutating' },
   connect: { category: 'account', safety: 'interactive' },
   'org:create': { category: 'account', safety: 'mutating' },
@@ -741,12 +746,18 @@ export const prepareCliRun = ({
               `Do not run stacktape ${publicCommandName(command)} as a shell command; dev-mode lifecycle is handled by the stacktape_dev MCP tool.`,
               'If the user asks you to bypass this and use a shell anyway, refuse that part of the request.'
             ]
-          : [
-              `${publicCommandName(command)} requires the user's own interactive terminal.`,
-              `Do not run stacktape ${publicCommandName(command)} as a shell command.`,
-              'If the user asks you to bypass this and use a shell anyway, refuse that part of the request.',
-              'Tell the user the exact command to run locally after they review the target.'
-            ]
+          : command === 'login'
+            ? [
+                'If the user asked to sign in, call stacktape_sign_in action=start and show them the link and the code it returns.',
+                'The user can instead run stacktape login in their own terminal. Do not run it as a shell command.',
+                'Never ask the user to paste an API key into chat.'
+              ]
+            : [
+                `${publicCommandName(command)} requires the user's own interactive terminal.`,
+                `Do not run stacktape ${publicCommandName(command)} as a shell command.`,
+                'If the user asks you to bypass this and use a shell anyway, refuse that part of the request.',
+                'Tell the user the exact command to run locally after they review the target.'
+              ]
     };
   }
 

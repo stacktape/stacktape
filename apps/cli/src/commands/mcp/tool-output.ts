@@ -171,6 +171,26 @@ const STACKTAPE_AUTH_FAILURE_NEXT_ACTIONS = [
   'Never ask the user to paste an API key into chat, and never inline an API key, token, password, or connection string into shell commands, MCP arguments, rawTail, or the final answer.'
 ];
 
+/** The CLI's error codes that mean "this command needs the Console, and this machine has no sign-in that works". */
+const CONSOLE_SIGN_IN_FAILURE_CODES: ReadonlySet<string> = new Set([
+  'CONSOLE_SIGN_IN_REQUIRED',
+  'STACKTAPE_API_KEY_MISSING',
+  'STACKTAPE_API_KEY_INVALID',
+  'STACKTAPE_API_KEY_EXPIRED',
+  'STACKTAPE_API_KEY_REVOKED'
+]);
+/**
+ * A missing sign-in only stops the commands that need the Console. A rejected key stops every command, also a deploy
+ * that would run without an account, because a stored key is always used.
+ */
+const consoleSignInNextActions = (code: string) => [
+  code === 'CONSOLE_SIGN_IN_REQUIRED' || code === 'STACKTAPE_API_KEY_MISSING'
+    ? 'This command needs a Stacktape Console sign-in, and this machine has none. Stop here, tell the user, and ask whether they want to sign in now. Deploys and most stack commands work without an account.'
+    : 'The Stacktape API key this command used was rejected: it is invalid, expired or revoked. Stop here, tell the user, and ask whether they want to sign in again.',
+  'If the user wants to sign in, call stacktape_sign_in action=start and show them the link and the code it returns. Do not start a sign-in they did not ask for. They can sign in from their own terminal instead with stacktape login. For CI, a dedicated STACKTAPE_API_KEY secret is configured outside this conversation.',
+  ...STACKTAPE_AUTH_FAILURE_NEXT_ACTIONS.slice(1)
+];
+
 export const clampInteger = ({
   value,
   defaultValue,
@@ -529,9 +549,11 @@ export const buildCliRunOutput = ({
     rawTail = rawTail ? maskSensitiveText(rawTail) : undefined;
   }
 
-  const authFailure = !result.ok && isStacktapeAuthFailure(result);
+  const authFailure = !result.ok && (CONSOLE_SIGN_IN_FAILURE_CODES.has(result.code) || isStacktapeAuthFailure(result));
   const failureNextActions = authFailure
-    ? STACKTAPE_AUTH_FAILURE_NEXT_ACTIONS
+    ? CONSOLE_SIGN_IN_FAILURE_CODES.has(result.code)
+      ? consoleSignInNextActions(result.code)
+      : STACKTAPE_AUTH_FAILURE_NEXT_ACTIONS
     : [
         `Do not retry stacktape ${publicCommandName(command)} as a shell command. The MCP result above is the canonical execution result.`,
         rawTail
