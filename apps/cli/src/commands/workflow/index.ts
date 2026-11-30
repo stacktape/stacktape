@@ -32,6 +32,7 @@ import {
   WORKFLOW_ALIAS
 } from '@domain-services/durable-workflows/run-rules';
 import { classifyStage, parseStageType } from '@stacktape/console-api/stages';
+import type { StartOutcome } from 'src/aws/durable-executions';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { CliError, confirmationRequiredError } from '@utils/errors';
 import { canAskForConfirmation, isAgentMode } from '../_utils/agent-mode';
@@ -58,8 +59,6 @@ type DeployedWorkflow = {
   accountId: string;
   stage: string;
   region: string;
-  /** The whole-run timeout in seconds, from the stack information. */
-  runTimeoutSeconds?: number;
   production: boolean;
 };
 
@@ -155,7 +154,6 @@ const resolveWorkflow = (
       hints: 'Deploy the stack again with the current Stacktape version.'
     });
   }
-  const runTimeout = Number(outputs.runTimeout);
   return {
     name: resourceName,
     aliasArn,
@@ -163,7 +161,6 @@ const resolveWorkflow = (
     accountId: context.accountId,
     stage: context.stage,
     region: context.region,
-    ...(Number.isFinite(runTimeout) && runTimeout > 0 && { runTimeoutSeconds: runTimeout }),
     production: isProductionStage(context)
   };
 };
@@ -316,8 +313,14 @@ export const commandWorkflowStart = async () => {
   const errorText = runErrorText(execution);
   const result = {
     workflow: workflow.name,
-    /** False when a run with this ID and the same payload existed already; nothing new started. */
+    /** True only when this command created the run (`outcome: 'started'`). */
     started: started.started,
+    /**
+     * `started`: this command started the run. `existing`: a run with this ID and payload existed already, or another
+     * start with the same ID created it at the same moment; nothing new started. `started-or-existing`: the run exists,
+     * and the CLI cannot tell whether this command or another one started it.
+     */
+    outcome: started.outcome,
     ...summary,
     ...(args.wait && execution.Result !== undefined && { output: parsePayload(execution.Result) }),
     ...(execution.Error && { error: { type: execution.Error.ErrorType, message: execution.Error.ErrorMessage } })
@@ -351,10 +354,13 @@ export const commandWorkflowStart = async () => {
 
   print(result, () => {
     const startedAt = summary.startedAt ? new Date(summary.startedAt).toLocaleString() : 'earlier';
+    const status = formatRunStatus(summary.status);
     const lines = [
-      started.started
-        ? `Started run ${runId} of ${workflow.name}: ${formatRunStatus(summary.status)}.`
-        : `Run ${runId} of ${workflow.name} already exists with this payload (started ${startedAt}): ${formatRunStatus(summary.status)}. Nothing new started.`
+      {
+        started: `Started run ${runId} of ${workflow.name}: ${status}.`,
+        existing: `Run ${runId} of ${workflow.name} already exists with this payload (started ${startedAt}): ${status}. Nothing new started.`,
+        'started-or-existing': `Run ${runId} of ${workflow.name} exists with this payload (started ${startedAt}): ${status}. It was started by this command or by another start with the same ID at the same moment; there is one run.`
+      }[started.outcome]
     ];
     if (args.wait && IN_PROGRESS.has(summary.status)) {
       lines.push('It is still running after 15 minutes; the command stopped waiting.');
@@ -508,7 +514,7 @@ export const commandWorkflowResume = async () => {
 
 // ============ rerun ============
 
-type Rerun = { fromRunId: string; runId: string; runArn: string; started: boolean };
+type Rerun = { fromRunId: string; runId: string; runArn: string; started: boolean; outcome: StartOutcome };
 
 /** Starts the rerun of one run, or finds the rerun a previous command started (its ID derives from the run). */
 const startRerun = async (
@@ -523,28 +529,25 @@ const startRerun = async (
       : await awsSdkManager.durableExecutions.get({ runArn: original.DurableExecutionArn! });
   const fromRunId = execution.DurableExecutionName ?? '';
   const runId = rerunRunId({ runId: fromRunId, originalArn: original.DurableExecutionArn! });
-  const { runArn, started } = await awsSdkManager.durableExecutions.start({
+  const { runArn, started, outcome } = await awsSdkManager.durableExecutions.start({
     qualifiedFunctionArn: workflow.aliasArn,
     functionName: workflow.functionName,
     runName: runId,
     payload: execution.InputPayload ?? '{}'
   });
-  return { fromRunId, runId, runArn, started };
+  return { fromRunId, runId, runArn, started, outcome };
 };
 
 /**
- * FAILED runs that ended at or after `since`, oldest failure first. AWS filters runs by start time only, so the list
- * starts one run timeout before `since` (no run that started earlier can end later) and reads every page.
+ * FAILED runs that ended at or after `since`, oldest failure first. AWS filters runs by start time only, and a run
+ * that started at any time can fail now: a paused run's timeout does not count while it is paused, and a run keeps the
+ * timeout of the version that started it. So every page is read with no start bound; AWS lists a finished run only
+ * until its history retention ends (at most 90 days).
  */
 const failedRunsSince = async (workflow: DeployedWorkflow, since: Date) => {
-  const startedAfter =
-    workflow.runTimeoutSeconds !== undefined
-      ? new Date(since.getTime() - workflow.runTimeoutSeconds * 1000 - 60_000)
-      : undefined;
   const failed = await awsSdkManager.durableExecutions.list({
     functionName: workflow.functionName,
-    statuses: ['FAILED'],
-    ...(startedAfter && { startedAfter })
+    statuses: ['FAILED']
   });
   return failed
     .filter((run) => (run.EndTimestamp?.getTime() ?? 0) >= since.getTime())
@@ -567,9 +570,11 @@ export const commandWorkflowRerun = async () => {
     const result = { workflow: workflow.name, reruns: [rerun], remaining: 0, complete: true };
     print(result, () =>
       [
-        rerun.started
-          ? `Started run ${rerun.runId} of ${workflow.name} with the input of run ${rerun.fromRunId}.`
-          : `Run ${rerun.fromRunId} was rerun before as ${rerun.runId}; nothing new started. To rerun that run, give its ID.`,
+        {
+          started: `Started run ${rerun.runId} of ${workflow.name} with the input of run ${rerun.fromRunId}.`,
+          existing: `Run ${rerun.fromRunId} was rerun before as ${rerun.runId}; nothing new started. To rerun that run, give its ID.`,
+          'started-or-existing': `Run ${rerun.fromRunId} is rerun as ${rerun.runId}, by this command or by another rerun at the same moment; there is one new run.`
+        }[rerun.outcome],
         '',
         `Follow it with: ${commandHint('show', workflow, rerun.runId)}`
       ].join('\n')
@@ -632,8 +637,14 @@ export const commandWorkflowRerun = async () => {
     const lines = [
       `Started ${newRuns} new run${newRuns === 1 ? '' : 's'} of ${workflow.name} with the original input:`,
       ...reruns.map(
-        ({ fromRunId, runId, started }) =>
-          `  ${fromRunId} → ${runId}${started ? '' : ' (rerun before; not started again)'}`
+        ({ fromRunId, runId, outcome }) =>
+          `  ${fromRunId} → ${runId}${
+            {
+              started: '',
+              existing: ' (rerun before; not started again)',
+              'started-or-existing': ' (started by this command or another rerun at the same moment)'
+            }[outcome]
+          }`
       )
     ];
     if (remaining) {
