@@ -78,6 +78,7 @@ import { SHARED_NAT_INSTANCE_TYPE } from '@domain-services/shared-network/templa
 import { getSharedNatStackName } from '@stacktape/naming/shared-stacks';
 import { newDistributionInputs } from '@domain-services/cloudfront-manager/new-distribution-inputs';
 import { recordSourceMapActivation, recordSourceMapsBeforeSwitch } from '../_utils/source-map-manifest';
+import { readWorkflowVersionsBeforeSwitch, recordPublishedWorkflowVersions } from '../_utils/workflow-versions';
 import { deleteSupersededSharedLayerVersions, getSharedLayerHotswapInformation } from '../_utils/fn-deployment';
 
 type DeployOperation = Awaited<ReturnType<typeof initializeDeployOperation>>;
@@ -557,6 +558,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   const releaseCommandLogs = fastDeployPlan ? undefined : await startReleaseCommandLogs();
   // A long command, or a paused machine, can outlast the lock. An operation that lost it must not overwrite the newer one.
   await lock.confirm();
+  const workflowVersionsBefore = await readWorkflowVersionsBeforeSwitch(template.getTemplate());
   codeSwapBeginMutation();
   try {
     if (fastDeployPlan) {
@@ -572,8 +574,11 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
       await performFullDeploy({ deploymentArtifacts, stack, tui });
     }
   } catch (error) {
-    // Functions a partial deployment switched still need their maps. It never throws.
-    await recordSourceMapActivation(sourceMapManifest);
+    // Functions a partial deployment switched still need their maps, and workflows it moved their versions. Neither throws.
+    await Promise.all([
+      recordSourceMapActivation(sourceMapManifest),
+      recordPublishedWorkflowVersions(workflowVersionsBefore)
+    ]);
     throw error;
   } finally {
     // The stage stack now imports the shared stacks it uses, which keeps them.
@@ -584,6 +589,8 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   // still lets it finish before the command exits.
   const sourceMapActivation = recordSourceMapActivation(sourceMapManifest);
   application.registerCleanUpHook(() => sourceMapActivation);
+  const workflowVersionRecord = recordPublishedWorkflowVersions(workflowVersionsBefore);
+  application.registerCleanUpHook(() => workflowVersionRecord);
 
   progress.setPhase('POST_DEPLOY');
 
@@ -651,6 +658,8 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   lifecycle.addFinalAction(() => deployedStackOverview.printShortStackInfo());
 
   await obsoleteArtifactDeletion;
+  // The Console accepts it only while the operation is open, so it is in before the command reports its end.
+  await workflowVersionRecord;
   await recordCompletedReleaseCommands({ bucketName: deploymentArtifacts.deploymentBucketName });
 
   // Sent while the remaining reporting runs; the command waits for it before it returns.

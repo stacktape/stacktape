@@ -356,6 +356,16 @@ export class AwsLambda {
       .catch(errorHandler);
   };
 
+  /** The version an alias serves, or `null` when the function or the alias does not exist. */
+  getAliasVersion = async ({ lambdaResourceName, aliasName }: { lambdaResourceName: string; aliasName: string }) =>
+    this.#createClient()
+      .send(new GetAliasCommand({ FunctionName: lambdaResourceName, Name: aliasName }))
+      .then(({ FunctionVersion }) => FunctionVersion ?? null)
+      .catch((error) => {
+        if (error instanceof Error && error.name === 'ResourceNotFoundException') return null;
+        return this.#getErrorHandler(`Failed to get alias ${aliasName} of function ${lambdaResourceName}.`)(error);
+      });
+
   updateAlias = async ({
     lambdaResourceName,
     aliasName,

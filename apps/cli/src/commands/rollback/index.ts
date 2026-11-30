@@ -9,6 +9,7 @@ import { getNumericVersion } from '@utils/versioning';
 
 import { initializeRollbackOperation } from '../_utils/initialization';
 import { recordSourceMapActivation, recordSourceMapsBeforeSwitch } from '../_utils/source-map-manifest';
+import { readWorkflowVersionsBeforeSwitch, recordPublishedWorkflowVersions } from '../_utils/workflow-versions';
 import { deleteSupersededSharedLayerVersions } from '../_utils/fn-deployment';
 import { potentiallyPromptBeforeEndingWorkflowRuns } from '../_utils/common';
 import { getSharedLayersOfTemplate } from '@domain-services/deployment-artifact-manager/shared-layers';
@@ -253,6 +254,7 @@ export const executeRollbackOperation = async ({
 
   // Preparing copies artifacts and can take long. A paused rollback that lost the lock must not overwrite the newer one.
   await lock.confirm();
+  const workflowVersionsBefore = await readWorkflowVersionsBeforeSwitch(template);
   try {
     codeSwapBeginMutation();
     await stack.deployStackForRollback(templateUrl);
@@ -264,8 +266,11 @@ export const executeRollbackOperation = async ({
     spinner.error(`Rollback deployment failed`);
     throw err;
   } finally {
-    // Records what the rollback switched, also when it failed partway. It never throws.
-    await recordSourceMapActivation(sourceMapManifest);
+    // Records what the rollback switched, also when it failed partway. Neither throws.
+    await Promise.all([
+      recordSourceMapActivation(sourceMapManifest),
+      recordPublishedWorkflowVersions(workflowVersionsBefore)
+    ]);
   }
 
   await codeSwapRollbackComplete(newVersion, targetVersion, Boolean(template.Resources.StacktapeCodeSwapTable));

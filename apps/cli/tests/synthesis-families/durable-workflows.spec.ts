@@ -41,12 +41,15 @@ const json = (value: unknown) => JSON.stringify(value);
 
 const roleStatements = (template: CloudFormationTemplate, roleLogicalId: string) => {
   const properties = template.Resources[roleLogicalId].Properties as {
-    Policies?: { PolicyDocument: { Statement: { Action: string | string[]; Resource: unknown }[] } }[];
+    Policies?: {
+      PolicyDocument: { Statement: { Effect?: string; Action: string | string[]; Resource: unknown }[] };
+    }[];
   };
   return (properties.Policies ?? []).flatMap((policy: NonNullable<typeof properties.Policies>[number]) =>
-    policy.PolicyDocument.Statement.map((statement) => ({
+    policy.PolicyDocument.Statement.map((statement): { actions: string[]; resource: unknown; denied?: true } => ({
       actions: [statement.Action].flat(),
-      resource: json(statement.Resource)
+      resource: json(statement.Resource),
+      ...(statement.Effect === 'Deny' && { denied: true as const })
     }))
   );
 };
@@ -148,6 +151,15 @@ describe('durable workflows', () => {
       ],
       resource: json('arn:aws:lambda:eu-west-1:123456789999:function:characterization-baseline-onboarding:*')
     });
+    // A run started outside Stacktape on `$LATEST` would continue on whatever code is deployed by then: it cannot be
+    // resumed. Reading and stopping it stay allowed.
+    expect(apiStatements.filter(({ denied }) => denied)).toEqual([
+      {
+        actions: ['lambda:ResumeDurableExecution'],
+        resource: json('arn:aws:lambda:eu-west-1:123456789999:function:characterization-baseline-onboarding:$LATEST*'),
+        denied: true
+      }
+    ]);
     expect(apiStatements).toContainEqual({
       actions: ['lambda:ListDurableExecutionsByFunction'],
       resource: json('arn:aws:lambda:eu-west-1:123456789999:function:characterization-baseline-onboarding')

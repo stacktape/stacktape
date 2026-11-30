@@ -322,7 +322,8 @@ export const lanes: readonly Lane[] = [
       'src/domain/durable-workflows/run-output.spec.ts',
       'src/domain/durable-workflows/run-rules.spec.ts',
       'src/aws/durable-executions.spec.ts',
-      'src/app/global-state-manager/project-must-exist.spec.ts'
+      'src/app/global-state-manager/project-must-exist.spec.ts',
+      'src/commands/_utils/workflow-versions.test.ts'
     ],
     level: 'focused',
     tier: 'pr',
@@ -331,19 +332,24 @@ export const lanes: readonly Lane[] = [
       'apps/cli/src/domain/durable-workflows/run-output.spec.ts',
       'apps/cli/src/domain/durable-workflows/run-rules.spec.ts',
       'apps/cli/src/aws/durable-executions.spec.ts',
-      'apps/cli/src/app/global-state-manager/project-must-exist.spec.ts'
+      'apps/cli/src/app/global-state-manager/project-must-exist.spec.ts',
+      'apps/cli/src/commands/_utils/workflow-versions.test.ts'
     ],
     requires: [],
     release: 'every-candidate',
     proves:
-      'Durable workflow histories recorded on AWS become ordered, nested steps; run output never shows callback IDs; runs outside the workflow are refused; starts tell a repeat from a new run; rerun ids are stable per run; AWS errors never carry run data; workflow commands never create a Console project.'
+      'Durable workflow histories recorded on AWS become ordered, nested steps; run output never shows callback IDs; runs outside the workflow are refused; starts tell a repeat from a new run; rerun ids are stable per run; deploys report the workflow versions they published; AWS errors never carry run data; workflow commands never create a Console project.'
   },
   {
     id: 'workflows-package',
     command: ['pnpm', '--filter', '@stacktape/workflows', 'test'],
     level: 'focused',
     tier: 'pr',
-    tests: ['packages/workflows/src/index.test.ts', 'packages/workflows/src/payload.test.ts'],
+    tests: [
+      'packages/workflows/src/index.test.ts',
+      'packages/workflows/src/payload.test.ts',
+      'packages/workflows/src/rerun.test.ts'
+    ],
     requires: [],
     release: 'every-candidate',
     proves:
@@ -7076,6 +7082,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/aws/durable-executions.ts',
       'apps/cli/src/domain/durable-workflows/**',
       'apps/cli/src/commands/workflow/**',
+      'apps/cli/src/commands/_utils/workflow-versions.ts',
       'apps/cli/scripts/real-aws/durable-workflow-cli-canary.ts',
       'apps/cli/_test-stacks/durable-workflow-cli/**',
       'apps/cli/starter-projects/durable-workflow-onboarding/**',
@@ -7090,7 +7097,9 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/app/global-state-manager/project-must-exist.spec.ts',
       'packages/workflows/src/index.test.ts',
       'packages/workflows/src/payload.test.ts',
+      'packages/workflows/src/rerun.test.ts',
       'packages/workflows/src/index.type-test.ts',
+      'apps/cli/src/commands/_utils/workflow-versions.test.ts',
       'apps/cli/scripts/real-aws/durable-workflow-cli-canary.ts',
       'apps/cli/scripts/starter-projects/run-starter-tests.ts',
       'apps/cli/starter-projects/durable-workflow-onboarding/src/workflows/onboarding.test.ts'

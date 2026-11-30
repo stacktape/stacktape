@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { RunStep } from './run-history';
 
 /** AWS accepts 1–64 letters, digits, `-` and `_` as a durable execution name. */
@@ -6,24 +5,6 @@ export const RUN_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 
 /** The alias Stacktape points at a workflow's current version. Runs start only on it. */
 export const WORKFLOW_ALIAS = 'stp-live';
-
-const RERUN_SUFFIX = /-rerun-[a-z0-9]{6}$/;
-
-/**
- * The id of the new run that repeats the run `originalArn`. AWS keeps a finished run's id until its retention ends and
- * answers a new start with that id with the old run, so a rerun needs a new id. The id is derived from the original
- * run, so repeating a rerun (or a batch that stopped halfway) finds the rerun that already started instead of starting
- * a second one. Rerunning a rerun replaces its suffix instead of stacking another one.
- */
-export const rerunRunId = ({ runId, originalArn }: { runId: string; originalArn: string }) => {
-  const digest = createHash('sha256').update(originalArn).digest();
-  const suffix = `-rerun-${BigInt(`0x${digest.subarray(0, 8).toString('hex')}`)
-    .toString(36)
-    .padStart(6, '0')
-    .slice(-6)}`;
-  const base = runId.replace(RERUN_SUFFIX, '').slice(0, 64 - suffix.length);
-  return `${base}${suffix}`;
-};
 
 /** `30m`, `24h`, `7d`, `90s`, or anything `Date` parses. Undefined when the value cannot be read. */
 export const parseSince = (value: string | number, now = Date.now()): Date | undefined => {

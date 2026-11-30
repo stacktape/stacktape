@@ -44565,15 +44565,15 @@ A failed or timed-out run raises an incident in the Stacktape Console through th
 
 A failed run cannot continue. AWS does not retry it from the failed step. To recover:
 
-- **Run it again.** [`stacktape workflow rerun`](/cli/workflow-rerun) or Run again in the Console starts a new run with the same input, on the code deployed now. It starts from the first step. Finished steps of the old run are not reused, so outside writes must be safe to repeat.
-- **Run all failed runs again.** `stacktape workflow rerun <workflow> --since 24h` or Run all failed again in the Console, for example after you deploy a fix. Both take failed runs only. A timed-out run usually needs a config change first, so run those again one by one.
+- **Run it again.** [`stacktape workflow rerun`](/cli/workflow-rerun) or Run again in the Console starts a new run with the same input, on the code deployed now. It starts from the first step. Finished steps of the old run are not reused, so outside writes must be safe to repeat. The new run's ID comes from the old run, the same in the CLI and the Console, so running the same run again finds the rerun that already started.
+- **Run all failed runs again.** `stacktape workflow rerun <workflow> --since 24h` or Run all failed again in the Console, for example after you deploy a fix. Both take the runs that failed in that period, also ones that started long before it, and failed runs only. A timed-out run usually needs a config change first, so run those again one by one.
 - **Stop a run.** [`stacktape workflow stop`](/cli/workflow-stop) or Stop in the Console. The step in progress finishes, and no further step starts.
 
 ### Pause and resume
 
 A retry strategy can pause the run instead of failing it, for example while a missing parameter or an outside outage is fixed. Return `pause: true` with `shouldRetry: true`. AWS marks this option as experimental.
 
-A paused run waits until you resume it with [`stacktape workflow resume`](/cli/workflow-resume) or Resume in the Console. It continues with the next attempt of the step that paused, on its original code and configuration. So resume helps after a fix outside your code. After a code fix, run the run again instead. While a run is paused, its `runTimeout` does not count.
+A paused run waits until you resume it with [`stacktape workflow resume`](/cli/workflow-resume) or Resume in the Console. It continues with the next attempt of the step that paused, on its original code and configuration. So resume helps after a fix outside your code. After a code fix, run the run again instead. While a run is paused, its `runTimeout` does not count. A run started outside Stacktape on `$LATEST` can't be resumed, because it would continue on whatever code is deployed by then; stop it or run it again.
 
 ## Deploys
 
