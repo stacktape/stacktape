@@ -12,7 +12,9 @@
  * 3. start run B: it runs entirely on V2. Run A, which started on V1, must finish both of its steps on V1;
  * 4. deploy through CloudFormation right after the fast deploy (`--fullDeploy`): the stack must update, and a new run must
  *    still use the new code;
- * 5. start run C, which fails, and wait for the workflow's built-in failed-runs alarm to go to ALARM;
+ * 5. start run C, which fails. The service Lambda must count it from Lambda's FAILED status event, the workflow's
+ *    built-in failed-runs alarm must go to ALARM, and the alarm's expression must still count the run with AWS's
+ *    `DurableExecutionFailed` metric replaced by an empty one (AWS does not always emit it);
  * 6. start run D, which waits, and require `stacktape delete` without `--autoConfirmOperation` to refuse because a run
  *    is in progress;
  * 7. delete the stack with `--autoConfirmOperation` and confirm with AWS that the stack, its deployment bucket and
@@ -39,7 +41,13 @@ import {
   waitUntilStackDeleteComplete,
   type Stack
 } from '@aws-sdk/client-cloudformation';
-import { CloudWatchClient, DescribeAlarmsCommand } from '@aws-sdk/client-cloudwatch';
+import {
+  CloudWatchClient,
+  DescribeAlarmsCommand,
+  GetMetricDataCommand,
+  type MetricAlarm,
+  type MetricDataQuery
+} from '@aws-sdk/client-cloudwatch';
 import { CloudWatchLogsClient, DeleteLogGroupCommand, DescribeLogGroupsCommand } from '@aws-sdk/client-cloudwatch-logs';
 import {
   GetAliasCommand,
@@ -73,6 +81,7 @@ import { getStpNameForAlarm } from '@stacktape/naming/alarm-names';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
+import { DURABLE_WORKFLOW_RUN_METRIC_NAMESPACE, DURABLE_WORKFLOW_RUN_METRICS } from '../../src/config/constants';
 import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -131,6 +140,73 @@ const assert: (condition: unknown, message: string) => asserts condition = (cond
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+const runMetricQuery = (namespace: string, metricName: string, functionName: string): MetricDataQuery => ({
+  Id: 'runs',
+  MetricStat: {
+    Metric: {
+      Namespace: namespace,
+      MetricName: metricName,
+      Dimensions: [{ Name: 'FunctionName', Value: functionName }]
+    },
+    Period: 60,
+    Stat: 'Sum'
+  }
+});
+
+const getMetricValues = async (clients: Clients, queries: MetricDataQuery[], since: number) => {
+  const { MetricDataResults } = await clients.cloudWatch.send(
+    new GetMetricDataCommand({
+      MetricDataQueries: queries,
+      StartTime: new Date(since),
+      EndTime: new Date(Date.now() + 60_000)
+    })
+  );
+  return MetricDataResults?.find(({ Id }) => Id === 'runs')?.Values ?? [];
+};
+
+/** How many runs a run metric of the workflow counted since a time. */
+const sumMetric = async (
+  clients: Clients,
+  {
+    namespace,
+    metricName,
+    functionName,
+    since
+  }: { namespace: string; metricName: string; functionName: string; since: number }
+) =>
+  (await getMetricValues(clients, [runMetricQuery(namespace, metricName, functionName)], since)).reduce(
+    (sum, value) => sum + value,
+    0
+  );
+
+const waitForMetricSum = async (
+  clients: Clients,
+  query: { namespace: string; metricName: string; functionName: string; since: number; timeoutMs: number }
+) => {
+  const deadline = Date.now() + query.timeoutMs;
+  let sum = 0;
+  while (Date.now() < deadline) {
+    sum = await sumMetric(clients, query);
+    if (sum > 0) return sum;
+    await sleep(10_000);
+  }
+  return sum;
+};
+
+/** The largest value of the alarm's expression since a time, with its AWS/Lambda metric replaced by one with no data. */
+const evaluateAlarmWithoutAwsMetric = async (clients: Clients, alarm: MetricAlarm, since: number) => {
+  assert(alarm.Metrics?.length, `The alarm ${alarm.AlarmName} does not use a metric expression.`);
+  const queries = alarm.Metrics.map((metric): MetricDataQuery => {
+    const stat = metric.MetricStat;
+    if (stat?.Metric?.Namespace !== 'AWS/Lambda') return metric;
+    return {
+      ...metric,
+      MetricStat: { ...stat, Metric: { ...stat.Metric, MetricName: 'StacktapeCanaryMetricWithoutData' } }
+    };
+  });
+  return Math.max(0, ...(await getMetricValues(clients, queries, since)));
+};
 
 export const resolveOptions = (env: Environment = process.env): Options => {
   assert(env[`${PREFIX}DEPLOY`] === '1', `Refusing to mutate AWS without explicit opt-in. Set ${PREFIX}DEPLOY=1.`);
@@ -919,17 +995,51 @@ export const runDurableWorkflowsCanary = async ({ cleanupOnly = false }: { clean
         alarmIndexOrGlobalAlarmName: 'BuiltIn'
       })
     );
-    let alarmState: string | undefined;
-    for (let attempt = 0; attempt < 60 && alarmState !== 'ALARM'; attempt += 1) {
+    // The event path: Lambda's FAILED status event reaches the service Lambda, which counts the run.
+    const failedAt = Date.now();
+    const eventCount = await waitForMetricSum(clients, {
+      namespace: DURABLE_WORKFLOW_RUN_METRIC_NAMESPACE,
+      metricName: DURABLE_WORKFLOW_RUN_METRICS.FAILED.stacktape,
+      functionName,
+      since: failedAt - 10 * 60 * 1000,
+      timeoutMs: 5 * 60 * 1000
+    });
+    mark('failedRunCounted');
+    let alarm: MetricAlarm | undefined;
+    for (let attempt = 0; attempt < 60 && alarm?.StateValue !== 'ALARM'; attempt += 1) {
       const { MetricAlarms } = await clients.cloudWatch.send(new DescribeAlarmsCommand({ AlarmNames: [alarmName] }));
       assert(MetricAlarms?.length === 1, `The stack has no alarm named ${alarmName}.`);
-      alarmState = MetricAlarms[0].StateValue;
-      if (alarmState !== 'ALARM') await sleep(10_000);
+      alarm = MetricAlarms[0];
+      if (alarm.StateValue !== 'ALARM') await sleep(10_000);
     }
     mark('failedRunAlarm');
-    report.failedRun = { status: finishedC.Status, error: finishedC.Error, alarmName, alarmState };
+    // Whether AWS emitted its own metric this time. Run 2 (30 Nov) shows it can stay missing.
+    const awsCount = await sumMetric(clients, {
+      namespace: 'AWS/Lambda',
+      metricName: DURABLE_WORKFLOW_RUN_METRICS.FAILED.aws,
+      functionName,
+      since: failedAt - 10 * 60 * 1000
+    });
+    // The alarm's own expression, with AWS's metric swapped for one that has no data: it must still count the run, so
+    // the event path alone raises the alarm.
+    const withoutAwsMetric = await evaluateAlarmWithoutAwsMetric(clients, alarm!, failedAt - 10 * 60 * 1000);
+    report.failedRun = {
+      status: finishedC.Status,
+      error: finishedC.Error,
+      alarmName,
+      alarmState: alarm?.StateValue,
+      alarmReason: alarm?.StateReason,
+      eventPathCount: eventCount,
+      awsMetricCount: awsCount,
+      alarmExpressionWithoutAwsMetric: withoutAwsMetric
+    };
     await writeReport();
-    assert(alarmState === 'ALARM', `The failed-runs alarm ${alarmName} stayed ${alarmState}.`);
+    assert(eventCount >= 1, "Lambda's FAILED status event for run C was not counted by the service Lambda.");
+    assert(alarm?.StateValue === 'ALARM', `The failed-runs alarm ${alarmName} stayed ${alarm?.StateValue}.`);
+    assert(
+      withoutAwsMetric >= 1,
+      `Without AWS's ${DURABLE_WORKFLOW_RUN_METRICS.FAILED.aws} metric the alarm expression counted ${withoutAwsMetric} failed runs.`
+    );
 
     // 6. Deleting the workflow while a run is in progress needs confirmation.
     await startRun(clients, functionName, `d-${run}`, { waitSeconds: 900 });

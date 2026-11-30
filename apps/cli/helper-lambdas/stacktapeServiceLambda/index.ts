@@ -7,6 +7,7 @@ import type { CloudFormationCustomResourceEvent } from 'aws-lambda';
 import alarmNotificationHandler from './alarm-notifications';
 import customResourcesHandler from './custom-resources';
 import customTaggingHandler from './custom-tagger';
+import durableWorkflowRunHandler, { isDurableWorkflowRunStatusChangeEvent } from './durable-workflow-runs';
 import ecsServiceScheduledMaintenanceHandler from './ecs-maintenance';
 import issueProcessorHandler from './issue-processor';
 import natFailoverHandler, { isNatFailoverEvent } from './nat-failover';
@@ -17,6 +18,9 @@ const handler = async (event, context, callback) => {
   }
   if (isCloudformationCustomResourceEvent(event)) {
     return customResourcesHandler(event, context, callback);
+  }
+  if (isDurableWorkflowRunStatusChangeEvent(event)) {
+    return durableWorkflowRunHandler(event);
   }
   if (isCloudwatchAlarmNotificationEvent(event)) {
     return alarmNotificationHandler(event);

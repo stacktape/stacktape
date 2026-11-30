@@ -234,31 +234,134 @@ describe('durable workflow alerts', () => {
     const alarms = Object.entries(template.Resources)
       .filter(([, resource]) => resource.Type === 'AWS::CloudWatch::Alarm')
       .map(([logicalId, resource]) => ({ logicalId, properties: resource.Properties as Record<string, unknown> }));
-    expect(alarms.map(({ properties }) => properties.MetricName).toSorted()).toEqual([
-      'DurableExecutionFailed',
-      'DurableExecutionTimedOut'
+    const functionDimension = [{ Name: 'FunctionName', Value: 'characterization-baseline-onboarding' }];
+    // Each alarm takes the larger of AWS's metric and the Stacktape count from run events, so either one raises it.
+    const watched = alarms
+      .map(({ properties }) =>
+        (properties.Metrics as { Id: string; MetricStat?: { Metric: Record<string, unknown> } }[])
+          .filter(({ MetricStat }) => MetricStat)
+          .map(({ MetricStat }) => `${MetricStat!.Metric.Namespace}/${MetricStat!.Metric.MetricName}`)
+      )
+      .toSorted();
+    expect(watched).toEqual([
+      ['AWS/Lambda/DurableExecutionFailed', 'Stacktape/DurableWorkflows/FailedRuns'],
+      ['AWS/Lambda/DurableExecutionTimedOut', 'Stacktape/DurableWorkflows/TimedOutRuns']
     ]);
     for (const { properties } of alarms) {
       expect(properties).toMatchObject({
-        Namespace: 'AWS/Lambda',
-        Dimensions: [{ Name: 'FunctionName', Value: 'characterization-baseline-onboarding' }],
-        Statistic: 'Sum',
+        Metrics: [
+          { Id: 'runs', Expression: 'MAX([FILL(aws, 0), FILL(events, 0)])', ReturnData: true },
+          { Id: 'aws', MetricStat: { Metric: { Dimensions: functionDimension }, Period: 60, Stat: 'Sum' } },
+          { Id: 'events', MetricStat: { Metric: { Dimensions: functionDimension }, Period: 60, Stat: 'Sum' } }
+        ],
+        // One failed run in the last five minutes keeps the alarm firing: a burst is one notification.
+        EvaluationPeriods: 5,
+        DatapointsToAlarm: 1,
         ComparisonOperator: 'GreaterThanThreshold',
         Threshold: 0,
         TreatMissingData: 'notBreaching'
       });
+      expect(properties).not.toHaveProperty('MetricName');
     }
     // The defined alarm keeps its index name and its channel; the timed-out one is built in.
     expect(alarms.map(({ logicalId }) => logicalId).toSorted()).toEqual([
       expect.stringContaining('DurableWorkflowFailedRunsForOnboarding0'),
       expect.stringContaining('DurableWorkflowTimedOutRunsForOnboardingBuiltIn')
     ]);
-    const rules = Object.values(template.Resources).filter(
-      (resource) =>
-        resource.Type === 'AWS::Events::Rule' &&
-        json((resource.Properties as { EventPattern?: unknown }).EventPattern).includes('CloudWatch Alarm State Change')
+    const rules = Object.values(template.Resources).filter((resource) => resource.Type === 'AWS::Events::Rule');
+    const alarmRules = rules.filter((resource) =>
+      json((resource.Properties as { EventPattern?: unknown }).EventPattern).includes('CloudWatch Alarm State Change')
     );
-    expect(rules).toHaveLength(2);
+    expect(alarmRules).toHaveLength(2);
+    // Run alarms pass CloudWatch's reason on, which lists how many runs ended; other alarms do not.
+    for (const rule of alarmRules) {
+      const target = (rule.Properties as { Targets: { InputTransformer: { InputPathsMap: Record<string, string> } }[] })
+        .Targets[0];
+      expect(target.InputTransformer.InputPathsMap.stateReason).toBe('$.detail.state.reason');
+    }
+
+    // One rule per workflow sends its failed and timed-out run events to the service Lambda.
+    const runRules = rules.filter((resource) =>
+      json((resource.Properties as { EventPattern?: unknown }).EventPattern).includes('Durable Execution Status Change')
+    );
+    expect(runRules).toHaveLength(1);
+    const runRule = runRules[0].Properties as {
+      Name: string;
+      EventPattern: Record<string, unknown>;
+      Targets: { Arn: unknown; InputTransformer: { InputPathsMap: Record<string, string>; InputTemplate: string } }[];
+    };
+    const functionArn =
+      'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:characterization-baseline-onboarding';
+    expect(runRule.EventPattern).toEqual({
+      source: ['aws.lambda'],
+      'detail-type': ['Durable Execution Status Change'],
+      detail: {
+        status: ['FAILED', 'TIMED_OUT'],
+        functionArn: [{ 'Fn::Sub': functionArn }, { prefix: { 'Fn::Sub': `${functionArn}:` } }]
+      }
+    });
+    // Its name is under the alarm-rule prefix, which the shared permission lets invoke the service Lambda.
+    const permissionSourceArn = Object.values(template.Resources)
+      .filter((resource) => resource.Type === 'AWS::Lambda::Permission')
+      .map((resource) => (resource.Properties as { SourceArn?: { 'Fn::Sub'?: string } }).SourceArn?.['Fn::Sub'])
+      .find((sourceArn) => sourceArn?.includes(':rule/characterization-baseline-alarm-'));
+    const rulePrefix = permissionSourceArn!.split(':rule/')[1]!.replace(/\*$/u, '');
+    expect(runRule.Name.startsWith(rulePrefix)).toBe(true);
+    expect(json(runRule.Targets[0].Arn)).toContain('StacktapeServiceLambda');
+    // Only the run's name, status and times reach the service Lambda; never its input, output or error.
+    expect(Object.values(runRule.Targets[0].InputTransformer.InputPathsMap).toSorted()).toEqual([
+      '$.detail.durableExecutionName',
+      '$.detail.endTimestamp',
+      '$.detail.startTimestamp',
+      '$.detail.status'
+    ]);
+    expect(JSON.parse(runRule.Targets[0].InputTransformer.InputTemplate)).toEqual({
+      durableWorkflowRunStatusChange: {
+        functionName: 'characterization-baseline-onboarding',
+        workflowName: 'onboarding',
+        runName: '<runName>',
+        status: '<status>',
+        startTime: '<startTime>',
+        endTime: '<endTime>'
+      }
+    });
+
+    // The service Lambda may write the run counts, and only into the Stacktape namespace.
+    const serviceRoleStatements = Object.values(template.Resources)
+      .filter((resource) => resource.Type === 'AWS::IAM::Role')
+      .flatMap(
+        (resource) =>
+          (
+            resource.Properties as {
+              Policies?: { PolicyDocument: { Statement: { Action: string | string[]; Condition?: unknown }[] } }[];
+            }
+          ).Policies ?? []
+      )
+      .flatMap((policy) => policy.PolicyDocument.Statement)
+      .filter((statement) => [statement.Action].flat().includes('cloudwatch:PutMetricData'));
+    expect(serviceRoleStatements).toEqual([
+      expect.objectContaining({
+        Resource: ['*'],
+        Condition: { StringEquals: { 'cloudwatch:namespace': 'Stacktape/DurableWorkflows' } }
+      })
+    ]);
+  });
+
+  test('a stack without workflows gets no run rule and no run-count permission', async () => {
+    const template = await synthesize(
+      defineConfig(() => ({
+        resources: {
+          plain: new LambdaFunction({
+            packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
+            alarms: [{ trigger: { type: 'lambda-error-rate', properties: { thresholdPercent: 5 } } }]
+          })
+        }
+      })),
+      'durable-workflow-alarms-none'
+    );
+    expect(json(template)).not.toContain('Durable Execution Status Change');
+    expect(json(template)).not.toContain('cloudwatch:PutMetricData');
+    expect(json(template)).not.toContain('stateReason');
   });
 });
 

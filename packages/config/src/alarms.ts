@@ -564,6 +564,10 @@ export interface DurableWorkflowFailedRunsTrigger {
    * Every durable workflow has this alarm without any configuration. Define it yourself to add notification channels
    * or change its evaluation; your definition replaces the built-in one.
    *
+   * It counts failed runs from Lambda's `DurableExecutionFailed` metric and from Lambda's run status events, so it fires
+   * when either one sees a failure. It stays in alarm until five minutes pass without a failed run (`evaluationPeriods`
+   * defaults to 5 here), so a burst of failures is one notification.
+   *
    * **Example (YAML):**
    *
    * ```yaml
@@ -624,6 +628,9 @@ export interface DurableWorkflowTimedOutRunsTrigger {
    *
    * Every durable workflow has this alarm without any configuration. Define it yourself to add notification channels
    * or change its evaluation; your definition replaces the built-in one.
+   *
+   * Like `durable-workflow-failed-runs`, it counts runs from both the `DurableExecutionTimedOut` metric and Lambda's run
+   * status events, and stays in alarm until five minutes pass without a timed-out run.
    */
   type: 'durable-workflow-timed-out-runs';
 }

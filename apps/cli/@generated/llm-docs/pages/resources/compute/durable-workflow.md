@@ -78,6 +78,10 @@ Schedules, event bus events, SNS, S3, CloudWatch Logs and CloudWatch alarms star
 
 Each workflow has two alarms without any configuration: one for failed runs and one for timed-out runs. They appear in the Stacktape Console like other alarms. Define an alarm with the `durable-workflow-failed-runs` or `durable-workflow-timed-out-runs` trigger to add notification channels; it replaces the built-in one.
 
+Each alarm counts a run in two ways: Lambda's `DurableExecutionFailed` or `DurableExecutionTimedOut` metric, and Lambda's run status event, which your stack turns into a count in the `Stacktape/DurableWorkflows` namespace. AWS doesn't always emit the metric for a failed run, so the alarm fires when either one counts a run. A failure that both count is still one alarm and one notification.
+
+A burst of failures sends one notification, with the number of failed runs, and one more when the workflow has had no failed run for five minutes. Set `evaluation` on your own alarm to change that window.
+
 ## Deleting a workflow
 
 When a deploy deletes a workflow, or you delete the stack, its runs in progress cannot finish: each one fails the next time it continues, for example when its wait ends. A paused run can't be resumed either. Stacktape lists the running and paused runs first and asks for confirmation. It does the same before a deploy replaces the workflow's function, before `stacktape dev` updates a dev stage without the workflow, and before `stacktape rollback` returns to a release that did not have it. Without a terminal, or in agent mode, the command stops unless you pass `--yes`.
@@ -86,7 +90,7 @@ When a deploy deletes a workflow, or you delete the stack, its runs in progress 
 
 Run inputs, outputs and step results stay in your AWS account. The Console reads them from your account in your browser, and the CLI with your AWS credentials.
 
-Errors in a workflow's logs are tracked like errors of a [Lambda function](/observability/error-tracking): when error tracking is on, the error message, stack frames and the matching log line go to Stacktape, with known shapes of sensitive text masked first. An error message can still contain values your code put into it, so don't put customer data in error messages. The two built-in alarms send only the alarm and its metric, never run data.
+Errors in a workflow's logs are tracked like errors of a [Lambda function](/observability/error-tracking): when error tracking is on, the error message, stack frames and the matching log line go to Stacktape, with known shapes of sensitive text masked first. An error message can still contain values your code put into it, so don't put customer data in error messages. The run alarms send only the alarm, its metric and the number of runs, never run data. The run status event carries no run input or output either; your stack passes on only the run's name, status and times, and they stay in your account.
 
 ## API Reference
 
