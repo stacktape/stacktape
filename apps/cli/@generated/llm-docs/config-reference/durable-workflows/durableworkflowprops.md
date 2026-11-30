@@ -3,13 +3,13 @@
 ## TypeScript definition
 
 ```typescript
-import type { AlarmIntegration, BuildpackLambdaPackaging, CloudformationTag, CloudwatchLogIntegration, CustomArtifactLambdaPackaging, DynamoDbIntegration, EnvironmentVar, EventBusIntegration, JsBundleLambdaPackaging, KafkaTopicIntegration, KinesisIntegration, LambdaAlarm, LambdaEfsMount, LambdaFunctionLogging, LambdaS3FilesMount, S3Integration, ScheduleIntegration, SnsIntegration, SqsIntegration, StpIamRoleStatement } from 'stacktape';
+import type { AlarmIntegration, BuildpackLambdaPackaging, CloudformationTag, CloudwatchLogIntegration, CustomArtifactLambdaPackaging, DurableWorkflowAlarm, DynamoDbIntegration, EnvironmentVar, EventBusIntegration, JsBundleLambdaPackaging, KafkaTopicIntegration, KinesisIntegration, LambdaEfsMount, LambdaFunctionLogging, LambdaS3FilesMount, S3Integration, ScheduleIntegration, SnsIntegration, SqsIntegration, StpIamRoleStatement } from 'stacktape';
 
 type DurableWorkflowProps = {
   /** How the workflow code is built and packaged. */
   packaging: DurableWorkflowPackaging;
-  /** Alarms on the workflow's invocations, for example their error rate or duration. */
-  alarms?: Array<LambdaAlarm>;
+  /** Alarms on the workflow's runs and invocations. */
+  alarms?: Array<DurableWorkflowAlarm>;
   /** Processor architecture: `x86_64` (default) or `arm64` (Graviton, ~20% cheaper). */
   architecture?: "arm64" | "x86_64";
   /** Give this resource access to other resources in your stack. */
@@ -115,11 +115,14 @@ export default defineConfig(() => {
 ## Property: `alarms`
 
 - Required: no
-- Type: `Array<LambdaAlarm>`
+- Type: `Array<DurableWorkflowAlarm>`
 
-Alarms on the workflow's invocations, for example their error rate or duration.
+Alarms on the workflow's runs and invocations.
 
-Failed and timed-out runs raise an alert without any configuration.
+Failed and timed-out runs raise an alert without any configuration: each workflow has built-in
+`durable-workflow-failed-runs` and `durable-workflow-timed-out-runs` alarms. Define one of them here to add
+notification channels; your definition replaces the built-in one. `lambda-error-rate` and `lambda-duration` watch
+single invocations.
 
 ## Property: `architecture`
 

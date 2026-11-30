@@ -165,6 +165,58 @@ describe('durable workflows', () => {
   });
 });
 
+describe('durable workflow alerts', () => {
+  test('every workflow alarms on failed and timed-out runs, and a defined alarm replaces the built-in one', async () => {
+    const template = await synthesize(
+      defineConfig(() => ({
+        resources: {
+          onboarding: new DurableWorkflow({
+            packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
+            alarms: [
+              {
+                trigger: { type: 'durable-workflow-failed-runs' },
+                notificationChannels: [
+                  { type: 'email', properties: { sender: 'alerts@example.com', recipient: 'oncall@example.com' } }
+                ]
+              }
+            ]
+          }),
+          plain: new LambdaFunction({ packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }) })
+        }
+      })),
+      'durable-workflow-alarms'
+    );
+    const alarms = Object.entries(template.Resources)
+      .filter(([, resource]) => resource.Type === 'AWS::CloudWatch::Alarm')
+      .map(([logicalId, resource]) => ({ logicalId, properties: resource.Properties as Record<string, unknown> }));
+    expect(alarms.map(({ properties }) => properties.MetricName).toSorted()).toEqual([
+      'DurableExecutionFailed',
+      'DurableExecutionTimedOut'
+    ]);
+    for (const { properties } of alarms) {
+      expect(properties).toMatchObject({
+        Namespace: 'AWS/Lambda',
+        Dimensions: [{ Name: 'FunctionName', Value: 'characterization-baseline-onboarding' }],
+        Statistic: 'Sum',
+        ComparisonOperator: 'GreaterThanThreshold',
+        Threshold: 0,
+        TreatMissingData: 'notBreaching'
+      });
+    }
+    // The defined alarm keeps its index name and its channel; the timed-out one is built in.
+    expect(alarms.map(({ logicalId }) => logicalId).toSorted()).toEqual([
+      expect.stringContaining('DurableWorkflowFailedRunsForOnboarding0'),
+      expect.stringContaining('DurableWorkflowTimedOutRunsForOnboardingBuiltIn')
+    ]);
+    const rules = Object.values(template.Resources).filter(
+      (resource) =>
+        resource.Type === 'AWS::Events::Rule' &&
+        json((resource.Properties as { EventPattern?: unknown }).EventPattern).includes('CloudWatch Alarm State Change')
+    );
+    expect(rules).toHaveLength(2);
+  });
+});
+
 describe('durable workflow validation', () => {
   const workflowConfig = (properties: Record<string, unknown>) =>
     defineConfig(() => ({

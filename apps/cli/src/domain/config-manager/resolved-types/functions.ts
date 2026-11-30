@@ -5,6 +5,7 @@ import type { CustomResourceDefinition } from '@stacktape/config/custom-resource
 import type { DeploymentScript } from '@stacktape/config/deployment-script';
 import type { DurableWorkflow } from '@stacktape/config/durable-workflows';
 import type { LambdaFunction, LambdaFunctionProps } from '@stacktape/config/functions';
+import type { DurableWorkflowAlarm } from '@stacktape/config/alarms';
 import type { NextjsWeb } from '@stacktape/config/nextjs-web';
 import type { NuxtWeb } from '@stacktape/config/nuxt-web';
 import type { LambdaRuntime } from '@stacktape/config/primitives';
@@ -13,7 +14,9 @@ import type { SolidStartWeb } from '@stacktape/config/solidstart-web';
 import type { SvelteKitWeb } from '@stacktape/config/sveltekit-web';
 import type { TanStackWeb } from '@stacktape/config/tanstack-web';
 
-export type StpLambdaFunction = LambdaFunctionProps & {
+export type StpLambdaFunction = Omit<LambdaFunctionProps, 'alarms'> & {
+  /** A function's alarms, or a durable workflow's, which also watch its runs. */
+  alarms?: DurableWorkflowAlarm[];
   name: string;
   type: LambdaFunction['type'];
   configParentResourceType:

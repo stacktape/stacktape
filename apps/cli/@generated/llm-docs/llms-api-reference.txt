@@ -1498,7 +1498,7 @@ Route: `/config-reference/alarms`
 ## TypeScript definition
 
 ```typescript
-import type { AlarmEvaluation, ApplicationLoadBalancerCustomTrigger, ApplicationLoadBalancerErrorRateTrigger, ApplicationLoadBalancerUnhealthyTargetsTrigger, ConsoleChannelIntegration, DiscordIntegration, EmailIntegration, HttpApiGatewayErrorRateTrigger, HttpApiGatewayLatencyTrigger, LambdaDurationTrigger, LambdaErrorRateTrigger, MsTeamsIntegration, RelationalDatabaseCPUUtilizationTrigger, RelationalDatabaseConnectionCountTrigger, RelationalDatabaseFreeMemoryTrigger, RelationalDatabaseFreeStorageTrigger, RelationalDatabaseReadLatencyTrigger, RelationalDatabaseWriteLatencyTrigger, SlackAppIntegration, SlackIntegration, SqsQueueNotEmptyTrigger, SqsQueueReceivedMessagesCountTrigger, WebhookIntegration } from 'stacktape';
+import type { AlarmEvaluation, ApplicationLoadBalancerCustomTrigger, ApplicationLoadBalancerErrorRateTrigger, ApplicationLoadBalancerUnhealthyTargetsTrigger, ConsoleChannelIntegration, DiscordIntegration, DurableWorkflowFailedRunsTrigger, DurableWorkflowTimedOutRunsTrigger, EmailIntegration, HttpApiGatewayErrorRateTrigger, HttpApiGatewayLatencyTrigger, LambdaDurationTrigger, LambdaErrorRateTrigger, MsTeamsIntegration, RelationalDatabaseCPUUtilizationTrigger, RelationalDatabaseConnectionCountTrigger, RelationalDatabaseFreeMemoryTrigger, RelationalDatabaseFreeStorageTrigger, RelationalDatabaseReadLatencyTrigger, RelationalDatabaseWriteLatencyTrigger, SlackAppIntegration, SlackIntegration, SqsQueueNotEmptyTrigger, SqsQueueReceivedMessagesCountTrigger, WebhookIntegration } from 'stacktape';
 
 type AlarmDefinition = {
   /** A unique name for this alarm (e.g., `api-error-rate`, `db-cpu-high`). */
@@ -1528,6 +1528,8 @@ type AlarmDefinitionTrigger =
   | SqsQueueNotEmptyTrigger
   | LambdaErrorRateTrigger
   | LambdaDurationTrigger
+  | DurableWorkflowFailedRunsTrigger
+  | DurableWorkflowTimedOutRunsTrigger
   | HttpApiGatewayErrorRateTrigger
   | HttpApiGatewayLatencyTrigger
   | RelationalDatabaseReadLatencyTrigger
@@ -1557,7 +1559,7 @@ A unique name for this alarm (e.g., `api-error-rate`, `db-cpu-high`).
 ## Property: `trigger`
 
 - Required: yes
-- Type: `application-load-balancer-custom | application-load-balancer-error-rate | application-load-balancer-unhealthy-targets | sqs-queue-received-messages-count | sqs-queue-not-empty | lambda-error-rate | lambda-duration | http-api-gateway-error-rate | http-api-gateway-latency | database-read-latency | database-write-latency | database-cpu-utilization | database-free-storage | database-free-memory | database-connection-count`
+- Type: `application-load-balancer-custom | application-load-balancer-error-rate | application-load-balancer-unhealthy-targets | sqs-queue-received-messages-count | sqs-queue-not-empty | lambda-error-rate | lambda-duration | durable-workflow-failed-runs | durable-workflow-timed-out-runs | http-api-gateway-error-rate | http-api-gateway-latency | database-read-latency | database-write-latency | database-cpu-utilization | database-free-storage | database-free-memory | database-connection-count`
 
 The metric and threshold that fires this alarm.
 
@@ -1571,6 +1573,8 @@ Choices:
 - `sqs-queue-not-empty` (`SqsQueueNotEmptyTrigger`)
 - `lambda-error-rate` (`LambdaErrorRateTrigger`). Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
 - `lambda-duration` (`LambdaDurationTrigger`). Properties: `thresholdMilliseconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `durable-workflow-failed-runs` (`DurableWorkflowFailedRunsTrigger`)
+- `durable-workflow-timed-out-runs` (`DurableWorkflowTimedOutRunsTrigger`)
 - `http-api-gateway-error-rate` (`HttpApiGatewayErrorRateTrigger`). Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
 - `http-api-gateway-latency` (`HttpApiGatewayLatencyTrigger`). Properties: `thresholdMilliseconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
 - `database-read-latency` (`RelationalDatabaseReadLatencyTrigger`). Properties: `thresholdSeconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
@@ -2818,6 +2822,322 @@ export default defineConfig(() => {
   });
 
   return { resources: { loadBalancer, apiService } };
+});
+```
+
+---
+
+# DurableWorkflowAlarm API Reference
+
+Source: `packages/config/src/alarms.ts`
+Route: `/config-reference/alarms`
+
+## TypeScript definition
+
+```typescript
+import type { AlarmEvaluation, ConsoleChannelIntegration, DiscordIntegration, DurableWorkflowFailedRunsTrigger, DurableWorkflowTimedOutRunsTrigger, EmailIntegration, LambdaDurationTrigger, LambdaErrorRateTrigger, MsTeamsIntegration, SlackAppIntegration, SlackIntegration, WebhookIntegration } from 'stacktape';
+
+type DurableWorkflowAlarm = {
+  trigger: DurableWorkflowAlarmTrigger;
+  /** Custom alarm description used in notification messages and the AWS console. */
+  description?: string;
+  /** How long and how often to evaluate the metric before triggering. */
+  evaluation?: AlarmEvaluation;
+  /** Whether alarm state changes should appear in monitoring history. */
+  includeInHistory?: boolean;
+  /** Where to send notifications when the alarm fires and when it recovers. */
+  notificationChannels?: Array<DurableWorkflowAlarmNotificationChannels>;
+};
+
+/** Union choices used by the properties above. */
+type DurableWorkflowAlarmTrigger =
+  | LambdaErrorRateTrigger
+  | LambdaDurationTrigger
+  | DurableWorkflowFailedRunsTrigger
+  | DurableWorkflowTimedOutRunsTrigger;
+
+type DurableWorkflowAlarmNotificationChannels =
+  | SlackIntegration
+  | SlackAppIntegration
+  | MsTeamsIntegration
+  | EmailIntegration
+  | DiscordIntegration
+  | WebhookIntegration
+  | ConsoleChannelIntegration;
+```
+
+## Property: `trigger`
+
+- Required: yes
+- Type: `lambda-error-rate | lambda-duration | durable-workflow-failed-runs | durable-workflow-timed-out-runs`
+
+Choices:
+- `lambda-error-rate` (`LambdaErrorRateTrigger`). Properties: `thresholdPercent: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`.
+- `lambda-duration` (`LambdaDurationTrigger`). Properties: `thresholdMilliseconds: number`, `comparisonOperator?: string: "GreaterThanOrEqualToThreshold" | "GreaterThanThreshold" | "LessThanOrEqualToThreshold" | "LessThanThreshold"`, `statistic?: string: "avg" | "max" | "min" | "p90" | "p95" | "p99" | "sum"`.
+- `durable-workflow-failed-runs` (`DurableWorkflowFailedRunsTrigger`)
+- `durable-workflow-timed-out-runs` (`DurableWorkflowTimedOutRunsTrigger`)
+
+## Property: `description`
+
+- Required: no
+- Type: `string`
+
+Custom alarm description used in notification messages and the AWS console.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  mainDatabase:
+    type: relational-database
+    properties:
+      credentials:
+        masterUserName: admin
+        masterUserPassword: $Secret('db-password')
+      engine:
+        type: postgres
+        properties:
+          version: '16'
+          primaryInstance:
+            instanceSize: db.t3.micro
+      alarms:
+        - trigger:
+            type: database-cpu-utilization
+            properties:
+              thresholdPercent: 80
+          description: Database CPU sustained above 80% — consider scaling up
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
+
+export default defineConfig(() => {
+  const mainDatabase = new RelationalDatabase({
+    credentials: {
+      masterUserName: 'admin',
+      masterUserPassword: $Secret('db-password')
+    },
+    engine: {
+      type: 'postgres',
+      properties: {
+        version: '16',
+        primaryInstance: { instanceSize: 'db.t3.micro' }
+      }
+    },
+    alarms: [
+      {
+        trigger: {
+          type: 'database-cpu-utilization',
+          properties: { thresholdPercent: 80 }
+        },
+        description: 'Database CPU sustained above 80% — consider scaling up'
+      }
+    ]
+  });
+
+  return { resources: { mainDatabase } };
+});
+```
+
+## Property: `evaluation`
+
+- Required: no
+- Type: `AlarmEvaluation`
+
+How long and how often to evaluate the metric before triggering.
+
+Controls the evaluation window (period), how many periods to look at, and how many must breach
+the threshold to fire the alarm. Useful for filtering out short spikes.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  apiFunction:
+    type: function
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: ./src/api.ts
+      memory: 512
+      timeout: 10
+      alarms:
+        - description: API error rate too high
+          trigger:
+            type: lambda-error-rate
+            properties:
+              thresholdPercent: 5
+          evaluation:
+            period: 60
+            evaluationPeriods: 5
+            breachedPeriods: 3
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { LambdaFunction, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const apiFunction = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),
+    memory: 512,
+    timeout: 10,
+    alarms: [
+      {
+        description: 'API error rate too high',
+        trigger: {
+          type: 'lambda-error-rate',
+          properties: { thresholdPercent: 5 }
+        },
+        evaluation: {
+          period: 60,
+          evaluationPeriods: 5,
+          breachedPeriods: 3
+        }
+      }
+    ]
+  });
+
+  return { resources: { apiFunction } };
+});
+```
+
+## Property: `includeInHistory`
+
+- Required: no
+- Type: `boolean`
+- Default: `true`
+
+Whether alarm state changes should appear in monitoring history.
+
+When `false`, the alarm's state changes are not reported to the Stacktape Console, so they open no incident and
+appear in no history. Inline notification channels are still delivered from your account. `console-channel` and
+`slack-app` channels are delivered by the Console, so they need this to stay `true`.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  jobsQueue:
+    type: sqs-queue
+    properties:
+      alarms:
+        - description: Jobs queue backing up
+          trigger:
+            type: sqs-queue-received-messages-count
+            properties:
+              thresholdCount: 1000
+          includeInHistory: false
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { SqsQueue, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const jobsQueue = new SqsQueue({
+    alarms: [
+      {
+        description: 'Jobs queue backing up',
+        trigger: {
+          type: 'sqs-queue-received-messages-count',
+          properties: { thresholdCount: 1000 }
+        },
+        includeInHistory: false
+      }
+    ]
+  });
+
+  return { resources: { jobsQueue } };
+});
+```
+
+## Property: `notificationChannels`
+
+- Required: no
+- Type: `Array<slack | slack-app | ms-teams | email | discord | webhook | console-channel>`
+
+Where to send notifications when the alarm fires and when it recovers.
+
+Inline channels (`slack`, `ms-teams`, `discord`, `email`, `webhook`) are delivered by the stack's own service
+Lambda, from your AWS account. Their tokens, webhook URLs, signing secrets and headers, including values from
+`$Secret` and secure SSM parameters, are read there and never sent to Stacktape. `console-channel` and `slack-app`
+channels are delivered by the Stacktape Console, which keeps their credentials.
+
+Choices:
+- `slack` (`SlackIntegration`). Properties: `conversationId: string`, `accessToken: string`.
+- `slack-app` (`SlackAppIntegration`). Properties: `channel: string`.
+- `ms-teams` (`MsTeamsIntegration`). Properties: `webhookUrl: string`.
+- `email` (`EmailIntegration`). Properties: `sender: string`, `recipient: string`.
+- `discord` (`DiscordIntegration`). Properties: `webhookUrl: string`.
+- `webhook` (`WebhookIntegration`). Properties: `url: string`, `secret?: string`, `headers?: unknown`.
+- `console-channel` (`ConsoleChannelIntegration`). Properties: `channelName: string`.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  api:
+    type: http-api-gateway
+    properties:
+      alarms:
+        - description: API returning too many errors
+          trigger:
+            type: http-api-gateway-error-rate
+            properties:
+              thresholdPercent: 2
+          notificationChannels:
+            - type: slack
+              properties:
+                conversationId: C12345678
+                accessToken: $Secret('slack-bot-token')
+            - type: email
+              properties:
+                sender: alerts@example.com
+                recipient: oncall@example.com
+            - type: ms-teams
+              properties:
+                webhookUrl: $Secret('teams-webhook-url')
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { HttpApiGateway, defineConfig, $Secret } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new HttpApiGateway({
+    alarms: [
+      {
+        description: 'API returning too many errors',
+        trigger: {
+          type: 'http-api-gateway-error-rate',
+          properties: { thresholdPercent: 2 }
+        },
+        notificationChannels: [
+          {
+            type: 'slack',
+            properties: { conversationId: 'C12345678', accessToken: $Secret('slack-bot-token') }
+          },
+          {
+            type: 'email',
+            properties: { sender: 'alerts@example.com', recipient: 'oncall@example.com' }
+          },
+          {
+            type: 'ms-teams',
+            properties: { webhookUrl: $Secret('teams-webhook-url') }
+          }
+        ]
+      }
+    ]
+  });
+
+  return { resources: { api } };
 });
 ```
 
@@ -28789,13 +29109,13 @@ Route: `/config-reference/durable-workflows`
 ## TypeScript definition
 
 ```typescript
-import type { AlarmIntegration, BuildpackLambdaPackaging, CloudformationTag, CloudwatchLogIntegration, CustomArtifactLambdaPackaging, DynamoDbIntegration, EnvironmentVar, EventBusIntegration, JsBundleLambdaPackaging, KafkaTopicIntegration, KinesisIntegration, LambdaAlarm, LambdaEfsMount, LambdaFunctionLogging, LambdaS3FilesMount, S3Integration, ScheduleIntegration, SnsIntegration, SqsIntegration, StpIamRoleStatement } from 'stacktape';
+import type { AlarmIntegration, BuildpackLambdaPackaging, CloudformationTag, CloudwatchLogIntegration, CustomArtifactLambdaPackaging, DurableWorkflowAlarm, DynamoDbIntegration, EnvironmentVar, EventBusIntegration, JsBundleLambdaPackaging, KafkaTopicIntegration, KinesisIntegration, LambdaEfsMount, LambdaFunctionLogging, LambdaS3FilesMount, S3Integration, ScheduleIntegration, SnsIntegration, SqsIntegration, StpIamRoleStatement } from 'stacktape';
 
 type DurableWorkflowProps = {
   /** How the workflow code is built and packaged. */
   packaging: DurableWorkflowPackaging;
-  /** Alarms on the workflow's invocations, for example their error rate or duration. */
-  alarms?: Array<LambdaAlarm>;
+  /** Alarms on the workflow's runs and invocations. */
+  alarms?: Array<DurableWorkflowAlarm>;
   /** Processor architecture: `x86_64` (default) or `arm64` (Graviton, ~20% cheaper). */
   architecture?: "arm64" | "x86_64";
   /** Give this resource access to other resources in your stack. */
@@ -28901,11 +29221,14 @@ export default defineConfig(() => {
 ## Property: `alarms`
 
 - Required: no
-- Type: `Array<LambdaAlarm>`
+- Type: `Array<DurableWorkflowAlarm>`
 
-Alarms on the workflow's invocations, for example their error rate or duration.
+Alarms on the workflow's runs and invocations.
 
-Failed and timed-out runs raise an alert without any configuration.
+Failed and timed-out runs raise an alert without any configuration: each workflow has built-in
+`durable-workflow-failed-runs` and `durable-workflow-timed-out-runs` alarms. Define one of them here to add
+notification channels; your definition replaces the built-in one. `lambda-error-rate` and `lambda-duration` watch
+single invocations.
 
 ## Property: `architecture`
 
@@ -38401,7 +38724,7 @@ export default defineConfig(() => {
 
 Max execution time in seconds. Function is killed if it exceeds this.
 
-Maximum: 900 seconds (15 minutes). For longer tasks, use a `batch-job` or `worker-service`.
+Maximum: 1,800 seconds (30 minutes). For longer tasks, use a `durable-workflow`, a `batch-job` or a `worker-service`.
 
 ### Example 1 (yaml)
 

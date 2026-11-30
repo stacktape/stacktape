@@ -719,6 +719,43 @@
       ]
     },
     {
+      "id": "config-reference:DurableWorkflowAlarm",
+      "title": "DurableWorkflowAlarm API Reference",
+      "route": "/config-reference/alarms",
+      "sourcePath": "packages/config/src/alarms.ts",
+      "outputPath": "config-reference/alarms/durableworkflowalarm.md",
+      "docKind": "config-reference",
+      "definitionNames": [
+        "DurableWorkflowAlarm"
+      ],
+      "tags": [
+        "config-reference",
+        "DurableWorkflowAlarm",
+        "trigger",
+        "description",
+        "evaluation",
+        "includeInHistory",
+        "notificationChannels"
+      ],
+      "chunks": [
+        "config-reference:DurableWorkflowAlarm#durableworkflowalarm-api-reference",
+        "config-reference:DurableWorkflowAlarm#typescript-definition",
+        "config-reference:DurableWorkflowAlarm#property-trigger",
+        "config-reference:DurableWorkflowAlarm#property-description",
+        "config-reference:DurableWorkflowAlarm#example-1-yaml",
+        "config-reference:DurableWorkflowAlarm#example-2-typescript",
+        "config-reference:DurableWorkflowAlarm#property-evaluation",
+        "config-reference:DurableWorkflowAlarm#example-1-yaml-2",
+        "config-reference:DurableWorkflowAlarm#example-2-typescript-2",
+        "config-reference:DurableWorkflowAlarm#property-includeinhistory",
+        "config-reference:DurableWorkflowAlarm#example-1-yaml-3",
+        "config-reference:DurableWorkflowAlarm#example-2-typescript-3",
+        "config-reference:DurableWorkflowAlarm#property-notificationchannels",
+        "config-reference:DurableWorkflowAlarm#example-1-yaml-4",
+        "config-reference:DurableWorkflowAlarm#example-2-typescript-4"
+      ]
+    },
+    {
       "id": "config-reference:HttpApiGatewayAlarm",
       "title": "HttpApiGatewayAlarm API Reference",
       "route": "/config-reference/alarms",

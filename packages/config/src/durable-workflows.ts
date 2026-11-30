@@ -1,5 +1,5 @@
 import type { CloudformationTag, EnvironmentVar, ResourceAccessProps, ResourceOverrides } from './shared';
-import type { LambdaAlarm } from './alarms';
+import type { DurableWorkflowAlarm } from './alarms';
 import type { LambdaPackaging } from './deployment-artifacts';
 import type { AlarmIntegration, CloudwatchLogIntegration, DynamoDbIntegration, EventBusIntegration, KafkaTopicIntegration, KinesisIntegration, S3Integration, ScheduleIntegration, SnsIntegration, SqsIntegration } from './events';
 import type { LambdaEfsMount, LambdaFunctionLogging, LambdaS3FilesMount } from './functions';
@@ -331,13 +331,16 @@ export interface DurableWorkflowProps extends ResourceAccessProps {
    */
   layers?: string[];
   /**
-   * #### Alarms on the workflow's invocations, for example their error rate or duration.
+   * #### Alarms on the workflow's runs and invocations.
    *
    * ---
    *
-   * Failed and timed-out runs raise an alert without any configuration.
+   * Failed and timed-out runs raise an alert without any configuration: each workflow has built-in
+   * `durable-workflow-failed-runs` and `durable-workflow-timed-out-runs` alarms. Define one of them here to add
+   * notification channels; your definition replaces the built-in one. `lambda-error-rate` and `lambda-duration` watch
+   * single invocations.
    */
-  alarms?: LambdaAlarm[];
+  alarms?: DurableWorkflowAlarm[];
   /**
    * #### Global alarm names to exclude from this workflow.
    */
