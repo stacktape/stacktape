@@ -69,6 +69,7 @@ import {
 import { initDevAgentCredentials } from './dev-agent-credentials';
 import { registerDevServerCleanupHook } from './dev-server';
 import { deployDevStack, packageDevStackImages } from './dev-stack-deployer';
+import { publishChangedDurableWorkflowCode } from './durable-workflow-code';
 import { formatStartingStreamMappingsNotice, type StartingStreamMapping } from './stream-starting-position';
 import {
   formatFunctionsNotInSessionNotice,
@@ -1109,12 +1110,10 @@ export const commandDev = async () => {
   let startingStreamMappings: StartingStreamMapping[] = [];
   // A resolved-config fingerprint keeps warm starts fast while still refreshing IAM roles and other support
   // infrastructure after configuration changes. Stacks created before this metadata existed refresh once.
-  if (
-    !stackManager.existingStackDetails ||
-    devStackConfigChanged ||
-    changedImages.length ||
-    missingLocalOutputs.length
-  ) {
+  const updatesDevStack = Boolean(
+    !stackManager.existingStackDetails || devStackConfigChanged || changedImages.length || missingLocalOutputs.length
+  );
+  if (updatesDevStack) {
     const updateReasons = [
       devStackUpdateCause && describeDevStackUpdateCause(devStackUpdateCause, { takeOver: Boolean(args.takeOver) }),
       !devStackUpdateCause &&
@@ -1186,6 +1185,8 @@ export const commandDev = async () => {
       stackResources: stackManager.existingStackResources
     });
   }
+  // A stack update deploys the workflows' current code; otherwise a changed workflow is published directly.
+  if (!updatesDevStack && configManager.durableWorkflows.length) await publishChangedDurableWorkflowCode();
   if (devNetworkSession) await waitForDevNetwork(devNetworkSession);
 
   // Functions the session leaves out keep running their deployed code; status says which code and since when.

@@ -78,16 +78,21 @@ drives it with the source CLI. The CLI runs without a Stacktape account: it gets
 login applies, and AWS credentials come from the profile. The scenario:
 
 1. deploys, and requires `DurableConfig` on the function and a `stp-live` version described as this deploy;
-2. starts a run with a 75-second wait, changes only the handler code and deploys again. The deploy must take the fast
-   path and publish a version described as the second deploy;
-3. requires a new run to use the new code and the waiting run to finish both of its steps on the old version;
-4. fails a run and waits for the built-in failed-runs alarm to go to ALARM;
-5. starts a waiting run and requires `stacktape delete` without `--autoConfirmOperation` to refuse and name it;
-6. deletes the stack and verifies that the stack, deployment bucket, function (Lambda deletes a durable function
-   asynchronously) and log group are gone.
+2. starts a run that holds at a callback, changes only the handler code and deploys again. The deploy must take the fast
+   path and publish a version described as the second deploy. The run must still be held once the alias serves the new
+   version; then the canary releases it;
+3. requires a new run to use the new code and the held run to finish both of its steps on the old version;
+4. deploys through CloudFormation right after the fast deploy (`--fullDeploy`) and requires a new run to use the current
+   code;
+5. fails a run and waits for the built-in failed-runs alarm to go to ALARM;
+6. starts a waiting run and requires `stacktape delete` without `--autoConfirmOperation` to refuse and name it;
+7. deletes the stack and verifies that the stack, the deployment bucket and image repository, the function (Lambda
+   deletes a durable function asynchronously) and log group are gone. The CLI creates the bucket and repository outside
+   CloudFormation; the canary records their names before the first deploy, and when `stacktape delete` fails it deletes
+   the stack directly and then them, after checking their owner tag.
 
 It uses the alias canary's guardrails with the `STP_AWS_DW_CANARY_` prefix and an `stp-dw-` project name tagged
-`owner=durable-workflows`. A run takes about 10 minutes; most of it is the first deploy, the wait and the alarm.
+`owner=durable-workflows`. A run takes about 10 minutes; most of it is the deploys and the alarm.
 
 ```sh
 export STP_AWS_DW_CANARY_DEPLOY=1

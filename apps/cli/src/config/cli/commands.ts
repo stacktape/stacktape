@@ -419,7 +419,8 @@ For recovering from \`UPDATE_FAILED\` state, use \`stack recover\` instead.`,
       ...configDependentArgs,
       targetVersion: rollbackVersion.optional(),
       rollbackSteps: rollbackSteps.optional(),
-      listVersions: listVersions.optional()
+      listVersions: listVersions.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional()
     },
     requiredArgs: ['region'] as const
   },

@@ -6,14 +6,19 @@
  * the project) into a temporary folder and drives it with the source-built CLI. The CLI runs without a Stacktape
  * account: its home folder is a temporary one, so no stored login applies, and AWS credentials come from the profile.
  * 1. deploy. The `stp-live` alias serves version V1, whose description names this deploy's invocation;
- * 2. start run A with a 75-second wait, then change only the handler's code and deploy again. The deploy must take the
- *    fast path, publish V2 and move the alias, with V2 naming the second deploy;
+ * 2. start run A, which holds at a callback, then change only the handler's code and deploy again. The deploy must take
+ *    the fast path, publish V2 and move the alias, with V2 naming the second deploy. Run A must still be held once the
+ *    alias serves V2; only then does the canary release it;
  * 3. start run B: it runs entirely on V2. Run A, which started on V1, must finish both of its steps on V1;
- * 4. start run C, which fails, and wait for the workflow's built-in failed-runs alarm to go to ALARM;
- * 5. start run D, which waits, and require `stacktape delete` without `--autoConfirmOperation` to refuse because a run
+ * 4. deploy through CloudFormation right after the fast deploy (`--fullDeploy`): the stack must update, and a new run must
+ *    still use the new code;
+ * 5. start run C, which fails, and wait for the workflow's built-in failed-runs alarm to go to ALARM;
+ * 6. start run D, which waits, and require `stacktape delete` without `--autoConfirmOperation` to refuse because a run
  *    is in progress;
- * 6. delete the stack with `--autoConfirmOperation` and confirm with AWS that the stack, its deployment bucket, the
- *    function and its log group are gone.
+ * 7. delete the stack with `--autoConfirmOperation` and confirm with AWS that the stack, its deployment bucket and
+ *    image repository (created outside CloudFormation and recorded before the first deploy), the function and its log
+ *    group are gone. When `stacktape delete` fails, the canary deletes the stack directly and then the bucket and the
+ *    repository, after checking their owner tag.
  *
  * Guardrails (docs/testing.md, "Live AWS"): an explicit opt-in; STS must resolve the profile to the expected account;
  * a new `stp-dw-` project carrying the run's owner tag and `owner=durable-workflows`; recovery state written before
@@ -40,18 +45,34 @@ import {
   GetAliasCommand,
   GetDurableExecutionCommand,
   GetFunctionCommand,
+  GetDurableExecutionHistoryCommand,
   GetFunctionConfigurationCommand,
   InvokeCommand,
   LambdaClient,
   ListDurableExecutionsByFunctionCommand,
+  SendDurableExecutionCallbackSuccessCommand,
   StopDurableExecutionCommand
 } from '@aws-sdk/client-lambda';
-import { HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  DeleteBucketCommand,
+  DeleteObjectsCommand,
+  GetBucketTaggingCommand,
+  HeadBucketCommand,
+  ListObjectVersionsCommand,
+  S3Client
+} from '@aws-sdk/client-s3';
+import {
+  DeleteRepositoryCommand,
+  DescribeRepositoriesCommand,
+  ECRClient,
+  ListTagsForResourceCommand
+} from '@aws-sdk/client-ecr';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { fromIni } from '@aws-sdk/credential-providers';
 import { getStpNameForAlarm } from '@stacktape/naming/alarm-names';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
+import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
 import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -76,7 +97,9 @@ type State = {
   owner: string;
   projectDirectory: string;
   stackId?: string;
+  /** Created by the CLI outside CloudFormation; recorded before the first deploy. */
   deploymentBucket?: string;
+  repositoryName?: string;
   functionNames?: string[];
   logGroupNames?: string[];
   cleanupVerifiedAt?: string;
@@ -84,6 +107,7 @@ type State = {
 type Clients = {
   cloudFormation: CloudFormationClient;
   cloudWatch: CloudWatchClient;
+  ecr: ECRClient;
   lambda: LambdaClient;
   logs: CloudWatchLogsClient;
   s3: S3Client;
@@ -99,7 +123,7 @@ const DURABLE_SDK_VERSION = '3.2.0';
 const CLI_DIRECTORY = join(import.meta.dir, '..', '..');
 const COMMAND_TIMEOUT_MS = 30 * 60 * 1000;
 const ALIAS = awsResourceNames.lambdaStpAlias();
-const RUN_A_WAIT_SECONDS = 75;
+const RELEASE_CALLBACK = 'release';
 
 const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
   if (!condition) throw new Error(message);
@@ -140,6 +164,7 @@ const createClients = ({ profile, region }: Options): Clients => {
   return {
     cloudFormation: new CloudFormationClient(config),
     cloudWatch: new CloudWatchClient(config),
+    ecr: new ECRClient(config),
     lambda: new LambdaClient(config),
     logs: new CloudWatchLogsClient(config),
     s3: new S3Client(config),
@@ -152,10 +177,14 @@ const handlerSource = (codeVersion: string) => `import { withDurableExecution } 
 
 const CODE_VERSION = '${codeVersion}';
 
-type Input = { waitSeconds?: number; fail?: boolean };
+type Input = { waitSeconds?: number; fail?: boolean; hold?: boolean };
 
 export const handler = withDurableExecution(async (event: Input, ctx) => {
   const started = await ctx.step('record-start', async () => ({ code: CODE_VERSION }));
+  if (event.hold) {
+    const [released] = await ctx.createCallback('${RELEASE_CALLBACK}', { timeout: { seconds: 900 } });
+    await released;
+  }
   if (event.fail) {
     await ctx.step(
       'fail',
@@ -396,8 +425,6 @@ const describeOwnedResources = (resources: Awaited<ReturnType<typeof readStackRe
   const physical = (type: string) =>
     resources.filter(({ ResourceType }) => ResourceType === type).map(({ PhysicalResourceId }) => PhysicalResourceId!);
   return {
-    deploymentBucket: resources.find(({ LogicalResourceId }) => LogicalResourceId === cfLogicalNames.deploymentBucket())
-      ?.PhysicalResourceId,
     functionNames: physical('AWS::Lambda::Function'),
     logGroupNames: physical('AWS::Logs::LogGroup')
   };
@@ -432,6 +459,24 @@ const startRun = async (clients: Clients, functionName: string, name: string, pa
 
 const readRun = (clients: Clients, arn: string) =>
   clients.lambda.send(new GetDurableExecutionCommand({ DurableExecutionArn: arn }));
+
+/** Waits until the run holds at the named callback, and returns the callback's id. */
+const waitForCallback = async (clients: Clients, arn: string, name: string, deadlineMs: number) => {
+  const startedAt = Date.now();
+  for (;;) {
+    const { Events } = await clients.lambda.send(
+      new GetDurableExecutionHistoryCommand({ DurableExecutionArn: arn, MaxItems: 100 })
+    );
+    const callbackId = Events?.find(({ EventType, Name }) => EventType === 'CallbackStarted' && Name === name)
+      ?.CallbackStartedDetails?.CallbackId;
+    if (callbackId) return callbackId;
+    assert(
+      Date.now() - startedAt < deadlineMs,
+      `Run ${arn} did not reach callback ${name} within ${deadlineMs / 1000} s.`
+    );
+    await sleep(2000);
+  }
+};
 
 /** Polls a run until it leaves RUNNING, and returns it with its parsed result. */
 const waitForRun = async (clients: Clients, arn: string, deadlineMs: number) => {
@@ -476,9 +521,90 @@ const stopRunsInProgress = async (clients: Clients, functionName: string) => {
 const isMissing = (error: unknown, names: string[]) =>
   error instanceof Error && (names.includes(error.name) || /not ?found|does not exist/i.test(error.message));
 
+/**
+ * The stack's deployment bucket and image repository. A new stack gets them from the CLI before CloudFormation creates
+ * it, named by the stack's hash, so they are known before the first deploy.
+ */
+const artifactStoreNames = ({ accountId, region, stackName }: Pick<State, 'accountId' | 'region' | 'stackName'>) => {
+  const hash = getGloballyUniqueStackHash({ region, stackName, accountId });
+  return {
+    deploymentBucket: awsResourceNames.deploymentBucket(hash),
+    repositoryName: awsResourceNames.deploymentEcrRepo(hash)
+  };
+};
+
+const bucketExists = (clients: Clients, bucket: string) =>
+  clients.s3.send(new HeadBucketCommand({ Bucket: bucket })).then(
+    () => true,
+    (error: unknown) => {
+      if (isMissing(error, ['NotFound', 'NoSuchBucket'])) return false;
+      throw error;
+    }
+  );
+
+const findRepository = (clients: Clients, repositoryName: string) =>
+  clients.ecr.send(new DescribeRepositoriesCommand({ repositoryNames: [repositoryName] })).then(
+    ({ repositories }) => repositories?.[0],
+    (error: unknown) => {
+      if (isMissing(error, ['RepositoryNotFoundException'])) return undefined;
+      throw error;
+    }
+  );
+
+/**
+ * Deletes the deployment bucket and image repository when `stacktape delete` left them, for example after it failed and
+ * the stack was deleted directly. Each one must carry this run's owner tag. Missing ones count as deleted.
+ */
+const deleteOwnedArtifactStore = async (clients: Clients, options: Options, state: State) => {
+  const result: Record<string, string> = {};
+  const bucket = state.deploymentBucket;
+  if (bucket) {
+    if (await bucketExists(clients, bucket)) {
+      const { TagSet } = await clients.s3.send(new GetBucketTaggingCommand({ Bucket: bucket }));
+      const owner = TagSet?.find(({ Key }) => Key === OWNER_TAG)?.Value;
+      assert(owner === options.owner, `Refusing to delete bucket ${bucket}: its owner tag is ${owner ?? 'missing'}.`);
+      for (;;) {
+        const { Versions = [], DeleteMarkers = [] } = await clients.s3.send(
+          new ListObjectVersionsCommand({ Bucket: bucket, MaxKeys: 1000 })
+        );
+        const objects = [...Versions, ...DeleteMarkers].map(({ Key, VersionId }) => ({ Key: Key!, VersionId }));
+        if (!objects.length) break;
+        await clients.s3.send(new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: objects, Quiet: true } }));
+      }
+      await clients.s3.send(new DeleteBucketCommand({ Bucket: bucket }));
+      result.deploymentBucket = 'deleted by the canary';
+    }
+    assert(!(await bucketExists(clients, bucket)), `The deployment bucket ${bucket} still exists.`);
+    result.deploymentBucket ??= 'absent';
+  }
+  const repositoryName = state.repositoryName;
+  if (repositoryName) {
+    const repository = await findRepository(clients, repositoryName);
+    if (repository) {
+      const { tags } = await clients.ecr.send(
+        new ListTagsForResourceCommand({ resourceArn: repository.repositoryArn })
+      );
+      const owner = tags?.find(({ Key }) => Key === OWNER_TAG)?.Value;
+      assert(
+        owner === options.owner,
+        `Refusing to delete repository ${repositoryName}: its owner tag is ${owner ?? 'missing'}.`
+      );
+      await clients.ecr.send(new DeleteRepositoryCommand({ repositoryName, force: true }));
+      result.repository = 'deleted by the canary';
+    }
+    assert(!(await findRepository(clients, repositoryName)), `The image repository ${repositoryName} still exists.`);
+    result.repository ??= 'absent';
+  }
+  return result;
+};
+
 /** Deletes the stack with the CLI, then checks with AWS that everything owned is gone. */
 const cleanup = async (clients: Clients, options: Options, stackName: string, home: string) => {
   const state = await readState(options, stackName);
+  // State files written before the canary recorded the artifact store get the same names.
+  const names = artifactStoreNames(state);
+  state.deploymentBucket ??= names.deploymentBucket;
+  state.repositoryName ??= names.repositoryName;
   const stack = await describeStack(clients.cloudFormation, stackName);
   const verification: Record<string, unknown> = {};
   if (stack) {
@@ -516,14 +642,7 @@ const cleanup = async (clients: Clients, options: Options, stackName: string, ho
   }
   assert(!(await describeStack(clients.cloudFormation, stackName)), `${stackName} still exists.`);
   verification.stack = 'absent';
-  if (state.deploymentBucket) {
-    const bucketGone = await clients.s3.send(new HeadBucketCommand({ Bucket: state.deploymentBucket })).then(
-      () => false,
-      (error: unknown) => isMissing(error, ['NotFound', 'NoSuchBucket'])
-    );
-    assert(bucketGone, `The deployment bucket ${state.deploymentBucket} still exists.`);
-    verification.deploymentBucket = 'absent';
-  }
+  Object.assign(verification, await deleteOwnedArtifactStore(clients, options, state));
   // A durable function stays in the Deleting state for a while after CloudFormation removed it.
   for (const functionName of state.functionNames ?? []) {
     let gone = false;
@@ -623,6 +742,14 @@ export const runDurableWorkflowsCanary = async ({ cleanupOnly = false }: { clean
       owner: options.owner,
       projectDirectory
     };
+    // The CLI creates these outside CloudFormation before the stack. They must not exist yet, so whatever cleanup finds
+    // under these names was created by this run (it also checks their owner tag).
+    Object.assign(state, artifactStoreNames(state));
+    assert(!(await bucketExists(clients, state.deploymentBucket!)), `Bucket ${state.deploymentBucket} already exists.`);
+    assert(
+      !(await findRepository(clients, state.repositoryName!)),
+      `Image repository ${state.repositoryName} already exists.`
+    );
     await writeState(options, state);
     // The helper Lambdas the stack deploys (the version publisher among them) are built from this checkout.
     const build = Bun.spawn({
@@ -671,10 +798,10 @@ export const runDurableWorkflowsCanary = async ({ cleanupOnly = false }: { clean
       `Version ${v1.version} is described as "${v1.description}", not as the first deploy.`
     );
 
-    // 2. Run A waits; meanwhile only the code changes and the stack is fast-deployed.
-    const runA = await startRun(clients, functionName, `a-${run}`, { waitSeconds: RUN_A_WAIT_SECONDS });
+    // 2. Run A holds at a callback; meanwhile only the code changes and the stack is fast-deployed.
+    const runA = await startRun(clients, functionName, `a-${run}`, { hold: true });
     mark('runAStarted');
-    await sleep(5000);
+    const releaseRunA = await waitForCallback(clients, runA, RELEASE_CALLBACK, 2 * 60 * 1000);
     const runABefore = await readRun(clients, runA);
     assert(runABefore.Status === 'RUNNING', `Run A is ${runABefore.Status} before the second deploy.`);
     await writeFile(join(projectDirectory, 'src', 'flow.ts'), handlerSource('v2'));
@@ -702,12 +829,22 @@ export const runDurableWorkflowsCanary = async ({ cleanupOnly = false }: { clean
       v2.description === `stacktape:invocation=${secondInvocation}`,
       `Version ${v2.version} is described as "${v2.description}", not as the second deploy.`
     );
+    // Run A spans the alias switch: it is still held now that the alias serves V2, and continues only after release.
+    const runAAfterSwitch = await readRun(clients, runA);
+    assert(runAAfterSwitch.Status === 'RUNNING', `Run A is ${runAAfterSwitch.Status} after the alias switch.`);
+    await clients.lambda.send(
+      new SendDurableExecutionCallbackSuccessCommand({
+        CallbackId: releaseRunA,
+        Result: new TextEncoder().encode(JSON.stringify('released'))
+      })
+    );
+    mark('runAReleased');
 
-    // 3. A new run uses the new code; the waiting run finishes on the code it started with.
+    // 3. A new run uses the new code; the held run finishes on the code it started with.
     const runB = await startRun(clients, functionName, `b-${run}`, {});
     const finishedB = await waitForRun(clients, runB, 3 * 60 * 1000);
     mark('runBFinished');
-    const finishedA = await waitForRun(clients, runA, (RUN_A_WAIT_SECONDS + 240) * 1000);
+    const finishedA = await waitForRun(clients, runA, 4 * 60 * 1000);
     mark('runAFinished');
     report.runs = {
       a: { status: finishedA.Status, version: finishedA.Version, result: finishedA.parsedResult },
@@ -731,7 +868,45 @@ export const runDurableWorkflowsCanary = async ({ cleanupOnly = false }: { clean
       `Run B did not use the new code: ${JSON.stringify(finishedB.parsedResult)}.`
     );
 
-    // 4. A failed run raises the built-in alarm.
+    // 4. A CloudFormation deploy right after the fast deploy. CloudFormation still has the first deploy's code and
+    // version; this deploy gives it the current code, reruns the version publisher and points the alias at its result.
+    const thirdInvocation = `dw-canary-3-${run}`;
+    const third = await runSourceCli({
+      options,
+      args: [...stackCommandArgs({ options, command: 'deploy', configPath }), '--fullDeploy'],
+      invocationId: thirdInvocation,
+      home
+    });
+    mark('fullDeployDone');
+    const v3 = await readAlias(clients, functionName);
+    const runE = await startRun(clients, functionName, `e-${run}`, {});
+    const finishedE = await waitForRun(clients, runE, 3 * 60 * 1000);
+    mark('runEFinished');
+    report.fullDeployAfterFastDeploy = {
+      seconds: third.seconds,
+      tookFastPath: third.records.some(({ eventType }) => eventType === 'HOTSWAP_UPDATE'),
+      alias: v3,
+      publishedNewVersion: v3.version !== v2.version,
+      run: { status: finishedE.Status, version: finishedE.Version, result: finishedE.parsedResult }
+    };
+    await writeReport();
+    assert(
+      !third.records.some(({ eventType }) => eventType === 'HOTSWAP_UPDATE'),
+      'The --fullDeploy deploy took the fast path.'
+    );
+    assert(Number(v3.version) >= Number(v2.version), `The alias moved back to version ${v3.version}.`);
+    assert(
+      v3.version === v2.version || v3.description === `stacktape:invocation=${thirdInvocation}`,
+      `Version ${v3.version} is described as "${v3.description}", not as the deploy that published it.`
+    );
+    assert(finishedE.Status === 'SUCCEEDED', `Run E ended ${finishedE.Status}.`);
+    assert(finishedE.Version === v3.version, `Run E ran on version ${finishedE.Version}, not ${v3.version}.`);
+    assert(
+      JSON.stringify(codesOf(finishedE.parsedResult)) === JSON.stringify(['v2', 'v2']),
+      `Run E did not use the current code after the full deploy: ${JSON.stringify(finishedE.parsedResult)}.`
+    );
+
+    // 5. A failed run raises the built-in alarm.
     const runC = await startRun(clients, functionName, `c-${run}`, { fail: true });
     const finishedC = await waitForRun(clients, runC, 3 * 60 * 1000);
     mark('runCFailed');
@@ -756,7 +931,7 @@ export const runDurableWorkflowsCanary = async ({ cleanupOnly = false }: { clean
     await writeReport();
     assert(alarmState === 'ALARM', `The failed-runs alarm ${alarmName} stayed ${alarmState}.`);
 
-    // 5. Deleting the workflow while a run is in progress needs confirmation.
+    // 6. Deleting the workflow while a run is in progress needs confirmation.
     await startRun(clients, functionName, `d-${run}`, { waitSeconds: 900 });
     await sleep(3000);
     const refused = await runSourceCli({
@@ -770,7 +945,8 @@ export const runDurableWorkflowsCanary = async ({ cleanupOnly = false }: { clean
     report.unconfirmedDelete = { code: refused.result.code, message: refusal.slice(0, 1200) };
     await writeReport();
     assert(
-      /Runs in progress will fail/.test(refusal) && refusal.includes(`${WORKFLOW}: 1 run in progress`),
+      /Runs in progress \(running or paused\) will fail/.test(refusal) &&
+        refusal.includes(`${WORKFLOW}: 1 run in progress`),
       `The unconfirmed delete did not name the run in progress: ${refusal.slice(0, 600)}`
     );
     assert(await describeStack(clients.cloudFormation, stackName), 'The refused delete removed the stack.');

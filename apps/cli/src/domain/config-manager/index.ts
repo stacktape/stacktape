@@ -2543,10 +2543,10 @@ export class ConfigManager {
     ];
   }
 
-  /** A dev stack's function that runs in the shared dev network instead of a VPC of the stack. */
+  /** A dev stack's function or durable workflow that runs in the shared dev network instead of a VPC of the stack. */
   isInDevNetwork = (lambda: Pick<StpLambdaFunction, 'name' | 'configParentResourceType'>) =>
     this.#stackContext?.command === 'dev' &&
-    lambda.configParentResourceType === 'function' &&
+    (lambda.configParentResourceType === 'function' || lambda.configParentResourceType === 'durable-workflow') &&
     Boolean(this.#devNetworkPlacement?.functions[lambda.name]);
 
   /** Whether a dev stack runs its batch jobs' compute environments in the shared dev network (see `getDevNetworkDemand`). */
