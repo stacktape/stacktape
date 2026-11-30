@@ -91,9 +91,12 @@ Run `stacktape deploy` and you get a live API Gateway endpoint with your custom 
       { label: 'bun (global)', lang: 'bash', code: `bun add -g stacktape` },
       { label: 'bun (local)', lang: 'bash', code: `bun add stacktape` },
       { label: 'pnpm (global)', lang: 'bash', code: `pnpm add -g stacktape` },
-      { label: 'pnpm (local)', lang: 'bash', code: `pnpm add stacktape` }
+      { label: 'pnpm (local)', lang: 'bash', code: `pnpm add stacktape` },
+      { label: 'uv (global)', lang: 'bash', code: `uv tool install stacktape` },
+      { label: 'uv (local)', lang: 'bash', code: `uv add --dev stacktape` }
     ]} />
-    Or install the standalone binary, which needs no Node.js, and start `stacktape init` in the same command. The
+    Python projects can use the `uv` commands, which need no Node.js, or run any command without installing, for example
+    `uvx stacktape init`. Or install the standalone binary, which needs no Node.js, and start `stacktape init` in the same command. The
     installer picks the build for your processor, including Apple silicon, ARM64 and Alpine Linux. Leave out `init` to
     only install. For a new project, pass `init --starter-project`.
     <CodeBlock tabs={[

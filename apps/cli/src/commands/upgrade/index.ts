@@ -61,7 +61,9 @@ export const commandUpgrade = async () => {
   const instructionPrefix =
     installationType.installationType === 'package-local'
       ? 'To upgrade Stacktape in your project'
-      : 'Could not detect your installation method automatically. To upgrade Stacktape';
+      : installationType.installationType === 'python-package'
+        ? 'Stacktape runs from its Python package. Change the version where you pin `stacktape`, or'
+        : 'Could not detect your installation method automatically. To upgrade Stacktape';
   tuiManager.info(`${versions}\n\n${instructionPrefix}, run:\n  ${tuiManager.colorize('yellow', upgradeCommand)}`);
   return { upgraded: false, currentVersion, latestVersion, upgradeCommand };
 };

@@ -13,7 +13,10 @@ Current release primitives:
 - `validate-release-input.ts` requires `x.y.z-preview.N` for preview and plain `x.y.z` for stable.
 - `verify-candidate-assets.ts` rejects missing or unexpected platform archives.
 - `verify-published-release.ts` downloads every GitHub asset, verifies its checksum, and exercises the npm launcher's
-  exact version before npm publication.
+  and the PyPI wheel's exact version before npm publication.
+- `pypi-package/` is the `stacktape` PyPI package: a standard-library Python launcher that downloads, verifies and runs
+  the release of its own version, like the npm launcher. `../build-pypi.ts` builds its wheel with the release version
+  and `SHA256SUMS`; `verify-pypi-release.ts` checks after publication that `uvx` installs and runs it from PyPI.
 - `trigger-release.ts` dispatches an explicit channel/version/ref and never publishes locally.
 
 Installer publication lives in `../publish-install-scripts.ts` because it owns the canonical installer sources. Its

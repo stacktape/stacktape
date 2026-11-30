@@ -24,6 +24,7 @@ When an upgrade is available, Stacktape detects your installation type and respo
 - **Native installation**: Stacktape downloads the installer for your platform and runs it.
 - **Global package install**: Stacktape runs `npm install -g stacktape@<version>`, or the pnpm or Bun equivalent.
 - **Local project dependency**: Stacktape prints the appropriate update command for you to run yourself, since modifying project dependencies should be an explicit choice.
+- **Python package** (`uvx`, `uv`, `pipx` or `pip`): Stacktape prints the `uvx stacktape@<version>` command. If you pin `stacktape` in `pyproject.toml` or a requirements file, change the version there.
 - **Unknown installation method**: Stacktape prints a command to run manually.
 
 The installer runs as a file: through PowerShell on Windows and through `sh` on macOS and Linux. A preview version upgrades to the newest preview, or to a stable release once one is newer.
