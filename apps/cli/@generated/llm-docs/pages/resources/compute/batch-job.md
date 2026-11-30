@@ -19,6 +19,7 @@ A batch job is the right choice when the workload should start, do a defined uni
 - **Internal always-on services** — use a [private-service](/resources/compute/private-service) for long-lived containers reachable only within your stack or VPC.
 - **Continuous background workers** — use a [worker-service](/resources/compute/worker-service) for containers that run continuously rather than starting per job.
 - **Short event handlers** — use a [Lambda function](/resources/compute/lambda-function) for short-lived, event-driven tasks where per-invocation billing is preferable.
+- **Jobs made of short steps, waits or approvals** — use a [durable workflow](/resources/compute/durable-workflow). Each step can take up to 30 minutes, a failed step does not repeat the finished ones, and the run can wait for days without running.
 - **Non-idempotent side effects on Spot** — keep `useSpotInstances` disabled for jobs that charge payments, send emails, or perform work that cannot safely be repeated.
 
 ## Basic example
@@ -285,7 +286,7 @@ export default defineConfig(() => {
 
 ### When should I use a batch-job vs a Lambda function or worker-service?
 
-Use a [Lambda function](/resources/compute/lambda-function) for short-lived, event-driven tasks billed per invocation. Use a [worker-service](/resources/compute/worker-service) when the container should stay running continuously. Use a batch job when the work is long-running, container-native, compute-heavy, possibly GPU-backed, and has a clear end state where the process starts, does a unit of work, and exits.
+Use a [Lambda function](/resources/compute/lambda-function) for short-lived, event-driven tasks billed per invocation. Use a [worker-service](/resources/compute/worker-service) when the container should stay running continuously. Use a batch job when the work is long-running, container-native, compute-heavy, possibly GPU-backed, and has a clear end state where the process starts, does a unit of work, and exits. Use a [durable workflow](/resources/compute/durable-workflow) when the job splits into steps of up to 30 minutes each, or waits for time or for a person between them.
 
 ### Should I use Spot instances for batch jobs?
 

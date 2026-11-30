@@ -8802,7 +8802,12 @@ stacktape workflow approve onboarding onboarding-u_1 --stage prod --region eu-we
 - [`workflow start`](/cli/workflow-start) — start a run
 - [`workflow runs`](/cli/workflow-runs) — list runs
 - [`workflow show`](/cli/workflow-show) — show one run's steps
+- [`workflow stop`](/cli/workflow-stop) — stop a run
+- [`workflow resume`](/cli/workflow-resume) — continue a paused run
 - [`workflow rerun`](/cli/workflow-rerun) — run a run again
+- [`workflow reject`](/cli/workflow-reject) — reject a waiting callback
+- [Durable workflow](/resources/compute/durable-workflow) — the resource
+- [Durable workflows guide](/resources/orchestration/durable-workflows-guide) — starting, retrying and testing runs
 
 ---
 
@@ -8856,7 +8861,12 @@ stacktape workflow reject onboarding onboarding-u_1 --stage prod --region eu-wes
 - [`workflow start`](/cli/workflow-start) — start a run
 - [`workflow runs`](/cli/workflow-runs) — list runs
 - [`workflow show`](/cli/workflow-show) — show one run's steps
+- [`workflow stop`](/cli/workflow-stop) — stop a run
+- [`workflow resume`](/cli/workflow-resume) — continue a paused run
 - [`workflow rerun`](/cli/workflow-rerun) — run a run again
+- [`workflow approve`](/cli/workflow-approve) — answer a waiting callback
+- [Durable workflow](/resources/compute/durable-workflow) — the resource
+- [Durable workflows guide](/resources/orchestration/durable-workflows-guide) — starting, retrying and testing runs
 
 ---
 
@@ -8916,7 +8926,12 @@ stacktape workflow rerun onboarding --since 24h --stage prod --region eu-west-1
 - [`workflow start`](/cli/workflow-start) — start a run
 - [`workflow runs`](/cli/workflow-runs) — list runs
 - [`workflow show`](/cli/workflow-show) — show one run's steps
-- [`workflow rerun`](/cli/workflow-rerun) — run a run again
+- [`workflow stop`](/cli/workflow-stop) — stop a run
+- [`workflow resume`](/cli/workflow-resume) — continue a paused run
+- [`workflow approve`](/cli/workflow-approve) — answer a waiting callback
+- [`workflow reject`](/cli/workflow-reject) — reject a waiting callback
+- [Durable workflow](/resources/compute/durable-workflow) — the resource
+- [Durable workflows guide](/resources/orchestration/durable-workflows-guide) — starting, retrying and testing runs
 
 ---
 
@@ -8966,8 +8981,15 @@ stacktape workflow resume onboarding onboarding-u_1 --stage prod --region eu-wes
 
 ## Related commands
 
+- [`workflow start`](/cli/workflow-start) — start a run
+- [`workflow runs`](/cli/workflow-runs) — list runs
 - [`workflow show`](/cli/workflow-show) — show one run's steps
-- [`workflow rerun`](/cli/workflow-rerun) — run a run again on the code deployed now
+- [`workflow stop`](/cli/workflow-stop) — stop a run
+- [`workflow rerun`](/cli/workflow-rerun) — run a run again
+- [`workflow approve`](/cli/workflow-approve) — answer a waiting callback
+- [`workflow reject`](/cli/workflow-reject) — reject a waiting callback
+- [Durable workflow](/resources/compute/durable-workflow) — the resource
+- [Durable workflows guide](/resources/orchestration/durable-workflows-guide) — starting, retrying and testing runs
 
 ---
 
@@ -9019,9 +9041,14 @@ stacktape workflow runs onboarding --stage prod --region eu-west-1 --agent
 ## Related commands
 
 - [`workflow start`](/cli/workflow-start) — start a run
-- [`workflow runs`](/cli/workflow-runs) — list runs
 - [`workflow show`](/cli/workflow-show) — show one run's steps
+- [`workflow stop`](/cli/workflow-stop) — stop a run
+- [`workflow resume`](/cli/workflow-resume) — continue a paused run
 - [`workflow rerun`](/cli/workflow-rerun) — run a run again
+- [`workflow approve`](/cli/workflow-approve) — answer a waiting callback
+- [`workflow reject`](/cli/workflow-reject) — reject a waiting callback
+- [Durable workflow](/resources/compute/durable-workflow) — the resource
+- [Durable workflows guide](/resources/orchestration/durable-workflows-guide) — starting, retrying and testing runs
 
 ---
 
@@ -9071,8 +9098,13 @@ stacktape workflow show onboarding onboarding-u_1 --stage prod --region eu-west-
 
 - [`workflow start`](/cli/workflow-start) — start a run
 - [`workflow runs`](/cli/workflow-runs) — list runs
-- [`workflow show`](/cli/workflow-show) — show one run's steps
+- [`workflow stop`](/cli/workflow-stop) — stop a run
+- [`workflow resume`](/cli/workflow-resume) — continue a paused run
 - [`workflow rerun`](/cli/workflow-rerun) — run a run again
+- [`workflow approve`](/cli/workflow-approve) — answer a waiting callback
+- [`workflow reject`](/cli/workflow-reject) — reject a waiting callback
+- [Durable workflow](/resources/compute/durable-workflow) — the resource
+- [Durable workflows guide](/resources/orchestration/durable-workflows-guide) — starting, retrying and testing runs
 
 ---
 
@@ -9129,10 +9161,15 @@ stacktape workflow start report --stage prod --region eu-west-1 --payload-file i
 
 ## Related commands
 
-- [`workflow start`](/cli/workflow-start) — start a run
 - [`workflow runs`](/cli/workflow-runs) — list runs
 - [`workflow show`](/cli/workflow-show) — show one run's steps
+- [`workflow stop`](/cli/workflow-stop) — stop a run
+- [`workflow resume`](/cli/workflow-resume) — continue a paused run
 - [`workflow rerun`](/cli/workflow-rerun) — run a run again
+- [`workflow approve`](/cli/workflow-approve) — answer a waiting callback
+- [`workflow reject`](/cli/workflow-reject) — reject a waiting callback
+- [Durable workflow](/resources/compute/durable-workflow) — the resource
+- [Durable workflows guide](/resources/orchestration/durable-workflows-guide) — starting, retrying and testing runs
 
 ---
 
@@ -9182,7 +9219,12 @@ stacktape workflow stop onboarding onboarding-u_1 --stage prod --region eu-west-
 - [`workflow start`](/cli/workflow-start) — start a run
 - [`workflow runs`](/cli/workflow-runs) — list runs
 - [`workflow show`](/cli/workflow-show) — show one run's steps
+- [`workflow resume`](/cli/workflow-resume) — continue a paused run
 - [`workflow rerun`](/cli/workflow-rerun) — run a run again
+- [`workflow approve`](/cli/workflow-approve) — answer a waiting callback
+- [`workflow reject`](/cli/workflow-reject) — reject a waiting callback
+- [Durable workflow](/resources/compute/durable-workflow) — the resource
+- [Durable workflows guide](/resources/orchestration/durable-workflows-guide) — starting, retrying and testing runs
 
 ---
 
@@ -9927,6 +9969,16 @@ Assuming a resource named `myJob`:
 | `jobDefinitionArn` | `STP_MY_JOB_JOB_DEFINITION_ARN` | Batch job definition ARN |
 | `stateMachineArn` | `STP_MY_JOB_STATE_MACHINE_ARN` | Step Functions state machine ARN (wraps the batch job) |
 
+### Durable workflow
+
+Assuming a resource named `onboarding`:
+
+| Parameter | Example env var | Description |
+|---|---|---|
+| `arn` | `STP_ONBOARDING_ARN` | ARN of the workflow's `stp-live` alias. `start()` from `@stacktape/workflows` reads it |
+| `functionName` | `STP_ONBOARDING_FUNCTION_NAME` | Lambda function name |
+| `logGroupArn` | `STP_ONBOARDING_LOG_GROUP_ARN` | Log group ARN |
+
 ### MongoDB Atlas cluster
 
 Assuming a resource named `mongo`:
@@ -10079,6 +10131,7 @@ Stacktape generates IAM policies at deploy time based on the target resource typ
 | [Event bus](/resources/messaging/event-bus) | Publish events |
 | [Lambda function](/resources/compute/lambda-function) | Invoke the function |
 | [Batch job](/resources/compute/batch-job) | Submit, list, and terminate jobs |
+| [Durable workflow](/resources/compute/durable-workflow) | Start runs, read, stop and resume them, and answer their callbacks |
 | [User auth pool](/resources/security/user-auth-pool) | Full Cognito User Pool control |
 | [MongoDB Atlas cluster](/resources/databases/mongodb-atlas) | Temporary credential-less access |
 | [Relational database](/resources/databases/relational-database) | Network access (security group rules, not IAM) |
@@ -12388,13 +12441,13 @@ Stacktape groups resources by purpose. Each category maps to a set of AWS servic
 
 | Category | Resources | AWS services |
 |----------|-----------|--------------|
-| **Compute** | [Lambda function](/resources/compute/lambda-function), [web service](/resources/compute/web-service), [private service](/resources/compute/private-service), [worker service](/resources/compute/worker-service), [multi-container workload](/resources/compute/multi-container-workload), [batch job](/resources/compute/batch-job), [edge function](/resources/compute/edge-function) | Lambda, ECS Fargate/EC2, AWS Batch, Lambda@Edge |
+| **Compute** | [Lambda function](/resources/compute/lambda-function), [web service](/resources/compute/web-service), [private service](/resources/compute/private-service), [worker service](/resources/compute/worker-service), [multi-container workload](/resources/compute/multi-container-workload), [batch job](/resources/compute/batch-job), [durable workflow](/resources/compute/durable-workflow), [edge function](/resources/compute/edge-function) | Lambda, ECS Fargate/EC2, AWS Batch, Lambda durable functions, Lambda@Edge |
 | **Frontend** | [Static hosting](/resources/frontend/static-hosting), [Next.js](/resources/frontend/nextjs), [Astro](/resources/frontend/astro), [Nuxt](/resources/frontend/nuxt), [SvelteKit](/resources/frontend/sveltekit), [SolidStart](/resources/frontend/solidstart), [TanStack Start](/resources/frontend/tanstack-start), [Remix](/resources/frontend/remix) | S3, CloudFront, Lambda |
 | **Databases** | [Relational database](/resources/databases/relational-database), [Aurora DSQL](/resources/databases/dsql), [DynamoDB](/resources/databases/dynamodb), [Redis](/resources/databases/redis), [MongoDB Atlas](/resources/databases/mongodb-atlas), [Upstash Redis](/resources/databases/upstash-redis), [OpenSearch](/resources/databases/opensearch) | RDS, Aurora, Aurora DSQL, DynamoDB, ElastiCache, OpenSearch Service |
 | **Storage** | [S3 bucket](/resources/storage/s3-bucket), [EFS filesystem](/resources/storage/efs-filesystem) | S3, EFS |
 | **Networking** | [HTTP API Gateway](/resources/networking/http-api-gateway), [WebSocket API Gateway](/resources/networking/websocket-api-gateway), [AppSync API](/resources/networking/appsync-api), [Application Load Balancer](/resources/networking/application-load-balancer), [Network Load Balancer](/resources/networking/network-load-balancer), [CDN](/resources/networking/cdn), [custom domains](/resources/networking/custom-domains) | API Gateway, AppSync, ALB, NLB, CloudFront, Route 53, ACM |
 | **Messaging** | [Event bus](/resources/messaging/event-bus), [SQS queue](/resources/messaging/sqs-queue), [SNS topic](/resources/messaging/sns-topic), [Kinesis stream](/resources/messaging/kinesis-stream), [Kafka cluster](/resources/messaging/kafka-cluster), [Email sender](/resources/messaging/email-sender) | EventBridge, SQS, SNS, Kinesis, MSK Serverless, SES |
-| **Orchestration** | [State machine](/resources/orchestration/state-machine) | Step Functions |
+| **Orchestration** | [State machine](/resources/orchestration/state-machine), [durable workflows guide](/resources/orchestration/durable-workflows-guide) | Step Functions, Lambda durable functions |
 | **Security** | [User auth pool](/resources/security/user-auth-pool), [Web application firewall](/resources/security/web-application-firewall), [Bastion host](/resources/security/bastion-host) | Cognito, WAF, EC2 (bastion) |
 | **Advanced** | [Custom resources](/resources/advanced/custom-resources), [deployment scripts](/resources/advanced/deployment-scripts), [CDK constructs](/resources/advanced/aws-cdk-constructs), [raw CloudFormation](/resources/advanced/raw-cloudformation-resources) | Any AWS resource |
 
@@ -30143,6 +30196,7 @@ A batch job is the right choice when the workload should start, do a defined uni
 - **Internal always-on services** — use a [private-service](/resources/compute/private-service) for long-lived containers reachable only within your stack or VPC.
 - **Continuous background workers** — use a [worker-service](/resources/compute/worker-service) for containers that run continuously rather than starting per job.
 - **Short event handlers** — use a [Lambda function](/resources/compute/lambda-function) for short-lived, event-driven tasks where per-invocation billing is preferable.
+- **Jobs made of short steps, waits or approvals** — use a [durable workflow](/resources/compute/durable-workflow). Each step can take up to 30 minutes, a failed step does not repeat the finished ones, and the run can wait for days without running.
 - **Non-idempotent side effects on Spot** — keep `useSpotInstances` disabled for jobs that charge payments, send emails, or perform work that cannot safely be repeated.
 
 ## Basic example
@@ -30409,7 +30463,7 @@ export default defineConfig(() => {
 
 ### When should I use a batch-job vs a Lambda function or worker-service?
 
-Use a [Lambda function](/resources/compute/lambda-function) for short-lived, event-driven tasks billed per invocation. Use a [worker-service](/resources/compute/worker-service) when the container should stay running continuously. Use a batch job when the work is long-running, container-native, compute-heavy, possibly GPU-backed, and has a clear end state where the process starts, does a unit of work, and exits.
+Use a [Lambda function](/resources/compute/lambda-function) for short-lived, event-driven tasks billed per invocation. Use a [worker-service](/resources/compute/worker-service) when the container should stay running continuously. Use a batch job when the work is long-running, container-native, compute-heavy, possibly GPU-backed, and has a clear end state where the process starts, does a unit of work, and exits. Use a [durable workflow](/resources/compute/durable-workflow) when the job splits into steps of up to 30 minutes each, or waits for time or for a person between them.
 
 ### Should I use Spot instances for batch jobs?
 
@@ -31048,93 +31102,261 @@ By default, [`stacktape dev`](/local-development/dev-mode-overview) runs convex-
 Source: `apps/docs/content/resources/compute/durable-workflow.mdx`
 Route: `/resources/compute/durable-workflow`
 
-A durable workflow runs background work as named steps on AWS Lambda durable functions. AWS records each finished step. After a crash, a deploy or a long wait, the run continues with the next step instead of starting over.
+A durable workflow runs background work as named steps on AWS Lambda durable functions. AWS saves the result of each finished step, so after a crash, a deploy or a long wait, the run continues with the next step instead of starting over.
 
-You write the steps with AWS's durable execution SDK (`@aws/durable-execution-sdk-js` for Node.js, `aws-durable-execution-sdk-python` for Python). Stacktape deploys the workflow with your app, starts every run on its `stp-live` alias, and alerts you when a run fails or times out.
+You write the steps with AWS's SDK, `@aws/durable-execution-sdk-js` (or `aws-durable-execution-sdk-python`). Stacktape deploys the workflow with your app, keeps runs in progress on their code across deploys, gives your app a typed way to start runs, alerts you when a run fails, and shows every run in the Stacktape Console.
 
-**Pricing context:** you pay for Lambda compute like a function, including the short replays after each wait, plus AWS's durable operations (about $8 per million steps and waits in us-east-1), data written and history retained. Waiting costs no compute.
+**Pricing:** Lambda compute like a function, plus AWS's charge per step and wait (about $8 per million). Waiting costs nothing. See [Pricing](#pricing).
 
 ## When to use
 
-- **Background jobs** started from your API: send emails, generate reports, sync data. Each step runs once its previous step has finished, and a crash does not repeat finished steps.
-- **Scheduled jobs** with several steps that should not start over when one of them fails.
-- **Long workflows** that wait for hours or days: onboarding sequences, trials, reminders, approvals.
+- **Background jobs** started from your API: reports, imports, emails, syncs. A step that already finished does not run again when a later step fails.
+- **Scheduled jobs** with several steps, where a failure in step 4 should not repeat steps 1–3.
+- **Long workflows** that wait hours or days: onboarding emails, trial reminders, approvals by a person.
 
 ## When NOT to use
 
-- **Request/response handlers** — a workflow runs in the background and cannot answer an HTTP request. Use a [Lambda function](/resources/compute/lambda-function) and start a run from it.
-- **One step longer than 30 minutes** — each invocation is capped at 30 minutes. Use a [batch job](/resources/compute/batch-job) for long computations.
-- **Java or .NET** — durable workflows support Node.js and Python.
+- **Answering an HTTP request.** A run starts in the background and cannot return a response. Put a [Lambda function](/resources/compute/lambda-function) behind the API and start the run from it.
+- **One step longer than 30 minutes.** Each invocation stops after `timeout` (at most 1,800 seconds). Split the work into steps, or use a [batch job](/resources/compute/batch-job).
+- **Java, .NET, Go or containers.** Durable workflows support Node.js and Python runtimes.
+- **A visual flow built from AWS service calls without code.** Use a [state machine](/resources/orchestration/state-machine). See [state machine or durable workflow](/resources/orchestration/state-machine#state-machine-or-durable-workflow).
 
-## Basic example
+## Basic example: a background job
 
-The workflow loads a user, sends a welcome email, waits three days and sends tips. The API function starts runs; `connectTo` gives it the workflow's alias ARN in `STP_ONBOARDING_ARN` and the permissions to start and read runs.
+An API endpoint starts a run that builds a report and emails it. `connectTo` gives the `api` function the workflow's address and the permissions to start runs.
 
 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, DurableWorkflow, LambdaFunction } from 'stacktape';
+import { defineConfig, DurableWorkflow, HttpApiGateway, JsBundleLambdaPackaging, LambdaFunction } from 'stacktape';
 
 export default defineConfig(() => {
-  const onboarding = new DurableWorkflow({
-    packaging: {
-      type: 'js-bundle',
-      properties: { entryfilePath: './src/workflows/onboarding.ts' }
-    }
+  const apiGateway = new HttpApiGateway({});
+  const report = new DurableWorkflow({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/workflows/report.ts' })
   });
   const api = new LambdaFunction({
-    packaging: {
-      type: 'js-bundle',
-      properties: { entryfilePath: './src/api.ts' }
-    },
-    connectTo: [onboarding]
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts', bundleAwsSdk: true }),
+    connectTo: [report],
+    events: [
+      {
+        type: 'http-api-gateway',
+        properties: { httpApiGatewayName: 'apiGateway', method: 'POST', path: '/accounts/{accountId}/report' }
+      }
+    ]
   });
-  return { resources: { onboarding, api } };
+  return { resources: { apiGateway, report, api } };
+});
+```
+
+
+The workflow is a function that takes the run's input and a `context`. Each `context.step` runs once, and AWS saves what it returns. Export the function, then export the handler that wraps it:
+
+```ts
+// src/workflows/report.ts
+import { withDurableExecution, type DurableContext } from '@aws/durable-execution-sdk-js';
+import { buildReport, emailReport } from '../reports';
+
+export const report = async (event: { accountId: string; month: string }, context: DurableContext) => {
+  const fileKey = await context.step('build-report', async () => buildReport(event.accountId, event.month));
+  await context.step('email-report', async () => emailReport(event.accountId, fileKey));
+  return { fileKey };
+};
+
+export const handler = withDurableExecution(report);
+```
+
+The API starts a run with `start` from `@stacktape/workflows`. The type parameter checks the input against the workflow function. The run ID makes the start safe to repeat: the same ID with the same input returns the existing run.
+
+```ts
+// src/api.ts
+import { start } from '@stacktape/workflows';
+import type { report } from './workflows/report';
+
+export const handler = async (event: { pathParameters: { accountId: string } }) => {
+  const { accountId } = event.pathParameters;
+  const runId = await start<typeof report>(
+    'report',
+    { accountId, month: '2026-11' },
+    { id: `report-${accountId}-2026-11` }
+  );
+  return { statusCode: 202, body: JSON.stringify({ runId }) };
+};
+```
+
+Install the packages in your project: `npm install @aws/durable-execution-sdk-js @stacktape/workflows @aws-sdk/client-lambda`. `bundleAwsSdk: true` bundles the Lambda client from your lockfile instead of using the one in the Lambda runtime, which can be older than the durable APIs.
+
+## Scheduled workflow
+
+A `schedule` event starts a run on a cron or rate expression. If the sync of one customer fails, the run fails and alerts you, and the customers synced before it are not synced again when you [run it again](/resources/orchestration/durable-workflows-guide#failures-and-retries).
+
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, DurableWorkflow, JsBundleLambdaPackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const nightlySync = new DurableWorkflow({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/workflows/nightly-sync.ts' }),
+    events: [{ type: 'schedule', properties: { scheduleRate: 'cron(0 3 * * ? *)' } }]
+  });
+  return { resources: { nightlySync } };
 });
 ```
 
 
 ```ts
-// src/workflows/onboarding.ts
-import { withDurableExecution } from '@aws/durable-execution-sdk-js';
+// src/workflows/nightly-sync.ts
+import { withDurableExecution, type DurableContext } from '@aws/durable-execution-sdk-js';
+import { listChangedCustomers, syncCustomer } from '../crm';
 
-export const handler = withDurableExecution(async (event: { userId: string }, ctx) => {
-  const user = await ctx.step('load-user', () => users.get(event.userId));
-  await ctx.step('send-welcome', () => email.welcome(user));
-  await ctx.wait('three-days', { days: 3 });
-  await ctx.step('send-tips', () => email.tips(user));
-});
+export const nightlySync = async (_event: unknown, context: DurableContext) => {
+  const customerIds = await context.step('list-changed', async () => listChangedCustomers());
+  for (const customerId of customerIds) {
+    await context.step(`sync-${customerId}`, async () => syncCustomer(customerId));
+  }
+  return { synced: customerIds.length };
+};
+
+export const handler = withDurableExecution(nightlySync);
 ```
+
+The loop is safe on replay: `customerIds` comes from a saved step, so every replay calls the same steps in the same order.
+
+## Long workflow: a wait and an approval
+
+Onboarding sends a welcome email, waits a day, waits for a teammate to approve the account, and then sends tips. The run uses no compute while it waits.
+
+```ts
+// src/workflows/onboarding.ts
+import { defaultSerdes, withDurableExecution, type DurableContext } from '@aws/durable-execution-sdk-js';
+import { sendEmail } from '../email';
+import { getUser } from '../users';
+
+export const onboarding = async (event: { userId: string }, context: DurableContext) => {
+  const user = await context.step('load-user', async () => getUser(event.userId));
+  await context.step('send-welcome', async () =>
+    sendEmail({ to: user.email, template: 'welcome', idempotencyKey: `welcome-${user.id}` })
+  );
+
+  await context.wait('wait-a-day', { days: 1 });
+
+  const approval = await context.waitForCallback<{ approvedBy: string }>(
+    'manager-approval',
+    async (callbackId) => {
+      // Send the callback ID to whoever approves: an email, a Slack message, a row in your admin tool.
+      await sendEmail({ to: 'team@example.com', template: 'approve-account', data: { callbackId } });
+    },
+    { timeout: { days: 7 }, serdes: defaultSerdes }
+  );
+
+  await context.step('send-tips', async () =>
+    sendEmail({ to: user.email, template: 'tips', idempotencyKey: `tips-${user.id}` })
+  );
+  return { approvedBy: approval.approvedBy };
+};
+
+export const handler = withDurableExecution(onboarding);
+```
+
+The answer to a callback reaches the workflow as a string. `serdes: defaultSerdes` parses it as JSON, so `approval` is an object. Without it, parse the string yourself with `JSON.parse`.
+
+Answer the callback from your app with `approve` or `reject`:
+
+```ts
+import { approve, reject } from '@stacktape/workflows';
+
+await approve(callbackId, { approvedBy: 'ana' });
+await reject(callbackId, 'Not a real company'); // waitForCallback throws in the workflow
+```
+
+You can also approve from the CLI with [`workflow approve`](/cli/workflow-approve), or with the Approve button on the run in the Stacktape Console. The [`durable-workflow-onboarding` starter](/getting-started/starter-projects) is this workflow with an API, a local test and the ESLint rules.
+
+## Starting runs
+
+| From | How |
+|---|---|
+| Your app code | `start()` from `@stacktape/workflows`, in a resource that has the workflow in `connectTo` |
+| A schedule | A `schedule` event |
+| Events | `event-bus`, `sns`, `s3`, `cloudwatch-log` and `cloudwatch-alarm` events |
+| A queue or stream | `sqs`, `kinesis-stream`, `dynamo-db-stream` and `kafka-topic` events, only with `runTimeout` of 1,800 seconds or less |
+| The CLI | [`stacktape workflow start`](/cli/workflow-start) |
+| The Stacktape Console | The Start button on the workflow's Runs tab |
+
+AWS caps runs started from a queue or a stream at 30 minutes, so these events need `runTimeout` of 1,800 seconds or less. HTTP API, load balancer, AppSync, WebSocket and function URL events wait for a response, so a workflow cannot use them. Python apps start runs with boto3; see the [guide](/resources/orchestration/durable-workflows-guide#starting-runs).
 
 ## Runs keep their code
 
-Every deploy publishes a new version of the workflow and moves the `stp-live` alias to it. A run stays on the version that started it, including its environment variables. A run that waits for a week wakes up on the code and configuration of the deploy that started it; runs started after the deploy use the new code. Fast deploys work the same way.
+Every deploy publishes a new version of the workflow and moves its `stp-live` alias to it. A run stays on the version that started it, including the environment variables of that deploy. A run that waits for a week wakes up with the code and configuration of the deploy that started it. Runs started after the deploy use the new code. [Fast deploys](/deployment-and-lifecycle/code-swap) work the same way.
 
-Old versions are not deleted. AWS limits code storage to 300 GB per region; delete old versions in the Lambda console if you get close.
+So a code fix does not reach runs in progress. Stop them and [run them again](/cli/workflow-rerun), or let them finish on the old code.
 
-## Triggers
-
-Schedules, event bus events, SNS, S3, CloudWatch Logs and CloudWatch alarms start runs asynchronously. Queue and stream events (`sqs`, `kinesis-stream`, `dynamo-db-stream`, `kafka-topic`) need `runTimeout` of 1,800 seconds or less, because AWS caps runs started from them at 30 minutes. HTTP API, load balancer, AppSync and WebSocket events are not available: start the run from a function behind the API.
+Stacktape does not delete old versions. AWS allows 300 GB of function code per region. If an account gets close, delete old versions that no run uses in the Lambda console.
 
 ## Timeouts
 
-- `timeout` limits one invocation (default 300 seconds, at most 1,800). An invocation replays the finished steps and runs until the workflow waits or ends.
-- `runTimeout` limits the whole run, waits included (default and maximum 366 days).
+- `timeout` limits one invocation (default 300 seconds, at most 1,800). An invocation replays the finished steps and runs until the workflow waits or ends, so a step must finish within it.
+- `runTimeout` limits the whole run, waits included (default and maximum 366 days). A run that exceeds it ends as timed out.
+- `historyRetentionDays` keeps the history of a finished run for 1–90 days (default 14). Until it ends, the run ID cannot be used for a new run.
+
+You can change all three on a deployed workflow.
 
 ## Alerts
 
-Each workflow has two alarms without any configuration: one for failed runs and one for timed-out runs. They appear in the Stacktape Console like other alarms. Define an alarm with the `durable-workflow-failed-runs` or `durable-workflow-timed-out-runs` trigger to add notification channels; it replaces the built-in one.
+Every workflow has two alarms without any configuration: one for failed runs and one for timed-out runs. They raise incidents in the Stacktape Console like other alarms. To get notified on a channel, define an alarm with the `durable-workflow-failed-runs` or `durable-workflow-timed-out-runs` trigger and add channels to it; it replaces the built-in one.
 
 ## Deleting a workflow
 
 When a deploy deletes a workflow, or you delete the stack, its runs in progress cannot finish: each one fails the next time it continues, for example when its wait ends. A paused run can't be resumed either. Stacktape lists the running and paused runs first and asks for confirmation. It does the same before a deploy replaces the workflow's function, before `stacktape dev` updates a dev stage without the workflow, and before `stacktape rollback` returns to a release that did not have it. Without a terminal, or in agent mode, the command stops unless you pass `--yes`.
+
+To end runs cleanly, stop them first with [`workflow stop`](/cli/workflow-stop) or in the Console.
 
 ## What data reaches Stacktape
 
 Run inputs, outputs and step results stay in your AWS account. The Console reads them from your account in your browser, and the CLI with your AWS credentials.
 
 Errors in a workflow's logs are tracked like errors of a [Lambda function](/observability/error-tracking): when error tracking is on, the error message, stack frames and the matching log line go to Stacktape, with known shapes of sensitive text masked first. An error message can still contain values your code put into it, so don't put customer data in error messages. The two built-in alarms send only the alarm and its metric, never run data.
+
+## Limits
+
+| Limit | Value |
+|---|---|
+| Run length (`runTimeout`) | Up to 366 days |
+| One invocation (`timeout`) | Up to 30 minutes |
+| Operations per run (steps, waits, callbacks, retries) | 30,000 |
+| Size of one step result, callback answer or run input | 1 MB |
+| Data written per run | 100 MB |
+| History kept after a run ends (`historyRetentionDays`) | 1–90 days |
+| Run ID | 1–64 letters, digits, `-` or `_` |
+| Runs started by queue and stream events | 30 minutes |
+| Runtimes | `nodejs24.x`, `nodejs22.x`, `python3.14`, `python3.13` |
+| Regions | Every region Stacktape supports except `me-south-1` (Bahrain) |
+
+## Pricing
+
+AWS charges for durable workflows on top of Lambda compute. In us-east-1:
+
+- $8 per million operations. A step, a wait, a callback and each retry of a step count as one operation each.
+- $0.25 per GB of data written (step results and inputs) and $0.15 per GB-month of history kept.
+- Lambda compute for each invocation, including the replay of finished steps after a wait. Replays are short, because finished steps return their saved result.
+
+Waiting costs no compute. A run with four steps and a three-day wait uses about 5 operations and a few seconds of compute, so 100,000 such runs cost about $4 in operations. Stacktape adds no fee per run.
+
+## FAQ
+
+### Does a step run exactly once?
+
+No. A step that finished is not run again, but a step can run more than once if it fails, or if its invocation crashes after the work and before AWS saves the result. Make outside writes safe to repeat, for example with an idempotency key. See [writing safe steps](/resources/orchestration/durable-workflows-guide#writing-safe-steps).
+
+### Can I start a run from code that is not deployed with Stacktape?
+
+Yes. Set `STP_<NAME>_ARN` (for `onboarding`: `STP_ONBOARDING_ARN`) to the workflow's alias ARN, or pass the ARN to `start()` instead of the name. The caller needs `lambda:InvokeFunction` on the alias ARN and `lambda:GetDurableExecution` on the function's runs (`<function ARN>:*`). The [referenceable parameter](#referenceable-parameters) `arn` is the alias ARN.
+
+### How do I see what a run is doing?
+
+Open the workflow's Runs tab in the Stacktape Console, or run [`stacktape workflow show`](/cli/workflow-show). Both list each step with its attempts, errors, input and output.
 
 ## API Reference
 
@@ -31442,7 +31664,8 @@ A Lambda function is the right default for event-driven code that finishes withi
 
 ## When NOT to use
 
-- **Tasks longer than 15 minutes** — the maximum `timeout` is `900` seconds. For processing that can exceed 15 minutes, use a [batch job](/resources/compute/batch-job) or [worker service](/resources/compute/worker-service).
+- **Tasks longer than 30 minutes** — the maximum `timeout` is `1800` seconds. For processing that can exceed 30 minutes, use a [batch job](/resources/compute/batch-job) or [worker service](/resources/compute/worker-service). For work that can be split into steps, use a [durable workflow](/resources/compute/durable-workflow).
+- **Background work with several steps, waits or approvals** — use a [durable workflow](/resources/compute/durable-workflow). Finished steps are not repeated after a failure, and a run can wait for days without running. Start runs from your function with `connectTo`.
 - **Always-on HTTP servers** — use a [web service](/resources/compute/web-service) when you need a continuously running container or a container-native web framework.
 - **VPC access with heavy internet egress** — `joinDefaultVpc` removes direct internet access (S3 and DynamoDB stay reachable via VPC endpoints). Setting `stackConfig.nat` gives VPC functions internet access through NAT; for a workload that pushes a lot of traffic out, a [web service](/resources/compute/web-service) or [worker service](/resources/compute/worker-service) in the public subnets avoids the NAT entirely.
 - **Persistent local state** — `/tmp` is ephemeral per invocation. Use [EFS](/resources/storage/efs-filesystem), an [S3 bucket](/resources/storage/s3-bucket), or a database for persistent data.
@@ -31488,7 +31711,7 @@ export default defineConfig(() => {
 ```
 
 
-`entryfilePath` points to the handler source file relative to the config file. `memory: 1024` allocates 1,024 MB and proportional CPU (1,769 MB = 1 vCPU). `timeout: 30` stops the invocation after 30 seconds; the default is `10` and the maximum is `900`.
+`entryfilePath` points to the handler source file relative to the config file. `memory: 1024` allocates 1,024 MB and proportional CPU (1,769 MB = 1 vCPU). `timeout: 30` stops the invocation after 30 seconds; the default is `10` and the maximum is `1800`.
 
 A minimal TypeScript handler for this route:
 
@@ -31863,7 +32086,7 @@ export default defineConfig(() => {
 `storage` controls the ephemeral `/tmp` directory size from `512` (default) to `10,240` MB. This space is only available during one invocation and is not shared. Use it for temporary downloads or intermediate files, not persistent data.
 
 
-> **Warning:** A Lambda function is stopped when it exceeds `timeout`. The default is `10` seconds and the maximum is `900` seconds (15 minutes). For processing that can exceed 15 minutes, use a [batch job](/resources/compute/batch-job) or [worker service](/resources/compute/worker-service).
+> **Warning:** A Lambda function is stopped when it exceeds `timeout`. The default is `10` seconds and the maximum is `1800` seconds (30 minutes). For processing that can exceed 30 minutes, use a [batch job](/resources/compute/batch-job), a [worker service](/resources/compute/worker-service) or a [durable workflow](/resources/compute/durable-workflow) split into steps.
 
 
 ## Concurrency
@@ -32189,7 +32412,7 @@ Use `connectTo` to reference the database resource — Stacktape grants IAM perm
 
 ### When should I use a Lambda function instead of a web service?
 
-Use a Lambda function for short-lived, event-driven work that finishes within 15 minutes and does not need a persistent process. Use a [web service](/resources/compute/web-service) for always-on containers, workloads needing both VPC and internet access, or tasks requiring more than 10,240 MB of memory. Lambda scales to zero and bills per invocation; a web service bills per running container-hour.
+Use a Lambda function for short-lived, event-driven work that finishes within 30 minutes and does not need a persistent process. Use a [web service](/resources/compute/web-service) for always-on containers, workloads needing both VPC and internet access, or tasks requiring more than 10,240 MB of memory. Lambda scales to zero and bills per invocation; a web service bills per running container-hour.
 
 ### How much memory should I allocate, and how do I lower cost?
 
@@ -41351,6 +41574,7 @@ Use an SQS queue when you need to decouple a producer from a consumer. Common sc
 
 - **Fan-out to multiple consumers** — SQS is designed for one logical consumer workflow per message. Standard queues use at-least-once delivery, so a message can occasionally be delivered more than once; use an [SNS topic](/resources/messaging/sns-topic) or an [EventBridge event bus](/resources/messaging/event-bus) when every service needs its own copy.
 - **Real-time streaming** — for ordered, high-throughput data streams where consumers need to replay data, use a [Kinesis stream](/resources/messaging/kinesis-stream).
+- **Jobs with several steps** — a queue retries a whole message. When a job has several steps and a failure should not repeat the finished ones, or it waits for hours or for an approval, start a [durable workflow](/resources/compute/durable-workflow) run instead. A workflow can also read from a queue when its `runTimeout` is 1,800 seconds or less.
 - **Request-response** — SQS is one-way. If your caller needs a synchronous response, invoke the downstream service directly or use an [HTTP API Gateway](/resources/networking/http-api-gateway).
 - **Sub-second latency requirements** — SQS standard queues have at-least-once delivery with occasional re-ordering. For strict real-time guarantees, consider direct invocation or WebSockets.
 
@@ -44116,6 +44340,303 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ---
 
+# Durable Workflows Guide
+
+Source: `apps/docs/content/resources/orchestration/durable-workflows-guide.mdx`
+Route: `/resources/orchestration/durable-workflows-guide`
+
+This guide explains how a [durable workflow](/resources/compute/durable-workflow) runs and how to write, start, test and operate one. The resource page has the configuration options and limits.
+
+## How a run works
+
+A workflow is a function that receives the run's input and a `context`. You do the work inside `context.step` calls, and you pause with `context.wait` or `context.waitForCallback`.
+
+- **A step runs, and AWS saves its result.** This saved result is a checkpoint.
+- **A wait ends the invocation.** Lambda stops the function. Nothing runs and nothing is billed while the run waits.
+- **When the run continues, Lambda calls the function again from the top.** This is a replay. Each step that already finished returns its saved result at once, without running its code. The first step that has not finished runs for real.
+
+The same happens after a crash, a timeout of one invocation or a failed attempt that is retried. So a run never repeats a finished step, and it continues where it stopped.
+
+```ts
+export const onboarding = async (event: { userId: string }, context: DurableContext) => {
+  const user = await context.step('load-user', async () => getUser(event.userId)); // replay: saved result
+  await context.step('send-welcome', async () => sendWelcome(user)); // replay: saved result
+  await context.wait('wait-a-day', { days: 1 }); // the first invocation ends here
+  await context.step('send-tips', async () => sendTips(user)); // runs in the second invocation
+};
+```
+
+## Writing safe steps
+
+### Keep code outside steps deterministic
+
+The code outside the steps runs again on every replay. On each replay it must call the same steps in the same order. The SDK matches each call to the saved operation at the same position, so a different order breaks the run.
+
+Anything that can give a different answer the second time belongs inside a step:
+
+- the current time (`Date.now()`, `new Date()`)
+- random values and generated IDs (`Math.random()`, `crypto.randomUUID()`)
+- reads from a database or an API
+
+```ts
+// Wrong: a replay gets a new date and a new ID.
+const invoiceId = crypto.randomUUID();
+
+// Right: the step saves the ID, and replays get the same one.
+const invoiceId = await context.step('new-invoice-id', async () => crypto.randomUUID());
+```
+
+Return values from steps instead of changing variables declared outside them. A step that finished does not run on replay, so a change it made to an outside variable is lost.
+
+Environment variables are safe outside steps: a run keeps the environment of the deploy that started it.
+
+### Make outside writes safe to repeat
+
+A finished step never runs again. A step can still run more than once:
+
+- An attempt fails and the step is retried.
+- The invocation crashes or times out after the step did its work and before AWS saved the result.
+
+So Stacktape and AWS do not promise that a step runs exactly once. Give every write to another system a key that makes a repeat harmless:
+
+- Pass an idempotency key to APIs that accept one, such as Stripe and most email providers. For a welcome email, `welcome-` plus the user ID works.
+- Use the run's input or a value saved by an earlier step in the key, never a value created inside the same step.
+- For your own database, write with a unique key or an upsert, so a second write changes nothing.
+
+For a step that must not run twice even at the cost of not running, use `semantics: StepSemantics.AtMostOnce` together with `retryStrategy: () => ({ shouldRetry: false })`.
+
+### Check the code with ESLint
+
+AWS's ESLint plugin reports code that breaks replay: time and random values outside a step, a step that changes an outside variable, and durable operations inside a step.
+
+```bash
+npm install --save-dev eslint @aws/durable-execution-sdk-js-eslint-plugin @typescript-eslint/parser
+```
+
+```js
+// eslint.config.js
+import durableExecution from '@aws/durable-execution-sdk-js-eslint-plugin';
+import typescriptParser from '@typescript-eslint/parser';
+
+export default [
+  { files: ['**/*.ts'], languageOptions: { parser: typescriptParser } },
+  { ...durableExecution.configs['flat/recommended'], files: ['src/workflows/**/*.ts'] }
+];
+```
+
+Write the workflow as an arrow function, as in the examples here. The plugin does not find the context in a `function` declaration.
+
+## Starting runs
+
+### From your code
+
+Add the workflow to `connectTo` of the resource that starts runs. Stacktape gives that resource the workflow's alias ARN in `STP_<NAME>_ARN` (for `onboarding`: `STP_ONBOARDING_ARN`) and the permissions to start runs, read them and answer callbacks.
+
+Then start a run with `@stacktape/workflows`:
+
+```ts
+import { start } from '@stacktape/workflows';
+import type { onboarding } from './workflows/onboarding';
+
+const runId = await start<typeof onboarding>('onboarding', { userId }, { id: `onboarding-${userId}` });
+```
+
+- Pass the type of the workflow function, not of the wrapped `handler`. `withDurableExecution` drops the input type, so `start<typeof handler>` is refused with a type error.
+- The run ID is optional. Without it, `start` uses a random one.
+- The same ID with the same input returns the existing run and starts nothing new. Use an ID made from the input, such as `onboarding-${userId}`, when the same work must not run twice.
+- The same ID with a different input throws.
+- A finished run keeps its ID until its history retention ends (`historyRetentionDays`). To run the same work again, use another ID.
+
+`start` returns once AWS has accepted the run. It does not wait for the run to finish. Read a run later with `getRun('onboarding', runId)`.
+
+### From Python
+
+Python code starts runs with boto3. Use a boto3 version that knows `DurableExecutionName`; the one in the Lambda runtime can be older, so add `boto3` to your requirements.
+
+```python
+import json
+import os
+
+import boto3
+
+lambda_client = boto3.client("lambda")
+
+
+def start_onboarding(user_id: str) -> str:
+    response = lambda_client.invoke(
+        FunctionName=os.environ["STP_ONBOARDING_ARN"],
+        InvocationType="Event",
+        DurableExecutionName=f"onboarding-{user_id}",
+        Payload=json.dumps({"userId": user_id}),
+    )
+    return response["DurableExecutionArn"]
+
+
+def approve(callback_id: str, approved_by: str) -> None:
+    lambda_client.send_durable_execution_callback_success(
+        CallbackId=callback_id,
+        Result=json.dumps({"approvedBy": approved_by}),
+    )
+```
+
+AWS accepts an existing `DurableExecutionName` without an error and starts nothing. To detect a second start with a different input, read the run with `get_durable_execution(DurableExecutionArn=..., IncludeExecutionData=True)` and compare `InputPayload`. `@stacktape/workflows` does this for you in Node.js.
+
+### From schedules, events and queues
+
+Add an event to the workflow, as for a [Lambda function](/resources/compute/lambda-function#triggers). Schedules, event bus, SNS, S3, CloudWatch Logs and CloudWatch alarm events start runs in the background, and the event is the run's input.
+
+Queue and stream events (`sqs`, `kinesis-stream`, `dynamo-db-stream`, `kafka-topic`) are different. AWS caps a run started from them at 30 minutes, so they need `runTimeout` of 1,800 seconds or less, and Stacktape refuses the config otherwise. These runs cannot be given an ID. For longer runs, read the queue in a [Lambda function](/resources/compute/lambda-function) and call `start` with an ID from the message.
+
+### From the CLI and the Console
+
+- [`stacktape workflow start`](/cli/workflow-start) starts a run with a JSON input. `--wait` waits up to 15 minutes and prints the result.
+- The Stacktape Console has a Start button on the workflow's Runs tab.
+
+## Approvals
+
+`context.waitForCallback` pauses the run until someone answers. Its second argument receives a callback ID; send that ID to whoever decides, in an email, a Slack message or a row in your admin tool.
+
+```ts
+const approval = await context.waitForCallback<{ approvedBy: string }>(
+  'manager-approval',
+  async (callbackId) => notifyApprovers({ userId: event.userId, callbackId }),
+  { timeout: { days: 7 }, serdes: defaultSerdes }
+);
+```
+
+- The answer arrives as a string. `serdes: defaultSerdes` (from `@aws/durable-execution-sdk-js`) parses it as JSON. Without it, call `JSON.parse` yourself.
+- `timeout` ends the wait with an error when nobody answers in time. Without it, the run waits until its `runTimeout`.
+- A rejection or a timeout makes `waitForCallback` throw. Catch the error to take another path, or let the run fail.
+- The callback ID works like a password for this one decision. Do not log it in places many people can read.
+
+Answer a callback in one of three ways:
+
+| Where | Approve | Reject |
+|---|---|---|
+| Your app | `approve(callbackId, { approvedBy })` | `reject(callbackId, 'reason')` |
+| The CLI | [`stacktape workflow approve`](/cli/workflow-approve) | [`stacktape workflow reject`](/cli/workflow-reject) |
+| The Stacktape Console | Approve on the waiting step | Reject on the waiting step |
+
+The CLI and the Console find the callback ID of a waiting step themselves. Answering a callback twice fails.
+
+## Failures and retries
+
+### Retries
+
+A step that throws is retried. With the default strategy, a step that always fails is tried 6 times over about a minute, and then the run fails. Set the retries of a step in code:
+
+```ts
+import { createRetryStrategy } from '@aws/durable-execution-sdk-js';
+
+await context.step('charge-card', async () => chargeCard(order), {
+  retryStrategy: createRetryStrategy({ maxAttempts: 3, initialDelay: { seconds: 10 } })
+});
+
+// Never retry this step.
+await context.step('send-sms', async () => sendSms(user), { retryStrategy: () => ({ shouldRetry: false }) });
+```
+
+There is no retries option in the Stacktape config. Each retry counts as one more operation in AWS's price.
+
+### When a run fails
+
+A failed or timed-out run raises an incident in the Stacktape Console through the workflow's built-in alarms. Find the step that failed with [`stacktape workflow show`](/cli/workflow-show) or on the run's page in the Console: each attempt has its error and the logs of its invocation.
+
+A failed run cannot continue. AWS does not retry it from the failed step. To recover:
+
+- **Run it again.** [`stacktape workflow rerun`](/cli/workflow-rerun) or Run again in the Console starts a new run with the same input, on the code deployed now. It starts from the first step. Finished steps of the old run are not reused, so outside writes must be safe to repeat.
+- **Run all failed runs again.** `stacktape workflow rerun <workflow> --since 24h` or Run all failed again in the Console, for example after you deploy a fix.
+- **Stop a run.** [`stacktape workflow stop`](/cli/workflow-stop) or Stop in the Console. The step in progress finishes, and no further step starts.
+
+### Pause and resume
+
+A retry strategy can pause the run instead of failing it, for example while a missing parameter or an outside outage is fixed. Return `pause: true` with `shouldRetry: true`. AWS marks this option as experimental.
+
+A paused run waits until you resume it with [`stacktape workflow resume`](/cli/workflow-resume) or Resume in the Console. It continues with the next attempt of the step that paused, on its original code and configuration. So resume helps after a fix outside your code. After a code fix, run the run again instead. While a run is paused, its `runTimeout` does not count.
+
+## Deploys
+
+### Runs keep their code and environment
+
+Each deploy publishes a new version of the workflow and moves its `stp-live` alias to it. Every run stays on the version that started it, with the environment variables of that deploy. A run that waits for a week wakes up with the code and configuration it started with. Runs started after the deploy use the new code.
+
+This has two consequences:
+
+- You can change the steps of a workflow freely. A run in progress never replays against new code.
+- A fix does not reach runs in progress. Stop them and run them again, or let them finish.
+
+[Fast deploys](/deployment-and-lifecycle/code-swap) of a workflow publish a version and move the alias too. `stacktape dev` deploys workflows to the AWS dev stage, but it does not run them locally or rebuild them when their code changes. Restart dev mode or deploy to publish new workflow code.
+
+### Deleting a workflow
+
+Deleting a workflow, by removing it from the config or by deleting the stack, does not stop its runs at once. Lambda keeps the function while runs wait, and each run fails the next time it continues. Stacktape counts the runs in progress and asks before it deletes. Stop the runs first if they should end cleanly.
+
+## Testing locally
+
+AWS's testing library runs a workflow in your test process against a local checkpoint server. `skipTime: true` skips waits and retry delays, so a test of a workflow that waits a day takes milliseconds.
+
+```bash
+npm install --save-dev @aws/durable-execution-sdk-js-testing vitest
+```
+
+```ts
+// src/workflows/onboarding.test.ts
+import { LocalDurableTestRunner, WaitingOperationStatus } from '@aws/durable-execution-sdk-js-testing';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { handler } from './onboarding';
+
+beforeAll(() => LocalDurableTestRunner.setupTestEnvironment({ skipTime: true }));
+afterAll(() => LocalDurableTestRunner.teardownTestEnvironment());
+
+it('onboards a user after approval', async () => {
+  const runner = new LocalDurableTestRunner({ handlerFunction: handler });
+
+  // Start without await: the run stops at the approval until the test answers.
+  const running = runner.run({ payload: { userId: 'u_1' } });
+  const approval = runner.getOperation('manager-approval');
+  await approval.waitForData(WaitingOperationStatus.SUBMITTED);
+  await approval.sendCallbackSuccess(JSON.stringify({ approvedBy: 'ana' }));
+
+  const execution = await running;
+  expect(execution.getStatus()).toBe('SUCCEEDED');
+  expect(execution.getResult()).toEqual({ approvedBy: 'ana' });
+});
+```
+
+- `runner.getOperation(name)` returns one operation: `getStepDetails()` has its result, error and attempt; `getWaitDetails()` has the wait.
+- `sendCallbackFailure` tests a rejection.
+- Steps run in the test process, so your test framework's module mocks work inside them.
+- `skipTime` installs fake timers. Do not combine it with `vi.useFakeTimers()`.
+
+## How a coding agent tests a workflow
+
+An agent with the [Stacktape MCP server](/using-with-ai/mcp-server-setup) or the CLI can check a workflow end to end:
+
+1. **Test locally.** Run the `LocalDurableTestRunner` tests with `skipTime`. They cover the order of steps, waits and approvals without AWS.
+2. **Deploy to a dev stage.** `stacktape deploy --stage dev --region eu-west-1`. Later code changes take the fast path.
+3. **Start a run and wait for it.** `stacktape workflow start onboarding --stage dev --region eu-west-1 --payload '{"userId":"u_test"}' --wait --agent`. The command fails when the run fails. For a workflow with a long wait or an approval, start without `--wait`, then answer with `stacktape workflow approve`.
+4. **Read the failing step.** `stacktape workflow show onboarding <run-id> --stage dev --region eu-west-1 --agent` prints JSON with each step's `status`, `attempts` and `errors`, and the Lambda `requestId` of each invocation. `stacktape logs onboarding --stage dev --region eu-west-1 --filter '"<requestId>"'` prints the logs of that invocation.
+5. **Fix, deploy and run again.** `stacktape workflow rerun onboarding <run-id> --stage dev --region eu-west-1` starts the same input on the new code.
+
+Through MCP, `workflow runs` and `workflow show` run without confirmation. `workflow start`, `stop`, `resume`, `rerun`, `approve` and `reject` change runs, so the agent needs your go-ahead first.
+
+## Durable workflow or state machine
+
+See [State machine or durable workflow](/resources/orchestration/state-machine#state-machine-or-durable-workflow).
+
+## Data and the Stacktape Console
+
+The workflow, its runs and their data live in your AWS account. Stacktape does not copy them.
+
+- **Read in your browser.** The Console's Runs tab reads runs straight from Lambda and CloudWatch Logs in your account, with credentials limited to that workflow: the list of runs, statuses, inputs, results, step results, errors, approval answers and logs. These never pass through Stacktape's servers.
+- **Passed through, not stored.** Actions go through the Stacktape API, which calls Lambda in your account: start, stop, resume, run again, run all failed again, approve and reject. The input of a start, the answer of an approval and the reason of a rejection pass through the API to Lambda. Run again reads the original input inside the API and sends it back to Lambda. The API does not store or log these values.
+- **Stored in the audit log.** Each action records the AWS account, region, stage, workflow, run ID, the step name of an answered approval and the outcome. Never inputs, results or callback IDs.
+- **Error tracking.** Error messages from the workflow's logs are tracked like those of a [Lambda function](/observability/error-tracking). Run inputs and outputs stay in your account.
+
+Starting, stopping and answering runs in the Console needs permission to manage resources. On a production stage, the Console asks you to confirm each action. The CLI reads and changes runs in AWS directly with your credentials, and run data does not go to Stacktape.
+
+---
+
 # State Machine
 
 Source: `apps/docs/content/resources/orchestration/state-machine.mdx`
@@ -44145,6 +44666,22 @@ Not every coordination problem needs a state machine. For straightforward async 
 | Fan-out to multiple consumers | [SNS topic](/resources/messaging/sns-topic) or [EventBridge event bus](/resources/messaging/event-bus) |
 | High-throughput stream processing | [Kinesis stream](/resources/messaging/kinesis-stream) with a Lambda consumer |
 | Simple scheduled task | A Lambda function with a [schedule trigger](/resources/triggers/schedule-triggers) |
+| Steps written as code, with waits or approvals | [Durable workflow](/resources/compute/durable-workflow) |
+
+## State machine or durable workflow
+
+Both run work in steps, retry failed steps and can wait for up to a year. They differ in where the steps live.
+
+| | State machine | [Durable workflow](/resources/compute/durable-workflow) |
+|---|---|---|
+| Steps are written in | Amazon States Language (JSON); each task is a Lambda function or an AWS service call | TypeScript or Python in one function, with AWS's durable SDK |
+| Branches and loops | `Choice` and `Map` states | `if`, `for` and `try` in code |
+| AWS service calls | Direct integrations, no code | AWS SDK calls inside steps |
+| Waiting for a person | Task tokens | `waitForCallback`, answered with `approve()` from `@stacktape/workflows` |
+| Tests | Deploy and run, or AWS's `TestState` API for one state | Unit tests with AWS's testing library, waits skipped |
+| Price | Per state transition (~$25 per million) | Per operation ($8 per million) plus Lambda compute |
+
+Pick a state machine when the flow is mostly calls to AWS services, or when people who do not read code should see the flow as a diagram. Pick a durable workflow when the steps are your own code, and you want to write, test and review them like the rest of your app. The [durable workflows guide](/resources/orchestration/durable-workflows-guide) explains how they run.
 
 ## Basic example
 
@@ -52804,10 +53341,10 @@ The MCP server categorizes every CLI command by safety level and enforces approp
 
 | Safety level | Behavior | Examples |
 |---|---|---|
-| `readOnly` | Runs without confirmation | `status`, `stack list`, `logs`, `metrics` |
+| `readOnly` | Runs without confirmation | `status`, `stack list`, `logs`, `metrics`, `workflow show` |
 | `diagnostic` | Runs without confirmation | `query sql`, `query dynamodb`, `query redis`, `query opensearch` |
 | `local` | Runs without confirmation | `synth`, `validate`, `package` |
-| `mutating` | Requires explicit user approval (`confirm: true`) | `deploy`, `secret set`, `domain add` |
+| `mutating` | Requires explicit user approval (`confirm: true`) | `deploy`, `secret set`, `domain add`, `workflow start` |
 | `destructive` | Requires direct user confirmation for the exact command and target | `delete`, `secret delete` |
 | `interactive` | Rejected — must use user's terminal or `stacktape_dev` | `dev`, `init` |
 
@@ -52820,6 +53357,17 @@ Interactive commands like [`stacktape dev`](/cli/dev) and [`stacktape init`](/cl
 The MCP server rejects raw Stacktape credential arguments passed through the AI assistant, masks sensitive output (secrets, passwords, API keys, connection strings) before returning results, and instructs assistants not to read credential files or ask for API keys in chat. The MCP server reuses the Stacktape CLI authentication state. If execution fails with an auth error, the server directs the user to run [`stacktape login`](/cli/login) in their own terminal. For CI, configure a dedicated `STACKTAPE_API_KEY` secret outside the conversation rather than passing credentials through chat or MCP arguments.
 
 For full setup instructions, see the [MCP server setup guide](/using-with-ai/mcp-server-setup).
+
+### Testing durable workflows
+
+An assistant can test a [durable workflow](/resources/compute/durable-workflow) without a person watching the run:
+
+1. Run the local tests, which use AWS's `LocalDurableTestRunner` with `skipTime` to skip waits.
+2. Deploy to a dev stage.
+3. Start a run with `stacktape workflow start <workflow> --wait`. The command fails when the run fails.
+4. Read the failing step with `stacktape workflow show <workflow> <run-id> --agent`: each step's status, attempts and errors, and the request ID of each invocation for `stacktape logs`.
+
+`workflow runs` and `workflow show` run without confirmation. Starting, stopping, rerunning and answering runs need your go-ahead. See [how a coding agent tests a workflow](/resources/orchestration/durable-workflows-guide#how-a-coding-agent-tests-a-workflow).
 
 ## Agent mode
 

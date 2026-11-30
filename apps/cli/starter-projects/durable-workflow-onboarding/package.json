@@ -1,0 +1,25 @@
+{
+  "name": "durable-workflow-onboarding",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-lambda": "3.1171.0",
+    "@aws/durable-execution-sdk-js": "3.2.0",
+    "@stacktape/workflows": "^4.0.0",
+    "hono": "^4.13.23"
+  },
+  "devDependencies": {
+    "@aws/durable-execution-sdk-js-eslint-plugin": "2.0.0",
+    "@aws/durable-execution-sdk-js-testing": "1.4.0",
+    "@types/node": "^24.0.0",
+    "@typescript-eslint/parser": "^8.74.0",
+    "eslint": "^10.16.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

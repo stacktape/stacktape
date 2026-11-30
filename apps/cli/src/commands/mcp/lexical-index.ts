@@ -196,7 +196,17 @@ const SYNONYM_MAP: Record<string, string[]> = {
   'worker-service': ['background', 'worker', 'async-worker'],
   'private-service': ['internal-service', 'vpc-service'],
   'batch-job': ['batch', 'job', 'scheduled-job'],
-  'durable-workflow': ['workflow', 'durable-function', 'durable-execution', 'background-job', 'job-queue'],
+  'durable-workflow': [
+    'workflow',
+    'durable-function',
+    'durable-execution',
+    'background-job',
+    'job-queue',
+    'approval',
+    'replay',
+    'checkpoint',
+    'long-running'
+  ],
   'multi-container-workload': ['multi-container', 'sidecar'],
   'nextjs-web': ['nextjs', 'next.js', 'next', 'ssr'],
   'astro-web': ['astro', 'astro.js'],

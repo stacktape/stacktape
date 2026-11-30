@@ -212,6 +212,7 @@ Use the concise index below to locate the canonical documentation page for a tas
 - [HTTP API Gateway](/resources/networking/http-api-gateway) - source: apps/docs/content/resources/networking/http-api-gateway.mdx
 - [Network Load Balancer](/resources/networking/network-load-balancer) - source: apps/docs/content/resources/networking/network-load-balancer.mdx
 - [WebSocket API Gateway](/resources/networking/websocket-api-gateway) - source: apps/docs/content/resources/networking/websocket-api-gateway.mdx
+- [Durable Workflows Guide](/resources/orchestration/durable-workflows-guide) - source: apps/docs/content/resources/orchestration/durable-workflows-guide.mdx
 - [State Machine](/resources/orchestration/state-machine) - source: apps/docs/content/resources/orchestration/state-machine.mdx
 - [Bastion Host](/resources/security/bastion-host) - source: apps/docs/content/resources/security/bastion-host.mdx
 - [User Authentication Pool](/resources/security/user-auth-pool) - source: apps/docs/content/resources/security/user-auth-pool.mdx
