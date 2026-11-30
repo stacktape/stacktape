@@ -6,6 +6,7 @@ import type { SecurityPostureAssessment } from '@domain-services/config-manager/
 import type { SecurityInventoryPointer } from '@stacktape/console-api/security';
 import { SECURITY_RULE_CATALOG_VERSION } from '@stacktape/console-api/security';
 import type { SourceMapManifest } from '@stacktape/console-api/source-maps';
+import type { WorkflowVersions } from '@stacktape/console-api/api-key';
 import { gitInfoManager } from '../../utils/git-info-manager';
 import { getStacktapeVersion } from '../../utils/versioning';
 import { globalStateManager } from '../global-state-manager';
@@ -98,6 +99,14 @@ export const recordSourceMapManifest = async (sourceMaps: SourceMapManifest) =>
     command: globalStateManager.command,
     inProgress: true,
     sourceMaps
+  });
+
+/** Records the durable workflow versions this operation published (`workflowVersions`). */
+export const recordWorkflowVersions = async (workflowVersions: WorkflowVersions) =>
+  stacktapeTrpcApiManager.apiClient.recordStackOperation({
+    invocationId: globalStateManager.invocationId,
+    command: globalStateManager.command,
+    workflowVersions
   });
 
 /**

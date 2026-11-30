@@ -27,11 +27,11 @@ import {
   parseRunArn,
   parseSince,
   productionConfirmation,
-  rerunRunId,
   RUN_ID_PATTERN,
   WORKFLOW_ALIAS
 } from '@domain-services/durable-workflows/run-rules';
 import { classifyStage, parseStageType } from '@stacktape/console-api/stages';
+import { rerunRunId } from '@stacktape/workflows/rerun';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { CliError, confirmationRequiredError } from '@utils/errors';
 import { canAskForConfirmation, isAgentMode } from '../_utils/agent-mode';
@@ -90,14 +90,21 @@ const setUp = async () => {
   return { args: workflowArgs, workflow: resolveWorkflow(workflowArgs.resourceName, stackContext) };
 };
 
-const isProductionStage = ({ stage, projectName }: { stage: string; projectName: string }) =>
-  classifyStage({
+/**
+ * Whether a run command asks before it changes runs. Signed in, the stage type the stage's last deploy declared, as the
+ * Console stored it, decides first, as in the Console's own production checks: this command may run outside the
+ * checkout that deployed the stage. The local config's `stackConfig.stageType` stands in when the Console has none.
+ */
+const isProductionStage = ({ stage, projectName }: { stage: string; projectName: string }) => {
+  const project = globalStateManager.projects?.find(({ name }) => name === projectName);
+  return classifyStage({
     stageName: stage,
-    explicitStageType: parseStageType(configManager.config?.stackConfig?.stageType),
-    consoleStageType: parseStageType(
-      globalStateManager.projects?.find(({ name }) => name === projectName)?.consoleStageTypes?.[stage]
-    )
+    explicitStageType:
+      parseStageType(project?.deployedStageTypes?.[stage]) ??
+      parseStageType(configManager.config?.stackConfig?.stageType),
+    consoleStageType: parseStageType(project?.consoleStageTypes?.[stage])
   }).isProduction;
+};
 
 const resolveWorkflow = (
   resourceName: string | undefined,
@@ -522,7 +529,7 @@ const startRerun = async (
       ? original
       : await awsSdkManager.durableExecutions.get({ runArn: original.DurableExecutionArn! });
   const fromRunId = execution.DurableExecutionName ?? '';
-  const runId = rerunRunId({ runId: fromRunId, originalArn: original.DurableExecutionArn! });
+  const runId = rerunRunId(original.DurableExecutionArn!);
   const { runArn, started } = await awsSdkManager.durableExecutions.start({
     qualifiedFunctionArn: workflow.aliasArn,
     functionName: workflow.functionName,

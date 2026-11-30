@@ -10,7 +10,8 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./payload": "./src/payload.ts"
+    "./payload": "./src/payload.ts",
+    "./rerun": "./src/rerun.ts"
   },
   "publishConfig": {
     "exports": {

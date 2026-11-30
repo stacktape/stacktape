@@ -7,39 +7,11 @@ import {
   parseFunctionArn,
   parseRunArn,
   parseSince,
-  productionConfirmation,
-  rerunRunId,
-  RUN_ID_PATTERN
+  productionConfirmation
 } from './run-rules';
 
 const FUNCTION = 'arn:aws:lambda:eu-west-1:123456789012:function:shop-prod-jobs';
 const runArn = (runId: string, version = '3', fn = FUNCTION) => `${fn}:${version}/durable-execution/${runId}/0b1c-uuid`;
-
-describe('rerun ids', () => {
-  test.each([
-    ['onboarding-u_1', /^onboarding-u_1-rerun-[a-z0-9]{6}$/],
-    ['onboarding-u_1-rerun-abc123', /^onboarding-u_1-rerun-[a-z0-9]{6}$/],
-    ['x'.repeat(64), new RegExp(`^${'x'.repeat(51)}-rerun-[a-z0-9]{6}$`)]
-  ])('%s', (runId, expected) => {
-    const rerun = rerunRunId({ runId, originalArn: runArn(runId.slice(0, 64)) });
-    expect(rerun).toMatch(expected);
-    expect(RUN_ID_PATTERN.test(rerun)).toBe(true);
-  });
-
-  test('the same original always gets the same rerun id, so a repeated batch starts nothing twice', () => {
-    const originalArn = runArn('run-1');
-    expect(rerunRunId({ runId: 'run-1', originalArn })).toBe(rerunRunId({ runId: 'run-1', originalArn }));
-  });
-
-  test('different originals, also with one name on two versions, get different rerun ids', () => {
-    const ids = new Set(
-      [runArn('run-1'), runArn('run-1', '4'), runArn('run-2')].map((originalArn) =>
-        rerunRunId({ runId: 'run-1', originalArn })
-      )
-    );
-    expect(ids.size).toBe(3);
-  });
-});
 
 describe('--since', () => {
   const now = Date.parse('2026-11-30T12:00:00Z');
