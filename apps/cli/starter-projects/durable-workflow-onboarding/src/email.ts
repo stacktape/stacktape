@@ -7,10 +7,11 @@ export type Email = {
 };
 
 /**
- * A fake email sender that only logs. Replace it with your provider (SES, Resend, Postmark) and pass `idempotencyKey`
- * to it, so a retried step does not send the same email twice.
+ * A fake email sender that only logs the recipient and subject, because the text can hold a callback ID. Replace it
+ * with your provider (SES, Resend, Postmark) and pass `idempotencyKey` to it, so a retried step does not send the same
+ * email twice.
  */
 export const sendEmail = async (email: Email) => {
-  console.info(JSON.stringify({ message: 'Sending email', ...email }));
+  console.info(JSON.stringify({ message: 'Sending email', to: email.to, subject: email.subject }));
   return { sent: true };
 };

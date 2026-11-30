@@ -34,7 +34,8 @@ export const onboarding = async (event: OnboardingInput, context: DurableContext
   const approval = await context.waitForCallback<Approval>(
     'manager-approval',
     async (callbackId, callbackContext) => {
-      callbackContext.logger.info('Waiting for approval', { userId: user.id, callbackId });
+      // Anyone with the callback ID can answer, so it goes only into the email, not into the logs.
+      callbackContext.logger.info('Waiting for approval', { userId: user.id });
       await sendEmail({
         to: 'team@example.com',
         subject: `Approve the account of ${user.name}`,

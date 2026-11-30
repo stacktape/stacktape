@@ -12,8 +12,7 @@
 
   The Stacktape Console shows the same run under the `onboarding` resource, on the **Runs** tab.
 
-- After the wait, the run asks for approval and logs the callback ID. Approve it through the API, with the callback ID
-  from `workflow show` or from the logs of `onboarding`:
+- After the wait, the run asks for approval. Approve it through the API, with the callback ID from `workflow show`:
 
   ```bash
   curl -X POST <API_GATEWAY_URL>/approvals \

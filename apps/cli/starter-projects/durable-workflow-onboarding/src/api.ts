@@ -23,7 +23,7 @@ app.get('/users/:userId/onboarding', async (c) => {
   return c.json(run);
 });
 
-// Answers the approval step. The workflow logs the callback ID and sends it in the approval email.
+// Answers the approval step. The workflow sends the callback ID in the approval email; `stacktape workflow show` shows it too.
 app.post('/approvals', async (c) => {
   const { callbackId, approvedBy }: { callbackId?: string; approvedBy?: string } = await c.req
     .json()
