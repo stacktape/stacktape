@@ -26,7 +26,7 @@
     "typecheck": "bun check -p tsconfig.json"
   },
   "devDependencies": {
-    "@aws-sdk/client-lambda": "3.1121.0",
+    "@aws-sdk/client-lambda": "3.1171.0",
     "@aws/durable-execution-sdk-js": "3.2.0",
     "@stacktape/naming": "workspace:*",
     "@types/bun": "catalog:",

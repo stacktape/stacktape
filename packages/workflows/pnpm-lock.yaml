@@ -21,8 +21,8 @@ importers:
   .:
     devDependencies:
       '@aws-sdk/client-lambda':
-        specifier: 3.1121.0
-        version: 3.1121.0
+        specifier: 3.1171.0
+        version: 3.1171.0
       '@aws/durable-execution-sdk-js':
         specifier: 3.2.0
         version: 3.2.0
@@ -41,8 +41,8 @@ importers:
 
 packages:
 
-  '@aws-sdk/client-lambda@3.1121.0':
-    resolution: {integrity: sha512-usBd5zr+q3UuLEY+eHi4pCZbuhgb0xsSvRF9sFW9e5l9cFi6UIk9+cYVrJgM2EMRHqe/tbdC/QXBQ/nQDYHmnQ==}
+  '@aws-sdk/client-lambda@3.1171.0':
+    resolution: {integrity: sha512-gCXp0yJm23eLAuWr6YvhHvgx1aBVxbb3sE2e726O4rKGmtKkXOU9mUm2O1ig76jNwNddOdqB3ZATr6iQsa6wCA==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/client-lambda@3.1179.0':
@@ -165,7 +165,7 @@ packages:
 
 snapshots:
 
-  '@aws-sdk/client-lambda@3.1121.0':
+  '@aws-sdk/client-lambda@3.1171.0':
     dependencies:
       '@aws-sdk/core': 3.981.2
       '@aws-sdk/credential-provider-node': 3.972.99
