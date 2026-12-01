@@ -852,13 +852,19 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
     await step('5 a run started by hand with a forged target is refused', async () => {
       const results: Json = {};
       for (const [name, payload] of Object.entries({
+        // Without the check's generation, a stop is refused before anything else is read.
+        withoutGeneration: { action: 'stop', subjectId: 'forged-stop', functionName: bb.worker },
+        // With the current generation copied from the state record, as a forger with read access could: the stop ID
+        // is looked up and not found, and the forged target is never read.
         unknownStop: {
           action: 'stop',
           subjectId: 'forged-stop',
+          authorizedBy: { generation: (await readStateRecord(clients, aa.bucket)).record.generation },
           functionName: bb.worker,
           target: `arn:aws:lambda:${options.region}:${options.expectedAccountId}:function:${bb.worker}`
         },
-        activeStop: { action: 'stop', subjectId: burst.aa.stop!.stopId, resourceName: 'report' }
+        // A person's action on the stop in effect, naming another resource: refused, the stop is not waiting.
+        activeStop: { action: 'approve', subjectId: burst.aa.stop!.stopId, resourceName: 'report' }
       })) {
         const runName = `forged-${name}-${Date.now().toString(36)}`;
         await clients.lambda.send(
