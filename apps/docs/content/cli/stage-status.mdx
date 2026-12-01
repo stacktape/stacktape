@@ -58,11 +58,12 @@ With `--agent` the command prints one JSON object:
 
 | Field | Meaning |
 |---|---|
-| `contractVersion` | `1`. It changes only when a field is removed or renamed. |
+| `contractVersion` | `2`. It changes when a field is removed or renamed, or `state` gets a new value. |
 | `sleepConfigured` | `false` for a stage without `sleep`. |
-| `state` | `awake`, `going-to-sleep`, `asleep` or `waking`. |
+| `state` | `awake`, `going-to-sleep`, `asleep` or `waking`. `unknown` when the record of what the sleep stopped is missing or unreadable. |
+| `recordProblem` | `missing` or `unreadable` when `state` is `unknown`, otherwise `null`. `problem` then says how to get the record back. |
 | `since` | When the stage entered this state (ISO 8601), or `null`. |
-| `why` | `schedule`, `manual`, `deploy` or `production`, or `null`. `whyText` says the same in a sentence. |
+| `why` | `schedule`, `manual`, `deploy`, `queue` or `production`, or `null`. `whyText` says the same in a sentence. |
 | `nextChange` | `{ "at": "<time>", "to": "awake" \| "asleep" }`, or `null` when no change is planned. |
 | `heldAwakeUntil` | Set after a wake by hand or by a deploy: the stage stays awake until then. |
 | `stopped` | What the sleep stopped and nothing has started again: `resourceName` and `kind`. |

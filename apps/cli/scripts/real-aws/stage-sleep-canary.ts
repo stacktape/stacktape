@@ -7,8 +7,8 @@
  * stack's name is the start of the second's, on purpose: a role that reached resources by a name pattern would reach
  * the other stack.
  *
- * - stage `rd`: a web service in private subnets behind an HTTP API, an RDS PostgreSQL instance, a NAT instance and a
- *   bastion.
+ * - stage `rd`: a web service in private subnets behind an HTTP API, an RDS PostgreSQL instance, a NAT instance, a
+ *   bastion, and an SQS queue the service reads (retention 30 minutes).
  * - stage `rda`: a web service behind an HTTP API with scaling, a bastion, and an Aurora Serverless v2 database that
  *   pauses by itself (minimum capacity 0). A later deploy raises the minimum to 0.5, so the next sleep stops the
  *   cluster.
@@ -22,16 +22,20 @@
  *  4. `stage status` on both. A released CLI from before the feature (`..._OLD_CLI_VERSION`) refuses a config with
  *     `sleep`; with a config without it, the stack's bucket refuses its first write and nothing changes.
  *  5. `stage wake` on `rd`: everything is back with the values from before, the URL answers. The time is recorded.
- *  6. `stage sleep` on `rd`, then a deploy while asleep: the CLI wakes the stage first, says so, and deploys. The
- *     next check leaves the stage awake.
+ *  6. `stage sleep` on `rd`. While it sleeps its service breaks (its container exits at once). A deploy wakes the
+ *     stage without waiting for the broken service, says so, and its new release fixes it. The next check leaves the
+ *     stage awake.
  *  7. A deploy of `rda` while asleep; the minimum capacity goes to 0.5.
  *  8. `stage sleep` on `rd`, told to probe `rda`'s resources: refused. The two metrics exist.
- *  9. `stage sleep` on `rda` stops the cluster. `stacktape delete` of the sleeping stage starts the cluster, then
- *     deletes the stack.
+ *  8b. A message in `rd`'s queue grows older than the wake margin: the stage check wakes the stage, outside its awake
+ *     hours. The queue is emptied and the stage put back to sleep.
+ *  9. `stage sleep` on `rda` stops the cluster. `stacktape delete` starts the cluster and is killed right after, before
+ *     CloudFormation has it: the stack is still there and the record still lists what the sleep stopped. The delete
+ *     run again takes over the lock and deletes the stack.
  * 10. `stacktape delete` of the sleeping `rd`: no start needed for an RDS instance.
  * 11. Nothing is left: stacks, databases, functions, roles, buckets.
  *
- * A run takes about 100 minutes, most of it waiting for databases, and costs well under a dollar.
+ * A run takes about two hours, most of it waiting for databases, and costs well under a dollar.
  *
  *   STP_AWS_STAGE_SLEEP_CANARY_DEPLOY=1 STP_AWS_STAGE_SLEEP_CANARY_EXPECTED_ACCOUNT_ID=<12 digits>
  *   STP_AWS_STAGE_SLEEP_CANARY_PROFILE=<name> STP_AWS_STAGE_SLEEP_CANARY_OWNER=<run id>
@@ -42,10 +46,18 @@
 import { ApplicationAutoScalingClient, DescribeScalableTargetsCommand } from '@aws-sdk/client-application-auto-scaling';
 import { AutoScalingClient, DescribeAutoScalingGroupsCommand } from '@aws-sdk/client-auto-scaling';
 import { CloudFormationClient, DeleteStackCommand, waitUntilStackDeleteComplete } from '@aws-sdk/client-cloudformation';
-import { CloudWatchClient, GetMetricStatisticsCommand } from '@aws-sdk/client-cloudwatch';
+import { CloudWatchClient, GetMetricDataCommand, GetMetricStatisticsCommand } from '@aws-sdk/client-cloudwatch';
 import { CloudWatchLogsClient } from '@aws-sdk/client-cloudwatch-logs';
 import { DeleteRepositoryCommand, DescribeRepositoriesCommand, ECRClient } from '@aws-sdk/client-ecr';
-import { DescribeServicesCommand, ECSClient } from '@aws-sdk/client-ecs';
+import {
+  DeregisterTaskDefinitionCommand,
+  DescribeServicesCommand,
+  DescribeTaskDefinitionCommand,
+  ECSClient,
+  RegisterTaskDefinitionCommand,
+  UpdateServiceCommand
+} from '@aws-sdk/client-ecs';
+import { GetQueueUrlCommand, PurgeQueueCommand, SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { DescribeLoadBalancersCommand, ElasticLoadBalancingV2Client } from '@aws-sdk/client-elastic-load-balancing-v2';
 import { GetRoleCommand, IAMClient } from '@aws-sdk/client-iam';
 import {
@@ -152,6 +164,7 @@ const createClients = ({ profile, region }: CanaryOptions) => {
     s3: new S3Client({ ...config, customUserAgent: [STAGE_PROTOCOL_USER_AGENT.split('/') as [string, string]] }),
     scaling: new ApplicationAutoScalingClient(config),
     autoScaling: new AutoScalingClient(config),
+    sqs: new SQSClient(config),
     sts: new STSClient(config)
   };
 };
@@ -182,6 +195,9 @@ const stackStateOf = (options: CanaryOptions, stage: StageName): StackState => {
 };
 
 const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
+
+/** The retention of `rd`'s queue. */
+const QUEUE_RETENTION_SECONDS = 1800;
 
 /**
  * The fixture, written per deploy. The awake hours are an hour that ended a minute ago, in UTC, on every day: the
@@ -247,7 +263,7 @@ ${extra}`;
     type: bastion
     properties: {}
 `
-      : `${service('      usePrivateSubnetsWithNAT: true\n')}${database(`        type: postgres
+      : `${service('      usePrivateSubnetsWithNAT: true\n      connectTo:\n        - jobs\n')}${database(`        type: postgres
         properties:
           version: '17'
           primaryInstance:
@@ -255,6 +271,12 @@ ${extra}`;
 `)}  jump:
     type: bastion
     properties: {}
+  # The service reads this queue: a message that waits too long wakes the stage. Half an hour, so the scenario sees
+  # it happen.
+  jobs:
+    type: sqs-queue
+    properties:
+      messageRetentionPeriodSeconds: ${QUEUE_RETENTION_SECONDS}
 `;
   return `# Written by scripts/real-aws/stage-sleep-canary.ts. Disposable.
 stackConfig:
@@ -488,6 +510,76 @@ const answers = (url: string) =>
 /** RDS reports several states for a database that runs: `available`, or busy with monitoring, a backup, a change. */
 const isRunning = (status: string | undefined) =>
   status !== undefined && !['stopped', 'stopping', 'starting'].includes(status);
+
+const beforeEntries = (state: FeatureState | undefined) => ({
+  services: [],
+  clusters: [],
+  instances: [],
+  groups: [],
+  ...(state?.before as Partial<PowerBefore> | undefined)
+});
+
+/**
+ * Breaks a sleeping service the way an image can break while nobody looks: its task definition is replaced, out of
+ * band, by one whose container exits at once. A wake that waited for the service to be healthy would wait in vain.
+ * Returns the broken task definition, for the cleanup.
+ */
+const breakSleepingService = async (clients: Clients, { cluster, serviceArn }: Deployed) => {
+  const { services = [] } = await clients.ecs.send(new DescribeServicesCommand({ cluster, services: [serviceArn] }));
+  const { taskDefinition } = await clients.ecs.send(
+    new DescribeTaskDefinitionCommand({ taskDefinition: services[0]!.taskDefinition! })
+  );
+  const current = taskDefinition!;
+  const { taskDefinition: broken } = await clients.ecs.send(
+    new RegisterTaskDefinitionCommand({
+      family: current.family!,
+      taskRoleArn: current.taskRoleArn,
+      executionRoleArn: current.executionRoleArn,
+      networkMode: current.networkMode,
+      requiresCompatibilities: current.requiresCompatibilities,
+      cpu: current.cpu,
+      memory: current.memory,
+      runtimePlatform: current.runtimePlatform,
+      volumes: current.volumes,
+      containerDefinitions: (current.containerDefinitions ?? []).map((container) =>
+        container.essential === false
+          ? container
+          : { ...container, command: ['sh', '-c', 'echo broken while the stage slept; exit 1'] }
+      )
+    })
+  );
+  await clients.ecs.send(
+    new UpdateServiceCommand({ cluster, service: serviceArn, taskDefinition: broken!.taskDefinitionArn })
+  );
+  return broken!.taskDefinitionArn!;
+};
+
+/** The newest `ApproximateAgeOfOldestMessage` of a queue, in seconds, or `undefined` without a datapoint. */
+const oldestMessageAge = async (clients: Clients, queueName: string) => {
+  const now = Date.now();
+  const { MetricDataResults = [] } = await clients.cloudWatch.send(
+    new GetMetricDataCommand({
+      StartTime: new Date(now - 15 * MINUTE),
+      EndTime: new Date(now),
+      ScanBy: 'TimestampDescending',
+      MetricDataQueries: [
+        {
+          Id: 'age',
+          MetricStat: {
+            Metric: {
+              Namespace: 'AWS/SQS',
+              MetricName: 'ApproximateAgeOfOldestMessage',
+              Dimensions: [{ Name: 'QueueName', Value: queueName }]
+            },
+            Period: 60,
+            Stat: 'Maximum'
+          }
+        }
+      ]
+    })
+  );
+  return MetricDataResults[0]?.Values?.[0];
+};
 
 const waitForPhase = (clients: Clients, deployed: Deployed, phase: string, minutes: number) =>
   until(`${deployed.stack.stackName} to be ${phase}`, minutes * MINUTE, async () => {
@@ -1182,13 +1274,16 @@ export const runStageSleepCanary = async ({ cleanupOnly = false }: { cleanupOnly
       };
     });
 
-    await step('6 rd: sleep by command, then a deploy while asleep', async () => {
+    await step('6 rd: sleep by command, the service breaks while asleep, then a deploy fixes it', async () => {
       const sleepStartedAt = Date.now();
       const { result: slept } = await cli('rd', 'stage:sleep');
       const sleepSeconds = Math.round((Date.now() - sleepStartedAt) / 1000);
       assert((slept.data as { result: Json }).result.state === 'asleep', 'stage sleep did not end asleep.');
       await assertAsleep(rd);
       assert((await rdDatabase()) === 'stopped', 'The database is not stopped.');
+      // While the stage sleeps its service breaks: its container exits at once. The deploy is the fix, and must not
+      // wait for the broken service to be healthy before it can run (PR #587 review, finding 2).
+      const broken = await breakSleepingService(clients, rd);
       const startedAt = Date.now();
       const { result, deployed } = await deploy(
         'rd',
@@ -1201,7 +1296,14 @@ export const runStageSleepCanary = async ({ cleanupOnly = false }: { cleanupOnly
         }
       );
       rd = deployed;
+      const deploySeconds = Math.round((Date.now() - startedAt) / 1000);
       const text = messagesOf(result.records);
+      assert(!/to be healthy/.test(text), 'The wake before the deploy waited for the services to be healthy.');
+      const { services: [afterDeploy] = [] } = await clients.ecs.send(
+        new DescribeServicesCommand({ cluster: rd.cluster, services: [rd.serviceArn] })
+      );
+      assert(afterDeploy?.taskDefinition !== broken, 'The deploy left the broken task definition in place.');
+      await clients.ecs.send(new DeregisterTaskDefinitionCommand({ taskDefinition: broken })).catch(() => {});
       const current = await powerState(clients, rd.stack);
       assert(current?.phase === 'awake' && !current.before, `After the deploy the stage is ${current?.phase}.`);
       assert(dataOf(current).why === 'deploy' && dataOf(current).heldAwakeUntil, 'The deploy left no hold.');
@@ -1217,7 +1319,8 @@ export const runStageSleepCanary = async ({ cleanupOnly = false }: { cleanupOnly
       );
       return {
         sleepSeconds,
-        deployWhileAsleepSeconds: Math.round((Date.now() - startedAt) / 1000),
+        deployWhileAsleepSeconds: deploySeconds,
+        brokenWhileAsleep: 'the container exited at once; the deploy replaced it',
         saidItWakes: /asleep\. Waking it before the deploy/.test(text) || 'not found in the records',
         heldAwakeUntil: dataOf(current).heldAwakeUntil,
         service,
@@ -1281,26 +1384,121 @@ export const runStageSleepCanary = async ({ cleanupOnly = false }: { cleanupOnly
       };
     });
 
-    await step('9 au: sleep stops the cluster; delete while asleep', async () => {
-      const sleepStartedAt = Date.now();
-      await cli('rda', 'stage:sleep');
-      const sleepSeconds = Math.round((Date.now() - sleepStartedAt) / 1000);
-      assert((await auCluster()) === 'stopped', 'The cluster is not stopped.');
-      await assertAsleep(au);
-      const startedAt = Date.now();
-      const deleted = await cli('rda', 'delete', ['--autoConfirmOperation']);
-      const waited = await waitUntilStackDeleteComplete(
-        { client: clients.cloudFormation, maxWaitTime: 40 * 60, minDelay: 10, maxDelay: 30 },
-        { StackName: au.stackId }
+    await step('8b rd: a queue message older than the margin wakes the stage outside its awake hours', async () => {
+      const queueName = awsResourceNames.sqsQueue('jobs', rd.stack.stackName, false);
+      const { QueueUrl: queueUrl } = await clients.sqs.send(new GetQueueUrlCommand({ QueueName: queueName }));
+      const before = await powerState(clients, rd.stack);
+      assert(before?.phase === 'asleep', `The stage is ${before?.phase} before the message.`);
+      const { lastWakeSeconds } = dataOf(before);
+      // Two wakes, three checks, 5 % of the retention (helper-lambdas/stagePower/decide.ts).
+      const marginSeconds = Math.round(2 * (lastWakeSeconds ?? 1200) + 900 + 0.05 * QUEUE_RETENTION_SECONDS);
+      const sentAt = Date.now();
+      await clients.sqs.send(new SendMessageCommand({ QueueUrl: queueUrl, MessageBody: 'stage-sleep-canary' }));
+      // The check runs every five minutes on its own. Ticking it too keeps the scenario from waiting for the schedule.
+      const { value: woken } = await until(
+        'the check to wake the stage for the queue',
+        25 * MINUTE,
+        async () => {
+          await tick(clients, rd).catch(() => undefined);
+          const current = await powerState(clients, rd.stack);
+          return dataOf(current).request?.source === 'queue' ? current : undefined;
+        },
+        60_000
       );
-      assert(waited.state === 'SUCCESS', `The delete of the sleeping stage ended as ${waited.state}.`);
+      const ageAtWakeSeconds = Math.round((Date.parse(dataOf(woken).request!.at) - sentAt) / 1000);
+      assert(
+        ageAtWakeSeconds >= QUEUE_RETENTION_SECONDS - marginSeconds,
+        `The stage woke when the message was ${ageAtWakeSeconds} s old, before the margin (${QUEUE_RETENTION_SECONDS - marginSeconds} s).`
+      );
+      const { seconds: wakeSeconds } = await waitForPhase(clients, rd, 'awake', 20);
+      const service = await serviceOf(clients, rd);
+      assert(service.desired === 1, `The service is not back: ${JSON.stringify(service)}`);
+      // Back to sleep for the last step, once the queue is empty: an old message would wake the stage again.
+      await clients.sqs.send(new PurgeQueueCommand({ QueueUrl: queueUrl }));
+      await until(
+        'the queue to report no old message',
+        10 * MINUTE,
+        async () => ((await oldestMessageAge(clients, queueName)) ?? 0) === 0,
+        20_000
+      );
+      await cli('rd', 'stage:sleep');
+      assert((await rdDatabase()) === 'stopped', 'The database is not stopped again.');
       return {
-        sleepSeconds,
-        deleteWhileAsleepSeconds: Math.round((Date.now() - startedAt) / 1000),
-        saidItStartsTheCluster: /Starting .* first/.test(messagesOf(deleted.records)) || 'not found in the records',
-        gone: await verifyStackGone(clients, options, au.stack)
+        marginSeconds,
+        thresholdSeconds: QUEUE_RETENTION_SECONDS - marginSeconds,
+        ageAtWakeSeconds,
+        wakeSeconds,
+        nextChangeBefore: dataOf(before).nextChangeAt ?? null
       };
     });
+
+    await step(
+      '9 au: sleep stops the cluster; a delete killed after it started the cluster; the delete again',
+      async () => {
+        const sleepStartedAt = Date.now();
+        await cli('rda', 'stage:sleep');
+        const sleepSeconds = Math.round((Date.now() - sleepStartedAt) / 1000);
+        assert((await auCluster()) === 'stopped', 'The cluster is not stopped.');
+        await assertAsleep(au);
+        const startedAt = Date.now();
+        const configPath = join(workDirectory, 'rda', 'stacktape.yml');
+        const firstDelete = cli('rda', 'delete', ['--autoConfirmOperation']).then(
+          () => 'finished',
+          (error: unknown) => `stopped: ${String(error).slice(0, 200)}`
+        );
+        // The delete started the cluster and recorded that; the rest of the stage is still asleep and on record. That is
+        // the moment the review asked about: the delete is killed before CloudFormation has it (PR #587 review, finding 1).
+        const { seconds: untilStarted } = await until(
+          'the delete to have started the cluster',
+          25 * MINUTE,
+          async () => {
+            const current = await powerState(clients, au.stack);
+            const entries = beforeEntries(current);
+            return (
+              isRunning(await auCluster()) &&
+              !current?.operation &&
+              entries.clusters.length === 0 &&
+              entries.services.length > 0
+            );
+          },
+          2000
+        );
+        Bun.spawnSync(['pkill', '-KILL', '-f', `delete --configPath ${configPath}`]);
+        const firstOutcome = await firstDelete;
+        const stack = await describeStack(clients.cloudFormation, au.stack.stackName);
+        assert(
+          stack && !stack.StackStatus?.startsWith('DELETE'),
+          `The killed delete reached CloudFormation: the stack is ${stack?.StackStatus}. Killed too late.`
+        );
+        const kept = beforeEntries(await powerState(clients, au.stack));
+        assert(
+          kept.services.length === 1 && kept.groups.length === 1,
+          `The killed delete left no way back: ${JSON.stringify(kept)}`
+        );
+        // Again. It takes over the lock the killed delete left behind (two minutes), and finishes.
+        const againStartedAt = Date.now();
+        const deleted = await cli('rda', 'delete', ['--autoConfirmOperation']);
+        const waited = await waitUntilStackDeleteComplete(
+          { client: clients.cloudFormation, maxWaitTime: 40 * 60, minDelay: 10, maxDelay: 30 },
+          { StackName: au.stackId }
+        );
+        assert(waited.state === 'SUCCESS', `The second delete of the sleeping stage ended as ${waited.state}.`);
+        return {
+          sleepSeconds,
+          clusterStartedByDeleteSeconds: untilStarted,
+          firstDelete: firstOutcome.slice(0, 80),
+          keptAfterKill: {
+            services: kept.services.length,
+            groups: kept.groups.length,
+            instances: kept.instances.length
+          },
+          secondDeleteSeconds: Math.round((Date.now() - againStartedAt) / 1000),
+          deleteWhileAsleepSeconds: Math.round((Date.now() - startedAt) / 1000),
+          saidItStartsTheCluster: /Starting .* first/.test(messagesOf(deleted.records)) || 'not found in the records',
+          gone: await verifyStackGone(clients, options, au.stack)
+        };
+      }
+    );
 
     await step('10 rd: delete while asleep', async () => {
       assert((await rdDatabase()) === 'stopped', 'The database is not stopped.');
