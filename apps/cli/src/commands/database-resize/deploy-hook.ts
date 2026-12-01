@@ -73,17 +73,27 @@ const keptOf = async (io: ResizeIo, resourceName: string) => {
     : {};
 };
 
+/** What a deploy decided about its databases' sizes, and the work that follows from it. */
+export type DatabaseResizePlan = {
+  /**
+   * Does what was decided: finishes an unfinished resize, deletes previous instances whose watch window has passed, and
+   * resizes with a short pause. Returns what happened to each database, for the command result.
+   */
+  run: () => Promise<DatabaseResizeReport[]>;
+};
+
 /**
- * Runs in a deploy that goes through CloudFormation, after every question of the deploy and before anything of it is
- * uploaded or applied.
+ * The questions and decisions of a deploy about its databases' sizes. It runs in a deploy that goes through
+ * CloudFormation, before the deploy's final confirmation, and changes nothing: `run` on the result does the work, after
+ * that confirmation and before anything is uploaded or applied.
  *
  * For each database whose size the deploy changes, it says what a plain resize costs in downtime and, when the database
- * can take it, offers the resize with a short pause. An accepted resize runs here to its end, so the CloudFormation
+ * can take it, offers the resize with a short pause. An accepted resize runs to its end in `run`, so the CloudFormation
  * update that follows finds the size in place. A resize that an earlier command left unfinished is finished first:
- * CloudFormation must not change a database in the middle of one. It also deletes previous instances whose watch
- * window has passed, and reminds of the ones still kept.
+ * CloudFormation must not change a database in the middle of one. `run` also deletes previous instances whose watch
+ * window has passed; the ones still kept are named here.
  */
-export const resizeDatabasesBeforeCloudFormation = async ({
+export const planDatabaseResizes = async ({
   oldTemplate,
   newTemplate,
   bucketName,
@@ -94,15 +104,17 @@ export const resizeDatabasesBeforeCloudFormation = async ({
   bucketName: string;
   /** CloudFormation undoes this deploy when it fails, which would also return a resized database to its old size. */
   rollsBackOnFailure: boolean;
-}): Promise<DatabaseResizeReport[]> => {
+}): Promise<DatabaseResizePlan> => {
   const databases = configManager.databases;
-  if (!databases.length || stackManager.stackActionType !== 'update') return [];
+  if (!databases.length || stackManager.stackActionType !== 'update') return { run: async () => [] };
   // The deploy of an existing stack holds the stack's lock since it started; this shares it.
   const lock = await holdStackLock({ bucketName, operation: 'deploy' });
   const io = createCliResizeIo({ bucketName, confirmLock: lock.confirm });
   const args = globalStateManager.args as DeployArgs;
   const stage = globalStateManager.targetStack.stage;
   const reports: DatabaseResizeReport[] = [];
+  /** What `run` does, in order. Nothing in it has started when this function returns. */
+  const work: (() => Promise<void>)[] = [];
 
   for (const database of databases) {
     const { name } = database;
@@ -140,12 +152,13 @@ export const resizeDatabasesBeforeCloudFormation = async ({
             hints: [`Run ${tuiManager.prettyCommand('database:resize')} to finish it, then deploy again.`]
           });
         }
-      } else {
-        tuiManager.info(`Continuing the resize of database ${name} that was started at ${startedAt}.`);
       }
-      const outcome = await runToEnd({ plan, io });
-      tuiManager.success(outcome.message);
-      reports.push({ resourceName: name, mode: 'short-pause', detail: outcome.message, ...(await keptOf(io, name)) });
+      work.push(async () => {
+        tuiManager.info(`Continuing the resize of database ${name} that was started at ${startedAt}.`);
+        const outcome = await runToEnd({ plan, io });
+        tuiManager.success(outcome.message);
+        reports.push({ resourceName: name, mode: 'short-pause', detail: outcome.message, ...(await keptOf(io, name)) });
+      });
       continue;
     }
 
@@ -154,25 +167,28 @@ export const resizeDatabasesBeforeCloudFormation = async ({
         ({ resourceName }) => resourceName === name
       );
       if (pending?.cleanupDue) {
-        tuiManager.info(
-          `Database ${name}: the instance from before its last resize (${pending.keptInstances.join(', ')}) was kept until ${describeUtc(pending.deleteAfter!)}. Deleting it now; its automated backups stay.`
-        );
-        const cleanup = await runKeptInstanceCleanup({
-          resourceName: name,
-          io,
-          onProgress: createProgressPrinter(name)
-        });
-        if (cleanup.status === 'blocked') {
-          tuiManager.warn(
-            `The previous instance of ${name} was not deleted: ${cleanup.reason} ${cleanup.whatToDo.join(' ')}`
+        work.push(async () => {
+          tuiManager.info(
+            `Database ${name}: the instance from before its last resize (${pending.keptInstances.join(', ')}) was kept until ${describeUtc(pending.deleteAfter!)}. Deleting it now; its automated backups stay.`
           );
-        }
+          const cleanup = await runKeptInstanceCleanup({
+            resourceName: name,
+            io,
+            onProgress: createProgressPrinter(name)
+          });
+          if (cleanup.status === 'blocked') {
+            tuiManager.warn(
+              `The previous instance of ${name} was not deleted: ${cleanup.reason} ${cleanup.whatToDo.join(' ')}`
+            );
+          }
+        });
+        // It is gone by the time a resize of this deploy starts.
+        entry = undefined;
       } else if (pending) {
         tuiManager.info(
           `Database ${name}: the instance from before its last resize (${pending.keptInstances.join(', ')}) is kept until ${describeUtc(pending.deleteAfter!)} and bills until it is deleted. ${tuiManager.prettyCommand('database:resize --finish')} deletes it earlier.`
         );
       }
-      entry = (await io.record.read())?.databases[name];
       if (!change.changesSize) continue;
     }
 
@@ -260,21 +276,32 @@ export const resizeDatabasesBeforeCloudFormation = async ({
       continue;
     }
 
-    tuiManager.info(
-      `Database ${name} changes size (${sizeChange}) with a short pause, before CloudFormation records the new size. ${describeShortPause(eligibility)}${rollbackNote}`
-    );
-    const outcome = await runToEnd({ plan, io });
-    tuiManager.success(outcome.message);
-    const kept = await keptOf(io, name);
-    if (kept.keptInstances) {
+    work.push(async () => {
       tuiManager.info(
-        `The previous instance bills until it is deleted. The first deploy after ${describeUtc(kept.deleteAfter!)} deletes it, and so does ${tuiManager.prettyCommand(`database:resize --finish --stage ${stage}`)}.`
+        `Database ${name} changes size (${sizeChange}) with a short pause, before CloudFormation records the new size. ${describeShortPause(eligibility)}${rollbackNote}`
       );
-    }
-    reports.push({ resourceName: name, mode: 'short-pause', sizeChange, detail: outcome.message, ...kept });
+      const outcome = await runToEnd({ plan, io });
+      tuiManager.success(outcome.message);
+      const kept = await keptOf(io, name);
+      if (kept.keptInstances) {
+        tuiManager.info(
+          `The previous instance bills until it is deleted. The first deploy after ${describeUtc(kept.deleteAfter!)} deletes it, and so does ${tuiManager.prettyCommand(`database:resize --finish --stage ${stage}`)}.`
+        );
+      }
+      reports.push({ resourceName: name, mode: 'short-pause', sizeChange, detail: outcome.message, ...kept });
+    });
   }
-  return reports;
+  return {
+    run: async () => {
+      for (const step of work) await step();
+      return reports;
+    }
+  };
 };
+
+/** The decisions and the work in one call, for callers that have nothing to ask in between. */
+export const resizeDatabasesBeforeCloudFormation = async (input: Parameters<typeof planDatabaseResizes>[0]) =>
+  (await planDatabaseResizes(input)).run();
 
 /**
  * After a deploy failed past the resize: says on which size each resized database runs now, read from AWS. Without

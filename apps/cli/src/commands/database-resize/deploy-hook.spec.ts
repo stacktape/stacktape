@@ -159,6 +159,21 @@ describe('a deploy that changes only the size of a database', () => {
     );
   });
 
+  test('deciding changes nothing: the resize starts only when the deploy runs it, after its last confirmation', async () => {
+    world.args = { databaseResize: 'short-pause' };
+    const decided = await hook.planDatabaseResizes({
+      oldTemplate: template('db.t4g.micro'),
+      newTemplate: template('db.t4g.small'),
+      bucketName: 'bucket',
+      rollsBackOnFailure: false
+    });
+    expect(world.fake.callNames()).toEqual([]);
+    expect(world.fake.recordWrites).toEqual([]);
+    expect(said).toEqual([]);
+    expect(await decided.run()).toMatchObject([{ mode: 'short-pause' }]);
+    expect(world.fake.instances.get(DB)!.DBInstanceClass).toBe('db.t4g.small');
+  });
+
   test('without the flag and without a terminal: resizes the plain way, as before, and names the flag', async () => {
     const reports = await run();
     expect(world.fake.callNames()).toEqual([]);

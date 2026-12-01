@@ -83,7 +83,7 @@ import { deleteSupersededSharedLayerVersions, getSharedLayerHotswapInformation }
 import {
   type DatabaseResizeReport,
   describeDatabaseSizesAfterFailedDeploy,
-  resizeDatabasesBeforeCloudFormation
+  planDatabaseResizes
 } from '../database-resize/deploy-hook';
 
 type DeployOperation = Awaited<ReturnType<typeof initializeDeployOperation>>;
@@ -468,18 +468,20 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
       tui.warn(formatBatchComputeEnvironmentReplacementWarning(replacedComputeEnvironments));
     }
 
-    const { abort } = await potentiallyPromptBeforeOperation({ cfTemplateDiff, confirmed: confirmation.confirmed });
-    if (abort) {
-      await application.handleExitSignal('SIGINT');
-      return;
-    }
-    // A database whose size changes can take the change with a pause of seconds, before CloudFormation records it.
-    databaseResizes = await resizeDatabasesBeforeCloudFormation({
+    // A database whose size changes can take the change with a pause of seconds. The offer comes before the final
+    // confirmation; the resize runs after it, before anything is uploaded and before CloudFormation records the size.
+    const databaseResizePlan = await planDatabaseResizes({
       oldTemplate: template.oldTemplate,
       newTemplate: template.getTemplate(),
       bucketName: deploymentArtifacts.deploymentBucketName,
       rollsBackOnFailure: stack.rollsBackOnFailure
     });
+    const { abort } = await potentiallyPromptBeforeOperation({ cfTemplateDiff, confirmed: confirmation.confirmed });
+    if (abort) {
+      await application.handleExitSignal('SIGINT');
+      return;
+    }
+    databaseResizes = await databaseResizePlan.run();
   }
 
   // A newly added or changed EmailSender or API stage changes the template, so it never takes the fast path. Existing
