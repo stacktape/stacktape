@@ -29,9 +29,10 @@
  *  8. `stage sleep` on `rd`, told to probe `rda`'s resources: refused. The two metrics exist.
  *  8b. A message in `rd`'s queue grows older than the wake margin: the stage check wakes the stage, outside its awake
  *     hours. The queue is emptied and the stage put back to sleep.
- *  9. `stage sleep` on `rda` stops the cluster. `stacktape delete` starts the cluster and is killed right after, before
- *     CloudFormation has it: the stack is still there and the record still lists what the sleep stopped. The delete
- *     run again takes over the lock and deletes the stack.
+ *  9. `stage sleep` on `rda` stops the cluster. `stacktape delete` is killed while it starts the cluster; a second
+ *     delete, whose start hook fails, finishes starting it and stops before CloudFormation. After each the stack is
+ *     there and the record still lists what the sleep stopped, and `stage status` says asleep. A third delete deletes
+ *     the stack.
  * 10. `stacktape delete` of the sleeping `rd`: no start needed for an RDS instance.
  * 11. Nothing is left: stacks, databases, functions, roles, buckets.
  *
@@ -98,7 +99,7 @@ import type { PowerBefore, PowerData, StagePowerSettings } from '@helper-lambdas
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
 import { randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -1440,7 +1441,7 @@ export const runStageSleepCanary = async ({ cleanupOnly = false }: { cleanupOnly
     });
 
     await step(
-      '9 au: sleep stops the cluster; a delete killed after it started the cluster; the delete again',
+      '9 au: a delete killed while it starts the cluster, one stopped by a hook, then the delete',
       async () => {
         const sleepStartedAt = Date.now();
         await cli('rda', 'stage:sleep');
@@ -1449,59 +1450,85 @@ export const runStageSleepCanary = async ({ cleanupOnly = false }: { cleanupOnly
         await assertAsleep(au);
         const startedAt = Date.now();
         const configPath = join(workDirectory, 'rda', 'stacktape.yml');
+        const config = await readFile(configPath, 'utf8');
+        const stillRecoverable = async (when: string) => {
+          const stack = await describeStack(clients.cloudFormation, au.stack.stackName);
+          assert(
+            stack && !stack.StackStatus?.startsWith('DELETE'),
+            `${when}: the stack is ${stack?.StackStatus}, the delete reached CloudFormation.`
+          );
+          const kept = beforeEntries(await powerState(clients, au.stack));
+          assert(
+            kept.services.length === 1 && kept.groups.length === 1,
+            `${when}: the record no longer says what the sleep stopped: ${JSON.stringify(kept)}`
+          );
+          return kept;
+        };
+
+        // 1. Killed while it starts the cluster: the reconcile is half done (PR #587 review, finding 1).
         const firstDelete = cli('rda', 'delete', ['--autoConfirmOperation']).then(
           () => 'finished',
-          (error: unknown) => `stopped: ${String(error).slice(0, 200)}`
+          (error: unknown) => `stopped: ${String(error).slice(0, 120)}`
         );
-        // The delete started the cluster and recorded that; the rest of the stage is still asleep and on record. That is
-        // the moment the review asked about: the delete is killed before CloudFormation has it (PR #587 review, finding 1).
-        const { seconds: untilStarted } = await until(
-          'the delete to have started the cluster',
-          25 * MINUTE,
-          async () => {
-            const current = await powerState(clients, au.stack);
-            const entries = beforeEntries(current);
-            return (
-              isRunning(await auCluster()) &&
-              !current?.operation &&
-              entries.clusters.length === 0 &&
-              entries.services.length > 0
-            );
-          },
-          2000
+        const { seconds: untilStarting } = await until(
+          'the delete to start the cluster',
+          15 * MINUTE,
+          async () => (await auCluster()) === 'starting',
+          3000
         );
         Bun.spawnSync(['pkill', '-KILL', '-f', `delete --configPath ${configPath}`]);
         const firstOutcome = await firstDelete;
-        const stack = await describeStack(clients.cloudFormation, au.stack.stackName);
-        assert(
-          stack && !stack.StackStatus?.startsWith('DELETE'),
-          `The killed delete reached CloudFormation: the stack is ${stack?.StackStatus}. Killed too late.`
+        const afterKill = await stillRecoverable('After the killed delete');
+
+        // 2. A delete whose start hook fails: the reconcile finishes, then the delete stops before CloudFormation. Before
+        // the fix the reconcile removed the feature's state at this point.
+        await writeFile(
+          configPath,
+          `${config}scripts:\n  refuseDelete:\n    type: local-script\n    properties:\n      executeCommand: exit 1\nhooks:\n  beforeDelete:\n    - scriptName: refuseDelete\n`
         );
-        const kept = beforeEntries(await powerState(clients, au.stack));
-        assert(
-          kept.services.length === 1 && kept.groups.length === 1,
-          `The killed delete left no way back: ${JSON.stringify(kept)}`
+        const hookStartedAt = Date.now();
+        const secondOutcome = await cli('rda', 'delete', ['--autoConfirmOperation']).then(
+          () => 'finished',
+          (error: unknown) => `stopped: ${String(error).slice(0, 120)}`
         );
-        // Again. It takes over the lock the killed delete left behind (two minutes), and finishes.
+        assert(secondOutcome.startsWith('stopped'), 'The delete with a failing hook went through.');
+        assert(isRunning(await auCluster()), 'The delete with a failing hook did not start the cluster.');
+        const afterHook = await stillRecoverable('After the delete stopped by its hook');
+        const { result: status } = await cli('rda', 'stage:status');
+        const shown = (status.data as { result: Json }).result as { state?: string; stopped?: unknown[] };
+        assert(
+          shown.state === 'asleep' && (shown.stopped?.length ?? 0) >= 2,
+          `stage status after the stopped delete: ${JSON.stringify(shown).slice(0, 300)}`
+        );
+
+        // 3. The delete again, without the hook: it finishes.
+        await writeFile(configPath, config);
         const againStartedAt = Date.now();
         const deleted = await cli('rda', 'delete', ['--autoConfirmOperation']);
         const waited = await waitUntilStackDeleteComplete(
           { client: clients.cloudFormation, maxWaitTime: 40 * 60, minDelay: 10, maxDelay: 30 },
           { StackName: au.stackId }
         );
-        assert(waited.state === 'SUCCESS', `The second delete of the sleeping stage ended as ${waited.state}.`);
+        assert(waited.state === 'SUCCESS', `The last delete of the sleeping stage ended as ${waited.state}.`);
         return {
           sleepSeconds,
-          clusterStartedByDeleteSeconds: untilStarted,
-          firstDelete: firstOutcome.slice(0, 80),
+          killedWhileStartingAfterSeconds: untilStarting,
+          firstDelete: firstOutcome.slice(0, 60),
           keptAfterKill: {
-            services: kept.services.length,
-            groups: kept.groups.length,
-            instances: kept.instances.length
+            services: afterKill.services.length,
+            groups: afterKill.groups.length,
+            clusters: afterKill.clusters.length
           },
-          secondDeleteSeconds: Math.round((Date.now() - againStartedAt) / 1000),
+          hookStoppedDeleteSeconds: Math.round((Date.now() - hookStartedAt) / 1000),
+          keptAfterHook: {
+            services: afterHook.services.length,
+            groups: afterHook.groups.length,
+            clusters: afterHook.clusters.length
+          },
+          statusAfterHook: shown.state ?? 'none',
+          lastDeleteSeconds: Math.round((Date.now() - againStartedAt) / 1000),
           deleteWhileAsleepSeconds: Math.round((Date.now() - startedAt) / 1000),
-          saidItStartsTheCluster: /Starting .* first/.test(messagesOf(deleted.records)) || 'not found in the records',
+          saidItStartsTheCluster: /Starting .* first/.test(messagesOf(deleted.records)) || 'already running',
           gone: await verifyStackGone(clients, options, au.stack)
         };
       }
