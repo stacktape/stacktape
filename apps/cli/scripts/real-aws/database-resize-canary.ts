@@ -724,6 +724,7 @@ const runVariant = async ({
           ...(variant.id === 'rds-postgres-replica' ? [cfLogicalNames.dbReplica(DATABASE, 0)] : [])
         ];
 
+  let runningProbe: Probe | undefined;
   // Records what AWS shows every 20 seconds: the source of the recorded responses the unit tests use.
   const recorderState = { running: true };
   const recorder = (async () => {
@@ -792,12 +793,12 @@ const runVariant = async ({
     for (const phase of variant.phases) {
       const phaseReport: Record<string, unknown> = { label: phase.label, targetClass: phase.targetClass };
       phases.push(phaseReport);
-      const probe = startProbe({
+      const probe = (runningProbe = startProbe({
         engine: variant.probeEngine,
         host,
         password,
         log: join(options.workDirectory, `${variant.id}-${phase.label}-probe.log`)
-      });
+      }));
       await sleep(45_000);
       const beforeResize = Date.now();
       phaseReport.startedAt = new Date(beforeResize).toISOString();
@@ -834,6 +835,7 @@ const runVariant = async ({
       }
       await sleep(45_000);
       const writes = await probe.stop();
+      runningProbe = undefined;
       phaseReport.writes = writes;
 
       // 3. What must hold afterwards.
@@ -1053,12 +1055,12 @@ const runVariant = async ({
     if (variant.plainResizeBack) {
       // 7. Without the flag, a deploy that cannot ask resizes the plain way and says how to get the short pause.
       const before = await describeInstance(clients, primaryId);
-      const probe = startProbe({
+      const probe = (runningProbe = startProbe({
         engine: variant.probeEngine,
         host,
         password,
         log: join(options.workDirectory, `${variant.id}-plain-probe.log`)
-      });
+      }));
       await sleep(45_000);
       await writeConfig(variant.initialEngine);
       const plain = await cli(['deploy', ...stackArgs, '--autoConfirmOperation']);
@@ -1090,6 +1092,8 @@ const runVariant = async ({
     }
     report.passed = true;
   } finally {
+    // A variant that failed in the middle still has its probe writing.
+    await runningProbe?.stop().catch(() => {});
     recorderState.running = false;
     await recorder;
     await rm(home, { recursive: true, force: true });
