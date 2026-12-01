@@ -136,14 +136,18 @@ then, the stage type and the `stop` setting. If any of that changed since, nothi
 
 Every stop ends by itself after at most 24 hours. A disabled queue trigger ends earlier: before the oldest waiting
 message would reach the queue's retention period, with a margin of 2 hours or a quarter of the retention, whichever is
-larger. When messages wait and CloudWatch has no age of the oldest one from the last five minutes, the trigger is not
-disabled. Neither is it when the queue cannot keep its messages for at least an hour. The end of a disabled trigger is
-scheduled in your account when the trigger is disabled, with a one-time EventBridge Scheduler entry, so it ends on time
-even if the stage check, the workflow or a deploy fails.
+larger. SQS leaves messages that were received three times or more out of its age metric, so spend protection takes the
+oldest message to be at least as old as the time since the spending started plus the oldest age the metric showed just
+before. When messages wait and CloudWatch has no age of the oldest one from the last five minutes, the trigger is not
+disabled. Neither is it when the queue cannot keep its messages for at least an hour, nor when the queue is another
+queue's dead-letter queue: its messages expire counted from when they were first sent to the other queue. The end of a
+disabled trigger is scheduled in your account when the trigger is disabled, with a one-time EventBridge Scheduler entry,
+so it ends on time even if the stage check, the workflow or a deploy fails.
 
 When a stop ends, spend protection restores exactly what was there, item by item: the trigger's state, the service's
 maximum and task count, or the function's reserved concurrency (none, if it had none). A value that someone changed
-meanwhile is left as it is. An item that cannot be restored yet is tried again; the stop is recorded as in effect until
+meanwhile is left as it is. If AWS refuses to set the old reserved concurrency back, because the account must keep a
+minimum of unreserved concurrency, the reserved concurrency is removed instead and the stop's note says so. An item that cannot be restored yet is tried again; the stop is recorded as in effect until
 every item is done.
 
 After a stop ends, the work it held back is processed first: spend protection does not stop the same resource again
