@@ -22655,10 +22655,10 @@ continues, the alert stays open.
 ## Commands
 
 ```bash
-stacktape spend list --stage staging
-stacktape spend approve <stop-id> --stage staging
-stacktape spend reject <stop-id> --stage staging
-stacktape spend undo <stop-id> --stage staging
+stacktape spend list --stage staging --region eu-west-1
+stacktape spend approve <stop-id> --stage staging --region eu-west-1
+stacktape spend reject <stop-id> --stage staging --region eu-west-1
+stacktape spend undo <stop-id> --stage staging --region eu-west-1
 ```
 
 - `spend list` shows the alerts and stops of the last 7 days, with what each stop holds back and a projection of what was
