@@ -21,6 +21,7 @@
 /cli/container-exec
 /cli/container-session
 /cli/cost
+/cli/database-resize
 /cli/defaults-configure
 /cli/defaults-list
 /cli/delete
@@ -131,6 +132,7 @@
 /managing-costs/overview
 /managing-costs/per-resource-breakdown
 /managing-costs/sleeping-stages
+/managing-costs/spend-protection
 /observability/alarms
 /observability/alert-channels
 /observability/alert-history

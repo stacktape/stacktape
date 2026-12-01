@@ -141,9 +141,10 @@ export const allowOnStackResources = ({
 export const TAG_CONDITION_ACTIONS: readonly string[] = [
   // Proven by `scripts/real-aws/stage-features-canary.ts` (the example workflow's `loop-setting` call).
   'lambda:PutFunctionRecursionConfig',
-  // Both proven by `scripts/real-aws/stage-sleep-canary.ts`: each stack's workflow is refused on the other stack's
-  // scaling target and instance group, also where the other stack's name starts with its own.
+  // Proven by `scripts/real-aws/stage-sleep-canary.ts` (each stack's workflow is refused on the other stack's scaling
+  // target, also where the other stack's name starts with its own) and by `scripts/real-aws/scalable-target-tag-canary.ts`.
   'application-autoscaling:RegisterScalableTarget',
+  // Proven by `scripts/real-aws/stage-sleep-canary.ts`: refused on the other stack's instance group.
   'autoscaling:UpdateAutoScalingGroup'
 ];
 
@@ -228,7 +229,7 @@ export const READ_ONLY_ACTIONS: readonly string[] = [
   'application-autoscaling:DescribeScalingPolicies',
   'application-autoscaling:DescribeScheduledActions',
   'autoscaling:DescribeAutoScalingGroups',
-  // Logical IDs, physical IDs, types and statuses. No parameter values and no outputs.
+  // Logical IDs, physical IDs, types and statuses of the stack's own resources. No parameter values and no outputs.
   'cloudformation:ListStackResources',
   'cloudwatch:GetMetricData',
   'cloudwatch:GetMetricStatistics',
@@ -251,7 +252,9 @@ export const READ_ONLY_ACTIONS: readonly string[] = [
   'rds:DescribeDBClusters',
   'rds:DescribeDBInstances',
   'rds:DescribeOrderableDBInstanceOptions',
-  'rds:DescribePendingMaintenanceActions'
+  'rds:DescribePendingMaintenanceActions',
+  // Retention, message counts and the queue's settings; no message bodies (spend protection).
+  'sqs:GetQueueAttributes'
 ];
 
 export const allowReadOnly = ({

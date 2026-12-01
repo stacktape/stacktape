@@ -80,8 +80,33 @@ const displayResourceName = (resourceName: string) => (resourceName === NAT_KEY 
 // ---------------------------------------------------------------------------------------------------------------
 // The deployed config
 
+/**
+ * Properties whose values the estimator never reads, at any depth of a resource. A directive under one of them leaves
+ * the price unchanged, so it must not stop the comparison. Anything not listed counts as priced: a key missing here
+ * only skips a comparison, while a priced key listed here would compare a wrong price.
+ */
 const KEYS_WITHOUT_PRICE_EFFECT = new Set([
+  // Values the application reads: environment variables, secrets and passwords.
   'environment',
+  'injectEnvironment',
+  'secrets',
+  'credentials',
+  'defaultUserPassword',
+  'adminUserCredentials',
+  'identityProviders',
+  'logForwarding',
+  'parameters',
+  'resourceProperties',
+  // Names, descriptions, tags and references to things outside the stack.
+  'name',
+  'dbName',
+  'description',
+  'tags',
+  'customCertificateArn',
+  'customCertificateArns',
+  'kmsKeyArn',
+  'encryptionKeyArn',
+  // Wiring, packaging and routing.
   'connectTo',
   'iamRoleStatements',
   'events',
@@ -91,10 +116,8 @@ const KEYS_WITHOUT_PRICE_EFFECT = new Set([
   'cors',
   'routeRewrites',
   'healthCheck',
-  'tags',
   'layers',
-  'notificationTargets',
-  'secrets'
+  'notificationTargets'
 ]);
 
 const containsPricedDirective = (value: unknown): boolean => {

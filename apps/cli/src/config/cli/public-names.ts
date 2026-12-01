@@ -34,6 +34,7 @@ const flagOverrides: Record<string, string> = {
   incidentStatus: 'status',
   issueStatus: 'status',
   runStatus: 'status',
+  showStatus: 'status',
   incidentWatchTimeoutSeconds: 'timeout',
   incidentWatchStabilitySeconds: 'stable-for',
   fullDeploy: 'full',
@@ -102,6 +103,7 @@ export const commandPositionals: Readonly<Record<string, readonly string[]>> = {
   'ai:connect': ['aiProvider'],
   'ai:disconnect': ['aiProvider'],
   'defaults:configure': ['key', 'value'],
+  'database:resize': ['resourceName'],
   'workflow:start': ['resourceName'],
   'workflow:runs': ['resourceName'],
   'workflow:show': ['resourceName', 'runId'],
@@ -109,7 +111,10 @@ export const commandPositionals: Readonly<Record<string, readonly string[]>> = {
   'workflow:resume': ['resourceName', 'runId'],
   'workflow:rerun': ['resourceName', 'runId'],
   'workflow:approve': ['resourceName', 'runId'],
-  'workflow:reject': ['resourceName', 'runId']
+  'workflow:reject': ['resourceName', 'runId'],
+  'spend:approve': ['stopId'],
+  'spend:reject': ['stopId'],
+  'spend:undo': ['stopId']
 };
 
 /** Resolve an entire name, never a partial group or an arbitrary command prefix. */

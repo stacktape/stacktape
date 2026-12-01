@@ -100,6 +100,14 @@ By default, Stacktape extracts shared code into Lambda layers to reduce per-func
 
 Deploys without running the [release commands](/deployment-and-lifecycle/release-commands#skipping-and-interrupting). Use it when you already ran the command yourself, or to deploy a fix for the command. The next deploy without the flag runs it if it is still due.
 
+### `--database-resize`
+
+Decides how a deploy that changes the size of a relational database applies the change. With `short-pause`, the database is resized before CloudFormation with a pause of seconds where that is possible, and the deploy takes 20 to 40 minutes longer. With `plain`, AWS restarts the database on the new size, with about two minutes without connections. Without the flag, a deploy in a terminal asks, and a deploy that cannot ask resizes the plain way. See [Changing the instance size](/resources/databases/relational-database#changing-the-instance-size).
+
+```bash
+stacktape deploy --stage production --region eu-west-1 --database-resize short-pause
+```
+
 ### `--runner`
 
 `--runner ec2` runs the build and deployment on the project's [EC2 runner](/ci-cd-and-gitops/build-runners) in your AWS account instead of your machine. It deploys the current Git commit, so uncommitted changes are left out. The runner currently ignores `--skip-release-command`, `--no-cache`, `--no-remote-cache` and `--no-layer-optimization`. It needs a Stacktape Console sign-in and does not accept `--auto-rollback`; set `deploymentConfig.autoRollback` in the config instead.
@@ -130,6 +138,7 @@ Includes secret values, such as database passwords and connection strings with c
 | `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
 | `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
 | `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
+| `--database-resize` | no | `string` | Database Resize — How this deploy changes the size of a relational database, when it changes one. • `short-pause`: The database is resized before CloudFormation, with a pause of seconds, where that is possible: Aurora, and RDS for PostgreSQL, MySQL and MariaDB. The deploy takes 20 to 40 minutes longer, and on RDS the previous instance is kept, and billed, until `stacktape database resize --finish` or the first deploy after 24 hours deletes it. Where it is not possible, the deploy stops before it changes anything and says why; pass `plain` to resize such a database the plain way. • `plain`: AWS restarts the database on the new size: about 2 minutes without connections. Without this flag, a deploy in a terminal asks. A deploy that cannot ask (CI, `--agent`) resizes the plain way. | `short-pause`, `plain` |
 | `--no-remote-cache` | no | `boolean` | Disable Docker Remote Cache — In CI, image builds for an existing stack import and export Docker's layer cache in the stack's ECR repository, so a runner without a local build cache still reuses unchanged layers. Outside CI, Docker's local build cache is used and nothing is cached in ECR. Set to `true` to build without the ECR cache in CI as well. | - |
 | `--no-layer-optimization` | no | `boolean` | Disable Layer Optimization — If `true`, disables the shared Lambda layer optimization. By default, Stacktape extracts shared code into Lambda layers to reduce deployment size. Use this flag to bundle all code directly into each Lambda function. | - |
 | `--docker-args` | no | `array` | Docker Arguments — Additional arguments for `docker run` when `stacktape dev` starts local workload containers. | - |

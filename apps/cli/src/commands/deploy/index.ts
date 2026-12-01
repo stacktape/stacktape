@@ -91,6 +91,12 @@ import { newDistributionInputs } from '@domain-services/cloudfront-manager/new-d
 import { recordSourceMapActivation, recordSourceMapsBeforeSwitch } from '../_utils/source-map-manifest';
 import { readWorkflowVersionsBeforeSwitch, recordPublishedWorkflowVersions } from '../_utils/workflow-versions';
 import { deleteSupersededSharedLayerVersions, getSharedLayerHotswapInformation } from '../_utils/fn-deployment';
+import {
+  type DatabaseResizeReport,
+  describeDatabaseSizesAfterFailedDeploy,
+  planDatabaseResizes,
+  refuseOverUnfinishedResize
+} from '../database-resize/deploy-hook';
 import { printStackPrice, startStackPriceEstimate } from '@domain-services/price-estimate/stack-price';
 
 type DeployOperation = Awaited<ReturnType<typeof initializeDeployOperation>>;
@@ -243,6 +249,15 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   }
   // Before the hooks and anything else that changes or uses the stage: what a feature changed at run time (a sleeping
   // stage, a stop by spend protection) is brought back first. Does nothing for a stack without such a feature.
+  // A resize of a database the config no longer has cannot be continued by this deploy, and CloudFormation must not
+  // change or delete a database while a resize swaps its instances.
+  if (stack.stackActionType === 'update') {
+    await refuseOverUnfinishedResize({
+      bucketName: deploymentArtifacts.deploymentBucketName,
+      operation: 'deploy',
+      continuable: config.databases.map(({ name }) => name)
+    });
+  }
   await reconcileStageBeforeOperation({ operation: 'deploy', featuresAfterOperation: featuresOfConfig() });
   await lifecycle.processHooks({ captureType: 'START' });
 
@@ -458,6 +473,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   //   4. the final confirmation, after which the runs of removed internal workflows are ended.
   // What a feature changed at run time was already brought back before the hooks (`reconcileStageBeforeOperation`).
   let changePlan: DeploymentChangePlanV1 | undefined;
+  let databaseResizes: DatabaseResizeReport[] = [];
   if (!fastDeployPlan) {
     const dangerousResources = getCriticalResourcesPotentiallyEndangeredByOperation({
       calculatedStackInfoMap: calculatedStackOverview.stackInfoMap,
@@ -503,6 +519,14 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
       tui.warn(formatBatchComputeEnvironmentReplacementWarning(replacedComputeEnvironments));
     }
 
+    // A database whose size changes can take the change with a pause of seconds. The offer comes before the final
+    // confirmation; the resize runs after it, before anything is uploaded and before CloudFormation records the size.
+    const databaseResizePlan = await planDatabaseResizes({
+      oldTemplate: template.oldTemplate,
+      newTemplate: template.getTemplate(),
+      bucketName: deploymentArtifacts.deploymentBucketName,
+      rollsBackOnFailure: stack.rollsBackOnFailure
+    });
     const { abort, internalWorkflowsEnded } = await potentiallyPromptBeforeOperation({
       cfTemplateDiff,
       confirmed: confirmation.confirmed
@@ -512,6 +536,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
       return;
     }
     await endInternalWorkflowRuns(internalWorkflowsEnded);
+    databaseResizes = await databaseResizePlan.run();
   }
 
   // A newly added or changed EmailSender or API stage changes the template, so it never takes the fast path. Existing
@@ -626,6 +651,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
       recordSourceMapActivation(sourceMapManifest),
       recordPublishedWorkflowVersions(workflowVersionsBefore)
     ]);
+    await describeDatabaseSizesAfterFailedDeploy(databaseResizes);
     throw error;
   } finally {
     // The stage stack now imports the shared stacks it uses, which keeps them.
@@ -812,6 +838,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     stackInfo: detailedStackInfo,
     packagedWorkloads,
     ...(changePlan ? { changePlan } : {}),
+    ...(databaseResizes.length ? { databaseResizes } : {}),
     ...(securityAssessment ? { security: securityAssessment } : {}),
     price
   };

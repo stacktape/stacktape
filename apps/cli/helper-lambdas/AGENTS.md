@@ -12,6 +12,7 @@ spend protection):
 - `stp_stageCheck` (folder `stageCheck`), the function a rule invokes every five minutes;
 - one durable workflow per feature. `stp_example` (folder `exampleInternalWorkflow`) is the model and is used only by
   tests. `stp_stagePower` (folder `stagePower`) puts a stage to sleep and wakes it (`stackConfig.sleep`).
+  `stp_spendStop` (folder `spendStop`) stops and undoes for spend protection; its check is `stageCheck/checks/spend`.
 
 Their shared code is in `stage-runtime`. They must never be added to a stack that does not use such a feature, and their
 code must stay out of `stacktapeServiceLambda`, whose digest is in every stack's template. They are built as ES modules

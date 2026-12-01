@@ -26,6 +26,8 @@ import { randomUUID } from 'node:crypto';
  *    holder with a lower number than the last one it saw, so a holder that stalled cannot push its successor out.
  * 6. `mayTakeOver`. Code in the stack never takes over the lock a CLI operation left behind: the next CLI operation
  *    must find it, because it repairs what the stopped one left.
+ * 7. No lease back to oneself. Code in the stack that finds its own live lease (a step the runtime runs again after it
+ *    died or after a call without a clear answer) waits for it to end and the guard time to pass, like anybody else.
  */
 
 export const STACK_LOCK_S3_KEY = 'stack-operation-lock.json';
@@ -309,13 +311,15 @@ export const acquireStackLock = async ({
     const holder = parseStackLockHolder(existing.body);
     const released = holder ? {} : parseReleased(existing.body);
     fence = (holder?.fence ?? released.fence ?? 0) + 1;
-    // The same invocation retrying its own step already holds the lock. A lease it kept is different: it belongs to an
+    // A CLI operation retrying its own step already holds the lock. A lease it kept is different: it belongs to an
     // earlier step of the holder, which continues it by its tenure, or starts over like anybody else once it has ended.
-    const ownActiveLock = holder?.invocationId === invocationId && !holder.kept;
+    // Code in the stack never gets its own live lease back. It leaves one live only when a request may still be on its
+    // way to AWS (an unknown outcome, an answer after a retry) or when it died, so it waits like anybody else.
+    const ownActiveLock = holder?.invocationId === invocationId && !holder.kept && kind !== 'runtime';
     if (holder && !ownActiveLock) {
       const ageMs = ageOf(existing);
       const leaseMs = takeoverAfterMs(holder);
-      if (holder.invocationId === invocationId && (ageMs === undefined || ageMs < STACK_LOCK_LEASE_MS)) {
+      if (holder.invocationId === invocationId && holder.kept && (ageMs === undefined || ageMs < STACK_LOCK_LEASE_MS)) {
         throw new Error(
           'This holder kept its lease for a later invocation. Continue it with resumeTenureId, the tenure of the lock that was kept.'
         );

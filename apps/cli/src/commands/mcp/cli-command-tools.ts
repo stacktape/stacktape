@@ -237,6 +237,7 @@ const commandPolicies: Record<StacktapeCommand, Omit<CliCommandPolicy, 'requires
   'stage:status': { category: 'diagnostics', safety: 'readOnly' },
   'stage:sleep': { category: 'deployment', safety: 'mutating' },
   'stage:wake': { category: 'deployment', safety: 'mutating' },
+  'database:resize': { category: 'deployment', safety: 'mutating' },
   'workflow:runs': { category: 'diagnostics', safety: 'readOnly', runData: true },
   'workflow:show': { category: 'diagnostics', safety: 'readOnly', runData: true },
   'workflow:start': { category: 'deployment', safety: 'mutating', runData: true },
@@ -244,7 +245,12 @@ const commandPolicies: Record<StacktapeCommand, Omit<CliCommandPolicy, 'requires
   'workflow:resume': { category: 'deployment', safety: 'mutating', runData: true },
   'workflow:rerun': { category: 'deployment', safety: 'mutating', runData: true },
   'workflow:approve': { category: 'deployment', safety: 'mutating', runData: true },
-  'workflow:reject': { category: 'deployment', safety: 'mutating', runData: true }
+  'workflow:reject': { category: 'deployment', safety: 'mutating', runData: true },
+
+  'spend:list': { category: 'diagnostics', safety: 'readOnly' },
+  'spend:approve': { category: 'deployment', safety: 'mutating' },
+  'spend:reject': { category: 'deployment', safety: 'mutating' },
+  'spend:undo': { category: 'deployment', safety: 'mutating' }
 };
 
 export const normalizeCliArgs = (args?: Record<string, unknown>): Record<string, unknown> =>

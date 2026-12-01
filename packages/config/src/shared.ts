@@ -3156,6 +3156,115 @@ export interface StackConfig {
    * ```
    */
   sleep?: StageSleep;
+  /**
+   * Alerts when a resource of this stage spends far above its own normal, and can stop the cause when it can be
+   * stopped without losing work.
+   *
+   * Every five minutes a small function in the stack estimates what each function, container service, Aurora
+   * Serverless database, on-demand DynamoDB table, HTTP API, log group, NAT gateway and CDN spends an hour, from
+   * CloudWatch metrics and list prices. When one spends far above its normal for two five-minute windows in a row,
+   * you get an alert, usually 10 to 20 minutes after it started. It goes to the Stacktape Console and to the channels
+   * of your organization-wide alarms.
+   *
+   * It does not put a bound on your bill. It sees only the meters listed above, the estimate leaves some charges out,
+   * and an alert comes minutes after the spending started.
+   *
+   * The monitoring itself costs money: about $0.09 a month for each metric it reads (three per function), plus about
+   * $0.45 a month for the stack. A stack with 20 functions costs about $6 a month. The deploy prints the estimate for
+   * your stack.
+   *
+   * **Example (YAML):**
+   *
+   * ```yaml
+   * # stp-focus
+   * stackConfig:
+   *   spendProtection:
+   *     alarm:
+   *       timesNormal: 5
+   *       minimumUsdPerHour: 1
+   *     stop: ask
+   * # stp-end-focus
+   * resources:
+   *   worker:
+   *     type: function
+   *     properties:
+   *       packaging:
+   *         type: js-bundle
+   *         properties:
+   *           entryfilePath: src/worker.ts
+   * ```
+   *
+   * **Example (TypeScript):**
+   *
+   * ```ts
+   * import { LambdaFunction, defineConfig } from 'stacktape';
+   *
+   * export default defineConfig(() => {
+   *   const worker = new LambdaFunction({
+   *     packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/worker.ts' } }
+   *   });
+   *   return {
+   *     // stp-focus
+   *     stackConfig: { spendProtection: { alarm: { timesNormal: 5, minimumUsdPerHour: 1 }, stop: 'ask' } },
+   *     // stp-end-focus
+   *     resources: { worker }
+   *   };
+   * });
+   * ```
+   */
+  spendProtection?: SpendProtection;
+}
+
+export interface SpendProtection {
+  /**
+   * When to alert.
+   *
+   * A resource needs 24 hours of history before Stacktape knows its normal. Until then, it alerts only when the
+   * resource spends more than `minimumUsdPerHour`. After that, it alerts when the resource spends more than
+   * `timesNormal` times its normal and more than `minimumUsdPerHour`.
+   *
+   * `false` turns spend protection off for this stage.
+   *
+   * @default true
+   */
+  alarm?: boolean | SpendProtectionAlarm;
+  /**
+   * What to do about a cause that can be stopped without losing work.
+   *
+   * - `ask`: propose the stop and wait for a person to approve it.
+   * - `automatic`: stop it right away, but only by disabling the queue trigger of a function whose only way in is one
+   *   SQS queue of this stack (messages wait in the queue). Lowering a container service's maximum number of tasks and
+   *   setting a function's concurrency to 0 always wait for a person.
+   * - `never`: only alert.
+   *
+   * Left out, it is `automatic` on a stage that is known not to be production (`stageType: non-production`, the type
+   * chosen in the Console, or a name such as `dev` or `staging`), and `ask` everywhere else. A launch or a scheduled
+   * batch can look like a runaway, which is why production asks.
+   *
+   * Nothing is stopped within 30 minutes after a deploy finishes, or before a resource has 24 hours of history. Every
+   * stop ends by itself after at most 24 hours, earlier for a queue whose messages would otherwise expire, and
+   * `stacktape spend undo` ends it at any time. A deploy or a rollback ends every stop and drops every proposal.
+   */
+  stop?: 'never' | 'ask' | 'automatic';
+}
+
+export interface SpendProtectionAlarm {
+  /**
+   * How many times its normal a resource must spend before it alerts.
+   *
+   * The normal is a busy five minutes of the last 7 days: the 99th percentile of its five-minute estimates, leaving
+   * out earlier alerts.
+   *
+   * @default 5
+   */
+  timesNormal?: number;
+  /**
+   * The spend in US dollars an hour below which nothing alerts, whatever its normal. Before a resource has 24 hours
+   * of history, it alerts only above this.
+   *
+   * @default 1
+   */
+  minimumUsdPerHour?: number;
 }
 
 export type Weekday = 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday';

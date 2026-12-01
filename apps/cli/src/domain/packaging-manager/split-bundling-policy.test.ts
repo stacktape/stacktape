@@ -44,6 +44,7 @@ describe('choosing which Lambdas share one build', () => {
   test.each([
     ['a named handler export, which only the CloudFormation handler string depends on', { handlerFunction: 'handle' }],
     ['dependencies excluded from the deployment package', { excludeDependencies: ['sharp'] }],
+    ['Node 26', { nodeVersion: 26 }],
     ['Node 20', { nodeVersion: 20 }],
     ['Node 18', { nodeVersion: 18 }]
   ])('shares a build across two Lambdas that both use %s', (_description, properties) => {

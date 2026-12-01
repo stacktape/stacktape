@@ -210,7 +210,8 @@ const main = async () => {
       uptimeProber: helperLambda,
       stp_stageCheck: helperLambda,
       stp_example: helperLambda,
-      stp_stagePower: helperLambda
+      stp_stagePower: helperLambda,
+      stp_spendStop: helperLambda
     };
   }
   globalStateManager.persistedState = { systemId: 'acceptance-system', cliArgsDefaults: {}, otherDefaults: {} };

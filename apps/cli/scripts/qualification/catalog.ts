@@ -24,9 +24,11 @@ export type AwsQualificationScenario = {
     | 'alias-publication'
     | 'nat-instance'
     | 'nat-switch'
+    | 'nat-single'
     | 'dev-mode'
     | 'container-fast-deploy'
     | 'release-command'
+    | 'database-resize'
     | 'scoped-access'
     | 'alarm-notifications'
     | 'static-site'
@@ -96,6 +98,15 @@ export const AWS_QUALIFICATION_SCENARIOS: readonly AwsQualificationScenario[] = 
       'Switching an existing stack between NAT gateways, two instances and one instance must keep the VPC and subnets, and a broken instance must be rerouted around and replaced.'
   },
   {
+    id: 'nat-single-default',
+    runner: 'nat-single',
+    policy: 'periodic',
+    costClass: 'low',
+    coverage: ['vpc', 'nat-instance', 'lambda-vpc-egress', 'default-instance-size', 'instance-replacement', 'cleanup'],
+    reason:
+      "A single NAT instance of the default size must boot, forward a VPC function's traffic, and do the same again after it is replaced, as it does on every wake of a sleeping stage."
+  },
+  {
     id: 'fargate-spot-switch',
     runner: 'fargate-spot',
     policy: 'periodic',
@@ -121,6 +132,15 @@ export const AWS_QUALIFICATION_SCENARIOS: readonly AwsQualificationScenario[] = 
     coverage: ['container', 'web-service', 'worker-service', 'relational-database', 'fast-deploy', 'cleanup'],
     reason:
       'A release command must run once in the deployed image inside the VPC before workloads get the new code, stop the deploy when it fails with the old code serving, and not rerun on a rollback.'
+  },
+  {
+    id: 'database-resize-short-pause',
+    runner: 'database-resize',
+    policy: 'deep',
+    costClass: 'medium',
+    coverage: ['relational-database', 'aurora', 'rds', 'blue-green', 'resize', 'interrupted-operation', 'cleanup'],
+    reason:
+      'A database must change size with a pause of seconds, keep every acknowledged write and stay recoverable to a time before the switch when the CLI is killed after any step, and the following deploy must not touch it.'
   },
   {
     id: 'dev-mode-local-loop',

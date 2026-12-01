@@ -178,7 +178,8 @@ const getInitContext = ({
       uptimeProber: helperLambda,
       stp_stageCheck: helperLambda,
       stp_example: helperLambda,
-      stp_stagePower: helperLambda
+      stp_stagePower: helperLambda,
+      stp_spendStop: helperLambda
     },
     resolver: {
       authoringParams,

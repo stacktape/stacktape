@@ -1,9 +1,11 @@
 import type { ConfigManager } from '@domain-services/config-manager';
 import type { StackContext } from '@domain-services/stack-context';
 import type { StacktapeFeature } from '@helper-lambdas/stage-runtime/contracts';
+import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import type { EnvironmentVar, StpIamRoleStatement } from '@stacktape/config/shared';
 import { exampleFeature } from './example-feature';
 import { stagePowerFeature } from './stage-power-feature';
+import { spendProtectionFeature } from './spend-protection/feature';
 
 /** The config and the stack it is deployed as. A definition reads both and nothing else. */
 export type FeatureContext = { config: ConfigManager; stack: StackContext };
@@ -55,7 +57,24 @@ export type StacktapeFeatureDefinition = {
    * `allowCostMetrics` statements: the stage check never changes a resource.
    */
   checkIamRoleStatements?: (context: FeatureContext) => StpIamRoleStatement[];
+  /**
+   * Changes the finished template, for what the feature needs on the stack's own resources (spend protection tags the
+   * scalable targets its role may change, and adds the schedule group and role that end its stops). Called only when
+   * the feature is on, before the workflow's role statements are checked, so they may name what it adds. Never change a
+   * property that replaces a resource.
+   */
+  templateOverride?: (context: FeatureContext, template: CloudFormationTemplate) => void;
+  /** One line the deploy prints when the feature is on, before the stack is updated. */
+  deployNotice?: (input: {
+    settings: Record<string, unknown>;
+    context: FeatureContext;
+    template: CloudFormationTemplate;
+  }) => string | undefined;
 };
 
 /** Every feature. To add one, write its definition and list it here. */
-export const STACKTAPE_FEATURE_DEFINITIONS: StacktapeFeatureDefinition[] = [exampleFeature, stagePowerFeature];
+export const STACKTAPE_FEATURE_DEFINITIONS: StacktapeFeatureDefinition[] = [
+  exampleFeature,
+  stagePowerFeature,
+  spendProtectionFeature
+];

@@ -23,6 +23,7 @@ import { CliError } from '@utils/errors';
 import { STACKTAPE_FEATURE_DEFINITIONS } from './definitions';
 import { exampleReconciler } from './example-reconciler';
 import { stagePowerReconciler } from './stage-power-reconciler';
+import { spendProtectionReconciler } from './spend-protection/reconciler';
 import { internalWorkflowResourceName, STAGE_CHECK_RESOURCE_NAME } from './names';
 
 /**
@@ -96,7 +97,11 @@ export const STAGE_STATE_RESET_ENV = 'STP_STAGE_STATE_RESET';
  * The reconcilers, in the order they run. Order matters when one feature's resources depend on another's: a feature
  * that must see the stage awake goes after the one that wakes it. To add one, write it and list it here.
  */
-export const STAGE_RECONCILERS: StageReconciler[] = [exampleReconciler, stagePowerReconciler];
+export const STAGE_RECONCILERS: StageReconciler[] = [
+  exampleReconciler,
+  stagePowerReconciler,
+  spendProtectionReconciler
+];
 
 export type DeployedInternalWorkflow = {
   stpResourceName: string;

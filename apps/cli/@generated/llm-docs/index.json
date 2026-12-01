@@ -8762,6 +8762,52 @@
       ]
     },
     {
+      "id": "config-reference:SpendProtection",
+      "title": "SpendProtection API Reference",
+      "route": "/config-reference/helpers",
+      "sourcePath": "packages/config/src/shared.ts",
+      "outputPath": "config-reference/helpers/spendprotection.md",
+      "docKind": "config-reference",
+      "definitionNames": [
+        "SpendProtection"
+      ],
+      "tags": [
+        "config-reference",
+        "SpendProtection",
+        "alarm",
+        "stop"
+      ],
+      "chunks": [
+        "config-reference:SpendProtection#spendprotection-api-reference",
+        "config-reference:SpendProtection#typescript-definition",
+        "config-reference:SpendProtection#property-alarm",
+        "config-reference:SpendProtection#property-stop"
+      ]
+    },
+    {
+      "id": "config-reference:SpendProtectionAlarm",
+      "title": "SpendProtectionAlarm API Reference",
+      "route": "/config-reference/helpers",
+      "sourcePath": "packages/config/src/shared.ts",
+      "outputPath": "config-reference/helpers/spendprotectionalarm.md",
+      "docKind": "config-reference",
+      "definitionNames": [
+        "SpendProtectionAlarm"
+      ],
+      "tags": [
+        "config-reference",
+        "SpendProtectionAlarm",
+        "minimumUsdPerHour",
+        "timesNormal"
+      ],
+      "chunks": [
+        "config-reference:SpendProtectionAlarm#spendprotectionalarm-api-reference",
+        "config-reference:SpendProtectionAlarm#typescript-definition",
+        "config-reference:SpendProtectionAlarm#property-minimumusdperhour",
+        "config-reference:SpendProtectionAlarm#property-timesnormal"
+      ]
+    },
+    {
       "id": "config-reference:StackConfig",
       "title": "StackConfig API Reference",
       "route": "/config-reference/helpers",
@@ -8778,6 +8824,7 @@
         "nat",
         "outputs",
         "sleep",
+        "spendProtection",
         "stackInfoDirectory",
         "stageType",
         "tags",
@@ -8799,18 +8846,21 @@
         "config-reference:StackConfig#property-sleep",
         "config-reference:StackConfig#example-1-yaml-4",
         "config-reference:StackConfig#example-2-typescript-4",
-        "config-reference:StackConfig#property-stackinfodirectory",
+        "config-reference:StackConfig#property-spendprotection",
         "config-reference:StackConfig#example-1-yaml-5",
         "config-reference:StackConfig#example-2-typescript-5",
-        "config-reference:StackConfig#property-stagetype",
+        "config-reference:StackConfig#property-stackinfodirectory",
         "config-reference:StackConfig#example-1-yaml-6",
         "config-reference:StackConfig#example-2-typescript-6",
-        "config-reference:StackConfig#property-tags",
+        "config-reference:StackConfig#property-stagetype",
         "config-reference:StackConfig#example-1-yaml-7",
         "config-reference:StackConfig#example-2-typescript-7",
-        "config-reference:StackConfig#property-tracing",
+        "config-reference:StackConfig#property-tags",
         "config-reference:StackConfig#example-1-yaml-8",
         "config-reference:StackConfig#example-2-typescript-8",
+        "config-reference:StackConfig#property-tracing",
+        "config-reference:StackConfig#example-1-yaml-9",
+        "config-reference:StackConfig#example-2-typescript-9",
         "config-reference:StackConfig#property-vpc"
       ]
     },
@@ -16484,6 +16534,31 @@
       ]
     },
     {
+      "id": "page:/cli/database-resize",
+      "title": "database resize",
+      "route": "/cli/database-resize",
+      "sourcePath": "apps/docs/content/cli/database-resize.mdx",
+      "outputPath": "pages/cli/database-resize.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "database-resize"
+      ],
+      "chunks": [
+        "page:/cli/database-resize#database-resize",
+        "page:/cli/database-resize#usage",
+        "page:/cli/database-resize#stopping-and-continuing",
+        "page:/cli/database-resize#status",
+        "page:/cli/database-resize#finish",
+        "page:/cli/database-resize#permissions",
+        "page:/cli/database-resize#flags-reference",
+        "page:/cli/database-resize#cli-options-stacktape-database-resize",
+        "page:/cli/database-resize#examples",
+        "page:/cli/database-resize#related-commands"
+      ]
+    },
+    {
       "id": "page:/cli/defaults-configure",
       "title": "defaults set",
       "route": "/cli/defaults-configure",
@@ -16590,6 +16665,7 @@
         "page:/cli/deploy#config",
         "page:/cli/deploy#no-layer-optimization",
         "page:/cli/deploy#skip-release-command",
+        "page:/cli/deploy#database-resize",
         "page:/cli/deploy#runner",
         "page:/cli/deploy#no-remote-cache",
         "page:/cli/deploy#show-secrets",
@@ -19933,6 +20009,30 @@
       ]
     },
     {
+      "id": "page:/managing-costs/spend-protection",
+      "title": "Spend Protection",
+      "route": "/managing-costs/spend-protection",
+      "sourcePath": "apps/docs/content/managing-costs/spend-protection.mdx",
+      "outputPath": "pages/managing-costs/spend-protection.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "managing-costs",
+        "spend-protection"
+      ],
+      "chunks": [
+        "page:/managing-costs/spend-protection#spend-protection",
+        "page:/managing-costs/spend-protection#turn-it-on",
+        "page:/managing-costs/spend-protection#how-it-decides",
+        "page:/managing-costs/spend-protection#what-it-watches-and-what-it-cannot-see",
+        "page:/managing-costs/spend-protection#how-late-an-alert-can-be",
+        "page:/managing-costs/spend-protection#what-gets-stopped",
+        "page:/managing-costs/spend-protection#commands",
+        "page:/managing-costs/spend-protection#deploys-rollbacks-and-deletes",
+        "page:/managing-costs/spend-protection#what-the-monitoring-costs"
+      ]
+    },
+    {
       "id": "page:/observability/alarms",
       "title": "Alarms",
       "route": "/observability/alarms",
@@ -21828,6 +21928,12 @@
         "page:/resources/databases/relational-database#accessibility",
         "page:/resources/databases/relational-database#credentials",
         "page:/resources/databases/relational-database#high-availability-and-read-replicas",
+        "page:/resources/databases/relational-database#changing-the-instance-size",
+        "page:/resources/databases/relational-database#how-to-use-it",
+        "page:/resources/databases/relational-database#what-stays-afterwards-and-what-it-costs",
+        "page:/resources/databases/relational-database#when-the-plain-resize-is-used-instead",
+        "page:/resources/databases/relational-database#if-the-resize-stops-in-the-middle",
+        "page:/resources/databases/relational-database#limits",
         "page:/resources/databases/relational-database#connecting-from-workloads",
         "page:/resources/databases/relational-database#storage",
         "page:/resources/databases/relational-database#logging",

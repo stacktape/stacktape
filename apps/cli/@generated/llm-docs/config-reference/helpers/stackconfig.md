@@ -3,7 +3,7 @@
 ## TypeScript definition
 
 ```typescript
-import type { CloudformationTag, NatSettings, StackOutput, StageSleep, TracingOptions, VpcSettings } from 'stacktape';
+import type { CloudformationTag, NatSettings, SpendProtection, StackOutput, StageSleep, TracingOptions, VpcSettings } from 'stacktape';
 
 type StackConfig = {
   /** Stop saving stack info to a local file after each deployment. */
@@ -14,6 +14,22 @@ type StackConfig = {
   outputs?: Array<StackOutput>;
   /** Stops this stage when nobody needs it, and starts it again. */
   sleep?: StageSleep;
+  /** Alerts when a resource of this stage spends far above its own normal, and can stop the cause when it can be
+stopped without losing work.
+
+Every five minutes a small function in the stack estimates what each function, container service, Aurora
+Serverless database, on-demand DynamoDB table, HTTP API, log group, NAT gateway and CDN spends an hour, from
+CloudWatch metrics and list prices. When one spends far above its normal for two five-minute windows in a row,
+you get an alert, usually 10 to 20 minutes after it started. It goes to the Stacktape Console and to the channels
+of your organization-wide alarms.
+
+It does not put a bound on your bill. It sees only the meters listed above, the estimate leaves some charges out,
+and an alert comes minutes after the spending started.
+
+The monitoring itself costs money: about $0.09 a month for each metric it reads (three per function), plus about
+$0.45 a month for the stack. A stack with 20 functions costs about $6 a month. The deploy prints the estimate for
+your stack. */
+  spendProtection?: SpendProtection;
   /** Directory for the stack info JSON file. */
   stackInfoDirectory?: string;
   /** Explicitly classifies this stack's stage as production or not.
@@ -284,6 +300,62 @@ export default defineConfig(({ stage }) => {
           : undefined
     },
     resources: { api }
+  };
+});
+```
+
+## Property: `spendProtection`
+
+- Required: no
+- Type: `SpendProtection`
+
+Alerts when a resource of this stage spends far above its own normal, and can stop the cause when it can be
+stopped without losing work.
+
+Every five minutes a small function in the stack estimates what each function, container service, Aurora
+Serverless database, on-demand DynamoDB table, HTTP API, log group, NAT gateway and CDN spends an hour, from
+CloudWatch metrics and list prices. When one spends far above its normal for two five-minute windows in a row,
+you get an alert, usually 10 to 20 minutes after it started. It goes to the Stacktape Console and to the channels
+of your organization-wide alarms.
+
+It does not put a bound on your bill. It sees only the meters listed above, the estimate leaves some charges out,
+and an alert comes minutes after the spending started.
+
+The monitoring itself costs money: about $0.09 a month for each metric it reads (three per function), plus about
+$0.45 a month for the stack. A stack with 20 functions costs about $6 a month. The deploy prints the estimate for
+your stack.
+
+### Example 1 (yaml)
+
+```yaml
+stackConfig:
+  spendProtection:
+    alarm:
+      timesNormal: 5
+      minimumUsdPerHour: 1
+    stop: ask
+resources:
+  worker:
+    type: function
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: src/worker.ts
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { LambdaFunction, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const worker = new LambdaFunction({
+    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/worker.ts' } }
+  });
+  return {
+    stackConfig: { spendProtection: { alarm: { timesNormal: 5, minimumUsdPerHour: 1 }, stop: 'ask' } },
+    resources: { worker }
   };
 });
 ```

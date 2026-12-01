@@ -1,3 +1,4 @@
+import type { ReportAlarmEventParams } from '@stacktape/console-api/aws-identity';
 import type { StacktapeFeature } from '../stage-runtime/contracts';
 import type { StageSettingsRecord } from '../stage-runtime/stage-settings';
 import type { FeatureState } from '../stage-runtime/stage-state';
@@ -15,6 +16,8 @@ export type StageCheckContext = {
    */
   time: Date;
   settings: StageSettingsRecord;
+  /** The generation of the state record this tick read. A feature binds its decisions to it. */
+  generation: number;
   /** This feature's entry in the settings record: its options and the resources it may touch. */
   featureSettings: Record<string, unknown>;
   /** This feature's state as read at the start of the tick. `undefined` until the feature wrote one. */
@@ -49,6 +52,12 @@ export type StageCheckContext = {
    * change `operation` or `before`: those are what a restore needs, and only a run that holds the lease records them.
    */
   updateState: (update: (state: FeatureState | undefined) => FeatureState | undefined) => Promise<void>;
+  /**
+   * Reports a feature's own alert to the Stacktape Console, the path the foundation's failure alerts take, and returns
+   * once the Console has it. For alerts such as spend protection's. `undefined` for a stack that is not connected to
+   * the Console. The alert's `sourceEventId` is its identity: the Console ignores the same ID a second time.
+   */
+  reportAlert?: (alert: ReportAlarmEventParams) => Promise<void>;
   /** One structured log line. Never log settings values that could hold secrets, or AWS responses. */
   log: (message: string, details?: Record<string, string | number | boolean>) => void;
 };

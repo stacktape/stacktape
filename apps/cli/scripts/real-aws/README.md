@@ -211,6 +211,50 @@ export STP_AWS_RELEASE_CANARY_REPORT="$(pwd)/.stacktape-release-canary-${STP_AWS
 pnpm test:aws --aws-scenario=release-command-serving
 ```
 
+## Database resize canary
+
+`test:real-aws-database-resize-canary` (scenario `database-resize-short-pause`) creates one disposable stack per
+variant, each with one `relational-database`, through the source CLI without a Stacktape account: Aurora PostgreSQL
+(fixed size to Serverless v2 and back), RDS PostgreSQL single-AZ, Multi-AZ and with a read replica, and RDS MySQL. The
+variants run in parallel, on the smallest instance classes. For each variant it:
+
+1. deploys the database and starts a probe (`database-write-probe.ts`) that writes a row every 200 ms through the public
+   endpoint, reachable only from this machine's IP address;
+2. changes the size in the config and runs `stacktape deploy --databaseResize short-pause`. The CLI is killed right
+   after chosen steps and started again, alternating between `deploy` and `database resize`, so across the variants
+   every step is interrupted at least once;
+3. requires one healthy writer on the new size, at least as many rows as acknowledged writes, a longest write pause
+   under 30 s on Aurora (recorded for RDS), deletion protection and tags on the result, no drift of the database's
+   CloudFormation resources, and a following deploy that does not touch the database;
+4. on RDS, requires the previous instance kept and recorded with a restore window that starts before the resize, deletes
+   it with `database resize --finish` and requires its automated backups retained. One variant restores those backups to
+   a time before the switch and reads the probe's rows; the Multi-AZ variant leaves the previous instance for
+   `stacktape delete` to remove;
+5. deletes each stack and verifies that no instance, cluster, snapshot, retained backup, Blue/Green deployment,
+   deployment bucket or image repository of the run is left.
+
+Every 20 seconds it also writes what AWS reports for the run's databases to `<state file>.d/<variant>-aws.jsonl`; the
+recorded responses under `src/domain/database-resize/recorded` come from there. The same folder has each variant's CLI
+output and probe logs. A full run takes about 1.5 hours and costs a few dollars. `STP_AWS_DBRESIZE_CANARY_ONLY` selects
+a comma-separated subset of `aurora-postgres`, `rds-postgres`, `rds-postgres-multi-az`, `rds-postgres-replica` and
+`rds-mysql`.
+
+It checks the expected account and takes the profile from the environment like the alias canary, and it has no
+disposable-account confirmation: run it only where the owner has authorized unique disposable stacks.
+
+```sh
+export STP_AWS_DBRESIZE_CANARY_DEPLOY=1
+export STP_AWS_DBRESIZE_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_DBRESIZE_CANARY_PROFILE='<profile>'
+export STP_AWS_DBRESIZE_CANARY_OWNER="local-dbresize-$(date -u +%s)"
+export STP_AWS_DBRESIZE_CANARY_STATE_FILE="$(pwd)/.stacktape-dbresize-canary-${STP_AWS_DBRESIZE_CANARY_OWNER}.json"
+export STP_AWS_DBRESIZE_CANARY_REPORT="$(pwd)/.stacktape-dbresize-canary-${STP_AWS_DBRESIZE_CANARY_OWNER}.report.json"
+pnpm test:aws --aws-scenario=database-resize-short-pause
+```
+
+The state file holds the generated database passwords of the run, with file mode 0600; delete it once cleanup is
+verified. If cleanup does not finish, the canary prints one exact `--cleanup-only` command.
+
 ## Dev-mode canary
 
 This runs the `stacktape dev` loop on `_test-stacks/dev-mode` (a container API, local PostgreSQL and Redis containers,
@@ -506,6 +550,43 @@ export STP_AWS_STAGE_SLEEP_CANARY_STATE_FILE="$(pwd)/.stacktape-stage-sleep-cana
 export STP_AWS_STAGE_SLEEP_CANARY_OLD_CLI_VERSION=4.0.1 # optional
 pnpm --filter @stacktape/cli run test:real-aws-stage-sleep-canary
 ```
+
+## Spend protection canary
+
+`test:real-aws-spend-protection-canary` deploys `_test-stacks/spend-protection` as two throwaway stages of one project,
+on local AWS credentials and without the Console, both marked non-production: `aa` (`stacktape.yml`, a worker whose only
+trigger is a queue, stops shortened to 10 minutes by a test-only setting) and `bb` (`stacktape-bb.yml`, the same worker
+with an HTTP route as well, a second such worker, and lever 3 of `report` aimed at `aa`'s function by a test-only
+setting). It writes a normal with 48 hours of history into each state record, sends every queue independent messages,
+and asserts that:
+
+- the check alerts on every worker; `aa`'s trigger is disabled without a person, with messages waiting and a one-time
+  EventBridge Scheduler entry that ends the stop; `bb`'s workers get proposals that wait for a person;
+- runs started by hand with `approve`, `release`, a copied generation or a forged target are refused and change nothing;
+- with `aa`'s stage check rule disabled and its run stopped, the end schedule alone turns the trigger back on at the
+  stop's end and deletes itself;
+- `spend approve` and `spend undo` answer the run's callbacks: concurrency 0, then exactly what was there;
+- a redeploy of `bb` voids the other proposal and stops its run, and an approval sent afterwards with the callback ID
+  from before the deploy changes nothing;
+- `bb`'s role is refused by AWS on `aa`'s function, and IAM simulation shows each role reaches only its own stack.
+
+It also records how late each meter's CloudWatch data arrives and what the check costs. Cleanup stops open runs,
+re-enables a disabled check rule, deletes both stacks and verifies that functions, roles, log groups and deployment
+buckets are gone. A run takes about an hour and a few cents. The project name starts with `stp-sp-`. Run only one
+durable-function canary at a time.
+
+```sh
+export STP_AWS_SPEND_PROTECTION_CANARY_DEPLOY=1
+export STP_AWS_SPEND_PROTECTION_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_SPEND_PROTECTION_CANARY_PROFILE='<profile>'
+export STP_AWS_SPEND_PROTECTION_CANARY_OWNER="local-spend-$(date -u +%s)"
+export STP_AWS_SPEND_PROTECTION_CANARY_STATE_FILE="$(pwd)/.stacktape-spend-canary-${STP_AWS_SPEND_PROTECTION_CANARY_OWNER}.json"
+pnpm --filter @stacktape/cli run test:real-aws-spend-protection-canary
+```
+
+`test:real-aws-scalable-target-tag-canary` proves that `application-autoscaling:RegisterScalableTarget` honours the
+stack's tag condition (lever 2 of spend protection): allowed on a scalable target with the stack's tag, refused on one
+tagged with a name that starts with it.
 
 ## v3 upgrade canary
 

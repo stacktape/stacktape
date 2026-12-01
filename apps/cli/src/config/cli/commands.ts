@@ -34,6 +34,9 @@ import {
   follow,
   headersPreset,
   fullDeploy,
+  databaseResize,
+  databaseResizeFinish,
+  databaseResizeStatus,
   skipReleaseCommand,
   headless,
   noBrowser,
@@ -120,6 +123,7 @@ import {
   workflowRerunLimit,
   workflowRunStatus,
   workflowStartRunId,
+  spendStopId,
   workflowStep,
   workflowWait
 } from './options';
@@ -144,6 +148,7 @@ If the stack doesn't exist, it creates a new one. If it already exists, it updat
       showSensitiveValues: showSensitiveValues.optional(),
       fullDeploy: fullDeploy.optional(),
       skipReleaseCommand: skipReleaseCommand.optional(),
+      databaseResize: databaseResize.optional(),
       runner: deployRunner.optional(),
       disableLayerOptimization: disableLayerOptimization.optional()
     },
@@ -1266,6 +1271,30 @@ Example:
     },
     requiredArgs: ['stage', 'region'] as const
   },
+  'database:resize': {
+    description: `Changes a deployed relational database to the size in the config with a pause of seconds, without deploying anything else.
+
+Aurora: a temporary instance serves writes while the original changes size, and the temporary instance is deleted at the end. RDS for PostgreSQL, MySQL and MariaDB: AWS builds a copy on the new size (a Blue/Green deployment) and switches to it; the previous instance is kept for 24 hours and then deleted, with its automated backups kept. Where neither is possible, the command says why and changes nothing.
+
+The command can be stopped and run again at any point: it continues from what AWS shows. \`--status\` shows what is in progress and which previous instance is kept. \`--finish\` deletes the kept previous instance.
+
+On a stage that is not known to be non-production the command asks for confirmation; \`--yes\` confirms it. The next deploy records the new size in the stack without touching the database.
+
+Examples:
+  stacktape database resize mainDatabase --stage prod --region eu-west-1
+  stacktape database resize --stage prod --region eu-west-1 --status
+  stacktape database resize mainDatabase --stage prod --region eu-west-1 --finish`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      showStatus: databaseResizeStatus.optional(),
+      finish: databaseResizeFinish.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional()
+    },
+    requiredArgs: ['stage', 'region'] as const
+  },
   'workflow:start': {
     description: `Starts a run of a deployed durable workflow.
 
@@ -1403,6 +1432,52 @@ When the run waits for more than one answer, choose the step with \`--step\`. On
       autoConfirmOperation: autoConfirmOperation.optional()
     },
     requiredArgs: ['stage', 'region', 'resourceName', 'runId'] as const
+  },
+  'spend:list': {
+    description: `Lists spend protection's alerts and stops of a stage, from the last 7 days.
+
+Each alert shows what the resource spends an hour, its normal, since when, and the deploy before it. Each stop shows what it holds back, when it ends by itself, and a projection of what was not spent. Amounts are estimates from CloudWatch metrics and list prices.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs
+    },
+    requiredArgs: ['stage', 'region'] as const
+  },
+  'spend:approve': {
+    description: `Approves a stop that spend protection proposed and that waits for a person.
+
+The stop then takes effect: a function's queue or stream trigger is disabled, a container service's maximum number of tasks is lowered to its normal, or a function's reserved concurrency is set to 0, as \`spend list\` describes it. It ends by itself after at most 24 hours; \`spend undo\` ends it earlier. On a stage that is not known to be non-production the command asks for confirmation; \`--yes\` confirms it.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      stopId: spendStopId.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional()
+    },
+    requiredArgs: ['stage', 'region', 'stopId'] as const
+  },
+  'spend:reject': {
+    description: `Refuses a stop that spend protection proposed. Nothing is changed, and the alert stays.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      stopId: spendStopId.optional()
+    },
+    requiredArgs: ['stage', 'region', 'stopId'] as const
+  },
+  'spend:undo': {
+    description: `Ends a stop by spend protection and restores exactly what was there before it: the trigger's previous state, the service's scaling settings and task count, or the function's previous reserved concurrency (none, if it had none).
+
+A value that a deploy or a person changed since the stop is left as it is.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      stopId: spendStopId.optional()
+    },
+    requiredArgs: ['stage', 'region', 'stopId'] as const
   }
 } as const;
 

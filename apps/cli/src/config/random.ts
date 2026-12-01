@@ -41,14 +41,16 @@ export const possiblySupportedLangExtensions = [
 export const lambdaRuntimesForFileExtension: {
   [_ext in (typeof possiblySupportedLangExtensions)[number]]: string[];
 } = {
-  js: ['nodejs24.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
-  ts: ['nodejs24.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
-  mjs: ['nodejs24.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
-  mts: ['nodejs24.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
-  cjs: ['nodejs24.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
-  cts: ['nodejs24.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
-  jsx: ['nodejs24.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
-  tsx: ['nodejs24.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
+  // Node.js 24 stays the default: Node.js 26 reached Lambda in November 2026, and native modules often publish
+  // prebuilt binaries for a new major months later.
+  js: ['nodejs24.x', 'nodejs26.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
+  ts: ['nodejs24.x', 'nodejs26.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
+  mjs: ['nodejs24.x', 'nodejs26.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
+  mts: ['nodejs24.x', 'nodejs26.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
+  cjs: ['nodejs24.x', 'nodejs26.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
+  cts: ['nodejs24.x', 'nodejs26.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
+  jsx: ['nodejs24.x', 'nodejs26.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
+  tsx: ['nodejs24.x', 'nodejs26.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
   // The first entry is the default runtime, and the build uses the same version. Python's native wheels are built per
   // minor version: many packages pinned before late 2025 (psycopg-binary 3.2.3, pydantic-core 2.27, numpy 2.2) have
   // wheels for 3.13 but not for 3.14, so a 3.14 default would fail their install. 3.13 is also v3's default runtime.
@@ -308,7 +310,8 @@ export const HELPER_LAMBDA_NAMES = [
   // artifacts are named like the functions (`names.ts`), which no user resource can be named.
   'stp_stageCheck',
   'stp_example',
-  'stp_stagePower'
+  'stp_stagePower',
+  'stp_spendStop'
 ] as const;
 
 export type HelperLambdaName = (typeof HELPER_LAMBDA_NAMES)[number];
@@ -375,7 +378,8 @@ export const HELPER_LAMBDAS = [
   'uptimeProber',
   'stp_stageCheck',
   'stp_example',
-  'stp_stagePower'
+  'stp_stagePower',
+  'stp_spendStop'
 ] as const satisfies readonly HelperLambdaName[];
 
 // The console API/table still use the legacy "StackOperation" name, but these

@@ -59,7 +59,8 @@ const helperLambdas: Record<HelperLambdaName, HelperLambdaBuild> = {
   },
   stp_stageCheck: {
     filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'stageCheck/index.ts'),
-    bundleSizeLimit: 3.35,
+    // The power and the spend checks with their AWS clients: 3.7 MB unzipped today.
+    bundleSizeLimit: 6,
     bundleAwsSdk: true,
     outputModuleFormat: 'esm'
   },
@@ -73,6 +74,12 @@ const helperLambdas: Record<HelperLambdaName, HelperLambdaBuild> = {
     filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'stagePower/index.ts'),
     // Seven AWS clients in one bundle: 3.4 MB unzipped today.
     bundleSizeLimit: 6,
+    bundleAwsSdk: true,
+    outputModuleFormat: 'esm'
+  },
+  stp_spendStop: {
+    filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'spendStop/index.ts'),
+    bundleSizeLimit: 3.35,
     bundleAwsSdk: true,
     outputModuleFormat: 'esm'
   }

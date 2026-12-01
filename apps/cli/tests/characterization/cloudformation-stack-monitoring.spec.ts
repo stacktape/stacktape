@@ -633,9 +633,9 @@ describe('reporting failed cleanup deletions', () => {
   });
 
   // A delete that is killed between emptying the bucket and asking CloudFormation is run again. It then needs the lock,
-  // and the stage's records: a sleeping stage is only partly woken before a delete, and must still be brought back if
-  // the delete does not go through.
-  test('before the delete is requested, the lock and the records of the stage stay in the bucket', async () => {
+  // the stage's records (a sleeping stage is only partly woken before a delete, and must still be brought back if the
+  // delete does not go through), and the record of the previous database instances a resize kept.
+  test('before the delete is requested, the lock, the records of the stage and the resize record stay', async () => {
     const stored = [
       { Key: 'stack-operation-lock.json', VersionId: 'null' },
       { Key: 'stacktape-feature-delete-reconciled.json', VersionId: 'null' },
@@ -644,6 +644,7 @@ describe('reporting failed cleanup deletions', () => {
       // Without the settings of the release in effect, the next command stops: it cannot tell which resources to
       // bring back (found on real AWS, PR #587 run 9).
       { Key: 'stage-settings-b7889ab19fda07b7bff8.json', VersionId: 'null' },
+      { Key: 'database-resize-state.json', VersionId: 'null' },
       { Key: 'cf-templates/v000002-abc.yml', VersionId: 'null' }
     ];
     const listed = spyOn(awsSdkManager.s3, 'listObjectVersions').mockResolvedValue(

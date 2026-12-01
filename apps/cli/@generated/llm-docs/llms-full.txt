@@ -3048,6 +3048,96 @@ There is no automatic fix: a coding agent or you apply the edits.
 
 ---
 
+# database resize
+
+Source: `apps/docs/content/cli/database-resize.mdx`
+Route: `/cli/database-resize`
+
+The `database resize` command moves a deployed relational database to the `instanceSize` in your config with a pause of seconds, without deploying anything else. It also continues a resize that a deploy or an earlier run left unfinished. [Changing the instance size](/resources/databases/relational-database#changing-the-instance-size) explains both ways a size can change, the measured pauses and what is kept afterwards.
+
+## Usage
+
+```bash
+stacktape database resize [<database>] --stage <stage> --region <region>
+stacktape database resize [<database>] --stage <stage> --region <region> --status
+stacktape database resize [<database>] --stage <stage> --region <region> --finish
+```
+
+Without a database name, the command covers every relational database in the config.
+
+For each database, the command compares the size in the config with the deployed one. When they differ and the database can take it, the command resizes it:
+
+- **Aurora**: a temporary instance serves writes while the original changes size. Writes pause for a few seconds twice.
+- **RDS for PostgreSQL, MySQL and MariaDB**: AWS builds a copy on the new size and switches to it. Writes pause once for a few seconds. The previous instance is kept for 24 hours.
+
+When the short pause is not possible, the command says why and changes nothing. A deploy with `--database-resize plain` then resizes the database the plain way, with about two minutes without connections.
+
+The command reads sizes from the config. When the config has [overrides](/configuration/overrides-and-escape-hatches) for the database or a final transform, the template can hold another size, so the command refuses and a deploy does the resize instead.
+
+The command takes the same stack lock as a deploy, so the two never change a stack at the same time. On a stage that is not known to be non-production it asks for confirmation; `--yes` confirms it. With `--agent`, `--yes` is required there.
+
+After the resize, the stack's template still names the old size. The next `stacktape deploy` records the new one and does not touch the database.
+
+## Stopping and continuing
+
+The command can be stopped at any point and run again. It reads from AWS what is already done and continues from there. A run by you starts with fresh attempts, so a switch that gave up after its last tries is tried again once the cause is fixed. To undo an unfinished resize, set the size back in the config and run the command again.
+
+## `--status`
+
+Shows which resize is in progress and which previous instance is kept until when. It changes nothing.
+
+## `--finish`
+
+Continues a resize that stopped in the middle to the sizes it was started for, without reading the config. When the database of such a resize no longer exists in AWS, it removes the record of that resize instead. Then it deletes the instance an RDS database ran on before its resize. Its automated backups stay until their retention period ends, so a restore to a time before the resize remains possible. Before 24 hours have passed since the resize, the command asks first. Without `--finish`, the instance bills until the first deploy after the 24 hours deletes it.
+
+## Permissions
+
+With credentials from the Stacktape Console nothing needs to be set up. With your own restricted AWS credentials, the resize needs these RDS actions in addition to what a deploy needs:
+
+- Aurora: `rds:CreateDBInstance`, `rds:ModifyDBInstance`, `rds:ModifyDBCluster`, `rds:FailoverDBCluster`, `rds:DeleteDBInstance`, `rds:AddTagsToResource`.
+- RDS: `rds:CreateBlueGreenDeployment`, `rds:CreateDBInstanceReadReplica`, `rds:SwitchoverBlueGreenDeployment`, `rds:PromoteReadReplica`, `rds:DeleteBlueGreenDeployment`, `rds:ModifyDBInstance`, `rds:DeleteDBInstance`, `rds:AddTagsToResource`.
+- Both: the `rds:Describe*` actions, including `rds:DescribeDBProxies` and `rds:DescribeDBProxyTargets`, and `cloudwatch:GetMetricData`.
+
+When an action is refused, the command stops before it has created anything and names the action.
+
+## Flags reference
+
+
+## CLI Options: `stacktape database resize`
+
+| Option | Required | Type | Description | Values |
+| --- | --- | --- | --- | --- |
+| `-r, --region` | yes | `string` | AWS Region — The AWS region for the operation. For a list of available regions, see the [AWS documentation](https://docs.aws.amazon.com/general/latest/gr/rande.html). For commands such as `deploy`, this flag overrides the project's configured region. If you omit it, Stacktape checks the project's config, `AWS_DEFAULT_REGION`, the default saved with `defaults set`, then the AWS profile. | `us-east-2`, `us-east-1`, `us-west-1`, `us-west-2`, `ap-east-1`, `ap-south-1`, `ap-northeast-3`, `ap-northeast-2`, `ap-southeast-1`, `ap-southeast-2`, `ap-northeast-1`, `ca-central-1`, `eu-central-1`, `eu-west-1`, `eu-west-2`, `eu-west-3`, `eu-north-1`, `me-south-1`, `sa-east-1`, `af-south-1`, `eu-south-1` |
+| `-s, --stage` | yes | `string` | Stage — The stage for the operation (e.g., `production`, `staging`, `dev-john`). You can set a default stage using the `defaults set` command. Stage names use lowercase letters, numbers and dashes, with at least 2 characters. The project name, a dash and the stage form the CloudFormation stack name, which can have at most 128 characters. Stacktape shortens an AWS resource name that would be too long and adds a hash. | - |
+| `-y, --yes` | no | `boolean` | Auto-Confirm Operation — Confirms an operation that would otherwise ask first: deleting a stack, an update that may delete stateful resources, creating a project that does not exist yet, and the other deletions that ask. Without a terminal to ask in (CI, `--agent`, machine-readable output), such an operation fails with `CONFIRMATION_REQUIRED` unless this flag is set. `--agent` does not confirm anything. | - |
+| `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
+| `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
+| `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
+| `--finish` | no | `boolean` | Finish — Finishes a resize that stopped before its end, to the sizes it was started for (or removes its record when the database no longer exists in AWS), and deletes the instance a database ran on before its resize, which is kept after an RDS resize. Its automated backups stay. Before 24 hours have passed since the resize, the command asks first. | - |
+| `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
+| `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
+| `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
+| `--project` | no | `string` | Project Name — The name of the Stacktape project for this operation. Commands that target a stack take it from `projectName` in the project's config when the flag is absent. | - |
+| `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
+| `--resource-name (positional 1)` | no | `string` | Resource Name — The name of the resource as defined in your Stacktape configuration. | - |
+| `--status` | no | `boolean` | Status — Shows which resize is in progress and which previous instance is kept until when. Changes nothing. | - |
+
+
+## Examples
+
+```bash
+stacktape database resize mainDatabase --stage production --region eu-west-1
+stacktape database resize --stage production --region eu-west-1 --status
+stacktape database resize mainDatabase --stage production --region eu-west-1 --finish --yes
+```
+
+## Related commands
+
+- [`deploy`](/cli/deploy) — resizes the same way with `--database-resize short-pause`
+- [Relational database](/resources/databases/relational-database) — the resource
+
+---
+
 # defaults set
 
 Source: `apps/docs/content/cli/defaults-configure.mdx`
@@ -3456,6 +3546,14 @@ By default, Stacktape extracts shared code into Lambda layers to reduce per-func
 
 Deploys without running the [release commands](/deployment-and-lifecycle/release-commands#skipping-and-interrupting). Use it when you already ran the command yourself, or to deploy a fix for the command. The next deploy without the flag runs it if it is still due.
 
+### `--database-resize`
+
+Decides how a deploy that changes the size of a relational database applies the change. With `short-pause`, the database is resized before CloudFormation with a pause of seconds where that is possible, and the deploy takes 20 to 40 minutes longer. With `plain`, AWS restarts the database on the new size, with about two minutes without connections. Without the flag, a deploy in a terminal asks, and a deploy that cannot ask resizes the plain way. See [Changing the instance size](/resources/databases/relational-database#changing-the-instance-size).
+
+```bash
+stacktape deploy --stage production --region eu-west-1 --database-resize short-pause
+```
+
 ### `--runner`
 
 `--runner ec2` runs the build and deployment on the project's [EC2 runner](/ci-cd-and-gitops/build-runners) in your AWS account instead of your machine. It deploys the current Git commit, so uncommitted changes are left out. The runner currently ignores `--skip-release-command`, `--no-cache`, `--no-remote-cache` and `--no-layer-optimization`. It needs a Stacktape Console sign-in and does not accept `--auto-rollback`; set `deploymentConfig.autoRollback` in the config instead.
@@ -3486,6 +3584,7 @@ Includes secret values, such as database passwords and connection strings with c
 | `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
 | `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
 | `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
+| `--database-resize` | no | `string` | Database Resize — How this deploy changes the size of a relational database, when it changes one. • `short-pause`: The database is resized before CloudFormation, with a pause of seconds, where that is possible: Aurora, and RDS for PostgreSQL, MySQL and MariaDB. The deploy takes 20 to 40 minutes longer, and on RDS the previous instance is kept, and billed, until `stacktape database resize --finish` or the first deploy after 24 hours deletes it. Where it is not possible, the deploy stops before it changes anything and says why; pass `plain` to resize such a database the plain way. • `plain`: AWS restarts the database on the new size: about 2 minutes without connections. Without this flag, a deploy in a terminal asks. A deploy that cannot ask (CI, `--agent`) resizes the plain way. | `short-pause`, `plain` |
 | `--no-remote-cache` | no | `boolean` | Disable Docker Remote Cache — In CI, image builds for an existing stack import and export Docker's layer cache in the stack's ECR repository, so a runner without a local build cache still reuses unchanged layers. Outside CI, Docker's local build cache is used and nothing is cached in ECR. Set to `true` to build without the ECR cache in CI as well. | - |
 | `--no-layer-optimization` | no | `boolean` | Disable Layer Optimization — If `true`, disables the shared Lambda layer optimization. By default, Stacktape extracts shared code into Lambda layers to reduce deployment size. Use this flag to bundle all code directly into each Lambda function. | - |
 | `--docker-args` | no | `array` | Docker Arguments — Additional arguments for `docker run` when `stacktape dev` starts local workload containers. | - |
@@ -15516,7 +15615,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `joinDefaultVpc` | no | `boolean` | - |
 | `memory` | no | `number` | - |
 | `parameters` | no | `unknown` | - |
-| `runtime` | no | `string: "dotnet10" \| "dotnet6" \| "dotnet7" \| "dotnet8" \| "java11" \| "java17" \| "java21" \| "java25" \| "java8" \| "java8.al2" \| "nodejs18.x" \| "nodejs20.x" \| "nodejs22.x" \| "nodejs24.x" \| "provided.al2" \| "provided.al2023" \| "python3.10" \| "python3.11" \| "python3.12" \| "python3.13" \| "python3.14" \| "python3.8" \| "python3.9" \| "ruby3.3" \| "ruby3.4" \| "ruby4.0"` | - |
+| `runtime` | no | `string: "dotnet10" \| "dotnet6" \| "dotnet7" \| "dotnet8" \| "java11" \| "java17" \| "java21" \| "java25" \| "java8" \| "java8.al2" \| "nodejs18.x" \| "nodejs20.x" \| "nodejs22.x" \| "nodejs24.x" \| "nodejs26.x" \| "provided.al2" \| "provided.al2023" \| "python3.10" \| "python3.11" \| "python3.12" \| "python3.13" \| "python3.14" \| "python3.8" \| "python3.9" \| "ruby3.3" \| "ruby3.4" \| "ruby4.0"` | - |
 | `storage` | no | `number` | `512` |
 | `timeout` | no | `number` | `10` |
 
@@ -22537,7 +22636,7 @@ Managing costs involves four activities, each covered in a dedicated page:
 |----------|---------------------|---------|
 | **Estimating costs** | What will this cost, and what does this deploy change? | [Cost estimates](/managing-costs/cost-estimates) |
 | **Viewing costs** | What am I spending and where? | [Dashboards](/managing-costs/dashboards), [Per-resource breakdown](/managing-costs/per-resource-breakdown) |
-| **Controlling costs** | How do I prevent overspend? | [Budgets](/managing-costs/budgets) |
+| **Controlling costs** | How do I prevent overspend? | [Budgets](/managing-costs/budgets), [Spend protection](/managing-costs/spend-protection) |
 | **Reducing costs** | How do I spend less? | [Optimization tips](/managing-costs/optimization-tips), [Sleeping stages](/managing-costs/sleeping-stages) |
 
 
@@ -22908,6 +23007,222 @@ If a sleep or a wake fails half-way, the next check continues it. When AWS gives
 The functions write two CloudWatch metrics to your account, in the namespace `Stacktape/Cost` with the dimension `Stack`: `AsleepSeconds` (time asleep) and `WakeSeconds` (how long each wake took). The stage's state, including the names of its resources, is in the stack's deployment bucket. Nothing else leaves the account.
 
 A stage with `sleep` cannot be deployed to `me-south-1`, where AWS does not offer the durable functions the workflow runs on.
+
+---
+
+# Spend protection
+
+Source: `apps/docs/content/managing-costs/spend-protection.mdx`
+Route: `/managing-costs/spend-protection`
+
+Spend protection watches what each resource of a stage spends. When one resource spends far above its own normal, you
+get an alert, usually 10 to 20 minutes after the spending started. When the cause can be stopped without losing work,
+spend protection can stop it: for example, it disables the queue trigger of a function that nothing else invokes, so
+that new messages wait in the queue.
+
+It does not put a bound on your bill. It sees only the resources listed below, its estimate leaves some charges out, and
+an alert comes minutes after the spending started. Use it next to [budgets](/managing-costs/budgets), not instead of
+them.
+
+## Turn it on
+
+```yaml
+stackConfig:
+  spendProtection:
+    alarm:
+      timesNormal: 5
+      minimumUsdPerHour: 1
+    stop: ask
+```
+
+- `alarm.timesNormal` (default 5): how many times its normal a resource must spend before it alerts.
+- `alarm.minimumUsdPerHour` (default 1): below this, in US dollars an hour, nothing alerts.
+- `alarm: false` turns spend protection off for the stage.
+- `stop`: `ask`, `automatic` or `never`. See [What gets stopped](#what-gets-stopped).
+
+Every deploy prints how many resources spend protection watches and what the monitoring costs a month.
+
+The alert goes to the Stacktape Console (alarm history and incidents) and to the Console channels of your
+organization-wide alarms, like other alarm notifications. A stack that is not connected to the Console gets no message;
+`stacktape spend list` still shows everything.
+
+## How it decides
+
+Every five minutes a small function in your stack (the stage check) reads CloudWatch metrics and turns them into
+dollars an hour, with the list prices that the deploy wrote into the stage's settings.
+
+- **Normal.** A resource's normal is a busy five minutes of the last 7 days: the 99th percentile of its five-minute
+  estimates. Earlier alerts are left out, so a runaway does not become the new normal.
+- **History.** A resource needs 24 hours of history before Stacktape knows its normal, counted from when spend
+  protection first saw it. A replaced resource, or a function with another memory size or a service with another task
+  size, starts over. Until then it alerts only above `minimumUsdPerHour`, and nothing is stopped.
+- **Two windows.** It alerts when a resource spends more than `timesNormal` times its normal, and more than
+  `minimumUsdPerHour`, in two complete five-minute windows in a row. A five-minute spike does not alert.
+- **After a deploy.** For 30 minutes after a deploy finishes, and after spend protection starts watching a resource,
+  nothing is stopped. A new version can change what is normal. Alerts still go out, and if the spending is still high
+  when the 30 minutes are over, a stop is decided then.
+- **Late data.** It decides only on windows that ended at least three minutes ago, and reads the last 30 minutes every
+  time. High windows whose data arrived late still raise an alert; if the spending was already back under the level by
+  then, the alert says so and nothing is stopped. A metric that could not be read counts as unknown, never as no
+  spending.
+
+The alert says what is spending, about how much an hour, against which normal, since when, and the last deploy before
+it. A second message says when the spending is back under the level. A message that cannot be delivered is sent again
+on every check until it is.
+
+## What it watches, and what it cannot see
+
+| Resource | Estimate | Not counted |
+|---|---|---|
+| Function | Duration × configured memory × the GB-second price, plus invocations × the request price | Rounding to the next millisecond, ephemeral storage above 512 MB, provisioned concurrency (its execution is priced at the on-demand rate), the initialization phase, free tier and volume discounts, data transfer. A version still running with an older memory size is priced at the current one |
+| Container service (Fargate) | Running tasks per minute × the task's vCPU and memory prices. Approximate: CloudWatch has no exact running-task count without Container Insights, so the task count comes from utilization samples. The alert says so | Storage above 20 GB, public IPv4 addresses, load balancers, data transfer, the Spot discount (Spot tasks are priced at the on-demand rate) |
+| Aurora Serverless v2 | Average capacity units of each instance × the ACU-hour price | Storage, I/O, the I/O-Optimized rate, backups, RDS Proxy |
+| DynamoDB table, on-demand | Consumed write and read units × their prices | Global secondary indexes, storage, backups, streams, global table replication |
+| HTTP API | Requests × the request price | Requests counted once per 512 KB, the lower rate above 300 million a month, data transfer |
+| Log ingestion (functions and containers) | Incoming bytes × the ingestion price | Storage, Logs Insights, the Infrequent Access class, subscription filters |
+| NAT gateway | Bytes through the gateway × the processing price, plus bytes to the internet × the data transfer price | The hourly charge, the free 100 GB of data transfer, traffic to AWS services in the same region (counted as internet traffic, an overestimate) |
+| CDN (CloudFront) | Bytes downloaded × the North America and Europe price | Requests, other edge locations (they cost more), the free 1 TB, edge functions |
+
+Spend protection cannot see anything else: durable workflows (`durable-workflow` resources), provisioned capacity (it
+bills the same however much it is used), EC2 instances and container services on EC2, load balancers, storage, other
+data transfer, Bedrock and other services billed per token or request, and third-party charges.
+
+Amounts are estimates from metrics and list prices. Your bill can differ: credits, savings plans and free tiers are not
+known.
+
+## How late an alert can be
+
+Measured on AWS in `eu-west-1` on 1 December 2026, in four runs of the spend protection canary: a queue-triggered
+function suddenly spending about $0.23 an hour against a normal of $0.005, on a stage marked non-production.
+
+| From the start of the spending to | Run 1 | Run 2 | Run 3 | Run 4 |
+|---|---|---|---|---|
+| The alert (function with 24 hours of history) | 12.7 min | 16.7 min | 11.8 min | 12.5 min |
+| The trigger disabled by spend protection | 13.1 min | 17.4 min | 12.4 min | 12.7 min |
+| The alert (function without history, absolute rule only) | 14.9 min | 14.9 min | 9.9 min | 9.9 min |
+
+The runs cleared the record of the deploy that created the stage, so the 30 minutes after a deploy did not apply. The
+time depends on where the spending starts within a five-minute window and on when the next check runs. Expect between
+about 10 and 20 minutes. A function whose invocations run for many minutes is later: Lambda reports an
+invocation's duration when it ends.
+
+How long after a minute ends CloudWatch stops changing that minute's data (runs 2 to 4, 13 to 18 minutes of traffic
+each):
+
+| Data | Median | Slowest |
+|---|---|---|
+| Function duration and invocations | 65–76 s | 91 s |
+| Log ingestion | 28–36 s | 47 s |
+| HTTP API requests | 76–85 s | 93 s |
+| Queue messages sent | 45–63 s | 77 s |
+
+The check waits three minutes after a window ends before it uses it. Container services, Aurora, DynamoDB, NAT gateways
+and CloudFront were not measured; CloudFront publishes its metrics in `us-east-1` and can be later.
+
+## What gets stopped
+
+A stop happens only for causes that can be stopped without losing work. Each kind of resource has one way to stop it:
+
+| Way | Used for | What it does to work in flight |
+|---|---|---|
+| Disable the queue trigger | A function whose only way in is one SQS queue of the stack: no other trigger, HTTP route, function URL, schedule, topic, bucket notification, and no other resource that invokes it (`connectTo`, a destination, a state machine) | Invocations already running finish. New messages wait in the queue. Messages the poller already received become visible again after the queue's visibility timeout. |
+| Lower the maximum number of tasks | A container service that scales between a minimum and a maximum | The service keeps running with its normal number of tasks, never fewer than its minimum. Tasks above that are stopped as in a scale-in. |
+| Set reserved concurrency to 0 | Any other function | Every way in is throttled. Synchronous callers, HTTP routes included, get an error. Queue and stream triggers wait. New asynchronous events go straight to the function's failure destination or dead-letter queue, and are lost without one. Never offered for a function with provisioned concurrency, nor for a function that answers public requests (HTTP API, load balancer, WebSocket, function URL) on a stage not known to be non-production. |
+
+Databases, NAT gateways, CDNs, log groups and HTTP APIs are never stopped: their spending rarely comes from one cause
+that can be stopped safely. They only alert.
+
+Who decides:
+
+- **Disabling a queue trigger** happens without a person on a stage known not to be production
+  (`stackConfig.stageType: non-production`, the type chosen in the Console, or a name such as `dev` or `staging`), or
+  anywhere with `stop: automatic`. Right before it acts, spend protection asks AWS again whether anything else invokes
+  the function (another trigger, or a permission in its resource policy). If anything does, the stop waits for a person.
+- **Lowering the maximum number of tasks and setting concurrency to 0** always wait for a person, for 6 hours.
+- **`stop: ask`**: every stop waits for a person. **`stop: never`**: only alerts.
+
+Production asks by default because public traffic can cross the same level as a malfunction, and a launch or a
+scheduled batch looks like a runaway.
+
+A person approves by answering the stop's own workflow run, with `stacktape spend approve` or in the Console. That needs
+the IAM permission `lambda:SendDurableExecutionCallbackSuccess` on the stage's spend-stop workflow. Starting the
+workflow by hand approves nothing. An approval names the exact stop it was shown: the release, the resource as it was
+then, the stage type and the `stop` setting. If any of that changed since, nothing is stopped.
+
+Every stop ends by itself after at most 24 hours. A disabled queue trigger ends earlier: before the oldest waiting
+message would reach the queue's retention period, with a margin of 2 hours or a quarter of the retention, whichever is
+larger. SQS leaves messages that were received three times or more out of its age metric, so spend protection takes the
+oldest message to be at least as old as the time since the spending started plus the oldest age the metric showed just
+before. When messages wait and CloudWatch has no age of the oldest one from the last five minutes, the trigger is not
+disabled. Neither is it when the queue cannot keep its messages for at least an hour, nor when the queue is another
+queue's dead-letter queue: its messages expire counted from when they were first sent to the other queue. The end of a
+disabled trigger is scheduled in your account when the trigger is disabled, with a one-time EventBridge Scheduler entry,
+so it ends on time even if the stage check, the workflow or a deploy fails.
+
+When a stop ends, spend protection restores exactly what was there, item by item: the trigger's state, the service's
+maximum and task count, or the function's reserved concurrency (none, if it had none). A value that someone changed
+meanwhile is left as it is. If AWS refuses to set the old reserved concurrency back, because the account must keep a
+minimum of unreserved concurrency, the reserved concurrency is removed instead and the stop's note says so. An item that cannot be restored yet is tried again; the stop is recorded as in effect until
+every item is done.
+
+After a stop ends, the work it held back is processed first: spend protection does not stop the same resource again
+until two complete five-minute windows after the end were under the alert level.
+
+## Commands
+
+```bash
+stacktape spend list --stage staging --region eu-west-1
+stacktape spend approve <stop-id> --stage staging --region eu-west-1
+stacktape spend reject <stop-id> --stage staging --region eu-west-1
+stacktape spend undo <stop-id> --stage staging --region eu-west-1
+```
+
+- `spend list` shows the alerts and stops of the last 7 days, with what each stop holds back and a projection of what was
+  not spent. A projection is the rate when the stop started times the hours it lasted; it is not a measurement.
+- `spend approve` carries out a proposed stop. On a stage not known to be non-production it asks for confirmation;
+  `--yes` confirms.
+- `spend reject` drops a proposed stop. The alert stays.
+- `spend undo` ends a stop now and restores exactly what was there.
+
+Approve, reject and undo answer the stop's own workflow run; none of them starts a run. With `--agent`, each command
+returns JSON. The MCP server offers `spend list` as read-only and the others as changing commands. The Console shows the
+same alerts and stops, with Approve, Refuse and Undo buttons.
+
+## Deploys, rollbacks and deletes
+
+Stops and proposals belong to the release they were made for. Before a deploy, a rollback or a `stacktape dev` update,
+the CLI ends every stop in effect and restores exactly what was there, drops every proposed stop, and closes open
+alerts with a message. If the spending goes on with the new release, spend protection alerts again, and decides a stop
+after the 30 minutes that follow a deploy. A rollback never carries a stop into a release whose settings would not
+have allowed it. A delete removes the resources together with their stop.
+
+A deploy, rollback or delete that was interrupted (a closed terminal, a killed CI job) keeps the stage locked until the
+next deploy, rollback or delete of that stage. Until then spend protection stops nothing new and may not alert about
+spending; the stage check sends one alert that nothing acts in the stage. A disabled queue trigger still ends at its end
+time, because its schedule runs in AWS. A stop that lowered a service's
+tasks or set a function's concurrency to 0, which a person approved, ends at the next deploy, rollback or delete. Run
+the deploy again soon.
+
+## What the monitoring costs
+
+The check itself bills in your AWS account. CloudWatch charges for each metric it reads ($0.01 per 1,000), so the cost
+grows with the number of resources: a function reads three metrics (duration, invocations, log ingestion), a container
+service two, a DynamoDB table two, an HTTP API one. At list prices, before free tiers:
+
+| Stack | Metrics read every five minutes | Metric reads | Stack metric | Check function | A month |
+|---|---|---|---|---|---|
+| 5 functions | 15 | $1.40 | $0.39 | $0.05 | about $1.84 |
+| 20 functions | 60 | $5.62 | $0.39 | $0.05 | about $6.05 |
+| 100 functions | 300 | $28.08 | $0.39 | $0.05 | about $28.52 |
+
+Each metric is read every five minutes for the last 30 minutes, and once an hour for the last 7 days; CloudWatch charges
+per metric, not per data point. The check function itself ran about 1.0 s per tick at 256 MB in our measurement (1.6 s
+at most). Reading 300 metrics took 0.2 s per tick and 2 s for the hourly history, so a large stack adds little compute.
+
+Spend protection creates no CloudWatch alarm. It writes one metric for the stack, `EstimatedSpendUsdPerHour` in the
+`Stacktape/Cost` namespace, and one more for a resource only while it spends above its alert level. A stack with a
+function whose queue trigger can be disabled also gets an EventBridge Scheduler schedule group and a role for the end
+schedules; a schedule exists only while a stop is in effect, and its cost is negligible.
 
 ---
 
@@ -26239,7 +26554,7 @@ export default defineConfig(() => {
 
 ### Node.js version
 
-`nodeVersion` selects the Node.js major version of the image. Supported values are `16` to `24`. The default is `24`.
+`nodeVersion` selects the Node.js major version of the image. Supported values are `16` to `26`. The default is `24`.
 
 ### Bun and Deno
 
@@ -26437,7 +26752,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `includeFiles` | no | `Array<string>` | - |
 | `minify` | no | `boolean` | `true` |
 | `minifyIdentifiers` | no | `boolean` | `false` |
-| `nodeVersion` | no | `number: 16 \| 17 \| 18 \| 19 \| 20 \| 21 \| 22 \| 23 \| 24` | - |
+| `nodeVersion` | no | `number: 16 \| 17 \| 18 \| 19 \| 20 \| 21 \| 22 \| 23 \| 24 \| 25 \| 26` | - |
 | `outputModuleFormat` | no | `string: "cjs" \| "esm"` | - |
 | `outputSourceMapsTo` | no | `string` | - |
 | `requiresGlibcBinaries` | no | `boolean` | - |
@@ -27444,7 +27759,7 @@ The deployment bucket keeps a function's maps as long as it keeps a deployment p
 
 Key options:
 
-- **`nodeVersion`** — major Node.js version used to build the bundle. Supported: 16, 17, 18, 19, 20, 21, 22, 23, 24. Default: `24`. This does not replace the Lambda resource's `runtime`; set both to matching versions when overriding the default.
+- **`nodeVersion`** — major Node.js version used to build the bundle. Supported: 16 to 26. Default: `24`. This does not replace the Lambda resource's `runtime`; set both to matching versions when overriding the default.
 - **`outputModuleFormat`** — `'cjs'` (CommonJS) or `'esm'` (ES Modules, enables top-level `await`). Node.js 24 and later use ESM output; with earlier Node.js versions the default is CommonJS. Edge functions remain CommonJS. Some npm packages don't support ESM, and ESM may produce less readable stack traces.
 - **`tsConfigPath`** — path to your `tsconfig.json`, used to resolve path aliases during bundling.
 - **`emitTsDecoratorMetadata`** — enable for frameworks that rely on TypeScript decorator metadata reflection (NestJS, TypeORM).
@@ -27511,7 +27826,7 @@ A function is packaged individually, without a shared layer, when it uses an opt
 - `outputSourceMapsTo`
 - `dependenciesToExcludeFromDeploymentPackage`
 - `includeFiles` or `excludeFiles`
-- a `nodeVersion` other than 18, 20, 22 or 24
+- a `nodeVersion` other than 18, 20, 22, 24 or 26
 
 Functions also have to agree with each other to share a build. Architecture, `nodeVersion`, `tsConfigPath`, `disableSourceMaps`, `keepSourceMapsInPackage`, `minify`, `minifyIdentifiers`, `bundleAwsSdk`, `dependenciesToExcludeFromBundle` and `excludeDependencies` must match; functions that differ are grouped separately. The largest group shares a build and the rest are packaged individually, so one unusual function no longer costs the others their shared layer.
 
@@ -27545,7 +27860,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `keepSourceMapsInPackage` | no | `boolean` | `false` |
 | `minify` | no | `boolean` | `true` |
 | `minifyIdentifiers` | no | `boolean` | `false` |
-| `nodeVersion` | no | `number: 16 \| 17 \| 18 \| 19 \| 20 \| 21 \| 22 \| 23 \| 24` | - |
+| `nodeVersion` | no | `number: 16 \| 17 \| 18 \| 19 \| 20 \| 21 \| 22 \| 23 \| 24 \| 25 \| 26` | - |
 | `outputModuleFormat` | no | `string: "cjs" \| "esm"` | - |
 | `outputSourceMapsTo` | no | `string` | - |
 | `tsConfigPath` | no | `string` | - |
@@ -28413,7 +28728,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `environment` | no | `Array<EnvironmentVar>` | - |
 | `iamRoleStatements` | no | `Array<StpIamRoleStatement>` | - |
 | `memory` | no | `number` | - |
-| `runtime` | no | `string: "dotnet10" \| "dotnet6" \| "dotnet7" \| "dotnet8" \| "java11" \| "java17" \| "java21" \| "java25" \| "java8" \| "java8.al2" \| "nodejs18.x" \| "nodejs20.x" \| "nodejs22.x" \| "nodejs24.x" \| "provided.al2" \| "provided.al2023" \| "python3.10" \| "python3.11" \| "python3.12" \| "python3.13" \| "python3.14" \| "python3.8" \| "python3.9" \| "ruby3.3" \| "ruby3.4" \| "ruby4.0"` | - |
+| `runtime` | no | `string: "dotnet10" \| "dotnet6" \| "dotnet7" \| "dotnet8" \| "java11" \| "java17" \| "java21" \| "java25" \| "java8" \| "java8.al2" \| "nodejs18.x" \| "nodejs20.x" \| "nodejs22.x" \| "nodejs24.x" \| "nodejs26.x" \| "provided.al2" \| "provided.al2023" \| "python3.10" \| "python3.11" \| "python3.12" \| "python3.13" \| "python3.14" \| "python3.8" \| "python3.9" \| "ruby3.3" \| "ruby3.4" \| "ruby4.0"` | - |
 | `timeout` | no | `number` | `10` |
 
 
@@ -28754,7 +29069,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `joinDefaultVpc` | no | `boolean` | - |
 | `memory` | no | `number` | - |
 | `parameters` | no | `unknown` | - |
-| `runtime` | no | `string: "dotnet10" \| "dotnet6" \| "dotnet7" \| "dotnet8" \| "java11" \| "java17" \| "java21" \| "java25" \| "java8" \| "java8.al2" \| "nodejs18.x" \| "nodejs20.x" \| "nodejs22.x" \| "nodejs24.x" \| "provided.al2" \| "provided.al2023" \| "python3.10" \| "python3.11" \| "python3.12" \| "python3.13" \| "python3.14" \| "python3.8" \| "python3.9" \| "ruby3.3" \| "ruby3.4" \| "ruby4.0"` | - |
+| `runtime` | no | `string: "dotnet10" \| "dotnet6" \| "dotnet7" \| "dotnet8" \| "java11" \| "java17" \| "java21" \| "java25" \| "java8" \| "java8.al2" \| "nodejs18.x" \| "nodejs20.x" \| "nodejs22.x" \| "nodejs24.x" \| "nodejs26.x" \| "provided.al2" \| "provided.al2023" \| "python3.10" \| "python3.11" \| "python3.12" \| "python3.13" \| "python3.14" \| "python3.8" \| "python3.9" \| "ruby3.3" \| "ruby3.4" \| "ruby4.0"` | - |
 | `storage` | no | `number` | `512` |
 | `timeout` | no | `number` | `10` |
 
@@ -32733,7 +33048,7 @@ export default defineConfig(() => {
 
 Lambda function runtime resources are controlled by `runtime`, `architecture`, `memory`, `timeout`, and `storage`. These properties determine the language version, CPU allocation, execution limits, and ephemeral disk available to each invocation.
 
-`runtime` is auto-detected from the source file extension when using `js-bundle` or `buildpack` packaging. Supported runtime identifiers are `nodejs18.x`, `nodejs20.x`, `nodejs22.x`, `nodejs24.x`, `python3.8`, `python3.9`, `python3.10`, `python3.11`, `python3.12`, `python3.13`, `python3.14`, `ruby3.3`, `ruby3.4`, `ruby4.0`, `java8`, `java8.al2`, `java11`, `java17`, `java21`, `java25`, `dotnet6`, `dotnet7`, `dotnet8`, `dotnet10`, `provided.al2`, and `provided.al2023`. With `buildpack`, `runtime` also selects the language version used for the build. Set it when you need a specific version, for Rust functions (`provided.al2023`), and with `custom-artifact` packaging, where there is no source file for auto-detection.
+`runtime` is auto-detected from the source file extension when using `js-bundle` or `buildpack` packaging. Supported runtime identifiers are `nodejs18.x`, `nodejs20.x`, `nodejs22.x`, `nodejs24.x`, `nodejs26.x`, `python3.8`, `python3.9`, `python3.10`, `python3.11`, `python3.12`, `python3.13`, `python3.14`, `ruby3.3`, `ruby3.4`, `ruby4.0`, `java8`, `java8.al2`, `java11`, `java17`, `java21`, `java25`, `dotnet6`, `dotnet7`, `dotnet8`, `dotnet10`, `provided.al2`, and `provided.al2023`. With `buildpack`, `runtime` also selects the language version used for the build. Set it when you need a specific version, for Rust functions (`provided.al2023`), and with `custom-artifact` packaging, where there is no source file for auto-detection.
 
 `memory` accepts `128` to `10,240` MB and determines CPU power proportionally: `1,769` MB equals 1 vCPU, `3,538` MB equals 2 vCPUs. For CPU-bound functions, increasing memory often reduces total cost because shorter execution time offsets the higher per-millisecond rate.
 
@@ -33125,7 +33440,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `provisionedConcurrency` | no | `number` | - |
 | `releaseCommand` | no | `ReleaseCommand \| option-2` | - |
 | `reservedConcurrency` | no | `number` | - |
-| `runtime` | no | `string: "dotnet10" \| "dotnet6" \| "dotnet7" \| "dotnet8" \| "java11" \| "java17" \| "java21" \| "java25" \| "java8" \| "java8.al2" \| "nodejs18.x" \| "nodejs20.x" \| "nodejs22.x" \| "nodejs24.x" \| "provided.al2" \| "provided.al2023" \| "python3.10" \| "python3.11" \| "python3.12" \| "python3.13" \| "python3.14" \| "python3.8" \| "python3.9" \| "ruby3.3" \| "ruby3.4" \| "ruby4.0"` | - |
+| `runtime` | no | `string: "dotnet10" \| "dotnet6" \| "dotnet7" \| "dotnet8" \| "java11" \| "java17" \| "java21" \| "java25" \| "java8" \| "java8.al2" \| "nodejs18.x" \| "nodejs20.x" \| "nodejs22.x" \| "nodejs24.x" \| "nodejs26.x" \| "provided.al2" \| "provided.al2023" \| "python3.10" \| "python3.11" \| "python3.12" \| "python3.13" \| "python3.14" \| "python3.8" \| "python3.9" \| "ruby3.3" \| "ruby3.4" \| "ruby4.0"` | - |
 | `storage` | no | `number` | `512` |
 | `tags` | no | `Array<CloudformationTag>` | - |
 | `timeout` | no | `number` | `10` |
@@ -37923,6 +38238,72 @@ export default defineConfig(() => {
 ```
 
 
+## Changing the instance size
+
+To move a database to a larger or smaller machine, change `instanceSize` in the config and deploy. An Aurora database can move between a fixed size and Serverless v2 the same way, by changing its engine type. The data stays where it is. Only the machine the database runs on changes.
+
+The change can happen in two ways.
+
+**Plain resize.** AWS restarts the database on the new size, and it accepts no connections until it is back. On small test databases we measured 113 to 152 seconds (RDS PostgreSQL, RDS MySQL and an Aurora cluster with one instance). This is what a deploy does when you don't choose otherwise in CI.
+
+**Resize with a short pause.** Stacktape prepares the new size next to the running database and switches over at the end:
+
+- **Aurora**: Stacktape adds a temporary instance of the new size, switches writes to it, changes the original instance while it serves no writes, switches writes back and deletes the temporary instance. Writes pause at each of the two switches: 7 to 8 seconds each when we measured it, 15 to 20 seconds together. The resize takes 30 to 40 minutes, and CloudFormation then needs about 10 more minutes to record the new size, without touching the database.
+- **RDS for PostgreSQL, MySQL and MariaDB**: Stacktape asks AWS to build a copy of the database on the new size (an AWS Blue/Green deployment), waits until the copy has caught up and switches to it. The copy takes over the database's name and endpoint. Writes paused for 13 to 16 seconds when we measured it, on PostgreSQL (single-AZ and Multi-AZ) and MySQL. The resize takes 20 to 30 minutes.
+
+We measured these pauses on small databases without load, with a client that wrote a row every 200 ms. A busy or large database can pause for longer. Open connections are closed at each switch, so your application has to reconnect, which most database clients and connection pools do on their own.
+
+### How to use it
+
+When a deploy changes only the size of a database, `stacktape deploy` shows both ways with their pauses and asks which one to use. A deploy that cannot ask (CI, `--agent`) resizes the plain way unless you pass the flag:
+
+```bash
+stacktape deploy --stage production --region eu-west-1 --database-resize short-pause
+```
+
+`--database-resize plain` skips the question. On a stage that is not known to be non-production, `--yes` does not answer it: only the flag or your answer starts the short-pause resize. When you pass `--database-resize short-pause` and the short pause is not possible, the deploy stops before it changes anything and says why. Pass `--database-resize plain` to restart the database on the new size instead. To change only the size without deploying anything else, use [`stacktape database resize`](/cli/database-resize).
+
+The resize takes the new size from the template the deploy builds, after [overrides](/configuration/overrides-and-escape-hatches) and transforms. After the resize the deploy continues as usual, and CloudFormation records the new size without touching the database again.
+
+### What stays afterwards, and what it costs
+
+- **Aurora**: nothing stays. You pay for the temporary instance while the resize runs.
+- **RDS**: you pay for the copy while AWS builds it, and the previous instance is kept after the switch under the name `<database>-old1`. It bills at its normal price until it is deleted: by `stacktape database resize --finish` at any time, or by the first deploy after 24 hours. A stage you rarely deploy keeps paying for it until one of them runs. Its automated backups stay until their retention period ends, and AWS bills their storage until then.
+
+The previous instance is kept because the new one starts its own backup history when it is created. A restore to a point in time before the switch needs the previous instance or its backups. Deletion protection and tags are checked on the new instance and set again if the copy came without them.
+
+### When the plain resize is used instead
+
+The deploy says which of these applies:
+
+- The engine is Oracle or SQL Server. AWS has no Blue/Green deployments for them.
+- IAM database authentication is on. The switch gives an RDS database a new resource ID, which IAM policies for `rds-db:connect` name, so applications could not sign in until the policies change. On Aurora the short pause was not tested with IAM sign-in.
+- The engine version is too old: PostgreSQL before 12.16, 13.12, 14.9, 15.4 or 16.1, MySQL before 5.7, MariaDB before 10.2.
+- Automated backups are off (`automatedBackupRetentionDays: 0`). AWS needs them to build the copy.
+- The database has a read replica in another region, a replica of a replica, or an RDS Proxy in front of it.
+- A read replica would keep a different size than the primary gets. AWS restarts such a replica's copy during the switch and then leaves the old replica in place. Change the replica's `instanceSize` together with the primary's to use the short pause.
+- Changes wait for the database's maintenance window, or parameter changes wait for a restart. The resize would apply them at the same moment.
+- The deploy changes more of the database than its size, for example storage, version or the number of replicas. Deploy the size change on its own to use the short pause.
+- Only a read replica or an Aurora reader changes size. The primary keeps serving while AWS restarts it, so there is nothing to shorten.
+- AWS does not offer the new size for this engine version in this region.
+- The instance from the previous resize is still kept. Delete it with `stacktape database resize --finish` first.
+
+### If the resize stops in the middle
+
+The resize can be stopped at any point: a closed terminal, a cancelled CI job, a lost connection. Every step first reads from AWS what is already done, so running the deploy or `stacktape database resize` again continues from there. `stacktape database resize --finish` continues it to the sizes it was started for. `stacktape database resize --status` shows what is in progress.
+
+The database serves throughout. In the middle of an Aurora resize the temporary instance may be the one that serves writes, and the cluster endpoint points at it. An RDS database runs on its previous instance until the switch and on the new one after it. To undo a resize that has not finished, set the size back in the config and run the command again.
+
+A deploy does not start CloudFormation while a resize is unfinished. In a terminal it asks whether to finish it; in CI it stops and names the flag. A deploy without the database in its config, a rollback and a stack delete stop until the resize is finished. If the database was deleted outside Stacktape in the middle of a resize, `stacktape database resize --finish` removes the record of that resize. If a resized database ends on another size than the deploy's template holds (because the config changed in the middle), the deploy stops and names both sizes.
+
+Deleting the stack deletes a kept previous instance and the kept backups of earlier ones only after CloudFormation has deleted the database. A delete that CloudFormation refuses leaves them. A kept previous instance still uses the database's subnet, parameter and security groups, and kept MySQL or MariaDB backups use its option group, so CloudFormation fails to delete those first. The delete then deletes what was kept, waits until AWS has removed it, and asks CloudFormation once more. This takes a few extra minutes. When the delete fails for another reason after the database is gone, what was kept is deleted anyway, and a later `stacktape delete` finds anything that remains by its tags.
+
+### Limits
+
+- Right after an RDS switch the new instance loads its storage from a snapshot as it is read. Data that was not read yet can be slower for a while. We have not measured this on large databases.
+- With MySQL and MariaDB, AWS copies changes row by row. Tables without a primary key slow the copy down.
+- If the deploy uses [automatic rollback](/cli/deploy#--auto-rollback) and fails after the resize, CloudFormation rolls back and returns the database to its previous size the plain way.
+
 ## Connecting from workloads
 
 Use [`connectTo`](/configuration/connecting-resources) to give your compute resources access to a database. Stacktape opens network access (security group rules) and injects environment variables with connection details.
@@ -38208,7 +38589,7 @@ AWS automatically takes daily backups and retains them based on `automatedBackup
 
 ### How do I choose the right RDS instance size?
 
-Start with `db.t4g.micro` (2 vCPU, 1 GB RAM, ~$12/month) for development and testing. For small production workloads, `db.t4g.medium` (2 vCPU, 4 GB RAM, ~$50/month) handles most low-traffic applications. The `t` family is burstable — cost-effective for variable workloads but throttled under sustained high CPU. For production with consistent traffic, use the `r` family (memory-optimized), starting with `db.r6g.large` (2 vCPU, 16 GB RAM, ~$180/month). Monitor CPU and memory metrics through [alarms](#alarms) and resize when you see sustained high utilization.
+Start with `db.t4g.micro` (2 vCPU, 1 GB RAM, ~$12/month) for development and testing. For small production workloads, `db.t4g.medium` (2 vCPU, 4 GB RAM, ~$50/month) handles most low-traffic applications. The `t` family is burstable — cost-effective for variable workloads but throttled under sustained high CPU. For production with consistent traffic, use the `r` family (memory-optimized), starting with `db.r6g.large` (2 vCPU, 16 GB RAM, ~$180/month). Monitor CPU and memory metrics through [alarms](#alarms) and [change the size](#changing-the-instance-size) when you see sustained high utilization.
 
 ---
 
@@ -55002,7 +55383,7 @@ type AgentCoreRuntimeEndpoints =
 - Type: `js-bundle | prebuilt-image | dockerfile | buildpack`
 
 Choices:
-- `js-bundle` (`JsBundleCwImagePackaging`) — Builds a container image from a bundled JavaScript or TypeScript entry file.. Properties: `requiresGlibcBinaries?: boolean`, `customDockerBuildCommands?: Array<string>`, `runtime?: string: "bun" | "deno" | "node"`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
+- `js-bundle` (`JsBundleCwImagePackaging`) — Builds a container image from a bundled JavaScript or TypeScript entry file.. Properties: `requiresGlibcBinaries?: boolean`, `customDockerBuildCommands?: Array<string>`, `runtime?: string: "bun" | "deno" | "node"`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
 - `prebuilt-image` (`PrebuiltCwImagePackaging`) — Uses a pre-built container image.. Properties: `repositoryCredentialsSecretArn?: string`, `entryPoint?: Array<string>`, `image: string`, `command?: Array<string>`.
 - `dockerfile` (`DockerfileCwImagePackaging`) — Builds a container image from your own Dockerfile.. Properties: `entryPoint?: Array<string>`, `dockerfilePath?: string`, `buildContextPath: string`, `buildArgs?: Array<DockerBuildArg>`, `command?: Array<string>`.
 - `buildpack` (`BuildpackCwImagePackaging`) — Builds a container image from a project directory without a Dockerfile.. Properties: `sourceDirectoryPath?: string`, `startCommand?: string`, `buildCommand?: string`, `installCommand?: string`, `packages?: unknown`, `aptPackages?: Array<string>`, `buildEnvironment?: Array<EnvironmentVar>`, `railpackConfig?: unknown`.
@@ -65665,7 +66046,7 @@ type BatchJobContainerPackaging =
 How to build or specify the container image for this job.
 
 Choices:
-- `js-bundle` (`JsBundleBjImagePackaging`) — Builds a container image from a bundled JavaScript or TypeScript entry file.. Properties: `requiresGlibcBinaries?: boolean`, `customDockerBuildCommands?: Array<string>`, `runtime?: string: "bun" | "deno" | "node"`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
+- `js-bundle` (`JsBundleBjImagePackaging`) — Builds a container image from a bundled JavaScript or TypeScript entry file.. Properties: `requiresGlibcBinaries?: boolean`, `customDockerBuildCommands?: Array<string>`, `runtime?: string: "bun" | "deno" | "node"`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
 - `prebuilt-image` (`PrebuiltBjImagePackaging`). Properties: `image: string`, `command?: Array<string>`.
 - `dockerfile` (`DockerfileBjImagePackaging`). Properties: `dockerfilePath?: string`, `buildContextPath: string`, `buildArgs?: Array<DockerBuildArg>`, `command?: Array<string>`.
 - `buildpack` (`BuildpackBjImagePackaging`) — Builds a container image from a project directory without a Dockerfile.. Properties: `sourceDirectoryPath?: string`, `startCommand?: string`, `buildCommand?: string`, `installCommand?: string`, `packages?: unknown`, `aptPackages?: Array<string>`, `buildEnvironment?: Array<EnvironmentVar>`, `railpackConfig?: unknown`.
@@ -76060,7 +76441,7 @@ type CustomResourceDefinitionProps = {
   /** Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU. */
   memory?: number;
   /** Lambda runtime. Auto-detected from file extension if not specified. */
-  runtime?: "dotnet10" | "dotnet6" | "dotnet7" | "dotnet8" | "java11" | "java17" | "java21" | "java25" | "java8" | "java8.al2" | "nodejs18.x" | "nodejs20.x" | "nodejs22.x" | "nodejs24.x" | "provided.al2" | "provided.al2023" | "python3.10" | "python3.11" | "python3.12" | "python3.13" | "python3.14" | "python3.8" | "python3.9" | "ruby3.3" | "ruby3.4" | "ruby4.0";
+  runtime?: "dotnet10" | "dotnet6" | "dotnet7" | "dotnet8" | "java11" | "java17" | "java21" | "java25" | "java8" | "java8.al2" | "nodejs18.x" | "nodejs20.x" | "nodejs22.x" | "nodejs24.x" | "nodejs26.x" | "provided.al2" | "provided.al2023" | "python3.10" | "python3.11" | "python3.12" | "python3.13" | "python3.14" | "python3.8" | "python3.9" | "ruby3.3" | "ruby3.4" | "ruby4.0";
   /** Max execution time in seconds. Max: 900. */
   timeout?: number;
 };
@@ -76080,7 +76461,7 @@ type CustomResourceDefinitionPackaging =
 How the Lambda function code is packaged and deployed.
 
 Choices:
-- `js-bundle` (`JsBundleLambdaPackaging`) — Bundles a JavaScript or TypeScript Lambda function with Stacktape's bundler.. Properties: `handlerFunction?: string`, `keepSourceMapsInPackage?: boolean`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
+- `js-bundle` (`JsBundleLambdaPackaging`) — Bundles a JavaScript or TypeScript Lambda function with Stacktape's bundler.. Properties: `handlerFunction?: string`, `keepSourceMapsInPackage?: boolean`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
 - `buildpack` (`BuildpackLambdaPackaging`) — Builds a Python, Java, Go, Ruby, .NET or Rust Lambda function from its source.. Properties: `entryfilePath: string`, `handlerFunction?: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `python?: PythonBuildpackConfig`, `java?: JavaBuildpackConfig`, `dotnet?: DotnetBuildpackConfig`.
 - `custom-artifact` (`CustomArtifactLambdaPackaging`) — Uses a pre-built artifact for Lambda deployment.. Properties: `packagePath: string`, `handler: string`.
 
@@ -76423,7 +76804,7 @@ export default defineConfig(() => {
 ## Property: `runtime`
 
 - Required: no
-- Type: `string: "dotnet10" | "dotnet6" | "dotnet7" | "dotnet8" | "java11" | "java17" | "java21" | "java25" | "java8" | "java8.al2" | "nodejs18.x" | "nodejs20.x" | "nodejs22.x" | "nodejs24.x" | "provided.al2" | "provided.al2023" | "python3.10" | "python3.11" | "python3.12" | "python3.13" | "python3.14" | "python3.8" | "python3.9" | "ruby3.3" | "ruby3.4" | "ruby4.0"`
+- Type: `string: "dotnet10" | "dotnet6" | "dotnet7" | "dotnet8" | "java11" | "java17" | "java21" | "java25" | "java8" | "java8.al2" | "nodejs18.x" | "nodejs20.x" | "nodejs22.x" | "nodejs24.x" | "nodejs26.x" | "provided.al2" | "provided.al2023" | "python3.10" | "python3.11" | "python3.12" | "python3.13" | "python3.14" | "python3.8" | "python3.9" | "ruby3.3" | "ruby3.4" | "ruby4.0"`
 
 Lambda runtime. Auto-detected from file extension if not specified.
 
@@ -79106,7 +79487,7 @@ mappings accurately. Emitting a map would give production stack traces incorrect
   /** Also shorten local variable and function names when minifying. */
   minifyIdentifiers?: boolean;
   /** The major version of Node.js the buildpack uses to create the artifact. For Lambda packaging, keep the function's `runtime` aligned with this value. */
-  nodeVersion?: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24;
+  nodeVersion?: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26;
   /** Output module format: `cjs` (CommonJS) or `esm` (ES Modules, enables top-level `await`). */
   outputModuleFormat?: "cjs" | "esm";
   /** Also save complete source maps to a local directory. */
@@ -79688,7 +80069,7 @@ export default defineConfig(() => {
 ## Property: `nodeVersion`
 
 - Required: no
-- Type: `number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24`
+- Type: `number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26`
 
 The major version of Node.js the buildpack uses to create the artifact. For Lambda packaging, keep the function's `runtime` aligned with this value.
 
@@ -80024,7 +80405,7 @@ mappings accurately. Emitting a map would give production stack traces incorrect
   /** Also shorten local variable and function names when minifying. */
   minifyIdentifiers?: boolean;
   /** The major version of Node.js the buildpack uses to create the artifact. For Lambda packaging, keep the function's `runtime` aligned with this value. */
-  nodeVersion?: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24;
+  nodeVersion?: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26;
   /** Output module format: `cjs` (CommonJS) or `esm` (ES Modules, enables top-level `await`). */
   outputModuleFormat?: "cjs" | "esm";
   /** Also save complete source maps to a local directory. */
@@ -80606,7 +80987,7 @@ export default defineConfig(() => {
 ## Property: `nodeVersion`
 
 - Required: no
-- Type: `number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24`
+- Type: `number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26`
 
 The major version of Node.js the buildpack uses to create the artifact. For Lambda packaging, keep the function's `runtime` aligned with this value.
 
@@ -80942,7 +81323,7 @@ mappings accurately. Emitting a map would give production stack traces incorrect
   /** Also shorten local variable and function names when minifying. */
   minifyIdentifiers?: boolean;
   /** The major version of Node.js the buildpack uses to create the artifact. For Lambda packaging, keep the function's `runtime` aligned with this value. */
-  nodeVersion?: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24;
+  nodeVersion?: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26;
   /** Output module format: `cjs` (CommonJS) or `esm` (ES Modules, enables top-level `await`). */
   outputModuleFormat?: "cjs" | "esm";
   /** Also save complete source maps to a local directory. */
@@ -81556,7 +81937,7 @@ export default defineConfig(() => {
 ## Property: `nodeVersion`
 
 - Required: no
-- Type: `number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24`
+- Type: `number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26`
 
 The major version of Node.js the buildpack uses to create the artifact. For Lambda packaging, keep the function's `runtime` aligned with this value.
 
@@ -82521,7 +82902,7 @@ type DeploymentScriptProps = {
   /** Structured data passed to the handler function as the event payload. Not for secrets — use `environment`. */
   parameters?: unknown;
   /** Lambda runtime. Auto-detected from file extension if not specified. */
-  runtime?: "dotnet10" | "dotnet6" | "dotnet7" | "dotnet8" | "java11" | "java17" | "java21" | "java25" | "java8" | "java8.al2" | "nodejs18.x" | "nodejs20.x" | "nodejs22.x" | "nodejs24.x" | "provided.al2" | "provided.al2023" | "python3.10" | "python3.11" | "python3.12" | "python3.13" | "python3.14" | "python3.8" | "python3.9" | "ruby3.3" | "ruby3.4" | "ruby4.0";
+  runtime?: "dotnet10" | "dotnet6" | "dotnet7" | "dotnet8" | "java11" | "java17" | "java21" | "java25" | "java8" | "java8.al2" | "nodejs18.x" | "nodejs20.x" | "nodejs22.x" | "nodejs24.x" | "nodejs26.x" | "provided.al2" | "provided.al2023" | "python3.10" | "python3.11" | "python3.12" | "python3.13" | "python3.14" | "python3.8" | "python3.9" | "ruby3.3" | "ruby3.4" | "ruby4.0";
   /** Ephemeral `/tmp` storage in MB (512–10,240). */
   storage?: number;
   /** Max execution time in seconds. Max: 900 (15 minutes). */
@@ -82543,7 +82924,7 @@ type DeploymentScriptPackaging =
 How the script code is packaged. Use `js-bundle` for auto-bundling.
 
 Choices:
-- `js-bundle` (`JsBundleLambdaPackaging`) — Bundles a JavaScript or TypeScript Lambda function with Stacktape's bundler.. Properties: `handlerFunction?: string`, `keepSourceMapsInPackage?: boolean`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
+- `js-bundle` (`JsBundleLambdaPackaging`) — Bundles a JavaScript or TypeScript Lambda function with Stacktape's bundler.. Properties: `handlerFunction?: string`, `keepSourceMapsInPackage?: boolean`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
 - `buildpack` (`BuildpackLambdaPackaging`) — Builds a Python, Java, Go, Ruby, .NET or Rust Lambda function from its source.. Properties: `entryfilePath: string`, `handlerFunction?: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `python?: PythonBuildpackConfig`, `java?: JavaBuildpackConfig`, `dotnet?: DotnetBuildpackConfig`.
 - `custom-artifact` (`CustomArtifactLambdaPackaging`) — Uses a pre-built artifact for Lambda deployment.. Properties: `packagePath: string`, `handler: string`.
 
@@ -82971,7 +83352,7 @@ export default defineConfig(() => {
 ## Property: `runtime`
 
 - Required: no
-- Type: `string: "dotnet10" | "dotnet6" | "dotnet7" | "dotnet8" | "java11" | "java17" | "java21" | "java25" | "java8" | "java8.al2" | "nodejs18.x" | "nodejs20.x" | "nodejs22.x" | "nodejs24.x" | "provided.al2" | "provided.al2023" | "python3.10" | "python3.11" | "python3.12" | "python3.13" | "python3.14" | "python3.8" | "python3.9" | "ruby3.3" | "ruby3.4" | "ruby4.0"`
+- Type: `string: "dotnet10" | "dotnet6" | "dotnet7" | "dotnet8" | "java11" | "java17" | "java21" | "java25" | "java8" | "java8.al2" | "nodejs18.x" | "nodejs20.x" | "nodejs22.x" | "nodejs24.x" | "nodejs26.x" | "provided.al2" | "provided.al2023" | "python3.10" | "python3.11" | "python3.12" | "python3.13" | "python3.14" | "python3.8" | "python3.9" | "ruby3.3" | "ruby3.4" | "ruby4.0"`
 
 Lambda runtime. Auto-detected from file extension if not specified.
 
@@ -83385,7 +83766,7 @@ code, so the workflow runs on the versions from your lockfile rather than on the
 `bundleAwsSdk: false` to use the runtime's AWS SDK instead.
 
 Choices:
-- `js-bundle` (`JsBundleLambdaPackaging`) — Bundles a JavaScript or TypeScript Lambda function with Stacktape's bundler.. Properties: `handlerFunction?: string`, `keepSourceMapsInPackage?: boolean`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
+- `js-bundle` (`JsBundleLambdaPackaging`) — Bundles a JavaScript or TypeScript Lambda function with Stacktape's bundler.. Properties: `handlerFunction?: string`, `keepSourceMapsInPackage?: boolean`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
 - `buildpack` (`BuildpackLambdaPackaging`) — Builds a Python, Java, Go, Ruby, .NET or Rust Lambda function from its source.. Properties: `entryfilePath: string`, `handlerFunction?: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `python?: PythonBuildpackConfig`, `java?: JavaBuildpackConfig`, `dotnet?: DotnetBuildpackConfig`.
 - `custom-artifact` (`CustomArtifactLambdaPackaging`) — Uses a pre-built artifact for Lambda deployment.. Properties: `packagePath: string`, `handler: string`.
 
@@ -85392,7 +85773,7 @@ type EdgeLambdaFunctionPackaging =
 How the function code is packaged and deployed.
 
 Choices:
-- `js-bundle` (`JsBundleLambdaPackaging`) — Bundles a JavaScript or TypeScript Lambda function with Stacktape's bundler.. Properties: `handlerFunction?: string`, `keepSourceMapsInPackage?: boolean`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
+- `js-bundle` (`JsBundleLambdaPackaging`) — Bundles a JavaScript or TypeScript Lambda function with Stacktape's bundler.. Properties: `handlerFunction?: string`, `keepSourceMapsInPackage?: boolean`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
 - `buildpack` (`BuildpackLambdaPackaging`) — Builds a Python, Java, Go, Ruby, .NET or Rust Lambda function from its source.. Properties: `entryfilePath: string`, `handlerFunction?: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `python?: PythonBuildpackConfig`, `java?: JavaBuildpackConfig`, `dotnet?: DotnetBuildpackConfig`.
 - `custom-artifact` (`CustomArtifactLambdaPackaging`) — Uses a pre-built artifact for Lambda deployment.. Properties: `packagePath: string`, `handler: string`.
 
@@ -91765,7 +92146,7 @@ type LambdaFunctionProps = {
   /** Cap the maximum number of concurrent instances for this function. */
   reservedConcurrency?: number;
   /** The language runtime (e.g., `nodejs22.x`, `python3.13`). */
-  runtime?: "dotnet10" | "dotnet6" | "dotnet7" | "dotnet8" | "java11" | "java17" | "java21" | "java25" | "java8" | "java8.al2" | "nodejs18.x" | "nodejs20.x" | "nodejs22.x" | "nodejs24.x" | "provided.al2" | "provided.al2023" | "python3.10" | "python3.11" | "python3.12" | "python3.13" | "python3.14" | "python3.8" | "python3.9" | "ruby3.3" | "ruby3.4" | "ruby4.0";
+  runtime?: "dotnet10" | "dotnet6" | "dotnet7" | "dotnet8" | "java11" | "java17" | "java21" | "java25" | "java8" | "java8.al2" | "nodejs18.x" | "nodejs20.x" | "nodejs22.x" | "nodejs24.x" | "nodejs26.x" | "provided.al2" | "provided.al2023" | "python3.10" | "python3.11" | "python3.12" | "python3.13" | "python3.14" | "python3.8" | "python3.9" | "ruby3.3" | "ruby3.4" | "ruby4.0";
   /** Size of the `/tmp` directory in MB (512 - 10,240). Ephemeral per invocation. */
   storage?: number;
   /** Additional tags for this function (on top of stack-level tags). Max 50. */
@@ -91828,7 +92209,7 @@ bundles, and uploads it automatically.
 **`custom-artifact`**: Provide a pre-built zip file. Stacktape handles the upload.
 
 Choices:
-- `js-bundle` (`JsBundleLambdaPackaging`) — Bundles a JavaScript or TypeScript Lambda function with Stacktape's bundler.. Properties: `handlerFunction?: string`, `keepSourceMapsInPackage?: boolean`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
+- `js-bundle` (`JsBundleLambdaPackaging`) — Bundles a JavaScript or TypeScript Lambda function with Stacktape's bundler.. Properties: `handlerFunction?: string`, `keepSourceMapsInPackage?: boolean`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
 - `buildpack` (`BuildpackLambdaPackaging`) — Builds a Python, Java, Go, Ruby, .NET or Rust Lambda function from its source.. Properties: `entryfilePath: string`, `handlerFunction?: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `python?: PythonBuildpackConfig`, `java?: JavaBuildpackConfig`, `dotnet?: DotnetBuildpackConfig`.
 - `custom-artifact` (`CustomArtifactLambdaPackaging`) — Uses a pre-built artifact for Lambda deployment.. Properties: `packagePath: string`, `handler: string`.
 
@@ -92787,7 +93168,7 @@ export default defineConfig(() => {
 ## Property: `runtime`
 
 - Required: no
-- Type: `string: "dotnet10" | "dotnet6" | "dotnet7" | "dotnet8" | "java11" | "java17" | "java21" | "java25" | "java8" | "java8.al2" | "nodejs18.x" | "nodejs20.x" | "nodejs22.x" | "nodejs24.x" | "provided.al2" | "provided.al2023" | "python3.10" | "python3.11" | "python3.12" | "python3.13" | "python3.14" | "python3.8" | "python3.9" | "ruby3.3" | "ruby3.4" | "ruby4.0"`
+- Type: `string: "dotnet10" | "dotnet6" | "dotnet7" | "dotnet8" | "java11" | "java17" | "java21" | "java25" | "java8" | "java8.al2" | "nodejs18.x" | "nodejs20.x" | "nodejs22.x" | "nodejs24.x" | "nodejs26.x" | "provided.al2" | "provided.al2023" | "python3.10" | "python3.11" | "python3.12" | "python3.13" | "python3.14" | "python3.8" | "python3.9" | "ruby3.3" | "ruby3.4" | "ruby4.0"`
 
 The language runtime (e.g., `nodejs22.x`, `python3.13`).
 
@@ -97676,7 +98057,7 @@ export default defineConfig(() => {
 How to build or specify the container image.
 
 Choices:
-- `js-bundle` (`JsBundleCwImagePackaging`) — Builds a container image from a bundled JavaScript or TypeScript entry file.. Properties: `requiresGlibcBinaries?: boolean`, `customDockerBuildCommands?: Array<string>`, `runtime?: string: "bun" | "deno" | "node"`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
+- `js-bundle` (`JsBundleCwImagePackaging`) — Builds a container image from a bundled JavaScript or TypeScript entry file.. Properties: `requiresGlibcBinaries?: boolean`, `customDockerBuildCommands?: Array<string>`, `runtime?: string: "bun" | "deno" | "node"`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
 - `prebuilt-image` (`PrebuiltCwImagePackaging`) — Uses a pre-built container image.. Properties: `repositoryCredentialsSecretArn?: string`, `entryPoint?: Array<string>`, `image: string`, `command?: Array<string>`.
 - `dockerfile` (`DockerfileCwImagePackaging`) — Builds a container image from your own Dockerfile.. Properties: `entryPoint?: Array<string>`, `dockerfilePath?: string`, `buildContextPath: string`, `buildArgs?: Array<DockerBuildArg>`, `command?: Array<string>`.
 - `buildpack` (`BuildpackCwImagePackaging`) — Builds a container image from a project directory without a Dockerfile.. Properties: `sourceDirectoryPath?: string`, `startCommand?: string`, `buildCommand?: string`, `installCommand?: string`, `packages?: unknown`, `aptPackages?: Array<string>`, `buildEnvironment?: Array<EnvironmentVar>`, `railpackConfig?: unknown`.
@@ -98122,6 +98503,132 @@ export default defineConfig(() => {
 
 ---
 
+# SpendProtection API Reference
+
+Source: `packages/config/src/shared.ts`
+Route: `/config-reference/helpers`
+
+## TypeScript definition
+
+```typescript
+import type { SpendProtectionAlarm } from 'stacktape';
+
+type SpendProtection = {
+  /** When to alert.
+
+A resource needs 24 hours of history before Stacktape knows its normal. Until then, it alerts only when the
+resource spends more than `minimumUsdPerHour`. After that, it alerts when the resource spends more than
+`timesNormal` times its normal and more than `minimumUsdPerHour`.
+
+`false` turns spend protection off for this stage. */
+  alarm?: SpendProtectionAlarmChoices;
+  /** What to do about a cause that can be stopped without losing work.
+
+`ask`: propose the stop and wait for a person to approve it.
+`automatic`: stop it right away, but only by disabling the queue trigger of a function whose only way in is one
+SQS queue of this stack (messages wait in the queue). Lowering a container service's maximum number of tasks and
+setting a function's concurrency to 0 always wait for a person.
+`never`: only alert.
+
+Left out, it is `automatic` on a stage that is known not to be production (`stageType: non-production`, the type
+chosen in the Console, or a name such as `dev` or `staging`), and `ask` everywhere else. A launch or a scheduled
+batch can look like a runaway, which is why production asks.
+
+Nothing is stopped within 30 minutes after a deploy finishes, or before a resource has 24 hours of history. Every
+stop ends by itself after at most 24 hours, earlier for a queue whose messages would otherwise expire, and
+`stacktape spend undo` ends it at any time. A deploy or a rollback ends every stop and drops every proposal. */
+  stop?: "ask" | "automatic" | "never";
+};
+
+/** Union choices used by the properties above. */
+type SpendProtectionAlarmChoices =
+  | SpendProtectionAlarm
+  | "option-2";
+```
+
+## Property: `alarm`
+
+- Required: no
+- Type: `SpendProtectionAlarm | option-2`
+- Default: `true`
+
+When to alert.
+
+A resource needs 24 hours of history before Stacktape knows its normal. Until then, it alerts only when the
+resource spends more than `minimumUsdPerHour`. After that, it alerts when the resource spends more than
+`timesNormal` times its normal and more than `minimumUsdPerHour`.
+
+`false` turns spend protection off for this stage.
+
+Choices:
+- `SpendProtectionAlarm` (`SpendProtectionAlarm`). Properties: `timesNormal?: number`, `minimumUsdPerHour?: number`.
+- `option-2`
+
+## Property: `stop`
+
+- Required: no
+- Type: `string: "ask" | "automatic" | "never"`
+
+What to do about a cause that can be stopped without losing work.
+
+`ask`: propose the stop and wait for a person to approve it.
+`automatic`: stop it right away, but only by disabling the queue trigger of a function whose only way in is one
+SQS queue of this stack (messages wait in the queue). Lowering a container service's maximum number of tasks and
+setting a function's concurrency to 0 always wait for a person.
+`never`: only alert.
+
+Left out, it is `automatic` on a stage that is known not to be production (`stageType: non-production`, the type
+chosen in the Console, or a name such as `dev` or `staging`), and `ask` everywhere else. A launch or a scheduled
+batch can look like a runaway, which is why production asks.
+
+Nothing is stopped within 30 minutes after a deploy finishes, or before a resource has 24 hours of history. Every
+stop ends by itself after at most 24 hours, earlier for a queue whose messages would otherwise expire, and
+`stacktape spend undo` ends it at any time. A deploy or a rollback ends every stop and drops every proposal.
+
+---
+
+# SpendProtectionAlarm API Reference
+
+Source: `packages/config/src/shared.ts`
+Route: `/config-reference/helpers`
+
+## TypeScript definition
+
+```typescript
+type SpendProtectionAlarm = {
+  /** The spend in US dollars an hour below which nothing alerts, whatever its normal. Before a resource has 24 hours
+of history, it alerts only above this. */
+  minimumUsdPerHour?: number;
+  /** How many times its normal a resource must spend before it alerts.
+
+The normal is a busy five minutes of the last 7 days: the 99th percentile of its five-minute estimates, leaving
+out earlier alerts. */
+  timesNormal?: number;
+};
+```
+
+## Property: `minimumUsdPerHour`
+
+- Required: no
+- Type: `number`
+- Default: `1`
+
+The spend in US dollars an hour below which nothing alerts, whatever its normal. Before a resource has 24 hours
+of history, it alerts only above this.
+
+## Property: `timesNormal`
+
+- Required: no
+- Type: `number`
+- Default: `5`
+
+How many times its normal a resource must spend before it alerts.
+
+The normal is a busy five minutes of the last 7 days: the 99th percentile of its five-minute estimates, leaving
+out earlier alerts.
+
+---
+
 # StackConfig API Reference
 
 Source: `packages/config/src/shared.ts`
@@ -98130,7 +98637,7 @@ Route: `/config-reference/helpers`
 ## TypeScript definition
 
 ```typescript
-import type { CloudformationTag, NatSettings, StackOutput, StageSleep, TracingOptions, VpcSettings } from 'stacktape';
+import type { CloudformationTag, NatSettings, SpendProtection, StackOutput, StageSleep, TracingOptions, VpcSettings } from 'stacktape';
 
 type StackConfig = {
   /** Stop saving stack info to a local file after each deployment. */
@@ -98141,6 +98648,22 @@ type StackConfig = {
   outputs?: Array<StackOutput>;
   /** Stops this stage when nobody needs it, and starts it again. */
   sleep?: StageSleep;
+  /** Alerts when a resource of this stage spends far above its own normal, and can stop the cause when it can be
+stopped without losing work.
+
+Every five minutes a small function in the stack estimates what each function, container service, Aurora
+Serverless database, on-demand DynamoDB table, HTTP API, log group, NAT gateway and CDN spends an hour, from
+CloudWatch metrics and list prices. When one spends far above its normal for two five-minute windows in a row,
+you get an alert, usually 10 to 20 minutes after it started. It goes to the Stacktape Console and to the channels
+of your organization-wide alarms.
+
+It does not put a bound on your bill. It sees only the meters listed above, the estimate leaves some charges out,
+and an alert comes minutes after the spending started.
+
+The monitoring itself costs money: about $0.09 a month for each metric it reads (three per function), plus about
+$0.45 a month for the stack. A stack with 20 functions costs about $6 a month. The deploy prints the estimate for
+your stack. */
+  spendProtection?: SpendProtection;
   /** Directory for the stack info JSON file. */
   stackInfoDirectory?: string;
   /** Explicitly classifies this stack's stage as production or not.
@@ -98411,6 +98934,62 @@ export default defineConfig(({ stage }) => {
           : undefined
     },
     resources: { api }
+  };
+});
+```
+
+## Property: `spendProtection`
+
+- Required: no
+- Type: `SpendProtection`
+
+Alerts when a resource of this stage spends far above its own normal, and can stop the cause when it can be
+stopped without losing work.
+
+Every five minutes a small function in the stack estimates what each function, container service, Aurora
+Serverless database, on-demand DynamoDB table, HTTP API, log group, NAT gateway and CDN spends an hour, from
+CloudWatch metrics and list prices. When one spends far above its normal for two five-minute windows in a row,
+you get an alert, usually 10 to 20 minutes after it started. It goes to the Stacktape Console and to the channels
+of your organization-wide alarms.
+
+It does not put a bound on your bill. It sees only the meters listed above, the estimate leaves some charges out,
+and an alert comes minutes after the spending started.
+
+The monitoring itself costs money: about $0.09 a month for each metric it reads (three per function), plus about
+$0.45 a month for the stack. A stack with 20 functions costs about $6 a month. The deploy prints the estimate for
+your stack.
+
+### Example 1 (yaml)
+
+```yaml
+stackConfig:
+  spendProtection:
+    alarm:
+      timesNormal: 5
+      minimumUsdPerHour: 1
+    stop: ask
+resources:
+  worker:
+    type: function
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: src/worker.ts
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { LambdaFunction, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const worker = new LambdaFunction({
+    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/worker.ts' } }
+  });
+  return {
+    stackConfig: { spendProtection: { alarm: { timesNormal: 5, minimumUsdPerHour: 1 }, stop: 'ask' } },
+    resources: { worker }
   };
 });
 ```
@@ -105050,7 +105629,7 @@ export default defineConfig(() => {
 How to build or specify the container image.
 
 Choices:
-- `js-bundle` (`JsBundleCwImagePackaging`) — Builds a container image from a bundled JavaScript or TypeScript entry file.. Properties: `requiresGlibcBinaries?: boolean`, `customDockerBuildCommands?: Array<string>`, `runtime?: string: "bun" | "deno" | "node"`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
+- `js-bundle` (`JsBundleCwImagePackaging`) — Builds a container image from a bundled JavaScript or TypeScript entry file.. Properties: `requiresGlibcBinaries?: boolean`, `customDockerBuildCommands?: Array<string>`, `runtime?: string: "bun" | "deno" | "node"`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
 - `prebuilt-image` (`PrebuiltCwImagePackaging`) — Uses a pre-built container image.. Properties: `repositoryCredentialsSecretArn?: string`, `entryPoint?: Array<string>`, `image: string`, `command?: Array<string>`.
 - `dockerfile` (`DockerfileCwImagePackaging`) — Builds a container image from your own Dockerfile.. Properties: `entryPoint?: Array<string>`, `dockerfilePath?: string`, `buildContextPath: string`, `buildArgs?: Array<DockerBuildArg>`, `command?: Array<string>`.
 - `buildpack` (`BuildpackCwImagePackaging`) — Builds a container image from a project directory without a Dockerfile.. Properties: `sourceDirectoryPath?: string`, `startCommand?: string`, `buildCommand?: string`, `installCommand?: string`, `packages?: unknown`, `aptPackages?: Array<string>`, `buildEnvironment?: Array<EnvironmentVar>`, `railpackConfig?: unknown`.
@@ -111933,7 +112512,7 @@ type PrivateServiceTracing =
 Configures the container image for the service.
 
 Choices:
-- `js-bundle` (`JsBundleCwImagePackaging`) — Builds a container image from a bundled JavaScript or TypeScript entry file.. Properties: `requiresGlibcBinaries?: boolean`, `customDockerBuildCommands?: Array<string>`, `runtime?: string: "bun" | "deno" | "node"`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
+- `js-bundle` (`JsBundleCwImagePackaging`) — Builds a container image from a bundled JavaScript or TypeScript entry file.. Properties: `requiresGlibcBinaries?: boolean`, `customDockerBuildCommands?: Array<string>`, `runtime?: string: "bun" | "deno" | "node"`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
 - `prebuilt-image` (`PrebuiltCwImagePackaging`) — Uses a pre-built container image.. Properties: `repositoryCredentialsSecretArn?: string`, `entryPoint?: Array<string>`, `image: string`, `command?: Array<string>`.
 - `dockerfile` (`DockerfileCwImagePackaging`) — Builds a container image from your own Dockerfile.. Properties: `entryPoint?: Array<string>`, `dockerfilePath?: string`, `buildContextPath: string`, `buildArgs?: Array<DockerBuildArg>`, `command?: Array<string>`.
 - `buildpack` (`BuildpackCwImagePackaging`) — Builds a container image from a project directory without a Dockerfile.. Properties: `sourceDirectoryPath?: string`, `startCommand?: string`, `buildCommand?: string`, `installCommand?: string`, `packages?: unknown`, `aptPackages?: Array<string>`, `buildEnvironment?: Array<EnvironmentVar>`, `railpackConfig?: unknown`.
@@ -135801,7 +136380,7 @@ type WebServiceTracing =
 Configures the container image for the service.
 
 Choices:
-- `js-bundle` (`JsBundleCwImagePackaging`) — Builds a container image from a bundled JavaScript or TypeScript entry file.. Properties: `requiresGlibcBinaries?: boolean`, `customDockerBuildCommands?: Array<string>`, `runtime?: string: "bun" | "deno" | "node"`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
+- `js-bundle` (`JsBundleCwImagePackaging`) — Builds a container image from a bundled JavaScript or TypeScript entry file.. Properties: `requiresGlibcBinaries?: boolean`, `customDockerBuildCommands?: Array<string>`, `runtime?: string: "bun" | "deno" | "node"`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
 - `prebuilt-image` (`PrebuiltCwImagePackaging`) — Uses a pre-built container image.. Properties: `repositoryCredentialsSecretArn?: string`, `entryPoint?: Array<string>`, `image: string`, `command?: Array<string>`.
 - `dockerfile` (`DockerfileCwImagePackaging`) — Builds a container image from your own Dockerfile.. Properties: `entryPoint?: Array<string>`, `dockerfilePath?: string`, `buildContextPath: string`, `buildArgs?: Array<DockerBuildArg>`, `command?: Array<string>`.
 - `buildpack` (`BuildpackCwImagePackaging`) — Builds a container image from a project directory without a Dockerfile.. Properties: `sourceDirectoryPath?: string`, `startCommand?: string`, `buildCommand?: string`, `installCommand?: string`, `packages?: unknown`, `aptPackages?: Array<string>`, `buildEnvironment?: Array<EnvironmentVar>`, `railpackConfig?: unknown`.
@@ -137574,7 +138153,7 @@ type WorkerServiceTracing =
 Configures the container image for the service.
 
 Choices:
-- `js-bundle` (`JsBundleCwImagePackaging`) — Builds a container image from a bundled JavaScript or TypeScript entry file.. Properties: `requiresGlibcBinaries?: boolean`, `customDockerBuildCommands?: Array<string>`, `runtime?: string: "bun" | "deno" | "node"`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
+- `js-bundle` (`JsBundleCwImagePackaging`) — Builds a container image from a bundled JavaScript or TypeScript entry file.. Properties: `requiresGlibcBinaries?: boolean`, `customDockerBuildCommands?: Array<string>`, `runtime?: string: "bun" | "deno" | "node"`, `entryfilePath: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `excludeDependencies?: Array<string>`, `tsConfigPath?: string`, `emitTsDecoratorMetadata?: boolean`, `dependenciesToExcludeFromBundle?: Array<string>`, `dependenciesToExcludeFromDeploymentPackage?: Array<string>`, `outputModuleFormat?: string: "cjs" | "esm"`, `nodeVersion?: number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26`, `disableSourceMaps?: boolean`, `outputSourceMapsTo?: string`, `minify?: boolean`, `minifyIdentifiers?: boolean`, `bundleAwsSdk?: boolean`.
 - `prebuilt-image` (`PrebuiltCwImagePackaging`) — Uses a pre-built container image.. Properties: `repositoryCredentialsSecretArn?: string`, `entryPoint?: Array<string>`, `image: string`, `command?: Array<string>`.
 - `dockerfile` (`DockerfileCwImagePackaging`) — Builds a container image from your own Dockerfile.. Properties: `entryPoint?: Array<string>`, `dockerfilePath?: string`, `buildContextPath: string`, `buildArgs?: Array<DockerBuildArg>`, `command?: Array<string>`.
 - `buildpack` (`BuildpackCwImagePackaging`) — Builds a container image from a project directory without a Dockerfile.. Properties: `sourceDirectoryPath?: string`, `startCommand?: string`, `buildCommand?: string`, `installCommand?: string`, `packages?: unknown`, `aptPackages?: Array<string>`, `buildEnvironment?: Array<EnvironmentVar>`, `railpackConfig?: unknown`.

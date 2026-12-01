@@ -40,7 +40,7 @@ const s3Store = (bucketName: string): StackLockStore => ({
   }
 });
 
-export type StackLockOperation = 'deploy' | 'rollback' | 'delete';
+export type StackLockOperation = 'deploy' | 'rollback' | 'delete' | 'database resize';
 
 let heldLock: HeldStackLock | undefined;
 /** Set when a later step, such as a code swap, settles the operation at exit and releases the lock only then. */
@@ -217,6 +217,13 @@ export const holdStackLock = async ({
 export const takeStackLockAtStart = (operation: StackLockOperation) => async (onWaiting: (message: string) => void) => {
   const bucketName = awsResourceNames.deploymentBucket(globalStateManager.targetStack.globallyUniqueStackHash);
   if (!(await awsSdkManager.s3.bucketExists({ bucketName }))) return undefined;
-  const { stackMayHaveChanged } = await holdStackLock({ bucketName, operation, onWaiting });
-  return { stackMayHaveChanged, abandon: abandonHeldStackLock };
+  try {
+    const { stackMayHaveChanged } = await holdStackLock({ bucketName, operation, onWaiting });
+    return { stackMayHaveChanged, abandon: abandonHeldStackLock };
+  } catch (error) {
+    // A delete that held the lock removed the bucket while this command waited for it. The stack is gone or going:
+    // the caller reads CloudFormation again instead of failing on the missing bucket.
+    if (await awsSdkManager.s3.bucketExists({ bucketName }).catch(() => true)) throw error;
+    return { stackMayHaveChanged: true, abandon: abandonHeldStackLock };
+  }
 };

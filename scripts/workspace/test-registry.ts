@@ -595,6 +595,27 @@ export const lanes: readonly Lane[] = [
     selections: ['synthesis-families']
   },
   {
+    // Its own process: the spec replaces the CLI's singletons (terminal output, stack, config) with module mocks, which
+    // Bun keeps for every later file of the same run.
+    id: 'database-resize-deploy-hook',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'src/commands/database-resize/deploy-hook.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: ['apps/cli/src/commands/database-resize/deploy-hook.spec.ts'],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'A deploy that changes a database size asks or follows --database-resize, never starts the short pause on --yes alone where the stage may be production, resizes before CloudFormation only after its last confirmation, stops on an unfinished resize, and says which size a database has after a failed deploy.'
+  },
+  {
     id: 'deployment-rules',
     command: [
       'pnpm',
@@ -626,7 +647,12 @@ export const lanes: readonly Lane[] = [
       'tests/characterization/cloudformation-stack-monitoring.spec.ts',
       'tests/characterization/cloudformation-stack-delete.spec.ts',
       'tests/characterization/stack-event-pagination.spec.ts',
-      'src/commands/rollback/index.spec.ts'
+      'src/commands/rollback/index.spec.ts',
+      'src/domain/database-resize/aurora.spec.ts',
+      'src/domain/database-resize/blue-green.spec.ts',
+      'src/domain/database-resize/eligibility.spec.ts',
+      'src/commands/database-resize/plan.spec.ts',
+      'src/domain/database-resize/recorded.spec.ts'
     ],
     level: 'focused',
     tier: 'pr',
@@ -654,7 +680,12 @@ export const lanes: readonly Lane[] = [
       'apps/cli/tests/characterization/cloudformation-stack-monitoring.spec.ts',
       'apps/cli/tests/characterization/cloudformation-stack-delete.spec.ts',
       'apps/cli/tests/characterization/stack-event-pagination.spec.ts',
-      'apps/cli/src/commands/rollback/index.spec.ts'
+      'apps/cli/src/commands/rollback/index.spec.ts',
+      'apps/cli/src/domain/database-resize/aurora.spec.ts',
+      'apps/cli/src/domain/database-resize/blue-green.spec.ts',
+      'apps/cli/src/domain/database-resize/eligibility.spec.ts',
+      'apps/cli/src/commands/database-resize/plan.spec.ts',
+      'apps/cli/src/domain/database-resize/recorded.spec.ts'
     ],
     requires: [],
     release: 'every-candidate',
@@ -1024,7 +1055,7 @@ export const lanes: readonly Lane[] = [
     requires: ['aws', 'network'],
     release: 'affected-external-contract',
     proves:
-      'A VPC function reaches the internet through NAT instances, a killed instance fails over to the other zone and back, a rolling replacement and an unchanged redeploy behave, and deletion leaves nothing; the nat-kind-switch scenario of the same runner covers gateway → ha-ec2 → ec2 with a broken instance.'
+      'A VPC function reaches the internet through NAT instances, a killed instance fails over to the other zone and back, a rolling replacement and an unchanged redeploy behave, and deletion leaves nothing; the nat-kind-switch scenario of the same runner covers gateway → ha-ec2 → ec2 with a broken instance, and nat-single-default boots one instance of the default size and replaces it.'
   },
   {
     id: 'scoped-access-live',
@@ -1173,6 +1204,50 @@ export const lanes: readonly Lane[] = [
       'On real AWS, the example internal workflow and the stage check deploy and run on schedule; a run backs off while the lease is held; its role is refused on another stack; deploys and a delete with a run in progress need no confirmation; a stopped run is cleaned up by the next deploy; turning the feature off leaves no trace; deletion leaves no function, role or bucket.'
   },
   {
+    id: 'spend-protection',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'helper-lambdas/stageCheck/checks/spend/meters.test.ts',
+      'helper-lambdas/stageCheck/checks/spend/decide.test.ts',
+      'helper-lambdas/stageCheck/checks/spend/spend.test.ts',
+      'helper-lambdas/spendStop/run.test.ts',
+      'helper-lambdas/spendStop/levers.test.ts',
+      'src/domain/stacktape-features/spend-protection/reconciler.spec.ts',
+      'tests/synthesis-families/spend-protection.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/meters.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/decide.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/spend.test.ts',
+      'apps/cli/helper-lambdas/spendStop/run.test.ts',
+      'apps/cli/helper-lambdas/spendStop/levers.test.ts',
+      'apps/cli/src/domain/stacktape-features/spend-protection/reconciler.spec.ts',
+      'apps/cli/tests/synthesis-families/spend-protection.spec.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      "Spend protection prices each meter with its own formula on complete windows only, needs a day of history from first sight before it compares with a normal, stops nothing in the grace period after a deploy finishes, stops without a person only the queue trigger of a function whose one way in is that queue, approves, refuses and undoes only through the run's own callbacks for the exact plan, voids a plan whose release, resource or policy changed, ends a disabled trigger by its own schedule before messages expire, changes resources only through mutate and stops after an unknown outcome, restores item by item, never prunes a live stop, and ends every stop and proposal before a deploy, rollback or delete."
+  },
+  {
+    id: 'spend-protection-live',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-spend-protection-canary'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/spend-protection-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      "On real AWS, independent queue traffic makes the scheduled check alert on every worker; a function whose only way in is its queue is stopped by itself after the deploy grace, with messages waiting and an end schedule; the same function with an HTTP route only gets a proposal that waits for a person; plain invokes approve and undo nothing; with the check and the run stopped the end schedule alone re-enables the trigger; the CLI approves and undoes through the run's callbacks; a redeploy voids a proposal and a late callback acts on nothing; each workflow role is refused on the other stack; and deletion leaves nothing."
+  },
+  {
     id: 'durable-workflow-cli-live',
     command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-durable-cli-canary'],
     level: 'live-aws',
@@ -1226,6 +1301,17 @@ export const lanes: readonly Lane[] = [
     release: 'affected-external-contract',
     proves:
       'A web service behind its HTTP API switches to Fargate Spot, to an on-demand base and back with ordinary deploys, keeping the same ECS service and serving every probe request within the tolerance, with its tasks on the expected capacity; deletion leaves nothing.'
+  },
+  {
+    id: 'database-resize-live',
+    command: ['pnpm', 'test:aws', '--aws-scenario=database-resize-short-pause'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/database-resize-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'An Aurora PostgreSQL cluster (fixed size to Serverless v2 and back) and RDS instances (PostgreSQL single-AZ, Multi-AZ and with a read replica, and MySQL) change size through a deploy with a pause of seconds while a probe writes: no acknowledged write is lost, one healthy writer remains, deletion protection and tags stay, the previous RDS instance is kept and a restore to a time before the switch works from its retained backups, and the following deploy does not touch the database. The CLI is killed after every step at least once and the next deploy or `database resize` continues. Deletion leaves no instance, snapshot, retained backup or Blue/Green deployment.'
   },
   {
     id: 'release-command-live',
@@ -2412,6 +2498,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/run-lines.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/attempt-log-line.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-polling.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-summary.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Users/users.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Database/slow-statements.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Cdn/cdn-paths.test.ts',
@@ -3287,6 +3374,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/run-lines.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/attempt-log-line.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-polling.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-summary.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Users/users.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Database/restore-commands.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/AwsResources/aws-resource-properties.test.ts',
@@ -4904,7 +4992,11 @@ export const slices: readonly Slice[] = [
       'apps/cli/_test-stacks/release-command/**',
       'apps/cli/_test-stacks/release-command-variants/**',
       'apps/cli/_test-stacks/release-command-extras/**',
-      'apps/cli/_test-stacks/stack-lock/**'
+      'apps/cli/_test-stacks/stack-lock/**',
+      'apps/cli/src/domain/database-resize/**',
+      'apps/cli/src/commands/database-resize/**',
+      'apps/cli/scripts/real-aws/database-resize-canary.ts',
+      'apps/cli/scripts/real-aws/database-write-probe.ts'
     ],
     tests: [
       'apps/cli/src/domain/cloudformation-stack-manager/progress-plan.spec.ts',
@@ -4943,10 +5035,18 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/stack-operation-lock/lock.spec.ts',
       'apps/cli/src/domain/stack-operation-lock/index.spec.ts',
       'apps/cli/src/domain/deployment-artifact-manager/release-since-start.spec.ts',
-      'apps/cli/tests/synthesis-families/release-command.spec.ts'
+      'apps/cli/tests/synthesis-families/release-command.spec.ts',
+      'apps/cli/src/domain/database-resize/aurora.spec.ts',
+      'apps/cli/src/domain/database-resize/blue-green.spec.ts',
+      'apps/cli/src/domain/database-resize/eligibility.spec.ts',
+      'apps/cli/src/commands/database-resize/plan.spec.ts',
+      'apps/cli/src/commands/database-resize/deploy-hook.spec.ts',
+      'apps/cli/src/domain/database-resize/recorded.spec.ts',
+      'apps/cli/scripts/real-aws/database-resize-canary.ts'
     ],
     lanes: [
       'deployment-rules',
+      'database-resize-deploy-hook',
       'synthesis',
       'synthesis-2',
       'data-safety',
@@ -4958,7 +5058,9 @@ export const slices: readonly Slice[] = [
       'cli-test-real-aws-alias-canary',
       'container-fast-deploy-live',
       'fargate-spot-live',
-      'release-command-live'
+      'release-command-live',
+      'release-command-live',
+      'database-resize-live'
     ],
     contributors: ['S03', 'S46']
   },
@@ -6183,6 +6285,7 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/run-lines.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/attempt-log-line.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-polling.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-summary.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Users/users.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Database/slow-statements.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Cdn/cdn-paths.test.ts',
@@ -7394,6 +7497,32 @@ export const slices: readonly Slice[] = [
     lanes: ['stage-sleep', 'stage-sleep-live', 'cli-test-helper-lambdas', 'synthesis-families']
   },
   {
+    id: 'spend-protection',
+    promise:
+      'An alert when a resource spends far above its own normal, usually within 10 to 20 minutes, and a stop that keeps work waiting for causes that can be stopped safely, undone exactly; never a bound on the bill.',
+    status: 'active',
+    journeys: ['J2'],
+    paths: [
+      'apps/cli/helper-lambdas/spendStop/**',
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/**',
+      'apps/cli/src/domain/stacktape-features/spend-protection/**',
+      'apps/cli/src/commands/spend/**',
+      'apps/cli/scripts/real-aws/spend-protection-canary.ts',
+      'apps/cli/_test-stacks/spend-protection/**'
+    ],
+    tests: [
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/meters.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/decide.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/spend.test.ts',
+      'apps/cli/helper-lambdas/spendStop/run.test.ts',
+      'apps/cli/helper-lambdas/spendStop/levers.test.ts',
+      'apps/cli/src/domain/stacktape-features/spend-protection/reconciler.spec.ts',
+      'apps/cli/tests/synthesis-families/spend-protection.spec.ts',
+      'apps/cli/scripts/real-aws/spend-protection-canary.ts'
+    ],
+    lanes: ['spend-protection', 'spend-protection-live', 'stage-features', 'synthesis-families']
+  },
+  {
     id: 'durable-workflow-runs',
     promise:
       'Developers start, read, stop, rerun and answer durable workflow runs from the CLI, MCP and their app code with stable output.',
@@ -7489,6 +7618,7 @@ export const slices: readonly Slice[] = [
       'packages/cost/src/rules.test.ts',
       'packages/cost/src/scenario.test.ts',
       'packages/cost/src/stage-reads.test.ts',
+      'packages/cost/src/stage-scan.test.ts',
       'apps/cli/src/domain/cost/stage-facts.spec.ts',
       'apps/cli/src/domain/cost/config-options.spec.ts',
       'apps/cli/src/domain/cost/basis.spec.ts',

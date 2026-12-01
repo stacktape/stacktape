@@ -91,6 +91,20 @@ export const assertCommandPermissions = ({
     return;
   }
 
+  if (command.startsWith('spend:')) {
+    // Approving, refusing and undoing a stop are the Console's stop actions, which need `resources:manage`.
+    if (command !== 'spend:list') {
+      assertPermission({
+        permission: 'resources:manage',
+        reason: 'changing stops by spend protection is not allowed for your role.',
+        role,
+        permissions
+      });
+    }
+    assertScopedProjectAccess({ role, projectName, projects });
+    return;
+  }
+
   if (command !== 'delete') return;
   const requiredPermission = getRequiredDeletePermission({ stage });
   assertPermission({

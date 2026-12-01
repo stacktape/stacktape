@@ -159,3 +159,72 @@ describe('custom-resource dispatcher', () => {
     expect(response.Reason).toBe('Custom resource success');
   });
 });
+
+describe('the default domain of a load balancer', () => {
+  const defaultDomainPayload = {
+    defaultDomain: {
+      domainName: 'edge-project-dev-abcd1234.stacktape-app.com',
+      targetInfo: { domainName: 'edge-123.elb.eu-west-1.amazonaws.com', hostedZoneId: 'Z2IFOLAFXWLO4F' },
+      version: 1
+    }
+  };
+  const createEvent = (payload: Record<string, unknown>): CloudFormationCustomResourceEvent => ({
+    ...sharedEventFields,
+    RequestType: 'Create',
+    ResourceProperties: resourceProperties(payload)
+  });
+
+  /** Runs `run` with the service function's environment as a deploy sets it, then restores the test's own. */
+  const withEnvironment = async <T>(environment: Record<string, string | undefined>, run: () => Promise<T>) => {
+    const saved = Object.fromEntries(Object.keys(environment).map((name) => [name, process.env[name]]));
+    Object.assign(process.env, environment);
+    for (const [name, value] of Object.entries(environment)) if (value === undefined) delete process.env[name];
+    try {
+      return await run();
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  };
+
+  // A stack deployed without the Console has no API endpoint in its service function.
+  const accountFree = { STACKTAPE_TRPC_API_ENDPOINT: undefined, AWS_REGION: 'eu-west-1' };
+
+  test.serial('without the Console, a create fails and says why', async () => {
+    const response = await withEnvironment(accountFree, () => respondTo(createEvent(defaultDomainPayload)));
+
+    expect(response.Status).toBe('FAILED');
+    expect(response.Reason).not.toContain('toString');
+    expect(response.Reason).toContain('needs the Stacktape Console');
+  });
+
+  test.serial(
+    'without the Console, a delete succeeds, so a failed create does not leave the stack undeletable',
+    async () => {
+      const response = await withEnvironment(accountFree, () => respondTo(deleteEvent(defaultDomainPayload)));
+
+      expect(response.Status).toBe('SUCCESS');
+    }
+  );
+
+  test.serial('a delete the Console refuses still lets the stack go', async () => {
+    const api = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('refused', { status: 500 }) });
+    try {
+      const response = await withEnvironment(
+        {
+          ...accountFree,
+          STACKTAPE_TRPC_API_ENDPOINT: `http://127.0.0.1:${api.port}/trpc`,
+          AWS_ACCESS_KEY_ID: 'placeholder-access-key-id',
+          AWS_SECRET_ACCESS_KEY: 'placeholder-secret-access-key'
+        },
+        () => respondTo(deleteEvent(defaultDomainPayload))
+      );
+
+      expect(response.Status).toBe('SUCCESS');
+    } finally {
+      await api.stop(true);
+    }
+  });
+});

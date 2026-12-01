@@ -3,6 +3,7 @@ import { keepFargateCapacityProvidersForRollback } from '@domain-services/templa
 import { codeSwapIntegration } from '@domain-services/code-swap/integration';
 import { STACK_LOCK_S3_KEY } from '@domain-services/stack-operation-lock/lock';
 import { STAGE_DELETE_RECONCILED_S3_KEY } from '@domain-services/stacktape-features/stage-records';
+import { DATABASE_RESIZE_RECORD_S3_KEY } from '@domain-services/database-resize/types';
 import {
   STAGE_SETTINGS_S3_KEY_PREFIX,
   STAGE_STATE_BACKUP_S3_KEY,
@@ -134,7 +135,8 @@ const KEPT_UNTIL_DELETE_REQUESTED = [
   STACK_LOCK_S3_KEY,
   STAGE_DELETE_RECONCILED_S3_KEY,
   STAGE_STATE_S3_KEY,
-  STAGE_STATE_BACKUP_S3_KEY
+  STAGE_STATE_BACKUP_S3_KEY,
+  DATABASE_RESIZE_RECORD_S3_KEY
 ];
 const keptUntilDeleteRequested = (key: string) =>
   KEPT_UNTIL_DELETE_REQUESTED.includes(key) || key.startsWith(STAGE_SETTINGS_S3_KEY_PREFIX);
@@ -1203,7 +1205,8 @@ class DeploymentArtifactManager {
    * `keepStackLock` is for a stack delete, which removes the lock with a second call once CloudFormation accepted it.
    * The stage's records (what its features changed and on which resources, and the mark of a delete) stay as long as
    * the lock: a delete that is killed before CloudFormation has it must leave a stage that can still be brought back,
-   * and is run again.
+   * and is run again. So does the record of database resizes: a delete that CloudFormation refuses must still know
+   * the previous instances a resize kept.
    */
   deleteAllObjects = async ({ keepStackLock = false }: { keepStackLock?: boolean } = {}) => {
     let versions: ObjectIdentifier[];
