@@ -22680,6 +22680,11 @@ The CLI ends a stop and restores what was there before the operation when spend 
 config says `stop: never`, when the stage becomes production and the stop was taken without a person, or when the stop
 has expired. A delete removes the resources together with their stop.
 
+A deploy, rollback or delete that was interrupted (a closed terminal, a killed CI job) keeps the stage locked until the
+next deploy, rollback or delete of that stage. Until then spend protection stops nothing, it may not alert, and a stop
+that is in effect does not end at its expiry: a disabled queue trigger stays disabled, and the queue's retention keeps
+running. Run the deploy again soon; it ends expired stops first.
+
 ## What the monitoring costs
 
 The check itself bills in your AWS account. CloudWatch charges for each metric it reads ($0.01 per 1,000), so the cost
