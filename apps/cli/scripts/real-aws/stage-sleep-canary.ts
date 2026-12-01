@@ -54,7 +54,9 @@ import {
   DeregisterTaskDefinitionCommand,
   DescribeServicesCommand,
   DescribeTaskDefinitionCommand,
+  DescribeTasksCommand,
   ECSClient,
+  ListTasksCommand,
   RegisterTaskDefinitionCommand,
   UpdateServiceCommand
 } from '@aws-sdk/client-ecs';
@@ -397,6 +399,22 @@ const serviceOf = async (clients: Clients, { cluster, serviceArn }: Deployed) =>
   const [service] = services;
   assert(service, `Service ${serviceArn} was not found.`);
   return { desired: service.desiredCount ?? -1, running: service.runningCount ?? -1 };
+};
+/** Tasks of the service whose containers may still run: ECS stops counting them as running before they stop. */
+const tasksNotStoppedOf = async (clients: Clients, { cluster, serviceArn }: Deployed) => {
+  const serviceName = serviceArn.slice(serviceArn.lastIndexOf('/') + 1);
+  const taskArns: string[] = [];
+  for (const desiredStatus of ['RUNNING', 'STOPPED'] as const) {
+    const { taskArns: found = [] } = await clients.ecs.send(
+      new ListTasksCommand({ cluster, serviceName, desiredStatus })
+    );
+    taskArns.push(...found);
+  }
+  if (!taskArns.length) return [];
+  const { tasks = [] } = await clients.ecs.send(new DescribeTasksCommand({ cluster, tasks: taskArns.slice(0, 100) }));
+  return tasks
+    .filter(({ lastStatus }) => lastStatus !== 'DEPROVISIONING' && lastStatus !== 'STOPPED')
+    .map(({ taskArn, lastStatus }) => `${taskArn?.slice(taskArn.lastIndexOf('/') + 1)} ${lastStatus}`);
 };
 const suspensionOf = async (clients: Clients, deployed: Deployed) => {
   const { ScalableTargets = [] } = await clients.scaling.send(
@@ -970,6 +988,13 @@ export const runStageSleepCanary = async ({ cleanupOnly = false }: { cleanupOnly
       assert(
         service.desired === 0 && service.running === 0,
         `${deployed.stage}: tasks still run: ${JSON.stringify(service)}`
+      );
+      // The sleep stops databases and NAT instances only after the containers of stopping tasks have stopped (B3b's
+      // finding on PR #587): when the stage says asleep, no task may still run one.
+      const notStopped = await tasksNotStoppedOf(clients, deployed);
+      assert(
+        !notStopped.length,
+        `${deployed.stage}: asleep while tasks still run containers: ${notStopped.join(', ')}`
       );
       const suspended = await suspensionOf(clients, deployed);
       assert(suspended.every(Boolean), `${deployed.stage}: scaling is not suspended: ${suspended.join()}`);

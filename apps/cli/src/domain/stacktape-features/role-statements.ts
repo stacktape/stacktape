@@ -66,6 +66,21 @@ export const stackResource = {
       );
     }
     return built({ cfLogicalNames, arn: sub(template) });
+  },
+  /**
+   * Everything inside one resource of the template, for resources whose own IDs only AWS knows, such as the tasks of
+   * an ECS cluster: `arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/${ApiEcsCluster}/` gives
+   * `task/<the cluster's name>/*`.
+   *
+   * The text must end with a reference and a `/`. The reference resolves to the resource's whole name, and the `/`
+   * ends it, so the wildcard after it cannot reach a resource of a stack whose name starts with this stack's name.
+   */
+  childrenOf: (template: string): StackResourceArn => {
+    if (!/\$\{[^}!][^}]*\}\/$/u.test(template)) {
+      throw new Error(`"${template}" must end with a reference to a resource of the stack and a "/".`);
+    }
+    const parent = stackResource.arnFromTemplate(template);
+    return built({ cfLogicalNames: parent.cfLogicalNames, arn: sub(`${template}*`) });
   }
 };
 

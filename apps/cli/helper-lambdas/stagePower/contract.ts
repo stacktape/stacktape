@@ -39,8 +39,12 @@ export type PowerTarget =
    * A Fargate service with rolling updates: its desired count goes to 0. `needs` names the other targets it uses (the
    * databases it connects to, the NAT instances of its subnets). A service that cannot be stopped keeps those running.
    * Absent in settings of earlier versions: such a service keeps every database and NAT instance running.
+   *
+   * `clusterLogicalId` is the ECS cluster the service runs in. The workflow may read that cluster's tasks, to wait
+   * until the containers of tasks that are stopping have stopped. Absent in settings of earlier versions: the sleep
+   * then goes by the service's task counts alone.
    */
-  | { kind: 'service'; resourceName: string; logicalId: string; needs?: string[] }
+  | { kind: 'service'; resourceName: string; logicalId: string; needs?: string[]; clusterLogicalId?: string }
   /** An Aurora cluster that does not pause by itself: stopped. */
   | { kind: 'cluster'; resourceName: string; logicalId: string }
   /** An RDS instance: stopped. */
@@ -206,7 +210,20 @@ export type PowerData = {
    * the foundation reports. Removed by the next tick that works.
    */
   checkFailures?: { count: number; since: string; error: string };
+  /**
+   * The services whose tasks were still stopping when this sleep stopped the databases and NAT instances anyway,
+   * because `TASK_STOP_WAIT_MINUTES` had passed since the sleep began. Set by the sleep it happened in, removed when
+   * the next sleep begins.
+   */
+  tasksStillStopping?: { resourceNames: string[]; at: string };
 };
+
+/**
+ * How long a sleep waits for the containers of its stopped services to stop before it stops the databases and NAT
+ * instances they may use. ECS takes a task out of `runningCount` as soon as it starts stopping, while its containers
+ * still run: the load balancer drains it (30 seconds) and the containers get up to 2 minutes to exit.
+ */
+export const TASK_STOP_WAIT_MINUTES = 10;
 
 /** Run IDs carry what the run is for, so the same decision never starts two runs: `sleep-20261201T180000Z-1`. */
 export const powerRunId = ({ action, cycle, attempt }: { action: PowerAction; cycle: string; attempt: number }) =>

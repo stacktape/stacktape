@@ -104,7 +104,7 @@ The hours follow the clock people in the time zone see. On the day the clocks go
 | The stage's own NAT instances (`nat: ec2` or `ha-ec2`) | Stopped. |
 | A bastion | Stopped. |
 
-Stacktape stops the containers first and the databases after the last task is gone. On wake the order is reversed: databases and NAT instances first, then the containers. A NAT instance counts as started once it forwards traffic, not when it boots.
+Stacktape stops the containers first, and the databases and NAT instances once the last container has stopped: a task that is stopping still finishes its requests. A task that is still stopping 10 minutes after the sleep began no longer holds it back. On wake the order is reversed: databases and NAT instances first, then the containers. A NAT instance counts as started once it forwards traffic, not when it boots.
 
 A service that keeps running keeps what it uses running too: the databases it connects to with `connectTo` and the NAT instances.
 

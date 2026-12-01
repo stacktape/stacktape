@@ -16,7 +16,8 @@ import {
   type SleptService,
   type StagePowerSettings,
   type StillBilling,
-  POWER_METRICS
+  POWER_METRICS,
+  TASK_STOP_WAIT_MINUTES
 } from './contract';
 import { asleepHoursLast7Days, decidePower, isStillWanted, phaseOf, powerDataOf, withSleepInterval } from './decide';
 
@@ -570,13 +571,16 @@ export const advanceSleep = async (
             heartbeatAt: iso(now()),
             // A sleep that only stops a database again keeps its start time.
             ...(!alreadyAsleep && { since: iso(now()) }),
-            stillBilling: stillBillingFor(settings, captured, notStopped)
+            stillBilling: stillBillingFor(settings, captured, notStopped),
+            tasksStillStopping: undefined
           }
         )
       );
     }
     const before = beforeOf(state);
     const round: Round = { pending: [], refused: [] };
+    /** Services with no task left in `runningCount` whose stopping tasks still run containers. */
+    const stopping: string[] = [];
 
     for (const entry of before.services) {
       const { resourceName, cluster, service, scaling } = entry;
@@ -611,10 +615,27 @@ export const advanceSleep = async (
         await change(access, round, { resourceName, what: `stop the tasks of ${resourceName}` }, (signal) =>
           aws.setServiceDesiredCount(cluster, service, 0, signal)
         );
-      } else if (live.runningCount + live.pendingCount > 0) round.pending.push(resourceName);
+      } else if (live.runningCount + live.pendingCount > 0) {
+        round.pending.push(resourceName);
+      } else if (readsTasksOf(settings, resourceName) && (await aws.countUnstoppedTasks(cluster, service)) > 0) {
+        stopping.push(resourceName);
+      }
     }
     if (round.refused.length) return fail(context, 'going-to-sleep', round.refused.join(' '));
     if (round.pending.length) return waiting(context, `the tasks of ${round.pending.join(', ')} to stop`);
+    // ECS takes a task out of `runningCount` as soon as it starts stopping, while its containers still drain requests
+    // and finish their work, and may still need the database or the way out to the internet.
+    if (stopping.length) {
+      const waitedLongEnough = now() >= Date.parse(operation.startedAt) + TASK_STOP_WAIT_MINUTES * 60_000;
+      if (!waitedLongEnough) return waiting(context, `the containers of ${stopping.join(', ')} to stop`);
+      // Not a failure: the containers had more time than ECS gives them. On record, so that an error of a task's last
+      // moments can be explained.
+      if (!powerDataOf(access.state()).tasksStillStopping) {
+        await access.update((current) =>
+          withData(current, { tasksStillStopping: { resourceNames: stopping, at: iso(now()) } })
+        );
+      }
+    }
 
     // Read again: a service that keeps running took what it uses out of `before`.
     const left = beforeOf(access.state());
@@ -660,6 +681,12 @@ export const advanceSleep = async (
     return { status: 'done', phase: 'asleep' };
   });
 };
+
+/** Settings from before `clusterLogicalId` came with a role that cannot read tasks. */
+const readsTasksOf = (settings: StagePowerSettings, resourceName: string) =>
+  settings.targets.some(
+    (target) => target.kind === 'service' && target.resourceName === resourceName && target.clusterLogicalId
+  );
 
 const withBusy = (stillBilling: StillBilling[] | undefined, busy: string[]): StillBilling[] => [
   ...busy.map((resourceName) => ({ resourceName, reason: BUSY_DATABASE_REASON, monthlyUsd: null })),

@@ -38,6 +38,24 @@ describe('role statements of an internal workflow', () => {
     ).not.toThrow();
   });
 
+  test('the children of a resource of the stack, and nothing that only starts with its name', () => {
+    const tasks = stackResource.childrenOf(
+      'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/${ApiEcsCluster}/'
+    );
+    expect(allowOnStackResources({ actions: ['ecs:DescribeTasks'], resources: [tasks] })).toEqual({
+      Effect: 'Allow',
+      Action: ['ecs:DescribeTasks'],
+      Resource: [{ 'Fn::Sub': 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/${ApiEcsCluster}/*' }]
+    } as never);
+    // Without the "/" the wildcard would continue the cluster's name.
+    expect(() =>
+      stackResource.childrenOf('arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/${ApiEcsCluster}')
+    ).toThrow('must end with a reference to a resource of the stack and a "/"');
+    expect(() =>
+      stackResource.childrenOf('arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/main/')
+    ).toThrow('must end with a reference');
+  });
+
   test('a resource that is not in the template is refused', () => {
     const statement = allowOnStackResources({
       actions: ['rds:StopDBInstance'],

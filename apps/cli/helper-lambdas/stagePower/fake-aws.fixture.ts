@@ -13,6 +13,8 @@ type FakeService = {
   stoppable: boolean;
   targetGroupArns: string[];
   unhealthy: number;
+  /** Tasks that left `running` but whose containers still run. `settle()` leaves them; a test ends them. */
+  stopping?: number;
 };
 
 export const SERVICE_ARN = (name: string) =>
@@ -118,6 +120,10 @@ export const createFakeStage = ({ clock = () => Date.now() }: { clock?: () => nu
       changing(`desiredCount ${arn.slice(arn.lastIndexOf('/') + 1)} ${desiredCount}`, () => {
         services.get(arn)!.desired = desiredCount;
       }),
+    countUnstoppedTasks: async (_cluster, arn) => {
+      const service = services.get(arn);
+      return service ? service.running + (service.stopping ?? 0) : 0;
+    },
     describeScaling: async (resourceId) => {
       const flags = scaling.get(resourceId);
       return flags && { ...flags };
@@ -202,9 +208,16 @@ export const FAKE_STAGE_SETTINGS: StagePowerSettings = {
       kind: 'service',
       resourceName: 'api',
       logicalId: 'ApiEcsService',
-      needs: ['auroraDb', 'NAT instance 1', 'NAT instance 2']
+      needs: ['auroraDb', 'NAT instance 1', 'NAT instance 2'],
+      clusterLogicalId: 'ApiEcsCluster'
     },
-    { kind: 'service', resourceName: 'worker', logicalId: 'WorkerEcsService', needs: ['mainDb'] },
+    {
+      kind: 'service',
+      resourceName: 'worker',
+      logicalId: 'WorkerEcsService',
+      needs: ['mainDb'],
+      clusterLogicalId: 'WorkerEcsCluster'
+    },
     { kind: 'cluster', resourceName: 'auroraDb', logicalId: 'AuroraDbCluster' },
     { kind: 'instance', resourceName: 'mainDb', logicalId: 'MainDbInstance' },
     {

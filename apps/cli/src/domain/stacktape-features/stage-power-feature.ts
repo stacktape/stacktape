@@ -269,7 +269,8 @@ const resolveTargets = (
       kind: 'service',
       resourceName,
       logicalId: cfLogicalNames.ecsService(workload.name, false),
-      needs: [...uses, ...(usesNatInstances ? natNames : [])]
+      needs: [...uses, ...(usesNatInstances ? natNames : [])],
+      clusterLogicalId: cfLogicalNames.ecsCluster(workload.name)
     });
     stopped.push({ name: resourceName, queues: uses.filter((name) => resources[name]?.type === 'sqs-queue') });
   }
@@ -443,6 +444,13 @@ export const stagePowerFeature: StacktapeFeatureDefinition = {
       const { stackName } = context.stack;
       const of = (kind: PowerTarget['kind']) => targets.filter((target) => target.kind === kind);
       const services = of('service');
+      const clusterLogicalIds = [
+        ...new Set(
+          services.flatMap((target) =>
+            target.kind === 'service' && target.clusterLogicalId ? [target.clusterLogicalId] : []
+          )
+        )
+      ];
       const natZones = of('group')
         .filter((target) => target.kind === 'group' && target.use === 'nat')
         .map((_, azIndex) => azIndex);
@@ -465,6 +473,21 @@ export const stagePowerFeature: StacktapeFeatureDefinition = {
                 actions: ['ecs:DescribeServices', 'ecs:UpdateService'],
                 resources: services.map(({ logicalId }) => stackResource.ref(logicalId))
               }),
+              // A sleep waits until the containers of stopping tasks have stopped. A task's ID is known only to AWS,
+              // so the role may read every task of the stack's own clusters, and nothing else.
+              allowReadOnly({ actions: ['ecs:ListTasks'] }),
+              ...(clusterLogicalIds.length
+                ? [
+                    allowOnStackResources({
+                      actions: ['ecs:DescribeTasks'],
+                      resources: clusterLogicalIds.map((logicalId) =>
+                        stackResource.childrenOf(
+                          `arn:\${AWS::Partition}:ecs:\${AWS::Region}:\${AWS::AccountId}:task/\${${logicalId}}/`
+                        )
+                      )
+                    })
+                  ]
+                : []),
               // A scaling target has an ID that only AWS knows, so it is reached through the stack's tag.
               allowOnResourcesTaggedWithStack({
                 actions: ['application-autoscaling:RegisterScalableTarget'],

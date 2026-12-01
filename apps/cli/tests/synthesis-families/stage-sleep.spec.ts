@@ -117,13 +117,29 @@ describe('a stage with sleep', () => {
     });
     expect(settings.targets).toEqual([
       // What each service uses: a service that cannot be stopped at run time keeps these running.
-      { kind: 'service', resourceName: 'api', logicalId: 'ApiService', needs: ['mainDb'] },
-      { kind: 'service', resourceName: 'worker', logicalId: 'WorkerService', needs: [] },
+      {
+        kind: 'service',
+        resourceName: 'api',
+        logicalId: 'ApiService',
+        needs: ['mainDb'],
+        clusterLogicalId: 'ApiCluster'
+      },
+      {
+        kind: 'service',
+        resourceName: 'worker',
+        logicalId: 'WorkerService',
+        needs: [],
+        clusterLogicalId: 'WorkerCluster'
+      },
       { kind: 'instance', resourceName: 'mainDb', logicalId: 'MainDbDbInstance' },
       { kind: 'cluster', resourceName: 'neverPausing', logicalId: 'NeverPausingDbCluster' },
       { kind: 'group', use: 'bastion', resourceName: 'jump', logicalId: 'JumpAutoScalingGroup' }
     ]);
-    for (const { logicalId } of settings.targets) expect(template.Resources[logicalId]).toBeDefined();
+    for (const target of settings.targets) {
+      expect(template.Resources[target.logicalId]).toBeDefined();
+      if (target.kind === 'service')
+        expect(template.Resources[target.clusterLogicalId!]?.Type).toBe('AWS::ECS::Cluster');
+    }
     expect(Object.fromEntries(settings.stillBilling.map(({ resourceName, reason }) => [resourceName, reason]))).toEqual(
       {
         replicated: 'AWS cannot stop a database that has read replicas. It keeps running.',
@@ -147,6 +163,18 @@ describe('a stage with sleep', () => {
         Resource: [{ Ref: 'ApiService' }, { Ref: 'WorkerService' }]
       }
     ]);
+    // A sleep waits for the containers of stopping tasks: it reads the tasks of the stack's own clusters only.
+    expect(allowing('ecs:DescribeTasks')).toEqual([
+      {
+        Effect: 'Allow',
+        Action: ['ecs:DescribeTasks'],
+        Resource: [
+          { 'Fn::Sub': 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/${ApiCluster}/*' },
+          { 'Fn::Sub': 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/${WorkerCluster}/*' }
+        ]
+      }
+    ]);
+    expect(allowing('ecs:ListTasks')).toHaveLength(1);
     expect(allowing('rds:StopDBInstance')[0].Resource).toEqual([
       { 'Fn::Sub': 'arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:${MainDbDbInstance}' }
     ]);

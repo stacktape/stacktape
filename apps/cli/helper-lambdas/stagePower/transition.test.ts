@@ -150,6 +150,72 @@ describe('going to sleep', () => {
     expect(data.nextChangeAt).toBe('2026-12-02T07:00:00.000Z');
   });
 
+  test('waits until the containers of stopping tasks have stopped before it stops databases and NAT (B3b live run 9)', async () => {
+    const { stage, context, operation, state } = setUp();
+    const op = operation('sleep', 'sleep-1');
+    await advanceSleep(context(op));
+    stage.settle();
+    // ECS no longer counts the worker's task as running, but its container still drains and may use the database.
+    stage.services.get(SERVICE_ARN('worker'))!.stopping = 1;
+    expect(await advanceSleep(context(op))).toMatchObject({
+      status: 'waiting',
+      waitingFor: 'the containers of worker to stop'
+    });
+    expect(stage.changes.filter((call) => /^(stop|groupSize)/.test(call))).toEqual([]);
+
+    stage.services.get(SERVICE_ARN('worker'))!.stopping = 0;
+    expect(await advanceSleep(context(op))).toMatchObject({ status: 'waiting' });
+    expect(stage.changes.filter((call) => call.startsWith('stop'))).toEqual([
+      'stopCluster shop-staging-auroradb',
+      'stopInstance shop-staging-maindb'
+    ]);
+    stage.settle();
+    expect(await advanceSleep(context(op))).toEqual({ status: 'done', phase: 'asleep' });
+    expect(powerDataOf(state()).tasksStillStopping).toBeUndefined();
+  });
+
+  test('a task that is still stopping after 10 minutes no longer holds the sleep back, and the record says so', async () => {
+    const { stage, context, operation, state, advanceClock, now, run } = setUp();
+    const op = operation('sleep', 'sleep-1');
+    await advanceSleep(context(op));
+    stage.settle();
+    stage.services.get(SERVICE_ARN('api'))!.stopping = 1;
+    advanceClock(9 * 60_000);
+    expect(await advanceSleep(context(op))).toMatchObject({ waitingFor: 'the containers of api to stop' });
+
+    advanceClock(60_000);
+    const timedOutAt = new Date(now()).toISOString();
+    expect(await advanceSleep(context(op))).toMatchObject({ status: 'waiting' });
+    expect(stage.changes).toContain('stopCluster shop-staging-auroradb');
+    stage.settle();
+    expect(await advanceSleep(context(op))).toEqual({ status: 'done', phase: 'asleep' });
+    expect(powerDataOf(state()).tasksStillStopping).toEqual({ resourceNames: ['api'], at: timedOutAt });
+
+    // The next sleep starts without it.
+    stage.services.get(SERVICE_ARN('api'))!.stopping = 0;
+    await run('wake', 'wake-1');
+    await run('sleep', 'sleep-2');
+    expect(powerDataOf(state()).tasksStillStopping).toBeUndefined();
+  });
+
+  test('with settings from before the cluster was named, it goes by the task counts and reads no tasks', async () => {
+    const { stage, context, operation } = setUp();
+    const op = operation('sleep', 'sleep-1');
+    const settings = {
+      ...FAKE_STAGE_SETTINGS,
+      targets: FAKE_STAGE_SETTINGS.targets.map((target) =>
+        target.kind === 'service' ? { ...target, clusterLogicalId: undefined } : target
+      )
+    };
+    const countUnstoppedTasks = () => Promise.reject(new Error('AccessDeniedException'));
+    const old = () => ({ ...context(op), settings, aws: { ...stage.aws, countUnstoppedTasks } });
+    await advanceSleep(old());
+    stage.settle();
+    stage.services.get(SERVICE_ARN('worker'))!.stopping = 1;
+    expect(await advanceSleep(old())).toMatchObject({ status: 'waiting' });
+    expect(stage.changes).toContain('stopInstance shop-staging-maindb');
+  });
+
   test('leaves a service that is not on Fargate with rolling updates running, and says so', async () => {
     const { stage, run, state } = setUp();
     stage.services.get(SERVICE_ARN('worker'))!.stoppable = false;

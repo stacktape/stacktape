@@ -10,7 +10,13 @@ import {
 } from '@aws-sdk/client-auto-scaling';
 import { type CloudFormationClient, ListStackResourcesCommand } from '@aws-sdk/client-cloudformation';
 import { type CloudWatchClient, PutMetricDataCommand } from '@aws-sdk/client-cloudwatch';
-import { type ECSClient, DescribeServicesCommand, UpdateServiceCommand } from '@aws-sdk/client-ecs';
+import {
+  type ECSClient,
+  DescribeServicesCommand,
+  DescribeTasksCommand,
+  ListTasksCommand,
+  UpdateServiceCommand
+} from '@aws-sdk/client-ecs';
 import {
   type ElasticLoadBalancingV2Client,
   DescribeTargetHealthCommand
@@ -80,6 +86,11 @@ export type PowerAws = {
     desiredCount: number,
     signal: AbortSignal
   ) => Promise<unknown>;
+  /**
+   * How many tasks of the service may still run containers: every task that has not reached `DEPROVISIONING` or
+   * `STOPPED`. Unlike `runningCount`, it includes tasks that are stopping.
+   */
+  countUnstoppedTasks: (cluster: string, service: string) => Promise<number>;
   describeScaling: (resourceId: string) => Promise<ScalingSuspension | undefined>;
   setScalingSuspended: (resourceId: string, suspended: ScalingSuspension, signal: AbortSignal) => Promise<unknown>;
   /** How many registered targets of the groups are not healthy yet. */
@@ -113,6 +124,8 @@ export type PowerAwsClients = {
 };
 
 const ECS_SCALABLE_DIMENSION = 'ecs:service:DesiredCount';
+/** A task's `lastStatus` once its containers have stopped. `DEPROVISIONING` only detaches its network interface. */
+const CONTAINERS_STOPPED = new Set(['DEPROVISIONING', 'STOPPED']);
 
 const isNotFound = (error: unknown) =>
   /NotFound|DBInstanceNotFound|DBClusterNotFoundFault/.test((error as { name?: string }).name ?? '');
@@ -190,6 +203,31 @@ export const createPowerAws = ({
     },
     setServiceDesiredCount: (cluster, service, desiredCount, allowed) =>
       changeClients.ecs.send(new UpdateServiceCommand({ cluster, service, desiredCount }), changing(allowed)),
+    countUnstoppedTasks: async (cluster, service) => {
+      const serviceName = service.slice(service.lastIndexOf('/') + 1);
+      const taskArns: string[] = [];
+      // A task that is stopping has the desired status `STOPPED`, so both lists are needed.
+      for (const desiredStatus of ['RUNNING', 'STOPPED'] as const) {
+        let nextToken: string | undefined;
+        do {
+          const page = await ecs.send(
+            new ListTasksCommand({ cluster, serviceName, desiredStatus, nextToken }),
+            options
+          );
+          taskArns.push(...(page.taskArns ?? []));
+          nextToken = page.nextToken;
+        } while (nextToken);
+      }
+      let count = 0;
+      for (let index = 0; index < taskArns.length; index += 100) {
+        const { tasks = [] } = await ecs.send(
+          new DescribeTasksCommand({ cluster, tasks: taskArns.slice(index, index + 100) }),
+          options
+        );
+        count += tasks.filter(({ lastStatus }) => !CONTAINERS_STOPPED.has(lastStatus ?? '')).length;
+      }
+      return count;
+    },
 
     describeScaling: async (resourceId) => {
       const { ScalableTargets = [] } = await scaling.send(
