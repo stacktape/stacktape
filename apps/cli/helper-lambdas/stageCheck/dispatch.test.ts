@@ -5,7 +5,15 @@ import { createMemoryRecordStore } from '../stage-runtime/memory-record-store.fi
 import { buildStageSettingsRecord } from '../stage-runtime/stage-settings';
 import { type FeatureState, type StageStateRecord, emptyStageState } from '../stage-runtime/stage-state';
 import { exampleCheck } from './checks/example';
-import { ALERT_RESERVE_MS, MAX_DELIVERY_AGE_MS, MAX_DELIVERY_EARLY_MS, runTick, TICK_TIME_MS } from './dispatch';
+import {
+  type LeaseView,
+  ALERT_RESERVE_MS,
+  MAX_DELIVERY_AGE_MS,
+  MAX_DELIVERY_EARLY_MS,
+  RELEASE_MISMATCH_ALERT_AFTER_MS,
+  runTick,
+  TICK_TIME_MS
+} from './dispatch';
 import { type FailedRun, decideAlert } from './failure-alerts';
 import type { StageCheck } from './types';
 
@@ -27,15 +35,24 @@ const event = (overrides: Partial<StageCheckEvent['stacktapeStageCheck']> = {}):
   }
 });
 
+const deployLease = (ended: boolean): LeaseView => ({
+  holder: {
+    invocationId: 'deploy-1',
+    operation: 'deploy',
+    renewedAtMs: NOW - 10 * 60_000,
+    heldBy: 'jane@laptop',
+    tenureId: 'tenure-of-the-killed-deploy'
+  },
+  ended
+});
+
 const harness = ({
   features = {},
   failedRuns = {},
-  succeeded = false,
   now = () => NOW
 }: {
   features?: StageStateRecord['features'];
   failedRuns?: { [feature in StacktapeFeature]?: FailedRun[] };
-  succeeded?: boolean;
   now?: () => number;
 } = {}) => {
   const state = createMemoryRecordStore({
@@ -45,16 +62,17 @@ const harness = ({
   const started: { feature: StacktapeFeature; runId: string; action: string; generation: number }[] = [];
   const alerts: ReportAlarmEventParams[] = [];
   const logs: Record<string, unknown>[] = [];
-  const runs = { succeeded };
+  const lock: { lease: LeaseView } = { lease: undefined };
   return {
     state,
     started,
     alerts,
     logs,
-    runs,
+    lock,
     dependencies: {
       readSettings: async (revision: string) => (revision === settings.revision ? settings : undefined),
       stateStore: state.store,
+      readLease: async () => lock.lease,
       startRun: async ({
         signal: _signal,
         ...run
@@ -68,10 +86,7 @@ const harness = ({
         started.push(run);
         return 'accepted' as const;
       },
-      listRuns: async (feature: StacktapeFeature, { succeededAfterMs }: { succeededAfterMs?: number }) => ({
-        failed: failedRuns[feature] ?? [],
-        succeeded: succeededAfterMs !== undefined && runs.succeeded
-      }),
+      listFailedRuns: async (feature: StacktapeFeature) => failedRuns[feature] ?? [],
       reportAlert: async (alert: ReportAlarmEventParams) => {
         alerts.push(alert);
       },
@@ -92,12 +107,34 @@ describe('a stage check tick', () => {
       }
     };
     const result = await runTick({ event: event(), environment, checks: [exampleCheck, other], dependencies });
-    expect(result).toMatchObject({ status: 'ran', checks: [{ check: 'example', outcome: 'ok' }], alerts: [] });
+    expect(result).toMatchObject({
+      status: 'ran',
+      checks: [{ check: 'example', outcome: 'ok' }],
+      runsStarted: [{ feature: 'example', runId: 'example-20261201100503', outcome: 'accepted' }],
+      alerts: []
+    });
     // The run is started for the generation this tick read, so it stops if a deploy runs before it gets the lease.
-    expect(started).toEqual([{ feature: 'example', runId: 'example-20261201100500', action: 'touch', generation: 3 }]);
+    expect(started).toEqual([{ feature: 'example', runId: 'example-20261201100503', action: 'touch', generation: 3 }]);
   });
 
-  test('a delivery that is late, for another stack or for another release is dropped before anything is read', async () => {
+  test("the checks decide by the function's clock, whatever time the event names", async () => {
+    const { dependencies } = harness();
+    let seen: Date | undefined;
+    const watching: StageCheck = {
+      feature: 'example',
+      name: 'watching',
+      run: async ({ time }) => {
+        seen = time;
+      }
+    };
+    // Whoever may invoke the function can send any time that is not too old or too early.
+    await runTick({ event: event({ time: '2026-12-01T10:02:00Z' }), environment, checks: [watching], dependencies });
+    expect(seen?.getTime()).toBe(NOW);
+    await runTick({ event: event({ time: '2026-12-01T10:05:50Z' }), environment, checks: [watching], dependencies });
+    expect(seen?.getTime()).toBe(NOW);
+  });
+
+  test('a delivery that is late, early, for another stack or for another release is dropped before anything is read', async () => {
     const reads: string[] = [];
     const { dependencies, started } = harness();
     const guarded = {
@@ -113,7 +150,6 @@ describe('a stage check tick', () => {
     const late = new Date(NOW - MAX_DELIVERY_AGE_MS - 1000).toISOString();
     expect(await run({ time: late })).toEqual({ status: 'dropped', reason: 'stale' });
     expect(await run({ time: 'not a time' })).toEqual({ status: 'dropped', reason: 'stale' });
-    // A tick from the future is not EventBridge's: whoever sent it chose its time, and with it the IDs of the runs.
     const early = new Date(NOW + MAX_DELIVERY_EARLY_MS + 1000).toISOString();
     expect(await run({ time: early })).toEqual({ status: 'dropped', reason: 'early' });
     expect(await run({ stackId: 'the-stack-before-it-was-recreated' })).toEqual({
@@ -143,38 +179,158 @@ describe('a stage check tick', () => {
     expect(started).toEqual([]);
   });
 
-  test('a function of a release that is not in effect does nothing', async () => {
-    const { dependencies, state, started } = harness();
-    // A deploy wrote the settings of the next release and is updating the stack: this function is still the old one.
-    state.set(JSON.stringify({ ...state.json<StageStateRecord>(), settingsRevision: 'the-next-release' }));
-    expect(await runTick({ event: event(), environment, checks: [exampleCheck], dependencies })).toEqual({
+  test('while a deploy holds the lock, nothing is started and nothing is decided', async () => {
+    const { dependencies, lock, started, state } = harness();
+    lock.lease = deployLease(false);
+    const before = state.get();
+    let ran = false;
+    const check: StageCheck = {
+      feature: 'example',
+      name: 'any',
+      run: async () => {
+        ran = true;
+      }
+    };
+    expect(await runTick({ event: event(), environment, checks: [check, exampleCheck], dependencies })).toEqual({
       status: 'dropped',
-      reason: 'not-active-release'
+      reason: 'operation-in-progress'
     });
+    expect(ran).toBe(false);
+    expect(started).toEqual([]);
+    expect(state.get()).toBe(before);
+    // A run of an internal workflow holds the same lock while it works. That stops nothing here.
+    lock.lease = {
+      holder: { invocationId: 'run-1', operation: 'example touch', renewedAtMs: NOW, kind: 'runtime' },
+      ended: false
+    };
+    expect(await runTick({ event: event(), environment, checks: [exampleCheck], dependencies })).toMatchObject({
+      status: 'ran'
+    });
+    expect(started).toHaveLength(1);
+  });
+
+  test('a deploy that begins during the tick finds no run that was started behind its back', async () => {
+    const { dependencies, lock, started } = harness();
+    const slow: StageCheck = {
+      feature: 'example',
+      name: 'slow',
+      run: async ({ startRun }) => {
+        // The deploy takes the lock after the tick looked, and before the check starts its run.
+        lock.lease = deployLease(false);
+        await startRun({ runId: 'sleep-tonight-1', action: 'touch' });
+      }
+    };
+    const result = await runTick({ event: event(), environment, checks: [slow], dependencies });
+    expect(result).toMatchObject({ status: 'ran', checks: [{ check: 'slow', outcome: 'failed' }], runsStarted: [] });
     expect(started).toEqual([]);
   });
 
-  test('a check may not change what a restore needs', async () => {
-    const running: FeatureState = {
-      phase: 'asleep',
-      before: { desiredCount: 2 },
-      data: {}
-    };
-    const { dependencies, state } = harness({ features: { example: running } });
+  test('a deploy that was killed is reported once, under its tenure, and nothing is started', async () => {
+    const { dependencies, lock, started, alerts, state } = harness();
+    lock.lease = deployLease(true);
+    const tick = () => runTick({ event: event(), environment, checks: [exampleCheck], dependencies });
+
+    expect(await tick()).toEqual({
+      status: 'dropped',
+      reason: 'operation-abandoned',
+      alerts: [{ feature: 'stage', action: 'raise', delivered: true }]
+    });
+    expect(started).toEqual([]);
+    expect(reportAlarmEventInputSchema.parse(alerts[0])).toMatchObject({
+      sourceEventId: 'stacktape:eu-west-1:shop-staging:paused:lease:tenure-of-the-killed-deploy:alarm',
+      type: 'ALARM_TRIGGERED',
+      alarmName: 'Stacktape automatic actions'
+    });
+    expect(alerts[0]!.details?.description).toBe(
+      'Sleep, database resizing and spend protection are paused in this stage. A deploy of this stage stopped without finishing (run by jane@laptop). They start again after the next deploy, rollback or delete of the stage.'
+    );
+    expect(state.json<StageStateRecord>().paused).toMatchObject({
+      key: 'lease:tenure-of-the-killed-deploy',
+      alert: { reported: true }
+    });
+    // The same killed deploy is not reported again.
+    expect(await tick()).toEqual({ status: 'dropped', reason: 'operation-abandoned' });
+    expect(alerts).toHaveLength(1);
+
+    // The next deploy took the lock over, finished and gave it back.
+    lock.lease = undefined;
+    expect(await tick()).toMatchObject({ status: 'ran', alerts: [{ feature: 'stage', action: 'resolve' }] });
+    expect(alerts[1]).toMatchObject({
+      sourceEventId: 'stacktape:eu-west-1:shop-staging:paused:lease:tenure-of-the-killed-deploy:ok',
+      type: 'ALARM_RESOLVED'
+    });
+    expect(state.json<StageStateRecord>().paused).toBeUndefined();
+    expect(started).toHaveLength(1);
+  });
+
+  test('a function of a release that is not in effect does nothing, and says so when that lasts', async () => {
+    let clock = NOW;
+    const { dependencies, state, started, alerts } = harness({ now: () => clock });
+    const tick = () =>
+      runTick({
+        event: event({ time: new Date(clock - 3000).toISOString() }),
+        environment,
+        checks: [exampleCheck],
+        dependencies
+      });
+    // A deploy named the next release and died while CloudFormation rolled back: this function is the old release.
+    state.set(JSON.stringify({ ...state.json<StageStateRecord>(), settingsRevision: 'the-next-release' }));
+    expect(await tick()).toEqual({ status: 'dropped', reason: 'not-active-release' });
+    expect(started).toEqual([]);
+    expect(alerts).toEqual([]);
+    expect(state.json<StageStateRecord>().paused).toEqual({
+      key: 'release:the-next-release',
+      since: new Date(NOW).toISOString()
+    });
+    // An update that was only interrupted would have finished by now.
+    clock = NOW + RELEASE_MISMATCH_ALERT_AFTER_MS + 1000;
+    expect(await tick()).toEqual({
+      status: 'dropped',
+      reason: 'not-active-release',
+      alerts: [{ feature: 'stage', action: 'raise', delivered: true }]
+    });
+    expect(alerts[0]!.details?.description).toContain('The last deploy of this stage did not finish');
+    clock += 5 * 60_000;
+    expect(await tick()).toEqual({ status: 'dropped', reason: 'not-active-release' });
+    expect(alerts).toHaveLength(1);
+    // While a deploy is at work, another release being named is what is expected. It is not counted as a pause.
+    const fresh = harness();
+    fresh.state.set(JSON.stringify({ ...fresh.state.json<StageStateRecord>(), settingsRevision: 'the-next-release' }));
+    fresh.lock.lease = deployLease(false);
+    expect(
+      await runTick({ event: event(), environment, checks: [exampleCheck], dependencies: fresh.dependencies })
+    ).toEqual({ status: 'dropped', reason: 'operation-in-progress' });
+    expect(fresh.state.json<StageStateRecord>().paused).toBeUndefined();
+  });
+
+  test('a check may not change what a restore needs, also not by changing it in place', async () => {
+    const asleep: FeatureState = { phase: 'asleep', before: { desiredCount: 2 }, data: {} };
+    const { dependencies, state } = harness({ features: { example: asleep } });
     const meddling: StageCheck = {
       feature: 'example',
       name: 'meddling',
       run: async ({ updateState }) => {
         await updateState((current) => ({ ...current!, data: { wakeRequestedAt: 'now' } }));
-        await updateState((current) => ({ ...current!, before: { desiredCount: 0 } }));
+        // The same object comes back, with the saved wake settings changed inside it.
+        await updateState((current) => {
+          (current!.before as { desiredCount: number }).desiredCount = 0;
+          return current;
+        });
       }
     };
     const result = await runTick({ event: event(), environment, checks: [meddling], dependencies });
     expect(result).toMatchObject({ checks: [{ check: 'meddling', outcome: 'failed' }] });
-    expect(state.json<StageStateRecord>().features.example).toEqual({
-      ...running,
-      data: { wakeRequestedAt: 'now' }
+    expect(state.json<StageStateRecord>().features.example).toEqual({ ...asleep, data: { wakeRequestedAt: 'now' } });
+
+    const replacing: StageCheck = {
+      feature: 'example',
+      name: 'replacing',
+      run: async ({ updateState }) => updateState((current) => ({ ...current!, before: { desiredCount: 0 } }))
+    };
+    expect(await runTick({ event: event(), environment, checks: [replacing], dependencies })).toMatchObject({
+      checks: [{ check: 'replacing', outcome: 'failed' }]
     });
+    expect(state.json<StageStateRecord>().features.example?.before).toEqual({ desiredCount: 2 });
   });
 
   test('a check that fails does not stop the next one, and only its error name is logged', async () => {
@@ -232,21 +388,17 @@ describe('a stage check tick', () => {
   });
 
   test('the time counts from the invocation, so slow reads leave the checks less and the alerts their share', async () => {
-    let clock = NOW;
-    const { dependencies } = harness({ now: () => clock });
+    const { dependencies } = harness();
     const budgets: number[] = [];
     const measuring: StageCheck = {
       feature: 'example',
       name: 'measuring',
       run: async ({ deadline }) => {
-        budgets.push(deadline - clock);
+        budgets.push(deadline - NOW);
       }
     };
-    const slowReads = {
-      ...dependencies,
-      // The function was invoked 20 seconds before the records were read.
-      startedAtMs: NOW - 20_000
-    };
+    // The function was invoked 20 seconds before the records were read.
+    const slowReads = { ...dependencies, startedAtMs: NOW - 20_000 };
     await runTick({ event: event(), environment, checks: [measuring], dependencies: slowReads });
     expect(budgets[0]).toBe(TICK_TIME_MS - ALERT_RESERVE_MS - 20_000);
   });
@@ -303,8 +455,11 @@ describe('a stage check tick', () => {
       channels: [{ name: 'ops', type: 'console-channel' }]
     });
     expect(alerts[0]!.details?.description).toContain('AWS refused the change.');
-    expect(state.json<StageStateRecord>().alerts).toEqual({
-      'stage-power': { operationId: 'op-7', raisedAt: new Date(NOW).toISOString(), reason: 'failed' }
+    expect(state.json<StageStateRecord>().alerts?.['stage-power']).toMatchObject({
+      operationId: 'op-7',
+      raisedAt: new Date(NOW).toISOString(),
+      reason: 'failed',
+      reported: true
     });
     // The check keeps the alert beside the feature's state and leaves that state alone.
     expect(state.json<StageStateRecord>().features['stage-power']).toEqual(failed);
@@ -332,51 +487,70 @@ describe('a stage check tick', () => {
     expect(await tick()).toMatchObject({ alerts: [] });
   });
 
-  test('a run that failed before it recorded anything is reported, and closed only after a later run succeeded', async () => {
+  test('an alert about failed runs is closed by an operation that finished, not by a run that merely ended', async () => {
     // What a workflow whose code cannot even load leaves behind: failed runs, and no state at all.
     const failedRuns = { example: [{ runId: 'example-20261201100000', status: 'FAILED' }] };
-    const { dependencies, alerts, state, runs } = harness({ failedRuns });
+    const { dependencies, alerts, state } = harness({ failedRuns });
     const tick = () => runTick({ event: event(), environment, checks: [], dependencies });
 
     expect(await tick()).toMatchObject({ alerts: [{ feature: 'example', action: 'raise' }] });
     expect(alerts[0]!.details?.description).toContain('A run of its workflow ended as failed before it recorded');
-    expect(state.json<StageStateRecord>().alerts?.example).toMatchObject({
-      operationId: 'example-20261201100000',
-      reason: 'run-failed'
-    });
     expect(await tick()).toMatchObject({ alerts: [] });
 
-    // The failed run is no longer among the recent ones. That it got older is not a recovery.
+    // The failed run is no longer among the recent ones. That it got older is not a recovery. Neither is a later run
+    // that backed off and ended without an error: the dispatcher does not even ask whether runs "succeeded".
     failedRuns.example = [];
     expect(await tick()).toMatchObject({ alerts: [] });
     expect(state.json<StageStateRecord>().alerts?.example).toBeDefined();
-    // A run that started after the alert succeeded.
-    runs.succeeded = true;
+
+    // A run finished an operation after the alert.
+    const current = state.json<StageStateRecord>();
+    state.set(
+      JSON.stringify({
+        ...current,
+        features: { example: { phase: 'idle', finishedAt: new Date(NOW + 60_000).toISOString() } }
+      })
+    );
     expect(await tick()).toMatchObject({ alerts: [{ feature: 'example', action: 'resolve' }] });
   });
 
-  test('an alert is recorded only once the Console has it', async () => {
-    const { dependencies, state } = harness({
-      features: {
-        example: { phase: 'idle', failure: { operationId: 'op-1', kind: 'touch', at: 'earlier', message: 'm' } }
-      }
-    });
-    let attempts = 0;
+  test('a problem that cannot be reported is kept until it is, also after the failed run is long gone', async () => {
+    const failedRuns = { example: [{ runId: 'example-20261201100000', status: 'FAILED' }] };
+    const { dependencies, state } = harness({ failedRuns });
+    const sent: ReportAlarmEventParams[] = [];
+    let consoleIsDown = true;
     const flaky = {
       ...dependencies,
-      // The Console is down for the first tick.
-      reportAlert: async () => {
-        if (++attempts === 1) throw new Error('503');
+      reportAlert: async (alert: ReportAlarmEventParams) => {
+        if (consoleIsDown) throw new Error('503');
+        sent.push(alert);
       }
     };
     const tick = () => runTick({ event: event(), environment, checks: [], dependencies: flaky });
+
     expect(await tick()).toMatchObject({
       status: 'ran',
       alerts: [],
       alertsNotSent: [{ feature: 'example', error: 'Error' }]
     });
-    expect(state.json<StageStateRecord>().alerts).toBeUndefined();
-    expect(await tick()).toMatchObject({ alerts: [{ feature: 'example', action: 'raise' }] });
+    // Recorded before it was sent, and marked as not yet with the Console.
+    expect(state.json<StageStateRecord>().alerts?.example).toMatchObject({
+      operationId: 'example-20261201100000',
+      reason: 'run-failed',
+      reported: false
+    });
+    // The Console stays down for longer than failed runs are looked back for.
+    failedRuns.example = [];
+    expect(await tick()).toMatchObject({ alerts: [], alertsNotSent: [{ feature: 'example' }] });
+    consoleIsDown = false;
+    expect(await tick()).toMatchObject({ alerts: [{ feature: 'example', action: 'raise', delivered: true }] });
+    expect(sent[0]).toMatchObject({
+      sourceEventId: 'stacktape:eu-west-1:shop-staging:example:example-20261201100000:alarm'
+    });
+    expect(sent[0]!.details?.description).toContain('A run of its workflow ended as failed');
+    expect(state.json<StageStateRecord>().alerts?.example?.reported).toBe(true);
+    expect(await tick()).toMatchObject({ alerts: [] });
+    expect(sent).toHaveLength(1);
   });
 
   test('a stack without the Console keeps the problem in its state record and log', async () => {
@@ -410,6 +584,16 @@ describe('deciding an alert', () => {
   test('a healthy feature, and a feature without state, need nothing', () => {
     expect(decideAlert({ state: undefined, alert: undefined, nowMs: NOW })).toBeUndefined();
     expect(decideAlert({ state: { phase: 'awake' }, alert: undefined, nowMs: NOW })).toBeUndefined();
+  });
+
+  test('an operation that finished before the alert is no evidence that the failed runs are over', () => {
+    const alert = { operationId: 'run-1', raisedAt: '2026-12-01T10:00:00Z', reason: 'run-failed' as const };
+    const finished = (finishedAt: string): FeatureState => ({ phase: 'idle', finishedAt });
+    expect(decideAlert({ state: finished('2026-12-01T09:59:59Z'), alert, nowMs: NOW })).toBeUndefined();
+    expect(decideAlert({ state: finished('2026-12-01T10:00:01Z'), alert, nowMs: NOW })).toEqual({
+      action: 'resolve',
+      operationId: 'run-1'
+    });
   });
 });
 

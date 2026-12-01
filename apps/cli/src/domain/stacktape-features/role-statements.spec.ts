@@ -169,6 +169,15 @@ describe('role statements of an internal workflow', () => {
     ]) {
       expect(() => allowReadOnly({ actions: [action] })).toThrow('READ_ONLY_ACTIONS');
     }
+    // A read on every rule of the account would return what other stacks send to their targets. On this stack's own
+    // rule it is fine.
+    expect(() => allowReadOnly({ actions: ['events:ListTargetsByRule'] })).toThrow('READ_ONLY_ACTIONS');
+    expect(() =>
+      allowOnStackResources({
+        actions: ['events:ListTargetsByRule'],
+        resources: [stackResource.arnAttribute('ApiFunction')]
+      })
+    ).not.toThrow();
     const change = allowOnStackResources({
       actions: ['lambda:PutFunctionConcurrency'],
       resources: [stackResource.arnAttribute('ApiFunction')]

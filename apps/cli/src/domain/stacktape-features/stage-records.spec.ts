@@ -5,9 +5,13 @@ import type { StageStateRecord } from '@helper-lambdas/stage-runtime/stage-state
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import {
   ensureStageWriteGate,
+  markStageReconciledForDelete,
   prepareStageRecords,
+  removeStageRecordsBeforeDelete,
   removeStageWriteGate,
+  STAGE_DELETE_RECONCILED_S3_KEY,
   STAGE_WRITE_GATE_SID,
+  wasStageReconciledForDelete,
   writeStageSettings
 } from './stage-records';
 
@@ -30,10 +34,12 @@ const put = (s3Key: string, body: string) => {
   return etag;
 };
 const spies: { mockRestore: () => void }[] = [];
+const deletes: { keys: string[]; checkEachKey: boolean }[] = [];
 
 beforeEach(() => {
   awsSdkManager.init({ credentials: { accessKeyId: 'test', secretAccessKey: 'test' }, region: 'eu-west-1' });
   objects.clear();
+  deletes.length = 0;
   policy = { Version: '2012-10-17', Statement: [TLS_ONLY] };
   spies.push(
     spyOn(awsSdkManager.s3, 'putObjectConditionally').mockImplementation(async ({ s3Key, body, condition }) => {
@@ -50,6 +56,14 @@ beforeEach(() => {
       body: string;
     }) => {
       put(s3Key, body);
+    }) as never),
+    spyOn(awsSdkManager.s3, 'deleteObjects').mockImplementation((async (
+      _bucket: string,
+      keys: { Key?: string }[],
+      options?: { checkEachKey?: boolean }
+    ) => {
+      deletes.push({ keys: keys.map(({ Key }) => Key!), checkEachKey: options?.checkEachKey ?? false });
+      for (const { Key } of keys) objects.delete(Key!);
     }) as never),
     spyOn(awsSdkManager.s3, 'getBucketPolicy').mockImplementation(async () => policy && structuredClone(policy)),
     spyOn(awsSdkManager.s3, 'putBucketPolicy').mockImplementation(async ({ policy: next }) => {
@@ -133,7 +147,7 @@ describe('the records a deploy prepares before the update', () => {
     await prepareStageRecords({ bucketName: BUCKET, settingsRevision: 'rev-1', firstFeature: true });
     expect(state()).toMatchObject({ formatVersion: 1, settingsRevision: 'rev-1', features: {} });
     // Not zero: a record that is created again must not repeat a generation an old run remembers.
-    expect(state().generation).toBeGreaterThan(1_700_000_000);
+    expect(state().generation).toBeGreaterThan(1_000_000);
     expect(objects.has(STAGE_STATE_BACKUP_S3_KEY)).toBe(true);
     // Code in the stack can only replace the lock, so one must exist even when no command ever held it.
     expect(JSON.parse(objects.get('stack-operation-lock.json')!.body)).toMatchObject({ released: true });
@@ -162,5 +176,32 @@ describe('the records a deploy prepares before the update', () => {
       prepareStageRecords({ bucketName: BUCKET, settingsRevision: 'rev-2', firstFeature: false })
     ).rejects.toThrow('no state record');
     expect(objects.has(STAGE_STATE_S3_KEY)).toBe(false);
+  });
+});
+
+describe('the records of a stack that is being deleted', () => {
+  test('are removed with a check of every key, so one that S3 could not delete is not taken for gone', async () => {
+    put(STAGE_STATE_S3_KEY, '{}');
+    put(STAGE_STATE_BACKUP_S3_KEY, '{}');
+    await removeStageRecordsBeforeDelete({ bucketName: BUCKET });
+    expect(deletes).toEqual([{ keys: [STAGE_STATE_S3_KEY, STAGE_STATE_BACKUP_S3_KEY], checkEachKey: true }]);
+  });
+
+  test('the marker of a delete that reconciled speaks only for the stack it was left for', async () => {
+    const stackId = 'arn:aws:cloudformation:eu-west-1:111111111111:stack/shop-staging/first';
+    expect(await wasStageReconciledForDelete({ bucketName: BUCKET, stackId })).toBe(false);
+    await markStageReconciledForDelete({ bucketName: BUCKET, stackId });
+    expect(await wasStageReconciledForDelete({ bucketName: BUCKET, stackId })).toBe(true);
+    // The stack was deleted by hand and made again under the same name: same bucket name, another stack.
+    expect(
+      await wasStageReconciledForDelete({
+        bucketName: BUCKET,
+        stackId: 'arn:aws:cloudformation:eu-west-1:111111111111:stack/shop-staging/second'
+      })
+    ).toBe(false);
+    expect(await wasStageReconciledForDelete({ bucketName: BUCKET, stackId: undefined })).toBe(false);
+    // A stack that gets its first feature starts a new record, and an old marker goes.
+    await prepareStageRecords({ bucketName: BUCKET, settingsRevision: 'rev-1', firstFeature: true });
+    expect(objects.has(STAGE_DELETE_RECONCILED_S3_KEY)).toBe(false);
   });
 });

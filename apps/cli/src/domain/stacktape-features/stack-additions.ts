@@ -131,16 +131,23 @@ const deploymentBucketObjectArn = ({ stack }: FeatureContext, key: string) =>
  * stack delete removed the record.
  */
 const getRecordStatements = (context: FeatureContext, { lease }: { lease: boolean }): StpIamRoleStatement[] => {
+  const lock = deploymentBucketObjectArn(context, STACK_LOCK_S3_KEY);
   const written = [
     deploymentBucketObjectArn(context, STAGE_STATE_S3_KEY),
     deploymentBucketObjectArn(context, STAGE_STATE_BACKUP_S3_KEY),
-    ...(lease ? [deploymentBucketObjectArn(context, STACK_LOCK_S3_KEY)] : [])
+    ...(lease ? [lock] : [])
   ];
   return [
     {
       Effect: 'Allow',
       Action: ['s3:GetObject'],
-      Resource: [deploymentBucketObjectArn(context, `${STAGE_SETTINGS_S3_KEY_PREFIX}*`), ...written]
+      // The stage check reads the lock and never writes it: it starts nothing while a deploy holds it, and tells
+      // someone when a deploy left it behind.
+      Resource: [
+        deploymentBucketObjectArn(context, `${STAGE_SETTINGS_S3_KEY_PREFIX}*`),
+        ...written,
+        ...(lease ? [] : [lock])
+      ]
     },
     {
       Effect: 'Allow',

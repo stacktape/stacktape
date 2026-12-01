@@ -82,6 +82,7 @@ import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { fromIni } from '@aws-sdk/credential-providers';
 import { acquireStackLock, STACK_LOCK_S3_KEY } from '@domain-services/stack-operation-lock/lock';
 import { EXAMPLE_CALLS } from '@helper-lambdas/exampleInternalWorkflow/contract';
+import { createRuntimeRecordStore } from '@helper-lambdas/stage-runtime/record-store';
 import { internalWorkflowResourceName, STAGE_CHECK_RESOURCE_NAME } from '@domain-services/stacktape-features/names';
 import { STAGE_WRITE_GATE_SID } from '@domain-services/stacktape-features/stage-records';
 import { EXAMPLE_TAG_NAME } from '@helper-lambdas/exampleInternalWorkflow/contract';
@@ -261,26 +262,12 @@ const readStageState = async (clients: Clients, bucket: string) => {
   return stored && (JSON.parse(stored.body) as StageStateRecord);
 };
 
-/** The stack's lease as the CLI stores it, on the canary's own credentials. */
-const leaseStore = (clients: Clients, bucket: string): RecordStore => {
-  const put = async (body: string, condition: { IfMatch: string } | { IfNoneMatch: '*' }) => {
-    try {
-      const response = await clients.s3.send(
-        new PutObjectCommand({ Bucket: bucket, Key: STACK_LOCK_S3_KEY, Body: body, ...condition })
-      );
-      return { etag: response.ETag as string };
-    } catch (error) {
-      const status = (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode ?? 0;
-      if ([404, 409, 412].includes(status)) return 'conflict' as const;
-      throw error;
-    }
-  };
-  return {
-    create: (body) => put(body, { IfNoneMatch: '*' }),
-    read: () => readObject(clients, bucket, STACK_LOCK_S3_KEY),
-    replace: (body, etag) => put(body, { IfMatch: etag })
-  };
-};
+/**
+ * The stack's lease, on the canary's own credentials. The same store the functions in the stack use: it reports S3's
+ * times with the lock, without which nobody takes a lease over, and it marks its requests like a current CLI.
+ */
+const leaseStore = (clients: Clients, bucket: string): RecordStore =>
+  createRuntimeRecordStore({ s3: clients.s3, bucketName: bucket, s3Key: STACK_LOCK_S3_KEY });
 
 /** What the canary knows about one deployed stack with the feature on. */
 type Deployed = {
@@ -335,32 +322,67 @@ const until = async <T>(what: string, timeoutMs: number, probe: () => Promise<T 
   }
 };
 
-/** Runs the stage check as its scheduled rule does, and returns what the tick reports. */
-const tick = async (clients: Clients, deployed: Deployed) => {
+/** Invokes the stage check with a tick, as its scheduled rule does, and returns what it answers. */
+const invokeCheck = async (clients: Clients, deployed: Deployed) => {
   const configuration = await clients.lambda.send(new GetFunctionCommand({ FunctionName: deployed.checkFunction }));
   const settingsRevision = configuration.Configuration?.Environment?.Variables?.[STAGE_RUNTIME_ENV.settingsRevision];
   assert(settingsRevision, 'The stage check has no settings revision.');
+  const response = await clients.lambda.send(
+    new InvokeCommand({
+      FunctionName: deployed.checkFunction,
+      Payload: Buffer.from(
+        JSON.stringify({
+          stacktapeStageCheck: { stackId: deployed.stackId, settingsRevision, time: new Date().toISOString() }
+        })
+      )
+    })
+  );
+  assert(!response.FunctionError, `The stage check failed: ${Buffer.from(response.Payload ?? []).toString()}`);
+  return JSON.parse(Buffer.from(response.Payload ?? []).toString()) as Json;
+};
+
+/**
+ * A tick that runs the checks. The example check starts one run, and the tick's answer names it: the check gives the
+ * run an ID from its own clock, not from the time in the event.
+ */
+const tick = async (clients: Clients, deployed: Deployed) => {
   // The example check starts no run while an operation is in flight. The stack's own scheduled tick may have started
   // one a moment ago, so wait for it: the callers expect this tick to start a run.
   await until('the example operation in flight to end', 5 * 60_000, async () => {
     const operation = (await readStageState(clients, deployed.stack.deploymentBucket))?.features.example?.operation;
     return !operation || Date.parse(operation.dueBy) <= Date.now();
   });
-  // One tick a second at most: the example run's ID comes from the tick's time.
+  // One tick a second at most: the example run's ID has the second in it.
   await sleep(1100);
-  const time = new Date().toISOString();
-  const response = await clients.lambda.send(
+  const result = await invokeCheck(clients, deployed);
+  assert(result.status === 'ran', `The stage check did not run: ${JSON.stringify(result)}`);
+  const [started] = result.runsStarted as { runId: string }[];
+  assert(started, `The stage check started no run: ${JSON.stringify(result)}`);
+  return { result, runId: started.runId };
+};
+
+/** A tick that must be dropped, for the reason given: the checks do not run and nothing is started. */
+const droppedTick = async (clients: Clients, deployed: Deployed, reason: string) => {
+  const result = await invokeCheck(clients, deployed);
+  assert(
+    result.status === 'dropped' && result.reason === reason,
+    `The stage check was not dropped as "${reason}": ${JSON.stringify(result)}`
+  );
+  return result;
+};
+
+/** Starts a run of the example workflow directly, as anyone who may invoke the function can. */
+const startRunDirectly = async (clients: Clients, deployed: Deployed, runId: string) => {
+  const generation = (await readStageState(clients, deployed.stack.deploymentBucket))!.generation;
+  await clients.lambda.send(
     new InvokeCommand({
-      FunctionName: deployed.checkFunction,
-      Payload: Buffer.from(
-        JSON.stringify({ stacktapeStageCheck: { stackId: deployed.stackId, settingsRevision, time } })
-      )
+      FunctionName: `${deployed.workflowFunction}:${awsResourceNames.lambdaStpAlias()}`,
+      InvocationType: 'Event',
+      DurableExecutionName: runId,
+      Payload: Buffer.from(JSON.stringify({ action: 'touch', authorizedBy: { generation } }))
     })
   );
-  assert(!response.FunctionError, `The stage check failed: ${Buffer.from(response.Payload ?? []).toString()}`);
-  const result = JSON.parse(Buffer.from(response.Payload ?? []).toString()) as Json;
-  assert(result.status === 'ran', `The stage check did not run: ${JSON.stringify(result)}`);
-  return { result, runId: `example-${time.slice(0, 19).replace(/[^0-9]/g, '')}` };
+  return findRun(clients, deployed, runId);
 };
 
 const findRun = (clients: Clients, deployed: Deployed, runId: string) =>
@@ -1179,47 +1201,82 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
     // 4. The lease, held from outside as a deploy holds it.
     await optionalStep('4 a run backs off while the lease is held, and waits when it is given back', async () => {
       const store = leaseStore(clients, a.stack.deploymentBucket);
-      const before = (await readStageState(clients, a.stack.deploymentBucket))!.features.example!;
-      const held = await acquireStackLock({ store, invocationId: `canary-${run}-1`, operation: 'deploy' });
-      let backedOffRun: string;
-      try {
-        const { runId } = await tick(clients, a);
-        backedOffRun = runId;
-        const listed = await findRun(clients, a, runId);
-        const ended = await until('the run to give up', 3 * 60_000, async () => {
-          const current = await runResult(clients, listed.DurableExecutionArn!);
-          return current.status === 'SUCCEEDED' ? current : undefined;
-        });
-        assert(ended.result?.outcome === 'backed-off', `The run did not back off: ${JSON.stringify(ended.result)}`);
-        assert(held.isHeld(), 'The canary lost the lease to the run.');
-      } finally {
-        await held.release();
-      }
-      const afterBackOff = (await readStageState(clients, a.stack.deploymentBucket))!.features.example!;
+      const bucket = a.stack.deploymentBucket;
+      const before = (await readStageState(clients, bucket))!.features.example!;
+      await until('no example operation in flight', 5 * 60_000, async () => {
+        const operation = (await readStageState(clients, bucket))?.features.example?.operation;
+        return !operation || Date.parse(operation.dueBy) <= Date.now();
+      });
+      // A deploy that takes the lock and is then killed: it never renews and never releases.
+      const killed = await acquireStackLock({
+        store,
+        invocationId: `canary-${run}-killed`,
+        operation: 'deploy',
+        heldBy: 'the stage features canary',
+        setRenewTimer: () => () => {}
+      });
+      const killedAt = Date.now();
+      // While it holds the lock, the stage check starts nothing.
+      await droppedTick(clients, a, 'operation-in-progress');
+      // A run that is started anyway backs off, and changes nothing.
+      const backedOff = await startRunDirectly(clients, a, `canary-${run}-backs-off`);
+      const ended = await until('the run to give up', 3 * 60_000, async () => {
+        const current = await runResult(clients, backedOff.DurableExecutionArn!);
+        return current.status === 'SUCCEEDED' ? current : undefined;
+      });
+      assert(ended.result?.outcome === 'backed-off', `The run did not back off: ${JSON.stringify(ended.result)}`);
+      const afterBackOff = (await readStageState(clients, bucket))!.features.example!;
       assert(
         afterBackOff.data?.touches === before.data?.touches && !afterBackOff.operation,
         'The run that backed off changed the state.'
       );
 
-      const heldBriefly = await acquireStackLock({ store, invocationId: `canary-${run}-2`, operation: 'deploy' });
-      const { runId } = await tick(clients, a);
-      const listed = await findRun(clients, a, runId);
+      // The lease of the killed deploy ends. Nothing in the stack takes it over, and the next tick says once that the
+      // stage is paused. Without the Console the alert stays in the state record.
+      await until("the killed deploy's lease to end", 4 * 60_000, async () => Date.now() - killedAt > 125_000);
+      const abandoned = await droppedTick(clients, a, 'operation-abandoned');
+      const paused = (await readStageState(clients, bucket))!.paused;
+      assert(
+        paused?.key === `lease:${killed.tenureId}` && paused.alert?.reported === true,
+        `The killed deploy was not recorded as the reason for a pause: ${JSON.stringify({ paused, abandoned })}`
+      );
+      const again = await droppedTick(clients, a, 'operation-abandoned');
+      assert(!(again.alerts as unknown[] | undefined)?.length, 'The killed deploy was reported twice.');
+      const stillKilled = JSON.parse((await readObject(clients, bucket, STACK_LOCK_S3_KEY))!.body) as Json;
+      assert(stillKilled.invocationId === `canary-${run}-killed`, 'Something took over the lock of the killed deploy.');
+
+      // The next CLI operation takes the lock over, as it does today, and gives it back.
+      const next = await acquireStackLock({ store, invocationId: `canary-${run}-next`, operation: 'deploy' });
+      assert(next.tookOverFrom?.invocationId === `canary-${run}-killed`, 'The next operation did not take over.');
+      await next.release();
+
+      // A run that finds the lock taken once waits and tries again.
+      const heldBriefly = await acquireStackLock({ store, invocationId: `canary-${run}-brief`, operation: 'deploy' });
+      const waiting = await startRunDirectly(clients, a, `canary-${run}-waits`);
       // Until the run found the lease taken once. Its next attempt is 20 seconds later.
       await until('the run to find the lease taken', 60_000, async () =>
-        (await stepNames(clients, listed.DurableExecutionArn!)).includes('lease-busy-1')
+        (await stepNames(clients, waiting.DurableExecutionArn!)).includes('lease-busy-1')
       );
       await heldBriefly.release();
       // Another run may make its change first (the scheduled tick starts runs too), so this run's own steps are read.
       const names = await until('the waiting run to make its change', 3 * 60_000, async () => {
-        const steps = await stepNames(clients, listed.DurableExecutionArn!);
+        const steps = await stepNames(clients, waiting.DurableExecutionArn!);
         return steps.includes('touch') ? steps : undefined;
       });
       assert(names.includes('begin-2'), `The run did not take the lease on a later attempt: ${names.join(', ')}`);
       const waited = await until('the change to be recorded', 60_000, async () => {
-        const record = await readStageState(clients, a.stack.deploymentBucket);
+        const record = await readStageState(clients, bucket);
         return (record?.features.example?.data?.touches as number) > (before.data?.touches as number) ? record : false;
       });
-      return { backedOffRun, waitedRun: runId, touches: waited.features.example?.data?.touches };
+      // With the lock free again, the next tick runs, and says that the stage is no longer paused.
+      await tick(clients, a);
+      assert(!(await readStageState(clients, bucket))!.paused, 'The pause is still recorded.');
+      return {
+        backedOffRun: `canary-${run}-backs-off`,
+        waitedRun: `canary-${run}-waits`,
+        pausedBy: paused.key.slice(0, 12),
+        touches: waited.features.example?.data?.touches
+      };
     });
 
     // 6. A full deploy with a run in progress: no confirmation, and the run keeps its version.

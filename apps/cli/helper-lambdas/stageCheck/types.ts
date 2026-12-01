@@ -9,7 +9,10 @@ import type { FeatureState } from '../stage-runtime/stage-state';
 export type StartRunOutcome = 'accepted' | 'id-taken';
 
 export type StageCheckContext = {
-  /** The scheduled time of this tick. */
+  /**
+   * When this tick began, by the function's own clock. Decide by this, for example whether it is time to sleep. It is
+   * not the time in the event that started the tick: anyone who may invoke the function chooses that.
+   */
   time: Date;
   settings: StageSettingsRecord;
   /** This feature's entry in the settings record: its options and the resources it may touch. */

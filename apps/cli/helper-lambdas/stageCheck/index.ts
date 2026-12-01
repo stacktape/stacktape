@@ -10,6 +10,7 @@ import {
   STAGE_STATE_BACKUP_S3_KEY,
   STAGE_STATE_S3_KEY
 } from '../stage-runtime/contracts';
+import { STACK_LOCK_S3_KEY, viewStackLock } from '@domain-services/stack-operation-lock/lock';
 import { createRuntimeRecordStore } from '../stage-runtime/record-store';
 import { readStageSettings } from '../stage-runtime/stage-settings';
 import { runTick, type TickResult } from './dispatch';
@@ -20,6 +21,7 @@ import { STAGE_CHECKS } from './registry';
  * invokes it every five minutes. It reads the stage's settings and state, decides, and starts runs of the internal
  * workflows. It never changes a resource itself, and its role cannot: besides reading, it may start runs of this
  * stack's internal workflows, write the state record, and report to the Stacktape Console with its own AWS identity.
+ * It reads the stack's lock to see whether a deploy is at work or was left unfinished, and never writes it.
  *
  * It is its own function, not a part of the stack's service function, so that a stack without these features keeps
  * exactly the template it has today.
@@ -69,6 +71,8 @@ const handler = async (event: unknown): Promise<TickResult | undefined> => {
       readSettings: (revision) => readStageSettings({ s3, bucketName, revision }),
       stateStore: createRuntimeRecordStore({ s3, bucketName, s3Key: STAGE_STATE_S3_KEY }),
       backupStore: createRuntimeRecordStore({ s3, bucketName, s3Key: STAGE_STATE_BACKUP_S3_KEY }),
+      readLease: async () =>
+        viewStackLock(await createRuntimeRecordStore({ s3, bucketName, s3Key: STACK_LOCK_S3_KEY }).read()),
       startedAtMs,
       startRun: async ({ feature, runId, action, subjectId, generation, signal }) => {
         const aliasArn = workflowAliasArns[feature];
@@ -93,46 +97,31 @@ const handler = async (event: unknown): Promise<TickResult | undefined> => {
           throw error;
         }
       },
-      listRuns: async (feature, { succeededAfterMs, signal }) => {
+      listFailedRuns: async (feature, { signal }) => {
         const aliasArn = workflowAliasArns[feature];
-        if (!aliasArn) return { failed: [], succeeded: false };
+        if (!aliasArn) return [];
         // The function, not the alias: runs are listed per function.
         const FunctionName = aliasArn.slice(0, aliasArn.lastIndexOf(':'));
         const now = Date.now();
         // AWS filters by one status per call.
-        const [failed, succeeded] = await Promise.all([
-          Promise.all(
-            (['FAILED', 'TIMED_OUT'] as const).map(async (status) => {
-              const { DurableExecutions = [] } = await lambda.send(
-                new ListDurableExecutionsByFunctionCommand({
-                  FunctionName,
-                  Statuses: [status],
-                  StartedAfter: new Date(now - RUN_LOOKBACK_MS),
-                  ReverseOrder: true,
-                  MaxItems: 20
-                }),
-                { abortSignal: signal }
-              );
-              return DurableExecutions.filter(
-                ({ EndTimestamp }) => (EndTimestamp?.getTime() ?? now) >= now - FAILED_RUN_WINDOW_MS
-              ).map(({ DurableExecutionName }) => ({ runId: DurableExecutionName ?? 'unknown', status }));
-            })
-          ),
-          succeededAfterMs === undefined
-            ? false
-            : lambda
-                .send(
-                  new ListDurableExecutionsByFunctionCommand({
-                    FunctionName,
-                    Statuses: ['SUCCEEDED'],
-                    StartedAfter: new Date(succeededAfterMs),
-                    MaxItems: 1
-                  }),
-                  { abortSignal: signal }
-                )
-                .then(({ DurableExecutions = [] }) => DurableExecutions.length > 0)
-        ]);
-        return { failed: failed.flat(), succeeded };
+        const failed = await Promise.all(
+          (['FAILED', 'TIMED_OUT'] as const).map(async (status) => {
+            const { DurableExecutions = [] } = await lambda.send(
+              new ListDurableExecutionsByFunctionCommand({
+                FunctionName,
+                Statuses: [status],
+                StartedAfter: new Date(now - RUN_LOOKBACK_MS),
+                ReverseOrder: true,
+                MaxItems: 20
+              }),
+              { abortSignal: signal }
+            );
+            return DurableExecutions.filter(
+              ({ EndTimestamp }) => (EndTimestamp?.getTime() ?? now) >= now - FAILED_RUN_WINDOW_MS
+            ).map(({ DurableExecutionName }) => ({ runId: DurableExecutionName ?? 'unknown', status }));
+          })
+        );
+        return failed.flat();
       },
       ...(consoleApiEndpoint && {
         reportAlert: async (alert, { signal }) => {

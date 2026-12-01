@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { stopRunsUntilNoneRemain } from './stage-features';
+import {
+  releaseLeftDeployed,
+  RUN_START_DRAIN_MS,
+  runStartDrainLeftMs,
+  stopRunsUntilNoneRemain
+} from './stage-features';
 
 /** Runs in progress, as Lambda lists them a page at a time. */
 const workflow = (count: number, pageSize = 50) => {
@@ -67,5 +72,39 @@ describe('ending the runs of an internal workflow before it is removed', () => {
       wait: async () => {}
     });
     expect(remaining).toBe(4);
+  });
+});
+
+describe('a run the stage check started just before the command took the lease', () => {
+  test('is waited for before the runs are listed, and not longer than needed', () => {
+    // The check looked at the lease, saw it free, and its start request is on the way.
+    expect(runStartDrainLeftMs({ leaseHeldForMs: 0 })).toBe(RUN_START_DRAIN_MS);
+    expect(runStartDrainLeftMs({ leaseHeldForMs: 5000 })).toBe(RUN_START_DRAIN_MS - 5000);
+    // A reconcile that took a while has covered the wait already.
+    expect(runStartDrainLeftMs({ leaseHeldForMs: 60_000 })).toBe(0);
+  });
+});
+
+describe('which release a CloudFormation rollback left deployed', () => {
+  test('the release the stage check names', async () => {
+    expect(await releaseLeftDeployed(async () => ({ STP_STAGE_SETTINGS_REVISION: 'abc123', OTHER: 'x' }))).toEqual({
+      kind: 'revision',
+      settingsRevision: 'abc123'
+    });
+  });
+
+  test('no feature, only when AWS says the stage check does not exist', async () => {
+    expect(await releaseLeftDeployed(async () => null)).toEqual({ kind: 'none' });
+  });
+
+  test('a read that failed says nothing, so the guard of a live feature is not removed', async () => {
+    for (const name of ['TooManyRequestsException', 'AccessDeniedException', 'TimeoutError']) {
+      expect(
+        await releaseLeftDeployed(async () => {
+          throw Object.assign(new Error('failed'), { name });
+        })
+      ).toEqual({ kind: 'unknown', reason: name });
+    }
+    expect((await releaseLeftDeployed(async () => ({}))).kind).toBe('unknown');
   });
 });

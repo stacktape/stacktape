@@ -211,7 +211,12 @@ describe('a stack with a feature that acts inside it', () => {
       {
         Effect: 'Allow',
         Action: ['s3:GetObject'],
-        Resource: [{ 'Fn::Sub': `${bucket}/stage-settings-*` }, ...records]
+        // It reads the stack's lock, to start nothing while a deploy holds it and to say when one left it behind.
+        Resource: [
+          { 'Fn::Sub': `${bucket}/stage-settings-*` },
+          ...records,
+          { 'Fn::Sub': `${bucket}/stack-operation-lock.json` }
+        ]
       },
       // Only over the version it read: the role cannot create a record, or overwrite one it did not read.
       {
@@ -230,7 +235,9 @@ describe('a stack with a feature that acts inside it', () => {
     // The stack's service function creates, tags and changes resources, and chooses what to do from its event. A role
     // that may invoke it can do all of that, so the stage check may not.
     expect(JSON.stringify(check)).not.toContain('stpService');
-    expect(JSON.stringify(check)).not.toContain('stack-operation-lock');
+    // It never writes the lock: only a run and the CLI take it.
+    const written = check.filter(({ Action }) => String(Action).includes('s3:PutObject'));
+    expect(JSON.stringify(written)).not.toContain('stack-operation-lock');
   });
 
   test('gives the workflow a role limited to the records, its own runs and the resources of its stack', async () => {

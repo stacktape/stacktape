@@ -214,7 +214,10 @@ export const allowUnscopedActions = ({ actions }: { actions: string[] }): StpIam
  * (`secretsmanager:GetSecretValue`, `ssm:GetParameter`, `lambda:GetFunctionConfiguration`,
  * `ecs:DescribeTaskDefinition`, `ecr:GetAuthorizationToken`). None of those may ever be added here.
  *
- * To add an action: make sure its response holds only state, sizes, counts and metrics.
+ * To add an action: make sure its response holds only state, sizes, counts and metrics. A read on every resource of
+ * the account also returns what belongs to other stacks, so nothing that carries another stack's data belongs here:
+ * `events:ListTargetsByRule` returns the input and the headers a rule sends to its targets. For a read like that, name
+ * the stack's own resource: `allowOnStackResources({ actions: ['events:ListTargetsByRule'], resources: [stackResource.arnAttribute(ruleLogicalId)] })`.
  */
 export const READ_ONLY_ACTIONS: readonly string[] = [
   'application-autoscaling:DescribeScalableTargets',
@@ -236,7 +239,6 @@ export const READ_ONLY_ACTIONS: readonly string[] = [
   'elasticloadbalancing:DescribeTargetGroups',
   'elasticloadbalancing:DescribeTargetHealth',
   'events:DescribeRule',
-  'events:ListTargetsByRule',
   'lambda:GetEventSourceMapping',
   'lambda:GetFunctionConcurrency',
   'lambda:ListEventSourceMappings',

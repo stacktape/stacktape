@@ -12,6 +12,7 @@ import {
   type FeatureState,
   type StageStateRecord,
   emptyStageState,
+  newGeneration,
   parseStageState,
   updateFeatureState,
   updateStageState
@@ -164,6 +165,9 @@ const readRecord = async (store: RecordStore | undefined) => {
  * - The settings of the deployed release cannot be read.
  * - The state record and its copy are both lost. The user can then check the resources by hand and start from an empty
  *   record (`STAGE_STATE_RESET_ENV`).
+ *
+ * One case of lost records is expected: a delete that removed them and stopped before the stack was gone. That delete
+ * left a marker behind (`reconciledForDelete`), and the next command goes on from it.
  */
 export const reconcileStage = async ({
   operation,
@@ -178,7 +182,8 @@ export const reconcileStage = async ({
   bucketExists = async () => true,
   bucketName = 'the deployment bucket',
   resetLostState = process.env[STAGE_STATE_RESET_ENV] === stack.stackName,
-  now = Date.now
+  reconciledForDelete = async () => false,
+  forgetDeleteMarker = async () => {}
 }: {
   operation: StackOperationKind;
   /** The features the stack has once the operation is done. */
@@ -196,7 +201,13 @@ export const reconcileStage = async ({
   /** Named in messages. */
   bucketName?: string;
   resetLostState?: boolean;
-  now?: () => number;
+  /**
+   * Whether an earlier delete of this stack reconciled it and removed its records. Such a delete has brought back
+   * everything the features changed, and nothing could act after it: without a state record no run changes anything.
+   */
+  reconciledForDelete?: () => Promise<boolean>;
+  /** Removes that marker, once a command other than a delete has made a new record. */
+  forgetDeleteMarker?: () => Promise<void>;
 }): Promise<boolean> => {
   const settingsRevision = getDeployedSettingsRevision(deployedStackInfoMap);
   const deployedWorkflows = findDeployedInternalWorkflows(deployedStackInfoMap);
@@ -225,18 +236,26 @@ export const reconcileStage = async ({
       info("The stack's deployment bucket is already gone, so there is no record of what to bring back first.");
       return true;
     }
-    const backup = await readRecord(backupStore);
-    const generationFloor = Math.floor(now() / 1000);
+    const interruptedDelete = await reconciledForDelete();
+    if (interruptedDelete && operation === 'delete') {
+      info('An earlier delete of this stack already brought back what its features had changed. Going on with it.');
+      return true;
+    }
+    const backup = interruptedDelete ? { stored: undefined, record: undefined } : await readRecord(backupStore);
     let recovered: StageStateRecord;
-    if (backup.record) {
-      // A generation no run of the lost record can still hold.
+    if (interruptedDelete) {
+      // The stack is kept after all. Its features start from scratch: the delete brought everything back.
+      recovered = emptyStageState();
+      info('An earlier delete of this stack was not finished. Its features start again from an empty record.');
+    } else if (backup.record) {
+      // A generation no run of the lost record can still hold, and a count above the copy's, so the copy is replaced.
       const { writer: _writer, ...rest } = backup.record;
-      recovered = { ...rest, generation: Math.max(backup.record.generation + 1, generationFloor) };
+      recovered = { ...rest, generation: newGeneration(), version: (backup.record.version ?? 0) + 1 };
       info(
         `The record of what Stacktape changed in this stage (${STAGE_STATE_S3_KEY}) was ${stored ? 'unreadable' : 'missing'}. Restored it from its copy.`
       );
     } else if (resetLostState) {
-      recovered = emptyStageState(now());
+      recovered = emptyStageState();
       stateWasReset = true;
       info(
         `Starting from an empty record of what Stacktape changed in this stage, because ${STAGE_STATE_RESET_ENV} is set.`
@@ -261,6 +280,7 @@ export const reconcileStage = async ({
         hints: ['Run the command again.']
       });
     }
+    if (interruptedDelete) await forgetDeleteMarker();
     record = recovered;
   }
 

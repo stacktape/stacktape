@@ -20,6 +20,8 @@ const FEATURE_TITLES: Record<StacktapeFeature, string> = {
   'database-resize': 'Database resize',
   'spend-stop': 'Spend protection'
 };
+/** For a problem that is not one feature's: nothing acts in the stage at all. */
+const STAGE_TITLE = 'Stacktape automatic actions';
 
 /** `failed` and `stuck` come from the feature's state. `run-failed` is a run that ended before it recorded anything. */
 export type AlertReason = 'failed' | 'stuck' | 'run-failed';
@@ -42,29 +44,28 @@ export type FailedRun = { runId: string; status: string };
  * time gives one alert, not one per attempt.
  *
  * Evidence that the problem is gone: for a failure or a stuck operation, the state no longer shows it, which only a
- * finished operation or a deploy that cleaned up does. For a failed run, a later run that succeeded. That a failed run
- * is no longer among the recent ones is not evidence: it only got older.
+ * finished operation or a deploy that cleaned up does. For a failed run, an operation that finished after the alert
+ * (`finishedAt` in the state). That a failed run is no longer among the recent ones is not evidence: it only got
+ * older. Neither is a run that ended without an error: a run that backed off, or was told to stop, ends that way too.
  */
 export const decideAlert = ({
   state,
   alert,
   failedRuns = [],
-  succeededSinceAlert = false,
   nowMs
 }: {
   state: FeatureState | undefined;
   alert: StageAlert | undefined;
   failedRuns?: FailedRun[];
-  /** A run of the workflow that started after the alert was raised has succeeded. */
-  succeededSinceAlert?: boolean;
   nowMs: number;
 }): AlertDecision | undefined => {
-  const { operation, failure } = state ?? {};
+  const { operation, failure, finishedAt } = state ?? {};
   const stuck = operation && Date.parse(operation.dueBy) < nowMs ? operation : undefined;
   const [failedRun] = failedRuns;
   if (alert) {
     if (failure || stuck || failedRun) return undefined;
-    if (alert.reason === 'run-failed' && !succeededSinceAlert) return undefined;
+    const finishedSince = finishedAt !== undefined && Date.parse(finishedAt) > Date.parse(alert.raisedAt);
+    if (alert.reason === 'run-failed' && !finishedSince) return undefined;
     return { action: 'resolve', operationId: alert.operationId };
   }
   if (failure) {
@@ -95,32 +96,47 @@ export const decideAlert = ({
   };
 };
 
-/**
- * What the Console gets (`reportAlarmEvent`). The source event ID is the alert's identity: the Console ignores a second
- * event with the same ID, so a repeated tick reports nothing twice. It names the stack and its region, because the
- * Console keeps one history per AWS account and two stages can have an operation or a run of the same name.
- */
-export const buildAlertReport = ({
-  feature,
-  decision,
+/** The alert as the state record keeps it until the Console has it, with what is needed to send it again. */
+export const pendingAlert = (decision: Extract<AlertDecision, { action: 'raise' }>, raisedAt: string): StageAlert => ({
+  operationId: decision.operationId,
+  raisedAt,
+  reason: decision.reason,
+  reported: false,
+  kind: decision.kind,
+  message: decision.message
+});
+
+/** The decision an alert was recorded for, to send it again on a later tick. */
+export const decisionOfPendingAlert = (alert: StageAlert): Extract<AlertDecision, { action: 'raise' }> => ({
+  action: 'raise',
+  operationId: alert.operationId,
+  kind: alert.kind ?? 'run',
+  reason: alert.reason === 'stuck' || alert.reason === 'run-failed' ? alert.reason : 'failed',
+  message: alert.message ?? ''
+});
+
+const report = ({
   settings,
+  title,
+  eventId,
+  alarmArn,
+  raised,
+  description,
   time
 }: {
-  feature: StacktapeFeature;
-  decision: AlertDecision;
   settings: StageSettingsRecord;
+  title: string;
+  /** The alert's identity without its last part, which says whether the problem began or ended. */
+  eventId: string;
+  /** Stands where a CloudWatch alarm's ARN would: unique per stack. */
+  alarmArn: string;
+  raised: boolean;
+  description: string;
   time: string;
 }): ReportAlarmEventParams => {
-  const raised = decision.action === 'raise';
-  const title = FEATURE_TITLES[feature];
   const { name: stackName, projectName, stage, region } = settings.stack;
-  const description = raised
-    ? decision.reason === 'run-failed'
-      ? `${title}: ${decision.message}`
-      : `${title}: the "${decision.kind}" operation ${decision.reason === 'stuck' ? 'did not finish in time' : 'failed'}. ${decision.message}`
-    : `${title}: the problem reported earlier is gone.`;
   return {
-    sourceEventId: `stacktape:${region}:${stackName}:${feature}:${decision.operationId}:${raised ? 'alarm' : 'ok'}`,
+    sourceEventId: `stacktape:${region}:${stackName}:${eventId}:${raised ? 'alarm' : 'ok'}`,
     type: raised ? 'ALARM_TRIGGERED' : 'ALARM_RESOLVED',
     // What people read as the alarm's name, as for an alarm of the config. The Console keys an alarm by its project,
     // stage and region as well, so the same name in another stage is another alarm.
@@ -145,7 +161,7 @@ export const buildAlertReport = ({
       description,
       time,
       state: raised ? 'ALARM' : 'OK',
-      alarmArn: `${stackName}-stacktape-${feature}`,
+      alarmArn,
       stackName,
       affectedResource: { displayName: title, link: '' },
       measuringUnit: '',
@@ -154,3 +170,67 @@ export const buildAlertReport = ({
     }
   };
 };
+
+/**
+ * What the Console gets (`reportAlarmEvent`). The source event ID is the alert's identity: the Console ignores a second
+ * event with the same ID, so a repeated tick reports nothing twice. It names the stack and its region, because the
+ * Console keeps one history per AWS account and two stages can have an operation or a run of the same name.
+ */
+export const buildAlertReport = ({
+  feature,
+  decision,
+  settings,
+  time
+}: {
+  feature: StacktapeFeature;
+  decision: AlertDecision;
+  settings: StageSettingsRecord;
+  time: string;
+}): ReportAlarmEventParams => {
+  const raised = decision.action === 'raise';
+  const title = FEATURE_TITLES[feature];
+  const description = raised
+    ? decision.reason === 'run-failed'
+      ? `${title}: ${decision.message}`
+      : `${title}: the "${decision.kind}" operation ${decision.reason === 'stuck' ? 'did not finish in time' : 'failed'}. ${decision.message}`
+    : `${title}: the problem reported earlier is gone.`;
+  return report({
+    settings,
+    title,
+    eventId: `${feature}:${decision.operationId}`,
+    alarmArn: `${settings.stack.name}-stacktape-${feature}`,
+    raised,
+    description,
+    time
+  });
+};
+
+/** What stops every run in the stage. `key` names the one occurrence, so it is reported once. */
+export type PauseCause = { key: string; message: string };
+
+/**
+ * The report for a stage in which nothing acts until someone runs a deploy, rollback or delete. Stacktape repairs
+ * nothing by itself here: what a killed deploy left half-done is for the next deploy to finish.
+ */
+export const buildPauseReport = ({
+  cause,
+  raised,
+  settings,
+  time
+}: {
+  cause: PauseCause;
+  raised: boolean;
+  settings: StageSettingsRecord;
+  time: string;
+}): ReportAlarmEventParams =>
+  report({
+    settings,
+    title: STAGE_TITLE,
+    eventId: `paused:${cause.key}`,
+    alarmArn: `${settings.stack.name}-stacktape-paused`,
+    raised,
+    description: raised
+      ? `Sleep, database resizing and spend protection are paused in this stage. ${cause.message} They start again after the next deploy, rollback or delete of the stage.`
+      : 'Sleep, database resizing and spend protection run again in this stage.',
+    time
+  });

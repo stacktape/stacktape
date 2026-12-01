@@ -16,7 +16,8 @@ export const exampleCheck: StageCheck = {
       log('an example operation is still running');
       return;
     }
-    // One run per tick: the ID comes from the tick's time, so a second delivery of the same tick starts nothing.
+    // One run per tick: the ID comes from the moment the tick began. A real check names a run after what it is for
+    // (the night it puts the stage to sleep for, the attempt), so that a second tick for the same thing starts nothing.
     const runId = `example-${time
       .toISOString()
       .slice(0, 19)

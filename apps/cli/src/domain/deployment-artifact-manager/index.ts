@@ -1192,7 +1192,9 @@ class DeploymentArtifactManager {
       throw err;
     }
     try {
-      await awsSdkManager.s3.deleteObjects(this.deploymentBucketName, versions);
+      // Every key must be gone before the bucket can be deleted. S3 reports a key it could not delete inside a
+      // successful answer, and without looking there the failure would only show up as "the bucket is not empty".
+      await awsSdkManager.s3.deleteObjects(this.deploymentBucketName, versions, { checkEachKey: true });
     } catch (err) {
       throw new ExpectedError(
         'AWS',

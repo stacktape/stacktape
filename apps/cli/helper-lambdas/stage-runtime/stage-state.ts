@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import type { RecordStore } from './record-store';
 import type { StacktapeFeature } from './contracts';
 
@@ -47,6 +47,11 @@ export type FeatureState = {
    */
   before?: Record<string, unknown>;
   failure?: StageFailure;
+  /**
+   * When the last operation finished (`withOperationFinished` sets it). The stage check closes an alert about runs that
+   * failed only when an operation finished after it: a run that merely ended is no proof that anything works again.
+   */
+  finishedAt?: string;
   /** Anything else the feature keeps, for example a wake request or a resize proposal. */
   data?: Record<string, unknown>;
 };
@@ -54,11 +59,24 @@ export type FeatureState = {
 export type StageStateRecord = {
   formatVersion: typeof STAGE_STATE_FORMAT_VERSION;
   /**
-   * Counts the CLI operations that reconciled this stack: each deploy, rollback, `dev` update and delete adds one
-   * before it changes anything. A run-time writer remembers the generation it started with and stops, without touching
-   * anything, once the record has moved on.
+   * Changes with every CLI operation that reconciled this stack: each deploy, rollback, `dev` update and delete adds
+   * one before it changes anything. A run-time writer remembers the generation it started with and stops, without
+   * touching anything, once the record has moved on.
+   *
+   * Treat it as a name, not as a count. A new record starts at a random place (`newGeneration`) and counts up from
+   * there, so no record of a stack ever has a generation that an earlier record of it had.
    */
   generation: number;
+  /**
+   * Counts the writes of this record. The copy of the record is replaced only by a higher count, so a write of the
+   * copy that arrives late cannot undo a later one.
+   */
+  version?: number;
+  /**
+   * The IDs of the last writes. A writer whose answer from S3 was lost finds its own write here, also after others
+   * wrote, instead of applying it a second time.
+   */
+  appliedWrites?: string[];
   /**
    * The settings revision of the release that is in effect. The CLI sets it under the lease: before it hands a new
    * template to CloudFormation, and again when a failed deploy or a rollback goes back to an earlier release. Code in
@@ -70,24 +88,46 @@ export type StageStateRecord = {
    * writer opened the record, so a run that slept past its lease cannot overwrite what its successor recorded.
    */
   writer?: StageWriter;
-  /** Unique per write. A writer whose answer from S3 was lost finds its own write by it instead of applying it twice. */
-  writeId?: string;
   features: { [feature in StacktapeFeature]?: FeatureState };
   /**
    * Kept by the stage check, not by the features: the alert that is out for a feature. While one is here, no further
    * alert goes out for that feature. The check removes it when it has reported that the problem is gone.
    */
   alerts?: { [feature in StacktapeFeature]?: StageAlert };
+  /**
+   * Kept by the stage check: why nothing acts in this stage right now, since when, and the alert that went out for it.
+   * A deploy that was killed leaves its lease behind, and a deploy that died while CloudFormation rolled back leaves
+   * another release named than the one that runs. Either way no run changes anything until the next deploy, rollback
+   * or delete, and someone should know.
+   */
+  paused?: StagePause;
 };
+
+/** `key` names the cause: the tenure of the lease that was left behind, or the release that is named. */
+export type StagePause = { key: string; since: string; alert?: { raisedAt: string; reported: boolean } };
 
 export type StageAlert = {
   operationId: string;
   raisedAt: string;
   /** What the alert was raised for, so it is closed only on evidence that this problem is gone. */
   reason?: 'failed' | 'stuck' | 'run-failed' | 'paused';
+  /**
+   * False until the Console has the alert. The alert is recorded before it is sent, so a problem that could not be
+   * reported is not forgotten: every tick tries again until this is true. Missing in records of earlier versions,
+   * where an alert was recorded only after it was sent.
+   */
+  reported?: boolean;
+  /** What the alert says, kept for the ticks that send it again. */
+  kind?: string;
+  message?: string;
 };
 
-export type StageWriter = { tenureId: string; holderId: string; feature: StacktapeFeature };
+/**
+ * `fence` is the number of the writer's lease (`HeldStackLock.fence`): higher for every holder than for the one
+ * before. A writer claims the record only over a lower number, so one that stalled after it took the lease, and comes
+ * back after its successor, cannot push the successor out.
+ */
+export type StageWriter = { tenureId: string; holderId: string; feature: StacktapeFeature; fence?: number };
 
 /** A CLI operation reconciled the stack after this writer started. The writer must stop without changing anything. */
 export class StaleGenerationError extends Error {
@@ -138,13 +178,22 @@ export class StageStateBusyError extends Error {
   }
 }
 
+/** How far apart two records start. A record adds one per CLI operation and never gets near the next start. */
+const GENERATION_SPAN = 2 ** 21;
+
 /**
- * A new record. Its generation starts at the current time in seconds, not at zero: a record that is created again after
- * one was lost can then never repeat a generation that a run of the lost record still remembers.
+ * Where a new record starts to count: a random place, far from every other. Not zero and not the time: a record that
+ * is created again after one was lost, or restored from its copy, must never have a generation that a run of the
+ * earlier record still remembers, also when both are made in the same second or on a machine with a wrong clock.
  */
-export const emptyStageState = (nowMs: number = Date.now()): StageStateRecord => ({
+export const newGeneration = (random: () => number = () => randomInt(1, 2 ** 31)): number => random() * GENERATION_SPAN;
+
+/** Whether two generations belong to the same record: one that only counted up in between. */
+const sameLineage = (a: number, b: number) => Math.floor(a / GENERATION_SPAN) === Math.floor(b / GENERATION_SPAN);
+
+export const emptyStageState = ({ random }: { random?: () => number } = {}): StageStateRecord => ({
   formatVersion: STAGE_STATE_FORMAT_VERSION,
-  generation: Math.floor(nowMs / 1000),
+  generation: newGeneration(random),
   features: {}
 });
 
@@ -175,14 +224,35 @@ export const readStageState = async (
 };
 
 const WRITE_ATTEMPTS = 6;
+/** How many write IDs a record remembers. Far more than the writes that fit between a write and its read-back. */
+const APPLIED_WRITES_KEPT = 32;
+const BACKUP_ATTEMPTS = 3;
 
-/** Keeps the copy the CLI restores from when the record itself is lost. Never fails the write it follows. */
-const writeBackup = async (backupStore: RecordStore | undefined, body: string) => {
+/**
+ * Keeps the copy the CLI restores from when the record itself is lost. Never fails the write it follows, and never
+ * puts an older record over a newer one: two writers write the copy in any order, and the copy may be the only place
+ * left that holds what a restore of the stage needs.
+ */
+const writeBackup = async (backupStore: RecordStore | undefined, record: StageStateRecord) => {
   if (!backupStore) return;
+  const body = JSON.stringify(record);
   try {
-    const current = await backupStore.read();
-    if (current) await backupStore.replace(body, current.etag);
-    else await backupStore.create(body);
+    for (let attempt = 0; attempt < BACKUP_ATTEMPTS; attempt++) {
+      const current = await backupStore.read();
+      if (!current) {
+        if ((await backupStore.create(body)) !== 'conflict') return;
+        continue;
+      }
+      let copy: StageStateRecord | undefined;
+      try {
+        copy = parseStageState(current.body);
+      } catch {
+        // A copy that cannot be read is worth nothing: replace it.
+      }
+      if (copy && sameLineage(copy.generation, record.generation) && (copy.version ?? 0) >= (record.version ?? 0))
+        return;
+      if ((await backupStore.replace(body, current.etag)) !== 'conflict') return;
+    }
   } catch {
     // The next write tries again.
   }
@@ -194,11 +264,11 @@ const writeBackup = async (backupStore: RecordStore | undefined, body: string) =
  *
  * - `expectedGeneration`: a record of another generation throws `StaleGenerationError` before anything is written.
  * - `expectedWriter`: a record that another run-time writer opened since throws `StageWriterReplacedError`.
- * - `signal`: stops between attempts once it aborts, for a caller with a deadline.
+ * - `signal`: nothing is sent once it has aborted, also when a read was already on its way.
  *
  * A write can be applied although its answer is lost. S3 then answers the repeated request with "precondition failed",
- * which looks like another writer. Every write therefore carries an ID: reading the record back shows whether the
- * write is already there, so `update` is never applied twice.
+ * which looks like another writer. Every write therefore has an ID that stays in the record (`appliedWrites`). A write
+ * that finds its own ID there is done, whoever wrote after it, so `update` is never applied twice.
  */
 export const updateStageState = async ({
   store,
@@ -226,8 +296,8 @@ export const updateStageState = async ({
     const current = await readStageState(store);
     if (!current) throw new StageStateMissingError();
     // An earlier attempt of this call was applied, although S3's answer said otherwise or never arrived.
-    if (current.record.writeId === writeId) {
-      await writeBackup(backupStore, JSON.stringify(current.record));
+    if (current.record.appliedWrites?.includes(writeId)) {
+      await writeBackup(backupStore, current.record);
       return current.record;
     }
     if (failure) throw failure;
@@ -239,11 +309,16 @@ export const updateStageState = async ({
     }
     const updated = update(structuredClone(current.record));
     if (!updated) return current.record;
-    const next = { ...updated, writeId };
-    const body = JSON.stringify(next);
+    const next: StageStateRecord = {
+      ...updated,
+      version: (current.record.version ?? 0) + 1,
+      appliedWrites: [...(current.record.appliedWrites ?? []), writeId].slice(-APPLIED_WRITES_KEPT)
+    };
+    // The caller's time may have run out while the read was on its way.
+    signal?.throwIfAborted();
     try {
-      if ((await store.replace(body, current.etag)) !== 'conflict') {
-        await writeBackup(backupStore, body);
+      if ((await store.replace(JSON.stringify(next), current.etag)) !== 'conflict') {
+        await writeBackup(backupStore, next);
         return next;
       }
     } catch (error) {
@@ -300,10 +375,13 @@ export const withOperationStarted = (
   return { ...state, phase, operation, ...(before ? { before } : {}) };
 };
 
-/** The state after a transition's last change: no operation and no failure. */
-export const withOperationFinished = (state: FeatureState | undefined, { phase }: { phase: string }): FeatureState => {
+/** The state after a transition's last change: no operation and no failure, and the time it finished. */
+export const withOperationFinished = (
+  state: FeatureState | undefined,
+  { phase, at = new Date().toISOString() }: { phase: string; at?: string }
+): FeatureState => {
   const { operation: _operation, failure: _failure, ...rest } = state ?? { phase };
-  return { ...rest, phase };
+  return { ...rest, phase, finishedAt: at };
 };
 
 /** The state after a transition failed. The phase says where the resources were left. */

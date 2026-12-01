@@ -256,11 +256,10 @@ describe('the reconcile before a stack operation', () => {
 
   test('a lost state record is restored from its copy, at a generation that was never used', async () => {
     const asleep = { phase: 'asleep', before: { desiredCount: 2 } };
-    const { state, calls, messages, reconciler, run } = setUp({ 'stage-power': asleep });
+    const { state, backup, calls, messages, reconciler, run } = setUp({ 'stage-power': asleep });
     state.set(undefined);
     let seen: unknown;
     await run({
-      now: () => Date.parse('2026-12-01T00:00:00Z'),
       reconcilers: [
         reconciler('example'),
         reconciler('stage-power', async (context) => {
@@ -272,8 +271,12 @@ describe('the reconcile before a stack operation', () => {
     expect(seen).toEqual(asleep);
     expect(calls.map(({ feature }) => feature)).toEqual(['example', 'stage-power']);
     expect(messages.join(' ')).toContain('Restored it from its copy');
-    // The copy was at generation 4. A run of the lost record may remember any number near that.
-    expect(state.json<StageStateRecord>().generation).toBeGreaterThan(Date.parse('2026-12-01T00:00:00Z') / 1000);
+    // The copy was at generation 4. A run of the lost record may remember any number near that, so the restored
+    // record starts to count somewhere else entirely.
+    const restored = state.json<StageStateRecord>();
+    expect(restored.generation).toBeGreaterThan(1_000_000);
+    // The restored record counts as newer than the copy it came from, so the copy has followed it.
+    expect(backup.get()).toBe(state.get());
   });
 
   test('after the user checked the stage by hand, the reconcile starts from an empty record and says so', async () => {
@@ -283,7 +286,6 @@ describe('the reconcile before a stack operation', () => {
     let context: StageReconcilerContext | undefined;
     await run({
       resetLostState: true,
-      now: () => Date.parse('2026-12-01T00:00:00Z'),
       reconcilers: [
         reconciler('example'),
         reconciler('stage-power', async (received) => {
@@ -292,7 +294,39 @@ describe('the reconcile before a stack operation', () => {
       ]
     });
     expect(context).toMatchObject({ state: undefined, stateWasReset: true });
-    expect(state.json<StageStateRecord>().generation).toBe(Date.parse('2026-12-01T00:00:00Z') / 1000 + 1);
+    expect(state.json<StageStateRecord>().generation).toBeGreaterThan(1_000_000);
+  });
+
+  test('a delete that removed the records and then stopped can be run again', async () => {
+    // The delete reconciled the stage, left its marker, removed the record and its copy, and was killed before
+    // CloudFormation got the delete. The stack and its bucket are still there.
+    const { state, backup, calls, messages, reconciler, run } = setUp({ 'stage-power': { phase: 'awake' } });
+    state.set(undefined);
+    backup.set(undefined);
+    const reconcilers = [reconciler('example'), reconciler('stage-power')];
+    let forgotten = 0;
+    const interrupted = {
+      reconcilers,
+      reconciledForDelete: async () => true,
+      forgetDeleteMarker: async () => {
+        forgotten++;
+      }
+    };
+    expect(await run({ ...interrupted, operation: 'delete' })).toBe(true);
+    expect(messages.join(' ')).toContain('An earlier delete of this stack already brought back');
+    // Nothing is brought back twice, and the marker stays for the next attempt, until the bucket is gone.
+    expect(calls).toEqual([]);
+    expect(forgotten).toBe(0);
+    expect(state.get()).toBeUndefined();
+
+    // The same stack, kept after all: a deploy starts the features from an empty record and drops the marker.
+    expect(await run(interrupted)).toBe(true);
+    expect(state.json<StageStateRecord>()).toMatchObject({ features: {} });
+    expect(forgotten).toBe(1);
+    // Without the marker, the same missing records are a loss, as before.
+    state.set(undefined);
+    backup.set(undefined);
+    expect(((await run({ reconcilers }).catch((error: unknown) => error)) as CliError).code).toBe('STAGE_STATE_LOST');
   });
 
   test('a delete of a stack whose bucket is already gone goes on', async () => {

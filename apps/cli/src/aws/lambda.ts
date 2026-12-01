@@ -198,6 +198,26 @@ export class AwsLambda {
       .catch(errorHandler);
   };
 
+  /**
+   * The environment variables of a function, or `null` when the function does not exist. Every other failure (a
+   * throttled or refused call) is thrown: "could not be read" must never be taken for "is not there".
+   */
+  getFunctionEnvironmentIfExists = async ({
+    lambdaResourceName
+  }: {
+    lambdaResourceName: string;
+  }): Promise<Record<string, string> | null> => {
+    try {
+      const { Environment } = await this.#createClient().send(
+        new GetFunctionConfigurationCommand({ FunctionName: lambdaResourceName })
+      );
+      return Environment?.Variables ?? {};
+    } catch (error) {
+      if (error instanceof Error && error.name === 'ResourceNotFoundException') return null;
+      throw error;
+    }
+  };
+
   getFunction = async ({ lambdaResourceName, qualifier }: { lambdaResourceName: string; qualifier?: string }) => {
     const errorHandler = this.#getErrorHandler(`Failed to get configuration of function ${lambdaResourceName}.`);
     return this.#createClient()

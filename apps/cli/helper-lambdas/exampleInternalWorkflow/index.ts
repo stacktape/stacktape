@@ -10,7 +10,7 @@ import { S3Client } from '@aws-sdk/client-s3';
 import { authorizedGenerationOf, STAGE_RUNTIME_ENV } from '../stage-runtime/contracts';
 import { createRuntimeStores } from '../stage-runtime/record-store';
 import { EXAMPLE_TAG_NAME, EXAMPLE_UNUSED_TAG_NAME, type ExampleCall, type ExampleFeatureSettings } from './contract';
-import { isBackOffError, openRuntimeWriter } from '../stage-runtime/runtime-writer';
+import { isBackOffError, openRuntimeWriter, RUNTIME_CALL_TIMEOUT_MS } from '../stage-runtime/runtime-writer';
 import { readStageSettings } from '../stage-runtime/stage-settings';
 import { withOperationFailed, withOperationFinished, withOperationStarted } from '../stage-runtime/stage-state';
 
@@ -28,8 +28,9 @@ import { withOperationFailed, withOperationFinished, withOperationStarted } from
  *   was decided before that deploy.
  * - It finishes or undoes the operation a run before it left in flight, before it records its own.
  * - It records the operation in the state record before the change, and the result after it.
- * - It confirms the lease, the generation and the release right before the change, and bounds the call by the lease.
- * - A later step continues only under the lease the earlier step kept (`resume`).
+ * - It confirms the lease, the generation and the release right before the change, and bounds the call by the lease:
+ *   the call gets the writer's signal, and its client a timeout shorter than the lease's guard time.
+ * - A later step continues only under the lease the earlier step kept (`resume`), once, and only while it is live.
  * - When a call fails without a clear answer, it looks at the resource before it records an outcome.
  * - It is short: one transition, then it ends.
  */
@@ -47,7 +48,12 @@ const LEASE_RETRY_SECONDS = 20;
 
 const requestHandler = { requestTimeout: 8000, connectionTimeout: 2000 };
 const s3 = new S3Client({ maxAttempts: 3, requestHandler });
-const lambda = new LambdaClient({ maxAttempts: 3, requestHandler });
+// The client that changes resources gives up within the guard time of the lease. Its retries end with the writer's
+// signal, so nothing is sent after the time a confirm covers.
+const lambda = new LambdaClient({
+  maxAttempts: 3,
+  requestHandler: { requestTimeout: Math.min(8000, RUNTIME_CALL_TIMEOUT_MS), connectionTimeout: 2000 }
+});
 
 const requiredEnv = (name: string) => {
   const value = process.env[name];

@@ -38,6 +38,14 @@ const recordStore = (bucketName: string, s3Key: string): RecordStore => ({
   }
 });
 
+/**
+ * Left by a delete right before it removes the state record and its copy, and gone with the bucket. A delete that
+ * stops after that, with the stack still there, would otherwise leave a stack that has a feature and no record of it,
+ * which every later command refuses to touch. With the marker, the next command knows why the records are gone: the
+ * delete had brought everything back, and nothing acts without a record.
+ */
+export const STAGE_DELETE_RECONCILED_S3_KEY = 'stacktape-feature-delete-reconciled.json';
+
 export const stageStateStore = (bucketName: string) => recordStore(bucketName, STAGE_STATE_S3_KEY);
 /** The copy that every write of the state record is followed by. The reconcile restores the record from it. */
 export const stageStateBackupStore = (bucketName: string) => recordStore(bucketName, STAGE_STATE_BACKUP_S3_KEY);
@@ -69,6 +77,8 @@ export const prepareStageRecords = async ({
     const empty = JSON.stringify({ ...emptyStageState(), settingsRevision });
     await state.create(empty);
     await backup.create(empty);
+    // A marker of an earlier life of this bucket says nothing about the record that starts now.
+    await forgetStageDeleteMarker({ bucketName });
   }
   await recordStore(bucketName, STACK_LOCK_S3_KEY).create(JSON.stringify({ released: true, releasedAtMs: Date.now() }));
   await activateStageSettings({ bucketName, settingsRevision });
@@ -195,5 +205,44 @@ export const removeStageWriteGate = async ({ bucketName }: { bucketName: string 
  * versions first would let a function write a new one between the listing and the delete.
  */
 export const removeStageRecordsBeforeDelete = async ({ bucketName }: { bucketName: string }) => {
-  await awsSdkManager.s3.deleteObjects(bucketName, [{ Key: STAGE_STATE_S3_KEY }, { Key: STAGE_STATE_BACKUP_S3_KEY }]);
+  await awsSdkManager.s3.deleteObjects(bucketName, [{ Key: STAGE_STATE_S3_KEY }, { Key: STAGE_STATE_BACKUP_S3_KEY }], {
+    checkEachKey: true
+  });
+};
+
+/** Says, for one stack, that a delete reconciled it. The stack's ID keeps the marker from speaking for a later stack. */
+export const markStageReconciledForDelete = async ({
+  bucketName,
+  stackId
+}: {
+  bucketName: string;
+  stackId: string;
+}) => {
+  await awsSdkManager.s3.putObject({
+    bucketName,
+    s3Key: STAGE_DELETE_RECONCILED_S3_KEY,
+    body: JSON.stringify({ stackId, reconciledAt: new Date().toISOString() }),
+    contentType: 'application/json'
+  });
+};
+
+export const wasStageReconciledForDelete = async ({
+  bucketName,
+  stackId
+}: {
+  bucketName: string;
+  stackId: string | undefined;
+}): Promise<boolean> => {
+  if (!stackId) return false;
+  const stored = await awsSdkManager.s3.getObjectIfExists({ bucketName, s3Key: STAGE_DELETE_RECONCILED_S3_KEY });
+  if (!stored) return false;
+  try {
+    return (JSON.parse(stored.body) as { stackId?: unknown }).stackId === stackId;
+  } catch {
+    return false;
+  }
+};
+
+export const forgetStageDeleteMarker = async ({ bucketName }: { bucketName: string }) => {
+  await awsSdkManager.s3.deleteObjects(bucketName, [{ Key: STAGE_DELETE_RECONCILED_S3_KEY }]);
 };

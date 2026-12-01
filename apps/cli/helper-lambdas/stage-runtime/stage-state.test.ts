@@ -189,10 +189,109 @@ describe('the stage state record', () => {
     ).toThrow(OperationInFlightError);
   });
 
-  test('a new record never starts at a generation an earlier record of the stack could have had', () => {
-    const first = emptyStageState(Date.parse('2026-12-01T00:00:00Z'));
-    const afterManyOperations = first.generation + 500;
-    const recreated = emptyStageState(Date.parse('2026-12-01T01:00:00Z'));
-    expect(recreated.generation).toBeGreaterThan(afterManyOperations);
+  test('a generation is never used twice: each record starts at a random place and only counts up', async () => {
+    // Two records made in the same instant, as after a reset on a machine whose clock stands still.
+    const first = emptyStageState();
+    const second = emptyStageState();
+    expect(second.generation).not.toBe(first.generation);
+    // The places are far apart: a record that counts up for years does not reach another record's start.
+    expect(Math.abs(second.generation - first.generation)).toBeGreaterThan(1_000_000);
+    expect(Number.isSafeInteger(first.generation + 1_000_000)).toBe(true);
+    expect(emptyStageState({ random: () => 7 }).generation).toBe(emptyStageState({ random: () => 7 }).generation);
+  });
+
+  test('a write whose answer was lost is applied once, also when another writer wrote before it was read back', async () => {
+    const { store, json } = createMemoryRecordStore({
+      body: JSON.stringify({ ...emptyStageState(), features: { example: { phase: 'idle', data: { count: 0 } } } })
+    });
+    const increment = (through: typeof store) =>
+      updateFeatureState({
+        store: through,
+        feature: 'example',
+        update: (state) => ({ phase: 'idle', data: { count: ((state?.data?.count as number) ?? 0) + 1 } })
+      });
+    let lost = true;
+    const flaky = {
+      ...store,
+      replace: async (body: string, etag: string) => {
+        const written = await store.replace(body, etag);
+        if (!lost) return written;
+        lost = false;
+        // The write is in. Before this writer reads it back, another one writes over it.
+        await increment(store);
+        return 'conflict' as const;
+      }
+    };
+    await increment(flaky);
+    // One from each writer. Not three.
+    expect(json<StageStateRecord>().features.example?.data?.count).toBe(2);
+  });
+
+  test('a write of the copy that was delayed never replaces a newer copy', async () => {
+    const start = JSON.stringify({
+      ...emptyStageState(),
+      features: { example: { phase: 'idle', data: { count: 0 } } }
+    });
+    const state = createMemoryRecordStore({ body: start });
+    const backup = createMemoryRecordStore({ body: start });
+    let letTheSlowOneGo = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      letTheSlowOneGo = resolve;
+    });
+    const slowBackup = {
+      ...backup.store,
+      read: async () => {
+        await waiting;
+        return backup.store.read();
+      }
+    };
+    const write = (backupStore: typeof backup.store, wakeSettings: string) =>
+      updateFeatureState({
+        store: state.store,
+        backupStore,
+        feature: 'example',
+        update: (current) => ({ ...current!, before: { wakeSettings } })
+      });
+    // The first writer has written the record and is slow to write the copy.
+    const slow = write(slowBackup, 'from the first write');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    // The second writer writes the record and the copy: the only place the newest wake settings are kept.
+    await write(backup.store, 'from the second write');
+    letTheSlowOneGo();
+    await slow;
+    expect(backup.json<StageStateRecord>().features.example?.before).toEqual({ wakeSettings: 'from the second write' });
+    expect(backup.get()).toBe(state.get());
+  });
+
+  test('a caller whose time is up sends no write, also when its read was already on the way', async () => {
+    const { store, get } = createMemoryRecordStore({ body: JSON.stringify(emptyStageState()) });
+    const before = get();
+    const stop = new AbortController();
+    const slowRead = {
+      ...store,
+      read: async () => {
+        const stored = await store.read();
+        // The time runs out while the read is in flight.
+        stop.abort(new Error('out of time'));
+        return stored;
+      }
+    };
+    await expect(
+      updateFeatureState({
+        store: slowRead,
+        feature: 'example',
+        signal: stop.signal,
+        update: () => ({ phase: 'late' })
+      })
+    ).rejects.toThrow('out of time');
+    expect(get()).toBe(before);
+  });
+
+  test('finishing an operation says when, so a later check can tell that something worked since', () => {
+    const finished = withOperationFinished(
+      { phase: 'going-to-sleep', operation: { id: 'op-1', kind: 'sleep', startedAt: 'a', dueBy: 'b' } },
+      { phase: 'asleep', at: '2026-12-01T10:00:00.000Z' }
+    );
+    expect(finished).toEqual({ phase: 'asleep', finishedAt: '2026-12-01T10:00:00.000Z' });
   });
 });

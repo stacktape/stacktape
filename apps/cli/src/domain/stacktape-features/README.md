@@ -56,25 +56,58 @@ what your code must still do.
 update) or one run of one internal workflow. The lease is the object `stack-operation-lock.json` in the deployment
 bucket. Taking, renewing and giving it back are conditional writes, so two holders cannot both succeed.
 
-**How long.** Two minutes from the last renewal. A holder renews every 30 seconds while its process runs, and at every
-`confirm()`. Whether two minutes have passed is decided from the times S3 reports for the object, not from the clock of
-a laptop or a function.
+### The six rules of the lease
+
+They rest on time margins, not on knowing what each AWS service does with a request.
+
+| Time                                                        | Value                       | Constant                           |
+| ----------------------------------------------------------- | --------------------------- | ---------------------------------- |
+| Lease                                                       | 120 s from the last renewal | `STACK_LOCK_LEASE_MS`              |
+| Guard                                                       | 30 s                        | `STACK_LOCK_RUNTIME_GUARD_MS`      |
+| Longest wait of a client for a call that changes a resource | 15 s, half the guard        | `RUNTIME_CALL_TIMEOUT_MS`          |
+| Longest one run holds the lease in one go                   | 15 minutes                  | `STACK_LOCK_RUNTIME_MAX_TENURE_MS` |
+
+1. **A change is started only while more than the guard time is left of the lease.** `writer.confirm()` renews the lease
+   and counts 90 seconds (lease less guard) from the moment it sent the renewal, on a clock that only goes forward. If
+   its own checks took so long that nothing is left, it throws `LeaseEndingError` and the change is not started.
+   `writer.signal()` aborts at the end of those 90 seconds: pass it to the call, and the client sends nothing after it,
+   also no retry. Give the client a `requestTimeout` of at most `RUNTIME_CALL_TIMEOUT_MS`.
+2. **Nobody takes over a run's lease early.** A CLI operation, and another run, wait until the lease is given back, or
+   until it has ended **and the guard time has passed** (150 seconds after the last renewal). So a call that was started
+   under the old lease has landed, or never will, before the next holder looks at the resource. A lease that a CLI
+   operation left behind is taken over after 120 seconds, as before, and only by a CLI operation.
+3. **A lease that has ended is dead.** `resume` works only on a lease that is still live, and only once for each
+   `tenure`: the writer that continues has a new `tenure`. A run whose lease has ended starts over: it opens a writer
+   without `resume`, which takes the lease again (after the guard time), reads the state again and checks the generation
+   again. What the run itself left is handed to it as `interrupted`, like anybody else's.
+4. **A run cannot hold the lease for ever.** 15 minutes after it took it, renewing and continuing stop working, however
+   often it renewed. A run that needs longer gives the lease back and takes it again, which lets a waiting deploy in.
+5. **Time comes from S3.** Whether a lease has ended is decided from the two times S3 sends with the lock: when it was
+   last written, and when it was read. Never from the clock of a laptop or a function. If S3's answer has no time, the
+   lease counts as live: nothing is taken over and nothing is continued.
+6. **A claim of the state record checks the lease as well as the generation.** Every holder of the lease has a number
+   that is higher than the one before it (`fence`). A writer claims the record with its number, and the record refuses a
+   claim with a lower number than the last one. So a writer that took the lease, stalled, and wakes up after its
+   successor claimed the record cannot push the successor out. After the claim, every write names the writer's tenure,
+   and the record refuses the writes of every writer but the last.
 
 **What happens when a holder dies.**
 
-| The holder was                                     | Then                                                                                                                                                          |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A run that crashed, timed out or was stopped       | After two minutes another run, or a CLI operation, takes the lease over. It is told what the dead run left: `writer.interrupted`                              |
-| A CLI operation that was killed                    | Only the next CLI operation takes the lease over. It repairs what the killed one left half-done. No run acts on the stack until then, however long that takes |
-| A CLI operation that ended with Ctrl+C or an error | It gave the lease back. A run may take it, but acts only once CloudFormation is at rest (see below)                                                           |
+| The holder was                                     | Then                                                                                                                                                                                                                                                                        |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A run that crashed, timed out or was stopped       | 150 seconds after its last renewal another run, or a CLI operation, takes the lease over. It is told what the dead run left: `writer.interrupted`                                                                                                                           |
+| A CLI operation that was killed                    | Only the next CLI operation takes the lease over, 120 seconds after the last renewal. It repairs what the killed one left half-done. No run acts on the stack until then, however long that takes. The stage check reports it once, on its first tick after the lease ended |
+| A CLI operation that ended with Ctrl+C or an error | It gave the lease back. A run may take it, but acts only once CloudFormation is at rest (see below)                                                                                                                                                                         |
 
-**The steps of a writer.** In this order, every time:
+### The steps of a writer
+
+In this order, every time:
 
 1. **Open.**
    `openRuntimeWriter({ ...createRuntimeStores({ s3, bucketName }), feature, holderId, operation, expectedGeneration })`.
-   Pass the generation from the run's input (`authorizedGenerationOf(event)`). Opening takes the lease and then checks
-   four things. If one fails it gives the lease back and throws an error for which `isBackOffError` is true: stop,
-   change nothing, let a later attempt do it.
+   Pass the generation from the run's input (`authorizedGenerationOf(event)`). Opening takes the lease, checks four
+   things, and claims the state record (rule 6). If any of it fails it gives the lease back and throws an error for
+   which `isBackOffError` is true: stop, change nothing, let a later attempt do it.
    - The generation is the expected one. If not: a deploy, rollback or delete ran since the check decided.
    - The settings revision this function was deployed with is the one named in the state record. If not: this code
      belongs to a release that is being replaced or was rolled back.
@@ -88,10 +121,8 @@ a laptop or a function.
 3. **Record.** `writer.update((state) => withOperationStarted(state, { phase, operation, before }))`. Read `before` from
    the live resources now, under the lease. Give the operation an ID that is the same when the step runs again (derive
    it from the run's ARN): recording the same operation twice keeps the first `before`.
-4. **Confirm, then change.** `await writer.confirm()` right before every call that changes a resource. It renews the
-   lease and repeats the four checks. Then make the call with `{ abortSignal: writer.signal() }`. The signal aborts at
-   `writer.deadline()`: 90 seconds after the confirm, which is the lease time less a margin. A call that could still be
-   running after the lease ended would overlap the next holder.
+4. **Confirm, then change.** `await writer.confirm()` right before every call that changes a resource, then the call
+   with `{ abortSignal: writer.signal() }` (rule 1).
 5. **When a call gives no clear answer** (a timeout, a dropped connection, an abort): the change may or may not have
    happened. Do not record success, and do not record failure. Read the resource (a describe call) and record what you
    find. If you cannot find out, leave the operation recorded as in flight and end the step: the next writer sees it as
@@ -100,35 +131,32 @@ a laptop or a function.
    from a counter you increment: writing the same result twice must give the same state.
 7. **Close.** `writer.close()` gives the lease back. To continue in a later invocation of the same run (after a
    `context.wait`), close with `{ keepLease: true }`, return `writer.tenure` from the step, and open the next writer
-   with `resume: tenure`. Wait at most a minute in between.
-
-**What `resume` guarantees.** A kept lease is continued only if the lock still carries exactly your tenure. If anyone
-else held the lease in between, also for a moment, and also if they gave it back, `resume` throws `StackLockLostError`.
-There is no other way to continue: opening without `resume` after you kept a lease throws, and opening fresh after your
-lease was lost makes you a new writer, who finds your old operation as `interrupted`.
-
-**What the state record refuses.** Every write of a writer names its tenure. Once another writer opened the record, the
-earlier writer's `update` throws `StageWriterReplacedError`, also if its process is still running and never noticed that
-its lease ended. A closed writer's `update` and `confirm` throw.
+   with `resume: tenure` (rule 3). Wait at most a minute in between.
 
 **A retry after an S3 timeout.** You do not handle this; the library does, and here is what it does. A write can be
 applied although its answer is lost. The SDK then sends it again with the old `If-Match` and S3 answers "precondition
-failed", which looks like another writer. Every state write carries a write ID, and every lease write a body that is
-unique to its holder and moment. After such an answer the library reads the object back: if it is its own write, the
-write succeeded and is not applied a second time. If the request threw and the write is not there, you get the error.
+failed", which looks like another writer.
+
+- A state write has an ID, and the record keeps the IDs of its last 32 writes. A write that finds its own ID in the
+  record is done, whoever wrote after it, and is not applied a second time.
+- A lease write has a body that is unique to its holder and moment. After "precondition failed", and also after a
+  request that threw, the lock is read back: if it holds that body, the write succeeded. If a request threw and the
+  write is not there, you get the error, and the lease is still yours to renew.
 
 **When a writer finds a newer generation.** It stops. `StaleGenerationError` is a back-off error. It does not restore
 anything and does not write anything: the CLI operation that moved the generation has already brought back what this
 feature changed, or is doing so now. The run ends with what it has; the next tick decides again.
 
-**What you may assume after `confirm()` returned**, until `deadline()`: you hold the lease; no CLI operation started
-since you opened; CloudFormation was at rest a moment ago; the release in effect is yours; nobody else's writer opened
-the record. **What you may not assume:** that a resource is as you last saw it (read it under the lease), that the
-previous writer finished (check `interrupted`), or that another feature has nothing in flight on a resource you both
-change (`writer.record().features` shows every feature's `operation`).
+**What you may assume after `confirm()` returned**, for the 90 seconds it covers: you hold the lease; no CLI operation
+started since you opened; CloudFormation was at rest a moment ago; the release in effect is yours; nobody else's writer
+claimed the record. **What you may not assume:** that a resource is as you last saw it (read it under the lease), that
+the previous writer finished (check `interrupted`), that another feature has nothing in flight on a resource you both
+change (`writer.record().features` shows every feature's `operation`), or that nobody outside Stacktape starts a
+CloudFormation update between your confirm and your call.
 
 **The stage check writes without the lease** (`updateState`). It may write what it decided or was asked: `phase`,
-`data`. It may not change `operation` or `before`; the dispatcher refuses that.
+`data`. It may not change `operation` or `before`. The dispatcher compares them with a copy it took before your code
+ran, so changing them in place is caught too.
 
 ## The records
 
@@ -174,16 +202,20 @@ type FeatureState = {
 };
 ```
 
-- A new record starts at a generation equal to the time in seconds, not at zero, so a record that is created again never
-  repeats a generation an old run remembers.
+- Treat `generation` as a name, not as a count. A new record starts at a random place and adds one per CLI operation, so
+  a record that is created again or restored never has a generation that an old run remembers. Pass it around as it is
+  (`authorizedGenerationOf(event)`, `writer.generation`) and only compare it for equality.
+- `finishedAt` is set by `withOperationFinished`. The stage check uses it as proof that something worked again.
 - `failure.message` is sent to alert channels. Write plain words. Never put a payload or an AWS response in it.
 - A run keeps the code version that started it. Keep the state readable by the previous version until its runs have
   ended. A reader that finds a newer `formatVersion` stops without changing anything.
 
 **The copy** (`stacktape-feature-state.backup.json`). Every write of the state record is followed by a write of this
-copy. When the record is missing or unreadable, the CLI restores it from the copy, at a generation that was never used.
-When both are lost, the CLI stops every operation on the stack and says how to go on: look at the stage by hand, then
-run the command with `STP_STAGE_STATE_RESET=<stack name>`. Your reconciler then gets `stateWasReset: true` and no state.
+copy. The record counts its writes, and the copy is replaced only by a record with a higher count, so a write of the
+copy that arrives late cannot undo a later one. When the record is missing or unreadable, the CLI restores it from the
+copy, at a generation that was never used. When both are lost, the CLI stops every operation on the stack and says how
+to go on: look at the stage by hand, then run the command with `STP_STAGE_STATE_RESET=<stack name>`. Your reconciler
+then gets `stateWasReset: true` and no state.
 
 ## Every way a stack can change, and what brings the stage back first
 
@@ -191,29 +223,35 @@ run the command with `STP_STAGE_STATE_RESET=<stack name>`. Your reconciler then 
 effect, and runs every feature's reconciler. It stops the command, before anything changed, when a reconciler fails or
 does not return in its time (20 minutes unless it says otherwise).
 
-| Path                                                                      | Reconcile                                                                          | What else protects the stage                                                                                                                                                                                                    |
-| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `deploy`, full                                                            | Yes, before the hooks                                                              | The lease for the whole command. The new release is named in the state record before CloudFormation gets the template                                                                                                           |
-| `deploy`, fast (code only)                                                | Yes, the same call. The command does not know yet that the deploy will be fast     | The lease for the whole command. The release does not change                                                                                                                                                                    |
-| `deploy function`                                                         | Does not exist in this CLI. A code-only change is a fast `deploy`                  |                                                                                                                                                                                                                                 |
-| `rollback` (to an earlier release)                                        | Yes, with the features of the release it restores                                  | The restored release is named before the update. A release from before a feature: every feature undoes what it changed                                                                                                          |
-| CloudFormation's own rollback after a failed deploy, CLI still running    | The deploy reconciled before it started                                            | The CLI holds the lease until the rollback ends, then names the old release again                                                                                                                                               |
-| The same, CLI interrupted (Ctrl+C) or failed while CloudFormation goes on | The deploy reconciled before it started                                            | The lease is given back, but no writer acts while the stack's status is `…_IN_PROGRESS` or `…_FAILED`. Afterwards the state record still names the new release, so the old release's functions do nothing until the next deploy |
-| The same, CLI killed                                                      | The deploy reconciled before it started                                            | The lease stays with the killed command. No run takes it over. The next CLI operation does, and reconciles                                                                                                                      |
-| `cf:rollback` (continue a failed rollback)                                | Yes, before it calls CloudFormation                                                | It takes the lease, and names the release CloudFormation left deployed afterwards                                                                                                                                               |
-| `dev` update of a stack that has a feature                                | Yes. The update removes the feature                                                | The lease is held for the update only, not for the session                                                                                                                                                                      |
-| `delete`                                                                  | Yes, after the refusals (deletion protection)                                      | The state record and its copy are removed before the bucket is emptied, so a function that still runs cannot write them again                                                                                                   |
-| The release command of a deploy                                           | It runs inside `deploy`, after the reconcile. There is no separate command         | The deploy's lease                                                                                                                                                                                                              |
-| A deploy the Console starts                                               | It runs the CLI on a runner: the same as `deploy`, with the version the runner has | See "Older versions"                                                                                                                                                                                                            |
-| A change made in the CloudFormation console or with another tool          | No                                                                                 | No writer acts while the stack's status is not at rest. Nothing brings the stage back first: this is outside what Stacktape can see                                                                                             |
+| Path                                                                      | Reconcile                                                                          | What else protects the stage                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deploy`, full                                                            | Yes, before the hooks                                                              | The lease for the whole command. The new release is named in the state record before CloudFormation gets the template                                                                                                                                                        |
+| `deploy`, fast (code only)                                                | Yes, the same call. The command does not know yet that the deploy will be fast     | The lease for the whole command. The release does not change                                                                                                                                                                                                                 |
+| `deploy function`                                                         | Does not exist in this CLI. A code-only change is a fast `deploy`                  |                                                                                                                                                                                                                                                                              |
+| `rollback` (to an earlier release)                                        | Yes, with the features of the release it restores                                  | The restored release is named before the update. A release from before a feature: every feature undoes what it changed                                                                                                                                                       |
+| CloudFormation's own rollback after a failed deploy, CLI still running    | The deploy reconciled before it started                                            | The CLI holds the lease until the rollback ends, then names the old release again                                                                                                                                                                                            |
+| The same, CLI interrupted (Ctrl+C) or failed while CloudFormation goes on | The deploy reconciled before it started                                            | The lease is given back, but no writer acts while the stack's status is `…_IN_PROGRESS` or `…_FAILED`. Afterwards the state record still names the new release, so the old release's functions do nothing until the next deploy                                              |
+| The same, CLI killed                                                      | The deploy reconciled before it started                                            | The lease stays with the killed command. No run takes it over. The next CLI operation does, and reconciles                                                                                                                                                                   |
+| `cf:rollback` (continue a failed rollback)                                | Yes, before it calls CloudFormation                                                | It takes the lease, and names the release CloudFormation left deployed afterwards                                                                                                                                                                                            |
+| `dev` update of a stack that has a feature                                | Yes. The update removes the feature                                                | The lease is held for the update only, not for the session                                                                                                                                                                                                                   |
+| `delete`                                                                  | Yes, after the refusals (deletion protection)                                      | Before the bucket is emptied, the delete leaves a marker and then removes the state record and its copy, so a function that still runs cannot write them again. A delete that stops after that can be run again: the marker tells it that the stage was already brought back |
+| The release command of a deploy                                           | It runs inside `deploy`, after the reconcile. There is no separate command         | The deploy's lease                                                                                                                                                                                                                                                           |
+| A deploy the Console starts                                               | It runs the CLI on a runner: the same as `deploy`, with the version the runner has | See "Older versions"                                                                                                                                                                                                                                                         |
+| A change made in the CloudFormation console or with another tool          | No                                                                                 | No writer acts while the stack's status is not at rest. Nothing brings the stage back first: this is outside what Stacktape can see                                                                                                                                          |
 
 **Older versions.** Three cases, from the newest to the oldest version:
 
-| Who runs the command                                                                             | What happens                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A version that has this foundation, but not a feature the stack uses (the feature shipped later) | The reconcile stops the command before it changes anything: `STAGE_FEATURE_NEEDS_NEWER_STACKTAPE`. It names the feature and says to use the version that deployed the stage. The state is untouched                                                                                                                                                                                                                                                    |
-| A version with the stack lock, from before this foundation                                       | Its first write is the stack lock. While the stack has a feature, the bucket's policy refuses a write of the lock, the state record or its copy that does not carry the marker every newer version sends (`stp-stage-protocol/1` in the user agent). The command fails with S3's "access denied … explicit deny in a resource-based policy" before it reaches CloudFormation. The statement's ID says why: `StacktapeStageFeaturesNeedANewerStacktape` |
-| A version from before the stack lock (3.x)                                                       | Not stopped by this. It writes none of the gated objects before it calls CloudFormation. Keep such versions away from a stage with a feature: the Console must refuse to run them for it                                                                                                                                                                                                                                                               |
+| Who runs the command                                                                                  | What happens                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A version that has this foundation, but not a feature the stack uses (the feature shipped later)      | The reconcile stops the command before it changes anything: `STAGE_FEATURE_NEEDS_NEWER_STACKTAPE`. It names the feature and says to use the version that deployed the stage. The state is untouched                                                                                                                                                                                                                                                    |
+| A version with the stack lock, from before this foundation                                            | Its first write is the stack lock. While the stack has a feature, the bucket's policy refuses a write of the lock, the state record or its copy that does not carry the marker every newer version sends (`stp-stage-protocol/1` in the user agent). The command fails with S3's "access denied … explicit deny in a resource-based policy" before it reaches CloudFormation. The statement's ID says why: `StacktapeStageFeaturesNeedANewerStacktape` |
+| A version from before the stack lock (3.x), or `cf:rollback` of a version from before this foundation | Not stopped by this: neither writes one of the gated objects before it calls CloudFormation. Accepted, with two reasons. A 3.x CLI refuses a config that contains the new options, so it takes a different config, deployed with an old CLI, onto a stage that is asleep. And the Console refuses such an operation for a stage with a feature                                                                                                         |
+
+**The minimum version.** A stage with one of these features needs, for every deploy, rollback and delete, the first
+Stacktape version that contains this foundation or a newer one. Each feature's documentation names that version. An
+older version fails with S3's "access denied" on `stack-operation-lock.json`. The Console should refuse the operation
+before it starts, for a stage whose stack info has an entry with `outputs.stacktapeFeature`, and where it sees that
+"access denied" it should say what it means: this stage needs a newer Stacktape.
 
 The statement is added by the first deploy with a feature and removed by the deploy that removes the last one, and by a
 delete. It is a guard against old software, not against people: anyone can set a user agent.
@@ -283,7 +321,9 @@ account, also when that stack's name starts with this one's (`app-prod` and `app
   kind of resource of a stack whose name starts with yours.
 - **A read** is accepted only from `READ_ONLY_ACTIONS`. Add yours there if its response holds state, sizes, counts or
   metrics. Never add one that returns a secret, a credential, a signed URL or environment values
-  (`lambda:GetFunctionConfiguration`, `ecs:DescribeTaskDefinition`, `ssm:GetParameter`, …).
+  (`lambda:GetFunctionConfiguration`, `ecs:DescribeTaskDefinition`, `ssm:GetParameter`, …). A read on every resource
+  also returns other stacks' data, so one that carries data, like `events:ListTargetsByRule` (the input and headers a
+  rule sends), is not on the list either: grant it on your stack's own rule with `allowOnStackResources`.
 - **When AWS has no resource-level permission for an action** (the "Resource types" column of the action is empty in the
   Service Authorization Reference), IAM can only allow it on every resource of the account. First look for another API
   that does take a resource. If there is none: add the action to `ACTIONS_WITHOUT_RESOURCE_LEVEL_PERMISSIONS` with a
@@ -406,8 +446,11 @@ export const powerCheck: StageCheck = {
   substitute for a run. It refuses a change of `operation` or `before`.
 - An error in your check is caught and logged by name. The other checks still run.
 - The check cannot change a resource, and its role cannot either. Do not ask for more than `allowReadOnly`.
-- A tick is dropped when it is more than four minutes late, more than a minute early, for another stack or release, or
-  when the function's release is not the one in effect.
+- `time` is the moment the tick began, by the function's own clock. Decide by it. The time in the event that started the
+  tick is not used for anything but dropping a delivery that is late or early.
+- A tick is dropped when it is more than four minutes late, more than a minute early, for another stack or release, when
+  the function's release is not the one in effect, and while a deploy, rollback or delete holds the stack's lock or left
+  it behind. `startRun` looks at the lock once more right before it starts a run.
 
 ### 4. The reconciler (CLI)
 
@@ -497,13 +540,23 @@ place there.
 
 ## What you see when something goes wrong
 
-- The stage check logs one JSON line per tick with each check's outcome, or the reason it dropped the tick.
+- The stage check logs one JSON line per tick with each check's outcome and the runs it started, or the reason it
+  dropped the tick.
 - A failed or stuck operation raises one alert: a failure in your state, an operation past its `dueBy`, or a run that
   failed before it wrote anything. One alert covers the whole time the problem lasts, and a second message says when it
-  is gone. An alert for a failed run is closed only after a later run succeeded.
-- The check reports the alert to the Stacktape Console itself, with its own AWS identity, and records it only once the
-  Console has it. It reaches the Console's history, an incident, and the Console channels of the organization's global
-  alarms. A stack without the Console gets the log line and the state record only.
+  is gone.
+- An alert is written to the state record before it is sent, and sent again on every tick until the Console has it. A
+  problem that could not be reported is not forgotten.
+- An alert for a failed run is closed only after an operation finished (`finishedAt` is later than the alert). A run
+  that ended without an error is no proof: a run that backed off ends that way too.
+- **A stage in which nothing acts is reported as well.** After a deploy that was killed, and after a deploy that died
+  while CloudFormation rolled back, no run changes anything until the next deploy, rollback or delete. The check reads
+  the stack's lock (it never writes it) and reports this once: on its first tick after the killed operation's lease
+  ended, or when another release than the deployed one has been named for half an hour with no operation at work.
+  Stacktape repairs nothing by itself here.
+- The check reports to the Stacktape Console itself, with its own AWS identity. It reaches the Console's history, an
+  incident, and the Console channels of the organization's global alarms. A stack without the Console gets the log line
+  and the state record only.
 - The check cannot invoke the stack's service function. That function does many privileged things and chooses which from
   its event.
 - Nothing retries a failed operation by itself. Your check sees `state.failure` on the next tick and decides.
