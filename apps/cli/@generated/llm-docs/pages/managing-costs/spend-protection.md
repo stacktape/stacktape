@@ -72,27 +72,28 @@ known.
 
 ## How late an alert can be
 
-Measured on AWS in `eu-west-1` on 1 December 2026, in two runs of the spend protection canary: a queue-triggered
+Measured on AWS in `eu-west-1` on 1 December 2026, in four runs of the spend protection canary: a queue-triggered
 function suddenly spending about $0.23 an hour against a normal of $0.005, on a stage marked non-production.
 
-| From the start of the spending to | Run 1 | Run 2 |
-|---|---|---|
-| The alert (function with 24 hours of history) | 12.7 minutes | 16.7 minutes |
-| The trigger disabled by spend protection | 13.1 minutes | 17.4 minutes |
-| The alert (function without history, absolute rule only) | 14.9 minutes | 14.9 minutes |
+| From the start of the spending to | Run 1 | Run 2 | Run 3 | Run 4 |
+|---|---|---|---|---|
+| The alert (function with 24 hours of history) | 12.7 min | 16.7 min | 11.8 min | 12.5 min |
+| The trigger disabled by spend protection | 13.1 min | 17.4 min | 12.4 min | 12.7 min |
+| The alert (function without history, absolute rule only) | 14.9 min | 14.9 min | 9.9 min | 9.9 min |
 
 The time depends on where the spending starts within a five-minute window and on when the next check runs. Expect
 between about 10 and 20 minutes. A function whose invocations run for many minutes is later: Lambda reports an
 invocation's duration when it ends.
 
-How long after a minute ends CloudWatch stops changing that minute's data (run 2, 18 minutes of traffic each):
+How long after a minute ends CloudWatch stops changing that minute's data (runs 2 to 4, 13 to 18 minutes of traffic
+each):
 
 | Data | Median | Slowest |
 |---|---|---|
-| Function duration and invocations | 69 s | 91 s |
-| Log ingestion | 30 s | 47 s |
-| HTTP API requests | 84 s | 93 s |
-| Queue messages sent | 45 s | 71 s |
+| Function duration and invocations | 65–76 s | 91 s |
+| Log ingestion | 28–36 s | 47 s |
+| HTTP API requests | 76–85 s | 93 s |
+| Queue messages sent | 45–63 s | 77 s |
 
 The check waits three minutes after a window ends before it uses it. Container services, Aurora, DynamoDB, NAT gateways
 and CloudFront were not measured; CloudFront publishes its metrics in `us-east-1` and can be later.
