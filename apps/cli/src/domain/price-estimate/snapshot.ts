@@ -27,7 +27,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * The copy bundled at build time. A compiled executable embeds it (an absolute path in its virtual file system) and a
  * source run reads it from the checkout; the dev bundle copies it next to its own file and refers to it relatively.
  */
-const bundledSnapshotPath = isAbsolute(bundledSnapshotFile)
+export const bundledSnapshotPath = isAbsolute(bundledSnapshotFile)
   ? bundledSnapshotFile
   : join(import.meta.dir, bundledSnapshotFile);
 

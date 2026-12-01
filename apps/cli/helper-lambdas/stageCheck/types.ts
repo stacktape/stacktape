@@ -1,4 +1,4 @@
-import type { AlarmNotificationEventRuleInput } from '@domain-services/config-manager/resolved-types/alarms';
+import type { ReportAlarmEventParams } from '@stacktape/console-api/aws-identity';
 import type { StacktapeFeature } from '../stage-runtime/contracts';
 import type { StageSettingsRecord } from '../stage-runtime/stage-settings';
 import type { FeatureState } from '../stage-runtime/stage-state';
@@ -51,11 +51,11 @@ export type StageCheckContext = {
    */
   updateState: (update: (state: FeatureState | undefined) => FeatureState | undefined) => Promise<void>;
   /**
-   * Hands an alert to the stack's service function, the path every alarm notification takes (Console history,
-   * incident, the Console's channels). For a feature's own alerts, such as spend protection's; the foundation reports
-   * failed and stuck operations itself. The event's `sourceEventId` is its identity: the same ID is delivered once.
+   * Reports a feature's own alert to the Stacktape Console, the path the foundation's failure alerts take, and returns
+   * once the Console has it. For alerts such as spend protection's. `undefined` for a stack that is not connected to
+   * the Console. The alert's `sourceEventId` is its identity: the Console ignores the same ID a second time.
    */
-  sendAlert: (event: AlarmNotificationEventRuleInput) => Promise<void>;
+  reportAlert?: (alert: ReportAlarmEventParams) => Promise<void>;
   /** One structured log line. Never log settings values that could hold secrets, or AWS responses. */
   log: (message: string, details?: Record<string, string | number | boolean>) => void;
 };

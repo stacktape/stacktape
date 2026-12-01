@@ -1,3 +1,4 @@
+import { authorizedGenerationOf } from '../stage-runtime/contracts';
 import { leverFor } from '../stageCheck/checks/spend/decide';
 import type { RuntimeWriter } from '../stage-runtime/runtime-writer';
 import type { StageSettingsRecord } from '../stage-runtime/stage-settings';
@@ -41,7 +42,7 @@ export type SpendStopDependencies = {
   holderId: string;
   listStackResources: (stackName: string) => Promise<PhysicalIds>;
   leverClients: LeverClients;
-  openWriter: (expectedGeneration?: number) => Promise<RuntimeWriter>;
+  openWriter: (options: { expectedGeneration?: number; resume?: string }) => Promise<RuntimeWriter>;
   isBackOffError: (error: unknown) => boolean;
   states: {
     withOperationStarted: (
@@ -65,7 +66,7 @@ const OPERATION_MINUTES = 10;
 type Begun =
   | { busy: true }
   | { done: SpendStopResult }
-  | { generation: number; before: SpendStopBefore; expiresAt: string | null; kind: 'stop' | 'release' };
+  | { generation: number; tenure: string; before: SpendStopBefore; expiresAt: string | null; kind: 'stop' | 'release' };
 
 const phaseOf = (data: SpendData) => (data.stops.some(({ state }) => state === 'active') ? 'stopped' : 'watching');
 
@@ -94,6 +95,12 @@ export const runSpendStop = async ({
     return { outcome: 'refused', reason: 'The run does not name a stop.' };
   }
   const stopId = input.subjectId;
+  // A stop without a person is the stage check's decision, for the state of the stack it read. A person's action
+  // (approve, reject, release) may come without one.
+  const authorizedGeneration = authorizedGenerationOf(event);
+  if (action === 'stop' && authorizedGeneration === undefined) {
+    return { outcome: 'refused', reason: 'Only the stage check starts a stop without a person.' };
+  }
   const { settings, openWriter, isBackOffError, states, now } = dependencies;
   const spend = settings?.features['spend-stop'] as SpendProtectionSettings | undefined;
   if (!settings || !spend) return { outcome: 'feature-off' };
@@ -119,18 +126,53 @@ export const runSpendStop = async ({
       return next;
     });
 
+  /**
+   * A run before this one recorded a stop or an undo and did not record its end. What it changed is restored from the
+   * stop's `before` (a restore writes back only what is still the stopped value), and the stop ends.
+   */
+  const finishInterrupted = async (writer: RuntimeWriter) => {
+    const { operation } = writer.interrupted!;
+    const interruptedId = operation.id.replace(/^(stop|release)-/, '');
+    const stop = readSpendData(writer.state()?.data)?.stops.find((candidate) => candidate.stopId === interruptedId);
+    if (stop?.before) {
+      await writer.confirm();
+      await restoreStop(stop.before, dependencies.leverClients, writer.signal());
+    }
+    const at = new Date(now()).toISOString();
+    await writer.update((state) => {
+      const data = readSpendData(state?.data)!;
+      const interrupted = data.stops.find((candidate) => candidate.stopId === interruptedId);
+      if (interrupted && interrupted.state !== 'released') {
+        Object.assign(interrupted, {
+          state: 'released',
+          endedAt: at,
+          endedBy: operation.kind === 'release' ? 'person' : 'refused',
+          note:
+            operation.kind === 'release'
+              ? null
+              : 'A run stopped half-way through this stop. What it had changed was restored.'
+        });
+      }
+      return states.withOperationFinished(
+        { ...state, data: data as unknown as Record<string, unknown> } as FeatureState,
+        { phase: phaseOf(data) }
+      );
+    });
+  };
+
   let begun: Begun = { busy: true };
   for (let attempt = 1; attempt <= leaseAttempts && 'busy' in begun; attempt++) {
     begun = await step(`begin-${attempt}`, async (): Promise<Begun> => {
       let writer: RuntimeWriter;
       try {
-        writer = await openWriter();
+        writer = await openWriter({ expectedGeneration: authorizedGeneration });
       } catch (error) {
         if (isBackOffError(error)) return { busy: true };
         throw error;
       }
       let keepLease = false;
       try {
+        if (writer.interrupted) await finishInterrupted(writer);
         const data = readSpendData(writer.state()?.data);
         if (!data) return { done: { outcome: 'refused', reason: 'The state record is from a newer version.' } };
         const stop = data.stops.find((candidate) => candidate.stopId === stopId);
@@ -155,7 +197,13 @@ export const runSpendStop = async ({
             })
           );
           keepLease = true;
-          return { generation: writer.generation, before: stop.before, expiresAt: stop.expiresAt, kind: 'release' };
+          return {
+            generation: writer.generation,
+            tenure: writer.tenure,
+            before: stop.before,
+            expiresAt: stop.expiresAt,
+            kind: 'release'
+          };
         }
 
         // `stop` and `approve`: the stop must still be offered, and the deployed settings must allow it.
@@ -227,7 +275,11 @@ export const runSpendStop = async ({
           );
         });
         keepLease = true;
-        return { generation: writer.generation, before, expiresAt, kind: 'stop' };
+        return { generation: writer.generation, tenure: writer.tenure, before, expiresAt, kind: 'stop' };
+      } catch (error) {
+        // A deploy, rollback or delete took over before anything changed: its reconcile handles what is recorded.
+        if (isBackOffError(error)) return { done: { outcome: 'superseded' } };
+        throw error;
       } finally {
         await writer.close({ keepLease });
       }
@@ -236,12 +288,13 @@ export const runSpendStop = async ({
   }
   if ('busy' in begun) return { outcome: 'backed-off' };
   if ('done' in begun) return begun.done;
-  const { generation, before, expiresAt, kind } = begun;
+  const { generation, tenure, before, expiresAt, kind } = begun;
 
   return step('change', async (): Promise<SpendStopResult> => {
     let writer: RuntimeWriter;
     try {
-      writer = await openWriter(generation);
+      // Only under the lease the first step kept: if anyone else held it in between, this throws.
+      writer = await openWriter({ expectedGeneration: generation, resume: tenure });
     } catch (error) {
       // A deploy took over: its reconcile handles what this run recorded.
       if (isBackOffError(error)) return { outcome: 'superseded' };
@@ -252,7 +305,7 @@ export const runSpendStop = async ({
       const at = new Date(now()).toISOString();
       if (kind === 'release') {
         try {
-          await restoreStop(before, dependencies.leverClients);
+          await restoreStop(before, dependencies.leverClients, writer.signal());
         } catch (error) {
           const reason = `AWS refused to restore what the stop changed (${errorName(error)}). The stop stays in effect.`;
           await updateStop(writer, () => {}, { failed: reason });
@@ -271,7 +324,7 @@ export const runSpendStop = async ({
         return { outcome: 'released', stopId };
       }
       try {
-        await applyStop(before, dependencies.leverClients);
+        await applyStop(before, dependencies.leverClients, writer.signal());
       } catch (error) {
         // Put back whatever part of the change went through, then report.
         await restoreStop(before, dependencies.leverClients).catch(() => undefined);

@@ -103,8 +103,8 @@ export type SpendSubject =
 export type SpendUnitPrices = {
   /** ISO date of the prices. */
   asOf: string;
-  /** Where they came from: B2's price snapshot, or the fixture this version ships until the snapshot is merged. */
-  source: 'snapshot' | 'fixture';
+  /** Where they came from: the AWS price snapshot (`@stacktape/pricing/snapshot`). */
+  source: 'snapshot';
   lambdaGbSecond: { x86: number | null; arm: number | null };
   lambdaRequest: number | null;
   fargateVcpuHour: { x86: number | null; arm: number | null };

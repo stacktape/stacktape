@@ -1,70 +1,35 @@
+import { readFileSync } from 'node:fs';
+import { bundledSnapshotPath } from '@domain-services/price-estimate/snapshot';
 import type { SpendUnitPrices } from '@helper-lambdas/spendStop/contract';
-import type { PricingInfo } from '@stacktape/pricing/catalog';
+import { getRegionalPrice, pricingProducts } from '@stacktape/pricing/catalog';
+import { parsePriceSnapshot, type PriceSnapshot } from '@stacktape/pricing/snapshot';
+import { localStatePaths } from 'src/config/local-state-paths';
 
 /**
  * The unit prices spend protection writes into the stage's settings record, and the monthly cost of the monitoring
  * itself.
  *
- * Prices are looked up by the product names of `@stacktape/pricing` (`pricingProducts`), the same names the price
- * snapshot on the deploying machine uses. Until that snapshot is merged (B2, `cost/b2-deploy-price`), the lookup runs
- * on `SPEND_PRICE_FIXTURE`: AWS's public list prices of 25 Nov 2026 for us-east-1 and eu-west-1, copied from B2's
- * regional fixtures. Another region gets the us-east-1 prices and the record says `source: 'fixture'`. Swapping in the
- * snapshot is one call: `setSpendPricing(snapshot.products, snapshot.createdAt, 'snapshot')` before synthesis.
+ * Prices come from the AWS price snapshot on the deploying machine (`@stacktape/pricing/snapshot`): the newest of the
+ * copy the last command downloaded and the copy bundled with this CLI. A feature's settings are computed synchronously,
+ * so the snapshot is read from disk here rather than downloaded; the deploy's own price estimate keeps the downloaded
+ * copy fresh. A price the snapshot does not have is `null`, and the meters that need it estimate nothing.
  */
 
-const usd = (pricePerUnit: number, unit: string) => ({ unit, pricePerUnit: String(pricePerUnit), currency: 'USD' });
-
-/** Product names of `@stacktape/pricing` (see `pricingProducts` on the B2 branch). */
-export const SPEND_PRICE_PRODUCTS = {
-  lambdaGbSecondX86: 'Lambda-execution-time',
-  lambdaGbSecondArm: 'Lambda-execution-time-arm',
-  lambdaRequest: 'Lambda-price-per-request',
-  fargateVcpuX86: 'ECS-cpu-AMD64-Linux',
-  fargateGbX86: 'ECS-memory-AMD64-Linux',
-  fargateVcpuArm: 'ECS-cpu-ARM-Linux',
-  fargateGbArm: 'ECS-memory-ARM-Linux',
-  auroraAcu: 'RDS-serverless-V2-aurora-postgresql',
-  dynamoDbWrite: 'DynamoDB-onDemand-write',
-  dynamoDbRead: 'DynamoDB-onDemand-read',
-  httpApiRequest: 'ApiGateway-http-api-requests',
-  logIngestion: 'CloudWatch-logs-ingestion',
-  natGatewayData: 'VPC-nat-gateway-data'
-} as const;
-
-export const SPEND_PRICE_FIXTURE: PricingInfo = {
-  [SPEND_PRICE_PRODUCTS.lambdaGbSecondX86]: {
-    'us-east-1': usd(0.0000166667, 'Lambda-GB-Second'),
-    'eu-west-1': usd(0.0000166667, 'Lambda-GB-Second')
-  },
-  [SPEND_PRICE_PRODUCTS.lambdaGbSecondArm]: {
-    'us-east-1': usd(0.0000133334, 'Lambda-GB-Second'),
-    'eu-west-1': usd(0.0000133334, 'Lambda-GB-Second')
-  },
-  [SPEND_PRICE_PRODUCTS.lambdaRequest]: {
-    'us-east-1': usd(0.0000002, 'Requests'),
-    'eu-west-1': usd(0.0000002, 'Requests')
-  },
-  [SPEND_PRICE_PRODUCTS.fargateVcpuX86]: { 'us-east-1': usd(0.04048, 'hours'), 'eu-west-1': usd(0.04048, 'hours') },
-  [SPEND_PRICE_PRODUCTS.fargateGbX86]: { 'us-east-1': usd(0.004445, 'hours'), 'eu-west-1': usd(0.004445, 'hours') },
-  [SPEND_PRICE_PRODUCTS.fargateVcpuArm]: { 'us-east-1': usd(0.03238, 'hours'), 'eu-west-1': usd(0.03238, 'hours') },
-  [SPEND_PRICE_PRODUCTS.fargateGbArm]: { 'us-east-1': usd(0.00356, 'hours'), 'eu-west-1': usd(0.00356, 'hours') },
-  [SPEND_PRICE_PRODUCTS.auroraAcu]: { 'us-east-1': usd(0.12, 'ACU-Hr'), 'eu-west-1': usd(0.14, 'ACU-Hr') },
-  [SPEND_PRICE_PRODUCTS.dynamoDbWrite]: {
-    'us-east-1': usd(0.000000625, 'WriteRequestUnits'),
-    'eu-west-1': usd(0.000000705, 'WriteRequestUnits')
-  },
-  [SPEND_PRICE_PRODUCTS.dynamoDbRead]: {
-    'us-east-1': usd(0.000000125, 'ReadRequestUnits'),
-    'eu-west-1': usd(0.0000001415, 'ReadRequestUnits')
-  },
-  [SPEND_PRICE_PRODUCTS.httpApiRequest]: {
-    'us-east-1': usd(0.000001, 'Requests'),
-    'eu-west-1': usd(0.00000111, 'Requests')
-  },
-  [SPEND_PRICE_PRODUCTS.logIngestion]: { 'us-east-1': usd(0.5, 'GB'), 'eu-west-1': usd(0.57, 'GB') },
-  [SPEND_PRICE_PRODUCTS.natGatewayData]: { 'us-east-1': usd(0.045, 'GB'), 'eu-west-1': usd(0.048, 'GB') }
+const products = {
+  lambdaGbSecondX86: pricingProducts.AWSLambda.duration().name,
+  lambdaGbSecondArm: pricingProducts.AWSLambda.durationArm().name,
+  lambdaRequest: pricingProducts.AWSLambda.request().name,
+  fargateVcpuX86: pricingProducts.AmazonECS.cpu({ cpuArchitecture: 'AMD64' }).name,
+  fargateGbX86: pricingProducts.AmazonECS.memory({ cpuArchitecture: 'AMD64' }).name,
+  fargateVcpuArm: pricingProducts.AmazonECS.cpu({ cpuArchitecture: 'ARM' }).name,
+  fargateGbArm: pricingProducts.AmazonECS.memory({ cpuArchitecture: 'ARM' }).name,
+  auroraAcu: pricingProducts.AmazonRDS.serverlessV2({ databaseEngine: 'aurora-postgresql' }).name,
+  dynamoDbWrite: pricingProducts.AmazonDynamoDB.onDemandWriteCapacity().name,
+  dynamoDbRead: pricingProducts.AmazonDynamoDB.onDemandReadCapacity().name,
+  httpApiRequest: pricingProducts.AmazonApiGateway.httpApiRequests().name,
+  logIngestion: pricingProducts.AmazonCloudWatch.logsIngestion().name,
+  natGatewayData: pricingProducts.AmazonVPC.natGatewayData().name
 };
-const FIXTURE_DATE = '2026-11-25';
 
 /**
  * Prices the snapshot does not hold, from AWS's public pricing pages: data transfer out to the internet (first tier,
@@ -73,31 +38,34 @@ const FIXTURE_DATE = '2026-11-25';
 const INTERNET_EGRESS_USD_PER_GB = 0.09;
 const CDN_USD_PER_GB = 0.085;
 
-let pricing: { products: PricingInfo; asOf: string; source: SpendUnitPrices['source'] } = {
-  products: SPEND_PRICE_FIXTURE,
-  asOf: FIXTURE_DATE,
-  source: 'fixture'
+const readSnapshot = (path: string): PriceSnapshot | undefined => {
+  try {
+    return parsePriceSnapshot(new Uint8Array(readFileSync(path)));
+  } catch {
+    return undefined;
+  }
 };
 
-/** Replaces the fixture with the price snapshot the deploy loaded. */
-export const setSpendPricing = (products: PricingInfo, asOf: string, source: SpendUnitPrices['source']) => {
-  pricing = { products, asOf: asOf.slice(0, 10), source };
-};
-
-const regionalPrice = (products: PricingInfo, productName: string, region: string) => {
-  const byRegion = products[productName];
-  const entry = byRegion?.[region] ?? (pricing.source === 'fixture' ? byRegion?.['us-east-1'] : undefined);
-  const price = entry && entry.currency === 'USD' ? Number(entry.pricePerUnit) : Number.NaN;
-  return Number.isFinite(price) ? price : null;
+let snapshot: PriceSnapshot | null | undefined;
+/** The newest local copy, read once per command. */
+const localSnapshot = () => {
+  if (snapshot === undefined) {
+    const copies = [readSnapshot(localStatePaths.priceSnapshotCacheFile()), readSnapshot(bundledSnapshotPath)].filter(
+      (copy): copy is PriceSnapshot => Boolean(copy)
+    );
+    snapshot = copies.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0] ?? null;
+  }
+  return snapshot;
 };
 
 export const getSpendUnitPrices = (region: string): SpendUnitPrices => {
-  const { products, asOf, source } = pricing;
-  const price = (productName: string) => regionalPrice(products, productName, region);
-  const p = SPEND_PRICE_PRODUCTS;
+  const prices = localSnapshot();
+  const price = (productName: string) =>
+    prices ? (getRegionalPrice(prices.products, productName, region)?.pricePerUnit ?? null) : null;
+  const p = products;
   return {
-    asOf,
-    source,
+    asOf: prices?.createdAt.slice(0, 10) ?? 'unknown',
+    source: 'snapshot',
     lambdaGbSecond: { x86: price(p.lambdaGbSecondX86), arm: price(p.lambdaGbSecondArm) },
     lambdaRequest: price(p.lambdaRequest),
     fargateVcpuHour: { x86: price(p.fargateVcpuX86), arm: price(p.fargateVcpuArm) },

@@ -134,12 +134,17 @@ const fakeAws = ({
   return { clients, mappings, concurrency, calls };
 };
 
-const stage = ({ stops = [proposed()], generation = 4 }: { stops?: SpendStop[]; generation?: number } = {}) => {
+const stage = ({
+  stops = [proposed()],
+  generation = 4,
+  settingsRevision = record().revision
+}: { stops?: SpendStop[]; generation?: number; settingsRevision?: string } = {}) => {
   const data: SpendData = { ...emptySpendData(), stops };
   const state = createMemoryRecordStore({
     body: JSON.stringify({
       ...emptyStageState(),
       generation,
+      settingsRevision,
       features: { 'spend-stop': { phase: 'watching', data } }
     } satisfies StageStateRecord),
     runtime: true
@@ -173,14 +178,18 @@ const run = async ({
         JobsQueue: { physicalId: 'https://sqs.eu-west-1.amazonaws.com/1/jobs', type: 'AWS::SQS::Queue' }
       }),
       leverClients: aws.clients,
-      openWriter: (expectedGeneration) =>
+      openWriter: ({ expectedGeneration, resume }) =>
         openRuntimeWriter({
           feature: 'spend-stop',
           leaseStore: stores.lease.store,
           stateStore: stores.state.store,
+          // The release in effect is the one the stage's record names; release changes are the foundation's tests.
+          settingsRevision: (JSON.parse(stores.state.get()!) as StageStateRecord).settingsRevision!,
+          stackStatus: async () => 'UPDATE_COMPLETE',
           holderId: 'run-1',
           operation: 'spend protection',
           expectedGeneration,
+          resume,
           now: () => now
         }),
       isBackOffError,
@@ -200,7 +209,7 @@ describe('the spend-stop workflow trusts nothing in its input', () => {
     for (const event of [
       { action: 'delete', subjectId: proposed().stopId },
       { action: 'stop' },
-      { action: 'stop', subjectId: 'x'.repeat(200) },
+      { action: 'stop', subjectId: 'x'.repeat(200), authorizedBy: { generation: 4 } },
       null
     ]) {
       const { result, aws } = await run({ event });
@@ -212,6 +221,7 @@ describe('the spend-stop workflow trusts nothing in its input', () => {
       event: {
         action: 'stop',
         subjectId: 'made-up',
+        authorizedBy: { generation: 4 },
         functionName: 'someone-elses-function',
         target: 'arn:aws:lambda:eu-west-1:2:function:x'
       }
@@ -237,19 +247,25 @@ describe('the spend-stop workflow trusts nothing in its input', () => {
 
   test('`stop` without a person is refused where the deployed settings ask, and for concurrency 0 everywhere', async () => {
     const production = await run({
-      event: { action: 'stop', subjectId: proposed().stopId },
+      event: { action: 'stop', subjectId: proposed().stopId, authorizedBy: { generation: 4 } },
       settings: record({ nonProduction: false })
     });
     expect(production.result).toEqual({ outcome: 'refused', reason: 'This stop needs a person to approve it.' });
     const zero = proposed({ stopId: 'api.lambda.1.zero-concurrency', resourceName: 'api', lever: 'zero-concurrency' });
     const automatic = record({ spend: spendSettings({ stop: 'automatic' }) });
     const zeroResult = await run({
-      event: { action: 'stop', subjectId: zero.stopId },
+      event: { action: 'stop', subjectId: zero.stopId, authorizedBy: { generation: 4 } },
       settings: automatic,
       stores: stage({ stops: [zero] })
     });
     expect(zeroResult.result).toEqual({ outcome: 'refused', reason: 'This stop needs a person to approve it.' });
     expect(zeroResult.aws.calls).toEqual([]);
+  });
+
+  test('`stop` is refused without the generation the stage check decided on', async () => {
+    const { result, aws } = await run({ event: { action: 'stop', subjectId: proposed().stopId } });
+    expect(result).toEqual({ outcome: 'refused', reason: 'Only the stage check starts a stop without a person.' });
+    expect(aws.calls).toEqual([]);
   });
 
   test('the feature turned off in the deployed settings refuses everything', async () => {
@@ -262,7 +278,11 @@ describe('a stop and its exact undo', () => {
   test('lever 1 disables the queue trigger, records what was there, and ends before the oldest message would expire', async () => {
     const aws = fakeAws({ retentionSeconds: 10 * 3600, oldestAgeSeconds: 3600 });
     const stores = stage();
-    const stopped = await run({ event: { action: 'stop', subjectId: proposed().stopId }, aws, stores });
+    const stopped = await run({
+      event: { action: 'stop', subjectId: proposed().stopId, authorizedBy: { generation: 4 } },
+      aws,
+      stores
+    });
     expect(stopped.result).toEqual({ outcome: 'stopped', stopId: proposed().stopId });
     expect(aws.mappings['uuid-worker']).toBe('Disabled');
     expect(stopped.data.stops[0]).toMatchObject({
@@ -292,7 +312,10 @@ describe('a stop and its exact undo', () => {
 
   test('a queue that cannot hold its messages long enough is not stopped', async () => {
     const aws = fakeAws({ retentionSeconds: 3 * 3600, oldestAgeSeconds: 1800 });
-    const { result, data } = await run({ event: { action: 'stop', subjectId: proposed().stopId }, aws });
+    const { result, data } = await run({
+      event: { action: 'stop', subjectId: proposed().stopId, authorizedBy: { generation: 4 } },
+      aws
+    });
     expect(result.outcome).toBe('not-stopped');
     expect(aws.mappings['uuid-worker']).toBe('Enabled');
     expect(data.stops[0]).toMatchObject({ state: 'released', endedBy: 'refused' });
@@ -334,7 +357,11 @@ describe('a stop and its exact undo', () => {
   test('undo leaves a value alone that a deploy or a person changed meanwhile', async () => {
     const aws = fakeAws();
     const stores = stage();
-    await run({ event: { action: 'stop', subjectId: proposed().stopId }, aws, stores });
+    await run({
+      event: { action: 'stop', subjectId: proposed().stopId, authorizedBy: { generation: 4 } },
+      aws,
+      stores
+    });
     aws.mappings['uuid-worker'] = 'Enabled';
     const updates = aws.calls.filter((call) => call.startsWith('UpdateEventSourceMapping')).length;
     await run({ event: { action: 'release', subjectId: proposed().stopId }, aws, stores });
@@ -373,7 +400,11 @@ describe('a stop and its exact undo', () => {
         });
       return written;
     };
-    const superseded = await run({ event: { action: 'stop', subjectId: proposed().stopId }, aws, stores });
+    const superseded = await run({
+      event: { action: 'stop', subjectId: proposed().stopId, authorizedBy: { generation: 4 } },
+      aws,
+      stores
+    });
     expect(superseded.result.outcome).toBe('superseded');
     expect(aws.mappings['uuid-worker']).toBe('Enabled');
   });

@@ -156,17 +156,19 @@ export const readBefore = async ({
 };
 
 /** Makes the change. `before` must come from `readBefore` and be recorded first. */
-export const applyStop = async (before: SpendStopBefore, clients: LeverClients) => {
+export const applyStop = async (before: SpendStopBefore, clients: LeverClients, abortSignal?: AbortSignal) => {
+  const options = { abortSignal };
   if (before.lever === 'disable-trigger') {
     for (const { uuid, state } of before.mappings) {
       if (state !== 'Enabled') continue;
-      await clients.lambda.send(new UpdateEventSourceMappingCommand({ UUID: uuid, Enabled: false }));
+      await clients.lambda.send(new UpdateEventSourceMappingCommand({ UUID: uuid, Enabled: false }), options);
     }
     return;
   }
   if (before.lever === 'zero-concurrency') {
     await clients.lambda.send(
-      new PutFunctionConcurrencyCommand({ FunctionName: before.functionName, ReservedConcurrentExecutions: 0 })
+      new PutFunctionConcurrencyCommand({ FunctionName: before.functionName, ReservedConcurrentExecutions: 0 }),
+      options
     );
     return;
   }
@@ -178,7 +180,8 @@ export const applyStop = async (before: SpendStopBefore, clients: LeverClients) 
       ScalableDimension: ecsServiceDimension,
       MinCapacity: Math.min(before.minCapacity, before.cappedAt),
       MaxCapacity: before.cappedAt
-    })
+    }),
+    options
   );
   if (before.desiredCount > before.cappedAt) {
     await clients.ecs.send(
@@ -186,7 +189,8 @@ export const applyStop = async (before: SpendStopBefore, clients: LeverClients) 
         cluster: before.clusterArn,
         service: before.serviceArn,
         desiredCount: before.cappedAt
-      })
+      }),
+      options
     );
   }
 };
@@ -238,20 +242,22 @@ export const stopStatus = async (
  */
 export const restoreStop = async (
   before: SpendStopBefore,
-  clients: LeverClients
+  clients: LeverClients,
+  abortSignal?: AbortSignal
 ): Promise<{ restored: number; leftAlone: number }> => {
+  const options = { abortSignal };
   let restored = 0;
   let leftAlone = 0;
   if (before.lever === 'disable-trigger') {
     for (const { uuid, state } of before.mappings) {
       if (state !== 'Enabled') continue;
       try {
-        const mapping = await clients.lambda.send(new GetEventSourceMappingCommand({ UUID: uuid }));
+        const mapping = await clients.lambda.send(new GetEventSourceMappingCommand({ UUID: uuid }), options);
         if (mapping.State !== 'Disabled' && mapping.State !== 'Disabling') {
           leftAlone++;
           continue;
         }
-        await clients.lambda.send(new UpdateEventSourceMappingCommand({ UUID: uuid, Enabled: true }));
+        await clients.lambda.send(new UpdateEventSourceMappingCommand({ UUID: uuid, Enabled: true }), options);
         restored++;
       } catch (error) {
         // A mapping that a deploy replaced or removed ended the stop by itself.
@@ -264,7 +270,8 @@ export const restoreStop = async (
   if (before.lever === 'zero-concurrency') {
     try {
       const { ReservedConcurrentExecutions } = await clients.lambda.send(
-        new GetFunctionConcurrencyCommand({ FunctionName: before.functionName })
+        new GetFunctionConcurrencyCommand({ FunctionName: before.functionName }),
+        options
       );
       if (ReservedConcurrentExecutions !== 0) return { restored, leftAlone: 1 };
     } catch (error) {
@@ -277,7 +284,8 @@ export const restoreStop = async (
         : new PutFunctionConcurrencyCommand({
             FunctionName: before.functionName,
             ReservedConcurrentExecutions: before.reservedConcurrency
-          })
+          }),
+      options
     );
     return { restored: 1, leftAlone };
   }
@@ -286,7 +294,8 @@ export const restoreStop = async (
       ServiceNamespace: 'ecs',
       ResourceIds: [before.resourceId],
       ScalableDimension: ecsServiceDimension
-    })
+    }),
+    options
   );
   if (!ScalableTargets[0] || ScalableTargets[0].MaxCapacity !== before.cappedAt) return { restored, leftAlone: 1 };
   await clients.autoScaling.send(
@@ -301,11 +310,13 @@ export const restoreStop = async (
         DynamicScalingOutSuspended: before.suspendedState.DynamicScalingOutSuspended ?? false,
         ScheduledScalingSuspended: before.suspendedState.ScheduledScalingSuspended ?? false
       }
-    })
+    }),
+    options
   );
   const desiredCount = Math.min(Math.max(before.desiredCount, before.minCapacity), before.maxCapacity);
   await clients.ecs.send(
-    new UpdateServiceCommand({ cluster: before.clusterArn, service: before.serviceArn, desiredCount })
+    new UpdateServiceCommand({ cluster: before.clusterArn, service: before.serviceArn, desiredCount }),
+    options
   );
   return { restored: 1, leftAlone };
 };

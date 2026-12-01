@@ -324,9 +324,13 @@ const tagScalableTargets = (context: FeatureContext, template: CloudFormationTem
   }
 };
 
+/** The fields of the settings entry (`SpendProtectionSettings`). */
+const SPEND_SETTINGS_FIELDS = ['alarm', 'stop', 'subjects', 'discover', 'prices', 'testForeignFunctionName'] as const;
+
 export const spendProtectionFeature: StacktapeFeatureDefinition = {
   feature: 'spend-stop',
   settings: (context) => getSpendSettings(context),
+  settingsFields: SPEND_SETTINGS_FIELDS,
   workflow: {
     memory: 256,
     timeout: 60,

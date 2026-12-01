@@ -129,7 +129,10 @@ describe('the reconcile before an operation', () => {
         updateState: async (update) => {
           state = update(state) ?? state;
         },
-        info: (message) => info.push(message)
+        info: (message) => info.push(message),
+        signal: new AbortController().signal,
+        deadline: NOW + 60_000,
+        stateWasReset: false
       },
       { clients: () => ({ lambda }) as unknown as LeverClients, newSettings, now: NOW }
     );

@@ -502,8 +502,9 @@ export const powerCheck: StageCheck = {
   must get another ID.
 - `updateState` writes your state without the lease. Use it for decisions and requests (`phase`, `data`), never as a
   substitute for a run. It refuses a change of `operation` or `before`.
-- `sendAlert(event)` hands an alarm notification to the stack's service function, the same path as the foundation's
-  failure alerts. Give each alert a stable `sourceEventId`: the same ID is delivered once.
+- `reportAlert(alert)` reports a feature's own alert to the Console, the same path as the foundation's failure alerts.
+  It is `undefined` for a stack not connected to the Console. Give each alert a stable `sourceEventId`: the Console
+  ignores the same ID a second time.
 - An error in your check is caught and logged by name. The other checks still run.
 - The check cannot change a resource, and its role cannot either. Do not ask for more than `allowReadOnly`.
 - `time` is the moment the tick began, by the function's own clock. Decide by it. The time in the event that started the

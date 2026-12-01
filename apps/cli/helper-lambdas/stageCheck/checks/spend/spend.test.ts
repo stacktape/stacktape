@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import type { AlarmNotificationEventRuleInput } from '@domain-services/config-manager/resolved-types/alarms';
+import type { ReportAlarmEventParams } from '@stacktape/console-api/aws-identity';
 import { emptySpendData, type SpendData, type SpendProtectionSettings } from '../../../spendStop/contract';
 import { createMemoryRecordStore } from '../../../stage-runtime/memory-record-store.fixture';
 import { buildStageSettingsRecord } from '../../../stage-runtime/stage-settings';
 import { emptyStageState, type StageStateRecord, updateFeatureState } from '../../../stage-runtime/stage-state';
 import type { StageCheckContext } from '../../types';
-import { batchMetricQueries, buildSpendAlertEvent, runSpendCheck, type SpendCheckDependencies } from './spend';
+import { batchMetricQueries, buildSpendAlertReport, runSpendCheck, type SpendCheckDependencies } from './spend';
 import { testPrices } from './spend.fixture';
 
 const NOW = Date.parse('2026-12-01T12:07:00Z');
@@ -57,7 +57,7 @@ const tick = async ({
   });
   const metricCalls: { queries: number; start: number; end: number }[] = [];
   const put: Parameters<SpendCheckDependencies['putMetrics']>[0][] = [];
-  const alerts: AlarmNotificationEventRuleInput[] = [];
+  const alerts: ReportAlarmEventParams[] = [];
   const runs: { runId: string; action: string; subjectId?: string }[] = [];
   const dependencies: SpendCheckDependencies = {
     listStackResources: async () => ({
@@ -86,7 +86,7 @@ const tick = async ({
       put.push(metrics);
     },
     sendAlert: async (alert) => {
-      alerts.push(buildSpendAlertEvent({ alert, settings, time: new Date(NOW).toISOString() }));
+      alerts.push(buildSpendAlertReport({ alert, settings, time: new Date(NOW).toISOString() }));
     }
   };
   const context = {
@@ -101,7 +101,6 @@ const tick = async ({
       runs.push(run);
       return 'accepted' as const;
     },
-    sendAlert: async () => {},
     updateState: async (update) => {
       await updateFeatureState({ store: state.store, feature: 'spend-stop', update, expectedGeneration: 2 });
     },
@@ -134,12 +133,14 @@ describe('the spend check', () => {
     const { alerts, runs, put, data } = await tick({ busySecondsPerWindow: 6000, data: watched });
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toMatchObject({
-      sourceEventId: `stacktape-spend-stop-${data.events[0]!.eventId}-alarm`,
-      stateValue: 'ALARM',
-      stackName: 'shop-staging',
-      alarmConfig: { name: 'Spend protection: worker', notificationChannels: settings.alertChannels }
+      sourceEventId: `stacktape:eu-west-1:shop-staging:spend-stop:${data.events[0]!.eventId}:alarm`,
+      type: 'ALARM_TRIGGERED',
+      alarmName: 'Spend protection: worker',
+      project: 'shop',
+      stage: 'staging',
+      channels: [{ name: 'ops', type: 'console-channel', properties: {} }]
     });
-    expect(alerts[0]!.description).toContain('Spend protection will disable its queue and stream triggers');
+    expect(alerts[0]!.details.description).toContain('Spend protection will disable its queue and stream triggers');
     expect(data.events[0]!.alertedAt).toBe(new Date(NOW).toISOString());
     expect(runs).toEqual([expect.objectContaining({ action: 'stop', subjectId: data.stops[0]!.stopId })]);
     expect(put[0]!.map(({ dimensions }) => dimensions.map(({ Value }) => Value).join('/'))).toEqual([

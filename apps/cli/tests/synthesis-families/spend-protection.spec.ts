@@ -87,7 +87,7 @@ describe('a stack with spend protection', () => {
     const settings = spendSettings();
     expect(settings.alarm).toEqual({ timesNormal: 5, minimumUsdPerHour: 1 });
     expect(settings.stop).toBeUndefined();
-    expect(settings.prices).toMatchObject({ source: 'fixture', lambdaRequest: 0.0000002 });
+    expect(settings.prices).toMatchObject({ source: 'snapshot', lambdaRequest: 0.0000002, auroraAcuHour: 0.14 });
     const byKey = Object.fromEntries(
       settings.subjects.map((subject) => [`${subject.resourceName}:${subject.meter}`, subject])
     );
@@ -199,7 +199,7 @@ describe('a stack with spend protection', () => {
       .flatMap(({ Action }) => Action as string[])
       .filter((action) => !/:(Get|List|Describe)/.test(action) && !action.startsWith('logs:'));
     expect(changing.toSorted()).toEqual(
-      ['cloudwatch:PutMetricData', 'lambda:InvokeFunction', 'lambda:InvokeFunction', 's3:PutObject'].toSorted()
+      ['cloudwatch:PutMetricData', 'lambda:InvokeFunction', 's3:PutObject'].toSorted()
     );
   });
 

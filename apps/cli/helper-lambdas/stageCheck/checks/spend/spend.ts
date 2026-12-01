@@ -13,6 +13,7 @@ import {
   type PhysicalIds,
   stopStatus
 } from '../../../spendStop/levers';
+import type { ReportAlarmEventParams } from '@stacktape/console-api/aws-identity';
 import type { StageCheck, StageCheckContext } from '../../types';
 import {
   BASELINE_DAYS,
@@ -345,15 +346,19 @@ export const createSpendCheckDependencies = (context: StageCheckContext): SpendC
         options
       );
     },
-    sendAlert: (alert) => context.sendAlert(buildSpendAlertEvent({ alert, settings, time: context.time.toISOString() }))
+    // A stack that is not connected to the Console has no one to tell: the alert stays in the state record and the log.
+    sendAlert: async (alert) => {
+      await context.reportAlert?.(buildSpendAlertReport({ alert, settings, time: context.time.toISOString() }));
+    }
   };
 };
 
 /**
- * The event the service function's alarm handler takes, like the foundation's failure alert. One per spend event:
- * its ID is the alert's identity, so a repeated tick sends nothing twice.
+ * The alert as the Console takes it, like the foundation's failure alerts: one per spend event, raised when it starts
+ * and resolved when the spending is back under the level. Its source event ID is its identity, so a repeated tick
+ * reports nothing twice.
  */
-export const buildSpendAlertEvent = ({
+export const buildSpendAlertReport = ({
   alert,
   settings,
   time
@@ -361,27 +366,40 @@ export const buildSpendAlertEvent = ({
   alert: SpendAlert;
   settings: StageCheckContext['settings'];
   time: string;
-}): Parameters<StageCheckContext['sendAlert']>[0] => {
+}): ReportAlarmEventParams => {
   const raised = alert.action === 'raise';
+  const { name: stackName, projectName, stage, region } = settings.stack;
   return {
-    sourceEventId: `stacktape-${SPEND_FEATURE}-${alert.eventId}-${raised ? 'alarm' : 'ok'}`,
-    description: alert.message,
-    time,
-    stateValue: raised ? 'ALARM' : 'OK',
-    previousStateValue: raised ? 'OK' : 'ALARM',
-    alarmAwsResourceName: `${settings.stack.name}-stacktape-spend-protection`,
-    stackName: settings.stack.name,
-    alarmConfig: {
-      name: alert.title,
+    sourceEventId: `stacktape:${region}:${stackName}:${SPEND_FEATURE}:${alert.eventId}:${raised ? 'alarm' : 'ok'}`,
+    type: raised ? 'ALARM_TRIGGERED' : 'ALARM_RESOLVED',
+    alarmName: alert.title,
+    sourceConfigName: alert.title,
+    // Not a CloudWatch alarm, so none of the config's trigger types fits.
+    triggerType: 'stacktape-spend-protection',
+    project: projectName,
+    stage,
+    region,
+    title: raised ? `Alarm "${alert.title}" triggered` : `Alarm "${alert.title}" resolved`,
+    channels: settings.alertChannels.map((channel) =>
+      channel.type === 'console-channel'
+        ? { name: channel.properties.channelName, type: 'console-channel' as const, properties: {} }
+        : {
+            name: `#${String(channel.properties.channel ?? '').replace(/^#/u, '')}`,
+            type: 'slack_app' as const,
+            properties: channel.properties
+          }
+    ),
+    details: {
       description: alert.message,
-      trigger: { type: 'stacktape-spend-protection', properties: {} },
-      notificationChannels: settings.alertChannels
-    } as unknown as Parameters<StageCheckContext['sendAlert']>[0]['alarmConfig'],
-    affectedResource: { displayName: alert.title.replace('Spend protection: ', ''), link: '' },
-    comparisonOperator: undefined as unknown as Parameters<StageCheckContext['sendAlert']>[0]['comparisonOperator'],
-    measuringUnit: '',
-    alarmLink: '',
-    statFunction: ''
+      time,
+      state: raised ? 'ALARM' : 'OK',
+      alarmArn: `${stackName}-stacktape-spend-protection`,
+      stackName,
+      affectedResource: { displayName: alert.title.replace('Spend protection: ', ''), link: '' },
+      measuringUnit: 'USD an hour',
+      statFunction: '',
+      alarmLink: ''
+    }
   };
 };
 

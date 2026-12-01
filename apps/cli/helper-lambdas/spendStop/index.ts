@@ -72,13 +72,14 @@ export const spendStopWorkflow = async (event: unknown, context: DurableContext)
     holderId,
     listStackResources,
     leverClients,
-    openWriter: (expectedGeneration) =>
+    openWriter: ({ expectedGeneration, resume }) =>
       openRuntimeWriter({
         feature: 'spend-stop',
         ...stores(),
         holderId,
         operation: 'spend protection',
-        expectedGeneration
+        expectedGeneration,
+        resume
       }),
     isBackOffError,
     states: { withOperationStarted, withOperationFinished, withOperationFailed } as {
