@@ -2147,6 +2147,18 @@ export const lanes: readonly Lane[] = [
     selections: ['console-database-costs']
   },
   {
+    id: 'console-database-cost-measurement',
+    command: ['pnpm', '--filter', '@stacktape/console-api-app', 'test:db', '--cost-measurement'],
+    level: 'api-db',
+    tier: 'change',
+    tests: ['apps/console/api/scripts/cost-measurement-database.test.ts'],
+    requires: ['console', 'docker', 'network'],
+    release: 'every-candidate',
+    proves:
+      'What an applied cost change did to the bill: stored lines, the measurement queue, stale results and the organization’s closed month against the fee charged, through PostgreSQL and the Console router.',
+    selections: ['console-database-cost-measurement']
+  },
+  {
     id: 'console-database-security-settings',
     command: ['pnpm', '--filter', '@stacktape/console-api-app', 'test:db', '--security-settings'],
     level: 'api-db',
@@ -2350,6 +2362,8 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Executions/executions.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-history.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/run-lines.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/attempt-log-line.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-polling.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Users/users.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Database/slow-statements.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Cdn/cdn-paths.test.ts',
@@ -3223,6 +3237,8 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Executions/executions.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-history.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/run-lines.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/attempt-log-line.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-polling.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Users/users.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Database/restore-commands.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/AwsResources/aws-resource-properties.test.ts',
@@ -4205,6 +4221,8 @@ export const lanes: readonly Lane[] = [
       'apps/console/api/src/costs/applied-edits.test.ts',
       'apps/console/api/src/costs/stage-controls.test.ts',
       'apps/console/api/src/costs/weekly-report.test.ts',
+      'apps/console/api/src/costs/measurement/measure.test.ts',
+      'apps/console/api/src/costs/measurement/load.test.ts',
       'apps/console/api/src/billing/fees.test.ts',
       'apps/console/api/src/billing/cost-months.test.ts',
       'apps/console/api/src/billing/free-plan-limit.test.ts',
@@ -6114,6 +6132,8 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Executions/executions.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-history.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/run-lines.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/attempt-log-line.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-polling.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Users/users.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Database/slow-statements.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Cdn/cdn-paths.test.ts',
@@ -7339,7 +7359,7 @@ export const slices: readonly Slice[] = [
   {
     id: 'console-cost-data',
     promise:
-      'The Costs area keeps daily costs per resource lifetime apart from billing, one whole delivery at a time, refreshes findings only from completed scans, credits the deploy that made a change, keeps "never show again" across rescans, shows the fee monthly billing charges, says "not measured yet" instead of a saving it cannot measure, and runs Stacktape-owned workflows only through their fixed actions.',
+      'The Costs area keeps daily costs per resource lifetime apart from billing, one whole delivery at a time, refreshes findings only from completed scans, credits the deploy that made a change, keeps "never show again" across rescans, shows the fee monthly billing charges, measures what an applied change did to the bill only from whole days at the setup before, says "cannot be separated" or "not measured yet" whenever it cannot, and runs Stacktape-owned workflows only through their fixed actions.',
     status: 'active',
     journeys: ['J11'],
     paths: [
@@ -7359,9 +7379,18 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/costs/stage-totals.test.ts',
       'apps/console/api/src/costs/applied-edits.test.ts',
       'apps/console/api/src/costs/stage-controls.test.ts',
-      'apps/console/api/src/costs/weekly-report.test.ts'
+      'apps/console/api/src/costs/weekly-report.test.ts',
+      'apps/console/api/src/costs/measurement/measure.test.ts',
+      'apps/console/api/src/costs/measurement/load.test.ts',
+      'apps/console/api/scripts/cost-measurement-database.test.ts'
     ],
-    lanes: ['console-fast-rules', 'console-api', 'console-database-costs', 'console-database-billing']
+    lanes: [
+      'console-fast-rules',
+      'console-api',
+      'console-database-costs',
+      'console-database-cost-measurement',
+      'console-database-billing'
+    ]
   },
   {
     id: 'cost-findings',
