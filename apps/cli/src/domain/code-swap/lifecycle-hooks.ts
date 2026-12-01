@@ -81,7 +81,8 @@ export const codeSwapOperation = async (operation: 'deploy' | 'rollback' | 'dele
     services: (await getCodeSwapRuns()).map(({ service, recordService }) => ({ service, recordService })),
     arn: `arn:aws:dynamodb:${global.region}:${global.targetAwsAccount.awsAccountId}:table/${tableName}`
   };
-  if (lock.tookOverFrom) {
+  // A run of an internal workflow that died holding the lock did no swap: it changes resources, not code.
+  if (lock.tookOverFrom && lock.tookOverFrom.kind !== 'runtime') {
     // Its swap may be half done, and only an image deploy puts every task on known code.
     recoveredOperation = true;
     const { tuiManager } = await import('../../app/tui-manager');

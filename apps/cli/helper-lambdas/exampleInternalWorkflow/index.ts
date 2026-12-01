@@ -1,9 +1,15 @@
 import { type DurableContext, withDurableExecution } from '@aws/durable-execution-sdk-js';
-import { LambdaClient, TagResourceCommand } from '@aws-sdk/client-lambda';
+import {
+  LambdaClient,
+  ListTagsCommand,
+  PutFunctionRecursionConfigCommand,
+  TagResourceCommand,
+  UntagResourceCommand
+} from '@aws-sdk/client-lambda';
 import { S3Client } from '@aws-sdk/client-s3';
-import { STAGE_RUNTIME_ENV } from '../stage-runtime/contracts';
+import { authorizedGenerationOf, STAGE_RUNTIME_ENV } from '../stage-runtime/contracts';
 import { createRuntimeStores } from '../stage-runtime/record-store';
-import { EXAMPLE_TAG_NAME, type ExampleFeatureSettings } from './contract';
+import { EXAMPLE_TAG_NAME, EXAMPLE_UNUSED_TAG_NAME, type ExampleCall, type ExampleFeatureSettings } from './contract';
 import { isBackOffError, openRuntimeWriter } from '../stage-runtime/runtime-writer';
 import { readStageSettings } from '../stage-runtime/stage-settings';
 import { withOperationFailed, withOperationFinished, withOperationStarted } from '../stage-runtime/stage-state';
@@ -14,11 +20,17 @@ import { withOperationFailed, withOperationFinished, withOperationStarted } from
  *
  * What it does: it puts a tag on one function of its own stack. What to copy from it:
  *
- * - The input names an action from a fixed list and nothing else. The function to tag comes from the stage's settings
- *   record, which only a deploy writes. A run started by hand with any JSON cannot make it touch something else.
+ * - The input names an action from a fixed list, and the generation the stage check decided on. The function to change
+ *   comes from the stage's settings record, which only a deploy writes. A run started by hand with any JSON cannot make
+ *   it touch something else.
  * - It takes the stack's lease before it changes anything, and backs off when a deploy or another run holds it.
+ * - Its first writer is opened for the generation in the input, so a run that waited for a deploy does not act on what
+ *   was decided before that deploy.
+ * - It finishes or undoes the operation a run before it left in flight, before it records its own.
  * - It records the operation in the state record before the change, and the result after it.
- * - It confirms the lease and the generation right before the change.
+ * - It confirms the lease, the generation and the release right before the change, and bounds the call by the lease.
+ * - A later step continues only under the lease the earlier step kept (`resume`).
+ * - When a call fails without a clear answer, it looks at the resource before it records an outcome.
  * - It is short: one transition, then it ends.
  */
 
@@ -28,7 +40,7 @@ type Action = (typeof ACTIONS)[number];
 export type ExampleResult =
   | { outcome: 'refused' | 'feature-off' | 'backed-off' | 'superseded' }
   | { outcome: 'touched'; touches: number }
-  | { outcome: 'failed'; error: string };
+  | { outcome: 'failed'; error: string; refused: ExampleCall[] };
 
 const LEASE_ATTEMPTS = 3;
 const LEASE_RETRY_SECONDS = 20;
@@ -45,10 +57,19 @@ const requiredEnv = (name: string) => {
 
 const stores = () => createRuntimeStores({ s3, bucketName: requiredEnv(STAGE_RUNTIME_ENV.deploymentBucket) });
 
+/** AWS said no. Any other error leaves open whether the call was applied. */
+const isRefusal = (error: unknown) =>
+  ['AccessDeniedException', 'AccessDenied', 'ResourceNotFoundException'].includes(
+    (error as { name?: string }).name ?? ''
+  );
+
 export const exampleWorkflow = async (event: unknown, context: DurableContext): Promise<ExampleResult> => {
   const action = (event as { action?: unknown } | null)?.action;
   if (!ACTIONS.includes(action as Action)) return { outcome: 'refused' };
-  // The run's ARN names the writer, so every invocation of this run holds the same lease.
+  // Only the stage check decides when to touch, and it says for which state of the stack it decided.
+  const authorizedGeneration = authorizedGenerationOf(event);
+  if (authorizedGeneration === undefined) return { outcome: 'refused' };
+  // The run's ARN names the writer.
   const holderId = context.executionContext.durableExecutionArn;
 
   const settings = await context.step('read-settings', async () => {
@@ -62,18 +83,24 @@ export const exampleWorkflow = async (event: unknown, context: DurableContext): 
   if (!settings?.targetFunctionArn) return { outcome: 'feature-off' };
 
   // Take the lease and record the operation. While a deploy or another run holds the lease: wait, try again, give up.
-  let generation: number | undefined;
-  for (let attempt = 1; attempt <= LEASE_ATTEMPTS && generation === undefined; attempt++) {
-    const begun = await context.step(`begin-${attempt}`, async () => {
+  let begun: { generation: number; tenure: string } | undefined;
+  for (let attempt = 1; attempt <= LEASE_ATTEMPTS && !begun; attempt++) {
+    const result = await context.step(`begin-${attempt}`, async () => {
       const startedAt = Date.now();
       try {
         const writer = await openRuntimeWriter({
           feature: 'example',
           ...stores(),
           holderId,
-          operation: 'example touch'
+          operation: 'example touch',
+          expectedGeneration: authorizedGeneration
         });
         try {
+          if (writer.interrupted) {
+            // A run before this one recorded a touch and did not record its end. A tag needs no undoing, so the
+            // example closes that operation. A real feature restores from `writer.interrupted.before` here.
+            await writer.update((state) => withOperationFinished(state, { phase: 'idle' }));
+          }
           await writer.update((state) =>
             withOperationStarted(state, {
               phase: 'touching',
@@ -91,46 +118,89 @@ export const exampleWorkflow = async (event: unknown, context: DurableContext): 
           await writer.close();
           throw error;
         }
-        // The lease stays held for the next step of this run.
+        // The lease stays held for the next step of this run, which continues it by its tenure.
         await writer.close({ keepLease: true });
-        return { generation: writer.generation };
+        return { generation: writer.generation, tenure: writer.tenure };
       } catch (error) {
         if (isBackOffError(error)) return { busy: true };
         throw error;
       }
     });
-    if ('generation' in begun) generation = begun.generation;
+    if (result.tenure !== undefined) begun = { generation: result.generation, tenure: result.tenure };
     else if (attempt < LEASE_ATTEMPTS) await context.wait(`lease-busy-${attempt}`, { seconds: LEASE_RETRY_SECONDS });
   }
-  if (generation === undefined) return { outcome: 'backed-off' };
+  if (!begun) return { outcome: 'backed-off' };
+  const { generation, tenure } = begun;
 
   if (settings.holdSeconds) await context.wait('hold', { seconds: Math.min(settings.holdSeconds, 90) });
 
   const result = await context.step('touch', async (): Promise<ExampleResult> => {
     try {
-      // A new invocation after the wait: take the lease again under the same name, with the generation of the start.
+      // A new invocation after the wait. It continues the lease the first step kept, or it does not continue at all:
+      // if anyone else held the lease in between, this throws.
       const writer = await openRuntimeWriter({
         feature: 'example',
         ...stores(),
         holderId,
         operation: 'example touch',
-        expectedGeneration: generation
+        expectedGeneration: generation,
+        resume: tenure
       });
       try {
         const at = new Date().toISOString();
-        // Right before the change: the lease is still ours and no deploy reconciled the stack meanwhile.
+        const target = settings.targetFunctionArn;
+        const refused: ExampleCall[] = [];
+        let refusal = 'AccessDeniedException';
+        /** One call that changes the function, right after a confirm and bounded by what that confirm covers. */
+        const change = async (name: ExampleCall, call: (abortSignal: AbortSignal) => Promise<unknown>) => {
+          // The lease is still this run's, no deploy reconciled the stack, and CloudFormation is at rest.
+          await writer.confirm();
+          try {
+            await call(writer.signal());
+          } catch (error) {
+            if (!isRefusal(error)) throw error;
+            refused.push(name);
+            refusal = (error as { name: string }).name;
+          }
+        };
+
         const state = await writer.confirm();
-        try {
-          await lambda.send(
-            new TagResourceCommand({ Resource: settings.targetFunctionArn, Tags: { [EXAMPLE_TAG_NAME]: at } })
-          );
-        } catch (error) {
-          const name = (error as { name?: string }).name ?? 'Error';
+        await change('tag', async (abortSignal) => {
+          try {
+            await lambda.send(new TagResourceCommand({ Resource: target, Tags: { [EXAMPLE_TAG_NAME]: at } }), {
+              abortSignal
+            });
+          } catch (error) {
+            if (isRefusal(error)) throw error;
+            // No clear answer (a timeout, a dropped connection): the tag may be there. Look before recording anything.
+            const { Tags } = await lambda.send(new ListTagsCommand({ Resource: target }));
+            if (Tags?.[EXAMPLE_TAG_NAME] !== at) throw error;
+          }
+        });
+        // Removing a tag that is never set changes nothing, whether or not it is repeated.
+        await change('untag', (abortSignal) =>
+          lambda.send(new UntagResourceCommand({ Resource: target, TagKeys: [EXAMPLE_UNUSED_TAG_NAME] }), {
+            abortSignal
+          })
+        );
+        // Setting the default again changes nothing either.
+        await change('loop-setting', (abortSignal) =>
+          lambda.send(new PutFunctionRecursionConfigCommand({ FunctionName: target, RecursiveLoop: 'Terminate' }), {
+            abortSignal
+          })
+        );
+
+        if (refused.length) {
           await writer.update((current) =>
-            withOperationFailed(current, { phase: 'idle', at, message: `AWS refused to tag the function (${name}).` })
+            withOperationFailed(current, {
+              phase: 'idle',
+              at,
+              message: `AWS refused to change the function (${refusal}): ${refused.join(', ')}.`
+            })
           );
-          return { outcome: 'failed', error: name };
+          return { outcome: 'failed', error: refusal, refused };
         }
+        // Counted from what was recorded before the change, so recording it twice gives the same number.
         const touches = ((state?.before?.touches as number | undefined) ?? 0) + 1;
         await writer.update((current) => ({
           ...withOperationFinished(current, { phase: 'idle' }),
@@ -142,7 +212,7 @@ export const exampleWorkflow = async (event: unknown, context: DurableContext): 
         await writer.close();
       }
     } catch (error) {
-      // A deploy took over: it has reconciled what this run left, so the run ends without touching anything.
+      // A deploy or another run took over. What this run recorded stays in the state for them to finish or undo.
       if (isBackOffError(error)) return { outcome: 'superseded' };
       throw error;
     }

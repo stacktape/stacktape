@@ -1077,9 +1077,11 @@ export const lanes: readonly Lane[] = [
       'exec',
       'bun',
       'test',
+      'src/commands/cf-rollback/index.spec.ts',
       'src/domain/stacktape-features/names.spec.ts',
       'src/domain/stacktape-features/reconcile.spec.ts',
       'src/domain/stacktape-features/role-statements.spec.ts',
+      'helper-lambdas/stage-runtime/owned-resources.test.ts',
       'helper-lambdas/stage-runtime/runtime-writer.test.ts',
       'helper-lambdas/stage-runtime/stage-settings.test.ts',
       'helper-lambdas/stage-runtime/stage-state.test.ts',
@@ -1089,9 +1091,11 @@ export const lanes: readonly Lane[] = [
     level: 'focused',
     tier: 'pr',
     tests: [
+      'apps/cli/src/commands/cf-rollback/index.spec.ts',
       'apps/cli/src/domain/stacktape-features/names.spec.ts',
       'apps/cli/src/domain/stacktape-features/reconcile.spec.ts',
       'apps/cli/src/domain/stacktape-features/role-statements.spec.ts',
+      'apps/cli/helper-lambdas/stage-runtime/owned-resources.test.ts',
       'apps/cli/helper-lambdas/stage-runtime/runtime-writer.test.ts',
       'apps/cli/helper-lambdas/stage-runtime/stage-settings.test.ts',
       'apps/cli/helper-lambdas/stage-runtime/stage-state.test.ts',
@@ -1101,7 +1105,7 @@ export const lanes: readonly Lane[] = [
     requires: [],
     release: 'every-candidate',
     proves:
-      'A stack with a feature that acts inside it gets the feature workflow, the stage check and its rule, with roles that cannot reach outside the stack, and a stack without one gets nothing; a run-time writer stops when a deploy holds the lease or moved the generation; a late or foreign tick is dropped; a failed operation is reported once; the reconcile runs before a stack operation and stops it on failure.'
+      'A stack with a feature that acts inside it gets the feature workflow, the stage check and its rule, with roles that cannot reach outside the stack or invoke its service function, and a stack without one gets nothing; a run-time writer stops when a deploy holds the lease, moved the generation or changed the release, when CloudFormation changes the stack, and after another writer held its lease; a state write whose answer was lost is applied once; a late, early or foreign tick is dropped; a failed operation is reported once and closed on evidence; the reconcile stops an operation when the state is lost, a feature is unknown to this version, or a reconciler fails or runs out of time; cf:rollback reconciles before it rolls back.'
   },
   {
     id: 'stage-features-live',
@@ -7138,6 +7142,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/stacktape-features/**',
       'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/stacktape-features/**',
       'apps/cli/src/commands/_utils/stage-features.ts',
+      'apps/cli/src/commands/cf-rollback/**',
       'apps/cli/helper-lambdas/stage-runtime/**',
       'apps/cli/helper-lambdas/stageCheck/**',
       'apps/cli/helper-lambdas/exampleInternalWorkflow/**',
@@ -7145,9 +7150,11 @@ export const slices: readonly Slice[] = [
       'apps/cli/_test-stacks/stage-features/**'
     ],
     tests: [
+      'apps/cli/src/commands/cf-rollback/index.spec.ts',
       'apps/cli/src/domain/stacktape-features/names.spec.ts',
       'apps/cli/src/domain/stacktape-features/reconcile.spec.ts',
       'apps/cli/src/domain/stacktape-features/role-statements.spec.ts',
+      'apps/cli/helper-lambdas/stage-runtime/owned-resources.test.ts',
       'apps/cli/helper-lambdas/stage-runtime/runtime-writer.test.ts',
       'apps/cli/helper-lambdas/stage-runtime/stage-settings.test.ts',
       'apps/cli/helper-lambdas/stage-runtime/stage-state.test.ts',

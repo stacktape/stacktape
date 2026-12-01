@@ -25,6 +25,12 @@ export type StacktapeFeatureDefinition = {
    */
   settings: (context: FeatureContext) => Record<string, unknown> | undefined;
   /**
+   * The top-level fields `settings` may return. The record of a release stays in the bucket for as long as the stack
+   * exists, so a feature says here, on purpose, what it stores. Anything else in the entry stops the deploy, and so
+   * does a value that is a CloudFormation reference, an unresolved directive, or under a name that says "credential".
+   */
+  settingsFields: readonly string[];
+  /**
    * The feature's durable workflow, when it has one. Its prebuilt artifact is named like the function, `stp_<feature>`
    * in camel case (`internalWorkflowResourceName`), and is registered under that name in `HELPER_LAMBDA_NAMES`.
    */

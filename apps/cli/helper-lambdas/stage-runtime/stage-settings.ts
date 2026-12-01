@@ -55,10 +55,39 @@ export const buildStageSettingsRecord = (content: StageSettingsContent): StageSe
 /** The settings record could not be used. The caller changes nothing. */
 export class StageSettingsError extends Error {}
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const ALERT_CHANNEL_TYPES = ['console-channel', 'slack-app'];
+
+const hasShape = (parsed: Record<string, unknown>): boolean => {
+  const { stack, stageType, alertChannels, features } = parsed;
+  return (
+    isRecord(stack) &&
+    ['name', 'projectName', 'stage', 'region'].every((key) => typeof stack[key] === 'string' && stack[key]) &&
+    isRecord(stageType) &&
+    typeof stageType.type === 'string' &&
+    typeof stageType.source === 'string' &&
+    typeof stageType.positivelyNonProduction === 'boolean' &&
+    Array.isArray(alertChannels) &&
+    alertChannels.every(
+      (channel) =>
+        isRecord(channel) && ALERT_CHANNEL_TYPES.includes(channel.type as string) && isRecord(channel.properties)
+    ) &&
+    isRecord(features) &&
+    Object.values(features).every(isRecord)
+  );
+};
+
+/**
+ * Reads a record and checks it: the format, the shape, and that its content is the one its revision is the hash of. The
+ * key and the `revision` field alone prove nothing: anyone who can write the bucket can change the content under them,
+ * including whether the stage counts as production.
+ */
 export const parseStageSettings = (body: string, expectedRevision: string): StageSettingsRecord => {
-  let parsed: Partial<StageSettingsRecord> | null;
+  let parsed: (Partial<StageSettingsRecord> & Record<string, unknown>) | null;
   try {
-    parsed = JSON.parse(body) as Partial<StageSettingsRecord> | null;
+    parsed = JSON.parse(body) as typeof parsed;
   } catch {
     throw new StageSettingsError('The settings record is not valid JSON.');
   }
@@ -70,10 +99,60 @@ export const parseStageSettings = (body: string, expectedRevision: string): Stag
   if (parsed.revision !== expectedRevision) {
     throw new StageSettingsError(`The settings record is revision ${parsed.revision}, not ${expectedRevision}.`);
   }
-  if (!parsed.stack || !parsed.stageType || !parsed.features) {
-    throw new StageSettingsError('The settings record is incomplete.');
+  if (!hasShape(parsed)) throw new StageSettingsError('The settings record is incomplete or has a wrong shape.');
+  const { revision: _revision, ...content } = parsed;
+  if (stageSettingsRevision(content as StageSettingsContent) !== expectedRevision) {
+    throw new StageSettingsError(
+      `The content of the settings record does not match its revision ${expectedRevision}: it was changed after the deploy wrote it.`
+    );
   }
   return parsed as StageSettingsRecord;
+};
+
+const MAX_SETTINGS_DEPTH = 6;
+const CREDENTIAL_KEY = /password|passwd|secret|token|credential|api[-_]?key|private[-_]?key/iu;
+const DIRECTIVE = /^\$[A-Za-z]+\(|\{\{resolve:/u;
+
+/**
+ * Refuses a feature's settings entry that is not safe to keep. A settings record stays in the bucket for as long as
+ * the stack exists, so it must hold only what the feature chose to put there:
+ *
+ * - only the top-level fields the feature declared (`settingsFields` in its definition), so a config object spread
+ *   into the entry by mistake does not get stored;
+ * - plain JSON values: no CloudFormation reference (the record is read as text), no unresolved directive;
+ * - no field whose name says it holds a credential.
+ */
+export const assertPersistableSettings = (
+  feature: string,
+  settings: Record<string, unknown>,
+  allowedFields: readonly string[]
+) => {
+  const fail = (reason: string): never => {
+    throw new Error(`The ${feature} feature cannot store its settings: ${reason}`);
+  };
+  const undeclared = Object.keys(settings).find((field) => !allowedFields.includes(field));
+  if (undeclared) fail(`"${undeclared}" is not one of the fields it declared (${allowedFields.join(', ')}).`);
+  const visit = (value: unknown, path: string, depth: number): void => {
+    if (value === null || typeof value === 'number' || typeof value === 'boolean') return;
+    if (typeof value === 'string') {
+      if (DIRECTIVE.test(value)) fail(`"${path}" holds a directive that was not resolved.`);
+      return;
+    }
+    if (depth >= MAX_SETTINGS_DEPTH) fail(`"${path}" is nested too deep.`);
+    if (Array.isArray(value)) return value.forEach((item, index) => visit(item, `${path}[${index}]`, depth + 1));
+    if (!isRecord(value)) return fail(`"${path}" is not a plain JSON value.`);
+    for (const [key, nested] of Object.entries(value)) {
+      if (key === 'Ref' || key.startsWith('Fn::'))
+        fail(`"${path}" holds a CloudFormation reference. The record is plain JSON.`);
+      if (CREDENTIAL_KEY.test(key))
+        fail(`"${path}.${key}" looks like a credential. A settings record never holds one.`);
+      visit(nested, `${path}.${key}`, depth + 1);
+    }
+  };
+  for (const [field, value] of Object.entries(settings)) {
+    if (CREDENTIAL_KEY.test(field)) fail(`"${field}" looks like a credential. A settings record never holds one.`);
+    visit(value, field, 1);
+  }
 };
 
 /** Reads the record of one revision in code that runs in the stack. `undefined` when the deploy did not write it. */
@@ -91,7 +170,10 @@ export const readStageSettings = async ({
     return parseStageSettings((await response.Body?.transformToString()) ?? '', revision);
   } catch (error) {
     const { name, $metadata } = error as { name?: string; $metadata?: { httpStatusCode?: number } };
-    if (name === 'NoSuchKey' || $metadata?.httpStatusCode === 404) return undefined;
+    // 403: the function's role may not list the bucket, and S3 then answers a read of a missing key with "access denied".
+    if (name === 'NoSuchKey' || name === 'AccessDenied' || [403, 404].includes($metadata?.httpStatusCode ?? 0)) {
+      return undefined;
+    }
     throw error;
   }
 };

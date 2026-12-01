@@ -35,8 +35,10 @@ import { potentiallyPromptBeforeOperation } from '../_utils/common';
 import {
   endInternalWorkflowRuns,
   featuresOfConfig,
+  nameStageReleaseBeforeUpdate,
   reconcileStageBeforeOperation,
-  writeStageRecordsBeforeUpdate
+  releaseStageLeaseAfterDevUpdate,
+  settleStageAfterUpdate
 } from '../_utils/stage-features';
 import { assertNoLocalCfSecretReferences, findLocalCfResourceReferences } from './dev-stack-references';
 import { findStartingStreamMappings, type StartingStreamMapping } from './stream-starting-position';
@@ -315,11 +317,12 @@ export const deployDevStack = async ({
     await applicationManager.handleExitSignal('SIGINT');
     return { startingStreamMappings: [] };
   }
-  // What a feature changed at run time is brought back before the dev stack is updated. Dev stacks have no such
-  // feature today, so this does nothing; it is here so that the first one that does cannot skip it.
+  // A `dev` session has none of the features that act inside a stack. When the stack it updates has one, from a
+  // deploy, what that feature changed at run time is brought back first, and the update then removes the feature.
+  // The stack's lease is taken for that, and held until the update has settled: not for the session.
   await reconcileStageBeforeOperation({ operation: 'dev', featuresAfterOperation: featuresOfConfig() });
   await endInternalWorkflowRuns(internalWorkflowsEnded);
-  await writeStageRecordsBeforeUpdate();
+  await nameStageReleaseBeforeUpdate();
   const startingStreamMappings = findStartingStreamMappings({
     functions: configManager.functions,
     template: templateManager.getTemplate(),
@@ -349,12 +352,16 @@ export const deployDevStack = async ({
     warningMessages?.forEach((msg) => {
       tuiManager.warn(msg);
     });
+    await settleStageAfterUpdate({ rolledBack: false });
   } catch (err) {
     // Cleanup in case error happened during deploy
     if (stackManager.isAutoRollbackEnabled && (err as ExpectedError).type !== 'STACK_MONITORING') {
       await deploymentArtifactManager.deleteArtifactsRollbackedDeploy();
+      await settleStageAfterUpdate({ rolledBack: true });
     }
     throw err;
+  } finally {
+    await releaseStageLeaseAfterDevUpdate();
   }
 
   // The template just deployed is the deployed one for cleanup and for the rest of the session.

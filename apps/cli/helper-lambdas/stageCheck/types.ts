@@ -35,11 +35,15 @@ export type StageCheckContext = {
    * proposal, a stop): the workflow looks it up there and refuses an ID it does not find. The workflow reads everything
    * else from the settings and state records. The same `runId` starts at most one run, so derive it from what the run
    * is for (the cycle and an attempt number).
+   *
+   * The run is started for the state of the stack this tick read: its input carries the generation, and the run stops
+   * if a deploy, rollback or delete ran before it got the lease. After the check's time is up, this starts nothing.
    */
   startRun: (run: { runId: string; action: string; subjectId?: string }) => Promise<StartRunOutcome>;
   /**
    * Writes this feature's state. Stops with `StaleGenerationError` when a deploy ran since the tick started. Return
-   * `undefined` to leave the state as it is.
+   * `undefined` to leave the state as it is. A check writes what it decided or was asked (`phase`, `data`). It may not
+   * change `operation` or `before`: those are what a restore needs, and only a run that holds the lease records them.
    */
   updateState: (update: (state: FeatureState | undefined) => FeatureState | undefined) => Promise<void>;
   /** One structured log line. Never log settings values that could hold secrets, or AWS responses. */

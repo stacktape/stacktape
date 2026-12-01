@@ -1,14 +1,21 @@
 import type { HelperLambdaName } from '@config';
 import type { HelperLambdaDetails } from '@utils/helper-lambdas';
 import type { StpHelperLambdaFunction } from '@domain-services/config-manager/resolved-types/functions';
-import { type StacktapeFeature, STAGE_RUNTIME_ENV, STAGE_STATE_S3_KEY } from '@helper-lambdas/stage-runtime/contracts';
-import { STAGE_SETTINGS_S3_KEY_PREFIX } from '@helper-lambdas/stage-runtime/contracts';
+import {
+  type StacktapeFeature,
+  STAGE_RUNTIME_ENV,
+  STAGE_SETTINGS_S3_KEY_PREFIX,
+  STAGE_STATE_BACKUP_S3_KEY,
+  STAGE_STATE_S3_KEY
+} from '@helper-lambdas/stage-runtime/contracts';
 import {
   type StageAlertChannel,
   type StageSettingsRecord,
+  assertPersistableSettings,
   buildStageSettingsRecord,
   STAGE_SETTINGS_FORMAT_VERSION
 } from '@helper-lambdas/stage-runtime/stage-settings';
+import { STACKTAPE_TRPC_API_ENDPOINT } from '../../config/params';
 import { STACK_LOCK_S3_KEY } from '@domain-services/stack-operation-lock/lock';
 import { ref, sub } from '@stacktape/cloudformation/intrinsics';
 import type { EnvironmentVar, StpIamRoleStatement } from '@stacktape/config/shared';
@@ -48,9 +55,24 @@ export const getEnabledStacktapeFeatures = (
   context: FeatureContext,
   definitions: StacktapeFeatureDefinition[] = STACKTAPE_FEATURE_DEFINITIONS
 ): EnabledStacktapeFeature[] => {
+  // A `dev` session is a stack someone works in right now, and its command stays running for hours. None of these
+  // features is for it. A `dev` update of a stack that has one removes it, after bringing back what it changed.
+  if (context.config.deploymentContext.command === 'dev') return [];
   const enabled = definitions.flatMap((definition) => {
     const settings = definition.settings(context);
-    return settings ? [{ definition, settings }] : [];
+    if (!settings) return [];
+    try {
+      assertPersistableSettings(definition.feature, settings, definition.settingsFields);
+    } catch (error) {
+      // A mistake in the feature's definition, not in the user's config.
+      throw new CliError({
+        category: 'CLI',
+        code: 'STACKTAPE_FEATURE_SETTINGS_NOT_STORABLE',
+        message: (error as Error).message,
+        hints: 'This is a bug in Stacktape. Please report it.'
+      });
+    }
+    return [{ definition, settings }];
   });
   const needsWorkflow = enabled.find(({ definition }) => definition.workflow);
   if (needsWorkflow && REGIONS_WITHOUT_DURABLE_FUNCTIONS.includes(context.stack.region)) {
@@ -103,22 +125,31 @@ const deploymentBucketObjectArn = ({ stack }: FeatureContext, key: string) =>
     `arn:\${AWS::Partition}:s3:::${awsResourceNames.deploymentBucket(stack.globallyUniqueStackHash)}/${key}`
   ) as unknown as string;
 
-/** Reading the settings of any revision, and reading and conditionally writing the state record. */
-const getRecordStatements = (context: FeatureContext, { lease }: { lease: boolean }): StpIamRoleStatement[] => [
-  {
-    Effect: 'Allow',
-    Action: ['s3:GetObject'],
-    Resource: [deploymentBucketObjectArn(context, `${STAGE_SETTINGS_S3_KEY_PREFIX}*`)]
-  },
-  {
-    Effect: 'Allow',
-    Action: ['s3:GetObject', 's3:PutObject'],
-    Resource: [
-      deploymentBucketObjectArn(context, STAGE_STATE_S3_KEY),
-      ...(lease ? [deploymentBucketObjectArn(context, STACK_LOCK_S3_KEY)] : [])
-    ]
-  }
-];
+/**
+ * Reading the settings of any revision, and reading and replacing the state record and its copy. A write is allowed
+ * only with `If-Match`: the role can replace the version it read and can never create an object, also not after a
+ * stack delete removed the record.
+ */
+const getRecordStatements = (context: FeatureContext, { lease }: { lease: boolean }): StpIamRoleStatement[] => {
+  const written = [
+    deploymentBucketObjectArn(context, STAGE_STATE_S3_KEY),
+    deploymentBucketObjectArn(context, STAGE_STATE_BACKUP_S3_KEY),
+    ...(lease ? [deploymentBucketObjectArn(context, STACK_LOCK_S3_KEY)] : [])
+  ];
+  return [
+    {
+      Effect: 'Allow',
+      Action: ['s3:GetObject'],
+      Resource: [deploymentBucketObjectArn(context, `${STAGE_SETTINGS_S3_KEY_PREFIX}*`), ...written]
+    },
+    {
+      Effect: 'Allow',
+      Action: ['s3:PutObject'],
+      Resource: written,
+      Condition: { Null: { 's3:if-match': 'false' } }
+    } as StpIamRoleStatement
+  ];
+};
 
 const getRuntimeEnvironment = (context: FeatureContext, settingsRevision: string): EnvironmentVar[] => [
   { name: STAGE_RUNTIME_ENV.stackName, value: context.stack.stackName },
@@ -190,13 +221,23 @@ export const getInternalWorkflowFunctions = (
     ];
   });
 
-/** What every internal workflow may do besides what its feature asks for: read settings, keep state, hold the lease. */
-export const getInternalWorkflowBaseStatements = (context: FeatureContext) =>
-  getRecordStatements(context, { lease: true });
+/**
+ * What every internal workflow may do besides what its feature asks for: read settings, keep state, hold the lease, and
+ * read its own stack's CloudFormation status. A run changes nothing while CloudFormation is changing the stack.
+ */
+export const getInternalWorkflowBaseStatements = (context: FeatureContext): StpIamRoleStatement[] => [
+  ...getRecordStatements(context, { lease: true }),
+  {
+    Effect: 'Allow',
+    Action: ['cloudformation:DescribeStacks'],
+    Resource: [ref('AWS::StackId') as unknown as string]
+  }
+];
 
 /**
  * The stage check: one small function, present only when a feature is on. It may read the records, start runs of the
- * stack's internal workflows and hand an alert to the stack's service function. Nothing else.
+ * stack's internal workflows and write the state record. Nothing else. It reports a failed operation to the Stacktape
+ * Console itself, over HTTPS with its own AWS identity, which needs no permission in the account.
  */
 export const getStageCheckFunction = (
   context: FeatureContext,
@@ -208,7 +249,6 @@ export const getStageCheckFunction = (
   const { stackName } = context.stack;
   const artifact = getHelperArtifact(helperArtifacts, STAGE_CHECK_RESOURCE_NAME);
   const workflows = getInternalWorkflowFunctions(context, enabled, settingsRevision, helperArtifacts);
-  const serviceFunctionName = awsResourceNames.stpServiceLambda(stackName);
   return {
     name: STAGE_CHECK_RESOURCE_NAME,
     nameChain: [PARENT_IDENTIFIER_SHARED_GLOBAL, 'stageCheck'],
@@ -228,7 +268,10 @@ export const getStageCheckFunction = (
     logging: { retentionDays: LOG_RETENTION_DAYS },
     environment: [
       ...getRuntimeEnvironment(context, settingsRevision),
-      { name: STAGE_RUNTIME_ENV.serviceFunctionName, value: serviceFunctionName },
+      // A stack deployed without the Console gets no endpoint, and its stage check never calls the Console.
+      ...(context.config.consoleConnected
+        ? [{ name: STAGE_RUNTIME_ENV.consoleApiEndpoint, value: STACKTAPE_TRPC_API_ENDPOINT }]
+        : []),
       {
         name: STAGE_RUNTIME_ENV.workflowAliasArns,
         value: transformIntoCloudformationSubstitutedString(
@@ -242,8 +285,11 @@ export const getStageCheckFunction = (
 };
 
 /**
- * What the stage check may do besides the reads its features ask for: read the records, start runs of the stack's
- * internal workflows on their alias, and hand an alert to the stack's service function.
+ * What the stage check may do besides the reads its features ask for: read the records, write the state record, and
+ * start runs of the stack's internal workflows on their alias.
+ *
+ * It may not invoke the stack's service function. That function creates, tags and changes resources and decides what
+ * to do from the event it is given, so a role that may invoke it can do everything it does.
  */
 export const getStageCheckBaseStatements = (
   context: FeatureContext,
@@ -270,14 +316,5 @@ export const getStageCheckBaseStatements = (
           )
         }
       ]
-    : []),
-  {
-    Effect: 'Allow',
-    Action: ['lambda:InvokeFunction'],
-    Resource: [
-      sub(
-        `arn:\${AWS::Partition}:lambda:\${AWS::Region}:\${AWS::AccountId}:function:${awsResourceNames.stpServiceLambda(context.stack.stackName)}`
-      ) as unknown as string
-    ]
-  }
+    : [])
 ];

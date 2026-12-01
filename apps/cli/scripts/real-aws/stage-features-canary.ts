@@ -47,7 +47,7 @@ import {
   waitUntilStackDeleteComplete,
   type StackResource
 } from '@aws-sdk/client-cloudformation';
-import { CloudWatchLogsClient, FilterLogEventsCommand } from '@aws-sdk/client-cloudwatch-logs';
+import { CloudWatchLogsClient } from '@aws-sdk/client-cloudwatch-logs';
 import {
   DeleteRepositoryCommand,
   DescribeRepositoriesCommand,
@@ -55,7 +55,7 @@ import {
   ListTagsForResourceCommand
 } from '@aws-sdk/client-ecr';
 import { DescribeRuleCommand, EventBridgeClient, ListTargetsByRuleCommand } from '@aws-sdk/client-eventbridge';
-import { GetRoleCommand, IAMClient } from '@aws-sdk/client-iam';
+import { GetRoleCommand, IAMClient, SimulatePrincipalPolicyCommand } from '@aws-sdk/client-iam';
 import {
   GetAliasCommand,
   GetDurableExecutionCommand,
@@ -70,6 +70,7 @@ import {
 } from '@aws-sdk/client-lambda';
 import {
   DeleteBucketCommand,
+  GetBucketPolicyCommand,
   GetBucketTaggingCommand,
   GetObjectCommand,
   HeadBucketCommand,
@@ -80,11 +81,15 @@ import {
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { fromIni } from '@aws-sdk/credential-providers';
 import { acquireStackLock, STACK_LOCK_S3_KEY } from '@domain-services/stack-operation-lock/lock';
+import { EXAMPLE_CALLS } from '@helper-lambdas/exampleInternalWorkflow/contract';
 import { internalWorkflowResourceName, STAGE_CHECK_RESOURCE_NAME } from '@domain-services/stacktape-features/names';
+import { STAGE_WRITE_GATE_SID } from '@domain-services/stacktape-features/stage-records';
 import { EXAMPLE_TAG_NAME } from '@helper-lambdas/exampleInternalWorkflow/contract';
 import {
+  STAGE_PROTOCOL_USER_AGENT,
   STAGE_RUNTIME_ENV,
   STAGE_SETTINGS_S3_KEY_PREFIX,
+  STAGE_STATE_BACKUP_S3_KEY,
   STAGE_STATE_S3_KEY,
   stageSettingsS3Key
 } from '@helper-lambdas/stage-runtime/contracts';
@@ -148,6 +153,8 @@ type Clients = {
   lambda: LambdaClient;
   logs: CloudWatchLogsClient;
   s3: S3Client;
+  /** Without the marker, as a Stacktape version from before these features sends its requests. */
+  s3OfAnOlderCli: S3Client;
   sts: STSClient;
 };
 type Json = Record<string, unknown>;
@@ -155,6 +162,12 @@ type Json = Record<string, unknown>;
 const PREFIX = 'STP_AWS_STAGE_FEATURES_CANARY_';
 const SCRIPT = 'test:real-aws-stage-features-canary';
 const STAGES: StageName[] = ['aa', 'bb', 'cc'];
+/**
+ * The stage each stack is deployed as. Stack `bb` tries to change a function of stack `aa`, and its name is the start
+ * of that stack's name (`…-qq` and `…-qq-zz`): a role that named its resources by a pattern would reach across here.
+ * None of the names says whether the stage is production.
+ */
+const STAGE_NAMES: Record<StageName, string> = { aa: 'qq-zz', bb: 'qq', cc: 'cc' };
 const FIXTURE_DIRECTORY = join(CLI_DIRECTORY, '_test-stacks', 'stage-features');
 const WORKFLOW = internalWorkflowResourceName('example');
 const TARGET = 'target';
@@ -175,13 +188,15 @@ const createClients = ({ profile, region }: CanaryOptions): Clients => {
     iam: new IAMClient(config),
     lambda: new LambdaClient(config),
     logs: new CloudWatchLogsClient(config),
-    s3: new S3Client(config),
+    // Marked like the CLI's requests: the bucket of a stack with a feature refuses lock and record writes without it.
+    s3: new S3Client({ ...config, customUserAgent: [STAGE_PROTOCOL_USER_AGENT.split('/') as [string, string]] }),
+    s3OfAnOlderCli: new S3Client(config),
     sts: new STSClient(config)
   };
 };
 
 const stackStateOf = (options: CanaryOptions, stage: StageName): StackState => {
-  const stackName = `${options.projectName}-${stage}`;
+  const stackName = `${options.projectName}-${STAGE_NAMES[stage]}`;
   const stackHash = getGloballyUniqueStackHash({
     region: options.region,
     stackName,
@@ -448,7 +463,7 @@ const cleanupStack = async ({
             '--projectName',
             options.projectName,
             '--stage',
-            stage,
+            STAGE_NAMES[stage],
             '--region',
             options.region,
             '--profile',
@@ -538,7 +553,7 @@ const verifyStackGone = async ({
 };
 
 const cleanup = async (clients: Clients, options: CanaryOptions, runner: Runner) => {
-  const state = await readState<State>(options, `${options.projectName}-aa`);
+  const state = await readState<State>(options, `${options.projectName}-${STAGE_NAMES.aa}`);
   assert(
     state.region === options.region,
     `The state file is for region ${state.region}, not ${options.region}. Run the cleanup with ${PREFIX}REGION=${state.region}.`
@@ -566,21 +581,17 @@ const cleanup = async (clients: Clients, options: CanaryOptions, runner: Runner)
   return verification;
 };
 
-/** Compiles the fixture's template with the CLI of another checkout, for the comparison with `main`. */
-const synthWith = async ({
+/** Runs the CLI of a checkout from its sources, without the Console and without the example feature. */
+const runCheckoutCli = async ({
   checkout,
   options,
-  configPath,
-  stage,
-  outFile,
-  home
+  home,
+  args
 }: {
   checkout: string;
   options: CanaryOptions;
-  configPath: string;
-  stage: StageName;
-  outFile: string;
   home: string;
+  args: string[];
 }) => {
   const env: Environment = {
     ...process.env,
@@ -597,19 +608,13 @@ const synthWith = async ({
     cmd: [
       'pnpm',
       'dev:cli',
-      'synth',
-      '--configPath',
-      configPath,
+      ...args,
       '--projectName',
       options.projectName,
-      '--stage',
-      stage,
       '--region',
       options.region,
       '--profile',
       options.profile,
-      '--outFile',
-      outFile,
       '--agent'
     ],
     cwd: checkout,
@@ -622,6 +627,31 @@ const synthWith = async ({
     new Response(child.stderr).text(),
     child.exited
   ]);
+  return { stdout, stderr, exitCode };
+};
+
+/** Compiles the fixture's template with the CLI of another checkout, for the comparison with `main`. */
+const synthWith = async ({
+  checkout,
+  options,
+  configPath,
+  stage,
+  outFile,
+  home
+}: {
+  checkout: string;
+  options: CanaryOptions;
+  configPath: string;
+  stage: StageName;
+  outFile: string;
+  home: string;
+}) => {
+  const { stdout, stderr, exitCode } = await runCheckoutCli({
+    checkout,
+    options,
+    home,
+    args: ['synth', '--configPath', configPath, '--stage', STAGE_NAMES[stage], '--outFile', outFile]
+  });
   assert(exitCode === 0, `synth in ${checkout} failed (${exitCode}): ${stdout.slice(-800)}\n${stderr.slice(-800)}`);
   const manifest = JSON.parse(
     await readFile(join(checkout, 'apps/cli/__stacktape-dist/dev/helper-lambdas/manifest.json'), 'utf8')
@@ -739,7 +769,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       region: options.region,
       projectName: options.projectName,
       stage: 'aa',
-      stackName: `${options.projectName}-aa`,
+      stackName: `${options.projectName}-${STAGE_NAMES.aa}`,
       owner: options.owner,
       awsAccountName: 'local credentials',
       stacks: Object.fromEntries(STAGES.map((stage) => [stage, stackStateOf(options, stage)])) as State['stacks']
@@ -788,7 +818,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
           '--projectName',
           options.projectName,
           '--stage',
-          stage,
+          STAGE_NAMES[stage],
           '--region',
           options.region,
           '--profile',
@@ -881,6 +911,52 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       );
       const stateRecord = await readStageState(clients, deployed.stack.deploymentBucket);
       assert(stateRecord?.formatVersion === 1, 'The state record is not in the bucket.');
+      assert(
+        stateRecord.settingsRevision === revision.value,
+        'The state record does not name the deployed release as the one in effect.'
+      );
+      assert(
+        await readObject(clients, deployed.stack.deploymentBucket, STAGE_STATE_BACKUP_S3_KEY),
+        'The copy of the state record is not in the bucket.'
+      );
+      // The check may not invoke the stack's service function, which can change resources of any stack.
+      const identity = await clients.sts.send(new GetCallerIdentityCommand({}));
+      const partition = identity.Arn!.split(':')[1];
+      const simulation = await clients.iam.send(
+        new SimulatePrincipalPolicyCommand({
+          PolicySourceArn: `arn:${partition}:iam::${options.expectedAccountId}:role/${awsResourceNames.lambdaRole(deployed.stack.stackName, options.region, STAGE_CHECK_RESOURCE_NAME, 'function')}`,
+          ActionNames: ['lambda:InvokeFunction'],
+          ResourceArns: [
+            `arn:${partition}:lambda:${options.region}:${options.expectedAccountId}:function:${awsResourceNames.stpServiceLambda(deployed.stack.stackName)}`,
+            `arn:${partition}:lambda:${options.region}:${options.expectedAccountId}:function:${deployed.targetFunction}`
+          ]
+        })
+      );
+      const decisions = (simulation.EvaluationResults ?? []).map(({ EvalDecision }) => EvalDecision);
+      assert(
+        decisions.length === 2 && decisions.every((decision) => decision === 'implicitDeny'),
+        `The stage check's role may invoke more than the internal workflow: ${decisions.join(', ')}`
+      );
+      // A Stacktape version from before these features cannot start an operation on this stack: its first write, of
+      // the stack's lock, is refused. The condition can never hold, so neither request writes anything.
+      const lockWrite = (s3: S3Client) =>
+        s3
+          .send(
+            new PutObjectCommand({
+              Bucket: deployed.stack.deploymentBucket,
+              Key: STACK_LOCK_S3_KEY,
+              Body: '{}',
+              IfMatch: '"00000000000000000000000000000000"'
+            })
+          )
+          .then(
+            () => 'written',
+            (error: unknown) => (error as { name?: string }).name ?? 'Error'
+          );
+      const [withoutMarker, withMarker] = [await lockWrite(clients.s3OfAnOlderCli), await lockWrite(clients.s3)];
+      assert(withoutMarker === 'AccessDenied', `A lock write without the marker ended as ${withoutMarker}.`);
+      assert(withMarker === 'PreconditionFailed', `A lock write with the marker ended as ${withMarker}.`);
+      steps.olderCliLockWrite = { withoutMarker, withMarker };
       steps.resources = resources.map(({ LogicalResourceId, ResourceType }) => `${LogicalResourceId} ${ResourceType}`);
       // The run is meant to work without the Console: the service function then has no Stacktape API endpoint.
       const service = await clients.lambda.send(
@@ -924,9 +1000,17 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
         const current = await runResult(clients, listed.DurableExecutionArn!);
         return current.status === 'SUCCEEDED' ? current : undefined;
       });
+      // Each of the three calls is allowed by another kind of statement of the role: the function's ARN attribute,
+      // an ARN written out with its name, and this stack's tag. Stack b's name is the start of stack a's name.
       assert(
-        ended.result?.outcome === 'failed' && /AccessDenied/.test(String(ended.result.error)),
-        `Stage b's run was not refused by AWS: ${JSON.stringify(ended.result)}`
+        ended.result?.outcome === 'failed' &&
+          /AccessDenied/.test(String(ended.result.error)) &&
+          JSON.stringify(ended.result.refused) === JSON.stringify(EXAMPLE_CALLS),
+        `Stage b's run was not refused by AWS on every call: ${JSON.stringify(ended.result)}`
+      );
+      assert(
+        a.stack.stackName.startsWith(`${b.stack.stackName}-`) && a.targetFunction.startsWith(b.stack.stackName),
+        'The two stacks do not have names of which one starts with the other.'
       );
       // Stage a's function carries a tag only if stage a's own run put it there.
       const tagOnA = await touchTag(clients, a.targetArn);
@@ -944,18 +1028,9 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       );
       const alerted = (await readStageState(clients, b.stack.deploymentBucket))!.alerts?.example;
       assert(alerted, `No alert is recorded after a failed run: ${JSON.stringify(reporting.result)}`);
-      // The alert goes to the stack's service function, which delivers every alarm notification.
-      const serviceLogGroup = `/aws/lambda/${awsResourceNames.stpServiceLambda(b.stack.stackName)}`;
-      await until('the service function to receive the alert', 2 * 60_000, async () => {
-        const { events = [] } = await clients.logs.send(
-          new FilterLogEventsCommand({
-            logGroupName: serviceLogGroup,
-            startTime: Date.parse(alerted.raisedAt) - 2000,
-            filterPattern: '"START RequestId"'
-          })
-        );
-        return events.length > 0;
-      });
+      // No Console in this scenario, so the alert stays in the state record. With the Console, the check reports it
+      // there itself; it has no permission to invoke the stack's service function (step 1).
+      assert(alerted.reason === 'failed', `Unexpected alert ${JSON.stringify(alerted)}.`);
       const second = await findRun(clients, b, reporting.runId);
       await until(
         "stage b's second run to end",
@@ -988,15 +1063,53 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       await cli('deploy', 'bb', { fixture: { ...fixture, STP_INTERNAL_EXAMPLE_LINGER_SECONDS: '5' } });
       const second = await revisionOf();
       assert(second !== first && (await functionRevision()) === second, 'The deploy did not change the revision.');
+      const inEffect = async () => (await readStageState(clients, b.stack.deploymentBucket))!.settingsRevision;
+      assert((await inEffect()) === second, 'The state record does not name the deployed release.');
       await cli('rollback', 'bb', { fixture });
       assert((await revisionOf()) === first, 'The stack info does not name the restored revision.');
       assert((await functionRevision()) === first, 'The stage check does not use the restored revision.');
-      // The tick reads the settings of the restored revision. Without that record it would be dropped.
-      await tick(clients, b);
+      assert((await inEffect()) === first, 'The state record does not name the restored release.');
+      // The tick reads the settings of the restored revision. Without that record, or with another release named in
+      // the state record, it would be dropped.
+      const restored = await tick(clients, b);
+      assert(
+        restored.result.status === 'ran',
+        `The tick after the rollback was dropped: ${JSON.stringify(restored.result)}`
+      );
       const generationAfter = (await readStageState(clients, b.stack.deploymentBucket))!.generation;
       assert(generationAfter === generationBefore + 2, `Generation ${generationBefore} -> ${generationAfter}, not +2.`);
       return { firstRevision: first, secondRevision: second, generation: generationAfter };
     });
+
+    // A Stacktape version from before these features would deploy over a stage without bringing back what a feature
+    // changed. It is stopped at its first write, before it reaches CloudFormation.
+    if (mainCheckout) {
+      await optionalStep('5d an older Stacktape cannot start a deploy of a stack with a feature', async () => {
+        const describe = async () => {
+          const stack = await describeStack(clients.cloudFormation, b.stack.stackName);
+          return { status: stack?.StackStatus, updatedAt: stack?.LastUpdatedTime?.toISOString() };
+        };
+        const before = await describe();
+        const { stdout, stderr, exitCode } = await runCheckoutCli({
+          checkout: mainCheckout,
+          options,
+          home: cliHome,
+          args: ['deploy', '--configPath', configPath, '--stage', STAGE_NAMES.bb, '--autoConfirmOperation']
+        });
+        const output = `${stdout}\n${stderr}`;
+        assert(exitCode !== 0, `The deploy of the older version succeeded: ${output.slice(-600)}`);
+        const refusal = /access ?denied|not authorized|explicit deny/iu.exec(output)?.[0];
+        assert(refusal, `The older version failed for another reason: ${output.slice(-900)}`);
+        const after = await describe();
+        assert(
+          JSON.stringify(after) === JSON.stringify(before),
+          `The older version changed the stack: ${JSON.stringify({ before, after })}`
+        );
+        const stillThere = await stackInfoOf(clients, b.stack.stackName);
+        assert(stillThere.resources[WORKFLOW], 'The workflow is gone after the refused deploy.');
+        return { exitCode, refusal, stackStatus: after.status };
+      });
+    }
 
     // 2. The rule runs the check, which starts a run, which tags the function.
     await step('2 the scheduled check starts a run', async () => {
@@ -1181,6 +1294,13 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
         statuses.some((status) => status === 'STOPPED' || status === 'gone'),
         `No run was ended by the deploy: ${statuses.join(', ')}`
       );
+      // Without a feature, the bucket lets an older Stacktape version in again.
+      const { Policy = '{}' } = await clients.s3
+        .send(new GetBucketPolicyCommand({ Bucket: a.stack.deploymentBucket }))
+        .catch(() => ({ Policy: '{}' }));
+      assert(!Policy.includes(STAGE_WRITE_GATE_SID), 'The bucket still refuses older Stacktape versions.');
+      const released = (await readStageState(clients, a.stack.deploymentBucket))!;
+      assert(!released.settingsRevision, 'The state record still names a release with a feature.');
       assert(!(await touchTag(clients, a.targetArn)), 'The example tag is still on the function.');
       const record = await readStageState(clients, a.stack.deploymentBucket);
       assert(record && !record.features.example, 'The feature left state behind.');

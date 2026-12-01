@@ -3,41 +3,62 @@ import { tuiManager } from '@application-services/tui-manager';
 import { configManager } from '@domain-services/config-manager';
 import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
 import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
-import { holdStackLock } from '@domain-services/stack-operation-lock';
+import { holdStackLock, releaseHeldStackLock } from '@domain-services/stack-operation-lock';
 import {
   type StackOperationKind,
   featuresOfTemplate,
-  reconcileStage
+  findDeployedInternalWorkflows,
+  getDeployedSettingsRevision,
+  reconcileStage,
+  settingsRevisionOfTemplate
 } from '@domain-services/stacktape-features/reconcile';
 import {
-  ensureStageStateRecord,
+  activateStageSettings,
+  ensureStageWriteGate,
+  prepareStageRecords,
   readStageSettingsRecord,
+  removeStageRecordsBeforeDelete,
+  removeStageWriteGate,
+  stageStateBackupStore,
   stageStateStore,
   writeStageSettings
 } from '@domain-services/stacktape-features/stage-records';
-import type { StacktapeFeature } from '@helper-lambdas/stage-runtime/contracts';
+import { STAGE_CHECK_RESOURCE_NAME } from '@domain-services/stacktape-features/names';
+import { type StacktapeFeature, STAGE_RUNTIME_ENV } from '@helper-lambdas/stage-runtime/contracts';
+import type { RecordStore } from '@helper-lambdas/stage-runtime/record-store';
+import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { CliError } from '@utils/errors';
 import { globalStateManager } from '@application-services/global-state-manager';
-import { MAX_COUNTED_RUNS } from './durable-workflow-guard';
 
 /**
- * What deploy, rollback, `dev` and delete do for the features that act inside a stack (sleep, database auto-resize,
- * spend protection). All of it does nothing, and calls nothing, for a stack without such a feature.
+ * What deploy, rollback, `cf:rollback`, `dev` and delete do for the features that act inside a stack (sleep, database
+ * auto-resize, spend protection). All of it does nothing, and calls nothing, for a stack without such a feature.
  *
  * The order inside an operation:
  *
  * 1. `reconcileStageBeforeOperation`: before anything changes. Each feature brings back what it changed at run time.
- * 2. `writeStageRecordsBeforeUpdate` (deploy only): before CloudFormation gets the template that names the settings.
- * 3. `endInternalWorkflowRuns`: just before the stack changes, for the workflows the operation deletes or replaces.
+ * 2. `endInternalWorkflowRuns`: just before the stack changes, for the workflows the operation deletes or replaces.
+ * 3. `nameStageReleaseBeforeUpdate`: before CloudFormation gets the template. From here on the functions of the new
+ *    release are the ones in effect, and the functions of the old one change nothing.
+ * 4. `settleStageAfterUpdate`: after CloudFormation finished. A failed update that rolled back puts the old release
+ *    back in effect.
  */
 
 /** Whether the reconcile of this command succeeded. Only then may the command remove an internal workflow. */
 let stageReconciled = false;
+/** What the stack had when this command started. */
+let before: { settingsRevision: string | undefined; hasFeature: boolean } | undefined;
+/** The settings revision of the release this command puts in effect: `undefined` for a release without a feature. */
+let after: { settingsRevision: string | undefined } | undefined;
+/** `dev` takes the lease only for the update, not for the session. */
+let heldForDevUpdate = false;
+
+const bucket = () => deploymentArtifactManager.deploymentBucketName;
 
 /**
  * Runs the feature reconcilers under the stack's lease. Deploy, rollback and delete hold the lease from their start;
- * `dev` takes it here, and only when the stack has a feature.
+ * `dev` and `cf:rollback` take it here, and only when the stack has a feature.
  */
 export const reconcileStageBeforeOperation = async ({
   operation,
@@ -49,36 +70,46 @@ export const reconcileStageBeforeOperation = async ({
 }) => {
   const { stackName } = globalStateManager.targetStack;
   const { region } = globalStateManager;
-  const bucketName = deploymentArtifactManager.deploymentBucketName;
+  const bucketName = bucket();
+  const deployed = deployedStackOverviewManager.stackInfoMap;
+  const settingsRevision = getDeployedSettingsRevision(deployed);
+  before = {
+    settingsRevision,
+    hasFeature: Boolean(settingsRevision) || findDeployedInternalWorkflows(deployed).length > 0
+  };
+  const leased = leasedStores({ bucketName, operation });
   await reconcileStage({
     operation,
     featuresAfterOperation,
-    deployedStackInfoMap: deployedStackOverviewManager.stackInfoMap,
+    deployedStackInfoMap: deployed,
     stack: { stackName, region, accountId: globalStateManager.targetAwsAccount.awsAccountId },
     // The lease is taken the first time something reads the state, which only happens for a stack with a feature.
-    stateStore: leasedStateStore({ bucketName, operation }),
+    stateStore: leased(stageStateStore(bucketName)),
+    backupStore: leased(stageStateBackupStore(bucketName)),
     readSettings: (revision) => readStageSettingsRecord({ bucketName, revision }),
+    bucketExists: () => awsSdkManager.s3.bucketExists({ bucketName }),
+    bucketName: `the stack's deployment bucket (${bucketName})`,
     info: (message) => tuiManager.info(message)
   });
   stageReconciled = true;
 };
 
-const leasedStateStore = ({ bucketName, operation }: { bucketName: string; operation: StackOperationKind }) => {
-  const store = stageStateStore(bucketName);
+const leasedStores = ({ bucketName, operation }: { bucketName: string; operation: StackOperationKind }) => {
   let leased: Promise<boolean> | undefined;
   /** False when the bucket is gone: a delete that failed half-way removed it, and with it every record. */
   const lease = () =>
     (leased ??= (async () => {
       if (!(await awsSdkManager.s3.bucketExists({ bucketName }))) return false;
       const lock = await holdStackLock({ bucketName, operation: operation === 'dev' ? 'deploy' : operation });
+      heldForDevUpdate = operation === 'dev';
       await lock.confirm();
       return true;
     })());
-  return {
-    create: async (body: string) => ((await lease()) ? store.create(body) : ('conflict' as const)),
+  return (store: RecordStore): RecordStore => ({
+    create: async (body) => ((await lease()) ? store.create(body) : ('conflict' as const)),
     read: async () => ((await lease()) ? store.read() : undefined),
-    replace: async (body: string, etag: string) => ((await lease()) ? store.replace(body, etag) : ('conflict' as const))
-  };
+    replace: async (body, etag) => ((await lease()) ? store.replace(body, etag) : ('conflict' as const))
+  });
 };
 
 /** The features of the config being deployed. */
@@ -89,23 +120,109 @@ export const featuresOfConfig = (): StacktapeFeature[] =>
 export const featuresOfRelease = (template: Pick<CloudFormationTemplate, 'Resources'>) => featuresOfTemplate(template);
 
 /**
- * Writes the settings record the new template names, and creates the state record of a stack that gets its first
- * feature. Before the CloudFormation update: the functions read the record of their revision from their first tick on.
- * A failed update rolls back to the template that names the previous revision, whose record is still there.
+ * Before CloudFormation gets a template: makes the release it deploys the one in effect.
+ *
+ * For a release with a feature it writes the settings record (a deploy; a rollback's record is still there), creates
+ * the state record of a stack that gets its first feature, names the release in the state record, and puts the write
+ * gate on the bucket. All of that under the stack's lease, which the command holds.
+ *
+ * `rollbackTo` is the template a rollback restores. Without it, the release is the config being deployed.
  */
-export const writeStageRecordsBeforeUpdate = async () => {
-  const settings = configManager.stageSettings;
-  if (!settings) return;
-  const bucketName = deploymentArtifactManager.deploymentBucketName;
-  await Promise.all([writeStageSettings({ bucketName, settings }), ensureStageStateRecord(bucketName)]);
+export const nameStageReleaseBeforeUpdate = async ({
+  rollbackTo
+}: { rollbackTo?: Pick<CloudFormationTemplate, 'Resources'> } = {}) => {
+  const settings = rollbackTo ? undefined : configManager.stageSettings;
+  const settingsRevision = rollbackTo ? settingsRevisionOfTemplate(rollbackTo) : settings?.revision;
+  after = { settingsRevision };
+  if (!settingsRevision) return;
+  const bucketName = bucket();
+  if (settings) await writeStageSettings({ bucketName, settings });
+  await prepareStageRecords({ bucketName, settingsRevision, firstFeature: !before?.hasFeature });
+  await ensureStageWriteGate({ bucketName, region: globalStateManager.region });
+};
+
+/**
+ * After CloudFormation finished, or failed and rolled back.
+ *
+ * - Succeeded, and the release has no feature although the stack had one: nothing is in effect, and the bucket no
+ *   longer refuses older Stacktape versions.
+ * - Rolled back: the release from before the command is in effect again. Without this, the functions of that release
+ *   would find another release named in the state record and do nothing until the next deploy.
+ *
+ * It never fails the command: a deploy that worked stays a deploy that worked. What it could not do, the next command
+ * does when it reconciles.
+ */
+export const settleStageAfterUpdate = async ({ rolledBack }: { rolledBack: boolean }) => {
+  if (!before || !after || (!before.hasFeature && !after.settingsRevision)) return;
+  const bucketName = bucket();
+  const inEffect = rolledBack ? before.settingsRevision : after.settingsRevision;
+  try {
+    await activateStageSettings({ bucketName, settingsRevision: inEffect });
+    if (!inEffect) await removeStageWriteGate({ bucketName });
+  } catch (error) {
+    tuiManager.warn(
+      `Could not record which release of this stage is in effect (${(error as Error)?.message ?? error}). Sleep, database resizing and spend protection may stay paused in this stage until its next deploy.`
+    );
+  }
+};
+
+/** `dev` holds the lease for its stack update only. Releases it once the update has settled, also when it failed. */
+export const releaseStageLeaseAfterDevUpdate = async () => {
+  if (!heldForDevUpdate) return;
+  heldForDevUpdate = false;
+  await releaseHeldStackLock();
+};
+
+/**
+ * After `cf:rollback` brought a failed stack back to its last good release: names that release in the state record.
+ * The stage check's own configuration says which release CloudFormation left deployed.
+ */
+export const settleStageAfterCloudFormationRollback = async () => {
+  if (!before?.hasFeature) return;
+  const bucketName = bucket();
+  try {
+    const stageCheck = await awsSdkManager.lambda
+      .getFunction({
+        lambdaResourceName: awsResourceNames.lambda(STAGE_CHECK_RESOURCE_NAME, globalStateManager.targetStack.stackName)
+      })
+      .catch(() => undefined);
+    const settingsRevision = stageCheck?.Configuration?.Environment?.Variables?.[STAGE_RUNTIME_ENV.settingsRevision];
+    await activateStageSettings({ bucketName, settingsRevision });
+    if (settingsRevision) await ensureStageWriteGate({ bucketName, region: globalStateManager.region });
+    else await removeStageWriteGate({ bucketName });
+  } catch (error) {
+    tuiManager.warn(
+      `Could not record which release of this stage is in effect (${(error as Error)?.message ?? error}). Sleep, database resizing and spend protection may stay paused in this stage until its next deploy.`
+    );
+  }
+};
+
+/**
+ * Before a stack delete empties the deployment bucket. The reconcile has brought everything back, so the bucket may
+ * again be written by anything, and the state record goes first: see `removeStageRecordsBeforeDelete`.
+ */
+export const removeStageRecordsBeforeStackDelete = async () => {
+  if (!before?.hasFeature) return;
+  const bucketName = bucket();
+  if (!(await awsSdkManager.s3.bucketExists({ bucketName }))) return;
+  await removeStageWriteGate({ bucketName });
+  await removeStageRecordsBeforeDelete({ bucketName });
 };
 
 export type InternalWorkflowEnded = { stpResourceName: string; functionName: string };
 
+/** Runs are listed and stopped a page at a time, until a listing comes back empty. */
+const STOP_ROUNDS = 20;
+const RUNS_PER_PAGE = 50;
+
 /**
- * Stops the runs in progress of the internal workflows an operation deletes or replaces. A user is asked before runs
- * of their own workflow are ended; these runs are Stacktape's, so nobody is asked. That is safe only after the
- * reconcile: it has brought back what the runs were changing, and it moved the generation, so a run does nothing more.
+ * Stops the runs in progress of the internal workflows an operation deletes or replaces, and goes on only when none is
+ * left. A user is asked before runs of their own workflow are ended; these runs are Stacktape's, so nobody is asked.
+ * That is safe only after the reconcile: it has brought back what the runs were changing, and it moved the generation,
+ * so a run does nothing more.
+ *
+ * A run that is left going would lose its role when CloudFormation removes the workflow, and fail later in the middle
+ * of whatever it was waiting to do. So this lists again after stopping, and stops the command when runs remain.
  */
 export const endInternalWorkflowRuns = async (workflows: InternalWorkflowEnded[]) => {
   if (!workflows.length) return;
@@ -118,16 +235,34 @@ export const endInternalWorkflowRuns = async (workflows: InternalWorkflowEnded[]
     });
   }
   await Promise.all(
-    workflows.map(async ({ functionName }) => {
-      const runs = await awsSdkManager.lambda.listOpenDurableExecutions({ functionName, maxItems: MAX_COUNTED_RUNS });
-      await Promise.all(
-        runs.map(({ DurableExecutionArn }) =>
-          // A run that ended meanwhile cannot be stopped, which is fine.
-          awsSdkManager.durableExecutions
-            .stop({ runArn: DurableExecutionArn!, reason: 'Stacktape is removing this workflow.' })
-            .catch(() => {})
-        )
-      );
+    workflows.map(async ({ stpResourceName, functionName }) => {
+      let remaining = 0;
+      for (let round = 0; round < STOP_ROUNDS; round++) {
+        const runs = await awsSdkManager.lambda.listOpenDurableExecutions({ functionName, maxItems: RUNS_PER_PAGE });
+        remaining = runs.length;
+        if (!remaining) return;
+        const results = await Promise.allSettled(
+          runs.map(({ DurableExecutionArn }) =>
+            awsSdkManager.durableExecutions.stop({
+              runArn: DurableExecutionArn!,
+              reason: 'Stacktape is removing this workflow.'
+            })
+          )
+        );
+        // A run that ended meanwhile cannot be stopped, and neither can one behind a throttled or refused call. The
+        // next listing tells the two apart: the first is gone from it, the second is still there.
+        if (results.some(({ status }) => status === 'rejected')) {
+          await new Promise((resolve) => setTimeout(resolve, Math.min(5000, 500 * (round + 1))));
+        }
+      }
+      if (remaining) {
+        throw new CliError({
+          category: 'STACK',
+          code: 'STAGE_RUNS_NOT_STOPPED',
+          message: `${remaining} ${remaining === 1 ? 'run' : 'runs'} of ${stpResourceName} could not be stopped, so the command stopped before it removed the workflow.`,
+          hints: ['Run the command again in a minute.']
+        });
+      }
     })
   );
 };

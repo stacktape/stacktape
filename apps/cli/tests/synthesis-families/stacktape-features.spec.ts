@@ -151,13 +151,20 @@ describe('a stack with a feature that acts inside it', () => {
       Environment: {
         Variables: {
           STP_STAGE_SETTINGS_REVISION: revision,
-          STP_SERVICE_FUNCTION_NAME: 'characterization-baseline-stpService-CR',
           STP_INTERNAL_WORKFLOW_ALIAS_ARNS: {
             'Fn::Sub': ['{"example":"${sub0}"}', { sub0: { Ref: 'StpExampleStpAlias' } }]
           }
         }
       }
     });
+    // It reports to the Console itself, where the stack's service function does, and is told nothing about that function.
+    const variablesOf = (logicalId: string) =>
+      (resource(template, logicalId).Properties as { Environment: { Variables: Record<string, unknown> } }).Environment
+        .Variables;
+    expect(variablesOf('StpStageCheckFunction')).not.toHaveProperty('STP_SERVICE_FUNCTION_NAME');
+    expect(variablesOf('StpStageCheckFunction').STACKTAPE_TRPC_API_ENDPOINT).toEqual(
+      variablesOf('StacktapeServiceLambdaCustomResourceFunction').STACKTAPE_TRPC_API_ENDPOINT
+    );
     const rule = resource(template, 'StpStageCheckRule').Properties!;
     expect(rule).toMatchObject({ State: 'ENABLED', ScheduleExpression: 'rate(5 minutes)' });
     expect(rule.Targets).toEqual([
@@ -189,32 +196,41 @@ describe('a stack with a feature that acts inside it', () => {
     });
   });
 
-  test('gives the stage check a role that can read, start runs and report, and nothing that changes a resource', async () => {
+  test('gives the stage check a role that can read, start runs and keep state, and nothing that changes a resource', async () => {
     process.env[EXAMPLE_FEATURE_ENV] = '1';
     const template = await synthesize(oneFunction());
     const check = statements(template, 'StpStageCheckRole').filter(({ Action }) => !String(Action).startsWith('logs:'));
     const bucket = 'arn:${AWS::Partition}:s3:::stp-deployment-bucket-xxxxxxxx';
     const functions = 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function';
 
+    const records = [
+      { 'Fn::Sub': `${bucket}/stacktape-feature-state.json` },
+      { 'Fn::Sub': `${bucket}/stacktape-feature-state.backup.json` }
+    ];
     expect(check).toEqual([
-      { Effect: 'Allow', Action: ['s3:GetObject'], Resource: [{ 'Fn::Sub': `${bucket}/stage-settings-*` }] },
       {
         Effect: 'Allow',
-        Action: ['s3:GetObject', 's3:PutObject'],
-        Resource: [{ 'Fn::Sub': `${bucket}/stacktape-feature-state.json` }]
+        Action: ['s3:GetObject'],
+        Resource: [{ 'Fn::Sub': `${bucket}/stage-settings-*` }, ...records]
+      },
+      // Only over the version it read: the role cannot create a record, or overwrite one it did not read.
+      {
+        Effect: 'Allow',
+        Action: ['s3:PutObject'],
+        Resource: records,
+        Condition: { Null: { 's3:if-match': 'false' } }
       },
       { Effect: 'Allow', Action: ['lambda:InvokeFunction'], Resource: [{ Ref: 'StpExampleStpAlias' }] },
       {
         Effect: 'Allow',
         Action: ['lambda:ListDurableExecutionsByFunction'],
         Resource: [{ 'Fn::Sub': `${functions}:characterization-baseline-stp_example` }]
-      },
-      {
-        Effect: 'Allow',
-        Action: ['lambda:InvokeFunction'],
-        Resource: [{ 'Fn::Sub': `${functions}:characterization-baseline-stpService-CR` }]
       }
     ]);
+    // The stack's service function creates, tags and changes resources, and chooses what to do from its event. A role
+    // that may invoke it can do all of that, so the stage check may not.
+    expect(JSON.stringify(check)).not.toContain('stpService');
+    expect(JSON.stringify(check)).not.toContain('stack-operation-lock');
   });
 
   test('gives the workflow a role limited to the records, its own runs and the resources of its stack', async () => {
@@ -230,17 +246,43 @@ describe('a stack with a feature that acts inside it', () => {
     expect(configManager.stageSettings!.features.example).toEqual({
       targetFunctionArn: 'arn:aws:lambda:eu-west-1:123456789999:function:another-stack-api'
     });
+    const written = [
+      { 'Fn::Sub': `${bucket}/stacktape-feature-state.json` },
+      { 'Fn::Sub': `${bucket}/stacktape-feature-state.backup.json` },
+      { 'Fn::Sub': `${bucket}/stack-operation-lock.json` }
+    ];
+    const ownTagsOnly = { 'ForAllValues:StringNotLike': { 'aws:TagKeys': ['stp:*', 'aws:*'] } };
     expect(workflow).toEqual([
-      { Effect: 'Allow', Action: ['s3:GetObject'], Resource: [{ 'Fn::Sub': `${bucket}/stage-settings-*` }] },
       {
         Effect: 'Allow',
-        Action: ['s3:GetObject', 's3:PutObject'],
-        Resource: [
-          { 'Fn::Sub': `${bucket}/stacktape-feature-state.json` },
-          { 'Fn::Sub': `${bucket}/stack-operation-lock.json` }
-        ]
+        Action: ['s3:GetObject'],
+        Resource: [{ 'Fn::Sub': `${bucket}/stage-settings-*` }, ...written]
       },
-      { Effect: 'Allow', Action: ['lambda:TagResource'], Resource: [{ 'Fn::GetAtt': ['ApiFunction', 'Arn'] }] },
+      { Effect: 'Allow', Action: ['s3:PutObject'], Resource: written, Condition: { Null: { 's3:if-match': 'false' } } },
+      // Its own stack's status, to change nothing while CloudFormation changes the stack.
+      { Effect: 'Allow', Action: ['cloudformation:DescribeStacks'], Resource: [{ Ref: 'AWS::StackId' }] },
+      // One statement of each kind. Each names this stack's function, by its exact ARN or by this stack's exact tag.
+      {
+        Effect: 'Allow',
+        Action: ['lambda:TagResource'],
+        Resource: [{ 'Fn::GetAtt': ['ApiFunction', 'Arn'] }],
+        Condition: ownTagsOnly
+      },
+      {
+        Effect: 'Allow',
+        Action: ['lambda:UntagResource'],
+        Resource: [
+          { 'Fn::Sub': 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${ApiFunction}' }
+        ],
+        Condition: ownTagsOnly
+      },
+      { Effect: 'Allow', Action: ['lambda:ListTags'], Resource: [{ 'Fn::GetAtt': ['ApiFunction', 'Arn'] }] },
+      {
+        Effect: 'Allow',
+        Action: ['lambda:PutFunctionRecursionConfig'],
+        Resource: [{ 'Fn::Sub': 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:*' }],
+        Condition: { StringEquals: { 'aws:ResourceTag/stp:stack-name': 'characterization-baseline' } }
+      },
       {
         Effect: 'Allow',
         Action: [
@@ -251,7 +293,9 @@ describe('a stack with a feature that acts inside it', () => {
         Resource: [{ 'Fn::Sub': own }, { 'Fn::Sub': `${own}:*` }]
       }
     ]);
+    // No statement reaches every resource, and no pattern could match a stack whose name starts with this one's.
     expect(JSON.stringify(workflow)).not.toContain('"*"');
+    expect(JSON.stringify(workflow)).not.toContain('characterization-baseline*');
   });
 
   test('keeps the workflow out of user builds, function deploys and the config, and uploads its artifact', async () => {

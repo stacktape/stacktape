@@ -10,7 +10,11 @@ import { globalStateManager } from '@application-services/global-state-manager';
 import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-api-manager';
 import { withSyncRetries } from '@domain-services/config-manager/utils/uptime-checks';
 import { potentiallyPromptBeforeOperation } from '../_utils/common';
-import { endInternalWorkflowRuns, reconcileStageBeforeOperation } from '../_utils/stage-features';
+import {
+  endInternalWorkflowRuns,
+  reconcileStageBeforeOperation,
+  removeStageRecordsBeforeStackDelete
+} from '../_utils/stage-features';
 import { releaseDevGeneratedSecrets } from '../_utils/secret-preflight';
 import { isStackCreatedByDev } from '../dev/dev-stack-safety';
 import { initializeDeleteOperation } from '../_utils/initialization';
@@ -183,6 +187,8 @@ type DeleteExecutionOperation = {
   holdLock?: () => Promise<{ confirm: () => Promise<void>; detach: () => void } | undefined>;
   /** Brings back what the features that act inside the stack changed at run time. Runs after every refusal. */
   reconcileStage?: () => Promise<void>;
+  /** Removes the records of those features before the deployment bucket is emptied. */
+  removeStageRecords?: () => Promise<void>;
 };
 
 export const commandDelete = async () => {
@@ -248,6 +254,7 @@ export const commandDelete = async () => {
       await reconcileStageBeforeOperation({ operation: 'delete', featuresAfterOperation: [] });
       await endInternalWorkflowRuns(internalWorkflowsEnded);
     },
+    removeStageRecords: removeStageRecordsBeforeStackDelete,
     retainedSharedResources,
     stack,
     stackName,
@@ -320,6 +327,7 @@ export const executeDeleteOperation = async ({
   notification,
   progress,
   reconcileStage,
+  removeStageRecords,
   retainedSharedResources,
   stack,
   stackName,
@@ -375,6 +383,8 @@ export const executeDeleteOperation = async ({
     // then on a deploy sees the stack being deleted.
     beforeDelete: async () => {
       await lock?.confirm();
+      // First, so a function that is still running cannot write a record again while the bucket is emptied.
+      await removeStageRecords?.();
       await deploymentArtifacts.deleteAllArtifacts();
     },
     // Emptying can take long, and a paused machine could have lost the lock to an operation that now uses the stack.

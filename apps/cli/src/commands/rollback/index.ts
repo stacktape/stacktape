@@ -12,7 +12,13 @@ import { recordSourceMapActivation, recordSourceMapsBeforeSwitch } from '../_uti
 import { readWorkflowVersionsBeforeSwitch, recordPublishedWorkflowVersions } from '../_utils/workflow-versions';
 import { deleteSupersededSharedLayerVersions } from '../_utils/fn-deployment';
 import { potentiallyPromptBeforeEndingWorkflowRuns } from '../_utils/common';
-import { endInternalWorkflowRuns, featuresOfRelease, reconcileStageBeforeOperation } from '../_utils/stage-features';
+import {
+  endInternalWorkflowRuns,
+  featuresOfRelease,
+  nameStageReleaseBeforeUpdate,
+  reconcileStageBeforeOperation,
+  settleStageAfterUpdate
+} from '../_utils/stage-features';
 import { getSharedLayersOfTemplate } from '@domain-services/deployment-artifact-manager/shared-layers';
 
 type RollbackOperation = Awaited<ReturnType<typeof initializeRollbackOperation>>;
@@ -267,13 +273,18 @@ export const executeRollbackOperation = async ({
   const workflowVersionsBefore = await readWorkflowVersionsBeforeSwitch(template);
   try {
     codeSwapBeginMutation();
+    // The release the rollback restores is the one in effect from here on: its functions read its own settings.
+    await nameStageReleaseBeforeUpdate({ rollbackTo: template });
     await stack.deployStackForRollback(templateUrl);
+    await settleStageAfterUpdate({ rolledBack: false });
     await deploymentArtifacts.tagRestoredFunctions();
     spinner.success({ text: `Stack rolled back to ${targetVersion} (deployed as ${newVersion})` });
     // The restored template's layers are CloudFormation's; versions fast deployments published may now be unused.
     await deleteSupersededSharedLayerVersions({ layers: getSharedLayersOfTemplate(template) });
   } catch (err) {
     spinner.error(`Rollback deployment failed`);
+    // CloudFormation went back to the release that was deployed before this command.
+    await settleStageAfterUpdate({ rolledBack: true });
     throw err;
   } finally {
     // Records what the rollback switched, also when it failed partway. Neither throws.

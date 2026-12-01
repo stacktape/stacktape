@@ -4,6 +4,7 @@ import {
   allowOnResourcesTaggedWithStack,
   allowOnStackResources,
   allowReadOnly,
+  allowUnscopedActions,
   assertStackScopedStatements,
   stackResource
 } from './role-statements';
@@ -46,7 +47,7 @@ describe('role statements of an internal workflow', () => {
       assertStackScopedStatements({ owner: 'the example workflow', statements: [statement], template })
     ).toThrow('SomeoneElsesDbInstance, which is not a resource of this stack');
     expect(() =>
-      stackResource.arnFromTemplate('arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:*')
+      stackResource.arnFromTemplate('arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:main')
     ).toThrow('does not name a resource of the stack');
   });
 
@@ -64,17 +65,78 @@ describe('role statements of an internal workflow', () => {
     expect(() => allowOnStackResources({ actions: ['rds:StopDBInstance'], resources: [] })).toThrow();
     expect(() =>
       allowOnResourcesTaggedWithStack({
-        actions: ['rds:DeleteDBInstance'],
-        resourceArnPatterns: ['arn:aws:rds:*:*:db:*'],
+        actions: ['lambda:PutFunctionRecursionConfig'],
+        resourceArnPatterns: ['arn:aws:lambda:*:*:function:*'],
         stackName: 'shop-staging'
       })
     ).toThrow('must name this account and region');
   });
 
+  test('an ARN that names a resource of the stack cannot be widened to its neighbours', () => {
+    // "app-prod" and "app-prod-eu": the database of the second stack starts with the name of the first one's.
+    expect(() =>
+      stackResource.arnFromTemplate('arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:${MainDbInstance}*')
+    ).toThrow('wildcard');
+    expect(() =>
+      stackResource.arnFromTemplate('arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:${MainDbInstance}-?')
+    ).toThrow('wildcard');
+    expect(() =>
+      stackResource.arnFromTemplate('arn:${AWS::Partition}:rds:*:${AWS::AccountId}:db:${MainDbInstance}')
+    ).toThrow('wildcard');
+  });
+
+  test('a resource that was not made by the builders is refused, although it has their shape', () => {
+    const forged = { cfLogicalNames: ['ApiFunction'], arn: 'arn:aws:lambda:*:*:function:*' };
+    expect(() =>
+      allowOnStackResources({ actions: ['lambda:PutFunctionConcurrency'], resources: [forged as never] })
+    ).toThrow('stackResource');
+  });
+
+  test('a tag condition is accepted only for an action that was shown to honour it, and never for tagging', () => {
+    const patterns = ['arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:*'];
+    // Not on the list: nobody has shown on AWS that this action looks at the tag.
+    expect(() =>
+      allowOnResourcesTaggedWithStack({
+        actions: ['rds:DeleteDBInstance'],
+        resourceArnPatterns: patterns,
+        stackName: 'shop-staging'
+      })
+    ).toThrow('TAG_CONDITION_ACTIONS');
+    // A role that may tag could put this stack's name on a resource of another stack, and then change it.
+    for (const action of ['rds:AddTagsToResource', 'lambda:TagResource', 'ec2:CreateTags', 'ecs:UntagResource']) {
+      expect(() =>
+        allowOnResourcesTaggedWithStack({ actions: [action], resourceArnPatterns: patterns, stackName: 'shop-staging' })
+      ).toThrow('tag');
+    }
+  });
+
+  test('a role that may tag a resource of the stack cannot touch the tags that say whose it is', () => {
+    const statement = allowOnStackResources({
+      actions: ['lambda:TagResource', 'lambda:UntagResource'],
+      resources: [stackResource.arnAttribute('ApiFunction')]
+    });
+    expect((statement as { Condition?: unknown }).Condition).toEqual({
+      'ForAllValues:StringNotLike': { 'aws:TagKeys': ['stp:*', 'aws:*'] }
+    });
+    // Tagging is kept apart from other actions, which do not send tag keys.
+    expect(() =>
+      allowOnStackResources({
+        actions: ['lambda:TagResource', 'lambda:PutFunctionConcurrency'],
+        resources: [stackResource.arnAttribute('ApiFunction')]
+      })
+    ).toThrow('own statement');
+  });
+
+  test('an action that AWS cannot limit to a resource is accepted only from a reviewed list', () => {
+    expect(() => allowUnscopedActions({ actions: ['rds:StopDBInstance'] })).toThrow(
+      'ACTIONS_WITHOUT_RESOURCE_LEVEL_PERMISSIONS'
+    );
+  });
+
   test('a statement on tagged resources carries the stack tag condition', () => {
     const statement = allowOnResourcesTaggedWithStack({
-      actions: ['rds:DeleteDBInstance'],
-      resourceArnPatterns: ['arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:*'],
+      actions: ['lambda:PutFunctionRecursionConfig'],
+      resourceArnPatterns: ['arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:*'],
       stackName: 'shop-staging'
     });
     expect((statement as { Condition?: unknown }).Condition).toEqual({
@@ -94,7 +156,19 @@ describe('role statements of an internal workflow', () => {
     expect((metrics as { Condition?: unknown }).Condition).toEqual({
       StringEquals: { 'cloudwatch:namespace': 'Stacktape/Cost' }
     });
-    expect(() => allowReadOnly({ actions: ['ecs:UpdateService'] })).toThrow('is not a read');
+    expect(() => allowReadOnly({ actions: ['ecs:UpdateService'] })).toThrow('READ_ONLY_ACTIONS');
+    // Reads by name, and each of them hands out a secret, a credential or environment values.
+    for (const action of [
+      'secretsmanager:GetSecretValue',
+      'ssm:GetParameter',
+      'lambda:GetFunctionConfiguration',
+      'ecs:DescribeTaskDefinition',
+      'ecr:GetAuthorizationToken',
+      'sts:GetSessionToken',
+      'rds:DescribeDBSnapshots'
+    ]) {
+      expect(() => allowReadOnly({ actions: [action] })).toThrow('READ_ONLY_ACTIONS');
+    }
     const change = allowOnStackResources({
       actions: ['lambda:PutFunctionConcurrency'],
       resources: [stackResource.arnAttribute('ApiFunction')]

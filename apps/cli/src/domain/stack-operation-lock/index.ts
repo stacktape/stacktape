@@ -178,7 +178,7 @@ export const holdStackLock = async ({
     // over from a stopped operation and then failed leaves it to expire too: the next command takes it over as well and
     // repairs what the stopped one left, such as an interrupted code swap.
     applicationManager.finalCleanUpHooks.push(async () => {
-      if (lock.tookOverFrom && !commandSucceeded) lock.detach();
+      if (lock.tookOverFrom && lock.tookOverFrom.kind !== 'runtime' && !commandSucceeded) lock.detach();
       else await lock.release();
     });
   }

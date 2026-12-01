@@ -1,5 +1,9 @@
 import { initializeCloudFormationRollbackOperation } from '../_utils/initialization';
 import { configManager } from '@domain-services/config-manager';
+import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
+import { findDeployedInternalWorkflows } from '@domain-services/stacktape-features/reconcile';
+import { isStacktapeFeature } from '@helper-lambdas/stage-runtime/contracts';
+import { reconcileStageBeforeOperation, settleStageAfterCloudFormationRollback } from '../_utils/stage-features';
 
 type RollbackSpinner = {
   error: (text: string) => void;
@@ -10,6 +14,12 @@ type CloudFormationRollbackExecutionOperation = {
   deploymentArtifacts: { deleteArtifactsRollbackedDeploy: () => Promise<unknown> };
   stack: { rollbackStack: () => Promise<unknown> };
   stackName: string;
+  /**
+   * For a stack with a feature that acts inside it (sleep, database resizing, spend protection). `reconcile` takes the
+   * stack's lease and brings back what the feature changed, before CloudFormation rolls the stack back. `settle` names
+   * the release the rollback left deployed as the one in effect.
+   */
+  stage?: { reconcile: () => Promise<void>; settle: () => Promise<void> };
   tui: {
     createSpinner: ({ text }: { text: string }) => RollbackSpinner;
     prettyStackName: (stackName: string) => string;
@@ -25,6 +35,17 @@ export const commandCfRollback = async () => {
     deploymentArtifacts,
     stack,
     stackName: stackContext.stackName,
+    stage: {
+      // The stack goes back to its last good release, which is the one the stack's outputs describe.
+      reconcile: () =>
+        reconcileStageBeforeOperation({
+          operation: 'rollback',
+          featuresAfterOperation: findDeployedInternalWorkflows(deployedStackOverviewManager.stackInfoMap)
+            .map(({ feature }) => feature)
+            .filter(isStacktapeFeature)
+        }),
+      settle: settleStageAfterCloudFormationRollback
+    },
     tui
   });
 };
@@ -33,12 +54,16 @@ export const executeCloudFormationRollbackOperation = async ({
   deploymentArtifacts,
   stack,
   stackName,
+  stage,
   tui
 }: CloudFormationRollbackExecutionOperation) => {
+  // Before the rollback touches anything. A failure here stops the command with the stack as it was.
+  await stage?.reconcile();
   const spinner = tui.createSpinner({ text: `Rolling back stack ${tui.prettyStackName(stackName)}` });
 
   try {
     await stack.rollbackStack();
+    await stage?.settle();
     spinner.success({ text: `Stack ${tui.prettyStackName(stackName)} rolled back` });
   } catch (error) {
     spinner.error(`Rollback failed for ${stackName}`);

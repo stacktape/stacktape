@@ -16,8 +16,9 @@ import { holdStackLock, releaseHeldStackLock } from '@domain-services/stack-oper
 import {
   endInternalWorkflowRuns,
   featuresOfConfig,
+  nameStageReleaseBeforeUpdate,
   reconcileStageBeforeOperation,
-  writeStageRecordsBeforeUpdate
+  settleStageAfterUpdate
 } from '../_utils/stage-features';
 import { registerReleaseTaskDefinition, releaseCommandClusterOf } from '../_utils/cw-deployment';
 import {
@@ -518,7 +519,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     throw error;
   }
   // The new template names a settings revision; its record is in place before CloudFormation applies the template.
-  if (!fastDeployPlan) await writeStageRecordsBeforeUpdate();
+  if (!fastDeployPlan) await nameStageReleaseBeforeUpdate();
   const sourceMapManifest = await recordSourceMapsBeforeSwitch(template.getTemplate());
 
   // The dependency inventory (lockfiles plus the packages inside every image this deployment rebuilt) is read while
@@ -865,6 +866,7 @@ export const performFullDeploy = async ({ deploymentArtifacts, stack, tui }: Ful
         `AWS is still deleting ${resourcesDeletedInBackground === 1 ? '1 old resource' : `${resourcesDeletedInBackground} old resources`} in the background. The next deploy or delete waits for it to finish.`
       );
     }
+    await settleStageAfterUpdate({ rolledBack: false });
   } catch (err) {
     // Cleanup in case the deploy was rolled back. When only monitoring failed, the outcome is unknown, and when the CLI
     // reported a failure while CloudFormation still runs (a container that cannot start), the stack still uses the new
@@ -875,6 +877,8 @@ export const performFullDeploy = async ({ deploymentArtifacts, stack, tui }: Ful
       !(err as ExpectedError).metadata?.stackOperationStillRunning
     ) {
       await deploymentArtifacts.deleteArtifactsRollbackedDeploy();
+      // The release from before this deploy is deployed again: its functions are the ones in effect.
+      await settleStageAfterUpdate({ rolledBack: true });
     }
     throw err;
   }

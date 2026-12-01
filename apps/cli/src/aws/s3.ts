@@ -14,7 +14,9 @@ import {
   CopyObjectCommand,
   CreateBucketCommand,
   DeleteBucketCommand,
+  DeleteBucketPolicyCommand,
   DeleteObjectsCommand,
+  GetBucketPolicyCommand,
   GetObjectCommand,
   HeadBucketCommand,
   ListMultipartUploadsCommand,
@@ -283,17 +285,73 @@ export class AwsS3 {
     return streamToString(response.Body as Readable);
   };
 
-  /** The object and its ETag, or undefined when the key does not exist. */
+  /** The bucket's policy, or undefined when it has none. */
+  getBucketPolicy = async ({
+    bucketName
+  }: {
+    bucketName: string;
+  }): Promise<{ Version?: string; Statement?: Record<string, unknown>[] } | undefined> => {
+    try {
+      const { Policy } = await this.#createClient().send(new GetBucketPolicyCommand({ Bucket: bucketName }));
+      return Policy ? JSON.parse(Policy) : undefined;
+    } catch (error) {
+      if ((error as { name?: string }).name === 'NoSuchBucketPolicy') return undefined;
+      return this.#getErrorHandler(`Failed to read the policy of bucket ${bucketName}.`)(error as Error);
+    }
+  };
+
+  /** Replaces the bucket's policy. A policy without statements removes it. */
+  putBucketPolicy = async ({
+    bucketName,
+    policy
+  }: {
+    bucketName: string;
+    policy: { Version?: string; Statement?: Record<string, unknown>[] };
+  }) => {
+    const errorHandler = this.#getErrorHandler(`Failed to change the policy of bucket ${bucketName}.`);
+    if (!policy.Statement?.length) {
+      await this.#createClient()
+        .send(new DeleteBucketPolicyCommand({ Bucket: bucketName }))
+        .catch(errorHandler);
+      return;
+    }
+    await this.#createClient()
+      .send(new PutBucketPolicyCommand({ Bucket: bucketName, Policy: JSON.stringify(policy) }))
+      .catch(errorHandler);
+  };
+
+  /**
+   * The object and its ETag, or undefined when the key does not exist. `lastModifiedMs` and `serverNowMs` are the
+   * object's last write and the time of this read by S3's own clock, for the stack lock: the age of a lease then does
+   * not depend on this machine's clock.
+   */
   getObjectIfExists = async ({
     bucketName,
     s3Key
   }: {
     bucketName: string;
     s3Key: string;
-  }): Promise<{ etag: string; body: string } | undefined> => {
+  }): Promise<{ etag: string; body: string; lastModifiedMs?: number; serverNowMs?: number } | undefined> => {
     try {
-      const response = await this.#createClient().send(new GetObjectCommand({ Bucket: bucketName, Key: s3Key }));
-      return { etag: response.ETag as string, body: await streamToString(response.Body as Readable) };
+      const command = new GetObjectCommand({ Bucket: bucketName, Key: s3Key });
+      let responseDate: string | undefined;
+      command.middlewareStack.add(
+        (next) => async (args) => {
+          const result = await next(args);
+          responseDate = (result.response as { headers?: Record<string, string> } | undefined)?.headers?.date;
+          return result;
+        },
+        { step: 'deserialize', name: 'stpCaptureResponseDate', override: true }
+      );
+      const response = await this.#createClient().send(command);
+      const serverNowMs = responseDate ? Date.parse(responseDate) : Number.NaN;
+      return {
+        etag: response.ETag as string,
+        body: await streamToString(response.Body as Readable),
+        ...(response.LastModified && !Number.isNaN(serverNowMs)
+          ? { lastModifiedMs: response.LastModified.getTime(), serverNowMs }
+          : {})
+      };
     } catch (error) {
       if ((error as { name?: string }).name === 'NoSuchKey') return undefined;
       return this.#getErrorHandler(`Failed to get object from bucket ${bucketName}. S3 key: ${s3Key}.`)(error as Error);

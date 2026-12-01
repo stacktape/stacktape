@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 /**
  * One operation at a time on a stack. CloudFormation allows one update, but a fast deployment does not go through it, so
  * two CI jobs, or a rollback during a fast deployment, could otherwise replace each other's rollout.
@@ -6,6 +8,16 @@
  * it runs, so the lock of a killed CI job expires and the next operation takes it over. Releasing it is also a conditional
  * write: read-then-delete could remove the lock of an operation that took over in between. An operation that finds the lock
  * held waits for it.
+ *
+ * Code that Stacktape runs inside the stack (`helper-lambdas/stage-runtime/runtime-writer.ts`) takes the same lock before
+ * it changes a resource. Three things here exist for it:
+ *
+ * - A tenure. Every acquisition gets a new tenure ID. A holder that stops and continues later (`keep`, then
+ *   `resumeTenureId`) continues only if the lock still carries its tenure, so not after anyone else held the lock.
+ * - The store's clock. Whether a lease has ended is decided from the times S3 reports, when the store gives them, so the
+ *   clock of a laptop does not matter.
+ * - `mayTakeOver`. Code in the stack never takes over the lock a CLI operation left behind: the next CLI operation must
+ *   find it, because it repairs what the stopped one left.
  */
 
 export const STACK_LOCK_S3_KEY = 'stack-operation-lock.json';
@@ -27,12 +39,22 @@ export type StackLockHolder = {
   heldBy?: string;
   /** The random install ID of the machine that runs the holder. Missing in locks written by older CLI versions. */
   installId?: string;
+  /** Unique per acquisition. Missing in locks written by older CLI versions. */
+  tenureId?: string;
+  /** `runtime` for code that Stacktape runs inside the stack. Missing for a CLI operation. */
+  kind?: 'runtime';
+  /** The holder stopped renewing on purpose and continues in a later invocation. */
+  kept?: boolean;
 };
 
 /** The S3 calls the lock needs. A condition that does not hold returns `conflict` and doesn't throw. */
 export type StackLockStore = {
   create: (body: string) => Promise<{ etag: string } | 'conflict'>;
-  read: () => Promise<{ etag: string; body: string } | undefined>;
+  /**
+   * `lastModifiedMs` and `serverNowMs` are the object's last write and the time of this read, both by the store's own
+   * clock. With them, the age of a lease does not depend on the clock of whoever asks.
+   */
+  read: () => Promise<{ etag: string; body: string; lastModifiedMs?: number; serverNowMs?: number } | undefined>;
   replace: (body: string, etag: string) => Promise<{ etag: string } | 'conflict'>;
 };
 
@@ -63,7 +85,10 @@ export const parseStackLockHolder = (body: string): StackLockHolder | undefined 
         renewedAtMs: parsed.renewedAtMs,
         ...(typeof parsed.startedAtMs === 'number' ? { startedAtMs: parsed.startedAtMs } : {}),
         ...(typeof parsed.heldBy === 'string' ? { heldBy: parsed.heldBy } : {}),
-        ...(typeof parsed.installId === 'string' ? { installId: parsed.installId } : {})
+        ...(typeof parsed.installId === 'string' ? { installId: parsed.installId } : {}),
+        ...(typeof parsed.tenureId === 'string' ? { tenureId: parsed.tenureId } : {}),
+        ...(parsed.kind === 'runtime' ? { kind: parsed.kind } : {}),
+        ...(parsed.kept === true ? { kept: true } : {})
       };
     }
   } catch {
@@ -83,6 +108,8 @@ const parseReleasedAtMs = (body: string): number | undefined => {
 };
 
 export type HeldStackLock = {
+  /** This acquisition. Pass it as `resumeTenureId` to continue after `keep`. */
+  tenureId: string;
   /** The operation that stopped without releasing the lock, when this one took it over after its lease ended. */
   tookOverFrom?: StackLockHolder;
   /** When the previous operation released the lock, if it did. */
@@ -100,6 +127,11 @@ export type HeldStackLock = {
    * the lock over after its lease, and a stack delete uses it just before it removes the lock.
    */
   detach: () => void;
+  /**
+   * Renews the lock once more, marks it as kept and stops renewing. For a holder that continues in a later invocation
+   * with `resumeTenureId`, within the lease time. Throws `StackLockLostError` when the lock is no longer this holder's.
+   */
+  keep: () => Promise<void>;
 };
 
 export const acquireStackLock = async ({
@@ -114,7 +146,11 @@ export const acquireStackLock = async ({
   },
   onLost = () => {},
   heldBy,
-  installId
+  installId,
+  kind,
+  resumeTenureId,
+  mayTakeOver = () => true,
+  createTenureId = randomUUID
 }: {
   store: StackLockStore;
   invocationId: string;
@@ -125,13 +161,63 @@ export const acquireStackLock = async ({
   now?: () => number;
   setRenewTimer?: (renew: () => void) => () => void;
   onLost?: () => void;
+  kind?: 'runtime';
+  /**
+   * Continue the tenure that an earlier invocation of this holder kept. Throws `StackLockLostError` unless the lock
+   * still carries exactly that tenure: nobody else held it in between, and it was not released.
+   */
+  resumeTenureId?: string;
+  /** Whether this holder may take over the ended lease of `holder`. A refusal throws `StackLockedError`. */
+  mayTakeOver?: (holder: StackLockHolder) => boolean;
+  createTenureId?: () => string;
 }): Promise<HeldStackLock> => {
   const startedAtMs = now();
-  const bodyAt = (renewedAtMs: number) =>
-    JSON.stringify({ invocationId, operation, renewedAtMs, startedAtMs, heldBy, installId });
+  const tenureId = resumeTenureId ?? createTenureId();
+  const bodyAt = (renewedAtMs: number, { kept = false }: { kept?: boolean } = {}) =>
+    JSON.stringify({
+      invocationId,
+      operation,
+      renewedAtMs,
+      startedAtMs,
+      heldBy,
+      installId,
+      tenureId,
+      kind,
+      ...(kept ? { kept } : {})
+    });
   const unknownHolder = () => ({ invocationId: 'unknown', operation: 'unknown', renewedAtMs: now() });
 
+  /**
+   * Writes `body` over the version with `etag`. A write can be applied although its answer is lost: the SDK then sends
+   * it again with the old ETag and gets "precondition failed". Reading the lock back tells the two apart, because the
+   * body is unique to this holder and this moment.
+   */
+  const replaceOwn = async (body: string, etag: string): Promise<{ etag: string } | 'conflict'> => {
+    const replaced = await store.replace(body, etag);
+    if (replaced !== 'conflict') return replaced;
+    const current = await store.read().catch(() => undefined);
+    return current?.body === body ? { etag: current.etag } : 'conflict';
+  };
+
+  /** How long ago the lock was last written: by the store's clock when it gives one. */
+  const ageOf = (existing: { lastModifiedMs?: number; serverNowMs?: number }, holder: StackLockHolder) =>
+    existing.lastModifiedMs !== undefined && existing.serverNowMs !== undefined
+      ? existing.serverNowMs - existing.lastModifiedMs
+      : now() - holder.renewedAtMs;
+
+  const resume = async (): Promise<{ etag: string }> => {
+    const existing = await store.read();
+    const holder = existing && parseStackLockHolder(existing.body);
+    if (!existing || holder?.invocationId !== invocationId || holder.tenureId !== tenureId) {
+      throw new StackLockLostError();
+    }
+    const replaced = await replaceOwn(bodyAt(now()), existing.etag);
+    if (replaced === 'conflict') throw new StackLockLostError();
+    return replaced;
+  };
+
   const take = async (): Promise<{ etag: string; tookOverFrom?: StackLockHolder; previousReleaseAtMs?: number }> => {
+    if (resumeTenureId) return resume();
     const created = await store.create(bodyAt(now()));
     if (created !== 'conflict') return created;
     const existing = await store.read();
@@ -142,11 +228,20 @@ export const acquireStackLock = async ({
       throw new StackLockedError(unknownHolder(), now());
     }
     const holder = parseStackLockHolder(existing.body);
-    // The same invocation retrying its own step already holds the lock.
-    if (holder && holder.invocationId !== invocationId && now() - holder.renewedAtMs < STACK_LOCK_LEASE_MS) {
-      throw new StackLockedError(holder, now());
+    if (holder && holder.invocationId !== invocationId) {
+      const ageMs = ageOf(existing, holder);
+      // `retryAfterMs` counts from the holder's renewal, so the age is expressed on the holder's clock.
+      if (ageMs < STACK_LOCK_LEASE_MS) throw new StackLockedError(holder, holder.renewedAtMs + ageMs);
+      if (!mayTakeOver(holder)) throw new StackLockedError(holder, holder.renewedAtMs + ageMs);
     }
-    const replaced = await store.replace(bodyAt(now()), existing.etag);
+    // The same invocation retrying its own step already holds the lock. A lease it kept is different: it belongs to an
+    // earlier step of the holder, which continues it by its tenure or not at all.
+    if (holder?.invocationId === invocationId && holder.kept) {
+      throw new Error(
+        'This holder kept its lease for a later invocation. Continue it with resumeTenureId, the tenure of the lock that was kept.'
+      );
+    }
+    const replaced = await replaceOwn(bodyAt(now()), existing.etag);
     if (replaced === 'conflict') throw new StackLockedError(holder ?? unknownHolder(), now());
     const previousReleaseAtMs = holder ? undefined : parseReleasedAtMs(existing.body);
     return {
@@ -163,7 +258,7 @@ export const acquireStackLock = async ({
   let releasing: Promise<void> | undefined;
   const renewNow = async () => {
     if (!held) return;
-    const result = await store.replace(bodyAt(now()), etag);
+    const result = await replaceOwn(bodyAt(now()), etag);
     // Not held anymore means that this operation stopped using the lock while the renewal ran.
     if (result !== 'conflict') etag = result.etag;
     else if (held) {
@@ -177,6 +272,7 @@ export const acquireStackLock = async ({
   });
 
   return {
+    tenureId,
     ...(taken.tookOverFrom ? { tookOverFrom: taken.tookOverFrom } : {}),
     ...(taken.previousReleaseAtMs === undefined ? {} : { previousReleaseAtMs: taken.previousReleaseAtMs }),
     isHeld: () => held,
@@ -200,6 +296,14 @@ export const acquireStackLock = async ({
     detach: () => {
       stopRenewing();
       held = false;
+    },
+    keep: async () => {
+      stopRenewing();
+      await renewal;
+      if (!held) throw new StackLockLostError();
+      held = false;
+      const kept = await replaceOwn(bodyAt(now(), { kept: true }), etag);
+      if (kept === 'conflict') throw new StackLockLostError();
     }
   };
 };

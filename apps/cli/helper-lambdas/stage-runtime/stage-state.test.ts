@@ -3,6 +3,7 @@ import { createMemoryRecordStore } from './memory-record-store.fixture';
 import {
   type StageStateRecord,
   emptyStageState,
+  OperationInFlightError,
   parseStageState,
   StageStateBusyError,
   StageStateFormatError,
@@ -115,5 +116,83 @@ describe('the stage state record', () => {
     expect(finished.operation).toBeUndefined();
     expect(finished.failure).toBeUndefined();
     expect(finished.phase).toBe('asleep');
+  });
+
+  test('a write whose answer was lost is applied once, not twice', async () => {
+    const { store, json } = createMemoryRecordStore({
+      body: JSON.stringify({ ...emptyStageState(), features: { example: { phase: 'idle', data: { count: 0 } } } })
+    });
+    let loseAnswers = 1;
+    const flaky = {
+      ...store,
+      // The write is applied. The SDK did not get the answer, sent it again with the old ETag and got "precondition failed".
+      replace: async (body: string, etag: string) => {
+        const written = await store.replace(body, etag);
+        return loseAnswers-- > 0 ? ('conflict' as const) : written;
+      }
+    };
+    const increment = () =>
+      updateFeatureState({
+        store: flaky,
+        feature: 'example',
+        update: (state) => ({ phase: 'idle', data: { count: ((state?.data?.count as number) ?? 0) + 1 } })
+      });
+    expect((await increment())?.data?.count).toBe(1);
+    expect(json<StageStateRecord>().features.example?.data?.count).toBe(1);
+    // The same when the request throws after it was applied (a timeout).
+    let throwOnce = true;
+    const timingOut = {
+      ...store,
+      replace: async (body: string, etag: string) => {
+        const written = await store.replace(body, etag);
+        if (throwOnce) {
+          throwOnce = false;
+          throw new Error('socket hang up');
+        }
+        return written;
+      }
+    };
+    await updateFeatureState({
+      store: timingOut,
+      feature: 'example',
+      update: (state) => ({ phase: 'idle', data: { count: ((state?.data?.count as number) ?? 0) + 1 } })
+    });
+    expect(json<StageStateRecord>().features.example?.data?.count).toBe(2);
+  });
+
+  test('a request that failed and was not applied reports its error', async () => {
+    const { store } = createMemoryRecordStore({ body: JSON.stringify(emptyStageState()) });
+    const failing = {
+      ...store,
+      replace: async () => {
+        throw new Error('socket hang up');
+      }
+    };
+    await expect(
+      updateFeatureState({ store: failing, feature: 'example', update: () => ({ phase: 'idle' }) })
+    ).rejects.toThrow('socket hang up');
+  });
+
+  test('an operation is not recorded over another one, and recording it again keeps the first "before"', () => {
+    const first = { id: 'op-1', kind: 'sleep', startedAt: 'a', dueBy: 'b' };
+    const started = withOperationStarted(undefined, {
+      phase: 'going-to-sleep',
+      operation: first,
+      before: { count: 3 }
+    });
+    // The step runs again after the service was already scaled down: what it reads now is not what was there before.
+    expect(withOperationStarted(started, { phase: 'going-to-sleep', operation: first, before: { count: 0 } })).toEqual(
+      started
+    );
+    expect(() =>
+      withOperationStarted(started, { phase: 'waking', operation: { ...first, id: 'op-2', kind: 'wake' } })
+    ).toThrow(OperationInFlightError);
+  });
+
+  test('a new record never starts at a generation an earlier record of the stack could have had', () => {
+    const first = emptyStageState(Date.parse('2026-12-01T00:00:00Z'));
+    const afterManyOperations = first.generation + 500;
+    const recreated = emptyStageState(Date.parse('2026-12-01T01:00:00Z'));
+    expect(recreated.generation).toBeGreaterThan(afterManyOperations);
   });
 });
