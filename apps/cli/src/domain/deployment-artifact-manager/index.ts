@@ -3,6 +3,7 @@ import { keepFargateCapacityProvidersForRollback } from '@domain-services/templa
 import { codeSwapIntegration } from '@domain-services/code-swap/integration';
 import { STACK_LOCK_S3_KEY } from '@domain-services/stack-operation-lock/lock';
 import { STAGE_DELETE_RECONCILED_S3_KEY } from '@domain-services/stacktape-features/stage-records';
+import { STAGE_STATE_BACKUP_S3_KEY, STAGE_STATE_S3_KEY } from '@helper-lambdas/stage-runtime/contracts';
 import { CLOUD_MAP_DRAIN_IMAGES, cloudMapDrainImageTag } from './cloud-map-drain-image';
 import { needsCloudMapDrain } from '@domain-services/calculated-stack-overview-manager/resource-resolvers/multi-container-workloads/cloud-map-drain';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
@@ -119,6 +120,14 @@ const FAST_RELEASE_MARKER_NAME = 'fast-release';
 const ECR_LOGIN_REUSE_MS = 60 * 60 * 1000;
 /** The configuration copy a rollback makes for the next price comparison waits at most this long. */
 const ROLLBACK_CONFIG_COPY_TIMEOUT_MS = 4000;
+
+/** What a stack delete leaves in the bucket until CloudFormation has accepted it. */
+const KEPT_UNTIL_DELETE_REQUESTED = [
+  STACK_LOCK_S3_KEY,
+  STAGE_DELETE_RECONCILED_S3_KEY,
+  STAGE_STATE_S3_KEY,
+  STAGE_STATE_BACKUP_S3_KEY
+];
 
 class DeploymentArtifactManager {
   #packagingSource: ArtifactPackagingSource | undefined;
@@ -1182,14 +1191,14 @@ class DeploymentArtifactManager {
    * Listing versions also covers an unversioned bucket, whose objects list with the version "null".
    *
    * `keepStackLock` is for a stack delete, which removes the lock with a second call once CloudFormation accepted it.
-   * The mark of a delete that brought the stage's features back stays as long as the lock: a delete that is killed
-   * before CloudFormation has it is run again, and must find why the features' records are gone.
+   * The stage's records (what its features changed, and the mark of a delete) stay as long as the lock: a delete that
+   * is killed before CloudFormation has it must leave a stage that can still be brought back, and is run again.
    */
   deleteAllObjects = async ({ keepStackLock = false }: { keepStackLock?: boolean } = {}) => {
     let versions: ObjectIdentifier[];
     try {
       versions = ((await awsSdkManager.s3.listObjectVersions(this.deploymentBucketName)) as ObjectIdentifier[]).filter(
-        ({ Key }) => !keepStackLock || (Key !== STACK_LOCK_S3_KEY && Key !== STAGE_DELETE_RECONCILED_S3_KEY)
+        ({ Key }) => !keepStackLock || !KEPT_UNTIL_DELETE_REQUESTED.includes(Key ?? '')
       );
     } catch (err) {
       if (`${err}`.includes('NoSuchBucket')) return this.previousObjects;

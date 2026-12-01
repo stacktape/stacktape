@@ -12,6 +12,7 @@ import {
   type FeatureState,
   type StageStateRecord,
   readStageState,
+  StageStateFormatError,
   updateFeatureState,
   updateStageState
 } from '../stage-runtime/stage-state';
@@ -181,8 +182,16 @@ export const runTick = async ({
 
   const settings = await readSettings(settingsRevision);
   if (!settings) return drop('no-settings');
-  const stored = await readStageState(stateStore);
-  if (!stored) return drop('no-state');
+  let stored: Awaited<ReturnType<typeof readStageState>>;
+  try {
+    stored = await readStageState(stateStore);
+  } catch (error) {
+    if (!(error instanceof StageStateFormatError)) throw error;
+    return drop('no-state', await reportLostRecord({ problem: 'unreadable', settings, reportAlert, startedAtMs, log }));
+  }
+  if (!stored) {
+    return drop('no-state', await reportLostRecord({ problem: 'missing', settings, reportAlert, startedAtMs, log }));
+  }
   const { generation, features: states } = stored.record;
   // A whole number: Node refuses a fraction as the delay of a signal.
   const alertsEnd = () => AbortSignal.timeout(Math.max(1000, Math.floor(tickEndsAt - now())));
@@ -383,6 +392,48 @@ export const runTick = async ({
     alertsNotSent
   });
   return { status: 'ran', checks: results, runsStarted, alerts, alertsNotSent };
+};
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * A stage whose state record is missing or unreadable: no feature acts in it, and a stage that sleeps stays asleep.
+ * There is no record to remember an alert in, so it is sent on the first tick of every hour, always as the same event:
+ * the Console keeps one alert for it. It is cleared by the next deploy, which restores the record or stops with how to
+ * go on.
+ */
+const reportLostRecord = async ({
+  problem,
+  settings,
+  reportAlert,
+  startedAtMs,
+  log
+}: {
+  problem: 'missing' | 'unreadable';
+  settings: StageSettingsRecord;
+  reportAlert: TickDependencies['reportAlert'];
+  startedAtMs: number;
+  log: (entry: Record<string, unknown>) => void;
+}): Promise<Reported[]> => {
+  if (!reportAlert || startedAtMs % HOUR_MS >= STAGE_CHECK_INTERVAL_MINUTES * 60_000) return [];
+  try {
+    await reportAlert(
+      buildPauseReport({
+        cause: {
+          key: 'state-record-lost',
+          message: `The record of what Stacktape changed in this stage (the state record in the deployment bucket) is ${problem}. A stage that sleeps stays asleep. Deploy the stage: the deploy restores the record from its copy, or says how to go on.`
+        },
+        raised: true,
+        settings,
+        time: new Date(startedAtMs).toISOString()
+      }),
+      { signal: AbortSignal.timeout(10_000) }
+    );
+    return [{ feature: 'stage', action: 'raise', delivered: true }];
+  } catch (caught) {
+    log({ message: 'the lost state record could not be reported', error: errorName(caught) });
+    return [];
+  }
 };
 
 /**

@@ -38,8 +38,8 @@ const setUp = ({
   settings = FAKE_STAGE_SETTINGS,
   production = false
 }: { settings?: StagePowerSettings; production?: boolean } = {}) => {
-  const stage = createFakeStage();
   let nowMs = Date.parse('2026-12-01T18:00:00Z');
+  const stage = createFakeStage({ clock: () => nowMs });
   // The time S3 reports. The lock decides from it whether a lease has ended.
   const clock = { now: nowMs };
   const lease = createMemoryRecordStore({ body: released, runtime: true, clock });
@@ -181,7 +181,7 @@ describe('a run of the stage-power workflow', () => {
     hold();
     const { result, steps } = await run({ action: 'sleep' }, 'sleep-run', hold);
     expect(result).toEqual({ outcome: 'backed-off', reason: 'StackLockedError' });
-    expect(steps.filter((step) => step.startsWith('round-'))).toHaveLength(6);
+    expect(steps.filter((step) => step.startsWith('round-'))).toHaveLength(12);
     expect(stage.changes).toEqual([]);
     expect(power()).toMatchObject({ phase: 'awake', data: { request: { target: 'asleep' } } });
     expect(lease.json<{ invocationId: string }>().invocationId).toBe('cli-1');
@@ -288,7 +288,7 @@ describe('a run of the stage-power workflow', () => {
     cloudFormation.status = 'UPDATE_IN_PROGRESS';
     const { result, steps } = await run({ action: 'sleep' });
     expect(result).toEqual({ outcome: 'backed-off', reason: 'StackNotSettledError' });
-    expect(steps.filter((step) => step.startsWith('round-'))).toHaveLength(6);
+    expect(steps.filter((step) => step.startsWith('round-'))).toHaveLength(12);
     expect(stage.changes).toEqual([]);
   });
 
@@ -355,6 +355,67 @@ describe('a run of the stage-power workflow', () => {
     expect(result).toEqual({ outcome: 'backed-off', reason: 'outcome-unknown' });
     expect(lease.get()).toBe(lockBefore);
     expect(stage.changes).toHaveLength(changesBefore);
+  });
+
+  test('a step that died holding the lease does not get it back before the lease has ended (PR #587 review, finding 9)', async () => {
+    const { stage, lease, run, now } = setUp();
+    const runArn = 'arn:aws:lambda:eu-west-1:111111111111:function:f:1/durable-execution/sleep-run-1/abc';
+    // The function ran out of time in the middle of a call of round 1: no close, no mark of the outcome. The runtime
+    // runs the step again, as the same run.
+    lease.set(
+      JSON.stringify({
+        invocationId: `${runArn}#1#died`,
+        operation: 'stage sleep',
+        renewedAtMs: now(),
+        kind: 'runtime',
+        tenureId: 'died',
+        fence: 4
+      }),
+      { writtenAtMs: now() }
+    );
+    const diedAt = now();
+    const changedEarly: boolean[] = [];
+    const { result, steps } = await run({ action: 'sleep' }, 'sleep-run-1', () => {
+      if (now() - diedAt < 150_000) changedEarly.push(stage.changes.length > 0);
+    });
+    expect(changedEarly.length).toBeGreaterThan(5);
+    expect(changedEarly.some(Boolean)).toBe(false);
+    expect(steps.filter((step) => step.startsWith('lease-busy-')).length).toBeGreaterThan(5);
+    expect(result).toMatchObject({ outcome: 'asleep' });
+  });
+
+  test('a sleep by hand from the Console is refused on a stage a rollback left marked as production', async () => {
+    const { stage, state, run } = setUp();
+    const record = state.json<StageStateRecord>();
+    record.features['stage-power'] = {
+      phase: 'awake',
+      data: { production: { since: '2026-12-01T12:00:00.000Z', why: 'rolled back' } }
+    };
+    state.set(JSON.stringify(record));
+    expect((await run({ action: 'sleep' })).result).toEqual({ outcome: 'refused', reason: 'production' });
+    expect(stage.changes).toEqual([]);
+  });
+
+  test('a sleep run for a request of the evening that starts in the morning changes nothing (PR #587 review, finding 5)', async () => {
+    const { stage, state, run, passTime } = setUp();
+    const record = state.json<StageStateRecord>();
+    record.features['stage-power'] = {
+      phase: 'awake',
+      data: {
+        request: {
+          id: 'asleep-schedule-20261201T180000Z',
+          target: 'asleep',
+          source: 'schedule',
+          at: '2026-12-01T18:00:00.000Z'
+        }
+      }
+    };
+    state.set(JSON.stringify(record));
+    // 08:30 in Prague the next morning.
+    passTime(13.5 * 3_600_000);
+    const { result } = await run({ action: 'sleep', subjectId: 'asleep-schedule-20261201T180000Z' });
+    expect(result).toEqual({ outcome: 'superseded', reason: 'newer-request' });
+    expect(stage.changes).toEqual([]);
   });
 
   test('continues the operation a run before it left in flight, with what that run saved', async () => {

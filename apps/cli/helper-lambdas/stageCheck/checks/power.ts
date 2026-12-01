@@ -1,9 +1,12 @@
-import { CloudWatchClient, PutMetricDataCommand } from '@aws-sdk/client-cloudwatch';
+import { CloudWatchClient, GetMetricDataCommand, PutMetricDataCommand } from '@aws-sdk/client-cloudwatch';
 import { DescribeDBClustersCommand, DescribeDBInstancesCommand, RDSClient } from '@aws-sdk/client-rds';
 import { STAGE_CHECK_INTERVAL_MINUTES } from '../../stage-runtime/contracts';
+import type { FeatureState } from '../../stage-runtime/stage-state';
 import {
   type PowerBefore,
+  type PowerData,
   type StagePowerSettings,
+  type WatchedQueue,
   POWER_METRIC_NAMESPACE,
   POWER_METRICS,
   runIdFor
@@ -11,9 +14,11 @@ import {
 import {
   asleepHoursLast7Days,
   decidePower,
+  isCurrentRequest,
   phaseOf,
   planCheck,
   powerDataOf,
+  queuesNearRetention,
   withAttempt
 } from '../../stagePower/decide';
 import type { StageCheck, StageCheckContext } from '../types';
@@ -24,13 +29,22 @@ import type { StageCheck, StageCheckContext } from '../types';
  *
  * That one rule covers the schedule, a hold that ran out, a run that failed or was stopped half-way, and a tick that
  * was missed: the check never waits for an edge, it compares where the stage is with where it should be. The request
- * and the attempt are written to the state record before the run is started.
+ * and the attempt are written to the state record before the run is started, and only while the record still holds
+ * the request the check decided on: a wake by hand that came in meanwhile wins.
  *
- * While the stage sleeps it also looks at the databases the sleep stopped. AWS starts a stopped database again after
- * seven days; one that is running again gets another sleep run, which stops it under the stack's lock.
+ * It also looks at what a sleep leaves behind:
+ *
+ * - The databases the sleep stopped. AWS starts a stopped database again after seven days; one that is running again
+ *   gets a run that stops the databases again and nothing else.
+ * - The queues that stopped services read from. When the oldest message of one gets close to the queue's retention,
+ *   the stage is woken, also outside the awake hours: otherwise SQS deletes work that was accepted.
+ *
+ * A check that fails three ticks in a row records a `failure`, which the foundation reports like a failed sleep.
  */
 
 const HOUR_MS = 3_600_000;
+/** After this many failed ticks in a row the check reports itself. */
+const FAILED_TICKS_REPORTED = 3;
 
 /** Whether a database this sleep stopped is running again and can be stopped: AWS stops only an `available` one. */
 const isStoppedDatabaseRunning = async (
@@ -41,19 +55,60 @@ const isStoppedDatabaseRunning = async (
   const instances = before?.instances ?? [];
   if (!clusters.length && !instances.length) return false;
   const rds = new RDSClient(clientConfig);
+  // One database that is gone or cannot be read does not keep another from being stopped again.
   const statuses = await Promise.all([
     ...clusters.map(({ clusterId }) =>
       rds
         .send(new DescribeDBClustersCommand({ DBClusterIdentifier: clusterId }), { abortSignal: signal })
         .then(({ DBClusters }) => DBClusters?.[0]?.Status)
+        .catch(() => undefined)
     ),
     ...instances.map(({ instanceId }) =>
       rds
         .send(new DescribeDBInstancesCommand({ DBInstanceIdentifier: instanceId }), { abortSignal: signal })
         .then(({ DBInstances }) => DBInstances?.[0]?.DBInstanceStatus)
+        .catch(() => undefined)
     )
   ]);
   return statuses.includes('available');
+};
+
+/**
+ * The age of the oldest message of each queue, in seconds, from CloudWatch (`ApproximateAgeOfOldestMessage`). SQS
+ * publishes the metric every minute while a queue holds messages; a queue without a recent datapoint is empty.
+ */
+const readOldestMessageAges = async (
+  queues: WatchedQueue[],
+  { clientConfig, signal, time }: Pick<StageCheckContext, 'clientConfig' | 'signal' | 'time'>
+): Promise<Record<string, number>> => {
+  if (!queues.length) return {};
+  const { MetricDataResults = [] } = await new CloudWatchClient(clientConfig).send(
+    new GetMetricDataCommand({
+      StartTime: new Date(time.getTime() - 15 * 60_000),
+      EndTime: time,
+      ScanBy: 'TimestampDescending',
+      MetricDataQueries: queues.map(({ queueName }, index) => ({
+        Id: `q${index}`,
+        MetricStat: {
+          Metric: {
+            Namespace: 'AWS/SQS',
+            MetricName: 'ApproximateAgeOfOldestMessage',
+            Dimensions: [{ Name: 'QueueName', Value: queueName }]
+          },
+          Period: 60,
+          Stat: 'Maximum'
+        }
+      }))
+    }),
+    { abortSignal: signal }
+  );
+  const ages: Record<string, number> = {};
+  for (const { Id, Values = [] } of MetricDataResults) {
+    const queue = queues[Number(Id?.slice(1))];
+    // The newest datapoint comes first.
+    if (queue && Values.length) ages[queue.queueName] = Values[0]!;
+  }
+  return ages;
 };
 
 /** One number per tick while the stage sleeps. Their sum over a week is the time the stage slept. */
@@ -76,65 +131,153 @@ const putAsleepSeconds = async ({ settings, time, clientConfig, signal }: StageC
   );
 };
 
+const errorName = (error: unknown) => (error as { name?: string } | undefined)?.name ?? 'Error';
+
+/** The state after a tick that failed: counted, and from the third one on reported as a failure. */
+const withCheckFailure = (
+  state: FeatureState | undefined,
+  { error, at }: { error: string; at: string }
+): FeatureState | undefined => {
+  if (!state) return undefined;
+  const data = powerDataOf(state);
+  const checkFailures = {
+    count: (data.checkFailures?.count ?? 0) + 1,
+    since: data.checkFailures?.since ?? at,
+    error
+  };
+  const next: FeatureState = { ...state, data: { ...data, checkFailures } };
+  if (checkFailures.count < FAILED_TICKS_REPORTED || state.failure) return next;
+  return {
+    ...next,
+    failure: {
+      operationId: 'stage-check',
+      kind: phaseOf(state) === 'asleep' ? 'wake' : 'sleep',
+      at,
+      message: `The stage check has failed since ${checkFailures.since} (${error}), so this stage does not sleep or wake by its schedule. Stacktape keeps trying every five minutes.`
+    }
+  };
+};
+
+/** The state after a tick that worked: the count of failed ticks goes, and the failure it reported with it. */
+const withCheckWorking = (state: FeatureState | undefined): FeatureState | undefined => {
+  const data = powerDataOf(state);
+  if (!state || !data.checkFailures) return undefined;
+  const { checkFailures: _gone, ...rest } = data;
+  const { failure, ...others } = state;
+  return { ...others, ...(failure && failure.operationId !== 'stage-check' && { failure }), data: rest as PowerData };
+};
+
 export const createPowerCheck = ({
   databaseRunning = isStoppedDatabaseRunning,
+  oldestMessageAges = readOldestMessageAges,
   putMetric = putAsleepSeconds
 }: {
   databaseRunning?: typeof isStoppedDatabaseRunning;
+  oldestMessageAges?: typeof readOldestMessageAges;
   putMetric?: typeof putAsleepSeconds;
 } = {}): StageCheck => ({
   feature: 'stage-power',
   name: 'power',
   run: async (context) => {
-    const { time, settings, featureSettings, state, startRun, updateState, log } = context;
-    const power = featureSettings as StagePowerSettings;
-    const nowMs = time.getTime();
-    const data = powerDataOf(state);
-    const phase = phaseOf(state);
-    const decision = decidePower({
-      awakeHours: power.awakeHours,
-      // A deploy that classified the stage as production disarms sleep: the stage is woken and stays awake.
-      positivelyNonProduction: settings.stageType.positivelyNonProduction,
-      data,
-      nowMs
-    });
-
-    const asleepInPlace = phase === 'asleep' && decision.desired === 'asleep' && !state?.operation;
-    const restop = asleepInPlace && (await databaseRunning(state?.before as Partial<PowerBefore> | undefined, context));
-    const plan = planCheck({ decision, state, nowMs, databaseRunning: restop });
-
-    if (plan.do === 'start') {
-      const { request, attempt } = plan;
-      // First the record, then the run: a request is never lost because a run was not ready for it.
-      await updateState((current) => withAttempt(current, { request, attempt, nowMs }));
-      const runId = runIdFor(request, attempt);
-      const outcome = await startRun({ runId, action: plan.action, subjectId: request.id });
-      log('power run started', { runId, outcome, source: request.source, restop: Boolean(plan.restop) });
-      return;
+    const { time, state, updateState, log } = context;
+    try {
+      await runPowerCheck(context, { databaseRunning, oldestMessageAges, putMetric });
+    } catch (error) {
+      // Recorded, so that a check that cannot work is seen in the Console and not only in its log.
+      await updateState((current) =>
+        withCheckFailure(current, { error: errorName(error), at: time.toISOString() })
+      ).catch(() => {});
+      throw error;
     }
-    log('power: nothing to do', { phase, desired: decision.desired, why: plan.why });
-
-    if (phase === 'asleep') await putMetric(context);
-
-    // What `stage status` and the Console show between changes. Written at most once an hour, and only when it moved.
-    const hours = asleepHoursLast7Days(data.sleeps, nowMs);
-    const stale = !data.statsAt || nowMs - Date.parse(data.statsAt) >= HOUR_MS;
-    const moved = hours !== data.asleepHoursLast7Days || decision.nextChangeAt !== (data.nextChangeAt ?? null);
-    if (stale && moved && state) {
-      await updateState(
-        (current) =>
-          current && {
-            ...current,
-            data: {
-              ...powerDataOf(current),
-              asleepHoursLast7Days: hours,
-              nextChangeAt: decision.nextChangeAt,
-              statsAt: time.toISOString()
-            }
-          }
-      );
+    if (powerDataOf(state).checkFailures) {
+      await updateState(withCheckWorking);
+      log('power: works again', {});
     }
   }
 });
+
+const runPowerCheck = async (
+  context: StageCheckContext,
+  {
+    databaseRunning,
+    oldestMessageAges,
+    putMetric
+  }: {
+    databaseRunning: typeof isStoppedDatabaseRunning;
+    oldestMessageAges: typeof readOldestMessageAges;
+    putMetric: typeof putAsleepSeconds;
+  }
+) => {
+  const { time, settings, featureSettings, state, startRun, updateState, log } = context;
+  const power = featureSettings as StagePowerSettings;
+  const nowMs = time.getTime();
+  const data = powerDataOf(state);
+  const phase = phaseOf(state);
+  const positivelyNonProduction = settings.stageType.positivelyNonProduction;
+  const withoutQueues = decidePower({ awakeHours: power.awakeHours, positivelyNonProduction, data, nowMs });
+
+  // The queues matter whenever the stage is, or is about to be, without its workers.
+  const queues = power.queues ?? [];
+  const workersAway = phase !== 'awake' || withoutQueues.desired === 'asleep';
+  const due =
+    queues.length && workersAway
+      ? queuesNearRetention({
+          queues,
+          ages: await oldestMessageAges(queues, context),
+          lastWakeSeconds: data.lastWakeSeconds
+        })
+      : [];
+  if (due.length)
+    log('power: queue messages near their retention', { queues: due.map(({ queueName }) => queueName).join(', ') });
+  const decision = due.length
+    ? decidePower({ awakeHours: power.awakeHours, positivelyNonProduction, data, nowMs, queueDue: true })
+    : withoutQueues;
+
+  const asleepInPlace = phase === 'asleep' && decision.desired === 'asleep' && !state?.operation;
+  const restop = asleepInPlace && (await databaseRunning(state?.before as Partial<PowerBefore> | undefined, context));
+  const plan = planCheck({ decision, state, nowMs, databaseRunning: restop });
+
+  if (plan.do === 'start') {
+    const { request, attempt } = plan;
+    const observed = data.request?.id;
+    let current = true;
+    // First the record, then the run: a request is never lost because a run was not ready for it. Only over the
+    // request this tick decided on: one that came in meanwhile (a wake by hand) is newer than this decision.
+    await updateState((fresh) => {
+      current = isCurrentRequest(fresh, { request, observed });
+      return current ? withAttempt(fresh, { request, attempt, nowMs }) : undefined;
+    });
+    if (!current) {
+      log('power: a newer request came in, nothing started', { planned: request.id });
+      return;
+    }
+    const runId = runIdFor(request, attempt);
+    const outcome = await startRun({ runId, action: plan.action, subjectId: request.id });
+    log('power run started', { runId, outcome, source: request.source, scope: request.scope ?? 'all' });
+    return;
+  }
+  log('power: nothing to do', { phase, desired: decision.desired, why: plan.why });
+
+  if (phase === 'asleep') await putMetric(context);
+
+  // What `stage status` and the Console show between changes. Written at most once an hour, and only when it moved.
+  const hours = asleepHoursLast7Days(data.sleeps, nowMs);
+  const stale = !data.statsAt || nowMs - Date.parse(data.statsAt) >= HOUR_MS;
+  const moved = hours !== data.asleepHoursLast7Days || decision.nextChangeAt !== (data.nextChangeAt ?? null);
+  if (stale && moved && state) {
+    await updateState(
+      (current) =>
+        current && {
+          ...current,
+          data: {
+            ...powerDataOf(current),
+            asleepHoursLast7Days: hours,
+            nextChangeAt: decision.nextChangeAt,
+            statsAt: time.toISOString()
+          }
+        }
+    );
+  }
+};
 
 export const powerCheck = createPowerCheck();

@@ -1,15 +1,18 @@
 import { describe, expect, test } from 'bun:test';
+import { StackLockLostError } from '@domain-services/stack-operation-lock/lock';
 import type { FeatureState } from '@helper-lambdas/stage-runtime/stage-state';
 import { powerDataOf } from '@helper-lambdas/stagePower/decide';
 import { createFakeStage, FAKE_STAGE_SETTINGS, SERVICE_ARN } from '@helper-lambdas/stagePower/fake-aws.fixture';
 import { advanceSleep, beforeFromLiveState, mutateDirectly } from '@helper-lambdas/stagePower/transition';
-import { stagePowerReconciler, wakeStageLocally } from './stage-power-reconciler';
+import { createMemoryRecordStore } from '@helper-lambdas/stage-runtime/memory-record-store.fixture';
+import { type StageStateRecord, emptyStageState } from '@helper-lambdas/stage-runtime/stage-state';
+import { holdRestoredSleepAwakeOnProduction, stagePowerReconciler, wakeStageLocally } from './stage-power-reconciler';
 
 /** A stage put to sleep by the workflow's own steps, and the state record it leaves. */
 const sleepingStage = async () => {
-  const stage = createFakeStage();
-  let state: FeatureState | undefined;
   let nowMs = Date.parse('2026-12-01T18:00:00Z');
+  const stage = createFakeStage({ clock: () => nowMs });
+  let state: FeatureState | undefined;
   const operation = {
     id: 'sleep-1',
     kind: 'sleep',
@@ -23,7 +26,7 @@ const sleepingStage = async () => {
       positivelyNonProduction: true,
       access: {
         state: () => state,
-        mutate: mutateDirectly(new AbortController().signal),
+        mutate: mutateDirectly(),
         update: async (update) => (state = update(structuredClone(state)))
       },
       operation,
@@ -52,10 +55,12 @@ const sleepingStage = async () => {
 const unlimited = { signal: new AbortController().signal, deadline: Number.MAX_SAFE_INTEGER, stateWasReset: false };
 
 describe('waking a stage before a deploy or delete', () => {
-  test('before a deploy: everything is back before the command continues, and the user is told what it waits for', async () => {
+  test('before a deploy: databases, NAT and bastion run and the services have their counts back; health is not awaited', async () => {
     const { stage, state, updateState, now, passTime } = await sleepingStage();
     const said: string[] = [];
     const { seconds } = await wakeStageLocally({
+      confirmLease: async () => {},
+      mode: 'infrastructure',
       aws: stage.aws,
       state: state(),
       updateState,
@@ -66,16 +71,19 @@ describe('waking a stage before a deploy or delete', () => {
       wait: async () => passTime()
     });
     expect(seconds).toBeGreaterThan(0);
-    expect([...stage.services.values()].map(({ running }) => running)).toEqual([2, 1]);
+    // The task counts and the scaling are back. Whether the tasks start is the deploy's business.
+    expect([...stage.services.values()].map(({ desired }) => desired)).toEqual([2, 1]);
+    expect(stage.scaling.get('service/shop-staging-api/api-svc')).toEqual({
+      dynamicScalingIn: true,
+      dynamicScalingOut: false,
+      scheduledScaling: false
+    });
     expect(stage.clusters.get('shop-staging-auroradb')!.status).toBe('available');
     expect(stage.instances.get('shop-staging-maindb')!.status).toBe('available');
     expect(stage.groups.get('shop-staging-nat-0')).toMatchObject({ minSize: 1, desiredCapacity: 1 });
     expect(state()).toMatchObject({ phase: 'awake' });
     expect(state()!.before).toBeUndefined();
-    expect(said).toEqual([
-      'Waiting for NAT instance 1, bastion, auroraDb, mainDb to start.',
-      'Waiting for api, worker to be healthy.'
-    ]);
+    expect(said).toEqual(['Waiting for NAT instance 1, bastion, auroraDb, mainDb to start.']);
     expect(powerDataOf(state()).sleeps!.at(-1)!.to).toBeDefined();
   });
 
@@ -87,7 +95,7 @@ describe('waking a stage before a deploy or delete', () => {
       updateState,
       settings: FAKE_STAGE_SETTINGS,
       positivelyNonProduction: true,
-      clustersOnly: true,
+      mode: 'delete',
       info: () => {},
       now,
       wait: async () => passTime()
@@ -102,7 +110,10 @@ describe('waking a stage before a deploy or delete', () => {
       const { stage, state, updateState, now, passTime } = await sleepingStage();
       stage.noAnswer.set('startInstance shop-staging-maindb', fate);
       let rounds = 0;
+      const waits: number[] = [];
       await wakeStageLocally({
+        confirmLease: async () => {},
+        mode: 'infrastructure',
         aws: stage.aws,
         state: state(),
         updateState,
@@ -110,16 +121,121 @@ describe('waking a stage before a deploy or delete', () => {
         positivelyNonProduction: true,
         info: () => {},
         now,
-        wait: async () => {
+        wait: async (seconds) => {
+          waits.push(seconds);
           // The connection works again from the second round on.
           if (++rounds === 1) stage.noAnswer.clear();
           passTime();
         }
       });
+      // After the call without a clear answer, the next look waits the lease's guard time: a request still on its way
+      // has landed by then (PR #587 review, finding 10).
+      expect(waits[0]).toBe(30);
       expect(stage.instances.get('shop-staging-maindb')!.status).toBe('available');
       expect(stage.changes.filter((call) => call.startsWith('startInstance'))).toHaveLength(1);
       expect(state()).toMatchObject({ phase: 'awake' });
     }
+  });
+
+  test('a deploy goes on although a service does not start: the deploy may be the fix', async () => {
+    const { stage, state, updateState, now, passTime } = await sleepingStage();
+    // The image the API runs was deleted while the stage slept: its tasks never start.
+    const settle = stage.settle;
+    stage.settle = () => {
+      settle();
+      stage.services.get(SERVICE_ARN('api'))!.running = 0;
+    };
+    let rounds = 0;
+    await wakeStageLocally({
+      confirmLease: async () => {},
+      mode: 'infrastructure',
+      aws: stage.aws,
+      state: state(),
+      updateState,
+      settings: FAKE_STAGE_SETTINGS,
+      positivelyNonProduction: true,
+      info: () => {},
+      now,
+      wait: async () => {
+        rounds++;
+        passTime();
+      }
+    });
+    // Two waits: one for the databases to start, one for the NAT instance's first heartbeat. None for the API.
+    expect(rounds).toBeLessThanOrEqual(2);
+    expect(stage.services.get(SERVICE_ARN('api'))!.desired).toBe(2);
+    expect(state()).toMatchObject({ phase: 'awake' });
+    expect(state()!.before).toBeUndefined();
+  });
+
+  test('the wake waits for the NAT instance to forward traffic, not only to be in service', async () => {
+    const { stage, state, updateState, now, passTime } = await sleepingStage();
+    stage.natSilent.add('shop-staging-nat-0');
+    const said: string[] = [];
+    let waits = 0;
+    const waking = wakeStageLocally({
+      confirmLease: async () => {},
+      mode: 'infrastructure',
+      aws: stage.aws,
+      state: state(),
+      updateState,
+      settings: FAKE_STAGE_SETTINGS,
+      positivelyNonProduction: true,
+      info: (message) => said.push(message),
+      now,
+      wait: async () => {
+        // The instance starts forwarding after a few rounds.
+        if (++waits === 4) stage.natSilent.clear();
+        passTime();
+      }
+    });
+    await waking;
+    expect(waits).toBeGreaterThanOrEqual(4);
+    expect(said).toContain('Waiting for NAT instance 1 to start.');
+    // The services got their tasks only once the NAT instance forwarded traffic.
+    expect(state()).toMatchObject({ phase: 'awake' });
+  });
+
+  test('every change is made only after the command confirmed that it still holds the stack lock', async () => {
+    const { stage, state, updateState, now, passTime } = await sleepingStage();
+    const confirmed: number[] = [];
+    await wakeStageLocally({
+      confirmLease: async () => {
+        confirmed.push(stage.changes.length);
+      },
+      mode: 'infrastructure',
+      aws: stage.aws,
+      state: state(),
+      updateState,
+      settings: FAKE_STAGE_SETTINGS,
+      positivelyNonProduction: true,
+      info: () => {},
+      now,
+      wait: async () => passTime()
+    });
+    // One confirmation right before each change, and none after the last.
+    expect(confirmed).toEqual(stage.changes.map((_, index) => index));
+    // A lock that another operation took over stops the wake before its next change.
+    const taken = await sleepingStage();
+    await expect(
+      wakeStageLocally({
+        confirmLease: async () => {
+          throw new StackLockLostError();
+        },
+        mode: 'infrastructure',
+        aws: taken.stage.aws,
+        state: taken.state(),
+        updateState: taken.updateState,
+        settings: FAKE_STAGE_SETTINGS,
+        positivelyNonProduction: true,
+        info: () => {},
+        now: taken.now,
+        wait: async () => taken.passTime()
+      })
+    ).rejects.toBeInstanceOf(StackLockLostError);
+    expect(taken.stage.changes).toEqual([]);
+    // Nothing recorded either: the operation that took over owns the stage now.
+    expect(taken.state()!.failure).toBeUndefined();
   });
 
   test('a wake that AWS refuses stops the command, with the reason in plain words', async () => {
@@ -127,6 +243,8 @@ describe('waking a stage before a deploy or delete', () => {
     stage.refuse.set('startInstance shop-staging-maindb', 'InsufficientDBInstanceCapacityFault');
     await expect(
       wakeStageLocally({
+        confirmLease: async () => {},
+        mode: 'infrastructure',
         aws: stage.aws,
         state: state(),
         updateState,
@@ -214,5 +332,63 @@ describe('waking a stage before a deploy or delete', () => {
       instances: [],
       groups: []
     });
+  });
+});
+
+describe('after CloudFormation went back to a release with sleep (PR #587 review, finding 3)', () => {
+  const restore = async ({
+    explicitStageType,
+    stageName = 'staging'
+  }: {
+    explicitStageType?: string;
+    stageName?: string;
+  }) => {
+    const store = createMemoryRecordStore({ body: JSON.stringify(emptyStageState()) });
+    const warnings: string[] = [];
+    await holdRestoredSleepAwakeOnProduction({
+      bucketName: 'bucket',
+      settingsRevision: 'r1',
+      stageName,
+      ...(explicitStageType && { explicitStageType }),
+      warn: (message) => warnings.push(message),
+      now: () => Date.parse('2026-12-01T12:00:00Z'),
+      readSettings: async () => ({ features: { 'stage-power': FAKE_STAGE_SETTINGS } }),
+      stores: { store: store.store }
+    });
+    return { power: store.json<StageStateRecord>().features['stage-power'], warnings };
+  };
+
+  test('a stage that counts as production now is marked, so nothing puts it to sleep', async () => {
+    const { power, warnings } = await restore({ explicitStageType: 'production' });
+    expect(powerDataOf(power).production).toMatchObject({ since: '2026-12-01T12:00:00.000Z' });
+    expect(warnings[0]).toContain('counts as production now');
+    // A name that says nothing counts as production too.
+    expect(powerDataOf((await restore({ stageName: 'main' })).power).production).toBeDefined();
+  });
+
+  test('a stage that is non-production now is left as it is', async () => {
+    const { power, warnings } = await restore({});
+    expect(power).toBeUndefined();
+    expect(warnings).toEqual([]);
+  });
+
+  test('the next deploy that keeps sleep removes the mark', async () => {
+    let state: FeatureState | undefined = {
+      phase: 'awake',
+      data: { production: { since: '2026-12-01T12:00:00.000Z', why: 'rolled back' } }
+    };
+    await stagePowerReconciler.reconcile({
+      operation: 'deploy',
+      removingFeature: false,
+      stack: { stackName: 'shop-staging', region: 'eu-west-1', accountId: '111111111111' },
+      settings: undefined,
+      state,
+      updateState: async (update) => {
+        state = update(state) ?? state;
+      },
+      info: () => {},
+      ...unlimited
+    });
+    expect(powerDataOf(state).production).toBeUndefined();
   });
 });

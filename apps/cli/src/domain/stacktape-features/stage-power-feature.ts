@@ -1,18 +1,22 @@
 import type { ConfigManager } from '@domain-services/config-manager';
-import { isTimeZone, parseClock } from '@helper-lambdas/stagePower/schedule';
+import { longestSleepSeconds, isTimeZone, parseClock } from '@helper-lambdas/stagePower/schedule';
 import {
   type AwakeHours,
   type PowerTarget,
   PAUSING_DATABASE_REASON,
   type StagePowerSettings,
   type StillBilling,
+  type WatchedQueue,
   type Weekday,
   WEEKDAYS
 } from '@helper-lambdas/stagePower/contract';
+import { ASSUMED_WAKE_SECONDS, queueWakeMarginSeconds } from '@helper-lambdas/stagePower/decide';
 import { ref, sub } from '@stacktape/cloudformation/intrinsics';
 import type { StpIamRoleStatement } from '@stacktape/config/shared';
 import { parseStageType, stageTypeForAutomaticActions } from '@stacktape/console-api/stages';
+import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
+import { getNatInstanceHeartbeatParameterName } from '@stacktape/naming/ssm-parameter-paths';
 import { CliError } from '@utils/errors';
 import type { FeatureContext, StacktapeFeatureDefinition } from './definitions';
 import {
@@ -37,6 +41,13 @@ export const STAGE_POWER_FOREIGN_TARGETS_ENV = 'STP_INTERNAL_STAGE_POWER_FOREIGN
 
 const DEFAULT_DAYS: Weekday[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'];
 const MAX_NAT_ZONES = 3;
+/**
+ * The shortest awake window. The stage check looks every five minutes, so a shorter window can pass between two
+ * looks without the stage ever waking.
+ */
+const MIN_WINDOW_MINUTES = 15;
+/** SQS keeps a message for four days unless the queue says otherwise. */
+const DEFAULT_RETENTION_SECONDS = 4 * 24 * 3600;
 
 const configError = (code: string, message: string, hints: string | string[]) =>
   new CliError({ category: 'CONFIG_VALIDATION', code, message, hints });
@@ -69,6 +80,14 @@ const resolveAwakeHours = (config: ConfigManager): AwakeHours | undefined => {
       "To keep the stage awake for whole days, use `from: '00:00'` and `to: '24:00'`."
     );
   }
+  const windowMinutes = toMinutes > fromMinutes ? toMinutes - fromMinutes : toMinutes + 1440 - fromMinutes;
+  if (windowMinutes < MIN_WINDOW_MINUTES) {
+    throw configError(
+      'CONFIG_SLEEP_HOURS_INVALID',
+      `\`sleep.awakeHours\` from \`${from}\` to \`${to}\` is ${windowMinutes} minutes long. Stacktape looks at the stage every 5 minutes, so the awake hours must last at least ${MIN_WINDOW_MINUTES} minutes.`,
+      'Make the awake hours longer, or put the stage to sleep and wake it by hand: `stacktape stage sleep|wake`.'
+    );
+  }
   const unknownDay = days.find((day) => !WEEKDAYS.includes(day));
   if (!days.length || unknownDay || new Set(days).size !== days.length) {
     throw configError(
@@ -84,8 +103,11 @@ const resolveAwakeHours = (config: ConfigManager): AwakeHours | undefined => {
 
 type RawResource = { type?: string; properties?: { connectTo?: unknown } };
 
-/** `keepAwake` and everything those resources connect to, directly or through another resource. */
-const resolveKeptAwake = (config: ConfigManager) => {
+/**
+ * `keepAwake`, the services a sleep cannot stop, and everything those resources connect to, directly or through
+ * another resource. A service that keeps running needs its database.
+ */
+const resolveKeptAwake = (config: ConfigManager, unstoppable: { name: string; reason: string }[]) => {
   const resources = (config.config?.resources ?? {}) as Record<string, RawResource>;
   const listed = config.stackConfig.sleep?.keepAwake ?? [];
   const unknown = listed.find((name) => !resources[name]);
@@ -110,23 +132,84 @@ const resolveKeptAwake = (config: ConfigManager) => {
     }
   };
   for (const name of listed) visit(name, 'It is listed in `keepAwake`, so it keeps running.');
+  for (const { name, reason: why } of unstoppable) visit(name, why);
   return reason;
+};
+
+/** Container workloads a sleep does not stop, and why. */
+const unstoppableWorkloads = (config: ConfigManager) =>
+  config.allContainerWorkloads.flatMap((workload) => {
+    const name = ownerName(workload.nameChain, workload.name);
+    if (workload.resources?.instanceTypes) {
+      return [{ name, reason: 'It runs on EC2 instances (`instanceTypes`). Sleep stops only containers on Fargate.' }];
+    }
+    if (workload.deployment) {
+      return [{ name, reason: 'It uses gradual deployments (`deployment`). Sleep does not stop such a service yet.' }];
+    }
+    return [];
+  });
+
+/**
+ * The one rule for every path that can make sleep active on a stage: a deploy, a rollback, and CloudFormation's own
+ * rollback. `sleep` is allowed only where the stage is positively not production now: the config's `stageType`, then
+ * the type chosen in the Stacktape Console, then the stage name. A name that says nothing counts as production.
+ */
+export const stageClassificationForSleep = ({
+  stageName,
+  explicitStageType,
+  consoleStageType
+}: {
+  stageName: string;
+  explicitStageType?: string | null;
+  consoleStageType?: string | null;
+}) =>
+  stageTypeForAutomaticActions({
+    stageName,
+    explicitStageType: parseStageType(explicitStageType),
+    consoleStageType: parseStageType(consoleStageType)
+  });
+
+export const stageMaySleep = (input: Parameters<typeof stageClassificationForSleep>[0]) =>
+  stageClassificationForSleep(input).type === 'non-production';
+
+const productionReason = (stageName: string, source: ReturnType<typeof stageClassificationForSleep>['source']) =>
+  ({
+    explicit: 'its config says `stageType: production`',
+    console: 'it was created as a production stage in the Stacktape Console',
+    name: `its name \`${stageName}\` says production`,
+    'unknown-name': `its name \`${stageName}\` does not say whether it is production, and then Stacktape takes it for production`
+  })[source];
+
+/**
+ * Refuses a rollback to a release with `sleep` on a stage that is not positively non-production now. The release was
+ * deployed when the stage was non-production; its settings say so, and the stage check would trust them.
+ */
+export const assertRollbackMaySleep = ({
+  targetVersion,
+  ...classification
+}: Parameters<typeof stageClassificationForSleep>[0] & { targetVersion: string }) => {
+  const stageType = stageClassificationForSleep(classification);
+  if (stageType.type === 'non-production') return;
+  throw new CliError({
+    category: 'CONFIG_VALIDATION',
+    code: 'ROLLBACK_SLEEP_ON_PRODUCTION_STAGE',
+    message: `Release ${targetVersion} puts stage \`${classification.stageName}\` to sleep outside its awake hours, and the stage counts as production now: ${productionReason(classification.stageName, stageType.source)}. The rollback stops before it changes anything.`,
+    hints: [
+      'If this stage is not production, set `stackConfig.stageType: non-production` in the config and run the rollback from the project directory.',
+      'Otherwise deploy the old code without `sleep` instead of rolling back.'
+    ]
+  });
 };
 
 /** Refuses `sleep` unless the stage is positively not production. A name that says nothing counts as production. */
 const assertNotProduction = ({ config, stack }: FeatureContext) => {
-  const stageType = stageTypeForAutomaticActions({
+  const stageType = stageClassificationForSleep({
     stageName: stack.stage,
-    explicitStageType: parseStageType(config.stackConfig.stageType),
-    consoleStageType: parseStageType(config.consoleStageType)
+    explicitStageType: config.stackConfig.stageType,
+    consoleStageType: config.consoleStageType
   });
   if (stageType.type === 'non-production') return;
-  const why = {
-    explicit: 'its config says `stageType: production`',
-    console: 'it was created as a production stage in the Stacktape Console',
-    name: `its name \`${stack.stage}\` says production`,
-    'unknown-name': `its name \`${stack.stage}\` does not say whether it is production, and then Stacktape takes it for production`
-  }[stageType.source];
+  const why = productionReason(stack.stage, stageType.source);
   throw configError(
     'CONFIG_SLEEP_NOT_ALLOWED_IN_PRODUCTION',
     `\`sleep\` stops a stage's containers and databases, so it is only allowed outside production. Stage \`${stack.stage}\` counts as production: ${why}.`,
@@ -152,26 +235,43 @@ const isAurora = ({ engine }: ConfigManager['databases'][number]) => engine.type
  * What a sleep stops and what it leaves running, as the config says it. The workflow checks every target against the
  * real resource again before it stops it.
  */
-const resolveTargets = (config: ConfigManager): Pick<StagePowerSettings, 'targets' | 'stillBilling'> => {
-  const keptAwake = resolveKeptAwake(config);
+const resolveTargets = (
+  config: ConfigManager,
+  stack: FeatureContext['stack']
+): Pick<StagePowerSettings, 'targets' | 'stillBilling' | 'queues'> => {
+  const keptAwake = resolveKeptAwake(config, unstoppableWorkloads(config));
   const targets: PowerTarget[] = [];
   const stillBilling: StillBilling[] = [];
+  const resources = (config.config?.resources ?? {}) as Record<string, RawResource>;
+  const connectsTo = (name: string) => {
+    const connectTo = resources[name]?.properties?.connectTo;
+    return (Array.isArray(connectTo) ? connectTo : []).filter((target): target is string => typeof target === 'string');
+  };
+  const { kind: natKind, type: natType, availabilityZones } = config.natSettings;
+  const usesNat = config.allResourcesRequiringPrivateSubnets.length > 0 && !config.reuseVpcConfig;
+  const natNames = Array.from({ length: Math.min(availabilityZones, MAX_NAT_ZONES) }, (_, azIndex) =>
+    natType === 'ec2' ? 'NAT instance' : `NAT instance ${azIndex + 1}`
+  );
+  const natInstancesStop = usesNat && natKind === 'instance' && !keptAwake.size;
 
+  /** The services the sleep stops, with the queues they read from. */
+  const stopped: { name: string; queues: string[] }[] = [];
   for (const workload of config.allContainerWorkloads) {
     const resourceName = ownerName(workload.nameChain, workload.name);
     const kept = keptAwake.get(resourceName);
-    if (kept) stillBilling.push(billing(resourceName, kept));
-    else if (workload.resources?.instanceTypes) {
-      stillBilling.push(
-        billing(resourceName, 'It runs on EC2 instances (`instanceTypes`). Sleep stops only containers on Fargate.')
-      );
-    } else if (workload.deployment) {
-      stillBilling.push(
-        billing(resourceName, 'It uses gradual deployments (`deployment`). Sleep does not stop such a service yet.')
-      );
-    } else {
-      targets.push({ kind: 'service', resourceName, logicalId: cfLogicalNames.ecsService(workload.name, false) });
+    if (kept) {
+      stillBilling.push(billing(resourceName, kept));
+      continue;
     }
+    const uses = connectsTo(resourceName);
+    const usesNatInstances = natInstancesStop && workload.usePrivateSubnetsWithNAT;
+    targets.push({
+      kind: 'service',
+      resourceName,
+      logicalId: cfLogicalNames.ecsService(workload.name, false),
+      needs: [...uses, ...(usesNatInstances ? natNames : [])]
+    });
+    stopped.push({ name: resourceName, queues: uses.filter((name) => resources[name]?.type === 'sqs-queue') });
   }
 
   for (const database of config.databases) {
@@ -203,21 +303,24 @@ const resolveTargets = (config: ConfigManager): Pick<StagePowerSettings, 'target
     }
   }
 
-  const { kind: natKind, type: natType } = config.natSettings;
-  const usesNat = config.allResourcesRequiringPrivateSubnets.length > 0 && !config.reuseVpcConfig;
   if (usesNat && natKind === 'instance') {
     if (keptAwake.size) {
       stillBilling.push(
         billing('NAT instance', 'Something is kept awake and may need the internet, so it keeps running.')
       );
     } else {
-      // The zones a stack really has are found in the stack: a single-zone `ec2` NAT has only the first.
-      for (let azIndex = 0; azIndex < MAX_NAT_ZONES; azIndex++) {
+      // One NAT instance group for each zone: a single-zone `ec2` NAT has only the first.
+      for (let azIndex = 0; azIndex < natNames.length; azIndex++) {
         targets.push({
           kind: 'group',
           use: 'nat',
-          resourceName: natType === 'ec2' ? 'NAT instance' : `NAT instance ${azIndex + 1}`,
-          logicalId: cfLogicalNames.natInstanceAutoscalingGroup(azIndex)
+          resourceName: natNames[azIndex]!,
+          logicalId: cfLogicalNames.natInstanceAutoscalingGroup(azIndex),
+          heartbeatParameter: getNatInstanceHeartbeatParameterName({
+            stackName: stack.stackName,
+            region: stack.region,
+            azIndex
+          })
         });
       }
     }
@@ -237,8 +340,47 @@ const resolveTargets = (config: ConfigManager): Pick<StagePowerSettings, 'target
   for (const [resources, reason] of alwaysOn) {
     for (const { name, nameChain } of resources) stillBilling.push(billing(displayName(nameChain, name), reason));
   }
-  return { targets, stillBilling };
+
+  const queues: WatchedQueue[] = config.sqsQueues.flatMap((queue) => {
+    const consumers = stopped.filter(({ queues: read }) => read.includes(queue.name)).map(({ name }) => name);
+    if (!consumers.length) return [];
+    return [
+      {
+        resourceName: queue.name,
+        queueName: awsResourceNames.sqsQueue(queue.name, stack.stackName, Boolean(queue.fifoEnabled)),
+        retentionSeconds: queue.messageRetentionPeriodSeconds ?? DEFAULT_RETENTION_SECONDS,
+        consumers
+      }
+    ];
+  });
+  return { targets, stillBilling, ...(queues.length && { queues }) };
 };
+
+/**
+ * The queues a schedule leaves without their workers for longer than SQS keeps a message, with what to say about
+ * each. Nothing is lost: the stage check wakes the stage before a message gets that old. But the stage then wakes
+ * outside its awake hours, which the people who set the hours should know.
+ */
+export const describeQueueRetentionRisks = (settings: StagePowerSettings | undefined): string[] => {
+  if (!settings?.awakeHours || !settings.queues?.length) return [];
+  const longest = longestSleepSeconds(settings.awakeHours);
+  return settings.queues
+    .filter(
+      ({ retentionSeconds }) =>
+        longest > retentionSeconds - queueWakeMarginSeconds({ retentionSeconds, lastWakeSeconds: ASSUMED_WAKE_SECONDS })
+    )
+    .map(
+      ({ resourceName, retentionSeconds, consumers }) =>
+        `Queue \`${resourceName}\` keeps a message for ${describeSeconds(retentionSeconds)}, and \`sleep.awakeHours\` leaves ${consumers.map((name) => `\`${name}\``).join(', ')} asleep for up to ${describeSeconds(longest)}. When a message waits that long, Stacktape wakes the stage before SQS deletes it, outside the awake hours. To avoid that, raise the queue's \`messageRetentionPeriodSeconds\` or shorten the sleep.`
+    );
+};
+
+const describeSeconds = (seconds: number) =>
+  seconds >= 86_400 && seconds % 86_400 === 0
+    ? `${seconds / 86_400} ${seconds === 86_400 ? 'day' : 'days'}`
+    : seconds >= 3600
+      ? `${Math.round(seconds / 360) / 10} hours`
+      : `${Math.round(seconds / 60)} minutes`;
 
 const foreignTargets = (): StagePowerSettings['foreignTargets'] => {
   const raw = process.env[STAGE_POWER_FOREIGN_TARGETS_ENV];
@@ -252,7 +394,11 @@ export const resolveStagePowerSettings = (context: FeatureContext): StagePowerSe
   assertNotProduction(context);
   const awakeHours = resolveAwakeHours(config);
   const foreign = foreignTargets();
-  return { ...(awakeHours && { awakeHours }), ...resolveTargets(config), ...(foreign && { foreignTargets: foreign }) };
+  return {
+    ...(awakeHours && { awakeHours }),
+    ...resolveTargets(config, context.stack),
+    ...(foreign && { foreignTargets: foreign })
+  };
 };
 
 const rdsArn = (kind: 'cluster' | 'db', logicalId: string) =>
@@ -284,7 +430,7 @@ const databaseReadStatements = (targets: PowerTarget[]): StpIamRoleStatement[] =
 
 export const stagePowerFeature: StacktapeFeatureDefinition = {
   feature: 'stage-power',
-  settingsFields: ['awakeHours', 'targets', 'stillBilling', 'foreignTargets'],
+  settingsFields: ['awakeHours', 'targets', 'stillBilling', 'queues', 'foreignTargets'],
   settings: (context) => resolveStagePowerSettings(context),
   workflow: {
     memory: 256,
@@ -297,6 +443,9 @@ export const stagePowerFeature: StacktapeFeatureDefinition = {
       const { stackName } = context.stack;
       const of = (kind: PowerTarget['kind']) => targets.filter((target) => target.kind === kind);
       const services = of('service');
+      const natZones = of('group')
+        .filter((target) => target.kind === 'group' && target.use === 'nat')
+        .map((_, azIndex) => azIndex);
       return [
         // Which AWS resource is behind each logical ID, for this stack only.
         allowReadOnly({ actions: ['cloudformation:ListStackResources'], resources: [ref('AWS::StackId')] }),
@@ -355,13 +504,32 @@ export const stagePowerFeature: StacktapeFeatureDefinition = {
                 stackName
               })
             ]
+          : []),
+        // The heartbeat a NAT instance writes once it forwards traffic: a wake waits for it.
+        ...(natZones.length
+          ? [
+              allowOnStackResources({
+                actions: ['ssm:GetParameter'],
+                resources: natZones.map((azIndex) =>
+                  stackResource.arnFromTemplate(
+                    `arn:\${AWS::Partition}:ssm:\${AWS::Region}:\${AWS::AccountId}:parameter\${${cfLogicalNames.natInstanceHeartbeatParameter(azIndex)}}`
+                  )
+                )
+              })
+            ]
           : [])
       ];
     }
   },
-  // The check looks whether a database the sleep stopped is running again, and writes how long the stage slept.
-  checkIamRoleStatements: (context) => [
-    ...databaseReadStatements(resolveStagePowerSettings(context)?.targets ?? []),
-    allowCostMetrics()
-  ]
+  // The check looks whether a database the sleep stopped is running again, how old the oldest message of a watched
+  // queue is, and writes how long the stage slept.
+  checkIamRoleStatements: (context) => {
+    const settings = resolveStagePowerSettings(context);
+    return [
+      ...databaseReadStatements(settings?.targets ?? []),
+      // CloudWatch cannot limit a metric read to a resource in IAM.
+      ...(settings?.queues?.length ? [allowReadOnly({ actions: ['cloudwatch:GetMetricData'] })] : []),
+      allowCostMetrics()
+    ];
+  }
 };

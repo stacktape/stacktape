@@ -633,11 +633,14 @@ describe('reporting failed cleanup deletions', () => {
   });
 
   // A delete that is killed between emptying the bucket and asking CloudFormation is run again. It then needs the lock,
-  // and the mark that says why the records of the stage's features are already gone.
-  test('before the delete is requested, the lock and the mark of a reconciled delete stay in the bucket', async () => {
+  // and the stage's records: a sleeping stage is only partly woken before a delete, and must still be brought back if
+  // the delete does not go through.
+  test('before the delete is requested, the lock and the records of the stage stay in the bucket', async () => {
     const stored = [
       { Key: 'stack-operation-lock.json', VersionId: 'null' },
       { Key: 'stacktape-feature-delete-reconciled.json', VersionId: 'null' },
+      { Key: 'stacktape-feature-state.json', VersionId: 'null' },
+      { Key: 'stacktape-feature-state.backup.json', VersionId: 'null' },
       { Key: 'cf-templates/v000002-abc.yml', VersionId: 'null' }
     ];
     const listed = spyOn(awsSdkManager.s3, 'listObjectVersions').mockResolvedValue(

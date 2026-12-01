@@ -364,11 +364,17 @@ export const reconcileStage = async ({
     }
   }
 
-  // A removed feature leaves no state behind: turned on again later, it starts from scratch.
-  const removed = [...present].filter(
-    (feature): feature is StacktapeFeature =>
-      isStacktapeFeature(feature) && (operation === 'delete' || !featuresAfterOperation.includes(feature))
-  );
+  // A removed feature leaves no state behind: turned on again later, it starts from scratch. A delete keeps it: the
+  // record goes with the stack, right after CloudFormation accepted the delete (`removeStageRecordsBeforeStackDelete`).
+  // Until then a delete that does not finish leaves a stage whose features still know what they changed, so the stage
+  // can still be brought back.
+  const removed =
+    operation === 'delete'
+      ? []
+      : [...present].filter(
+          (feature): feature is StacktapeFeature =>
+            isStacktapeFeature(feature) && !featuresAfterOperation.includes(feature)
+        );
   if (removed.length) {
     const kept = <Value>(entries: Record<string, Value> | undefined) =>
       Object.fromEntries(

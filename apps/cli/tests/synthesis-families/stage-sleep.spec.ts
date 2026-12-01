@@ -7,6 +7,10 @@ import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { configManager } from '@domain-services/config-manager';
 import type { StagePowerSettings } from '@helper-lambdas/stagePower/contract';
+import {
+  assertRollbackMaySleep,
+  describeQueueRetentionRisks
+} from '@domain-services/stacktape-features/stage-power-feature';
 import type { CliError } from '@utils/errors';
 import { synthesizeFixture } from '../characterization/synthesis-fixture';
 
@@ -112,8 +116,9 @@ describe('a stage with sleep', () => {
       days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday']
     });
     expect(settings.targets).toEqual([
-      { kind: 'service', resourceName: 'api', logicalId: 'ApiService' },
-      { kind: 'service', resourceName: 'worker', logicalId: 'WorkerService' },
+      // What each service uses: a service that cannot be stopped at run time keeps these running.
+      { kind: 'service', resourceName: 'api', logicalId: 'ApiService', needs: ['mainDb'] },
+      { kind: 'service', resourceName: 'worker', logicalId: 'WorkerService', needs: [] },
       { kind: 'instance', resourceName: 'mainDb', logicalId: 'MainDbDbInstance' },
       { kind: 'cluster', resourceName: 'neverPausing', logicalId: 'NeverPausingDbCluster' },
       { kind: 'group', use: 'bastion', resourceName: 'jump', logicalId: 'JumpAutoScalingGroup' }
@@ -191,14 +196,29 @@ describe('a stage with sleep', () => {
       stackConfig: { nat: 'ec2', vpc: { shared: false } },
       resources: privateResources
     });
+    // A single-zone NAT has one group. A wake waits for the heartbeat its instance writes once it forwards traffic.
     expect(powerSettings().targets.filter(({ kind }) => kind === 'group')).toEqual([
-      { kind: 'group', use: 'nat', resourceName: 'NAT instance', logicalId: 'StpNatInstanceAutoScalingGroup0' },
-      { kind: 'group', use: 'nat', resourceName: 'NAT instance', logicalId: 'StpNatInstanceAutoScalingGroup1' },
-      { kind: 'group', use: 'nat', resourceName: 'NAT instance', logicalId: 'StpNatInstanceAutoScalingGroup2' }
+      {
+        kind: 'group',
+        use: 'nat',
+        resourceName: 'NAT instance',
+        logicalId: 'StpNatInstanceAutoScalingGroup0',
+        heartbeatParameter: expect.stringMatching(/\/nat-instance\/0\/heartbeat$/)
+      }
     ]);
-    // A single-zone NAT has only the first group. The workflow finds out in the stack; naming all three is harmless.
     expect(template.Resources.StpNatInstanceAutoScalingGroup0).toBeDefined();
-    expect(template.Resources.StpNatInstanceAutoScalingGroup1).toBeUndefined();
+    expect(powerSettings().targets.find(({ resourceName }) => resourceName === 'worker')).toMatchObject({
+      needs: ['NAT instance']
+    });
+    const heartbeatRead = statements(template, 'StpStagePowerRole').find(({ Action }) =>
+      [Action].flat().includes('ssm:GetParameter')
+    );
+    expect(heartbeatRead.Resource).toEqual([
+      {
+        'Fn::Sub':
+          'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${StpNatInstanceHeartbeatParameter0}'
+      }
+    ]);
     await synthesize({
       sleep: { awakeHours, keepAwake: ['nightly'] },
       stackConfig: { nat: 'ec2', vpc: { shared: false } },
@@ -206,6 +226,107 @@ describe('a stage with sleep', () => {
     });
     expect(powerSettings().targets.filter(({ kind }) => kind === 'group')).toEqual([]);
     expect(powerSettings().stillBilling.map(({ resourceName }) => resourceName)).toContain('NAT instance');
+  });
+});
+
+describe('what keeps running with a service that a sleep does not stop', () => {
+  test('a service with gradual deployments keeps its database and the NAT instance running', async () => {
+    const template = {
+      gradual: {
+        type: 'web-service',
+        properties: {
+          packaging,
+          resources,
+          loadBalancing: { type: 'application-load-balancer' },
+          deployment: { strategy: 'AllAtOnce' },
+          connectTo: ['mainDb'],
+          usePrivateSubnetsWithNAT: true
+        }
+      },
+      onFargate: { type: 'worker-service', properties: { packaging, resources, usePrivateSubnetsWithNAT: true } },
+      mainDb: stageResources.mainDb
+    };
+    await synthesize({
+      sleep: { awakeHours },
+      stackConfig: { nat: 'ec2', vpc: { shared: false } },
+      resources: template
+    });
+    expect(powerSettings().targets.map(({ resourceName }) => resourceName)).toEqual(['onFargate']);
+    expect(
+      Object.fromEntries(powerSettings().stillBilling.map(({ resourceName, reason }) => [resourceName, reason]))
+    ).toMatchObject({
+      gradual: 'It uses gradual deployments (`deployment`). Sleep does not stop such a service yet.',
+      mainDb: '`gradual`, which is kept awake, connects to it, so it keeps running.',
+      'NAT instance': 'Something is kept awake and may need the internet, so it keeps running.'
+    });
+  });
+});
+
+describe('queues that a sleeping service reads from', () => {
+  const queued = {
+    worker: { type: 'worker-service', properties: { packaging, resources, connectTo: ['jobs', 'mainDb'] } },
+    jobs: { type: 'sqs-queue', properties: { messageRetentionPeriodSeconds: 86_400 } },
+    unread: { type: 'sqs-queue', properties: {} },
+    mainDb: stageResources.mainDb
+  };
+
+  test('are watched by the check, which may read their metrics', async () => {
+    const template = await synthesize({ sleep: { awakeHours }, resources: queued });
+    expect(powerSettings().queues).toEqual([
+      {
+        resourceName: 'jobs',
+        queueName: 'characterization-staging-jobs',
+        retentionSeconds: 86_400,
+        consumers: ['worker']
+      }
+    ]);
+    expect(statements(template, 'StpStageCheckRole').flatMap(({ Action }) => [Action].flat())).toContain(
+      'cloudwatch:GetMetricData'
+    );
+  });
+
+  test('a schedule that sleeps longer than a queue keeps a message is pointed out at deploy time', async () => {
+    // Monday only: the stage sleeps six days, and `jobs` keeps a message for one.
+    await synthesize({ sleep: { awakeHours: { ...awakeHours, days: ['monday'] } }, resources: queued });
+    const [warning, ...others] = describeQueueRetentionRisks(powerSettings());
+    expect(others).toEqual([]);
+    expect(warning).toContain('Queue `jobs` keeps a message for 1 day');
+    // Monday 19:00 to the next Monday 08:00.
+    expect(warning).toContain('`worker` asleep for up to 157 hours');
+    expect(warning).toContain('Stacktape wakes the stage before SQS deletes it');
+    // Working days with a queue that keeps messages for 14 days: nothing to say.
+    await synthesize({
+      sleep: { awakeHours },
+      resources: { ...queued, jobs: { type: 'sqs-queue', properties: { messageRetentionPeriodSeconds: 1_209_600 } } }
+    });
+    expect(describeQueueRetentionRisks(powerSettings())).toEqual([]);
+  });
+});
+
+describe('a rollback to a release with sleep', () => {
+  test('is refused on a stage that counts as production now', () => {
+    const refused = (() => {
+      try {
+        assertRollbackMaySleep({ targetVersion: 'v000004', stageName: 'staging', explicitStageType: 'production' });
+      } catch (error) {
+        return error as CliError;
+      }
+      return undefined;
+    })();
+    expect(refused?.code).toBe('ROLLBACK_SLEEP_ON_PRODUCTION_STAGE');
+    expect(refused?.message).toContain('its config says `stageType: production`');
+    // The Console's word counts when the config says nothing; a name that says nothing counts as production.
+    expect(() =>
+      assertRollbackMaySleep({ targetVersion: 'v4', stageName: 'staging', consoleStageType: 'production' })
+    ).toThrow();
+    expect(() => assertRollbackMaySleep({ targetVersion: 'v4', stageName: 'main' })).toThrow();
+  });
+
+  test('goes ahead on a stage that is non-production now', () => {
+    expect(() => assertRollbackMaySleep({ targetVersion: 'v4', stageName: 'staging' })).not.toThrow();
+    expect(() =>
+      assertRollbackMaySleep({ targetVersion: 'v4', stageName: 'main', explicitStageType: 'non-production' })
+    ).not.toThrow();
   });
 });
 
@@ -233,7 +354,10 @@ describe('a config whose sleep cannot work is refused before anything is built',
     [{ ...awakeHours, from: '24:00' }, 'CONFIG_SLEEP_HOURS_INVALID'],
     [{ ...awakeHours, to: '08:00' }, 'CONFIG_SLEEP_HOURS_INVALID'],
     [{ ...awakeHours, days: [] }, 'CONFIG_SLEEP_DAYS_INVALID'],
-    [{ ...awakeHours, days: ['monday', 'monday'] }, 'CONFIG_SLEEP_DAYS_INVALID']
+    [{ ...awakeHours, days: ['monday', 'monday'] }, 'CONFIG_SLEEP_DAYS_INVALID'],
+    // The check looks every five minutes: a window this short can pass unseen.
+    [{ ...awakeHours, from: '08:01', to: '08:02' }, 'CONFIG_SLEEP_HOURS_INVALID'],
+    [{ ...awakeHours, from: '23:55', to: '00:05' }, 'CONFIG_SLEEP_HOURS_INVALID']
   ])('awake hours %j', async (hours, code) => {
     expect((await failure(() => synthesize({ sleep: { awakeHours: hours } }))).code).toBe(code);
   });

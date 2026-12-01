@@ -35,14 +35,36 @@ export type AwakeHours = {
  * asking CloudFormation for the stack's resources, so it can only ever name a resource of its own stack.
  */
 export type PowerTarget =
-  /** A Fargate service with rolling updates: its desired count goes to 0. */
-  | { kind: 'service'; resourceName: string; logicalId: string }
+  /**
+   * A Fargate service with rolling updates: its desired count goes to 0. `needs` names the other targets it uses (the
+   * databases it connects to, the NAT instances of its subnets). A service that cannot be stopped keeps those running.
+   * Absent in settings of earlier versions: such a service keeps every database and NAT instance running.
+   */
+  | { kind: 'service'; resourceName: string; logicalId: string; needs?: string[] }
   /** An Aurora cluster that does not pause by itself: stopped. */
   | { kind: 'cluster'; resourceName: string; logicalId: string }
   /** An RDS instance: stopped. */
   | { kind: 'instance'; resourceName: string; logicalId: string }
-  /** The Auto Scaling group of a NAT instance or a bastion: its size goes to 0. */
-  | { kind: 'group'; resourceName: string; logicalId: string; use: 'nat' | 'bastion' };
+  /**
+   * The Auto Scaling group of a NAT instance or a bastion: its size goes to 0. A NAT instance writes a heartbeat to
+   * the SSM parameter `heartbeatParameter` once it forwards traffic; a wake waits for one from the new instance.
+   */
+  | { kind: 'group'; resourceName: string; logicalId: string; use: 'nat' | 'bastion'; heartbeatParameter?: string };
+
+/**
+ * An SQS queue that a service the sleep stops reads from (`connectTo`). Messages wait in it while the stage sleeps,
+ * and SQS deletes a message once it is older than the queue's retention. The stage check wakes the stage before the
+ * oldest one gets that old.
+ */
+export type WatchedQueue = {
+  resourceName: string;
+  /** The queue's name, the dimension of its CloudWatch metrics. */
+  queueName: string;
+  /** `MessageRetentionPeriod`: how long SQS keeps a message. */
+  retentionSeconds: number;
+  /** The services that read from it. */
+  consumers: string[];
+};
 
 /** For an Aurora Serverless v2 database with minimum capacity 0, which Stacktape does not stop. */
 export const PAUSING_DATABASE_REASON =
@@ -58,6 +80,8 @@ export type StagePowerSettings = {
   targets: PowerTarget[];
   /** What a sleep leaves running, as the config says it at deploy time. */
   stillBilling: StillBilling[];
+  /** The queues that services the sleep stops read from. Absent when there are none. */
+  queues?: WatchedQueue[];
   /**
    * Test only: AWS identities to act on instead of the stack's own, to prove that the workflow's role refuses another
    * stack's resources. Never set by a real deploy.
@@ -73,6 +97,8 @@ export type StagePowerSettings = {
 
 /** How long a wake by hand or by a deploy keeps the stage awake, whatever the schedule says. */
 export const WAKE_HOLD_MINUTES = 120;
+/** How long a wake for a queue keeps the stage awake, so its workers can work through the queue. */
+export const QUEUE_WAKE_HOLD_MINUTES = 30;
 
 /**
  * Why the stage is, or should be, awake or asleep.
@@ -80,9 +106,11 @@ export const WAKE_HOLD_MINUTES = 120;
  * - `schedule`: `awakeHours`.
  * - `manual`: `stacktape stage sleep|wake`, or the Console's button.
  * - `deploy`: a deploy, rollback or `dev` update woke the stage before it changed the stack.
- * - `production`: a deploy classified the stage as production, where nothing sleeps.
+ * - `production`: the stage counts as production, where nothing sleeps: its deployed settings say so, or a rollback
+ *   brought sleep back to a stage that is production now (`data.production`).
+ * - `queue`: the oldest message of a queue that a stopped service reads from is close to the queue's retention.
  */
-export type PowerSource = 'schedule' | 'manual' | 'deploy' | 'production';
+export type PowerSource = 'schedule' | 'manual' | 'deploy' | 'production' | 'queue';
 
 /**
  * The newest request to sleep or wake. It is written before a run is started for it, so a request is never lost
@@ -94,6 +122,11 @@ export type PowerRequest = {
   target: 'awake' | 'asleep';
   source: PowerSource;
   at: string;
+  /**
+   * `databases`: stop again the databases a sleep stopped that are running again (AWS starts a stopped database after
+   * seven days), and change nothing else. Set by the stage check on a stage that is asleep.
+   */
+  scope?: 'databases';
 };
 
 export type SleptService = {
@@ -162,6 +195,17 @@ export type PowerData = {
   sleeps?: SleepInterval[];
   /** What keeps billing in the current or the last sleep. Never empty: a sleeping stage is not free. */
   stillBilling?: StillBilling[];
+  /**
+   * The stage counts as production now, although the release in effect allows sleep: a rollback, or CloudFormation's
+   * own rollback after a failed deploy, brought back the settings of an earlier release. Nothing sleeps until a deploy
+   * that classifies the stage as non-production removes this.
+   */
+  production?: { since: string; why: string };
+  /**
+   * The stage check failed this many ticks in a row, since then. After three, the check records a `failure`, which
+   * the foundation reports. Removed by the next tick that works.
+   */
+  checkFailures?: { count: number; since: string; error: string };
 };
 
 /** Run IDs carry what the run is for, so the same decision never starts two runs: `sleep-20261201T180000Z-1`. */
@@ -172,13 +216,15 @@ export const powerRunId = ({ action, cycle, attempt }: { action: PowerAction; cy
 export const compactTime = (time: Date | number | string) =>
   new Date(time).toISOString().slice(0, 19).replace(/[-:]/g, '').concat('Z');
 
-/** The run ID of an attempt for a request. The request's ID ends with the time its decision holds from. */
-export const runIdFor = (request: PowerRequest, attempt: number) =>
-  powerRunId({
-    action: request.target === 'asleep' ? 'sleep' : 'wake',
-    cycle: request.id.slice(request.id.lastIndexOf('-') + 1),
-    attempt
-  });
+/**
+ * The run ID of an attempt for a request. The request's ID ends with the time its decision holds from. A re-stop of
+ * databases is named `restop-…`.
+ */
+export const runIdFor = (request: PowerRequest, attempt: number) => {
+  const cycle = request.id.slice(request.id.lastIndexOf('-') + 1);
+  if (request.scope === 'databases') return `restop-${cycle}-${attempt}`;
+  return powerRunId({ action: request.target === 'asleep' ? 'sleep' : 'wake', cycle, attempt });
+};
 
 export const targetOf = (action: PowerAction): PowerRequest['target'] => (action === 'sleep' ? 'asleep' : 'awake');
 export const actionFor = (target: PowerRequest['target']): PowerAction => (target === 'asleep' ? 'sleep' : 'wake');

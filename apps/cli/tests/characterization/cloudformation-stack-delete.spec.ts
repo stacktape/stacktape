@@ -1443,9 +1443,11 @@ describe('deletion protection', () => {
       }
     },
     holdLock,
+    removeStageRecords,
     calls = []
   }: {
     resources: EnrichedStackResourceInfo[];
+    removeStageRecords?: () => Promise<void>;
     stackStatus?: string;
     deleteResult?: Awaited<ReturnType<Parameters<typeof executeDeleteOperation>[0]['stack']['deleteStack']>>;
     deployedTemplate?: Record<string, unknown>;
@@ -1467,6 +1469,7 @@ describe('deletion protection', () => {
         deleteArtifactStore: async () => calls.push('artifact-store:delete')
       },
       ...(holdLock ? { holdLock } : {}),
+      ...(removeStageRecords ? { removeStageRecords } : {}),
       deployedTemplate: deployedTemplate as never,
       lifecycle: {
         registerHooks: async () => {
@@ -1526,6 +1529,27 @@ describe('deletion protection', () => {
         'To keep previews and other non-production stages deletable, set `deletionProtection: production` on `database` in the config: it protects production stages only.'
       ].join('\n')
     );
+  });
+
+  test("the stage's records stay until CloudFormation accepted the delete, so a delete that stops earlier can be undone", async () => {
+    const calls: string[] = [];
+    const { error } = await runDelete({
+      resources: [],
+      calls,
+      removeStageRecords: async () => {
+        calls.push('stage-records:remove');
+      }
+    });
+    expect(error).toBeUndefined();
+    // A sleeping stage is only partly woken before a delete. Its record says what is still stopped: it goes only once
+    // the stack is being deleted, before the rest of the bucket.
+    expect(calls.slice(calls.indexOf('artifacts:delete'))).toEqual([
+      'artifacts:delete',
+      'stack:delete (may finish in background)',
+      'stage-records:remove',
+      'objects:delete',
+      'notify'
+    ]);
   });
 
   test('a stack that failed to delete gets the same AWS command, since only the state AWS reports counts', async () => {

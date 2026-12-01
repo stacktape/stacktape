@@ -6,7 +6,9 @@ import {
   type PowerRequest,
   type PowerSource,
   type SleepInterval,
+  type WatchedQueue,
   compactTime,
+  QUEUE_WAKE_HOLD_MINUTES,
   WAKE_HOLD_MINUTES
 } from './contract';
 import { nextWindowStart, scheduleAt } from './schedule';
@@ -16,12 +18,16 @@ import { nextWindowStart, scheduleAt } from './schedule';
  *
  * Precedence, highest first:
  *
- * 1. A stage that is not positively non-production is awake. Nothing sleeps in production.
- * 2. A wake by hand or by a deploy keeps the stage awake for `WAKE_HOLD_MINUTES`.
- * 3. A sleep by hand keeps the stage asleep until the schedule's next wake-up, or until someone wakes it.
- *    The newer of 2 and 3 replaces the older.
- * 4. Otherwise `awakeHours` decides.
- * 5. Without `awakeHours` the stage stays where the last request put it.
+ * 1. A stage that is not positively non-production is awake. Nothing sleeps in production. That is the deployed
+ *    settings' word, or `data.production`, which a rollback to an earlier release on a stage that is production now
+ *    leaves behind. Nothing in the state record can make such a stage sleep.
+ * 2. A queue whose oldest message nears its retention keeps the stage awake (`queueDue`), also outside the awake hours
+ *    and over a sleep by hand: otherwise SQS deletes work that was accepted.
+ * 3. A wake by hand, by a deploy or for a queue keeps the stage awake for a while (`heldAwakeUntil`).
+ * 4. A sleep by hand keeps the stage asleep until the schedule's next wake-up, or until someone wakes it.
+ *    The newer of 3 and 4 replaces the older.
+ * 5. Otherwise `awakeHours` decides.
+ * 6. Without `awakeHours` the stage stays where the last request put it.
  */
 
 export type PowerDecision = {
@@ -47,15 +53,27 @@ export const decidePower = ({
   awakeHours,
   positivelyNonProduction,
   data,
-  nowMs
+  nowMs,
+  queueDue = false
 }: {
   awakeHours: AwakeHours | undefined;
   positivelyNonProduction: boolean;
   data: PowerData;
   nowMs: number;
+  /** A queue that a stopped service reads from has a message close to its retention (`queueNeedsWorkers`). */
+  queueDue?: boolean;
 }): PowerDecision => {
-  if (!positivelyNonProduction) {
+  if (!positivelyNonProduction || data.production) {
     return { desired: 'awake', source: 'production', cycle: 'production', nextChangeAt: null };
+  }
+  if (queueDue) {
+    // Named by the minute it was found, so the wake it asks for gets a run ID of its own.
+    return {
+      desired: 'awake',
+      source: 'queue',
+      cycle: compactTime(Math.floor(nowMs / MINUTE_MS) * MINUTE_MS),
+      nextChangeAt: null
+    };
   }
   const schedule = awakeHours && scheduleAt(awakeHours, nowMs);
   const heldAwakeUntil = timeOf(data.heldAwakeUntil);
@@ -113,7 +131,7 @@ export const withRequest = (
     id
   }: {
     target: PowerRequest['target'];
-    source: Exclude<PowerSource, 'schedule'>;
+    source: Exclude<PowerSource, 'schedule' | 'production'>;
     awakeHours: AwakeHours | undefined;
     positivelyNonProduction: boolean;
     nowMs: number;
@@ -128,9 +146,10 @@ export const withRequest = (
     source,
     at: iso(nowMs)
   };
+  const holdMinutes = source === 'queue' ? QUEUE_WAKE_HOLD_MINUTES : WAKE_HOLD_MINUTES;
   const holds: Pick<PowerData, 'heldAwakeUntil' | 'heldAsleepUntil'> =
     target === 'awake'
-      ? { heldAwakeUntil: iso(nowMs + WAKE_HOLD_MINUTES * MINUTE_MS), heldAsleepUntil: null }
+      ? { heldAwakeUntil: iso(nowMs + holdMinutes * MINUTE_MS), heldAsleepUntil: null }
       : {
           heldAwakeUntil: null,
           // Without a schedule nothing wakes the stage but a wake: the request itself keeps it asleep.
@@ -149,26 +168,6 @@ export const withRequest = (
 
 const toIsoOrNull = (ms: number | null) => (ms === null ? null : iso(ms));
 
-/** The state after the check decided that the schedule wants a change. Leaves a request that already says so alone. */
-export const withScheduledRequest = (
-  state: FeatureState | undefined,
-  { decision, nowMs }: { decision: PowerDecision; nowMs: number }
-): FeatureState | undefined => {
-  const data = powerDataOf(state);
-  const id = `${decision.desired}-${decision.source}-${decision.cycle}`;
-  if (data.request?.id === id) return undefined;
-  return {
-    ...state,
-    phase: phaseOf(state),
-    data: {
-      ...data,
-      request: { id, target: decision.desired, source: decision.source, at: iso(nowMs) },
-      attempt: 0,
-      attemptAt: undefined
-    }
-  };
-};
-
 /** A run that has not written for this long is taken for dead. Runs write after every step, at most a minute apart. */
 export const RUN_SILENCE_MS = 4 * MINUTE_MS;
 /** A run that was started this recently may not have written anything yet. */
@@ -179,12 +178,13 @@ const SLOW_RETRY_MS = 30 * MINUTE_MS;
 
 export type CheckAction =
   | { do: 'nothing'; why: 'in-place' | 'run-working' | 'waiting-to-retry' }
-  | { do: 'start'; action: 'sleep' | 'wake'; request: PowerRequest; attempt: number; restop?: boolean };
+  | { do: 'start'; action: 'sleep' | 'wake'; request: PowerRequest; attempt: number };
 
 /**
  * What the stage check does with a decision: nothing while the stage is where it should be or a run is working on it,
  * otherwise a run. `databaseRunning` says that a database this sleep stopped is running again (AWS starts a stopped
- * database after seven days), which calls for another sleep run although the phase already says asleep.
+ * database after seven days). That calls for a run of its own (`scope: 'databases'`), which stops those databases
+ * again and leaves everything else as it is now: someone may have started a service by hand meanwhile.
  */
 export const planCheck = ({
   decision,
@@ -205,11 +205,26 @@ export const planCheck = ({
   const working = state?.operation && nowMs - timeOf(data.heartbeatAt ?? state.operation.startedAt) < RUN_SILENCE_MS;
   if (working) return { do: 'nothing', why: 'run-working' };
 
+  const restop = inPlace;
   const id = `${decision.desired}-${decision.source}-${decision.cycle}`;
-  // A request made by hand, by a deploy, or by an earlier check stands while it asks for what the decision wants.
-  const request: PowerRequest =
-    data.request?.target === decision.desired && (data.request.id === id || decision.source !== 'schedule')
-      ? data.request
+  const current = data.request;
+  // A request made by hand, by a deploy, or by an earlier check stands while it asks for what the decision wants. A
+  // re-stop of databases stands only for another re-stop, and is replaced by any other request.
+  const request: PowerRequest = restop
+    ? current?.scope === 'databases'
+      ? current
+      : {
+          id: `asleep-restop-${compactTime(nowMs)}`,
+          target: 'asleep',
+          source: decision.source,
+          at: iso(nowMs),
+          scope: 'databases'
+        }
+    : current?.target === decision.desired &&
+        !current.scope &&
+        (current.id === id ||
+          (decision.source === 'queue' ? current.source === 'queue' : decision.source !== 'schedule'))
+      ? current
       : { id, target: decision.desired, source: decision.source, at: iso(nowMs) };
   const sameRequest = data.request?.id === request.id;
   const attempts = sameRequest ? (data.attempt ?? 0) : 0;
@@ -220,24 +235,102 @@ export const planCheck = ({
   if (attempts >= QUICK_ATTEMPTS && nowMs - lastAttemptAt < SLOW_RETRY_MS) {
     return { do: 'nothing', why: 'waiting-to-retry' };
   }
-  return {
-    do: 'start',
-    action: decision.desired === 'asleep' ? 'sleep' : 'wake',
-    request,
-    attempt: attempts + 1,
-    ...(inPlace && { restop: true })
-  };
+  return { do: 'start', action: decision.desired === 'asleep' ? 'sleep' : 'wake', request, attempt: attempts + 1 };
 };
 
-/** The state with a started attempt recorded. Unchanged when another check already recorded this attempt or a later one. */
+/**
+ * The state with a started attempt recorded, or `undefined` when another check already recorded this attempt or a
+ * later one. The stage check calls it only while the record still holds the request it decided on
+ * (`isCurrentRequest`).
+ */
 export const withAttempt = (
   state: FeatureState | undefined,
   { request, attempt, nowMs }: { request: PowerRequest; attempt: number; nowMs: number }
 ): FeatureState | undefined => {
   const data = powerDataOf(state);
   if (data.request?.id === request.id && (data.attempt ?? 0) >= attempt) return undefined;
-  return { ...state, phase: phaseOf(state), data: { ...data, request, attempt, attemptAt: iso(nowMs) } };
+  // A wake for a queue holds the stage awake while its workers work through the queue. The run checks the decision
+  // again at every round, and the hold is what tells it that the wake is still wanted.
+  const queueHold =
+    request.source === 'queue'
+      ? { heldAwakeUntil: iso(nowMs + QUEUE_WAKE_HOLD_MINUTES * MINUTE_MS), heldAsleepUntil: null }
+      : {};
+  return { ...state, phase: phaseOf(state), data: { ...data, ...queueHold, request, attempt, attemptAt: iso(nowMs) } };
 };
+
+/**
+ * Whether the record still holds the request the caller decided on (`observed`, `undefined` when there was none), or
+ * the one it is about to record over it. Another one means someone asked for something in between (a wake by hand, a
+ * deploy): the caller's decision is out of date and it must not start its run.
+ */
+export const isCurrentRequest = (
+  state: FeatureState | undefined,
+  { request, observed }: { request: PowerRequest; observed: string | undefined }
+) => {
+  const recorded = powerDataOf(state).request?.id;
+  return recorded === request.id || recorded === observed;
+};
+
+/**
+ * Whether a run for `target` is still wanted, decided again from the state as it is now. A request can outlive its
+ * reason: a sleep that could not run in the evening must not run in the morning, and a sleep must not run once the
+ * stage counts as production or someone woke it by hand.
+ */
+export const isStillWanted = ({
+  target,
+  awakeHours,
+  positivelyNonProduction,
+  state,
+  nowMs
+}: {
+  target: PowerRequest['target'];
+  awakeHours: AwakeHours | undefined;
+  positivelyNonProduction: boolean;
+  state: FeatureState | undefined;
+  nowMs: number;
+}) => {
+  const data = powerDataOf(state);
+  // A re-stop of databases is wanted while the stage is meant to be asleep.
+  return decidePower({ awakeHours, positivelyNonProduction, data, nowMs }).desired === target;
+};
+
+/** The wake time assumed for a stage that has not woken yet. Long enough for a stopped database. */
+export const ASSUMED_WAKE_SECONDS = 20 * 60;
+/** How often the stage check looks. */
+const CHECK_INTERVAL_SECONDS = 5 * 60;
+
+/**
+ * How long before SQS deletes a message the stage must start waking, in seconds:
+ *
+ * - two wake times, measured (`lastWakeSeconds`) or assumed: one to wake, one in reserve for a slow start;
+ * - three check intervals: the metric arrives late, the check runs every five minutes, the worker needs to pick up;
+ * - 5 % of the retention, so that a long retention leaves a larger reserve.
+ *
+ * A retention shorter than this wakes the stage as soon as a message waits.
+ */
+export const queueWakeMarginSeconds = ({
+  retentionSeconds,
+  lastWakeSeconds
+}: {
+  retentionSeconds: number;
+  lastWakeSeconds: number | undefined;
+}) => Math.round(2 * (lastWakeSeconds ?? ASSUMED_WAKE_SECONDS) + 3 * CHECK_INTERVAL_SECONDS + 0.05 * retentionSeconds);
+
+/** The queues whose oldest message is within the margin of its retention. `ages` in seconds, by queue name. */
+export const queuesNearRetention = ({
+  queues,
+  ages,
+  lastWakeSeconds
+}: {
+  queues: WatchedQueue[];
+  ages: Record<string, number>;
+  lastWakeSeconds: number | undefined;
+}) =>
+  queues.filter(({ queueName, retentionSeconds }) => {
+    // An empty queue reports an age of 0 for a few hours after it was last used.
+    const age = ages[queueName] ?? 0;
+    return age > 0 && age >= retentionSeconds - queueWakeMarginSeconds({ retentionSeconds, lastWakeSeconds });
+  });
 
 const WEEK_MS = 7 * 24 * 60 * MINUTE_MS;
 const MAX_SLEEPS = 40;

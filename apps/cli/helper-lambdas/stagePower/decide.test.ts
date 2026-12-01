@@ -4,8 +4,12 @@ import { type AwakeHours, type PowerData, runIdFor } from './contract';
 import {
   asleepHoursLast7Days,
   decidePower,
+  isCurrentRequest,
+  isStillWanted,
   planCheck,
   powerDataOf,
+  queuesNearRetention,
+  queueWakeMarginSeconds,
   withAttempt,
   withRequest,
   withSleepInterval
@@ -279,7 +283,34 @@ describe('what the check does with the decision', () => {
       nowMs: at('2026-12-08T18:10:00Z'),
       databaseRunning: true
     });
-    expect(restop).toMatchObject({ do: 'start', action: 'sleep', attempt: 2, restop: true });
+    // A request of its own, which the run reads to stop the databases and nothing else.
+    expect(restop).toEqual({
+      do: 'start',
+      action: 'sleep',
+      attempt: 1,
+      request: {
+        id: 'asleep-restop-20261208T181000Z',
+        target: 'asleep',
+        source: 'schedule',
+        at: '2026-12-08T18:10:00.000Z',
+        scope: 'databases'
+      }
+    });
+    expect(runIdFor(restop.do === 'start' ? restop.request : (undefined as never), 1)).toBe(
+      'restop-20261208T181000Z-1'
+    );
+    // The next re-stop of the same sleep continues that request.
+    const again = planCheck({
+      decision: { desired: 'asleep', source: 'schedule', cycle: '20261201T180000Z', nextChangeAt: null },
+      state: asleepState({
+        request: restop.do === 'start' ? restop.request : undefined,
+        attempt: 1,
+        attemptAt: '2026-12-08T18:10:00.000Z'
+      }),
+      nowMs: at('2026-12-15T18:10:00Z'),
+      databaseRunning: true
+    });
+    expect(again).toMatchObject({ do: 'start', attempt: 2, request: { id: 'asleep-restop-20261208T181000Z' } });
   });
 
   test('a stage that became production is woken and not put to sleep again', () => {
@@ -324,5 +355,160 @@ describe('the hours asleep', () => {
     ]);
     // The input is left as it was.
     expect(started).toEqual([{ from: '2026-12-01T18:00:00.000Z' }]);
+  });
+});
+
+describe('a stage that counts as production now (PR #587 review, finding 3)', () => {
+  test('stays awake although the settings of the release in effect allow sleep', () => {
+    // A rollback, or CloudFormation's own rollback, restored a release with sleep on a stage that is production now.
+    const production = { since: '2026-12-01T12:00:00.000Z', why: 'rolled back' };
+    expect(decide('2026-12-01T20:00:00Z', { production })).toMatchObject({ desired: 'awake', source: 'production' });
+    // Nothing in the state record changes that: not a sleep by hand, not the schedule.
+    const asked = request(undefined, 'asleep', '2026-12-01T20:00:00Z');
+    expect(decide('2026-12-01T20:05:00Z', { ...powerDataOf(asked), production })).toMatchObject({ desired: 'awake' });
+    expect(
+      isStillWanted({
+        target: 'asleep',
+        awakeHours,
+        positivelyNonProduction: true,
+        state: { phase: 'awake', data: { ...powerDataOf(asked), production } },
+        nowMs: at('2026-12-01T20:05:00Z')
+      })
+    ).toBe(false);
+  });
+});
+
+describe('a request that outlived its reason (PR #587 review, finding 5)', () => {
+  test('a sleep that could not run in the evening is no longer wanted in the morning', () => {
+    const evening: FeatureState = {
+      phase: 'awake',
+      data: {
+        request: {
+          id: 'asleep-schedule-20261201T180000Z',
+          target: 'asleep',
+          source: 'schedule',
+          at: '2026-12-01T18:00:00.000Z'
+        }
+      }
+    };
+    const wanted = (now: string) =>
+      isStillWanted({ target: 'asleep', awakeHours, positivelyNonProduction: true, state: evening, nowMs: at(now) });
+    expect(wanted('2026-12-01T18:05:00Z')).toBe(true);
+    expect(wanted('2026-12-02T07:30:00Z')).toBe(false);
+  });
+
+  test('a wake by hand that came in after the check decided is not overwritten by the check', () => {
+    const planned = planCheck({
+      decision: decide('2026-12-01T18:00:00Z'),
+      state: undefined,
+      nowMs: at('2026-12-01T18:00:00Z')
+    });
+    expect(planned.do).toBe('start');
+    if (planned.do !== 'start') return;
+    // Between the check's read and its write, `stacktape stage wake` recorded its own request and hold.
+    const woken = request(undefined, 'awake', '2026-12-01T18:00:20Z');
+    expect(isCurrentRequest(woken, { request: planned.request, observed: undefined })).toBe(false);
+    // With the record as the check saw it, the attempt is recorded.
+    expect(isCurrentRequest(undefined, { request: planned.request, observed: undefined })).toBe(true);
+    expect(
+      powerDataOf(withAttempt(undefined, { request: planned.request, attempt: 1, nowMs: at('2026-12-01T18:00:00Z') }))
+        .request
+    ).toEqual(planned.request);
+  });
+});
+
+describe('queues that a sleeping service reads from (PR #587 review, finding 4)', () => {
+  const jobs = {
+    resourceName: 'jobs',
+    queueName: 'shop-staging-jobs',
+    retentionSeconds: 4 * 86_400,
+    consumers: ['worker']
+  };
+
+  test('the margin grows with the measured wake time and with the retention', () => {
+    // Two wakes, three checks of five minutes, 5 % of the retention.
+    expect(queueWakeMarginSeconds({ retentionSeconds: 4 * 86_400, lastWakeSeconds: 300 })).toBe(600 + 900 + 17_280);
+    expect(queueWakeMarginSeconds({ retentionSeconds: 4 * 86_400, lastWakeSeconds: undefined })).toBe(
+      2400 + 900 + 17_280
+    );
+  });
+
+  test('a queue is due when its oldest message is within the margin of the retention, never when it is empty', () => {
+    const due = (ageSeconds: number | undefined, lastWakeSeconds?: number) =>
+      queuesNearRetention({
+        queues: [jobs],
+        ages: ageSeconds === undefined ? {} : { 'shop-staging-jobs': ageSeconds },
+        lastWakeSeconds
+      }).length > 0;
+    const margin = queueWakeMarginSeconds({ retentionSeconds: jobs.retentionSeconds, lastWakeSeconds: 300 });
+    expect(due(jobs.retentionSeconds - margin - 1, 300)).toBe(false);
+    expect(due(jobs.retentionSeconds - margin, 300)).toBe(true);
+    expect(due(undefined)).toBe(false);
+    // A queue that keeps a message for less than the margin wakes the stage as soon as a message waits.
+    const short = { ...jobs, retentionSeconds: 600 };
+    expect(queuesNearRetention({ queues: [short], ages: { 'shop-staging-jobs': 60 }, lastWakeSeconds: 300 })).toEqual([
+      short
+    ]);
+    expect(queuesNearRetention({ queues: [short], ages: { 'shop-staging-jobs': 0 }, lastWakeSeconds: 300 })).toEqual(
+      []
+    );
+  });
+
+  test('a queue that is due wakes the stage outside the awake hours and over a sleep by hand', () => {
+    const night = '2026-12-01T22:00:00Z';
+    expect(
+      decidePower({ awakeHours, positivelyNonProduction: true, data: {}, nowMs: at(night), queueDue: true })
+    ).toMatchObject({
+      desired: 'awake',
+      source: 'queue'
+    });
+    const asleepByHand = powerDataOf(request(undefined, 'asleep', '2026-12-01T21:00:00Z'));
+    expect(
+      decidePower({ awakeHours, positivelyNonProduction: true, data: asleepByHand, nowMs: at(night), queueDue: true })
+        .desired
+    ).toBe('awake');
+    // Production still comes first: it is awake anyway.
+    expect(
+      decidePower({ awakeHours, positivelyNonProduction: false, data: {}, nowMs: at(night), queueDue: true }).source
+    ).toBe('production');
+  });
+
+  test('the wake for a queue holds the stage awake, so the run that serves it is still wanted at every round', () => {
+    const state: FeatureState = { phase: 'asleep', data: {} };
+    const decision = decidePower({
+      awakeHours,
+      positivelyNonProduction: true,
+      data: {},
+      nowMs: at('2026-12-01T22:00:00Z'),
+      queueDue: true
+    });
+    const planned = planCheck({ decision, state, nowMs: at('2026-12-01T22:00:00Z') });
+    expect(planned).toMatchObject({ do: 'start', action: 'wake', request: { source: 'queue' } });
+    if (planned.do !== 'start') return;
+    const recorded = withAttempt(state, { request: planned.request, attempt: 1, nowMs: at('2026-12-01T22:00:00Z') });
+    expect(powerDataOf(recorded).heldAwakeUntil).toBe('2026-12-01T22:30:00.000Z');
+    // The workflow does not read the queues; the hold tells it the wake is wanted.
+    expect(
+      isStillWanted({
+        target: 'awake',
+        awakeHours,
+        positivelyNonProduction: true,
+        state: recorded,
+        nowMs: at('2026-12-01T22:10:00Z')
+      })
+    ).toBe(true);
+    // The next tick, still due, keeps the same request rather than starting another wake.
+    const next = planCheck({
+      decision: decidePower({
+        awakeHours,
+        positivelyNonProduction: true,
+        data: powerDataOf(recorded),
+        nowMs: at('2026-12-01T22:01:00Z'),
+        queueDue: true
+      }),
+      state: recorded,
+      nowMs: at('2026-12-01T22:01:00Z')
+    });
+    expect(next).toEqual({ do: 'nothing', why: 'run-working' });
   });
 });

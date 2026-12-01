@@ -171,6 +171,9 @@ describe('the reconcile before a stack operation', () => {
       { feature: 'example', operation: 'delete', removingFeature: true },
       { feature: 'stage-power', operation: 'delete', removingFeature: true }
     ]);
+    // A delete keeps the state: it goes with the stack, once CloudFormation accepted the delete. A delete that stops
+    // before that leaves a stage whose features still know what they changed (PR #587 review, finding 1).
+    expect(Object.keys(deleted.state.json<StageStateRecord>().features)).toEqual(['example']);
   });
 
   test('a reconciler that fails stops the operation, and later reconcilers do not run', async () => {

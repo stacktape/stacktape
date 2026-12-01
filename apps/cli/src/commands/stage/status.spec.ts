@@ -102,7 +102,7 @@ describe('stage status', () => {
   test('a sleeping stage: since when, why, what stopped, what keeps billing, and the next wake-up', () => {
     const result = status(asleep, '2026-12-01T20:02:10Z', { priced });
     expect(result).toMatchObject({
-      contractVersion: 1,
+      contractVersion: 2,
       sleepConfigured: true,
       state: 'asleep',
       since: '2026-12-01T18:02:10.000Z',
@@ -211,5 +211,35 @@ describe('stage status', () => {
     expect(formatStageStatus(result)).toBe(
       'Stage staging is awake. This stage does not use `sleep`, so it is always awake.'
     );
+  });
+});
+
+describe('stage status without a readable record (PR #587 review, finding 11)', () => {
+  test('says that nobody can tell where the stage is, and how to get the record back', () => {
+    const result = buildStageStatus({
+      stage: 'staging',
+      settings,
+      positivelyNonProduction: true,
+      state: undefined,
+      recordProblem: 'missing',
+      nowMs: Date.parse('2026-12-01T20:00:00Z')
+    });
+    expect(result).toMatchObject({ state: 'unknown', recordProblem: 'missing', since: null, stillBilling: [] });
+    expect(result.problem).toContain('Run `stacktape deploy`');
+    const text = formatStageStatus(result);
+    expect(text).toContain('Stage staging is in an unknown state.');
+    expect(text).toContain('stacktape-feature-state.json');
+    expect(text).not.toContain('is awake');
+  });
+
+  test('a record without an entry for sleep is an awake stage, not a missing record', () => {
+    const result = buildStageStatus({
+      stage: 'staging',
+      settings,
+      positivelyNonProduction: true,
+      state: undefined,
+      nowMs: Date.parse('2026-12-01T10:00:00Z')
+    });
+    expect(result).toMatchObject({ state: 'awake', recordProblem: null });
   });
 });

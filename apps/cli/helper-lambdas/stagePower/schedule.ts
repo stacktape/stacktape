@@ -163,3 +163,17 @@ export const nextWindowStart = (awakeHours: AwakeHours, afterMs: number): number
   if (isAlwaysAwake(awakeHours)) return null;
   return windowsAround(awakeHours, afterMs).find(({ start }) => start > afterMs)?.start ?? null;
 };
+
+/**
+ * The longest time the schedule keeps the stage asleep in one go, in seconds: the longest gap between two windows
+ * over a week. A whole week for a schedule that is never awake on most days is still at most a week.
+ */
+export const longestSleepSeconds = (awakeHours: AwakeHours, nowMs: number = Date.now()): number => {
+  if (isAlwaysAwake(awakeHours)) return 0;
+  const windows = windowsAround(awakeHours, nowMs);
+  let longest = 0;
+  for (let index = 1; index < windows.length; index++) {
+    longest = Math.max(longest, windows[index]!.start - windows[index - 1]!.end);
+  }
+  return Math.round(longest / 1000);
+};

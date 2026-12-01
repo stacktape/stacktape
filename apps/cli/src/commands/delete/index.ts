@@ -414,8 +414,9 @@ export const executeDeleteOperation = async ({
     // then on a deploy sees the stack being deleted.
     beforeDelete: async () => {
       await lock?.confirm();
-      // First, so a function that is still running cannot write a record again while the bucket is emptied.
-      await removeStageRecords?.();
+      // Everything but the lock and the stage's records. The records say what a feature changed (a sleeping stage's
+      // task counts, its stopped databases): a delete that stops before CloudFormation has it must leave a stage that
+      // can still be brought back.
       await deploymentArtifacts.deleteAllArtifacts();
     },
     // Emptying can take long, and a paused machine could have lost the lock to an operation that now uses the stack.
@@ -424,6 +425,8 @@ export const executeDeleteOperation = async ({
     },
     onDeleteRequested: async () => {
       lock?.detach();
+      // The stack is going. First the records, so nothing in the stack writes them again while the rest goes.
+      await removeStageRecords?.();
       await deploymentArtifacts.deleteAllObjects();
     },
     finishInBackground

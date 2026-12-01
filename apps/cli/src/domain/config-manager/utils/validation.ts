@@ -57,7 +57,11 @@ import type {
 import type { LambdaRuntime } from '@stacktape/config/primitives';
 import type { AuroraEngine, RdsEngine } from '@stacktape/config/relational-databases';
 import type { BastionScript, LocalScriptWithBastionTunneling } from '@stacktape/config/shared';
-import { resolveStagePowerSettings } from '@domain-services/stacktape-features/stage-power-feature';
+import {
+  describeQueueRetentionRisks,
+  resolveStagePowerSettings
+} from '@domain-services/stacktape-features/stage-power-feature';
+import { tuiManager } from '@application-services/tui-manager';
 import { configErrors } from '../errors';
 
 export const validateKafkaConsumerGroupUniqueness = ({
@@ -972,7 +976,10 @@ export const runInitialValidations = ({
   // `sleep` with hours or names it cannot work with, or on a production stage, before anything is built. Only for
   // commands that build the template: logs, info and delete keep working on a stage that was reclassified.
   if (['deploy', 'package', 'synth', 'diff', 'validate'].includes(configManager.deploymentContext.command)) {
-    resolveStagePowerSettings({ config: configManager, stack: stackContext });
+    const sleep = resolveStagePowerSettings({ config: configManager, stack: stackContext });
+    // Nothing is lost (the stage check wakes the stage before a message expires), but the stage then wakes outside
+    // the hours someone chose.
+    describeQueueRetentionRisks(sleep).forEach((message) => tuiManager.warn(message));
   }
   // Rejects `autoRollback: false` next to rollback alarms before anything is built.
   resolveAutoRollback({ deploymentConfig: configManager.config?.deploymentConfig });

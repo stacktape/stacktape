@@ -1,4 +1,4 @@
-import type { LiveDatabase, LiveGroup, PowerAws, ScalingSuspension, StackResource } from './aws';
+import type { LiveDatabase, LiveGroup, NatHeartbeat, PowerAws, ScalingSuspension, StackResource } from './aws';
 import type { StagePowerSettings } from './contract';
 
 /**
@@ -18,7 +18,14 @@ type FakeService = {
 export const SERVICE_ARN = (name: string) =>
   `arn:aws:ecs:eu-west-1:111111111111:service/shop-staging-${name}/${name}-svc`;
 
-export const createFakeStage = () => {
+/** The heartbeat parameter of the fake NAT instance group. */
+export const NAT_HEARTBEAT_PARAMETER = '/stp/shop-staging/nat-0';
+
+/**
+ * `clock` is the time a NAT instance writes into its heartbeat once it forwards traffic. A NAT group in `natSilent`
+ * gets instances in service that never write one.
+ */
+export const createFakeStage = ({ clock = () => Date.now() }: { clock?: () => number } = {}) => {
   const services = new Map<string, FakeService>([
     [SERVICE_ARN('api'), { desired: 2, running: 2, stoppable: true, targetGroupArns: ['tg-api'], unhealthy: 0 }],
     [SERVICE_ARN('worker'), { desired: 1, running: 1, stoppable: true, targetGroupArns: [], unhealthy: 0 }]
@@ -33,8 +40,11 @@ export const createFakeStage = () => {
   const clusters = new Map<string, LiveDatabase>([['shop-staging-auroradb', { status: 'available' }]]);
   const instances = new Map<string, LiveDatabase>([['shop-staging-maindb', { status: 'available' }]]);
   const groups = new Map<string, LiveGroup>([
-    ['shop-staging-nat-0', { minSize: 1, desiredCapacity: 1, instances: 1, inService: 1 }],
-    ['shop-staging-bastion', { minSize: 1, desiredCapacity: 1, instances: 1, inService: 1 }]
+    ['shop-staging-nat-0', { minSize: 1, desiredCapacity: 1, instances: 1, inService: 1, inServiceIds: ['i-nat-1'] }],
+    [
+      'shop-staging-bastion',
+      { minSize: 1, desiredCapacity: 1, instances: 1, inService: 1, inServiceIds: ['i-bastion-1'] }
+    ]
   ]);
   const resources: StackResource[] = [
     { logicalId: 'ApiEcsService', physicalId: SERVICE_ARN('api'), type: 'AWS::ECS::Service' },
@@ -52,6 +62,16 @@ export const createFakeStage = () => {
     Object.assign(new Error('refused'), { name, $metadata: { httpStatusCode: 400, attempts: 1 } });
   /** Calls that AWS refuses, by the name they appear with in `changes`. */
   const refuse = new Map<string, string>();
+  const heartbeats = new Map<string, NatHeartbeat>([
+    [NAT_HEARTBEAT_PARAMETER, { instanceId: 'i-nat-1', atMs: clock() }]
+  ]);
+  const natSilent = new Set<string>();
+  /**
+   * The capacity bounds of a scaling target. Registering the target, also only to change its flags, moves the
+   * service's task count into them (`RegisterScalableTarget`).
+   */
+  const scalingBounds = new Map<string, { min: number; max: number }>();
+  let launched = 1;
   /**
    * Calls that get no answer, by the same name: the connection is lost. `applied` says whether AWS applied the call
    * all the same.
@@ -105,6 +125,11 @@ export const createFakeStage = () => {
     setScalingSuspended: (resourceId, suspended) =>
       changing(`suspend ${resourceId} ${Object.values(suspended).join(',')}`, () => {
         scaling.set(resourceId, { ...suspended });
+        const bounds = scalingBounds.get(resourceId);
+        const service = [...services.entries()].find(([arn]) => resourceId.endsWith(arn.slice(arn.lastIndexOf('/'))));
+        if (bounds && service) {
+          service[1].desired = Math.min(bounds.max, Math.max(bounds.min, service[1].desired));
+        }
       }),
     countUnhealthyTargets: async (targetGroupArns) =>
       [...services.values()]
@@ -123,7 +148,8 @@ export const createFakeStage = () => {
       }),
     putMetric: async ({ name, value }) => {
       metrics.push({ name, value });
-    }
+    },
+    readNatHeartbeat: async (parameterName) => heartbeats.get(parameterName)
   };
 
   return {
@@ -137,6 +163,9 @@ export const createFakeStage = () => {
     metrics,
     refuse,
     noAnswer,
+    heartbeats,
+    natSilent,
+    scalingBounds,
     /** AWS catches up with what was asked of it. */
     settle: () => {
       for (const service of services.values()) service.running = service.desired;
@@ -146,9 +175,16 @@ export const createFakeStage = () => {
           if (database.status === 'starting') database.status = 'available';
         }
       }
-      for (const group of groups.values()) {
+      for (const [name, group] of groups) {
+        // A group that grows gets new instances; one that shrinks to 0 loses them all.
+        if (group.inService !== group.desiredCapacity) {
+          group.inServiceIds = Array.from({ length: group.desiredCapacity }, () => `i-${name}-${++launched}`);
+        }
         group.instances = group.desiredCapacity;
         group.inService = group.desiredCapacity;
+        if (name === 'shop-staging-nat-0' && group.inServiceIds[0] && !natSilent.has(name)) {
+          heartbeats.set(NAT_HEARTBEAT_PARAMETER, { instanceId: group.inServiceIds[0], atMs: clock() });
+        }
       }
     }
   };
@@ -162,13 +198,30 @@ export const FAKE_STAGE_SETTINGS: StagePowerSettings = {
     to: '19:00'
   },
   targets: [
-    { kind: 'service', resourceName: 'api', logicalId: 'ApiEcsService' },
-    { kind: 'service', resourceName: 'worker', logicalId: 'WorkerEcsService' },
+    {
+      kind: 'service',
+      resourceName: 'api',
+      logicalId: 'ApiEcsService',
+      needs: ['auroraDb', 'NAT instance 1', 'NAT instance 2']
+    },
+    { kind: 'service', resourceName: 'worker', logicalId: 'WorkerEcsService', needs: ['mainDb'] },
     { kind: 'cluster', resourceName: 'auroraDb', logicalId: 'AuroraDbCluster' },
     { kind: 'instance', resourceName: 'mainDb', logicalId: 'MainDbInstance' },
-    { kind: 'group', use: 'nat', resourceName: 'NAT instance 1', logicalId: 'NatAsg0' },
+    {
+      kind: 'group',
+      use: 'nat',
+      resourceName: 'NAT instance 1',
+      logicalId: 'NatAsg0',
+      heartbeatParameter: NAT_HEARTBEAT_PARAMETER
+    },
     // A second zone this stack does not have.
-    { kind: 'group', use: 'nat', resourceName: 'NAT instance 2', logicalId: 'NatAsg1' },
+    {
+      kind: 'group',
+      use: 'nat',
+      resourceName: 'NAT instance 2',
+      logicalId: 'NatAsg1',
+      heartbeatParameter: '/stp/shop-staging/nat-1'
+    },
     { kind: 'group', use: 'bastion', resourceName: 'bastion', logicalId: 'BastionAsg' }
   ],
   stillBilling: [

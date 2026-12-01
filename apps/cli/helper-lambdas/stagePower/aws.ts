@@ -24,6 +24,7 @@ import {
   StopDBClusterCommand,
   StopDBInstanceCommand
 } from '@aws-sdk/client-rds';
+import { type SSMClient, GetParameterCommand } from '@aws-sdk/client-ssm';
 import { POWER_METRIC_NAMESPACE } from './contract';
 
 /**
@@ -61,7 +62,12 @@ export type LiveGroup = {
   /** Instances that exist, whatever their state. */
   instances: number;
   inService: number;
+  /** The IDs of the instances that are in service. */
+  inServiceIds: string[];
 };
+
+/** What a NAT instance writes to its heartbeat parameter while it forwards traffic. */
+export type NatHeartbeat = { instanceId: string; atMs: number };
 
 export type StackResource = { logicalId: string; physicalId: string; type: string };
 
@@ -91,6 +97,8 @@ export type PowerAws = {
     signal: AbortSignal
   ) => Promise<unknown>;
   putMetric: (metric: { name: string; value: number; at: Date }) => Promise<void>;
+  /** The last heartbeat of a NAT instance, or `undefined` when there is none yet or it cannot be read. */
+  readNatHeartbeat: (parameterName: string) => Promise<NatHeartbeat | undefined>;
 };
 
 export type PowerAwsClients = {
@@ -101,6 +109,7 @@ export type PowerAwsClients = {
   autoScaling: AutoScalingClient;
   loadBalancing: ElasticLoadBalancingV2Client;
   cloudWatch: CloudWatchClient;
+  ssm: SSMClient;
 };
 
 const ECS_SCALABLE_DIMENSION = 'ecs:service:DesiredCount';
@@ -122,7 +131,7 @@ export const clusterOfServiceArn = (serviceArn: string): string | undefined => {
 export type PowerChangeClients = Pick<PowerAwsClients, 'ecs' | 'scaling' | 'rds' | 'autoScaling'>;
 
 export const createPowerAws = ({
-  clients: { cloudFormation, ecs, scaling, rds, autoScaling, loadBalancing, cloudWatch },
+  clients: { cloudFormation, ecs, scaling, rds, autoScaling, loadBalancing, cloudWatch, ssm },
   changeClients = { ecs, scaling, rds, autoScaling },
   stackId,
   stackName,
@@ -293,11 +302,15 @@ export const createPowerAws = ({
       const [group] = AutoScalingGroups;
       if (!group) return undefined;
       const instances = group.Instances ?? [];
+      const inServiceIds = instances.flatMap(({ LifecycleState, InstanceId }) =>
+        LifecycleState === 'InService' && InstanceId ? [InstanceId] : []
+      );
       return {
         minSize: group.MinSize ?? 0,
         desiredCapacity: group.DesiredCapacity ?? 0,
         instances: instances.length,
-        inService: instances.filter(({ LifecycleState }) => LifecycleState === 'InService').length
+        inService: inServiceIds.length,
+        inServiceIds
       };
     },
     setGroupSize: (groupName, { minSize, desiredCapacity }, allowed) =>
@@ -327,6 +340,18 @@ export const createPowerAws = ({
         }),
         options
       );
+    },
+
+    readNatHeartbeat: async (parameterName) => {
+      try {
+        const { Parameter } = await ssm.send(new GetParameterCommand({ Name: parameterName }), options);
+        const { instanceId, at } = JSON.parse(Parameter?.Value ?? '{}') as { instanceId?: unknown; at?: unknown };
+        return typeof instanceId === 'string' && typeof at === 'number' ? { instanceId, atMs: at * 1000 } : undefined;
+      } catch (error) {
+        // The parameter exists from the deploy on, with a placeholder until the first instance writes it.
+        if ((error as { name?: string }).name === 'ParameterNotFound' || error instanceof SyntaxError) return undefined;
+        throw error;
+      }
     }
   };
 };

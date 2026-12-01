@@ -20,7 +20,7 @@ const power: StagePowerSettings = {
   stillBilling: []
 };
 
-const settingsFor = (positivelyNonProduction = true) =>
+const settingsFor = (positivelyNonProduction = true, featureSettings: StagePowerSettings = power) =>
   buildStageSettingsRecord({
     formatVersion: 1,
     stack: { name: 'shop-staging', projectName: 'shop', stage: 'staging', region: 'eu-west-1' },
@@ -28,15 +28,29 @@ const settingsFor = (positivelyNonProduction = true) =>
       ? { type: 'non-production', source: 'name', positivelyNonProduction: true }
       : { type: 'production', source: 'explicit', positivelyNonProduction: false },
     alertChannels: [],
-    features: { 'stage-power': power }
+    features: { 'stage-power': featureSettings }
   });
 
 const harness = ({
   state: featureState,
   production = false,
-  databaseRunning = false
-}: { state?: FeatureState; production?: boolean; databaseRunning?: boolean } = {}) => {
-  const settings = settingsFor(!production);
+  databaseRunning = false,
+  featureSettings = power,
+  ages = async () => ({}),
+  beforeWrite,
+  failStart = false
+}: {
+  state?: FeatureState;
+  production?: boolean;
+  databaseRunning?: boolean;
+  featureSettings?: StagePowerSettings;
+  ages?: () => Promise<Record<string, number>>;
+  /** Runs between the check's read of the record and its write: someone else writing in between. */
+  beforeWrite?: (store: ReturnType<typeof createMemoryRecordStore>) => void;
+  /** AWS refuses to start the workflow. */
+  failStart?: boolean;
+} = {}) => {
+  const settings = settingsFor(!production, featureSettings);
   const state = createMemoryRecordStore({
     body: JSON.stringify({
       ...emptyStageState(),
@@ -56,8 +70,20 @@ const harness = ({
     },
     putMetric: async ({ time }) => {
       metrics.push(time.toISOString());
-    }
+    },
+    oldestMessageAges: ages
   });
+  let wroteInBetween = false;
+  const stateStore = {
+    ...state.store,
+    replace: async (body: string, etag: string) => {
+      if (beforeWrite && !wroteInBetween) {
+        wroteInBetween = true;
+        beforeWrite(state);
+      }
+      return state.store.replace(body, etag);
+    }
+  };
   const tick = (time: string) => {
     const event: StageCheckEvent = {
       stacktapeStageCheck: { stackId: 'stack-1', settingsRevision: settings.revision, time }
@@ -68,8 +94,9 @@ const harness = ({
       checks: [check],
       dependencies: {
         readSettings: async () => settings,
-        stateStore: state.store,
+        stateStore,
         startRun: async ({ runId, action, subjectId, generation }) => {
+          if (failStart) throw Object.assign(new Error('refused'), { name: 'AccessDeniedException' });
           // Every run is started for the state of the stack the tick read.
           expect(generation).toBe(3);
           started.push({ runId, action, ...(subjectId && { subjectId }) });
@@ -211,9 +238,11 @@ describe('the power check', () => {
 
     const restarted = harness({ state: asleep, databaseRunning: true });
     await restarted.tick('2026-12-01T20:00:00Z');
+    // A run of its own, which stops the databases again and nothing else.
     expect(restarted.started).toEqual([
-      { runId: 'sleep-20261201T180000Z-2', action: 'sleep', subjectId: 'asleep-schedule-20261201T180000Z' }
+      { runId: 'restop-20261201T200000Z-1', action: 'sleep', subjectId: 'asleep-restop-20261201T200000Z' }
     ]);
+    expect(powerDataOf(restarted.power()).request).toMatchObject({ scope: 'databases' });
   });
 
   test('wakes a sleeping stage that a deploy classified as production, and never puts it to sleep', async () => {
@@ -244,5 +273,102 @@ describe('the power check', () => {
     expect(powerDataOf(state()).asleepHoursLast7Days).toBe(0);
     await tick('2026-12-01T19:05:00Z');
     expect(powerDataOf(state())).toMatchObject({ asleepHoursLast7Days: 1.1, statsAt: '2026-12-01T19:05:00.000Z' });
+  });
+});
+
+describe('the power check and the review of PR #587', () => {
+  const queues: StagePowerSettings = {
+    ...power,
+    queues: [{ resourceName: 'jobs', queueName: 'shop-staging-jobs', retentionSeconds: 3600, consumers: ['worker'] }]
+  };
+  const asleep: FeatureState = { phase: 'asleep', data: { since: '2026-12-01T18:02:00.000Z', lastWakeSeconds: 300 } };
+
+  test('a queue message close to its retention wakes the stage outside the awake hours (finding 4)', async () => {
+    // Retention one hour, margin 2 × 300 + 900 + 180 = 1680 s: a message older than 32 minutes is due.
+    const young = harness({
+      state: asleep,
+      featureSettings: queues,
+      ages: async () => ({ 'shop-staging-jobs': 1800 })
+    });
+    await young.tick('2026-12-01T22:00:00Z');
+    expect(young.started).toEqual([]);
+    const old = harness({ state: asleep, featureSettings: queues, ages: async () => ({ 'shop-staging-jobs': 1950 }) });
+    await old.tick('2026-12-01T22:00:00Z');
+    expect(old.started).toEqual([
+      { runId: 'wake-20261201T220000Z-1', action: 'wake', subjectId: 'awake-queue-20261201T220000Z' }
+    ]);
+    expect(powerDataOf(old.power())).toMatchObject({
+      request: { source: 'queue', target: 'awake' },
+      heldAwakeUntil: '2026-12-01T22:30:00.000Z'
+    });
+  });
+
+  test('the queues are not read while the stage is awake and should stay awake', async () => {
+    let reads = 0;
+    const { tick } = harness({
+      featureSettings: queues,
+      ages: async () => {
+        reads++;
+        return {};
+      }
+    });
+    await tick('2026-12-01T10:00:00Z');
+    expect(reads).toBe(0);
+    await tick('2026-12-01T18:00:00Z');
+    expect(reads).toBe(1);
+  });
+
+  test('a wake by hand that comes in while the check decides is not overwritten, and no sleep starts (finding 5)', async () => {
+    const {
+      tick,
+      started,
+      power: state
+    } = harness({
+      beforeWrite: (store) => {
+        const record = store.json<StageStateRecord>();
+        record.features['stage-power'] = withRequest(undefined, {
+          target: 'awake',
+          source: 'manual',
+          awakeHours: power.awakeHours,
+          positivelyNonProduction: true,
+          nowMs: Date.parse('2026-12-01T18:00:01Z')
+        });
+        store.set(JSON.stringify(record));
+      }
+    });
+    await tick('2026-12-01T18:00:00Z');
+    expect(started).toEqual([]);
+    expect(powerDataOf(state())).toMatchObject({
+      request: { target: 'awake', source: 'manual' },
+      heldAwakeUntil: '2026-12-01T20:00:01.000Z'
+    });
+  });
+
+  test('a check that keeps failing records a failure after three ticks, and the next tick that works removes it (finding 11)', async () => {
+    const failing = harness({ state: { phase: 'awake' }, failStart: true });
+    for (const time of ['2026-12-01T18:00:00Z', '2026-12-01T18:05:00Z']) {
+      await failing.tick(time);
+      expect(failing.power()!.failure).toBeUndefined();
+    }
+    await failing.tick('2026-12-01T18:10:00Z');
+    expect(failing.power()).toMatchObject({
+      data: { checkFailures: { count: 3, since: '2026-12-01T18:00:00.000Z', error: 'AccessDeniedException' } },
+      failure: { operationId: 'stage-check', message: expect.stringContaining('The stage check has failed since') }
+    });
+    const working = harness({ state: failing.power() });
+    await working.tick('2026-12-01T18:15:00Z');
+    expect(working.power()!.failure).toBeUndefined();
+    expect(powerDataOf(working.power()).checkFailures).toBeUndefined();
+  });
+
+  test('a stage marked as production by a rollback is woken, whatever the schedule says (finding 3)', async () => {
+    const { tick, started } = harness({
+      state: {
+        ...asleep,
+        data: { ...asleep.data, production: { since: '2026-12-01T19:00:00.000Z', why: 'rolled back' } }
+      }
+    });
+    await tick('2026-12-01T22:00:00Z');
+    expect(started).toEqual([{ runId: 'wake-production-1', action: 'wake', subjectId: 'awake-production-production' }]);
   });
 });

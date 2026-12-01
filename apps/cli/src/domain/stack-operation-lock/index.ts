@@ -47,6 +47,15 @@ let heldLock: HeldStackLock | undefined;
 let releasedOnlyAtExit = false;
 
 /** Releases the lock this command holds, if any. For a step that needs the bucket empty before the command ends. */
+/**
+ * Renews the lock this command holds and throws when another operation took it over: a machine that was paused can
+ * come back after its lease ended. For code that changes resources under the command's lock. Nothing when no lock is
+ * held.
+ */
+export const confirmHeldStackLock = async () => {
+  await heldLock?.confirm();
+};
+
 export const releaseHeldStackLock = async () => {
   await heldLock?.release();
 };

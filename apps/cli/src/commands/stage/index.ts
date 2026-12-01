@@ -15,7 +15,12 @@ import {
   stageStateStore
 } from '@domain-services/stacktape-features/stage-records';
 import type { InternalRunInput } from '@helper-lambdas/stage-runtime/contracts';
-import { type FeatureState, readStageState, updateFeatureState } from '@helper-lambdas/stage-runtime/stage-state';
+import {
+  type FeatureState,
+  readStageState,
+  StageStateFormatError,
+  updateFeatureState
+} from '@helper-lambdas/stage-runtime/stage-state';
 import {
   type PowerAction,
   type PowerRequest,
@@ -30,7 +35,7 @@ import { CliError } from '@utils/errors';
 import { isAgentMode } from '../_utils/agent-mode';
 import { initializeStackServicesForWorkingWithDeployedStack } from '../_utils/initialization';
 import { type PricedStage, estimateDeployedStage } from './amounts';
-import { type StageStatus, buildStageStatus, formatStageStatus } from './status';
+import { type RecordProblem, type StageStatus, buildStageStatus, formatStageStatus } from './status';
 
 /**
  * `stacktape stage sleep`, `stage wake` and `stage status`: the commands for a stage that uses `sleep`.
@@ -89,19 +94,40 @@ const sleepNotConfigured = (stage: string) =>
       'Add `sleep` to `stackConfig` in the config and deploy. It is allowed only on a stage that is not production.'
   });
 
-const readFeatureState = async (store: Awaited<ReturnType<typeof setUp>>['store']) =>
-  (await readStageState(store))?.record.features[STAGE_POWER_FEATURE];
+/** The feature's entry, or why there is no readable record. A record without the entry means an awake stage. */
+const readFeatureState = async (
+  store: Awaited<ReturnType<typeof setUp>>['store']
+): Promise<{ state: FeatureState | undefined; recordProblem?: RecordProblem }> => {
+  try {
+    const stored = await readStageState(store);
+    if (!stored) return { state: undefined, recordProblem: 'missing' };
+    return { state: stored.record.features[STAGE_POWER_FEATURE] };
+  } catch (error) {
+    if (error instanceof StageStateFormatError) return { state: undefined, recordProblem: 'unreadable' };
+    throw error;
+  }
+};
+
+const recordLost = (stage: string, recordProblem: RecordProblem) =>
+  new CliError({
+    category: 'STACK',
+    code: 'STAGE_STATE_RECORD_LOST',
+    message: `The record of what Stacktape changed in stage \`${stage}\` is ${recordProblem}, so Stacktape cannot tell whether the stage sleeps.`,
+    hints:
+      'Run `stacktape deploy` for this stage: it restores the record from its copy and wakes what the sleep stopped, or says what to do when the copy is gone too.'
+  });
 
 const status = (
   context: Awaited<ReturnType<typeof setUp>>,
-  state: FeatureState | undefined,
+  read: { state: FeatureState | undefined; recordProblem?: RecordProblem },
   priced?: PricedStage
 ): StageStatus =>
   buildStageStatus({
     stage: context.stage,
     settings: context.power,
     positivelyNonProduction: context.positivelyNonProduction,
-    state,
+    state: read.state,
+    ...(read.recordProblem && { recordProblem: read.recordProblem }),
     priced,
     nowMs: Date.now()
   });
@@ -110,7 +136,7 @@ export const commandStageStatus = async () => {
   const context = await setUp();
   const result = status(
     context,
-    context.workflow ? await readFeatureState(context.store) : undefined,
+    context.workflow ? await readFeatureState(context.store) : { state: undefined },
     await context.priced
   );
   tuiManager.info(isAgentMode() ? JSON.stringify(result, null, 2) : formatStageStatus(result));
@@ -122,11 +148,13 @@ const change = async (action: PowerAction) => {
   const context = await setUp();
   const { stage, store, backupStore, workflow, power, positivelyNonProduction } = context;
   if (!workflow || !power) throw sleepNotConfigured(stage);
-  if (action === 'sleep' && !positivelyNonProduction) {
+  const before = await readFeatureState(store);
+  if (before.recordProblem) throw recordLost(stage, before.recordProblem);
+  if (action === 'sleep' && (!positivelyNonProduction || powerDataOf(before.state).production)) {
     throw new CliError({
       category: 'INPUT',
       code: 'STAGE_SLEEP_NOT_ALLOWED_IN_PRODUCTION',
-      message: `Stage \`${stage}\` counts as production since its last deploy, and a production stage is never put to sleep.`,
+      message: `Stage \`${stage}\` counts as production, and a production stage is never put to sleep.`,
       hints: 'If it is not production, set `stackConfig: { stageType: non-production }` and deploy.'
     });
   }
@@ -181,7 +209,9 @@ const change = async (action: PowerAction) => {
   let waitingFor: string | undefined;
   for (let waiting = !alreadyThere; waiting;) {
     await sleep(WAIT_POLL_MS);
-    state = await readFeatureState(store);
+    const read = await readFeatureState(store);
+    if (read.recordProblem) throw recordLost(stage, read.recordProblem);
+    state = read.state;
     const data = powerDataOf(state);
     if (data.request?.id !== request.id) {
       throw new CliError({
@@ -213,7 +243,7 @@ const change = async (action: PowerAction) => {
         hints: 'It goes on by itself. Run `stacktape stage status` to see where it is.'
       });
     }
-    const left = status(context, state).notThereYet.join(', ');
+    const left = status(context, { state }).notThereYet.join(', ');
     if (left && left !== waitingFor && !isAgentMode()) {
       tuiManager.info(`Waiting for ${left}.`);
     }
@@ -221,7 +251,7 @@ const change = async (action: PowerAction) => {
   }
 
   const result = {
-    ...status(context, state, await context.priced),
+    ...status(context, { state }, await context.priced),
     tookSeconds: alreadyThere ? 0 : Math.round((Date.now() - startedAt) / 1000),
     alreadyThere
   };

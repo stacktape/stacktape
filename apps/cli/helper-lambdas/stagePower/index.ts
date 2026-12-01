@@ -2,11 +2,13 @@ import { type DurableContext, withDurableExecution } from '@aws/durable-executio
 import { ApplicationAutoScalingClient } from '@aws-sdk/client-application-auto-scaling';
 import { AutoScalingClient } from '@aws-sdk/client-auto-scaling';
 import { CloudFormationClient } from '@aws-sdk/client-cloudformation';
+import { randomUUID } from 'node:crypto';
 import { CloudWatchClient } from '@aws-sdk/client-cloudwatch';
 import { ECSClient } from '@aws-sdk/client-ecs';
 import { ElasticLoadBalancingV2Client } from '@aws-sdk/client-elastic-load-balancing-v2';
 import { RDSClient } from '@aws-sdk/client-rds';
 import { S3Client } from '@aws-sdk/client-s3';
+import { SSMClient } from '@aws-sdk/client-ssm';
 import { authorizedGenerationOf, STAGE_RUNTIME_ENV } from '../stage-runtime/contracts';
 import { createRuntimeStores } from '../stage-runtime/record-store';
 import { isBackOffError, openRuntimeWriter, StaleSettingsError } from '../stage-runtime/runtime-writer';
@@ -65,9 +67,9 @@ export type StagePowerResult =
 
 /**
  * How often in a row a round may find the lease held, or CloudFormation at work, before the run leaves the job to the
- * next check.
+ * next check. Long enough for a lease that a round of this run left behind when it died to end (150 seconds).
  */
-const LEASE_ATTEMPTS = 6;
+const LEASE_ATTEMPTS = 12;
 const LEASE_RETRY_SECONDS = 15;
 /** A transition that takes longer than this is reported, and the stage check starts another run. */
 const TRANSITION_MINUTES = 40;
@@ -84,7 +86,8 @@ const clients = {
   rds: new RDSClient(clientConfig),
   autoScaling: new AutoScalingClient(clientConfig),
   loadBalancing: new ElasticLoadBalancingV2Client(clientConfig),
-  cloudWatch: new CloudWatchClient(clientConfig)
+  cloudWatch: new CloudWatchClient(clientConfig),
+  ssm: new SSMClient(clientConfig)
 };
 // One request per change, never a retry: an answer to a retry does not say what became of the attempt before it, and
 // the writer would have to treat the change as one nobody knows the outcome of. A throttle comes back as a refusal,
@@ -162,8 +165,7 @@ export const runStagePower = async (
   // The state of the stack the run was started for. The check and the CLI name it; the Console's button does not, and
   // such a run is fenced by its request alone (below).
   const authorizedGeneration = authorizedGenerationOf(event);
-  // The run's ARN names the writer.
-  const holderId = context.executionContext.durableExecutionArn;
+  const runArn = context.executionContext.durableExecutionArn;
 
   const settings = await context.step('read-settings', readSettings);
   if (!settings) return { outcome: 'feature-off' };
@@ -178,7 +180,7 @@ export const runStagePower = async (
 
   // The request. With an ID it must still be the newest one; without, this run is the request (the Console's button).
   const request = await context.step('request', async () => {
-    let found: { id: string } | { superseded: true } | undefined;
+    let found: { id: string; scope?: 'databases' } | { superseded: true } | { production: true } | undefined;
     try {
       await updateFeatureState({
         store: stores.stateStore,
@@ -187,10 +189,15 @@ export const runStagePower = async (
         ...(authorizedGeneration !== undefined && { expectedGeneration: authorizedGeneration }),
         update: (state) => {
           const current = powerDataOf(state).request;
+          // A rollback brought sleep back to a stage that is production now: nothing sleeps there.
+          if (power === 'sleep' && powerDataOf(state).production) {
+            found = { production: true };
+            return undefined;
+          }
           if (subjectId !== undefined) {
             found =
               current?.id === subjectId && current.target === targetOf(power)
-                ? { id: subjectId }
+                ? { id: subjectId, ...(current.scope && { scope: current.scope }) }
                 : { superseded: true };
             return undefined;
           }
@@ -214,15 +221,16 @@ export const runStagePower = async (
   });
   if ('backOff' in request) return { outcome: 'backed-off', reason: request.backOff };
   if ('superseded' in request) return { outcome: 'superseded', reason: 'newer-request' };
+  if ('production' in request) return { outcome: 'refused', reason: 'production' };
 
   const operation = await context.step('operation', async (): Promise<StageOperation> => {
     const startedAt = now();
     return {
-      id: `${power}-${compactTime(startedAt)}-${holderId.slice(-12)}`,
+      id: `${power}-${compactTime(startedAt)}-${runArn.slice(-12)}`,
       kind: power,
       startedAt: new Date(startedAt).toISOString(),
       dueBy: new Date(startedAt + TRANSITION_MINUTES * 60_000).toISOString(),
-      runId: holderId
+      runId: runArn
     };
   });
 
@@ -231,11 +239,15 @@ export const runStagePower = async (
   let misses = 0;
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     const result = await context.step(`round-${round}`, async (): Promise<RoundResult> => {
-      // A step that the runtime runs again after it died may come here after one of its own calls got no clear
-      // answer. The lock still carries this run's name, so a writer would get it at once, before the lease that covers
-      // that call has ended. The mark in the state record says so, and no writer is opened.
+      // Every execution of this step holds the lease under a name of its own. A step that the runtime runs again after
+      // it died (a timeout in the middle of a call, with no record of the outcome) is then somebody else to the lock:
+      // it waits until the lease of the execution that died has ended and the guard time has passed, like any other
+      // holder, instead of getting that lease back at once while a request may still be on its way to AWS.
+      const holderId = `${runArn}#${round}#${randomUUID()}`;
+      // Also when the lock would allow it: a round of this run whose call got no clear answer marked the state, and the
+      // run ends. The next run starts after the lease has ended.
       const left = (await readStageState(stores.stateStore))?.record.features[STAGE_POWER_FEATURE];
-      if (left?.unknownOutcome && left.operation?.runId === holderId) return { status: 'outcome-unknown' };
+      if (left?.unknownOutcome && left.operation?.runId === runArn) return { status: 'outcome-unknown' };
       let writer: Awaited<ReturnType<typeof openRuntimeWriter>>;
       try {
         writer = await openRuntimeWriter({
@@ -250,7 +262,7 @@ export const runStagePower = async (
         return notNow(error);
       }
       try {
-        const outcome = await (power === 'sleep' ? advanceSleep : advanceWake)({
+        const transition = {
           aws,
           settings: settings.power,
           positivelyNonProduction: settings.positivelyNonProduction,
@@ -258,7 +270,11 @@ export const runStagePower = async (
           operation,
           requestId: request.id,
           now
-        });
+        };
+        const outcome =
+          power === 'sleep'
+            ? await advanceSleep({ ...transition, ...(request.scope && { scope: request.scope }) })
+            : await advanceWake({ ...transition, mode: 'full' });
         if (outcome.status === 'superseded') {
           // The newer request's run takes over. It must not find this run's operation and take it for a run at work.
           await writer.update((state) => {

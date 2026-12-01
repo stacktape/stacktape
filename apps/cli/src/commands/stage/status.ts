@@ -1,3 +1,4 @@
+import { STAGE_STATE_S3_KEY } from '@helper-lambdas/stage-runtime/contracts';
 import type { FeatureState } from '@helper-lambdas/stage-runtime/stage-state';
 import type {
   AwakeHours,
@@ -18,16 +19,22 @@ import { type PricedStage, withAmounts } from './amounts';
 /**
  * What `stacktape stage status` prints, and returns as JSON in agent mode. `stage sleep` and `stage wake` return the
  * same shape with `tookSeconds` and `alreadyThere` added. Adding a field does not change the version; removing or
- * renaming one does.
+ * renaming one, or a new value of `state`, does. Version 2 added `state: 'unknown'` and `recordProblem`.
  */
-export const STAGE_STATUS_CONTRACT_VERSION = 1;
+export const STAGE_STATUS_CONTRACT_VERSION = 2;
+
+/** The state record cannot be read: then nobody can tell whether the stage sleeps. */
+export type RecordProblem = 'missing' | 'unreadable';
 
 export type StageStatus = {
   contractVersion: typeof STAGE_STATUS_CONTRACT_VERSION;
   stage: string;
   /** False for a stage without `sleep`: it is always awake. */
   sleepConfigured: boolean;
-  state: PowerPhase;
+  /** `unknown` when the state record is missing or unreadable (`recordProblem`). */
+  state: PowerPhase | 'unknown';
+  /** Why `state` is `unknown`, or `null`. */
+  recordProblem: RecordProblem | null;
   /** Since when the stage is in this state (ISO), when known. */
   since: string | null;
   why: PowerSource | null;
@@ -109,8 +116,8 @@ const whyTextOf = ({
   if (state === 'awake') {
     if (why === 'manual') return `Someone woke it by hand.${hold}`;
     if (why === 'deploy') return `A deploy woke it.${hold}`;
-    if (why === 'production')
-      return 'The stage counts as production since its last deploy, and production never sleeps.';
+    if (why === 'production') return 'The stage counts as production, and production never sleeps.';
+    if (why === 'queue') return `A queue has a message close to its retention, so the workers run.${hold}`;
     return awakeHours ? `It is inside the awake hours (${describeAwakeHours(awakeHours)}).` : 'Nobody put it to sleep.';
   }
   if (why === 'manual') return 'Someone put it to sleep by hand.';
@@ -122,6 +129,7 @@ export const buildStageStatus = ({
   settings,
   positivelyNonProduction,
   state,
+  recordProblem,
   priced,
   nowMs
 }: {
@@ -129,7 +137,10 @@ export const buildStageStatus = ({
   /** `undefined` for a stage that does not use `sleep`. */
   settings: StagePowerSettings | undefined;
   positivelyNonProduction: boolean;
+  /** The feature's entry. `undefined` both for a record without one (an awake stage) and for no record at all. */
   state: FeatureState | undefined;
+  /** Set when there is no readable record. Then `state` says nothing. */
+  recordProblem?: RecordProblem;
   /** The price estimate of the deployed configuration, when there is one. */
   priced?: PricedStage;
   nowMs: number;
@@ -140,6 +151,7 @@ export const buildStageStatus = ({
       stage,
       sleepConfigured: false,
       state: 'awake',
+      recordProblem: null,
       since: null,
       why: null,
       whyText: 'This stage does not use `sleep`, so it is always awake.',
@@ -153,6 +165,29 @@ export const buildStageStatus = ({
       asleepHoursLast7Days: null,
       lastWakeSeconds: null,
       problem: null
+    };
+  }
+  if (recordProblem) {
+    return {
+      contractVersion: STAGE_STATUS_CONTRACT_VERSION,
+      stage,
+      sleepConfigured: true,
+      state: 'unknown',
+      recordProblem,
+      since: null,
+      why: null,
+      whyText: `The record of what Stacktape changed in this stage (${STAGE_STATE_S3_KEY} in the deployment bucket) is ${recordProblem}. The stage may be asleep, and nothing wakes or puts it to sleep by its schedule until the record is back.`,
+      awakeHours: settings.awakeHours ?? null,
+      nextChange: null,
+      heldAwakeUntil: null,
+      stopped: [],
+      notThereYet: [],
+      stillBilling: [],
+      pricesAsOf: null,
+      asleepHoursLast7Days: null,
+      lastWakeSeconds: null,
+      problem:
+        'Run `stacktape deploy` for this stage: it restores the record from its copy and wakes what the sleep stopped, or says what to do when the copy is gone too.'
     };
   }
   const data = powerDataOf(state);
@@ -185,12 +220,19 @@ export const buildStageStatus = ({
     EVERYTHING_ELSE
   ];
   const stillBilling = withAmounts(phase === 'awake' ? wouldStillBill : (data.stillBilling ?? wouldStillBill), priced);
-  const why = phase === 'awake' && !data.why ? (heldAwakeUntil ? decision.source : null) : (data.why ?? null);
+  const why = data.production
+    ? 'production'
+    : phase === 'awake' && !data.why
+      ? heldAwakeUntil
+        ? decision.source
+        : null
+      : (data.why ?? null);
   return {
     contractVersion: STAGE_STATUS_CONTRACT_VERSION,
     stage,
     sleepConfigured: true,
     state: phase,
+    recordProblem: null,
     since: data.since ?? null,
     why,
     whyText: whyTextOf({ state: phase, why, awakeHours, heldAwakeUntil, timezone: awakeHours?.timezone ?? 'UTC' }),
@@ -210,7 +252,8 @@ export const buildStageStatus = ({
   };
 };
 
-const STATE_WORDS: Record<PowerPhase, string> = {
+const STATE_WORDS: Record<StageStatus['state'], string> = {
+  unknown: 'in an unknown state',
   awake: 'awake',
   asleep: 'asleep',
   'going-to-sleep': 'going to sleep',
@@ -243,6 +286,10 @@ export const formatStageStatus = (status: StageStatus & { tookSeconds?: number; 
     );
   } else if (status.state === 'asleep') {
     lines.push('It stays asleep until someone wakes it: `stacktape stage wake`, the Console, or a deploy.');
+  }
+  if (status.recordProblem) {
+    lines.push(`What to do: ${status.problem}`);
+    return lines.join('\n');
   }
   if (status.problem) lines.push(`Problem: ${status.problem} Stacktape tries again by itself.`);
   if (status.stopped.length) {

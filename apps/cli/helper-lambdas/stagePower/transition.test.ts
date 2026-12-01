@@ -7,6 +7,7 @@ import { createFakeStage, FAKE_STAGE_SETTINGS, SERVICE_ARN } from './fake-aws.fi
 import {
   type PowerStateAccess,
   type TransitionOutcome,
+  type WakeMode,
   advanceSleep,
   advanceWake,
   beforeOf,
@@ -18,11 +19,11 @@ const at = (iso: string) => Date.parse(iso);
 
 /** A stage with its state record, and a clock the test moves. */
 const setUp = () => {
-  const stage = createFakeStage();
-  let state: FeatureState | undefined;
   let nowMs = at('2026-12-01T18:00:00Z');
+  const stage = createFakeStage({ clock: () => nowMs });
+  let state: FeatureState | undefined;
   let takenOver = false;
-  const direct = mutateDirectly(new AbortController().signal);
+  const direct = mutateDirectly();
   // What the run-time writer does when a deploy moved the generation: it refuses every change and every write.
   const assertNotTakenOver = () => {
     if (takenOver) throw new StaleGenerationError(1, 2);
@@ -55,7 +56,7 @@ const setUp = () => {
     now: () => nowMs
   });
   /** Repeats a transition, letting AWS catch up between rounds, until it is no longer waiting. */
-  const run = async (kind: 'sleep' | 'wake', id: string, extra: { clustersOnly?: boolean } = {}) => {
+  const run = async (kind: 'sleep' | 'wake', id: string, extra: { mode?: WakeMode } = {}) => {
     const op = operation(kind, id);
     let outcome: TransitionOutcome = { status: 'waiting', waitSeconds: 0, waitingFor: '' };
     for (let round = 0; round < 20 && outcome.status === 'waiting'; round++) {
@@ -222,12 +223,43 @@ describe('going to sleep', () => {
     expect(state()).toMatchObject({ phase: 'going-to-sleep', failure: { kind: 'sleep' } });
   });
 
-  test('a scaling target the role cannot reach is skipped: the service still stops', async () => {
+  test('a service whose scaling cannot be paused keeps running, and so does what it uses', async () => {
     const { stage, run, state } = setUp();
+    // A scaling target from before 2023 has no tag, so the role cannot reach it. A scheduled action could start tasks
+    // at night: the API keeps running, with the Aurora cluster and the NAT instance it uses.
     stage.refuse.set('suspend service/shop-staging-api/api-svc true,true,true', 'AccessDeniedException');
     expect(await run('sleep', 'sleep-1')).toEqual({ status: 'done', phase: 'asleep' });
-    expect(stage.services.get(SERVICE_ARN('api'))!.desired).toBe(0);
-    expect(beforeOf(state()).services[0]!.scaling).toBeUndefined();
+    expect(stage.services.get(SERVICE_ARN('api'))!.desired).toBe(2);
+    expect(stage.clusters.get('shop-staging-auroradb')!.status).toBe('available');
+    expect(stage.groups.get('shop-staging-nat-0')!.desiredCapacity).toBe(1);
+    // What the API does not use still sleeps.
+    expect(stage.services.get(SERVICE_ARN('worker'))!.desired).toBe(0);
+    expect(stage.instances.get('shop-staging-maindb')!.status).toBe('stopped');
+    expect(stage.groups.get('shop-staging-bastion')!.desiredCapacity).toBe(0);
+    const before = beforeOf(state());
+    expect(before.services.map(({ resourceName }) => resourceName)).toEqual(['worker']);
+    expect(before.clusters).toEqual([]);
+    expect(before.groups.map(({ resourceName }) => resourceName)).toEqual(['bastion']);
+    expect(powerDataOf(state()).stillBilling).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ resourceName: 'api', reason: expect.stringContaining('cannot be paused') }),
+        expect.objectContaining({ resourceName: 'auroraDb', reason: expect.stringContaining('`api` keeps running') }),
+        expect.objectContaining({
+          resourceName: 'NAT instance 1',
+          reason: expect.stringContaining('`api` keeps running')
+        })
+      ])
+    );
+  });
+
+  test('a service that is not on Fargate with rolling updates keeps what it uses running', async () => {
+    const { stage, run } = setUp();
+    stage.services.get(SERVICE_ARN('worker'))!.stoppable = false;
+    expect(await run('sleep', 'sleep-1')).toEqual({ status: 'done', phase: 'asleep' });
+    // The worker uses the RDS instance, which therefore keeps running.
+    expect(stage.services.get(SERVICE_ARN('worker'))!.desired).toBe(1);
+    expect(stage.instances.get('shop-staging-maindb')!.status).toBe('available');
+    expect(stage.clusters.get('shop-staging-auroradb')!.status).toBe('stopped');
   });
 
   test('a run that was stopped half-way is finished by the next one, with the counts from before the first', async () => {
@@ -342,26 +374,28 @@ describe('waking', () => {
       status: 'waiting',
       waitingFor: 'api, worker to be healthy'
     });
-    expect(stage.changes.slice(4)).toEqual(['desiredCount api-svc 2', 'desiredCount worker-svc 1']);
+    // Task counts and scaling come back in the same round. Only the report that the stage is awake waits for health.
+    // The flags as they were before the sleep, not all off.
+    expect(stage.changes.slice(4)).toEqual([
+      'desiredCount api-svc 2',
+      'suspend service/shop-staging-api/api-svc true,false,false',
+      'desiredCount worker-svc 1'
+    ]);
 
     // The tasks run, but the load balancer does not see the API as healthy yet.
     stage.settle();
     stage.services.get(SERVICE_ARN('api'))!.unhealthy = 1;
     expect(await advanceWake(context(op))).toMatchObject({ status: 'waiting', waitingFor: 'api to be healthy' });
-    expect(stage.scaling.get('service/shop-staging-api/api-svc')).toEqual({
-      dynamicScalingIn: true,
-      dynamicScalingOut: true,
-      scheduledScaling: true
-    });
+    expect(beforeOf(state()).services.map(({ resourceName }) => resourceName)).toEqual(['api']);
 
     stage.services.get(SERVICE_ARN('api'))!.unhealthy = 0;
     expect(await advanceWake(context(op))).toEqual({ status: 'done', phase: 'awake' });
-    // The flags as they were before the sleep, not all off.
     expect(stage.scaling.get('service/shop-staging-api/api-svc')).toEqual({
       dynamicScalingIn: true,
       dynamicScalingOut: false,
       scheduledScaling: false
     });
+    expect(stage.changes).toHaveLength(7);
     expect(state()).toMatchObject({ phase: 'awake' });
     expect(state()!.before).toBeUndefined();
     const data = powerDataOf(state());
@@ -389,6 +423,60 @@ describe('waking', () => {
     expect(state()!.before).toBeUndefined();
   });
 
+  test('scaling flags come back one by one: one someone turned on stays on, the others get their old value (PR #587 review, finding 6)', async () => {
+    const { stage, run } = await asleep();
+    // Before the sleep: scale-in suspended by the team, the rest on. While the stage slept, someone turned scale-out
+    // back on by hand. Scheduled scaling must still come back on.
+    stage.scaling.set('service/shop-staging-api/api-svc', {
+      dynamicScalingIn: true,
+      dynamicScalingOut: false,
+      scheduledScaling: true
+    });
+    stage.settle();
+    expect(await run('wake', 'wake-1')).toEqual({ status: 'done', phase: 'awake' });
+    expect(stage.scaling.get('service/shop-staging-api/api-svc')).toEqual({
+      dynamicScalingIn: true,
+      dynamicScalingOut: false,
+      scheduledScaling: false
+    });
+  });
+
+  test('a task count set by hand stays, also when registering the scaling target moves it into its bounds', async () => {
+    const { stage, run } = await asleep();
+    // Someone started ten API tasks by hand while the stage slept. The target allows 1 to 4: resuming its scaling
+    // would move the count to 4.
+    stage.services.get(SERVICE_ARN('api'))!.desired = 10;
+    stage.scalingBounds.set('service/shop-staging-api/api-svc', { min: 1, max: 4 });
+    stage.settle();
+    expect(await run('wake', 'wake-1')).toEqual({ status: 'done', phase: 'awake' });
+    expect(stage.services.get(SERVICE_ARN('api'))!.desired).toBe(10);
+    expect(stage.changes).toContain('desiredCount api-svc 10');
+  });
+
+  test('stopping a database again changes nothing else (PR #587 review, finding 7)', async () => {
+    const { stage, context, operation, state } = await asleep();
+    // While the stage slept, someone started the API by hand and AWS started the RDS instance after seven days. The
+    // Aurora cluster is gone.
+    stage.services.get(SERVICE_ARN('api'))!.desired = 3;
+    stage.instances.get('shop-staging-maindb')!.status = 'available';
+    stage.clusters.delete('shop-staging-auroradb');
+    stage.settle();
+    const restop = operation('sleep', 'restop-1');
+    let outcome = await advanceSleep({ ...context(restop), scope: 'databases' });
+    for (let round = 0; round < 5 && outcome.status === 'waiting'; round++) {
+      stage.settle();
+      outcome = await advanceSleep({ ...context(restop), scope: 'databases' });
+    }
+    expect(outcome).toEqual({ status: 'done', phase: 'asleep' });
+    expect(stage.changes).toEqual(['stopInstance shop-staging-maindb']);
+    expect(stage.services.get(SERVICE_ARN('api'))!.desired).toBe(3);
+    // The API's entry keeps the count from before the sleep; the gone cluster leaves `before`.
+    expect(beforeOf(state()).services.map(({ desiredCount }) => desiredCount)).toEqual([2, 1]);
+    expect(beforeOf(state()).clusters).toEqual([]);
+    expect(state()).toMatchObject({ phase: 'asleep' });
+    expect(state()!.operation).toBeUndefined();
+  });
+
   test('waits for a database that is still stopping, then starts it', async () => {
     const world = setUp();
     const { stage, context, operation, run } = world;
@@ -405,13 +493,34 @@ describe('waking', () => {
     expect(stage.services.get(SERVICE_ARN('api'))!.desired).toBe(2);
   });
 
-  test('for a delete it starts only the Aurora cluster, and leaves the rest as it is', async () => {
+  test('for a delete it starts only the Aurora cluster, and keeps the rest on record so the stage can still be woken', async () => {
     const { stage, run, state } = await asleep();
-    expect(await run('wake', 'wake-1', { clustersOnly: true })).toEqual({ status: 'done', phase: 'awake' });
+    expect(await run('wake', 'wake-1', { mode: 'delete' })).toEqual({ status: 'done', phase: 'asleep' });
     expect(stage.changes).toEqual(['startCluster shop-staging-auroradb']);
     expect(stage.instances.get('shop-staging-maindb')!.status).toBe('stopped');
     expect(stage.services.get(SERVICE_ARN('api'))!.desired).toBe(0);
-    expect(state()!.before).toBeUndefined();
+    // The cluster runs again; everything else the sleep changed is still listed with what was there.
+    const before = beforeOf(state());
+    expect(before.clusters).toEqual([]);
+    expect(before.services.map(({ desiredCount }) => desiredCount)).toEqual([2, 1]);
+    expect(before.instances.map(({ resourceName }) => resourceName)).toEqual(['mainDb']);
+    expect(before.groups.map(({ resourceName }) => resourceName)).toEqual(['NAT instance 1', 'bastion']);
+    expect(state()!.operation).toBeUndefined();
+
+    // The delete stops here. A wake later puts everything back.
+    stage.changes.length = 0;
+    expect(await run('wake', 'wake-2')).toEqual({ status: 'done', phase: 'awake' });
+    expect([...stage.services.values()].map(({ desired }) => desired)).toEqual([2, 1]);
+    expect(stage.instances.get('shop-staging-maindb')!.status).toBe('available');
+    expect(stage.groups.get('shop-staging-nat-0')!.desiredCapacity).toBe(1);
+  });
+
+  test('for a delete it also starts an Aurora cluster that was stopped before the sleep', async () => {
+    const { stage, run } = setUp();
+    stage.clusters.get('shop-staging-auroradb')!.status = 'stopped';
+    expect(await run('wake', 'wake-1', { mode: 'delete' })).toEqual({ status: 'done', phase: 'awake' });
+    expect(stage.changes).toEqual(['startCluster shop-staging-auroradb']);
+    expect(stage.clusters.get('shop-staging-auroradb')!.status).toBe('available');
   });
 
   test('a wake that takes too long is reported, and the next one continues', async () => {
@@ -458,5 +567,64 @@ describe('waking', () => {
     expect(await run('sleep', 'sleep-2')).toEqual({ status: 'done', phase: 'asleep' });
     expect((state()!.before as unknown as PowerBefore).services[0]!.desiredCount).toBe(4);
     expect(powerDataOf(state()).sleeps).toHaveLength(2);
+  });
+});
+
+describe('a change the CLI makes itself (PR #587 review, finding 10)', () => {
+  const awsError = (name: string, status: number, attempts: number) =>
+    Object.assign(new Error(name), { name, $metadata: { httpStatusCode: status, attempts } });
+
+  test('a refusal to the only attempt is a refusal; one after a retry, an error of AWS or no answer is unknown', async () => {
+    const mutate = mutateDirectly();
+    expect(
+      await mutate('start the database', () => Promise.reject(awsError('InvalidDBClusterStateFault', 400, 1)))
+    ).toMatchObject({ outcome: 'refused', code: 'InvalidDBClusterStateFault' });
+    // The first attempt may have landed: its start can be what made the cluster's state invalid for the second.
+    expect(
+      await mutate('start the database', () => Promise.reject(awsError('InvalidDBClusterStateFault', 400, 2)))
+    ).toMatchObject({ outcome: 'unknown' });
+    expect(await mutate('start the database', () => Promise.reject(awsError('InternalFailure', 500, 1)))).toMatchObject(
+      {
+        outcome: 'unknown'
+      }
+    );
+    expect(await mutate('start the database', async () => ({ $metadata: { attempts: 1 } }))).toMatchObject({
+      outcome: 'succeeded'
+    });
+  });
+
+  test('a call gets 15 seconds in all, then its signal aborts and the outcome is unknown', async () => {
+    let aborted = false;
+    const outcome = await mutateDirectly({ timeoutMs: 20 })(
+      'start the database',
+      (signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            aborted = true;
+            reject(signal.reason);
+          });
+        })
+    );
+    expect(outcome.outcome).toBe('unknown');
+    expect(aborted).toBe(true);
+  });
+
+  test('the lock is confirmed right before the call, and a lost lock stops it before anything is sent', async () => {
+    const order: string[] = [];
+    await mutateDirectly({ beforeCall: async () => void order.push('confirm') })('stop', async () => {
+      order.push('call');
+    });
+    expect(order).toEqual(['confirm', 'call']);
+    let called = false;
+    await expect(
+      mutateDirectly({
+        beforeCall: async () => {
+          throw new Error('lost');
+        }
+      })('stop', async () => {
+        called = true;
+      })
+    ).rejects.toThrow('lost');
+    expect(called).toBe(false);
   });
 });
