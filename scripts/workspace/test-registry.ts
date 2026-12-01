@@ -3534,6 +3534,17 @@ export const lanes: readonly Lane[] = [
     release: 'every-candidate'
   },
   {
+    id: 'cost-package',
+    command: ['pnpm', '--filter', '@stacktape/cost', 'run', 'test'],
+    level: 'focused',
+    tier: 'pr',
+    tests: ['packages/cost/src'],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'Finding keys never collide across accounts, regions or recreated stacks, and an investigation cannot carry a saving that a total would add up.'
+  },
+  {
     id: 'cli-setup-token',
     command: [
       'pnpm',
@@ -7205,6 +7216,16 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/costs/weekly-report.test.ts'
     ],
     lanes: ['console-fast-rules', 'console-api', 'console-database-costs', 'console-database-billing']
+  },
+  {
+    id: 'cost-findings',
+    promise:
+      'Cost findings for a deployed stage are keyed per account, region and stack, carry only allowlisted evidence, and never claim a saving they cannot price.',
+    status: 'active',
+    journeys: ['J10'],
+    paths: ['packages/cost/**'],
+    tests: ['packages/cost/src/findings.test.ts'],
+    lanes: ['cost-package']
   }
 ];
 
