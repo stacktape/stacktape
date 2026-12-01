@@ -1,3 +1,4 @@
+import { keepDatabaseProtectionForCommand } from './database-protection';
 import { codeSwapIntegration } from '@domain-services/code-swap/integration';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 
@@ -313,6 +314,10 @@ export const finalizeTemplate = async () => {
         .filter(({ PhysicalResourceId }) => PhysicalResourceId)
         .map(({ LogicalResourceId }) => LogicalResourceId)
     )
+  });
+  keepDatabaseProtectionForCommand({
+    template: templateManager.template,
+    deployedTemplate: templateManager.oldTemplate
   });
   // Last, so that each version publisher sees its function exactly as it will be deployed.
   await codeSwapIntegration.template(templateManager.template);

@@ -1491,6 +1491,8 @@ describe('deletion protection', () => {
       },
       stackName: 'project-prod',
       finishInBackground: true,
+      region: 'eu-west-1',
+      resourceNameOf: (logicalId) => (logicalId === 'DatabaseDbInstance' ? 'database' : undefined),
       tui: {
         colorize: (_color: string, text: string) => text,
         info: (message: string) => infos.push(message),
@@ -1507,20 +1509,60 @@ describe('deletion protection', () => {
     return { calls, error, infos, warnings, result };
   };
 
-  test('delete refuses before anything runs or is deleted, and says how to turn protection off', async () => {
+  // The message is all a Console-run delete (a closed pull request's preview) reports back, so it carries the name of
+  // the database and the exact command that releases it.
+  test('delete refuses before anything runs or is deleted, and names the database and the command that releases it', async () => {
     const { calls, error } = await runDelete({ resources: [db({ rdsInstanceDetail: { DeletionProtection: true } })] });
     expect(calls).toEqual([]);
-    expect(error?.message).toContain('DatabaseDbInstance');
-    expect(String((error as { hints?: unknown })?.hints)).toContain('deletionProtection: false');
+    expect(error?.message).toBe(
+      [
+        'Unable to delete stack "project-prod". Deletion protection is on for:',
+        '- `database` (RDS instance project-prod-db)',
+        'Nothing was deleted.',
+        '',
+        'Turn the protection off in AWS account 123456789012, with credentials for that account, then run the delete again:',
+        '  aws rds modify-db-instance --db-instance-identifier project-prod-db --no-deletion-protection --apply-immediately --region eu-west-1',
+        '',
+        'To keep previews and other non-production stages deletable, set `deletionProtection: production` on `database` in the config: it protects production stages only.'
+      ].join('\n')
+    );
   });
 
-  test('a stack that failed to delete is told to turn protection off in AWS, since it cannot be deployed', async () => {
+  test('a stack that failed to delete gets the same AWS command, since only the state AWS reports counts', async () => {
     const { calls, error } = await runDelete({
       resources: [db({ rdsInstanceDetail: { DeletionProtection: true } })],
       stackStatus: 'DELETE_FAILED'
     });
     expect(calls).toEqual([]);
-    expect(String((error as { hints?: unknown })?.hints)).toContain('--no-deletion-protection');
+    expect(error?.message).toContain(
+      'aws rds modify-db-instance --db-instance-identifier project-prod-db --no-deletion-protection --apply-immediately --region eu-west-1'
+    );
+  });
+
+  test('an Aurora cluster gets its own command, and a resource only the template protects is released by a deploy', async () => {
+    const { error } = await runDelete({
+      resources: [
+        {
+          ...resource('AWS::RDS::DBCluster', 'project-prod-aurora', 'AuroraDbCluster'),
+          auroraClusterDetail: { DeletionProtection: true }
+        } as EnrichedStackResourceInfo,
+        resource('AWS::DSQL::Cluster', 'dsql-id', 'LedgerDsqlCluster') as EnrichedStackResourceInfo
+      ],
+      deployedTemplate: {
+        Resources: {
+          AuroraDbCluster: { Type: 'AWS::RDS::DBCluster' },
+          LedgerDsqlCluster: { Type: 'AWS::DSQL::Cluster', Properties: { DeletionProtectionEnabled: true } }
+        }
+      }
+    });
+    expect(error?.message).toContain(
+      'aws rds modify-db-cluster --db-cluster-identifier project-prod-aurora --no-deletion-protection --apply-immediately --region eu-west-1'
+    );
+    expect(error?.message).toContain(
+      'Deploy this stage with `deletionProtection: false` on LedgerDsqlCluster (AWS::DSQL::Cluster dsql-id)'
+    );
+    // Neither resource is named by the stack info, so there is no config name to suggest `production` for.
+    expect(error?.message).not.toContain('deletionProtection: production');
   });
 
   test('an unprotected stack is deleted', async () => {

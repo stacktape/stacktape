@@ -55,14 +55,19 @@ describe('secretCommand', () => {
 });
 
 describe('deletionProtectedResources', () => {
-  it('names only the resources that delete would refuse', () => {
-    expect(
-      deletionProtectedResources({
-        db: { type: 'relational-database', properties: { deletionProtection: true } },
-        cache: { type: 'redis-cluster', properties: {} },
-        oldDb: { type: 'relational-database', properties: { deletionProtection: false } },
-        api: { type: 'web-service', properties: {} }
-      })
-    ).toEqual(['db']);
+  const resources = {
+    db: { type: 'relational-database', properties: { deletionProtection: true } },
+    cache: { type: 'redis-cluster', properties: {} },
+    oldDb: { type: 'relational-database', properties: { deletionProtection: false } },
+    mainDb: { type: 'relational-database', properties: { deletionProtection: 'production' } },
+    api: { type: 'web-service', properties: {} }
+  };
+
+  it('names only the resources that delete would refuse on that stage', () => {
+    expect(deletionProtectedResources(resources, 'dev')).toEqual(['db']);
+    expect(deletionProtectedResources(resources, 'pr-12')).toEqual(['db']);
+    expect(deletionProtectedResources(resources, 'production')).toEqual(['db', 'mainDb']);
+    // A name that says neither counts as production, as in the CLI.
+    expect(deletionProtectedResources(resources, 'main')).toEqual(['db', 'mainDb']);
   });
 });

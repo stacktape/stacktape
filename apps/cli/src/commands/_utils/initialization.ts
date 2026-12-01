@@ -1,3 +1,4 @@
+import { consoleStageTypeOf } from '@domain-services/config-manager/utils/console-stage-type';
 import {
   recordStackOperationStart as reportStackOperationStart,
   recordStackOperationEnd,
@@ -139,9 +140,11 @@ export const getConfigManagerContext = (stackContext: StackContext): ConfigManag
     // Organization data is loaded by commands that use the Console (deploy); a plain validate decides by the config
     // and the stage name.
     consoleStageType: () =>
-      globalStateManager.projects?.find(({ name }) => name === stackContext.projectName)?.consoleStageTypes?.[
-        stackContext.stage
-      ],
+      consoleStageTypeOf({
+        projects: globalStateManager.projects,
+        projectName: stackContext.projectName,
+        stage: stackContext.stage
+      }),
     securityScanning: {
       awsAccount: () => {
         // Without a control plane there are no levels; with local credentials not yet matched to a connection (validate),

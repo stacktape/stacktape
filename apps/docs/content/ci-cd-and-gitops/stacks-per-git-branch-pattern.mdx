@@ -111,7 +111,7 @@ For GitHub Actions, you can run this workflow on GitHub-hosted compute or enable
 
 Turn on **Delete the preview when the pull request closes** in the Git deployment, or add a delete step to your custom CI pipeline, so preview stages don't keep running databases, load balancers or containers after the pull request closes.
 
-When init analyzes an existing repository, it enables deletion protection on the RDS databases it adds, including in preview stages. A protected database blocks cleanup, and AWS charges continue. Set `deletionProtection: false` for that database in the preview stage. If the preview is already deployed, deploy that change before deleting it. If the stack is in `DELETE_FAILED`, turn off protection on the database in AWS and retry [`stacktape delete`](/cli/delete).
+A database with `deletionProtection: true` blocks the cleanup of a preview, and AWS charges continue. `stacktape init` writes `deletionProtection: production`, which protects production stages only, so preview stages such as `pr-12` stay deletable. Configs written by older versions of init have `true`: change it to `production`. A preview that is already deployed with protection on is released by the AWS command that the failed delete prints (`aws rds modify-db-instance ... --no-deletion-protection`); then delete it again from the Stacktape Console or with [`stacktape delete`](/cli/delete).
 
 Keep previews after merge only when you have a specific reason, such as:
 
