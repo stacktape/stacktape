@@ -1,10 +1,22 @@
 # Helper Lambdas
 
-Stacktape deploys four CLI-owned artifacts into customer accounts:
+Stacktape deploys these CLI-owned artifacts into every customer account that needs them:
 
 - `stacktapeServiceLambda` for custom resources and maintenance;
 - `batchJobTriggerLambda`;
 - `cdnOriginRequestLambda` and `cdnOriginResponseLambda` at the CloudFront edge.
+
+Two more are deployed only into a stack whose config uses a feature that acts inside it (sleep, database auto-resize,
+spend protection):
+
+- `stp_stageCheck` (folder `stageCheck`), the function a rule invokes every five minutes;
+- one durable workflow per feature. `stp_example` (folder `exampleInternalWorkflow`) is the model and is used only by
+  tests.
+
+Their shared code is in `stage-runtime`. They must never be added to a stack that does not use such a feature, and their
+code must stay out of `stacktapeServiceLambda`, whose digest is in every stack's template. They are built as ES modules
+with the AWS SDK bundled; the durable execution SDK needs both. See
+[`src/domain/stacktape-features/README.md`](../src/domain/stacktape-features/README.md).
 
 They stay under the CLI because their source still depends on CLI AWS, configuration and runtime contracts. A separate
 workspace package would either depend on an application or duplicate those contracts. Revisit extraction only after the

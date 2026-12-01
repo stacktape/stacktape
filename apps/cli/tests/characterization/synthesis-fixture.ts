@@ -164,7 +164,9 @@ export const synthesizeFixture = async ({
       stacktapeServiceLambda: helperLambda,
       cdnOriginRequestLambda: helperLambda,
       cdnOriginResponseLambda: helperLambda,
-      uptimeProber: helperLambda
+      uptimeProber: helperLambda,
+      stp_stageCheck: helperLambda,
+      stp_example: helperLambda
     };
     globalStateManager.localTargetAwsAccount = {
       id: 'characterization-account',

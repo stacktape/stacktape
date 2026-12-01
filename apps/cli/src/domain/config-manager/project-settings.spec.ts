@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -210,6 +210,43 @@ describe('reading project settings from YAML and JSON', () => {
   ])('rejects %s', async (_name, yaml, problem) => {
     const directory = project({ 'stacktape.yml': yaml });
     await expect(readProjectSettingsFile(join(directory, 'stacktape.yml'))).rejects.toThrow(problem);
+  });
+
+  test('a config line never reaches a stream or an error, even when the YAML parser would warn about it', async () => {
+    // A stand-in for an environment value in the config.
+    const value = 'placeholder-environment-value-8910';
+    const warning = project({
+      'stacktape.yml': `projectName: shop\nresources:\n  api:\n    type: function\n    properties:\n      environment:\n        - name: DB\n          value: !Unknown ${value}\n`
+    });
+    const broken = project({ 'stacktape.yml': `projectName: shop\nresources: [${value}\n` });
+    const written: string[] = [];
+    const record = (...parts: unknown[]) => {
+      written.push(parts.map(String).join(' '));
+    };
+    const spies = [
+      spyOn(process, 'emitWarning').mockImplementation(record),
+      spyOn(console, 'warn').mockImplementation(record),
+      spyOn(console, 'error').mockImplementation(record),
+      spyOn(process.stderr, 'write').mockImplementation((chunk: unknown) => {
+        record(chunk);
+        return true;
+      })
+    ];
+    let error: unknown;
+    try {
+      expect(await readProjectSettingsFile(join(warning, 'stacktape.yml'))).toEqual({ projectName: 'shop' });
+      error = await readProjectSettingsFile(join(broken, 'stacktape.yml')).then(
+        () => undefined,
+        (rejection: unknown) => rejection
+      );
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    expect(written.join('\n')).not.toContain(value);
+    expect(error).toBeInstanceOf(Error);
+    expect(
+      JSON.stringify({ message: (error as Error).message, data: (error as { data?: unknown }).data })
+    ).not.toContain(value);
   });
 
   test('a format that cannot declare settings statically yields none', async () => {

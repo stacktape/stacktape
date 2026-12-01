@@ -131,7 +131,6 @@ export function DeployStep({
 
   const resources = Object.entries(state.composition?.resources ?? {});
   const hasDatabase = resources.some(([, resource]) => resource.type === 'relational-database');
-  const protectedNames = deletionProtectedResources(state.composition?.resources ?? {});
 
   if (file === undefined) {
     return (
@@ -150,6 +149,7 @@ export function DeployStep({
       awsAccount: state.awsAccount
     };
     const redeployCommand = stackCommand('deploy', target);
+    const protectedNames = deletionProtectedResources(state.composition?.resources ?? {}, deployment.stage);
     // The session's own timestamps, so the duration is the deploy's and not the page's. The event
     // list is capped, so its first entry is only a fallback for a CLI that predates `startedAt`.
     const events = deployment.events as DeployEvent[];

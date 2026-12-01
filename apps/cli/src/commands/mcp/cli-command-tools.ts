@@ -177,6 +177,8 @@ const commandPolicies: Record<StacktapeCommand, Omit<CliCommandPolicy, 'requires
 
   'info:stack': { category: 'diagnostics', safety: 'readOnly' },
   'info:stacks': { category: 'diagnostics', safety: 'readOnly' },
+  // Reads describe calls and metrics only; CloudWatch bills the metric reads, a few cents at most.
+  cost: { category: 'diagnostics', safety: 'readOnly' },
   'info:operations': { category: 'diagnostics', safety: 'readOnly' },
   'info:whoami': { category: 'account', safety: 'readOnly' },
 

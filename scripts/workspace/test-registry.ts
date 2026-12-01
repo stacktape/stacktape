@@ -595,6 +595,27 @@ export const lanes: readonly Lane[] = [
     selections: ['synthesis-families']
   },
   {
+    // Its own process: the spec replaces the CLI's singletons (terminal output, stack, config) with module mocks, which
+    // Bun keeps for every later file of the same run.
+    id: 'database-resize-deploy-hook',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'src/commands/database-resize/deploy-hook.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: ['apps/cli/src/commands/database-resize/deploy-hook.spec.ts'],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'A deploy that changes a database size asks or follows --database-resize, never starts the short pause on --yes alone where the stage may be production, resizes before CloudFormation only after its last confirmation, stops on an unfinished resize, and says which size a database has after a failed deploy.'
+  },
+  {
     id: 'deployment-rules',
     command: [
       'pnpm',
@@ -626,11 +647,11 @@ export const lanes: readonly Lane[] = [
       'tests/characterization/cloudformation-stack-monitoring.spec.ts',
       'tests/characterization/cloudformation-stack-delete.spec.ts',
       'tests/characterization/stack-event-pagination.spec.ts',
+      'src/commands/rollback/index.spec.ts',
       'src/domain/database-resize/aurora.spec.ts',
       'src/domain/database-resize/blue-green.spec.ts',
       'src/domain/database-resize/eligibility.spec.ts',
       'src/commands/database-resize/plan.spec.ts',
-      'src/commands/database-resize/deploy-hook.spec.ts',
       'src/domain/database-resize/recorded.spec.ts'
     ],
     level: 'focused',
@@ -659,11 +680,11 @@ export const lanes: readonly Lane[] = [
       'apps/cli/tests/characterization/cloudformation-stack-monitoring.spec.ts',
       'apps/cli/tests/characterization/cloudformation-stack-delete.spec.ts',
       'apps/cli/tests/characterization/stack-event-pagination.spec.ts',
+      'apps/cli/src/commands/rollback/index.spec.ts',
       'apps/cli/src/domain/database-resize/aurora.spec.ts',
       'apps/cli/src/domain/database-resize/blue-green.spec.ts',
       'apps/cli/src/domain/database-resize/eligibility.spec.ts',
       'apps/cli/src/commands/database-resize/plan.spec.ts',
-      'apps/cli/src/commands/database-resize/deploy-hook.spec.ts',
       'apps/cli/src/domain/database-resize/recorded.spec.ts'
     ],
     requires: [],
@@ -1081,6 +1102,60 @@ export const lanes: readonly Lane[] = [
       "A batch job deploys on Amazon Linux 2023 compute environments that AWS Batch accepts, runs for a message of its SQS queue with the launch template's 100 GB root volume, a deploy that CloudFormation's pre-deployment validation rejects names the resource, property path and reason, and deletion leaves no compute environment, job queue or other resource."
   },
   {
+    id: 'stage-features',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'src/commands/_utils/stage-features.spec.ts',
+      'src/commands/cf-rollback/index.spec.ts',
+      'src/domain/stacktape-features/stage-records.spec.ts',
+      'src/domain/stacktape-features/names.spec.ts',
+      'src/domain/stacktape-features/reconcile.spec.ts',
+      'src/domain/stacktape-features/role-statements.spec.ts',
+      'helper-lambdas/stage-runtime/owned-resources.test.ts',
+      'helper-lambdas/stage-runtime/runtime-writer.test.ts',
+      'helper-lambdas/stage-runtime/stage-settings.test.ts',
+      'helper-lambdas/stage-runtime/stage-state.test.ts',
+      'helper-lambdas/stageCheck/dispatch.test.ts',
+      'tests/synthesis-families/stacktape-features.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'apps/cli/src/commands/_utils/stage-features.spec.ts',
+      'apps/cli/src/commands/cf-rollback/index.spec.ts',
+      'apps/cli/src/domain/stacktape-features/stage-records.spec.ts',
+      'apps/cli/src/domain/stacktape-features/names.spec.ts',
+      'apps/cli/src/domain/stacktape-features/reconcile.spec.ts',
+      'apps/cli/src/domain/stacktape-features/role-statements.spec.ts',
+      'apps/cli/helper-lambdas/stage-runtime/owned-resources.test.ts',
+      'apps/cli/helper-lambdas/stage-runtime/runtime-writer.test.ts',
+      'apps/cli/helper-lambdas/stage-runtime/stage-settings.test.ts',
+      'apps/cli/helper-lambdas/stage-runtime/stage-state.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/dispatch.test.ts',
+      'apps/cli/tests/synthesis-families/stacktape-features.spec.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'A stack with a feature that acts inside it gets the feature workflow, the stage check and its rule, with roles that cannot reach outside the stack or invoke its service function, and a stack without one gets nothing; a run-time writer stops when a deploy holds the lease, moved the generation or changed the release, when CloudFormation changes the stack, and after another writer held its lease; a call that changes a resource gets 15 seconds with its retries, and after one without a clear answer the writer stops and leaves its lease to end, so nobody acts on the stack before AWS applied or dropped the call; a state write whose answer was lost is applied once; a late, early or foreign tick is dropped; a failed operation is reported once and closed on evidence; the reconcile stops an operation when the state is lost, a feature is unknown to this version, or a reconciler fails or runs out of time; cf:rollback reconciles before it rolls back.'
+  },
+  {
+    id: 'stage-features-live',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-stage-features-canary'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/stage-features-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'On real AWS, the example internal workflow and the stage check deploy and run on schedule; a run backs off while the lease is held; its role is refused on another stack; deploys and a delete with a run in progress need no confirmation; a stopped run is cleaned up by the next deploy; turning the feature off leaves no trace; deletion leaves no function, role or bucket.'
+  },
+  {
     id: 'durable-workflow-cli-live',
     command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-durable-cli-canary'],
     level: 'live-aws',
@@ -1090,6 +1165,17 @@ export const lanes: readonly Lane[] = [
     release: 'affected-external-contract',
     proves:
       'On real AWS, the workflow commands start a run once per ID, list, show, approve, reject, stop and rerun runs, start --wait returns the output, @stacktape/workflows starts and approves runs through connectTo, and deletion leaves no function or role.'
+  },
+  {
+    id: 'cost-command-live',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-cost-canary'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/cost-command-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'On real AWS, stacktape cost reads the stage type from the deployed config, estimates the stage as deploy does and names what it did not measure, proposes Spot with its edit and no saving, stays silent where a week of history is needed, never prints an environment value, and with history prices only the CPU resize while the NAT and sleep findings stay investigations without a figure.'
   },
   {
     id: 'v3-upgrade-live',
@@ -1112,6 +1198,17 @@ export const lanes: readonly Lane[] = [
     release: 'affected-external-contract',
     proves:
       'A code-only container deploy behind an ALB and an HTTP API finishes once the new release serves, with no failed request during the rollout, reports a per-phase timeline, and deletion leaves nothing.'
+  },
+  {
+    id: 'fargate-spot-live',
+    command: ['pnpm', 'test:aws', '--aws-scenario=fargate-spot-switch'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/fargate-spot-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'A web service behind its HTTP API switches to Fargate Spot, to an on-demand base and back with ordinary deploys, keeping the same ECS service and serving every probe request within the tolerance, with its tasks on the expected capacity; deletion leaves nothing.'
   },
   {
     id: 'database-resize-live',
@@ -2004,6 +2101,18 @@ export const lanes: readonly Lane[] = [
     selections: ['console-database-runner']
   },
   {
+    id: 'console-database-previews',
+    command: ['pnpm', '--filter', '@stacktape/console-api-app', 'test:db', '--previews'],
+    level: 'api-db',
+    tier: 'change',
+    tests: ['apps/console/api/scripts/preview-lifecycle-database.test.ts'],
+    requires: ['console', 'docker'],
+    release: 'every-candidate',
+    proves:
+      'Pull-request previews of GitHub, GitLab and Bitbucket through webhook processing, the CLI report and PostgreSQL: one receipt or failure alert per delete, retries, reopen.',
+    selections: ['console-database-previews']
+  },
+  {
     id: 'console-database-bitbucket-pairing',
     command: ['pnpm', '--filter', '@stacktape/console-api-app', 'test:db', '--bitbucket-pairing'],
     level: 'api-db',
@@ -2066,6 +2175,18 @@ export const lanes: readonly Lane[] = [
     release: 'every-candidate',
     proves: 'Real security services and persistence through the isolated PostgreSQL feature suite.',
     selections: ['console-database-security']
+  },
+  {
+    id: 'console-database-costs',
+    command: ['pnpm', '--filter', '@stacktape/console-api-app', 'test:db', '--costs'],
+    level: 'api-db',
+    tier: 'change',
+    tests: ['apps/console/api/scripts/costs-database.test.ts'],
+    requires: ['console', 'docker', 'network'],
+    release: 'every-candidate',
+    proves:
+      'The daily cost analysis queue, the findings lifecycle and its dismissals, applied changes with their before and after, the three numbers and the weekly report through HTTP/PostgreSQL, scoped per member.',
+    selections: ['console-database-costs']
   },
   {
     id: 'console-database-security-settings',
@@ -3520,6 +3641,59 @@ export const lanes: readonly Lane[] = [
     release: 'every-candidate'
   },
   {
+    id: 'cost-package',
+    command: ['pnpm', '--filter', '@stacktape/cost', 'run', 'test'],
+    level: 'focused',
+    tier: 'pr',
+    tests: ['packages/cost/src'],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'Finding keys never collide across accounts, regions or recreated stacks; rules stay silent without enough data; overlapping findings are repriced together instead of summed.'
+  },
+  {
+    id: 'cost-command',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'src/domain/cost/stage-facts.spec.ts',
+      'src/domain/cost/config-options.spec.ts',
+      'src/domain/cost/basis.spec.ts',
+      'src/domain/cost/read-only-guard.spec.ts',
+      'src/domain/cost/fee.spec.ts',
+      'src/domain/cost/report.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'apps/cli/src/domain/cost/stage-facts.spec.ts',
+      'apps/cli/src/domain/cost/config-options.spec.ts',
+      'apps/cli/src/domain/cost/basis.spec.ts',
+      'apps/cli/src/domain/cost/read-only-guard.spec.ts',
+      'apps/cli/src/domain/cost/fee.spec.ts',
+      'apps/cli/src/domain/cost/report.spec.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'stacktape cost copies only sizes, counts and dates from describe calls (never environment values, secrets or tags), prints nothing from a deployed config, refuses any AWS call that is not a read, offers only options the installed config schema accepts, counts an unreadable stage type as production, withholds totals and the fee when a price is missing, and computes the fee what-if on both sides with the published helpers.'
+  },
+  {
+    id: 'cost-command-process',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'exec', 'bun', 'test', 'tests/cli-process/cost-read-only.spec.ts'],
+    level: 'process',
+    tier: 'pr',
+    tests: ['apps/cli/tests/cli-process/cost-read-only.spec.ts'],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'The source CLI runs stacktape cost, signed in without a connected AWS account, with local credentials; it sends AWS nothing but reads and calls no Console procedure except the read of stage types.'
+  },
+  {
     id: 'cli-setup-token',
     command: [
       'pnpm',
@@ -4058,12 +4232,21 @@ export const lanes: readonly Lane[] = [
       'bun',
       'test',
       'src/billing',
+      'src/costs',
       'src/security/cvss.test.ts',
       'src/security/inventory-grading.test.ts'
     ],
     level: 'focused',
     tier: 'pr',
     tests: [
+      'apps/console/api/src/costs/daily-costs.test.ts',
+      'apps/console/api/src/costs/daily-series.test.ts',
+      'apps/console/api/src/costs/analysis.test.ts',
+      'apps/console/api/src/costs/config-schema.test.ts',
+      'apps/console/api/src/costs/stage-totals.test.ts',
+      'apps/console/api/src/costs/applied-edits.test.ts',
+      'apps/console/api/src/costs/stage-controls.test.ts',
+      'apps/console/api/src/costs/weekly-report.test.ts',
       'apps/console/api/src/billing/fees.test.ts',
       'apps/console/api/src/billing/cost-months.test.ts',
       'apps/console/api/src/billing/free-plan-limit.test.ts',
@@ -4685,6 +4868,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/scripts/network-guard-preload.ts',
       'apps/cli/src/commands/_utils/cw-deployment.ts',
       'apps/cli/scripts/real-aws/container-fast-deploy-canary.ts',
+      'apps/cli/scripts/real-aws/fargate-spot-canary.ts',
       'apps/cli/_test-stacks/container-fast-deploy/**',
       'apps/cli/src/domain/release-command/**',
       'apps/cli/src/domain/stack-operation-lock/**',
@@ -4730,6 +4914,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/deployment-artifact-manager/shared-layer-transition.test.ts',
       'apps/cli/src/domain/deployment-artifact-manager/shared-layer-compatibility.test.ts',
       'apps/cli/scripts/real-aws/container-fast-deploy-canary.ts',
+      'apps/cli/scripts/real-aws/fargate-spot-canary.ts',
       'apps/cli/scripts/real-aws/release-command-canary.ts',
       'apps/cli/src/aws/ecs-release-task.spec.ts',
       'apps/cli/src/domain/release-command/hash-path.spec.ts',
@@ -4748,6 +4933,7 @@ export const slices: readonly Slice[] = [
     ],
     lanes: [
       'deployment-rules',
+      'database-resize-deploy-hook',
       'synthesis',
       'synthesis-2',
       'data-safety',
@@ -4758,6 +4944,8 @@ export const slices: readonly Slice[] = [
       'live-aws',
       'cli-test-real-aws-alias-canary',
       'container-fast-deploy-live',
+      'fargate-spot-live',
+      'release-command-live',
       'release-command-live',
       'database-resize-live'
     ],
@@ -4791,7 +4979,8 @@ export const slices: readonly Slice[] = [
       'apps/cli/tests/characterization/cdn-edge-lambdas.spec.ts',
       'apps/cli/tests/characterization/cdn-selectors.spec.ts',
       'apps/cli/src/domain/config-manager/utils/cdn.spec.ts',
-      'apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/edge-functions.spec.ts'
+      'apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/edge-functions.spec.ts',
+      'apps/cli/src/commands/rollback/index.spec.ts'
     ],
     lanes: [
       'deployment-rules',
@@ -5742,10 +5931,17 @@ export const slices: readonly Slice[] = [
     promise: 'Pricing calculations use consistent catalog units and assumptions.',
     status: 'active',
     journeys: ['J10'],
-    paths: ['packages/pricing/**', 'apps/cli/src/init/pricing.ts'],
+    paths: ['packages/pricing/**', 'apps/cli/src/init/pricing.ts', 'apps/cli/src/domain/price-estimate/**'],
     tests: [
+      'apps/cli/src/domain/price-estimate/deploy-price.spec.ts',
+      'apps/cli/src/domain/price-estimate/snapshot.spec.ts',
+      'apps/cli/src/domain/price-estimate/stack-price.spec.ts',
       'apps/cli/src/init/pricing.spec.ts',
+      'packages/pricing/src/estimate.test.ts',
       'packages/pricing/src/pricing.test.ts',
+      'packages/pricing/src/products.test.ts',
+      'packages/pricing/src/snapshot.test.ts',
+      'packages/pricing/src/summary.test.ts',
       'packages/pricing/scripts/pricing-ministack.test.ts'
     ],
     lanes: ['pricing-test', 'pricing-ministack', 'cli', 'cli-2', 'cli-3', 'console-database-insights'],
@@ -6110,6 +6306,7 @@ export const slices: readonly Slice[] = [
     paths: [
       'apps/console/api/src/integrations/git/**',
       'apps/console/api/src/controllers/git-providers.ts',
+      'apps/console/api/src/previews/**',
       'apps/console/api/src/lambdas/github-app/**',
       'apps/console/api/src/services/github*.ts',
       'apps/console/api/src/services/github-app-client.ts',
@@ -6136,12 +6333,15 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/e2e/git-provider-writes-live.spec.ts',
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/repository-option.test.tsx',
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/stage-order.test.ts',
+      'apps/console/api/src/previews/receipt.test.ts',
+      'apps/console/api/scripts/preview-lifecycle-database.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/git-deployments-summary.test.ts'
     ],
     lanes: [
       'console-github-actions-cleanup',
       'console-api',
       'console-api-2',
+      'console-database-previews',
       'console-database-git-deploy',
       'console-browser-local-api',
       'console-browser-git-provider-writes-live-2',
@@ -7118,6 +7318,41 @@ export const slices: readonly Slice[] = [
     lanes: ['nat-instances', 'nat-instances-live']
   },
   {
+    id: 'stage-features',
+    promise:
+      'Features that act inside a customer stack (sleep, database auto-resize, spend protection) share one foundation that cannot race a deploy or reach another stack, and cost nothing in a stack that does not use them.',
+    status: 'active',
+    journeys: ['J2'],
+    paths: [
+      'apps/cli/src/domain/stacktape-features/**',
+      'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/stacktape-features/**',
+      'apps/cli/src/commands/_utils/stage-features.ts',
+      'apps/cli/src/commands/_utils/stage-features.spec.ts',
+      'apps/cli/src/commands/cf-rollback/**',
+      'apps/cli/helper-lambdas/stage-runtime/**',
+      'apps/cli/helper-lambdas/stageCheck/**',
+      'apps/cli/helper-lambdas/exampleInternalWorkflow/**',
+      'apps/cli/scripts/real-aws/stage-features-canary.ts',
+      'apps/cli/_test-stacks/stage-features/**'
+    ],
+    tests: [
+      'apps/cli/src/commands/_utils/stage-features.spec.ts',
+      'apps/cli/src/commands/cf-rollback/index.spec.ts',
+      'apps/cli/src/domain/stacktape-features/stage-records.spec.ts',
+      'apps/cli/src/domain/stacktape-features/names.spec.ts',
+      'apps/cli/src/domain/stacktape-features/reconcile.spec.ts',
+      'apps/cli/src/domain/stacktape-features/role-statements.spec.ts',
+      'apps/cli/helper-lambdas/stage-runtime/owned-resources.test.ts',
+      'apps/cli/helper-lambdas/stage-runtime/runtime-writer.test.ts',
+      'apps/cli/helper-lambdas/stage-runtime/stage-settings.test.ts',
+      'apps/cli/helper-lambdas/stage-runtime/stage-state.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/dispatch.test.ts',
+      'apps/cli/tests/synthesis-families/stacktape-features.spec.ts',
+      'apps/cli/scripts/real-aws/stage-features-canary.ts'
+    ],
+    lanes: ['stage-features', 'stage-features-live', 'cli-test-helper-lambdas', 'synthesis-families']
+  },
+  {
     id: 'durable-workflow-runs',
     promise:
       'Developers start, read, stop, rerun and answer durable workflow runs from the CLI, MCP and their app code with stable output.',
@@ -7156,6 +7391,63 @@ export const slices: readonly Slice[] = [
       'durable-workflow-cli-live',
       'starter-own-tests'
     ]
+  },
+  {
+    id: 'console-cost-data',
+    promise:
+      'The Costs area keeps daily costs per resource lifetime apart from billing, one whole delivery at a time, refreshes findings only from completed scans, credits the deploy that made a change, keeps "never show again" across rescans, shows the fee monthly billing charges, says "not measured yet" instead of a saving it cannot measure, and runs Stacktape-owned workflows only through their fixed actions.',
+    status: 'active',
+    journeys: ['J11'],
+    paths: [
+      'apps/console/api/src/costs/**',
+      'apps/console/api/src/lambdas/cost-analysis-worker.ts',
+      'apps/console/api/src/lambdas/cost-daily-costs.ts',
+      'apps/console/api/src/lambdas/cost-weekly-report.ts',
+      'apps/console/api/src/services/slack-app/cost-report-card.ts',
+      'apps/console/ui/e2e/ui-capture/cost-review.ts'
+    ],
+    tests: [
+      'apps/console/api/scripts/costs-database.test.ts',
+      'apps/console/api/src/costs/daily-costs.test.ts',
+      'apps/console/api/src/costs/daily-series.test.ts',
+      'apps/console/api/src/costs/analysis.test.ts',
+      'apps/console/api/src/costs/config-schema.test.ts',
+      'apps/console/api/src/costs/stage-totals.test.ts',
+      'apps/console/api/src/costs/applied-edits.test.ts',
+      'apps/console/api/src/costs/stage-controls.test.ts',
+      'apps/console/api/src/costs/weekly-report.test.ts'
+    ],
+    lanes: ['console-fast-rules', 'console-api', 'console-database-costs', 'console-database-billing']
+  },
+  {
+    id: 'cost-findings',
+    promise:
+      'stacktape cost reads a deployed stage without changing it, and its findings are keyed per account, region and stack, carry only allowlisted evidence, never claim a saving they cannot price, and total without double counting.',
+    status: 'active',
+    journeys: ['J10'],
+    paths: [
+      'packages/cost/**',
+      'apps/cli/src/domain/cost/**',
+      'apps/cli/src/commands/cost/**',
+      'apps/cli/tests/cli-process/cost-read-only.spec.ts',
+      'apps/cli/scripts/real-aws/cost-command-canary.ts',
+      'apps/cli/_test-stacks/cost-command/**'
+    ],
+    tests: [
+      'packages/cost/src/findings.test.ts',
+      'packages/cost/src/rules.test.ts',
+      'packages/cost/src/scenario.test.ts',
+      'packages/cost/src/stage-reads.test.ts',
+      'apps/cli/src/domain/cost/stage-facts.spec.ts',
+      'apps/cli/src/domain/cost/config-options.spec.ts',
+      'apps/cli/src/domain/cost/basis.spec.ts',
+      'apps/cli/src/domain/cost/read-only-guard.spec.ts',
+      'apps/cli/src/domain/cost/fee.spec.ts',
+      'apps/cli/src/domain/cost/report.spec.ts',
+      'apps/cli/tests/cli-process/cost-read-only.spec.ts',
+      'apps/cli/scripts/real-aws/cost-command-canary.ts'
+    ],
+    lanes: ['cost-package', 'cost-command', 'cost-command-process', 'cost-command-live']
   }
 ];
 

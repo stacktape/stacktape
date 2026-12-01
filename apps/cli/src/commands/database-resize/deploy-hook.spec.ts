@@ -3,6 +3,16 @@ import type { StpRelationalDatabase } from '@domain-services/config-manager/reso
 import { beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { createFakeRds, type FakeRds } from '@domain-services/database-resize/fake-rds';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
+// The real modules, loaded before the mocks below replace them, so a mock keeps every export it does not replace: a
+// test file that runs later in the same process still finds them.
+import * as realTui from '@application-services/tui-manager';
+import * as realGlobalState from '@application-services/global-state-manager';
+import * as realStackManager from '@domain-services/cloudformation-stack-manager';
+import * as realConfigManager from '@domain-services/config-manager';
+import * as realStackLock from '@domain-services/stack-operation-lock';
+import * as realAgentMode from '../_utils/agent-mode';
+import * as realIo from './io';
+import * as realSdk from '@utils/aws-sdk-manager';
 
 /**
  * The deploy's side of the database resize: who decides, what is said, and that nothing changes without that decision.
@@ -26,6 +36,7 @@ const say = (level: string) => (message: string) => {
   said.push({ level, message });
 };
 mock.module('@application-services/tui-manager', () => ({
+  ...realTui,
   tuiManager: {
     info: say('info'),
     warn: say('warn'),
@@ -40,6 +51,7 @@ mock.module('@application-services/tui-manager', () => ({
   }
 }));
 mock.module('@application-services/global-state-manager', () => ({
+  ...realGlobalState,
   globalStateManager: {
     get args() {
       return world.args;
@@ -50,6 +62,7 @@ mock.module('@application-services/global-state-manager', () => ({
   }
 }));
 mock.module('@domain-services/cloudformation-stack-manager', () => ({
+  ...realStackManager,
   stackManager: {
     get stackActionType() {
       return world.action;
@@ -60,6 +73,7 @@ mock.module('@domain-services/cloudformation-stack-manager', () => ({
   }
 }));
 mock.module('@domain-services/config-manager', () => ({
+  ...realConfigManager,
   configManager: {
     get databases() {
       return world.databases;
@@ -71,11 +85,13 @@ mock.module('@domain-services/config-manager', () => ({
   }
 }));
 mock.module('@domain-services/stack-operation-lock', () => ({
+  ...realStackLock,
   holdStackLock: async () => ({ confirm: async () => {} })
 }));
-mock.module('../_utils/agent-mode', () => ({ canAskForConfirmation: () => world.canAsk }));
-mock.module('./io', () => ({ createCliResizeIo: () => world.fake.io }));
+mock.module('../_utils/agent-mode', () => ({ ...realAgentMode, canAskForConfirmation: () => world.canAsk }));
+mock.module('./io', () => ({ ...realIo, createCliResizeIo: () => world.fake.io }));
 mock.module('@utils/aws-sdk-manager', () => ({
+  ...realSdk,
   awsSdkManager: {
     rds: { getInstance: ({ identifier }: { identifier: string }) => world.fake.api.describeInstance(identifier) }
   }

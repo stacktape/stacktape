@@ -38,6 +38,7 @@ import { resolveEdgeLambdaFunctions } from './resource-resolvers/edge-lambda-fun
 import { resolveEfsFilesystems } from './resource-resolvers/efs-filesystems';
 import { resolveEventBuses } from './resource-resolvers/event-buses';
 import { resolveFunctions } from './resource-resolvers/functions';
+import { resolveStacktapeFeatures } from './resource-resolvers/stacktape-features';
 import { resolveHostingBuckets } from './resource-resolvers/hosting-buckets';
 import { resolveHttpApiGateways } from './resource-resolvers/http-api-gateways';
 import { resolveWebsocketApiGateways } from './resource-resolvers/websocket-api-gateways';
@@ -99,6 +100,7 @@ const synthesizeResources = async () => {
     resolveDefaultEdgeLambdaBucket,
     resolveStacktapeServiceLambda,
     resolveFunctions,
+    resolveStacktapeFeatures,
     resolveReleaseTaskWorkloads,
     resolveAgentCoreResources,
     resolveS3EventsCustomResource,

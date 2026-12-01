@@ -1,3 +1,4 @@
+import { consoleStageTypeOf } from '@domain-services/config-manager/utils/console-stage-type';
 import {
   recordStackOperationStart as reportStackOperationStart,
   recordStackOperationEnd,
@@ -139,9 +140,11 @@ export const getConfigManagerContext = (stackContext: StackContext): ConfigManag
     // Organization data is loaded by commands that use the Console (deploy); a plain validate decides by the config
     // and the stage name.
     consoleStageType: () =>
-      globalStateManager.projects?.find(({ name }) => name === stackContext.projectName)?.consoleStageTypes?.[
-        stackContext.stage
-      ],
+      consoleStageTypeOf({
+        projects: globalStateManager.projects,
+        projectName: stackContext.projectName,
+        stage: stackContext.stage
+      }),
     securityScanning: {
       awsAccount: () => {
         // Without a control plane there are no levels; with local credentials not yet matched to a connection (validate),
@@ -248,6 +251,16 @@ const assertNoConsoleAwsAccount = () => {
 };
 
 export const captureCommandArgs = (): Readonly<StacktapeCliArgs> => Object.freeze({ ...globalStateManager.args });
+
+/**
+ * For a command that only reads the user's AWS account, such as `stacktape cost`: local AWS credentials (the profile
+ * or the environment), never a Console connection. It does not reach the onboarding that connects an AWS account,
+ * which creates a stack, whether or not the user is signed in. Such a command does not accept `--aws-account`.
+ */
+export const initializeLocalReadOnlyAwsCommand = async () => {
+  await loadLocalAwsCredentials({ lookUpAccount: true, callerIdentity: true });
+  return Object.freeze({ args: captureCommandArgs(), region: globalStateManager.region });
+};
 
 export const initializeControlPlaneOperation = async ({
   args = captureCommandArgs()

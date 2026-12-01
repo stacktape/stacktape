@@ -52381,6 +52381,8 @@ Resource type: `multi-container-workload`
 ## TypeScript definition
 
 ```typescript
+import type { ContainerWorkloadSpotInstances } from 'stacktape';
+
 type ContainerWorkloadResourcesConfig = {
   /** CPU architecture for Fargate. `arm64` is ~20% cheaper. Ignored when using `instanceTypes`. */
   architecture?: "arm64" | "x86_64";
@@ -52392,7 +52394,14 @@ type ContainerWorkloadResourcesConfig = {
   instanceTypes?: Array<string>;
   /** Memory in MB. Must be compatible with the vCPU count on Fargate. */
   memory?: number;
+  /** Run instances on Fargate Spot: spare AWS capacity at a lower price, which AWS can take back at any time. */
+  useSpotInstances?: ContainerWorkloadResourcesConfigUseSpotInstances;
 };
+
+/** Union choices used by the properties above. */
+type ContainerWorkloadResourcesConfigUseSpotInstances =
+  | ContainerWorkloadSpotInstances
+  | "option-2";
 ```
 
 ## Property: `architecture`
@@ -52620,6 +52629,75 @@ export default defineConfig(() => {
       cpu: 1,
       memory: 4096
     }
+  });
+  return { resources: { app } };
+});
+```
+
+## Property: `useSpotInstances`
+
+- Required: no
+- Type: `ContainerWorkloadSpotInstances | option-2`
+- Default: `false`
+
+Run instances on Fargate Spot: spare AWS capacity at a lower price, which AWS can take back at any time.
+
+AWS stops a Spot instance with a two-minute warning when it needs the capacity back, and ECS starts a replacement
+on Spot. Nothing falls back to normal capacity: while no Spot capacity is free, the service runs with fewer
+instances, and a deploy can stall or fail. Use it for development, staging and preview stages, or for services
+that can wait.
+
+`true`: every instance runs on Spot. Allowed only on a stage that is known to be non-production:
+`stackConfig.stageType: non-production`, a stage name such as `dev`, `staging` or `preview`, or a non-production
+type chosen for the stage in the Stacktape Console. The CLI sees the Console's type only when it deploys with a
+Stacktape account; `stacktape validate` and deploys without an account go by the stage name. Set
+`stackConfig.stageType` in the config to make the stage type certain everywhere.
+`{ onDemandInstances: 1 }`: ECS places this many instances on normal capacity first and the rest on Spot.
+Allowed on every stage. The number must be at least 1 and not more than `scaling.minInstances`.
+
+Works with Fargate only: not with `instanceTypes`, and not with `deployment` (gradual traffic shifting). Turning
+it on or off keeps the same service. ECS replaces the instances with a rolling deployment and tries to keep
+healthy instances running, but a Spot instance can still be taken back during the switch.
+
+Choices:
+- `ContainerWorkloadSpotInstances` (`ContainerWorkloadSpotInstances`). Properties: `onDemandInstances: number`.
+- `option-2`
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  app:
+    type: multi-container-workload
+    properties:
+      containers:
+        - name: api
+          packaging:
+            type: js-bundle
+            properties:
+              entryfilePath: src/server.ts
+      resources:
+        cpu: 0.5
+        memory: 1024
+        useSpotInstances: true
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { MultiContainerWorkload, defineConfig, JsBundleImagePackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const app = new MultiContainerWorkload({
+    containers: [
+      { name: 'api', packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }) }
+    ],
+    resources: {
+      cpu: 0.5,
+      memory: 1024,
+      useSpotInstances: { onDemandInstances: 1 }
+    },
+    scaling: { minInstances: 2, maxInstances: 4 }
   });
   return { resources: { app } };
 });
@@ -52926,6 +53004,35 @@ export default defineConfig(() => {
   return { resources: { app } };
 });
 ```
+
+---
+
+# ContainerWorkloadSpotInstances API Reference
+
+Source: `packages/config/src/multi-container-workloads.ts`
+Route: `/config-reference/multi-container-workload`
+
+Resource type: `multi-container-workload`
+
+## TypeScript definition
+
+```typescript
+type ContainerWorkloadSpotInstances = {
+  /** How many instances ECS places on normal (on-demand) capacity first. The rest run on Spot.
+
+At least 1, and not more than `scaling.minInstances`. */
+  onDemandInstances: number;
+};
+```
+
+## Property: `onDemandInstances`
+
+- Required: yes
+- Type: `number`
+
+How many instances ECS places on normal (on-demand) capacity first. The rest run on Spot.
+
+At least 1, and not more than `scaling.minInstances`.
 
 ---
 
@@ -63052,7 +63159,7 @@ type RelationalDatabaseProps = {
   /** Days to keep automated daily backups (0-35). Set to 0 to disable (RDS only). */
   automatedBackupRetentionDays?: number;
   /** Prevent accidental deletion of the database. Must be disabled before deleting. */
-  deletionProtection?: boolean;
+  deletionProtection?: false | "production" | true;
   /** Dev mode: runs locally in Docker by default. Set `remote: true` to use the deployed database. */
   dev?: DevModeConfig;
   /** Global alarm names to exclude from this database. */
@@ -63346,10 +63453,21 @@ return { resources: { mainDatabase } };
 ## Property: `deletionProtection`
 
 - Required: no
-- Type: `boolean`
+- Type: `boolean | string: false | "production" | true`
 - Default: `false`
 
 Prevent accidental deletion of the database. Must be disabled before deleting.
+
+`true`: protected on every stage.
+`production`: protected on production stages only, so previews, dev and test stages can be deleted. A stage is
+left unprotected only when Stacktape knows it is not production: `stackConfig.stageType: non-production`, a
+non-production type chosen in the Stacktape Console, or a name such as `dev`, `staging`, `test`, `preview` or
+`pr-12`. A stage whose name says neither (`main`, `acme`) is protected. A name alone never removes protection
+from a database that is already protected: that takes `stackConfig.stageType` or the type chosen in the Console.
+`false`: not protected.
+
+`stacktape delete` refuses to start while a database is protected. It names the database and the command that
+turns the protection off.
 
 ### Example 1 (yaml)
 

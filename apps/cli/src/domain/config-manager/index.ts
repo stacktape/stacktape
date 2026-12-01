@@ -23,6 +23,12 @@ import type {
 } from '@domain-services/config-manager/resolved-types/functions';
 import type { StpDurableWorkflow } from '@domain-services/config-manager/resolved-types/durable-workflows';
 import { withBundledDurableSdk } from '@domain-services/config-manager/utils/durable-workflows';
+import {
+  buildStageSettings,
+  getEnabledStacktapeFeatures,
+  getInternalWorkflowFunctions,
+  getStageCheckFunction
+} from '@domain-services/stacktape-features/stack-additions';
 import type { GuardrailDefinition } from '@domain-services/config-manager/resolved-types/guardrails';
 import type { StpHostingBucket } from '@domain-services/config-manager/resolved-types/hosting-buckets';
 import type { StpContainerWorkload } from '@domain-services/config-manager/resolved-types/multi-container-workloads';
@@ -76,6 +82,7 @@ import { getAuthoredOverrides } from './normalized-resource';
 import { getAlarmsToBeAppliedToResource, isGlobalAlarmEligibleForStack } from './utils/alarms';
 import { DEFAULT_TEST_LISTENER_PORT } from './utils/application-load-balancers';
 import { normalizeCustomDomains } from './utils/custom-domains';
+import { resolveDatabaseDeletionProtection } from './utils/database-deletion-protection';
 import { cdnNeedsOriginRequestLambda } from './utils/cdn';
 import { buildConvexNestedResources, getConvexSecretName } from './utils/convex';
 import { getStacktapeOriginRequestLambdaIamStatement } from './utils/iam';
@@ -781,7 +788,17 @@ export class ConfigManager {
   }
 
   get databases() {
-    const topLevel = this.getResourcesFromConfig('relational-database');
+    const topLevel = this.getResourcesFromConfig('relational-database').map((database) => ({
+      ...database,
+      // As written in the config, for `mayRemoveDatabaseProtection`.
+      deletionProtectionSetting: database.deletionProtection,
+      deletionProtection: resolveDatabaseDeletionProtection({
+        deletionProtection: database.deletionProtection,
+        stageName: this.stackContext.stage,
+        explicitStageType: this.stackConfig.stageType,
+        consoleStageType: this.consoleStageType
+      })
+    }));
     const fromConvex = this.convexes.map((c) => c._nestedResources.database).filter(Boolean);
     return [...topLevel, ...fromConvex];
   }
@@ -2068,9 +2085,55 @@ export class ConfigManager {
     ];
   }
 
+  /**
+   * The features that act inside this stack (sleep, database auto-resize, spend protection) with their settings.
+   * Empty for a stack that uses none: such a stack gets nothing from the getters below.
+   */
+  get stacktapeFeatures() {
+    return getEnabledStacktapeFeatures(this.#featureContext);
+  }
+
+  get #featureContext() {
+    return { config: this as ConfigManager, stack: this.stackContext };
+  }
+
+  /** The stage's settings record for those features, or `undefined` without any. Written to the deployment bucket. */
+  get stageSettings() {
+    return buildStageSettings(this.#featureContext, this.stacktapeFeatures);
+  }
+
+  /**
+   * The durable workflows Stacktape adds for those features. Kept apart from `durableWorkflows`, which is the user's:
+   * these are prebuilt, so they go to function synthesis and artifact upload, and stay out of builds and hot swap.
+   */
+  get internalWorkflowFunctions(): StpHelperLambdaFunction[] {
+    const features = this.stacktapeFeatures;
+    return getInternalWorkflowFunctions(
+      this.#featureContext,
+      features,
+      buildStageSettings(this.#featureContext, features)?.revision,
+      this.helperLambdaDetails
+    );
+  }
+
+  get stageCheckFunction(): StpHelperLambdaFunction | undefined {
+    const features = this.stacktapeFeatures;
+    return getStageCheckFunction(
+      this.#featureContext,
+      features,
+      buildStageSettings(this.#featureContext, features)?.revision,
+      this.helperLambdaDetails
+    );
+  }
+
   get helperLambdas(): StpHelperLambdaFunction[] {
     const res = [];
     res.push(this.stacktapeServiceLambdaProps);
+    res.push(...this.internalWorkflowFunctions);
+    const stageCheck = this.stageCheckFunction;
+    if (stageCheck) {
+      res.push(stageCheck);
+    }
     if (this.batchJobs.length) {
       res.push(this.batchJobs[0]._nestedResources.triggerFunction);
     }
@@ -2829,6 +2892,7 @@ export class ConfigManager {
   get sharedGlobalNestedResources() {
     return {
       stacktapeServiceLambda: this.stacktapeServiceLambdaProps,
+      stageCheck: this.stageCheckFunction,
       cdnOriginRequestLambda: this.configNeedsStacktapeOriginRequestLambda
         ? this.stacktapeOriginRequestLambdaProps
         : undefined,

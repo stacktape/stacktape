@@ -1,3 +1,4 @@
+import { keepDatabaseProtectionForCommand } from './database-protection';
 import { codeSwapIntegration } from '@domain-services/code-swap/integration';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 
@@ -22,6 +23,7 @@ import { templateManager } from '.';
 import { applyResourceOverride, getPropertiesPrefixMistake } from './resource-overrides';
 import { validateImmutableLogGroupClasses, validateInfrequentAccessSubscriptions } from './log-group-class';
 import { validateDurableConfigTransitions } from './durable-config';
+import { validateFargateCapacityTransitions } from './fargate-capacity';
 import { deriveAuroraInstanceAddressesForNewFunctions } from './aurora-instance-addresses';
 import { keepDeployedBatchComputeEnvironmentImages } from './batch-compute-environment-images';
 import { createNewQueuesAndRulesThroughServiceLambda } from './service-lambda-created-resources';
@@ -313,6 +315,10 @@ export const finalizeTemplate = async () => {
         .map(({ LogicalResourceId }) => LogicalResourceId)
     )
   });
+  keepDatabaseProtectionForCommand({
+    template: templateManager.template,
+    deployedTemplate: templateManager.oldTemplate
+  });
   // Last, so that each version publisher sees its function exactly as it will be deployed.
   await codeSwapIntegration.template(templateManager.template);
   stampLambdaVersionPublishers(templateManager.template, {
@@ -320,6 +326,12 @@ export const finalizeTemplate = async () => {
     invocationId: calculatedStackOverviewManager.context.invocationId
   });
 
+  validateFargateCapacityTransitions({
+    previousTemplate: templateManager.oldTemplate,
+    candidateTemplate: templateManager.template,
+    describeService: (cfLogicalName) =>
+      `Container service \`${calculatedStackOverviewManager.findStpParentNameOfCfResource({ cfLogicalName }) ?? cfLogicalName}\``
+  });
   validateDurableConfigTransitions({
     previousTemplate: templateManager.oldTemplate,
     candidateTemplate: templateManager.template,

@@ -55,6 +55,12 @@ export const isGlobalAlarmEligibleForStack = ({
 const getAlarmResourceType = (resource: StpResource) =>
   'durableConfig' in resource && resource.durableConfig ? 'durable-workflow' : resource.type;
 
+/** Whether an alarm of `triggerType` can watch a resource of the authored `resourceType`. */
+export const alarmTypeAppliesToResourceType = (triggerType: string, resourceType: string) =>
+  (resourceTypesForAlarmType[triggerType as AlarmTriggerType] ?? []).includes(
+    resourceType as StpAlarmEnabledResource['type'] | 'durable-workflow'
+  );
+
 const isAlarmTypeEligibleForResource = ({ alarm, resource }: { alarm: AlarmDefinition; resource: StpResource }) => {
   return resourceTypesForAlarmType[alarm.trigger.type].includes(
     getAlarmResourceType(resource) as StpAlarmEnabledResource['type'] | 'durable-workflow'

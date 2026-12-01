@@ -11,7 +11,9 @@ const requiredHelperLambdas = [
   'cdnOriginRequestLambda',
   'cdnOriginResponseLambda',
   'stacktapeServiceLambda',
-  'uptimeProber'
+  'uptimeProber',
+  'stp_stageCheck',
+  'stp_example'
 ] as const;
 
 export const verifyHelperLambdaArtifacts = async ({

@@ -1,5 +1,8 @@
+import { keepDatabaseProtectionForCommand } from '@domain-services/template-manager/database-protection';
+import { keepFargateCapacityProvidersForRollback } from '@domain-services/template-manager/fargate-capacity';
 import { codeSwapIntegration } from '@domain-services/code-swap/integration';
 import { STACK_LOCK_S3_KEY } from '@domain-services/stack-operation-lock/lock';
+import { STAGE_DELETE_RECONCILED_S3_KEY } from '@domain-services/stacktape-features/stage-records';
 import { CLOUD_MAP_DRAIN_IMAGES, cloudMapDrainImageTag } from './cloud-map-drain-image';
 import { needsCloudMapDrain } from '@domain-services/calculated-stack-overview-manager/resource-resolvers/multi-container-workloads/cloud-map-drain';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
@@ -34,11 +37,12 @@ import {
   getEcrImageTag,
   getEcrImageUrl,
   getEcrRepositoryUrl,
-  getStpTemplateS3Key
+  getStpTemplateS3Key,
+  PRICE_BASELINE_UNKNOWN_METADATA_KEY
 } from '@domain-services/deployment-artifact-manager/artifact-names';
 import { dockerLogin, pushDockerImage, tagDockerImage } from '@utils/docker';
 import { getLocalS3Endpoint } from '@utils/local-aws-endpoint';
-import { processConcurrently } from '@utils/misc';
+import { processConcurrently, withTimeout } from '@utils/misc';
 import { outputNames } from '@stacktape/naming/stack-output-names';
 import { parseYaml, stringifyToYaml } from '@utils/yaml';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
@@ -113,6 +117,8 @@ const LEGACY_HOTSWAP_VERSION = 'v000000';
 const FAST_RELEASE_MARKER_NAME = 'fast-release';
 
 const ECR_LOGIN_REUSE_MS = 60 * 60 * 1000;
+/** The configuration copy a rollback makes for the next price comparison waits at most this long. */
+const ROLLBACK_CONFIG_COPY_TIMEOUT_MS = 4000;
 
 class DeploymentArtifactManager {
   #packagingSource: ArtifactPackagingSource | undefined;
@@ -1176,19 +1182,23 @@ class DeploymentArtifactManager {
    * Listing versions also covers an unversioned bucket, whose objects list with the version "null".
    *
    * `keepStackLock` is for a stack delete, which removes the lock with a second call once CloudFormation accepted it.
+   * The mark of a delete that brought the stage's features back stays as long as the lock: a delete that is killed
+   * before CloudFormation has it is run again, and must find why the features' records are gone.
    */
   deleteAllObjects = async ({ keepStackLock = false }: { keepStackLock?: boolean } = {}) => {
     let versions: ObjectIdentifier[];
     try {
       versions = ((await awsSdkManager.s3.listObjectVersions(this.deploymentBucketName)) as ObjectIdentifier[]).filter(
-        ({ Key }) => !keepStackLock || Key !== STACK_LOCK_S3_KEY
+        ({ Key }) => !keepStackLock || (Key !== STACK_LOCK_S3_KEY && Key !== STAGE_DELETE_RECONCILED_S3_KEY)
       );
     } catch (err) {
       if (`${err}`.includes('NoSuchBucket')) return this.previousObjects;
       throw err;
     }
     try {
-      await awsSdkManager.s3.deleteObjects(this.deploymentBucketName, versions);
+      // Every key must be gone before the bucket can be deleted. S3 reports a key it could not delete inside a
+      // successful answer, and without looking there the failure would only show up as "the bucket is not empty".
+      await awsSdkManager.s3.deleteObjects(this.deploymentBucketName, versions, { checkEachKey: true });
     } catch (err) {
       throw new ExpectedError(
         'AWS',
@@ -1620,12 +1630,16 @@ class DeploymentArtifactManager {
     const template = await this.getTemplate({ version: sourceVersion });
     codeSwapIntegration.rollbackTemplate(template);
     if (stackManager.lastVersion && stackManager.lastVersion !== sourceVersion) {
+      const deployedTemplate = await this.getTemplate({ version: stackManager.lastVersion });
       keepServiceLambdaCodeForRollback({
         rollbackTemplate: template,
-        deployedTemplate: await this.getTemplate({ version: stackManager.lastVersion }),
+        deployedTemplate,
         serviceLambdaLogicalName: cfLogicalNames.lambda('stacktapeServiceLambda', true)
       });
+      keepFargateCapacityProvidersForRollback({ rollbackTemplate: template, deployedTemplate });
     }
+    // An older release can be one deployed before its database was protected. Rolling back keeps the protection.
+    keepDatabaseProtectionForCommand({ template, deployedTemplate: templateManager.oldTemplate });
     const copies: Promise<unknown>[] = [];
     this.#restoredFunctionTags = [];
     for (const [logicalId, resource] of Object.entries(template.Resources)) {
@@ -1674,6 +1688,13 @@ class DeploymentArtifactManager {
     if (template.Outputs?.[outputNames.deploymentVersion()]) {
       template.Outputs[outputNames.deploymentVersion()].Value = newVersion;
     }
+    // Before the template is stored: when the configuration cannot be stored or an old one removed, the template says
+    // so and the next deploy does not compare with a configuration that may belong to another release.
+    const { trusted } = await this.recordRestoredConfig({ sourceVersion, newVersion });
+    const { [PRICE_BASELINE_UNKNOWN_METADATA_KEY]: _earlier, ...metadata } = template.Metadata ?? {};
+    if (!trusted) metadata[PRICE_BASELINE_UNKNOWN_METADATA_KEY] = newVersion;
+    if (Object.keys(metadata).length) template.Metadata = metadata;
+    else delete template.Metadata;
     await awsSdkManager.s3.putObject({
       bucketName: this.deploymentBucketName,
       s3Key: getCfTemplateS3Key(newVersion),
@@ -1681,6 +1702,43 @@ class DeploymentArtifactManager {
       contentType: 'application/x-yaml'
     });
     return { templateUrl: this.getCloudformationTemplateUrlForVersion(newVersion), template };
+  };
+
+  /**
+   * Stores the configuration of `sourceVersion` as that of `newVersion`: the restored release runs it, so the next
+   * deploy prices against it. Only the price comparison needs it, so it is optional and time-bound, and a missing
+   * source, a role without access, or a slow S3 never stops the rollback. Whenever the copy is not made, any
+   * configuration an earlier failed attempt left under `newVersion` is deleted, so that release never reads as running
+   * another release's configuration. `trusted` is false when neither happened. Never rejects.
+   */
+  recordRestoredConfig = async ({
+    sourceVersion,
+    newVersion,
+    timeoutMs = ROLLBACK_CONFIG_COPY_TIMEOUT_MS
+  }: {
+    sourceVersion: string;
+    newVersion: string;
+    timeoutMs?: number;
+  }) => {
+    const bucketName = this.deploymentBucketName;
+    const sourceKey = getStpTemplateS3Key(sourceVersion);
+    const targetKey = getStpTemplateS3Key(newVersion);
+    const bounded = (request: (abortSignal: AbortSignal) => Promise<unknown>) => {
+      const abort = new AbortController();
+      return withTimeout(request(abort.signal), timeoutMs, `S3 did not answer within ${timeoutMs / 1000} s`, () =>
+        abort.abort()
+      ).then(
+        () => true,
+        () => false
+      );
+    };
+    const copied =
+      this.previousObjects.some(({ s3Key }) => s3Key === sourceKey) &&
+      (await bounded((abortSignal) => awsSdkManager.s3.copyObject({ bucketName, sourceKey, targetKey, abortSignal })));
+    const deleted =
+      !copied &&
+      (await bounded((abortSignal) => awsSdkManager.s3.deleteObject({ bucketName, s3Key: targetKey, abortSignal })));
+    return { copied, trusted: copied || deleted };
   };
 
   /**

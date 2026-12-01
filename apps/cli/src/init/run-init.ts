@@ -340,8 +340,8 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     if (result.agentSkipped === true) say(`  ${AGENT_SKIPPED_NOTE}`);
     for (const line of describeResult(result)) say(line);
 
-    // Priced after the resource list is on screen, because it is a network call in a command that
-    // otherwise needs nothing. No answer means no line, not an error.
+    // Priced after the resource list is on screen, because the first price download can be a network call in a
+    // command that otherwise needs nothing. No answer means no line, not an error.
     // The file declares where the project deploys: the region this machine's AWS environment names, otherwise the
     // one prices use. The price describes that same file and region.
     const region = regionForNewConfig(options.machineRegion);
@@ -354,11 +354,8 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       const unpriced = Object.entries(price.byResource)
         .filter(([, label]) => label === PRICE_UNAVAILABLE)
         .map(([name]) => name);
-      say(
-        price.flatMonthly === undefined
-          ? `No monthly estimate for ${price.region}: ${unpriced.length === 0 ? 'some resources' : unpriced.join(', ')} ${unpriced.length === 1 ? 'has' : 'have'} no price yet.`
-          : `About ${price.monthly} in ${price.region}, for what is in this file.`
-      );
+      say(`About ${price.monthly} in ${price.region}, for what is in this file.`);
+      if (unpriced.length) say(`No price for ${unpriced.join(', ')}.`);
     }
 
     // Written even when questions are outstanding. The file is the useful artifact — someone reading

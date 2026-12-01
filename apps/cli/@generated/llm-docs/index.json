@@ -10173,6 +10173,7 @@
         "enableWarmPool",
         "instanceTypes",
         "memory",
+        "useSpotInstances",
         "multi-container-workload"
       ],
       "chunks": [
@@ -10192,7 +10193,10 @@
         "config-reference:ContainerWorkloadResourcesConfig#example-2-typescript-4",
         "config-reference:ContainerWorkloadResourcesConfig#property-memory",
         "config-reference:ContainerWorkloadResourcesConfig#example-1-yaml-5",
-        "config-reference:ContainerWorkloadResourcesConfig#example-2-typescript-5"
+        "config-reference:ContainerWorkloadResourcesConfig#example-2-typescript-5",
+        "config-reference:ContainerWorkloadResourcesConfig#property-usespotinstances",
+        "config-reference:ContainerWorkloadResourcesConfig#example-1-yaml-6",
+        "config-reference:ContainerWorkloadResourcesConfig#example-2-typescript-6"
       ]
     },
     {
@@ -10255,6 +10259,29 @@
         "config-reference:ContainerWorkloadScalingPolicy#property-keepavgmemoryutilizationunder",
         "config-reference:ContainerWorkloadScalingPolicy#example-1-yaml-2",
         "config-reference:ContainerWorkloadScalingPolicy#example-2-typescript-2"
+      ]
+    },
+    {
+      "id": "config-reference:ContainerWorkloadSpotInstances",
+      "title": "ContainerWorkloadSpotInstances API Reference",
+      "route": "/config-reference/multi-container-workload",
+      "sourcePath": "packages/config/src/multi-container-workloads.ts",
+      "outputPath": "config-reference/multi-container-workload/containerworkloadspotinstances.md",
+      "docKind": "config-reference",
+      "resourceType": "multi-container-workload",
+      "definitionNames": [
+        "ContainerWorkloadSpotInstances"
+      ],
+      "tags": [
+        "config-reference",
+        "ContainerWorkloadSpotInstances",
+        "onDemandInstances",
+        "multi-container-workload"
+      ],
+      "chunks": [
+        "config-reference:ContainerWorkloadSpotInstances#containerworkloadspotinstances-api-reference",
+        "config-reference:ContainerWorkloadSpotInstances#typescript-definition",
+        "config-reference:ContainerWorkloadSpotInstances#property-ondemandinstances"
       ]
     },
     {
@@ -16373,28 +16400,32 @@
       ]
     },
     {
-      "id": "page:/cli/database-resize",
-      "title": "database resize",
-      "route": "/cli/database-resize",
-      "sourcePath": "apps/docs/content/cli/database-resize.mdx",
-      "outputPath": "pages/cli/database-resize.md",
+      "id": "page:/cli/cost",
+      "title": "cost",
+      "route": "/cli/cost",
+      "sourcePath": "apps/docs/content/cli/cost.mdx",
+      "outputPath": "pages/cli/cost.md",
       "docKind": "docs-page",
       "definitionNames": [],
       "tags": [
         "cli",
-        "database-resize"
+        "cost"
       ],
       "chunks": [
-        "page:/cli/database-resize#database-resize",
-        "page:/cli/database-resize#usage",
-        "page:/cli/database-resize#stopping-and-continuing",
-        "page:/cli/database-resize#status",
-        "page:/cli/database-resize#finish",
-        "page:/cli/database-resize#permissions",
-        "page:/cli/database-resize#flags-reference",
-        "page:/cli/database-resize#cli-options-stacktape-database-resize",
-        "page:/cli/database-resize#examples",
-        "page:/cli/database-resize#related-commands"
+        "page:/cli/cost#cost",
+        "page:/cli/cost#usage",
+        "page:/cli/cost#every-stacktape-stack-in-the-region",
+        "page:/cli/cost#one-stage",
+        "page:/cli/cost#api-reference",
+        "page:/cli/cost#cli-options-stacktape-cost",
+        "page:/cli/cost#credentials",
+        "page:/cli/cost#what-it-reads-and-what-that-costs",
+        "page:/cli/cost#what-the-output-shows",
+        "page:/cli/cost#the-stacktape-fee",
+        "page:/cli/cost#production-and-non-production-stages",
+        "page:/cli/cost#findings",
+        "page:/cli/cost#agent-mode",
+        "page:/cli/cost#related-commands"
       ]
     },
     {
@@ -16504,7 +16535,6 @@
         "page:/cli/deploy#config",
         "page:/cli/deploy#no-layer-optimization",
         "page:/cli/deploy#skip-release-command",
-        "page:/cli/deploy#database-resize",
         "page:/cli/deploy#runner",
         "page:/cli/deploy#no-remote-cache",
         "page:/cli/deploy#show-secrets",
@@ -19602,6 +19632,28 @@
       ]
     },
     {
+      "id": "page:/managing-costs/cost-estimates",
+      "title": "Cost Estimates",
+      "route": "/managing-costs/cost-estimates",
+      "sourcePath": "apps/docs/content/managing-costs/cost-estimates.mdx",
+      "outputPath": "pages/managing-costs/cost-estimates.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "managing-costs",
+        "cost-estimates"
+      ],
+      "chunks": [
+        "page:/managing-costs/cost-estimates#cost-estimates",
+        "page:/managing-costs/cost-estimates#what-a-deploy-shows",
+        "page:/managing-costs/cost-estimates#the-change-from-the-deployed-version",
+        "page:/managing-costs/cost-estimates#a-price-never-holds-up-a-deploy",
+        "page:/managing-costs/cost-estimates#where-the-prices-come-from",
+        "page:/managing-costs/cost-estimates#what-the-estimate-does-not-know",
+        "page:/managing-costs/cost-estimates#for-coding-agents"
+      ]
+    },
+    {
       "id": "page:/managing-costs/dashboards",
       "title": "Cost Dashboards",
       "route": "/managing-costs/dashboards",
@@ -21179,6 +21231,7 @@
         "page:/resources/compute/multi-container-workload#network-load-balancer",
         "page:/resources/compute/multi-container-workload#internal-and-service-connect",
         "page:/resources/compute/multi-container-workload#compute-resources",
+        "page:/resources/compute/multi-container-workload#spot-instances",
         "page:/resources/compute/multi-container-workload#scaling",
         "page:/resources/compute/multi-container-workload#packaging",
         "page:/resources/compute/multi-container-workload#connecting-to-other-resources",
@@ -21227,6 +21280,7 @@
         "page:/resources/compute/private-service#compute-resources",
         "page:/resources/compute/private-service#fargate",
         "page:/resources/compute/private-service#ec2",
+        "page:/resources/compute/private-service#spot-instances",
         "page:/resources/compute/private-service#scaling",
         "page:/resources/compute/private-service#load-balancing",
         "page:/resources/compute/private-service#feature-comparison",
@@ -21283,6 +21337,7 @@
         "page:/resources/compute/web-service#domains-and-cors",
         "page:/resources/compute/web-service#cdn",
         "page:/resources/compute/web-service#compute-resources",
+        "page:/resources/compute/web-service#spot-instances",
         "page:/resources/compute/web-service#scaling",
         "page:/resources/compute/web-service#packaging",
         "page:/resources/compute/web-service#port",
@@ -21340,6 +21395,7 @@
         "page:/resources/compute/worker-service#fargate",
         "page:/resources/compute/worker-service#ec2",
         "page:/resources/compute/worker-service#feature-comparison",
+        "page:/resources/compute/worker-service#spot-instances",
         "page:/resources/compute/worker-service#scaling",
         "page:/resources/compute/worker-service#packaging",
         "page:/resources/compute/worker-service#connecting-resources",
@@ -21627,12 +21683,6 @@
         "page:/resources/databases/relational-database#accessibility",
         "page:/resources/databases/relational-database#credentials",
         "page:/resources/databases/relational-database#high-availability-and-read-replicas",
-        "page:/resources/databases/relational-database#changing-the-instance-size",
-        "page:/resources/databases/relational-database#how-to-use-it",
-        "page:/resources/databases/relational-database#what-stays-afterwards-and-what-it-costs",
-        "page:/resources/databases/relational-database#when-the-plain-resize-is-used-instead",
-        "page:/resources/databases/relational-database#if-the-resize-stops-in-the-middle",
-        "page:/resources/databases/relational-database#limits",
         "page:/resources/databases/relational-database#connecting-from-workloads",
         "page:/resources/databases/relational-database#storage",
         "page:/resources/databases/relational-database#logging",

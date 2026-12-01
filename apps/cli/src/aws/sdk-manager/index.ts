@@ -1,4 +1,5 @@
 import type { TuiManager as Printer } from '@application-services/tui-manager';
+import { STAGE_PROTOCOL_USER_AGENT } from '@helper-lambdas/stage-runtime/contracts';
 import { ACMClient } from '@aws-sdk/client-acm';
 import { APIGatewayClient } from '@aws-sdk/client-api-gateway';
 import { AutoScaling } from '@aws-sdk/client-auto-scaling';
@@ -64,6 +65,12 @@ import { AwsLoadBalancers } from '../load-balancers';
 import { AwsEmail } from '../email';
 import { AwsApiGatewayAccount } from '../api-gateway-account';
 import { defaultGetErrorFunction } from './utils';
+
+/**
+ * Sent with every S3 request (`STAGE_PROTOCOL_USER_AGENT`). The deployment bucket of a stack with a feature that acts
+ * inside it refuses writes of the stack lock without it, which stops a Stacktape version from before those features.
+ */
+const STAGE_PROTOCOL_USER_AGENT_PAIR: [string, string][] = [STAGE_PROTOCOL_USER_AGENT.split('/') as [string, string]];
 
 export class AwsSdkManager {
   #context?: AwsClientContext;
@@ -464,6 +471,17 @@ export class AwsSdkManager {
     return applyAwsClientPlugins(client, this.plugins);
   }
 
+  /**
+   * A client for a feature that makes its own read calls (the cost scan), with this manager's credentials, region and
+   * instrumentation.
+   */
+  createClient<TClient extends AwsClientWithMiddleware>(
+    Client: new (config: ReturnType<typeof awsClientConfig>) => TClient,
+    overrides?: Parameters<typeof awsClientConfig>[1]
+  ): TClient {
+    return this.#applyPlugins(new Client(this.#getClientArgs(overrides)));
+  }
+
   #iamClient() {
     return this.#applyPlugins(new IAMClient(this.#getClientArgs()));
   }
@@ -512,7 +530,12 @@ export class AwsSdkManager {
   }
 
   #acceleratedS3Client() {
-    return this.#applyPlugins(new S3Client(this.#getClientArgs({ endpoint: this.#acceleratedEndpoint() })));
+    return this.#applyPlugins(
+      new S3Client({
+        ...this.#getClientArgs({ endpoint: this.#acceleratedEndpoint() }),
+        customUserAgent: STAGE_PROTOCOL_USER_AGENT_PAIR
+      })
+    );
   }
 
   #syncS3Client() {
@@ -573,7 +596,9 @@ export class AwsSdkManager {
   }
 
   #s3Client() {
-    return this.#applyPlugins(new S3Client(this.#getClientArgs()));
+    return this.#applyPlugins(
+      new S3Client({ ...this.#getClientArgs(), customUserAgent: STAGE_PROTOCOL_USER_AGENT_PAIR })
+    );
   }
 
   #rdsClient() {

@@ -38,8 +38,7 @@ test('a first deploy goes from analysis to a live URL, and a reload keeps the se
   await page.getByRole('tab', { name: /stacktape\.yml|File/ }).click();
   await expect(page.locator('.wizard-source')).toContainText('type: bastion');
 
-  // The region is picked before the file is saved. The file and the price follow it (the stand-in prices us-east-1
-  // 10% lower).
+  // The region is picked before the file is saved. The file and the price follow it.
   await expect(page.locator('.wizard-source')).toContainText('region: eu-west-1');
   await page.getByRole('combobox', { name: 'Region' }).click();
   await page.getByRole('option', { name: /us-east-1/ }).click();
@@ -231,11 +230,12 @@ test('signed out, it deploys without an account, then offers the Console and con
   await page.getByRole('button', { name: /^Show the \d deploy steps$/ }).click();
   await expect(page.locator('.wizard-phase.is-done')).toHaveCount(5);
 
-  // The database is deletion-protected, so the removal steps turn that off before the delete that would refuse it.
+  // The database is protected on production stages only, so `dev` is removed with one delete.
   await page.getByRole('button', { name: 'Done experimenting? Remove this deployment' }).click();
-  await expect(page.getByText(/^Deletion protection is on for \w+, so stacktape delete refuses/)).toBeVisible();
-  const removal = page.getByRole('listitem').filter({ hasText: 'deletionProtection: false' });
-  await expect(removal.getByText('stacktape deploy --config stacktape.yml')).toBeVisible();
+  await expect(
+    page.getByText(/^This command removes everything this deploy created, including the database/)
+  ).toBeVisible();
+  await expect(page.getByText(/Deletion protection is on/)).toHaveCount(0);
   await expect(page.getByText('stacktape delete --config stacktape.yml')).toBeVisible();
   await page.getByRole('button', { name: 'Hide this deployment' }).click();
 

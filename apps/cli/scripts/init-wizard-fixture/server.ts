@@ -4,9 +4,8 @@
  * The real wizard server and session run here, serving the built `apps/init-ui` bundle, so the page goes through the
  * real handshake, CSRF checks, event stream, recomposition and file writes. Only what lies outside this machine or
  * would spend money is scripted: the scan replays facts recorded from a real repository (`projects/*.json`), and the
- * coding agent, AWS identity, Stacktape sign-in, price estimate, target check, local try-out, deploy child and
- * `stacktape connect` answer
- * from the scenario below. Every network request that is not loopback is refused (run with the network guard).
+ * coding agent, AWS identity, Stacktape sign-in, target check, local try-out, deploy child and `stacktape connect`
+ * answer from the scenario below. Prices are the real local estimate from the copy bundled with the CLI. Every network request that is not loopback is refused (run with the network guard).
  *
  *   bun --preload scripts/network-guard-preload.ts scripts/init-wizard-fixture/server.ts '<scenario JSON>'
  *
@@ -21,7 +20,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { ProjectFacts } from '@stacktape/config-inference/facts';
-import type { StackPriceEstimationResponse } from '@stacktape/console-api/anonymous';
 
 export type WizardFixtureScenario = {
   /** A recorded scan in `projects/`, e.g. `saas-starter`. */
@@ -34,8 +32,6 @@ export type WizardFixtureScenario = {
   existingConfig?: boolean;
   aws?: 'available' | 'no-credentials' | 'rejected';
   account?: 'signed-in' | 'signed-out' | 'no-page-sign-in';
-  /** Whether the price API answers. */
-  price?: boolean;
   target?: 'absent' | 'updateable' | 'blocked';
   verify?: 'passed' | 'failed' | 'unavailable';
   /** `held` stops mid-way through CloudFormation until `deploy` arrives on stdin, then succeeds. */
@@ -67,24 +63,14 @@ const main = async () => {
 
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  /** Monthly prices by resource type, in the shape the anonymous price API returns them. */
-  const FLAT_MONTHLY_BY_TYPE: Readonly<Record<string, number>> = {
-    'relational-database': 15.33,
-    bastion: 3.8,
-    'web-service': 18.07,
-    'worker-service': 9.01,
-    redis: 12.41,
-    'multi-container-workload': 18.07
-  };
-
   /** The device sign-in the stand-in API is waiting on: approved from its `/device` page. */
   const deviceSignIn = { userCode: 'WDJB-MJHT', approved: false };
 
   /**
-   * The Stacktape API's anonymous surface as the wizard uses it: the price estimate, Better Auth's device routes
+   * The Stacktape API's anonymous surface as the wizard uses it: Better Auth's device routes
    * (`/auth/device/*`) and the key exchange. `/device` stands in for the Console's approval page.
    */
-  const startPriceApi = async () => {
+  const startStacktapeApi = async () => {
     const server = createServer(async (request, response) => {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk as Buffer);
@@ -163,74 +149,20 @@ const main = async () => {
         ]);
         return;
       }
-      if (
-        request.method !== 'POST' ||
-        procedures.some((procedure) => procedure !== 'stackPriceEstimation') ||
-        scenario.price === false
-      ) {
-        response.writeHead(404, { 'content-type': 'application/json' });
-        response.end('[]');
-        return;
-      }
-      const inputs = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<
-        string,
-        { stackConfig: string; region: string }
-      >;
-      const { parse } = await import('yaml');
-      const estimateFor = ({ stackConfig, region }: { stackConfig: string; region: string }) => {
-        const resources =
-          (parse(stackConfig) as { resources?: Record<string, { type: string; properties?: Record<string, any> }> })
-            .resources ?? {};
-        // Enough of the real estimator's shape for the wizard's comparisons: size, copies, a standby and the region.
-        const regionFactor = region === 'us-east-1' ? 0.9 : 1;
-        const resourcesBreakdown: NonNullable<StackPriceEstimationResponse['costs']>['resourcesBreakdown'] = {};
-        let flatMonthlyCost = 0;
-        for (const [name, resource] of Object.entries(resources)) {
-          const base = FLAT_MONTHLY_BY_TYPE[resource.type];
-          const described = JSON.stringify(resource.properties ?? {});
-          const instanceSize = /"instanceSize":"[a-z0-9]+\.[a-z0-9]+\.([a-z0-9]+)"/.exec(described)?.[1];
-          const size =
-            ({ micro: 1, small: 2, medium: 4, large: 8 } as Record<string, number>)[instanceSize ?? ''] ??
-            (resource.properties?.resources?.cpu ?? 0.5) / 0.5;
-          const copies =
-            (resource.properties?.scaling?.minInstances ?? 1) * (described.includes('"multiAz":true') ? 2 : 1) * size;
-          const flat = base === undefined ? undefined : Math.round(base * copies * regionFactor * 100) / 100;
-          flatMonthlyCost += flat ?? 0;
-          resourcesBreakdown[name] = {
-            priceInfo: {
-              totalMonthlyFlat: flat ?? 0,
-              incomplete: false,
-              costBreakdown: [
-                flat === undefined
-                  ? { name: 'Requests', description: 'Billed per request', priceModel: 'pay-per-use' }
-                  : { name: 'Compute', description: 'Always on', priceModel: 'flat', pricePerMonth: flat }
-              ]
-            }
-          };
-        }
-        const estimate: StackPriceEstimationResponse = {
-          success: true,
-          costs: {
-            flatMonthlyCost: Math.round(flatMonthlyCost * 100) / 100,
-            incomplete: false,
-            unpricedResources: [],
-            resourcesBreakdown
-          }
-        };
-        return { result: { data: estimate } };
-      };
-      response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(JSON.stringify(procedures.map((_, index) => estimateFor(inputs[String(index)]!))));
+      response.writeHead(404, { 'content-type': 'application/json' });
+      response.end('[]');
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
-    if (address === null || typeof address === 'string') throw new Error('The price API stand-in has no port.');
+    if (address === null || typeof address === 'string') throw new Error('The Stacktape API stand-in has no port.');
     return { url: `http://127.0.0.1:${address.port}`, close: () => server.close() };
   };
 
-  const priceApi = await startPriceApi();
+  const stacktapeApi = await startStacktapeApi();
   // Read once at module load by the API client, so it is set before anything below imports it.
-  process.env.STP_CUSTOM_TRPC_API_ENDPOINT = priceApi.url;
+  process.env.STP_CUSTOM_TRPC_API_ENDPOINT = stacktapeApi.url;
+  // Estimates use the prices bundled with the CLI; nothing is downloaded.
+  process.env.STACKTAPE_PRICE_SNAPSHOT_URL = 'off';
 
   const { startWizardSession } = await import('../../src/init/server/wizard-session');
   const { createWizardSignInDependencies } = await import('../../src/commands/init/wizard-sign-in');
@@ -563,11 +495,11 @@ const main = async () => {
   });
 
   // The stand-in API also serves the stand-in Console device page, which the sign-in opens in a new tab.
-  console.log(JSON.stringify({ url: session.server.url, consoleOrigin: priceApi.url }));
+  console.log(JSON.stringify({ url: session.server.url, consoleOrigin: stacktapeApi.url }));
 
   const shutDown = async () => {
     await session.close();
-    priceApi.close();
+    stacktapeApi.close();
     await rm(repositoryRoot, { recursive: true, force: true });
     process.exit(0);
   };

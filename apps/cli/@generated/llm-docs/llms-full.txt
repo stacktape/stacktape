@@ -1370,7 +1370,7 @@ For GitHub Actions, you can run this workflow on GitHub-hosted compute or enable
 
 Turn on **Delete the preview when the pull request closes** in the Git deployment, or add a delete step to your custom CI pipeline, so preview stages don't keep running databases, load balancers or containers after the pull request closes.
 
-When init analyzes an existing repository, it enables deletion protection on the RDS databases it adds, including in preview stages. A protected database blocks cleanup, and AWS charges continue. Set `deletionProtection: false` for that database in the preview stage. If the preview is already deployed, deploy that change before deleting it. If the stack is in `DELETE_FAILED`, turn off protection on the database in AWS and retry [`stacktape delete`](/cli/delete).
+A database with `deletionProtection: true` blocks the cleanup of a preview, and AWS charges continue. `stacktape init` writes `deletionProtection: production`, which protects production stages only, so preview stages such as `pr-12` stay deletable. Configs written by older versions of init have `true`: change it to `production`. A preview that is already deployed with protection on is released by the AWS command that the failed delete prints (`aws rds modify-db-instance ... --no-deletion-protection`); then delete it again from the Stacktape Console or with [`stacktape delete`](/cli/delete).
 
 Keep previews after merge only when you have a specific reason, such as:
 
@@ -2927,91 +2927,124 @@ stacktape container shell backend --stage staging --region us-west-2 --command /
 
 ---
 
-# database resize
+# cost
 
-Source: `apps/docs/content/cli/database-resize.mdx`
-Route: `/cli/database-resize`
+Source: `apps/docs/content/cli/cost.mdx`
+Route: `/cli/cost`
 
-The `database resize` command moves a deployed relational database to the `instanceSize` in your config with a pause of seconds, without deploying anything else. It also continues a resize that a deploy or an earlier run left unfinished. [Changing the instance size](/resources/databases/relational-database#changing-the-instance-size) explains both ways a size can change, the measured pauses and what is kept afterwards.
+The `cost` command reads your deployed stages and lists ways to lower their AWS cost. A finding carries a dollar amount and a config change only when the command could check that the change is safe and saves what it says. Everything else is listed as worth a look, without an amount.
+
+The command only reads. It sends only the AWS reads the scan needs, from a fixed list; anything else, a write or another read, is refused before it is sent. Without a sign-in it sends nothing to Stacktape. Signed in, it reads your organization's stage types from the Console and, when the scan has a complete total, sends three things to get your fee estimate: your organization's ID, the scanned AWS account's ID and the total monthly saving of the priced changes. Findings, configs and resource names stay on your machine. The CLI's anonymous usage telemetry, unless you turned it off, records that the command ran, as for any command.
 
 ## Usage
 
 ```bash
-stacktape database resize [<database>] --stage <stage> --region <region>
-stacktape database resize [<database>] --stage <stage> --region <region> --status
-stacktape database resize [<database>] --stage <stage> --region <region> --finish
+# every Stacktape stack in the region
+stacktape cost --region eu-west-1
+
+# one stage
+stacktape cost --region eu-west-1 --stage dev --project my-app
 ```
 
-Without a database name, the command covers every relational database in the config.
-
-For each database, the command compares the size in the config with the deployed one. When they differ and the database can take it, the command resizes it:
-
-- **Aurora**: a temporary instance serves writes while the original changes size. Writes pause for a few seconds twice.
-- **RDS for PostgreSQL, MySQL and MariaDB**: AWS builds a copy on the new size and switches to it. Writes pause once for a few seconds. The previous instance is kept for 24 hours.
-
-When the short pause is not possible, the command says why and changes nothing. A deploy then resizes the database the plain way, with about two minutes without connections.
-
-The command takes the same stack lock as a deploy, so the two never change a stack at the same time. On a stage that is not known to be non-production it asks for confirmation; `--yes` confirms it. With `--agent`, `--yes` is required there.
-
-After the resize, the stack's template still names the old size. The next `stacktape deploy` records the new one and does not touch the database.
-
-## Stopping and continuing
-
-The command can be stopped at any point and run again. It reads from AWS what is already done and continues from there. To undo an unfinished resize, set the size back in the config and run the command again.
-
-## `--status`
-
-Shows which resize is in progress and which previous instance is kept until when. It changes nothing.
-
-## `--finish`
-
-Deletes the instance an RDS database ran on before its resize. Its automated backups stay until their retention period ends, so a restore to a time before the resize remains possible. Before the 24 hours have passed, the command asks first. Without `--finish`, the first deploy after the 24 hours deletes the instance.
-
-## Permissions
-
-With credentials from the Stacktape Console nothing needs to be set up. With your own restricted AWS credentials, the resize needs these RDS actions in addition to what a deploy needs:
-
-- Aurora: `rds:CreateDBInstance`, `rds:ModifyDBInstance`, `rds:ModifyDBCluster`, `rds:FailoverDBCluster`, `rds:DeleteDBInstance`, `rds:AddTagsToResource`.
-- RDS: `rds:CreateBlueGreenDeployment`, `rds:CreateDBInstanceReadReplica`, `rds:SwitchoverBlueGreenDeployment`, `rds:PromoteReadReplica`, `rds:DeleteBlueGreenDeployment`, `rds:ModifyDBInstance`, `rds:DeleteDBInstance`, `rds:AddTagsToResource`.
-- Both: the `rds:Describe*` actions, including `rds:DescribeDBProxies` and `rds:DescribeDBProxyTargets`, and `cloudwatch:GetMetricData`.
-
-When an action is refused, the command stops before it has created anything and names the action.
-
-## Flags reference
+## API reference
 
 
-## CLI Options: `stacktape database resize`
+## CLI Options: `stacktape cost`
 
 | Option | Required | Type | Description | Values |
 | --- | --- | --- | --- | --- |
 | `-r, --region` | yes | `string` | AWS Region — The AWS region for the operation. For a list of available regions, see the [AWS documentation](https://docs.aws.amazon.com/general/latest/gr/rande.html). For commands such as `deploy`, this flag overrides the project's configured region. If you omit it, Stacktape checks the project's config, `AWS_DEFAULT_REGION`, the default saved with `defaults set`, then the AWS profile. | `us-east-2`, `us-east-1`, `us-west-1`, `us-west-2`, `ap-east-1`, `ap-south-1`, `ap-northeast-3`, `ap-northeast-2`, `ap-southeast-1`, `ap-southeast-2`, `ap-northeast-1`, `ca-central-1`, `eu-central-1`, `eu-west-1`, `eu-west-2`, `eu-west-3`, `eu-north-1`, `me-south-1`, `sa-east-1`, `af-south-1`, `eu-south-1` |
-| `-s, --stage` | yes | `string` | Stage — The stage for the operation (e.g., `production`, `staging`, `dev-john`). You can set a default stage using the `defaults set` command. Stage names use lowercase letters, numbers and dashes, with at least 2 characters. The project name, a dash and the stage form the CloudFormation stack name, which can have at most 128 characters. Stacktape shortens an AWS resource name that would be too long and adds a hash. | - |
-| `-y, --yes` | no | `boolean` | Auto-Confirm Operation — Confirms an operation that would otherwise ask first: deleting a stack, an update that may delete stateful resources, creating a project that does not exist yet, and the other deletions that ask. Without a terminal to ask in (CI, `--agent`, machine-readable output), such an operation fails with `CONFIRMATION_REQUIRED` unless this flag is set. `--agent` does not confirm anything. | - |
-| `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
-| `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
-| `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
-| `--finish` | no | `boolean` | Finish — Deletes the instance a database ran on before its resize, which is kept for 24 hours after an RDS resize. Its automated backups stay. Before the 24 hours have passed, the command asks first. | - |
 | `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
 | `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
 | `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
 | `--project` | no | `string` | Project Name — The name of the Stacktape project for this operation. Commands that target a stack take it from `projectName` in the project's config when the flag is absent. | - |
 | `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
-| `--resource-name (positional 1)` | no | `string` | Resource Name — The name of the resource as defined in your Stacktape configuration. | - |
-| `--status` | no | `boolean` | Status — Shows which resize is in progress and which previous instance is kept until when. Changes nothing. | - |
+| `-s, --stage` | no | `string` | Stage — The stage for the operation (e.g., `production`, `staging`, `dev-john`). You can set a default stage using the `defaults set` command. Stage names use lowercase letters, numbers and dashes, with at least 2 characters. The project name, a dash and the stage form the CloudFormation stack name, which can have at most 128 characters. Stacktape shortens an AWS resource name that would be too long and adds a hash. | - |
 
 
-## Examples
+## Credentials
 
-```bash
-stacktape database resize mainDatabase --stage production --region eu-west-1
-stacktape database resize --stage production --region eu-west-1 --status
-stacktape database resize mainDatabase --stage production --region eu-west-1 --finish --yes
-```
+The command uses your own AWS credentials: the profile from `--profile` or `AWS_PROFILE`, or credentials in the environment. It does not take `--aws-account` and never uses an AWS account connected in the Stacktape Console, so it needs no Stacktape account.
+
+When you are signed in, it also reads the stage types chosen in the Console. If that read fails, every stage counts as production.
+
+## What it reads, and what that costs
+
+For each stack the command reads its resources from CloudFormation, the sizes of its services, databases and functions, their deployment and RDS event history, the config the last deploy uploaded, and 14 days of hourly CloudWatch metrics.
+
+AWS bills metric reads at $0.01 per 1,000 metrics. A stage with a dozen resources needs about 30 to 100 metrics, so a scan costs a fraction of a cent. The command says this before it starts and prints the number of metrics it read at the end.
+
+Prices are the same AWS list prices `stacktape deploy` uses: a copy published daily, or the copy bundled with the CLI when it cannot be downloaded. The output shows their date.
+
+Only sizes, counts, dates and identifiers leave the AWS calls. Environment variables, secrets and tags are never copied into the output or logs. The deployed config is read only to estimate the stage and find its stage type, and nothing from it is printed.
+
+## What the output shows
+
+For each stage:
+
+1. **The monthly estimate** of the deployed config, as `stacktape deploy` shows it, plus what depends on use at the rate seen in the last 14 days (NAT data, function time and requests, incoming and stored logs). Other per-use charges, such as HTTP API requests, queue requests or S3 storage, are not measured or have no price: the output names them and the amount reads "at least". When a charge that bills whatever the traffic has no price, or a resource as deployed differs from its config (storage that grew, a size changed outside the config), the stage's cost is unknown, and the output says why instead of showing a lower number. All amounts use a 30-day month, as `stacktape deploy` does.
+2. **Changes** with an amount, largest first. Each has the evidence, the warnings and the config edit.
+3. **Worth a look**: findings only you can judge, with what was seen and no amount. They never count towards a total.
+
+Then the **totals**. Findings on the same resource overlap, so the total is not their sum. The command applies the priced changes together and prices the stage once. A saving is computed on the same basis as the cost now and is never larger than what the change affects costs now; when that cannot be checked, the change is shown without an amount. When any stage's cost is unknown or only "at least", there is no total and no fee line: an amount that is too low could fall into another fee band.
+
+All amounts are AWS list prices for the scanned stacks in one region. They do not include credits, savings plans, reserved capacity, other regions or other accounts.
+
+### The Stacktape fee
+
+When you are signed in, your role can see billing and the scanned AWS account is connected to your organization, the fee line is an estimate on your plan. The Console applies the same fee rules monthly billing uses to the managed AWS spend reported for last month, and to that spend lowered by the priced saving. It is an estimate, not a charge: billing charges later and may charge another amount. Custom terms and waivers are included; an Enterprise plan gets no amount. When the scanned account is not connected to your organization, its savings do not change your fee, and the command shows the what-if and says so.
+
+Otherwise, or when the Console has no reported month yet, the fee line is a what-if: "if these stacks were all the AWS spend Stacktape manages for you". It uses the published fee: the Free plan has no fee up to $200 of managed AWS spend a month, and above that Flexible charges one rate on the whole month's spend. A lower bill can fall into a band with a higher rate, so the command computes the fee on both sides.
+
+It then shows two results:
+
+- **Already paying the fee**: AWS plus fee now, minus AWS plus fee after.
+- **Not paying Stacktape yet**: AWS now, minus AWS plus the whole new fee after. When the fee is larger than the AWS saving, the command says so. You can apply every change yourself with the open-source CLI for free.
+
+## Production and non-production stages
+
+Some changes are offered only on a stage that is **positively non-production**. The command decides the type in this order:
+
+1. `stackConfig.stageType` in the deployed config.
+2. The type chosen for the stage in the Stacktape Console, when you are signed in.
+3. The stage name, when it contains only non-production words such as `dev`, `staging`, `test` or `pr-12`.
+
+A name that says nothing, such as `main` or `acme`, counts as production. So does a stage whose deployed config or Console type could not be read. The output names what decided the type of each stage, and a change offered because of the name says so: set `stageType` if the name is wrong.
+
+## Findings
+
+A change is offered only when the installed Stacktape accepts its exact edit: the option and the value. An option a later release adds, such as `sleep` with awake hours, turns its finding into worth a look until you upgrade.
+
+| Finding | Amount and edit when | Otherwise |
+|---|---|---|
+| A non-production stage runs all day | Every entry point was found and its requests read for 7 days, nothing in the stage works without a request, and Stacktape accepts the `sleep` edit. A CloudFront distribution, REST, WebSocket or AppSync API, function URL or network load balancer counts as an entry point the scan cannot read. Edit: `sleep`. | Worth a look, with the reason. |
+| Oversized Fargate service | One task without scaling, 7 days at its current size with CPU data for 90% of hours, and a smaller CPU that allows the same memory, holds the CPU its containers reserve and keeps the peak under 70%. Edit: `cpu` only. | Nothing. Memory is never resized: ECS does not record its peak. |
+| EC2 instances of a container workload may be too large | Never. | Worth a look when cluster CPU and memory stayed under 40%. |
+| Oversized database | Never: whether a smaller class keeps up with the storage throughput and IOPS cannot be checked. | Worth a look when CPU, memory and connections fit the next smaller class. |
+| Provisioned Aurora that may be cheaper on Serverless v2 | Never. | Worth a look, with the break-even capacity. |
+| Non-production service not on Spot | Never an amount: AWS publishes no Fargate Spot prices. Edit: `useSpotInstances` on a rolling x86 Fargate service. | Nothing. |
+| NAT gateway with little traffic | Never: AWS publishes no connection limit for a NAT instance. | Worth a look, with the peak throughput and connections. |
+| Database standby on a non-production stage | Plain RDS, and both the Multi-AZ and the Single-AZ prices of its instance and storage are known. Edit: `multiAz: false`. | Nothing. |
+| Long log retention | Never: how old the stored logs are is not known. | Worth a look above 14 days outside production, 90 in production. |
+| x86 that may run on arm64 | Never. | Worth a look. |
+| Load balancer with no requests | Never. | Worth a look after 14 days without any response: no request to a target, redirect, fixed response, or 4xx or 5xx of its own (such as an authentication 401). |
+| Preview stage with no deploy for 14 days | Never. | Worth a look on a stage a trusted source marks as a preview. A name like `pr-12` is not enough. |
+| Protected database on a preview stage | Never. | Worth a look, on a trusted preview only. |
+
+A metric that could not be read is unknown, never zero. With too little data, a rule says nothing.
+
+## Agent mode
+
+With `--agent`, the command returns JSON with `schemaVersion: "stacktape.cost.v1"`. `moneyFields` explains every amount in it. A stage's `knownMonthlyUsd` is `null` when its cost is unknown (`unknownBecause`), and a lower bound when `lowerBound` is true (`notMeasured`). When `totals.nowUsd` is `null` (both cases above), `fee.kind` is `withheld`. With a total, `fee.kind` is `plan-estimate` when the Console estimated your fee on your plan (its amounts are named `estimatedFeeUsd` and `estimatedFeeAfterUsd`, and none of them is a charge), and `what-if` otherwise, with `fee.note` saying why your plan was not used. `fee.label` always says what the numbers are.
+
+Each finding has a stable `key`, its `evidence`, `warnings` and `risk`. A finding with `kind: "change"` has ordered `edits`. An edit names the config `path`, the values it `expect`s to find there and the value it `set`s. Apply a finding's edits all together, and only when every `expect` matches the current config. `stageScoped: true` means the change is for that stage only: use a stage condition in a TypeScript config. A finding with `kind: "investigate"` has no edits and no amount.
+
+There is no automatic fix: a coding agent or you apply the edits.
 
 ## Related commands
 
-- [`deploy`](/cli/deploy) — resizes the same way with `--database-resize short-pause`
-- [Relational database](/resources/databases/relational-database) — the resource
+- [`stack list`](/cli/info-stacks): list the stacks in a region.
+- [`deploy`](/cli/deploy): apply the config changes.
 
 ---
 
@@ -3254,7 +3287,7 @@ Deletion fails when the CloudFormation stack has `EnableTerminationProtection` s
 
 ## Deletion protection
 
-Deletion also stops, before anything is deleted, when a resource of the stack has deletion protection on, such as a [relational database](/resources/databases/relational-database) or [Aurora DSQL database](/resources/databases/dsql) with `deletionProtection: true`. The error lists the protected resources. Deploy with `deletionProtection: false`, then run the delete command again. When an earlier delete already failed with `DELETE_FAILED`, the stack cannot be deployed, so turn the protection off in AWS instead.
+Deletion also stops, before anything is deleted, when a resource of the stack has deletion protection on, such as a [relational database](/resources/databases/relational-database) or [Aurora DSQL database](/resources/databases/dsql) with `deletionProtection: true`. The error names the protected resources. For an RDS database or Aurora cluster, it prints the AWS command that turns the protection off; run it, then run the delete command again. This also works when an earlier delete failed with `DELETE_FAILED` and the stack can no longer be deployed. For other resources, deploy with `deletionProtection: false` first. To keep previews and other non-production stages deletable, set `deletionProtection: production` on the database: it protects production stages only.
 
 ## Examples
 
@@ -3423,14 +3456,6 @@ By default, Stacktape extracts shared code into Lambda layers to reduce per-func
 
 Deploys without running the [release commands](/deployment-and-lifecycle/release-commands#skipping-and-interrupting). Use it when you already ran the command yourself, or to deploy a fix for the command. The next deploy without the flag runs it if it is still due.
 
-### `--database-resize`
-
-Decides how a deploy that changes the size of a relational database applies the change. With `short-pause`, the database is resized before CloudFormation with a pause of seconds where that is possible, and the deploy takes 20 to 40 minutes longer. With `plain`, AWS restarts the database on the new size, with about two minutes without connections. Without the flag, a deploy in a terminal asks, and a deploy that cannot ask resizes the plain way. See [Changing the instance size](/resources/databases/relational-database#changing-the-instance-size).
-
-```bash
-stacktape deploy --stage production --region eu-west-1 --database-resize short-pause
-```
-
 ### `--runner`
 
 `--runner ec2` runs the build and deployment on the project's [EC2 runner](/ci-cd-and-gitops/build-runners) in your AWS account instead of your machine. It deploys the current Git commit, so uncommitted changes are left out. The runner currently ignores `--skip-release-command`, `--no-cache`, `--no-remote-cache` and `--no-layer-optimization`. It needs a Stacktape Console sign-in and does not accept `--auto-rollback`; set `deploymentConfig.autoRollback` in the config instead.
@@ -3461,7 +3486,6 @@ Includes secret values, such as database passwords and connection strings with c
 | `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
 | `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
 | `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
-| `--database-resize` | no | `string` | Database Resize — How this deploy changes the size of a relational database, when it changes one. • `short-pause`: The database is resized before CloudFormation, with a pause of seconds, where that is possible: Aurora, and RDS for PostgreSQL, MySQL and MariaDB. The deploy takes 20 to 40 minutes longer, and on RDS the previous instance is kept for 24 hours. Where it is not possible, the deploy says why and resizes the plain way. • `plain`: AWS restarts the database on the new size: about 2 minutes without connections. Without this flag, a deploy in a terminal asks. A deploy that cannot ask (CI, `--agent`) resizes the plain way. | `short-pause`, `plain` |
 | `--no-remote-cache` | no | `boolean` | Disable Docker Remote Cache — In CI, image builds for an existing stack import and export Docker's layer cache in the stack's ECR repository, so a runner without a local build cache still reuses unchanged layers. Outside CI, Docker's local build cache is used and nothing is cached in ECR. Set to `true` to build without the ECR cache in CI as well. | - |
 | `--no-layer-optimization` | no | `boolean` | Disable Layer Optimization — If `true`, disables the shared Lambda layer optimization. By default, Stacktape extracts shared code into Lambda layers to reduce deployment size. Use this flag to bundle all code directly into each Lambda function. | - |
 | `--docker-args` | no | `array` | Docker Arguments — Additional arguments for `docker run` when `stacktape dev` starts local workload containers. | - |
@@ -15322,7 +15346,7 @@ Stacktape deletion follows a fixed sequence. Understanding the order helps when 
 3. **Initialize notifications** — The notification manager is initialized so deployment notifications can be sent during the operation.
 4. **Prompt for confirmation** — Stacktape may prompt before proceeding. If the prompt is aborted, the command exits without deleting anything. See the [`stacktape delete` CLI page](/cli/delete) for flags that control this behavior.
 5. **Check termination protection** — If the stack has `terminationProtection` enabled, the command stops with an error. You must redeploy with termination protection disabled before deleting.
-6. **Check deletion protection** — If a resource of the stack has deletion protection on, such as a database with `deletionProtection: true`, the command lists those resources and stops before anything is deleted. Deploy with `deletionProtection: false` first. Stacktape never turns deletion protection off as part of a delete, so a stack deleted directly through CloudFormation keeps its protected databases too.
+6. **Check deletion protection** — If a resource of the stack has deletion protection on, such as a database with `deletionProtection: true`, the command names those resources, prints the AWS command that turns the protection off for a database, and stops before anything is deleted. Stacktape never turns deletion protection off as part of a delete, so a stack deleted directly through CloudFormation keeps its protected databases too.
 7. **Run configured hooks** — If a configuration was loaded, Stacktape registers configured hooks and processes START hooks before any artifacts or resources are removed.
 8. **Delete deployment artifacts** — Stacktape removes deployment artifacts managed outside the CloudFormation stack.
 9. **Delete CloudFormation stack** — AWS CloudFormation removes all resources defined in the stack template in dependency order.
@@ -21776,6 +21800,127 @@ deployments that break your rules, such as oversized instances or unapproved reg
 
 ---
 
+# Cost estimates
+
+Source: `apps/docs/content/managing-costs/cost-estimates.mdx`
+Route: `/managing-costs/cost-estimates`
+
+Every `stacktape deploy` and `stacktape diff` shows what your configuration costs per month at AWS list prices, and how
+the deploy changes that cost. `stacktape init` shows the same estimate for the file it writes.
+
+The estimate is made on your machine. Your configuration is never sent anywhere to be priced, and it works without a
+Stacktape account.
+
+## What a deploy shows
+
+Before the last confirmation, the deploy prints a block like this one:
+
+```text
+Monthly cost estimate at AWS list prices in eu-west-1 as of 1 Dec 2026:
+  Fixed: at least $53/mo
+    db $31/mo (up to $54/mo at its configured maximum)
+    api $21/mo (up to $64/mo at its configured maximum)
+  Change from the deployed version v000012: +$13/mo fixed
+    db $18/mo → $31/mo, at the configured maximum $41/mo → $54/mo
+  Billed per use:
+    Log data ingested into CloudWatch: $0.57 per GB (api)
+    Log data stored in CloudWatch: $0.03 per GB-month (api)
+    HTTP API requests: $1.11 per 1M requests (api)
+    S3 storage: $0.023 per GB-month (uploads)
+  Billed by others (not priced; see their pricing):
+    mongo: MongoDB Atlas, cluster tier M10
+  Not priced:
+    api: Cloud Map service discovery (a private namespace and one registration per running task)
+    db: backup storage beyond the size of the database
+```
+
+The estimate never shows one total, because a total would hide what depends on your traffic.
+
+| Part | What it contains |
+| --- | --- |
+| **Fixed** | What the stage costs every month, whatever the traffic: container tasks at their minimum count, database instances and their allocated storage, load balancers and their public IPv4 addresses, NAT, CloudWatch alarms (per metric each alarm watches, Console global alarms included) and Lambda provisioned concurrency. "Up to" is the cost at the maximum you configured, such as the most tasks scaling can start, the largest database storage or the highest Aurora capacity; a service that scales from zero tasks is listed with $0 and its maximum. "At least" means a charge that bills every month is listed under "Not priced". |
+| **Billed per use** | Requests, compute time, logs, stored data and processed data, each with its unit price. The estimate does not know your traffic, so these are not in the fixed amount. |
+| **Billed by others** | Resources another company bills, such as MongoDB Atlas or Upstash. They are not part of your AWS bill, and Stacktape does not quote their prices. |
+| **Not priced** | Charges Stacktape does not price, with the reason. |
+| **Notes** | Context that is not a charge, such as a stage that uses the shared NAT of the non-production network. |
+
+Stacktape prices a product only when its rate and unit were checked against AWS's price page. A charge it cannot price
+reliably is listed under "Not priced" instead of being guessed. Today that includes:
+
+- CloudFront requests and data transfer (the rates depend on where your viewers are);
+- Cognito user pools (the rate depends on the feature plan);
+- Cloud Map service discovery behind an HTTP API, backup storage beyond the database size, SQS requests, Step Functions
+  state transitions, CloudWatch Synthetics canaries and the compute of batch jobs;
+- changes made by CloudFormation `overrides`, alarms of a kind the estimate cannot count, and resources it does not
+  know, such as CDK constructs.
+
+## The change from the deployed version
+
+Each deploy stores the configuration it deployed with its release, in the stack's deployment bucket in your AWS
+account. The next deploy reads that configuration back and prices it with the same prices as the new one. The
+difference therefore comes from your changes, never from AWS changing a price in between. The comparison also names a
+changed scaling maximum, a changed unit price (for example a function moved from x86 to arm64), a resource that is
+newly billed by another company, and a setting that changes what each use costs, such as
+`resizeImage: each second of run time costs 8× more (1,024 MB instead of 128 MB)`. That last kind has no monthly
+amount, because the estimate does not know your usage.
+
+- A deploy that changes only code shows "no change".
+- After `stacktape rollback`, the next deploy compares with the release the rollback restored.
+- `stacktape diff` shows the same comparison without deploying.
+
+The deploy shows the new estimate without a comparison, and says why, when:
+
+- it is the stage's first deploy;
+- the last deploy failed and left the stack half updated, so its resources may not match the stored configuration;
+- the deployed release has no stored configuration (for example, a release made by an old CLI version);
+- the stored configuration cannot be read or priced;
+- the deployed configuration sets a priced value, such as a size, a task count, an alarm or an override, with a
+  directive like `$CliArgs()` that cannot be resolved again later.
+
+## A price never holds up a deploy
+
+The estimate is computed while the deploy builds. Reading the stored configuration and downloading prices each have a
+time limit of four seconds, and the deploy waits at most five seconds more for the estimate. When something goes wrong,
+the deploy prints one line, such as `Could not estimate the price: …`, and continues. A rollback copies the restored
+configuration for the next comparison only when it can, within the same limit; when it cannot, the next deploy says
+there is no comparison instead of comparing with a configuration it cannot trust. `stacktape init` waits about a second
+for newer prices, then uses the cached or bundled ones.
+
+## Where the prices come from
+
+The prices are AWS's on-demand list prices in USD, from AWS's public price list. Stacktape reads them once a day and
+publishes them as one file at `https://prices.stacktape.com/v1/aws-prices.json.gz`.
+
+The CLI downloads that file with a plain request that carries no account, project or machine information. It keeps the
+last valid copy in `~/.stacktape/aws-prices.json.gz` and downloads again after six hours. It always uses the newest of
+the downloaded file, that copy and the prices bundled with the CLI, so an older file never replaces newer prices. When
+the download fails, estimates use the copy or the bundled prices, so they also work offline. The first line of the
+estimate says how old the prices are.
+
+To never download prices and always use the bundled copy, set `STACKTAPE_PRICE_SNAPSHOT_URL=off`.
+
+## What the estimate does not know
+
+- Your traffic, data volumes and how long your functions run.
+- Credits, Savings Plans, Reserved Instances, free tiers and private pricing agreements.
+- Spot prices. AWS does not publish Fargate Spot prices in its price list, so Spot tasks are listed as billed per use,
+  at most the on-demand rate.
+- Taxes and data transfer out of AWS.
+- The shared NAT of the non-production network. A stage placed there does not pay for a NAT of its own; the shared
+  network's stack does.
+
+The estimate uses a 30-day month (720 hours).
+
+## For coding agents
+
+`stacktape deploy --agent` and `stacktape diff --agent` return the estimate in the command result as `price`
+(`schemaVersion: 1`): the parts under `estimate` (`fixed`, `usage`, `thirdParty`, `unpriced` and `notes`), the age and
+source of the prices under `prices`, and, when there is one, the comparison under `comparison` with the deployed
+version, its estimate and the change. When there is no comparison, `noComparisonReason` says why; when there is no
+estimate at all, `problem` does.
+
+---
+
 # Cost Dashboards
 
 Source: `apps/docs/content/managing-costs/dashboards.mdx`
@@ -22190,10 +22335,11 @@ Route: `/managing-costs/overview`
 
 AWS infrastructure costs are billed directly to your AWS account, separate from Stacktape's subscription fee. The Stacktape Console provides cost dashboards, cost attribution by project and stage, and budget alerts to help you understand and control your AWS spend. This section also covers optimization strategies to reduce costs.
 
-Managing costs involves three activities, each covered in a dedicated page:
+Managing costs involves four activities, each covered in a dedicated page:
 
 | Activity | Question it answers | Details |
 |----------|---------------------|---------|
+| **Estimating costs** | What will this cost, and what does this deploy change? | [Cost estimates](/managing-costs/cost-estimates) |
 | **Viewing costs** | What am I spending and where? | [Dashboards](/managing-costs/dashboards), [Per-resource breakdown](/managing-costs/per-resource-breakdown) |
 | **Controlling costs** | How do I prevent overspend? | [Budgets](/managing-costs/budgets) |
 | **Reducing costs** | How do I spend less? | [Optimization tips](/managing-costs/optimization-tips) |
@@ -33035,6 +33181,10 @@ The following table shows approximate monthly costs for a single Fargate task (x
 > **Info:** Prices are approximate us-east-1 list prices for a single running task. ARM tasks cost ~20% less. All containers share the total allocation — plan for peak combined usage, not per-container averages.
 
 
+### Spot instances
+
+Set `resources.useSpotInstances` to run instances on Fargate Spot, spare AWS capacity at a lower price that AWS can take back at any time. `true` runs every instance on Spot and is allowed only on a stage known to be non-production; `{ onDemandInstances: 1 }` makes ECS place that many instances on normal capacity first and is allowed on every stage. Nothing falls back to normal capacity when Spot runs out. [How Spot works and when Stacktape allows it](/resources/compute/web-service#spot-instances).
+
 ## Scaling
 
 Multi-container-workloads auto-scale horizontally by adding or removing whole task instances. When a new task starts, all containers in that task start together. Traffic is distributed across all healthy task instances. The example below keeps at least 2 instances running for availability and allows scaling up to 10 during traffic spikes. The `keepAvgCpuUtilizationUnder: 70` threshold is set below the default of 80 to leave headroom for burst traffic — adjust this based on your workload's traffic patterns.
@@ -33472,6 +33622,10 @@ export default defineConfig(() => {
 });
 ```
 
+
+### Spot instances
+
+Set `resources.useSpotInstances` to run instances on Fargate Spot, spare AWS capacity at a lower price that AWS can take back at any time. `true` runs every instance on Spot and is allowed only on a stage known to be non-production; `{ onDemandInstances: 1 }` makes ECS place that many instances on normal capacity first and is allowed on every stage. Nothing falls back to normal capacity when Spot runs out. [How Spot works and when Stacktape allows it](/resources/compute/web-service#spot-instances).
 
 ## Scaling
 
@@ -34085,6 +34239,54 @@ export default defineConfig(() => {
 
 `instanceTypes` selects EC2-based compute instead of Fargate. `c6g.large` is an example ARM (Graviton) instance type; choose instance families that match your container image architecture and workload profile. You can specify multiple instance types for capacity flexibility.
 
+### Spot instances
+
+Fargate Spot runs your containers on spare AWS capacity at a lower price. AWS can take that capacity back at any time:
+it stops the instance with a two-minute warning, and ECS starts a replacement on Spot. Nothing falls back to normal
+capacity. While no Spot capacity is free, the service runs with fewer instances, and a deploy can stall or fail. Spot
+suits development, staging and preview stages, and services that can wait.
+
+- `useSpotInstances: true` runs every instance on Spot. Stacktape allows it only on a stage that is known to be
+  non-production: `stackConfig.stageType: 'non-production'`, a stage name such as `dev`, `staging`, `test` or
+  `preview`, or a non-production type chosen for the stage in the Stacktape Console. A name like `main` does not count.
+  The CLI sees the Console's type only when it deploys with a Stacktape account; `stacktape validate` and deploys
+  without an account go by the stage name. Set `stackConfig.stageType` in the config to make the stage type certain
+  everywhere.
+- `useSpotInstances: { onDemandInstances: 1 }` makes ECS place that many instances on normal capacity first and the
+  rest on Spot. It is allowed on every stage. The number must be at least 1 and not more than `scaling.minInstances`.
+
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, WebService, JsBundleImagePackaging } from 'stacktape';
+
+export default defineConfig(({ stage }) => {
+  const api = new WebService({
+    packaging: new JsBundleImagePackaging({ entryfilePath: './src/server.ts' }),
+    resources: {
+      cpu: 0.5,
+      memory: 1024,
+      useSpotInstances: stage === 'dev' || stage === 'staging' ? true : { onDemandInstances: 1 }
+    },
+    scaling: { minInstances: 2, maxInstances: 4 }
+  });
+
+  return { resources: { api } };
+});
+```
+
+
+Turning Spot on or off is a normal deploy. The service stays the same: ECS replaces the instances with a rolling
+deployment and tries to keep healthy instances running while the new ones start. A Spot instance can still be taken
+back during the switch, and a shortage of Spot capacity can stall the deploy. A service that has used Spot keeps a capacity provider setting with
+normal capacity only after you turn Spot off, because going back to the original setting would make AWS create a new
+service. `stacktape diff` lists the service under "May replace" for this change; the deploy updates it in
+place.
+
+Spot works with Fargate only. Stacktape refuses it together with `instanceTypes` (EC2) and with `deployment` (gradual
+traffic shifting). The same option exists on worker services, private services and multi-container workloads.
+
 ## Scaling
 
 A Stacktape web service scales horizontally by running more container instances and distributing traffic across healthy instances. The `scaling` property uses the `ContainerWorkloadScaling` configuration shared by all Stacktape container workloads. Use scaling when request volume changes enough that one fixed instance count is either too expensive during quiet periods or too small during peaks.
@@ -34694,6 +34896,10 @@ Use EC2 when you need a specific instance family (for example, compute-optimized
 | Warm pool | no | yes |
 | Best for | Most workers | Sustained compute, GPUs, specific instance needs |
 
+
+### Spot instances
+
+Set `resources.useSpotInstances` to run instances on Fargate Spot, spare AWS capacity at a lower price that AWS can take back at any time. `true` runs every instance on Spot and is allowed only on a stage known to be non-production; `{ onDemandInstances: 1 }` makes ECS place that many instances on normal capacity first and is allowed on every stage. Nothing falls back to normal capacity when Spot runs out. [How Spot works and when Stacktape allows it](/resources/compute/web-service#spot-instances).
 
 ## Scaling
 
@@ -37322,69 +37528,6 @@ export default defineConfig(() => {
 ```
 
 
-## Changing the instance size
-
-To move a database to a larger or smaller machine, change `instanceSize` in the config and deploy. An Aurora database can move between a fixed size and Serverless v2 the same way, by changing its engine type. The data stays where it is. Only the machine the database runs on changes.
-
-The change can happen in two ways.
-
-**Plain resize.** AWS restarts the database on the new size, and it accepts no connections until it is back. On small test databases we measured 113 to 152 seconds (RDS PostgreSQL, RDS MySQL and an Aurora cluster with one instance). This is what a deploy does when you don't choose otherwise in CI.
-
-**Resize with a short pause.** Stacktape prepares the new size next to the running database and switches over at the end:
-
-- **Aurora**: Stacktape adds a temporary instance of the new size, switches writes to it, changes the original instance while it serves no writes, switches writes back and deletes the temporary instance. Writes pause at each of the two switches: 7 to 8 seconds each when we measured it, 15 to 20 seconds together. The resize takes 30 to 40 minutes, and CloudFormation then needs about 10 more minutes to record the new size, without touching the database.
-- **RDS for PostgreSQL, MySQL and MariaDB**: Stacktape asks AWS to build a copy of the database on the new size (an AWS Blue/Green deployment), waits until the copy has caught up and switches to it. The copy takes over the database's name and endpoint. Writes paused for 13 to 16 seconds when we measured it, on PostgreSQL (single-AZ and Multi-AZ) and MySQL. The resize takes 20 to 30 minutes.
-
-We measured these pauses on small databases without load, with a client that wrote a row every 200 ms. A busy or large database can pause for longer. Open connections are closed at each switch, so your application has to reconnect, which most database clients and connection pools do on their own.
-
-### How to use it
-
-When a deploy changes only the size of a database, `stacktape deploy` shows both ways with their pauses and asks which one to use. A deploy that cannot ask (CI, `--agent`) resizes the plain way unless you pass the flag:
-
-```bash
-stacktape deploy --stage production --region eu-west-1 --database-resize short-pause
-```
-
-`--database-resize plain` skips the question. On a stage that is not known to be non-production, `--yes` does not answer it: only the flag or your answer starts the short-pause resize. To change only the size without deploying anything else, use [`stacktape database resize`](/cli/database-resize).
-
-After the resize the deploy continues as usual, and CloudFormation records the new size without touching the database again.
-
-### What stays afterwards, and what it costs
-
-- **Aurora**: nothing stays. You pay for the temporary instance while the resize runs.
-- **RDS**: you pay for the copy while AWS builds it, and the previous instance is kept for 24 hours after the switch under the name `<database>-old1`. It bills at its normal price for those hours. The first deploy after the 24 hours deletes it, and so does `stacktape database resize --finish` at any time. Its automated backups stay until their retention period ends, and AWS bills their storage until then.
-
-The previous instance is kept because the new one starts its own backup history when it is created. A restore to a point in time before the switch needs the previous instance or its backups. Deletion protection and tags are checked on the new instance and set again if the copy came without them.
-
-### When the plain resize is used instead
-
-The deploy says which of these applies:
-
-- The engine is Oracle or SQL Server. AWS has no Blue/Green deployments for them.
-- The engine version is too old: PostgreSQL before 12.16, 13.12, 14.9, 15.4 or 16.1, MySQL before 5.7, MariaDB before 10.2.
-- Automated backups are off (`automatedBackupRetentionDays: 0`). AWS needs them to build the copy.
-- The database has a read replica in another region, a replica of a replica, or an RDS Proxy in front of it.
-- A read replica would keep a different size than the primary gets. AWS restarts such a replica's copy during the switch and then leaves the old replica in place. Change the replica's `instanceSize` together with the primary's to use the short pause.
-- Changes wait for the database's maintenance window, or parameter changes wait for a restart. The resize would apply them at the same moment.
-- The deploy changes more of the database than its size, for example storage, version or the number of replicas. Deploy the size change on its own to use the short pause.
-- Only a read replica or an Aurora reader changes size. The primary keeps serving while AWS restarts it, so there is nothing to shorten.
-- AWS does not offer the new size for this engine version in this region.
-- The instance from the previous resize is still kept. Delete it with `stacktape database resize --finish` first.
-
-### If the resize stops in the middle
-
-The resize can be stopped at any point: a closed terminal, a cancelled CI job, a lost connection. Every step first reads from AWS what is already done, so running the deploy or `stacktape database resize` again continues from there. `stacktape database resize --status` shows what is in progress.
-
-The database serves throughout. In the middle of an Aurora resize the temporary instance may be the one that serves writes, and the cluster endpoint points at it. An RDS database runs on its previous instance until the switch and on the new one after it. To undo a resize that has not finished, set the size back in the config and run the command again.
-
-A deploy does not start CloudFormation while a resize is unfinished. In a terminal it asks whether to finish it; in CI it stops and names the flag. Deleting the stack removes whatever a resize left behind, including the kept backups of a previous instance.
-
-### Limits
-
-- Right after an RDS switch the new instance loads its storage from a snapshot as it is read. Data that was not read yet can be slower for a while. We have not measured this on large databases.
-- With MySQL and MariaDB, AWS copies changes row by row. Tables without a primary key slow the copy down.
-- If the deploy uses [automatic rollback](/cli/deploy#--auto-rollback) and fails after the resize, CloudFormation rolls back and returns the database to its previous size the plain way.
-
 ## Connecting from workloads
 
 Use [`connectTo`](/configuration/connecting-resources) to give your compute resources access to a database. Stacktape opens network access (security group rules) and injects environment variables with connection details.
@@ -37596,7 +37739,9 @@ AWS automatically takes daily backups of your database. The `automatedBackupRete
 
 The `preferredMaintenanceWindow` property sets when AWS applies patches and minor version upgrades (format: `Sun:02:00-Sun:04:00` in UTC). The database may be briefly unavailable during this window. Multi-AZ and Aurora reduce downtime during maintenance. Pick a window during your lowest-traffic period.
 
-Set `deletionProtection` to `true` on production databases to prevent accidental deletion. You must deploy with `deletionProtection: false` before Stacktape can delete the database. Until then, `stacktape delete` stops before deleting anything and lists the protected databases, and a deploy cannot remove or replace them.
+Set `deletionProtection` to prevent accidental deletion of the database. `true` protects it on every stage. `production` protects it on production stages only, so previews, dev and test stages stay deletable; this is what `stacktape init` writes. A stage counts as not production when `stackConfig.stageType` is `non-production`, when a non-production type was chosen in the Stacktape Console, or when its name says so (`dev`, `staging`, `test`, `preview`, `pr-12`). A stage whose name says neither, such as `main`, is protected. A name alone never removes protection from a database that is already protected: that takes `stackConfig.stageType` or the type chosen in the Console.
+
+While a database is protected, `stacktape delete` stops before deleting anything. It names the database and prints the AWS command that turns the protection off, for example `aws rds modify-db-instance --db-instance-identifier <id> --no-deletion-protection --apply-immediately --region <region>`. Run it and delete again, or deploy with `deletionProtection: false` first. A deploy cannot remove or replace a protected database.
 
 ## Dev mode
 
@@ -37637,7 +37782,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `accessibility` | no | `DatabaseAccessibility` | - |
 | `alarms` | no | `Array<RelationalDatabaseAlarm>` | - |
 | `automatedBackupRetentionDays` | no | `number` | `1` |
-| `deletionProtection` | no | `boolean` | `false` |
+| `deletionProtection` | no | `boolean \| string: false \| "production" \| true` | `false` |
 | `dev` | no | `DevModeConfig` | - |
 | `disabledGlobalAlarms` | no | `Array<string>` | - |
 | `logging` | no | `RelationalDatabaseLogging` | - |
@@ -37668,7 +37813,7 @@ AWS automatically takes daily backups and retains them based on `automatedBackup
 
 ### How do I choose the right RDS instance size?
 
-Start with `db.t4g.micro` (2 vCPU, 1 GB RAM, ~$12/month) for development and testing. For small production workloads, `db.t4g.medium` (2 vCPU, 4 GB RAM, ~$50/month) handles most low-traffic applications. The `t` family is burstable — cost-effective for variable workloads but throttled under sustained high CPU. For production with consistent traffic, use the `r` family (memory-optimized), starting with `db.r6g.large` (2 vCPU, 16 GB RAM, ~$180/month). Monitor CPU and memory metrics through [alarms](#alarms) and [change the size](#changing-the-instance-size) when you see sustained high utilization.
+Start with `db.t4g.micro` (2 vCPU, 1 GB RAM, ~$12/month) for development and testing. For small production workloads, `db.t4g.medium` (2 vCPU, 4 GB RAM, ~$50/month) handles most low-traffic applications. The `t` family is burstable — cost-effective for variable workloads but throttled under sustained high CPU. For production with consistent traffic, use the `r` family (memory-optimized), starting with `db.r6g.large` (2 vCPU, 16 GB RAM, ~$180/month). Monitor CPU and memory metrics through [alarms](#alarms) and resize when you see sustained high utilization.
 
 ---
 
@@ -106033,6 +106178,8 @@ Resource type: `multi-container-workload`
 ## TypeScript definition
 
 ```typescript
+import type { ContainerWorkloadSpotInstances } from 'stacktape';
+
 type ContainerWorkloadResourcesConfig = {
   /** CPU architecture for Fargate. `arm64` is ~20% cheaper. Ignored when using `instanceTypes`. */
   architecture?: "arm64" | "x86_64";
@@ -106044,7 +106191,14 @@ type ContainerWorkloadResourcesConfig = {
   instanceTypes?: Array<string>;
   /** Memory in MB. Must be compatible with the vCPU count on Fargate. */
   memory?: number;
+  /** Run instances on Fargate Spot: spare AWS capacity at a lower price, which AWS can take back at any time. */
+  useSpotInstances?: ContainerWorkloadResourcesConfigUseSpotInstances;
 };
+
+/** Union choices used by the properties above. */
+type ContainerWorkloadResourcesConfigUseSpotInstances =
+  | ContainerWorkloadSpotInstances
+  | "option-2";
 ```
 
 ## Property: `architecture`
@@ -106272,6 +106426,75 @@ export default defineConfig(() => {
       cpu: 1,
       memory: 4096
     }
+  });
+  return { resources: { app } };
+});
+```
+
+## Property: `useSpotInstances`
+
+- Required: no
+- Type: `ContainerWorkloadSpotInstances | option-2`
+- Default: `false`
+
+Run instances on Fargate Spot: spare AWS capacity at a lower price, which AWS can take back at any time.
+
+AWS stops a Spot instance with a two-minute warning when it needs the capacity back, and ECS starts a replacement
+on Spot. Nothing falls back to normal capacity: while no Spot capacity is free, the service runs with fewer
+instances, and a deploy can stall or fail. Use it for development, staging and preview stages, or for services
+that can wait.
+
+`true`: every instance runs on Spot. Allowed only on a stage that is known to be non-production:
+`stackConfig.stageType: non-production`, a stage name such as `dev`, `staging` or `preview`, or a non-production
+type chosen for the stage in the Stacktape Console. The CLI sees the Console's type only when it deploys with a
+Stacktape account; `stacktape validate` and deploys without an account go by the stage name. Set
+`stackConfig.stageType` in the config to make the stage type certain everywhere.
+`{ onDemandInstances: 1 }`: ECS places this many instances on normal capacity first and the rest on Spot.
+Allowed on every stage. The number must be at least 1 and not more than `scaling.minInstances`.
+
+Works with Fargate only: not with `instanceTypes`, and not with `deployment` (gradual traffic shifting). Turning
+it on or off keeps the same service. ECS replaces the instances with a rolling deployment and tries to keep
+healthy instances running, but a Spot instance can still be taken back during the switch.
+
+Choices:
+- `ContainerWorkloadSpotInstances` (`ContainerWorkloadSpotInstances`). Properties: `onDemandInstances: number`.
+- `option-2`
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  app:
+    type: multi-container-workload
+    properties:
+      containers:
+        - name: api
+          packaging:
+            type: js-bundle
+            properties:
+              entryfilePath: src/server.ts
+      resources:
+        cpu: 0.5
+        memory: 1024
+        useSpotInstances: true
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { MultiContainerWorkload, defineConfig, JsBundleImagePackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const app = new MultiContainerWorkload({
+    containers: [
+      { name: 'api', packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }) }
+    ],
+    resources: {
+      cpu: 0.5,
+      memory: 1024,
+      useSpotInstances: { onDemandInstances: 1 }
+    },
+    scaling: { minInstances: 2, maxInstances: 4 }
   });
   return { resources: { app } };
 });
@@ -106578,6 +106801,35 @@ export default defineConfig(() => {
   return { resources: { app } };
 });
 ```
+
+---
+
+# ContainerWorkloadSpotInstances API Reference
+
+Source: `packages/config/src/multi-container-workloads.ts`
+Route: `/config-reference/multi-container-workload`
+
+Resource type: `multi-container-workload`
+
+## TypeScript definition
+
+```typescript
+type ContainerWorkloadSpotInstances = {
+  /** How many instances ECS places on normal (on-demand) capacity first. The rest run on Spot.
+
+At least 1, and not more than `scaling.minInstances`. */
+  onDemandInstances: number;
+};
+```
+
+## Property: `onDemandInstances`
+
+- Required: yes
+- Type: `number`
+
+How many instances ECS places on normal (on-demand) capacity first. The rest run on Spot.
+
+At least 1, and not more than `scaling.minInstances`.
 
 ---
 
@@ -116704,7 +116956,7 @@ type RelationalDatabaseProps = {
   /** Days to keep automated daily backups (0-35). Set to 0 to disable (RDS only). */
   automatedBackupRetentionDays?: number;
   /** Prevent accidental deletion of the database. Must be disabled before deleting. */
-  deletionProtection?: boolean;
+  deletionProtection?: false | "production" | true;
   /** Dev mode: runs locally in Docker by default. Set `remote: true` to use the deployed database. */
   dev?: DevModeConfig;
   /** Global alarm names to exclude from this database. */
@@ -116998,10 +117250,21 @@ return { resources: { mainDatabase } };
 ## Property: `deletionProtection`
 
 - Required: no
-- Type: `boolean`
+- Type: `boolean | string: false | "production" | true`
 - Default: `false`
 
 Prevent accidental deletion of the database. Must be disabled before deleting.
+
+`true`: protected on every stage.
+`production`: protected on production stages only, so previews, dev and test stages can be deleted. A stage is
+left unprotected only when Stacktape knows it is not production: `stackConfig.stageType: non-production`, a
+non-production type chosen in the Stacktape Console, or a name such as `dev`, `staging`, `test`, `preview` or
+`pr-12`. A stage whose name says neither (`main`, `acme`) is protected. A name alone never removes protection
+from a database that is already protected: that takes `stackConfig.stageType` or the type chosen in the Console.
+`false`: not protected.
+
+`stacktape delete` refuses to start while a database is protected. It names the database and the command that
+turns the protection off.
 
 ### Example 1 (yaml)
 

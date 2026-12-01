@@ -184,6 +184,17 @@ export interface RelationalDatabaseProps {
  *
  * ---
  *
+ * - `true`: protected on every stage.
+ * - `production`: protected on production stages only, so previews, dev and test stages can be deleted. A stage is
+ *   left unprotected only when Stacktape knows it is not production: `stackConfig.stageType: non-production`, a
+ *   non-production type chosen in the Stacktape Console, or a name such as `dev`, `staging`, `test`, `preview` or
+ *   `pr-12`. A stage whose name says neither (`main`, `acme`) is protected. A name alone never removes protection
+ *   from a database that is already protected: that takes `stackConfig.stageType` or the type chosen in the Console.
+ * - `false`: not protected.
+ *
+ * `stacktape delete` refuses to start while a database is protected. It names the database and the command that
+ * turns the protection off.
+ *
  * **Example (YAML):**
  *
  * ```yaml
@@ -229,7 +240,7 @@ export interface RelationalDatabaseProps {
    *
    * @default false
    */
-  deletionProtection?: boolean;
+  deletionProtection?: boolean | 'production';
   /**
    * #### Days to keep automated daily backups (0-35). Set to 0 to disable (RDS only).
    *

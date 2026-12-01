@@ -7,7 +7,8 @@ import {
   parseFunctionArn,
   parseRunArn,
   parseSince,
-  productionConfirmation
+  productionConfirmation,
+  stacktapeWorkflowRefusal
 } from './run-rules';
 
 const FUNCTION = 'arn:aws:lambda:eu-west-1:123456789012:function:shop-prod-jobs';
@@ -83,6 +84,11 @@ describe('callback choice', () => {
     expect(chooseCallback([callback('c')], 'approval (callback)')).toMatchObject({ ok: true, step: { id: 'c' } });
     expect(chooseCallback(waiting, 'z')).toMatchObject({ ok: false, reason: 'not-waiting' });
   });
+  test('two approvals asked at once are chosen by the name the code gave waitForCallback', () => {
+    const waiting = [callback('a', 'manager-approval'), callback('b', 'finance-approval')];
+    expect(chooseCallback(waiting, 'finance-approval')).toMatchObject({ ok: true, step: { id: 'b' } });
+    expect(chooseCallback(waiting, 'manager-approval')).toMatchObject({ ok: true, step: { id: 'a' } });
+  });
   test('a name shared by several waiting steps needs the step ID', () => {
     expect(chooseCallback([named('a', 'item'), named('b', 'item')], 'item')).toMatchObject({
       ok: false,
@@ -104,5 +110,26 @@ describe('changing runs in production', () => {
     [{ production: true, canAsk: false, autoConfirmOperation: true }, 'none']
   ])('%o → %s', (input, expected) => {
     expect(productionConfirmation(input)).toBe(expected);
+  });
+});
+
+describe('a workflow Stacktape runs itself', () => {
+  test('commands that change runs are refused, with what to use instead', () => {
+    expect(
+      stacktapeWorkflowRefusal({ workflowName: 'stp_stagePower', stacktapeFeature: 'stage-power', command: 'start' })
+    ).toEqual({
+      message: '"stp_stagePower" is a workflow that Stacktape runs itself, so `workflow start` cannot be used on it.',
+      hint: 'Stacktape puts the stage to sleep and wakes it with this workflow. Change `sleep` in the config instead.'
+    });
+    // A feature of a newer CLI is refused too: this version cannot know what its runs change.
+    expect(
+      stacktapeWorkflowRefusal({ workflowName: 'stp_new', stacktapeFeature: 'something-new', command: 'stop' })?.hint
+    ).toBe('It belongs to a feature of a newer Stacktape version. Update Stacktape to manage it.');
+  });
+
+  test("a user's workflow is not refused", () => {
+    expect(
+      stacktapeWorkflowRefusal({ workflowName: 'onboarding', stacktapeFeature: undefined, command: 'start' })
+    ).toBeUndefined();
   });
 });

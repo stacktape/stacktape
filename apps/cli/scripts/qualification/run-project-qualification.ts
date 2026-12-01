@@ -687,6 +687,7 @@ const runGlobalLanes = async (options: ParsedOptions): Promise<QualificationStep
       'static-site': 'test:real-aws-static-site-canary',
       'batch-job': 'test:real-aws-batch-canary',
       'durable-workflows': 'test:real-aws-durable-workflows-canary',
+      'fargate-spot': 'test:real-aws-fargate-spot-canary',
       'v3-upgrade': 'test:real-aws-v3-upgrade'
     }[scenario.runner];
     const inheritedFixture = process.env.STP_INIT_CANARY_FIXTURE;

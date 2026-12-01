@@ -8,7 +8,8 @@ import { AwsLambda } from '../../aws/lambda';
 import {
   describeWorkflowRunsAtRisk,
   findWorkflowFunctionsEndedByOperation,
-  findWorkflowRunsAtRisk
+  findWorkflowRunsAtRisk,
+  partitionWorkflowsEnded
 } from './durable-workflow-guard';
 
 const workflow = (functionLogicalId: string) => ({
@@ -57,6 +58,76 @@ const ended = (operation: 'delete' | 'update' | 'dev' | 'create', oldTemplate: T
     deployedStackInfoMap,
     existingStackResources
   }).map(({ stpResourceName, impact }) => [stpResourceName, impact]);
+
+describe('a workflow Stacktape added for a feature', () => {
+  const withInternal = {
+    ...deployedStackInfoMap,
+    resources: {
+      ...deployedStackInfoMap.resources,
+      stp_stagePower: { ...workflow('StpStagePowerFunction'), outputs: { stacktapeFeature: 'stage-power' } }
+    }
+  } as unknown as StackInfoMap;
+  const resources = [
+    ...existingStackResources,
+    { LogicalResourceId: 'StpStagePowerFunction', PhysicalResourceId: 'app-prod-stp_stagePower' }
+  ] as EnrichedStackResourceInfo[];
+  const template: Template = withResources({ StpStagePowerFunction: fn('stp_stagePower') });
+
+  test("never asks for a confirmation: only the user's workflows are counted", async () => {
+    const ended = findWorkflowFunctionsEndedByOperation({
+      operation: 'delete',
+      cfTemplateDiff: diffTemplate(template, template),
+      templates: { old: template, new: template },
+      deployedStackInfoMap: withInternal,
+      existingStackResources: resources
+    });
+    const { userWorkflows, internalWorkflows } = partitionWorkflowsEnded(ended);
+    expect(userWorkflows.map(({ stpResourceName }) => stpResourceName)).toEqual(['onboarding', 'reports']);
+    expect(internalWorkflows).toEqual([
+      {
+        stpResourceName: 'stp_stagePower',
+        functionLogicalId: 'StpStagePowerFunction',
+        functionName: 'app-prod-stp_stagePower',
+        impact: 'deleted',
+        stacktapeFeature: 'stage-power'
+      }
+    ]);
+    const listed: string[] = [];
+    const atRisk = await findWorkflowRunsAtRisk({
+      workflows: userWorkflows,
+      listOpenDurableExecutions: async ({ functionName }) => {
+        listed.push(functionName);
+        return [{}];
+      }
+    });
+    // The internal workflow's runs are not even listed for the question.
+    expect(listed.toSorted()).toEqual(['app-prod-onboarding', 'app-prod-reports']);
+    expect(atRisk.map(({ stpResourceName }) => stpResourceName)).toEqual(['onboarding', 'reports']);
+  });
+
+  test('is found when a deploy removes it, and left alone when the deploy keeps it', () => {
+    const args = { deployedStackInfoMap: withInternal, existingStackResources: resources };
+    const removed = findWorkflowFunctionsEndedByOperation({
+      operation: 'update',
+      cfTemplateDiff: diffTemplate(template, deployed),
+      templates: { old: template, new: deployed },
+      ...args
+    });
+    expect(partitionWorkflowsEnded(removed)).toMatchObject({
+      userWorkflows: [],
+      internalWorkflows: [{ stpResourceName: 'stp_stagePower', impact: 'deleted' }]
+    });
+    const changed = withResources({ StpStagePowerFunction: fn('stp_stagePower', {}, { MemorySize: 512 }) });
+    expect(
+      findWorkflowFunctionsEndedByOperation({
+        operation: 'update',
+        cfTemplateDiff: diffTemplate(template, changed),
+        templates: { old: template, new: changed },
+        ...args
+      })
+    ).toEqual([]);
+  });
+});
 
 describe('runs in progress before a delete, removal or replacement', () => {
   test('deleting the stack ends every workflow; an update or dev update ends the removed and replaced ones', () => {

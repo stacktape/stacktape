@@ -1,3 +1,4 @@
+import { type StacktapeFeature, isStacktapeFeature } from '@helper-lambdas/stage-runtime/contracts';
 import type { RunStep } from './run-history';
 
 /** AWS accepts 1–64 letters, digits, `-` and `_` as a durable execution name. */
@@ -74,7 +75,13 @@ export const chooseCallback = (waiting: RunStep[], requestedStep?: string): Call
   if (requestedStep) {
     const byId = callbacks.find((step) => step.id === requestedStep);
     if (byId) return { ok: true, step: byId };
-    const byName = callbacks.filter((step) => step.name === requestedStep || step.displayName === requestedStep);
+    // `waitForCallback('approval', ...)` names its context, not the callback in it: "approval" means that callback.
+    const byName = callbacks.filter(
+      (step) =>
+        step.name === requestedStep ||
+        step.displayName === requestedStep ||
+        step.displayName === `${requestedStep} (callback)`
+    );
     if (byName.length === 1) return { ok: true, step: byName[0]! };
     return { ok: false, reason: byName.length ? 'ambiguous' : 'not-waiting', waiting: callbacks };
   }
@@ -97,4 +104,38 @@ export const productionConfirmation = ({
 }): 'none' | 'ask' | 'refuse' => {
   if (!production || autoConfirmOperation) return 'none';
   return canAsk ? 'ask' : 'refuse';
+};
+
+/** What to use instead of the `workflow` commands, for the workflow of each feature that acts inside the stack. */
+const STACKTAPE_WORKFLOW_HINTS: Record<StacktapeFeature, string> = {
+  example: "It exists only for Stacktape's own tests.",
+  'stage-power':
+    'Stacktape puts the stage to sleep and wakes it with this workflow. Change `sleep` in the config instead.',
+  'database-resize':
+    'Stacktape resizes the database with this workflow. Change `autoResize` on the database in the config instead.',
+  'spend-stop': 'Stacktape stops runaway resources with this workflow. Change `spendProtection` in the config instead.'
+};
+
+/**
+ * Why a command that changes runs is refused on a workflow Stacktape added itself for a feature, or `undefined` for a
+ * user's workflow. Such a workflow changes the stage's resources, and a run started, stopped or answered by hand could
+ * leave them half-changed. Listing and showing its runs stays allowed.
+ */
+export const stacktapeWorkflowRefusal = ({
+  workflowName,
+  stacktapeFeature,
+  command
+}: {
+  workflowName: string;
+  /** The stack info's `outputs.stacktapeFeature`. A value this version does not know is refused as well. */
+  stacktapeFeature: string | undefined;
+  command: string;
+}): { message: string; hint: string } | undefined => {
+  if (!stacktapeFeature) return undefined;
+  return {
+    message: `"${workflowName}" is a workflow that Stacktape runs itself, so \`workflow ${command}\` cannot be used on it.`,
+    hint: isStacktapeFeature(stacktapeFeature)
+      ? STACKTAPE_WORKFLOW_HINTS[stacktapeFeature]
+      : 'It belongs to a feature of a newer Stacktape version. Update Stacktape to manage it.'
+  };
 };

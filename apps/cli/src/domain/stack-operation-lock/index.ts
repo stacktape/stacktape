@@ -8,10 +8,10 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { ExpectedError } from '@utils/errors';
 import {
   acquireStackLock,
-  STACK_LOCK_LEASE_MS,
   STACK_LOCK_RENEW_INTERVAL_MS,
   STACK_LOCK_S3_KEY,
   StackLockLostError,
+  takeoverAfterMs,
   waitForStackLock,
   type HeldStackLock,
   type StackLockedError,
@@ -94,7 +94,7 @@ const describeWait = ({ holder }: StackLockedError, nowMs: number) => {
   const by = holder.heldBy ? `by ${holder.heldBy}, ` : '';
   // A running holder renews every 30 seconds, so twice that without a renewal means it stopped.
   if (nowMs - holder.renewedAtMs > 2 * STACK_LOCK_RENEW_INTERVAL_MS) {
-    return `The ${operation} that holds this stack's lock (${by}invocation ${holder.invocationId}) stopped without releasing it, probably because it was killed. Its lock expires at ${utcTime(holder.renewedAtMs + STACK_LOCK_LEASE_MS)}.`;
+    return `The ${operation} that holds this stack's lock (${by}invocation ${holder.invocationId}) stopped without releasing it, probably because it was killed. Its lock expires at ${utcTime(holder.renewedAtMs + takeoverAfterMs(holder))}.`;
   }
   const since = holder.startedAtMs === undefined ? '' : `, started at ${utcTime(holder.startedAtMs)}`;
   return `Waiting for another ${operation} of this stack to finish (${by}invocation ${holder.invocationId}${since}).`;
@@ -178,7 +178,7 @@ export const holdStackLock = async ({
     // over from a stopped operation and then failed leaves it to expire too: the next command takes it over as well and
     // repairs what the stopped one left, such as an interrupted code swap.
     applicationManager.finalCleanUpHooks.push(async () => {
-      if (lock.tookOverFrom && !commandSucceeded) lock.detach();
+      if (lock.tookOverFrom && lock.tookOverFrom.kind !== 'runtime' && !commandSucceeded) lock.detach();
       else await lock.release();
     });
   }

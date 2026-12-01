@@ -13,6 +13,13 @@ import {
   waitForEarlierReleaseCommands
 } from '@domain-services/release-command';
 import { holdStackLock, releaseHeldStackLock } from '@domain-services/stack-operation-lock';
+import {
+  endInternalWorkflowRuns,
+  featuresOfConfig,
+  nameStageReleaseBeforeUpdate,
+  reconcileStageBeforeOperation,
+  settleStageAfterUpdate
+} from '../_utils/stage-features';
 import { registerReleaseTaskDefinition, releaseCommandClusterOf } from '../_utils/cw-deployment';
 import {
   recordSecurityReport,
@@ -73,7 +80,11 @@ import {
 } from '../../init/deploy/stack-expectation';
 import { inspectDeployTargetWithDeployCredentials } from './init-target-check';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
-import { prepareStageNetwork, stopMarkingSharedNetworkUsed } from '@domain-services/shared-network';
+import {
+  deployedTemplateUsesSharedNetwork,
+  prepareStageNetwork,
+  stopMarkingSharedNetworkUsed
+} from '@domain-services/shared-network';
 import { SHARED_NAT_INSTANCE_TYPE } from '@domain-services/shared-network/template';
 import { getSharedNatStackName } from '@stacktape/naming/shared-stacks';
 import { newDistributionInputs } from '@domain-services/cloudfront-manager/new-distribution-inputs';
@@ -85,6 +96,7 @@ import {
   describeDatabaseSizesAfterFailedDeploy,
   planDatabaseResizes
 } from '../database-resize/deploy-hook';
+import { printStackPrice, startStackPriceEstimate } from '@domain-services/price-estimate/stack-price';
 
 type DeployOperation = Awaited<ReturnType<typeof initializeDeployOperation>>;
 
@@ -234,6 +246,9 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     await application.handleExitSignal('SIGINT');
     return;
   }
+  // Before the hooks and anything else that changes or uses the stage: what a feature changed at run time (a sleeping
+  // stage, a stop by spend protection) is brought back first. Does nothing for a stack without such a feature.
+  await reconcileStageBeforeOperation({ operation: 'deploy', featuresAfterOperation: featuresOfConfig() });
   await lifecycle.processHooks({ captureType: 'START' });
 
   await codeSwapOperation('deploy');
@@ -258,6 +273,20 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   });
   application.registerCleanUpHook(stopMarkingSharedNetworkUsed);
   const inSharedNetwork = stageNetwork.decision.kind === 'shared';
+  // Priced locally while the workloads build: the new config against the deployed one, with the same prices.
+  const stackPrice = startStackPriceEstimate({
+    config: config.config,
+    region: stackContext.region,
+    sharedNetwork: inSharedNetwork,
+    deployedSharedNetwork: deployedTemplateUsesSharedNetwork(),
+    deployedTemplate: template.oldTemplate,
+    globalAlarms: config.globalConfigAlarms,
+    bucketName: deploymentArtifacts.deploymentBucketName,
+    deployedVersion: stack.stackActionType === 'create' ? undefined : stack.lastVersion,
+    skipComparisonReason: stack.continuesFailedStack
+      ? `The last deploy failed and left the stack in ${stack.existingStackDetails?.StackStatus}, so its resources may not match the deployed configuration.`
+      : undefined
+  });
 
   // A function in the VPC has no outbound internet until the stack has NAT; the failure otherwise only shows at
   // runtime, as a timeout on the first external call.
@@ -420,7 +449,19 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     fastDeployPlan.functions.length + fastDeployPlan.services.length > 0 ||
     config.allBucketsToSync.length > 0;
   const releaseVersion = createsRelease ? stack.nextVersion : stack.lastVersion;
+  // Shown for every deploy, fast or full, before the last confirmation.
+  const price = await stackPrice.result();
+  printStackPrice(tui, price, stackPrice);
 
+  // The order of what a deploy shows and asks from here on is fixed, so the features that add to it do not have to
+  // agree on it again:
+  //   1. the change plan (below, full deployments only);
+  //   2. the price of the stack and what changed in it: computed once, here, outside the branch below, so a code-only
+  //      deployment shows it too;
+  //   3. the offer to resize a database with a short pause: inside the branch below, before the final confirmation,
+  //      because it needs the template diff and must finish before CloudFormation starts;
+  //   4. the final confirmation, after which the runs of removed internal workflows are ended.
+  // What a feature changed at run time was already brought back before the hooks (`reconcileStageBeforeOperation`).
   let changePlan: DeploymentChangePlanV1 | undefined;
   let databaseResizes: DatabaseResizeReport[] = [];
   if (!fastDeployPlan) {
@@ -476,11 +517,15 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
       bucketName: deploymentArtifacts.deploymentBucketName,
       rollsBackOnFailure: stack.rollsBackOnFailure
     });
-    const { abort } = await potentiallyPromptBeforeOperation({ cfTemplateDiff, confirmed: confirmation.confirmed });
+    const { abort, internalWorkflowsEnded } = await potentiallyPromptBeforeOperation({
+      cfTemplateDiff,
+      confirmed: confirmation.confirmed
+    });
     if (abort) {
       await application.handleExitSignal('SIGINT');
       return;
     }
+    await endInternalWorkflowRuns(internalWorkflowsEnded);
     databaseResizes = await databaseResizePlan.run();
   }
 
@@ -510,6 +555,8 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     await sharedLayerPublication?.settle();
     throw error;
   }
+  // The new template names a settings revision; its record is in place before CloudFormation applies the template.
+  if (!fastDeployPlan) await nameStageReleaseBeforeUpdate();
   const sourceMapManifest = await recordSourceMapsBeforeSwitch(template.getTemplate());
 
   // The dependency inventory (lockfiles plus the packages inside every image this deployment rebuilt) is read while
@@ -782,7 +829,8 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     packagedWorkloads,
     ...(changePlan ? { changePlan } : {}),
     ...(databaseResizes.length ? { databaseResizes } : {}),
-    ...(securityAssessment ? { security: securityAssessment } : {})
+    ...(securityAssessment ? { security: securityAssessment } : {}),
+    price
   };
 };
 
@@ -858,6 +906,7 @@ export const performFullDeploy = async ({ deploymentArtifacts, stack, tui }: Ful
         `AWS is still deleting ${resourcesDeletedInBackground === 1 ? '1 old resource' : `${resourcesDeletedInBackground} old resources`} in the background. The next deploy or delete waits for it to finish.`
       );
     }
+    await settleStageAfterUpdate({ rolledBack: false });
   } catch (err) {
     // Cleanup in case the deploy was rolled back. When only monitoring failed, the outcome is unknown, and when the CLI
     // reported a failure while CloudFormation still runs (a container that cannot start), the stack still uses the new
@@ -868,6 +917,8 @@ export const performFullDeploy = async ({ deploymentArtifacts, stack, tui }: Ful
       !(err as ExpectedError).metadata?.stackOperationStillRunning
     ) {
       await deploymentArtifacts.deleteArtifactsRollbackedDeploy();
+      // The release from before this deploy is deployed again: its functions are the ones in effect.
+      await settleStageAfterUpdate({ rolledBack: true });
     }
     throw err;
   }

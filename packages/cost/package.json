@@ -1,0 +1,35 @@
+{
+  "name": "@stacktape/cost",
+  "version": "4.0.0-dev.0",
+  "private": true,
+  "description": "Cost findings for deployed Stacktape stages: the finding format, the rules and the repricing of a stage with findings applied.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./findings": "./src/findings.ts",
+    "./rules": "./src/rules.ts",
+    "./scenario": "./src/scenario.ts",
+    "./snapshot": "./src/snapshot.ts",
+    "./stage-reads": "./src/stage-reads.ts",
+    "./stage-scan": "./src/stage-scan.ts",
+    "./edit-support": "./src/edit-support.ts"
+  },
+  "scripts": {
+    "test": "bun test src",
+    "typecheck": "bun check -p tsconfig.json"
+  },
+  "dependencies": {
+    "@stacktape/config": "workspace:*",
+    "@stacktape/config-authoring": "workspace:*",
+    "@stacktape/naming": "workspace:*",
+    "@stacktape/stack-info": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

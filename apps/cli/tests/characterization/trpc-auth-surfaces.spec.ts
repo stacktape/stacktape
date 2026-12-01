@@ -38,13 +38,10 @@ afterEach(() => {
 describe('Console tRPC authentication surfaces', () => {
   test('public operations initialize lazily and send no privileged identity header', async () => {
     const client = new PublicApiClient();
-    await client.stackPriceEstimation({
-      region: 'eu-west-1',
-      stackConfig: '{}'
-    });
+    await client.exchangeTokenForApiKey({ sessionToken: 'session-token', listOrganizationsOnly: true });
 
     expect(requests).toHaveLength(1);
-    expect(requests[0].url).toContain('stackPriceEstimation');
+    expect(requests[0].url).toContain('exchangeTokenForApiKey');
     expect(requests[0].headers.has('stp_api_key')).toBe(false);
     expect(requests[0].headers.has('aws_identity')).toBe(false);
   });
