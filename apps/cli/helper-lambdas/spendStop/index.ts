@@ -11,16 +11,19 @@ import {
   withOperationFinished,
   withOperationStarted
 } from '../stage-runtime/stage-state';
-import { runSpendStop, type SpendStopDependencies, type SpendStopResult } from './run';
+import { SPEND_SCHEDULER_ROLE_ENV } from './contract';
 import { createLeverClients, type PhysicalIds } from './levers';
+import { type CallbackAnswer, runSpendStop, type SpendStopDependencies, type SpendStopResult } from './run';
 
 /**
- * The `spend-stop` workflow: carries out one decision about one stop, then ends.
+ * The `spend-stop` workflow: carries one stop from its proposal to its end (`run.ts`).
  *
- * Its input is `{ "action": "stop" | "approve" | "reject" | "release", "subjectId": "<stop ID>" }` and nothing else is
- * read from it. The stop comes from the stage's state record by its ID; the resource it acts on, and whether the stop
- * may run without a person, come from the settings record the deploy wrote. A run started by hand with any JSON can
- * therefore neither name a resource nor skip an approval. The role reaches only the stack's own resources.
+ * Its input is `{ "action": "stop" | "expire", "subjectId": "<stop ID>" }` plus the stage check's `authorizedBy`, and
+ * nothing else is read from it. The stop comes from the stage's state record by its ID; the resource it acts on, and
+ * whether the stop may run without a person, come from the settings record the deploy wrote. Approving, refusing and
+ * undoing are answers to the run's own callbacks, which need `lambda:SendDurableExecutionCallbackSuccess`: a run started
+ * by hand with any JSON can neither name a resource nor approve anything. The role reaches only the stack's own
+ * resources.
  */
 
 const requestHandler = { requestTimeout: 8000, connectionTimeout: 2000 };
@@ -72,6 +75,7 @@ export const spendStopWorkflow = async (event: unknown, context: DurableContext)
     holderId,
     listStackResources,
     leverClients,
+    schedulerRoleArn: process.env[SPEND_SCHEDULER_ROLE_ENV],
     openWriter: ({ expectedGeneration, resume }) =>
       openRuntimeWriter({
         feature: 'spend-stop',
@@ -97,6 +101,16 @@ export const spendStopWorkflow = async (event: unknown, context: DurableContext)
     // run waits and tries again, then gives up: the check starts another run on a later tick.
     step: (name, work) => context.step(name, work),
     wait: (name, seconds) => context.wait(name, { seconds }),
+    // The run's own callback: answered only through `SendDurableExecutionCallbackSuccess` or `...Failure`.
+    callback: async (name, timeoutSeconds): Promise<CallbackAnswer> => {
+      const [answer] = await context.createCallback<string>(name, { timeout: { seconds: timeoutSeconds } });
+      try {
+        return { outcome: 'answered', result: String(await answer) };
+      } catch {
+        // Refused by a person, or not answered in time.
+        return { outcome: 'failed' };
+      }
+    },
     leaseAttempts: LEASE_ATTEMPTS,
     leaseRetrySeconds: LEASE_RETRY_SECONDS
   });

@@ -1,69 +1,322 @@
 import { describe, expect, test } from 'bun:test';
-import { applyStop, type LeverClients, restoreStop } from './levers';
+import type { SpendPlan, SpendStopBefore, SpendSubject } from './contract';
+import {
+  applyStop,
+  createExpirySchedule,
+  type LeverClients,
+  LeverRefusedError,
+  otherWaysIn,
+  readBefore,
+  restoreStop,
+  retentionHeadroomHours,
+  stopStatus
+} from './levers';
 
-/** Records each call with whether a confirm came right before it, and the signal it got. */
-const recorder = () => {
-  const calls: { name: string; confirmedJustBefore: boolean; signal: unknown }[] = [];
+const NOW = Date.parse('2026-12-01T12:00:00Z');
+const HOUR = 3_600_000;
+
+type Handler = (input: Record<string, any>) => unknown;
+
+/** A fake AWS that answers each command with its handler and records the calls, with whether a confirm came first. */
+const fake = (handlers: Record<string, Handler>) => {
+  const calls: { name: string; input: Record<string, any>; confirmedJustBefore: boolean; signal: unknown }[] = [];
   let confirmed = false;
   const signal = new AbortController().signal;
   const sender = {
-    send: async (command: { constructor: { name: string } }, options?: { abortSignal?: AbortSignal }) => {
+    send: async (
+      command: { constructor: { name: string }; input: Record<string, any> },
+      options?: { abortSignal?: AbortSignal }
+    ) => {
       const name = command.constructor.name.replace(/Command$/, '');
-      calls.push({ name, confirmedJustBefore: confirmed, signal: options?.abortSignal });
+      calls.push({ name, input: command.input, confirmedJustBefore: confirmed, signal: options?.abortSignal });
       confirmed = false;
-      if (name === 'GetEventSourceMapping') return { State: 'Disabled' };
-      if (name === 'DescribeScalableTargets') return { ScalableTargets: [{ MaxCapacity: 2 }] };
-      return {};
+      const handler = handlers[name];
+      if (!handler) return {};
+      return handler(command.input);
     }
   };
-  const clients: LeverClients = { lambda: sender, autoScaling: sender, ecs: sender, sqs: sender, cloudWatch: sender };
+  const clients: LeverClients = {
+    lambda: sender,
+    autoScaling: sender,
+    ecs: sender,
+    sqs: sender,
+    cloudWatch: sender,
+    scheduler: sender
+  };
   const guard = {
     beforeChange: async () => {
       confirmed = true;
     },
     signal: () => signal
   };
-  return { calls, clients, guard, signal };
+  const changes = () => calls.filter(({ name }) => !/^(Get|Describe|List)/.test(name));
+  return { calls, changes, clients, guard, signal };
 };
+
+const notFound = () => {
+  throw Object.assign(new Error('missing'), { name: 'ResourceNotFoundException' });
+};
+
+const capped = (overrides: Partial<Extract<SpendStopBefore, { lever: 'cap-tasks' }>> = {}): SpendStopBefore => ({
+  lever: 'cap-tasks',
+  resourceId: 'service/c/web',
+  maxCapacity: 10,
+  desiredCount: 6,
+  serviceArn: 'arn:s',
+  clusterArn: 'arn:c',
+  cappedAt: 2,
+  restored: { maxCapacity: false, desiredCount: false },
+  ...overrides
+});
 
 describe('every call that changes a resource', () => {
   test('runs right after a confirm and is bounded by the lease', async () => {
-    const { calls, clients, guard, signal } = recorder();
+    const { changes, clients, guard, signal } = fake({
+      GetEventSourceMapping: () => ({ State: 'Disabled' }),
+      DescribeScalableTargets: () => ({ ScalableTargets: [{ MaxCapacity: 2 }] }),
+      DescribeServices: () => ({ services: [{ desiredCount: 2 }] })
+    });
     await applyStop(
-      {
-        lever: 'disable-trigger',
-        mappings: [
-          { uuid: 'a', logicalId: 'A', state: 'Enabled' },
-          { uuid: 'b', logicalId: 'B', state: 'Enabled' }
-        ]
-      },
+      { lever: 'disable-trigger', mappings: [{ uuid: 'a', logicalId: 'A', state: 'Enabled', restored: false }] },
       clients,
       guard
     );
-    await restoreStop(
-      {
-        lever: 'cap-tasks',
-        resourceId: 'service/c/s',
-        minCapacity: 1,
-        maxCapacity: 10,
-        suspendedState: {},
-        desiredCount: 6,
-        serviceArn: 'arn:s',
-        clusterArn: 'arn:c',
-        cappedAt: 2
-      },
-      clients,
-      guard
-    );
-    const changes = calls.filter(({ name }) => !/^(Get|Describe|List)/.test(name));
-    expect(changes.map(({ name }) => name)).toEqual([
-      'UpdateEventSourceMapping',
+    await restoreStop(capped(), clients, guard);
+    expect(changes().map(({ name }) => name)).toEqual([
       'UpdateEventSourceMapping',
       'RegisterScalableTarget',
       'UpdateService'
     ]);
-    expect(changes.every(({ confirmedJustBefore, signal: given }) => confirmedJustBefore && given === signal)).toBe(
+    expect(changes().every(({ confirmedJustBefore, signal: given }) => confirmedJustBefore && given === signal)).toBe(
       true
     );
+  });
+});
+
+describe('a container service’s undo (P1-2)', () => {
+  test('leaves a maximum that an operator changed since the stop, and restores only the desired count the stop left', async () => {
+    const { changes, clients } = fake({
+      DescribeScalableTargets: () => ({ ScalableTargets: [{ MinCapacity: 1, MaxCapacity: 4 }] }),
+      DescribeServices: () => ({ services: [{ desiredCount: 2 }] })
+    });
+    const { done, before } = await restoreStop(capped(), clients);
+    expect(done).toBe(true);
+    // The operator's maximum of 4 stays; the desired count goes back to 6, but never above the live maximum.
+    expect(changes().map(({ name, input }) => [name, input.MaxCapacity ?? input.desiredCount])).toEqual([
+      ['UpdateService', 4]
+    ]);
+    expect(before).toMatchObject({ restored: { maxCapacity: true, desiredCount: true } });
+  });
+
+  test('leaves a desired count the scaler or an operator changed since', async () => {
+    const { changes, clients } = fake({
+      DescribeScalableTargets: () => ({ ScalableTargets: [{ MaxCapacity: 2 }] }),
+      DescribeServices: () => ({ services: [{ desiredCount: 1 }] })
+    });
+    await restoreStop(capped(), clients);
+    expect(changes().map(({ name }) => name)).toEqual(['RegisterScalableTarget']);
+  });
+
+  test('a failed desired-count update is finished by the next attempt, without writing the maximum again', async () => {
+    let failUpdate = true;
+    const { changes, clients } = fake({
+      DescribeScalableTargets: () => ({
+        ScalableTargets: [{ MaxCapacity: changes().some(({ name }) => name === 'RegisterScalableTarget') ? 10 : 2 }]
+      }),
+      DescribeServices: () => ({ services: [{ desiredCount: 2 }] }),
+      UpdateService: () => {
+        if (failUpdate) {
+          failUpdate = false;
+          throw Object.assign(new Error('throttled'), { name: 'ThrottlingException' });
+        }
+        return {};
+      }
+    });
+    let partial: SpendStopBefore | undefined;
+    await restoreStop(capped(), clients).catch((error: { before?: SpendStopBefore }) => {
+      partial = error.before;
+    });
+    // The maximum was written back before the failure; the record says so.
+    expect(partial).toMatchObject({ restored: { maxCapacity: true, desiredCount: false } });
+    const retried = await restoreStop(partial!, clients);
+    expect(retried.done).toBe(true);
+    expect(changes().map(({ name }) => name)).toEqual(['RegisterScalableTarget', 'UpdateService', 'UpdateService']);
+  });
+
+  test('is not started while a deployment of the service is in progress, and never goes below the live minimum', async () => {
+    const subject: SpendSubject = {
+      meter: 'fargate',
+      resourceName: 'web',
+      clusterLogicalId: 'WebCluster',
+      serviceLogicalId: 'WebService',
+      scaling: { scalableTargetLogicalId: 'WebTarget', minInstances: 1, maxInstances: 10 },
+      vcpu: 1,
+      memoryGb: 2,
+      arm: false
+    };
+    const plan: SpendPlan = {
+      planId: 'p',
+      settingsRevision: 'r',
+      generation: 1,
+      lever: 'cap-tasks',
+      targets: [
+        { logicalId: 'WebTarget', physicalId: 'service/c/web|ecs:service:DesiredCount|ecs' },
+        { logicalId: 'WebService', physicalId: 'arn:s' },
+        { logicalId: 'WebCluster', physicalId: 'arn:c' }
+      ],
+      positivelyNonProduction: true,
+      automatic: false,
+      capTo: 2
+    };
+    const rolling = fake({
+      DescribeScalableTargets: () => ({ ScalableTargets: [{ MinCapacity: 1, MaxCapacity: 10 }] }),
+      DescribeServices: () => ({
+        services: [{ desiredCount: 6, deployments: [{ rolloutState: 'IN_PROGRESS' }, { rolloutState: 'COMPLETED' }] }]
+      })
+    });
+    await expect(readBefore({ plan, subject, clients: rolling.clients })).rejects.toBeInstanceOf(LeverRefusedError);
+    const raisedMinimum = fake({
+      DescribeScalableTargets: () => ({ ScalableTargets: [{ MinCapacity: 4, MaxCapacity: 10 }] }),
+      DescribeServices: () => ({ services: [{ desiredCount: 6, deployments: [{ rolloutState: 'COMPLETED' }] }] })
+    });
+    expect(await readBefore({ plan, subject, clients: raisedMinimum.clients })).toMatchObject({
+      cappedAt: 4,
+      maxCapacity: 10
+    });
+  });
+});
+
+describe('a queue trigger’s stop (P0-4, P0-7)', () => {
+  const queue = (retentionSeconds: number, ageSeconds: number | null, ageAt = NOW - 60_000, waiting = 40) =>
+    fake({
+      GetQueueAttributes: () => ({
+        Attributes: { MessageRetentionPeriod: String(retentionSeconds), ApproximateNumberOfMessages: String(waiting) }
+      }),
+      GetMetricData: () => ({
+        MetricDataResults: [
+          ageSeconds === null ? { Values: [], Timestamps: [] } : { Values: [ageSeconds], Timestamps: [new Date(ageAt)] }
+        ]
+      })
+    });
+
+  test('lasts until well before the oldest message would expire, and at most 24 hours', async () => {
+    // Four days of retention, oldest message one hour old: capped at 24 hours.
+    expect(
+      (
+        await retentionHeadroomHours({
+          queueUrl: 'https://sqs/1/q',
+          clients: queue(4 * 24 * 3600, 3600).clients,
+          now: NOW
+        })
+      ).hours
+    ).toBe(24);
+    // Ten hours of retention, one hour waited, a quarter of the retention as margin: 6.5 hours.
+    expect(
+      (await retentionHeadroomHours({ queueUrl: 'https://sqs/1/q', clients: queue(10 * 3600, 3600).clients, now: NOW }))
+        .hours
+    ).toBe(6.5);
+    // An empty queue: messages that arrive during the stop are younger than the stop.
+    expect(
+      (
+        await retentionHeadroomHours({
+          queueUrl: 'https://sqs/1/q',
+          clients: queue(4 * 3600, null, NOW, 0).clients,
+          now: NOW
+        })
+      ).hours
+    ).toBe(2);
+  });
+
+  test('needs a fresh age of the oldest message when messages wait', async () => {
+    for (const clients of [queue(10 * 3600, null).clients, queue(10 * 3600, 60, NOW - 10 * 60_000).clients]) {
+      await expect(retentionHeadroomHours({ queueUrl: 'https://sqs/1/q', clients, now: NOW })).rejects.toBeInstanceOf(
+        LeverRefusedError
+      );
+    }
+  });
+
+  test('a mapping that is still changing its state is tried again, item by item', async () => {
+    const states: Record<string, string> = { a: 'Disabled', b: 'Disabling' };
+    const { clients, changes } = fake({
+      GetEventSourceMapping: ({ UUID }) => ({ State: states[UUID] }),
+      UpdateEventSourceMapping: ({ UUID, Enabled }) => {
+        states[UUID] = Enabled ? 'Enabled' : 'Disabled';
+        return {};
+      }
+    });
+    const before: SpendStopBefore = {
+      lever: 'disable-trigger',
+      mappings: [
+        { uuid: 'a', logicalId: 'A', state: 'Enabled', restored: false },
+        { uuid: 'b', logicalId: 'B', state: 'Enabled', restored: false }
+      ]
+    };
+    const first = await restoreStop(before, clients).catch((error: { before: SpendStopBefore }) => error.before);
+    expect(first).toMatchObject({
+      mappings: [
+        { uuid: 'a', restored: true },
+        { uuid: 'b', restored: false }
+      ]
+    });
+    expect(await stopStatus(first as SpendStopBefore, clients)).toEqual(['changed', 'in-effect']);
+    states.b = 'Disabled';
+    const second = await restoreStop(first as SpendStopBefore, clients);
+    expect(second.done).toBe(true);
+    expect(changes().map(({ input }) => input.UUID)).toEqual(['a', 'b']);
+  });
+
+  test('a schedule left behind by an earlier stop of the same resource is replaced', async () => {
+    let existing = true;
+    const { clients, calls } = fake({
+      CreateSchedule: () => {
+        if (existing) throw Object.assign(new Error('exists'), { name: 'ConflictException' });
+        return {};
+      },
+      DeleteSchedule: () => {
+        existing = false;
+        return {};
+      }
+    });
+    await createExpirySchedule({
+      clients,
+      groupName: 'shop-staging-spend',
+      name: 'spend-worker',
+      at: NOW + HOUR,
+      mappingUuid: 'uuid-worker',
+      roleArn: 'arn:aws:iam::1:role/r'
+    });
+    expect(calls.map(({ name }) => name)).toEqual(['CreateSchedule', 'DeleteSchedule', 'CreateSchedule']);
+    expect(calls[2]!.input).toMatchObject({
+      ScheduleExpression: 'at(2026-12-01T13:00:00)',
+      ActionAfterCompletion: 'DELETE'
+    });
+  });
+});
+
+describe('what else invokes a function (P0-3)', () => {
+  test('another trigger or any resource-policy statement, on the function or its alias, counts', async () => {
+    const quiet = fake({
+      ListEventSourceMappings: () => ({ EventSourceMappings: [{ UUID: 'uuid-worker' }] }),
+      GetPolicy: notFound
+    });
+    expect(
+      await otherWaysIn({ functionName: 'shop-worker', mappingUuids: ['uuid-worker'], clients: quiet.clients })
+    ).toEqual([]);
+    const busy = fake({
+      ListEventSourceMappings: ({ FunctionName }) => ({
+        EventSourceMappings: FunctionName.endsWith(':stp-live')
+          ? [{ UUID: 'uuid-2', EventSourceArn: 'arn:aws:kinesis:s' }]
+          : [{ UUID: 'uuid-worker' }]
+      }),
+      GetPolicy: ({ Qualifier }) =>
+        Qualifier
+          ? {
+              Policy: JSON.stringify({ Statement: [{ Principal: { Service: 'elasticloadbalancing.amazonaws.com' } }] })
+            }
+          : notFound()
+    });
+    expect(
+      await otherWaysIn({ functionName: 'shop-worker', mappingUuids: ['uuid-worker'], clients: busy.clients })
+    ).toEqual(['another trigger (arn:aws:kinesis:s)', 'a permission for elasticloadbalancing.amazonaws.com']);
   });
 });

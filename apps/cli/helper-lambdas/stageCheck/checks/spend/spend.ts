@@ -3,6 +3,7 @@ import { CloudWatchClient, GetMetricDataCommand, PutMetricDataCommand } from '@a
 import {
   readSpendData,
   SPEND_FEATURE,
+  type SpendBaseline,
   type SpendData,
   type SpendProtectionSettings
 } from '../../../spendStop/contract';
@@ -10,6 +11,7 @@ import {
   createLeverClients,
   type LeverClients,
   messagesWaiting,
+  ownQueueUrl,
   type PhysicalIds,
   stopStatus
 } from '../../../spendStop/levers';
@@ -21,13 +23,22 @@ import {
   computeBaseline,
   decideSpend,
   eventIntervals,
+  leverFor,
   type LiveStop,
   markAlerted,
   type SpendAlert,
   type SpendDecision,
   type SubjectRates
 } from './decide';
-import { hourlyRate, type MetricQuery, type WatchedSubject, watchedSubjects, WINDOW_SECONDS } from './meters';
+import {
+  hourlyRate,
+  leverTargets,
+  type MetricQuery,
+  subjectIdentity,
+  type WatchedSubject,
+  watchedSubjects,
+  WINDOW_SECONDS
+} from './meters';
 
 /**
  * The `spend` check: every five minutes it estimates what each metered resource of the stack spends an hour, compares
@@ -51,8 +62,8 @@ const MAX_DATAPOINTS_PER_CALL = 100_800;
 export const COST_METRIC_NAMESPACE = 'Stacktape/Cost';
 export const SPEND_METRIC_NAME = 'EstimatedSpendUsdPerHour';
 
-/** Values of one query by window start (epoch milliseconds). */
-type Series = Map<number, number>;
+/** Values of one query by window start (epoch milliseconds). `null` when the read did not complete. */
+type Series = Map<number, number> | null;
 
 export type SpendCheckDependencies = {
   listStackResources: (stackName: string) => Promise<PhysicalIds>;
@@ -85,30 +96,58 @@ export const runSpendCheck = async (context: StageCheckContext, dependencies: Sp
 
   const end = Math.floor((now - SETTLE_MS) / WINDOW_MS) * WINDOW_MS;
   const start = end - READ_WINDOWS * WINDOW_MS;
-  const rates = await readRates({ watched, start, end, dependencies });
+  // A failed read leaves every subject unknown for this tick: no event ends on it, and stops are still followed and
+  // ended below.
+  const rates = await readRates({ watched, start, end, dependencies }).catch((error) => {
+    log('the spend metrics could not be read; this tick decides nothing about spending', { error: errorName(error) });
+    return [] as SubjectRates[];
+  });
 
   const stale = watched.filter(({ key }) => {
     const baseline = stored.baselines[key];
     return !baseline || now - Date.parse(baseline.computedAt) > BASELINE_MAX_AGE_MINUTES * 60_000;
   });
-  const baselineUpdates = await readBaselines({ subjects: stale, data: stored, end, now, dependencies });
+  const baselineUpdates = await readBaselines({ subjects: stale, data: stored, end, now, dependencies }).catch(
+    () => ({}) as Record<string, SpendBaseline>
+  );
 
   const operationInFlight = Boolean(state?.operation);
+  const positivelyNonProduction = settings.stageType.positivelyNonProduction;
   const liveStops: Record<string, LiveStop> = {};
   if (!operationInFlight) {
     for (const stop of stored.stops) {
       if (stop.state !== 'active' || !stop.before) continue;
-      const status = await stopStatus(stop.before, dependencies.leverClients as LeverClients);
+      const items = await stopStatus(stop.before, dependencies.leverClients).catch(() => undefined);
+      // Unknown this tick: the stop stays as recorded.
+      if (!items) continue;
       const subject = spendSettings.subjects.find(
         ({ resourceName, meter }) => resourceName === stop.resourceName && meter === stop.meter
       );
+      const queueUrl = subject && stop.lever === 'disable-trigger' ? ownQueueUrl(subject, physicalIds) : undefined;
       const waiting =
-        status === 'in-effect' && stop.lever === 'disable-trigger' && subject?.meter === 'lambda'
-          ? await messagesWaiting({ subject, physicalIds, clients: dependencies.leverClients }).catch(() => null)
+        queueUrl && items.includes('in-effect')
+          ? await messagesWaiting({ queueUrl, clients: dependencies.leverClients }).catch(() => null)
           : null;
-      liveStops[stop.stopId] = { status, messagesWaiting: waiting };
+      liveStops[stop.stopId] = { items, messagesWaiting: waiting };
     }
   }
+  // What each subject is now, and what its lever would act on: a stop is bound to these when it is proposed.
+  const identities: Record<string, string> = {};
+  const targets: Record<string, { logicalId: string; physicalId: string }[]> = {};
+  for (const subject of spendSettings.subjects) {
+    const key = `${subject.resourceName}:${subject.meter}`;
+    const identity = subjectIdentity(subject, physicalIds);
+    if (identity) identities[key] = identity;
+    const fit = leverFor(subject, positivelyNonProduction);
+    const leverTarget = 'lever' in fit ? leverTargets(subject, fit.lever, physicalIds) : undefined;
+    if (leverTarget) targets[key] = leverTarget;
+  }
+  for (const { key, resourceName, meter } of watched) {
+    if (meter === 'nat-data' || meter === 'cdn-data') identities[key] ??= physicalIds[resourceName]?.physicalId ?? key;
+  }
+  // When CloudFormation last finished changing a resource of the stack: the grace period after a deploy counts from it.
+  const updatedAt = Object.values(physicalIds).flatMap(({ updatedAt }) => (updatedAt ? [updatedAt] : []));
+  const deployFinishedAt = updatedAt.length ? Math.max(...updatedAt) : null;
 
   let decision: SpendDecision | undefined;
   await updateState((current) => {
@@ -117,10 +156,15 @@ export const runSpendCheck = async (context: StageCheckContext, dependencies: Sp
     decision = decideSpend({
       now,
       settings: spendSettings,
-      positivelyNonProduction: settings.stageType.positivelyNonProduction,
+      settingsRevision: settings.revision,
+      generation: context.generation,
+      positivelyNonProduction,
       stageName: settings.stack.stage,
       data,
       rates,
+      identities,
+      targets,
+      deployFinishedAt,
       baselineUpdates,
       liveStops,
       operationInFlight: Boolean(current?.operation)
@@ -137,7 +181,7 @@ export const runSpendCheck = async (context: StageCheckContext, dependencies: Sp
     } catch (error) {
       log('a spend alert could not be sent; the next tick tries again', {
         eventId: alert.eventId,
-        error: (error as { name?: string }).name ?? 'Error'
+        error: errorName(error)
       });
     }
   }
@@ -176,13 +220,18 @@ export const runSpendCheck = async (context: StageCheckContext, dependencies: Sp
   });
 };
 
+const errorName = (error: unknown) => (error as { name?: string } | undefined)?.name ?? 'Error';
+
 const withSpendData = (current: Parameters<Parameters<StageCheckContext['updateState']>[0]>[0], data: SpendData) => ({
   ...current,
   phase: data.stops.some(({ state }) => state === 'active') ? 'stopped' : 'watching',
   data: data as unknown as Record<string, unknown>
 });
 
-/** The complete windows of every watched subject, with 0 for a window without data. */
+/**
+ * The complete windows of every watched subject, with 0 for a window without data points. A subject with a read that
+ * did not complete is left out: unknown data never counts as no spending.
+ */
 const readRates = async ({
   watched,
   start,
@@ -199,9 +248,10 @@ const readRates = async ({
   let offset = 0;
   return watched.flatMap(({ key, resourceName, meter, queries: subjectQueries, windowUsd }) => {
     const own = series.slice(offset, (offset += subjectQueries.length));
+    if (own.some((values) => values === null)) return [];
     const rates = [];
     for (let windowStart = start; windowStart < end; windowStart += WINDOW_MS) {
-      const usd = windowUsd(own.map((values) => values.get(windowStart) ?? 0));
+      const usd = windowUsd(own.map((values) => values!.get(windowStart) ?? 0));
       if (usd === null) return [];
       rates.push({ start: windowStart, usdPerHour: hourlyRate(usd) });
     }
@@ -231,17 +281,18 @@ const readBaselines = async ({
   let offset = 0;
   for (const { key, queries: subjectQueries, windowUsd } of subjects) {
     const own = series.slice(offset, (offset += subjectQueries.length));
-    const starts = [...new Set(own.flatMap((values) => [...values.keys()]))].sort((a, b) => a - b);
+    if (own.some((values) => values === null)) continue;
+    const starts = [...new Set(own.flatMap((values) => [...values!.keys()]))].sort((a, b) => a - b);
     const rates = [];
     for (const windowStart of starts) {
-      const usd = windowUsd(own.map((values) => values.get(windowStart) ?? 0));
+      const usd = windowUsd(own.map((values) => values!.get(windowStart) ?? 0));
       if (usd !== null) rates.push({ start: windowStart, usdPerHour: hourlyRate(usd) });
     }
+    // History counts from the check's first sight of this physical resource at this shape, never earlier.
     const firstSeen = data.firstSeen[key];
     updates[key] = computeBaseline({
       rates,
-      earliestDataAt: starts[0] ?? null,
-      firstSeenAt: firstSeen ? Date.parse(firstSeen) : null,
+      historyFrom: firstSeen ? Date.parse(firstSeen) : now,
       excluded: eventIntervals(data, key, now),
       now: end
     });
@@ -287,17 +338,22 @@ export const createSpendCheckDependencies = (context: StageCheckContext): SpendC
           LogicalResourceId,
           PhysicalResourceId,
           ResourceType,
-          ResourceStatus
+          ResourceStatus,
+          LastUpdatedTimestamp
         } of page.StackResourceSummaries ?? []) {
           if (!LogicalResourceId || !PhysicalResourceId || ResourceStatus?.startsWith('DELETE')) continue;
-          physicalIds[LogicalResourceId] = { physicalId: PhysicalResourceId, type: ResourceType ?? '' };
+          physicalIds[LogicalResourceId] = {
+            physicalId: PhysicalResourceId,
+            type: ResourceType ?? '',
+            ...(LastUpdatedTimestamp ? { updatedAt: new Date(LastUpdatedTimestamp).getTime() } : {})
+          };
         }
         NextToken = page.NextToken;
       } while (NextToken);
       return physicalIds;
     },
     getMetricData: async ({ queries, start, end }) => {
-      const series: Series[] = queries.map(() => new Map());
+      const series: Series[] = queries.map(() => new Map<number, number>());
       for (const batch of batchMetricQueries(queries, start, end)) {
         let NextToken: string | undefined;
         do {
@@ -321,8 +377,14 @@ export const createSpendCheckDependencies = (context: StageCheckContext): SpendC
           for (const result of page.MetricDataResults ?? []) {
             const index = batch.indexes[Number(result.Id?.slice(1))];
             if (index === undefined) continue;
+            // A read that AWS did not complete (`InternalError`, `Forbidden`) is unknown, not zero.
+            if (result.StatusCode && result.StatusCode !== 'Complete' && result.StatusCode !== 'PartialData') {
+              series[index] = null;
+              continue;
+            }
+            const values = series[index];
             (result.Timestamps ?? []).forEach((timestamp, position) => {
-              series[index]!.set(new Date(timestamp).getTime(), result.Values?.[position] ?? 0);
+              values?.set(new Date(timestamp).getTime(), result.Values?.[position] ?? 0);
             });
           }
           NextToken = page.NextToken;

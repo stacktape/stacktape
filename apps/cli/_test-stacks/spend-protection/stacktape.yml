@@ -1,5 +1,5 @@
-# Fixture for `scripts/real-aws/spend-protection-canary.ts`: a queue-triggered function, a function behind an HTTP API,
-# and spend protection on a stage that the config marks as non-production.
+# Fixture for `scripts/real-aws/spend-protection-canary.ts`, stage `aa`: a function whose only trigger is a queue, a
+# function behind an HTTP API, and spend protection on a stage that the config marks as non-production.
 #
 # The canary copies this folder and sets the owner tag. It sends the queue a bounded burst of independent messages: the
 # worker never sends a message itself, so AWS's recursion detection plays no part. A changed RELEASE of `report` is a

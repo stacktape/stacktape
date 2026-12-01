@@ -12,24 +12,31 @@
 export const SPEND_FEATURE = 'spend-stop' as const;
 
 /**
- * What a run may be asked to do. Nothing else in a run's input is read: the stop comes from the state record by its
- * ID, and what it acts on comes from the settings record a deploy wrote.
+ * What a run may be started with. Nothing else in a run's input is read, and nothing a run's input says can approve,
+ * refuse or undo a stop: a person does that by answering the run's own callbacks (`SPEND_CALLBACKS`), which needs the
+ * separate IAM permission `lambda:SendDurableExecutionCallbackSuccess`.
  *
- * - `stop`: carry out a proposed stop that may run without a person (only levers 1 and 2, only where the settings allow).
- * - `approve`: carry out a proposed stop that a person approved.
- * - `reject`: drop a proposed stop.
- * - `release`: end an active stop and restore exactly what was there before it (the CLI calls this "undo").
+ * - `stop`: carry out a stop the stage check proposed and recorded. Only the check starts it, with the generation it
+ *   decided on (`authorizedBy`); a `stop` without one is refused. A stop that needs a person waits for the `approval`
+ *   callback.
+ * - `expire`: end a stop whose end time has passed. It does nothing before that time, so anyone may start it.
  */
-export const SPEND_ACTIONS = ['stop', 'approve', 'reject', 'release'] as const;
+export const SPEND_ACTIONS = ['stop', 'expire'] as const;
 export type SpendAction = (typeof SPEND_ACTIONS)[number];
+
+/** The callbacks a stop's run waits on. The CLI and the Console answer them; their result names the plan. */
+export const SPEND_CALLBACKS = { approval: 'approval', undo: 'undo' } as const;
+
+/** What a person sends as a callback's result: the plan they saw. A result for another plan is refused. */
+export type SpendCallbackResult = { planId: string };
 
 /** The ways to stop a cause, in the order of how safely they can be undone. */
 export type SpendLever =
-  /** Lever 1: disable a function's queue or stream triggers. Messages and records wait. */
+  /** Lever 1: disable a function's only trigger, a queue of this stack. Messages wait in the queue. */
   | 'disable-trigger'
-  /** Lever 2: lower a container service's maximum number of tasks. The service keeps running. */
+  /** Lever 2: lower a container service's maximum number of tasks. The service keeps running. Always asks. */
   | 'cap-tasks'
-  /** Lever 3: set a function's reserved concurrency to 0. Every trigger is throttled. Always needs a person. */
+  /** Lever 3: set a function's reserved concurrency to 0. Every trigger is throttled. Always asks. */
   | 'zero-concurrency';
 
 /** What a meter measures. Each has its own formula and its own list of what it does not count (`meters.ts`). */
@@ -52,6 +59,9 @@ export const ALERT_ONLY_METERS: readonly SpendMeter[] = [
   'nat-data',
   'cdn-data'
 ];
+
+/** The meters whose estimate is approximate (says so in the alert). */
+export const APPROXIMATE_METERS: readonly SpendMeter[] = ['fargate'];
 
 export type SpendTrigger = {
   /** The event source mapping's logical ID. Its UUID is read from CloudFormation at run time. */
@@ -77,8 +87,15 @@ export type SpendSubject =
       arm: boolean;
       /** Lever 3 is never offered for a function with provisioned concurrency. */
       provisionedConcurrency: boolean;
-      /** Queue and stream triggers: lever 1. */
+      /** Queue and stream triggers. */
       triggers: SpendTrigger[];
+      /**
+       * Every other way the function is invoked: its other event types, a function URL, and the resources whose
+       * `connectTo` names it. A function with any of these is never stopped without a person.
+       */
+      otherIngress: string[];
+      /** It answers public requests (HTTP API, load balancer, WebSocket, function URL). */
+      publicIngress: boolean;
     }
   | {
       meter: 'fargate';
@@ -125,17 +142,24 @@ export type SpendUnitPrices = {
 export type SpendProtectionSettings = {
   /** `null` when `alarm: false`: nothing is alerted and nothing is stopped. */
   alarm: { timesNormal: number; minimumUsdPerHour: number } | null;
-  /** As configured. Left out, it is `automatic` on a positively non-production stage and `ask` elsewhere. */
+  /** As configured. Left out, lever 1 runs without a person on a positively non-production stage only. */
   stop?: 'never' | 'ask' | 'automatic';
   subjects: SpendSubject[];
   /** NAT gateways and CloudFront distributions of the stack are found at run time by their type. */
   discover: ('nat-data' | 'cdn-data')[];
   prices: SpendUnitPrices;
-  /** Test only: a resource the role must be refused on. Never set by a config. */
-  testForeignFunctionName?: string;
+  /** The schedule group that ends lever-1 stops by itself (`${stackName}-spend`). */
+  scheduleGroupName?: string;
+  /** Test only: lever 3 of this resource acts on a function of another stack, which the role must be refused on. */
+  testForeignTarget?: { resourceName: string; functionName: string };
+  /** Test only: the longest a stop lasts, in minutes, instead of 24 hours. Never set by a config. */
+  testMaxStopMinutes?: number;
 };
 
-/** Whether a lever may run without a person, from the deployed settings alone. Lever 3 never may. */
+/**
+ * Whether a lever may run without a person, from the deployed settings alone. Only lever 1, which this stack can undo
+ * exactly and whose messages wait in its own queue; levers 2 and 3 always ask.
+ */
 export const mayStopWithoutPerson = ({
   lever,
   stop,
@@ -145,7 +169,7 @@ export const mayStopWithoutPerson = ({
   stop: SpendProtectionSettings['stop'];
   positivelyNonProduction: boolean;
 }) => {
-  if (lever === 'zero-concurrency' || stop === 'never' || stop === 'ask') return false;
+  if (lever !== 'disable-trigger' || stop === 'never' || stop === 'ask') return false;
   return stop === 'automatic' || positivelyNonProduction;
 };
 
@@ -170,47 +194,64 @@ export type SpendEvent = {
   alertedAt: string | null;
   /** When the message that the spend is back under the level went out. */
   endAlertedAt: string | null;
-  /** When the spend came back under the level (`null` while it lasts). */
+  /** When the spending was back under the level, or the event was closed (`null` while it lasts). */
   endedAt: string | null;
   /** The stop proposed or taken for it, if any. */
   stopId: string | null;
   /** Why there is no stop, in plain words, when there is none. */
   noStopReason: string | null;
+  /** Plain words about how it ended, for example that a deploy closed it. */
+  note?: string | null;
 };
 
-/** What a stop changed, so undo can restore exactly that. Recorded before the change. */
+/**
+ * What a stop is about: the exact resource, the release and the policy it was proposed under. A stop is carried out
+ * only while all of it still holds; a deploy, a rollback, a replaced resource or a changed policy makes it void.
+ */
+export type SpendPlan = {
+  /** A hash of everything below. A person's approval names it. */
+  planId: string;
+  settingsRevision: string;
+  generation: number;
+  lever: SpendLever;
+  /** The physical identities the stop acts on, as the stack named them when the stop was proposed. */
+  targets: { logicalId: string; physicalId: string }[];
+  stop?: SpendProtectionSettings['stop'];
+  positivelyNonProduction: boolean;
+  automatic: boolean;
+  /** Lever 2 only: the maximum number of tasks to keep, within the configured range. */
+  capTo?: number;
+};
+
+/** What a stop changed, so undo can restore exactly that, item by item. Recorded before the change. */
 export type SpendStopBefore =
   | {
       lever: 'disable-trigger';
-      /** Only mappings that were enabled are disabled and later enabled again. */
-      mappings: { uuid: string; logicalId: string; state: string }[];
+      mappings: { uuid: string; logicalId: string; state: string; restored: boolean }[];
     }
   | {
       lever: 'cap-tasks';
       resourceId: string;
-      minCapacity: number;
       maxCapacity: number;
-      suspendedState: {
-        DynamicScalingInSuspended?: boolean;
-        DynamicScalingOutSuspended?: boolean;
-        ScheduledScalingSuspended?: boolean;
-      };
       desiredCount: number;
       serviceArn: string;
       clusterArn: string;
       /** The maximum the stop set. */
       cappedAt: number;
+      /** Each field the stop wrote, and whether undo has written it back. */
+      restored: { maxCapacity: boolean; desiredCount: boolean };
     }
   | {
       lever: 'zero-concurrency';
       functionName: string;
       /** Whether reserved concurrency was set before, and its value. Absent is restored with `DeleteFunctionConcurrency`. */
       reservedConcurrency: number | null;
+      restored: boolean;
     };
 
 /**
- * A stop: proposed by the check, carried out by the workflow, ended by a person, by its expiry, or by a deploy that
- * changed or replaced the resource.
+ * A stop: proposed by the check, carried out by its own run (after a person's approval where needed), ended by a
+ * person, by its end time, or by a deploy that changed or replaced the resource.
  *
  * `state` keeps to the three values the Console reads: `released` means it is no longer in effect or no longer offered,
  * and `endedBy` says why.
@@ -224,21 +265,23 @@ export type SpendStop = {
   state: 'proposed' | 'active' | 'released';
   /** Whether the settings allowed it to run without a person when it was proposed. */
   automatic: boolean;
+  plan: SpendPlan;
+  /** The run that carries it. A second run for the same stop is refused. */
+  runArn: string | null;
+  /** The callback the run waits on now: `approval` for a proposal, `undo` for an active stop. */
+  awaiting: 'approval' | 'undo' | null;
   proposedAt: string;
   /** Set when the stop took effect. */
   startedAt: string | null;
   /**
    * A proposal: when it stops being offered. An active stop: when it ends by itself and what was there is restored.
-   * For a disabled queue trigger it comes before the queue's oldest message would expire.
+   * For a disabled queue trigger it comes well before the queue's oldest message would expire.
    */
   expiresAt: string | null;
+  /** Lever 1: the one-time EventBridge Scheduler entry that ends the stop at `expiresAt` by itself. */
+  scheduleName: string | null;
   /** The estimate when it was proposed, in USD an hour. */
   estimatedUsdPerHour: number;
-  /**
-   * Lever 2 only: the maximum number of tasks to keep, from the resource's normal. The workflow keeps it within the
-   * minimum and maximum the deployed settings name, whatever the record says.
-   */
-  capTo?: number;
   /** What waits while the stop is active. Updated by the check. */
   heldBack: { messagesWaiting: number | null; description: string } | null;
   /**
@@ -255,6 +298,7 @@ export type SpendStop = {
     | 'rejected'
     | 'not-answered'
     | 'refused'
+    | 'void'
     | 'deploy'
     | 'replaced'
     | 'stage-type'
@@ -262,13 +306,18 @@ export type SpendStop = {
     | null;
   /** Plain words about how it ended or why it was refused, for example that the queue could not hold messages long enough. */
   note: string | null;
+  /**
+   * After a stop ends, no new automatic stop for the same resource until two complete windows after its end were under
+   * the alert level: the backlog it held back drains first.
+   */
+  recovered?: boolean;
 };
 
 /** The resource's normal, recomputed about once an hour from CloudWatch's history. */
 export type SpendBaseline = {
   /** The 99th percentile of its five-minute estimates over the last 7 days, outside earlier events. */
   usdPerHour: number;
-  /** How far back its data, or the check's first sight of it, goes. */
+  /** How far back its history goes: to the check's first sight of this physical resource at this shape. */
   historyHours: number;
   computedAt: string;
 };
@@ -279,8 +328,10 @@ export type SpendData = {
   events: SpendEvent[];
   stops: SpendStop[];
   baselines: Record<string, SpendBaseline>;
-  /** When the check first saw each subject (key: `<resourceName>:<meter>`). */
+  /** When the check first saw each subject at its current physical identity and shape (key: `<resourceName>:<meter>`). */
   firstSeen: Record<string, string>;
+  /** The physical identity and shape each subject had when it was first seen; a change restarts its history. */
+  identities?: Record<string, string>;
   /** The last deploys and rollbacks, newest first, written by the CLI before each. */
   deploys: { at: string; operation: string }[];
   /** The last tick's estimate for the whole stack, in USD an hour. */
@@ -295,6 +346,7 @@ export const emptySpendData = (): SpendData => ({
   stops: [],
   baselines: {},
   firstSeen: {},
+  identities: {},
   deploys: [],
   stackUsdPerHour: null,
   lastWindowEnd: null
@@ -310,13 +362,28 @@ export const readSpendData = (data: Record<string, unknown> | undefined): SpendD
 export const subjectKey = ({ resourceName, meter }: { resourceName: string; meter: SpendMeter }) =>
   `${resourceName}:${meter}`;
 
+/** The alias Stacktape gives a function with a deployment strategy (`awsResourceNames.lambdaStpAlias`); its triggers and permissions may sit on it. */
+export const FUNCTION_ALIAS = 'stp-live';
+
+/** The workflow's environment variable with the ARN of the role the end schedules act with. Set by the deploy. */
+export const SPEND_SCHEDULER_ROLE_ENV = 'STP_SPEND_SCHEDULER_ROLE_ARN';
+
+/** The name of the schedule that ends a lever-1 stop of a resource. One stop per resource at a time. */
+export const spendScheduleName = (resourceName: string) => `spend-${resourceName}`.slice(0, 64);
+
 /** How long a person has to answer a proposed stop. */
 export const PROPOSAL_HOURS = 6;
 /** The longest a stop lasts before it ends by itself. A queue's retention can make it shorter. */
 export const MAX_STOP_HOURS = 24;
 /** A disabled queue trigger ends at least this long before its oldest message would expire. */
 export const RETENTION_SAFETY_HOURS = 2;
+/** ...and with at least this share of the queue's retention left for the backlog to drain. */
+export const RETENTION_SAFETY_SHARE = 0.25;
 /** A trigger is not disabled when the queue cannot hold its messages at least this long. */
 export const MIN_STOP_HOURS = 1;
-/** Ended events and stops are kept this long, then dropped from the record. */
+/** Ended events and stops are kept this long, then dropped from the record. Live ones are never dropped. */
 export const KEEP_ENDED_DAYS = 7;
+/** At most this many ended events and ended stops each are kept. Live ones do not count. */
+export const MAX_ENDED_KEPT = 50;
+/** A run waits this long past the stop's end before the check asks another run to end it. */
+export const EXPIRY_GRACE_MINUTES = 10;

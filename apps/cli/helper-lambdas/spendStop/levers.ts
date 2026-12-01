@@ -9,26 +9,37 @@ import {
   DeleteFunctionConcurrencyCommand,
   GetEventSourceMappingCommand,
   GetFunctionConcurrencyCommand,
+  GetPolicyCommand,
   LambdaClient,
+  ListEventSourceMappingsCommand,
   ListProvisionedConcurrencyConfigsCommand,
   PutFunctionConcurrencyCommand,
   UpdateEventSourceMappingCommand
 } from '@aws-sdk/client-lambda';
+import {
+  CreateScheduleCommand,
+  DeleteScheduleCommand,
+  GetScheduleCommand,
+  SchedulerClient
+} from '@aws-sdk/client-scheduler';
 import { GetQueueAttributesCommand, SQSClient } from '@aws-sdk/client-sqs';
 import {
+  FUNCTION_ALIAS,
   MAX_STOP_HOURS,
   RETENTION_SAFETY_HOURS,
+  RETENTION_SAFETY_SHARE,
+  type SpendPlan,
   type SpendStopBefore,
-  type SpendSubject,
-  type SpendTrigger
+  type SpendSubject
 } from './contract';
 
 /**
- * The three stop levers: what each reads before it acts, how it acts, and how it is undone exactly.
+ * The three stop levers: what each reads before it acts, how it acts, and how it is undone exactly, item by item.
  *
  * The workflow uses these with its own role, and the CLI with the user's credentials when a deploy or a delete must
  * end a stop. Every restore writes a value back only where the live value is still the one the stop put there: a value
- * that someone or a deploy changed meanwhile is left as it is.
+ * that someone or a deploy changed meanwhile is left as it is. A restore marks each item done separately, so a retry
+ * finishes what the last attempt did not.
  */
 
 type Sender = { send: (command: any, options?: any) => Promise<any> };
@@ -38,6 +49,7 @@ export type LeverClients = {
   ecs: Sender;
   sqs: Sender;
   cloudWatch: Sender;
+  scheduler: Sender;
 };
 
 export const createLeverClients = (config: ConstructorParameters<typeof LambdaClient>[0]): LeverClients => ({
@@ -45,20 +57,29 @@ export const createLeverClients = (config: ConstructorParameters<typeof LambdaCl
   autoScaling: new ApplicationAutoScalingClient(config as any),
   ecs: new ECSClient(config as any),
   sqs: new SQSClient(config as any),
-  cloudWatch: new CloudWatchClient(config as any)
+  cloudWatch: new CloudWatchClient(config as any),
+  scheduler: new SchedulerClient(config as any)
 });
 
 /** The physical IDs of the stack's resources by logical ID, from `ListStackResources`. */
-export type PhysicalIds = Record<string, { physicalId: string; type: string }>;
+export type PhysicalIds = Record<string, { physicalId: string; type: string; updatedAt?: number }>;
 
 export class LeverRefusedError extends Error {}
+
+/** A value is changing (a mapping that is still disabling, for example): try again a little later. */
+export class LeverBusyError extends Error {}
 
 const isNotFound = (error: unknown) => {
   const { name, $metadata } = error as { name?: string; $metadata?: { httpStatusCode?: number } };
   return (
-    name === 'ResourceNotFoundException' || name === 'ServiceNotFoundException' || $metadata?.httpStatusCode === 404
+    name === 'ResourceNotFoundException' ||
+    name === 'ServiceNotFoundException' ||
+    name === 'ObjectNotFoundException' ||
+    $metadata?.httpStatusCode === 404
   );
 };
+
+const TRANSITIONAL_MAPPING_STATES = ['Creating', 'Enabling', 'Disabling', 'Updating', 'Deleting'];
 
 const ecsServiceDimension = 'ecs:service:DesiredCount';
 
@@ -66,41 +87,109 @@ const ecsServiceDimension = 'ecs:service:DesiredCount';
 const scalableTargetResourceId = (physicalId: string) => physicalId.split('|')[0]!;
 
 /**
- * Reads what a stop is about to change and returns it, so that undo can restore exactly that. Changes nothing.
- * Throws `LeverRefusedError` when the lever must not be used on what it found.
+ * How a change is guarded. A workflow passes `beforeChange: writer.confirm` and `signal: writer.signal`, so each call
+ * that changes a resource runs right after a confirm of the lease and is aborted when the lease's time is up. The CLI
+ * passes the reconcile's signal.
  */
-export const readBefore = async ({
-  lever,
-  subject,
-  physicalIds,
-  capTo,
+export type ChangeGuard = { beforeChange?: () => Promise<unknown>; signal?: () => AbortSignal | undefined };
+
+/** Sends a command that changes a resource: confirm first, then bound the call. */
+const change = async (sender: Sender, command: unknown, guard: ChangeGuard) => {
+  await guard.beforeChange?.();
+  return sender.send(command, { abortSignal: guard.signal?.() });
+};
+
+const targetOf = (plan: SpendPlan, logicalId: string) =>
+  plan.targets.find((target) => target.logicalId === logicalId)?.physicalId;
+
+/**
+ * What else invokes a function, as AWS sees it right now: event source mappings other than the ones named, and every
+ * statement of its resource policy (an HTTP route, a function URL, a schedule, a topic or a bucket notification each add
+ * one). The deploy already keeps lever 1 to functions whose config shows nothing else; this catches what the config
+ * does not show. Empty means nothing else was found. Changes nothing.
+ */
+export const otherWaysIn = async ({
+  functionName,
+  mappingUuids,
   clients
 }: {
-  lever: SpendStopBefore['lever'];
-  subject: SpendSubject;
-  physicalIds: PhysicalIds;
-  capTo?: number;
+  functionName: string;
+  mappingUuids: string[];
   clients: LeverClients;
+}): Promise<string[]> => {
+  const found = new Set<string>();
+  for (const name of [functionName, `${functionName}:${FUNCTION_ALIAS}`]) {
+    let Marker: string | undefined;
+    try {
+      do {
+        const page = await clients.lambda.send(new ListEventSourceMappingsCommand({ FunctionName: name, Marker }));
+        for (const { UUID, EventSourceArn } of page.EventSourceMappings ?? []) {
+          if (!mappingUuids.includes(UUID)) found.add(`another trigger (${EventSourceArn ?? UUID})`);
+        }
+        Marker = page.NextMarker;
+      } while (Marker);
+    } catch (error) {
+      if (!isNotFound(error)) throw error;
+    }
+    try {
+      const { Policy } = await clients.lambda.send(
+        new GetPolicyCommand(
+          name === functionName ? { FunctionName: name } : { FunctionName: functionName, Qualifier: FUNCTION_ALIAS }
+        )
+      );
+      const statements = ((JSON.parse(Policy ?? '{}') as { Statement?: unknown[] }).Statement ?? []) as {
+        Principal?: unknown;
+      }[];
+      for (const { Principal } of statements) {
+        const principal =
+          typeof Principal === 'string'
+            ? Principal
+            : Object.values((Principal ?? {}) as Record<string, unknown>)
+                .flat()
+                .join(', ');
+        found.add(`a permission for ${principal || 'another caller'}`);
+      }
+    } catch (error) {
+      if (!isNotFound(error)) throw error;
+    }
+  }
+  return [...found];
+};
+
+/**
+ * Reads what a stop is about to change and returns it, so that undo can restore exactly that. Changes nothing. Acts
+ * only on the targets the plan names. Throws `LeverRefusedError` when the lever must not be used on what it found.
+ */
+export const readBefore = async ({
+  plan,
+  subject,
+  clients,
+  foreignFunctionName
+}: {
+  plan: SpendPlan;
+  subject: SpendSubject;
+  clients: LeverClients;
+  /** Test only: act on this function instead, to prove that the role is refused. */
+  foreignFunctionName?: string;
 }): Promise<SpendStopBefore> => {
+  const { lever } = plan;
   if (lever === 'disable-trigger') {
-    if (subject.meter !== 'lambda' || !subject.triggers.length) {
-      throw new LeverRefusedError('It has no queue or stream trigger to disable.');
+    if (subject.meter !== 'lambda' || subject.triggers.length !== 1) {
+      throw new LeverRefusedError('It is not a function with exactly one queue trigger.');
     }
-    const mappings: { uuid: string; logicalId: string; state: string }[] = [];
-    for (const { mappingLogicalId } of subject.triggers) {
-      const uuid = physicalIds[mappingLogicalId]?.physicalId;
-      if (!uuid) continue;
-      const mapping = await clients.lambda.send(new GetEventSourceMappingCommand({ UUID: uuid }));
-      mappings.push({ uuid, logicalId: mappingLogicalId, state: mapping.State ?? 'Unknown' });
-    }
-    if (!mappings.some(({ state }) => state === 'Enabled')) {
-      throw new LeverRefusedError('None of its queue or stream triggers is enabled.');
-    }
-    return { lever, mappings };
+    const uuid = targetOf(plan, subject.triggers[0]!.mappingLogicalId);
+    if (!uuid) throw new LeverRefusedError('Its queue trigger was not found.');
+    const mapping = await clients.lambda.send(new GetEventSourceMappingCommand({ UUID: uuid }));
+    if (mapping.State !== 'Enabled') throw new LeverRefusedError(`Its queue trigger is ${mapping.State}, not enabled.`);
+    return {
+      lever,
+      mappings: [{ uuid, logicalId: subject.triggers[0]!.mappingLogicalId, state: 'Enabled', restored: false }]
+    };
   }
   if (lever === 'zero-concurrency') {
     if (subject.meter !== 'lambda') throw new LeverRefusedError('It is not a function.');
-    const functionName = physicalIds[subject.functionLogicalId]?.physicalId ?? subject.functionName;
+    const functionName = foreignFunctionName ?? targetOf(plan, subject.functionLogicalId);
+    if (!functionName) throw new LeverRefusedError('The function was not found.');
     const { ProvisionedConcurrencyConfigs = [] } = await clients.lambda.send(
       new ListProvisionedConcurrencyConfigsCommand({ FunctionName: functionName })
     );
@@ -110,14 +199,15 @@ export const readBefore = async ({
     const { ReservedConcurrentExecutions } = await clients.lambda.send(
       new GetFunctionConcurrencyCommand({ FunctionName: functionName })
     );
-    return { lever, functionName, reservedConcurrency: ReservedConcurrentExecutions ?? null };
+    if (ReservedConcurrentExecutions === 0) throw new LeverRefusedError('Its reserved concurrency is already 0.');
+    return { lever, functionName, reservedConcurrency: ReservedConcurrentExecutions ?? null, restored: false };
   }
   if (subject.meter !== 'fargate' || !subject.scaling) {
     throw new LeverRefusedError('It is not a container service that scales.');
   }
-  const targetPhysicalId = physicalIds[subject.scaling.scalableTargetLogicalId]?.physicalId;
-  const serviceArn = physicalIds[subject.serviceLogicalId]?.physicalId;
-  const clusterArn = physicalIds[subject.clusterLogicalId]?.physicalId;
+  const targetPhysicalId = targetOf(plan, subject.scaling.scalableTargetLogicalId);
+  const serviceArn = targetOf(plan, subject.serviceLogicalId);
+  const clusterArn = targetOf(plan, subject.clusterLogicalId);
   if (!targetPhysicalId || !serviceArn || !clusterArn) throw new LeverRefusedError('Its service was not found.');
   const resourceId = scalableTargetResourceId(targetPhysicalId);
   const { ScalableTargets = [] } = await clients.autoScaling.send(
@@ -132,47 +222,37 @@ export const readBefore = async ({
   const { services = [] } = await clients.ecs.send(
     new DescribeServicesCommand({ cluster: clusterArn, services: [serviceArn] })
   );
-  const desiredCount = services[0]?.desiredCount ?? 0;
-  // Never below the configured minimum, never 0: the service keeps running.
-  const cappedAt = Math.max(
-    1,
-    subject.scaling.minInstances,
-    Math.min(Math.round(capTo ?? subject.scaling.minInstances), subject.scaling.maxInstances)
-  );
-  if (cappedAt >= (target.MaxCapacity ?? 0)) {
-    throw new LeverRefusedError('Its maximum number of tasks is already at its normal.');
+  const service = services[0];
+  const deployments = (service?.deployments ?? []) as { status?: string; rolloutState?: string }[];
+  if (
+    !service ||
+    deployments.length > 1 ||
+    deployments.some(({ rolloutState }) => rolloutState && rolloutState !== 'COMPLETED')
+  ) {
+    throw new LeverRefusedError('A deployment of the service is in progress.');
   }
+  const liveMin = target.MinCapacity ?? subject.scaling.minInstances;
+  const liveMax = target.MaxCapacity ?? subject.scaling.maxInstances;
+  // Never below the live minimum (which the stop does not touch), never 0: the service keeps running.
+  const cappedAt = Math.max(1, liveMin, Math.min(Math.round(plan.capTo ?? liveMin), subject.scaling.maxInstances));
+  if (cappedAt >= liveMax) throw new LeverRefusedError('Its maximum number of tasks is already at its normal.');
+  const desiredCount = service.desiredCount ?? 0;
   return {
     lever,
     resourceId,
-    minCapacity: target.MinCapacity ?? subject.scaling.minInstances,
-    maxCapacity: target.MaxCapacity ?? subject.scaling.maxInstances,
-    suspendedState: target.SuspendedState ?? {},
+    maxCapacity: liveMax,
     desiredCount,
     serviceArn,
     clusterArn,
-    cappedAt
+    cappedAt,
+    restored: { maxCapacity: false, desiredCount: desiredCount <= cappedAt }
   };
 };
 
 /** Makes the change. `before` must come from `readBefore` and be recorded first. */
-/**
- * How a change is guarded. A workflow passes `beforeChange: writer.confirm` and `signal: writer.signal`, so each call
- * that changes a resource runs right after a confirm of the lease and is aborted when the lease's time is up. The CLI
- * passes the reconcile's signal.
- */
-export type ChangeGuard = { beforeChange?: () => Promise<unknown>; signal?: () => AbortSignal | undefined };
-
-/** Sends a command that changes a resource: confirm first, then bound the call. */
-const change = async (sender: Sender, command: unknown, guard: ChangeGuard) => {
-  await guard.beforeChange?.();
-  return sender.send(command, { abortSignal: guard.signal?.() });
-};
-
 export const applyStop = async (before: SpendStopBefore, clients: LeverClients, guard: ChangeGuard = {}) => {
   if (before.lever === 'disable-trigger') {
-    for (const { uuid, state } of before.mappings) {
-      if (state !== 'Enabled') continue;
+    for (const { uuid } of before.mappings) {
       await change(clients.lambda, new UpdateEventSourceMappingCommand({ UUID: uuid, Enabled: false }), guard);
     }
     return;
@@ -185,14 +265,14 @@ export const applyStop = async (before: SpendStopBefore, clients: LeverClients, 
     );
     return;
   }
-  // Lowering the maximum makes Application Auto Scaling lower the desired count to it.
+  // Only the maximum: the minimum and the suspension flags stay as they are. Lowering the maximum makes Application
+  // Auto Scaling lower the desired count to it.
   await change(
     clients.autoScaling,
     new RegisterScalableTargetCommand({
       ServiceNamespace: 'ecs',
       ResourceId: before.resourceId,
       ScalableDimension: ecsServiceDimension,
-      MinCapacity: Math.min(before.minCapacity, before.cappedAt),
       MaxCapacity: before.cappedAt
     }),
     guard
@@ -210,31 +290,36 @@ export const applyStop = async (before: SpendStopBefore, clients: LeverClients, 
   }
 };
 
-/** Whether the stop is still in effect: `changed` when a deploy or a person changed the value, `missing` when the resource is gone or replaced. */
+/**
+ * Whether each item of the stop is still in effect: `changed` when a deploy, a person or the stop's end schedule wrote
+ * another value, `missing` when the resource is gone or replaced.
+ */
 export const stopStatus = async (
   before: SpendStopBefore,
-  clients: LeverClients
-): Promise<'in-effect' | 'changed' | 'missing'> => {
-  try {
-    if (before.lever === 'disable-trigger') {
-      let anyFound = false;
-      for (const { uuid, state } of before.mappings) {
-        if (state !== 'Enabled') continue;
+  clients: Pick<LeverClients, 'lambda' | 'autoScaling'>
+): Promise<('in-effect' | 'changed' | 'missing')[]> => {
+  if (before.lever === 'disable-trigger') {
+    return Promise.all(
+      before.mappings.map(async ({ uuid, restored }) => {
+        if (restored) return 'changed' as const;
         try {
           const mapping = await clients.lambda.send(new GetEventSourceMappingCommand({ UUID: uuid }));
-          anyFound = true;
-          if (mapping.State === 'Enabled' || mapping.State === 'Enabling') return 'changed';
+          return mapping.State === 'Enabled' || mapping.State === 'Enabling'
+            ? ('changed' as const)
+            : ('in-effect' as const);
         } catch (error) {
-          if (!isNotFound(error)) throw error;
+          if (isNotFound(error)) return 'missing' as const;
+          throw error;
         }
-      }
-      return anyFound ? 'in-effect' : 'missing';
-    }
+      })
+    );
+  }
+  try {
     if (before.lever === 'zero-concurrency') {
       const { ReservedConcurrentExecutions } = await clients.lambda.send(
         new GetFunctionConcurrencyCommand({ FunctionName: before.functionName })
       );
-      return ReservedConcurrentExecutions === 0 ? 'in-effect' : 'changed';
+      return [ReservedConcurrentExecutions === 0 ? 'in-effect' : 'changed'];
     }
     const { ScalableTargets = [] } = await clients.autoScaling.send(
       new DescribeScalableTargetsCommand({
@@ -243,68 +328,79 @@ export const stopStatus = async (
         ScalableDimension: ecsServiceDimension
       })
     );
-    if (!ScalableTargets[0]) return 'missing';
-    return ScalableTargets[0].MaxCapacity === before.cappedAt ? 'in-effect' : 'changed';
+    if (!ScalableTargets[0]) return ['missing'];
+    return [ScalableTargets[0].MaxCapacity === before.cappedAt ? 'in-effect' : 'changed'];
   } catch (error) {
-    if (isNotFound(error)) return 'missing';
+    if (isNotFound(error)) return ['missing'];
     throw error;
   }
 };
 
 /**
- * Restores exactly what `before` recorded, and only where the live value is still the one the stop put there.
- * Returns what it restored and what it left alone.
+ * Restores exactly what `before` recorded, item by item, and only where the live value is still the one the stop put
+ * there. Returns the updated record and whether every item is done (restored, or no longer the stop's to restore).
+ * Throws `LeverBusyError` when an item is changing and must be tried again.
  */
 export const restoreStop = async (
   before: SpendStopBefore,
   clients: LeverClients,
   guard: ChangeGuard = {}
-): Promise<{ restored: number; leftAlone: number }> => {
+): Promise<{ before: SpendStopBefore; done: boolean }> => {
   const options = { abortSignal: guard.signal?.() };
-  let restored = 0;
-  let leftAlone = 0;
   if (before.lever === 'disable-trigger') {
-    for (const { uuid, state } of before.mappings) {
-      if (state !== 'Enabled') continue;
+    const mappings = structuredClone(before.mappings);
+    let busy = false;
+    for (const mapping of mappings) {
+      if (mapping.restored) continue;
       try {
-        const mapping = await clients.lambda.send(new GetEventSourceMappingCommand({ UUID: uuid }), options);
-        if (mapping.State !== 'Disabled' && mapping.State !== 'Disabling') {
-          leftAlone++;
+        const live = await clients.lambda.send(new GetEventSourceMappingCommand({ UUID: mapping.uuid }), options);
+        if (TRANSITIONAL_MAPPING_STATES.includes(live.State)) {
+          busy = true;
           continue;
         }
-        await change(clients.lambda, new UpdateEventSourceMappingCommand({ UUID: uuid, Enabled: true }), guard);
-        restored++;
+        if (live.State === 'Disabled') {
+          await change(
+            clients.lambda,
+            new UpdateEventSourceMappingCommand({ UUID: mapping.uuid, Enabled: true }),
+            guard
+          );
+        }
+        mapping.restored = true;
       } catch (error) {
         // A mapping that a deploy replaced or removed ended the stop by itself.
         if (!isNotFound(error)) throw error;
-        leftAlone++;
+        mapping.restored = true;
       }
     }
-    return { restored, leftAlone };
+    const next = { ...before, mappings };
+    if (busy) throw Object.assign(new LeverBusyError('A queue trigger is still changing its state.'), { before: next });
+    return { before: next, done: mappings.every(({ restored }) => restored) };
   }
   if (before.lever === 'zero-concurrency') {
+    if (before.restored) return { before, done: true };
     try {
       const { ReservedConcurrentExecutions } = await clients.lambda.send(
         new GetFunctionConcurrencyCommand({ FunctionName: before.functionName }),
         options
       );
-      if (ReservedConcurrentExecutions !== 0) return { restored, leftAlone: 1 };
+      if (ReservedConcurrentExecutions === 0) {
+        await change(
+          clients.lambda,
+          before.reservedConcurrency === null
+            ? new DeleteFunctionConcurrencyCommand({ FunctionName: before.functionName })
+            : new PutFunctionConcurrencyCommand({
+                FunctionName: before.functionName,
+                ReservedConcurrentExecutions: before.reservedConcurrency
+              }),
+          guard
+        );
+      }
     } catch (error) {
-      if (isNotFound(error)) return { restored, leftAlone: 1 };
-      throw error;
+      if (!isNotFound(error)) throw error;
     }
-    await change(
-      clients.lambda,
-      before.reservedConcurrency === null
-        ? new DeleteFunctionConcurrencyCommand({ FunctionName: before.functionName })
-        : new PutFunctionConcurrencyCommand({
-            FunctionName: before.functionName,
-            ReservedConcurrentExecutions: before.reservedConcurrency
-          }),
-      guard
-    );
-    return { restored: 1, leftAlone };
+    return { before: { ...before, restored: true }, done: true };
   }
+  const restored = { ...before.restored };
   const { ScalableTargets = [] } = await clients.autoScaling.send(
     new DescribeScalableTargetsCommand({
       ServiceNamespace: 'ecs',
@@ -313,30 +409,51 @@ export const restoreStop = async (
     }),
     options
   );
-  if (!ScalableTargets[0] || ScalableTargets[0].MaxCapacity !== before.cappedAt) return { restored, leftAlone: 1 };
-  await change(
-    clients.autoScaling,
-    new RegisterScalableTargetCommand({
-      ServiceNamespace: 'ecs',
-      ResourceId: before.resourceId,
-      ScalableDimension: ecsServiceDimension,
-      MinCapacity: before.minCapacity,
-      MaxCapacity: before.maxCapacity,
-      SuspendedState: {
-        DynamicScalingInSuspended: before.suspendedState.DynamicScalingInSuspended ?? false,
-        DynamicScalingOutSuspended: before.suspendedState.DynamicScalingOutSuspended ?? false,
-        ScheduledScalingSuspended: before.suspendedState.ScheduledScalingSuspended ?? false
+  const target = ScalableTargets[0];
+  if (!target) return { before: { ...before, restored: { maxCapacity: true, desiredCount: true } }, done: true };
+  if (!restored.maxCapacity) {
+    // Only if the maximum is still the one the stop set: a newer choice of an operator or a deploy stays.
+    if (target.MaxCapacity === before.cappedAt) {
+      await change(
+        clients.autoScaling,
+        new RegisterScalableTargetCommand({
+          ServiceNamespace: 'ecs',
+          ResourceId: before.resourceId,
+          ScalableDimension: ecsServiceDimension,
+          MaxCapacity: before.maxCapacity
+        }),
+        guard
+      );
+    }
+    restored.maxCapacity = true;
+  }
+  if (!restored.desiredCount) {
+    try {
+      const { services = [] } = await clients.ecs.send(
+        new DescribeServicesCommand({ cluster: before.clusterArn, services: [before.serviceArn] }),
+        options
+      );
+      // Only if the desired count is still the one the stop left: the scaler or an operator may have set another.
+      if (services[0]?.desiredCount === before.cappedAt) {
+        const ceiling =
+          target.MaxCapacity === before.cappedAt ? before.maxCapacity : (target.MaxCapacity ?? before.maxCapacity);
+        await change(
+          clients.ecs,
+          new UpdateServiceCommand({
+            cluster: before.clusterArn,
+            service: before.serviceArn,
+            desiredCount: Math.min(before.desiredCount, ceiling)
+          }),
+          guard
+        );
       }
-    }),
-    guard
-  );
-  const desiredCount = Math.min(Math.max(before.desiredCount, before.minCapacity), before.maxCapacity);
-  await change(
-    clients.ecs,
-    new UpdateServiceCommand({ cluster: before.clusterArn, service: before.serviceArn, desiredCount }),
-    guard
-  );
-  return { restored: 1, leftAlone };
+    } catch (error) {
+      // What is done so far stays recorded, so a retry finishes only the rest.
+      throw Object.assign(error as Error, { before: { ...before, restored } });
+    }
+    restored.desiredCount = true;
+  }
+  return { before: { ...before, restored }, done: restored.maxCapacity && restored.desiredCount };
 };
 
 /** The URL of a queue from its ARN: `arn:aws:sqs:<region>:<account>:<name>`. */
@@ -348,128 +465,203 @@ export const queueUrlFromArn = (arn: string) => {
 
 const queueNameFromUrl = (url: string) => url.slice(url.lastIndexOf('/') + 1);
 
-/** The queue URL of an SQS trigger: from the stack when the queue is the stack's, from its ARN otherwise. */
-export const triggerQueueUrl = (trigger: SpendTrigger, physicalIds: PhysicalIds) =>
-  trigger.source !== 'sqs'
-    ? undefined
-    : trigger.sourceLogicalId
-      ? physicalIds[trigger.sourceLogicalId]?.physicalId
-      : trigger.sourceArn
-        ? queueUrlFromArn(trigger.sourceArn)
-        : undefined;
-
-/** AWS keeps stream records 24 hours by default (DynamoDB streams always). A longer Kinesis retention is not read. */
-const STREAM_RETENTION_SECONDS = 24 * 3600;
-
-/**
- * How long the triggers' sources can hold their messages from now, in hours: the shortest over all triggers of the
- * retention period minus the age of the oldest waiting message, minus a safety margin. A stop ends by itself before
- * that, because the retention clock keeps running while a trigger is disabled.
- */
-export const retentionHeadroomHours = async ({
-  subject,
-  physicalIds,
-  clients,
-  now
-}: {
-  subject: Extract<SpendSubject, { meter: 'lambda' }>;
-  physicalIds: PhysicalIds;
-  clients: LeverClients;
-  now: number;
-}): Promise<{ hours: number; messagesWaiting: number | null }> => {
-  let hours = MAX_STOP_HOURS;
-  let messagesWaiting: number | null = null;
-  const end = new Date(Math.floor(now / 60_000) * 60_000);
-  const start = new Date(end.getTime() - 15 * 60_000);
-  for (const trigger of subject.triggers) {
-    let retentionSeconds = STREAM_RETENTION_SECONDS;
-    let oldestAgeSeconds = 0;
-    const queueUrl = triggerQueueUrl(trigger, physicalIds);
-    if (queueUrl) {
-      const { Attributes = {} } = await clients.sqs.send(
-        new GetQueueAttributesCommand({
-          QueueUrl: queueUrl,
-          AttributeNames: [
-            'MessageRetentionPeriod',
-            'ApproximateNumberOfMessages',
-            'ApproximateNumberOfMessagesDelayed'
-          ]
-        })
-      );
-      retentionSeconds = Number(Attributes.MessageRetentionPeriod ?? 345_600);
-      messagesWaiting =
-        (messagesWaiting ?? 0) +
-        Number(Attributes.ApproximateNumberOfMessages ?? 0) +
-        Number(Attributes.ApproximateNumberOfMessagesDelayed ?? 0);
-      oldestAgeSeconds = await latestMaximum(clients, {
-        Namespace: 'AWS/SQS',
-        MetricName: 'ApproximateAgeOfOldestMessage',
-        Dimensions: [{ Name: 'QueueName', Value: queueNameFromUrl(queueUrl) }],
-        start,
-        end
-      });
-    } else if (trigger.source !== 'sqs') {
-      // Records of a stream: how far behind the function already is.
-      oldestAgeSeconds =
-        (await latestMaximum(clients, {
-          Namespace: 'AWS/Lambda',
-          MetricName: 'IteratorAge',
-          Dimensions: [{ Name: 'FunctionName', Value: subject.functionName }],
-          start,
-          end
-        })) / 1000;
-    }
-    hours = Math.min(hours, (retentionSeconds - oldestAgeSeconds) / 3600 - RETENTION_SAFETY_HOURS);
-  }
-  return { hours, messagesWaiting };
+/** The URL of a function's only queue trigger, when the queue belongs to this stack. */
+export const ownQueueUrl = (subject: SpendSubject, physicalIds: PhysicalIds) => {
+  if (subject.meter !== 'lambda' || subject.triggers.length !== 1) return undefined;
+  const [trigger] = subject.triggers;
+  return trigger!.source === 'sqs' && trigger!.sourceLogicalId
+    ? physicalIds[trigger!.sourceLogicalId]?.physicalId
+    : undefined;
 };
 
-const latestMaximum = async (
-  clients: LeverClients,
-  {
-    Namespace,
-    MetricName,
-    Dimensions,
-    start,
-    end
-  }: { Namespace: string; MetricName: string; Dimensions: { Name: string; Value: string }[]; start: Date; end: Date }
-) => {
-  const { MetricDataResults = [] } = await clients.cloudWatch.send(
-    new GetMetricDataCommand({
-      StartTime: start,
-      EndTime: end,
-      MetricDataQueries: [
-        { Id: 'm0', MetricStat: { Metric: { Namespace, MetricName, Dimensions }, Period: 60, Stat: 'Maximum' } }
+/** Age data older than this does not count: without fresh evidence, the trigger is not disabled. */
+const FRESH_AGE_MS = 5 * 60_000;
+
+/**
+ * How long the stop may last, in hours, so that it ends well before the oldest waiting message would expire: the
+ * queue's retention minus the age of its oldest message, minus a margin of `RETENTION_SAFETY_HOURS` or a quarter of the
+ * retention, whichever is larger. With messages waiting, the age must come from a data point of the last five minutes;
+ * without one the stop is refused.
+ */
+export const retentionHeadroomHours = async ({
+  queueUrl,
+  clients,
+  now,
+  maxStopHours = MAX_STOP_HOURS
+}: {
+  queueUrl: string;
+  clients: Pick<LeverClients, 'sqs' | 'cloudWatch'>;
+  now: number;
+  maxStopHours?: number;
+}): Promise<{ hours: number; messagesWaiting: number }> => {
+  const { Attributes = {} } = await clients.sqs.send(
+    new GetQueueAttributesCommand({
+      QueueUrl: queueUrl,
+      AttributeNames: [
+        'MessageRetentionPeriod',
+        'ApproximateNumberOfMessages',
+        'ApproximateNumberOfMessagesDelayed',
+        'ApproximateNumberOfMessagesNotVisible'
       ]
     })
   );
-  return Math.max(0, ...(MetricDataResults[0]?.Values ?? []));
-};
-
-/** How many messages wait in the triggers' queues now. `null` when no trigger is a queue. */
-export const messagesWaiting = async ({
-  subject,
-  physicalIds,
-  clients
-}: {
-  subject: Extract<SpendSubject, { meter: 'lambda' }>;
-  physicalIds: PhysicalIds;
-  clients: Pick<LeverClients, 'sqs'>;
-}) => {
-  let total: number | null = null;
-  for (const trigger of subject.triggers) {
-    const queueUrl = triggerQueueUrl(trigger, physicalIds);
-    if (!queueUrl) continue;
-    const { Attributes = {} } = await clients.sqs.send(
-      new GetQueueAttributesCommand({
-        QueueUrl: queueUrl,
-        AttributeNames: ['ApproximateNumberOfMessages', 'ApproximateNumberOfMessagesDelayed']
+  const retentionSeconds = Number(Attributes.MessageRetentionPeriod);
+  if (!Number.isFinite(retentionSeconds) || retentionSeconds <= 0) {
+    throw new LeverRefusedError("The queue's retention period could not be read.");
+  }
+  const messagesWaiting =
+    Number(Attributes.ApproximateNumberOfMessages ?? 0) +
+    Number(Attributes.ApproximateNumberOfMessagesDelayed ?? 0) +
+    Number(Attributes.ApproximateNumberOfMessagesNotVisible ?? 0);
+  let oldestAgeSeconds = 0;
+  if (messagesWaiting > 0) {
+    const end = new Date(Math.floor(now / 60_000) * 60_000 + 60_000);
+    const { MetricDataResults = [] } = await clients.cloudWatch.send(
+      new GetMetricDataCommand({
+        StartTime: new Date(end.getTime() - 15 * 60_000),
+        EndTime: end,
+        MetricDataQueries: [
+          {
+            Id: 'age',
+            MetricStat: {
+              Metric: {
+                Namespace: 'AWS/SQS',
+                MetricName: 'ApproximateAgeOfOldestMessage',
+                Dimensions: [{ Name: 'QueueName', Value: queueNameFromUrl(queueUrl) }]
+              },
+              Period: 60,
+              Stat: 'Maximum'
+            }
+          }
+        ]
       })
     );
-    total =
-      (total ?? 0) +
-      Number(Attributes.ApproximateNumberOfMessages ?? 0) +
-      Number(Attributes.ApproximateNumberOfMessagesDelayed ?? 0);
+    const result = MetricDataResults[0];
+    const latest = (result?.Timestamps ?? [])
+      .map((timestamp: Date, index: number) => ({ at: new Date(timestamp).getTime(), value: result.Values?.[index] }))
+      .filter(({ value }: { value?: number }) => typeof value === 'number')
+      .sort((a: { at: number }, b: { at: number }) => b.at - a.at)[0];
+    if (!latest || now - latest.at > FRESH_AGE_MS) {
+      throw new LeverRefusedError(
+        'Messages wait in its queue, and CloudWatch has no recent age of the oldest one, so it is not known how long they can wait.'
+      );
+    }
+    oldestAgeSeconds = Math.max(...(result.Values as number[]));
   }
-  return total;
+  const marginSeconds = Math.max(RETENTION_SAFETY_HOURS * 3600, RETENTION_SAFETY_SHARE * retentionSeconds);
+  return {
+    hours: Math.min(maxStopHours, (retentionSeconds - oldestAgeSeconds - marginSeconds) / 3600),
+    messagesWaiting
+  };
+};
+
+/** How many messages wait in a queue now. */
+export const messagesWaiting = async ({
+  queueUrl,
+  clients
+}: {
+  queueUrl: string;
+  clients: Pick<LeverClients, 'sqs'>;
+}) => {
+  const { Attributes = {} } = await clients.sqs.send(
+    new GetQueueAttributesCommand({
+      QueueUrl: queueUrl,
+      AttributeNames: ['ApproximateNumberOfMessages', 'ApproximateNumberOfMessagesDelayed']
+    })
+  );
+  return (
+    Number(Attributes.ApproximateNumberOfMessages ?? 0) + Number(Attributes.ApproximateNumberOfMessagesDelayed ?? 0)
+  );
+};
+
+/**
+ * Creates the one-time EventBridge Scheduler entry that enables the mapping again at the stop's end. It fires in the
+ * customer's account by itself: a killed deploy, a held lease or a broken stage check cannot keep the trigger disabled
+ * until messages expire. It deletes itself after it ran.
+ */
+export const createExpirySchedule = async ({
+  clients,
+  groupName,
+  name,
+  at,
+  mappingUuid,
+  roleArn,
+  guard = {}
+}: {
+  clients: Pick<LeverClients, 'scheduler'>;
+  groupName: string;
+  name: string;
+  at: number;
+  mappingUuid: string;
+  roleArn: string;
+  guard?: ChangeGuard;
+}) => {
+  const partition = roleArn.split(':')[1] ?? 'aws';
+  const create = () =>
+    change(
+      clients.scheduler,
+      new CreateScheduleCommand({
+        Name: name,
+        GroupName: groupName,
+        ScheduleExpression: `at(${new Date(at).toISOString().slice(0, 19)})`,
+        ScheduleExpressionTimezone: 'UTC',
+        FlexibleTimeWindow: { Mode: 'OFF' },
+        ActionAfterCompletion: 'DELETE',
+        Description: 'Spend protection: enables a queue trigger again at the end of its stop.',
+        Target: {
+          Arn: `arn:${partition}:scheduler:::aws-sdk:lambda:updateEventSourceMapping`,
+          RoleArn: roleArn,
+          Input: JSON.stringify({ UUID: mappingUuid, Enabled: true }),
+          RetryPolicy: { MaximumEventAgeInSeconds: 86_400, MaximumRetryAttempts: 185 }
+        }
+      }),
+      guard
+    );
+  try {
+    await create();
+  } catch (error) {
+    // One left behind by a stop of this resource whose end was not recorded: one stop per resource at a time.
+    if ((error as { name?: string }).name !== 'ConflictException') throw error;
+    await deleteExpirySchedule({ clients, groupName, name, guard });
+    await create();
+  }
+};
+
+/** The trigger a stop's end schedule turns back on, or `undefined` when there is no such schedule. Changes nothing. */
+export const scheduledMapping = async ({
+  clients,
+  groupName,
+  name
+}: {
+  clients: Pick<LeverClients, 'scheduler'>;
+  groupName: string;
+  name: string;
+}): Promise<string | undefined> => {
+  try {
+    const { Target } = await clients.scheduler.send(new GetScheduleCommand({ Name: name, GroupName: groupName }));
+    const uuid = (JSON.parse(Target?.Input ?? '{}') as { UUID?: unknown }).UUID;
+    return typeof uuid === 'string' ? uuid : undefined;
+  } catch (error) {
+    if (isNotFound(error)) return undefined;
+    throw error;
+  }
+};
+
+/** Deletes the end schedule of a stop. One that already ran deleted itself. */
+export const deleteExpirySchedule = async ({
+  clients,
+  groupName,
+  name,
+  guard = {}
+}: {
+  clients: Pick<LeverClients, 'scheduler'>;
+  groupName: string;
+  name: string;
+  guard?: ChangeGuard;
+}) => {
+  try {
+    await change(clients.scheduler, new DeleteScheduleCommand({ Name: name, GroupName: groupName }), guard);
+  } catch (error) {
+    if (!isNotFound(error)) throw error;
+  }
 };

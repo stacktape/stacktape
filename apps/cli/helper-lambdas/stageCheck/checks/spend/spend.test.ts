@@ -22,11 +22,14 @@ const spend: SpendProtectionSettings = {
       memoryMb: 1024,
       arm: false,
       provisionedConcurrency: false,
-      triggers: [{ mappingLogicalId: 'WorkerMapping0', source: 'sqs', sourceLogicalId: 'JobsQueue' }]
+      triggers: [{ mappingLogicalId: 'WorkerMapping0', source: 'sqs', sourceLogicalId: 'JobsQueue' }],
+      otherIngress: [],
+      publicIngress: false
     }
   ],
   discover: ['nat-data'],
-  prices: testPrices
+  prices: testPrices,
+  scheduleGroupName: 'shop-staging-spend'
 };
 const settings = buildStageSettingsRecord({
   formatVersion: 1,
@@ -42,10 +45,14 @@ const settings = buildStageSettingsRecord({
  */
 const tick = async ({
   busySecondsPerWindow,
-  data = emptySpendData()
+  data = emptySpendData(),
+  failMetricReads = false,
+  failAlerts = false
 }: {
   busySecondsPerWindow: number;
   data?: SpendData;
+  failMetricReads?: boolean;
+  failAlerts?: boolean;
 }) => {
   const state = createMemoryRecordStore({
     body: JSON.stringify({
@@ -62,10 +69,13 @@ const tick = async ({
   const dependencies: SpendCheckDependencies = {
     listStackResources: async () => ({
       WorkerFunction: { physicalId: 'shop-staging-worker', type: 'AWS::Lambda::Function' },
+      WorkerMapping0: { physicalId: 'uuid-worker', type: 'AWS::Lambda::EventSourceMapping' },
+      JobsQueue: { physicalId: 'https://sqs.eu-west-1.amazonaws.com/1/jobs', type: 'AWS::SQS::Queue' },
       NatGateway0: { physicalId: 'nat-1', type: 'AWS::EC2::NatGateway' }
     }),
     getMetricData: async ({ queries, start, end }) => {
       metricCalls.push({ queries: queries.length, start, end });
+      if (failMetricReads) throw Object.assign(new Error('throttled'), { name: 'ThrottlingException' });
       const recent = end - start <= 6 * WINDOW;
       return queries.map((query) => {
         const series = new Map<number, number>();
@@ -86,11 +96,13 @@ const tick = async ({
       put.push(metrics);
     },
     sendAlert: async (alert) => {
+      if (failAlerts) throw Object.assign(new Error('unreachable'), { name: 'TimeoutError' });
       alerts.push(buildSpendAlertReport({ alert, settings, time: new Date(NOW).toISOString() }));
     }
   };
   const context = {
     time: new Date(NOW),
+    generation: 2,
     settings,
     featureSettings: spend as unknown as Record<string, unknown>,
     state: JSON.parse(state.get()!).features['spend-stop'],
@@ -121,7 +133,8 @@ describe('the spend check', () => {
     // Two function metrics and two NAT metrics, in one request.
     expect(recent.queries).toBe(4);
     expect(metricCalls[1]!.end - metricCalls[1]!.start).toBe(7 * 24 * 3_600_000);
-    expect(data.baselines['worker:lambda']).toMatchObject({ historyHours: 7 * 24 });
+    // History counts from the check's first sight of the resource, not from the oldest data under its name (P1-3).
+    expect(data.baselines['worker:lambda']).toMatchObject({ historyHours: 0 });
     // A second tick within the hour does not read the history again.
     expect((await tick({ busySecondsPerWindow: 3, data })).metricCalls).toHaveLength(1);
   });
@@ -140,7 +153,9 @@ describe('the spend check', () => {
       stage: 'staging',
       channels: [{ name: 'ops', type: 'console-channel', properties: {} }]
     });
-    expect(alerts[0]!.details.description).toContain('Spend protection will disable its queue and stream triggers');
+    expect(alerts[0]!.details.description).toContain(
+      'Spend protection will disable its only trigger, a queue of this stack'
+    );
     expect(data.events[0]!.alertedAt).toBe(new Date(NOW).toISOString());
     expect(runs).toEqual([expect.objectContaining({ action: 'stop', subjectId: data.stops[0]!.stopId })]);
     expect(put[0]!.map(({ dimensions }) => dimensions.map(({ Value }) => Value).join('/'))).toEqual([
@@ -151,6 +166,37 @@ describe('the spend check', () => {
     expect(put[0]![1]!.value).toBeCloseTo((6000 * 0.0000166667 + 60_000 * 0.0000002) * 12, 4);
     // The next tick sends nothing new.
     expect((await tick({ busySecondsPerWindow: 6000, data })).alerts).toHaveLength(0);
+  });
+
+  // P1-4, P0-5: a failed read is not zero spending, and does not keep stops from being followed.
+  test('a failed metric read ends no event, and an expired stop still gets its run', async () => {
+    const watched = emptySpendData();
+    watched.firstSeen['worker:lambda'] = new Date(NOW - 48 * 3_600_000).toISOString();
+    const opened = await tick({ busySecondsPerWindow: 6000, data: watched });
+    const stop = opened.data.stops[0]!;
+    Object.assign(stop, {
+      state: 'active',
+      startedAt: new Date(NOW - 3 * 3_600_000).toISOString(),
+      expiresAt: new Date(NOW - 20 * 60_000).toISOString(),
+      before: {
+        lever: 'disable-trigger',
+        mappings: [{ uuid: 'uuid-worker', logicalId: 'WorkerMapping0', state: 'Enabled', restored: false }]
+      }
+    });
+    const { data, runs } = await tick({ busySecondsPerWindow: 0, data: opened.data, failMetricReads: true });
+    expect(data.events[0]!.endedAt).toBeNull();
+    expect(runs).toEqual([expect.objectContaining({ action: 'expire', subjectId: stop.stopId })]);
+  });
+
+  // P1-7: an alert that could not be delivered is tried again on the next tick.
+  test('an undelivered alert stays pending and goes out on the next tick', async () => {
+    const watched = emptySpendData();
+    watched.firstSeen['worker:lambda'] = new Date(NOW - 48 * 3_600_000).toISOString();
+    const failed = await tick({ busySecondsPerWindow: 6000, data: watched, failAlerts: true });
+    expect(failed.data.events[0]!.alertedAt).toBeNull();
+    const retried = await tick({ busySecondsPerWindow: 6000, data: failed.data, failMetricReads: true });
+    expect(retried.alerts).toHaveLength(1);
+    expect(retried.data.events[0]!.alertedAt).toBe(new Date(NOW).toISOString());
   });
 
   test('splits large reads within the quotas of one GetMetricData call', () => {

@@ -1,15 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import {
-  emptySpendData,
-  type SpendData,
-  type SpendProtectionSettings,
-  type SpendStop
-} from '@helper-lambdas/spendStop/contract';
+import { emptySpendData, type SpendData, type SpendEvent, type SpendStop } from '@helper-lambdas/spendStop/contract';
 import type { LeverClients } from '@helper-lambdas/spendStop/levers';
 import { testPrices } from '@helper-lambdas/stageCheck/checks/spend/spend.fixture';
 import { buildStageSettingsRecord } from '@helper-lambdas/stage-runtime/stage-settings';
 import type { FeatureState } from '@helper-lambdas/stage-runtime/stage-state';
-import { reasonToEndStop, reconcileSpendProtection } from './reconciler';
+import { reconcileSpendProtection } from './reconciler';
 
 const NOW = Date.parse('2026-12-01T12:00:00Z');
 const HOUR = 3_600_000;
@@ -22,15 +17,27 @@ const stop = (overrides: Partial<SpendStop> = {}): SpendStop => ({
   lever: 'disable-trigger',
   state: 'active',
   automatic: true,
+  plan: {
+    planId: 'plan-1',
+    settingsRevision: 'rev-1',
+    generation: 3,
+    lever: 'disable-trigger',
+    targets: [{ logicalId: 'WorkerEventSourceMapping0', physicalId: 'uuid-1' }],
+    positivelyNonProduction: true,
+    automatic: true
+  },
+  runArn: 'arn:run-1',
+  awaiting: 'undo',
   proposedAt: new Date(NOW - HOUR).toISOString(),
   startedAt: new Date(NOW - HOUR).toISOString(),
   expiresAt: new Date(NOW + 5 * HOUR).toISOString(),
+  scheduleName: 'spend-worker',
   estimatedUsdPerHour: 12,
   heldBack: null,
   projectedUsdNotSpent: null,
   before: {
     lever: 'disable-trigger',
-    mappings: [{ uuid: 'uuid-1', logicalId: 'WorkerEvent0EventSourceMapping', state: 'Enabled' }]
+    mappings: [{ uuid: 'uuid-1', logicalId: 'WorkerEventSourceMapping0', state: 'Enabled', restored: false }]
   },
   approvedAt: null,
   endedAt: null,
@@ -39,132 +46,192 @@ const stop = (overrides: Partial<SpendStop> = {}): SpendStop => ({
   ...overrides
 });
 
-const settings = ({
-  nonProduction = true,
-  stopOption
-}: { nonProduction?: boolean; stopOption?: SpendProtectionSettings['stop'] } = {}) =>
+const event = (overrides: Partial<SpendEvent> = {}): SpendEvent => ({
+  eventId: 'worker.lambda.202612011100',
+  resourceName: 'worker',
+  meter: 'lambda',
+  since: new Date(NOW - HOUR).toISOString(),
+  usdPerHourNow: 12,
+  peakUsdPerHour: 12,
+  normalUsdPerHour: 0.5,
+  alertAtUsdPerHour: 2.5,
+  deployBefore: null,
+  alertedAt: new Date(NOW - HOUR).toISOString(),
+  endAlertedAt: null,
+  endedAt: null,
+  stopId: 'worker.lambda.202612011100.disable-trigger',
+  noStopReason: null,
+  ...overrides
+});
+
+const settings = () =>
   buildStageSettingsRecord({
     formatVersion: 1,
     stack: { name: 'shop-staging', projectName: 'shop', stage: 'staging', region: 'eu-west-1' },
-    stageType: nonProduction
-      ? { type: 'non-production', source: 'name', positivelyNonProduction: true }
-      : { type: 'production', source: 'explicit', positivelyNonProduction: false },
+    stageType: { type: 'non-production', source: 'name', positivelyNonProduction: true },
     alertChannels: [],
     features: {
       'spend-stop': {
         alarm: { timesNormal: 5, minimumUsdPerHour: 1 },
-        ...(stopOption ? { stop: stopOption } : {}),
-        subjects: [],
+        subjects: [
+          {
+            meter: 'lambda',
+            resourceName: 'worker',
+            functionName: 'shop-staging-worker',
+            functionLogicalId: 'WorkerFunction',
+            memoryMb: 1024,
+            arm: false,
+            provisionedConcurrency: false,
+            triggers: [{ mappingLogicalId: 'WorkerEventSourceMapping0', source: 'sqs', sourceLogicalId: 'JobsQueue' }],
+            otherIngress: [],
+            publicIngress: false
+          }
+        ],
         discover: [],
-        prices: testPrices
+        prices: testPrices,
+        scheduleGroupName: 'shop-staging-spend'
       }
     }
   });
 
-describe('which stops a deploy ends', () => {
-  test.each([
-    ['keeps a stop the new settings still allow', {}, undefined],
-    ['ends every stop when the feature is turned off', { removingFeature: true }, 'feature-off'],
-    ['ends an expired stop', { stop: stop({ expiresAt: new Date(NOW - 1).toISOString() }) }, 'expiry'],
-    [
-      'ends a stop taken without a person when the stage becomes production',
-      { newSettings: settings({ nonProduction: false }) },
-      'stage-type'
-    ],
-    [
-      'keeps an approved stop on a production stage',
-      { newSettings: settings({ nonProduction: false }), stop: stop({ approvedAt: new Date(NOW).toISOString() }) },
-      undefined
-    ],
-    ['ends every stop with `stop: never`', { newSettings: settings({ stopOption: 'never' }) }, 'deploy'],
-    ['keeps a stop through a rollback, whose settings it cannot read', { newSettings: undefined }, undefined]
-  ] as const)('%s', (_title, overrides, endedBy) => {
-    const input = {
-      stop: stop(),
-      removingFeature: false,
-      newSettings: settings(),
-      now: NOW,
-      halfDone: false,
-      ...overrides
-    };
-    expect(reasonToEndStop(input as Parameters<typeof reasonToEndStop>[0])?.endedBy).toBe(endedBy);
-  });
-});
-
-describe('the reconcile before an operation', () => {
-  const run = async ({
-    stops,
-    operation = 'deploy',
-    removingFeature = false,
-    newSettings = settings(),
-    operationInState
-  }: {
-    stops: SpendStop[];
-    operation?: 'deploy' | 'rollback' | 'delete';
-    removingFeature?: boolean;
-    newSettings?: ReturnType<typeof settings>;
-    operationInState?: FeatureState['operation'];
-  }) => {
-    let state: FeatureState = {
-      phase: 'stopped',
-      data: { ...emptySpendData(), stops } as unknown as Record<string, unknown>,
-      ...(operationInState ? { operation: operationInState } : {})
-    };
-    const enabled: string[] = [];
-    const lambda = {
-      send: async (command: { constructor: { name: string }; input: Record<string, any> }) => {
-        if (command.constructor.name === 'GetEventSourceMappingCommand') return { State: 'Disabled' };
-        if (command.constructor.name === 'UpdateEventSourceMappingCommand') enabled.push(command.input.UUID);
+const reconcile = async ({
+  stops,
+  events = [],
+  operation = 'deploy',
+  removingFeature = false,
+  stateWasReset = false,
+  mappingState = 'Disabled',
+  failEnable = false,
+  schedules = { 'spend-worker': JSON.stringify({ UUID: 'uuid-1', Enabled: true }) } as Record<string, string>,
+  operationInState
+}: {
+  stops: SpendStop[];
+  events?: SpendEvent[];
+  operation?: 'deploy' | 'rollback' | 'delete' | 'dev';
+  removingFeature?: boolean;
+  stateWasReset?: boolean;
+  mappingState?: string;
+  failEnable?: boolean;
+  schedules?: Record<string, string>;
+  operationInState?: FeatureState['operation'];
+}) => {
+  let state: FeatureState | undefined = stateWasReset
+    ? undefined
+    : {
+        phase: 'stopped',
+        data: { ...emptySpendData(), stops, events } as unknown as Record<string, unknown>,
+        ...(operationInState ? { operation: operationInState } : {})
+      };
+  const enabled: string[] = [];
+  const stoppedRuns: string[] = [];
+  const sender = {
+    send: async (command: { constructor: { name: string }; input: Record<string, any> }) => {
+      const name = command.constructor.name.replace(/Command$/, '');
+      if (name === 'GetEventSourceMapping') return { State: mappingState };
+      if (name === 'UpdateEventSourceMapping') {
+        if (failEnable) throw Object.assign(new Error('conflict'), { name: 'ResourceConflictException' });
+        enabled.push(command.input.UUID);
+        mappingState = 'Enabled';
         return {};
       }
-    };
-    const info: string[] = [];
-    await reconcileSpendProtection(
-      {
-        operation,
-        removingFeature,
-        stack: { stackName: 'shop-staging', region: 'eu-west-1', accountId: '1' },
-        settings: settings(),
-        state,
-        updateState: async (update) => {
-          state = update(state) ?? state;
-        },
-        info: (message) => info.push(message),
-        signal: new AbortController().signal,
-        deadline: NOW + 60_000,
-        stateWasReset: false
-      },
-      { clients: () => ({ lambda }) as unknown as LeverClients, newSettings, now: NOW }
-    );
-    return { state, data: state.data as unknown as SpendData, enabled, info };
+      if (name === 'GetSchedule') {
+        const input = schedules[command.input.Name];
+        if (!input) throw Object.assign(new Error('missing'), { name: 'ResourceNotFoundException' });
+        return { Target: { Input: input } };
+      }
+      if (name === 'DeleteSchedule') {
+        delete schedules[command.input.Name];
+        return {};
+      }
+      return {};
+    }
   };
+  const info: string[] = [];
+  const outcome = await reconcileSpendProtection(
+    {
+      operation,
+      removingFeature,
+      stack: { stackName: 'shop-staging', region: 'eu-west-1', accountId: '1' },
+      settings: settings(),
+      state,
+      updateState: async (update) => {
+        state = update(state) ?? state;
+      },
+      info: (message) => info.push(message),
+      signal: new AbortController().signal,
+      deadline: NOW + 60_000,
+      stateWasReset
+    },
+    {
+      clients: () => ({ lambda: sender, scheduler: sender }) as unknown as LeverClients,
+      stopRunOf: async (runArn) => {
+        stoppedRuns.push(runArn);
+      },
+      now: NOW
+    }
+  ).then(
+    () => undefined,
+    (error: Error) => error
+  );
+  return { outcome, state, data: state?.data as unknown as SpendData, enabled, stoppedRuns, schedules, info };
+};
 
-  test('says what is stopped, keeps it, and records the deploy', async () => {
-    const { data, enabled, info, state } = await run({ stops: [stop()] });
+describe('before a deploy, a rollback or a dev update', () => {
+  // P0-8: a stop taken on a non-production release never reaches the release a rollback goes back to.
+  test.each(['rollback', 'deploy', 'dev'] as const)(
+    'a %s ends every stop in effect, restores it exactly and removes its end schedule',
+    async (operation) => {
+      const { data, enabled, stoppedRuns, schedules, info, state } = await reconcile({ stops: [stop()], operation });
+      expect(enabled).toEqual(['uuid-1']);
+      expect(schedules).toEqual({});
+      expect(stoppedRuns).toEqual(['arn:run-1']);
+      expect(data.stops[0]).toMatchObject({ state: 'released', endedBy: 'deploy' });
+      expect(data.stops[0]!.note).toContain(`a ${operation} replaces the release it was taken under`);
+      expect(info[0]).toContain('ending the stop of worker');
+      expect(state!.phase).toBe('watching');
+    }
+  );
+
+  // P0-2: an old proposal can never act on the release that replaces it.
+  test('a proposal is void and its run stopped; nothing in AWS changes', async () => {
+    const proposal = stop({
+      state: 'proposed',
+      before: null,
+      startedAt: null,
+      awaiting: 'approval',
+      scheduleName: null
+    });
+    const { data, enabled, stoppedRuns } = await reconcile({ stops: [proposal] });
     expect(enabled).toEqual([]);
-    expect(data.stops[0]!.state).toBe('active');
-    expect(info[0]).toContain('Spend protection stopped worker at 2026-12-01 11:00 UTC');
-    expect(info[0]).toContain('The deploy keeps the stop unless it changes worker itself.');
-    expect(info[0]).toContain('`stacktape spend undo worker.lambda.202612011100.disable-trigger --stage staging`');
+    expect(stoppedRuns).toEqual(['arn:run-1']);
+    expect(data.stops[0]).toMatchObject({ state: 'released', endedBy: 'void' });
+    expect(data.stops[0]!.note).toContain('a deploy replaced the release it was proposed for');
+  });
+
+  test('an open event is closed, so a runaway that goes on is alerted again against the new release', async () => {
+    const { data } = await reconcile({ stops: [], events: [event({ stopId: null })] });
+    expect(data.events[0]!.endedAt).toBe(new Date(NOW).toISOString());
+    expect(data.events[0]!.note).toContain('Closed by a deploy');
     expect(data.deploys[0]).toEqual({ at: new Date(NOW).toISOString(), operation: 'deploy' });
-    expect(state.phase).toBe('stopped');
   });
 
-  test('restores exactly what was there when the feature is turned off', async () => {
-    const { data, enabled, state } = await run({ stops: [stop()], removingFeature: true });
-    expect(enabled).toEqual(['uuid-1']);
-    expect(data.stops[0]).toMatchObject({ state: 'released', endedBy: 'feature-off' });
-    expect(state.phase).toBe('watching');
-  });
-
-  test('a delete changes nothing in AWS: the resources go with their stop', async () => {
-    const { enabled } = await run({ stops: [stop()], operation: 'delete', removingFeature: true });
+  test('a value someone changed meanwhile is left as it is', async () => {
+    const { enabled, data } = await reconcile({ stops: [stop()], mappingState: 'Enabled' });
     expect(enabled).toEqual([]);
+    expect(data.stops[0]!.state).toBe('released');
+  });
+
+  // P0-7: a restore that fails keeps the stop recorded and stops the operation.
+  test('a restore that fails keeps the stop in effect and stops the operation', async () => {
+    const { outcome, data, schedules } = await reconcile({ stops: [stop()], failEnable: true });
+    expect(outcome?.message).toContain('could not yet restore what it stopped on worker');
+    expect(data.stops[0]!.state).toBe('active');
+    expect(schedules['spend-worker']).toBeDefined();
   });
 
   test('a run that died half-way through a stop is undone and its operation cleared', async () => {
     const halfDone = stop({ state: 'proposed', startedAt: null });
-    const { data, enabled, state } = await run({
+    const { data, enabled, state } = await reconcile({
       stops: [halfDone],
       operationInState: {
         id: `stop-${halfDone.stopId}`,
@@ -175,6 +242,20 @@ describe('the reconcile before an operation', () => {
     });
     expect(enabled).toEqual(['uuid-1']);
     expect(data.stops[0]!.state).toBe('released');
-    expect(state.operation).toBeUndefined();
+    expect(state!.operation).toBeUndefined();
+  });
+
+  test('after the state record was lost, a trigger named by a left-over end schedule is turned back on', async () => {
+    const { enabled, schedules } = await reconcile({ stops: [], stateWasReset: true });
+    expect(enabled).toEqual(['uuid-1']);
+    expect(schedules).toEqual({});
+  });
+});
+
+describe('before a delete', () => {
+  test('nothing in AWS changes: the resources go with their stop', async () => {
+    const { enabled, data } = await reconcile({ stops: [stop()], operation: 'delete', removingFeature: true });
+    expect(enabled).toEqual([]);
+    expect(data.stops[0]).toMatchObject({ state: 'released', endedBy: 'feature-off' });
   });
 });

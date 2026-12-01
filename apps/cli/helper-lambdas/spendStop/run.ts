@@ -1,26 +1,33 @@
 import { authorizedGenerationOf } from '../stage-runtime/contracts';
-import { leverFor } from '../stageCheck/checks/spend/decide';
 import type { RuntimeWriter } from '../stage-runtime/runtime-writer';
 import type { StageSettingsRecord } from '../stage-runtime/stage-settings';
 import type { FeatureState, StageOperation } from '../stage-runtime/stage-state';
+import { leverFor, planNoLongerHolds } from '../stageCheck/checks/spend/decide';
+import { leverTargets } from '../stageCheck/checks/spend/meters';
 import {
   MAX_STOP_HOURS,
   MIN_STOP_HOURS,
-  mayStopWithoutPerson,
   readSpendData,
   SPEND_ACTIONS,
   type SpendAction,
+  type SpendCallbackResult,
   type SpendData,
   type SpendProtectionSettings,
   type SpendStop,
   type SpendStopBefore,
-  type SpendSubject
+  type SpendSubject,
+  spendScheduleName
 } from './contract';
 import {
   applyStop,
   type ChangeGuard,
+  createExpirySchedule,
+  deleteExpirySchedule,
+  LeverBusyError,
   type LeverClients,
   LeverRefusedError,
+  otherWaysIn,
+  ownQueueUrl,
   type PhysicalIds,
   readBefore,
   restoreStop,
@@ -29,14 +36,28 @@ import {
 
 /**
  * The logic of one `spend-stop` run, with the durable context and AWS clients passed in so tests can drive it.
- * See `index.ts` for the rules it follows.
+ *
+ * One run carries one stop from its proposal to its end:
+ *
+ * 1. **Claim.** Under the stack's lease it finds the stop the check proposed, checks that the plan still holds (same
+ *    release, same physical resource, same stage type and `stop` setting) and records itself as the stop's run. A
+ *    second run for the same stop is refused.
+ * 2. **Approval**, unless the stop may run without a person: the run waits on its `approval` callback. Only a person
+ *    with `lambda:SendDurableExecutionCallbackSuccess` can answer it, and the answer must name the plan. Starting a run,
+ *    or any input, approves nothing.
+ * 3. **Stop.** It checks the plan again, records what is there, creates the schedule that ends a disabled trigger by
+ *    itself, and makes the change.
+ * 4. **End.** It waits on its `undo` callback until the stop's end time, then restores item by item, retrying until
+ *    every item is done.
  */
 
 export type SpendStopResult =
   | { outcome: 'refused'; reason: string }
   | { outcome: 'feature-off' | 'backed-off' | 'superseded' }
-  | { outcome: 'stopped' | 'released' | 'rejected'; stopId: string }
-  | { outcome: 'not-stopped' | 'failed'; stopId: string; reason: string };
+  | { outcome: 'released' | 'rejected' | 'not-answered' | 'expired'; stopId: string }
+  | { outcome: 'not-stopped' | 'failed' | 'release-pending'; stopId: string; reason: string };
+
+export type CallbackAnswer = { outcome: 'answered'; result: string } | { outcome: 'failed' };
 
 export type SpendStopDependencies = {
   settings: StageSettingsRecord | null;
@@ -45,6 +66,8 @@ export type SpendStopDependencies = {
   leverClients: LeverClients;
   openWriter: (options: { expectedGeneration?: number; resume?: string }) => Promise<RuntimeWriter>;
   isBackOffError: (error: unknown) => boolean;
+  /** The role the end schedule acts with. */
+  schedulerRoleArn: string | undefined;
   states: {
     withOperationStarted: (
       state: FeatureState | undefined,
@@ -63,13 +86,12 @@ const SUBJECT_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 const HOUR_MS = 3_600_000;
 /** A stop or an undo is a few API calls; after this the stage check reports it as stuck. */
 const OPERATION_MINUTES = 10;
-
-type Begun =
-  | { busy: true }
-  | { done: SpendStopResult }
-  | { generation: number; tenure: string; before: SpendStopBefore; expiresAt: string | null; kind: 'stop' | 'release' };
+const RELEASE_ATTEMPTS = 8;
+const RELEASE_RETRY_SECONDS = 60;
 
 const phaseOf = (data: SpendData) => (data.stops.some(({ state }) => state === 'active') ? 'stopped' : 'watching');
+const errorName = (error: unknown) => (error as { name?: string } | undefined)?.name ?? 'Error';
+const secondsUntil = (at: string | null, now: number) => Math.max(60, Math.ceil((Date.parse(at ?? '') - now) / 1000));
 
 /** Each change runs right after a confirm of this writer's lease, and is aborted when the lease's time is up. */
 const guarded = (writer: RuntimeWriter): ChangeGuard => ({
@@ -77,13 +99,21 @@ const guarded = (writer: RuntimeWriter): ChangeGuard => ({
   signal: () => writer.signal()
 });
 
-const errorName = (error: unknown) => (error as { name?: string } | undefined)?.name ?? 'Error';
+type Claimed = { generation: number; automatic: boolean; planId: string; expiresAt: string | null };
+type Begun = {
+  generation: number;
+  tenure: string;
+  before: SpendStopBefore;
+  expiresAt: string;
+  scheduleName: string | null;
+};
 
 export const runSpendStop = async ({
   event,
   dependencies,
   step,
   wait,
+  callback,
   leaseAttempts = 3,
   leaseRetrySeconds = 20
 }: {
@@ -91,6 +121,8 @@ export const runSpendStop = async ({
   dependencies: SpendStopDependencies;
   step: <T>(name: string, work: () => Promise<T>) => Promise<T>;
   wait: (name: string, seconds: number) => Promise<void>;
+  /** Waits on one of the run's callbacks until it is answered, failed or timed out. */
+  callback: (name: 'approval' | 'undo', timeoutSeconds: number) => Promise<CallbackAnswer>;
   leaseAttempts?: number;
   leaseRetrySeconds?: number;
 }): Promise<SpendStopResult> => {
@@ -102,250 +134,421 @@ export const runSpendStop = async ({
     return { outcome: 'refused', reason: 'The run does not name a stop.' };
   }
   const stopId = input.subjectId;
-  // A stop without a person is the stage check's decision, for the state of the stack it read. A person's action
-  // (approve, reject, release) may come without one.
   const authorizedGeneration = authorizedGenerationOf(event);
   if (action === 'stop' && authorizedGeneration === undefined) {
-    return { outcome: 'refused', reason: 'Only the stage check starts a stop without a person.' };
+    return { outcome: 'refused', reason: 'Only the stage check starts a stop.' };
   }
-  const { settings, openWriter, isBackOffError, states, now } = dependencies;
+  const { settings, openWriter, isBackOffError, states, now, holderId } = dependencies;
   const spend = settings?.features['spend-stop'] as SpendProtectionSettings | undefined;
   if (!settings || !spend) return { outcome: 'feature-off' };
+  const positivelyNonProduction = settings.stageType.positivelyNonProduction;
+  const subjectOf = (stop: SpendStop) =>
+    spend.subjects.find(({ resourceName, meter }) => resourceName === stop.resourceName && meter === stop.meter);
 
-  /** Writes one stop and the feature's phase, under the writer's generation. */
+  const findStop = (writer: RuntimeWriter) =>
+    readSpendData(writer.state()?.data)?.stops.find((stop) => stop.stopId === stopId);
+
+  /** Writes this stop and the feature's phase, under the writer's generation. */
   const updateStop = (
     writer: RuntimeWriter,
-    change: (stop: SpendStop) => void,
-    finish?: 'finished' | { failed: string }
+    changeStop: (stop: SpendStop) => void,
+    finish?: 'finished' | 'started' | { failed: string }
   ) =>
     writer.update((state) => {
       const data = readSpendData(state?.data)!;
       const stop = data.stops.find((candidate) => candidate.stopId === stopId);
-      if (stop) change(stop);
-      const next = { ...state, phase: phaseOf(data), data: data as unknown as Record<string, unknown> } as FeatureState;
-      if (finish === 'finished') return states.withOperationFinished(next, { phase: phaseOf(data) });
+      if (stop) changeStop(stop);
+      const phase = phaseOf(data);
+      const next = { ...state, phase, data: data as unknown as Record<string, unknown> } as FeatureState;
+      if (finish === 'finished') return states.withOperationFinished(next, { phase });
+      if (finish === 'started') {
+        return states.withOperationStarted(next, { phase: 'stopping', operation: operation('stop', now()) });
+      }
       if (finish)
-        return states.withOperationFailed(next, {
-          phase: phaseOf(data),
-          message: finish.failed,
-          at: new Date(now()).toISOString()
-        });
+        return states.withOperationFailed(next, { phase, message: finish.failed, at: new Date(now()).toISOString() });
       return next;
     });
 
+  const release = (stop: SpendStop, endedBy: SpendStop['endedBy'], note: string | null) =>
+    Object.assign(stop, { state: 'released', endedAt: new Date(now()).toISOString(), endedBy, note, awaiting: null });
+
   /**
-   * A run before this one recorded a stop or an undo and did not record its end. What it changed is restored from the
-   * stop's `before` (a restore writes back only what is still the stopped value), and the stop ends.
+   * A run before this one recorded a stop or its end and did not record finishing it. What it changed is restored from
+   * the stop's `before`, and the stop ends.
    */
   const finishInterrupted = async (writer: RuntimeWriter) => {
-    const { operation } = writer.interrupted!;
-    const interruptedId = operation.id.replace(/^(stop|release)-/, '');
+    const { operation: interrupted } = writer.interrupted!;
+    const interruptedId = interrupted.id.replace(/^(stop|release)-/, '');
     const stop = readSpendData(writer.state()?.data)?.stops.find((candidate) => candidate.stopId === interruptedId);
-    if (stop?.before) await restoreStop(stop.before, dependencies.leverClients, guarded(writer));
-    const at = new Date(now()).toISOString();
+    let before = stop?.before ?? null;
+    let done = true;
+    if (before) ({ before, done } = await restoreStop(before, dependencies.leverClients, guarded(writer)));
+    if (done && stop?.scheduleName && spend.scheduleGroupName) {
+      await deleteExpirySchedule({
+        clients: dependencies.leverClients,
+        groupName: spend.scheduleGroupName,
+        name: stop.scheduleName,
+        guard: guarded(writer)
+      });
+    }
     await writer.update((state) => {
       const data = readSpendData(state?.data)!;
-      const interrupted = data.stops.find((candidate) => candidate.stopId === interruptedId);
-      if (interrupted && interrupted.state !== 'released') {
-        Object.assign(interrupted, {
-          state: 'released',
-          endedAt: at,
-          endedBy: operation.kind === 'release' ? 'person' : 'refused',
-          note:
-            operation.kind === 'release'
+      const found = data.stops.find((candidate) => candidate.stopId === interruptedId);
+      if (found) {
+        found.before = before;
+        if (done && found.state !== 'released') {
+          release(
+            found,
+            interrupted.kind === 'release' ? 'person' : 'refused',
+            interrupted.kind === 'release'
               ? null
               : 'A run stopped half-way through this stop. What it had changed was restored.'
-        });
+          );
+        }
       }
+      const phase = phaseOf(data);
       return states.withOperationFinished(
-        { ...state, data: data as unknown as Record<string, unknown> } as FeatureState,
-        { phase: phaseOf(data) }
+        { ...state, phase, data: data as unknown as Record<string, unknown> } as FeatureState,
+        { phase }
       );
     });
   };
 
-  let begun: Begun = { busy: true };
-  for (let attempt = 1; attempt <= leaseAttempts && 'busy' in begun; attempt++) {
-    begun = await step(`begin-${attempt}`, async (): Promise<Begun> => {
-      let writer: RuntimeWriter;
+  /** Tries `work` under the lease a few times while another operation holds it. */
+  const underLease = async <T>(name: string, work: () => Promise<T | { busy: true }>): Promise<T | { busy: true }> => {
+    let result: T | { busy: true } = { busy: true };
+    for (let attempt = 1; attempt <= leaseAttempts && isBusy(result); attempt++) {
+      result = await step(`${name}-${attempt}`, work);
+      if (isBusy(result) && attempt < leaseAttempts) await wait(`${name}-busy-${attempt}`, leaseRetrySeconds);
+    }
+    return result;
+  };
+
+  const open = async (options: { expectedGeneration?: number; resume?: string }) => {
+    try {
+      return await openWriter(options);
+    } catch (error) {
+      if (isBackOffError(error)) return undefined;
+      throw error;
+    }
+  };
+
+  // `expire`: end a stop whose end time has passed. Before that time it does nothing.
+  if (action === 'expire') {
+    const ended = await underLease('expire', async (): Promise<SpendStopResult | { busy: true }> => {
+      const writer = await open({});
+      if (!writer) return { busy: true };
       try {
-        writer = await openWriter({ expectedGeneration: authorizedGeneration });
+        if (writer.interrupted) await finishInterrupted(writer);
+        const stop = findStop(writer);
+        if (!stop || stop.state !== 'active' || !stop.before)
+          return { outcome: 'refused', reason: 'This stop is not in effect.' };
+        if (Date.parse(stop.expiresAt ?? '') > now())
+          return { outcome: 'refused', reason: 'This stop has not reached its end.' };
+        return await endStop(writer, stop, 'expiry');
       } catch (error) {
         if (isBackOffError(error)) return { busy: true };
         throw error;
-      }
-      let keepLease = false;
-      try {
-        if (writer.interrupted) await finishInterrupted(writer);
-        const data = readSpendData(writer.state()?.data);
-        if (!data) return { done: { outcome: 'refused', reason: 'The state record is from a newer version.' } };
-        const stop = data.stops.find((candidate) => candidate.stopId === stopId);
-        if (!stop) return { done: { outcome: 'refused', reason: 'Spend protection has no stop with this ID.' } };
-        const at = now();
-        const refuse = async (reason: string): Promise<Begun> => ({ done: { outcome: 'refused', reason } });
-
-        if (action === 'reject') {
-          if (stop.state !== 'proposed') return refuse('This stop is not waiting for an answer.');
-          await updateStop(writer, (current) =>
-            Object.assign(current, { state: 'released', endedAt: new Date(at).toISOString(), endedBy: 'rejected' })
-          );
-          return { done: { outcome: 'rejected', stopId } };
-        }
-
-        if (action === 'release') {
-          if (stop.state !== 'active' || !stop.before) return refuse('This stop is not in effect.');
-          await writer.update((state) =>
-            states.withOperationStarted(state, {
-              phase: 'releasing',
-              operation: operation('release', at)
-            })
-          );
-          keepLease = true;
-          return {
-            generation: writer.generation,
-            tenure: writer.tenure,
-            before: stop.before,
-            expiresAt: stop.expiresAt,
-            kind: 'release'
-          };
-        }
-
-        // `stop` and `approve`: the stop must still be offered, and the deployed settings must allow it.
-        if (stop.state !== 'proposed') return refuse('This stop is not waiting to be carried out.');
-        if (Date.parse(stop.expiresAt ?? '') <= at) return refuse('This stop is no longer offered.');
-        if (spend.stop === 'never') return refuse('The config says `stop: never`.');
-        const subject = spend.subjects.find(
-          ({ resourceName, meter }) => resourceName === stop.resourceName && meter === stop.meter
-        );
-        const fit = leverFor(subject);
-        if (!subject || !('lever' in fit) || fit.lever !== stop.lever) {
-          return refuse('The deployed settings do not allow this stop on this resource.');
-        }
-        if (
-          action === 'stop' &&
-          !mayStopWithoutPerson({
-            lever: stop.lever,
-            stop: spend.stop,
-            positivelyNonProduction: settings.stageType.positivelyNonProduction
-          })
-        ) {
-          return refuse('This stop needs a person to approve it.');
-        }
-
-        const physicalIds = await dependencies.listStackResources(settings.stack.name);
-        let before: SpendStopBefore;
-        let expiresAt = new Date(at + MAX_STOP_HOURS * HOUR_MS).toISOString();
-        try {
-          before = await readBefore({
-            lever: stop.lever,
-            subject: testTarget(subject, spend),
-            physicalIds,
-            capTo: stop.capTo,
-            clients: dependencies.leverClients
-          });
-          if (stop.lever === 'disable-trigger' && subject.meter === 'lambda') {
-            const { hours } = await retentionHeadroomHours({
-              subject,
-              physicalIds,
-              clients: dependencies.leverClients,
-              now: at
-            });
-            if (hours < MIN_STOP_HOURS) {
-              throw new LeverRefusedError(
-                'Its queue could not keep the waiting messages long enough: they would expire before the stop ends.'
-              );
-            }
-            expiresAt = new Date(at + Math.min(MAX_STOP_HOURS, hours) * HOUR_MS).toISOString();
-          }
-        } catch (error) {
-          const note =
-            error instanceof LeverRefusedError
-              ? error.message
-              : `AWS refused to read what the stop would change (${errorName(error)}).`;
-          await updateStop(writer, (current) =>
-            Object.assign(current, { state: 'released', endedAt: new Date(at).toISOString(), endedBy: 'refused', note })
-          );
-          return { done: { outcome: 'not-stopped', stopId, reason: note } };
-        }
-        // What was there is recorded before anything changes, so a run that dies leaves enough to undo it.
-        await writer.update((state) => {
-          const data = readSpendData(state?.data)!;
-          const current = data.stops.find((candidate) => candidate.stopId === stopId)!;
-          current.before = before;
-          if (action === 'approve') current.approvedAt = new Date(at).toISOString();
-          return states.withOperationStarted(
-            { ...state, data: data as unknown as Record<string, unknown> } as FeatureState,
-            { phase: 'stopping', operation: operation('stop', at) }
-          );
-        });
-        keepLease = true;
-        return { generation: writer.generation, tenure: writer.tenure, before, expiresAt, kind: 'stop' };
-      } catch (error) {
-        // A deploy, rollback or delete took over before anything changed: its reconcile handles what is recorded.
-        if (isBackOffError(error)) return { done: { outcome: 'superseded' } };
-        throw error;
       } finally {
-        await writer.close({ keepLease });
+        await writer.close();
       }
     });
-    if ('busy' in begun && attempt < leaseAttempts) await wait(`lease-busy-${attempt}`, leaseRetrySeconds);
+    return isBusy(ended) ? { outcome: 'backed-off' } : ended;
   }
-  if ('busy' in begun) return { outcome: 'backed-off' };
-  if ('done' in begun) return begun.done;
-  const { generation, tenure, before, expiresAt, kind } = begun;
 
-  return step('change', async (): Promise<SpendStopResult> => {
-    let writer: RuntimeWriter;
+  /** Restores the stop item by item; ends it only when every item is done. */
+  async function endStop(
+    writer: RuntimeWriter,
+    stop: SpendStop,
+    endedBy: 'person' | 'expiry'
+  ): Promise<SpendStopResult | { busy: true }> {
+    let before = stop.before!;
+    let done: boolean;
     try {
-      // Only under the lease the first step kept: if anyone else held it in between, this throws.
-      writer = await openWriter({ expectedGeneration: generation, resume: tenure });
+      ({ before, done } = await restoreStop(before, dependencies.leverClients, guarded(writer)));
     } catch (error) {
-      // A deploy took over: its reconcile handles what this run recorded.
-      if (isBackOffError(error)) return { outcome: 'superseded' };
-      throw error;
+      if (isBackOffError(error)) return { busy: true };
+      // The items restored so far stay recorded, so the next attempt finishes only the rest.
+      const partial = (error as { before?: SpendStopBefore }).before;
+      if (error instanceof LeverBusyError) {
+        if (partial) await updateStop(writer, (current) => (current.before = partial));
+        return { busy: true };
+      }
+      const reason = `AWS refused to restore what the stop changed (${errorName(error)}). The stop stays in effect.`;
+      await updateStop(
+        writer,
+        (current) => {
+          if (partial) current.before = partial;
+          current.note = reason;
+        },
+        { failed: reason }
+      );
+      return { busy: true };
     }
+    if (!done) {
+      await updateStop(writer, (current) => (current.before = before));
+      return { busy: true };
+    }
+    if (stop.scheduleName && spend!.scheduleGroupName) {
+      await deleteExpirySchedule({
+        clients: dependencies.leverClients,
+        groupName: spend!.scheduleGroupName,
+        name: stop.scheduleName,
+        guard: guarded(writer)
+      });
+    }
+    await updateStop(
+      writer,
+      (current) => {
+        current.before = before;
+        release(current, endedBy, endedBy === 'expiry' ? 'It ended at its end time.' : null);
+      },
+      'finished'
+    );
+    return { outcome: endedBy === 'expiry' ? 'expired' : 'released', stopId };
+  }
+
+  // 1. Claim the stop.
+  const claimed = await underLease('claim', async (): Promise<Claimed | { done: SpendStopResult } | { busy: true }> => {
+    const writer = await open({ expectedGeneration: authorizedGeneration });
+    if (!writer) return { busy: true };
     try {
-      await writer.confirm();
-      const at = new Date(now()).toISOString();
-      if (kind === 'release') {
+      if (writer.interrupted) await finishInterrupted(writer);
+      const stop = findStop(writer);
+      if (!stop) return { done: { outcome: 'refused', reason: 'Spend protection has no stop with this ID.' } };
+      if (stop.state !== 'proposed')
+        return { done: { outcome: 'refused', reason: 'This stop is not waiting to be carried out.' } };
+      if (stop.runArn && stop.runArn !== holderId) {
+        return { done: { outcome: 'refused', reason: 'Another run carries this stop.' } };
+      }
+      if (Date.parse(stop.expiresAt ?? '') <= now())
+        return { done: { outcome: 'refused', reason: 'This stop is no longer offered.' } };
+      const voided = await planProblem(stop);
+      if (voided) {
+        await updateStop(writer, (current) => release(current, 'void', `Not carried out: ${voided}.`));
+        return { done: { outcome: 'refused', reason: voided } };
+      }
+      // An automatic stop only for a function that AWS, too, shows nothing else invokes. Otherwise it waits for a person.
+      const doubt = stop.plan.automatic ? await automaticDoubt(stop) : null;
+      const automatic = stop.plan.automatic && !doubt;
+      await updateStop(writer, (current) => {
+        current.runArn = holderId;
+        current.awaiting = automatic ? null : 'approval';
+        current.automatic = automatic;
+        if (doubt) current.note = `It waits for a person: ${doubt}.`;
+      });
+      return { generation: writer.generation, automatic, planId: stop.plan.planId, expiresAt: stop.expiresAt };
+    } catch (error) {
+      if (isBackOffError(error)) return { busy: true };
+      throw error;
+    } finally {
+      await writer.close();
+    }
+  });
+  if (isBusy(claimed)) return { outcome: 'backed-off' };
+  if ('done' in claimed) return claimed.done;
+
+  // 2. A person's approval, when the stop may not run without one. Only the callback approves.
+  let approvedAt: string | null = null;
+  if (!claimed.automatic) {
+    const answer = await callback('approval', secondsUntil(claimed.expiresAt, now()));
+    const named = answer.outcome === 'answered' ? parseAnswer(answer.result) : undefined;
+    const decided = await step('approval-answer', async () => {
+      const at = now();
+      if (answer.outcome === 'answered' && named?.planId === claimed.planId) return { approved: true, at };
+      return {
+        approved: false,
+        at,
+        endedBy:
+          answer.outcome === 'answered'
+            ? ('refused' as const)
+            : at < Date.parse(claimed.expiresAt ?? '') - 60_000
+              ? ('rejected' as const)
+              : ('not-answered' as const)
+      };
+    });
+    if (!decided.approved) {
+      const closed = await underLease('close-proposal', async () => {
+        const writer = await open({});
+        if (!writer) return { busy: true as const };
         try {
-          await restoreStop(before, dependencies.leverClients, guarded(writer));
+          const stop = findStop(writer);
+          if (stop?.state === 'proposed' && stop.runArn === holderId) {
+            await updateStop(writer, (current) =>
+              release(
+                current,
+                decided.endedBy!,
+                decided.endedBy === 'refused' ? 'The answer did not name this stop’s plan.' : current.note
+              )
+            );
+          }
+          return { closed: true as const };
         } catch (error) {
-          const reason = `AWS refused to restore what the stop changed (${errorName(error)}). The stop stays in effect.`;
-          await updateStop(writer, () => {}, { failed: reason });
+          if (isBackOffError(error)) return { busy: true as const };
+          throw error;
+        } finally {
+          await writer.close();
+        }
+      });
+      if (isBusy(closed)) return { outcome: 'backed-off' };
+      return decided.endedBy === 'refused'
+        ? { outcome: 'refused', reason: 'The answer did not name this stop’s plan.' }
+        : { outcome: decided.endedBy === 'rejected' ? 'rejected' : 'not-answered', stopId };
+    }
+    approvedAt = new Date(decided.at).toISOString();
+  }
+
+  // 3. Record what is there, schedule the end, then stop.
+  const begun = await underLease('act', async (): Promise<Begun | { done: SpendStopResult } | { busy: true }> => {
+    const writer = await open({ expectedGeneration: claimed.generation });
+    if (!writer) return { busy: true };
+    let keepLease = false;
+    try {
+      const stop = findStop(writer);
+      if (!stop || stop.state !== 'proposed' || stop.runArn !== holderId) {
+        return { done: { outcome: 'refused', reason: 'This stop is no longer waiting to be carried out.' } };
+      }
+      const voided = await planProblem(stop);
+      if (voided) {
+        await updateStop(writer, (current) => release(current, 'void', `Not carried out: ${voided}.`));
+        return { done: { outcome: 'refused', reason: voided } };
+      }
+      const subject = subjectOf(stop)!;
+      const at = now();
+      let before: SpendStopBefore;
+      let expiresAt = at + maxStopHours(spend) * HOUR_MS;
+      let scheduleName: string | null = null;
+      try {
+        before = await readBefore({
+          plan: stop.plan,
+          subject,
+          clients: dependencies.leverClients,
+          ...(spend.testForeignTarget?.resourceName === stop.resourceName && stop.lever === 'zero-concurrency'
+            ? { foreignFunctionName: spend.testForeignTarget.functionName }
+            : {})
+        });
+        if (stop.lever === 'disable-trigger') {
+          const queueUrl = ownQueueUrl(subject, await dependencies.listStackResources(settings.stack.name));
+          if (!queueUrl) throw new LeverRefusedError('Its queue is not a queue of this stack.');
+          if (!spend.scheduleGroupName || !dependencies.schedulerRoleArn) {
+            throw new LeverRefusedError('The schedule that ends the stop by itself is not deployed.');
+          }
+          const { hours } = await retentionHeadroomHours({
+            queueUrl,
+            clients: dependencies.leverClients,
+            now: at,
+            maxStopHours: maxStopHours(spend)
+          });
+          if (hours < Math.min(MIN_STOP_HOURS, maxStopHours(spend))) {
+            throw new LeverRefusedError(
+              'Its queue could not keep the waiting messages long enough: they would expire before the stop ends.'
+            );
+          }
+          expiresAt = at + hours * HOUR_MS;
+          scheduleName = spendScheduleName(stop.resourceName);
+        }
+      } catch (error) {
+        const note =
+          error instanceof LeverRefusedError
+            ? error.message
+            : `AWS refused to read what the stop would change (${errorName(error)}).`;
+        await updateStop(writer, (current) => release(current, 'refused', note));
+        return { done: { outcome: 'not-stopped', stopId, reason: note } };
+      }
+      // What is there is recorded before anything changes, so a run that dies leaves enough to undo it.
+      await updateStop(
+        writer,
+        (current) => {
+          current.before = before;
+          current.scheduleName = scheduleName;
+          current.expiresAt = new Date(expiresAt).toISOString();
+          if (approvedAt) current.approvedAt = approvedAt;
+          current.awaiting = null;
+        },
+        'started'
+      );
+      keepLease = true;
+      return {
+        generation: writer.generation,
+        tenure: writer.tenure,
+        before,
+        expiresAt: new Date(expiresAt).toISOString(),
+        scheduleName
+      };
+    } catch (error) {
+      if (isBackOffError(error)) return { busy: true };
+      throw error;
+    } finally {
+      await writer.close({ keepLease });
+    }
+  });
+  if (isBusy(begun)) return { outcome: 'backed-off' };
+  if ('done' in begun) return begun.done;
+
+  const changed = await step('change', async (): Promise<SpendStopResult | { active: true }> => {
+    const writer = await open({ expectedGeneration: begun.generation, resume: begun.tenure });
+    // A deploy took over: its reconcile handles what this run recorded.
+    if (!writer) return { outcome: 'superseded' };
+    try {
+      const guard = guarded(writer);
+      try {
+        if (begun.scheduleName && begun.before.lever === 'disable-trigger') {
+          await createExpirySchedule({
+            clients: dependencies.leverClients,
+            groupName: spend.scheduleGroupName!,
+            name: begun.scheduleName,
+            at: Date.parse(begun.expiresAt),
+            mappingUuid: begun.before.mappings[0]!.uuid,
+            roleArn: dependencies.schedulerRoleArn!,
+            guard
+          });
+        }
+        await applyStop(begun.before, dependencies.leverClients, guard);
+      } catch (error) {
+        if (isBackOffError(error)) return { outcome: 'superseded' };
+        // Put back whatever part of the change went through; the stop ends only once every item is restored.
+        let restored = { before: begun.before, done: false };
+        try {
+          restored = await restoreStop(begun.before, dependencies.leverClients, guard);
+        } catch {
+          // Recorded below as still in effect, so its end restores it.
+        }
+        const reason = `AWS refused the change (${errorName(error)}).`;
+        if (restored.done) {
+          if (begun.scheduleName) {
+            await deleteExpirySchedule({
+              clients: dependencies.leverClients,
+              groupName: spend.scheduleGroupName!,
+              name: begun.scheduleName,
+              guard
+            }).catch(() => undefined);
+          }
+          await updateStop(writer, (stop) => release(stop, 'refused', `${reason} Nothing is stopped.`), {
+            failed: reason
+          });
           return { outcome: 'failed', stopId, reason };
         }
         await updateStop(
           writer,
-          (stop) =>
+          (stop) => {
             Object.assign(stop, {
-              state: 'released',
-              endedAt: at,
-              endedBy: Date.parse(stop.expiresAt ?? '') <= Date.parse(at) ? 'expiry' : 'person'
-            }),
-          'finished'
-        );
-        return { outcome: 'released', stopId };
-      }
-      try {
-        await applyStop(before, dependencies.leverClients, guarded(writer));
-      } catch (error) {
-        // Put back whatever part of the change went through (a restore reads each value first), then report.
-        await restoreStop(before, dependencies.leverClients, guarded(writer)).catch(() => undefined);
-        const reason = `AWS refused the change (${errorName(error)}), so nothing is stopped.`;
-        await updateStop(
-          writer,
-          (stop) => Object.assign(stop, { state: 'released', endedAt: at, endedBy: 'refused', note: reason }),
+              state: 'active',
+              startedAt: new Date(now()).toISOString(),
+              before: restored.before,
+              awaiting: 'undo'
+            });
+            stop.note = `${reason} Part of the change may be in effect; it is undone at the stop's end.`;
+          },
           { failed: reason }
         );
-        return { outcome: 'failed', stopId, reason };
+        return { active: true };
       }
       await updateStop(
         writer,
-        (stop) => Object.assign(stop, { state: 'active', startedAt: at, expiresAt }),
+        (stop) => Object.assign(stop, { state: 'active', startedAt: new Date(now()).toISOString(), awaiting: 'undo' }),
         'finished'
       );
-      return { outcome: 'stopped', stopId };
+      return { active: true };
     } catch (error) {
       if (isBackOffError(error)) return { outcome: 'superseded' };
       throw error;
@@ -353,6 +556,71 @@ export const runSpendStop = async ({
       await writer.close();
     }
   });
+  if (!('active' in changed)) return changed;
+
+  // 4. Wait for a person's undo, or the stop's end, then restore until every item is done.
+  const undo = await callback('undo', secondsUntil(begun.expiresAt, now()));
+  // Any answer before the end time is a person's: a refusal of the undo callback ends the stop just the same.
+  const endedBy = await step('undo-answer', async () =>
+    undo.outcome === 'answered' || now() < Date.parse(begun.expiresAt) - 60_000
+      ? ('person' as const)
+      : ('expiry' as const)
+  );
+  for (let attempt = 1; attempt <= RELEASE_ATTEMPTS; attempt++) {
+    const ended = await step(`release-${attempt}`, async (): Promise<SpendStopResult | { busy: true }> => {
+      const writer = await open({});
+      if (!writer) return { busy: true };
+      try {
+        if (writer.interrupted) await finishInterrupted(writer);
+        const stop = findStop(writer);
+        if (!stop || stop.state !== 'active' || !stop.before) return { outcome: 'released', stopId };
+        return await endStop(writer, stop, endedBy);
+      } catch (error) {
+        if (isBackOffError(error)) return { busy: true };
+        throw error;
+      } finally {
+        await writer.close();
+      }
+    });
+    if (!isBusy(ended)) return ended;
+    if (attempt < RELEASE_ATTEMPTS) await wait(`release-busy-${attempt}`, RELEASE_RETRY_SECONDS);
+  }
+  return {
+    outcome: 'release-pending',
+    stopId,
+    reason: 'The stop could not be ended yet. Its end schedule, or the stage check, ends it later.'
+  };
+
+  /** Why AWS does not confirm that the queue is the function's only way in, or `null` when it does. */
+  async function automaticDoubt(stop: SpendStop): Promise<string | null> {
+    const subject = subjectOf(stop);
+    if (stop.lever !== 'disable-trigger' || subject?.meter !== 'lambda')
+      return 'only a queue trigger is stopped without a person';
+    try {
+      const others = await otherWaysIn({
+        functionName: subject.functionName,
+        mappingUuids: stop.plan.targets.map(({ physicalId }) => physicalId),
+        clients: dependencies.leverClients
+      });
+      return others.length ? `AWS shows other ways the function is invoked (${others.slice(0, 3).join('; ')})` : null;
+    } catch (error) {
+      return `AWS did not show what else invokes the function (${errorName(error)})`;
+    }
+  }
+
+  async function planProblem(stop: SpendStop) {
+    const subject: SpendSubject | undefined = subjectOf(stop);
+    const physicalIds = await dependencies.listStackResources(settings!.stack.name);
+    const fit = leverFor(subject, positivelyNonProduction);
+    return planNoLongerHolds({
+      plan: stop.plan,
+      settingsRevision: settings!.revision,
+      settings: spend!,
+      positivelyNonProduction,
+      subject,
+      targets: subject && 'lever' in fit ? leverTargets(subject, fit.lever, physicalIds) : undefined
+    });
+  }
 
   function operation(kind: 'stop' | 'release', at: number): StageOperation {
     return {
@@ -360,16 +628,22 @@ export const runSpendStop = async ({
       kind,
       startedAt: new Date(at).toISOString(),
       dueBy: new Date(at + OPERATION_MINUTES * 60_000).toISOString(),
-      runId: dependencies.holderId
+      runId: holderId
     };
   }
 };
 
-/**
- * Test only: the settings can name a function of another stack. The stop then acts on it, and the role must be refused
- * by AWS. A config cannot set it; only the CLI's test variable does.
- */
-const testTarget = (subject: SpendSubject, spend: SpendProtectionSettings): SpendSubject =>
-  spend.testForeignFunctionName && subject.meter === 'lambda'
-    ? { ...subject, functionLogicalId: '', functionName: spend.testForeignFunctionName, provisionedConcurrency: false }
-    : subject;
+const isBusy = (value: unknown): value is { busy: true } =>
+  typeof value === 'object' && value !== null && (value as { busy?: unknown }).busy === true;
+
+const parseAnswer = (result: string): SpendCallbackResult | undefined => {
+  try {
+    const parsed = JSON.parse(result) as Partial<SpendCallbackResult>;
+    return typeof parsed?.planId === 'string' ? { planId: parsed.planId } : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const maxStopHours = (spend: SpendProtectionSettings) =>
+  spend.testMaxStopMinutes ? spend.testMaxStopMinutes / 60 : MAX_STOP_HOURS;

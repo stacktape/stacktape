@@ -16,6 +16,8 @@ export type StageCheckContext = {
    */
   time: Date;
   settings: StageSettingsRecord;
+  /** The generation of the state record this tick read. A feature binds its decisions to it. */
+  generation: number;
   /** This feature's entry in the settings record: its options and the resources it may touch. */
   featureSettings: Record<string, unknown>;
   /** This feature's state as read at the start of the tick. `undefined` until the feature wrote one. */

@@ -298,3 +298,52 @@ export const watchedSubjects = ({
 
 /** USD an hour from the USD of one five-minute window. */
 export const hourlyRate = (windowUsd: number) => windowUsd * WINDOWS_PER_HOUR;
+
+/**
+ * A subject's physical identity and shape, as one string. When it changes (a replaced resource, another memory size or
+ * task shape), the subject's history starts again: older data was produced by something else.
+ */
+export const subjectIdentity = (subject: SpendSubject, physicalIds: PhysicalIds): string | undefined => {
+  const physical = (logicalId: string) => physicalIds[logicalId]?.physicalId;
+  switch (subject.meter) {
+    case 'lambda': {
+      const functionName = physical(subject.functionLogicalId);
+      return functionName && `${functionName}|${subject.memoryMb}|${subject.arm ? 'arm' : 'x86'}`;
+    }
+    case 'fargate': {
+      const service = physical(subject.serviceLogicalId);
+      return service && `${service}|${subject.vcpu}|${subject.memoryGb}|${subject.arm ? 'arm' : 'x86'}`;
+    }
+    case 'aurora-acu':
+      return subject.instanceLogicalIds.map(physical).join(',') || undefined;
+    case 'dynamodb-requests':
+      return physical(subject.tableLogicalId);
+    case 'http-api-requests':
+      return physical(subject.apiLogicalId);
+    case 'log-ingestion':
+      return subject.logGroupLogicalIds.map(physical).join(',') || undefined;
+  }
+};
+
+/**
+ * What a lever acts on, as the stack names it now: the queue mapping (lever 1), the function (lever 3), or the scalable
+ * target and the service (lever 2). A stop is bound to these when it is proposed, and refused when they changed.
+ */
+export const leverTargets = (
+  subject: SpendSubject,
+  lever: 'disable-trigger' | 'cap-tasks' | 'zero-concurrency',
+  physicalIds: PhysicalIds
+): { logicalId: string; physicalId: string }[] | undefined => {
+  const logicalIds =
+    subject.meter === 'lambda'
+      ? lever === 'disable-trigger'
+        ? subject.triggers.map(({ mappingLogicalId }) => mappingLogicalId)
+        : [subject.functionLogicalId]
+      : subject.meter === 'fargate' && subject.scaling
+        ? [subject.scaling.scalableTargetLogicalId, subject.serviceLogicalId, subject.clusterLogicalId]
+        : [];
+  const targets = logicalIds.map((logicalId) => ({ logicalId, physicalId: physicalIds[logicalId]?.physicalId }));
+  return targets.length && targets.every(({ physicalId }) => physicalId)
+    ? (targets as { logicalId: string; physicalId: string }[])
+    : undefined;
+};

@@ -17,7 +17,8 @@ import {
   defineConfig
 } from '@stacktape/config-authoring';
 import { configManager } from '@domain-services/config-manager';
-import type { SpendProtectionSettings } from '@helper-lambdas/spendStop/contract';
+import { FUNCTION_ALIAS, type SpendProtectionSettings } from '@helper-lambdas/spendStop/contract';
+import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { describeSpendMonitoring } from '@domain-services/stacktape-features/spend-protection/feature';
 import { CliError } from '@utils/errors';
 import { synthesizeFixture } from '../characterization/synthesis-fixture';
@@ -45,26 +46,46 @@ const scalableTarget = (template: CloudFormationTemplate) =>
     ({ Type }) => Type === 'AWS::ApplicationAutoScaling::ScalableTarget'
   ) as Resource;
 
-const shop = (spendProtection: Record<string, unknown> | undefined) =>
-  defineConfig(() => ({
-    resources: {
-      jobs: new SqsQueue({}),
-      orders: new DynamoDbTable({ primaryKey: { partitionKey: { name: 'id', type: 'string' } } }),
-      api: new HttpApiGateway({}),
-      worker: new LambdaFunction({
-        packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
-        memory: 1024,
-        events: [new SqsIntegration({ sqsQueueName: 'jobs' })]
-      }),
-      report: new LambdaFunction({ packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }) }),
-      crawler: new WorkerService({
-        packaging: new JsBundleImagePackaging({ entryfilePath: './src/worker.ts' }),
-        resources: { cpu: 0.5, memory: 1024 },
-        scaling: { minInstances: 1, maxInstances: 4 }
-      })
-    },
-    ...(spendProtection ? { stackConfig: { spendProtection } } : {})
-  }));
+const shop = (
+  spendProtection: Record<string, unknown> | undefined,
+  { workerRoute = false, reportCaller = false } = {}
+) =>
+  defineConfig(() => {
+    const api = new HttpApiGateway({});
+    const report = new LambdaFunction({
+      packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' })
+    });
+    return {
+      resources: {
+        jobs: new SqsQueue({}),
+        orders: new DynamoDbTable({ primaryKey: { partitionKey: { name: 'id', type: 'string' } } }),
+        api,
+        worker: new LambdaFunction({
+          packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
+          memory: 1024,
+          events: [
+            new SqsIntegration({ sqsQueueName: 'jobs' }),
+            ...(workerRoute
+              ? [
+                  {
+                    type: 'http-api-gateway' as const,
+                    properties: { httpApiGatewayName: api, method: 'POST' as const, path: '/jobs' }
+                  }
+                ]
+              : [])
+          ]
+        }),
+        report,
+        crawler: new WorkerService({
+          packaging: new JsBundleImagePackaging({ entryfilePath: './src/worker.ts' }),
+          resources: { cpu: 0.5, memory: 1024 },
+          scaling: { minInstances: 1, maxInstances: 4 },
+          ...(reportCaller ? { connectTo: [report] as never } : {})
+        })
+      },
+      ...(spendProtection ? { stackConfig: { spendProtection } } : {})
+    };
+  });
 
 const synthesize = (definedConfig: ReturnType<typeof defineConfig>, command?: 'dev' | 'synth') =>
   synthesizeFixture({
@@ -80,7 +101,8 @@ describe('a stack with spend protection', () => {
     const template = await synthesize(shop({}));
     expect(resource(template, 'StpSpendStopFunction').Properties).toMatchObject({
       FunctionName: 'characterization-baseline-stp_spendStop',
-      DurableConfig: { ExecutionTimeout: 900, RetentionPeriodInDays: 14 }
+      // A run lasts from the proposal (up to 6 hours) through the stop (up to 24 hours) to its undo.
+      DurableConfig: { ExecutionTimeout: 31 * 3600, RetentionPeriodInDays: 14 }
     });
     expect(resource(template, 'StpStageCheckFunction')).toBeDefined();
 
@@ -101,7 +123,13 @@ describe('a stack with spend protection', () => {
       'worker:lambda',
       'worker:log-ingestion'
     ]);
-    expect(byKey['worker:lambda']).toMatchObject({ memoryMb: 1024, triggers: [{ source: 'sqs' }] });
+    expect(byKey['worker:lambda']).toMatchObject({
+      memoryMb: 1024,
+      triggers: [{ source: 'sqs' }],
+      otherIngress: [],
+      publicIngress: false
+    });
+    expect(settings.scheduleGroupName).toBe('characterization-baseline-spend');
     expect(byKey['crawler:fargate']).toMatchObject({
       vcpu: 0.5,
       memoryGb: 1,
@@ -179,6 +207,93 @@ describe('a stack with spend protection', () => {
     expect(scalableTarget(template).Properties!.Tags).toEqual([
       { Key: 'stp:stack-name', Value: 'characterization-baseline' }
     ]);
+  });
+
+  // P0-5: the end of a disabled queue trigger is scheduled in AWS, independent of the check and of the workflow.
+  test('gets a schedule group and a role that can only turn the watched queue trigger back on', async () => {
+    const template = await synthesize(shop({}));
+    expect(resource(template, 'StpSpendStopScheduleGroup')).toEqual({
+      Type: 'AWS::Scheduler::ScheduleGroup',
+      Properties: { Name: 'characterization-baseline-spend' }
+    });
+    const role = resource(template, 'StpSpendStopSchedulerRole');
+    expect(role.Properties!.AssumeRolePolicyDocument.Statement).toEqual([
+      expect.objectContaining({
+        Principal: { Service: 'scheduler.amazonaws.com' },
+        Condition: {
+          StringEquals: { 'aws:SourceAccount': { Ref: 'AWS::AccountId' } },
+          ArnLike: {
+            'aws:SourceArn': {
+              'Fn::Sub':
+                'arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/characterization-baseline-spend/*'
+            }
+          }
+        }
+      })
+    ]);
+    expect(statements(template, 'StpSpendStopSchedulerRole')).toEqual([
+      {
+        Effect: 'Allow',
+        Action: ['lambda:UpdateEventSourceMapping'],
+        Resource: [
+          {
+            'Fn::Sub':
+              'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:event-source-mapping:${WorkerEvent0EventSourceMapping}'
+          }
+        ]
+      }
+    ]);
+    const workflow = statements(template, 'StpSpendStopRole');
+    expect(workflow).toContainEqual({
+      Effect: 'Allow',
+      Action: ['scheduler:CreateSchedule', 'scheduler:GetSchedule', 'scheduler:DeleteSchedule'],
+      Resource: [
+        {
+          'Fn::Sub':
+            'arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${StpSpendStopScheduleGroup}/spend-worker'
+        }
+      ]
+    });
+    expect(workflow).toContainEqual({
+      Effect: 'Allow',
+      Action: ['iam:PassRole'],
+      Resource: [{ 'Fn::GetAtt': ['StpSpendStopSchedulerRole', 'Arn'] }]
+    });
+    expect(
+      resource(template, 'StpSpendStopFunction').Properties!.Environment.Variables.STP_SPEND_SCHEDULER_ROLE_ARN
+    ).toEqual({
+      'Fn::GetAtt': ['StpSpendStopSchedulerRole', 'Arn']
+    });
+  });
+
+  // P0-3: a function is stopped without a person only when one queue of the stack is its only way in.
+  test('a function with an HTTP route, or one another resource invokes, gets no queue lever and no end schedule', async () => {
+    const template = await synthesize(shop({}, { workerRoute: true, reportCaller: true }));
+    const byKey = Object.fromEntries(
+      spendSettings().subjects.map((subject) => [`${subject.resourceName}:${subject.meter}`, subject])
+    );
+    expect(byKey['worker:lambda']).toMatchObject({ otherIngress: ['http-api-gateway event'], publicIngress: true });
+    expect(byKey['report:lambda']).toMatchObject({ otherIngress: ['connectTo of crawler'], publicIngress: false });
+    expect(spendSettings().scheduleGroupName).toBeUndefined();
+    expect(template.Resources.StpSpendStopScheduleGroup).toBeUndefined();
+    expect(template.Resources.StpSpendStopSchedulerRole).toBeUndefined();
+    const workflow = statements(template, 'StpSpendStopRole');
+    expect(workflow.some(({ Action }) => Action.includes('lambda:UpdateEventSourceMapping'))).toBe(false);
+  });
+
+  test('the workflow checks the alias Stacktape gives functions', () => {
+    expect(FUNCTION_ALIAS).toBe(awsResourceNames.lambdaStpAlias());
+  });
+
+  test('`stop: never` gives the workflow nothing that changes a resource', async () => {
+    const template = await synthesize(shop({ stop: 'never' }));
+    const changing = statements(template, 'StpSpendStopRole')
+      .flatMap(({ Action }) => Action as string[])
+      .filter((action) =>
+        /^(lambda:(Update|Put|Delete)|application-autoscaling:Register|ecs:Update|scheduler:|iam:PassRole)/.test(action)
+      );
+    expect(changing).toEqual([]);
+    expect(template.Resources.StpSpendStopSchedulerRole).toBeUndefined();
   });
 
   test('gives the stage check reads and the cost metric, and nothing that changes a resource', async () => {

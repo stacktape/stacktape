@@ -1,17 +1,15 @@
-import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { tuiManager, UserCancelledError } from '@application-services/tui-manager';
 import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
 import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
 import { productionConfirmation } from '@domain-services/durable-workflows/run-rules';
-import {
-  findDeployedInternalWorkflows,
-  getDeployedSettingsRevision
-} from '@domain-services/stacktape-features/reconcile';
+import { buildRunHistory, pendingCallbacks } from '@domain-services/durable-workflows/run-history';
+import { getDeployedSettingsRevision } from '@domain-services/stacktape-features/reconcile';
 import { readStageSettingsRecord, stageStateStore } from '@domain-services/stacktape-features/stage-records';
 import {
   readSpendData,
-  type SpendAction,
+  SPEND_CALLBACKS,
+  type SpendCallbackResult,
   type SpendData,
   type SpendProtectionSettings,
   type SpendStop
@@ -28,9 +26,9 @@ import { initializeStackServicesForWorkingWithDeployedStack } from '../_utils/in
 /**
  * `spend list|approve|reject|undo`: spend protection's alerts and stops for one stage.
  *
- * The commands read the stage's records in its deployment bucket. A change goes through the stage's `spend-stop`
- * workflow, which takes only the action and the stop's ID: it reads what to act on from the stage's own records, and
- * holds the stack's lease while it changes anything.
+ * The commands read the stage's records in its deployment bucket. Each stop is carried by its own `spend-stop` run,
+ * which the stage check started; approving, refusing and undoing answer that run's callback. The run reads what to act
+ * on from the stage's own records and holds the stack's lease while it changes anything.
  */
 
 type SpendArgs = StacktapeCliArgs & { stopId?: string; autoConfirmOperation?: boolean };
@@ -56,7 +54,6 @@ const loadStage = async () => {
   const settings = revision ? await readStageSettingsRecord({ bucketName, revision }) : undefined;
   const spend = settings?.features['spend-stop'] as SpendProtectionSettings | undefined;
   if (!settings || !spend) throw notOn(stage);
-  const workflow = findDeployedInternalWorkflows(stackInfoMap).find(({ feature }) => feature === 'spend-stop');
   const readData = async (): Promise<SpendData> => {
     const stored = await readStageState(stageStateStore(bucketName));
     const data = readSpendData(stored?.record.features['spend-stop']?.data);
@@ -70,7 +67,7 @@ const loadStage = async () => {
     }
     return data;
   };
-  return { args: args as SpendArgs, stage, region, settings, spend, workflow, readData };
+  return { args: args as SpendArgs, stage, region, settings, spend, readData };
 };
 
 const time = (value: string | null | undefined) => (value ? `${value.slice(0, 16).replace('T', ' ')} UTC` : '');
@@ -122,22 +119,27 @@ export const commandSpendList = async () => {
   return result;
 };
 
-const runIdFor = (action: SpendAction, stopId: string) =>
-  `${action === 'release' ? 'undo' : action}-${createHash('sha256').update(stopId).digest('hex').slice(0, 12)}-cli-${Date.now().toString(36)}`;
-
-/** Starts the workflow for one stop and waits until the stage's state record shows the result. */
-const actOnStop = async ({
-  action,
+/**
+ * Answers the callback the stop's own run waits on, and waits until the stage's state record shows the result.
+ *
+ * The run was started by the stage check; nothing here starts a run or passes input to one. Answering needs
+ * `lambda:SendDurableExecutionCallbackSuccess` (or `...Failure`), and an approval names the plan the person saw, so it
+ * cannot approve a different stop or one the check proposed again since.
+ */
+const answerStop = async ({
+  callback,
+  answer,
   verb,
   isAllowed,
   production
 }: {
-  action: SpendAction;
+  callback: (typeof SPEND_CALLBACKS)[keyof typeof SPEND_CALLBACKS];
+  answer: 'success' | 'failure';
   verb: string;
   isAllowed: (stop: SpendStop) => string | undefined;
   production?: boolean;
 }) => {
-  const { args, stage, region, settings, workflow, readData } = await loadStage();
+  const { args, stage, region, settings, readData } = await loadStage();
   const stopId = args.stopId;
   if (!stopId) {
     throw new CliError({
@@ -148,8 +150,13 @@ const actOnStop = async ({
   }
   const data = await readData();
   const stop = data.stops.find((candidate) => candidate.stopId === stopId);
-  const refusal = stop ? isAllowed(stop) : `Stage ${stage} has no stop ${stopId}.`;
-  if (refusal || !stop) {
+  const refusal = !stop
+    ? `Stage ${stage} has no stop ${stopId}.`
+    : (isAllowed(stop) ??
+      (!stop.runArn || stop.awaiting !== callback
+        ? `The run that carries this stop does not wait for this answer yet. Try again in a few minutes.`
+        : undefined));
+  if (refusal || !stop?.runArn) {
     throw new CliError({
       category: 'INPUT',
       code: 'SPEND_STOP_NOT_AVAILABLE',
@@ -157,7 +164,6 @@ const actOnStop = async ({
       hints: `See the stops with \`stacktape spend list --stage ${stage} --region ${region}\`.`
     });
   }
-  if (!workflow) throw notOn(stage);
   if (production && !settings.stageType.positivelyNonProduction) {
     const confirmation = productionConfirmation({
       production: true,
@@ -177,13 +183,31 @@ const actOnStop = async ({
       if (!proceed) throw new UserCancelledError();
     }
   }
-  const runName = runIdFor(action, stopId);
-  await awsSdkManager.durableExecutions.start({
-    qualifiedFunctionArn: workflow.aliasArn,
-    functionName: workflow.functionName,
-    runName,
-    payload: JSON.stringify({ action, subjectId: stopId })
-  });
+  const history = buildRunHistory(await awsSdkManager.durableExecutions.history({ runArn: stop.runArn }));
+  const step = pendingCallbacks(history).find((candidate) => (candidate.name ?? candidate.displayName) === callback);
+  if (!step?.callbackId) {
+    throw new CliError({
+      category: 'INPUT',
+      code: 'SPEND_STOP_NOT_WAITING',
+      message: `The run that carries stop ${stopId} does not wait for an answer right now.`,
+      hints: `See the stops with \`stacktape spend list --stage ${stage} --region ${region}\`.`
+    });
+  }
+  const label = `${callback} of spend stop ${stopId}`;
+  if (answer === 'success') {
+    const result: SpendCallbackResult = { planId: stop.plan.planId };
+    await awsSdkManager.durableExecutions.approveCallback({
+      callbackId: step.callbackId,
+      step: label,
+      result: JSON.stringify(result)
+    });
+  } else {
+    await awsSdkManager.durableExecutions.rejectCallback({
+      callbackId: step.callbackId,
+      step: label,
+      message: 'Refused.'
+    });
+  }
   const before = stop.state;
   let after: SpendStop | undefined;
   for (let attempt = 0; attempt < 45; attempt++) {
@@ -191,12 +215,12 @@ const actOnStop = async ({
     after = (await readData()).stops.find((candidate) => candidate.stopId === stopId);
     if (!after || after.state !== before) break;
   }
-  const result = { stage, stopId, run: runName, stop: after ?? null };
+  const result = { stage, stopId, run: stop.runArn, stop: after ?? null };
   if (isAgentMode()) {
     tuiManager.info(JSON.stringify(result, null, 2));
   } else if (!after || after.state === before) {
     tuiManager.warn(
-      `The spend-stop run ${runName} has not changed the stop yet. Check again with \`stacktape spend list --stage ${stage}\`, or see the run with \`stacktape workflow show stp_spendStop ${runName} --stage ${stage}\`.`
+      `The stop's run has the answer but has not changed the stop yet. Check again with \`stacktape spend list --stage ${stage} --region ${region}\`.`
     );
   } else {
     tuiManager.info(describeStop(after));
@@ -205,8 +229,9 @@ const actOnStop = async ({
 };
 
 export const commandSpendApprove = () =>
-  actOnStop({
-    action: 'approve',
+  answerStop({
+    callback: SPEND_CALLBACKS.approval,
+    answer: 'success',
     verb: 'Approve',
     production: true,
     isAllowed: (stop) =>
@@ -218,15 +243,17 @@ export const commandSpendApprove = () =>
   });
 
 export const commandSpendReject = () =>
-  actOnStop({
-    action: 'reject',
+  answerStop({
+    callback: SPEND_CALLBACKS.approval,
+    answer: 'failure',
     verb: 'Refuse',
     isAllowed: (stop) => (stop.state !== 'proposed' ? 'This stop is not waiting for approval.' : undefined)
   });
 
 export const commandSpendUndo = () =>
-  actOnStop({
-    action: 'release',
+  answerStop({
+    callback: SPEND_CALLBACKS.undo,
+    answer: 'success',
     verb: 'Undo',
     isAllowed: (stop) => (stop.state !== 'active' ? 'This stop is not in effect.' : undefined)
   });

@@ -28,7 +28,9 @@ const subjects: SpendSubject[] = [
     memoryMb: 1024,
     arm: false,
     provisionedConcurrency: false,
-    triggers: []
+    triggers: [],
+    otherIngress: [],
+    publicIngress: false
   },
   {
     meter: 'fargate',

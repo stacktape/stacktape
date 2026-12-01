@@ -244,6 +244,7 @@ export const runTick = async ({
       if (timedOut.aborted) throw new Error(`The ${check.name} check used up its time.`);
     };
     const context: StageCheckContext = {
+      generation,
       time: new Date(startedAtMs),
       settings,
       featureSettings: settings.features[check.feature] as Record<string, unknown>,

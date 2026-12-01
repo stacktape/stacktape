@@ -58,8 +58,9 @@ export type StacktapeFeatureDefinition = {
   checkIamRoleStatements?: (context: FeatureContext) => StpIamRoleStatement[];
   /**
    * Changes the finished template, for what the feature needs on the stack's own resources (spend protection tags the
-   * scalable targets its role may change). Called only when the feature is on. Never change a property that replaces a
-   * resource.
+   * scalable targets its role may change, and adds the schedule group and role that end its stops). Called only when
+   * the feature is on, before the workflow's role statements are checked, so they may name what it adds. Never change a
+   * property that replaces a resource.
    */
   templateOverride?: (context: FeatureContext, template: CloudFormationTemplate) => void;
   /** One line the deploy prints when the feature is on, before the stack is updated. */
