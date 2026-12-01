@@ -1,0 +1,166 @@
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { STAGE_STATE_BACKUP_S3_KEY, STAGE_STATE_S3_KEY } from '@helper-lambdas/stage-runtime/contracts';
+import { buildStageSettingsRecord } from '@helper-lambdas/stage-runtime/stage-settings';
+import type { StageStateRecord } from '@helper-lambdas/stage-runtime/stage-state';
+import { awsSdkManager } from '@utils/aws-sdk-manager';
+import {
+  ensureStageWriteGate,
+  prepareStageRecords,
+  removeStageWriteGate,
+  STAGE_WRITE_GATE_SID,
+  writeStageSettings
+} from './stage-records';
+
+const BUCKET = 'stp-deployment-bucket-abc123';
+const TLS_ONLY = {
+  Action: 's3:*',
+  Effect: 'Deny',
+  Principal: '*',
+  Resource: [`arn:aws:s3:::${BUCKET}/*`],
+  Condition: { Bool: { 'aws:SecureTransport': false } }
+};
+
+/** The bucket as far as these functions use it: objects with conditional writes, and a policy. */
+const objects = new Map<string, { etag: string; body: string }>();
+let policy: { Version?: string; Statement?: Record<string, unknown>[] } | undefined;
+let writes = 0;
+const put = (s3Key: string, body: string) => {
+  const etag = `etag-${++writes}`;
+  objects.set(s3Key, { etag, body });
+  return etag;
+};
+const spies: { mockRestore: () => void }[] = [];
+
+beforeEach(() => {
+  awsSdkManager.init({ credentials: { accessKeyId: 'test', secretAccessKey: 'test' }, region: 'eu-west-1' });
+  objects.clear();
+  policy = { Version: '2012-10-17', Statement: [TLS_ONLY] };
+  spies.push(
+    spyOn(awsSdkManager.s3, 'putObjectConditionally').mockImplementation(async ({ s3Key, body, condition }) => {
+      const current = objects.get(s3Key);
+      if ('ifNoneMatch' in condition) return current ? undefined : put(s3Key, body);
+      return current?.etag === condition.ifMatch ? put(s3Key, body) : undefined;
+    }),
+    spyOn(awsSdkManager.s3, 'getObjectIfExists').mockImplementation(async ({ s3Key }) => objects.get(s3Key)),
+    spyOn(awsSdkManager.s3, 'putObject').mockImplementation((async ({
+      s3Key,
+      body
+    }: {
+      s3Key: string;
+      body: string;
+    }) => {
+      put(s3Key, body);
+    }) as never),
+    spyOn(awsSdkManager.s3, 'getBucketPolicy').mockImplementation(async () => policy && structuredClone(policy)),
+    spyOn(awsSdkManager.s3, 'putBucketPolicy').mockImplementation(async ({ policy: next }) => {
+      policy = next.Statement?.length ? next : undefined;
+    })
+  );
+});
+afterEach(() => {
+  spies.splice(0).forEach((spy) => spy.mockRestore());
+});
+
+const settings = buildStageSettingsRecord({
+  formatVersion: 1,
+  stack: { name: 'shop-staging', projectName: 'shop', stage: 'staging', region: 'eu-west-1' },
+  stageType: { type: 'non-production', source: 'name', positivelyNonProduction: true },
+  alertChannels: [],
+  features: { example: { targetFunctionArn: 'arn:aws:lambda:eu-west-1:111111111111:function:shop-staging-api' } }
+});
+const settingsKey = `stage-settings-${settings.revision}.json`;
+
+describe("the gate that stops an older Stacktape version at the stack's lock", () => {
+  test('is added to the bucket policy beside what is already there, and once', async () => {
+    expect(await ensureStageWriteGate({ bucketName: BUCKET, region: 'eu-west-1' })).toBe(true);
+    expect(policy!.Statement).toEqual([
+      TLS_ONLY,
+      {
+        Sid: STAGE_WRITE_GATE_SID,
+        Effect: 'Deny',
+        Principal: '*',
+        Action: ['s3:PutObject', 's3:DeleteObject', 's3:DeleteObjectVersion'],
+        // The lock every operation takes first, and the two records. Nothing else in the bucket.
+        Resource: [
+          `arn:aws:s3:::${BUCKET}/stack-operation-lock.json`,
+          `arn:aws:s3:::${BUCKET}/${STAGE_STATE_S3_KEY}`,
+          `arn:aws:s3:::${BUCKET}/${STAGE_STATE_BACKUP_S3_KEY}`
+        ],
+        Condition: { StringNotLike: { 'aws:UserAgent': '*stp-stage-protocol/1*' } }
+      }
+    ]);
+    expect(await ensureStageWriteGate({ bucketName: BUCKET, region: 'eu-west-1' })).toBe(false);
+    expect(policy!.Statement).toHaveLength(2);
+  });
+
+  test('is removed without touching the rest of the policy', async () => {
+    await ensureStageWriteGate({ bucketName: BUCKET, region: 'eu-west-1' });
+    expect(await removeStageWriteGate({ bucketName: BUCKET })).toBe(true);
+    expect(policy!.Statement).toEqual([TLS_ONLY]);
+    expect(await removeStageWriteGate({ bucketName: BUCKET })).toBe(false);
+  });
+
+  test('works on a bucket that has no policy', async () => {
+    policy = undefined;
+    await ensureStageWriteGate({ bucketName: BUCKET, region: 'eu-west-1' });
+    expect(policy!.Statement).toHaveLength(1);
+    await removeStageWriteGate({ bucketName: BUCKET });
+    expect(policy).toBeUndefined();
+  });
+});
+
+describe('the settings record of a release', () => {
+  test('is written once and then left alone', async () => {
+    expect(await writeStageSettings({ bucketName: BUCKET, settings })).toBe('written');
+    const first = objects.get(settingsKey)!.etag;
+    expect(await writeStageSettings({ bucketName: BUCKET, settings })).toBe('present');
+    expect(objects.get(settingsKey)!.etag).toBe(first);
+  });
+
+  test('is put back when its content was changed under its name', async () => {
+    // Someone made the stage "not production" in the bucket, and kept the key and the revision field.
+    const tampered = { ...settings, stageType: { ...settings.stageType, type: 'production' } };
+    put(settingsKey, JSON.stringify(tampered));
+    expect(await writeStageSettings({ bucketName: BUCKET, settings })).toBe('repaired');
+    expect(JSON.parse(objects.get(settingsKey)!.body)).toEqual(settings);
+  });
+});
+
+describe('the records a deploy prepares before the update', () => {
+  const state = () => JSON.parse(objects.get(STAGE_STATE_S3_KEY)!.body) as StageStateRecord;
+
+  test('a stack that gets its first feature gets the state record, its copy and a lock object', async () => {
+    await prepareStageRecords({ bucketName: BUCKET, settingsRevision: 'rev-1', firstFeature: true });
+    expect(state()).toMatchObject({ formatVersion: 1, settingsRevision: 'rev-1', features: {} });
+    // Not zero: a record that is created again must not repeat a generation an old run remembers.
+    expect(state().generation).toBeGreaterThan(1_700_000_000);
+    expect(objects.has(STAGE_STATE_BACKUP_S3_KEY)).toBe(true);
+    // Code in the stack can only replace the lock, so one must exist even when no command ever held it.
+    expect(JSON.parse(objects.get('stack-operation-lock.json')!.body)).toMatchObject({ released: true });
+  });
+
+  test('a stack that already has a feature keeps its record, and the new release is named in it', async () => {
+    const existing = {
+      formatVersion: 1,
+      generation: 41,
+      settingsRevision: 'rev-1',
+      features: { example: { phase: 'idle' } }
+    };
+    put(STAGE_STATE_S3_KEY, JSON.stringify(existing));
+    put(STAGE_STATE_BACKUP_S3_KEY, JSON.stringify(existing));
+    await prepareStageRecords({ bucketName: BUCKET, settingsRevision: 'rev-2', firstFeature: false });
+    expect(state()).toMatchObject({
+      generation: 41,
+      settingsRevision: 'rev-2',
+      features: { example: { phase: 'idle' } }
+    });
+    expect(objects.get(STAGE_STATE_BACKUP_S3_KEY)!.body).toBe(objects.get(STAGE_STATE_S3_KEY)!.body);
+  });
+
+  test('a stack that has a feature and lost its record does not quietly get an empty one', async () => {
+    await expect(
+      prepareStageRecords({ bucketName: BUCKET, settingsRevision: 'rev-2', firstFeature: false })
+    ).rejects.toThrow('no state record');
+    expect(objects.has(STAGE_STATE_S3_KEY)).toBe(false);
+  });
+});

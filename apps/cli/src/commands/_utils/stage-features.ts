@@ -216,13 +216,43 @@ const STOP_ROUNDS = 20;
 const RUNS_PER_PAGE = 50;
 
 /**
+ * Stops the runs in progress of one workflow and returns how many are left when it gives up: zero when all ended.
+ *
+ * A run that ended meanwhile cannot be stopped, and neither can one behind a throttled or refused call. An error from
+ * `stop` therefore says nothing. The next listing tells the two apart: the first run is gone from it, the second is
+ * still there, and is tried again.
+ */
+export const stopRunsUntilNoneRemain = async ({
+  list,
+  stop,
+  rounds = STOP_ROUNDS,
+  wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+}: {
+  /** One page of the runs that are in progress now. */
+  list: () => Promise<{ DurableExecutionArn?: string }[]>;
+  stop: (runArn: string) => Promise<unknown>;
+  rounds?: number;
+  wait?: (ms: number) => Promise<unknown>;
+}): Promise<number> => {
+  let remaining = 0;
+  for (let round = 0; round < rounds; round++) {
+    const runs = await list();
+    remaining = runs.length;
+    if (!remaining) return 0;
+    const results = await Promise.allSettled(runs.map(({ DurableExecutionArn }) => stop(DurableExecutionArn!)));
+    if (results.some(({ status }) => status === 'rejected')) await wait(Math.min(5000, 500 * (round + 1)));
+  }
+  return (await list()).length;
+};
+
+/**
  * Stops the runs in progress of the internal workflows an operation deletes or replaces, and goes on only when none is
  * left. A user is asked before runs of their own workflow are ended; these runs are Stacktape's, so nobody is asked.
  * That is safe only after the reconcile: it has brought back what the runs were changing, and it moved the generation,
  * so a run does nothing more.
  *
  * A run that is left going would lose its role when CloudFormation removes the workflow, and fail later in the middle
- * of whatever it was waiting to do. So this lists again after stopping, and stops the command when runs remain.
+ * of whatever it was waiting to do. So the command stops when runs remain.
  */
 export const endInternalWorkflowRuns = async (workflows: InternalWorkflowEnded[]) => {
   if (!workflows.length) return;
@@ -236,25 +266,11 @@ export const endInternalWorkflowRuns = async (workflows: InternalWorkflowEnded[]
   }
   await Promise.all(
     workflows.map(async ({ stpResourceName, functionName }) => {
-      let remaining = 0;
-      for (let round = 0; round < STOP_ROUNDS; round++) {
-        const runs = await awsSdkManager.lambda.listOpenDurableExecutions({ functionName, maxItems: RUNS_PER_PAGE });
-        remaining = runs.length;
-        if (!remaining) return;
-        const results = await Promise.allSettled(
-          runs.map(({ DurableExecutionArn }) =>
-            awsSdkManager.durableExecutions.stop({
-              runArn: DurableExecutionArn!,
-              reason: 'Stacktape is removing this workflow.'
-            })
-          )
-        );
-        // A run that ended meanwhile cannot be stopped, and neither can one behind a throttled or refused call. The
-        // next listing tells the two apart: the first is gone from it, the second is still there.
-        if (results.some(({ status }) => status === 'rejected')) {
-          await new Promise((resolve) => setTimeout(resolve, Math.min(5000, 500 * (round + 1))));
-        }
-      }
+      const remaining = await stopRunsUntilNoneRemain({
+        list: () => awsSdkManager.lambda.listOpenDurableExecutions({ functionName, maxItems: RUNS_PER_PAGE }),
+        stop: (runArn) =>
+          awsSdkManager.durableExecutions.stop({ runArn, reason: 'Stacktape is removing this workflow.' })
+      });
       if (remaining) {
         throw new CliError({
           category: 'STACK',

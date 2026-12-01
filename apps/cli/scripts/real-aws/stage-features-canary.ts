@@ -340,6 +340,12 @@ const tick = async (clients: Clients, deployed: Deployed) => {
   const configuration = await clients.lambda.send(new GetFunctionCommand({ FunctionName: deployed.checkFunction }));
   const settingsRevision = configuration.Configuration?.Environment?.Variables?.[STAGE_RUNTIME_ENV.settingsRevision];
   assert(settingsRevision, 'The stage check has no settings revision.');
+  // The example check starts no run while an operation is in flight. The stack's own scheduled tick may have started
+  // one a moment ago, so wait for it: the callers expect this tick to start a run.
+  await until('the example operation in flight to end', 5 * 60_000, async () => {
+    const operation = (await readStageState(clients, deployed.stack.deploymentBucket))?.features.example?.operation;
+    return !operation || Date.parse(operation.dueBy) <= Date.now();
+  });
   // One tick a second at most: the example run's ID comes from the tick's time.
   await sleep(1100);
   const time = new Date().toISOString();
@@ -922,21 +928,32 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       // The check may not invoke the stack's service function, which can change resources of any stack.
       const identity = await clients.sts.send(new GetCallerIdentityCommand({}));
       const partition = identity.Arn!.split(':')[1];
-      const simulation = await clients.iam.send(
-        new SimulatePrincipalPolicyCommand({
-          PolicySourceArn: `arn:${partition}:iam::${options.expectedAccountId}:role/${awsResourceNames.lambdaRole(deployed.stack.stackName, options.region, STAGE_CHECK_RESOURCE_NAME, 'function')}`,
-          ActionNames: ['lambda:InvokeFunction'],
-          ResourceArns: [
-            `arn:${partition}:lambda:${options.region}:${options.expectedAccountId}:function:${awsResourceNames.stpServiceLambda(deployed.stack.stackName)}`,
-            `arn:${partition}:lambda:${options.region}:${options.expectedAccountId}:function:${deployed.targetFunction}`
-          ]
-        })
-      );
-      const decisions = (simulation.EvaluationResults ?? []).map(({ EvalDecision }) => EvalDecision);
+      const functionArn = (name: string) =>
+        `arn:${partition}:lambda:${options.region}:${options.expectedAccountId}:function:${name}`;
+      const mayInvoke = async (resourceArn: string) => {
+        const { EvaluationResults = [] } = await clients.iam.send(
+          new SimulatePrincipalPolicyCommand({
+            PolicySourceArn: `arn:${partition}:iam::${options.expectedAccountId}:role/${awsResourceNames.lambdaRole(deployed.stack.stackName, options.region, STAGE_CHECK_RESOURCE_NAME, 'function')}`,
+            ActionNames: ['lambda:InvokeFunction'],
+            ResourceArns: [resourceArn]
+          })
+        );
+        return EvaluationResults.map(({ EvalDecision }) => EvalDecision).join(',');
+      };
+      const invokeDecisions = {
+        workflowAlias: await mayInvoke(
+          `${functionArn(deployed.workflowFunction)}:${awsResourceNames.lambdaStpAlias()}`
+        ),
+        serviceFunction: await mayInvoke(functionArn(awsResourceNames.stpServiceLambda(deployed.stack.stackName))),
+        userFunction: await mayInvoke(functionArn(deployed.targetFunction))
+      };
       assert(
-        decisions.length === 2 && decisions.every((decision) => decision === 'implicitDeny'),
-        `The stage check's role may invoke more than the internal workflow: ${decisions.join(', ')}`
+        invokeDecisions.workflowAlias === 'allowed' &&
+          invokeDecisions.serviceFunction === 'implicitDeny' &&
+          invokeDecisions.userFunction === 'implicitDeny',
+        `The stage check's role may invoke something else than the internal workflow: ${JSON.stringify(invokeDecisions)}`
       );
+      steps.stageCheckMayInvoke = invokeDecisions;
       // A Stacktape version from before these features cannot start an operation on this stack: its first write, of
       // the stack's lock, is refused. The condition can never hold, so neither request writes anything.
       const lockWrite = (s3: S3Client) =>
@@ -1100,6 +1117,11 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
         assert(exitCode !== 0, `The deploy of the older version succeeded: ${output.slice(-600)}`);
         const refusal = /access ?denied|not authorized|explicit deny/iu.exec(output)?.[0];
         assert(refusal, `The older version failed for another reason: ${output.slice(-900)}`);
+        // What the user of the older version reads, without the account's identifiers.
+        const message = (/[^\n]*(?:access ?denied|not authorized|explicit deny)[^\n]*/iu.exec(output)?.[0] ?? '')
+          .replaceAll(/\d{12}/gu, '<account>')
+          .replaceAll(/arn:[^\s"',]+/gu, '<arn>')
+          .slice(0, 400);
         const after = await describe();
         assert(
           JSON.stringify(after) === JSON.stringify(before),
@@ -1107,7 +1129,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
         );
         const stillThere = await stackInfoOf(clients, b.stack.stackName);
         assert(stillThere.resources[WORKFLOW], 'The workflow is gone after the refused deploy.');
-        return { exitCode, refusal, stackStatus: after.status };
+        return { exitCode, refusal, message, stackStatus: after.status };
       });
     }
 

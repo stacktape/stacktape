@@ -1079,7 +1079,9 @@ export const lanes: readonly Lane[] = [
       'exec',
       'bun',
       'test',
+      'src/commands/_utils/stage-features.spec.ts',
       'src/commands/cf-rollback/index.spec.ts',
+      'src/domain/stacktape-features/stage-records.spec.ts',
       'src/domain/stacktape-features/names.spec.ts',
       'src/domain/stacktape-features/reconcile.spec.ts',
       'src/domain/stacktape-features/role-statements.spec.ts',
@@ -1093,7 +1095,9 @@ export const lanes: readonly Lane[] = [
     level: 'focused',
     tier: 'pr',
     tests: [
+      'apps/cli/src/commands/_utils/stage-features.spec.ts',
       'apps/cli/src/commands/cf-rollback/index.spec.ts',
+      'apps/cli/src/domain/stacktape-features/stage-records.spec.ts',
       'apps/cli/src/domain/stacktape-features/names.spec.ts',
       'apps/cli/src/domain/stacktape-features/reconcile.spec.ts',
       'apps/cli/src/domain/stacktape-features/role-statements.spec.ts',
@@ -7159,6 +7163,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/stacktape-features/**',
       'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/stacktape-features/**',
       'apps/cli/src/commands/_utils/stage-features.ts',
+      'apps/cli/src/commands/_utils/stage-features.spec.ts',
       'apps/cli/src/commands/cf-rollback/**',
       'apps/cli/helper-lambdas/stage-runtime/**',
       'apps/cli/helper-lambdas/stageCheck/**',
@@ -7167,7 +7172,9 @@ export const slices: readonly Slice[] = [
       'apps/cli/_test-stacks/stage-features/**'
     ],
     tests: [
+      'apps/cli/src/commands/_utils/stage-features.spec.ts',
       'apps/cli/src/commands/cf-rollback/index.spec.ts',
+      'apps/cli/src/domain/stacktape-features/stage-records.spec.ts',
       'apps/cli/src/domain/stacktape-features/names.spec.ts',
       'apps/cli/src/domain/stacktape-features/reconcile.spec.ts',
       'apps/cli/src/domain/stacktape-features/role-statements.spec.ts',
