@@ -222,8 +222,9 @@ suits development, staging and preview stages, and services that can wait.
 - `useSpotInstances: true` runs every instance on Spot. Stacktape allows it only on a stage that is known to be
   non-production: `stackConfig.stageType: 'non-production'`, a stage name such as `dev`, `staging`, `test` or
   `preview`, or a non-production type chosen for the stage in the Stacktape Console. A name like `main` does not count.
-  `stacktape deploy` reads the Console's type, but a plain `stacktape validate` does not. If your stage is
-  non-production only in the Console and you also validate locally or in CI, set `stackConfig.stageType` in the config.
+  The CLI sees the Console's type only when it deploys with a Stacktape account; `stacktape validate` and deploys
+  without an account go by the stage name. Set `stackConfig.stageType` in the config to make the stage type certain
+  everywhere.
 - `useSpotInstances: { onDemandInstances: 1 }` makes ECS place that many instances on normal capacity first and the
   rest on Spot. It is allowed on every stage. The number must be at least 1 and not more than `scaling.minInstances`.
 

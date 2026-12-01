@@ -273,9 +273,9 @@ that can wait.
 
 `true`: every instance runs on Spot. Allowed only on a stage that is known to be non-production:
 `stackConfig.stageType: non-production`, a stage name such as `dev`, `staging` or `preview`, or a non-production
-type chosen for the stage in the Stacktape Console. The Console's type is read by `deploy`, not by a plain
-`stacktape validate`, so a stage like `main` that is non-production only in the Console fails local validation:
-set `stackConfig.stageType` in the config instead.
+type chosen for the stage in the Stacktape Console. The CLI sees the Console's type only when it deploys with a
+Stacktape account; `stacktape validate` and deploys without an account go by the stage name. Set
+`stackConfig.stageType` in the config to make the stage type certain everywhere.
 `{ onDemandInstances: 1 }`: ECS places this many instances on normal capacity first and the rest on Spot.
 Allowed on every stage. The number must be at least 1 and not more than `scaling.minInstances`.
 

@@ -292,7 +292,7 @@ export const validateSpotInstances = ({
         code: 'CONFIG_SPOT_ALL_INSTANCES_IN_PRODUCTION',
         message: `${subject} sets \`resources.useSpotInstances: true\`, which runs every instance on Spot capacity that AWS can take back at any time. That is allowed only on a non-production stage, and stage \`${stageName}\` is not known to be one.`,
         hints: [
-          'If this stage is not production, set `stackConfig.stageType: non-production`. A type chosen in the Stacktape Console counts during `deploy`, but a plain `stacktape validate` does not read it.',
+          'If this stage is not production, set `stackConfig.stageType: non-production`. A type chosen in the Stacktape Console counts only when the CLI deploys with a Stacktape account.',
           'To keep some instances on normal capacity, use `useSpotInstances: { onDemandInstances: 1 }`.'
         ]
       });

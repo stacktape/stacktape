@@ -1,4 +1,6 @@
 import { CliError } from '@utils/errors';
+import { usesSpotCapacityProviders } from '@domain-services/template-manager/fargate-capacity';
+import { templateManager } from '@domain-services/template-manager';
 import type { DeveloperTrustStatement } from 'src/aws/iam';
 import { codeSwapContainerPolicy } from '@domain-services/code-swap/ecs-policy';
 import { CLOUD_MAP_DRAIN_IMAGES } from '@domain-services/deployment-artifact-manager/cloud-map-drain-image';
@@ -1011,30 +1013,16 @@ export const getEcsServiceNetworkConfiguration = (workload: StpContainerWorkload
         }
       };
 
-const isDeployed = (logicalId: string) =>
-  Boolean(stackManager.existingStackResources?.some(({ LogicalResourceId }) => LogicalResourceId === logicalId));
-
-const isFargateCapacityProviderAssociationDeployed = (workload: StpContainerWorkload) =>
-  isDeployed(cfLogicalNames.ecsFargateCapacityProviderAssociation(workload.name));
-
 /**
  * The capacity provider strategy of a Fargate service, or `undefined` for a service that keeps `LaunchType: FARGATE`.
  *
  * A service moves from `LaunchType` to a strategy in place, with a rolling deployment. Moving back to `LaunchType`
  * replaces the service (measured on AWS, Dec 2026), so a service that once used Spot keeps a strategy with normal
- * capacity only. The cluster's FARGATE capacity provider association stays deployed from then on and marks this.
+ * capacity only. Whether it used Spot is read from the deployed service itself (`usesSpotCapacityProviders`). Moves
+ * between EC2 and Spot capacity providers are refused when the template is finalized
+ * (`validateFargateCapacityTransitions`).
  */
 export const getFargateCapacityProviderStrategy = (workload: StpContainerWorkload) => {
-  if (workload.resources.instanceTypes && isFargateCapacityProviderAssociationDeployed(workload)) {
-    // The EC2 capacity provider association would replace the cluster's providers while the service still uses FARGATE.
-    throw new CliError({
-      category: 'CONFIG_VALIDATION',
-      code: 'CONFIG_SPOT_SERVICE_TO_EC2',
-      message: `\`${workload.configParentResourceType}\` \`${workload.name}\` ran on Fargate capacity providers because it used \`resources.useSpotInstances\`. It cannot move to EC2 instances (\`resources.instanceTypes\`) in place.`,
-      hints:
-        'Give the resource a new name to create a new service on EC2 instances; Stacktape removes the old service in the same deploy.'
-    });
-  }
   if (workload.resources.instanceTypes || workload.deployment) return undefined;
   const spot = workload.resources.useSpotInstances;
   if (spot && workload.configParentResourceType === 'convex') {
@@ -1046,16 +1034,6 @@ export const getFargateCapacityProviderStrategy = (workload: StpContainerWorkloa
       hints: 'Remove `useSpotInstances` from the Convex resources.'
     });
   }
-  if (spot && isDeployed(cfLogicalNames.ecsEc2CapacityProviderAssociation(workload.name))) {
-    // The FARGATE/FARGATE_SPOT association would replace the cluster's providers before the service moves, while its
-    // tasks still run on the EC2 capacity provider.
-    throw new CliError({
-      category: 'CONFIG_VALIDATION',
-      code: 'CONFIG_SPOT_SERVICE_FROM_EC2',
-      message: `\`${workload.configParentResourceType}\` \`${workload.name}\` runs on EC2 instances now. It cannot move to Fargate and to Spot (\`resources.useSpotInstances\`) in the same deploy.`,
-      hints: 'Deploy it on Fargate without `resources.useSpotInstances` first, then turn Spot on in a second deploy.'
-    });
-  }
   if (spot === true) return [{ CapacityProvider: 'FARGATE_SPOT', Weight: 1 }];
   if (spot) {
     return [
@@ -1063,7 +1041,9 @@ export const getFargateCapacityProviderStrategy = (workload: StpContainerWorkloa
       { CapacityProvider: 'FARGATE_SPOT', Weight: 1 }
     ];
   }
-  if (isFargateCapacityProviderAssociationDeployed(workload)) return [{ CapacityProvider: 'FARGATE', Weight: 1 }];
+  if (usesSpotCapacityProviders(templateManager.oldTemplate, cfLogicalNames.ecsService(workload.name, false))) {
+    return [{ CapacityProvider: 'FARGATE', Weight: 1 }];
+  }
   return undefined;
 };
 

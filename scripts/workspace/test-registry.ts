@@ -625,7 +625,8 @@ export const lanes: readonly Lane[] = [
       'tests/characterization/cloudformation-stack-operations.spec.ts',
       'tests/characterization/cloudformation-stack-monitoring.spec.ts',
       'tests/characterization/cloudformation-stack-delete.spec.ts',
-      'tests/characterization/stack-event-pagination.spec.ts'
+      'tests/characterization/stack-event-pagination.spec.ts',
+      'src/commands/rollback/index.spec.ts'
     ],
     level: 'focused',
     tier: 'pr',
@@ -652,7 +653,8 @@ export const lanes: readonly Lane[] = [
       'apps/cli/tests/characterization/cloudformation-stack-operations.spec.ts',
       'apps/cli/tests/characterization/cloudformation-stack-monitoring.spec.ts',
       'apps/cli/tests/characterization/cloudformation-stack-delete.spec.ts',
-      'apps/cli/tests/characterization/stack-event-pagination.spec.ts'
+      'apps/cli/tests/characterization/stack-event-pagination.spec.ts',
+      'apps/cli/src/commands/rollback/index.spec.ts'
     ],
     requires: [],
     release: 'every-candidate',
@@ -4770,7 +4772,8 @@ export const slices: readonly Slice[] = [
       'apps/cli/tests/characterization/cdn-edge-lambdas.spec.ts',
       'apps/cli/tests/characterization/cdn-selectors.spec.ts',
       'apps/cli/src/domain/config-manager/utils/cdn.spec.ts',
-      'apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/edge-functions.spec.ts'
+      'apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/edge-functions.spec.ts',
+      'apps/cli/src/commands/rollback/index.spec.ts'
     ],
     lanes: [
       'deployment-rules',

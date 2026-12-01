@@ -52,9 +52,10 @@ import { existingResourcesOf, synthesizeFixture } from '../characterization/synt
 import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
 import {
   findAllSpotServices,
-  keepFargateCapacityProvidersForRollback
-} from '@domain-services/deployment-artifact-manager/fargate-capacity-rollback';
-import { refuseAllSpotOnProductionStage } from '../../src/commands/rollback';
+  keepFargateCapacityProvidersForRollback,
+  validateFargateCapacityTransitions
+} from '@domain-services/template-manager/fargate-capacity';
+import { checkRollbackCapacity } from '../../src/commands/rollback';
 
 const fixturesDir = join(import.meta.dir, 'fixtures');
 const templateOutputDirectory = process.env.STACKTAPE_SYNTHESIS_FAMILY_TEMPLATE_OUTPUT_DIR;
@@ -1029,17 +1030,20 @@ describe('Fargate Spot family', () => {
     {
       stage,
       stageType,
-      deployedTemplate
+      deployedTemplate,
+      cloudformationResources
     }: {
       stage?: string;
       stageType?: 'production' | 'non-production';
       deployedTemplate?: CloudFormationTemplate;
+      cloudformationResources?: Record<string, { Type: string; Properties?: Record<string, unknown> }>;
     } = {}
   ) =>
     synthesizeFixture({
       compiledConfig: defineConfig(() => ({
         resources: resources as never,
-        ...(stageType ? { stackConfig: { stageType } } : {})
+        ...(stageType ? { stackConfig: { stageType } } : {}),
+        ...(cloudformationResources ? { cloudformationResources: cloudformationResources as never } : {})
       }))(authoringParams),
       workingDir: fixturesDir,
       ...(stage ? { identity: { stage } } : {}),
@@ -1248,6 +1252,30 @@ describe('Fargate Spot family', () => {
     ).toEqual([]);
   });
 
+  /** Runs `checkRollbackCapacity` with the given releases in place of the deployment bucket. */
+  const checkRollback = async (
+    releases: Record<string, CloudFormationTemplate>,
+    {
+      stageName,
+      targetVersion,
+      deployedVersion
+    }: { stageName: string; targetVersion: string; deployedVersion?: string }
+  ) => {
+    const getTemplate = spyOn(deploymentArtifactManager, 'getTemplate').mockImplementation(async ({ version }) =>
+      structuredClone(releases[version]!)
+    );
+    Object.defineProperty(deploymentArtifactManager, 'availablePreviousVersions', {
+      configurable: true,
+      get: () => Object.keys(releases)
+    });
+    try {
+      await checkRollbackCapacity({ stageName, deployedVersion })(targetVersion);
+    } finally {
+      getTemplate.mockRestore();
+      delete (deploymentArtifactManager as { availablePreviousVersions?: unknown }).availablePreviousVersions;
+    }
+  };
+
   test('a rollback to a release with every instance on Spot needs a stage that is non-production now', async () => {
     const allSpot = await synthesizeSpot('rollback-all-spot', { web: web(true) }, { stage: 'dev' });
     const withBase = await synthesizeSpot('rollback-base', {
@@ -1255,19 +1283,54 @@ describe('Fargate Spot family', () => {
     });
     expect(findAllSpotServices(allSpot)).toEqual([cfLogicalNames.ecsService('web', false)]);
     expect(findAllSpotServices(withBase)).toEqual([]);
-    const getTemplate = spyOn(deploymentArtifactManager, 'getTemplate').mockImplementation(async () =>
-      structuredClone(allSpot)
-    );
-    try {
-      // The config now loaded marks no stage type, so the stage name decides.
-      await refuseAllSpotOnProductionStage('dev')('v000003');
-      await expect(refuseAllSpotOnProductionStage('main')('v000003')).rejects.toMatchObject({
-        code: 'ROLLBACK_SPOT_ON_PRODUCTION_STAGE'
-      });
-    } finally {
-      getTemplate.mockRestore();
-    }
+    // Spot with weight 0 and no base gets no task.
+    expect(
+      findAllSpotServices({
+        Resources: {
+          Raw: {
+            Type: 'AWS::ECS::Service',
+            Properties: {
+              CapacityProviderStrategy: [
+                { CapacityProvider: 'FARGATE', Weight: 1 },
+                { CapacityProvider: 'FARGATE_SPOT', Weight: 0 }
+              ]
+            }
+          }
+        }
+      } as unknown as CloudFormationTemplate)
+    ).toEqual([]);
+    // The config now loaded marks no stage type, so the stage name decides.
+    await checkRollback({ v000003: allSpot }, { stageName: 'dev', targetVersion: 'v000003' });
+    await expect(
+      checkRollback({ v000003: allSpot }, { stageName: 'main', targetVersion: 'v000003' })
+    ).rejects.toMatchObject({ code: 'ROLLBACK_SPOT_ON_PRODUCTION_STAGE' });
   });
+
+  // A deploy refuses moving a Spot service to EC2 in place; a rollback to an EC2 release must refuse it as well.
+  test('a rollback follows the same capacity rules as a deploy', () =>
+    withEc2InstanceTypes(async () => {
+      const onEc2 = await synthesizeSpot('rollback-ec2', { web: ec2() }, { stage: 'dev' });
+      const onFargate = await synthesizeSpot(
+        'rollback-ec2-fargate',
+        { web: web() },
+        { stage: 'dev', deployedTemplate: onEc2 }
+      );
+      const onSpot = await synthesizeSpot(
+        'rollback-ec2-spot',
+        { web: web(true) },
+        { stage: 'dev', deployedTemplate: onFargate }
+      );
+      const releases = { v000001: onEc2, v000002: onFargate, v000003: onSpot };
+      await expect(
+        checkRollback(releases, { stageName: 'dev', targetVersion: 'v000001', deployedVersion: 'v000003' })
+      ).rejects.toMatchObject({ code: 'CONFIG_SPOT_SERVICE_TO_EC2' });
+      // The release from before Spot is fine: the rollback keeps the service on a strategy.
+      await checkRollback(releases, { stageName: 'dev', targetVersion: 'v000002', deployedVersion: 'v000003' });
+      // The same function guards deploys: a Spot service that a template puts back on the launch type is refused.
+      expect(() =>
+        validateFargateCapacityTransitions({ previousTemplate: onSpot, candidateTemplate: onFargate })
+      ).toThrow(expect.objectContaining({ code: 'CONFIG_SPOT_SERVICE_TO_LAUNCH_TYPE' }));
+    }));
 
   test('refuses Spot on a Convex backend, which skips the validation of container services', async () => {
     await expect(
@@ -1282,6 +1345,45 @@ describe('Fargate Spot family', () => {
         { stage: 'dev' }
       )
     ).rejects.toMatchObject({ code: 'CONFIG_SPOT_CONVEX_UNSUPPORTED' });
+  });
+
+  // Spot history must come from the service's own deployed strategy: a raw resource can take any logical ID.
+  test('raw resources named like capacity provider associations are not read as Spot or EC2 history', async () => {
+    const queue = { Type: 'AWS::SQS::Queue' };
+    const likeSpotHistory = { [cfLogicalNames.ecsFargateCapacityProviderAssociation('api')]: queue };
+    const deployed = await synthesizeSpot(
+      'raw-like-spot',
+      { api: web() },
+      { stage: 'main', cloudformationResources: likeSpotHistory }
+    );
+    const redeployed = await synthesizeSpot(
+      'raw-like-spot-redeploy',
+      { api: web() },
+      {
+        stage: 'main',
+        cloudformationResources: likeSpotHistory,
+        deployedTemplate: deployed
+      }
+    );
+    expect(redeployed.Resources).toEqual(deployed.Resources);
+    const likeEc2History = { [cfLogicalNames.ecsEc2CapacityProviderAssociation('api')]: queue };
+    const onFargate = await synthesizeSpot(
+      'raw-like-ec2',
+      { api: web() },
+      { stage: 'dev', cloudformationResources: likeEc2History }
+    );
+    const onSpot = await synthesizeSpot(
+      'raw-like-ec2-spot',
+      { api: web(true) },
+      {
+        stage: 'dev',
+        cloudformationResources: likeEc2History,
+        deployedTemplate: onFargate
+      }
+    );
+    expect(service(onSpot, 'api').Properties?.CapacityProviderStrategy).toEqual([
+      { CapacityProvider: 'FARGATE_SPOT', Weight: 1 }
+    ]);
   });
 
   // The new FARGATE/FARGATE_SPOT association would replace the cluster's providers before the service moves, while the
