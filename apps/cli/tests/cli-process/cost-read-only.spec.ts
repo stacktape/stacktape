@@ -4,16 +4,26 @@
  * the caller identity. The run must finish without connecting an account, without a Console write and without a
  * single AWS request that is not a read.
  */
-import { afterEach, describe, expect, test as bunTest } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { afterAll, afterEach, beforeAll, describe, expect, test as bunTest } from 'bun:test';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createServer, type IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { buildOperationsCli } from '../../scripts/operations/cli-process';
 import { startControlPlaneFake } from './control-plane-fake';
 
 const test = (name: string, fn: () => Promise<void>) => bunTest(name, fn, 120_000);
 
 const cliRoot = resolve(import.meta.dir, '..', '..');
+
+/** The current CLI source, bundled once: unlike `scripts/dev.ts` it finds helper Lambda artifacts under its cwd. */
+let cli: Awaited<ReturnType<typeof buildOperationsCli>>;
+beforeAll(async () => {
+  cli = await buildOperationsCli();
+}, 120_000);
+afterAll(async () => {
+  await cli?.close();
+});
 const ACCOUNT = '111111111111';
 const API_KEY = 'cost-read-only-fake-do-not-use';
 /** Placeholder local keys: the AWS fake accepts any signature. */
@@ -151,12 +161,15 @@ const runCost = async ({
 }) => {
   const home = await mkdtemp(join(tmpdir(), 'stacktape-cost-read-only-'));
   cleanups.push(() => rm(home, { recursive: true, force: true }));
+  // `cost` never deploys a helper Lambda; an empty artifact directory satisfies the startup inventory, so the test
+  // does not depend on artifacts built in the checkout (CI's PR tier builds none).
+  await mkdir(join(home, '__stacktape-dist', 'dev', 'helper-lambdas'), { recursive: true });
   const child = Bun.spawn(
     [
-      'bun',
+      process.execPath,
       '--preload',
       join(cliRoot, 'scripts', 'network-guard-preload.ts'),
-      join(cliRoot, 'scripts', 'dev.ts'),
+      cli.path,
       'cost',
       '--region',
       'eu-west-1',
@@ -165,7 +178,7 @@ const runCost = async ({
       ...args
     ],
     {
-      cwd: cliRoot,
+      cwd: home,
       env: {
         PATH: process.env.PATH ?? '',
         HOME: home,
@@ -183,7 +196,8 @@ const runCost = async ({
         STACKTAPE_PRICE_SNAPSHOT_URL: 'off',
         SKIP_LOADING_ENV: '1',
         STP_DISABLE_TELEMETRY: '1',
-        STP_SKIP_COST_DISCOVERY: '1'
+        STP_SKIP_COST_DISCOVERY: '1',
+        STP_DEV_MODE: 'true'
       },
       stdin: 'ignore',
       stdout: 'pipe',
