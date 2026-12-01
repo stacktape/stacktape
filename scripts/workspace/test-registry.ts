@@ -613,7 +613,7 @@ export const lanes: readonly Lane[] = [
     requires: [],
     release: 'every-candidate',
     proves:
-      'A deploy that changes a database size asks or follows --database-resize, never starts the short pause on --yes alone where the stage may be production, resizes before CloudFormation only after its last confirmation, stops on an unfinished resize, and says which size a database has after a failed deploy.'
+      'A deploy that changes a database size asks or follows --database-resize, never starts the short pause on --yes alone where the stage may be production, resizes before CloudFormation only after its last confirmation, stops on an unfinished resize, says which size a database has after a failed deploy, and deletes a stack without RDS resources without any RDS call.'
   },
   {
     id: 'deployment-rules',
