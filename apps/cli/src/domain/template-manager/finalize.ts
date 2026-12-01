@@ -22,6 +22,7 @@ import { templateManager } from '.';
 import { applyResourceOverride, getPropertiesPrefixMistake } from './resource-overrides';
 import { validateImmutableLogGroupClasses, validateInfrequentAccessSubscriptions } from './log-group-class';
 import { validateDurableConfigTransitions } from './durable-config';
+import { validateFargateCapacityTransitions } from './fargate-capacity';
 import { deriveAuroraInstanceAddressesForNewFunctions } from './aurora-instance-addresses';
 import { keepDeployedBatchComputeEnvironmentImages } from './batch-compute-environment-images';
 import { createNewQueuesAndRulesThroughServiceLambda } from './service-lambda-created-resources';
@@ -320,6 +321,12 @@ export const finalizeTemplate = async () => {
     invocationId: calculatedStackOverviewManager.context.invocationId
   });
 
+  validateFargateCapacityTransitions({
+    previousTemplate: templateManager.oldTemplate,
+    candidateTemplate: templateManager.template,
+    describeService: (cfLogicalName) =>
+      `Container service \`${calculatedStackOverviewManager.findStpParentNameOfCfResource({ cfLogicalName }) ?? cfLogicalName}\``
+  });
   validateDurableConfigTransitions({
     previousTemplate: templateManager.oldTemplate,
     candidateTemplate: templateManager.template,

@@ -183,9 +183,9 @@ describe('authored-to-runtime normalization', () => {
 
     expect(workload.scaling.minInstances).toBe(0);
     expect(workload.scaling.maxInstances).toBe(1);
-    expect(() => validateMultiContainerWorkloadConfig({ activeConfig: manager, definition: workload })).toThrow(
-      'must both be at least 1'
-    );
+    expect(() =>
+      validateMultiContainerWorkloadConfig({ activeConfig: manager, definition: workload, stageName: 'dev' })
+    ).toThrow('must both be at least 1');
   });
 
   test('still fills an explicitly undefined nested property', () => {
