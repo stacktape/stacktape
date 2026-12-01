@@ -230,6 +230,8 @@ export type MetricName =
   | 'requests'
   | 'redirects'
   | 'fixedResponses'
+  | 'loadBalancer4xx'
+  | 'loadBalancer5xx'
   | 'bytesFromVpc'
   | 'bytesFromInternet'
   | 'peakBytesPerSecond'
@@ -246,6 +248,8 @@ export const COUNTED_METRICS: ReadonlySet<MetricName> = new Set([
   'requests',
   'redirects',
   'fixedResponses',
+  'loadBalancer4xx',
+  'loadBalancer5xx',
   'bytesFromVpc',
   'bytesFromInternet',
   'invocations',
@@ -398,6 +402,19 @@ export const metricRequests = (facts: StageFacts): MetricRequest[] => {
     add(subject, 'fixedResponses', {
       namespace: 'AWS/ApplicationELB',
       name: 'HTTP_Fixed_Response_Count',
+      dimensions,
+      stat: 'Sum'
+    });
+    // Responses the load balancer gives itself, such as a 401 from its authentication or a 503 without targets.
+    add(subject, 'loadBalancer4xx', {
+      namespace: 'AWS/ApplicationELB',
+      name: 'HTTPCode_ELB_4XX_Count',
+      dimensions,
+      stat: 'Sum'
+    });
+    add(subject, 'loadBalancer5xx', {
+      namespace: 'AWS/ApplicationELB',
+      name: 'HTTPCode_ELB_5XX_Count',
       dimensions,
       stat: 'Sum'
     });

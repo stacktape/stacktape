@@ -22,7 +22,7 @@ import {
   percent,
   pricedChange,
   resourcePath,
-  stageTypeReason,
+  nonProductionNote,
   type CostRule
 } from './rule';
 
@@ -289,7 +289,7 @@ export const nonProductionMultiAzDatabase: CostRule = {
           windowDays: 0,
           coverage: 1,
           facts: { instanceClass: instance.instanceClass, multiAz: true },
-          summary: `${name} keeps a standby instance in a second zone, billed at the Multi-AZ rates of its instance and storage. The stage is non-production: ${stageTypeReason(snapshot)}.`
+          summary: `${name} keeps a standby instance in a second zone, billed at the Multi-AZ rates of its instance and storage. ${nonProductionNote(snapshot)}`
         },
         risk: 'non-production',
         warnings: [

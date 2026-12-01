@@ -179,6 +179,25 @@ describe('non-production-container-on-demand (P1-3)', () => {
     expect(spot.warnings.join(' ')).toContain('two minutes');
   });
 
+  test('a stage that is non-production only by its name says so and how to correct it (accepted P0-3)', () => {
+    const byName = change(
+      only(
+        run({ stageType: { type: 'non-production', source: 'name' }, containerServices: [service()] }),
+        'non-production-container-on-demand'
+      )[0]
+    );
+    expect(byName.evidence.summary).toContain(
+      'This stage is treated as non-production because of its name; set `stageType` if that is wrong.'
+    );
+    const explicit = change(
+      only(
+        run({ stageType: { type: 'non-production', source: 'explicit' }, containerServices: [service()] }),
+        'non-production-container-on-demand'
+      )[0]
+    );
+    expect(explicit.evidence.summary).not.toContain('because of its name');
+  });
+
   test('a config that does not accept useSpotInstances gets nothing', () => {
     expect(
       only(run({ containerServices: [service()] }, { supportsEdit: () => false }), 'non-production-container-on-demand')
@@ -215,12 +234,11 @@ describe('non-production-always-on (P0-4, P1-3)', () => {
   });
   const lbMetrics = (requests = officeHours) => {
     const subject = metricSubjects.loadBalancer(lb.metricDimension);
-    return withMetric(
-      withMetric(withMetric({}, subject, 'requests', requests), subject, 'redirects', series(null)),
-      subject,
-      'fixedResponses',
-      series(null)
-    );
+    let metrics = withMetric({}, subject, 'requests', requests);
+    for (const metric of ['redirects', 'fixedResponses', 'loadBalancer4xx', 'loadBalancer5xx'] as const) {
+      metrics = withMetric(metrics, subject, metric, series(null));
+    }
+    return metrics;
   };
   const stage = (overrides: Partial<StageSnapshot> = {}) => ({
     containerServices: [service()],
@@ -346,6 +364,25 @@ describe('nat-gateway-low-traffic (P0-5, P0-6)', () => {
     expect(finding?.warnings.join(' ')).toContain('no limit on its connections');
   });
 
+  test('with its peak metrics unreadable the note does not claim full coverage (reviewer P2)', () => {
+    const [partial] = only(
+      run({ natGateways: [managed], metrics: natMetrics('nat-1', 0.1 * GIB) }),
+      'nat-gateway-low-traffic'
+    );
+    expect(partial?.evidence.coverage).toBe(0.5);
+    expect(partial?.evidence.summary).toContain('could not be read');
+    const subject = metricSubjects.natGateway('nat-1');
+    const complete = withMetric(
+      withMetric(natMetrics('nat-1', 0.1 * GIB), subject, 'peakBytesPerSecond', series(1000)),
+      subject,
+      'activeConnectionsMax',
+      series(5)
+    );
+    const [full] = only(run({ natGateways: [managed], metrics: complete }), 'nat-gateway-low-traffic');
+    expect(full?.evidence.coverage).toBe(1);
+    expect(full?.evidence.summary).not.toContain('could not be read');
+  });
+
   test('a gateway declared by hand in the template is never proposed for replacement', () => {
     const custom = { natGatewayId: 'nat-2', createdAt: LONG_AGO, managedByStacktape: false };
     expect(only(run({ natGateways: [custom], metrics: natMetrics('nat-2', 0) }), 'nat-gateway-low-traffic')).toEqual(
@@ -431,14 +468,13 @@ describe('previews need a trusted source (P1-5)', () => {
   });
 });
 
-const counted = (dimension: string, redirects: number | null) => {
+const counted = (dimension: string, redirects: number | null, loadBalancer4xx: number | null = null) => {
   const subject = metricSubjects.loadBalancer(dimension);
-  return withMetric(
-    withMetric(withMetric({}, subject, 'requests', series(null)), subject, 'redirects', series(redirects)),
-    subject,
-    'fixedResponses',
-    series(null)
-  );
+  let metrics = withMetric({}, subject, 'requests', series(null));
+  metrics = withMetric(metrics, subject, 'redirects', series(redirects));
+  metrics = withMetric(metrics, subject, 'fixedResponses', series(null));
+  metrics = withMetric(metrics, subject, 'loadBalancer4xx', series(loadBalancer4xx));
+  return withMetric(metrics, subject, 'loadBalancer5xx', series(null));
 };
 
 describe('load-balancer-no-requests (P1-6, P1-7)', () => {
@@ -462,6 +498,23 @@ describe('load-balancer-no-requests (P1-6, P1-7)', () => {
     expect(
       only(run({ loadBalancers: [albs[0]!], metrics: counted('app/a/1', 50) }), 'load-balancer-no-requests')
     ).toEqual([]);
+  });
+
+  test('a load balancer that only answers 401 from its authentication is not idle (reviewer P1-6)', () => {
+    expect(
+      only(run({ loadBalancers: [albs[0]!], metrics: counted('app/a/1', null, 40) }), 'load-balancer-no-requests')
+    ).toEqual([]);
+  });
+
+  test('two load balancers of one owner get their own keys (reviewer P1-7)', () => {
+    const owner = { resourceName: 'web', resourceType: 'web-service' };
+    const owned = [Object.assign({}, albs[0], owner), Object.assign({}, albs[1], owner)];
+    const findings = only(
+      run({ loadBalancers: owned, metrics: { ...counted('app/a/1', null), ...counted('app/b/1', null) } }),
+      'load-balancer-no-requests'
+    );
+    expect(findings).toHaveLength(2);
+    expect(new Set(findings.map((finding) => finding.key)).size).toBe(2);
   });
 });
 

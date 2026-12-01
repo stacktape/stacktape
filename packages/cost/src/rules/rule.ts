@@ -182,6 +182,15 @@ export const stageTypeReason = (snapshot: StageSnapshot) => {
   return `its name \`${snapshot.stage}\` does not say, so it counts as production`;
 };
 
+/**
+ * The sentence a change allowed only outside production gives about the stage type. A stage name with only
+ * non-production words is enough by design, so such a finding says so and how to correct it.
+ */
+export const nonProductionNote = (snapshot: StageSnapshot) =>
+  snapshot.stageType.source === 'name'
+    ? 'This stage is treated as non-production because of its name; set `stageType` if that is wrong.'
+    : `The stage is non-production: ${stageTypeReason(snapshot)}.`;
+
 export const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
 
 /** Days of the window the evidence covers when a resource or its size is younger than the window. */

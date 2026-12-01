@@ -10,7 +10,7 @@ import {
   percent,
   pricedChange,
   resourcePath,
-  stageTypeReason,
+  nonProductionNote,
   unpricedChange,
   usd,
   type CostRule,
@@ -233,7 +233,7 @@ export const nonProductionContainerOnDemand: CostRule = {
             memoryMiB: service.memoryMiB,
             onDemandMonthlyUsd: round(monthlyUsd, 2)
           },
-          summary: `${name} runs ${tasks} task${tasks === '1' ? '' : 's'} on regular Fargate capacity, listed at ${usd(monthlyUsd)} a month. The stage is non-production: ${stageTypeReason(snapshot)}. Spot prices change with demand and are not in AWS's price list, so the saving is not estimated.`
+          summary: `${name} runs ${tasks} task${tasks === '1' ? '' : 's'} on regular Fargate capacity, listed at ${usd(monthlyUsd)} a month. ${nonProductionNote(snapshot)} Spot prices change with demand and are not in AWS's price list, so the saving is not estimated.`
         },
         risk: 'non-production',
         warnings: [

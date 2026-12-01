@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { CloudWatchClient, GetMetricDataCommand, PutMetricDataCommand } from '@aws-sdk/client-cloudwatch';
-import { DescribeServicesCommand, ECSClient, UpdateServiceCommand } from '@aws-sdk/client-ecs';
+import { DescribeServicesCommand, ECSClient, ListClustersCommand, UpdateServiceCommand } from '@aws-sdk/client-ecs';
+import { EC2Client, GetConsoleScreenshotCommand } from '@aws-sdk/client-ec2';
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { readOnlyGuard } from './read-only-guard';
 
@@ -72,5 +73,17 @@ describe('readOnlyGuard', () => {
       'CostScanWriteRefused'
     );
     expect(s3.sent).toEqual([]);
+  });
+
+  test('a read the scan does not use is refused too, even one named Get or List (reviewer: GetConsoleScreenshot)', async () => {
+    // EC2's console screenshot wakes an instance from hibernation.
+    const ec2 = recordingClient(EC2Client);
+    expect(await nameOf(ec2.client.send(new GetConsoleScreenshotCommand({ InstanceId: 'i-1' })))).toBe(
+      'CostScanWriteRefused'
+    );
+    expect(ec2.sent).toEqual([]);
+    const ecs = recordingClient(ECSClient);
+    expect(await nameOf(ecs.client.send(new ListClustersCommand({})))).toBe('CostScanWriteRefused');
+    expect(ecs.sent).toEqual([]);
   });
 });

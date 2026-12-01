@@ -20,13 +20,22 @@ import {
   isNonProduction,
   observedDays,
   pricedChange,
-  stageTypeReason,
+  nonProductionNote,
   usd,
   type CostRule,
   type RuleContext
 } from './rule';
 
 const GIB = 1024 ** 3;
+
+/** Every response an application load balancer counts: sent to a target, redirected, fixed, or its own 4xx and 5xx. */
+const LOAD_BALANCER_RESPONSES = [
+  'requests',
+  'redirects',
+  'fixedResponses',
+  'loadBalancer4xx',
+  'loadBalancer5xx'
+] as const;
 
 const priceOf = (snapshot: StageSnapshot, productName: string) => snapshot.prices[productName]?.unitPriceUsd;
 
@@ -65,6 +74,8 @@ export const natGatewayLowTraffic: CostRule = {
     let monthlyGb = 0;
     let peakBytesPerSecond: number | null = 0;
     let peakConnections: number | null = 0;
+    // Series read completely out of the four each gateway has; the byte counters are needed to get here at all.
+    let seriesRead = 0;
     for (const gateway of managed) {
       const costs = [
         lineCost(natGatewayLineId(gateway.natGatewayId)),
@@ -78,6 +89,7 @@ export const natGatewayLowTraffic: CostRule = {
       const subject = metricSubjects.natGateway(gateway.natGatewayId);
       const peak = seriesOf(snapshot, subject, 'peakBytesPerSecond');
       const connections = seriesOf(snapshot, subject, 'activeConnectionsMax');
+      seriesRead += 2 + (peak ? 1 : 0) + (connections ? 1 : 0);
       const peakValues = valuesSince(peak, gateway.createdAt).filter((value): value is number => value !== null);
       const connectionValues = valuesSince(connections, gateway.createdAt).filter(
         (value): value is number => value !== null
@@ -101,7 +113,7 @@ export const natGatewayLowTraffic: CostRule = {
         title: `A ${DEFAULT_NAT_INSTANCE_SIZE} NAT instance may cost less than the NAT gateway${zones > 1 ? 's' : ''} of ${snapshot.stage}.`,
         evidence: {
           windowDays: round(days, 1),
-          coverage: 1,
+          coverage: round(seriesRead / (managed.length * 4), 2),
           facts: {
             natGateways: zones,
             gatewaysMonthlyUsd: round(gatewaysUsd, 2),
@@ -110,7 +122,7 @@ export const natGatewayLowTraffic: CostRule = {
             ...(peakMbps !== null ? { peakMbps: round(peakMbps, 1) } : {}),
             ...(peakConnections !== null ? { peakActiveConnections: Math.round(peakConnections) } : {})
           },
-          summary: `${zones} NAT gateway${zones > 1 ? 's' : ''} list at ${usd(gatewaysUsd)} a month with about ${round(monthlyGb, 1)} GB of data${peakMbps !== null ? `, at most ${round(peakMbps, 1)} Mbit/s` : ''}${peakConnections !== null ? ` and ${Math.round(peakConnections)} connections at once` : ''}. One ${DEFAULT_NAT_INSTANCE_SIZE} with its address lists at ${usd(instanceUsd)}, before its disk, the failover check and traffic between zones.`
+          summary: `${zones} NAT gateway${zones > 1 ? 's' : ''} list at ${usd(gatewaysUsd)} a month with about ${round(monthlyGb, 1)} GB of data${peakMbps !== null ? `, at most ${round(peakMbps, 1)} Mbit/s` : ''}${peakConnections !== null ? ` and ${Math.round(peakConnections)} connections at once` : ''}.${peakBytesPerSecond === null || peakConnections === null ? ' Its peak throughput or connections could not be read, so compare them yourself.' : ''} One ${DEFAULT_NAT_INSTANCE_SIZE} with its address lists at ${usd(instanceUsd)}, before its disk, the failover check and traffic between zones.`
         },
         risk: 'needs-approval',
         warnings: [
@@ -133,11 +145,12 @@ export const loadBalancerNoRequests: CostRule = {
   version: 2,
   kind: 'investigate',
   reads:
-    'requests sent to targets, redirects and fixed responses per hour of each application load balancer (AWS/ApplicationELB)',
+    'requests sent to targets, redirects, fixed responses and its own 4xx and 5xx responses per hour of each application load balancer (AWS/ApplicationELB)',
   minimumDays: 14,
   minimumCoverage: 1,
   prices: '',
-  investigates: 'An application load balancer counted no request, redirect or fixed response in 14 days.',
+  investigates:
+    'An application load balancer counted no response of any kind in 14 days: no request to a target, redirect, fixed response, or 4xx or 5xx of its own (such as an authentication 401).',
   exclusions: [
     'Load balancers younger than the window, or whose metrics could not be read completely.',
     'Network load balancers, which do not count requests.'
@@ -149,9 +162,7 @@ export const loadBalancerNoRequests: CostRule = {
       if (loadBalancer.kind !== 'application') continue;
       if (observedDays(snapshot, loadBalancer.createdAt) < Math.min(context.minimumDays, snapshot.windowDays)) continue;
       const subject = metricSubjects.loadBalancer(loadBalancer.metricDimension);
-      const counts = (['requests', 'redirects', 'fixedResponses'] as const).map((metric) =>
-        monthlyTotalOf(seriesOf(snapshot, subject, metric))
-      );
+      const counts = LOAD_BALANCER_RESPONSES.map((metric) => monthlyTotalOf(seriesOf(snapshot, subject, metric)));
       if (counts.some((count) => count === null || count > 0)) continue;
       const line = context.priced.lines.find(
         (candidate) => candidate.id === loadBalancerLineId(loadBalancer.metricDimension)
@@ -162,7 +173,9 @@ export const loadBalancerNoRequests: CostRule = {
         investigation({
           rule: loadBalancerNoRequests,
           snapshot,
-          ...(loadBalancer.resourceName ? { resourceName: loadBalancer.resourceName } : { targetId: loadBalancer.arn }),
+          // One owner can have several load balancers: the ARN keeps their keys apart.
+          ...(loadBalancer.resourceName ? { resourceName: loadBalancer.resourceName } : {}),
+          targetId: loadBalancer.arn,
           ...(loadBalancer.resourceType ? { resourceType: loadBalancer.resourceType } : {}),
           physicalResourceId: loadBalancer.arn,
           title: `The load balancer${owner} had no requests in ${snapshot.windowDays} days.`,
@@ -173,9 +186,10 @@ export const loadBalancerNoRequests: CostRule = {
               requestsToTargets: 0,
               redirects: 0,
               fixedResponses: 0,
+              loadBalancerResponses: 0,
               ...(monthlyUsd !== null ? { monthlyUsd: round(monthlyUsd, 2) } : {})
             },
-            summary: `CloudWatch counted no request sent to a target, no redirect and no fixed response in ${snapshot.windowDays} days.${monthlyUsd !== null ? ` The load balancer lists at ${usd(monthlyUsd)} a month by the hour.` : ''}`
+            summary: `CloudWatch counted no response of any kind in ${snapshot.windowDays} days: no request sent to a target, no redirect, no fixed response, no error or authentication response from the load balancer itself.${monthlyUsd !== null ? ` The load balancer lists at ${usd(monthlyUsd)} a month by the hour.` : ''}`
           },
           risk: 'needs-approval',
           warnings: [
@@ -338,7 +352,7 @@ const entryPointActivity = (snapshot: StageSnapshot): EntryPointActivity => {
       .map((loadBalancer) => ({
         name: loadBalancer.resourceName ?? loadBalancer.metricDimension,
         createdAt: loadBalancer.createdAt as string | null,
-        series: (['requests', 'redirects', 'fixedResponses'] as const).map((metric) =>
+        series: LOAD_BALANCER_RESPONSES.map((metric) =>
           seriesOf(snapshot, metricSubjects.loadBalancer(loadBalancer.metricDimension), metric)
         )
       })),
@@ -429,7 +443,7 @@ export const nonProductionAlwaysOn: CostRule = {
           windowDays: snapshot.windowDays,
           coverage: activity.measured && !snapshot.entryPointGaps.length ? 1 : 0,
           facts: { stoppableMonthlyUsd: round(stoppableUsd, 2) },
-          summary: `Capacity that sleep could stop lists at ${usd(stoppableUsd)} a month. No saving is estimated: ${reason}. The stage is non-production: ${stageTypeReason(snapshot)}.`
+          summary: `Capacity that sleep could stop lists at ${usd(stoppableUsd)} a month. No saving is estimated: ${reason}. ${nonProductionNote(snapshot)}`
         },
         risk: 'non-production',
         warnings: [stillBillingWarning]
@@ -509,7 +523,7 @@ export const nonProductionAlwaysOn: CostRule = {
           awakeHoursPerWeek: activeDays.length * (to - from),
           stoppableMonthlyUsd: round(stoppableUsd, 2)
         },
-        summary: `In ${days} days, ${Math.round((activeTotal / Math.max(total, 1)) * 100)}% of requests came ${dayWords} between ${hourLabel(from)} and ${hourLabel(to % 24)} UTC; other hours had at most ${quietLimit}. Sleep would stop ${usd(stoppableUsd)} a month of capacity outside those hours. The stage is non-production: ${stageTypeReason(snapshot)}.`
+        summary: `In ${days} days, ${Math.round((activeTotal / Math.max(total, 1)) * 100)}% of requests came ${dayWords} between ${hourLabel(from)} and ${hourLabel(to % 24)} UTC; other hours had at most ${quietLimit}. Sleep would stop ${usd(stoppableUsd)} a month of capacity outside those hours. ${nonProductionNote(snapshot)}`
       },
       risk: 'non-production',
       warnings: [

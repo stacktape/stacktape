@@ -33,9 +33,19 @@ const busyDevStage: StageSnapshot = snapshot({
   loadBalancers: [lb],
   metrics: withMetric(
     withMetric(
-      withMetric(withMetric({}, lbSubject, 'requests', officeHours), lbSubject, 'redirects', series(null)),
+      withMetric(
+        withMetric(
+          withMetric(withMetric({}, lbSubject, 'requests', officeHours), lbSubject, 'redirects', series(null)),
+          lbSubject,
+          'fixedResponses',
+          series(null)
+        ),
+        lbSubject,
+        'loadBalancer4xx',
+        series(null)
+      ),
       lbSubject,
-      'fixedResponses',
+      'loadBalancer5xx',
       series(null)
     ),
     metricSubjects.service('api'),
