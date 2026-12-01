@@ -16429,6 +16429,31 @@
       ]
     },
     {
+      "id": "page:/cli/database-resize",
+      "title": "database resize",
+      "route": "/cli/database-resize",
+      "sourcePath": "apps/docs/content/cli/database-resize.mdx",
+      "outputPath": "pages/cli/database-resize.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "database-resize"
+      ],
+      "chunks": [
+        "page:/cli/database-resize#database-resize",
+        "page:/cli/database-resize#usage",
+        "page:/cli/database-resize#stopping-and-continuing",
+        "page:/cli/database-resize#status",
+        "page:/cli/database-resize#finish",
+        "page:/cli/database-resize#permissions",
+        "page:/cli/database-resize#flags-reference",
+        "page:/cli/database-resize#cli-options-stacktape-database-resize",
+        "page:/cli/database-resize#examples",
+        "page:/cli/database-resize#related-commands"
+      ]
+    },
+    {
       "id": "page:/cli/defaults-configure",
       "title": "defaults set",
       "route": "/cli/defaults-configure",
@@ -16535,6 +16560,7 @@
         "page:/cli/deploy#config",
         "page:/cli/deploy#no-layer-optimization",
         "page:/cli/deploy#skip-release-command",
+        "page:/cli/deploy#database-resize",
         "page:/cli/deploy#runner",
         "page:/cli/deploy#no-remote-cache",
         "page:/cli/deploy#show-secrets",
@@ -21683,6 +21709,12 @@
         "page:/resources/databases/relational-database#accessibility",
         "page:/resources/databases/relational-database#credentials",
         "page:/resources/databases/relational-database#high-availability-and-read-replicas",
+        "page:/resources/databases/relational-database#changing-the-instance-size",
+        "page:/resources/databases/relational-database#how-to-use-it",
+        "page:/resources/databases/relational-database#what-stays-afterwards-and-what-it-costs",
+        "page:/resources/databases/relational-database#when-the-plain-resize-is-used-instead",
+        "page:/resources/databases/relational-database#if-the-resize-stops-in-the-middle",
+        "page:/resources/databases/relational-database#limits",
         "page:/resources/databases/relational-database#connecting-from-workloads",
         "page:/resources/databases/relational-database#storage",
         "page:/resources/databases/relational-database#logging",

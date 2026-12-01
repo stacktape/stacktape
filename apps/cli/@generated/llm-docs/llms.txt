@@ -39,6 +39,7 @@ Use the concise index below to locate the canonical documentation page for a tas
 - [container exec](/cli/container-exec) - source: apps/docs/content/cli/container-exec.mdx
 - [container shell](/cli/container-session) - source: apps/docs/content/cli/container-session.mdx
 - [cost](/cli/cost) - source: apps/docs/content/cli/cost.mdx
+- [database resize](/cli/database-resize) - source: apps/docs/content/cli/database-resize.mdx
 - [defaults set](/cli/defaults-configure) - source: apps/docs/content/cli/defaults-configure.mdx
 - [defaults list](/cli/defaults-list) - source: apps/docs/content/cli/defaults-list.mdx
 - [delete](/cli/delete) - source: apps/docs/content/cli/delete.mdx
