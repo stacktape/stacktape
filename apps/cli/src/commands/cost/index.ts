@@ -174,7 +174,7 @@ export const commandCost = async (): Promise<CostAgentResultV1> => {
   const agent = isAgentMode(args);
   if (!agent) {
     tuiManager.info(
-      'This scan only reads. Reading CloudWatch metrics costs your AWS account $0.01 per 1,000 metrics, a few cents at most.'
+      'This scan only reads. AWS bills the CloudWatch metrics it reads at $0.01 per 1,000, about 30 to 100 for a typical stage.'
     );
   }
 
