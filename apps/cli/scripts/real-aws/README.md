@@ -460,6 +460,43 @@ export STP_AWS_COST_CANARY_STATE_FILE="$(pwd)/.stacktape-cost-canary-${STP_AWS_C
 pnpm --filter @stacktape/cli run test:real-aws-cost-canary
 ```
 
+## Spend protection canary
+
+`test:real-aws-spend-protection-canary` deploys `_test-stacks/spend-protection` as two throwaway stages of one project,
+on local AWS credentials and without the Console, both marked non-production: `aa` (`stacktape.yml`, a worker whose only
+trigger is a queue, stops shortened to 10 minutes by a test-only setting) and `bb` (`stacktape-bb.yml`, the same worker
+with an HTTP route as well, a second such worker, and lever 3 of `report` aimed at `aa`'s function by a test-only
+setting). It writes a normal with 48 hours of history into each state record, sends every queue independent messages,
+and asserts that:
+
+- the check alerts on every worker; `aa`'s trigger is disabled without a person, with messages waiting and a one-time
+  EventBridge Scheduler entry that ends the stop; `bb`'s workers get proposals that wait for a person;
+- runs started by hand with `approve`, `release`, a copied generation or a forged target are refused and change nothing;
+- with `aa`'s stage check rule disabled and its run stopped, the end schedule alone turns the trigger back on at the
+  stop's end and deletes itself;
+- `spend approve` and `spend undo` answer the run's callbacks: concurrency 0, then exactly what was there;
+- a redeploy of `bb` voids the other proposal and stops its run, and an approval sent afterwards with the callback ID
+  from before the deploy changes nothing;
+- `bb`'s role is refused by AWS on `aa`'s function, and IAM simulation shows each role reaches only its own stack.
+
+It also records how late each meter's CloudWatch data arrives and what the check costs. Cleanup stops open runs,
+re-enables a disabled check rule, deletes both stacks and verifies that functions, roles, log groups and deployment
+buckets are gone. A run takes about an hour and a few cents. The project name starts with `stp-sp-`. Run only one
+durable-function canary at a time.
+
+```sh
+export STP_AWS_SPEND_PROTECTION_CANARY_DEPLOY=1
+export STP_AWS_SPEND_PROTECTION_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_SPEND_PROTECTION_CANARY_PROFILE='<profile>'
+export STP_AWS_SPEND_PROTECTION_CANARY_OWNER="local-spend-$(date -u +%s)"
+export STP_AWS_SPEND_PROTECTION_CANARY_STATE_FILE="$(pwd)/.stacktape-spend-canary-${STP_AWS_SPEND_PROTECTION_CANARY_OWNER}.json"
+pnpm --filter @stacktape/cli run test:real-aws-spend-protection-canary
+```
+
+`test:real-aws-scalable-target-tag-canary` proves that `application-autoscaling:RegisterScalableTarget` honours the
+stack's tag condition (lever 2 of spend protection): allowed on a scalable target with the stack's tag, refused on one
+tagged with a name that starts with it.
+
 ## v3 upgrade canary
 
 `test:real-aws-v3-upgrade` (scenario `v3-upgrade-customer-shapes`) proves that stacks created by the released 3.x CLIs

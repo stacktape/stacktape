@@ -565,6 +565,43 @@ describe('a change made with mutate', () => {
     expect(b.state()?.unknownOutcome?.description).toBe('set the size of the service to 0');
   });
 
+  test('nor can the same run, when the runtime runs its step again', async () => {
+    const { clock, lease, stores } = stack();
+    const timer = heldTimer();
+    const a = await open(stores, 'run-a', { at: 1000, setTimer: timer.setTimer });
+    await a.update((current) =>
+      withOperationStarted(current, { phase: 'going-to-sleep', operation: operation('op-a'), before: { size: 2 } })
+    );
+    const changing = a.mutate('set the size of the service to 0', () => new Promise<never>(() => {}));
+    await until(() => timer.timers.length === 1);
+    clock.now = 1000 + RUNTIME_CALL_TIMEOUT_MS;
+    timer.timers[0]!.fire();
+    expect((await changing).outcome).toBe('unknown');
+    await a.close();
+
+    // The step fails and the runtime runs it again with the same holder ID, a few seconds later and until the end.
+    for (const at of [20_000, 60_000, 1000 + LEASE + GUARD - 1]) {
+      await expect(open(stores, 'run-a', { at })).rejects.toBeInstanceOf(StackLockedError);
+    }
+    // Waiting did not renew the lease: it ends 150 seconds after the confirm before the call.
+    expect(lease.json<{ renewedAtMs: number }>().renewedAtMs).toBe(1000);
+    const again = await open(stores, 'run-a', { at: 1000 + LEASE + GUARD });
+    expect(again.interrupted).toMatchObject({
+      operation: { id: 'op-a' },
+      unknownOutcome: { description: 'set the size of the service to 0' }
+    });
+    await again.close();
+  });
+
+  test('a step that died while it held the lease is not handed it back before the lease has ended', async () => {
+    const { stores } = stack();
+    // The function ran out of time in the middle of a call: no close, no record of the outcome.
+    await open(stores, 'run-a', { at: 1000 });
+    await expect(open(stores, 'run-a', { at: 5000 })).rejects.toBeInstanceOf(StackLockedError);
+    const again = await open(stores, 'run-a', { at: 1000 + LEASE + GUARD });
+    await again.close();
+  });
+
   test('a call AWS refuses is settled at once: the writer goes on and gives the lease back', async () => {
     const { lease, state, stores } = stack();
     const timer = heldTimer();

@@ -24,6 +24,7 @@ export type AwsQualificationScenario = {
     | 'alias-publication'
     | 'nat-instance'
     | 'nat-switch'
+    | 'nat-single'
     | 'dev-mode'
     | 'container-fast-deploy'
     | 'release-command'
@@ -94,6 +95,15 @@ export const AWS_QUALIFICATION_SCENARIOS: readonly AwsQualificationScenario[] = 
     coverage: ['vpc', 'nat-gateway', 'nat-instance', 'nat-kind-switch', 'probe-failover', 'cleanup'],
     reason:
       'Switching an existing stack between NAT gateways, two instances and one instance must keep the VPC and subnets, and a broken instance must be rerouted around and replaced.'
+  },
+  {
+    id: 'nat-single-default',
+    runner: 'nat-single',
+    policy: 'periodic',
+    costClass: 'low',
+    coverage: ['vpc', 'nat-instance', 'lambda-vpc-egress', 'default-instance-size', 'instance-replacement', 'cleanup'],
+    reason:
+      "A single NAT instance of the default size must boot, forward a VPC function's traffic, and do the same again after it is replaced, as it does on every wake of a sleeping stage."
   },
   {
     id: 'fargate-spot-switch',

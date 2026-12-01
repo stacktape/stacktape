@@ -34,14 +34,16 @@ export const resolveWebServices = async () => {
       }
       if (networkLoadBalancer) {
         resolveNetworkLoadBalancer({ definition: networkLoadBalancer });
-        calculatedStackOverviewManager.addStacktapeResourceReferenceableParam({
-          nameChain: networkLoadBalancer.nameChain,
-          paramName: 'domain',
-          paramValue: customDomains?.length
-            ? `${customDomains[0].domainName}`
-            : `${domainManager.getDefaultDomainForResource({ stpResourceName: networkLoadBalancer.name })}`,
-          showDuringPrint: true
-        });
+        // Without a custom domain, the load balancer's own `domain` stays: its default domain, or its AWS name when it
+        // has none (custom certificates, or no Console).
+        if (customDomains?.length) {
+          calculatedStackOverviewManager.addStacktapeResourceReferenceableParam({
+            nameChain: networkLoadBalancer.nameChain,
+            paramName: 'domain',
+            paramValue: customDomains[0].domainName,
+            showDuringPrint: true
+          });
+        }
       }
       // due to parent hierarchy changes and backward compatibility we need to bring referenceable params and links from child resources to the parent
       const resource = calculatedStackOverviewManager.getStpResource({ nameChain });

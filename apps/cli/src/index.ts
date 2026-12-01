@@ -110,7 +110,11 @@ const commandUi: Record<StacktapeCommand, CommandUi> = {
   'workflow:resume': { ui: 'none' },
   'workflow:rerun': { ui: 'none' },
   'workflow:approve': { ui: 'none' },
-  'workflow:reject': { ui: 'none' }
+  'workflow:reject': { ui: 'none' },
+  'spend:list': { ui: 'none' },
+  'spend:approve': { ui: 'none' },
+  'spend:reject': { ui: 'none' },
+  'spend:undo': { ui: 'none' }
 };
 
 export const runCommand = async (opts: RunCommandOptions, bootstrapError?: unknown) => {
@@ -378,7 +382,11 @@ const commandLoaders = {
   'workflow:resume': async () => (await import('./commands/workflow')).commandWorkflowResume,
   'workflow:rerun': async () => (await import('./commands/workflow')).commandWorkflowRerun,
   'workflow:approve': async () => (await import('./commands/workflow')).commandWorkflowApprove,
-  'workflow:reject': async () => (await import('./commands/workflow')).commandWorkflowReject
+  'workflow:reject': async () => (await import('./commands/workflow')).commandWorkflowReject,
+  'spend:list': async () => (await import('./commands/spend')).commandSpendList,
+  'spend:approve': async () => (await import('./commands/spend')).commandSpendApprove,
+  'spend:reject': async () => (await import('./commands/spend')).commandSpendReject,
+  'spend:undo': async () => (await import('./commands/spend')).commandSpendUndo
 } satisfies Record<StacktapeCommand, () => Promise<CommandExecutor>>;
 
 const getCommandExecutor = (command: StacktapeCommand): Promise<CommandExecutor> => commandLoaders[command]();
