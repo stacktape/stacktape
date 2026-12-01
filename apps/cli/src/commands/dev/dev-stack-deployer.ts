@@ -32,6 +32,12 @@ import {
   getCfResourceParamOutput
 } from '@domain-services/config-manager/built-in-directives';
 import { potentiallyPromptBeforeOperation } from '../_utils/common';
+import {
+  endInternalWorkflowRuns,
+  featuresOfConfig,
+  reconcileStageBeforeOperation,
+  writeStageRecordsBeforeUpdate
+} from '../_utils/stage-features';
 import { assertNoLocalCfSecretReferences, findLocalCfResourceReferences } from './dev-stack-references';
 import { findStartingStreamMappings, type StartingStreamMapping } from './stream-starting-position';
 
@@ -303,12 +309,17 @@ export const deployDevStack = async ({
   await cloudformationRegistryManager.registerLatestCfPrivateTypes(configManager.requiredCloudformationPrivateTypes);
 
   const cfTemplateDiff = templateManager.getOldTemplateDiff();
-  const { abort } = await potentiallyPromptBeforeOperation({ cfTemplateDiff });
+  const { abort, internalWorkflowsEnded } = await potentiallyPromptBeforeOperation({ cfTemplateDiff });
 
   if (abort) {
     await applicationManager.handleExitSignal('SIGINT');
     return { startingStreamMappings: [] };
   }
+  // What a feature changed at run time is brought back before the dev stack is updated. Dev stacks have no such
+  // feature today, so this does nothing; it is here so that the first one that does cannot skip it.
+  await reconcileStageBeforeOperation({ operation: 'dev', featuresAfterOperation: featuresOfConfig() });
+  await endInternalWorkflowRuns(internalWorkflowsEnded);
+  await writeStageRecordsBeforeUpdate();
   const startingStreamMappings = findStartingStreamMappings({
     functions: configManager.functions,
     template: templateManager.getTemplate(),

@@ -747,10 +747,12 @@ class DeployedStackOverviewManager {
 
     const filteredResourcesToPrint = Object.entries(resources)
       // filter out shared global outputs and links
-      .filter(([stpResourceName]) => {
+      .filter(([stpResourceName, { outputs }]) => {
         return (
           stpResourceName !== PARENT_IDENTIFIER_SHARED_GLOBAL &&
-          !HELPER_LAMBDA_NAMES.includes(stpResourceName as HelperLambdaName)
+          !HELPER_LAMBDA_NAMES.includes(stpResourceName as HelperLambdaName) &&
+          // A workflow Stacktape added for a feature is not one of the user's resources.
+          !(outputs as { stacktapeFeature?: unknown } | undefined)?.stacktapeFeature
         );
       })
       // filter out all resources which do not contain any links or referencable params which we want to show

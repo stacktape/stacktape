@@ -1,0 +1,54 @@
+import type { ConfigManager } from '@domain-services/config-manager';
+import type { StackContext } from '@domain-services/stack-context';
+import type { StacktapeFeature } from '@helper-lambdas/stage-runtime/contracts';
+import type { EnvironmentVar, StpIamRoleStatement } from '@stacktape/config/shared';
+import { exampleFeature } from './example-feature';
+
+/** The config and the stack it is deployed as. A definition reads both and nothing else. */
+export type FeatureContext = { config: ConfigManager; stack: StackContext };
+
+/**
+ * A feature that acts inside the customer's stack: what the deploy adds to the stack for it.
+ *
+ * A stack gets something only for the features its config uses. With none, it gets no new resource and its template
+ * stays byte for byte what it was.
+ */
+export type StacktapeFeatureDefinition = {
+  feature: StacktapeFeature;
+  /**
+   * The feature's entry in the stage's settings record when this stack uses the feature, or `undefined` when it does
+   * not. The stage check and the workflow read it at run time, so put here the options from the config and the
+   * resources the feature may touch, as plain values: names and ARNs built from names. No secrets, and no
+   * CloudFormation references (the record is plain JSON; pass those through `workflow.environment`).
+   *
+   * Throw a `CliError` for a config the feature cannot work with.
+   */
+  settings: (context: FeatureContext) => Record<string, unknown> | undefined;
+  /**
+   * The feature's durable workflow, when it has one. Its prebuilt artifact is named like the function, `stp_<feature>`
+   * in camel case (`internalWorkflowResourceName`), and is registered under that name in `HELPER_LAMBDA_NAMES`.
+   */
+  workflow?: {
+    /** MB. */
+    memory: number;
+    /** Seconds one invocation may take. */
+    timeout: number;
+    /** Seconds a whole run may take, waits included. Runs are short: one transition, then the run ends. */
+    runTimeout: number;
+    /** What the workflow may change. Every statement comes from `role-statements.ts`. */
+    iamRoleStatements: (context: FeatureContext) => StpIamRoleStatement[];
+    /**
+     * More environment variables, set by the deploy. A value may be a CloudFormation reference to a resource of the
+     * stack, which is how the workflow learns an ID that only CloudFormation knows.
+     */
+    environment?: (context: FeatureContext) => EnvironmentVar[];
+  };
+  /**
+   * What the feature's check may read, beyond the settings and state records. Only `allowReadOnly` and
+   * `allowCostMetrics` statements: the stage check never changes a resource.
+   */
+  checkIamRoleStatements?: (context: FeatureContext) => StpIamRoleStatement[];
+};
+
+/** Every feature. To add one, write its definition and list it here. */
+export const STACKTAPE_FEATURE_DEFINITIONS: StacktapeFeatureDefinition[] = [exampleFeature];

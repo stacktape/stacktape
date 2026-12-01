@@ -20,7 +20,23 @@ import { archiveItem } from '@utils/zip';
 import fsExtra, { remove } from 'fs-extra';
 import { generateLambdaTracingRuntime, generateSourceMapInstall } from './release/build-cli-sources';
 
-const helperLambdas: Record<HelperLambdaName, { filePath: string; bundleSizeLimit: number }> = {
+type HelperLambdaBuild = {
+  filePath: string;
+  bundleSizeLimit: number;
+  /**
+   * Bundles the AWS SDK instead of using the copy in the Lambda runtime. The stage check and the internal workflows
+   * call Lambda's durable-execution API, and a workflow's durable SDK records every step through
+   * `@aws-sdk/client-lambda`. The runtime's copy can be older than the pinned version these were built and tested with.
+   */
+  bundleAwsSdk?: boolean;
+  /**
+   * ES modules instead of CommonJS. The durable execution SDK reads `import.meta`, which is a syntax error in a
+   * CommonJS file: a workflow bundled as CommonJS fails before its first line runs.
+   */
+  outputModuleFormat?: 'esm';
+};
+
+const helperLambdas: Record<HelperLambdaName, HelperLambdaBuild> = {
   stacktapeServiceLambda: {
     filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'stacktapeServiceLambda/index.ts'),
     bundleSizeLimit: 35
@@ -40,6 +56,18 @@ const helperLambdas: Record<HelperLambdaName, { filePath: string; bundleSizeLimi
   uptimeProber: {
     filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'uptimeProber/index.ts'),
     bundleSizeLimit: 3.35
+  },
+  stp_stageCheck: {
+    filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'stageCheck/index.ts'),
+    bundleSizeLimit: 3.35,
+    bundleAwsSdk: true,
+    outputModuleFormat: 'esm'
+  },
+  stp_example: {
+    filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'exampleInternalWorkflow/index.ts'),
+    bundleSizeLimit: 3.35,
+    bundleAwsSdk: true,
+    outputModuleFormat: 'esm'
   }
 };
 
@@ -71,7 +99,7 @@ export const packageHelperLambdas = async ({
 
   const artifacts = {} as Record<HelperLambdaName, string>;
   for (const name of HELPER_LAMBDA_NAMES) {
-    const { filePath, bundleSizeLimit } = helperLambdas[name];
+    const { filePath, bundleSizeLimit, bundleAwsSdk: alwaysBundleAwsSdk, outputModuleFormat } = helperLambdas[name];
     const { artifactPath } = await buildJsBundleLambda({
       existingDigests: [],
       sizeLimit: bundleSizeLimit,
@@ -85,7 +113,8 @@ export const packageHelperLambdas = async ({
       // Stacktape's own functions are not covered by the Console's source-map lookup, so Node maps their stack traces.
       keepSourceMapsInPackage: true,
       externals: ['aws-sdk'],
-      bundleAwsSdk,
+      bundleAwsSdk: bundleAwsSdk || alwaysBundleAwsSdk,
+      ...(outputModuleFormat && { outputModuleFormat }),
       distFolderPath: join(buildFolderPath ?? lambdasDistFolderPath, name),
       progressLogger: {
         startEvent: () => {},

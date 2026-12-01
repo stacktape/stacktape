@@ -1,0 +1,55 @@
+import type { StacktapeFeature } from '../stage-runtime/contracts';
+import type { StageSettingsRecord } from '../stage-runtime/stage-settings';
+import type { FeatureState } from '../stage-runtime/stage-state';
+
+/**
+ * What `startRun` found out. `accepted`: a run with this ID is running, or already ran with the same action: AWS
+ * starts nothing new for an ID it knows. `id-taken`: the ID was used with another action, so nothing started.
+ */
+export type StartRunOutcome = 'accepted' | 'id-taken';
+
+export type StageCheckContext = {
+  /** The scheduled time of this tick. */
+  time: Date;
+  settings: StageSettingsRecord;
+  /** This feature's entry in the settings record: its options and the resources it may touch. */
+  featureSettings: Record<string, unknown>;
+  /** This feature's state as read at the start of the tick. `undefined` until the feature wrote one. */
+  state: FeatureState | undefined;
+  /**
+   * Aborts when this check's share of the tick's time is used up. Pass it to every AWS call:
+   * `client.send(command, { abortSignal: context.signal })`.
+   */
+  signal: AbortSignal;
+  /** The epoch milliseconds at which `signal` aborts. */
+  deadline: number;
+  /** For `new XyzClient(context.clientConfig)`: the region, few retries and request timeouts. */
+  clientConfig: {
+    region: string;
+    maxAttempts: number;
+    requestHandler: { requestTimeout: number; connectionTimeout: number };
+  };
+  /**
+   * Starts a run of this feature's workflow. A check decides, a run acts: the check never changes a resource itself.
+   * `action` must be one the workflow knows. `subjectId` may name something the state record already holds (a
+   * proposal, a stop): the workflow looks it up there and refuses an ID it does not find. The workflow reads everything
+   * else from the settings and state records. The same `runId` starts at most one run, so derive it from what the run
+   * is for (the cycle and an attempt number).
+   */
+  startRun: (run: { runId: string; action: string; subjectId?: string }) => Promise<StartRunOutcome>;
+  /**
+   * Writes this feature's state. Stops with `StaleGenerationError` when a deploy ran since the tick started. Return
+   * `undefined` to leave the state as it is.
+   */
+  updateState: (update: (state: FeatureState | undefined) => FeatureState | undefined) => Promise<void>;
+  /** One structured log line. Never log settings values that could hold secrets, or AWS responses. */
+  log: (message: string, details?: Record<string, string | number | boolean>) => void;
+};
+
+export type StageCheck = {
+  /** The check runs only when this feature has an entry in the deployed settings record. */
+  feature: StacktapeFeature;
+  /** Short, for logs. */
+  name: string;
+  run: (context: StageCheckContext) => Promise<void>;
+};

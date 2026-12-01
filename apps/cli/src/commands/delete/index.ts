@@ -10,6 +10,7 @@ import { globalStateManager } from '@application-services/global-state-manager';
 import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-api-manager';
 import { withSyncRetries } from '@domain-services/config-manager/utils/uptime-checks';
 import { potentiallyPromptBeforeOperation } from '../_utils/common';
+import { endInternalWorkflowRuns, reconcileStageBeforeOperation } from '../_utils/stage-features';
 import { releaseDevGeneratedSecrets } from '../_utils/secret-preflight';
 import { isStackCreatedByDev } from '../dev/dev-stack-safety';
 import { initializeDeleteOperation } from '../_utils/initialization';
@@ -180,6 +181,8 @@ type DeleteExecutionOperation = {
   finishInBackground: boolean;
   /** Takes the stack's lock, so that the delete cannot overlap a deploy or a rollback. */
   holdLock?: () => Promise<{ confirm: () => Promise<void>; detach: () => void } | undefined>;
+  /** Brings back what the features that act inside the stack changed at run time. Runs after every refusal. */
+  reconcileStage?: () => Promise<void>;
 };
 
 export const commandDelete = async () => {
@@ -204,7 +207,9 @@ export const commandDelete = async () => {
 
   const stackName = stackContext.stackName;
 
-  const { abort } = await potentiallyPromptBeforeOperation({ cfTemplateDiff: template.getOldTemplateDiff() });
+  const { abort, internalWorkflowsEnded } = await potentiallyPromptBeforeOperation({
+    cfTemplateDiff: template.getOldTemplateDiff()
+  });
   if (abort) {
     await application.handleExitSignal('SIGINT');
     return;
@@ -237,6 +242,12 @@ export const commandDelete = async () => {
     lifecycle,
     notification,
     progress,
+    // A stage a feature changed at run time is brought to a state CloudFormation can delete: a stopped database must
+    // run again before it can be deleted. Only then are the runs of Stacktape's own workflows ended.
+    reconcileStage: async () => {
+      await reconcileStageBeforeOperation({ operation: 'delete', featuresAfterOperation: [] });
+      await endInternalWorkflowRuns(internalWorkflowsEnded);
+    },
     retainedSharedResources,
     stack,
     stackName,
@@ -308,6 +319,7 @@ export const executeDeleteOperation = async ({
   lifecycle,
   notification,
   progress,
+  reconcileStage,
   retainedSharedResources,
   stack,
   stackName,
@@ -340,6 +352,9 @@ export const executeDeleteOperation = async ({
       resources: protectedResources
     });
   }
+
+  // After the refusals above, which leave the stage untouched, and before the hooks and the delete.
+  await reconcileStage?.();
 
   await notification.sendDeploymentNotification({
     message: { text: `Deleting stack ${stackName}.`, type: 'progress' }

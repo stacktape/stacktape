@@ -12,6 +12,7 @@ import { recordSourceMapActivation, recordSourceMapsBeforeSwitch } from '../_uti
 import { readWorkflowVersionsBeforeSwitch, recordPublishedWorkflowVersions } from '../_utils/workflow-versions';
 import { deleteSupersededSharedLayerVersions } from '../_utils/fn-deployment';
 import { potentiallyPromptBeforeEndingWorkflowRuns } from '../_utils/common';
+import { endInternalWorkflowRuns, featuresOfRelease, reconcileStageBeforeOperation } from '../_utils/stage-features';
 import { getSharedLayersOfTemplate } from '@domain-services/deployment-artifact-manager/shared-layers';
 
 type RollbackOperation = Awaited<ReturnType<typeof initializeRollbackOperation>>;
@@ -185,10 +186,19 @@ export const commandRollback = async () => {
 };
 
 /** Checks the target release's template against the deployed one, before the rollback copies anything for it. */
-const confirmWorkflowRunsBeforeRollback = async (targetVersion: string) =>
-  potentiallyPromptBeforeEndingWorkflowRuns({
-    newTemplate: await deploymentArtifactManager.getTemplate({ version: targetVersion })
+const confirmWorkflowRunsBeforeRollback = async (targetVersion: string) => {
+  const newTemplate = await deploymentArtifactManager.getTemplate({ version: targetVersion });
+  const confirmation = await potentiallyPromptBeforeEndingWorkflowRuns({ newTemplate });
+  if (confirmation.abort) return confirmation;
+  // What a feature changed at run time (a sleeping stage, a stop by spend protection) is brought back before the
+  // rollback changes anything. The release it restores may be from before a feature was turned on.
+  await reconcileStageBeforeOperation({
+    operation: 'rollback',
+    featuresAfterOperation: featuresOfRelease(newTemplate)
   });
+  await endInternalWorkflowRuns(confirmation.internalWorkflowsEnded);
+  return confirmation;
+};
 
 export const executeRollbackOperation = async ({
   confirmWorkflowRuns = confirmWorkflowRunsBeforeRollback,

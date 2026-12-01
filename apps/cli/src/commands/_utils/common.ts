@@ -26,8 +26,10 @@ import {
   describeWorkflowRunsAtRisk,
   findWorkflowFunctionsEndedByOperation,
   findWorkflowRunsAtRisk,
+  partitionWorkflowsEnded,
   toEndangeredResources
 } from './durable-workflow-guard';
+import type { InternalWorkflowEnded } from './stage-features';
 import { parse as dotenvParse } from 'dotenv';
 import dotenvStringify from 'dotenv-stringify';
 import { existsSync, outputFile, readFile, writeFile } from 'fs-extra';
@@ -48,17 +50,27 @@ const describeEndangeredResources = (resources: EndangeredResources) =>
  * (running or paused). Such runs cannot finish, so they are confirmed like stateful resources. `newTemplate` is the
  * template `cfTemplateDiff` compares with the deployed one.
  */
-const findWorkflowRunsEndedByOperation = (cfTemplateDiff: TemplateDiff, newTemplate: CloudFormationTemplate) =>
-  findWorkflowRunsAtRisk({
-    workflows: findWorkflowFunctionsEndedByOperation({
-      operation: stackManager.stackActionType,
-      cfTemplateDiff,
-      templates: { old: templateManager.oldTemplate, new: newTemplate },
-      deployedStackInfoMap: deployedStackOverviewManager.stackInfoMap,
-      existingStackResources: stackManager.existingStackResources
-    }),
-    listOpenDurableExecutions: awsSdkManager.lambda.listOpenDurableExecutions
+const findWorkflowRunsEndedByOperation = async (cfTemplateDiff: TemplateDiff, newTemplate: CloudFormationTemplate) => {
+  const ended = findWorkflowFunctionsEndedByOperation({
+    operation: stackManager.stackActionType,
+    cfTemplateDiff,
+    templates: { old: templateManager.oldTemplate, new: newTemplate },
+    deployedStackInfoMap: deployedStackOverviewManager.stackInfoMap,
+    existingStackResources: stackManager.existingStackResources
   });
+  const { userWorkflows, internalWorkflows } = partitionWorkflowsEnded(ended);
+  return {
+    workflowRunsAtRisk: await findWorkflowRunsAtRisk({
+      workflows: userWorkflows,
+      listOpenDurableExecutions: awsSdkManager.lambda.listOpenDurableExecutions
+    }),
+    // Ended by the command itself, after its reconcile (`endInternalWorkflowRuns`).
+    internalWorkflowsEnded: internalWorkflows.map(({ stpResourceName, functionName }): InternalWorkflowEnded => ({
+      stpResourceName,
+      functionName
+    }))
+  };
+};
 
 const requireConfirmation = (parts: (string | false | 0 | undefined)[]) =>
   confirmationRequiredError({
@@ -77,24 +89,25 @@ export const potentiallyPromptBeforeEndingWorkflowRuns = async ({
   newTemplate
 }: {
   newTemplate: CloudFormationTemplate;
-}): Promise<{ abort: boolean }> => {
-  const workflowRunsAtRisk = await findWorkflowRunsEndedByOperation(
+}): Promise<{ abort: boolean; internalWorkflowsEnded: InternalWorkflowEnded[] }> => {
+  const { workflowRunsAtRisk, internalWorkflowsEnded } = await findWorkflowRunsEndedByOperation(
     diffTemplate(templateManager.oldTemplate, newTemplate),
     newTemplate
   );
-  if (!workflowRunsAtRisk.length) return { abort: false };
+  if (!workflowRunsAtRisk.length) return { abort: false, internalWorkflowsEnded };
   const workflowRunsPart = describeWorkflowRunsAtRisk(workflowRunsAtRisk);
   tuiManager.warn(workflowRunsPart);
-  if ((globalStateManager.args as StacktapeCliArgs).autoConfirmOperation) return { abort: false };
+  if ((globalStateManager.args as StacktapeCliArgs).autoConfirmOperation)
+    return { abort: false, internalWorkflowsEnded };
   if (!canAskForConfirmation()) throw requireConfirmation([workflowRunsPart]);
   const proceed = await tuiManager.promptConfirm({
     message: 'Proceed? The runs in progress listed above will fail.'
   });
   if (!proceed) {
     tuiManager.info('Operation canceled.');
-    return { abort: true };
+    return { abort: true, internalWorkflowsEnded };
   }
-  return { abort: false };
+  return { abort: false, internalWorkflowsEnded };
 };
 
 /**
@@ -109,9 +122,17 @@ export const potentiallyPromptBeforeOperation = async ({
 }: {
   cfTemplateDiff: TemplateDiff;
   confirmed?: EndangeredResources;
-}): Promise<{ abort: boolean; possiblyImpactedResources: EndangeredResources }> => {
+}): Promise<{
+  abort: boolean;
+  possiblyImpactedResources: EndangeredResources;
+  /** Stacktape's own workflows that the operation deletes or replaces. See `endInternalWorkflowRuns`. */
+  internalWorkflowsEnded: InternalWorkflowEnded[];
+}> => {
   // Every caller diffs the deployed template against the template manager's current one.
-  const workflowRunsAtRisk = await findWorkflowRunsEndedByOperation(cfTemplateDiff, templateManager.getTemplate());
+  const { workflowRunsAtRisk, internalWorkflowsEnded } = await findWorkflowRunsEndedByOperation(
+    cfTemplateDiff,
+    templateManager.getTemplate()
+  );
   const possiblyImpactedResources: EndangeredResources = [
     ...getCriticalResourcesPotentiallyEndangeredByOperation({
       calculatedStackInfoMap: calculatedStackOverviewManager.stackInfoMap,
@@ -123,7 +144,7 @@ export const potentiallyPromptBeforeOperation = async ({
   if (confirmed) {
     const alreadyConfirmed = new Set(describeEndangeredResources(confirmed));
     if (describeEndangeredResources(possiblyImpactedResources).every((entry) => alreadyConfirmed.has(entry))) {
-      return { abort: false, possiblyImpactedResources };
+      return { abort: false, possiblyImpactedResources, internalWorkflowsEnded };
     }
     tuiManager.warn(
       'The template built after the beforeDeploy hooks and packaging endangers resources that the check before them did not list.'
@@ -182,11 +203,11 @@ export const potentiallyPromptBeforeOperation = async ({
     });
     if (!proceed) {
       tuiManager.info('Operation canceled.');
-      return { abort: true, possiblyImpactedResources };
+      return { abort: true, possiblyImpactedResources, internalWorkflowsEnded };
     }
   }
 
-  return { abort: false, possiblyImpactedResources };
+  return { abort: false, possiblyImpactedResources, internalWorkflowsEnded };
 };
 
 const isPromptBeforeOperationNeeded = ({

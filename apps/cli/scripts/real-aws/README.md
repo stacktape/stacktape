@@ -378,6 +378,46 @@ export STP_AWS_DURABLE_CLI_CANARY_STATE_FILE="$(pwd)/.stacktape-durable-cli-cana
 pnpm --filter @stacktape/cli run test:real-aws-durable-cli-canary
 ```
 
+## Stage features canary
+
+`test:real-aws-stage-features-canary` checks the foundation of the features that act inside a stack (sleep, database
+auto-resize, spend protection) with the `example` feature, which only this test turns on. It copies
+`_test-stacks/stage-features` (one function) and deploys three throwaway stacks of one project on local AWS credentials,
+without the Console: stage `aa` with the feature, stage `bb` with the feature and told to tag stage `aa`'s function, and
+stage `cc` without it. It asserts that:
+
+- the example workflow, its `stp-live` alias, the stage check, its rule and the stack info marker exist, and the
+  settings and state records are in the deployment bucket;
+- the scheduled rule runs the check, which starts a run, which tags the function;
+- `workflow start|stop|resume|rerun|approve|reject` refuse the internal workflow, and `workflow runs` lists its runs;
+- with the stack's lease held from outside, a run backs off without changing anything, and a run waits when the lease is
+  given back in time;
+- stage `bb`'s run is refused by AWS on stage `aa`'s function, and the check reports the failure once;
+- a full deploy with a run in progress needs no confirmation and leaves the run alone;
+- after a run was stopped while it held the lease, the next deploy waits for the lease, clears what the run left and
+  goes through as a fast deploy;
+- a deploy that turns the feature off, with runs in progress and no `--yes`, removes the workflow, ends its runs and
+  undoes the feature;
+- a stack without the feature has nothing of it, and a delete with a run in progress leaves nothing behind.
+
+With `STP_AWS_STAGE_FEATURES_CANARY_MAIN_CHECKOUT` set to the root of a checkout of `main` (installed, with
+`build:dev-artifacts` run), it also compiles the feature-off template with both CLIs and compares them byte for byte.
+With `STP_AWS_STAGE_FEATURES_CANARY_CLI_BINARY` set to a release binary that has its `helper-lambdas` folder beside it,
+that installed CLI turns the feature on for stage `cc`, the run of the shipped artifact makes its change, and the
+installed CLI turns the feature off again. Cleanup stops open runs, deletes the three stacks, and verifies with AWS that
+the functions, roles, log groups, deployment buckets and image repositories are gone. Lambda deletes a durable function
+asynchronously, so that check waits up to ten minutes. A run takes about 30 minutes and a few cents. The project name
+starts with `stp-sf-`.
+
+```sh
+export STP_AWS_STAGE_FEATURES_CANARY_DEPLOY=1
+export STP_AWS_STAGE_FEATURES_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_STAGE_FEATURES_CANARY_PROFILE='<profile>'
+export STP_AWS_STAGE_FEATURES_CANARY_OWNER="local-stage-features-$(date -u +%s)"
+export STP_AWS_STAGE_FEATURES_CANARY_STATE_FILE="$(pwd)/.stacktape-stage-features-canary-${STP_AWS_STAGE_FEATURES_CANARY_OWNER}.json"
+pnpm --filter @stacktape/cli run test:real-aws-stage-features-canary
+```
+
 ## v3 upgrade canary
 
 `test:real-aws-v3-upgrade` (scenario `v3-upgrade-customer-shapes`) proves that stacks created by the released 3.x CLIs
