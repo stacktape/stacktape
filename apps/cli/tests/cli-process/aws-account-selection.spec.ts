@@ -121,12 +121,13 @@ const runDelete = async ({
   awsEndpoint: string;
   environment?: Record<string, string>;
   args?: string[];
-  command?: 'delete' | 'deploy' | 'dev';
+  command?: 'delete' | 'deploy' | 'dev' | 'validate' | 'synth';
 }) => {
   const home = await mkdtemp(join(tmpdir(), 'stacktape-account-selection-'));
   cleanups.push(() => rm(home, { recursive: true, force: true }));
   await mkdir(join(home, '.aws'));
   await mkdir(join(home, 'project'));
+  await writeFile(join(home, 'project', 'stacktape.yml'), 'resources:\n  uploads:\n    type: bucket\n');
   await writeFile(
     join(home, '.aws', 'config'),
     ['[profile dev]', `sso_account_id = ${DEV}`, '[profile e2e]', `sso_account_id = ${E2E}`, ''].join('\n')
@@ -146,8 +147,8 @@ const runDelete = async ({
       projectName,
       '--currentWorkingDirectory',
       join(home, 'project'),
-      // Dev mode never asks for confirmation, so it has no such option.
-      ...(command === 'dev' ? [] : ['--autoConfirmOperation']),
+      // Dev mode never asks for confirmation and the read-only commands change nothing, so they have no such option.
+      ...(command === 'delete' || command === 'deploy' ? ['--autoConfirmOperation'] : []),
       '--outputFormat',
       'jsonl',
       ...args
@@ -274,6 +275,55 @@ describe('AWS account selection by local credentials', () => {
     expect(credentialRequests(controlPlane)).toEqual(['production']);
     expect(run.stdout).toContain(`for account production (${PRODUCTION})`);
     expect(run.stdout).not.toContain('selected by');
+  });
+
+  // From telemetry: a signed-in user's coding agent ran `validate` and `synth` in a container without AWS credentials
+  // 18 times, and every run failed with LOCAL_AWS_CREDENTIALS_UNAVAILABLE until it learned to pass --awsAccount.
+  for (const command of ['validate', 'synth'] as const) {
+    test(`${command} without local credentials uses the only connected account, like deploy`, async () => {
+      const controlPlane = await startConsole([connected.production]);
+      const aws = await startAwsFake();
+      const run = await runDelete({ controlPlane, awsEndpoint: aws.endpoint, command });
+
+      expect(run.error?.code, run.stdout + run.stderr).not.toBe('LOCAL_AWS_CREDENTIALS_UNAVAILABLE');
+      expect(credentialRequests(controlPlane)).toEqual(['production']);
+      expect(run.stdout).toContain('Using the AWS account connected in the Stacktape Console');
+      expect(aws.requests.length).toBeGreaterThan(0);
+      expect(aws.requests.every(({ accessKeyId }) => accessKeyId === consoleKeys.production)).toBe(true);
+    });
+  }
+
+  test('validate with a web identity token that cannot be read fails and asks the Console nothing', async () => {
+    const controlPlane = await startConsole([connected.production]);
+    const aws = await startAwsFake();
+    const run = await runDelete({
+      controlPlane,
+      awsEndpoint: aws.endpoint,
+      command: 'validate',
+      environment: {
+        AWS_WEB_IDENTITY_TOKEN_FILE: '/nonexistent/web-identity-token',
+        AWS_ROLE_ARN: `arn:aws:iam::${E2E}:role/ci`
+      }
+    });
+
+    expect(run.exitCode, run.stdout + run.stderr).not.toBe(0);
+    expect(credentialRequests(controlPlane)).toEqual([]);
+    expect(run.stdout).not.toContain('Using the AWS account connected in the Stacktape Console');
+  });
+
+  test('validate with a selected profile that cannot be loaded fails under its name and asks the Console nothing', async () => {
+    const controlPlane = await startConsole([connected.production]);
+    const aws = await startAwsFake();
+    const run = await runDelete({
+      controlPlane,
+      awsEndpoint: aws.endpoint,
+      command: 'validate',
+      environment: { AWS_PROFILE: 'missing' }
+    });
+
+    expect(run.exitCode, run.stdout + run.stderr).not.toBe(0);
+    expect(run.stdout).toContain('missing');
+    expect(credentialRequests(controlPlane)).toEqual([]);
   });
 });
 

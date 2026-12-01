@@ -842,7 +842,7 @@ These v3 commands were renamed. The old names still run the new command and prin
 | `--disableAutoRollback`, `--dar` | Accepted as `--auto-rollback=false`, which is now the default. Use `--auto-rollback` for v3's behaviour. See [Automatic rollback](#automatic-rollback). |
 | `--disableDriftDetection`, `--ddd` | Accepted and ignored. `deploy` no longer checks for drift. |
 | `--templateId`, `--ti` | Fails with `CLI_ARGUMENT_REMOVED`. Use a configuration file in the repository and pass its path with `--config` if it is not in the project root. See [Before you upgrade](#before-you-upgrade). |
-| `--awsAccount` on `compile-template`/`synth` or `package-workloads`/`package` | Fails with `CLI_ARGUMENT_REMOVED`. These commands use local AWS credentials (`--profile` or AWS keys in the environment) when the configuration needs AWS. Delete it. |
+| `--awsAccount` on `compile-template`/`synth` or `package-workloads`/`package` | Fails with `CLI_ARGUMENT_REMOVED`. These commands use local AWS credentials (`--profile` or AWS keys in the environment) when the configuration needs AWS. When you are signed in and the machine has none, `synth` uses the AWS account connected in the Console. Delete it. |
 | `--devMode`, `--dm` | Delete it. Use [`stacktape dev`](/cli/dev). |
 | `dev --container`, `dev --resourceName` | Use `dev --resources <name>` (and `--skip-resources`). |
 

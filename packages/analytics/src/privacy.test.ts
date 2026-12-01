@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { redactTelemetryText, sanitizeErrorForTelemetry, sanitizeExceptionTelemetryValue } from './privacy';
+import {
+  redactTelemetryText,
+  sanitizeErrorForTelemetry,
+  sanitizeExceptionTelemetryValue,
+  sanitizeTelemetryValue
+} from './privacy';
 
 describe('telemetry redaction', () => {
   // Every event, not only errors, passes these rules. Each row is one rule the collector scenarios do not reach.
@@ -52,5 +57,26 @@ describe('telemetry redaction', () => {
         }
       ]
     });
+  });
+
+  // posthog-js routes an event by `properties.token`. With it masked, PostHog answered 200 and dropped the event: no
+  // page view or browser error from the Console, the docs or the website was stored until this was found.
+  test('keeps the PostHog project token a browser event is routed by, and masks every other token', () => {
+    const event = {
+      token: 'phc_FZgbDY1hF9qM8u2qg2Y9Q0j65qniei5XSAvV62HZs3U',
+      $current_url: 'https://console.stacktape.com/projects',
+      nested: { token: 'phc_FZgbDY1hF9qM8u2qg2Y9Q0j65qniei5XSAvV62HZs3U', api_token: 'phc_looksPublic1' },
+      access_token: 'synthetic-access-token'
+    };
+    for (const sanitize of [sanitizeTelemetryValue, sanitizeExceptionTelemetryValue]) {
+      expect(sanitize(event)).toEqual({
+        token: 'phc_FZgbDY1hF9qM8u2qg2Y9Q0j65qniei5XSAvV62HZs3U',
+        $current_url: 'https://console.stacktape.com/projects',
+        nested: { token: 'phc_FZgbDY1hF9qM8u2qg2Y9Q0j65qniei5XSAvV62HZs3U', api_token: '[REDACTED]' },
+        access_token: '[REDACTED]'
+      });
+    }
+    expect(sanitizeTelemetryValue({ token: 'synthetic-session-token' })).toEqual({ token: '[REDACTED]' });
+    expect(sanitizeTelemetryValue({ token: 'phc_real then a secret' })).toEqual({ token: '[REDACTED]' });
   });
 });

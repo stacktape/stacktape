@@ -31,6 +31,7 @@ import { thirdPartyProviderManager } from '@domain-services/third-party-provider
 import { vpcManager } from '@domain-services/vpc-manager';
 import { stpErrors } from '@errors';
 import { CliError } from '@utils/errors';
+import { hasEnvironmentCredentialSource } from '@application-services/global-state-manager/credential-source';
 import { redirectPlugin, retryPlugin } from 'src/aws/client-middleware';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { dependencyInstaller } from '@domain-services/packaging-manager/dependency-installer';
@@ -240,6 +241,21 @@ const loadLocalAwsCredentials = async ({
   endSdkInit();
 };
 
+/**
+ * A signed-in command found no local AWS credentials, and the user selected none: no `--profile`, `AWS_PROFILE` or
+ * access key, web identity token or container credentials, and no default profile other than `default`. A selection that fails is reported under its own name and
+ * is never replaced by another account.
+ */
+const canUseConnectedAwsAccountInstead = (error: unknown) => {
+  if (globalStateManager.isAccountFree) return false;
+  if (!(error instanceof CliError) || error.code !== 'LOCAL_AWS_CREDENTIALS_UNAVAILABLE') return false;
+  const { profile, environmentKeys } = globalStateManager.localAwsSelectors;
+  const usedProfile = globalStateManager.localCredentialProfile;
+  // A web identity token or a container endpoint in the environment is a selection too, like keys.
+  if (profile || environmentKeys || hasEnvironmentCredentialSource(process.env)) return false;
+  return !usedProfile || usedProfile === 'default';
+};
+
 /** `--aws-account` names an AWS account connected in the Console, which supplies its credentials. */
 const assertNoConsoleAwsAccount = () => {
   if (globalStateManager.isAccountFree && globalStateManager.args.awsAccount) {
@@ -391,7 +407,19 @@ export const initializeStackOperationLifecycle = async ({
     await loadLocalTargetStackContext();
   } else {
     // `synth` and `validate` need only the account; a command that uses the stack needs the caller too.
-    await loadLocalAwsContext({ lookUpAccount: true, callerIdentity: requiresControlPlane });
+    await loadLocalAwsContext({ lookUpAccount: true, callerIdentity: requiresControlPlane }).catch(async (error) => {
+      if (!canUseConnectedAwsAccountInstead(error)) throw error;
+      // Signed in, on a machine without AWS credentials (a sandbox, a container): `deploy` works there with the
+      // account connected in the Console, so `synth` and `validate` do too. More than one connected account still
+      // needs `--aws-account`, and the Console error says so.
+      globalStateManager.discardLocalAwsCredentials();
+      await operationReporter.finishEvent({
+        eventType: 'LOAD_AWS_CREDENTIALS',
+        finalMessage: 'No local AWS credentials found. Using the AWS account connected in the Stacktape Console.'
+      });
+      await loadUserCredentials();
+      await loadLocalTargetStackContext();
+    });
   }
   const stackContext = getStackContext();
   await beforeConfigInit?.(stackContext);
