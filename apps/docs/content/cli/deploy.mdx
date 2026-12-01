@@ -115,6 +115,14 @@ Decides how a deploy that changes the size of a relational database applies the 
 stacktape deploy --stage production --region eu-west-1 --database-resize short-pause
 ```
 
+### `--resize-to-configured-size`
+
+After you remove [`autoResize`](/resources/databases/relational-database#automatic-resizing) from a database that runs on another size than its `instanceSize`, this flag resizes it to `instanceSize`. Without it a deploy in a terminal asks, and a deploy that cannot ask (CI, `--agent`) stops before it changes anything. To keep the size the database runs on instead, set `instanceSize` to that size.
+
+```bash
+stacktape deploy --stage production --region eu-west-1 --resize-to-configured-size
+```
+
 ### `--runner`
 
 `--runner ec2` runs the build and deployment on the project's [EC2 runner](/ci-cd-and-gitops/build-runners) in your AWS account instead of your machine. It deploys the current Git commit, so uncommitted changes are left out. The runner currently ignores `--skip-release-command`, `--no-cache`, `--no-remote-cache` and `--no-layer-optimization`. It needs a Stacktape Console sign-in and does not accept `--auto-rollback`; set `deploymentConfig.autoRollback` in the config instead.

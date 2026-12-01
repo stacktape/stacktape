@@ -420,6 +420,90 @@ Deleting the stack deletes a kept previous instance and the kept backups of earl
 - With MySQL and MariaDB, AWS copies changes row by row. Tables without a primary key slow the copy down.
 - If the deploy uses [automatic rollback](/cli/deploy#--auto-rollback) and fails after the resize, CloudFormation rolls back and returns the database to its previous size the plain way.
 
+## Automatic resizing
+
+With `autoResize`, Stacktape keeps the database on the right size within the sizes you allow, without you watching it. It moves the database one size at a time, with the short pause described above, at the quietest hour it has seen.
+
+```yaml
+resources:
+  mainDatabase:
+    type: relational-database
+    properties:
+      credentials:
+        masterUserPassword: $Secret('mainDatabase', 'password')
+      engine:
+        type: postgres
+        properties:
+          version: '17'
+          primaryInstance:
+            instanceSize: db.t4g.medium
+      autoResize:
+        smallest: db.t4g.small
+        largest: db.t4g.xlarge
+        approval: production
+```
+
+`autoResize` works with RDS for PostgreSQL, MySQL and MariaDB. `smallest` and `largest` are sizes of one family (`db.t4g`, `db.m7g`, `db.r7g`, …), and `instanceSize` must be between them. A primary and its read replicas move together and must start on the same size. Aurora, Oracle and SQL Server are not supported: resize those by changing `instanceSize`.
+
+### When it moves
+
+Once a day Stacktape reads the last 14 days of CloudWatch metrics of every instance: the highest CPU of each hour, the lowest free memory and the most connections. Only the time since the last move counts, and it needs at least 7 days of it.
+
+- **One size down** when the next smaller size would have kept CPU under 60 %, a quarter of its memory free and connections under half of the engine's default limit for that size, at the highest points it saw.
+- **One size up** when CPU reached 80 % or more in 3 hours of the last 3 days, free memory fell under a tenth, or connections reached 80 % of the default limit.
+- **Hours without metrics never count as quiet.** A database that was stopped or paused for more than a tenth of the time gets no proposal.
+- At most one planned move every 3 days. Never below `smallest` or above `largest`, never to another family, and only to a size AWS offers for the engine version in the region.
+
+A move is proposed for the quietest hour of the week in the metrics (a move up: the quietest hour of the next day). When a person has to approve it, that hour is at least 12 hours away. The move may start until 2 hours after that hour; when it cannot start in time, nothing happens and Stacktape proposes it again on a later day if it still fits.
+
+Right before it starts, the move is checked again: the database still runs on the size it was proposed for, the bounds and the approval rule still allow it, and for a move down the metrics of the last day still fit the smaller size. Then the database moves like a resize with a short pause: writes paused for 13 to 16 seconds when we measured it, and open connections are closed at the switch.
+
+### Moving back
+
+After a move down Stacktape watches the database for 24 hours. If CPU stays at 80 % or more for 15 minutes, free memory stays under a tenth for 15 minutes, or connections reach 80 % of the default limit, it moves the database back to the size it had, at once. A move back does not wait for the quiet hour or the 3 days, and it is covered by the approval of the move down.
+
+### Approval
+
+`approval` decides when a person must agree before a move:
+
+- `production` (the default): on a stage that is not known to be non-production, every move needs approval. A stage is known to be non-production when `stackConfig.stageType` or the Console says so, or its name says so (`dev`, `staging`, `preview`, …). A name that says nothing, such as `main`, counts as production.
+- `always`: every move needs approval, on every stage.
+- `never`: no approval, also on production.
+
+Approve or refuse in the Stacktape Console, or with the CLI:
+
+```bash
+stacktape database proposals --stage production --region eu-west-1
+stacktape database approve <proposal-id> --stage production --region eu-west-1
+stacktape database reject <proposal-id> --stage production --region eu-west-1
+```
+
+An approval is for that one move: this database, these two sizes, until the proposal's time ends. A move down's approval also covers moving it back in the following 24 hours, and the question says so. A move nobody approves before its time does not happen. When a deploy changes the stage to production, moves that did not need approval before need it from that deploy on.
+
+### What it costs
+
+- The move itself: `stacktape database proposals` and the Console show what the new size costs a month more or less, at list prices.
+- While a move runs, AWS bills the copy of the database. After the switch, the previous instance is kept for the 24 hours of the watch, at its old size, and then deleted. Its automated backups stay until their retention ends and bill their storage until then.
+- The checks and the move run as Lambda functions in your AWS account, and read a few CloudWatch metrics a day: cents a month.
+
+### Who decides the size
+
+While `autoResize` is on, the size the database runs on wins. `instanceSize` is only the size the database is created with: a deploy keeps the running size, also when you change `instanceSize`, and so does a rollback to an earlier release.
+
+To stop automatic resizing, remove `autoResize`. When the database runs on another size than its `instanceSize` at that moment, the deploy does not resize it back by itself. In a terminal it asks; a deploy that cannot ask stops before it changes anything. To keep the running size, set `instanceSize` to it. To go back to `instanceSize`, answer yes or deploy with `--resize-to-configured-size`. Proposed moves that have not started are dropped.
+
+### If something stops a move
+
+- **A deploy while a move runs.** The deploy finishes the move when you pass `--database-resize short-pause` (in a terminal it asks). Otherwise it stops before CloudFormation changes anything, and Stacktape continues the move within minutes. A rollback or a stack delete waits until the move is finished.
+- **A move that cannot finish.** AWS refusing a step, or a step that keeps failing, ends the move with an alert in the Console. Every step reads from AWS what is already done, so `stacktape database resize --finish` finishes it with your credentials. The database serves throughout.
+- **The first deploy after a move** records the new size in the stack, without touching the database. If that deploy fails and CloudFormation rolls back, the rollback returns the database to the size the stack recorded before, with a plain resize (about 2 minutes without connections). Stacktape then proposes the move again on a later day.
+
+### Limits
+
+- Storage throughput and IOPS are not checked: a smaller size can have less storage bandwidth than the database uses at its busiest.
+- Everything in [When the plain resize is used instead](#when-the-plain-resize-is-used-instead) also stops an automatic move: Stacktape does not propose a move the short pause cannot make.
+- Every deploy, rollback and delete of a stage with `autoResize` needs the Stacktape version that added it, or a newer one. After a deploy that was killed, no move starts until the next deploy, rollback or delete; the Console says so.
+
 ## Connecting from workloads
 
 Use [`connectTo`](/configuration/connecting-resources) to give your compute resources access to a database. Stacktape opens network access (security group rules) and injects environment variables with connection details.

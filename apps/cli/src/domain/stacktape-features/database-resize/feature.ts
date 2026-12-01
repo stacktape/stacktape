@@ -38,6 +38,12 @@ import {
 
 /** Test only: JSON with fields of `AutoResizeTiming`, so a real-AWS scenario does not wait days. */
 export const AUTO_RESIZE_TEST_TIMING_ENV = 'STP_INTERNAL_AUTO_RESIZE_TEST_TIMING';
+/**
+ * Test only: the identifier of an RDS instance of another stack. The settings then name it instead of the stack's own
+ * database, while the workflow's role stays what this stack's template gives it, so the real-AWS scenario can show
+ * that AWS refuses the role on another stack's database.
+ */
+export const AUTO_RESIZE_TEST_FOREIGN_DATABASE_ENV = 'STP_INTERNAL_AUTO_RESIZE_TEST_FOREIGN_DATABASE';
 
 /** The engines the short-pause steps move: RDS through Blue/Green, Aurora through a temporary instance. */
 const RDS_ENGINES = new Set(['postgres', 'mysql', 'mariadb']);
@@ -206,13 +212,14 @@ export const describeAutoResizeDatabase = (
     );
   }
   const multiAz = kind === 'rds' && Boolean((engine.properties as RdsEngine['properties']).primaryInstance.multiAz);
+  const foreign = process.env[AUTO_RESIZE_TEST_FOREIGN_DATABASE_ENV];
   return {
     resourceName: name,
     kind,
     engineType: engine.type,
-    databaseId:
-      kind === 'aurora' ? awsResourceNames.dbCluster(stackName, name) : awsResourceNames.dbInstance(name, stackName),
-    instanceIds,
+    // An Aurora cluster's identifier is `awsResourceNames.dbCluster`; Aurora is refused above until it is proven.
+    databaseId: foreign || awsResourceNames.dbInstance(name, stackName),
+    instanceIds: foreign ? [foreign] : instanceIds,
     smallest,
     largest,
     approval,

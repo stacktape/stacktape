@@ -59,7 +59,8 @@ const helperLambdas: Record<HelperLambdaName, HelperLambdaBuild> = {
   },
   stp_stageCheck: {
     filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'stageCheck/index.ts'),
-    bundleSizeLimit: 3.35,
+    // The checks bundle their AWS clients: CloudWatch, Lambda, ECS, SQS and, for `autoResize`, RDS.
+    bundleSizeLimit: 5,
     bundleAwsSdk: true,
     outputModuleFormat: 'esm'
   },
@@ -77,7 +78,8 @@ const helperLambdas: Record<HelperLambdaName, HelperLambdaBuild> = {
   },
   stp_databaseResize: {
     filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'databaseResize/index.ts'),
-    bundleSizeLimit: 3.35,
+    // The durable SDK with its Lambda client, and the RDS, CloudWatch and S3 clients.
+    bundleSizeLimit: 5,
     bundleAwsSdk: true,
     outputModuleFormat: 'esm'
   }
