@@ -18,6 +18,7 @@ import {
 } from './contract';
 import {
   applyStop,
+  type ChangeGuard,
   type LeverClients,
   LeverRefusedError,
   type PhysicalIds,
@@ -69,6 +70,12 @@ type Begun =
   | { generation: number; tenure: string; before: SpendStopBefore; expiresAt: string | null; kind: 'stop' | 'release' };
 
 const phaseOf = (data: SpendData) => (data.stops.some(({ state }) => state === 'active') ? 'stopped' : 'watching');
+
+/** Each change runs right after a confirm of this writer's lease, and is aborted when the lease's time is up. */
+const guarded = (writer: RuntimeWriter): ChangeGuard => ({
+  beforeChange: () => writer.confirm(),
+  signal: () => writer.signal()
+});
 
 const errorName = (error: unknown) => (error as { name?: string } | undefined)?.name ?? 'Error';
 
@@ -134,10 +141,7 @@ export const runSpendStop = async ({
     const { operation } = writer.interrupted!;
     const interruptedId = operation.id.replace(/^(stop|release)-/, '');
     const stop = readSpendData(writer.state()?.data)?.stops.find((candidate) => candidate.stopId === interruptedId);
-    if (stop?.before) {
-      await writer.confirm();
-      await restoreStop(stop.before, dependencies.leverClients, writer.signal());
-    }
+    if (stop?.before) await restoreStop(stop.before, dependencies.leverClients, guarded(writer));
     const at = new Date(now()).toISOString();
     await writer.update((state) => {
       const data = readSpendData(state?.data)!;
@@ -305,7 +309,7 @@ export const runSpendStop = async ({
       const at = new Date(now()).toISOString();
       if (kind === 'release') {
         try {
-          await restoreStop(before, dependencies.leverClients, writer.signal());
+          await restoreStop(before, dependencies.leverClients, guarded(writer));
         } catch (error) {
           const reason = `AWS refused to restore what the stop changed (${errorName(error)}). The stop stays in effect.`;
           await updateStop(writer, () => {}, { failed: reason });
@@ -324,10 +328,10 @@ export const runSpendStop = async ({
         return { outcome: 'released', stopId };
       }
       try {
-        await applyStop(before, dependencies.leverClients, writer.signal());
+        await applyStop(before, dependencies.leverClients, guarded(writer));
       } catch (error) {
-        // Put back whatever part of the change went through, then report.
-        await restoreStop(before, dependencies.leverClients).catch(() => undefined);
+        // Put back whatever part of the change went through (a restore reads each value first), then report.
+        await restoreStop(before, dependencies.leverClients, guarded(writer)).catch(() => undefined);
         const reason = `AWS refused the change (${errorName(error)}), so nothing is stopped.`;
         await updateStop(
           writer,

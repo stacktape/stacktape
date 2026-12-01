@@ -139,8 +139,7 @@ export const getSpendSubjects = ({ config }: FeatureContext): SpendSubject[] => 
 export const getSpendSettings = (context: FeatureContext): SpendProtectionSettings | undefined => {
   const { config, stack } = context;
   const option = config.stackConfig?.spendProtection;
-  // Spend protection watches deployed stages; a `stacktape dev` stack is a developer's own.
-  if (!option || option.alarm === false || config.deploymentContext.command === 'dev') return undefined;
+  if (!option || option.alarm === false) return undefined;
   const alarm = typeof option.alarm === 'object' ? option.alarm : {};
   const timesNormal = alarm.timesNormal ?? DEFAULT_TIMES_NORMAL;
   const minimumUsdPerHour = alarm.minimumUsdPerHour ?? DEFAULT_MINIMUM_USD_PER_HOUR;

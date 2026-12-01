@@ -68,7 +68,7 @@ export const reasonToEndStop = ({
 };
 
 export const reconcileSpendProtection = async (
-  { operation, removingFeature, settings, state, updateState, info, stack }: StageReconcilerContext,
+  { operation, removingFeature, settings, state, updateState, info, stack, signal }: StageReconcilerContext,
   {
     clients = leverClients,
     newSettings = operation === 'deploy' || operation === 'dev' ? configManager.stageSettings : undefined,
@@ -99,7 +99,7 @@ export const reconcileSpendProtection = async (
       info(
         `Spend protection: ending the stop of ${stop.resourceName} and restoring what was there, because ${end.reason}.`
       );
-      await restoreStop(stop.before, clients());
+      await restoreStop(stop.before, clients(), { signal: () => signal });
     }
     ended.push({ stopId: stop.stopId, ...end });
   }

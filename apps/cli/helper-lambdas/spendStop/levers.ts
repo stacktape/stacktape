@@ -156,24 +156,38 @@ export const readBefore = async ({
 };
 
 /** Makes the change. `before` must come from `readBefore` and be recorded first. */
-export const applyStop = async (before: SpendStopBefore, clients: LeverClients, abortSignal?: AbortSignal) => {
-  const options = { abortSignal };
+/**
+ * How a change is guarded. A workflow passes `beforeChange: writer.confirm` and `signal: writer.signal`, so each call
+ * that changes a resource runs right after a confirm of the lease and is aborted when the lease's time is up. The CLI
+ * passes the reconcile's signal.
+ */
+export type ChangeGuard = { beforeChange?: () => Promise<unknown>; signal?: () => AbortSignal | undefined };
+
+/** Sends a command that changes a resource: confirm first, then bound the call. */
+const change = async (sender: Sender, command: unknown, guard: ChangeGuard) => {
+  await guard.beforeChange?.();
+  return sender.send(command, { abortSignal: guard.signal?.() });
+};
+
+export const applyStop = async (before: SpendStopBefore, clients: LeverClients, guard: ChangeGuard = {}) => {
   if (before.lever === 'disable-trigger') {
     for (const { uuid, state } of before.mappings) {
       if (state !== 'Enabled') continue;
-      await clients.lambda.send(new UpdateEventSourceMappingCommand({ UUID: uuid, Enabled: false }), options);
+      await change(clients.lambda, new UpdateEventSourceMappingCommand({ UUID: uuid, Enabled: false }), guard);
     }
     return;
   }
   if (before.lever === 'zero-concurrency') {
-    await clients.lambda.send(
+    await change(
+      clients.lambda,
       new PutFunctionConcurrencyCommand({ FunctionName: before.functionName, ReservedConcurrentExecutions: 0 }),
-      options
+      guard
     );
     return;
   }
   // Lowering the maximum makes Application Auto Scaling lower the desired count to it.
-  await clients.autoScaling.send(
+  await change(
+    clients.autoScaling,
     new RegisterScalableTargetCommand({
       ServiceNamespace: 'ecs',
       ResourceId: before.resourceId,
@@ -181,16 +195,17 @@ export const applyStop = async (before: SpendStopBefore, clients: LeverClients, 
       MinCapacity: Math.min(before.minCapacity, before.cappedAt),
       MaxCapacity: before.cappedAt
     }),
-    options
+    guard
   );
   if (before.desiredCount > before.cappedAt) {
-    await clients.ecs.send(
+    await change(
+      clients.ecs,
       new UpdateServiceCommand({
         cluster: before.clusterArn,
         service: before.serviceArn,
         desiredCount: before.cappedAt
       }),
-      options
+      guard
     );
   }
 };
@@ -243,9 +258,9 @@ export const stopStatus = async (
 export const restoreStop = async (
   before: SpendStopBefore,
   clients: LeverClients,
-  abortSignal?: AbortSignal
+  guard: ChangeGuard = {}
 ): Promise<{ restored: number; leftAlone: number }> => {
-  const options = { abortSignal };
+  const options = { abortSignal: guard.signal?.() };
   let restored = 0;
   let leftAlone = 0;
   if (before.lever === 'disable-trigger') {
@@ -257,7 +272,7 @@ export const restoreStop = async (
           leftAlone++;
           continue;
         }
-        await clients.lambda.send(new UpdateEventSourceMappingCommand({ UUID: uuid, Enabled: true }), options);
+        await change(clients.lambda, new UpdateEventSourceMappingCommand({ UUID: uuid, Enabled: true }), guard);
         restored++;
       } catch (error) {
         // A mapping that a deploy replaced or removed ended the stop by itself.
@@ -278,14 +293,15 @@ export const restoreStop = async (
       if (isNotFound(error)) return { restored, leftAlone: 1 };
       throw error;
     }
-    await clients.lambda.send(
+    await change(
+      clients.lambda,
       before.reservedConcurrency === null
         ? new DeleteFunctionConcurrencyCommand({ FunctionName: before.functionName })
         : new PutFunctionConcurrencyCommand({
             FunctionName: before.functionName,
             ReservedConcurrentExecutions: before.reservedConcurrency
           }),
-      options
+      guard
     );
     return { restored: 1, leftAlone };
   }
@@ -298,7 +314,8 @@ export const restoreStop = async (
     options
   );
   if (!ScalableTargets[0] || ScalableTargets[0].MaxCapacity !== before.cappedAt) return { restored, leftAlone: 1 };
-  await clients.autoScaling.send(
+  await change(
+    clients.autoScaling,
     new RegisterScalableTargetCommand({
       ServiceNamespace: 'ecs',
       ResourceId: before.resourceId,
@@ -311,12 +328,13 @@ export const restoreStop = async (
         ScheduledScalingSuspended: before.suspendedState.ScheduledScalingSuspended ?? false
       }
     }),
-    options
+    guard
   );
   const desiredCount = Math.min(Math.max(before.desiredCount, before.minCapacity), before.maxCapacity);
-  await clients.ecs.send(
+  await change(
+    clients.ecs,
     new UpdateServiceCommand({ cluster: before.clusterArn, service: before.serviceArn, desiredCount }),
-    options
+    guard
   );
   return { restored: 1, leftAlone };
 };
