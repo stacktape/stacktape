@@ -1335,11 +1335,22 @@ const cleanupVariant = async ({
       verification.deletedBy = 'CloudFormation DeleteStack after a failed stacktape delete';
       verification.deleteError = String(cliError).slice(0, 600);
       for (const deployment of await listBlueGreen(clients, primaryId)) {
+        const deleteTarget = deployment.Status !== 'SWITCHOVER_COMPLETED';
+        // AWS refuses to delete a copy that has deletion protection, which a copy of a protected database gets.
+        for (const { TargetMember } of deleteTarget ? (deployment.SwitchoverDetails ?? []) : []) {
+          const targetId = TargetMember?.split(':db:')[1];
+          if (!targetId?.startsWith(`${stackName}-`)) continue;
+          if ((await describeInstance(clients, targetId))?.DeletionProtection) {
+            await clients.rds
+              .send(new ModifyDBInstanceCommand({ DBInstanceIdentifier: targetId, DeletionProtection: false }))
+              .catch((error: unknown) => console.warn(String(error)));
+          }
+        }
         await clients.rds
           .send(
             new DeleteBlueGreenDeploymentCommand({
               BlueGreenDeploymentIdentifier: deployment.BlueGreenDeploymentIdentifier,
-              ...(deployment.Status === 'SWITCHOVER_COMPLETED' ? {} : { DeleteTarget: true })
+              ...(deleteTarget ? { DeleteTarget: true } : {})
             })
           )
           .catch((error: unknown) => console.warn(String(error)));

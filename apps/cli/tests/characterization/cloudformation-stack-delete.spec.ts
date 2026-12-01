@@ -1631,10 +1631,11 @@ describe('deletion protection', () => {
 
   describe('what database resizes left outside CloudFormation', () => {
     const resizes =
-      (calls: string[], { deleteAgain = true } = {}) =>
+      (calls: string[], { deleteAgain = true, keepsInstances = false } = {}) =>
       async () => {
         calls.push('resize:prepare');
         return {
+          keepsInstances,
           afterDelete: async () => {
             calls.push('resize:after-delete');
           },
@@ -1693,6 +1694,27 @@ describe('deletion protection', () => {
       ]);
       // The second request does not empty the buckets again.
       expect(calls.filter((call) => call === 'artifacts:delete')).toHaveLength(1);
+    });
+
+    test('a kept previous instance makes the delete wait for CloudFormation to finish, then run once more', async () => {
+      const calls: string[] = [];
+      const { error } = await runDelete({
+        resources: [],
+        calls,
+        failedDeletes: 1,
+        prepareDatabaseResizes: resizes(calls, { keepsInstances: true })
+      });
+      expect(error).toBeUndefined();
+      // The first request waits for the end, where the groups the instance holds fail; once it is gone, the second may
+      // finish in the background.
+      expect(calls.filter((call) => call.startsWith('resize:') || call.startsWith('stack:'))).toEqual([
+        'resize:prepare',
+        'stack:delete',
+        'stack:delete-failed',
+        'resize:after-failed-delete',
+        'stack:delete (may finish in background)',
+        'resize:after-delete'
+      ]);
     });
 
     test('an unfinished resize refuses the delete before anything is emptied', async () => {

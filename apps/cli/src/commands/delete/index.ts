@@ -222,6 +222,8 @@ type DeleteExecutionOperation = {
 };
 
 type DatabaseResizesAfterDelete = {
+  /** A kept previous instance makes the stack delete fail on the database's groups until it is gone. */
+  keepsInstances: boolean;
   afterDelete: () => Promise<void>;
   /** True when the delete failed only on what resizes left, which is now gone, so the delete can run once more. */
   afterFailedDelete: () => Promise<boolean>;
@@ -439,6 +441,8 @@ export const executeDeleteOperation = async ({
   }
   const lock = await holdLock?.();
   const databaseResizes = await prepareDatabaseResizes?.();
+  // Its failure on the groups a kept instance holds is seen only when the delete waits for the end.
+  const finishesInBackground = finishInBackground && !databaseResizes?.keepsInstances;
   codeSwapBeginMutation();
   // Read before the deletion, which empties the stack's resource list.
   const artifactStoreIsStackResource = deploymentArtifacts.artifactStoreIsStackResource;
@@ -462,7 +466,7 @@ export const executeDeleteOperation = async ({
         lock?.detach();
         await deploymentArtifacts.deleteAllObjects();
       },
-      finishInBackground
+      finishInBackground: finishesInBackground
     })
     .catch(async (error) => {
       // The stack is being deleted already, and its lock and bucket contents are gone: the second request needs neither.

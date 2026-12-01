@@ -452,6 +452,24 @@ export const refuseOverUnfinishedResize = async ({
 };
 
 const DELETE_STATES = ['DELETE_IN_PROGRESS', 'DELETE_FAILED', 'DELETE_COMPLETE'];
+/**
+ * What a kept previous instance, or the backups kept of one, can still hold when CloudFormation deletes the stack: the
+ * database's groups, its security group, and the network its interface is in. Seen on AWS: the subnet, parameter and
+ * security groups fail while a kept instance exists, and a MySQL option group while kept backups do.
+ */
+const HELD_BY_KEPT_COPIES = new Set([
+  'AWS::RDS::OptionGroup',
+  'AWS::RDS::DBSubnetGroup',
+  'AWS::RDS::DBParameterGroup',
+  'AWS::EC2::SecurityGroup',
+  'AWS::EC2::VPCGatewayAttachment',
+  'AWS::EC2::Subnet',
+  'AWS::EC2::SubnetRouteTableAssociation',
+  'AWS::EC2::RouteTable',
+  'AWS::EC2::Route',
+  'AWS::EC2::InternetGateway',
+  'AWS::EC2::VPC'
+]);
 /** How long a finished stack delete waits for CloudFormation to record its databases as deleted. */
 const DATABASE_DELETE_WAIT_MS = 15 * 60_000;
 
@@ -555,6 +573,11 @@ export const prepareDatabaseResizesForDelete = async ({
     ...(record.retainedBackups ?? []).map(({ instanceId }) => `the automated backups of ${instanceId}`)
   ];
   return {
+    /**
+     * A kept previous instance holds the database's groups until it is deleted, after the database. The stack delete
+     * then fails on them, so it must not finish in the background, where that failure would go unseen.
+     */
+    keepsInstances: Object.values(record.databases).some(({ kept }) => !!kept?.instances.length),
     afterDelete: async () => {
       // The delete can return while CloudFormation still records the database as deleted; it takes seconds.
       const waitUntil = io.now() + DATABASE_DELETE_WAIT_MS;
@@ -567,8 +590,7 @@ export const prepareDatabaseResizesForDelete = async ({
     },
     /**
      * After CloudFormation failed the delete: deletes what resizes kept once the databases are gone, whatever else
-     * failed. True when only the option group failed, which the deleted databases' backups held, and the delete may run
-     * once more.
+     * failed. True when every failed resource is one the kept copies held, and the delete may run once more.
      */
     afterFailedDelete: async (): Promise<boolean> => {
       const stack = await awsSdkManager.cloudFormation.getDetails(stackId);
@@ -583,16 +605,20 @@ export const prepareDatabaseResizesForDelete = async ({
       const failed = (await awsSdkManager.cloudFormation.getResources(stackId)).filter(
         ({ ResourceStatus }) => ResourceStatus === 'DELETE_FAILED'
       );
-      const onlyOptionGroup =
-        failed.length > 0 && failed.every(({ ResourceType }) => ResourceType === 'AWS::RDS::OptionGroup');
+      const heldByKeptCopies =
+        failed.length > 0 && failed.every(({ ResourceType }) => HELD_BY_KEPT_COPIES.has(ResourceType ?? ''));
+      const optionGroup = failed.some(({ ResourceType }) => ResourceType === 'AWS::RDS::OptionGroup');
       tuiManager.info(
-        onlyOptionGroup
-          ? "The database's option group is still in use by the backups of deleted instances. Deleting the ones a resize kept and waiting for AWS to remove the rest, then deleting the stack again."
-          : 'CloudFormation did not finish the delete, but it deleted the databases. Deleting what database resizes kept now.'
+        !heldByKeptCopies
+          ? 'CloudFormation did not finish the delete, but it deleted the databases. Deleting what database resizes kept now.'
+          : optionGroup
+            ? "The database's option group is still in use by the backups of deleted instances. Deleting the ones a resize kept and waiting for AWS to remove the rest, then deleting the stack again."
+            : "The database's groups are still in use by the previous instance a resize kept. Deleting it, then deleting the stack again."
       );
-      const problems = await purge(onlyOptionGroup ? stackInstances : []);
+      // AWS deletes the backups and snapshots of deleted instances minutes later; only an option group waits for them.
+      const problems = await purge(heldByKeptCopies && optionGroup ? stackInstances : []);
       for (const problem of problems) tuiManager.warn(problem);
-      return onlyOptionGroup && !problems.length;
+      return heldByKeptCopies && !problems.length;
     }
   };
 };

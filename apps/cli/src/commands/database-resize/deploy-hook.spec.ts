@@ -624,10 +624,10 @@ describe('a stack delete after a resize', () => {
           PhysicalResourceId: DB
         },
         {
-          ResourceType: 'AWS::EC2::SecurityGroup',
-          LogicalResourceId: 'StpSecurityGroup',
+          ResourceType: 'AWS::CloudFormation::CustomResource',
+          LogicalResourceId: 'SomeCustomResource',
           ResourceStatus: 'DELETE_FAILED',
-          PhysicalResourceId: 'sg-1'
+          PhysicalResourceId: 'custom-1'
         }
       ]
     };
@@ -636,6 +636,39 @@ describe('a stack delete after a resize', () => {
     expect(world.fake.instances.has(`${DB}-old1`)).toBe(false);
     expect(messages()).toContain(
       'CloudFormation did not finish the delete, but it deleted the databases. Deleting what database resizes kept now.'
+    );
+  });
+
+  test('a delete that failed on the groups a kept instance holds deletes it, waits until it is gone, and runs again', async () => {
+    await resized();
+    const hooks = (await prepare())!;
+    expect(hooks.keepsInstances).toBe(true);
+    const group = (ResourceType: string, LogicalResourceId: string) => ({
+      ResourceType,
+      LogicalResourceId,
+      ResourceStatus: 'DELETE_FAILED',
+      PhysicalResourceId: LogicalResourceId
+    });
+    world.cloudFormation = {
+      status: 'DELETE_FAILED',
+      resources: [
+        {
+          ResourceType: 'AWS::RDS::DBInstance',
+          LogicalResourceId: instanceLogicalId,
+          ResourceStatus: 'DELETE_COMPLETE',
+          PhysicalResourceId: DB
+        },
+        group('AWS::RDS::DBSubnetGroup', 'DbDbSubnetGroup'),
+        group('AWS::RDS::DBParameterGroup', 'DbDbParameterGroup'),
+        group('AWS::EC2::SecurityGroup', 'DbSecurityGroup')
+      ]
+    };
+    world.fake.instances.delete(DB);
+    expect(await hooks.afterFailedDelete()).toBe(true);
+    // Deleted and gone, not just asked for: the groups are free for the second request.
+    expect(world.fake.instances.has(`${DB}-old1`)).toBe(false);
+    expect(messages()).toContain(
+      "The database's groups are still in use by the previous instance a resize kept. Deleting it, then deleting the stack again."
     );
   });
 
