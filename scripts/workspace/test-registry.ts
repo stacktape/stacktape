@@ -3542,7 +3542,34 @@ export const lanes: readonly Lane[] = [
     requires: [],
     release: 'every-candidate',
     proves:
-      'Finding keys never collide across accounts, regions or recreated stacks, and an investigation cannot carry a saving that a total would add up.'
+      'Finding keys never collide across accounts, regions or recreated stacks; rules stay silent without enough data; overlapping findings are repriced together instead of summed.'
+  },
+  {
+    id: 'cost-command',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'src/domain/cost/stage-facts.spec.ts',
+      'src/domain/cost/price-source.spec.ts',
+      'src/domain/cost/fee.spec.ts',
+      'src/domain/cost/report.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'apps/cli/src/domain/cost/stage-facts.spec.ts',
+      'apps/cli/src/domain/cost/price-source.spec.ts',
+      'apps/cli/src/domain/cost/fee.spec.ts',
+      'apps/cli/src/domain/cost/report.spec.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'stacktape cost copies only sizes, counts and dates from describe calls (never environment values, secrets or tags), names failed reads without their messages, picks the right Price List rows, and computes the fee what-if on both sides with the published helpers.'
   },
   {
     id: 'cli-setup-token',
@@ -7220,12 +7247,20 @@ export const slices: readonly Slice[] = [
   {
     id: 'cost-findings',
     promise:
-      'Cost findings for a deployed stage are keyed per account, region and stack, carry only allowlisted evidence, and never claim a saving they cannot price.',
+      'stacktape cost reads a deployed stage without changing it, and its findings are keyed per account, region and stack, carry only allowlisted evidence, never claim a saving they cannot price, and total without double counting.',
     status: 'active',
     journeys: ['J10'],
-    paths: ['packages/cost/**'],
-    tests: ['packages/cost/src/findings.test.ts'],
-    lanes: ['cost-package']
+    paths: ['packages/cost/**', 'apps/cli/src/domain/cost/**', 'apps/cli/src/commands/cost/**'],
+    tests: [
+      'packages/cost/src/findings.test.ts',
+      'packages/cost/src/rules.test.ts',
+      'packages/cost/src/scenario.test.ts',
+      'apps/cli/src/domain/cost/stage-facts.spec.ts',
+      'apps/cli/src/domain/cost/price-source.spec.ts',
+      'apps/cli/src/domain/cost/fee.spec.ts',
+      'apps/cli/src/domain/cost/report.spec.ts'
+    ],
+    lanes: ['cost-package', 'cost-command']
   }
 ];
 
