@@ -1000,7 +1000,9 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
       });
 
       await step('5 runs started by hand, and plain invokes, approve and undo nothing', async () => {
+        // The current generation of each stage, copied from its state record as anyone who can read it could.
         const generation = (await readStateRecord(clients, bb.bucket)).record.generation;
+        const aaGeneration = (await readStateRecord(clients, aa.bucket)).record.generation;
         const results: Json = {};
         for (const [name, target, payload] of [
           ['approve by plain invoke', bb, { action: 'approve', subjectId: found.bb.worker2.stopId }],
@@ -1016,7 +1018,7 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
             {
               action: 'stop',
               subjectId: 'forged-stop',
-              authorizedBy: { generation },
+              authorizedBy: { generation: aaGeneration },
               functionName: bb.worker,
               target: `arn:aws:lambda:${options.region}:${options.expectedAccountId}:function:${bb.worker}`
             }
