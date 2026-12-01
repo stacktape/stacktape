@@ -1,0 +1,258 @@
+import {
+  readSpendData,
+  type SpendProtectionSettings,
+  type SpendStop,
+  type SpendStopBefore,
+  spendScheduleName
+} from '@helper-lambdas/spendStop/contract';
+import {
+  type ChangeGuard,
+  createLeverClients,
+  directMutate,
+  deleteExpirySchedule,
+  type LeverClients,
+  restoreStop,
+  scheduledMapping
+} from '@helper-lambdas/spendStop/levers';
+import { CliError } from '@utils/errors';
+import { withOperationFinished } from '@helper-lambdas/stage-runtime/stage-state';
+import { awsSdkManager } from '@utils/aws-sdk-manager';
+import { createFetchHandler } from 'src/aws/fetch-handler';
+import type { StageReconciler, StageReconcilerContext } from '../reconcile';
+
+/**
+ * Spend protection's reconciler. Before a deploy, a rollback, a `dev` update or a delete it ends everything the feature
+ * has going, because every stop and proposal belongs to the release that is being replaced:
+ *
+ * - A proposed stop is void. Nothing is stopped for it, also when someone answers its callback later.
+ * - A stop in effect ends, and exactly what was there is restored, item by item. Its end schedule is removed.
+ * - The run that carries either is stopped, so it cannot act for the old release.
+ * - An open event is closed, so a runaway that goes on after the operation is judged anew against the new release,
+ *   after the deploy's grace period, with a new alert.
+ *
+ * It records the operation, so alerts can name it.
+ */
+
+const MAX_DEPLOYS_KEPT = 5;
+
+const leverClients = (): LeverClients =>
+  createLeverClients({
+    region: awsSdkManager.region,
+    credentials: awsSdkManager.credentialsProvider,
+    requestHandler: createFetchHandler(),
+    // One attempt per change, so a throttle is a refusal and a retried request can never land late.
+    maxAttempts: 1
+  } as Parameters<typeof createLeverClients>[0]);
+
+const stopRun = async (runArn: string, reason: string) => {
+  try {
+    await awsSdkManager.durableExecutions.stop({ runArn, reason });
+  } catch {
+    // Already ended. A run that is still waiting can no longer act: its stop is no longer proposed or in effect.
+  }
+};
+
+/** Why a stop ends before this operation, in plain words. */
+export const reasonToEndStop = ({
+  operation,
+  removingFeature
+}: {
+  operation: StageReconcilerContext['operation'];
+  removingFeature: boolean;
+}): { reason: string; endedBy: NonNullable<SpendStop['endedBy']> } =>
+  removingFeature
+    ? { reason: 'spend protection is turned off for this stage', endedBy: 'feature-off' }
+    : { reason: `a ${operation} replaces the release it was taken under`, endedBy: 'deploy' };
+
+export const reconcileSpendProtection = async (
+  { operation, removingFeature, settings, state, updateState, info, signal, stateWasReset }: StageReconcilerContext,
+  {
+    clients = leverClients,
+    stopRunOf = stopRun,
+    now = Date.now()
+  }: { clients?: () => LeverClients; stopRunOf?: (runArn: string, reason: string) => Promise<void>; now?: number } = {}
+) => {
+  const data = readSpendData(state?.data);
+  if (!data) {
+    info('Spend protection: the stage records a newer version of its data. Update Stacktape to manage its stops.');
+    return;
+  }
+  const spend = settings?.features['spend-stop'] as SpendProtectionSettings | undefined;
+  // The same three outcomes as a workflow's `writer.mutate`. An unknown one stops the command before it records
+  // anything; the next command reads every item again.
+  const guard: ChangeGuard = { mutate: directMutate(signal), signal: () => signal };
+  const at = new Date(now).toISOString();
+  type Ending = {
+    stopId: string;
+    note: string;
+    endedBy: NonNullable<SpendStop['endedBy']>;
+    before: SpendStopBefore | null;
+    done: boolean;
+  };
+  const endings: Ending[] = [];
+  /** Stops whose end schedule is gone now. */
+  const schedulesRemoved = new Set<string>();
+
+  if (stateWasReset && spend?.scheduleGroupName && operation !== 'delete') {
+    await endStopsFoundOnSchedules({ spend, clients: clients(), guard, info });
+  }
+
+  for (const stop of data.stops) {
+    if (stop.state === 'released') {
+      // A stop that ended without its run (someone turned the trigger back on) may have left its end schedule.
+      if (stop.scheduleName && spend?.scheduleGroupName && operation !== 'delete') {
+        const inUse = data.stops.some(
+          (other) =>
+            other.state !== 'released' && other.stopId !== stop.stopId && other.scheduleName === stop.scheduleName
+        );
+        if (!inUse) {
+          await deleteExpirySchedule({
+            clients: clients(),
+            groupName: spend.scheduleGroupName,
+            name: stop.scheduleName,
+            guard
+          });
+        }
+        schedulesRemoved.add(stop.stopId);
+      }
+      continue;
+    }
+    // A proposal whose run recorded what it was about to change counts as a stop: it is restored below.
+    if (!stop.before) {
+      // A proposal: nothing was changed for it.
+      if (stop.runArn) await stopRunOf(stop.runArn, `A ${operation} made this proposal void.`);
+      endings.push({
+        stopId: stop.stopId,
+        endedBy: 'void',
+        note: `Not carried out: a ${operation} replaced the release it was proposed for.`,
+        before: null,
+        done: true
+      });
+      continue;
+    }
+    const end = reasonToEndStop({ operation, removingFeature });
+    if (stop.runArn) await stopRunOf(stop.runArn, `A ${operation} ends this stop.`);
+    // A delete removes the resources with their stop.
+    if (operation === 'delete') {
+      endings.push({
+        stopId: stop.stopId,
+        note: 'Ended by the delete.',
+        endedBy: end.endedBy,
+        before: stop.before,
+        done: true
+      });
+      continue;
+    }
+    info(
+      `Spend protection: ending the stop of ${stop.resourceName} and restoring what was there, because ${end.reason}.`
+    );
+    let restored: { before: SpendStopBefore; done: boolean };
+    try {
+      restored = await restoreStop(stop.before, clients(), guard);
+    } catch (error) {
+      const partial = (error as { before?: SpendStopBefore }).before;
+      restored = { before: partial ?? stop.before, done: false };
+    }
+    if (restored.done && stop.scheduleName && spend?.scheduleGroupName) {
+      await deleteExpirySchedule({
+        clients: clients(),
+        groupName: spend.scheduleGroupName,
+        name: stop.scheduleName,
+        guard
+      });
+      schedulesRemoved.add(stop.stopId);
+    }
+    const fallback = restored.before.lever === 'zero-concurrency' ? restored.before.fallback : undefined;
+    if (fallback) info(`Spend protection: ${fallback}`);
+    endings.push({
+      stopId: stop.stopId,
+      note: `Ended before a ${operation} because ${end.reason}.${fallback ? ` ${fallback}` : ''}`,
+      endedBy: end.endedBy,
+      ...restored
+    });
+  }
+
+  await updateState((current) => {
+    const next = readSpendData(current?.data);
+    if (!next) return undefined;
+    for (const stop of next.stops) if (schedulesRemoved.has(stop.stopId)) stop.scheduleName = null;
+    for (const { stopId, note, endedBy, before, done } of endings) {
+      const stop = next.stops.find((candidate) => candidate.stopId === stopId);
+      if (!stop) continue;
+      if (before) stop.before = before;
+      // An item that could not be restored keeps the stop recorded as in effect: the next command finishes it.
+      if (!done) continue;
+      Object.assign(stop, { state: 'released', endedAt: at, endedBy, note, awaiting: null });
+    }
+    if (operation !== 'delete') {
+      for (const event of next.events) {
+        if (event.endedAt) continue;
+        event.endedAt = at;
+        event.note = `Closed by a ${operation}: if the spending goes on, spend protection alerts again for the new release.`;
+      }
+      next.deploys = [{ at, operation }, ...next.deploys].slice(0, MAX_DEPLOYS_KEPT);
+    }
+    const phase = next.stops.some(({ state: stopState }) => stopState === 'active') ? 'stopped' : 'watching';
+    const base = { ...current, phase, data: next as unknown as Record<string, unknown> };
+    // A run that died left its operation behind; what it changed is restored above.
+    return current?.operation ? withOperationFinished(base, { phase }) : base;
+  });
+
+  const unfinished = endings.filter(({ done }) => !done);
+  if (unfinished.length) {
+    const names = unfinished
+      .map(({ stopId }) => data.stops.find((stop) => stop.stopId === stopId)?.resourceName)
+      .join(', ');
+    throw new CliError({
+      category: 'STACK',
+      code: 'SPEND_STOP_NOT_RESTORED',
+      message: `Spend protection could not yet restore what it stopped on ${names}. Nothing was changed by the ${operation}.`,
+      hints: 'Run the command again in a minute: a queue trigger may still be changing its state.'
+    });
+  }
+};
+
+/**
+ * After the state record was lost: a lever-1 stop leaves its end schedule behind, which names the trigger. Turns each
+ * such trigger back on and removes the schedule.
+ */
+const endStopsFoundOnSchedules = async ({
+  spend,
+  clients,
+  guard,
+  info
+}: {
+  spend: SpendProtectionSettings;
+  clients: LeverClients;
+  guard: ChangeGuard;
+  info: (message: string) => void;
+}) => {
+  for (const subject of spend.subjects) {
+    if (subject.meter !== 'lambda') continue;
+    const mappingUuid = await scheduledMapping({
+      clients,
+      groupName: spend.scheduleGroupName!,
+      name: spendScheduleName(subject.resourceName)
+    });
+    if (!mappingUuid) continue;
+    info(
+      `Spend protection: turning the queue trigger of ${subject.resourceName} back on, as its stop's end schedule says.`
+    );
+    await restoreStop(
+      { lever: 'disable-trigger', mappings: [{ uuid: mappingUuid, logicalId: '', state: 'Enabled', restored: false }] },
+      clients,
+      guard
+    );
+    await deleteExpirySchedule({
+      clients,
+      groupName: spend.scheduleGroupName!,
+      name: spendScheduleName(subject.resourceName),
+      guard
+    });
+  }
+};
+
+export const spendProtectionReconciler: StageReconciler = {
+  feature: 'spend-stop',
+  reconcile: (context) => reconcileSpendProtection(context)
+};
