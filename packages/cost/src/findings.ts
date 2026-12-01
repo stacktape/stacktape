@@ -152,8 +152,6 @@ export type ChangeFinding = FindingBase & {
 export type InvestigateFinding = FindingBase & {
   kind: 'investigate';
   monthlySavingUsd: null;
-  /** The edit to make once a person has confirmed it is safe, when there is one. */
-  edits?: ConfigEdit[];
 };
 
 export type Finding = ChangeFinding | InvestigateFinding;
@@ -161,17 +159,22 @@ export type Finding = ChangeFinding | InvestigateFinding;
 /**
  * The identity of a finding. It includes the account, the region and the stack's ID, so two accounts never collide
  * and a recreated stack starts fresh.
+ *
+ * `targetId` tells apart findings of one rule that a resource name alone does not: a load balancer no Stacktape
+ * resource owns, or one of several log groups of a resource. Rules pass the AWS identifier of the target then.
  */
 export const findingKey = ({
   ruleId,
   awsAccountId,
   region,
   stackId,
-  resourceName
+  resourceName,
+  targetId
 }: {
   ruleId: string;
   awsAccountId: string;
   region: string;
   stackId: string;
   resourceName?: string;
-}): string => `${ruleId}:${awsAccountId}:${region}:${stackId}:${resourceName ?? ''}`;
+  targetId?: string;
+}): string => `${ruleId}:${awsAccountId}:${region}:${stackId}:${resourceName ?? ''}${targetId ? `:${targetId}` : ''}`;

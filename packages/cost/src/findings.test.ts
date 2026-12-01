@@ -22,6 +22,23 @@ describe('findingKey', () => {
     ).toBe(`nat-gateway-low-traffic:111111111111:eu-west-1:${stackId}:`);
   });
 
+  test('two targets of one rule that no resource name tells apart get their own keys', () => {
+    const base = { ruleId: 'load-balancer-no-requests', awsAccountId: '111111111111', region: 'eu-west-1', stackId };
+    const first = findingKey({
+      ...base,
+      targetId: 'arn:aws:elasticloadbalancing:eu-west-1:111111111111:loadbalancer/app/a/1'
+    });
+    const second = findingKey({
+      ...base,
+      targetId: 'arn:aws:elasticloadbalancing:eu-west-1:111111111111:loadbalancer/app/b/2'
+    });
+    expect(first).not.toBe(second);
+    // Without a target the key stays as it was, so findings stored before keep their dismissals.
+    expect(findingKey({ ...base, resourceName: 'web' })).toBe(
+      `load-balancer-no-requests:111111111111:eu-west-1:${stackId}:web`
+    );
+  });
+
   test('the same stack name in another account, region or a recreated stack gets another key', () => {
     const base = { ruleId: 'log-retention-long', awsAccountId: '111111111111', region: 'eu-west-1', stackId };
     const keys = new Set([
