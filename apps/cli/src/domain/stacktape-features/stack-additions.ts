@@ -260,7 +260,7 @@ export const getStageCheckFunction = (
     handler: artifact.handler,
     runtime: INTERNAL_FUNCTION_RUNTIME,
     memory: 256,
-    // Longer than the time the checks share (`TICK_BUDGET_MS`), so a tick ends by itself.
+    // Longer than the time a whole tick has (`TICK_TIME_MS`), so a tick ends by itself.
     timeout: 60,
     resourceName: awsResourceNames.lambda(STAGE_CHECK_RESOURCE_NAME, stackName),
     cfLogicalName: cfLogicalNames.lambda(STAGE_CHECK_RESOURCE_NAME),
