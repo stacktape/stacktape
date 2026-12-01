@@ -70,6 +70,9 @@
 /cli/secret-delete
 /cli/secret-get
 /cli/secret-set
+/cli/stage-sleep
+/cli/stage-status
+/cli/stage-wake
 /cli/synth
 /cli/upgrade
 /cli/validate
@@ -127,6 +130,7 @@
 /managing-costs/optimization-tips
 /managing-costs/overview
 /managing-costs/per-resource-breakdown
+/managing-costs/sleeping-stages
 /observability/alarms
 /observability/alert-channels
 /observability/alert-history

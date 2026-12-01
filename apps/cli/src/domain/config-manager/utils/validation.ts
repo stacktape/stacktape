@@ -57,6 +57,7 @@ import type {
 import type { LambdaRuntime } from '@stacktape/config/primitives';
 import type { AuroraEngine, RdsEngine } from '@stacktape/config/relational-databases';
 import type { BastionScript, LocalScriptWithBastionTunneling } from '@stacktape/config/shared';
+import { resolveStagePowerSettings } from '@domain-services/stacktape-features/stage-power-feature';
 import { configErrors } from '../errors';
 
 export const validateKafkaConsumerGroupUniqueness = ({
@@ -968,6 +969,11 @@ export const runInitialValidations = ({
   validateReuseVpcConfig({ configManager });
   validateNatConfig({ configManager });
   validateStackTags({ configManager });
+  // `sleep` with hours or names it cannot work with, or on a production stage, before anything is built. Only for
+  // commands that build the template: logs, info and delete keep working on a stage that was reclassified.
+  if (['deploy', 'package', 'synth', 'diff', 'validate'].includes(configManager.deploymentContext.command)) {
+    resolveStagePowerSettings({ config: configManager, stack: stackContext });
+  }
   // Rejects `autoRollback: false` next to rollback alarms before anything is built.
   resolveAutoRollback({ deploymentConfig: configManager.config?.deploymentConfig });
   // validateProviders();

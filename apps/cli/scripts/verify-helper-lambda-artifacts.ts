@@ -13,7 +13,8 @@ const requiredHelperLambdas = [
   'stacktapeServiceLambda',
   'uptimeProber',
   'stp_stageCheck',
-  'stp_example'
+  'stp_example',
+  'stp_stagePower'
 ] as const;
 
 export const verifyHelperLambdaArtifacts = async ({

@@ -1114,6 +1114,54 @@ export const lanes: readonly Lane[] = [
       'A stack with a feature that acts inside it gets the feature workflow, the stage check and its rule, with roles that cannot reach outside the stack or invoke its service function, and a stack without one gets nothing; a run-time writer stops when a deploy holds the lease, moved the generation or changed the release, when CloudFormation changes the stack, and after another writer held its lease; a call that changes a resource gets 15 seconds with its retries, and after one without a clear answer the writer stops and leaves its lease to end, so nobody acts on the stack before AWS applied or dropped the call; a state write whose answer was lost is applied once; a late, early or foreign tick is dropped; a failed operation is reported once and closed on evidence; the reconcile stops an operation when the state is lost, a feature is unknown to this version, or a reconciler fails or runs out of time; cf:rollback reconciles before it rolls back.'
   },
   {
+    id: 'stage-sleep',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'helper-lambdas/stagePower/schedule.test.ts',
+      'helper-lambdas/stagePower/decide.test.ts',
+      'helper-lambdas/stagePower/transition.test.ts',
+      'helper-lambdas/stagePower/workflow.test.ts',
+      'helper-lambdas/stageCheck/checks/power.test.ts',
+      'src/domain/stacktape-features/stage-power-reconciler.spec.ts',
+      'src/commands/stage/status.spec.ts',
+      'src/commands/stage/amounts.spec.ts',
+      'tests/synthesis-families/stage-sleep.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'apps/cli/helper-lambdas/stagePower/schedule.test.ts',
+      'apps/cli/helper-lambdas/stagePower/decide.test.ts',
+      'apps/cli/helper-lambdas/stagePower/transition.test.ts',
+      'apps/cli/helper-lambdas/stagePower/workflow.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/power.test.ts',
+      'apps/cli/src/domain/stacktape-features/stage-power-reconciler.spec.ts',
+      'apps/cli/src/commands/stage/status.spec.ts',
+      'apps/cli/src/commands/stage/amounts.spec.ts',
+      'apps/cli/tests/synthesis-families/stage-sleep.spec.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      "Awake hours give the right moments across midnight and both daylight-saving changes; a wake or sleep by hand, a deploy and the schedule take precedence as documented; a sleep records what it changes before it changes it, and a wake puts back only values that are still the sleep's; a run that died half-way is continued; a run started for an earlier state of the stack does nothing; a production stage is never put to sleep."
+  },
+  {
+    id: 'stage-sleep-live',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-stage-sleep-canary'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/stage-sleep-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'On real AWS, a stage sleeps by schedule and by command (no tasks, a stopped or paused database, no NAT instance or bastion) and wakes with the values from before; two checks at once start one run; a sleep run stopped half-way is finished by the next check; a deploy and a delete of a sleeping stage wake what they need first; the workflow is refused on another stack, also one whose name starts with its own; a released CLI from before the feature is refused; deletion leaves nothing.'
+  },
+  {
     id: 'stage-features-live',
     command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-stage-features-canary'],
     level: 'live-aws',
@@ -7295,6 +7343,34 @@ export const slices: readonly Slice[] = [
       'apps/cli/scripts/real-aws/stage-features-canary.ts'
     ],
     lanes: ['stage-features', 'stage-features-live', 'cli-test-helper-lambdas', 'synthesis-families']
+  },
+  {
+    id: 'stage-sleep',
+    promise:
+      'A non-production stage stops outside its awake hours or on command and comes back as it was; it is never stuck asleep, a deploy never runs over a half-asleep stage, and a sleeping stage can be deleted.',
+    status: 'active',
+    journeys: ['J2'],
+    paths: [
+      'apps/cli/helper-lambdas/stagePower/**',
+      'apps/cli/helper-lambdas/stageCheck/checks/power.ts',
+      'apps/cli/src/domain/stacktape-features/stage-power-feature.ts',
+      'apps/cli/src/domain/stacktape-features/stage-power-reconciler.ts',
+      'apps/cli/src/commands/stage/**',
+      'apps/cli/scripts/real-aws/stage-sleep-canary.ts'
+    ],
+    tests: [
+      'apps/cli/helper-lambdas/stagePower/schedule.test.ts',
+      'apps/cli/helper-lambdas/stagePower/decide.test.ts',
+      'apps/cli/helper-lambdas/stagePower/transition.test.ts',
+      'apps/cli/helper-lambdas/stagePower/workflow.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/power.test.ts',
+      'apps/cli/src/domain/stacktape-features/stage-power-reconciler.spec.ts',
+      'apps/cli/src/commands/stage/status.spec.ts',
+      'apps/cli/src/commands/stage/amounts.spec.ts',
+      'apps/cli/tests/synthesis-families/stage-sleep.spec.ts',
+      'apps/cli/scripts/real-aws/stage-sleep-canary.ts'
+    ],
+    lanes: ['stage-sleep', 'stage-sleep-live', 'cli-test-helper-lambdas', 'synthesis-families']
   },
   {
     id: 'durable-workflow-runs',

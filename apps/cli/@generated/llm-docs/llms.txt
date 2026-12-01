@@ -88,6 +88,9 @@ Use the concise index below to locate the canonical documentation page for a tas
 - [secret delete](/cli/secret-delete) - source: apps/docs/content/cli/secret-delete.mdx
 - [secret get](/cli/secret-get) - source: apps/docs/content/cli/secret-get.mdx
 - [secret set](/cli/secret-set) - source: apps/docs/content/cli/secret-set.mdx
+- [stage sleep](/cli/stage-sleep) - source: apps/docs/content/cli/stage-sleep.mdx
+- [stage status](/cli/stage-status) - source: apps/docs/content/cli/stage-status.mdx
+- [stage wake](/cli/stage-wake) - source: apps/docs/content/cli/stage-wake.mdx
 - [synth](/cli/synth) - source: apps/docs/content/cli/synth.mdx
 - [upgrade](/cli/upgrade) - source: apps/docs/content/cli/upgrade.mdx
 - [validate](/cli/validate) - source: apps/docs/content/cli/validate.mdx
@@ -146,6 +149,7 @@ Use the concise index below to locate the canonical documentation page for a tas
 - [Cost Optimization Tips](/managing-costs/optimization-tips) - source: apps/docs/content/managing-costs/optimization-tips.mdx
 - [Managing Costs Overview](/managing-costs/overview) - source: apps/docs/content/managing-costs/overview.mdx
 - [Per-Resource Cost Breakdown](/managing-costs/per-resource-breakdown) - source: apps/docs/content/managing-costs/per-resource-breakdown.mdx
+- [Sleeping Stages](/managing-costs/sleeping-stages) - source: apps/docs/content/managing-costs/sleeping-stages.mdx
 - [Alarms](/observability/alarms) - source: apps/docs/content/observability/alarms.mdx
 - [Alert Channels](/observability/alert-channels) - source: apps/docs/content/observability/alert-channels.mdx
 - [Sent Alerts](/observability/alert-history) - source: apps/docs/content/observability/alert-history.mdx

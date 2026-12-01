@@ -1,0 +1,233 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+import { globalStateManager } from '@application-services/global-state-manager';
+import { tuiManager } from '@application-services/tui-manager';
+import { stackManager } from '@domain-services/cloudformation-stack-manager';
+import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
+import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
+import { deployedTemplateUsesSharedNetwork } from '@domain-services/shared-network';
+import {
+  findDeployedInternalWorkflows,
+  getDeployedSettingsRevision
+} from '@domain-services/stacktape-features/reconcile';
+import {
+  readStageSettingsRecord,
+  stageStateBackupStore,
+  stageStateStore
+} from '@domain-services/stacktape-features/stage-records';
+import type { InternalRunInput } from '@helper-lambdas/stage-runtime/contracts';
+import { type FeatureState, readStageState, updateFeatureState } from '@helper-lambdas/stage-runtime/stage-state';
+import {
+  type PowerAction,
+  type PowerRequest,
+  type StagePowerSettings,
+  runIdFor,
+  STAGE_POWER_FEATURE,
+  targetOf
+} from '@helper-lambdas/stagePower/contract';
+import { phaseOf, powerDataOf, withAttempt, withRequest } from '@helper-lambdas/stagePower/decide';
+import { awsSdkManager } from '@utils/aws-sdk-manager';
+import { CliError } from '@utils/errors';
+import { isAgentMode } from '../_utils/agent-mode';
+import { initializeStackServicesForWorkingWithDeployedStack } from '../_utils/initialization';
+import { type PricedStage, estimateDeployedStage } from './amounts';
+import { type StageStatus, buildStageStatus, formatStageStatus } from './status';
+
+/**
+ * `stacktape stage sleep`, `stage wake` and `stage status`: the commands for a stage that uses `sleep`.
+ *
+ * Sleep and wake write the request to the stage's state record and then start a run of the `stage-power` workflow,
+ * which Stacktape deployed into the stack. The request comes first so that it is not lost when the run cannot take the
+ * stack's lock right away: the stage check finds it and starts another run.
+ */
+
+/** How long `stage sleep` and `stage wake` wait for the stage. A stopped database takes several minutes either way. */
+const WAIT_LIMIT_MS = 45 * 60_000;
+const WAIT_POLL_MS = 5000;
+
+const setUp = async () => {
+  const { stackContext } = await initializeStackServicesForWorkingWithDeployedStack({
+    commandModifiesStack: false,
+    commandRequiresConfig: false,
+    projectMustExist: true
+  });
+  const stackInfoMap = deployedStackOverviewManager.stackInfoMap;
+  const bucketName = deploymentArtifactManager.deploymentBucketName;
+  const [workflow] = findDeployedInternalWorkflows(stackInfoMap).filter(
+    ({ feature }) => feature === STAGE_POWER_FEATURE
+  );
+  const revision = getDeployedSettingsRevision(stackInfoMap);
+  const settings = workflow && revision ? await readStageSettingsRecord({ bucketName, revision }) : undefined;
+  const power = settings?.features[STAGE_POWER_FEATURE] as StagePowerSettings | undefined;
+  // Started now, read when the status is printed: the amounts never hold up a sleep or a wake.
+  const priced: Promise<PricedStage | undefined> = power
+    ? estimateDeployedStage({
+        bucketName,
+        deployedVersion: stackManager.lastVersion,
+        region: stackContext.region,
+        sharedNetwork: deployedTemplateUsesSharedNetwork()
+      })
+    : Promise.resolve(undefined);
+  return {
+    stage: stackContext.stage,
+    priced,
+    stackName: globalStateManager.targetStack.stackName,
+    store: stageStateStore(bucketName),
+    // Every write of the state record is followed by a write of its copy.
+    backupStore: stageStateBackupStore(bucketName),
+    workflow,
+    power,
+    positivelyNonProduction: settings?.stageType.positivelyNonProduction ?? false
+  };
+};
+
+const sleepNotConfigured = (stage: string) =>
+  new CliError({
+    category: 'INPUT',
+    code: 'STAGE_SLEEP_NOT_CONFIGURED',
+    message: `Stage \`${stage}\` does not use \`sleep\`, so there is nothing to put to sleep or to wake.`,
+    hints:
+      'Add `sleep` to `stackConfig` in the config and deploy. It is allowed only on a stage that is not production.'
+  });
+
+const readFeatureState = async (store: Awaited<ReturnType<typeof setUp>>['store']) =>
+  (await readStageState(store))?.record.features[STAGE_POWER_FEATURE];
+
+const status = (
+  context: Awaited<ReturnType<typeof setUp>>,
+  state: FeatureState | undefined,
+  priced?: PricedStage
+): StageStatus =>
+  buildStageStatus({
+    stage: context.stage,
+    settings: context.power,
+    positivelyNonProduction: context.positivelyNonProduction,
+    state,
+    priced,
+    nowMs: Date.now()
+  });
+
+export const commandStageStatus = async () => {
+  const context = await setUp();
+  const result = status(
+    context,
+    context.workflow ? await readFeatureState(context.store) : undefined,
+    await context.priced
+  );
+  tuiManager.info(isAgentMode() ? JSON.stringify(result, null, 2) : formatStageStatus(result));
+  return result;
+};
+
+/** Records the request, starts a run for it and waits until the stage is there. */
+const change = async (action: PowerAction) => {
+  const context = await setUp();
+  const { stage, store, backupStore, workflow, power, positivelyNonProduction } = context;
+  if (!workflow || !power) throw sleepNotConfigured(stage);
+  if (action === 'sleep' && !positivelyNonProduction) {
+    throw new CliError({
+      category: 'INPUT',
+      code: 'STAGE_SLEEP_NOT_ALLOWED_IN_PRODUCTION',
+      message: `Stage \`${stage}\` counts as production since its last deploy, and a production stage is never put to sleep.`,
+      hints: 'If it is not production, set `stackConfig: { stageType: non-production }` and deploy.'
+    });
+  }
+  const target = targetOf(action);
+  const startedAt = Date.now();
+  // First the record, then the run.
+  const requested = await updateFeatureState({
+    store,
+    backupStore,
+    feature: STAGE_POWER_FEATURE,
+    update: (state) =>
+      withRequest(state, {
+        target,
+        source: 'manual',
+        awakeHours: power.awakeHours,
+        positivelyNonProduction,
+        nowMs: startedAt
+      })
+  });
+  const request = powerDataOf(requested).request as PowerRequest;
+  const alreadyThere = phaseOf(requested) === target && !requested?.operation;
+  if (!alreadyThere) {
+    await updateFeatureState({
+      store,
+      backupStore,
+      feature: STAGE_POWER_FEATURE,
+      update: (state) => withAttempt(state, { request, attempt: 1, nowMs: startedAt })
+    });
+    // The run acts only on the stack as it is now: after a deploy, rollback or delete in between it does nothing.
+    const generation = (await readStageState(store))?.record.generation;
+    await awsSdkManager.durableExecutions.start({
+      qualifiedFunctionArn: workflow.aliasArn,
+      functionName: workflow.functionName,
+      runName: runIdFor(request, 1),
+      payload: JSON.stringify({
+        action,
+        subjectId: request.id,
+        ...(generation !== undefined && { authorizedBy: { generation } })
+      } satisfies InternalRunInput)
+    });
+    if (!isAgentMode()) {
+      const hasDatabase = power.targets.some(({ kind }) => kind === 'cluster' || kind === 'instance');
+      tuiManager.info(
+        action === 'wake'
+          ? `Waking stage ${stage}. Containers take a minute or two${hasDatabase ? ', a stopped database several minutes' : ''}.`
+          : `Putting stage ${stage} to sleep.${hasDatabase ? ' Stopping a database takes several minutes.' : ''}`
+      );
+    }
+  }
+
+  let state = requested;
+  let waitingFor: string | undefined;
+  for (let waiting = !alreadyThere; waiting;) {
+    await sleep(WAIT_POLL_MS);
+    state = await readFeatureState(store);
+    const data = powerDataOf(state);
+    if (data.request?.id !== request.id) {
+      throw new CliError({
+        category: 'STACK',
+        code: 'STAGE_POWER_REQUEST_REPLACED',
+        message: `Someone asked for the opposite while stage \`${stage}\` was ${action === 'wake' ? 'waking' : 'going to sleep'}, so this request was dropped.`,
+        hints: 'Run `stacktape stage status` to see where the stage is now.'
+      });
+    }
+    waiting = !(phaseOf(state) === target && !state?.operation);
+    if (!waiting) break;
+    // A failure of this request's run. The stage check starts another run within five minutes.
+    if (state?.failure && Date.parse(state.failure.at) >= startedAt && !state.operation) {
+      throw new CliError({
+        category: 'STACK',
+        code: 'STAGE_POWER_FAILED',
+        message: `Stage \`${stage}\` did not ${action === 'wake' ? 'wake' : 'go to sleep'}: ${state.failure.message}`,
+        hints: [
+          'Stacktape tries again by itself within five minutes and keeps trying.',
+          'Run `stacktape stage status` to see where the stage is now.'
+        ]
+      });
+    }
+    if (Date.now() - startedAt > WAIT_LIMIT_MS) {
+      throw new CliError({
+        category: 'STACK',
+        code: 'STAGE_POWER_STILL_CHANGING',
+        message: `Stage \`${stage}\` is still ${action === 'wake' ? 'waking' : 'going to sleep'} after ${Math.round(WAIT_LIMIT_MS / 60_000)} minutes.`,
+        hints: 'It goes on by itself. Run `stacktape stage status` to see where it is.'
+      });
+    }
+    const left = status(context, state).notThereYet.join(', ');
+    if (left && left !== waitingFor && !isAgentMode()) {
+      tuiManager.info(`Waiting for ${left}.`);
+    }
+    waitingFor = left;
+  }
+
+  const result = {
+    ...status(context, state, await context.priced),
+    tookSeconds: alreadyThere ? 0 : Math.round((Date.now() - startedAt) / 1000),
+    alreadyThere
+  };
+  tuiManager.info(isAgentMode() ? JSON.stringify(result, null, 2) : formatStageStatus(result));
+  return result;
+};
+
+export const commandStageSleep = () => change('sleep');
+export const commandStageWake = () => change('wake');

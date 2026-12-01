@@ -59411,6 +59411,26 @@
         ]
       },
       {
+        "name": "sleep",
+        "required": false,
+        "shortDescription": "<p> Stops this stage when nobody needs it, and starts it again.</p>",
+        "longDescription": "<p>For stages that are not production: a staging or test stage usually runs all night and all weekend for nobody.\nWith <code>awakeHours</code>, Stacktape stops the stage&#39;s containers, databases, NAT instances and bastion outside those\nhours and starts them again in time. Without <code>awakeHours</code>, the stage sleeps and wakes only when you say so:\n<code>stacktape stage sleep</code>, <code>stacktape stage wake</code>, or the buttons in the Stacktape Console.</p>\n<p><strong>What stops:</strong></p>\n<ul>\n<li>Containers on Fargate with rolling updates (<code>web-service</code>, <code>private-service</code>, <code>worker-service</code>,\n<code>multi-container-workload</code>): their tasks go to 0.</li>\n<li>Databases: an Aurora Serverless v2 database with <code>minCapacity: 0</code> (the default) pauses by itself once nothing\nis connected. Other Aurora clusters and RDS instances are stopped.</li>\n<li>The stage&#39;s own NAT instances (<code>nat: ec2</code> or <code>ha-ec2</code>) and its bastion.</li>\n</ul>\n<p><strong>What keeps running and keeps billing:</strong> load balancers, NAT gateways, Redis, OpenSearch, containers on EC2\nor with <code>deployment</code> (blue/green), a database with read replicas, the storage and backups of a stopped database,\nand everything billed by use. A sleeping stage costs less, not nothing. <code>stacktape stage status</code> lists what\nstill bills.</p>\n<p><strong>Functions keep working.</strong> Functions, schedules and queue triggers are not stopped. A function that runs\nwhile the stage sleeps and needs a stopped database fails: list it in <code>keepAwake</code>.</p>\n<p><strong>Deploys.</strong> A deploy, rollback or delete wakes the stage first and says so. After a wake by a deploy or by\nhand, the stage stays awake for 2 hours, then follows <code>awakeHours</code> again.</p>\n<p>Only allowed on a stage that is clearly not production: <code>stageType: non-production</code>, a stage created as\nnon-production in the Console, or a stage name such as <code>staging</code>, <code>dev</code>, <code>test</code> or <code>pr-123</code>. A name that says\nnothing (for example <code>main</code>) counts as production.</p>",
+        "typeInfo": {
+          "kind": "reference",
+          "typeName": "StageSleep"
+        },
+        "examples": [
+          {
+            "lang": "yaml",
+            "code": "stackConfig:\n  # [!code focus-start]\n  sleep:\n    awakeHours:\n      timezone: Europe/Prague\n      from: '08:00'\n      to: '19:00'\n  # [!code focus-end]\nresources:\n  api:\n    type: web-service\n    properties:\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: src/server.ts\n      resources:\n        cpu: 0.25\n        memory: 512"
+          },
+          {
+            "lang": "typescript",
+            "code": "import { JsBundleImagePackaging, WebService, defineConfig } from 'stacktape';\n\nexport default defineConfig(({ stage }) => {\n  const api = new WebService({\n    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),\n    resources: { cpu: 0.25, memory: 512 }\n  });\n  return {\n    stackConfig: {\n      // [!code focus-start]\n      sleep:\n        stage === 'staging'\n          ? { awakeHours: { timezone: 'Europe/Prague', from: '08:00', to: '19:00' } }\n          : undefined\n      // [!code focus-end]\n    },\n    resources: { api }\n  };\n});"
+          }
+        ]
+      },
+      {
         "name": "stackInfoDirectory",
         "required": false,
         "shortDescription": "<p> Directory for the stack info JSON file.</p>",
@@ -59515,9 +59535,9 @@
     ],
     "stats": {
       "requiredCount": 0,
-      "optionalCount": 8
+      "optionalCount": 9
     },
-    "typeDeclaration": "import type { CloudformationTag, NatSettings, StackOutput, TracingOptions, VpcSettings } from 'stacktape';\n\n// [!code focus-start]\ntype StackConfig = {\n  /** Stop saving stack info to a local file after each deployment. */\n  disableStackInfoSaving?: boolean;\n  /** NAT: outbound internet for workloads in the private subnets. */\n  nat?: StackConfigNat;\n  /** Custom values to display and save after each deployment. */\n  outputs?: Array<StackOutput>;\n  /** Directory for the stack info JSON file. */\n  stackInfoDirectory?: string;\n  /** Explicitly classifies this stack's stage as production or not.\n\nThe classification drives everything that treats production differently: error-tracking\nincidents (every production error group enters the incident queue), the stricter\ndelete-production permission, deploy gates, AI remediation autonomy limits, and the severity\nof security findings (a database reachable from the internet is `HIGH` in production and `LOW`\nelsewhere; production-only findings such as missing deletion protection are listed by\n`stacktape validate` but not reported for other stages).\n\nWhen omitted, the type chosen when the stage was created in the Stacktape Console decides.\nWithout either, Stacktape infers it from the stage name: `prod`, `production`, `prd`, and `live`\n(case-insensitive, including segmented variants like `prod-eu` or `client-a-prod` and numbered\nones like `prod2`) count as production, while names carrying a rehearsal marker (`pre-prod`,\n`prod-test`, `staging-live`) do not. Set it explicitly when your naming does not follow those\nconventions.\n\nThis is a per-stage classification: with a TypeScript config, branch on the `stage` argument\nto return different values for different stages. */\n  stageType?: \"non-production\" | \"production\";\n  /** Tags applied to every AWS resource in this stack. */\n  tags?: Array<CloudformationTag>;\n  /** Stack-wide distributed tracing default. */\n  tracing?: TracingOptions;\n  /** VPC configuration: the shared non-production network, or an existing VPC to reuse. */\n  vpc?: VpcSettings;\n};\n\n/** Union choices used by the properties above. */\ntype StackConfigNat =\n  | NatSettings\n  | \"option-2\";\n// [!code focus-end]"
+    "typeDeclaration": "import type { CloudformationTag, NatSettings, StackOutput, StageSleep, TracingOptions, VpcSettings } from 'stacktape';\n\n// [!code focus-start]\ntype StackConfig = {\n  /** Stop saving stack info to a local file after each deployment. */\n  disableStackInfoSaving?: boolean;\n  /** NAT: outbound internet for workloads in the private subnets. */\n  nat?: StackConfigNat;\n  /** Custom values to display and save after each deployment. */\n  outputs?: Array<StackOutput>;\n  /** Stops this stage when nobody needs it, and starts it again. */\n  sleep?: StageSleep;\n  /** Directory for the stack info JSON file. */\n  stackInfoDirectory?: string;\n  /** Explicitly classifies this stack's stage as production or not.\n\nThe classification drives everything that treats production differently: error-tracking\nincidents (every production error group enters the incident queue), the stricter\ndelete-production permission, deploy gates, AI remediation autonomy limits, and the severity\nof security findings (a database reachable from the internet is `HIGH` in production and `LOW`\nelsewhere; production-only findings such as missing deletion protection are listed by\n`stacktape validate` but not reported for other stages).\n\nWhen omitted, the type chosen when the stage was created in the Stacktape Console decides.\nWithout either, Stacktape infers it from the stage name: `prod`, `production`, `prd`, and `live`\n(case-insensitive, including segmented variants like `prod-eu` or `client-a-prod` and numbered\nones like `prod2`) count as production, while names carrying a rehearsal marker (`pre-prod`,\n`prod-test`, `staging-live`) do not. Set it explicitly when your naming does not follow those\nconventions.\n\nThis is a per-stage classification: with a TypeScript config, branch on the `stage` argument\nto return different values for different stages. */\n  stageType?: \"non-production\" | \"production\";\n  /** Tags applied to every AWS resource in this stack. */\n  tags?: Array<CloudformationTag>;\n  /** Stack-wide distributed tracing default. */\n  tracing?: TracingOptions;\n  /** VPC configuration: the shared non-production network, or an existing VPC to reuse. */\n  vpc?: VpcSettings;\n};\n\n/** Union choices used by the properties above. */\ntype StackConfigNat =\n  | NatSettings\n  | \"option-2\";\n// [!code focus-end]"
   },
   "StackOutput": {
     "definitionName": "StackOutput",
@@ -59597,6 +59617,118 @@
       "optionalCount": 2
     },
     "typeDeclaration": "// [!code focus-start]\ntype StackOutput = {\n  /** Name of the output (used as the key in terminal and stack info file). */\n  name: string;\n  /** Value to output. Typically a directive like `$ResourceParam('myApi', 'url')`. */\n  value: string;\n  /** Human-readable description shown alongside the output. */\n  description?: string;\n  /** Make this output available to other CloudFormation stacks. */\n  export?: boolean;\n};\n// [!code focus-end]"
+  },
+  "StageSleep": {
+    "definitionName": "StageSleep",
+    "properties": [
+      {
+        "name": "awakeHours",
+        "required": false,
+        "shortDescription": "<p> The hours the stage is awake. Outside them it sleeps.</p>",
+        "longDescription": "<p>Stacktape checks every 5 minutes, so a change happens up to 5 minutes after the time you set. Without\n<code>awakeHours</code> nothing happens by itself: use <code>stacktape stage sleep</code> and <code>stacktape stage wake</code>.</p>",
+        "typeInfo": {
+          "kind": "reference",
+          "typeName": "StageSleepAwakeHours"
+        }
+      },
+      {
+        "name": "keepAwake",
+        "required": false,
+        "shortDescription": "<p> Resources that are never stopped, by name.</p>",
+        "longDescription": "<p>What a listed resource connects to (<code>connectTo</code>) keeps running as well, and so do the stage&#39;s NAT instances.\nUse it for a function or a worker that must run at night: list the function, and the database it connects to\nstays up.</p>",
+        "typeInfo": {
+          "kind": "array",
+          "itemType": {
+            "kind": "primitive",
+            "types": [
+              "string"
+            ]
+          }
+        },
+        "examples": [
+          {
+            "lang": "yaml",
+            "code": "stackConfig:\n  sleep:\n    awakeHours:\n      timezone: Europe/Prague\n      from: '08:00'\n      to: '19:00'\n    # [!code focus-start]\n    keepAwake:\n      - nightlyReport\n    # [!code focus-end]"
+          }
+        ]
+      }
+    ],
+    "stats": {
+      "requiredCount": 0,
+      "optionalCount": 2
+    },
+    "typeDeclaration": "import type { StageSleepAwakeHours } from 'stacktape';\n\n// [!code focus-start]\ntype StageSleep = {\n  /** The hours the stage is awake. Outside them it sleeps. */\n  awakeHours?: StageSleepAwakeHours;\n  /** Resources that are never stopped, by name. */\n  keepAwake?: Array<string>;\n};\n// [!code focus-end]"
+  },
+  "StageSleepAwakeHours": {
+    "definitionName": "StageSleepAwakeHours",
+    "properties": [
+      {
+        "name": "from",
+        "required": true,
+        "shortDescription": "<p> When the stage wakes up, as <code>HH:MM</code> on a 24-hour clock, for example <code>08:00</code>.</p>",
+        "longDescription": "<p>The stage starts waking at this time. Containers take a minute or two; a stopped database takes several\nminutes. Set it early enough for the first person.</p>",
+        "typeInfo": {
+          "kind": "primitive",
+          "types": [
+            "string"
+          ]
+        }
+      },
+      {
+        "name": "timezone",
+        "required": true,
+        "shortDescription": "<p> The time zone of <code>from</code> and <code>to</code>, as an IANA name such as <code>Europe/Prague</code> or <code>America/New_York</code>.</p>",
+        "longDescription": "<p>The hours follow the clock people in that zone see, daylight saving time included. On the day the clocks go\nforward, a time that does not exist takes effect that much later (<code>02:30</code> becomes <code>03:30</code>). On the day they go\nback, a time that happens twice takes effect the first time.</p>",
+        "typeInfo": {
+          "kind": "primitive",
+          "types": [
+            "string"
+          ]
+        }
+      },
+      {
+        "name": "to",
+        "required": true,
+        "shortDescription": "<p> When the stage goes to sleep, as <code>HH:MM</code> on a 24-hour clock, for example <code>19:00</code>.</p>",
+        "longDescription": "<p>A time earlier than <code>from</code> is on the next day. Use <code>24:00</code> for the end of the day: <code>from: &#39;00:00&#39;</code> with\n<code>to: &#39;24:00&#39;</code> keeps the stage awake for the whole of each listed day.</p>",
+        "typeInfo": {
+          "kind": "primitive",
+          "types": [
+            "string"
+          ]
+        }
+      },
+      {
+        "name": "days",
+        "required": false,
+        "shortDescription": "<p> The days the stage is awake on. Monday to Friday when omitted.</p>",
+        "longDescription": "<p>A day is the day the awake hours start on. With <code>from: &#39;22:00&#39;</code> and <code>to: &#39;06:00&#39;</code>, <code>friday</code> means Friday 22:00\nto Saturday 06:00.</p>",
+        "defaultValue": "[\"monday\",\"tuesday\",\"wednesday\",\"thursday\",\"friday\"]",
+        "typeInfo": {
+          "kind": "array",
+          "itemType": {
+            "kind": "primitive",
+            "types": [
+              "string"
+            ],
+            "enumValues": [
+              "friday",
+              "monday",
+              "saturday",
+              "sunday",
+              "thursday",
+              "tuesday",
+              "wednesday"
+            ]
+          }
+        }
+      }
+    ],
+    "stats": {
+      "requiredCount": 3,
+      "optionalCount": 1
+    },
+    "typeDeclaration": "// [!code focus-start]\ntype StageSleepAwakeHours = {\n  /** When the stage wakes up, as `HH:MM` on a 24-hour clock, for example `08:00`. */\n  from: string;\n  /** The time zone of `from` and `to`, as an IANA name such as `Europe/Prague` or `America/New_York`. */\n  timezone: string;\n  /** When the stage goes to sleep, as `HH:MM` on a 24-hour clock, for example `19:00`. */\n  to: string;\n  /** The days the stage is awake on. Monday to Friday when omitted. */\n  days?: Array<\"friday\" | \"monday\" | \"saturday\" | \"sunday\" | \"thursday\" | \"tuesday\" | \"wednesday\">;\n};\n// [!code focus-end]"
   },
   "StateMachine": {
     "definitionName": "StateMachine",

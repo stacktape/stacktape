@@ -635,3 +635,41 @@ What Stacktape adds is named `stp_<feature>` (`names.ts`): the workflow's key in
 never contain the underscore. CloudFormation logical IDs have no such character (`StpStagePowerFunction`), so a user
 resource named `stpStagePower` is refused with a clear error, and only while the feature is on. No prefix is banned for
 users.
+
+## The first real feature: stage sleep
+
+`stackConfig.sleep` is built on all of the above. Read it next to the example when yours needs more than the example
+shows.
+
+| Piece                                                                       | Where                                                |
+| --------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Definition, settings, validation, role                                      | `stage-power-feature.ts`                             |
+| Schedule and precedence, as pure functions                                  | `helper-lambdas/stagePower/schedule.ts`, `decide.ts` |
+| The steps that stop and start resources, shared by the workflow and the CLI | `helper-lambdas/stagePower/transition.ts`, `aws.ts`  |
+| Workflow                                                                    | `helper-lambdas/stagePower/index.ts`                 |
+| Check                                                                       | `helper-lambdas/stageCheck/checks/power.ts`          |
+| Reconciler                                                                  | `stage-power-reconciler.ts`                          |
+| Commands                                                                    | `src/commands/stage/`                                |
+| Real AWS                                                                    | `scripts/real-aws/stage-sleep-canary.ts`             |
+
+What it adds to the patterns above:
+
+- **Steps that anyone can continue.** `advanceSleep` and `advanceWake` make as much progress as AWS allows and return.
+  The workflow calls them in rounds with a wait in between. Each round takes the lease and gives it back: a database
+  takes minutes to stop, nothing needs the lease while a run only waits for it, and a deploy that arrives gets in
+  between two rounds instead of waiting. The reconciler calls them in a loop with the user's credentials, because it
+  holds the lease and a run would wait for it. Both read the real state of every resource first, so a run that died is
+  continued by the next caller, with the `before` that run saved.
+- **A call without a clear answer ends the run.** Every change goes through `mutate`, with clients that send one request
+  and never retry. On `unknown` the round throws `OutcomeUnknownError`, and the run ends without reading, changing or
+  recording anything more. The next run needs no special path for the `unknownOutcome` mark: every round already reads
+  each resource before it changes one. Before a round opens a writer it reads the state record, and opens none when the
+  record carries this run's own mark: the lock would hand a run its own lease back at once. The reconciler makes the
+  same changes with `mutateDirectly`, because the command holds the lease throughout.
+- **A request before a run.** The check and the CLI write the request to the state record, then start a run with the
+  request's ID as `subjectId` and the generation they decided on. A run whose request was replaced ends without touching
+  anything. A run without a `subjectId` (the Console's button) records the request itself.
+- **Resources found in the stack, not predicted.** The settings name logical IDs. The workflow asks CloudFormation for
+  the stack's resources and acts on the ones it finds. Use this when the config cannot tell whether a resource exists.
+- **A lost state record.** With `stateWasReset`, the reconciler rebuilds what it can from the resources
+  (`beforeFromLiveState`): what is stopped is started.

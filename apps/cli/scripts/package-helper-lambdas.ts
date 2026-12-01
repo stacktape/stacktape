@@ -68,6 +68,13 @@ const helperLambdas: Record<HelperLambdaName, HelperLambdaBuild> = {
     bundleSizeLimit: 3.35,
     bundleAwsSdk: true,
     outputModuleFormat: 'esm'
+  },
+  stp_stagePower: {
+    filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'stagePower/index.ts'),
+    // Seven AWS clients in one bundle: 3.4 MB unzipped today.
+    bundleSizeLimit: 6,
+    bundleAwsSdk: true,
+    outputModuleFormat: 'esm'
   }
 };
 

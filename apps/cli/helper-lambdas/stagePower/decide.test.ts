@@ -1,0 +1,328 @@
+import { describe, expect, test } from 'bun:test';
+import type { FeatureState } from '../stage-runtime/stage-state';
+import { type AwakeHours, type PowerData, runIdFor } from './contract';
+import {
+  asleepHoursLast7Days,
+  decidePower,
+  planCheck,
+  powerDataOf,
+  withAttempt,
+  withRequest,
+  withSleepInterval
+} from './decide';
+
+const at = (iso: string) => Date.parse(iso);
+
+// Monday to Friday, 08:00 to 19:00 in Prague: 07:00 to 18:00 UTC in December.
+const awakeHours: AwakeHours = {
+  timezone: 'Europe/Prague',
+  days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
+  from: '08:00',
+  to: '19:00'
+};
+
+const decide = (
+  now: string,
+  data: PowerData = {},
+  extra: { awakeHours?: AwakeHours | null; production?: boolean } = {}
+) =>
+  decidePower({
+    awakeHours: extra.awakeHours === null ? undefined : (extra.awakeHours ?? awakeHours),
+    positivelyNonProduction: !extra.production,
+    data,
+    nowMs: at(now)
+  });
+
+const request = (
+  state: FeatureState | undefined,
+  target: 'awake' | 'asleep',
+  now: string,
+  source: 'manual' | 'deploy' = 'manual',
+  hours: AwakeHours | null = awakeHours
+) =>
+  withRequest(state, { target, source, awakeHours: hours ?? undefined, positivelyNonProduction: true, nowMs: at(now) });
+
+describe('whether a stage should be awake', () => {
+  test('the schedule decides when nobody asked for anything', () => {
+    expect(decide('2026-12-01T10:00:00Z')).toEqual({
+      desired: 'awake',
+      source: 'schedule',
+      cycle: '20261201T070000Z',
+      nextChangeAt: '2026-12-01T18:00:00.000Z'
+    });
+    expect(decide('2026-12-01T20:00:00Z')).toEqual({
+      desired: 'asleep',
+      source: 'schedule',
+      cycle: '20261201T180000Z',
+      nextChangeAt: '2026-12-02T07:00:00.000Z'
+    });
+  });
+
+  test('nothing sleeps on a stage that is not positively non-production', () => {
+    expect(decide('2026-12-01T20:00:00Z', {}, { production: true })).toMatchObject({
+      desired: 'awake',
+      source: 'production'
+    });
+    // Not even a sleep by hand that was recorded before the stage was reclassified.
+    const asleepByHand = powerDataOf(request(undefined, 'asleep', '2026-12-01T19:00:00Z'));
+    expect(decide('2026-12-01T20:00:00Z', asleepByHand, { production: true }).desired).toBe('awake');
+  });
+
+  test('a wake by hand outside the hours holds the stage awake for two hours, then the schedule sleeps it again', () => {
+    const woken = powerDataOf(request(undefined, 'awake', '2026-12-01T21:00:00Z'));
+    expect(woken.heldAwakeUntil).toBe('2026-12-01T23:00:00.000Z');
+    expect(decide('2026-12-01T21:05:00Z', woken)).toEqual({
+      desired: 'awake',
+      source: 'manual',
+      cycle: '20261201T210000Z',
+      nextChangeAt: '2026-12-01T23:00:00.000Z'
+    });
+    // The hold ran out. This sleep is a decision of its own: it gets another run ID than the one at 19:00.
+    const again = decide('2026-12-01T23:00:00Z', woken);
+    expect(again).toEqual({
+      desired: 'asleep',
+      source: 'schedule',
+      cycle: '20261201T230000Z',
+      nextChangeAt: '2026-12-02T07:00:00.000Z'
+    });
+    expect(again.cycle).not.toBe(decide('2026-12-01T20:00:00Z').cycle);
+  });
+
+  test('a hold that ends inside the hours changes nothing, and the next change is the evening', () => {
+    const woken = powerDataOf(request(undefined, 'awake', '2026-12-02T06:30:00Z'));
+    expect(decide('2026-12-02T06:45:00Z', woken).nextChangeAt).toBe('2026-12-02T18:00:00.000Z');
+    expect(decide('2026-12-02T09:00:00Z', woken)).toMatchObject({ desired: 'awake', source: 'schedule' });
+  });
+
+  test('a wake by a deploy holds like a wake by hand', () => {
+    const woken = powerDataOf(request(undefined, 'awake', '2026-12-01T22:00:00Z', 'deploy'));
+    expect(decide('2026-12-01T23:30:00Z', woken)).toMatchObject({ desired: 'awake', source: 'deploy' });
+    expect(decide('2026-12-02T00:00:00Z', woken)).toMatchObject({ desired: 'asleep', source: 'schedule' });
+  });
+
+  test('a sleep by hand inside the hours lasts until the next morning, not until the next check', () => {
+    const slept = powerDataOf(request(undefined, 'asleep', '2026-12-01T10:00:00Z'));
+    expect(slept.heldAsleepUntil).toBe('2026-12-02T07:00:00.000Z');
+    expect(decide('2026-12-01T10:05:00Z', slept)).toEqual({
+      desired: 'asleep',
+      source: 'manual',
+      cycle: '20261201T100000Z',
+      nextChangeAt: '2026-12-02T07:00:00.000Z'
+    });
+    expect(decide('2026-12-02T07:00:00Z', slept)).toMatchObject({ desired: 'awake', source: 'schedule' });
+  });
+
+  test('the newer of a sleep and a wake by hand wins', () => {
+    const slept = request(undefined, 'asleep', '2026-12-01T10:00:00Z');
+    const woken = powerDataOf(request(slept, 'awake', '2026-12-01T11:00:00Z'));
+    expect(woken.heldAsleepUntil).toBeNull();
+    expect(decide('2026-12-01T11:05:00Z', woken)).toMatchObject({ desired: 'awake', source: 'manual' });
+    // After the hold the schedule decides, and it says awake until the evening.
+    expect(decide('2026-12-01T14:00:00Z', woken)).toMatchObject({ desired: 'awake', source: 'schedule' });
+
+    const sleptAgain = powerDataOf(request({ phase: 'awake', data: woken }, 'asleep', '2026-12-01T11:30:00Z'));
+    expect(sleptAgain.heldAwakeUntil).toBeNull();
+    expect(decide('2026-12-01T11:35:00Z', sleptAgain)).toMatchObject({ desired: 'asleep', source: 'manual' });
+  });
+
+  test('without a schedule the stage stays where the last request put it', () => {
+    expect(decide('2026-12-01T03:00:00Z', {}, { awakeHours: null })).toMatchObject({
+      desired: 'awake',
+      nextChangeAt: null
+    });
+    const slept = powerDataOf(request(undefined, 'asleep', '2026-12-01T10:00:00Z', 'manual', null));
+    expect(slept.heldAsleepUntil).toBeNull();
+    expect(decide('2026-12-20T10:00:00Z', slept, { awakeHours: null })).toMatchObject({
+      desired: 'asleep',
+      nextChangeAt: null
+    });
+    // A wake holds for two hours, and after that nothing puts the stage back to sleep.
+    const woken = powerDataOf(
+      request({ phase: 'asleep', data: slept }, 'awake', '2026-12-20T11:00:00Z', 'manual', null)
+    );
+    expect(decide('2026-12-25T00:00:00Z', woken, { awakeHours: null })).toMatchObject({ desired: 'awake' });
+  });
+});
+
+describe('what the check does with the decision', () => {
+  const asleepState = (data: PowerData = {}): FeatureState => ({ phase: 'asleep', data });
+  const plan = (now: string, state: FeatureState | undefined, databaseRunning = false) =>
+    planCheck({ decision: decide(now, powerDataOf(state)), state, nowMs: at(now), databaseRunning });
+
+  test('nothing while the stage is where it should be', () => {
+    expect(plan('2026-12-01T10:00:00Z', undefined)).toEqual({ do: 'nothing', why: 'in-place' });
+    expect(plan('2026-12-01T20:00:00Z', asleepState())).toEqual({ do: 'nothing', why: 'in-place' });
+  });
+
+  test('a sleep run in the evening, with the request it is for', () => {
+    const planned = plan('2026-12-01T18:00:00Z', undefined);
+    expect(planned).toMatchObject({
+      do: 'start',
+      action: 'sleep',
+      attempt: 1,
+      request: { id: 'asleep-schedule-20261201T180000Z', target: 'asleep', source: 'schedule' }
+    });
+    if (planned.do !== 'start') throw new Error('expected a run');
+    expect(runIdFor(planned.request, planned.attempt)).toBe('sleep-20261201T180000Z-1');
+  });
+
+  test('two checks at once plan the same run', () => {
+    const first = plan('2026-12-01T18:00:00Z', undefined);
+    const second = plan('2026-12-01T18:00:00Z', undefined);
+    if (first.do !== 'start' || second.do !== 'start') throw new Error('expected runs');
+    expect(runIdFor(first.request, first.attempt)).toBe(runIdFor(second.request, second.attempt));
+    // The second check's record of the attempt leaves the first one's alone.
+    const recorded = withAttempt(undefined, { ...first, nowMs: at('2026-12-01T18:00:00Z') });
+    expect(withAttempt(recorded, { ...second, nowMs: at('2026-12-01T18:00:01Z') })).toBeUndefined();
+  });
+
+  test('nothing while a run is working, and another run once it has been silent for four minutes', () => {
+    const working: FeatureState = {
+      phase: 'going-to-sleep',
+      operation: { id: 'op', kind: 'sleep', startedAt: '2026-12-01T18:00:10.000Z', dueBy: '2026-12-01T18:40:10.000Z' },
+      data: {
+        request: {
+          id: 'asleep-schedule-20261201T180000Z',
+          target: 'asleep',
+          source: 'schedule',
+          at: '2026-12-01T18:00:00.000Z'
+        },
+        attempt: 1,
+        attemptAt: '2026-12-01T18:00:00.000Z',
+        heartbeatAt: '2026-12-01T18:03:30.000Z'
+      }
+    };
+    expect(plan('2026-12-01T18:05:00Z', working)).toEqual({ do: 'nothing', why: 'run-working' });
+    // The run was stopped half-way: no more writes. The next check but one finishes the job with attempt 2.
+    const retry = plan('2026-12-01T18:10:00Z', working);
+    expect(retry).toMatchObject({ do: 'start', action: 'sleep', attempt: 2 });
+    if (retry.do !== 'start') throw new Error('expected a run');
+    expect(runIdFor(retry.request, retry.attempt)).toBe('sleep-20261201T180000Z-2');
+  });
+
+  test('a run that was started a moment ago is given time to write before another is started', () => {
+    // `stacktape stage sleep` recorded its request and attempt 1 at 10:00:11. The scheduled check of 10:00:00 runs
+    // a few seconds later, before the run has written anything.
+    const state = withAttempt(request({ phase: 'awake' }, 'asleep', '2026-12-01T10:00:11Z'), {
+      request: {
+        id: 'asleep-manual-20261201T100011Z',
+        target: 'asleep',
+        source: 'manual',
+        at: '2026-12-01T10:00:11.000Z'
+      },
+      attempt: 1,
+      nowMs: at('2026-12-01T10:00:11Z')
+    });
+    expect(plan('2026-12-01T10:00:00Z', state)).toEqual({ do: 'nothing', why: 'run-working' });
+    // Five minutes on and still nothing from the run: now the check starts attempt 2.
+    expect(plan('2026-12-01T10:05:00Z', state)).toMatchObject({ do: 'start', action: 'sleep', attempt: 2 });
+  });
+
+  test('a failed run is retried with every check at first, then every half hour', () => {
+    const failed = (attempt: number, attemptAt: string): FeatureState => ({
+      phase: 'going-to-sleep',
+      failure: { operationId: 'op', kind: 'sleep', at: attemptAt, message: 'AWS refused.' },
+      data: {
+        request: {
+          id: 'asleep-schedule-20261201T180000Z',
+          target: 'asleep',
+          source: 'schedule',
+          at: '2026-12-01T18:00:00.000Z'
+        },
+        attempt,
+        attemptAt
+      }
+    });
+    expect(plan('2026-12-01T18:05:00Z', failed(1, '2026-12-01T18:00:00.000Z'))).toMatchObject({
+      do: 'start',
+      attempt: 2
+    });
+    expect(plan('2026-12-01T18:15:00Z', failed(3, '2026-12-01T18:10:00.000Z'))).toEqual({
+      do: 'nothing',
+      why: 'waiting-to-retry'
+    });
+    expect(plan('2026-12-01T18:40:00Z', failed(3, '2026-12-01T18:10:00.000Z'))).toMatchObject({
+      do: 'start',
+      attempt: 4
+    });
+  });
+
+  test('a request made by hand is kept for the retry', () => {
+    const state = request({ phase: 'asleep' }, 'awake', '2026-12-01T21:00:00Z');
+    const withFirst = withAttempt(state, {
+      request: powerDataOf(state).request!,
+      attempt: 1,
+      nowMs: at('2026-12-01T21:00:00Z')
+    });
+    const retry = plan('2026-12-01T21:05:00Z', withFirst);
+    expect(retry).toMatchObject({ do: 'start', action: 'wake', attempt: 2, request: { source: 'manual' } });
+    if (retry.do !== 'start') throw new Error('expected a run');
+    expect(runIdFor(retry.request, retry.attempt)).toBe('wake-20261201T210000Z-2');
+  });
+
+  test('a database that AWS started again gets another sleep run', () => {
+    const state = asleepState({
+      request: {
+        id: 'asleep-schedule-20261201T180000Z',
+        target: 'asleep',
+        source: 'schedule',
+        at: '2026-12-01T18:00:00.000Z'
+      },
+      attempt: 1,
+      attemptAt: '2026-12-01T18:00:00.000Z'
+    });
+    expect(plan('2026-12-05T20:00:00Z', state, false)).toEqual({ do: 'nothing', why: 'in-place' });
+    // The stage has been asleep since Friday evening, so the decision is Friday's.
+    const restop = planCheck({
+      decision: { desired: 'asleep', source: 'schedule', cycle: '20261201T180000Z', nextChangeAt: null },
+      state,
+      nowMs: at('2026-12-08T18:10:00Z'),
+      databaseRunning: true
+    });
+    expect(restop).toMatchObject({ do: 'start', action: 'sleep', attempt: 2, restop: true });
+  });
+
+  test('a stage that became production is woken and not put to sleep again', () => {
+    const state = asleepState({
+      request: {
+        id: 'asleep-schedule-20261201T180000Z',
+        target: 'asleep',
+        source: 'schedule',
+        at: '2026-12-01T18:00:00.000Z'
+      }
+    });
+    const decision = decide('2026-12-01T20:00:00Z', powerDataOf(state), { production: true });
+    expect(planCheck({ decision, state, nowMs: at('2026-12-01T20:00:00Z') })).toMatchObject({
+      do: 'start',
+      action: 'wake',
+      request: { id: 'awake-production-production', source: 'production' }
+    });
+  });
+});
+
+describe('the hours asleep', () => {
+  test('count the last seven days, a sleep that has not ended up to now', () => {
+    const now = at('2026-12-08T12:00:00Z');
+    const sleeps = [
+      // Ended before the window: not counted.
+      { from: '2026-11-30T18:00:00.000Z', to: '2026-12-01T07:00:00.000Z' },
+      // Started before the window: counted from its start, 12:00 to 07:00 the next... 19 hours.
+      { from: '2026-12-01T10:00:00.000Z', to: '2026-12-02T07:00:00.000Z' },
+      { from: '2026-12-07T18:00:00.000Z', to: '2026-12-08T07:00:00.000Z' },
+      { from: '2026-12-08T10:00:00.000Z' }
+    ];
+    expect(asleepHoursLast7Days(sleeps, now)).toBe(19 + 13 + 2);
+    expect(asleepHoursLast7Days(undefined, now)).toBe(0);
+  });
+
+  test('one sleep is one interval, however often it is recorded', () => {
+    const now = at('2026-12-01T19:00:00Z');
+    const started = withSleepInterval(undefined, { started: '2026-12-01T18:00:00.000Z' }, now);
+    expect(withSleepInterval(started, { started: '2026-12-01T18:30:00.000Z' }, now)).toEqual(started);
+    expect(withSleepInterval(started, { ended: '2026-12-02T07:00:00.000Z' }, at('2026-12-02T07:00:00Z'))).toEqual([
+      { from: '2026-12-01T18:00:00.000Z', to: '2026-12-02T07:00:00.000Z' }
+    ]);
+    // The input is left as it was.
+    expect(started).toEqual([{ from: '2026-12-01T18:00:00.000Z' }]);
+  });
+});

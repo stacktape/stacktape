@@ -140,7 +140,11 @@ export const allowOnStackResources = ({
  */
 export const TAG_CONDITION_ACTIONS: readonly string[] = [
   // Proven by `scripts/real-aws/stage-features-canary.ts` (the example workflow's `loop-setting` call).
-  'lambda:PutFunctionRecursionConfig'
+  'lambda:PutFunctionRecursionConfig',
+  // Both proven by `scripts/real-aws/stage-sleep-canary.ts`: each stack's workflow is refused on the other stack's
+  // scaling target and instance group, also where the other stack's name starts with its own.
+  'application-autoscaling:RegisterScalableTarget',
+  'autoscaling:UpdateAutoScalingGroup'
 ];
 
 export const allowOnResourcesTaggedWithStack = ({
@@ -224,6 +228,8 @@ export const READ_ONLY_ACTIONS: readonly string[] = [
   'application-autoscaling:DescribeScalingPolicies',
   'application-autoscaling:DescribeScheduledActions',
   'autoscaling:DescribeAutoScalingGroups',
+  // Logical IDs, physical IDs, types and statuses. No parameter values and no outputs.
+  'cloudformation:ListStackResources',
   'cloudwatch:GetMetricData',
   'cloudwatch:GetMetricStatistics',
   'cloudwatch:ListMetrics',

@@ -3,6 +3,7 @@ import type { StackContext } from '@domain-services/stack-context';
 import type { StacktapeFeature } from '@helper-lambdas/stage-runtime/contracts';
 import type { EnvironmentVar, StpIamRoleStatement } from '@stacktape/config/shared';
 import { exampleFeature } from './example-feature';
+import { stagePowerFeature } from './stage-power-feature';
 
 /** The config and the stack it is deployed as. A definition reads both and nothing else. */
 export type FeatureContext = { config: ConfigManager; stack: StackContext };
@@ -57,4 +58,4 @@ export type StacktapeFeatureDefinition = {
 };
 
 /** Every feature. To add one, write its definition and list it here. */
-export const STACKTAPE_FEATURE_DEFINITIONS: StacktapeFeatureDefinition[] = [exampleFeature];
+export const STACKTAPE_FEATURE_DEFINITIONS: StacktapeFeatureDefinition[] = [exampleFeature, stagePowerFeature];
