@@ -1,8 +1,9 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import {
   listStacktapeStacks,
   readMetrics,
   readStageFacts,
+  type ConsoleStageTypes,
   type CostScanClients,
   type ScannedStack
 } from './stage-facts';
@@ -89,6 +90,20 @@ const fakeClient = (answers: Record<string, (input: any) => unknown>) => ({
   }
 });
 
+const TASK_DEFINITION = 'arn:aws:ecs:eu-west-1:111111111111:task-definition/shop-dev-api:7';
+
+/** The deployed config. The unknown tag makes a default YAML parse print a warning that quotes the line. */
+const deployedConfig = (stageType: string | null) =>
+  `${stageType ? `stackConfig:\n  stageType: ${stageType}\n` : ''}resources:\n  api:\n    type: web-service\n    properties:\n      environment:\n        - name: DB\n          value: !Unknown ${ENV_VALUE}\n`;
+
+const s3With = (text: string) =>
+  fakeClient({
+    GetObjectCommand: (input) => {
+      expect(input).toEqual({ Bucket: 'shop-dev-bucket', Key: 'stp-template/v000012.yml' });
+      return { Body: { transformToString: async () => text } };
+    }
+  });
+
 const clients = (overrides: Partial<Record<keyof CostScanClients, ReturnType<typeof fakeClient>>> = {}) =>
   ({
     cloudFormation: fakeClient({
@@ -120,22 +135,12 @@ const clients = (overrides: Partial<Record<keyof CostScanClients, ReturnType<typ
         ]
       })
     }),
-    s3: fakeClient({
-      GetObjectCommand: (input) => {
-        expect(input).toEqual({ Bucket: 'shop-dev-bucket', Key: 'stp-template/v000012.yml' });
-        return {
-          Body: {
-            transformToString: async () =>
-              `stackConfig:\n  stageType: non-production\nresources:\n  api:\n    properties:\n      environment:\n        - name: DB\n          value: ${ENV_VALUE}\n`
-          }
-        };
-      }
-    }),
+    s3: s3With(deployedConfig('non-production')),
     ecs: fakeClient({
       DescribeServicesCommand: () => ({
         services: [
           {
-            taskDefinition: 'arn:aws:ecs:eu-west-1:111111111111:task-definition/shop-dev-api:7',
+            taskDefinition: TASK_DEFINITION,
             launchType: 'FARGATE',
             desiredCount: 1,
             deploymentController: { type: 'ECS' },
@@ -156,8 +161,23 @@ const clients = (overrides: Partial<Record<keyof CostScanClients, ReturnType<typ
             { environment: [{ name: 'DATABASE_URL', value: ENV_VALUE }], secrets: [{ name: 'KEY', valueFrom: SECRET }] }
           ]
         }
+      }),
+      // One deployment in the window, of today's size: the size held since it started.
+      ListServiceDeploymentsCommand: () => ({
+        serviceDeployments: [
+          { targetServiceRevisionArn: 'rev-1', startedAt: new Date('2026-11-28T09:00:00Z'), status: 'SUCCESSFUL' }
+        ]
+      }),
+      DescribeServiceRevisionsCommand: () => ({
+        serviceRevisions: [
+          { serviceRevisionArn: 'rev-1', taskDefinition: TASK_DEFINITION, containerImages: [{ image: SECRET }] }
+        ]
       })
     }),
+    httpApis: fakeClient({
+      GetApiCommand: () => ({ ApiId: 'a1b2c3', CreatedDate: new Date('2026-06-01T00:00:00Z'), Name: SECRET })
+    }),
+    applicationAutoScaling: fakeClient({}),
     lambda: fakeClient({
       GetFunctionConfigurationCommand: () => ({
         MemorySize: 1024,
@@ -174,18 +194,28 @@ const clients = (overrides: Partial<Record<keyof CostScanClients, ReturnType<typ
             Engine: 'postgres',
             MultiAZ: true,
             AllocatedStorage: 20,
+            StorageType: 'gp3',
             DeletionProtection: false,
             InstanceCreateTime: new Date('2026-06-01T00:00:00Z'),
             MasterUsername: SECRET
           }
         ]
       }),
-      DescribeEventsCommand: () => ({
-        Events: [
-          { Date: new Date('2026-11-25T10:00:00Z'), Message: 'Finished applying modification to DB instance class' },
-          { Date: new Date('2026-11-26T10:00:00Z'), Message: 'Backing up DB instance' }
-        ]
-      })
+      // Two pages: the class change is on the second, so a scan that reads only the first misses it.
+      DescribeEventsCommand: (input) =>
+        input.Marker === 'page-2'
+          ? {
+              Events: [
+                {
+                  Date: new Date('2026-11-25T10:00:00Z'),
+                  Message: 'Finished applying modification to DB instance class'
+                }
+              ]
+            }
+          : {
+              Events: [{ Date: new Date('2026-11-20T10:00:00Z'), Message: 'Backing up DB instance' }],
+              Marker: 'page-2'
+            }
     }),
     ec2: fakeClient({
       DescribeNatGatewaysCommand: () => ({
@@ -210,16 +240,21 @@ const clients = (overrides: Partial<Record<keyof CostScanClients, ReturnType<typ
     ...overrides
   }) as unknown as CostScanClients;
 
+const NOT_SIGNED_IN: ConsoleStageTypes = { state: 'not-signed-in' };
+
 describe('readStageFacts', () => {
-  const read = (scanClients = clients()) =>
+  const readAll = (scanClients = clients(), consoleStageTypes: ConsoleStageTypes = NOT_SIGNED_IN) =>
     readStageFacts({
       clients: scanClients,
       stack,
       awsAccountId: '111111111111',
       region: 'eu-west-1',
       takenAt: new Date('2026-12-01T12:00:00Z'),
-      windowDays: 14
+      windowDays: 14,
+      consoleStageTypes
     });
+  const read = async (scanClients = clients(), consoleStageTypes: ConsoleStageTypes = NOT_SIGNED_IN) =>
+    (await readAll(scanClients, consoleStageTypes)).facts;
 
   test('copies sizes, counts and dates, never environment values, secrets or tags', async () => {
     const facts = await read();
@@ -236,7 +271,9 @@ describe('readStageFacts', () => {
         architecture: 'x86_64',
         publicIp: true,
         autoscaling: false,
-        deploymentController: 'ecs'
+        minCount: null,
+        deploymentController: 'ecs',
+        sizeSince: '2026-11-28T09:00:00.000Z'
       })
     ]);
     expect(facts.functions).toEqual([
@@ -251,16 +288,26 @@ describe('readStageFacts', () => {
     expect(facts.databases[0]).toMatchObject({
       engineType: 'postgres',
       kind: 'rds',
-      storageGib: 20,
-      instances: [{ instanceClass: 'db.t4g.micro', multiAz: true, classSince: '2026-11-25T10:00:00.000Z' }]
+      auroraStorage: null,
+      instances: [
+        {
+          role: 'standalone',
+          instanceClass: 'db.t4g.micro',
+          multiAz: true,
+          classSince: '2026-11-25T10:00:00.000Z',
+          storage: { gib: 20, type: 'gp3' }
+        }
+      ]
     });
-    expect(facts.natGateways).toEqual([{ natGatewayId: 'nat-0abc', createdAt: '2026-06-02T00:00:00.000Z' }]);
+    expect(facts.natGateways).toEqual([
+      { natGatewayId: 'nat-0abc', createdAt: '2026-06-02T00:00:00.000Z', managedByStacktape: true }
+    ]);
     expect(facts.logGroups[0]).toMatchObject({
       resourceName: 'api',
       retentionConfigPath: ['resources', 'api', 'properties', 'logging', 'retentionDays'],
       retentionDays: 90
     });
-    expect(facts.httpApis).toEqual([{ resourceName: 'api', apiId: 'a1b2c3' }]);
+    expect(facts.httpApis).toEqual([{ resourceName: 'api', apiId: 'a1b2c3', createdAt: '2026-06-01T00:00:00.000Z' }]);
     expect(facts.notScanned).toEqual([{ resourceName: 'files', resourceType: 'bucket' }]);
     expect(facts.unreadable).toEqual([]);
   });
@@ -284,10 +331,86 @@ describe('readStageFacts', () => {
     expect(facts.containerServices).toHaveLength(1);
   });
 
-  test('without a readable deployed config, the name decides', async () => {
+  test('the deployed config is kept for the estimate and never reaches the facts', async () => {
+    const { deployed, sharedNetwork } = await readAll();
+    expect(deployed.state).toBe('read');
+    expect(sharedNetwork).toBe(true);
+  });
+
+  test('nothing from the deployed config reaches a stream, even when its YAML makes the parser warn', async () => {
+    const written: string[] = [];
+    const record = (...parts: unknown[]) => {
+      written.push(parts.map(String).join(' '));
+    };
+    const spies = [
+      spyOn(process, 'emitWarning').mockImplementation(record),
+      spyOn(console, 'warn').mockImplementation(record),
+      spyOn(console, 'error').mockImplementation(record),
+      spyOn(console, 'log').mockImplementation(record),
+      spyOn(process.stderr, 'write').mockImplementation((chunk: unknown) => {
+        record(chunk);
+        return true;
+      })
+    ];
+    let facts;
+    try {
+      facts = await read(clients({ s3: s3With(deployedConfig(null)) }));
+      // An invalid file says where it is broken, never what the line says.
+      await read(clients({ s3: s3With(`resources:\n  api: [${ENV_VALUE}\n`) }));
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    expect(written.join('\n')).not.toContain(ENV_VALUE);
+    expect(JSON.stringify(facts)).not.toContain(ENV_VALUE);
+  });
+
+  test('a deployed config that cannot be read makes the stage production, whatever its name', async () => {
     const facts = await read(clients({ s3: fakeClient({}) }));
+    expect(facts.stageType).toEqual({
+      type: 'production',
+      source: 'unreadable',
+      detail: 'the deployed config could not be read (Unexpected)'
+    });
+  });
+
+  test('without an account and without stageType, the name decides', async () => {
+    const facts = await read(clients({ s3: s3With(deployedConfig(null)) }));
     expect(facts.stageType).toEqual({ type: 'non-production', source: 'name' });
-    expect(facts.unreadable).toEqual(['the deployed config: Unexpected']);
+  });
+
+  test('signed in, a Console that cannot be read makes the stage production; no account is not the same', async () => {
+    const facts = await read(clients({ s3: s3With(deployedConfig(null)) }), {
+      state: 'unreadable',
+      reason: 'could not be read (TRPCClientError)'
+    });
+    expect(facts.stageType).toMatchObject({ type: 'production', source: 'unreadable' });
+  });
+
+  test('the type chosen in the Console wins over the name', async () => {
+    const facts = await read(clients({ s3: s3With(deployedConfig(null)) }), {
+      state: 'read',
+      projectFound: true,
+      projectScoped: false,
+      deployedStageTypes: {},
+      consoleStageTypes: { dev: 'production' }
+    });
+    expect(facts.stageType).toEqual({ type: 'production', source: 'console' });
+  });
+
+  test('a member who cannot see the project gets production, not the name', async () => {
+    const facts = await read(clients({ s3: s3With(deployedConfig(null)) }), {
+      state: 'read',
+      projectFound: false,
+      projectScoped: true,
+      deployedStageTypes: {},
+      consoleStageTypes: {}
+    });
+    expect(facts.stageType).toMatchObject({ type: 'production', source: 'unreadable' });
+  });
+
+  test('a stage name never makes a stage a preview', async () => {
+    const facts = await read();
+    expect(facts.preview).toBe(false);
   });
 });
 
@@ -351,7 +474,9 @@ describe('readMetrics', () => {
       windowEnd: new Date('2026-12-01T12:00:00Z'),
       windowDays: 1
     });
-    expect(Object.keys(result)).toEqual(['service:api|cpuMaxPercent']);
-    expect(result['service:api|cpuMaxPercent']?.values[22]).toBe(42);
+    expect(Object.keys(result.series)).toEqual(['service:api|cpuMaxPercent']);
+    expect(result.series['service:api|cpuMaxPercent']?.values[22]).toBe(42);
+    // Refused is unknown, never a series of zeros.
+    expect(result.unreadable).toEqual(['service:api|memoryMaxPercent']);
   });
 });

@@ -114,12 +114,12 @@ export const oversizedDatabase: CostRule = {
         peakConnections <= maxConnections * CONNECTION_HEADROOM;
       if (!fits) continue;
       const differenceUsd = (current.unitPriceUsd - target.unitPriceUsd) * 730;
+      const autoResizeExample = { smallest: smaller, largest: instance.instanceClass };
       const autoResize =
-        context.supportsOption({ scope: 'resource', resourceType: 'relational-database', path: ['autoResize'] }) ||
+        context.supportsOption({ resourceType: 'relational-database', example: { autoResize: autoResizeExample } }) ||
         context.supportsOption({
-          scope: 'resource',
           resourceType: 'relational-database',
-          path: ['engine', 'properties', 'autoResize']
+          example: { engine: { type: database.engineType, properties: { autoResize: autoResizeExample } } }
         });
       findings.push(
         investigation({
@@ -241,15 +241,14 @@ export const nonProductionMultiAzDatabase: CostRule = {
   run: (context) => {
     const { snapshot } = context;
     if (!isNonProduction(snapshot)) return [];
-    const option = {
-      scope: 'resource' as const,
-      resourceType: 'relational-database',
-      path: ['engine', 'properties', 'primaryInstance', 'multiAz']
-    };
-    if (!context.supportsOption(option)) return [];
     const findings: Finding[] = [];
     for (const database of snapshot.databases) {
       if (database.kind !== 'rds') continue;
+      const option = {
+        resourceType: 'relational-database',
+        example: { engine: { type: database.engineType, properties: { primaryInstance: { multiAz: false } } } }
+      };
+      if (!context.supportsOption(option)) continue;
       const instance = database.instances.find((candidate) => candidate.role === 'standalone' && candidate.multiAz);
       if (!instance) continue;
       const name = database.resourceName;

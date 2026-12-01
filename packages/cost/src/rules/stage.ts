@@ -298,7 +298,7 @@ const ACTIVE_TRAFFIC_SHARE = 0.8;
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
 /** The stage check that runs sleep: one 1-second run at 128 MB every 5 minutes. An estimate, labelled as one. */
 const STAGE_CHECK_GB_SECONDS_PER_MONTH = ((HOURS_PER_MONTH * 60) / 5) * 1 * 0.125;
-const SLEEP_OPTION = { scope: 'stack' as const, path: ['sleep'] };
+const SLEEP_OPTION = { example: { sleep: { whenIdle: true } } };
 
 /** The cost lines sleep stops: Fargate tasks with rolling updates, provisioned databases and NAT instances. */
 const stoppableLineIds = (snapshot: StageSnapshot) => {
@@ -378,7 +378,7 @@ const unpricedSleepReason = (context: RuleContext, activity: EntryPointActivity)
   if (!context.supportsOption(SLEEP_OPTION)) return 'this Stacktape version cannot configure sleep yet';
   if (context.snapshot.backgroundWork.length)
     return `${context.snapshot.backgroundWork.join(', ')} can work without a request, and request metrics cannot show when`;
-  if (!activity.measured) return activity.reason;
+  if (activity.measured === false) return activity.reason;
   if (activity.counts.length < context.minimumDays * 24) return 'its entry points have less than a week of requests';
   return null;
 };

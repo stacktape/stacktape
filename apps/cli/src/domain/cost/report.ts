@@ -1,30 +1,63 @@
 import { FINDING_FORMAT_VERSION, type ConfigEdit, type ConfigValueState, type Finding } from '@stacktape/cost/findings';
-import type { StageCost, StageScenario } from '@stacktape/cost/scenario';
+import type { PriceSummary } from '@stacktape/pricing/summary';
 import type { StageSnapshot } from '@stacktape/cost/snapshot';
-import type { FeeWhatIf } from './fee';
+import { formatDeployPrice } from '../price-estimate/format';
+import type { DeployPriceV1 } from '../price-estimate/deploy-price';
+import { toCents, type FeeWhatIf } from './fee';
 
 export const COST_AGENT_SCHEMA_VERSION = 'stacktape.cost.v1' as const;
 
 /** What every amount leaves out. Printed with the totals and returned to agents. */
 export const COST_LIMITS = [
-  'Amounts are AWS list prices for the scanned stacks in this region, from their shapes and observed hours.',
+  'Amounts are AWS list prices for the scanned stacks in this region, from what is deployed and the use seen in the last 14 days.',
   'They do not include credits, savings plans, reserved capacity, other regions or other accounts.',
-  'Findings are not added up: the total applies the compatible ones together and prices the stage once.'
+  'Findings are not added up: the total applies the priced changes together and prices the stage once.'
 ];
+
+/** The meaning of every money field in the agent result. */
+export const COST_MONEY_FIELDS: Record<string, string> = {
+  'stages[].estimate.summary':
+    "The stage's monthly estimate from its deployed config, as `stacktape deploy` and `diff` show it: fixed cost, per-use rates, third-party charges, what is not priced.",
+  'stages[].estimate.observedUsage[].monthlyUsd':
+    'What the deployed config cannot price, from the last 14 days: NAT data, function time and requests, incoming and stored logs, projected over a month at list price.',
+  'stages[].estimate.knownMonthlyUsd':
+    'Fixed cost plus observed use. Null when a charge that bills whatever the traffic is not priced, or a price is missing: the cost is then unknown, not lower.',
+  'stages[].savingUsd':
+    "The stage's priced changes applied together and priced once, per month. Null when no change is priced.",
+  'findings[].monthlySavingUsd':
+    'One change applied alone, per month at list price. Never add these up. Null when it cannot be priced; always null for an investigation.',
+  'totals.nowUsd': 'Sum of the stages’ known monthly cost. Null when any stage’s cost is unknown.',
+  'totals.afterUsd': '`nowUsd` minus `savingUsd`. Null when `nowUsd` is.',
+  'totals.savingUsd': 'Sum of the stages’ `savingUsd`: priced changes only.',
+  fee: 'A what-if (`kind: "what-if"`) on `totals.nowUsd` and `totals.afterUsd`, or withheld (`kind: "withheld"`) when the total is unknown. See `fee.label`.'
+};
+
+export type CostStageEstimate =
+  | {
+      basis: 'deployed-config';
+      summary: PriceSummary;
+      observedUsage: Array<{ label: string; monthlyUsd: number }>;
+      knownMonthlyUsd: number | null;
+      /** Why the known monthly cost is null, in plain words. */
+      unknownBecause: string[];
+    }
+  | { basis: 'unavailable'; reason: string };
 
 export type CostStageResult = {
   stackName: string;
   projectName: string;
   stage: string;
-  stageType: { type: 'production' | 'non-production'; decidedBy: string };
-  estimate: Pick<StageCost, 'totalUsd' | 'zeroTrafficUsd' | 'dependsOnUseUsd' | 'notPriced' | 'missingPrices'>;
-  afterUsd: number;
-  /** Keys of the findings the "after" amount includes. */
+  stageType: { type: 'production' | 'non-production'; source: string; decidedBy: string };
+  estimate: CostStageEstimate;
+  savingUsd: number | null;
+  /** Keys of the findings `savingUsd` includes. */
   applied: string[];
   findings: Finding[];
-  /** What could not be read, in plain words. Rules that needed it said nothing. */
+  /** What could not be read, in plain words. Rules that needed it said nothing or only investigate. */
   unreadable: string[];
 };
+
+export type CostFee = FeeWhatIf | { kind: 'withheld'; reason: string };
 
 export type CostAgentResultV1 = {
   schemaVersion: typeof COST_AGENT_SCHEMA_VERSION;
@@ -32,16 +65,16 @@ export type CostAgentResultV1 = {
   findingFormatVersion: number;
   region: string;
   takenAt: string;
-  prices: { origin: string; asOf: string | null; problem: string | null };
+  /** The price snapshot every amount comes from, as `stacktape deploy` shows it. */
+  prices: NonNullable<DeployPriceV1['prices']>;
   metricReads: { metrics: number; estimatedCostUsd: number };
   stages: CostStageResult[];
-  totals: { beforeUsd: number; afterUsd: number; savingUsd: number };
-  /** A what-if: the CLI does not know the organization's plan, other accounts or terms. */
-  fee: FeeWhatIf;
+  totals: { nowUsd: number | null; afterUsd: number | null; savingUsd: number; unknownBecause: string[] };
+  fee: CostFee;
+  /** The meaning of every money field above. */
+  moneyFields: Record<string, string>;
   limits: string[];
 };
-
-const cents = (value: number) => Math.round(value * 100) / 100;
 
 /** Plain words for who decided the stage type. */
 export const stageTypeDecidedBy = (snapshot: Pick<StageSnapshot, 'stage' | 'stageType'>) => {
@@ -52,36 +85,39 @@ export const stageTypeDecidedBy = (snapshot: Pick<StageSnapshot, 'stage' | 'stag
       return 'the type chosen in the Stacktape Console';
     case 'name':
       return `the stage name \`${snapshot.stage}\``;
+    case 'unreadable':
+      return `${snapshot.stageType.detail ?? 'its stage type could not be read'}, so it counts as production`;
     default:
       return `the stage name \`${snapshot.stage}\` says nothing, so it counts as production`;
   }
 };
 
-export const stageResult = ({
-  snapshot,
-  findings,
-  scenario
-}: {
-  snapshot: StageSnapshot;
-  findings: Finding[];
-  scenario: StageScenario;
-}): CostStageResult => ({
-  stackName: snapshot.stackName,
-  projectName: snapshot.projectName,
-  stage: snapshot.stage,
-  stageType: { type: snapshot.stageType.type, decidedBy: stageTypeDecidedBy(snapshot) },
-  estimate: {
-    totalUsd: cents(scenario.before.totalUsd),
-    zeroTrafficUsd: cents(scenario.before.zeroTrafficUsd),
-    dependsOnUseUsd: cents(scenario.before.dependsOnUseUsd),
-    notPriced: scenario.before.notPriced,
-    missingPrices: scenario.before.missingPrices
-  },
-  afterUsd: cents(scenario.after.totalUsd),
-  applied: scenario.applied,
-  findings,
-  unreadable: snapshot.unreadable
-});
+// ---------------------------------------------------------------------------------------------------------------
+// Totals and the fee
+
+/** Sums stages unrounded and rounds once, so a band is never crossed by rounding. */
+export const buildTotals = (stages: CostStageResult[]) => {
+  const unknownBecause = stages.flatMap((stage) =>
+    stage.estimate.basis === 'unavailable'
+      ? [`${stage.stackName}: ${stage.estimate.reason}`]
+      : stage.estimate.knownMonthlyUsd === null
+        ? stage.estimate.unknownBecause.map((reason) => `${stage.stackName}: ${reason}`)
+        : []
+  );
+  const savingUsd = stages.reduce((sum, stage) => sum + (stage.savingUsd ?? 0), 0);
+  const nowUsd = unknownBecause.length
+    ? null
+    : stages.reduce(
+        (sum, stage) => sum + (stage.estimate.basis === 'deployed-config' ? (stage.estimate.knownMonthlyUsd ?? 0) : 0),
+        0
+      );
+  return {
+    nowUsd: nowUsd === null ? null : toCents(nowUsd),
+    afterUsd: nowUsd === null ? null : toCents(nowUsd - savingUsd),
+    savingUsd: toCents(savingUsd),
+    unknownBecause
+  };
+};
 
 // ---------------------------------------------------------------------------------------------------------------
 // Terminal output
@@ -131,11 +167,34 @@ const findingLines = (finding: Finding, index: number, style: Style) => {
     `     Seen: ${finding.evidence.summary}`
   ];
   for (const warning of finding.warnings) lines.push(`     ${style.color('yellow', 'Note:')} ${warning}`);
-  const edits = finding.kind === 'change' ? finding.edits : (finding.edits ?? []);
-  edits.forEach((edit, editIndex) =>
+  if (finding.kind === 'change') {
+    finding.edits.forEach((edit, editIndex) =>
+      lines.push(`     ${editIndex === 0 ? 'Change:' : '       '} ${formatEdit(edit)}`)
+    );
+  }
+  return lines;
+};
+
+const estimateLines = (stage: CostStageResult, prices: CostAgentResultV1['prices']) => {
+  const { estimate } = stage;
+  if (estimate.basis === 'unavailable') return [`  No monthly estimate: ${estimate.reason}.`];
+  const lines = formatDeployPrice({
+    schemaVersion: 1,
+    estimate: estimate.summary,
+    prices
+  }).map((line) => `  ${line}`);
+  if (estimate.observedUsage.length) {
+    const total = estimate.observedUsage.reduce((sum, usage) => sum + usage.monthlyUsd, 0);
     lines.push(
-      `     ${editIndex === 0 ? (finding.kind === 'change' ? 'Change:' : 'If safe:') : '       '} ${formatEdit(edit)}`
-    )
+      `    At the use seen in the last 14 days: ${money(total)} a month (${estimate.observedUsage
+        .map((usage) => `${usage.label} ${money(usage.monthlyUsd)}`)
+        .join(', ')})`
+    );
+  }
+  lines.push(
+    estimate.knownMonthlyUsd === null
+      ? `  Known monthly cost: unknown (${estimate.unknownBecause.join('; ')}).`
+      : `  Known monthly cost: ${money(estimate.knownMonthlyUsd)} (fixed plus the use seen).`
   );
   return lines;
 };
@@ -151,71 +210,55 @@ export const formatCostReport = (result: CostAgentResultV1, style: Style): strin
       style.bold(`${stage.stackName} · ${stage.stageType.type}`) +
         style.color('gray', ` (decided by ${stage.stageType.decidedBy})`)
     );
-    lines.push(
-      stage.estimate.totalUsd > 0
-        ? `  ${money(stage.estimate.totalUsd)} a month: ${money(stage.estimate.zeroTrafficUsd)} bills with zero traffic, ${money(stage.estimate.dependsOnUseUsd)} depends on use.`
-        : '  None of what runs here is priced by this scan, so there is no estimate.'
-    );
-    if (stage.estimate.notPriced.length)
-      lines.push(style.color('gray', `  Not priced: ${shortList(stage.estimate.notPriced)}.`));
-    if (stage.estimate.missingPrices.length)
-      lines.push(style.color('yellow', `  No price found for: ${shortList(stage.estimate.missingPrices)}.`));
-    if (stage.unreadable.length) lines.push(style.color('yellow', `  Could not read: ${stage.unreadable.join('; ')}.`));
+    lines.push(...estimateLines(stage, result.prices));
+    if (stage.unreadable.length) lines.push(style.color('yellow', `  Could not read: ${shortList(stage.unreadable)}.`));
     const changes = stage.findings.filter((finding) => finding.kind === 'change');
     const investigations = stage.findings.filter((finding) => finding.kind === 'investigate');
-    if (!stage.findings.length) lines.push('  Nothing to change.');
+    if (!stage.findings.length)
+      lines.push(stage.unreadable.length ? '  Nothing to change in what could be read.' : '  Nothing to change.');
     changes.forEach((finding, index) => lines.push(...findingLines(finding, index + 1, style)));
     if (investigations.length) {
-      lines.push(`  ${style.bold('Worth a look')} (only you can tell whether these are safe):`);
+      lines.push(`  ${style.bold('Worth a look')} (no figure: only you can tell whether these are safe):`);
       investigations.forEach((finding, index) =>
         lines.push(...findingLines(finding, changes.length + index + 1, style))
       );
     }
-    if (stage.applied.length)
-      lines.push(
-        `  With the changes above: ${money(stage.afterUsd)} a month instead of ${money(stage.estimate.totalUsd)}.`
-      );
+    if (stage.savingUsd !== null) lines.push(`  The priced changes together save ${money(stage.savingUsd)} a month.`);
     lines.push('');
   }
 
   const { totals, fee } = result;
   lines.push(style.bold('Totals'));
-  lines.push(
-    `  AWS: ${money(totals.beforeUsd)} a month now, ${money(totals.afterUsd)} with the changes applied together (${money(totals.savingUsd)} less).`
-  );
-  const band = (percentage: number) =>
-    percentage ? `Flexible, ${percentage}%` : `Free, up to ${money(fee.freePlanLimitUsd)} a month`;
-  lines.push(
-    `  Stacktape fee, if these stacks were all the AWS spend Stacktape manages for you: ${money(fee.feeBeforeUsd)} now (${band(fee.feePercentageBefore)}), ${money(fee.feeAfterUsd)} after (${band(fee.feePercentageAfter)}).`
-  );
-  lines.push(`  Already paying that fee: you would pay ${money(fee.netSavingIfPayingUsd)} a month less in total.`);
-  if (fee.netSavingIfStartingUsd >= 0) {
-    lines.push(
-      `  Not paying Stacktape yet: after the new fee, you would pay ${money(fee.netSavingIfStartingUsd)} a month less.`
-    );
+  if (totals.nowUsd === null) {
+    lines.push(`  The total is unknown: ${shortList(totals.unknownBecause)}.`);
+    if (totals.savingUsd > 0) lines.push(`  The priced changes together save ${money(totals.savingUsd)} a month.`);
   } else {
     lines.push(
-      `  Not paying Stacktape yet: the fee would be ${money(-fee.netSavingIfStartingUsd)} a month more than the AWS saving. You can apply these changes yourself with the open-source CLI for free.`
+      `  AWS: ${money(totals.nowUsd)} a month known now, ${money(totals.afterUsd!)} with the priced changes applied together (${money(totals.savingUsd)} less).`
+    );
+  }
+  if (fee.kind === 'withheld') {
+    lines.push(`  Stacktape fee: not shown, because ${fee.reason}.`);
+  } else {
+    const band = (percentage: number) =>
+      percentage ? `Flexible, ${percentage}%` : `Free, up to ${money(fee.freePlanLimitUsd)} a month`;
+    lines.push(
+      `  Stacktape fee, if these stacks were all the AWS spend Stacktape manages for you: ${money(fee.feeBeforeUsd)} now (${band(fee.feePercentageBefore)}), ${money(fee.feeAfterUsd)} after (${band(fee.feePercentageAfter)}).`
+    );
+    lines.push(
+      fee.netSavingIfPayingUsd >= 0
+        ? `  Already paying that fee: you would pay ${money(fee.netSavingIfPayingUsd)} a month less in total.`
+        : `  Already paying that fee: you would pay ${money(-fee.netSavingIfPayingUsd)} a month more in total, because the lower bill falls into a band with a higher rate.`
+    );
+    lines.push(
+      fee.netSavingIfStartingUsd >= 0
+        ? `  Not paying Stacktape yet: after the new fee, you would pay ${money(fee.netSavingIfStartingUsd)} a month less.`
+        : `  Not paying Stacktape yet: the fee would be ${money(-fee.netSavingIfStartingUsd)} a month more than the AWS saving. You can apply these changes yourself with the open-source CLI for free.`
     );
   }
   lines.push('');
-  const age = result.prices.asOf
-    ? `, published ${result.prices.asOf.slice(0, 10)} (${priceAgeDays(result.prices.asOf, result.takenAt)})`
-    : ', publication date unknown';
-  lines.push(
-    style.color(
-      'gray',
-      `Prices: ${result.prices.origin}${age}.${result.prices.problem ? ` ${result.prices.problem}` : ''}`
-    )
-  );
   for (const limit of result.limits) lines.push(style.color('gray', limit));
   return lines;
-};
-
-const priceAgeDays = (asOf: string, takenAt: string) => {
-  // Calendar days in UTC: prices published yesterday evening are a day old this morning.
-  const days = Math.max(0, Math.round((Date.parse(takenAt.slice(0, 10)) - Date.parse(asOf.slice(0, 10))) / 86_400_000));
-  return days === 0 ? 'today' : days === 1 ? '1 day old' : `${days} days old`;
 };
 
 export const buildCostResult = ({
@@ -225,9 +268,10 @@ export const buildCostResult = ({
   metricReads,
   stages,
   fee
-}: Omit<CostAgentResultV1, 'schemaVersion' | 'findingFormatVersion' | 'totals' | 'limits'>): CostAgentResultV1 => {
-  const beforeUsd = cents(stages.reduce((sum, stage) => sum + stage.estimate.totalUsd, 0));
-  const afterUsd = cents(stages.reduce((sum, stage) => sum + stage.afterUsd, 0));
+}: Omit<CostAgentResultV1, 'schemaVersion' | 'findingFormatVersion' | 'totals' | 'limits' | 'moneyFields' | 'fee'> & {
+  fee: (totals: CostAgentResultV1['totals']) => CostFee;
+}): CostAgentResultV1 => {
+  const totals = buildTotals(stages);
   return {
     schemaVersion: COST_AGENT_SCHEMA_VERSION,
     findingFormatVersion: FINDING_FORMAT_VERSION,
@@ -236,8 +280,9 @@ export const buildCostResult = ({
     prices,
     metricReads,
     stages,
-    totals: { beforeUsd, afterUsd, savingUsd: cents(beforeUsd - afterUsd) },
-    fee,
+    totals,
+    fee: fee(totals),
+    moneyFields: COST_MONEY_FIELDS,
     limits: COST_LIMITS
   };
 };

@@ -23,6 +23,12 @@ importers:
       '@aws-sdk/client-api-gateway':
         specifier: 3.1171.0
         version: 3.1171.0
+      '@aws-sdk/client-apigatewayv2':
+        specifier: 3.1171.0
+        version: 3.1171.0
+      '@aws-sdk/client-application-auto-scaling':
+        specifier: 3.1171.0
+        version: 3.1171.0
       '@aws-sdk/client-auto-scaling':
         specifier: 3.1171.0
         version: 3.1171.0
@@ -81,9 +87,6 @@ importers:
         specifier: 3.1171.0
         version: 3.1171.0
       '@aws-sdk/client-opensearch':
-        specifier: 3.1171.0
-        version: 3.1171.0
-      '@aws-sdk/client-pricing':
         specifier: 3.1171.0
         version: 3.1171.0
       '@aws-sdk/client-rds':
@@ -429,12 +432,6 @@ importers:
       '@apidevtools/json-schema-ref-parser':
         specifier: ^16.0.1
         version: 16.0.1(@types/json-schema@7.0.15)
-      '@aws-sdk/client-apigatewayv2':
-        specifier: 3.1171.0
-        version: 3.1171.0
-      '@aws-sdk/client-application-auto-scaling':
-        specifier: 3.1171.0
-        version: 3.1171.0
       '@aws-sdk/client-sns':
         specifier: 3.1171.0
         version: 3.1171.0
@@ -694,10 +691,6 @@ packages:
 
   '@aws-sdk/client-opensearch@3.1171.0':
     resolution: {integrity: sha512-0OyagmKR2q01/b5LittaGXscMoTDW74hfG5TR37W+s/2Pu9i5vL4RBEjD3HdKcn6RibLZ7t1AodNcYpyU6civA==}
-    engines: {node: '>=20.0.0'}
-
-  '@aws-sdk/client-pricing@3.1171.0':
-    resolution: {integrity: sha512-7+ylvPNebbbgEdcyJMGx6SuCaqTu+7cJiEAi+gs+h+d1CNabBIFBFv2mn9U+ebelgR60bNnKUYGoZ5vpOgJFHA==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/client-rds@3.1171.0':
@@ -3641,17 +3634,6 @@ snapshots:
       '@aws-sdk/credential-provider-node': 3.972.99
       '@aws-sdk/types': 3.975.1
       '@smithy/core': 3.41.1
-      '@smithy/fetch-http-handler': 5.8.1
-      '@smithy/node-http-handler': 4.14.2
-      '@smithy/types': 4.20.0
-      tslib: 2.8.1
-
-  '@aws-sdk/client-pricing@3.1171.0':
-    dependencies:
-      '@aws-sdk/core': 3.981.2
-      '@aws-sdk/credential-provider-node': 3.972.97
-      '@aws-sdk/types': 3.975.1
-      '@smithy/core': 3.41.0
       '@smithy/fetch-http-handler': 5.8.1
       '@smithy/node-http-handler': 4.14.2
       '@smithy/types': 4.20.0

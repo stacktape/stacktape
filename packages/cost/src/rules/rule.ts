@@ -2,6 +2,7 @@ import type { PricedStage } from '../cost-lines';
 import { round } from '../cost-lines';
 import {
   findingKey,
+  type ConfigValue,
   type ChangeFinding,
   type ConfigEdit,
   type CostEffect,
@@ -33,12 +34,11 @@ export type RuleDescription = {
 };
 
 /**
- * A config option an edit sets. `stack` options sit at the config root (`stackConfig.nat` is `['stackConfig', 'nat']`);
- * `resource` options sit under a resource's `properties`.
+ * A config option an edit sets, as a small example that sets it. For a resource option, `example` is the resource's
+ * `properties` and `resourceType` its type; otherwise `example` is the config root. The example names a union's
+ * `type` where the option depends on it (a database engine), so a schema can check the right branch.
  */
-export type ConfigOption =
-  | { scope: 'stack'; path: string[] }
-  | { scope: 'resource'; resourceType: string; path: string[] };
+export type ConfigOption = { resourceType?: string; example: { [property: string]: ConfigValue } };
 
 export type RuleContext = {
   snapshot: StageSnapshot;

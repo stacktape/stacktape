@@ -76,8 +76,8 @@ export const oversizedFargateService: CostRule = {
           ALLOWED_MEMORY_VALUES_FOR_CPU[cpu].includes(service.memoryMiB)
       );
       if (target === undefined) continue;
-      const option = { scope: 'resource' as const, resourceType: service.resourceType, path: ['resources', 'cpu'] };
-      if (!context.supportsOption(option)) continue;
+      if (!context.supportsOption({ resourceType: service.resourceType, example: { resources: { cpu: target } } }))
+        continue;
 
       const name = service.resourceName;
       const finding = pricedChange({
@@ -210,12 +210,13 @@ export const nonProductionContainerOnDemand: CostRule = {
     for (const service of fargateServices(snapshot)) {
       if (service.capacity !== 'fargate' || service.deploymentController !== 'ecs') continue;
       if (service.architecture !== 'x86_64') continue;
-      const option = {
-        scope: 'resource' as const,
-        resourceType: service.resourceType,
-        path: ['resources', 'useSpotInstances']
-      };
-      if (!context.supportsOption(option)) continue;
+      if (
+        !context.supportsOption({
+          resourceType: service.resourceType,
+          example: { resources: { useSpotInstances: true } }
+        })
+      )
+        continue;
       const name = service.resourceName;
       const monthlyUsd = linesCost(context, [`${name}:fargate-vcpu`, `${name}:fargate-memory`]);
       if (monthlyUsd === null || monthlyUsd < MINIMUM_MONTHLY_SAVING_USD) continue;

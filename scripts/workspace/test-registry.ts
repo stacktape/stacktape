@@ -3565,7 +3565,8 @@ export const lanes: readonly Lane[] = [
       'bun',
       'test',
       'src/domain/cost/stage-facts.spec.ts',
-      'src/domain/cost/price-source.spec.ts',
+      'src/domain/cost/config-options.spec.ts',
+      'src/domain/cost/read-only-guard.spec.ts',
       'src/domain/cost/fee.spec.ts',
       'src/domain/cost/report.spec.ts'
     ],
@@ -3573,14 +3574,26 @@ export const lanes: readonly Lane[] = [
     tier: 'pr',
     tests: [
       'apps/cli/src/domain/cost/stage-facts.spec.ts',
-      'apps/cli/src/domain/cost/price-source.spec.ts',
+      'apps/cli/src/domain/cost/config-options.spec.ts',
+      'apps/cli/src/domain/cost/read-only-guard.spec.ts',
       'apps/cli/src/domain/cost/fee.spec.ts',
       'apps/cli/src/domain/cost/report.spec.ts'
     ],
     requires: [],
     release: 'every-candidate',
     proves:
-      'stacktape cost copies only sizes, counts and dates from describe calls (never environment values, secrets or tags), names failed reads without their messages, picks the right Price List rows, and computes the fee what-if on both sides with the published helpers.'
+      'stacktape cost copies only sizes, counts and dates from describe calls (never environment values, secrets or tags), prints nothing from a deployed config, refuses any AWS call that is not a read, offers only options the installed config schema accepts, counts an unreadable stage type as production, withholds totals and the fee when a price is missing, and computes the fee what-if on both sides with the published helpers.'
+  },
+  {
+    id: 'cost-command-process',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'exec', 'bun', 'test', 'tests/cli-process/cost-read-only.spec.ts'],
+    level: 'process',
+    tier: 'pr',
+    tests: ['apps/cli/tests/cli-process/cost-read-only.spec.ts'],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'The source CLI runs stacktape cost, signed in without a connected AWS account, with local credentials; it sends AWS nothing but reads and calls no Console procedure except the read of stage types.'
   },
   {
     id: 'cli-setup-token',
@@ -7265,6 +7278,7 @@ export const slices: readonly Slice[] = [
       'packages/cost/**',
       'apps/cli/src/domain/cost/**',
       'apps/cli/src/commands/cost/**',
+      'apps/cli/tests/cli-process/cost-read-only.spec.ts',
       'apps/cli/scripts/real-aws/cost-command-canary.ts',
       'apps/cli/_test-stacks/cost-command/**'
     ],
@@ -7273,12 +7287,14 @@ export const slices: readonly Slice[] = [
       'packages/cost/src/rules.test.ts',
       'packages/cost/src/scenario.test.ts',
       'apps/cli/src/domain/cost/stage-facts.spec.ts',
-      'apps/cli/src/domain/cost/price-source.spec.ts',
+      'apps/cli/src/domain/cost/config-options.spec.ts',
+      'apps/cli/src/domain/cost/read-only-guard.spec.ts',
       'apps/cli/src/domain/cost/fee.spec.ts',
       'apps/cli/src/domain/cost/report.spec.ts',
+      'apps/cli/tests/cli-process/cost-read-only.spec.ts',
       'apps/cli/scripts/real-aws/cost-command-canary.ts'
     ],
-    lanes: ['cost-package', 'cost-command', 'cost-command-live']
+    lanes: ['cost-package', 'cost-command', 'cost-command-process', 'cost-command-live']
   }
 ];
 

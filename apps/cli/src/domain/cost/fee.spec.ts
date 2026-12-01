@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { feeWhatIf, whatIfFeeUsd } from './fee';
+import { FEE_WHAT_IF_LABEL, feeWhatIf, whatIfFeeUsd } from './fee';
 
 describe('feeWhatIf', () => {
   test('under the Free limit there is no fee on either side', () => {
@@ -39,5 +39,25 @@ describe('feeWhatIf', () => {
     expect(whatIfFeeUsd(200)).toBe(0);
     expect(whatIfFeeUsd(200.01)).toBe(50);
     expect(whatIfFeeUsd(30_000)).toBe(5700);
+  });
+
+  test('amounts are whole cents before the band is chosen, so float noise never leaves the Free plan', () => {
+    // 119.01 + 17.03 + 63.96 is 200.00000000000003 in floating point.
+    const fee = feeWhatIf({ awsBeforeUsd: 119.01 + 17.03 + 63.96, awsAfterUsd: 150 });
+    expect(fee).toMatchObject({ awsBeforeUsd: 200, feeBeforeUsd: 0, feePercentageBefore: 0 });
+  });
+
+  test('a saving that lands in a band with a higher rate is a negative net saving, not a smaller positive one', () => {
+    // $2,001 is billed 23% ($460.23); $2,000 is billed 25% ($500): $1 less on AWS is $38.77 more in total.
+    const fee = feeWhatIf({ awsBeforeUsd: 2001, awsAfterUsd: 2000 });
+    expect(fee.netSavingIfPayingUsd).toBe(-38.77);
+    expect(fee.netSavingIfStartingUsd).toBe(-499);
+  });
+
+  test('the result says it is a what-if and what it assumes', () => {
+    const fee = feeWhatIf({ awsBeforeUsd: 300, awsAfterUsd: 180 });
+    expect(fee.kind).toBe('what-if');
+    expect(fee.label).toBe(FEE_WHAT_IF_LABEL);
+    expect(FEE_WHAT_IF_LABEL).toContain('does not know your plan');
   });
 });

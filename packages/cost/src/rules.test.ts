@@ -274,7 +274,7 @@ describe('non-production-always-on (P0-4, P1-3)', () => {
   });
 
   test('a CLI whose config does not accept sleep offers no edit and no figure', () => {
-    const [finding] = sleepOf(run(stage(), { supportsOption: (option) => option.path[0] !== 'sleep' }));
+    const [finding] = sleepOf(run(stage(), { supportsOption: (option) => !('sleep' in option.example) }));
     expectInvestigation(finding);
     expect(finding?.evidence.summary).toContain('cannot configure sleep yet');
   });

@@ -13,7 +13,7 @@ import { basename, extname, isAbsolute, join, relative, resolve } from 'node:pat
 import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
 import { VALID_CONFIG_PATHS } from '@config';
 import { CliError } from '@utils/errors';
-import { parseYaml } from '@utils/yaml';
+import { parseYamlQuietly } from '@utils/yaml';
 import type { StacktapeCommand } from '../../config/cli/commands';
 import { getAllowedArgs } from '../../config/cli/utils';
 
@@ -355,7 +355,8 @@ export const readProjectSettingsFile = async (filePath: string): Promise<Project
     const text = await readFile(filePath, 'utf8');
     let document: unknown;
     try {
-      document = extension === '.json' ? JSON.parse(text) : parseYaml(text);
+      // Quietly: the parser's own warnings quote config lines, which can hold secrets.
+      document = extension === '.json' ? JSON.parse(text) : parseYamlQuietly(text);
     } catch (error) {
       throw new CliError({
         category: 'CONFIG_VALIDATION',

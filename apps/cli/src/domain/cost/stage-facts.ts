@@ -1,3 +1,5 @@
+import { ApiGatewayV2Client, GetApiCommand } from '@aws-sdk/client-apigatewayv2';
+import { ApplicationAutoScalingClient, DescribeScalableTargetsCommand } from '@aws-sdk/client-application-auto-scaling';
 import { AutoScalingClient, DescribeAutoScalingGroupsCommand } from '@aws-sdk/client-auto-scaling';
 import {
   CloudFormationClient,
@@ -9,10 +11,11 @@ import { CloudWatchClient, GetMetricDataCommand } from '@aws-sdk/client-cloudwat
 import { CloudWatchLogsClient, DescribeLogGroupsCommand } from '@aws-sdk/client-cloudwatch-logs';
 import { DescribeNatGatewaysCommand, EC2Client } from '@aws-sdk/client-ec2';
 import {
+  DescribeServiceRevisionsCommand,
   DescribeServicesCommand,
   DescribeTaskDefinitionCommand,
   ECSClient,
-  ListTaskDefinitionsCommand
+  ListServiceDeploymentsCommand
 } from '@aws-sdk/client-ecs';
 import { DescribeLoadBalancersCommand, ElasticLoadBalancingV2Client } from '@aws-sdk/client-elastic-load-balancing-v2';
 import { GetFunctionConfigurationCommand, LambdaClient } from '@aws-sdk/client-lambda';
@@ -21,10 +24,12 @@ import {
   DescribeDBInstancesCommand,
   DescribeEventsCommand,
   RDSClient,
-  type DBInstance
+  type DBInstance,
+  type Event as RdsEvent
 } from '@aws-sdk/client-rds';
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
-import { stageTypeForAutomaticActions, type StageType } from '@stacktape/console-api/stages';
+import type { StacktapeConfig } from '@stacktape/config';
+import { parseStageType, stageTypeForAutomaticActions, type StageType } from '@stacktape/console-api/stages';
 import {
   toHourlySeries,
   windowStart,
@@ -36,18 +41,21 @@ import {
   type LogGroupFacts,
   type MetricRequest,
   type MetricSeries,
-  type StageFacts
+  type StageFacts,
+  type StageTypeDecision
 } from '@stacktape/cost/snapshot';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { outputNames } from '@stacktape/naming/stack-output-names';
 import { tagNames } from '@stacktape/naming/tag-names';
 import type { StackInfoMap } from '@stacktape/stack-info/contracts';
-import { parseYaml } from '@utils/yaml';
+import { parseYamlQuietly } from '@utils/yaml';
+import { findPricedDirectives, readStoredConfig } from '../price-estimate/deploy-price';
 
 /**
  * The AWS reads of `stacktape cost`, with the user's credentials. Every value that leaves this module is a field
  * named in the `@stacktape/cost/snapshot` types: sizes, counts, dates, identifiers. Environment variables, secrets,
- * tags and other free-form fields of the describe responses are never copied, logged or reported.
+ * tags and other free-form fields of the describe responses are never copied, logged or reported. The deployed config
+ * is parsed quietly, kept in memory for the estimate, and only its `stackConfig.stageType` reaches the facts.
  */
 export type CostScanClients = {
   cloudFormation: Pick<CloudFormationClient, 'send'>;
@@ -59,6 +67,8 @@ export type CostScanClients = {
   cloudWatch: Pick<CloudWatchClient, 'send'>;
   lambda: Pick<LambdaClient, 'send'>;
   autoScaling: Pick<AutoScalingClient, 'send'>;
+  applicationAutoScaling: Pick<ApplicationAutoScalingClient, 'send'>;
+  httpApis: Pick<ApiGatewayV2Client, 'send'>;
   s3: Pick<S3Client, 'send'>;
 };
 
@@ -72,6 +82,8 @@ export const COST_SCAN_CLIENT_CLASSES = {
   cloudWatch: CloudWatchClient,
   lambda: LambdaClient,
   autoScaling: AutoScalingClient,
+  applicationAutoScaling: ApplicationAutoScalingClient,
+  httpApis: ApiGatewayV2Client,
   s3: S3Client
 };
 
@@ -86,6 +98,23 @@ export type ScannedStack = {
   deploymentVersion: string | null;
   stackInfo: StackInfoMap | null;
 };
+
+/**
+ * What the Console says about the stage types of a project. `not-signed-in`: there is no Stacktape account, so no
+ * Console type can apply. `unreadable`: signed in, but the types could not be read, so the stage counts as production.
+ */
+export type ConsoleStageTypes =
+  | { state: 'not-signed-in' }
+  | { state: 'unreadable'; reason: string }
+  | {
+      state: 'read';
+      /** The project is in the organization and visible to this member. */
+      projectFound: boolean;
+      /** The member sees only some projects, so a project not found may still have types. */
+      projectScoped: boolean;
+      deployedStageTypes: Record<string, string>;
+      consoleStageTypes: Record<string, string>;
+    };
 
 const SCANNABLE_STATUSES = /_COMPLETE$/;
 
@@ -136,6 +165,7 @@ export const listStacktapeStacks = async (
 };
 
 type CfResource = { logicalId: string; physicalId: string; type: string };
+type StackInfoResource = NonNullable<ScannedStack['stackInfo']>['resources'][string];
 
 const CONTAINER_TYPES = new Set(['web-service', 'worker-service', 'private-service', 'multi-container-workload']);
 const FUNCTION_TYPES = new Set(['function', 'durable-workflow']);
@@ -155,8 +185,14 @@ const SCANNED_TYPES = new Set([
   'application-load-balancer'
 ]);
 const STRUCTURAL_TYPES = new Set(['SHARED_GLOBAL', 'CUSTOM_CLOUDFORMATION']);
-
-type StackInfoResource = NonNullable<ScannedStack['stackInfo']>['resources'][string];
+/** Resource types that work without a request reaching the stage. */
+const BACKGROUND_TYPES = new Set(['worker-service', 'batch-job', 'state-machine', 'durable-workflow']);
+/** Triggers that start work without a request: queues and streams, schedules, pipes. */
+const BACKGROUND_TRIGGERS = new Set([
+  'AWS::Lambda::EventSourceMapping',
+  'AWS::Scheduler::Schedule',
+  'AWS::Pipes::Pipe'
+]);
 
 /** The CloudFormation logical IDs of a resource and of its nested resources. */
 const logicalIdsOf = (resource: StackInfoResource): string[] => [
@@ -179,7 +215,7 @@ const mapLimit = async <Item, Result>(items: Item[], limit: number, run: (item: 
 };
 
 /** The AWS error's name only: messages can quote ARNs, account details or values. */
-const errorName = (error: unknown) =>
+export const errorName = (error: unknown) =>
   error && typeof error === 'object' && 'name' in error && typeof error.name === 'string' ? error.name : 'error';
 
 const awsEngineToStacktape = (engine: string | undefined, serverless: boolean) => {
@@ -187,24 +223,83 @@ const awsEngineToStacktape = (engine: string | undefined, serverless: boolean) =
   return serverless ? `${base}-serverless-v2` : base;
 };
 
-/**
- * The stage type as `stackConfig.stageType` declared it in the config that was deployed last, read from the
- * deployment bucket. Only that one value is taken from the file.
- */
-const readDeployedStageType = async (
+/** The config the last deploy uploaded, read quietly; never written anywhere. */
+export type DeployedConfig =
+  | { state: 'read'; config: StacktapeConfig; stageType: StageType | null; pricedDirectives: string[] }
+  | { state: 'unreadable'; reason: string };
+
+const readDeployedConfig = async (
   { s3 }: Pick<CostScanClients, 's3'>,
   stack: ScannedStack
-): Promise<StageType | null> => {
+): Promise<DeployedConfig> => {
   const bucket = stack.stackInfo?.metadata?.deploymentBucket?.value;
-  if (typeof bucket !== 'string' || !stack.deploymentVersion) return null;
-  const response = await s3.send(
-    new GetObjectCommand({ Bucket: bucket, Key: `stp-template/${stack.deploymentVersion}.yml` })
+  if (typeof bucket !== 'string' || !stack.deploymentVersion) {
+    return { state: 'unreadable', reason: 'the stack does not name its deployment bucket or version' };
+  }
+  let text: string | undefined;
+  try {
+    const response = await s3.send(
+      new GetObjectCommand({ Bucket: bucket, Key: `stp-template/${stack.deploymentVersion}.yml` })
+    );
+    text = await response.Body?.transformToString();
+  } catch (error) {
+    return { state: 'unreadable', reason: `the deployed config could not be read (${errorName(error)})` };
+  }
+  if (!text) return { state: 'unreadable', reason: 'the deployed config is empty' };
+  let config: StacktapeConfig | string;
+  try {
+    config = readStoredConfig(text);
+  } catch {
+    return { state: 'unreadable', reason: 'the deployed config is not valid YAML' };
+  }
+  if (typeof config === 'string') return { state: 'unreadable', reason: `the deployed config is unusable: ${config}` };
+  // Only this value is taken from the file into the facts.
+  const stageType = parseStageType(
+    (parseYamlQuietly(text) as { stackConfig?: { stageType?: string } } | null)?.stackConfig?.stageType
   );
-  const text = await response.Body?.transformToString();
-  if (!text) return null;
-  const config = parseYaml(text) as { stackConfig?: { stageType?: unknown } } | null;
-  const value = config?.stackConfig?.stageType;
-  return value === 'production' || value === 'non-production' ? value : null;
+  return { state: 'read', config, stageType, pricedDirectives: findPricedDirectives(config) };
+};
+
+/**
+ * The stage type for changes allowed only outside production. An explicit type from the deployed config or the
+ * Console's record of it wins; then the Console's chosen type; then the name. A source that could override the name
+ * but could not be read makes the stage production.
+ */
+export const decideStageType = ({
+  stage,
+  projectName,
+  deployed,
+  console: consoleTypes
+}: {
+  stage: string;
+  projectName: string;
+  deployed: DeployedConfig;
+  console: ConsoleStageTypes;
+}): StageTypeDecision => {
+  const consoleDeployed = consoleTypes.state === 'read' ? parseStageType(consoleTypes.deployedStageTypes[stage]) : null;
+  const explicit = (deployed.state === 'read' ? deployed.stageType : null) ?? consoleDeployed;
+  if (explicit) return { type: explicit, source: 'explicit' };
+  if (deployed.state === 'unreadable') return { type: 'production', source: 'unreadable', detail: deployed.reason };
+  if (consoleTypes.state === 'unreadable') {
+    return { type: 'production', source: 'unreadable', detail: `the Console's stage types ${consoleTypes.reason}` };
+  }
+  if (consoleTypes.state === 'read' && !consoleTypes.projectFound && consoleTypes.projectScoped) {
+    return {
+      type: 'production',
+      source: 'unreadable',
+      detail: `the project ${projectName} is not among the projects this member can see in the Console`
+    };
+  }
+  const consoleStageType = consoleTypes.state === 'read' ? parseStageType(consoleTypes.consoleStageTypes[stage]) : null;
+  return stageTypeForAutomaticActions({ stageName: stage, consoleStageType });
+};
+
+export type StageRead = {
+  facts: StageFacts;
+  /** The deployed config, for B2's estimator. Never part of the facts or the output. */
+  deployed: DeployedConfig;
+  /** The stage has no VPC of its own: it runs in the shared network, which pays for its NAT. */
+  sharedNetwork: boolean;
 };
 
 export const readStageFacts = async ({
@@ -213,7 +308,8 @@ export const readStageFacts = async ({
   awsAccountId,
   region,
   takenAt,
-  windowDays
+  windowDays,
+  consoleStageTypes
 }: {
   clients: CostScanClients;
   stack: ScannedStack;
@@ -221,7 +317,8 @@ export const readStageFacts = async ({
   region: string;
   takenAt: Date;
   windowDays: number;
-}): Promise<StageFacts> => {
+  consoleStageTypes: ConsoleStageTypes;
+}): Promise<StageRead> => {
   const unreadable: string[] = [];
   const attempt = async <Result>(what: string, read: () => Promise<Result>, fallback: Result): Promise<Result> => {
     try {
@@ -272,10 +369,9 @@ export const readStageFacts = async ({
       .map((logicalId) => byLogicalId.get(logicalId))
       .filter((resource): resource is CfResource => resource?.type === type);
 
-  const explicitStageType = await attempt('the deployed config', () => readDeployedStageType(clients, stack), null);
+  const deployed = await readDeployedConfig(clients, stack);
   const window = windowStart(takenAt, windowDays);
 
-  // Container services
   const containerServices = (
     await mapLimit(
       stacktapeResources.filter(([, resource]) => CONTAINER_TYPES.has(resource.resourceType)),
@@ -290,7 +386,6 @@ export const readStageFacts = async ({
     )
   ).filter((service): service is ContainerServiceFacts => service !== null);
 
-  // Databases
   const databases = (
     await mapLimit(
       stacktapeResources.filter(([, resource]) => resource.resourceType === 'relational-database'),
@@ -300,10 +395,13 @@ export const readStageFacts = async ({
     )
   ).filter((database): database is DatabaseFacts => database !== null);
 
-  // NAT gateways and NAT instances of the stage's own VPC
+  // NAT gateways of the stack. Only those at Stacktape's own logical IDs follow `stackConfig.nat`.
+  const managedNatIds = new Set(
+    [0, 1, 2].map((index) => byLogicalId.get(cfLogicalNames.natGateway(index))?.physicalId).filter(Boolean)
+  );
   const natGatewayIds = cfResources
     .filter((resource) => resource.type === 'AWS::EC2::NatGateway')
-    .map((r) => r.physicalId);
+    .map((resource) => resource.physicalId);
   const natGateways = natGatewayIds.length
     ? await attempt(
         'NAT gateways',
@@ -313,7 +411,8 @@ export const readStageFacts = async ({
             .filter((gateway) => gateway.NatGatewayId && gateway.State === 'available')
             .map((gateway) => ({
               natGatewayId: gateway.NatGatewayId!,
-              createdAt: (gateway.CreateTime ?? new Date(stack.createdAt)).toISOString()
+              createdAt: (gateway.CreateTime ?? new Date(stack.createdAt)).toISOString(),
+              managedByStacktape: managedNatIds.has(gateway.NatGatewayId!)
             }));
         },
         []
@@ -339,7 +438,6 @@ export const readStageFacts = async ({
       )
     : [];
 
-  // Load balancers
   const loadBalancerResources = cfResources.filter(
     (resource) => resource.type === 'AWS::ElasticLoadBalancingV2::LoadBalancer'
   );
@@ -375,18 +473,29 @@ export const readStageFacts = async ({
       )
     : [];
 
-  // HTTP APIs, for when the stage is used: `http-api-gateway` resources and the APIs web services create for themselves.
-  // WebSocket APIs count connections and messages, not requests.
-  const httpApis = cfResources
-    .filter((resource) => resource.type === 'AWS::ApiGatewayV2::Api')
-    .flatMap((resource) => {
-      const owner = owners.get(resource.logicalId);
-      return owner && owner.resourceType !== 'websocket-api-gateway'
-        ? [{ resourceName: owner.resourceName, apiId: resource.physicalId }]
-        : [];
-    });
+  // HTTP APIs, for when the stage is used: `http-api-gateway` resources and the APIs web services create for
+  // themselves. WebSocket APIs count connections and messages, not requests.
+  const httpApis = await mapLimit(
+    cfResources
+      .filter((resource) => resource.type === 'AWS::ApiGatewayV2::Api')
+      .flatMap((resource) => {
+        const owner = owners.get(resource.logicalId);
+        return owner && owner.resourceType !== 'websocket-api-gateway'
+          ? [{ resourceName: owner.resourceName, apiId: resource.physicalId }]
+          : [];
+      }),
+    4,
+    async (api) => ({
+      ...api,
+      createdAt: await attempt(
+        `HTTP API of ${api.resourceName}`,
+        async () =>
+          (await clients.httpApis.send(new GetApiCommand({ ApiId: api.apiId }))).CreatedDate?.toISOString() ?? null,
+        null
+      )
+    })
+  );
 
-  // Functions
   const functions = (
     await mapLimit(
       stacktapeResources
@@ -416,7 +525,6 @@ export const readStageFacts = async ({
     )
   ).filter((fn): fn is FunctionFacts => fn !== null);
 
-  // Log groups the config owns
   const logGroups = (
     await mapLimit(
       cfResources.filter((resource) => resource.type === 'AWS::Logs::LogGroup'),
@@ -452,6 +560,19 @@ export const readStageFacts = async ({
     )
   ).filter((group): group is LogGroupFacts => group !== null);
 
+  const backgroundWork = stacktapeResources
+    .filter(([resourceName, resource]) => {
+      if (STRUCTURAL_TYPES.has(resource.resourceType)) return false;
+      if (BACKGROUND_TYPES.has(resource.resourceType)) return true;
+      const triggers = (childLogicalIds.get(resourceName) ?? []).map((logicalId) => byLogicalId.get(logicalId)?.type);
+      return triggers.some(
+        (type) =>
+          (type !== undefined && BACKGROUND_TRIGGERS.has(type)) ||
+          (type === 'AWS::Events::Rule' && FUNCTION_TYPES.has(resource.resourceType))
+      );
+    })
+    .map(([resourceName]) => resourceName);
+
   const sleepConfigured = stacktapeResources.some(
     ([, resource]) =>
       (resource.outputs as { stacktapeFeature?: unknown } | undefined)?.stacktapeFeature === 'stage-power'
@@ -461,32 +582,46 @@ export const readStageFacts = async ({
     .map(([resourceName, resource]) => ({ resourceName, resourceType: resource.resourceType }));
 
   return {
-    awsAccountId,
-    region,
-    stackName: stack.stackName,
-    stackId: stack.stackId,
-    projectName: stack.projectName,
-    stage: stack.stage,
-    deploymentVersion: stack.deploymentVersion,
-    stackCreatedAt: stack.createdAt,
-    lastInfrastructureChangeAt: stack.lastUpdatedAt,
-    stageType: stageTypeForAutomaticActions({ stageName: stack.stage, explicitStageType }),
-    sleepConfigured,
-    natGateways,
-    natInstances,
-    containerServices,
-    databases,
-    loadBalancers,
-    httpApis,
-    functions,
-    logGroups,
-    notScanned,
-    unreadable
+    deployed,
+    sharedNetwork: !cfResources.some((resource) => resource.type === 'AWS::EC2::VPC'),
+    facts: {
+      awsAccountId,
+      region,
+      stackName: stack.stackName,
+      stackId: stack.stackId,
+      projectName: stack.projectName,
+      stage: stack.stage,
+      deploymentVersion: stack.deploymentVersion,
+      stackCreatedAt: stack.createdAt,
+      lastInfrastructureChangeAt: stack.lastUpdatedAt,
+      stageType: decideStageType({
+        stage: stack.stage,
+        projectName: stack.projectName,
+        deployed,
+        console: consoleStageTypes
+      }),
+      // No trusted source marks previews yet; a stage name never does.
+      preview: false,
+      sleepConfigured,
+      backgroundWork,
+      natGateways,
+      natInstances,
+      containerServices,
+      databases,
+      loadBalancers,
+      httpApis,
+      functions,
+      logGroups,
+      notScanned,
+      unreadable
+    }
   };
 };
 
-/** Task definition revisions older than this many are not read to find when the size last changed. */
-const MAX_REVISIONS_READ = 20;
+/** Deployments older than the window, or beyond this many, are not read to find when the size last changed. */
+const MAX_DEPLOYMENTS_READ = 50;
+
+type TaskSize = { cpu: string | null; memory: string | null; architecture: 'x86_64' | 'arm64' };
 
 const readContainerService = async ({
   clients,
@@ -520,50 +655,55 @@ const readContainerService = async ({
         ? 'fargate-spot'
         : 'ec2';
 
-  const sizeOf = async (taskDefinition: string) => {
-    const response = await clients.ecs.send(new DescribeTaskDefinitionCommand({ taskDefinition }));
-    // Size, architecture, family and date only. The task definition also holds environment variables and secrets.
-    const definition = response.taskDefinition;
-    return {
-      cpu: definition?.cpu ?? null,
-      memory: definition?.memory ?? null,
-      architecture: definition?.runtimePlatform?.cpuArchitecture === 'ARM64' ? ('arm64' as const) : ('x86_64' as const),
-      family: definition?.family ?? null,
-      registeredAt: definition?.registeredAt ?? null
-    };
+  const sizes = new Map<string, Promise<TaskSize>>();
+  const sizeOf = (taskDefinition: string) => {
+    let size = sizes.get(taskDefinition);
+    if (!size) {
+      size = clients.ecs.send(new DescribeTaskDefinitionCommand({ taskDefinition })).then((response) => {
+        // Size and architecture only. The task definition also holds environment variables and secrets.
+        const definition = response.taskDefinition;
+        return {
+          cpu: definition?.cpu ?? null,
+          memory: definition?.memory ?? null,
+          architecture: definition?.runtimePlatform?.cpuArchitecture === 'ARM64' ? 'arm64' : 'x86_64'
+        };
+      });
+      sizes.set(taskDefinition, size);
+    }
+    return size;
   };
   const current = await sizeOf(service.taskDefinition);
-
-  // When the size last changed: walk back through revisions of the family while they have the same size.
-  let sizeSince = current.registeredAt ?? service.createdAt ?? new Date();
-  if (current.family && current.registeredAt && current.registeredAt > window) {
-    const revisions = await clients.ecs.send(
-      new ListTaskDefinitionsCommand({ familyPrefix: current.family, sort: 'DESC', maxResults: MAX_REVISIONS_READ })
-    );
-    for (const arn of revisions.taskDefinitionArns ?? []) {
-      if (arn === service.taskDefinition) continue;
-      const older = await sizeOf(arn);
-      if (!older.registeredAt || older.registeredAt > sizeSince) continue;
-      if (older.cpu !== current.cpu || older.memory !== current.memory) break;
-      sizeSince = older.registeredAt;
-      if (older.registeredAt <= window) break;
-    }
-  }
+  const sizeSince = await readSizeSince({ clients, clusterName, serviceArn, current, sizeOf, window }).catch(
+    () => null
+  );
 
   const ec2Group = capacity === 'ec2' ? childrenOf(resourceName, 'AWS::AutoScaling::AutoScalingGroup')[0] : undefined;
   const ec2 = ec2Group
     ? await clients.autoScaling
         .send(new DescribeAutoScalingGroupsCommand({ AutoScalingGroupNames: [ec2Group.physicalId] }))
         .then((response) => {
-          const instances = response.AutoScalingGroups?.[0]?.Instances ?? [];
-          return {
-            instanceTypes: [
-              ...new Set(instances.flatMap((instance) => (instance.InstanceType ? [instance.InstanceType] : [])))
-            ],
-            instanceCount: instances.length
-          };
+          const counts = new Map<string, number>();
+          for (const instance of response.AutoScalingGroups?.[0]?.Instances ?? []) {
+            if (instance.InstanceType) counts.set(instance.InstanceType, (counts.get(instance.InstanceType) ?? 0) + 1);
+          }
+          return { instances: [...counts].map(([instanceType, count]) => ({ instanceType, count })) };
         })
     : undefined;
+
+  // Every workload with scaling settings has a scalable target, also with a fixed count; the policies exist only when
+  // the count can change.
+  const autoscaling = childrenOf(resourceName, 'AWS::ApplicationAutoScaling::ScalingPolicy').length > 0;
+  const minCount = autoscaling
+    ? await clients.applicationAutoScaling
+        .send(
+          new DescribeScalableTargetsCommand({
+            ServiceNamespace: 'ecs',
+            ResourceIds: [`service/${clusterName}/${serviceName}`]
+          })
+        )
+        .then((response) => response.ScalableTargets?.[0]?.MinCapacity ?? null)
+        .catch(() => null)
+    : null;
 
   return {
     resourceName,
@@ -576,9 +716,8 @@ const readContainerService = async ({
     memoryMiB: capacity === 'ec2' || !current.memory ? null : Number(current.memory),
     architecture: current.architecture,
     desiredCount: service.desiredCount ?? 0,
-    // Every workload with scaling settings has a scalable target, also with a fixed count; the policies exist only when
-    // the count can change.
-    autoscaling: childrenOf(resourceName, 'AWS::ApplicationAutoScaling::ScalingPolicy').length > 0,
+    autoscaling,
+    minCount,
     deploymentController:
       service.deploymentController?.type === 'CODE_DEPLOY'
         ? 'code-deploy'
@@ -587,9 +726,109 @@ const readContainerService = async ({
           : 'other',
     publicIp: service.networkConfiguration?.awsvpcConfiguration?.assignPublicIp === 'ENABLED',
     createdAt: (service.createdAt ?? new Date()).toISOString(),
-    sizeSince: sizeSince.toISOString(),
+    sizeSince,
     ...(ec2 ? { ec2 } : {})
   };
+};
+
+/**
+ * Since when the service has run today's CPU and memory without a break, from its deployments in the window, newest
+ * first: a deploy of an older revision with another size ends the run. Without deployments in the window the size held
+ * for all of it. Null when the history could not be read.
+ */
+const readSizeSince = async ({
+  clients,
+  clusterName,
+  serviceArn,
+  current,
+  sizeOf,
+  window
+}: {
+  clients: CostScanClients;
+  clusterName: string;
+  serviceArn: string;
+  current: TaskSize;
+  sizeOf: (taskDefinition: string) => Promise<TaskSize>;
+  window: Date;
+}): Promise<string | null> => {
+  const deployments: Array<{ revisionArn: string; startedAt: Date }> = [];
+  let nextToken: string | undefined;
+  do {
+    const page = await clients.ecs.send(
+      new ListServiceDeploymentsCommand({
+        cluster: clusterName,
+        service: serviceArn,
+        createdAt: { after: window },
+        nextToken,
+        maxResults: 20
+      })
+    );
+    for (const deployment of page.serviceDeployments ?? []) {
+      const startedAt = deployment.startedAt ?? deployment.createdAt;
+      if (deployment.targetServiceRevisionArn && startedAt)
+        deployments.push({ revisionArn: deployment.targetServiceRevisionArn, startedAt });
+    }
+    nextToken = page.nextToken;
+  } while (nextToken && deployments.length < MAX_DEPLOYMENTS_READ);
+  if (nextToken) return null;
+  if (!deployments.length) return window.toISOString();
+
+  const revisionArns = [...new Set(deployments.map((deployment) => deployment.revisionArn))];
+  const taskDefinitionOf = new Map<string, string>();
+  for (let index = 0; index < revisionArns.length; index += 20) {
+    const response = await clients.ecs.send(
+      new DescribeServiceRevisionsCommand({ serviceRevisionArns: revisionArns.slice(index, index + 20) })
+    );
+    for (const revision of response.serviceRevisions ?? []) {
+      if (revision.serviceRevisionArn && revision.taskDefinition)
+        taskDefinitionOf.set(revision.serviceRevisionArn, revision.taskDefinition);
+    }
+  }
+  let since: Date | null = null;
+  for (const deployment of deployments.toSorted((a, b) => b.startedAt.getTime() - a.startedAt.getTime())) {
+    const taskDefinition = taskDefinitionOf.get(deployment.revisionArn);
+    if (!taskDefinition) return null;
+    const size = await sizeOf(taskDefinition);
+    if (size.cpu !== current.cpu || size.memory !== current.memory) break;
+    since = deployment.startedAt;
+  }
+  // The newest deployment had another size (it is still rolling out): nothing at today's size is measured yet.
+  return since?.toISOString() ?? null;
+};
+
+/** The newest instance class change among all RDS events of the last 14 days, read to the end. */
+const readClassSince = async ({
+  clients,
+  instance,
+  takenAt
+}: {
+  clients: CostScanClients;
+  instance: DBInstance;
+  takenAt: Date;
+}): Promise<string | null> => {
+  const events: RdsEvent[] = [];
+  let marker: string | undefined;
+  for (let page = 0; page < 20; page++) {
+    const response = await clients.rds.send(
+      new DescribeEventsCommand({
+        SourceIdentifier: instance.DBInstanceIdentifier,
+        SourceType: 'db-instance',
+        // RDS keeps 14 days of events and refuses a start time at the edge of that.
+        StartTime: new Date(takenAt.getTime() - (14 * 24 - 1) * 3_600_000),
+        EndTime: takenAt,
+        Marker: marker
+      })
+    );
+    events.push(...(response.Events ?? []));
+    marker = response.Marker;
+    if (!marker) break;
+  }
+  if (marker) return null;
+  const changes = events
+    .filter((event) => event.Date && /instance class/i.test(event.Message ?? ''))
+    .map((event) => event.Date!.toISOString())
+    .toSorted();
+  return changes.at(-1) ?? (instance.InstanceCreateTime ?? takenAt).toISOString();
 };
 
 const readDatabase = async ({
@@ -603,26 +842,10 @@ const readDatabase = async ({
   childrenOf: (resourceName: string, type: string) => CfResource[];
   takenAt: Date;
 }): Promise<DatabaseFacts | null> => {
-  const classSince = async (instance: DBInstance) => {
-    const created = (instance.InstanceCreateTime ?? takenAt).toISOString();
-    const events = await clients.rds.send(
-      new DescribeEventsCommand({
-        SourceIdentifier: instance.DBInstanceIdentifier,
-        SourceType: 'db-instance',
-        // RDS keeps 14 days of events and refuses a start time at the edge of that.
-        StartTime: new Date(takenAt.getTime() - (14 * 24 - 1) * 3_600_000),
-        EndTime: takenAt
-      })
-    );
-    const changes = (events.Events ?? [])
-      .filter((event) => event.Date && /instance class/i.test(event.Message ?? ''))
-      .map((event) => event.Date!.toISOString())
-      .toSorted();
-    return changes.at(-1) ?? created;
-  };
   const instanceFacts = async (
     instance: DBInstance,
-    role: DatabaseInstanceFacts['role']
+    role: DatabaseInstanceFacts['role'],
+    aurora: boolean
   ): Promise<DatabaseInstanceFacts> => ({
     identifier: instance.DBInstanceIdentifier!,
     instanceClass: instance.DBInstanceClass ?? 'unknown',
@@ -632,7 +855,11 @@ const readDatabase = async ({
     classSince:
       instance.DBInstanceClass === 'db.serverless'
         ? (instance.InstanceCreateTime ?? takenAt).toISOString()
-        : await classSince(instance)
+        : await readClassSince({ clients, instance, takenAt }).catch(() => null),
+    storage:
+      aurora || instance.AllocatedStorage === undefined
+        ? null
+        : { gib: instance.AllocatedStorage, type: instance.StorageType ?? 'unknown' }
   });
 
   const clusterId = childrenOf(resourceName, 'AWS::RDS::DBCluster')[0]?.physicalId;
@@ -658,12 +885,11 @@ const readDatabase = async ({
       engineType: awsEngineToStacktape(cluster.Engine, serverless),
       kind: serverless ? 'aurora-serverless-v2' : 'aurora',
       deletionProtection: cluster.DeletionProtection === true,
-      storageGib: null,
-      hasReplicas: false,
+      auroraStorage: cluster.StorageType === 'aurora-iopt1' ? 'io-optimized' : 'standard',
       instances: await Promise.all(
         members
           .filter((member) => member.DBInstanceIdentifier)
-          .map((member) => instanceFacts(member, writers.has(member.DBInstanceIdentifier) ? 'writer' : 'reader'))
+          .map((member) => instanceFacts(member, writers.has(member.DBInstanceIdentifier) ? 'writer' : 'reader', true))
       ),
       ...(serverless && scaling
         ? { serverlessV2: { minAcu: scaling.MinCapacity ?? 0, maxAcu: scaling.MaxCapacity ?? 0 } }
@@ -687,16 +913,22 @@ const readDatabase = async ({
     engineType: awsEngineToStacktape(primary.Engine, false),
     kind: 'rds',
     deletionProtection: primary.DeletionProtection === true,
-    storageGib: primary.AllocatedStorage ?? null,
-    hasReplicas: (primary.ReadReplicaDBInstanceIdentifiers?.length ?? 0) > 0 || instances.length > 1,
-    instances: [await instanceFacts(primary, 'standalone')]
+    auroraStorage: null,
+    instances: await Promise.all([
+      instanceFacts(primary, 'standalone', false),
+      ...instances.filter((instance) => instance !== primary).map((replica) => instanceFacts(replica, 'replica', false))
+    ])
   };
 };
 
 /** GetMetricData returns at most 100,800 values per call: 100 queries of 336 hourly values stay well inside. */
 const QUERIES_PER_CALL = 100;
 
-/** Runs the scan's metric queries; a series that could not be read is absent from the result. */
+/**
+ * Runs the scan's metric queries. Only series read completely are returned: a query CloudWatch refused, answered in
+ * part or failed with is unknown, and its key is in `unreadable`, never a series of zeros. A failed batch does not
+ * discard the batches before it.
+ */
 export const readMetrics = async ({
   cloudWatch,
   requests,
@@ -707,37 +939,49 @@ export const readMetrics = async ({
   requests: MetricRequest[];
   windowEnd: Date;
   windowDays: number;
-}): Promise<Record<string, MetricSeries>> => {
-  const result: Record<string, MetricSeries> = {};
+}): Promise<{ series: Record<string, MetricSeries>; unreadable: string[] }> => {
+  const series: Record<string, MetricSeries> = {};
+  const unreadable: string[] = [];
   const start = windowStart(windowEnd, windowDays);
   for (let index = 0; index < requests.length; index += QUERIES_PER_CALL) {
     const batch = requests.slice(index, index + QUERIES_PER_CALL);
-    const byId = new Map(batch.map((request) => [request.query.Id, request]));
-    const collected = new Map<string, { timestamps: Date[]; values: number[] }>();
-    let nextToken: string | undefined;
-    do {
-      const response = await cloudWatch.send(
-        new GetMetricDataCommand({
-          MetricDataQueries: batch.map((request) => request.query),
-          StartTime: start,
-          EndTime: windowEnd,
-          ScanBy: 'TimestampAscending',
-          NextToken: nextToken
-        })
-      );
-      for (const metric of response.MetricDataResults ?? []) {
-        if (!metric.Id || metric.StatusCode === 'Forbidden' || metric.StatusCode === 'InternalError') continue;
-        const entry = collected.get(metric.Id) ?? { timestamps: [], values: [] };
-        entry.timestamps.push(...(metric.Timestamps ?? []));
-        entry.values.push(...(metric.Values ?? []));
-        collected.set(metric.Id, entry);
+    const collected = new Map<string, { timestamps: Date[]; values: number[]; complete: boolean }>();
+    try {
+      let nextToken: string | undefined;
+      do {
+        const response = await cloudWatch.send(
+          new GetMetricDataCommand({
+            MetricDataQueries: batch.map((request) => request.query),
+            StartTime: start,
+            EndTime: windowEnd,
+            ScanBy: 'TimestampAscending',
+            NextToken: nextToken
+          })
+        );
+        for (const metric of response.MetricDataResults ?? []) {
+          if (!metric.Id) continue;
+          const entry = collected.get(metric.Id) ?? { timestamps: [], values: [], complete: true };
+          entry.timestamps.push(...(metric.Timestamps ?? []));
+          entry.values.push(...(metric.Values ?? []));
+          // PartialData with a NextToken continues on the next page; any other status leaves the series incomplete.
+          if (metric.StatusCode !== 'Complete' && !(metric.StatusCode === 'PartialData' && response.NextToken))
+            entry.complete = false;
+          collected.set(metric.Id, entry);
+        }
+        nextToken = response.NextToken;
+      } while (nextToken);
+    } catch {
+      for (const request of batch) unreadable.push(request.key);
+      continue;
+    }
+    for (const request of batch) {
+      const data = collected.get(request.query.Id);
+      if (!data?.complete) {
+        unreadable.push(request.key);
+        continue;
       }
-      nextToken = response.NextToken;
-    } while (nextToken);
-    for (const [id, data] of collected) {
-      const request = byId.get(id);
-      if (request) result[request.key] = toHourlySeries({ windowEnd, windowDays, ...data });
+      series[request.key] = toHourlySeries({ windowEnd, windowDays, ...data });
     }
   }
-  return result;
+  return { series, unreadable };
 };
