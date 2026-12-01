@@ -67,6 +67,8 @@ const loadPinnedCatalog = (dynamoDbTableName: string) =>
   refreshPricingTableInternal({
     downloadDirectory: 'unused-in-test',
     dynamoDbTableName,
+    // Pinned rows cover a few offers only; the snapshot validation is tested in `snapshot.test.ts`.
+    validate: (prices) => prices,
     dependencies: {
       downloadPricing: async ({ awsServiceOfferCode }) =>
         PINNED_CATALOG_FILES[awsServiceOfferCode] ? parsePinnedFiles(PINNED_CATALOG_FILES[awsServiceOfferCode]) : {},
@@ -459,6 +461,7 @@ test('refresh retains every dynamic offer and every static product as a usable U
   await refreshPricingTableInternal({
     dynamoDbTableName: table,
     downloadDirectory: 'unused-in-test',
+    validate: (prices) => prices,
     dependencies: {
       downloadPricing: ({ awsServiceOfferCode }) =>
         parsePinnedFiles(

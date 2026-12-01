@@ -36,6 +36,12 @@ export type ResourcePricingInformation = {
   relatedAwsPricingDocs?: Record<string, string>;
   underTheHoodLink?: string;
   customComment?: string;
+  /** Charges the resource also causes that the estimate does not price. `fixed`: they bill whatever the traffic. */
+  notPriced?: { description: string; fixed: boolean }[];
+  /** Charges another company bills, without a rate (Stacktape cannot check their price lists). */
+  thirdParty?: { vendor: string; description: string }[];
+  /** Context that is not a charge, such as where a shared NAT is paid. */
+  notes?: string[];
 };
 
 export type StackPricingEstimate = {

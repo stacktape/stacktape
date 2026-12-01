@@ -7,17 +7,29 @@ import {
   encodePriceSnapshot,
   InvalidPriceSnapshotError,
   parsePriceSnapshot,
-  PRICE_SNAPSHOT_REQUIRED_PRODUCTS
+  PRICE_SNAPSHOT_MIN_PRODUCTS,
+  PRICE_SNAPSHOT_MIN_REGIONS,
+  PRICE_SNAPSHOT_REQUIRED_PRODUCTS,
+  PRICE_SNAPSHOT_REQUIRED_REGIONS
 } from './snapshot';
 import { createSnapshotPriceSource } from './source';
 
-const completeProducts = (): PricingInfo =>
-  Object.fromEntries(
-    PRICE_SNAPSHOT_REQUIRED_PRODUCTS.map((productName) => [
-      productName,
-      { 'us-east-1': { currency: 'USD', pricePerUnit: '0.01', unit: 'Hrs' } }
-    ])
-  );
+const REGIONS = [
+  ...PRICE_SNAPSHOT_REQUIRED_REGIONS,
+  ...Array.from({ length: PRICE_SNAPSHOT_MIN_REGIONS }, (_, index) => `xx-region-${index + 1}`)
+];
+const price = { currency: 'USD', pricePerUnit: '0.01', unit: 'Hrs' };
+const everywhere = () => Object.fromEntries(REGIONS.map((region) => [region, price]));
+
+/** The shape of a complete refresh: every required product in every region, and full instance families. */
+const completeProducts = (): PricingInfo => ({
+  ...Object.fromEntries(PRICE_SNAPSHOT_REQUIRED_PRODUCTS.map((productName) => [productName, everywhere()])),
+  ...Object.fromEntries(
+    Object.entries(PRICE_SNAPSHOT_MIN_PRODUCTS).flatMap(([prefix, minimum]) =>
+      Array.from({ length: minimum }, (_, index) => [`${prefix}size${index}`, { 'us-east-1': price }])
+    )
+  )
+});
 
 const encode = (value: unknown) => gzipSync(JSON.stringify(value));
 
@@ -54,6 +66,44 @@ describe('price snapshot', () => {
         encode({ ...valid, products: { ...valid.products, broken: { 'us-east-1': { unit: 'Hrs' } } } })
       )
     ).toThrow('broken');
+  });
+
+  test('refuses prices that would read as free or as another currency (review P1-12)', () => {
+    for (const pricePerUnit of ['', 'abc', '-1', 'NaN', '0.1 USD']) {
+      expect(() =>
+        createPriceSnapshot({
+          products: { ...completeProducts(), broken: { 'us-east-1': { ...price, pricePerUnit } } },
+          createdAt: new Date()
+        })
+      ).toThrow('product broken has a malformed price');
+    }
+    expect(() =>
+      createPriceSnapshot({
+        products: { ...completeProducts(), euros: { 'us-east-1': { ...price, currency: 'EUR' } } },
+        createdAt: new Date()
+      })
+    ).toThrow('product euros has a malformed price');
+  });
+
+  test('refuses a refresh that kept the sentinel products but lost regions or whole families (review P1-12)', () => {
+    // The reviewer's file: only the required products, and only their N. Virginia rows.
+    const virginiaOnly = Object.fromEntries(
+      PRICE_SNAPSHOT_REQUIRED_PRODUCTS.map((productName) => [productName, { 'us-east-1': price }])
+    );
+    expect(() => createPriceSnapshot({ products: virginiaOnly, createdAt: new Date() })).toThrow(
+      'so the refresh that produced it was partial'
+    );
+    const fewRegions = completeProducts();
+    fewRegions['RDS-gp3-storage-postgres'] = { 'us-east-1': price, 'eu-west-1': price };
+    expect(() => createPriceSnapshot({ products: fewRegions, createdAt: new Date() })).toThrow(
+      'it lacks RDS-gp3-storage-postgres (or their regional prices)'
+    );
+    const thinFamily = Object.fromEntries(
+      Object.entries(completeProducts()).filter(([name]) => !name.startsWith('RDS-instance-size'))
+    );
+    expect(() => createPriceSnapshot({ products: thinFamily, createdAt: new Date() })).toThrow(
+      'it has too few RDS-instance-* products'
+    );
   });
 
   test('a snapshot source returns only the products asked for', async () => {

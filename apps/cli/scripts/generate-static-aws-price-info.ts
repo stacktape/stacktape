@@ -67,7 +67,8 @@ export const generateAwsPricingJson = (products: PricingInfo) => {
   });
 
   Object.entries(rdsPriceInfo).forEach(([productName, product]) => {
-    if (productName.startsWith('RDS-instance-') && productName.endsWith('postgres')) {
+    // Single-AZ hours; the picker shows one price per size (Multi-AZ rows are named `RDS-instance-multi-az-…`).
+    if (productName.startsWith('RDS-instance-db.') && productName.endsWith('postgres')) {
       const instanceType = productName.split('-').at(2);
       const regionalProductPrice = getAnyRegionProductPrice(product);
       result.rdsInstances.push({
@@ -79,7 +80,7 @@ export const generateAwsPricingJson = (products: PricingInfo) => {
         monthlyCost: calculateFlatMonthlyCost(regionalProductPrice)
       });
     }
-    if (productName.startsWith('RDS-instance-') && productName.endsWith('aurora-postgresql')) {
+    if (productName.startsWith('RDS-instance-db.') && productName.endsWith('aurora-postgresql')) {
       const instanceType = productName.split('-').at(2);
       const regionalProductPrice = getAnyRegionProductPrice(product);
       result.auroraInstances.push({
@@ -94,7 +95,8 @@ export const generateAwsPricingJson = (products: PricingInfo) => {
   });
 
   Object.entries(elasticachePriceInfo).forEach(([productName, product]) => {
-    if (productName.startsWith('ElastiCache-instance')) {
+    // Redis OSS node hours, as before Valkey rows were added (`ElastiCache-instance-valkey-…`).
+    if (productName.startsWith('ElastiCache-instance-cache.')) {
       const instanceType = productName.split('-').at(2);
       const regionalProductPrice = getAnyRegionProductPrice(product);
       result.elasticacheInstances.push({

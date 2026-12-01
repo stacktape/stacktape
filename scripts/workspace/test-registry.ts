@@ -5709,9 +5709,11 @@ export const slices: readonly Slice[] = [
     tests: [
       'apps/cli/src/domain/price-estimate/deploy-price.spec.ts',
       'apps/cli/src/domain/price-estimate/snapshot.spec.ts',
+      'apps/cli/src/domain/price-estimate/stack-price.spec.ts',
       'apps/cli/src/init/pricing.spec.ts',
       'packages/pricing/src/estimate.test.ts',
       'packages/pricing/src/pricing.test.ts',
+      'packages/pricing/src/products.test.ts',
       'packages/pricing/src/snapshot.test.ts',
       'packages/pricing/src/summary.test.ts',
       'packages/pricing/scripts/pricing-ministack.test.ts'

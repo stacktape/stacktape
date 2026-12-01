@@ -40,7 +40,7 @@ type CsvRow = {
   resource: string;
   serviceName: string;
   storageType: string;
-  cacheEngine: 'Redis' | 'Memcached';
+  cacheEngine: 'Redis' | 'Valkey' | 'Memcached';
   instanceType: string;
   marketOption: string;
   purchaseOption: string;
@@ -92,15 +92,27 @@ const productNameBuilders: {
     }
     return undefined;
   },
-  AmazonElastiCache: ({ productFamily, instanceType, cacheEngine, locationType, purchaseOption }) => {
-    if (cacheEngine !== 'Redis' || locationType !== 'AWS Region' || purchaseOption) {
+  AmazonElastiCache: ({ productFamily, instanceType, cacheEngine, locationType, purchaseOption, usageType }) => {
+    const engine = cacheEngine === 'Redis' ? 'redis' : cacheEngine === 'Valkey' ? 'valkey' : undefined;
+    if (!engine || locationType !== 'AWS Region' || purchaseOption) {
       return;
     }
-    return productFamily === 'Cache Instance'
-      ? productsInfo.AmazonElastiCache.instance({ instanceType }).name
-      : productFamily === 'ElastiCache Serverless'
-        ? productsInfo.AmazonElastiCache.serverless().name
+    // The base node hour only: Extended Support rows share the product family and the instance type.
+    if (productFamily === 'Cache Instance') {
+      return /^([A-Z0-9]+-)?NodeUsage:/.test(usageType)
+        ? productsInfo.AmazonElastiCache.instance({ instanceType, engine }).name
         : undefined;
+    }
+    if (productFamily !== 'ElastiCache Serverless') return;
+    if (/(^|-)CachedData:/.test(usageType)) {
+      return [
+        productsInfo.AmazonElastiCache.serverlessStorage({ engine }).name,
+        ...(engine === 'redis' ? [productsInfo.AmazonElastiCache.serverless().name] : [])
+      ];
+    }
+    return /(^|-)ElastiCacheProcessingUnits:/.test(usageType)
+      ? productsInfo.AmazonElastiCache.serverlessEcpu({ engine }).name
+      : undefined;
   },
   AmazonEC2: ({
     usageType,
@@ -129,15 +141,7 @@ const productNameBuilders: {
       !priceDescription.includes('with') &&
       operatingSystem === 'Linux'
       ? productsInfo.AmazonEC2.instance({ instanceType, operatingSystem }).name
-      : usageType.includes('LoadBalancerUsage')
-        ? productsInfo.AmazonEC2.loadBalancer({
-            type: productFamily === 'Load Balancer-Network' ? 'network' : 'application'
-          }).name
-        : usageType.includes('LCUUsage')
-          ? productsInfo.AmazonEC2.loadBalancerLcu({
-              type: productFamily === 'Load Balancer-Network' ? 'network' : 'application'
-            }).name
-          : undefined;
+      : loadBalancerProductName({ productFamily, usageType });
   },
   AmazonRDS: ({
     productFamily,
@@ -151,13 +155,20 @@ const productNameBuilders: {
     usageType,
     storage
   }) => {
+    if (purchaseOption || locationType !== 'AWS Region') {
+      return;
+    }
+    // Aurora Standard bills I/O requests; I/O-Optimized clusters (not created by Stacktape) do not.
+    if (productFamily === 'System Operation') {
+      return /^([A-Z0-9]+-)?Aurora:StorageIOUsage$/.test(usageType) && databaseEngine === 'Any'
+        ? productsInfo.AmazonRDS.auroraIoRequests().name
+        : undefined;
+    }
     if (
-      purchaseOption ||
-      locationType !== 'AWS Region' ||
-      (productFamily !== 'Database Instance' &&
-        productFamily !== 'Database Storage' &&
-        productFamily !== 'Serverless' &&
-        productFamily !== 'ServerlessV2')
+      productFamily !== 'Database Instance' &&
+      productFamily !== 'Database Storage' &&
+      productFamily !== 'Serverless' &&
+      productFamily !== 'ServerlessV2'
     ) {
       return;
     }
@@ -196,6 +207,14 @@ const productNameBuilders: {
             productsInfo.AmazonRDS.storage({ databaseEngine: 'aurora-mysql' }).name,
             productsInfo.AmazonRDS.storage({ databaseEngine: 'aurora-postgresql' }).name
           ]
+        : undefined;
+    }
+    if (productFamily === 'Database Instance' && deploymentOption === 'Multi-AZ' && storage === 'EBS Only') {
+      return productsInfo.AmazonRDS.instanceMultiAz({ instanceType, databaseEngine: dbEngine }).name;
+    }
+    if (productFamily === 'Database Storage' && volumeType === 'General Purpose-GP3') {
+      return deploymentOption === 'Single-AZ' || deploymentOption === 'Multi-AZ'
+        ? productsInfo.AmazonRDS.gp3Storage({ databaseEngine: dbEngine, multiAz: deploymentOption === 'Multi-AZ' }).name
         : undefined;
     }
     return productFamily === 'Database Instance' && deploymentOption === 'Single-AZ' && storage === 'EBS Only'
@@ -244,8 +263,9 @@ const productNameBuilders: {
           ? productsInfo.AmazonS3.storage().name
           : undefined;
   },
-  AmazonDynamoDB: ({ purchaseOption, locationType, productFamily, unit, endingRange, volumeType }) => {
-    if (purchaseOption || locationType !== 'AWS Region') {
+  AmazonDynamoDB: ({ purchaseOption, locationType, productFamily, unit, endingRange, volumeType, usageType }) => {
+    // Standard table class only: Infrequent Access rows share the units and product families.
+    if (purchaseOption || locationType !== 'AWS Region' || /(^|-)IA-/.test(usageType)) {
       return;
     }
     return productFamily === 'Provisioned IOPS' && unit === 'WriteCapacityUnit-Hrs' && endingRange === 'Inf'
@@ -292,6 +312,10 @@ const productNameBuilders: {
         return productsInfo.AWSLambda.requestEdge().name;
       case 'AWS-Lambda-Edge-Duration':
         return productsInfo.AWSLambda.durationEdge().name;
+      case 'AWS-Lambda-Duration-Provisioned':
+        return productsInfo.AWSLambda.durationProvisioned({ arm: false }).name;
+      case 'AWS-Lambda-Duration-Provisioned-ARM':
+        return productsInfo.AWSLambda.durationProvisioned({ arm: true }).name;
       case 'AWS-Lambda-Provisioned-Concurrency':
         return productsInfo.AWSLambda.provisionedConcurrency({ arm: false }).name;
       case 'AWS-Lambda-Provisioned-Concurrency-ARM':
@@ -317,7 +341,41 @@ const productNameBuilders: {
         : productFamily === 'Storage Snapshot' && /(^|-)TimedStorage-ByteHrs$/.test(usageType)
           ? productsInfo.AmazonCloudWatch.logsStorage().name
           : undefined;
+  },
+  // Per web ACL and rule per month, and the first request tier (up to 1,500 WCUs).
+  awswaf: ({ usageType, locationType }) => {
+    if (locationType !== 'AWS Region') return;
+    return /^([A-Z0-9]+-)?WebACLV2$/.test(usageType)
+      ? productsInfo.awswaf.firewall().name
+      : /^([A-Z0-9]+-)?RuleV2$/.test(usageType)
+        ? productsInfo.awswaf.firewallRule().name
+        : /^([A-Z0-9]+-)?RequestV2-Tier1$/.test(usageType)
+          ? productsInfo.awswaf.firewallRequests().name
+          : undefined;
+  },
+  // Custom events published to a bus, per 64 KB chunk.
+  AWSEvents: ({ productFamily, usageType, operation, locationType }) => {
+    if (locationType !== 'AWS Region') return;
+    return productFamily === 'EventBridge' && operation === 'PutEvents' && /(^|-)Event-64K-Chunks$/.test(usageType)
+      ? productsInfo.AWSEvents.publishedMessages().name
+      : undefined;
   }
+};
+
+/** Application and Network Load Balancer hours and capacity units. Classic and Gateway Load Balancers are other rows. */
+const loadBalancerProductName = ({ productFamily, usageType }: { productFamily: string; usageType: string }) => {
+  const type =
+    productFamily === 'Load Balancer-Application'
+      ? 'application'
+      : productFamily === 'Load Balancer-Network'
+        ? 'network'
+        : undefined;
+  if (!type) return undefined;
+  return /^([A-Z0-9]+-)?LoadBalancerUsage$/.test(usageType)
+    ? productsInfo.AmazonEC2.loadBalancer({ type }).name
+    : /^([A-Z0-9]+-)?LCUUsage$/.test(usageType)
+      ? productsInfo.AmazonEC2.loadBalancerLcu({ type }).name
+      : undefined;
 };
 
 const getProductNameBuilder = (serviceCode: string) => {
@@ -344,6 +402,10 @@ const getProductNameBuilder = (serviceCode: string) => {
       return productNameBuilders.AWSLambda;
     case 'AmazonCloudWatch':
       return productNameBuilders.AmazonCloudWatch;
+    case 'awswaf':
+      return productNameBuilders.awswaf;
+    case 'AWSEvents':
+      return productNameBuilders.AWSEvents;
     default:
       return undefined;
   }
@@ -430,10 +492,11 @@ export const downloadSimplePricingInfo = async ({
   return prices;
 };
 
+// WAF and EventBridge come from their offer files (regional) since Dec 2026. CloudFront, Cognito, MongoDB Atlas and
+// Upstash stay for the Console's legacy estimates; the estimator no longer prices them (rates depend on viewer location,
+// the user pool's feature plan, or another company's price list).
 const SERVICES_WITH_STATIC_PRICES: {
   AtlasMongo: PricingInfo;
-  awswaf: PricingInfo;
-  AWSEvents: PricingInfo;
   AmazonCloudFront: PricingInfo;
   UpstashRedis: PricingInfo;
   AmazonCognito: PricingInfo;
@@ -483,22 +546,6 @@ const SERVICES_WITH_STATIC_PRICES: {
       [ALL_REGIONS_MACRO]: { currency: 'USD', unit: 'hr', pricePerUnit: '33.26' }
     }
   },
-  awswaf: {
-    [productsInfo.awswaf.firewall().name]: {
-      [ALL_REGIONS_MACRO]: { currency: 'USD', unit: 'hr', pricePerUnit: '0.007' }
-    },
-    [productsInfo.awswaf.firewallRule().name]: {
-      [ALL_REGIONS_MACRO]: { currency: 'USD', unit: 'hr', pricePerUnit: '0.0013' }
-    },
-    [productsInfo.awswaf.firewallRequests().name]: {
-      [ALL_REGIONS_MACRO]: { currency: 'USD', unit: 'per million requests', pricePerUnit: '0.6' }
-    }
-  },
-  AWSEvents: {
-    [productsInfo.AWSEvents.publishedMessages().name]: {
-      [ALL_REGIONS_MACRO]: { currency: 'USD', unit: '1M requests', pricePerUnit: '1.0' }
-    }
-  },
   AmazonCloudFront: {
     [productsInfo.AmazonCloudFront.requests().name]: {
       [ALL_REGIONS_MACRO]: { currency: 'USD', unit: '10,000 requests', pricePerUnit: '0.009' }
@@ -527,39 +574,33 @@ const SERVICES_WITH_STATIC_PRICES: {
 export const PRICED_OFFERS = Object.keys(productNameBuilders) as AwsServiceCsvOfferCode[];
 
 /**
- * Downloads every offer, one at a time, and adds the static prices. `onPrices` sees each batch as it is ready, so the
- * Console can write it to the table before the next large file is downloaded. Later batches replace a product of the
- * same name, exactly as a later table write does, so the result is what the table holds after a complete refresh.
+ * Downloads every offer, one at a time, and adds the static prices. Later offers replace a product of the same name,
+ * so the result is what the table holds after a complete refresh.
  */
 export const collectAllPrices = async ({
   downloadDirectory,
-  downloadPricing = downloadSimplePricingInfo,
-  onPrices
+  downloadPricing = downloadSimplePricingInfo
 }: {
   downloadDirectory: string;
   downloadPricing?: typeof downloadSimplePricingInfo;
-  onPrices?: (prices: PricingInfo) => Promise<unknown>;
 }): Promise<PricingInfo> => {
   const products: PricingInfo = {};
   for (const awsServiceOfferCode of PRICED_OFFERS) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- process large AWS offer files sequentially to bound memory use
-    const prices = await downloadPricing({ awsServiceOfferCode, downloadDirectory });
-    // oxlint-disable-next-line eslint/no-await-in-loop -- finish each offer before downloading the next large CSV
-    await onPrices?.(prices);
-    Object.assign(products, prices);
+    Object.assign(products, await downloadPricing({ awsServiceOfferCode, downloadDirectory }));
   }
-  for (const prices of Object.values(SERVICES_WITH_STATIC_PRICES)) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- preserve deterministic sequential writes after dynamic offers
-    await onPrices?.(prices);
-    Object.assign(products, prices);
-  }
+  for (const prices of Object.values(SERVICES_WITH_STATIC_PRICES)) Object.assign(products, prices);
   return products;
 };
 
-/** Refreshes the Console's price table and returns every price it wrote, once every offer was written. */
-export const refreshPricingTable = async ({
+/**
+ * Refreshes the Console's price table. Every offer is downloaded and the whole set passes `validate` before the first
+ * write, so a refresh that fails half-way or produces a partial set leaves the table as it was.
+ */
+export const refreshPricingTable = async <Validated>({
   dynamoDbTableName,
   downloadDirectory,
+  validate,
   dependencies = {
     downloadPricing: downloadSimplePricingInfo,
     writePrices: loadProductPricesIntoDynamoTable
@@ -567,13 +608,14 @@ export const refreshPricingTable = async ({
 }: {
   dynamoDbTableName: string;
   downloadDirectory: string;
+  validate: (prices: PricingInfo) => Validated;
   dependencies?: {
     downloadPricing: typeof downloadSimplePricingInfo;
     writePrices: typeof loadProductPricesIntoDynamoTable;
   };
-}): Promise<PricingInfo> =>
-  collectAllPrices({
-    downloadDirectory,
-    downloadPricing: dependencies.downloadPricing,
-    onPrices: (prices) => dependencies.writePrices({ prices, dynamoDbTableName })
-  });
+}): Promise<Validated> => {
+  const prices = await collectAllPrices({ downloadDirectory, downloadPricing: dependencies.downloadPricing });
+  const validated = validate(prices);
+  await dependencies.writePrices({ prices, dynamoDbTableName });
+  return validated;
+};

@@ -2,7 +2,8 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { parsePricingCsvFile } from './internal/pricing';
+import { parsePricingCsvFile, refreshPricingTable } from './internal/pricing';
+import { createPriceSnapshot } from './snapshot';
 let fixtureDirectory: string;
 beforeAll(async () => {
   fixtureDirectory = await mkdtemp(join(tmpdir(), 'stacktape-pricing-csv-'));
@@ -174,4 +175,26 @@ test('reads ARM, provisioned, durable and CloudWatch prices', async () => {
     unit: 'Alarms'
   });
   expect(cloudWatch['CloudWatch-logs-ingestion']['eu-west-1'].pricePerUnit).toBe('0.5700000000');
+});
+
+test('a refresh validates every price before it writes the table, so a partial one changes nothing (review P1-12)', async () => {
+  const written: string[][] = [];
+  const refresh = refreshPricingTable({
+    dynamoDbTableName: 'prices',
+    downloadDirectory: 'unused',
+    // Every offer but one: the CSV of the others is missing, as when a download fails half-way.
+    dependencies: {
+      downloadPricing: async ({ awsServiceOfferCode }) =>
+        awsServiceOfferCode === 'AmazonECS'
+          ? parsePricingCsvFile(join(import.meta.dir, 'fixtures', 'regional', 'AmazonECS.csv'))
+          : {},
+      writePrices: async ({ prices }) => {
+        written.push(Object.keys(prices));
+        return [];
+      }
+    },
+    validate: (products) => createPriceSnapshot({ products, createdAt: new Date() })
+  });
+  await expect(refresh).rejects.toThrow('so the refresh that produced it was partial');
+  expect(written).toEqual([]);
 });

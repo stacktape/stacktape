@@ -65,16 +65,27 @@ export const productsInfo = {
     }
   },
   AmazonElastiCache: {
-    instance: ({ instanceType }: { instanceType: string }) => {
-      return {
-        name: `ElastiCache-instance-${instanceType}`,
-        description: 'ElastiCache node',
-        priceModel: 'flat'
-      };
-    },
+    /** Redis OSS keeps the historical name; Valkey nodes have their own, lower rate. */
+    instance: ({ instanceType, engine = 'redis' }: { instanceType: string; engine?: 'redis' | 'valkey' }) => ({
+      name:
+        engine === 'valkey' ? `ElastiCache-instance-valkey-${instanceType}` : `ElastiCache-instance-${instanceType}`,
+      description: engine === 'valkey' ? 'ElastiCache Valkey node' : 'ElastiCache Redis OSS node',
+      priceModel: 'flat'
+    }),
+    /** Historical name, now only the Redis OSS data-storage rate. The estimator uses the engine-specific meters. */
     serverless: () => ({
       name: 'ElastiCache-serverless',
-      description: 'ElastiCache Serverless storage and requests',
+      description: 'ElastiCache Serverless data stored (Redis OSS)',
+      priceModel: 'pay-per-use'
+    }),
+    serverlessStorage: ({ engine }: { engine: 'redis' | 'valkey' }): ProductInfo => ({
+      name: `ElastiCache-serverless-storage-${engine}`,
+      description: `ElastiCache Serverless data stored (${engine === 'valkey' ? 'Valkey' : 'Redis OSS'})`,
+      priceModel: 'pay-per-use'
+    }),
+    serverlessEcpu: ({ engine }: { engine: 'redis' | 'valkey' }): ProductInfo => ({
+      name: `ElastiCache-serverless-ecpu-${engine}`,
+      description: `ElastiCache Serverless processing units (${engine === 'valkey' ? 'Valkey' : 'Redis OSS'})`,
       priceModel: 'pay-per-use'
     })
   },
@@ -149,6 +160,35 @@ export const productsInfo = {
         priceModel: 'flat'
       };
     },
+    instanceMultiAz: ({
+      instanceType,
+      databaseEngine
+    }: {
+      instanceType: string;
+      databaseEngine: NormalizedRelationalDatabaseEngine;
+    }): ProductInfo => ({
+      name: `RDS-instance-multi-az-${instanceType}-${databaseEngine}`,
+      description: 'Database instance (Multi-AZ)',
+      priceModel: 'flat'
+    }),
+    /** gp3, the storage type Stacktape creates for RDS instances. */
+    gp3Storage: ({
+      databaseEngine,
+      multiAz
+    }: {
+      databaseEngine: NormalizedRelationalDatabaseEngine;
+      multiAz: boolean;
+    }): ProductInfo => ({
+      name: multiAz ? `RDS-gp3-storage-multi-az-${databaseEngine}` : `RDS-gp3-storage-${databaseEngine}`,
+      description: multiAz ? 'Database storage (gp3, Multi-AZ)' : 'Database storage (gp3)',
+      priceModel: 'flat'
+    }),
+    auroraIoRequests: (): ProductInfo => ({
+      name: 'RDS-aurora-io-requests',
+      description: 'Aurora I/O requests',
+      priceModel: 'pay-per-use'
+    }),
+    /** gp2 for RDS instances (historical); Aurora storage for Aurora engines. */
     storage: ({ databaseEngine }: { databaseEngine: NormalizedRelationalDatabaseEngine }) => {
       return {
         name: `RDS-gp2-storage-${databaseEngine}`,
@@ -294,6 +334,13 @@ export const productsInfo = {
     durationEdge: () => ({
       name: 'Lambda-edge-execution-time',
       description: 'Lambda@Edge compute',
+      priceModel: 'pay-per-use'
+    }),
+    durationProvisioned: ({ arm }: { arm: boolean }): ProductInfo => ({
+      name: arm ? 'Lambda-execution-time-provisioned-arm' : 'Lambda-execution-time-provisioned',
+      description: arm
+        ? 'Lambda compute within provisioned concurrency (arm64)'
+        : 'Lambda compute within provisioned concurrency',
       priceModel: 'pay-per-use'
     }),
     durationArm: (): ProductInfo => ({

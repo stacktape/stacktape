@@ -111,11 +111,79 @@ const formatCostInfo = ({
 const lambdaPricingDocs = { 'AWS Lambda pricing': 'https://aws.amazon.com/lambda/pricing/' };
 const loadBalancerPricingDocs = { 'AWS Load Balancer pricing': 'https://aws.amazon.com/elasticloadbalancing/pricing/' };
 
-/** Alarm metrics configured on a resource. Each standard alarm watches one metric. */
-const alarmProducts = (alarms: unknown[] | undefined, extraMetrics = 0): PricedProduct[] => {
-  const count = (alarms?.length ?? 0) + extraMetrics;
-  return count ? [{ ...productsInfo.AmazonCloudWatch.alarm(), multiplier: count }] : [];
+/** A charge the estimate does not price. `fixed`: it bills whatever the traffic, so the fixed cost is incomplete. */
+type NotPriced = { description: string; fixed: boolean };
+
+const CLOUDFRONT_NOT_PRICED: NotPriced = {
+  description: 'CloudFront requests and data transfer (the rates depend on where the viewers are)',
+  fixed: false
 };
+const CLOUD_MAP_NOT_PRICED: NotPriced = {
+  description: 'Cloud Map service discovery (a private namespace and one registration per running task)',
+  fixed: true
+};
+
+/**
+ * How many metrics each alarm type watches, from the alarm definitions the CLI synthesizes
+ * (`resource-resolvers/_utils/alarms`). CloudWatch bills every metric of an alarm, metric math included.
+ */
+const ALARM_METRICS: Record<string, number> = {
+  'lambda-error-rate': 2,
+  'lambda-duration': 1,
+  'http-api-gateway-error-rate': 3,
+  'http-api-gateway-latency': 1,
+  'application-load-balancer-error-rate': 3,
+  // Two per target group; counted for one.
+  'application-load-balancer-unhealthy-targets': 2,
+  'sqs-queue-not-empty': 4,
+  'sqs-queue-received-messages-count': 1,
+  'database-free-storage': 1,
+  'database-read-latency': 1,
+  'database-write-latency': 1,
+  'database-cpu-utilization': 1,
+  'database-free-memory': 1,
+  'database-connection-count': 1,
+  'durable-workflow-failed-runs': 2,
+  'durable-workflow-timed-out-runs': 2
+};
+/** On Aurora, these alarms watch the metric of every instance in the cluster. */
+const PER_AURORA_INSTANCE = new Set(['database-cpu-utilization', 'database-free-memory', 'database-connection-count']);
+
+const alarmTypeOf = (alarm: unknown) => (alarm as { trigger?: { type?: unknown } } | null)?.trigger?.type;
+
+/** Alarm metrics of a resource's authored alarms plus built-in ones, and what could not be counted. */
+const alarmPlan = (
+  alarms: unknown,
+  { auroraInstances = 1, builtInMetrics = 0 }: { auroraInstances?: number; builtInMetrics?: number } = {}
+): { products: PricedProduct[]; notPriced: NotPriced[] } => {
+  const notPriced: NotPriced[] = [];
+  let metrics = builtInMetrics;
+  if (alarms !== undefined && !Array.isArray(alarms)) {
+    notPriced.push({ description: 'CloudWatch alarms (their definition could not be read)', fixed: true });
+  }
+  for (const alarm of Array.isArray(alarms) ? alarms : []) {
+    const type = alarmTypeOf(alarm);
+    const perAlarm = typeof type === 'string' && Object.hasOwn(ALARM_METRICS, type) ? ALARM_METRICS[type] : undefined;
+    if (perAlarm === undefined) {
+      notPriced.push({ description: `a CloudWatch alarm of type ${String(type)}`, fixed: true });
+      continue;
+    }
+    metrics += perAlarm * (PER_AURORA_INSTANCE.has(type as string) ? auroraInstances : 1);
+    if (type === 'application-load-balancer-unhealthy-targets') {
+      notPriced.push({ description: 'unhealthy-target alarm metrics beyond one target group', fixed: true });
+    }
+  }
+  return {
+    products: metrics ? [{ ...productsInfo.AmazonCloudWatch.alarm(), multiplier: metrics }] : [],
+    notPriced
+  };
+};
+
+/** Every function, task and job writes logs to CloudWatch Logs: billed per GB ingested and per GB-month stored. */
+const logProducts = (): PricedProduct[] => [
+  productsInfo.AmazonCloudWatch.logsIngestion(),
+  productsInfo.AmazonCloudWatch.logsStorage()
+];
 
 type ContainerWorkloadProperties = {
   resources: {
@@ -146,7 +214,8 @@ const containerWorkloadProducts = (properties: ContainerWorkloadProperties): Pri
         multiplier: minimum,
         upperThresholdMultiplier: maximum
       },
-      { ...productsInfo.AmazonEC2.publicIp(), multiplier: minimum, upperThresholdMultiplier: maximum }
+      { ...productsInfo.AmazonEC2.publicIp(), multiplier: minimum, upperThresholdMultiplier: maximum },
+      ...logProducts()
     ];
   }
   const cpuArchitecture = resources.architecture === 'arm64' ? 'ARM' : 'AMD64';
@@ -182,7 +251,8 @@ const containerWorkloadProducts = (properties: ContainerWorkloadProperties): Pri
     ...(spotTasks ? fargate({ taskCount: spotTasks, onSpot: true }) : []),
     ...(usePrivateSubnetsWithNAT
       ? []
-      : [{ ...productsInfo.AmazonEC2.publicIp(), multiplier: minimum, upperThresholdMultiplier: maximum }])
+      : [{ ...productsInfo.AmazonEC2.publicIp(), multiplier: minimum, upperThresholdMultiplier: maximum }]),
+    ...logProducts()
   ];
 };
 
@@ -205,8 +275,15 @@ const functionProducts = ({
   provisionedConcurrency?: number;
 }): PricedProduct[] => {
   const arm = architecture === 'arm64';
+  const onDemandCompute = arm ? productsInfo.AWSLambda.durationArm() : productsInfo.AWSLambda.duration();
   return [
-    { ...(arm ? productsInfo.AWSLambda.durationArm() : productsInfo.AWSLambda.duration()), multiplier: memory / 1024 },
+    {
+      ...onDemandCompute,
+      ...(provisionedConcurrency
+        ? { description: `${onDemandCompute.description} above provisioned concurrency` }
+        : {}),
+      multiplier: memory / 1024
+    },
     // The first 512 MB of ephemeral storage are free.
     ...(storage > 512 ? [{ ...productsInfo.AWSLambda.ephemeralStorage(), multiplier: (storage - 512) / 1024 }] : []),
     productsInfo.AWSLambda.request(),
@@ -215,22 +292,33 @@ const functionProducts = ({
           {
             ...productsInfo.AWSLambda.provisionedConcurrency({ arm }),
             multiplier: (provisionedConcurrency * memory) / 1024
-          }
+          },
+          { ...productsInfo.AWSLambda.durationProvisioned({ arm }), multiplier: memory / 1024 }
         ]
-      : [])
+      : []),
+    ...logProducts()
   ];
 };
 
-const ssrWebProducts = ({ memory, useEdgeLambda }: { memory?: number; useEdgeLambda?: boolean }): PricedProduct[] => [
-  productsInfo.AmazonS3.storage(),
-  productsInfo.AmazonCloudFront.requests(),
-  ...(useEdgeLambda
-    ? [
-        { ...productsInfo.AWSLambda.durationEdge(), multiplier: (memory || 1024) / 1024 },
-        productsInfo.AWSLambda.requestEdge()
-      ]
-    : [{ ...productsInfo.AWSLambda.duration(), multiplier: (memory || 1024) / 1024 }, productsInfo.AWSLambda.request()])
-];
+const ssrWebPlan = ({ memory, useEdgeLambda }: { memory?: number; useEdgeLambda?: boolean }) => ({
+  products: [
+    productsInfo.AmazonS3.storage(),
+    ...(useEdgeLambda
+      ? [
+          { ...productsInfo.AWSLambda.durationEdge(), multiplier: (memory || 1024) / 1024 },
+          productsInfo.AWSLambda.requestEdge()
+        ]
+      : [
+          { ...productsInfo.AWSLambda.duration(), multiplier: (memory || 1024) / 1024 },
+          productsInfo.AWSLambda.request()
+        ]),
+    ...logProducts()
+  ],
+  notPriced: [CLOUDFRONT_NOT_PRICED]
+});
+
+/** A load balancer spans the stack's three public subnets: an internet-facing one has a public IPv4 address in each. */
+const LOAD_BALANCER_ZONES = 3;
 
 const loadBalancerProducts = ({
   type,
@@ -241,39 +329,40 @@ const loadBalancerProducts = ({
 }): PricedProduct[] => [
   productsInfo.AmazonEC2.loadBalancer({ type }),
   productsInfo.AmazonEC2.loadBalancerLcu({ type }),
-  // An internet-facing load balancer has a public IPv4 address in each of its two availability zones.
-  ...(internal ? [] : [{ ...productsInfo.AmazonEC2.publicIp(), multiplier: 2 }])
+  ...(internal ? [] : [{ ...productsInfo.AmazonEC2.publicIp(), multiplier: LOAD_BALANCER_ZONES }])
 ];
 
-const relationalDatabaseProducts = (
+const cdnNotPriced = (properties: unknown): NotPriced[] =>
+  (properties as { cdn?: { enabled?: boolean } } | undefined)?.cdn?.enabled ? [CLOUDFRONT_NOT_PRICED] : [];
+
+const relationalDatabasePlan = (
   resource: Extract<StacktapeResourceDefinition, { type: 'relational-database' }>
-): { products: PricedProduct[]; comment?: string } => {
+): { products: PricedProduct[]; notPriced: NotPriced[]; comment?: string } => {
   const { engine, accessibility, alarms } = resource.properties;
   const databaseEngine = normalizeEngineType(engine.type);
   const publicIp = accessibility?.forceDisablePublicIp ? [] : [productsInfo.AmazonEC2.publicIp()];
-  // Aurora storage grows with the data, so it is usage-priced.
-  const auroraStorage: PricedProduct = {
-    ...productsInfo.AmazonRDS.storage({ databaseEngine }),
-    priceModel: 'pay-per-use',
-    description: 'Aurora storage'
-  };
+  const backups: NotPriced = { description: 'backup storage beyond the size of the database', fixed: false };
+  // Aurora storage grows with the data and every I/O request is billed (Aurora Standard), so both are usage-priced.
+  const auroraUsage: PricedProduct[] = [
+    { ...productsInfo.AmazonRDS.storage({ databaseEngine }), priceModel: 'pay-per-use', description: 'Aurora storage' },
+    productsInfo.AmazonRDS.auroraIoRequests()
+  ];
   if (engine.type === 'aurora-mysql-serverless-v2' || engine.type === 'aurora-postgresql-serverless-v2') {
     const minCapacity = engine.properties?.minCapacity ?? 0;
     const maxCapacity = engine.properties?.maxCapacity ?? 10;
-    const capacity: PricedProduct =
-      minCapacity === 0
-        ? {
-            ...productsInfo.AmazonRDS.serverlessV2({ databaseEngine }),
-            priceModel: 'pay-per-use',
-            description: 'Aurora Serverless v2 capacity while it runs (it pauses when idle)'
-          }
-        : {
-            ...productsInfo.AmazonRDS.serverlessV2({ databaseEngine }),
-            multiplier: minCapacity,
-            upperThresholdMultiplier: maxCapacity
-          };
+    const alarmsPlan = alarmPlan(alarms);
     return {
-      products: [capacity, auroraStorage, ...publicIp, ...alarmProducts(alarms)],
+      products: [
+        {
+          ...productsInfo.AmazonRDS.serverlessV2({ databaseEngine }),
+          multiplier: minCapacity,
+          upperThresholdMultiplier: maxCapacity
+        },
+        ...auroraUsage,
+        ...publicIp,
+        ...alarmsPlan.products
+      ],
+      notPriced: [backups, ...alarmsPlan.notPriced],
       comment:
         minCapacity === 0
           ? 'The minimum capacity is 0, so the database pauses after a quiet period and its capacity costs nothing while paused. Storage still bills.'
@@ -281,35 +370,45 @@ const relationalDatabaseProducts = (
     };
   }
   if (engine.type === 'aurora-mysql' || engine.type === 'aurora-postgresql') {
+    const instances = engine.properties.instances;
+    const alarmsPlan = alarmPlan(alarms, { auroraInstances: instances.length });
     return {
       products: [
-        ...engine.properties.instances.flatMap(({ instanceSize }) => [
-          productsInfo.AmazonRDS.instance({ databaseEngine, instanceType: instanceSize }),
-          ...publicIp
-        ]),
-        auroraStorage,
-        ...alarmProducts(alarms)
-      ]
+        ...instances.flatMap(({ instanceSize }) =>
+          [productsInfo.AmazonRDS.instance({ databaseEngine, instanceType: instanceSize })].concat(publicIp)
+        ),
+        ...auroraUsage,
+        ...alarmsPlan.products
+      ],
+      notPriced: [backups, ...alarmsPlan.notPriced]
     };
   }
   const { primaryInstance, storage, readReplicas } = (engine as RdsEngine).properties;
   const instanceWithStorage = ({ instanceSize, multiAz }: { instanceSize: string; multiAz?: boolean }) => [
-    { ...productsInfo.AmazonRDS.instance({ databaseEngine, instanceType: instanceSize }), multiplier: multiAz ? 2 : 1 },
+    multiAz
+      ? productsInfo.AmazonRDS.instanceMultiAz({ databaseEngine, instanceType: instanceSize })
+      : productsInfo.AmazonRDS.instance({ databaseEngine, instanceType: instanceSize }),
     ...publicIp,
     {
-      ...productsInfo.AmazonRDS.storage({ databaseEngine }),
-      multiplier: (multiAz ? 2 : 1) * (storage?.initialSize ?? 20),
-      upperThresholdMultiplier: (multiAz ? 2 : 1) * (storage?.maxSize ?? 200)
+      ...productsInfo.AmazonRDS.gp3Storage({ databaseEngine, multiAz: Boolean(multiAz) }),
+      multiplier: storage?.initialSize ?? 20,
+      upperThresholdMultiplier: storage?.maxSize ?? 200
     }
   ];
+  const alarmsPlan = alarmPlan(alarms);
   return {
     products: [
       ...instanceWithStorage(primaryInstance),
       ...(readReplicas ?? []).flatMap((replica) => instanceWithStorage(replica)),
-      ...alarmProducts(alarms)
-    ]
+      ...alarmsPlan.products
+    ],
+    notPriced: [backups, ...alarmsPlan.notPriced]
   };
 };
+
+/** OpenSearch nodes of one kind; none when the type is not set (AWS then picks it, so it is not priced). */
+const openSearchInstances = (instanceType: string | undefined, count: number | undefined): PricedProduct[] =>
+  instanceType ? [{ ...productsInfo.AmazonES.instance({ instanceType }), multiplier: count ?? 1 }] : [];
 
 const UNPRICED_TYPES: Record<string, string> = {
   'aws-cdk-construct': 'Stacktape cannot see which resources the construct creates.',
@@ -320,11 +419,12 @@ const UNPRICED_TYPES: Record<string, string> = {
   'sns-topic': 'Stacktape cannot price SNS topics yet.',
   'kinesis-stream': 'Stacktape cannot price Kinesis streams yet.',
   'kafka-cluster': 'Stacktape cannot price MSK clusters yet.',
-  convex: 'Stacktape cannot price self-hosted Convex yet.'
+  convex: 'Stacktape cannot price self-hosted Convex yet.',
+  'user-auth-pool': 'Cognito bills monthly active users at a rate that depends on the user pool feature plan.'
 };
 
 /** What a resource is billed for, from its configuration alone. Synchronous; prices are read once for the stack. */
-const getResourcePricingPlan = (resource: StacktapeResourceDefinition): ResourcePricingPlan => {
+const getResourcePlan = (resource: StacktapeResourceDefinition): ResourcePricingPlan => {
   if (Object.hasOwn(UNPRICED_TYPES, resource.type)) {
     return { products: [], unpricedReason: UNPRICED_TYPES[resource.type] };
   }
@@ -333,18 +433,23 @@ const getResourcePricingPlan = (resource: StacktapeResourceDefinition): Resource
   }
   switch (resource.type) {
     case 'application-load-balancer':
-    case 'network-load-balancer':
+    case 'network-load-balancer': {
+      const alarmsPlan = alarmPlan(
+        resource.type === 'application-load-balancer' ? resource.properties?.alarms : undefined
+      );
       return {
         products: [
           ...loadBalancerProducts({
             type: resource.type === 'application-load-balancer' ? 'application' : 'network',
             internal: resource.properties?.interface === 'internal'
           }),
-          ...(resource.type === 'application-load-balancer' ? alarmProducts(resource.properties?.alarms) : [])
+          ...alarmsPlan.products
         ],
+        notPriced: alarmsPlan.notPriced,
         relatedAwsPricingDocs: loadBalancerPricingDocs,
         underTheHoodLink: 'https://docs.stacktape.com/other-resources/application-load-balancers/#under-the-hood'
       };
+    }
     case 'bastion':
       return {
         products: [
@@ -359,14 +464,11 @@ const getResourcePricingPlan = (resource: StacktapeResourceDefinition): Resource
       };
     case 'batch-job':
       return {
-        products: [],
-        customComment:
-          'The price of the batch-job depends on the length of the the job and on the type of EC2 instances used by AWS to execute your job (AWS uses "optimal" strategy to choose instance that match your job demands)',
-        relatedAwsPricingDocs: {
-          'AWS EC2 pricing': 'https://aws.amazon.com/ec2/pricing/on-demand/',
-          'Batch "optimal" strategy':
-            'https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-properties-batch-computeenvironment-computeresources.html#cfn-batch-computeenvironment-computeresources-instancetypes'
-        },
+        products: logProducts(),
+        notPriced: [
+          { description: 'job compute (it depends on how long jobs run and the instances AWS picks)', fixed: false }
+        ],
+        relatedAwsPricingDocs: { 'AWS EC2 pricing': 'https://aws.amazon.com/ec2/pricing/on-demand/' },
         underTheHoodLink: 'https://docs.stacktape.com/compute-resources/batch-jobs/#under-the-hood'
       };
     case 'bucket':
@@ -376,17 +478,18 @@ const getResourcePricingPlan = (resource: StacktapeResourceDefinition): Resource
           productsInfo.AmazonS3.apiGetRequests(),
           productsInfo.AmazonS3.apiPutRequests()
         ],
+        notPriced: cdnNotPriced(resource.properties),
         relatedAwsPricingDocs: { 'AWS S3 pricing': 'https://aws.amazon.com/s3/pricing/' },
         underTheHoodLink: 'https://docs.stacktape.com/other-resources/buckets/#under-the-hood'
       };
     case 'custom-resource-definition':
     case 'deployment-script':
       return {
-        products: [productsInfo.AWSLambda.duration(), productsInfo.AWSLambda.request()],
-        customComment:
+        products: [productsInfo.AWSLambda.duration(), productsInfo.AWSLambda.request(), ...logProducts()],
+        notPriced:
           resource.type === 'deployment-script'
-            ? 'You are only paying for the amount of time your deployment is executing during deploy (this price is usually negligible).\nIf your deployment script creates other resources, you will be charged for them.'
-            : 'You are only paying for the amount of time your custom resource is executing during deploy (this price is usually negligible).',
+            ? [{ description: 'resources the script creates outside the stack', fixed: false }]
+            : [],
         relatedAwsPricingDocs: lambdaPricingDocs,
         ...(resource.type === 'deployment-script'
           ? { underTheHoodLink: 'https://docs.stacktape.com/other-resources/deployment-scripts/' }
@@ -395,8 +498,7 @@ const getResourcePricingPlan = (resource: StacktapeResourceDefinition): Resource
     case 'custom-resource-instance':
       return {
         products: [],
-        customComment:
-          'You are not paying for custom-resource-instance. Small (negligible) prices can be attributed to the custom-resource-definition.\nIf your custom resource creates other resources, you will be charged for them.'
+        notPriced: [{ description: 'resources the custom resource creates', fixed: false }]
       };
     case 'dynamo-db-table': {
       const { provisionedThroughput, enablePointInTimeRecovery } = resource.properties ?? {};
@@ -427,7 +529,8 @@ const getResourcePricingPlan = (resource: StacktapeResourceDefinition): Resource
       return {
         products: [
           { ...productsInfo.AWSLambda.durationEdge(), multiplier: (resource.properties.memory || 128) / 1024 },
-          productsInfo.AWSLambda.requestEdge()
+          productsInfo.AWSLambda.requestEdge(),
+          ...logProducts()
         ],
         relatedAwsPricingDocs: lambdaPricingDocs,
         underTheHoodLink: 'https://docs.stacktape.com/compute-resources/edge-lambda-functions/#under-the-hood'
@@ -439,21 +542,25 @@ const getResourcePricingPlan = (resource: StacktapeResourceDefinition): Resource
         underTheHoodLink: 'https://docs.stacktape.com/other-resources/event-buses/#overview'
       };
     case 'durable-workflow': {
-      // Each workflow has two built-in run alarms, each watching two metrics. A user alarm of the same kind replaces
-      // the built-in one; any other alarm adds one metric.
+      // Two built-in run alarms watch two metrics each. A user alarm of the same kind replaces the built-in one.
       const builtInKinds = ['durable-workflow-failed-runs', 'durable-workflow-timed-out-runs'];
-      const alarms = resource.properties.alarms ?? [];
-      const replacedBuiltIns = builtInKinds.filter((kind) => alarms.some(({ trigger }) => trigger.type === kind));
+      const alarms = Array.isArray(resource.properties.alarms) ? resource.properties.alarms : [];
+      const replacedBuiltIns = builtInKinds.filter((kind) => alarms.some((alarm) => alarmTypeOf(alarm) === kind));
+      const alarmsPlan = alarmPlan(resource.properties.alarms, {
+        builtInMetrics: (builtInKinds.length - replacedBuiltIns.length) * ALARM_METRICS['durable-workflow-failed-runs']
+      });
       return {
         products: [
           ...functionProducts(resource.properties),
           productsInfo.AWSLambda.durableOperations(),
           productsInfo.AWSLambda.durableDataWritten(),
           productsInfo.AWSLambda.durableDataRetained(),
-          ...alarmProducts(alarms, (builtInKinds.length - replacedBuiltIns.length) * 2)
+          ...alarmsPlan.products
         ],
-        customComment:
-          'The check of failed runs runs once a minute in the stack service function: 43,200 short invocations, about $0.30 a month in us-east-1. The AWS free tiers cover most of it in small accounts.',
+        notPriced: [
+          { description: 'the custom CloudWatch metrics and invocations of the failed-run check', fixed: true },
+          ...alarmsPlan.notPriced
+        ],
         relatedAwsPricingDocs: {
           'AWS Lambda pricing (durable functions: operations, data written and retained)':
             'https://aws.amazon.com/lambda/pricing/',
@@ -462,45 +569,51 @@ const getResourcePricingPlan = (resource: StacktapeResourceDefinition): Resource
         underTheHoodLink: 'https://docs.stacktape.com/compute-resources/durable-workflows/'
       };
     }
-    case 'function':
+    case 'function': {
+      const alarmsPlan = alarmPlan(resource.properties.alarms);
       return {
-        products: [...functionProducts(resource.properties), ...alarmProducts(resource.properties.alarms)],
+        products: [...functionProducts(resource.properties), ...alarmsPlan.products],
+        notPriced: alarmsPlan.notPriced,
         relatedAwsPricingDocs: lambdaPricingDocs,
         underTheHoodLink: 'https://docs.stacktape.com/compute-resources/lambda-functions/#under-the-hood'
       };
+    }
     case 'hosting-bucket':
       return {
-        products: [productsInfo.AmazonS3.storage(), productsInfo.AmazonCloudFront.requests()],
+        products: [productsInfo.AmazonS3.storage()],
+        notPriced: [CLOUDFRONT_NOT_PRICED],
         relatedAwsPricingDocs: {
           'AWS S3 pricing': 'https://aws.amazon.com/s3/pricing/',
           'AWS CloudFront (CDN) pricing': 'https://aws.amazon.com/cloudfront/pricing/'
         },
         underTheHoodLink: 'https://docs.stacktape.com/other-resources/hosting-buckets/#under-the-hood'
       };
-    case 'http-api-gateway':
+    case 'http-api-gateway': {
+      const alarmsPlan = alarmPlan(resource.properties?.alarms);
       return {
-        products: [
-          productsInfo.AmazonApiGateway.httpApiRequests(),
-          ...(resource.properties?.cdn?.enabled ? [productsInfo.AmazonCloudFront.requests()] : []),
-          ...alarmProducts(resource.properties?.alarms)
-        ],
+        products: [productsInfo.AmazonApiGateway.httpApiRequests(), ...alarmsPlan.products],
+        notPriced: [...cdnNotPriced(resource.properties), ...alarmsPlan.notPriced],
         relatedAwsPricingDocs: {
           'AWS HTTP API Gateway pricing': 'https://aws.amazon.com/api-gateway/pricing/#HTTP_APIs',
           'AWS CloudFront (CDN) pricing': 'https://aws.amazon.com/cloudfront/pricing/'
         },
         underTheHoodLink: 'https://docs.stacktape.com/other-resources/http-api-gateways/'
       };
+    }
     case 'mongo-db-atlas-cluster':
       return {
-        products: [productsInfo.AtlasMongo.cluster({ clusterTier: resource.properties?.clusterTier })],
+        products: [],
+        thirdParty: [
+          { vendor: 'MongoDB Atlas', description: `cluster tier ${String(resource.properties?.clusterTier)}` }
+        ],
         relatedAwsPricingDocs: { 'Atlas Mongo pricing': 'https://www.mongodb.com/pricing' },
-        customComment: 'MongoDB Atlas bills this cluster, not AWS.',
         underTheHoodLink: 'https://docs.stacktape.com/3rd-party-resources/mongo-db-atlas-clusters/'
       };
     case 'multi-container-workload':
     case 'worker-service':
       return {
         products: containerWorkloadProducts(resource.properties as ContainerWorkloadProperties),
+        notPriced: resource.type === 'multi-container-workload' ? [CLOUD_MAP_NOT_PRICED] : [],
         relatedAwsPricingDocs: {
           'AWS ECS Fargate pricing': 'https://aws.amazon.com/fargate/pricing/',
           'AWS EC2 instances pricing': 'https://aws.amazon.com/ec2/pricing/on-demand/'
@@ -519,6 +632,8 @@ const getResourcePricingPlan = (resource: StacktapeResourceDefinition): Resource
             ? loadBalancerProducts({ type: 'application', internal: true })
             : [])
         ],
+        notPriced:
+          resource.properties.loadBalancing?.type === 'application-load-balancer' ? [] : [CLOUD_MAP_NOT_PRICED],
         relatedAwsPricingDocs: {
           'AWS ECS Fargate pricing': 'https://aws.amazon.com/fargate/pricing/',
           'AWS EC2 instances pricing': 'https://aws.amazon.com/ec2/pricing/on-demand/',
@@ -529,6 +644,7 @@ const getResourcePricingPlan = (resource: StacktapeResourceDefinition): Resource
       };
     case 'web-service': {
       const loadBalancing = resource.properties.loadBalancing?.type;
+      const alarmsPlan = alarmPlan(resource.properties.alarms);
       return {
         products: [
           ...containerWorkloadProducts(resource.properties as ContainerWorkloadProperties),
@@ -537,7 +653,13 @@ const getResourcePricingPlan = (resource: StacktapeResourceDefinition): Resource
             : loadBalancing === 'network-load-balancer'
               ? loadBalancerProducts({ type: 'network', internal: false })
               : [productsInfo.AmazonApiGateway.httpApiRequests()]),
-          ...alarmProducts(resource.properties.alarms)
+          ...alarmsPlan.products
+        ],
+        // Behind an HTTP API, the integration reaches the tasks through Cloud Map.
+        notPriced: [
+          ...(loadBalancing ? [] : [CLOUD_MAP_NOT_PRICED]),
+          ...cdnNotPriced(resource.properties),
+          ...alarmsPlan.notPriced
         ],
         relatedAwsPricingDocs: {
           'AWS ECS Fargate pricing': 'https://aws.amazon.com/fargate/pricing/',
@@ -551,7 +673,7 @@ const getResourcePricingPlan = (resource: StacktapeResourceDefinition): Resource
     }
     case 'nextjs-web':
       return {
-        products: ssrWebProducts({
+        ...ssrWebPlan({
           memory: resource.properties?.serverLambda?.memory,
           useEdgeLambda: resource.properties?.useEdgeLambda
         }),
@@ -560,7 +682,6 @@ const getResourcePricingPlan = (resource: StacktapeResourceDefinition): Resource
           'AWS Lambda pricing': 'https://aws.amazon.com/lambda/pricing/',
           'AWS CloudFront (CDN) pricing': 'https://aws.amazon.com/cloudfront/pricing/'
         },
-        customComment: 'A server-rendered site is serverless, so you pay only for requests, compute time and storage.',
         underTheHoodLink: 'https://docs.stacktape.com/compute-resources/nextjs-website/#under-the-hood'
       };
     case 'astro-web':
@@ -570,52 +691,41 @@ const getResourcePricingPlan = (resource: StacktapeResourceDefinition): Resource
     case 'tanstack-web':
     case 'remix-web':
       return {
-        products: ssrWebProducts({
+        ...ssrWebPlan({
           memory: (resource.properties as { serverLambda?: { memory?: number } } | undefined)?.serverLambda?.memory
         }),
         relatedAwsPricingDocs: {
           'AWS S3 pricing': 'https://aws.amazon.com/s3/pricing/',
           'AWS Lambda pricing': 'https://aws.amazon.com/lambda/pricing/',
           'AWS CloudFront (CDN) pricing': 'https://aws.amazon.com/cloudfront/pricing/'
-        },
-        customComment: 'A server-rendered site is serverless, so you pay only for requests, compute time and storage.'
+        }
       };
     case 'open-search-domain': {
       const clusterConfig = resource.properties?.clusterConfig;
       const storage = resource.properties?.storage;
+      // gp3 includes 3,000 IOPS and 125 MiB/s; only what is configured above that is billed.
+      const extraIops = Math.max(0, (storage?.iops ?? 0) - 3000);
+      const extraThroughput = Math.max(0, (storage?.throughput ?? 0) - 125);
       return {
         products: [
-          {
-            ...productsInfo.AmazonES.instance({ instanceType: clusterConfig?.instanceType || 'm4.large.search' }),
-            multiplier: clusterConfig?.instanceCount ?? 1
-          },
+          ...openSearchInstances(clusterConfig?.instanceType, clusterConfig?.instanceCount),
           ...(clusterConfig?.dedicatedMasterCount
-            ? [
-                {
-                  ...productsInfo.AmazonES.instance({
-                    instanceType: clusterConfig.dedicatedMasterType || 'm4.large.search'
-                  }),
-                  multiplier: clusterConfig.dedicatedMasterCount
-                }
-              ]
+            ? openSearchInstances(clusterConfig.dedicatedMasterType, clusterConfig.dedicatedMasterCount)
             : []),
-          ...(clusterConfig?.warmCount
-            ? [
-                {
-                  ...productsInfo.AmazonES.instance({
-                    instanceType: clusterConfig.warmType || 'ultrawarm1.medium.search'
-                  }),
-                  multiplier: clusterConfig.warmCount
-                }
-              ]
+          ...(clusterConfig?.warmCount ? openSearchInstances(clusterConfig.warmType, clusterConfig.warmCount) : []),
+          { ...productsInfo.AmazonES.storage({ storageMedia: 'GP3' }), multiplier: storage?.size ?? 10 },
+          ...(extraIops ? [{ ...productsInfo.AmazonES.storageIops(), multiplier: extraIops }] : []),
+          ...(extraThroughput ? [{ ...productsInfo.AmazonES.storageThroughput(), multiplier: extraThroughput }] : [])
+        ],
+        notPriced: [
+          ...(clusterConfig?.instanceType
+            ? []
+            : [{ description: 'the data nodes AWS picks when no instance type is set', fixed: true }]),
+          ...(clusterConfig?.dedicatedMasterCount && !clusterConfig.dedicatedMasterType
+            ? [{ description: 'dedicated master nodes without an instance type', fixed: true }]
             : []),
-          {
-            ...productsInfo.AmazonES.storage({ storageMedia: storage?.iops || storage?.throughput ? 'GP3' : 'GP2' }),
-            multiplier: storage?.size
-          },
-          ...(storage?.iops ? [{ ...productsInfo.AmazonES.storageIops(), multiplier: storage.iops }] : []),
-          ...(storage?.throughput
-            ? [{ ...productsInfo.AmazonES.storageThroughput(), multiplier: storage.throughput }]
+          ...(clusterConfig?.warmCount && !clusterConfig.warmType
+            ? [{ description: 'UltraWarm nodes without an instance type', fixed: true }]
             : [])
         ],
         relatedAwsPricingDocs: { 'AWS OpenSearch pricing': 'https://aws.amazon.com/opensearch-service/pricing/' },
@@ -625,24 +735,33 @@ const getResourcePricingPlan = (resource: StacktapeResourceDefinition): Resource
     case 'redis': {
       const { engine } = resource.properties;
       if (engine.type === 'valkey-serverless') {
+        const storage = productsInfo.AmazonElastiCache.serverlessStorage({ engine: 'valkey' });
         return {
-          products: [productsInfo.AmazonElastiCache.serverless()],
+          products: [
+            // Valkey Serverless bills at least 100 MB of data stored, every hour.
+            {
+              ...storage,
+              priceModel: 'flat',
+              description: `${storage.description}, the 100 MB minimum`,
+              multiplier: 0.1
+            },
+            { ...storage, description: `${storage.description} above 100 MB` },
+            productsInfo.AmazonElastiCache.serverlessEcpu({ engine: 'valkey' })
+          ],
           relatedAwsPricingDocs: { 'AWS Elasticache pricing': 'https://aws.amazon.com/elasticache/pricing/' },
-          customComment:
-            'Billed per GB stored and per request. The listed rates are for Redis OSS; Valkey Serverless costs 33% less, with a 100 MB minimum (about $6/month when idle in us-east-1).',
           underTheHoodLink: 'https://docs.stacktape.com/resources/databases/redis/'
         };
       }
-      // The price catalog holds Redis OSS node prices; AWS prices Valkey nodes 20% lower.
-      const engineMultiplier = engine.type === 'valkey' ? 0.8 : 1;
       return {
         products: [
           {
-            ...productsInfo.AmazonElastiCache.instance({ instanceType: engine.properties.instanceSize }),
+            ...productsInfo.AmazonElastiCache.instance({
+              instanceType: engine.properties.instanceSize,
+              engine: engine.type === 'valkey' ? 'valkey' : 'redis'
+            }),
             multiplier:
               ((engine.properties.numReplicaNodes ?? 0) + 1) *
-              (engine.properties.enableSharding ? engine.properties.numShards || 1 : 1) *
-              engineMultiplier
+              (engine.properties.enableSharding ? engine.properties.numShards || 1 : 1)
           }
         ],
         relatedAwsPricingDocs: { 'AWS Elasticache pricing': 'https://aws.amazon.com/elasticache/pricing/' },
@@ -650,53 +769,51 @@ const getResourcePricingPlan = (resource: StacktapeResourceDefinition): Resource
       };
     }
     case 'relational-database': {
-      const { products, comment } = relationalDatabaseProducts(resource);
+      const { products, notPriced, comment } = relationalDatabasePlan(resource);
       return {
         products,
+        notPriced,
         customComment: comment,
         relatedAwsPricingDocs: { 'AWS RDS pricing': 'https://aws.amazon.com/rds/pricing/' },
         underTheHoodLink: 'https://docs.stacktape.com/database-resources/relational-databases/#under-the-hood'
       };
     }
-    case 'sqs-queue':
+    case 'sqs-queue': {
+      const alarmsPlan = alarmPlan(resource.properties?.alarms);
       return {
-        products: [...alarmProducts(resource.properties?.alarms)],
-        customComment: 'Billed per request.',
+        products: alarmsPlan.products,
+        notPriced: [{ description: 'SQS requests', fixed: false }, ...alarmsPlan.notPriced],
         relatedAwsPricingDocs: { 'AWS SQS pricing': 'https://aws.amazon.com/sqs/pricing/' },
         underTheHoodLink: 'https://docs.stacktape.com/other-resources/sqs-queues/'
       };
+    }
     case 'state-machine':
       return {
         products: [],
-        customComment: 'Billed per state transition.',
+        notPriced: [{ description: 'Step Functions state transitions', fixed: false }],
         relatedAwsPricingDocs: { 'AWS Step Functions pricing': 'https://aws.amazon.com/step-functions/pricing/' },
         underTheHoodLink: 'https://docs.stacktape.com/other-resources/state-machines/'
       };
     case 'uptime-check':
       return {
         products: [],
-        customComment:
-          'Uptime checks run as tiny scheduled Lambda functions in your account. Their cost is usually fully covered by the AWS Lambda free tier; beyond it, expect cents per month per monitored region.',
+        notPriced: [
+          { description: 'the scheduled check functions (usually within the Lambda free tier)', fixed: false }
+        ],
         relatedAwsPricingDocs: lambdaPricingDocs
       };
     case 'synthetic-test':
       return {
         products: [],
-        customComment:
-          'CloudWatch Synthetics charges ~$0.0012 per run (first 100 runs/month free), plus the underlying Lambda, S3 and CloudWatch Logs usage. A browser test at rate(5 minutes) costs roughly $15-20/month all-in; an API test lands closer to $11-13. Slower schedules cost proportionally less.',
+        notPriced: [{ description: 'CloudWatch Synthetics canary runs', fixed: true }],
         relatedAwsPricingDocs: { 'CloudWatch pricing (Synthetics)': 'https://aws.amazon.com/cloudwatch/pricing/' }
       };
     case 'upstash-redis':
       return {
-        products: [productsInfo.UpstashRedis.commands()],
+        products: [],
+        thirdParty: [{ vendor: 'Upstash', description: 'Redis commands and storage' }],
         relatedAwsPricingDocs: { 'Upstash pricing': 'https://upstash.com/pricing' },
         underTheHoodLink: 'https://docs.stacktape.com/3rd-party-resources/upstash-redis/'
-      };
-    case 'user-auth-pool':
-      return {
-        products: [productsInfo.AmazonCognito.mau()],
-        relatedAwsPricingDocs: { 'AWS Cognito pricing': 'https://aws.amazon.com/cognito/pricing/' },
-        underTheHoodLink: 'https://docs.stacktape.com/security-resources/user-auth-pools/'
       };
     case 'web-app-firewall':
       return {
@@ -731,8 +848,23 @@ const getResourcePricingPlan = (resource: StacktapeResourceDefinition): Resource
   }
 };
 
+/** A plan plus what the configuration adds around it: CloudFormation overrides the estimate cannot see. */
+const getResourcePricingPlan = (resource: StacktapeResourceDefinition): ResourcePricingPlan => {
+  const plan = getResourcePlan(resource);
+  const overrides = (resource as { overrides?: unknown }).overrides;
+  if (overrides && typeof overrides === 'object' && Object.keys(overrides).length) {
+    plan.notPriced = [
+      ...(plan.notPriced ?? []),
+      { description: 'changes made by its CloudFormation overrides', fixed: true }
+    ];
+  }
+  return plan;
+};
+
 /** The breakdown key of the stack-level NAT entry; it is not a resource name, which cannot contain a space. */
 export const NAT_BREAKDOWN_KEY = 'vpc nat';
+/** The breakdown key for raw CloudFormation resources in the configuration. */
+export const CLOUDFORMATION_RESOURCES_KEY = 'cloudformation resources';
 
 /**
  * NAT is a stack-level cost that exists when a container workload uses the private subnets or when `vpc.nat` is set
@@ -747,19 +879,20 @@ const getNatPricingPlan = (stackConfig: StacktapeConfig, context: EstimateContex
   const resources = Object.values(stackConfig.resources ?? {});
   const containerUsesNat = resources.some(
     (resource) =>
-      (resource as { properties?: { usePrivateSubnetsWithNAT?: boolean } }).properties?.usePrivateSubnetsWithNAT
+      (resource as { properties?: { usePrivateSubnetsWithNAT?: boolean } } | null)?.properties?.usePrivateSubnetsWithNAT
   );
   const functionUsesNat =
     Boolean(nat) &&
     resources.some(
-      (resource) => (resource as { properties?: { joinDefaultVpc?: boolean } }).properties?.joinDefaultVpc
+      (resource) => (resource as { properties?: { joinDefaultVpc?: boolean } } | null)?.properties?.joinDefaultVpc
     );
   if (!containerUsesNat && !functionUsesNat) return null;
   if (context.sharedNetwork) {
     return {
       products: [],
-      customComment:
+      notes: [
         'This stage uses the shared NAT instance of the non-production network in this region. Its stack pays for it once for all such stages.'
+      ]
     };
   }
   const type = nat?.type ?? 'gateway';
@@ -810,7 +943,9 @@ const toResourcePricingInformation = (
       incomplete: costBreakdown.some(({ unsupportedProduct }) => unsupportedProduct === true),
       costBreakdown
     },
-    ...Object.fromEntries(Object.entries(details).filter(([, value]) => value !== undefined))
+    ...Object.fromEntries(
+      Object.entries(details).filter(([, value]) => value !== undefined && !(Array.isArray(value) && !value.length))
+    )
   };
 };
 
@@ -829,32 +964,46 @@ export const estimateStackPrice = async ({
 }): Promise<StackPricingEstimate> => {
   const plans: Record<string, ResourcePricingPlan> = {};
   const unpricedReasons: Record<string, string> = {};
-  for (const [resourceName, resource] of Object.entries(stackConfig.resources ?? {})) {
+  const resources = stackConfig.resources;
+  if (resources !== undefined && (typeof resources !== 'object' || resources === null || Array.isArray(resources))) {
+    throw new TypeError('The configuration has no readable `resources` map.');
+  }
+  for (const [resourceName, resource] of Object.entries(resources ?? {})) {
     try {
+      if (
+        typeof resource !== 'object' ||
+        resource === null ||
+        typeof (resource as { type?: unknown }).type !== 'string'
+      ) {
+        unpricedReasons[resourceName] = 'Its configuration has no resource type.';
+        continue;
+      }
       const plan = getResourcePricingPlan(resource);
       if (plan.unpricedReason) unpricedReasons[resourceName] = plan.unpricedReason;
       else plans[resourceName] = plan;
-    } catch (error) {
-      console.error(error);
+    } catch {
       unpricedReasons[resourceName] = 'Its configuration could not be read for pricing.';
     }
   }
   try {
     const natPlan = getNatPricingPlan(stackConfig, context);
     if (natPlan) plans[NAT_BREAKDOWN_KEY] = natPlan;
-  } catch (error) {
-    console.error(error);
+  } catch {
     unpricedReasons[NAT_BREAKDOWN_KEY] = 'The NAT configuration could not be read for pricing.';
+  }
+  const rawCloudformationResources = (stackConfig as { cloudformationResources?: unknown }).cloudformationResources;
+  const cloudformationResourceCount =
+    rawCloudformationResources && typeof rawCloudformationResources === 'object'
+      ? Object.keys(rawCloudformationResources).length
+      : 0;
+  if (cloudformationResourceCount) {
+    unpricedReasons[CLOUDFORMATION_RESOURCES_KEY] =
+      `${cloudformationResourceCount} CloudFormation resource${cloudformationResourceCount === 1 ? ' is' : 's are'} defined directly; Stacktape does not price them.`;
   }
 
   const productNames = Object.values(plans).flatMap(({ products }) => products.map(({ name }) => name));
-  const prices = productNames.length
-    ? await priceSource.getPrices(productNames).catch((error): PricingInfo => {
-        // Every product is then reported without a price, never as free.
-        console.error(error);
-        return {};
-      })
-    : {};
+  // Every product is then reported without a price, never as free.
+  const prices = productNames.length ? await priceSource.getPrices(productNames).catch((): PricingInfo => ({})) : {};
 
   const resourcesBreakdown: Record<string, ResourcePricingInformation> = {};
   for (const [resourceName, plan] of Object.entries(plans)) {
