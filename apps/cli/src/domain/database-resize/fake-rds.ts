@@ -424,8 +424,9 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
               DBInstanceIdentifier: copyId,
               DBInstanceArn: instanceArn(copyId),
               DbiResourceId: newResourceId(),
-              // The class given at creation applies to every copy; a replica that keeps another class is changed later.
-              DBInstanceClass: input.TargetDBInstanceClass,
+              // Seen on real AWS: the class given at creation applies to the primary's copy only. A replica's copy
+              // gets the replica's own class.
+              DBInstanceClass: index === 0 ? input.TargetDBInstanceClass : original.DBInstanceClass,
               DBInstanceStatus: 'backing-up',
               Endpoint: { Address: `${copyId}.abc.${REGION}.rds.amazonaws.com`, Port: 5432 },
               ...(behaviour.newInstanceLosesProtectionAndTags

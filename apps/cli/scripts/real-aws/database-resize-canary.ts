@@ -98,6 +98,8 @@ type Phase = {
   engine: string;
   /** The class the writer must have afterwards. */
   targetClass: string;
+  /** The class the read replica must have afterwards, in the variant that has one. */
+  replicaTargetClass?: string;
   /** Steps after which the CLI is killed, in order. The next command continues from there. */
   kills: StepId[];
 };
@@ -213,14 +215,17 @@ const VARIANTS: Variant[] = [
     phases: [
       {
         label: 'micro-to-small',
+        // The replica changes size with the primary. AWS gives the replica's copy the replica's old size, so the step
+        // that changes the copy before the switch runs here.
         engine: rdsEngine(
           'postgres',
           '18.6',
           'db.t4g.small',
-          '\n          readReplicas:\n            - instanceSize: db.t4g.micro'
+          '\n          readReplicas:\n            - instanceSize: db.t4g.small'
         ),
         targetClass: 'db.t4g.small',
-        kills: ['modify-new-instance']
+        replicaTargetClass: 'db.t4g.small',
+        kills: ['modify-new-instance', 'keep-previous']
       }
     ],
     finish: 'command'
@@ -916,7 +921,7 @@ const runVariant = async ({
           const replica = await describeInstance(clients, replicaId);
           assert(
             replica?.DBInstanceStatus === 'available' &&
-              replica.DBInstanceClass === 'db.t4g.micro' &&
+              replica.DBInstanceClass === phase.replicaTargetClass &&
               replica.ReadReplicaSourceDBInstanceIdentifier === primaryId,
             `The replica ${replicaId} is ${replica?.DBInstanceStatus} on ${replica?.DBInstanceClass}, source ${replica?.ReadReplicaSourceDBInstanceIdentifier}.`
           );

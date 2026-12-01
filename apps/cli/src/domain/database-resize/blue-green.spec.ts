@@ -248,20 +248,13 @@ describe('RDS resize through an AWS Blue/Green deployment', () => {
     ]);
   });
 
-  test('a read replica gets its own copy, keeps its class unless the plan changes it, and is kept too', async () => {
+  test('a read replica gets its own copy on its own class, switches with the primary, and is kept too', async () => {
     const fake = createFakeRds();
     fake.seedRdsInstance({ replicaClasses: ['db.t4g.micro'] });
-    const withReplica: RdsResizePlan = { ...plan, replicas: [] };
-    const outcome = await runResize({ plan: withReplica, io: fake.io });
+    const outcome = await runResize({ plan, io: fake.io });
     expect(outcome.status).toBe('done');
-    // AWS gives every copy the new class; the replica's copy is put back to the replica's class before the switch.
-    const modifyCopy = fake.calls.find(({ name, input }) => name === 'ModifyDBInstance' && input.DBInstanceClass);
-    expect(modifyCopy!.input).toEqual({
-      DBInstanceIdentifier: `${DB}-rep0-green-x1`,
-      DBInstanceClass: 'db.t4g.micro',
-      ApplyImmediately: true
-    });
-    expect(modifyCopy!.at).toBeLessThan(fake.calls.find(({ name }) => name === 'SwitchoverBlueGreenDeployment')!.at);
+    // AWS gives the replica's copy the replica's class, so nothing has to be changed before the switch.
+    expect(fake.calls.filter(({ name, input }) => name === 'ModifyDBInstance' && input.DBInstanceClass)).toEqual([]);
     expect(fake.instances.get(DB)!.DBInstanceClass).toBe('db.t4g.small');
     expect(fake.instances.get(`${DB}-rep0`)).toMatchObject({
       DBInstanceClass: 'db.t4g.micro',
@@ -273,13 +266,25 @@ describe('RDS resize through an AWS Blue/Green deployment', () => {
     ]);
   });
 
-  test('a replica that changes size with the primary switches on its new class', async () => {
+  test('a replica that changes size with the primary: its copy is changed before the switch', async () => {
     const fake = createFakeRds();
     fake.seedRdsInstance({ replicaClasses: ['db.t4g.micro'] });
     const both: RdsResizePlan = { ...plan, replicas: [{ instanceId: `${DB}-rep0`, targetClass: 'db.t4g.small' }] };
     expect((await runResize({ plan: both, io: fake.io })).status).toBe('done');
-    expect(fake.calls.filter(({ name, input }) => name === 'ModifyDBInstance' && input.DBInstanceClass)).toEqual([]);
-    expect(fake.instances.get(`${DB}-rep0`)!.DBInstanceClass).toBe('db.t4g.small');
+    const modifyCopy = fake.calls.find(({ name, input }) => name === 'ModifyDBInstance' && input.DBInstanceClass);
+    expect(modifyCopy!.input).toEqual({
+      DBInstanceIdentifier: `${DB}-rep0-green-x1`,
+      DBInstanceClass: 'db.t4g.small',
+      ApplyImmediately: true
+    });
+    // The copy is changed while it serves nobody, and the switch waits for it.
+    expect(modifyCopy!.at).toBeLessThan(fake.calls.find(({ name }) => name === 'SwitchoverBlueGreenDeployment')!.at);
+    expect(fake.instances.get(`${DB}-rep0`)).toMatchObject({
+      DBInstanceClass: 'db.t4g.small',
+      DBInstanceStatus: 'available'
+    });
+    // The replica that served until the switch was never touched.
+    expect(fake.instances.get(`${DB}-rep0-old1`)!.DBInstanceClass).toBe('db.t4g.micro');
   });
 
   test('changing the config back before the switch removes the copy and leaves the instance as it was', async () => {
