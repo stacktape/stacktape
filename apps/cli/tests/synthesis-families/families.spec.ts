@@ -2080,6 +2080,20 @@ describe('account-free stacks', () => {
     expect(resourcesOfType(template, 'AWS::ElasticLoadBalancingV2::Listener').length).toBeGreaterThan(0);
   });
 
+  test('a network load balancer with a TCP listener is served on its AWS name, without a default domain', async () => {
+    const template = await synthesizeAccountFree({
+      edge: service('web-service', {
+        loadBalancing: { type: 'network-load-balancer', properties: { ports: [{ port: 5432, protocol: 'TCP' }] } }
+      })
+    });
+    expectReferencesResolve(template);
+    // The default domain's custom resource calls the Console, which an account-free stack cannot reach: it failed
+    // on create and again on delete, which left the stack in DELETE_FAILED.
+    expect(Object.keys(template.Resources).filter((logicalId) => logicalId.includes('DefaultDomain'))).toEqual([]);
+    expect(json(template)).not.toContain('stacktape-app.com');
+    expect(resourcesOfType(template, 'AWS::ElasticLoadBalancingV2::Listener')).toHaveLength(1);
+  });
+
   test('a load balancer served on a default domain and a Convex without domains still need the Console', async () => {
     const webServiceRefusal = await refusal({
       web: service('web-service', { loadBalancing: { type: 'application-load-balancer' } })

@@ -678,6 +678,7 @@ const runGlobalLanes = async (options: ParsedOptions): Promise<QualificationStep
       'alias-publication': 'test:real-aws-alias-canary',
       'nat-instance': 'test:real-aws-nat-canary',
       'nat-switch': 'test:real-aws-nat-switch-canary',
+      'nat-single': 'test:real-aws-nat-single-canary',
       'dev-mode': 'test:real-aws-dev-canary',
       'container-fast-deploy': 'test:real-aws-container-canary',
       'release-command': 'test:real-aws-release-command-canary',

@@ -77,7 +77,11 @@ import isEqual from 'lodash/isEqual';
 import uniqBy from 'lodash/uniqBy';
 import { getEstimatedRemainingPercent, getStackDeploymentEstimate } from './duration-estimation';
 import { isFailedStackStatus, resolveAutoRollback } from './auto-rollback';
-import { chooseDeleteDeploymentMode, chooseUpdateDeploymentMode } from './deployment-mode';
+import {
+  chooseDeleteDeploymentMode,
+  defaultDomainResourcesToRetain,
+  chooseUpdateDeploymentMode
+} from './deployment-mode';
 import { isFirstDeployOfStack } from './first-deploy';
 import { DATA_RESOURCE_TYPES, templateWithoutResources } from './replace-in-failed-stack';
 import { getPlannedResources } from './progress-plan';
@@ -271,6 +275,8 @@ export const countResourcesDeletedDuringCleanup = (templateDiff: TemplateDiff | 
 class StackManager {
   callerIdentity: AwsCallerIdentity;
   existingStackDetails: StackDetails;
+  /** The stack existed when this command started and was gone once another operation on it had finished. */
+  stackDeletedWhileWaiting = false;
   existingStackResources: EnrichedStackResourceInfo[] = [];
   stackMonitoringInterval: NodeJS.Timeout;
   #stackName: string;
@@ -366,8 +372,9 @@ class StackManager {
       // A delete that held the lock leaves a stack that is going away. The command then works as on a new stack, which
       // takes the lock again when it needs it.
       if (!current || current.StackStatus?.startsWith('DELETE_')) lock.abandon();
-      ({ stackDetails } = await waitUntilReady(current));
+      ({ stackDetails } = current ? await waitUntilReady(current) : { stackDetails: current });
     }
+    this.stackDeletedWhileWaiting = Boolean(fetchedDetails.value) && !stackDetails;
     const stackResources =
       stackDetails === fetchedDetails.value && listedResources.status === 'fulfilled'
         ? listedResources.value
@@ -1172,14 +1179,24 @@ class StackManager {
     deleteRequested = true;
     // From the resources the stack has now: a deploy since loading the stack may have added a type that needs the
     // standard mode. When they cannot be read, the standard mode is the safe choice.
-    const currentResourceTypes = await awsSdkManager.cloudFormation
-      .getResources(stackId)
-      .then((resources) => resources.map(({ ResourceType }) => ResourceType))
-      .catch((err) => {
-        tuiManager.debug(`Could not read the stack's resources before deleting it: ${err}`);
-        return undefined;
-      });
-    const deleteMode = currentResourceTypes ? chooseDeleteDeploymentMode(currentResourceTypes) : 'STANDARD';
+    const currentResources = await awsSdkManager.cloudFormation.getResources(stackId).catch((err) => {
+      tuiManager.debug(`Could not read the stack's resources before deleting it: ${err}`);
+      return undefined;
+    });
+    const retainResources = defaultDomainResourcesToRetain({
+      stackStatus: this.existingStackDetails.StackStatus,
+      resources: currentResources ?? []
+    });
+    if (retainResources.length) {
+      tuiManager.info(
+        `Leaving ${retainResources.join(', ')} out of this delete: an earlier Stacktape version could not delete ${retainResources.length > 1 ? 'these default-domain resources' : 'this default-domain resource'}, and ${retainResources.length > 1 ? 'they hold' : 'it holds'} nothing in your AWS account.`
+      );
+    }
+    // RetainResources needs the standard mode.
+    const deleteMode =
+      currentResources && !retainResources.length
+        ? chooseDeleteDeploymentMode(currentResources.map(({ ResourceType }) => ResourceType))
+        : 'STANDARD';
     if (deleteMode === 'STANDARD') {
       tuiManager.debug(
         'Using the standard CloudFormation delete: an ElastiCache user group must be gone before its users.'
@@ -1187,7 +1204,11 @@ class StackManager {
     }
     try {
       await beforeDeleteRequest?.();
-      await awsSdkManager.cloudFormation.delete(this.#stackName, { roleArn, express: deleteMode === 'EXPRESS' });
+      await awsSdkManager.cloudFormation.delete(this.#stackName, {
+        roleArn,
+        express: deleteMode === 'EXPRESS',
+        retainResources
+      });
     } catch (err) {
       deleteRequested = false;
       throw err;
