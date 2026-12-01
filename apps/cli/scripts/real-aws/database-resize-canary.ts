@@ -13,7 +13,9 @@
 import {
   CloudFormationClient,
   DeleteStackCommand,
+  DescribeStackEventsCommand,
   DetectStackResourceDriftCommand,
+  type StackEvent,
   waitUntilStackDeleteComplete
 } from '@aws-sdk/client-cloudformation';
 import { DeleteRepositoryCommand, DescribeRepositoriesCommand, ECRClient } from '@aws-sdk/client-ecr';
@@ -115,6 +117,8 @@ type Variant = {
   finish: 'command' | 'stack-delete';
   /** Restores the retained backup of the previous instance to a time before the switch and reads it. */
   restoreCheck?: boolean;
+  /** Right after the switch is requested, `stacktape delete` must refuse and leave the stack as it is. */
+  deleteWhileUnfinished?: boolean;
   /**
    * At the end, changes the size back with a deploy that has no flag and cannot ask: it must resize the plain way, as
    * deploys did before. The probe measures that pause for comparison.
@@ -183,7 +187,8 @@ const VARIANTS: Variant[] = [
       }
     ],
     finish: 'command',
-    restoreCheck: true
+    restoreCheck: true,
+    deleteWhileUnfinished: true
   },
   {
     id: 'rds-postgres-multi-az',
@@ -392,13 +397,16 @@ const runCli = async ({
   args,
   home,
   log,
-  killAfter
+  killAfter,
+  allowFailure = false
 }: {
   options: Options;
   args: string[];
   home: string;
   log: string;
   killAfter?: RegExp;
+  /** The command is expected to fail: its result is returned instead of failing the canary. */
+  allowFailure?: boolean;
 }) => {
   const developerHome = process.env.HOME ?? homedir();
   const invocationId = `dbr-${options.run}-${Date.now().toString(36)}-${randomBytes(2).toString('hex')}`;
@@ -483,7 +491,7 @@ const runCli = async ({
   const result = records.findLast(({ type }) => type === 'result') as
     | { ok?: boolean; code?: unknown; message?: unknown; data?: { result?: Record<string, unknown> } }
     | undefined;
-  if (!killed) {
+  if (!killed && !allowFailure) {
     assert(
       exitCode === 0 && result?.ok === true,
       `CLI ${args[0]} failed (${exitCode}): ${String(result?.code)}: ${String(result?.message)}. Log: ${log}`
@@ -817,6 +825,35 @@ const runVariant = async ({
           `The ${command} finished without the step "${step}" appearing, so it could not be interrupted there.`
         );
         mark(`${phase.label}:killed-after-${step}`);
+        if (step === 'switch-over' && variant.deleteWhileUnfinished) {
+          // 2a. A stack delete while AWS switches: refused before it asks or changes anything.
+          const refused = await runCli({
+            options,
+            args: ['delete', ...stackArgs, '--autoConfirmOperation'],
+            home,
+            log,
+            allowFailure: true
+          });
+          const stackAfter = await describeStack(clients.cloudFormation, stackName);
+          phaseReport.deleteWhileUnfinished = {
+            ok: refused.result?.ok,
+            code: refused.result?.code,
+            message: refused.result?.message,
+            hints: (refused.result?.data as { hints?: unknown } | undefined)?.hints,
+            stackStatusAfter: stackAfter?.StackStatus,
+            seconds: refused.seconds
+          };
+          assert(
+            refused.result?.ok === false && String(refused.result.message).includes('is not finished'),
+            `The delete during the resize was not refused as unfinished: ${String(refused.result?.code)}: ${String(refused.result?.message)}`
+          );
+          assert(
+            !!stackAfter && !stackAfter.StackStatus?.startsWith('DELETE'),
+            `The refused delete changed the stack: ${stackAfter?.StackStatus}.`
+          );
+          assert(!!(await describeInstance(clients, primaryId)), `${primaryId} is gone after the refused delete.`);
+          mark(`${phase.label}:delete-refused-mid-switch`);
+        }
         command = command === 'deploy' ? 'resize' : 'deploy';
       }
       if (command === 'resize') {
@@ -1110,6 +1147,64 @@ const waitUntilGone = async (isGone: () => Promise<boolean>, what: string, minut
   throw new Error(`${what} still exists after ${minutes} minutes.`);
 };
 
+/**
+ * When CloudFormation deleted the stack's database and when the CLI deleted what resizes kept outside CloudFormation
+ * (from its log lines). The kept copies must go only after the database.
+ */
+const describeDeleteOrder = async ({
+  clients,
+  stackId,
+  databaseLogicalId,
+  lines
+}: {
+  clients: Clients;
+  stackId: string;
+  databaseLogicalId: string;
+  lines: string[];
+}) => {
+  const events: StackEvent[] = [];
+  let NextToken: string | undefined;
+  do {
+    const page = await clients.cloudFormation.send(new DescribeStackEventsCommand({ StackName: stackId, NextToken }));
+    events.push(...(page.StackEvents ?? []));
+    NextToken = page.NextToken;
+  } while (NextToken);
+  const firstAt = (match: (event: StackEvent) => boolean) =>
+    events
+      .filter(match)
+      .map(({ Timestamp }) => Timestamp!.getTime())
+      .toSorted((a, b) => a - b)[0];
+  const deleteRequestedAt = firstAt(
+    ({ LogicalResourceId, ResourceStatus, ResourceType }) =>
+      ResourceType === 'AWS::CloudFormation::Stack' &&
+      ResourceStatus === 'DELETE_IN_PROGRESS' &&
+      LogicalResourceId !== databaseLogicalId
+  );
+  const databaseDeletedAt = firstAt(
+    ({ LogicalResourceId, ResourceStatus }) =>
+      LogicalResourceId === databaseLogicalId && ResourceStatus === 'DELETE_COMPLETE'
+  );
+  const removals = lines.flatMap((line) => {
+    try {
+      const record: unknown = JSON.parse(line);
+      if (!isRecord(record) || typeof record.message !== 'string' || typeof record.ts !== 'string') return [];
+      return /Deleting the automated backups that were kept|Deleting the previous instance/.test(record.message)
+        ? [{ at: Date.parse(record.ts), message: record.message }]
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  const iso = (time: number | undefined) => (time === undefined ? undefined : new Date(time).toISOString());
+  return {
+    deleteRequestedAt: iso(deleteRequestedAt),
+    databaseDeletedAt: iso(databaseDeletedAt),
+    keptCopiesRemoved: removals.map(({ at, message }) => ({ at: iso(at), message })),
+    removedOnlyAfterDatabaseDeleted:
+      databaseDeletedAt !== undefined && removals.every(({ at }) => at > databaseDeletedAt)
+  };
+};
+
 /** Deletes one variant's stack with the CLI and proves with AWS that nothing of it is left. */
 const cleanupVariant = async ({
   variant,
@@ -1170,8 +1265,15 @@ const cleanupVariant = async ({
       ({ DBInstanceIdentifier }) => DBInstanceIdentifier
     );
     verification.instancesBeforeDelete = keptBefore;
+    const keptBackupsBefore: string[] = [];
+    for (const DbiResourceId of variantState.dbiResourceIds) {
+      for (const { Status, DBInstanceIdentifier } of await automatedBackupsOf(clients, DbiResourceId)) {
+        if (Status === 'retained') keptBackupsBefore.push(`${DBInstanceIdentifier} (${DbiResourceId})`);
+      }
+    }
+    verification.keptBackupsBeforeDelete = keptBackupsBefore;
     try {
-      await runCli({
+      const deleted = await runCli({
         options,
         args: [
           'delete',
@@ -1191,6 +1293,13 @@ const cleanupVariant = async ({
         log
       });
       verification.deletedBy = 'stacktape delete --autoConfirmOperation';
+      verification.deleteOrder = await describeDeleteOrder({
+        clients,
+        stackId: stack.StackId!,
+        databaseLogicalId:
+          variant.kind === 'aurora' ? cfLogicalNames.auroraDbCluster(DATABASE) : cfLogicalNames.dbInstance(DATABASE),
+        lines: deleted.lines
+      });
     } catch (cliError) {
       console.warn(
         `[${variant.id}] stacktape delete failed; deleting the owned stack directly. ${String(cliError).slice(0, 600)}`
@@ -1303,6 +1412,8 @@ const cleanupVariant = async ({
         backup.DBInstanceIdentifier?.startsWith(`${stackName}-`),
         `Backup ${backup.DBInstanceArn} is not this run's.`
       );
+      // The stack delete asked AWS to delete it already.
+      if (backup.Status === 'deleting') continue;
       // Backups of an instance that was deleted a moment ago can be gone between the two calls.
       await clients.rds.send(new DeleteDBInstanceAutomatedBackupCommand({ DbiResourceId })).catch((error: unknown) => {
         if (!isMissing(error, ['DBInstanceAutomatedBackupNotFound'])) throw error;

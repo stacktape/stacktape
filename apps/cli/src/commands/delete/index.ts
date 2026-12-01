@@ -249,6 +249,10 @@ export const commandDelete = async () => {
 
   const stackName = stackContext.stackName;
 
+  // Before the question and the other refusals: the deletion protection refusal would ask to change a database that AWS
+  // may be switching. `prepareDatabaseResizes` checks again under the stack lock.
+  await refuseOverUnfinishedResize({ bucketName: deploymentArtifactManager.deploymentBucketName, operation: 'delete' });
+
   const { abort, internalWorkflowsEnded } = await potentiallyPromptBeforeOperation({
     cfTemplateDiff: template.getOldTemplateDiff()
   });
@@ -298,11 +302,6 @@ export const commandDelete = async () => {
     // A stage a feature changed at run time is brought to a state CloudFormation can delete: a stopped database must
     // run again before it can be deleted. Only then are the runs of Stacktape's own workflows ended.
     reconcileStage: async () => {
-      // A database in the middle of a resize must not be changed by the reconcile or deleted under the resize.
-      await refuseOverUnfinishedResize({
-        bucketName: deploymentArtifactManager.deploymentBucketName,
-        operation: 'delete'
-      });
       await reconcileStageBeforeOperation({ operation: 'delete', featuresAfterOperation: [] });
       await endInternalWorkflowRuns(internalWorkflowsEnded);
     },
