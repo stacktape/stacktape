@@ -589,7 +589,7 @@ describe('a disabled queue trigger ends by itself before its messages expire (P0
       ActionAfterCompletion: 'DELETE',
       Target: {
         Arn: 'arn:aws:scheduler:::aws-sdk:lambda:updateEventSourceMapping',
-        Input: JSON.stringify({ UUID: 'uuid-worker', Enabled: true })
+        Input: JSON.stringify({ Uuid: 'uuid-worker', Enabled: true })
       }
     });
     expect(result).toEqual({ outcome: 'released', stopId: proposed().stopId });

@@ -682,7 +682,9 @@ export const createExpirySchedule = async ({
         Target: {
           Arn: `arn:${partition}:scheduler:::aws-sdk:lambda:updateEventSourceMapping`,
           RoleArn: roleArn,
-          Input: JSON.stringify({ UUID: mappingUuid, Enabled: true }),
+          // The universal target takes the API's fields under the SDK's member names: `Uuid`, not `UUID`. With
+          // `UUID`, CreateSchedule answers "Request payload is missing the following field(s): Uuid" (seen on AWS).
+          Input: JSON.stringify({ Uuid: mappingUuid, Enabled: true }),
           RetryPolicy: { MaximumEventAgeInSeconds: 86_400, MaximumRetryAttempts: 185 }
         }
       }),
@@ -711,7 +713,7 @@ export const scheduledMapping = async ({
 }): Promise<string | undefined> => {
   try {
     const { Target } = await clients.scheduler.send(new GetScheduleCommand({ Name: name, GroupName: groupName }));
-    const uuid = (JSON.parse(Target?.Input ?? '{}') as { UUID?: unknown }).UUID;
+    const uuid = (JSON.parse(Target?.Input ?? '{}') as { Uuid?: unknown }).Uuid;
     return typeof uuid === 'string' ? uuid : undefined;
   } catch (error) {
     if (isNotFound(error)) return undefined;

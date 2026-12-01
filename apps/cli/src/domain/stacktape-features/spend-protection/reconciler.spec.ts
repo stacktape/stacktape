@@ -102,7 +102,7 @@ const reconcile = async ({
   stateWasReset = false,
   mappingState = 'Disabled',
   failEnable = false,
-  schedules = { 'spend-worker': JSON.stringify({ UUID: 'uuid-1', Enabled: true }) } as Record<string, string>,
+  schedules = { 'spend-worker': JSON.stringify({ Uuid: 'uuid-1', Enabled: true }) } as Record<string, string>,
   operationInState
 }: {
   stops: SpendStop[];

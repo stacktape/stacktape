@@ -975,7 +975,7 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
         assert(
           schedule.ScheduleExpression === `at(${stop.expiresAt!.slice(0, 19)})` &&
             schedule.Target?.Arn?.endsWith(':aws-sdk:lambda:updateEventSourceMapping') &&
-            JSON.parse(schedule.Target.Input ?? '{}').UUID === aa.mapping,
+            JSON.parse(schedule.Target.Input ?? '{}').Uuid === aa.mapping,
           `aa's end schedule: ${JSON.stringify({ expression: schedule.ScheduleExpression, target: schedule.Target })}`
         );
         for (const proposal of [found.bb.worker, found.bb.worker2]) {
