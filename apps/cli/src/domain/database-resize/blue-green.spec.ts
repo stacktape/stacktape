@@ -463,6 +463,29 @@ describe('the kept previous instance', () => {
     expect(fake.record()?.databases.db).toBeUndefined();
   });
 
+  test('the backups that stay are noted, and a later stack delete removes them before CloudFormation needs the option group gone', async () => {
+    const fake = await switched({ engine: 'mysql', engineVersion: '8.4.3' });
+    const previous = fake.record()!.databases.db.kept!.instances[0].dbiResourceId;
+    fake.advance(DAY);
+    await runKeptInstanceCleanup({ resourceName: 'db', io: fake.io });
+    expect([...fake.retainedBackups]).toEqual([previous]);
+    expect(fake.record()!.retainedBackups).toMatchObject([
+      { resourceName: 'db', instanceId: OLD, dbiResourceId: previous }
+    ]);
+    // Other entries of the record are written without losing the note.
+    await runResize({ plan: { ...plan, targetClass: 'db.t4g.small' }, io: fake.io });
+    expect(fake.record()!.retainedBackups).toHaveLength(1);
+
+    const messages: string[] = [];
+    expect(
+      await removeResizeLeftoversBeforeStackDelete({ io: fake.io, onProgress: (message) => messages.push(message) })
+    ).toEqual([]);
+    expect([...fake.retainedBackups]).toEqual([]);
+    expect(messages).toEqual([
+      'Deleting the automated backups that were kept of app-prod-db-old1, the previous instance of db.'
+    ]);
+  });
+
   test('can be deleted early on request', async () => {
     const fake = await switched({ deletionProtection: false });
     expect((await runKeptInstanceCleanup({ resourceName: 'db', io: fake.io, evenIfEarly: true })).status).toBe('done');

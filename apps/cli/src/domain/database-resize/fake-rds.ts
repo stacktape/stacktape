@@ -51,6 +51,8 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
   const clusters = new Map<string, DBCluster>();
   const instances = new Map<string, DBInstance>();
   const deployments = new Map<string, BlueGreenDeployment>();
+  /** Resource IDs of deleted instances whose automated backups AWS still has. */
+  const retainedBackups = new Set<string>();
   let record: DatabaseResizeRecord | undefined;
   const recordWrites: DatabaseResizeRecord[] = [];
   const scheduled: { at: number; run: () => void }[] = [];
@@ -382,6 +384,9 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
           throw awsError('InvalidParameterCombination', 'Cannot delete protected DB Instance.');
         }
         instance.DBInstanceStatus = 'deleting';
+        if (input.deleteAutomatedBackups === false && (instance.BackupRetentionPeriod ?? 0) > 0) {
+          retainedBackups.add(instance.DbiResourceId!);
+        }
         after(timing.deleteInstance, () => {
           instances.delete(input.instanceId);
           const clusterId = instance.DBClusterIdentifier;
@@ -514,7 +519,11 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
       return behaviour.proxies
         .filter(({ targets }) => targets.includes(instanceId ?? '') || targets.includes(clusterId ?? ''))
         .map(({ name }) => name);
-    }
+    },
+    deleteRetainedBackups: async (dbiResourceId) =>
+      change('DeleteDBInstanceAutomatedBackup', { dbiResourceId }, () => {
+        retainedBackups.delete(dbiResourceId);
+      })
   };
 
   const io: ResizeIo = {
@@ -543,6 +552,7 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
     instances,
     clusters,
     deployments,
+    retainedBackups,
     seedAuroraCluster,
     seedRdsInstance,
     writerOf,

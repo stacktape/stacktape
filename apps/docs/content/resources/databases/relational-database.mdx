@@ -409,7 +409,7 @@ The resize can be stopped at any point: a closed terminal, a cancelled CI job, a
 
 The database serves throughout. In the middle of an Aurora resize the temporary instance may be the one that serves writes, and the cluster endpoint points at it. An RDS database runs on its previous instance until the switch and on the new one after it. To undo a resize that has not finished, set the size back in the config and run the command again.
 
-A deploy does not start CloudFormation while a resize is unfinished. In a terminal it asks whether to finish it; in CI it stops and names the flag. Deleting the stack removes whatever a resize left behind.
+A deploy does not start CloudFormation while a resize is unfinished. In a terminal it asks whether to finish it; in CI it stops and names the flag. Deleting the stack removes whatever a resize left behind, including the kept backups of a previous instance.
 
 ### Limits
 

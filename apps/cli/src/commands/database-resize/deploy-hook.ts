@@ -343,7 +343,8 @@ export const describeDatabaseSizesAfterFailedDeploy = async (reports: DatabaseRe
  */
 export const removeDatabaseResizeLeftoversBeforeDelete = async ({ bucketName }: { bucketName: string }) => {
   const io = createCliResizeIo({ bucketName });
-  if (!Object.keys((await io.record.read())?.databases ?? {}).length) return;
+  const record = await io.record.read();
+  if (!Object.keys(record?.databases ?? {}).length && !record?.retainedBackups?.length) return;
   const notRemoved = await removeResizeLeftoversBeforeStackDelete({
     io,
     onProgress: (message) => tuiManager.info(message)

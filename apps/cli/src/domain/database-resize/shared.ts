@@ -93,7 +93,11 @@ export const parseDatabaseResizeRecord = (body: string | undefined): DatabaseRes
       `The database resize record has a format this version does not know (version ${String(parsed.version)}).`
     );
   }
-  return { version: 1, databases: parsed.databases };
+  return {
+    version: 1,
+    databases: parsed.databases,
+    ...(Array.isArray(parsed.retainedBackups) ? { retainedBackups: parsed.retainedBackups } : {})
+  };
 };
 
 export const readEntry = async (io: ResizeIo, resourceName: string): Promise<DatabaseResizeEntry | undefined> =>
@@ -105,7 +109,26 @@ export const writeEntry = async (io: ResizeIo, resourceName: string, entry: Data
   const databases = { ...record.databases };
   if (entry) databases[resourceName] = { ...entry, updatedAt: new Date(io.now()).toISOString() };
   else delete databases[resourceName];
-  await io.record.write({ version: 1, databases });
+  await io.record.write({ ...record, version: 1, databases });
+};
+
+/** AWS keeps automated backups for at most 35 days; an older note describes nothing that still exists. */
+const RETAINED_BACKUP_NOTE_MS = 36 * 24 * 60 * 60 * 1000;
+
+export const noteRetainedBackup = async (
+  io: ResizeIo,
+  backup: { resourceName: string; instanceId: string; dbiResourceId: string }
+) => {
+  const record = (await io.record.read()) ?? emptyRecord();
+  const now = io.now();
+  const kept = (record.retainedBackups ?? []).filter(
+    ({ dbiResourceId, deletedAt }) =>
+      dbiResourceId !== backup.dbiResourceId && now - Date.parse(deletedAt) < RETAINED_BACKUP_NOTE_MS
+  );
+  await io.record.write({
+    ...record,
+    retainedBackups: [...kept, { ...backup, deletedAt: new Date(now).toISOString() }]
+  });
 };
 
 /** Whether this step was requested for this target less than `withinMs` ago. */

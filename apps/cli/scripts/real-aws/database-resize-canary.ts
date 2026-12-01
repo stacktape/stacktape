@@ -1202,6 +1202,15 @@ const cleanupVariant = async ({
           )
           .catch((error: unknown) => console.warn(String(error)));
       }
+      // Backups kept of a deleted previous instance keep the stack's option group in use.
+      for (const DbiResourceId of variantState.dbiResourceIds) {
+        const { DBInstanceAutomatedBackups } = await clients.rds.send(
+          new DescribeDBInstanceAutomatedBackupsCommand({ DbiResourceId })
+        );
+        if (DBInstanceAutomatedBackups?.some(({ Status }) => Status === 'retained')) {
+          await clients.rds.send(new DeleteDBInstanceAutomatedBackupCommand({ DbiResourceId }));
+        }
+      }
       await sleep(30_000);
       await clients.cloudFormation.send(new DeleteStackCommand({ StackName: stack.StackId }));
     } finally {

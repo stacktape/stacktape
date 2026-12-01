@@ -163,6 +163,20 @@ export const removeResizeLeftoversBeforeStackDelete = async ({
     const problem = await removeLeftoversOf({ resourceName, entry, io, onProgress });
     if (problem) notRemoved.push(problem);
   }
+  // Backups that were kept of a previous instance still use the database's option group, which CloudFormation then
+  // cannot delete. The stack and its database go, so they go too.
+  for (const { instanceId, dbiResourceId, resourceName } of record?.retainedBackups ?? []) {
+    onProgress?.(
+      `Deleting the automated backups that were kept of ${instanceId}, the previous instance of ${resourceName}.`
+    );
+    try {
+      await io.rds.deleteRetainedBackups(dbiResourceId);
+    } catch (error) {
+      notRemoved.push(
+        `The automated backups kept of ${instanceId} could not be deleted (${(error as Error).message}). While they exist, the database's option group cannot be deleted.`
+      );
+    }
+  }
   return notRemoved;
 };
 

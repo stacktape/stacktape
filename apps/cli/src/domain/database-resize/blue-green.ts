@@ -7,6 +7,7 @@ import {
   copyableTags,
   instanceHealth,
   isoTime,
+  noteRetainedBackup,
   readEntry,
   requestedRecently,
   writeEntry
@@ -723,6 +724,10 @@ export const advanceKeptInstanceCleanup = async ({
           step: 'delete-previous',
           message: `Turned deletion protection off for the previous instance ${liveId}.`
         };
+      }
+      // Noted before the instance goes, so a later stack delete finds the backups it has to remove.
+      if (!deleteBackups && (live.BackupRetentionPeriod ?? 0) > 0) {
+        await noteRetainedBackup(io, { resourceName, instanceId: liveId, dbiResourceId: kept.dbiResourceId });
       }
       await io.rds.deleteInstance({
         instanceId: liveId,

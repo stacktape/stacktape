@@ -4,6 +4,7 @@ import {
   CreateBlueGreenDeploymentCommand,
   CreateDBInstanceCommand,
   DeleteBlueGreenDeploymentCommand,
+  DeleteDBInstanceAutomatedBackupCommand,
   DeleteDBInstanceCommand,
   DescribeBlueGreenDeploymentsCommand,
   DescribeDBClustersCommand,
@@ -168,6 +169,11 @@ export const createResizeRdsApi = (client: Pick<RDSClient, 'send'>): ResizeRdsAp
         if (hit) names.push(DBProxyName);
       }
       return names;
+    },
+    deleteRetainedBackups: async (dbiResourceId) => {
+      await client.send(new DeleteDBInstanceAutomatedBackupCommand({ DbiResourceId: dbiResourceId })).catch((error) => {
+        if (awsErrorName(error) !== 'DBInstanceAutomatedBackupNotFound') throw error;
+      });
     }
   };
 };

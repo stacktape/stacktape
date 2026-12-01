@@ -52,6 +52,8 @@ export type ResizeRdsApi = {
   }) => Promise<OrderableDBInstanceOption[]>;
   /** Names of the RDS proxies that have this instance or cluster as a target. */
   findProxiesTargeting: (input: { instanceId?: string; clusterId?: string }) => Promise<string[]>;
+  /** Deletes the automated backups AWS retained of a deleted instance. Nothing happens when there are none. */
+  deleteRetainedBackups: (dbiResourceId: string) => Promise<void>;
 };
 
 /** What the caller wants an Aurora cluster to end at. Instances of the cluster that are not listed are left alone. */
@@ -161,6 +163,19 @@ export type DatabaseResizeRecord = {
   version: 1;
   /** By Stacktape resource name. */
   databases: Record<string, DatabaseResizeEntry>;
+  /**
+   * Automated backups that were kept when a previous instance was deleted. AWS removes them when their retention ends.
+   * Until then they use the database's option group, so a stack delete has to remove them first.
+   */
+  retainedBackups?: RetainedBackup[];
+};
+
+export type RetainedBackup = {
+  resourceName: string;
+  /** The name the deleted instance had last. */
+  instanceId: string;
+  dbiResourceId: string;
+  deletedAt: string;
 };
 
 export const DATABASE_RESIZE_RECORD_S3_KEY = 'database-resize-state.json';
