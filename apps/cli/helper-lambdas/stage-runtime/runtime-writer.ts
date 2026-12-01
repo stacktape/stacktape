@@ -252,9 +252,11 @@ export const openRuntimeWriter = async ({
 
   let closed = false;
   const assertOpen = () => {
-    if (closed) throw new StackLockLostError();
+    if (closed) throw new StackLockLostError('writer-closed');
   };
-  const timeLeftMs = () => Math.max(0, CHANGE_WINDOW_MS - (monotonicNow() - renewedAt));
+  // Whole milliseconds, rounded down. The clock that only goes forward counts in fractions, and Node, which runs
+  // these functions, refuses a fraction as the delay of a signal.
+  const timeLeftMs = () => Math.max(0, Math.floor(CHANGE_WINDOW_MS - (monotonicNow() - renewedAt)));
 
   return {
     generation: generation as number,

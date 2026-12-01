@@ -90,8 +90,12 @@ export class StackLockedError extends Error {
 }
 
 export class StackLockLostError extends Error {
-  constructor() {
+  /** Why, in a word, for a log. The message stays the same for people. */
+  detail: string;
+
+  constructor(detail = 'taken-over') {
     super('Another operation took over this stack, because this one did not renew its lock in time.');
+    this.detail = detail;
   }
 }
 
@@ -275,17 +279,19 @@ export const acquireStackLock = async ({
     const existing = await store.read();
     const holder = existing && parseStackLockHolder(existing.body);
     // The lock must still carry exactly this tenure, kept and not yet continued by anyone.
-    if (!existing || holder?.invocationId !== invocationId || holder.tenureId !== resumeTenureId || !holder.kept) {
-      throw new StackLockLostError();
-    }
+    if (!existing) throw new StackLockLostError('no-lock');
+    if (holder?.invocationId !== invocationId) throw new StackLockLostError(holder ? 'other-holder' : 'released');
+    if (holder.tenureId !== resumeTenureId) throw new StackLockLostError('other-tenure');
+    if (!holder.kept) throw new StackLockLostError('already-continued');
     // A lease that has ended is dead, also when nobody took it: someone may be about to.
     const ageMs = ageOf(existing);
-    if (ageMs === undefined || ageMs >= STACK_LOCK_LEASE_MS) throw new StackLockLostError();
+    if (ageMs === undefined) throw new StackLockLostError('no-store-time');
+    if (ageMs >= STACK_LOCK_LEASE_MS) throw new StackLockLostError('ended');
     startedAtMs = holder.startedAtMs ?? startedAtMs;
     fence = holder.fence ?? fence;
-    if (pastTenureLimit()) throw new StackLockLostError();
+    if (pastTenureLimit()) throw new StackLockLostError('held-too-long');
     const replaced = await replaceOwn(bodyAt(now()), existing.etag);
-    if (replaced === 'conflict') throw new StackLockLostError();
+    if (replaced === 'conflict') throw new StackLockLostError('write-refused');
     return replaced;
   };
 
@@ -336,18 +342,20 @@ export const acquireStackLock = async ({
   let held = true;
   let renewal: Promise<unknown> = Promise.resolve();
   let releasing: Promise<void> | undefined;
-  const lose = () => {
+  let lostBecause = 'taken-over';
+  const lose = (detail: string) => {
     if (!held) return;
     held = false;
+    lostBecause = detail;
     onLost();
   };
   const renewNow = async () => {
     if (!held) return;
-    if (pastTenureLimit()) return lose();
+    if (pastTenureLimit()) return lose('held-too-long');
     const result = await replaceOwn(bodyAt(now()), etag);
     // Not held anymore means that this operation stopped using the lock while the renewal ran.
     if (result !== 'conflict') etag = result.etag;
-    else lose();
+    else lose('renewal-refused');
   };
   const stopRenewing = setRenewTimer(() => {
     // A network blip: the next renewal tries again, and the lease covers several attempts.
@@ -365,7 +373,7 @@ export const acquireStackLock = async ({
       const confirmation = renewal.then(renewNow);
       renewal = confirmation.catch(() => {});
       await confirmation;
-      if (!held) throw new StackLockLostError();
+      if (!held) throw new StackLockLostError(lostBecause);
     },
     // Shared, so a caller that empties the bucket right after releasing never races another caller's release write.
     release: () =>
@@ -384,10 +392,10 @@ export const acquireStackLock = async ({
     keep: async () => {
       stopRenewing();
       await renewal;
-      if (!held) throw new StackLockLostError();
+      if (!held) throw new StackLockLostError(lostBecause);
       held = false;
       const kept = await replaceOwn(bodyAt(now(), { kept: true }), etag);
-      if (kept === 'conflict') throw new StackLockLostError();
+      if (kept === 'conflict') throw new StackLockLostError('keep-refused');
     }
   };
 };

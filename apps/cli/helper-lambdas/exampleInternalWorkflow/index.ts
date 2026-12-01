@@ -39,7 +39,9 @@ const ACTIONS = ['touch'] as const;
 type Action = (typeof ACTIONS)[number];
 
 export type ExampleResult =
-  | { outcome: 'refused' | 'feature-off' | 'backed-off' | 'superseded' }
+  | { outcome: 'refused' | 'feature-off' }
+  /** `reason`: the kind of error that told the run to stop, for whoever reads the run's result. */
+  | { outcome: 'backed-off' | 'superseded'; reason: string }
   | { outcome: 'touched'; touches: number }
   | { outcome: 'failed'; error: string; refused: ExampleCall[] };
 
@@ -62,6 +64,12 @@ const requiredEnv = (name: string) => {
 };
 
 const stores = () => createRuntimeStores({ s3, bucketName: requiredEnv(STAGE_RUNTIME_ENV.deploymentBucket) });
+
+/** The class of an error. Never its message, which can quote a request. */
+const kindOf = (error: unknown) => {
+  const { constructor, detail } = (error ?? {}) as { constructor?: { name?: string }; detail?: unknown };
+  return `${constructor?.name ?? 'Error'}${typeof detail === 'string' ? ` (${detail})` : ''}`;
+};
 
 /** AWS said no. Any other error leaves open whether the call was applied. */
 const isRefusal = (error: unknown) =>
@@ -90,6 +98,7 @@ export const exampleWorkflow = async (event: unknown, context: DurableContext): 
 
   // Take the lease and record the operation. While a deploy or another run holds the lease: wait, try again, give up.
   let begun: { generation: number; tenure: string } | undefined;
+  let busyBecause = 'Error';
   for (let attempt = 1; attempt <= LEASE_ATTEMPTS && !begun; attempt++) {
     const result = await context.step(`begin-${attempt}`, async () => {
       const startedAt = Date.now();
@@ -128,14 +137,17 @@ export const exampleWorkflow = async (event: unknown, context: DurableContext): 
         await writer.close({ keepLease: true });
         return { generation: writer.generation, tenure: writer.tenure };
       } catch (error) {
-        if (isBackOffError(error)) return { busy: true };
+        if (isBackOffError(error)) return { busy: kindOf(error) };
         throw error;
       }
     });
     if (result.tenure !== undefined) begun = { generation: result.generation, tenure: result.tenure };
-    else if (attempt < LEASE_ATTEMPTS) await context.wait(`lease-busy-${attempt}`, { seconds: LEASE_RETRY_SECONDS });
+    else {
+      busyBecause = result.busy;
+      if (attempt < LEASE_ATTEMPTS) await context.wait(`lease-busy-${attempt}`, { seconds: LEASE_RETRY_SECONDS });
+    }
   }
-  if (!begun) return { outcome: 'backed-off' };
+  if (!begun) return { outcome: 'backed-off', reason: busyBecause };
   const { generation, tenure } = begun;
 
   if (settings.holdSeconds) await context.wait('hold', { seconds: Math.min(settings.holdSeconds, 90) });
@@ -219,7 +231,7 @@ export const exampleWorkflow = async (event: unknown, context: DurableContext): 
       }
     } catch (error) {
       // A deploy or another run took over. What this run recorded stays in the state for them to finish or undo.
-      if (isBackOffError(error)) return { outcome: 'superseded' };
+      if (isBackOffError(error)) return { outcome: 'superseded', reason: kindOf(error) };
       throw error;
     }
   });

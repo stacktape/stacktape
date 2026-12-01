@@ -249,6 +249,32 @@ describe('a run-time writer', () => {
     await expect(confirming).rejects.toBeInstanceOf(LeaseEndingError);
   });
 
+  test('the signal for a change is made with a whole number of milliseconds', async () => {
+    // The functions run on Node, which throws for a fraction. These tests run on Bun, which does not, so the delay
+    // itself is looked at. The clock that only goes forward counts in fractions.
+    const { stores } = stack();
+    let monotonic = 1000.25;
+    const writer = await open(stores, 'run-1', { monotonicNow: () => monotonic });
+    monotonic = 2345.678;
+    await writer.confirm();
+    monotonic = 4000.9;
+    const delays: number[] = [];
+    const original = AbortSignal.timeout;
+    AbortSignal.timeout = (delay: number) => {
+      delays.push(delay);
+      return original.call(AbortSignal, delay);
+    };
+    try {
+      writer.signal();
+    } finally {
+      AbortSignal.timeout = original;
+    }
+    expect(delays).toHaveLength(1);
+    expect(Number.isInteger(delays[0])).toBe(true);
+    expect(delays[0]).toBe(Math.floor(LEASE - GUARD - (4000.9 - 2345.678)));
+    expect(Number.isInteger(writer.deadline())).toBe(true);
+  });
+
   test('a later invocation of the same run continues under the lease it kept, once', async () => {
     const { lease, state, stores } = stack({ generation: 5 });
     const first = await open(stores, 'run-1', { at: 1000 });

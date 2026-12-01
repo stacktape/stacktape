@@ -184,7 +184,8 @@ export const runTick = async ({
   const stored = await readStageState(stateStore);
   if (!stored) return drop('no-state');
   const { generation, features: states } = stored.record;
-  const alertsEnd = () => AbortSignal.timeout(Math.max(1000, tickEndsAt - now()));
+  // A whole number: Node refuses a fraction as the delay of a signal.
+  const alertsEnd = () => AbortSignal.timeout(Math.max(1000, Math.floor(tickEndsAt - now())));
 
   // A CLI operation at work reconciles the stage, and may be removing a feature. Nothing is started while it holds
   // the lock, and nothing is decided from a state it is in the middle of changing.

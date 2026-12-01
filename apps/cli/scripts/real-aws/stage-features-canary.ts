@@ -1168,6 +1168,12 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
           );
           throw new Error(`The example run failed: ${runError?.ErrorType}: ${runError?.ErrorMessage}`);
         }
+        // A run that ended without making its change says why in its result.
+        const run = await runResult(clients, first.DurableExecutionArn!);
+        assert(
+          run.status !== 'SUCCEEDED' || run.result?.outcome === 'touched',
+          `The scheduled run did not make its change: ${JSON.stringify(run.result)}`
+        );
         const record = await readStageState(clients, a.stack.deploymentBucket);
         return record?.features.example?.data?.touches ? record : undefined;
       });
