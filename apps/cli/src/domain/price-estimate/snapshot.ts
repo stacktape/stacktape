@@ -99,7 +99,11 @@ export const loadPriceSnapshotUncached = async ({
     try {
       const downloaded = await download({ url, fetchImpl });
       await writeCache(cacheFile, downloaded.bytes);
-      return result(downloaded.snapshot, 'downloaded');
+      // A published file that stopped being refreshed must not replace newer prices bundled with this CLI.
+      const bundled = await readSnapshotFile(bundledPath).catch(() => undefined);
+      return newer(downloaded.snapshot, bundled) === bundled
+        ? result(bundled!, 'bundled')
+        : result(downloaded.snapshot, 'downloaded');
     } catch (error) {
       downloadProblem = error instanceof Error ? error.message : String(error);
     }

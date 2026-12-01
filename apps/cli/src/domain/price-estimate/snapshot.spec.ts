@@ -71,6 +71,14 @@ describe('price snapshot loading', () => {
     expect(await readFile(cacheFile)).toEqual(Buffer.from(snapshotBytes('2026-12-01T03:00:00Z')));
   });
 
+  test('a published file older than the bundled prices does not replace them', async () => {
+    const loaded = await load({
+      fetchImpl: fakeFetch(() => new Response(snapshotBytes('2026-10-01T00:00:00Z'))).fetchImpl
+    });
+    expect(loaded.origin).toBe('bundled');
+    expect(loaded.snapshot.createdAt).toBe('2026-11-01T00:00:00.000Z');
+  });
+
   test('a fresh copy is used without contacting the network', async () => {
     await load({ fetchImpl: fakeFetch(() => new Response(snapshotBytes('2026-12-01T03:00:00Z'))).fetchImpl });
     await utimes(cacheFile, new Date(NOW), new Date(NOW));
