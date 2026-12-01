@@ -683,6 +683,33 @@ describe('delete', () => {
   });
 });
 
+describe('delete of a stack an older default-domain resource left in DELETE_FAILED', () => {
+  test('retries the delete without that resource and says so', async () => {
+    const stack = await deployedStack('DELETE_FAILED');
+    stack.template.Resources.EdgeDefaultDomainCustomResource = {
+      Type: 'AWS::CloudFormation::CustomResource',
+      Properties: { ServiceToken: 'arn:aws:lambda:eu-west-1:000000000000:function:service' }
+    } as never;
+    stack.failedResources = ['EdgeDefaultDomainCustomResource'];
+    const { controlPlane, aws, bucket } = await startFakes(stack);
+    const run = await runCli({
+      args: ['delete', '--autoConfirmOperation'],
+      controlPlane,
+      aws,
+      bucket,
+      accountFree: true
+    });
+
+    expect(printable(run)).toBe('');
+    expect(run.exitCode).toBe(0);
+    expect(JSON.stringify(run.records)).toContain('Leaving EdgeDefaultDomainCustomResource out of this delete');
+    const deletes = aws.mutations.filter(({ action }) => action === 'DeleteStack');
+    expect(deletes).toHaveLength(1);
+    expect(deletes[0].parameters['RetainResources.member.1']).toBe('EdgeDefaultDomainCustomResource');
+    expect(deletes[0].parameters['DeploymentConfig.Mode']).toBeUndefined();
+  });
+});
+
 describe('rollback', () => {
   test('a stack stuck in a failed rollback is refused with the recovery command, without an update', async () => {
     const { controlPlane, aws, bucket } = await startFakes(await deployedStack('UPDATE_ROLLBACK_FAILED'));

@@ -22,6 +22,8 @@ export type FakeStackState = {
   deleteCompletesImmediately?: boolean;
   /** Once deleted, the stack is gone, as for a DescribeStacks by name in AWS: "does not exist". */
   goneOnceDeleted?: boolean;
+  /** Logical IDs an earlier delete could not remove: listed as DELETE_FAILED. */
+  failedResources?: string[];
   /** Physical IDs by logical ID where the CLI reads them (the deployment bucket); others are the lowercased logical ID. */
   physicalIds?: Record<string, string>;
 };
@@ -124,7 +126,11 @@ const listStackResourcesXml = (stack: FakeStackState) => {
     .map(
       ([logicalId, resource]) =>
         `<member><LogicalResourceId>${logicalId}</LogicalResourceId><PhysicalResourceId>${stack.physicalIds?.[logicalId] ?? logicalId.toLowerCase()}</PhysicalResourceId><ResourceType>${resource.Type}</ResourceType><ResourceStatus>${
-          stack.status.startsWith('DELETE') ? 'DELETE_IN_PROGRESS' : 'CREATE_COMPLETE'
+          stack.failedResources?.includes(logicalId) && stack.status === 'DELETE_FAILED'
+            ? 'DELETE_FAILED'
+            : stack.status.startsWith('DELETE')
+              ? 'DELETE_IN_PROGRESS'
+              : 'CREATE_COMPLETE'
         }</ResourceStatus><LastUpdatedTimestamp>2026-10-02T10:00:00.000Z</LastUpdatedTimestamp></member>`
     )
     .join('');
