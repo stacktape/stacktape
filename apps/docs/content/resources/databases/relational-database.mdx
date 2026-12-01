@@ -410,9 +410,9 @@ The resize can be stopped at any point: a closed terminal, a cancelled CI job, a
 
 The database serves throughout. In the middle of an Aurora resize the temporary instance may be the one that serves writes, and the cluster endpoint points at it. An RDS database runs on its previous instance until the switch and on the new one after it. To undo a resize that has not finished, set the size back in the config and run the command again.
 
-A deploy does not start CloudFormation while a resize is unfinished. In a terminal it asks whether to finish it; in CI it stops and names the flag. A deploy without the database in its config, a rollback and a stack delete stop until the resize is finished. If a resized database ends on another size than the deploy's template holds (because the config changed in the middle), the deploy stops and names both sizes.
+A deploy does not start CloudFormation while a resize is unfinished. In a terminal it asks whether to finish it; in CI it stops and names the flag. A deploy without the database in its config, a rollback and a stack delete stop until the resize is finished. If the database was deleted outside Stacktape in the middle of a resize, `stacktape database resize --finish` removes the record of that resize. If a resized database ends on another size than the deploy's template holds (because the config changed in the middle), the deploy stops and names both sizes.
 
-Deleting the stack deletes a kept previous instance and the kept backups of earlier ones only after CloudFormation has deleted the database. A delete that CloudFormation refuses leaves them.
+Deleting the stack deletes a kept previous instance and the kept backups of earlier ones only after CloudFormation has deleted the database. A delete that CloudFormation refuses leaves them. When the delete fails on another resource after the database is gone, they are deleted anyway, and a later `stacktape delete` finds any that remain by their tags.
 
 ### Limits
 

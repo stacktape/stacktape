@@ -1,5 +1,6 @@
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
-import type { DatabaseResizeRecord, ResizeIo, ResizePlan } from '@domain-services/database-resize/types';
+import type { ResizeIo, ResizePlan } from '@domain-services/database-resize/types';
+import { RESIZE_TAG_KEY, RESIZE_TAG_PREVIOUS } from '@domain-services/database-resize/types';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
@@ -10,10 +11,12 @@ import {
   purgeResizeLeftoversAfterStackDelete,
   runKeptInstanceCleanup,
   runResize,
-  unfinishedResizes
+  unfinishedResizes,
+  withUntrackedLeftovers
 } from '@domain-services/database-resize/run';
 import { holdStackLock } from '@domain-services/stack-operation-lock';
 import { parseStageType } from '@stacktape/console-api/stages';
+import { tagNames } from '@stacktape/naming/tag-names';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { CliError } from '@utils/errors';
 import { canAskForConfirmation } from '../_utils/agent-mode';
@@ -420,7 +423,8 @@ const unfinishedResizeError = ({ names, operation }: { names: string[]; operatio
     message: `A resize of database ${names.join(', ')} is not finished. ${UNFINISHED_HINT_BY_OPERATION[operation] ?? UNFINISHED_HINT_BY_OPERATION.deploy}`,
     hints: [
       `Finish it with ${tuiManager.prettyCommand('database:resize')} (or ${tuiManager.prettyCommand('database:resize --finish')} where the config is not at hand), then run the ${operation} again.`,
-      `To undo it instead, set the database back to its previous size in the config and run ${tuiManager.prettyCommand('database:resize')}.`
+      `To undo it instead, set the database back to its previous size in the config and run ${tuiManager.prettyCommand('database:resize')}.`,
+      `If the database was deleted outside Stacktape, ${tuiManager.prettyCommand('database:resize --finish')} removes the record of its resize.`
     ]
   });
 
@@ -451,13 +455,14 @@ const DELETE_STATES = ['DELETE_IN_PROGRESS', 'DELETE_FAILED'];
 
 /**
  * What a stack delete does about database resizes. Before the delete: refuses while a resize is unfinished, and reads
- * the record (the deployment bucket that holds it is emptied by the delete). Nothing is deleted before CloudFormation
- * has accepted the delete and removed the databases: a refused delete leaves every recovery copy.
+ * the record. Previous instances and retained backups that AWS shows with the resize's tag and this stack's tags are
+ * added, for a record an earlier, unfinished delete lost. Nothing is deleted before CloudFormation has accepted the
+ * delete and removed the databases: a refused delete leaves every recovery copy, and the record stays in the bucket.
  *
- * Afterwards it deletes the previous instances that were kept and the automated backups kept of them. A MySQL or
- * MariaDB option group stays in use until AWS has deleted those backups and the deleted instances' own snapshots, which
- * takes minutes, so CloudFormation fails on it. `afterFailedDelete` then deletes what is left, waits for AWS, and says
- * whether to run the delete once more.
+ * Afterwards it deletes the previous instances that were kept and the automated backups kept of them, also after a
+ * delete that failed on another resource once the databases are gone. A MySQL or MariaDB option group stays in use until
+ * AWS has deleted those backups and the deleted instances' own snapshots, which takes minutes, so CloudFormation can fail
+ * on it. Then `afterFailedDelete` waits for AWS and says to run the delete once more.
  */
 export const prepareDatabaseResizesForDelete = async ({
   bucketName,
@@ -468,10 +473,19 @@ export const prepareDatabaseResizesForDelete = async ({
   stackId: string;
   stackResources: { ResourceType?: string; rdsInstanceDetail?: { DbiResourceId?: string } }[];
 }) => {
-  if (!(await awsSdkManager.s3.bucketExists({ bucketName }))) return undefined;
-  await refuseOverUnfinishedResize({ bucketName, operation: 'delete' });
+  const bucketExists = await awsSdkManager.s3.bucketExists({ bucketName });
+  if (bucketExists) await refuseOverUnfinishedResize({ bucketName, operation: 'delete' });
   const base = createCliResizeIo({ bucketName, confirmLock: async () => {} });
-  const record: DatabaseResizeRecord | undefined = await base.record.read();
+  const stackTags = [
+    { Key: RESIZE_TAG_KEY, Value: RESIZE_TAG_PREVIOUS },
+    { Key: tagNames.globallyUniqueStackHash(), Value: globalStateManager.targetStack.globallyUniqueStackHash }
+  ];
+  const record = withUntrackedLeftovers({
+    record: bucketExists ? await base.record.read() : undefined,
+    instances: await base.rds.findInstancesTagged(stackTags),
+    backups: await base.rds.findRetainedBackupsTagged(stackTags),
+    now: Date.now()
+  });
   if (!record || (!Object.keys(record.databases).length && !record.retainedBackups?.length)) return undefined;
   const stackInstances = stackResources
     .filter(({ ResourceType }) => ResourceType === 'AWS::RDS::DBInstance')
@@ -495,7 +509,7 @@ export const prepareDatabaseResizesForDelete = async ({
   };
   const io: ResizeIo = {
     ...base,
-    // The deployment bucket is emptied by the delete: the record read before it is used, in memory.
+    // The bucket is emptied once CloudFormation has the delete: the record read before it is used, in memory.
     record: { read: async () => record, write: async () => {} },
     // A recovery copy may be deleted only once CloudFormation is deleting this very stack and its databases are gone.
     confirmLock: async () => {
@@ -515,32 +529,42 @@ export const prepareDatabaseResizesForDelete = async ({
   };
   const purge = (waitFor: string[]) =>
     purgeResizeLeftoversAfterStackDelete({ record, io, waitFor, onProgress: (message) => tuiManager.info(message) });
+  const keptCopies = [
+    ...Object.values(record.databases).flatMap(({ kept }) => kept?.instances.map(({ instanceId }) => instanceId) ?? []),
+    ...(record.retainedBackups ?? []).map(({ instanceId }) => `the automated backups of ${instanceId}`)
+  ];
   return {
     afterDelete: async () => {
       for (const problem of await purge([])) tuiManager.warn(problem);
     },
-    /** True when the delete failed only on an option group the deleted databases still held, and may run again. */
+    /**
+     * After CloudFormation failed the delete: deletes what resizes kept once the databases are gone, whatever else
+     * failed. True when only the option group failed, which the deleted databases' backups held, and the delete may run
+     * once more.
+     */
     afterFailedDelete: async (): Promise<boolean> => {
       const stack = await awsSdkManager.cloudFormation.getDetails(stackId);
       if (stack?.StackStatus !== 'DELETE_FAILED') return false;
-      const resources = await awsSdkManager.cloudFormation.getResources(stackId);
-      const failed = resources.filter(({ ResourceStatus }) => ResourceStatus === 'DELETE_FAILED');
-      const instancesGone = resources
-        .filter(({ ResourceType }) => ResourceType === 'AWS::RDS::DBInstance')
-        .every(({ ResourceStatus }) => ResourceStatus === 'DELETE_COMPLETE');
-      if (
-        !failed.length ||
-        !instancesGone ||
-        failed.some(({ ResourceType }) => ResourceType !== 'AWS::RDS::OptionGroup')
-      ) {
+      const left = await databasesLeft();
+      if (left.length) {
+        tuiManager.warn(
+          `CloudFormation did not delete ${left.join(', ')}, so what database resizes kept stays: ${keptCopies.join(', ')}. The next ${tuiManager.prettyCommand('delete')} deletes it once CloudFormation has deleted the database.`
+        );
         return false;
       }
-      tuiManager.info(
-        "The database's option group is still in use by the backups of deleted instances. Deleting the ones a resize kept and waiting for AWS to remove the rest, then deleting the stack again."
+      const failed = (await awsSdkManager.cloudFormation.getResources(stackId)).filter(
+        ({ ResourceStatus }) => ResourceStatus === 'DELETE_FAILED'
       );
-      const problems = await purge(stackInstances);
+      const onlyOptionGroup =
+        failed.length > 0 && failed.every(({ ResourceType }) => ResourceType === 'AWS::RDS::OptionGroup');
+      tuiManager.info(
+        onlyOptionGroup
+          ? "The database's option group is still in use by the backups of deleted instances. Deleting the ones a resize kept and waiting for AWS to remove the rest, then deleting the stack again."
+          : 'CloudFormation did not finish the delete, but it deleted the databases. Deleting what database resizes kept now.'
+      );
+      const problems = await purge(onlyOptionGroup ? stackInstances : []);
       for (const problem of problems) tuiManager.warn(problem);
-      return !problems.length;
+      return onlyOptionGroup && !problems.length;
     }
   };
 };

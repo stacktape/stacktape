@@ -62,7 +62,7 @@ mock.module('@application-services/global-state-manager', () => ({
       return world.args;
     },
     get targetStack() {
-      return { stage: world.stage };
+      return { stage: world.stage, globallyUniqueStackHash: 'a0e0b1e' };
     }
   }
 }));
@@ -528,7 +528,14 @@ describe('a stack delete after a resize', () => {
     await expect(run()).rejects.toThrow('killed');
     world.fake.behaviour.killAfterChange = undefined;
     world.fake.calls.length = 0;
-    const error = await prepare().catch((caught: unknown) => caught as { code: string; message: string });
+    const error = (await prepare().catch((caught: unknown) => caught)) as {
+      code: string;
+      message: string;
+      hints: string[];
+    };
+    expect(error.hints.at(-1)).toBe(
+      'If the database was deleted outside Stacktape, stacktape database resize --finish removes the record of its resize.'
+    );
     expect(error).toMatchObject({
       code: 'DATABASE_RESIZE_UNFINISHED',
       message:
@@ -560,6 +567,54 @@ describe('a stack delete after a resize', () => {
     await hooks.afterDelete();
     expect(world.fake.callNames()).toContain('DeleteDBInstance');
     expect(world.fake.instances.has(`${DB}-old1`)).toBe(false);
+  });
+
+  test('a delete that failed on another resource deletes what was kept once the database is gone, and does not run again', async () => {
+    await resized();
+    const hooks = (await prepare())!;
+    world.cloudFormation = {
+      status: 'DELETE_FAILED',
+      resources: [
+        { ResourceType: 'AWS::RDS::DBInstance', ResourceStatus: 'DELETE_COMPLETE', PhysicalResourceId: DB },
+        { ResourceType: 'AWS::EC2::SecurityGroup', ResourceStatus: 'DELETE_FAILED', PhysicalResourceId: 'sg-1' }
+      ]
+    };
+    world.fake.instances.delete(DB);
+    expect(await hooks.afterFailedDelete()).toBe(false);
+    expect(world.fake.instances.has(`${DB}-old1`)).toBe(false);
+    expect(messages()).toContain(
+      'CloudFormation did not finish the delete, but it deleted the databases. Deleting what database resizes kept now.'
+    );
+  });
+
+  test('a delete that failed before the database was deleted keeps what was kept and says so', async () => {
+    await resized();
+    const hooks = (await prepare())!;
+    world.cloudFormation = {
+      status: 'DELETE_FAILED',
+      resources: [{ ResourceType: 'AWS::RDS::DBInstance', ResourceStatus: 'DELETE_FAILED', PhysicalResourceId: DB }]
+    };
+    expect(await hooks.afterFailedDelete()).toBe(false);
+    expect(world.fake.callNames()).toEqual([]);
+    expect(messages('warn')).toEqual([
+      `CloudFormation did not delete ${DB}, so what database resizes kept stays: ${DB}-old1. The next stacktape delete deletes it once CloudFormation has deleted the database.`
+    ]);
+  });
+
+  test('a record that an earlier, unfinished delete lost: the previous instance is found by its tags', async () => {
+    await resized({
+      tags: [
+        { Key: 'stp:stack-name', Value: 'app-prod' },
+        { Key: 'stp:globally-unique-stack-hash', Value: 'a0e0b1e' }
+      ]
+    });
+    world.fake.setRecord(undefined);
+    const hooks = (await prepare())!;
+    world.cloudFormation = { status: 'DELETE_COMPLETE', resources: [] };
+    world.fake.instances.delete(DB);
+    await hooks.afterDelete();
+    expect(world.fake.instances.has(`${DB}-old1`)).toBe(false);
+    expect(messages('warn')).toEqual([]);
   });
 
   test('a delete that failed on the option group alone deletes the kept backups, waits for AWS and runs again', async () => {

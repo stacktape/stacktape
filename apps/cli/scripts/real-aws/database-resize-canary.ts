@@ -37,6 +37,7 @@ import {
 } from '@aws-sdk/client-rds';
 import {
   DeleteBucketCommand,
+  DeleteObjectCommand,
   GetBucketTaggingCommand,
   GetObjectCommand,
   HeadBucketCommand,
@@ -264,6 +265,11 @@ type Options = {
   workDirectory: string;
   reportFile?: string;
   only: VariantId[];
+  /**
+   * Variants whose resize record is deleted before the stack delete, as an earlier delete that emptied the bucket and
+   * did not finish leaves it. The delete must then find the kept previous instance by its tags.
+   */
+  loseRecord: VariantId[];
 };
 
 type VariantState = {
@@ -317,6 +323,12 @@ const resolveOptions = (env: Environment = process.env): Options => {
       VARIANTS.some((variant) => variant.id === id),
       `${PREFIX}ONLY names an unknown variant: ${id}.`
     );
+  const loseRecord = (env[`${PREFIX}LOSE_RECORD`]?.trim() || '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean) as VariantId[];
+  for (const id of loseRecord)
+    assert(only.includes(id), `${PREFIX}LOSE_RECORD names a variant this run does not include: ${id}.`);
   return {
     expectedAccountId,
     profile,
@@ -326,7 +338,8 @@ const resolveOptions = (env: Environment = process.env): Options => {
     stateFile,
     workDirectory: `${stateFile}.d`,
     ...(reportFile && { reportFile }),
-    only
+    only,
+    loseRecord
   };
 };
 
@@ -1272,6 +1285,26 @@ const cleanupVariant = async ({
       }
     }
     verification.keptBackupsBeforeDelete = keptBackupsBefore;
+    // The tags the delete finds a kept previous instance by when the record is gone.
+    verification.keptInstanceTags = (await listOwnInstances(clients, stackName))
+      .filter(({ TagList }) =>
+        TagList?.some(({ Key, Value }) => Key === 'stp:database-resize' && Value === 'previous-instance')
+      )
+      .map(({ DBInstanceIdentifier, TagList }) => ({
+        instanceId: DBInstanceIdentifier,
+        tags: (TagList ?? [])
+          .filter(({ Key }) => Key === 'stp:database-resize' || Key === 'stp:globally-unique-stack-hash')
+          .map(({ Key, Value }) => `${Key}=${Value}`)
+      }));
+    if (options.loseRecord.includes(variant.id) && variantState.deploymentBucket) {
+      const record = await readResizeRecord(clients, variantState.deploymentBucket).catch(() => undefined);
+      if (record && !Object.values(record.databases ?? {}).some(({ phase }) => phase === 'in-progress')) {
+        await clients.s3.send(
+          new DeleteObjectCommand({ Bucket: variantState.deploymentBucket, Key: DATABASE_RESIZE_RECORD_S3_KEY })
+        );
+        verification.recordDeletedBeforeDelete = true;
+      }
+    }
     try {
       const deleted = await runCli({
         options,

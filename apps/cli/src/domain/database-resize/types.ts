@@ -59,6 +59,10 @@ export type ResizeRdsApi = {
    * minutes, and until they are gone they keep the database's option group in use.
    */
   hasRetainedBackups: (dbiResourceId: string) => Promise<boolean>;
+  /** Every instance that has all these tags. For finding what a resize left when its record is gone. */
+  findInstancesTagged: (tags: Tag[]) => Promise<DBInstance[]>;
+  /** Automated backups AWS retained of deleted instances that had all these tags. */
+  findRetainedBackupsTagged: (tags: Tag[]) => Promise<{ instanceId: string; dbiResourceId: string }[]>;
 };
 
 /** What the caller wants an Aurora cluster to end at. Instances of the cluster that are not listed are left alone. */
@@ -200,8 +204,10 @@ export type ResizeIo = {
   replicaLagSeconds?: (instanceId: string) => Promise<number | undefined>;
   /**
    * Throws when the caller may no longer change the stack's databases: it lost the stack's operation lock, or (after a
-   * stack delete) CloudFormation has not accepted the delete. Called right before every call that changes or deletes
-   * something, so a process that was paused and lost its lease changes nothing.
+   * stack delete) CloudFormation has not deleted the databases yet. Called before the record is written and again right
+   * before each call that changes or deletes something. A process that lost its lease before that check changes
+   * nothing; one that is paused between the check and the request it sends can still send that one request, which the
+   * next run sees in AWS.
    */
   confirmLock: () => Promise<void>;
   /** How long a previous RDS instance is kept after the switch. */

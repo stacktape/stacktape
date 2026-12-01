@@ -6,6 +6,7 @@ import { stackManager } from '@domain-services/cloudformation-stack-manager';
 import { configManager } from '@domain-services/config-manager';
 import { checkResizeEligibility, type Eligibility } from '@domain-services/database-resize/eligibility';
 import {
+  dropResizeOfMissingDatabase,
   listPendingResizes,
   type PendingResize,
   planFromEntry,
@@ -46,9 +47,11 @@ export type DatabaseResizeResult = {
     /**
      * `resized`: the database has the size from the config now. `unchanged`: it already had it. `not-possible`: the
      * short pause cannot be used; `reason` says why. `deleted`: the kept previous instance was deleted. `kept`: it
-     * stays until `deleteAfter`. `in-progress` and `watching` are what `--status` reports.
+     * stays until `deleteAfter`. `in-progress` and `watching` are what `--status` reports. `dropped`: `--finish` removed
+     * the record of a started resize whose database no longer exists in AWS.
      */
     outcome:
+      | 'dropped'
       | 'resized'
       | 'unchanged'
       | 'not-possible'
@@ -157,6 +160,13 @@ export const commandDatabaseResize = async (): Promise<DatabaseResizeResult> => 
       ([name, entry]) => entry.phase === 'in-progress' && (!resourceName || name === resourceName)
     );
     for (const [name, entry] of unfinished) {
+      // A database deleted outside Stacktape cannot be finished, and its record would block every operation.
+      if (await dropResizeOfMissingDatabase({ resourceName: name, io })) {
+        const message = `Database ${name} no longer exists in AWS, so the record of its unfinished resize was removed.`;
+        result.databases.push({ resourceName: name, outcome: 'dropped', message });
+        if (!isAgentMode()) tuiManager.warn(message);
+        continue;
+      }
       const plan = planFromEntry(name, entry);
       if (!plan) {
         throw new CliError({

@@ -206,7 +206,7 @@ Without this flag, a deploy in a terminal asks. A deploy that cannot ask (CI, \`
 
 export const databaseResizeFinish = z.boolean().describe(`#### Finish
 ---
-Finishes a resize that stopped before its end, to the sizes it was started for, and deletes the instance a database ran on before its resize, which is kept after an RDS resize. Its automated backups stay. Before 24 hours have passed since the resize, the command asks first.`);
+Finishes a resize that stopped before its end, to the sizes it was started for (or removes its record when the database no longer exists in AWS), and deletes the instance a database ran on before its resize, which is kept after an RDS resize. Its automated backups stay. Before 24 hours have passed since the resize, the command asks first.`);
 
 export const databaseResizeStatus = z.boolean().describe(`#### Status
 ---

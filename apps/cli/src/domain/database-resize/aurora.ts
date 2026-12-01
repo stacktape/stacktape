@@ -95,7 +95,9 @@ export const decideAurora = ({
   const { cluster } = observation;
   const name = plan.resourceName;
   if (!cluster) {
-    return stop('cluster-not-found', `The Aurora cluster ${plan.clusterId} of ${name} does not exist.`);
+    return stop('cluster-not-found', `The Aurora cluster ${plan.clusterId} of ${name} does not exist.`, [
+      'If the database was deleted outside Stacktape, `stacktape database resize --finish` removes the record of its resize.'
+    ]);
   }
   const { temporaryId, temporary, planned, writerId, remaining } = readState(plan, observation);
   const missing = planned.filter(({ live }) => !live).map(({ instanceId }) => instanceId);
@@ -407,10 +409,11 @@ export const advanceAuroraResize = async ({
     lastRequest: { step, target, at: isoTime(now) },
     ...(step === 'fail-back' ? { failBackRequests: (base.failBackRequests ?? 0) + 1 } : {})
   };
-  // A process that was paused and lost the stack's lock writes and calls nothing: another run owns the database now.
-  await io.confirmLock();
-  // Written before the call, so a run that is killed right after it knows the call may have been made.
+  // Written before the call, so a run that is killed right after it knows the call may have been made. The lock is
+  // confirmed before the write and again after it: a process paused during the write sends nothing once it lost the
+  // lock, so another run that owns the database now is not overruled.
   await writeEntry(io, plan.resourceName, entry);
+  await io.confirmLock();
 
   try {
     if (decision.type === 'set-scaling') {

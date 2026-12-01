@@ -103,8 +103,12 @@ export const parseDatabaseResizeRecord = (body: string | undefined): DatabaseRes
 export const readEntry = async (io: ResizeIo, resourceName: string): Promise<DatabaseResizeEntry | undefined> =>
   (await io.record.read())?.databases[resourceName];
 
-/** Reads the record again before writing, so entries of the stack's other databases are kept. */
+/**
+ * Reads the record again before writing, so entries of the stack's other databases are kept. A process that lost the
+ * stack's lock writes nothing: another run owns the record now.
+ */
 export const writeEntry = async (io: ResizeIo, resourceName: string, entry: DatabaseResizeEntry | undefined) => {
+  await io.confirmLock();
   const record = (await io.record.read()) ?? emptyRecord();
   const databases = { ...record.databases };
   if (entry) databases[resourceName] = { ...entry, updatedAt: new Date(io.now()).toISOString() };
@@ -119,6 +123,7 @@ export const noteRetainedBackup = async (
   io: ResizeIo,
   backup: { resourceName: string; instanceId: string; dbiResourceId: string }
 ) => {
+  await io.confirmLock();
   const record = (await io.record.read()) ?? emptyRecord();
   const now = io.now();
   const kept = (record.retainedBackups ?? []).filter(

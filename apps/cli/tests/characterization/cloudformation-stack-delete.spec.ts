@@ -1656,7 +1656,7 @@ describe('deletion protection', () => {
       ]);
     });
 
-    test('stays when CloudFormation fails the delete for another reason', async () => {
+    test('is handed to the resize cleanup when CloudFormation fails the delete for another reason', async () => {
       const calls: string[] = [];
       const { error } = await runDelete({
         resources: [],
@@ -1664,8 +1664,14 @@ describe('deletion protection', () => {
         failedDeletes: 1,
         prepareDatabaseResizes: resizes(calls, { deleteAgain: false })
       });
+      // The cleanup deletes what was kept once the databases are gone (`afterFailedDelete`), and the delete still fails.
       expect(error?.message).toBe('The stack delete failed: DbOptionGroup is in use.');
-      expect(calls).not.toContain('resize:after-delete');
+      expect(calls.filter((call) => call.startsWith('resize:') || call.startsWith('stack:'))).toEqual([
+        'resize:prepare',
+        'stack:delete (may finish in background)',
+        'stack:delete-failed',
+        'resize:after-failed-delete'
+      ]);
     });
 
     test('a delete that failed only on what it kept in use runs once more after it is gone', async () => {

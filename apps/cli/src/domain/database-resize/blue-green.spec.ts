@@ -2,12 +2,14 @@ import { describe, expect, test } from 'bun:test';
 import { advanceKeptInstanceCleanup, advanceRdsResize } from './blue-green';
 import { createFakeRds, type FakeRds, instanceArn, Killed } from './fake-rds';
 import {
+  dropResizeOfMissingDatabase,
   listPendingResizes,
   planFromEntry,
   purgeResizeLeftoversAfterStackDelete,
   runKeptInstanceCleanup,
   runResize,
-  unfinishedResizes
+  unfinishedResizes,
+  withUntrackedLeftovers
 } from './run';
 import type { RdsResizePlan } from './types';
 import { RESIZE_TAG_KEY } from './types';
@@ -659,6 +661,121 @@ describe('after a stack delete', () => {
   });
 });
 
+describe('what a lost record does not list', () => {
+  const STACK_TAGS = [
+    { Key: 'stp:stack-name', Value: 'app-prod' },
+    { Key: 'stp:globally-unique-stack-hash', Value: 'a0e0b1e' }
+  ];
+  const lookup = [
+    { Key: RESIZE_TAG_KEY, Value: 'previous-instance' },
+    { Key: 'stp:globally-unique-stack-hash', Value: 'a0e0b1e' }
+  ];
+  const lost = async (fake: FakeRds) =>
+    withUntrackedLeftovers({
+      record: undefined,
+      instances: await fake.api.findInstancesTagged(lookup),
+      backups: await fake.api.findRetainedBackupsTagged(lookup),
+      now: fake.now()
+    });
+
+  test("a previous instance is found by the resize's mark and the stack's tags, and deleted after the stack", async () => {
+    const fake = createFakeRds();
+    fake.seedRdsInstance({ tags: STACK_TAGS });
+    // A previous instance of another stack, and an instance of this stack without the mark, are left alone.
+    fake.seedRdsInstance({
+      instanceId: 'other-db-old1',
+      tags: [
+        { Key: RESIZE_TAG_KEY, Value: 'previous-instance' },
+        { Key: 'stp:globally-unique-stack-hash', Value: 'f00f00f' }
+      ]
+    });
+    await runResize({ plan, io: fake.io });
+    const record = (await lost(fake))!;
+    expect(Object.values(record.databases)).toMatchObject([
+      { phase: 'watching', instanceId: DB, kept: { instances: [{ instanceId: OLD, role: 'primary' }] } }
+    ]);
+    fake.calls.length = 0;
+    expect(await purgeResizeLeftoversAfterStackDelete({ record, io: fake.io })).toEqual([]);
+    expect(fake.calls.filter(({ name }) => name === 'DeleteDBInstance').map(({ input }) => input.instanceId)).toEqual([
+      OLD
+    ]);
+    expect(fake.instances.has(DB)).toBe(true);
+    expect(fake.instances.has('other-db-old1')).toBe(true);
+  });
+
+  test('the backups AWS retained of a deleted previous instance are found by its tags', async () => {
+    const fake = createFakeRds();
+    fake.seedRdsInstance({ tags: STACK_TAGS, engine: 'mysql', engineVersion: '8.4.3' });
+    await runResize({ plan, io: fake.io });
+    const previous = fake.record()!.databases.db.kept!.instances[0].dbiResourceId;
+    fake.advance(DAY);
+    await runKeptInstanceCleanup({ resourceName: 'db', io: fake.io });
+    expect(await fake.api.findRetainedBackupsTagged(lookup)).toEqual([{ instanceId: OLD, dbiResourceId: previous }]);
+    const record = (await lost(fake))!;
+    expect(record.retainedBackups).toMatchObject([{ instanceId: OLD, dbiResourceId: previous }]);
+    expect(await purgeResizeLeftoversAfterStackDelete({ record, io: fake.io, waitFor: [previous] })).toEqual([]);
+    expect(fake.retainedBackups.size).toBe(0);
+  });
+
+  test('nothing is added for what the record already lists', async () => {
+    const fake = createFakeRds();
+    fake.seedRdsInstance({ tags: STACK_TAGS });
+    await runResize({ plan, io: fake.io });
+    const record = fake.record();
+    expect(
+      withUntrackedLeftovers({
+        record,
+        instances: await fake.api.findInstancesTagged(lookup),
+        backups: [],
+        now: fake.now()
+      })
+    ).toBe(record);
+  });
+});
+
+describe('a started resize whose database was deleted outside Stacktape', () => {
+  test('keeps its record while the database or its Blue/Green deployment exists, and loses it once both are gone', async () => {
+    const fake = createFakeRds();
+    fake.seedRdsInstance({ deletionProtection: false });
+    fake.behaviour.killAfterChange = 1;
+    await expect(runResize({ plan, io: fake.io })).rejects.toBeInstanceOf(Killed);
+    fake.behaviour.killAfterChange = undefined;
+    expect(await dropResizeOfMissingDatabase({ resourceName: 'db', io: fake.io })).toBe(false);
+    fake.instances.delete(DB);
+    expect(await dropResizeOfMissingDatabase({ resourceName: 'db', io: fake.io })).toBe(false);
+    fake.deployments.clear();
+    expect(await dropResizeOfMissingDatabase({ resourceName: 'db', io: fake.io })).toBe(true);
+    expect(fake.record()!.databases.db).toBeUndefined();
+    // The resize itself says how to get out.
+    expect(
+      await advanceRdsResize({ plan, io: fake.io }).then((outcome) => (outcome as { whatToDo?: string[] }).whatToDo)
+    ).toEqual([
+      'If the database was deleted outside Stacktape, `stacktape database resize --finish` removes the record of its resize.'
+    ]);
+  });
+
+  test('an Aurora cluster that is gone loses its record', async () => {
+    const fake = createFakeRds();
+    fake.seedAuroraCluster();
+    fake.behaviour.killAfterChange = 1;
+    await expect(
+      runResize({
+        plan: {
+          kind: 'aurora',
+          resourceName: 'db',
+          clusterId: DB,
+          instances: [{ instanceId: `${DB}-0`, targetClass: 'db.t4g.large' }]
+        },
+        io: fake.io
+      })
+    ).rejects.toBeInstanceOf(Killed);
+    fake.behaviour.killAfterChange = undefined;
+    expect(await dropResizeOfMissingDatabase({ resourceName: 'db', io: fake.io })).toBe(false);
+    fake.clusters.delete(DB);
+    expect(await dropResizeOfMissingDatabase({ resourceName: 'db', io: fake.io })).toBe(true);
+  });
+});
+
 describe('a run that lost the stack lock', () => {
   test('changes nothing in a resize it would start or continue', async () => {
     const fake = createFakeRds();
@@ -679,6 +796,53 @@ describe('a run that lost the stack lock', () => {
     await expect(runResize({ plan, io: fake.io })).rejects.toThrow('Another operation took over this stack.');
     expect(fake.callNames()).toEqual([]);
     expect(fake.record()).toEqual(before);
+  });
+
+  test('a lock lost while the record is written sends no request to AWS', async () => {
+    const losesLockOnWrite = (fake: FakeRds) => ({
+      ...fake.io,
+      record: {
+        ...fake.io.record,
+        write: async (record: Parameters<FakeRds['io']['record']['write']>[0]) => {
+          await fake.io.record.write(record);
+          // The process paused inside the write, and another operation took the stack over meanwhile.
+          fake.behaviour.leaseLost = true;
+        }
+      }
+    });
+    const rds = createFakeRds();
+    rds.seedRdsInstance();
+    await expect(runResize({ plan, io: losesLockOnWrite(rds) })).rejects.toThrow(
+      'Another operation took over this stack.'
+    );
+    expect(rds.callNames()).toEqual([]);
+
+    const aurora = createFakeRds();
+    aurora.seedAuroraCluster();
+    await expect(
+      runResize({
+        plan: {
+          kind: 'aurora',
+          resourceName: 'db',
+          clusterId: DB,
+          instances: [{ instanceId: `${DB}-0`, targetClass: 'db.t4g.large' }]
+        },
+        io: losesLockOnWrite(aurora)
+      })
+    ).rejects.toThrow('Another operation took over this stack.');
+    expect(aurora.callNames()).toEqual([]);
+
+    // The same for the previous instance: noted with its backups, then not deleted.
+    const kept = createFakeRds();
+    kept.seedRdsInstance({ deletionProtection: false });
+    await runResize({ plan, io: kept.io });
+    kept.advance(DAY);
+    kept.calls.length = 0;
+    await expect(runKeptInstanceCleanup({ resourceName: 'db', io: losesLockOnWrite(kept) })).rejects.toThrow(
+      'Another operation took over this stack.'
+    );
+    expect(kept.callNames()).toEqual([]);
+    expect(kept.instances.has(OLD)).toBe(true);
   });
 
   test('never deletes the kept previous instance', async () => {

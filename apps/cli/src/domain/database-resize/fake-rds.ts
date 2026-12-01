@@ -55,6 +55,10 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
   const deployments = new Map<string, BlueGreenDeployment>();
   /** Resource IDs of deleted instances whose automated backups AWS still has. */
   const retainedBackups = new Set<string>();
+  /** The name and tags a deleted instance had when AWS retained its backups, by resource ID. */
+  const retainedBackupOwners = new Map<string, { instanceId: string; tags: Tag[] }>();
+  const taggedWith = (tagList: Tag[] | undefined, tags: Tag[]) =>
+    tags.every(({ Key, Value }) => tagList?.some((tag) => tag.Key === Key && tag.Value === Value));
   let record: DatabaseResizeRecord | undefined;
   const recordWrites: DatabaseResizeRecord[] = [];
   const scheduled: { at: number; run: () => void }[] = [];
@@ -392,6 +396,10 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
         instance.DBInstanceStatus = 'deleting';
         if (input.deleteAutomatedBackups === false && (instance.BackupRetentionPeriod ?? 0) > 0) {
           retainedBackups.add(instance.DbiResourceId!);
+          retainedBackupOwners.set(instance.DbiResourceId!, {
+            instanceId: input.instanceId,
+            tags: structuredClone(instance.TagList ?? [])
+          });
         }
         after(timing.deleteInstance, () => {
           instances.delete(input.instanceId);
@@ -536,6 +544,17 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
     hasRetainedBackups: async (dbiResourceId) => {
       settle();
       return retainedBackups.has(dbiResourceId);
+    },
+    findInstancesTagged: async (tags) => {
+      settle();
+      return [...instances.values()].filter(({ TagList }) => taggedWith(TagList, tags)).map((item) => read(item));
+    },
+    findRetainedBackupsTagged: async (tags) => {
+      settle();
+      return [...retainedBackups].flatMap((dbiResourceId) => {
+        const owner = retainedBackupOwners.get(dbiResourceId);
+        return owner && taggedWith(owner.tags, tags) ? [{ instanceId: owner.instanceId, dbiResourceId }] : [];
+      });
     }
   };
 

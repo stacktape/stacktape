@@ -1,6 +1,8 @@
+import type { DBInstance } from '@aws-sdk/client-rds';
 import { advanceAuroraResize } from './aurora';
 import { advanceKeptInstanceCleanup, advanceRdsResize } from './blue-green';
-import { blocked, readEntry, writeEntry } from './shared';
+import { blocked, blueGreenDeploymentName, readEntry, writeEntry } from './shared';
+import { hasResizeTag, RESIZE_TAG_PREVIOUS } from './types';
 import type {
   Blocked,
   DatabaseResizeEntry,
@@ -84,7 +86,6 @@ export const runResize = async ({
 }): Promise<ResizeOutcome> => {
   const entry = await readEntry(io, plan.resourceName);
   if (entry && (entry.failBackRequests || entry.switchRequests)) {
-    await io.confirmLock();
     await writeEntry(io, plan.resourceName, { ...entry, failBackRequests: 0, switchRequests: 0 });
   }
   return untilSettled({ advance: () => advanceResize({ plan, io }), io, onProgress, maxWaitMs });
@@ -115,6 +116,32 @@ export const planFromEntry = (resourceName: string, entry: DatabaseResizeEntry):
       .filter(([instanceId]) => instanceId !== entry.instanceId)
       .map(([instanceId, replicaTarget]) => ({ instanceId, targetClass: replicaTarget }))
   };
+};
+
+/**
+ * Whether the database of a started resize still exists in AWS. Also while a Blue/Green switch renames it: the instances
+ * recorded before the switch and the deployment itself count.
+ */
+export const resizedDatabaseExists = async (entry: DatabaseResizeEntry, io: ResizeIo) => {
+  if (entry.kind === 'aurora') return !!entry.clusterId && !!(await io.rds.describeCluster(entry.clusterId));
+  if (!entry.instanceId) return false;
+  if (await io.rds.describeInstance(entry.instanceId)) return true;
+  for (const { previousDbiResourceId, newDbiResourceId } of entry.members ?? []) {
+    if (await io.rds.findInstanceByResourceId(previousDbiResourceId)) return true;
+    if (await io.rds.findInstanceByResourceId(newDbiResourceId)) return true;
+  }
+  return (await io.rds.findBlueGreenDeployments({ name: blueGreenDeploymentName(entry.instanceId) })).length > 0;
+};
+
+/**
+ * Removes the record of a started resize whose database AWS no longer has, so the stage is not blocked by it. True when
+ * it was removed. A database that still exists keeps its record.
+ */
+export const dropResizeOfMissingDatabase = async ({ resourceName, io }: { resourceName: string; io: ResizeIo }) => {
+  const entry = await readEntry(io, resourceName);
+  if (!entry || (await resizedDatabaseExists(entry, io))) return false;
+  await writeEntry(io, resourceName, undefined);
+  return true;
 };
 
 /** The resizes that are started and not finished. Nothing else may change their databases meanwhile. */
@@ -281,6 +308,81 @@ export const purgeResizeLeftoversAfterStackDelete = async ({
     }
   }
   return notRemoved;
+};
+
+/**
+ * The record with what resizes left that it does not list: previous instances and retained backups that AWS shows with
+ * the resize's tag and the stack's tags. A stack delete whose earlier attempt emptied the bucket and then did not finish
+ * has lost the record, and these still bill or keep a MySQL option group in use.
+ */
+export const withUntrackedLeftovers = ({
+  record,
+  instances,
+  backups,
+  now
+}: {
+  record: DatabaseResizeRecord | undefined;
+  /** Instances found by tag. Only those marked as a previous instance are taken. */
+  instances: DBInstance[];
+  backups: { instanceId: string; dbiResourceId: string }[];
+  now: number;
+}): DatabaseResizeRecord | undefined => {
+  const known = new Set([
+    ...Object.values(record?.databases ?? {}).flatMap(
+      ({ kept }) => kept?.instances.map(({ dbiResourceId }) => dbiResourceId) ?? []
+    ),
+    ...(record?.retainedBackups ?? []).map(({ dbiResourceId }) => dbiResourceId)
+  ]);
+  const at = new Date(now).toISOString();
+  const databases = { ...record?.databases };
+  // Replicas first: a previous primary goes after its previous replicas.
+  const untracked = instances
+    .filter(
+      ({ DbiResourceId, DBInstanceIdentifier, DBInstanceArn, TagList }) =>
+        DbiResourceId &&
+        DBInstanceIdentifier &&
+        DBInstanceArn &&
+        !known.has(DbiResourceId) &&
+        hasResizeTag(TagList, RESIZE_TAG_PREVIOUS)
+    )
+    .toSorted(
+      (a, b) => Number(!a.ReadReplicaSourceDBInstanceIdentifier) - Number(!b.ReadReplicaSourceDBInstanceIdentifier)
+    );
+  for (const instance of untracked) {
+    const instanceId = instance.DBInstanceIdentifier!;
+    // AWS names the previous instance after the database (`<name>-old1`); the database's own name is never deleted.
+    const databaseInstanceId = instanceId.replace(/-old\d+$/, '');
+    databases[`${databaseInstanceId} (${instance.DbiResourceId})`] = {
+      kind: 'rds',
+      phase: 'watching',
+      startedAt: at,
+      updatedAt: at,
+      targets: {},
+      classesBefore: {},
+      instanceId: databaseInstanceId,
+      kept: {
+        instances: [
+          {
+            instanceId,
+            dbiResourceId: instance.DbiResourceId!,
+            arn: instance.DBInstanceArn!,
+            role: instance.ReadReplicaSourceDBInstanceIdentifier ? 'replica' : 'primary',
+            instanceClass: instance.DBInstanceClass ?? ''
+          }
+        ],
+        deleteAfter: at
+      }
+    };
+  }
+  const untrackedBackups = backups
+    .filter(({ dbiResourceId }) => !known.has(dbiResourceId))
+    .map(({ instanceId, dbiResourceId }) => ({ resourceName: instanceId, instanceId, dbiResourceId, deletedAt: at }));
+  if (!untracked.length && !untrackedBackups.length) return record;
+  return {
+    version: 1,
+    databases,
+    retainedBackups: [...(record?.retainedBackups ?? []), ...untrackedBackups]
+  };
 };
 
 /** How long a stack delete waits for AWS to delete automated backups and snapshots. */

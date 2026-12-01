@@ -1,4 +1,4 @@
-import type { DBInstance, DBProxy, OrderableDBInstanceOption, RDSClient } from '@aws-sdk/client-rds';
+import type { DBInstance, DBProxy, OrderableDBInstanceOption, RDSClient, Tag } from '@aws-sdk/client-rds';
 import {
   AddTagsToResourceCommand,
   CreateBlueGreenDeploymentCommand,
@@ -36,6 +36,9 @@ const isNotFound = (error: unknown) =>
     'DBProxyTargetGroupNotFoundFault',
     'DBProxyNotFoundFault'
   ].includes(awsErrorName(error));
+
+const hasAllTags = (tagList: Tag[] | undefined, tags: Tag[]) =>
+  tags.every(({ Key, Value }) => tagList?.some((tag) => tag.Key === Key && tag.Value === Value));
 
 const undefinedWhenNotFound = <T>(error: unknown): T | undefined => {
   if (isNotFound(error)) return undefined;
@@ -196,6 +199,28 @@ export const createResizeRdsApi = (client: Pick<RDSClient, 'send'>): ResizeRdsAp
         })
       );
       return !!DBSnapshots?.length;
+    },
+    // RDS cannot filter by tag, so the account's instances are listed and filtered here.
+    findInstancesTagged: async (tags) =>
+      (await describeInstances({})).filter(({ TagList }) => hasAllTags(TagList, tags)),
+    findRetainedBackupsTagged: async (tags) => {
+      const found: { instanceId: string; dbiResourceId: string }[] = [];
+      let marker: string | undefined;
+      do {
+        const page = await client.send(
+          new DescribeDBInstanceAutomatedBackupsCommand({
+            Filters: [{ Name: 'status', Values: ['retained'] }],
+            Marker: marker
+          })
+        );
+        for (const { DBInstanceIdentifier, DbiResourceId, TagList } of page.DBInstanceAutomatedBackups ?? []) {
+          if (DBInstanceIdentifier && DbiResourceId && hasAllTags(TagList, tags)) {
+            found.push({ instanceId: DBInstanceIdentifier, dbiResourceId: DbiResourceId });
+          }
+        }
+        marker = page.Marker;
+      } while (marker);
+      return found;
     }
   };
 };

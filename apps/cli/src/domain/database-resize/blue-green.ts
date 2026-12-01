@@ -176,7 +176,9 @@ export const decideRds = ({
   const { instance, deployment, pairs, members, lagSeconds } = observation;
   const name = plan.resourceName;
   if (!instance)
-    return stop('instance-not-found', `The database instance ${plan.instanceId} of ${name} does not exist.`);
+    return stop('instance-not-found', `The database instance ${plan.instanceId} of ${name} does not exist.`, [
+      'If the database was deleted outside Stacktape, `stacktape database resize --finish` removes the record of its resize.'
+    ]);
 
   if (entry?.phase === 'watching') {
     if (instance.DBInstanceClass === plan.targetClass) {
@@ -566,10 +568,11 @@ export const advanceRdsResize = async ({
     // A lost record is rebuilt from the deployment before anything is removed.
     ...(!base.members && observation.members.length ? { members: observation.members.map(({ member }) => member) } : {})
   };
-  // A process that was paused and lost the stack's lock writes and calls nothing: another run owns the database now.
-  await io.confirmLock();
-  // Written before the call, so a run that is killed right after it knows the call may have been made.
+  // Written before the call, so a run that is killed right after it knows the call may have been made. The lock is
+  // confirmed before the write and again after it: a process paused during the write sends nothing once it lost the
+  // lock, so another run that owns the database now is not overruled.
   await writeEntry(io, plan.resourceName, entry);
+  await io.confirmLock();
 
   try {
     switch (decision.type) {
@@ -754,6 +757,7 @@ export const advanceKeptInstanceCleanup = async ({
       // Noted before the instance goes, so a later stack delete finds the backups it has to remove.
       if (!deleteBackups && (live.BackupRetentionPeriod ?? 0) > 0) {
         await noteRetainedBackup(io, { resourceName, instanceId: liveId, dbiResourceId: kept.dbiResourceId });
+        await io.confirmLock();
       }
       await io.rds.deleteInstance({
         instanceId: liveId,
