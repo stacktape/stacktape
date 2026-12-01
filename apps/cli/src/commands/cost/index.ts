@@ -3,7 +3,7 @@ import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-ap
 import { tuiManager } from '@application-services/tui-manager';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { runCostRules, type RunCostRulesOptions } from '@stacktape/cost/rules';
-import { stageScenario } from '@stacktape/cost/scenario';
+import { stageCost, stageScenario } from '@stacktape/cost/scenario';
 import {
   SCAN_WINDOW_DAYS,
   buildSnapshot,
@@ -14,6 +14,13 @@ import {
   windowEndFor
 } from '@stacktape/cost/snapshot';
 import { createSnapshotPriceSource } from '@stacktape/pricing/source';
+import {
+  alignFindings,
+  driftedResources,
+  estimateBasis,
+  exactFixedMonthlyUsd,
+  type EstimateBasis
+} from '@domain-services/cost/basis';
 import { createConfigEditSupport } from '@domain-services/cost/config-options';
 import { readOnlyGuard } from '@domain-services/cost/read-only-guard';
 import {
@@ -131,10 +138,12 @@ export const scanStage = async ({
   if (metrics.unreadable.length) facts.unreadable.push(`${metrics.unreadable.length} of ${requests.length} metrics`);
   const catalog = await createSnapshotPriceSource(prices.snapshot).getPrices(priceProducts(facts));
   const snapshot = buildSnapshot({ facts, takenAt, metrics: metrics.series, prices: resolvePrices(catalog, region) });
-  const findings = runCostRules(snapshot, rules);
-  const scenario = stageScenario(snapshot, findings);
+  const ruleFindings = runCostRules(snapshot, rules);
+  const before = stageCost(snapshot);
 
   let estimate: CostStageEstimate;
+  let basis: EstimateBasis | null = null;
+  let drifted = new Map<string, string[]>();
   if (deployed.state === 'unreadable') {
     estimate = { basis: 'unavailable', reason: deployed.reason };
   } else if (deployed.pricedDirectives.length) {
@@ -144,12 +153,24 @@ export const scanStage = async ({
     };
   } else {
     try {
-      const { summary } = await estimateConfigPrice({ config: deployed.config, region, prices, sharedNetwork });
-      estimate = deployedConfigEstimate({ summary, snapshot, before: scenario.before });
+      const priced = await estimateConfigPrice({ config: deployed.config, region, prices, sharedNetwork });
+      basis = estimateBasis(priced.estimate);
+      drifted = driftedResources(before.lines, basis);
+      estimate = deployedConfigEstimate({
+        summary: priced.summary,
+        exactFixedUsd: exactFixedMonthlyUsd(basis),
+        drifted,
+        snapshot,
+        before
+      });
     } catch (error) {
       estimate = { basis: 'unavailable', reason: `the deployed config could not be priced (${errorName(error)})` };
     }
   }
+
+  // Every finding's saving on the basis of the cost now, and never above it (see `@domain-services/cost/basis`).
+  const findings = alignFindings({ findings: ruleFindings, lines: before.lines, basis, drifted });
+  const scenario = stageScenario(snapshot, findings);
 
   const stage: CostStageResult = {
     stackName: snapshot.stackName,

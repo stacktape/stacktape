@@ -3566,6 +3566,7 @@ export const lanes: readonly Lane[] = [
       'test',
       'src/domain/cost/stage-facts.spec.ts',
       'src/domain/cost/config-options.spec.ts',
+      'src/domain/cost/basis.spec.ts',
       'src/domain/cost/read-only-guard.spec.ts',
       'src/domain/cost/fee.spec.ts',
       'src/domain/cost/report.spec.ts'
@@ -3575,6 +3576,7 @@ export const lanes: readonly Lane[] = [
     tests: [
       'apps/cli/src/domain/cost/stage-facts.spec.ts',
       'apps/cli/src/domain/cost/config-options.spec.ts',
+      'apps/cli/src/domain/cost/basis.spec.ts',
       'apps/cli/src/domain/cost/read-only-guard.spec.ts',
       'apps/cli/src/domain/cost/fee.spec.ts',
       'apps/cli/src/domain/cost/report.spec.ts'
@@ -7288,6 +7290,7 @@ export const slices: readonly Slice[] = [
       'packages/cost/src/scenario.test.ts',
       'apps/cli/src/domain/cost/stage-facts.spec.ts',
       'apps/cli/src/domain/cost/config-options.spec.ts',
+      'apps/cli/src/domain/cost/basis.spec.ts',
       'apps/cli/src/domain/cost/read-only-guard.spec.ts',
       'apps/cli/src/domain/cost/fee.spec.ts',
       'apps/cli/src/domain/cost/report.spec.ts',

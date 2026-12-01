@@ -81,6 +81,7 @@ const stage = (overrides: Partial<CostStageResult> = {}): CostStageResult => ({
     observedUsage: [{ label: 'data through NAT gateway nat-1', monthlyUsd: 10 }],
     knownMonthlyUsd: 2100,
     unknownBecause: [],
+    lowerBound: false,
     notMeasured: []
   },
   savingUsd: 110,
@@ -116,9 +117,7 @@ describe('cost report', () => {
 
   test('the totals show the fee on both sides and say plainly when it is larger than the saving', () => {
     const text = formatCostReport(result([stage()]), plain).join('\n');
-    expect(text).toContain(
-      'AWS: $2,100 a month known now, $1,990 with the priced changes applied together ($110 less).'
-    );
+    expect(text).toContain('AWS: $2,100 a month now, $1,990 with the priced changes applied together ($110 less).');
     expect(text).toContain('$483 now (Flexible, 23%), $498 after (Flexible, 25%)');
     expect(text).toContain('Already paying that fee: you would pay $95.50 a month less in total.');
     expect(text).toContain('the fee would be $388 a month more than the AWS saving');
@@ -153,6 +152,7 @@ describe('cost report', () => {
         observedUsage: [],
         knownMonthlyUsd: null,
         unknownBecause: ['db is not priced (No price for this engine)'],
+        lowerBound: false,
         notMeasured: []
       }
     });
@@ -162,7 +162,7 @@ describe('cost report', () => {
     expect(agent.fee).toEqual({ kind: 'withheld', reason: 'the total of the scanned stacks is unknown' });
     const text = formatCostReport(agent, plain).join('\n');
     expect(text).toContain('Known monthly cost: unknown (db is not priced (No price for this engine)).');
-    expect(text).toContain('The total is unknown: shop-dev: db is not priced');
+    expect(text).toContain('No total: shop-dev: db is not priced');
     expect(text).toContain('Stacktape fee: not shown, because the total of the scanned stacks is unknown.');
     expect(text).not.toContain('Free, up to');
     expect(text).not.toContain('$0.00');
@@ -186,19 +186,59 @@ describe('cost report', () => {
     expect(agent.totals).toEqual({ nowUsd: 2100, afterUsd: 1990, savingUsd: 110, unknownBecause: [], notMeasured: [] });
     expect(agent.fee.kind === 'what-if' && agent.fee.label).toBe(FEE_WHAT_IF_LABEL);
     expect(agent.stages[0]?.findings).toEqual([resize, nat]);
-    expect(Object.keys(agent.moneyFields).toSorted()).toEqual(
-      [
-        'stages[].estimate.summary',
-        'stages[].estimate.observedUsage[].monthlyUsd',
-        'stages[].estimate.knownMonthlyUsd',
-        'stages[].savingUsd',
-        'findings[].monthlySavingUsd',
-        'totals.nowUsd',
-        'totals.afterUsd',
-        'totals.savingUsd',
-        'fee'
-      ].toSorted()
-    );
+  });
+
+  test('every money field of the agent result has its meaning in moneyFields (reviewer: metric cost and effect rates)', () => {
+    const withMoney = stage({
+      findings: [
+        {
+          ...resize,
+          evidence: { ...resize.evidence, facts: { currentMonthlyUsd: 220 } },
+          effects: [
+            {
+              kind: 'set-unit-price',
+              lineId: 'api:fargate-vcpu',
+              unitPriceUsd: 0.02,
+              productName: 'ECS-cpu-AMD64-Linux'
+            },
+            {
+              kind: 'add-line',
+              line: {
+                id: 'x',
+                label: 'x',
+                productName: 'Lambda-price-per-request',
+                unit: 'Requests',
+                quantityPerMonth: 1,
+                unitPriceUsd: 0.0000002,
+                billsWithZeroTraffic: true
+              }
+            }
+          ]
+        },
+        nat
+      ]
+    });
+    const agent = result([withMoney]);
+    const moneyPaths: string[] = [];
+    const walk = (value: unknown, path: string): void => {
+      if (Array.isArray(value)) {
+        for (const item of value) walk(item, `${path}[]`);
+        return;
+      }
+      if (!value || typeof value !== 'object') return;
+      for (const [key, child] of Object.entries(value)) {
+        const childPath = path.endsWith('evidence.facts') ? `${path}.*` : path ? `${path}.${key}` : key;
+        if (/usd|price/i.test(key) && typeof child === 'number') moneyPaths.push(childPath);
+        walk(child, childPath);
+      }
+    };
+    walk({ ...agent, moneyFields: undefined }, '');
+    const covered = (path: string) =>
+      Object.keys(agent.moneyFields).some(
+        (field) => path === field || path.startsWith(`${field}.`) || path.startsWith(`${field}[]`)
+      );
+    expect(moneyPaths.length).toBeGreaterThan(10);
+    expect(moneyPaths.filter((path) => !covered(path))).toEqual([]);
   });
 
   test('totals add stages unrounded and round once, so rounding never crosses the Free limit', () => {
@@ -212,6 +252,7 @@ describe('cost report', () => {
           observedUsage: [],
           knownMonthlyUsd,
           unknownBecause: [],
+          lowerBound: false,
           notMeasured: []
         }
       });
@@ -230,6 +271,7 @@ describe('cost report', () => {
         observedUsage: [],
         knownMonthlyUsd: 2001,
         unknownBecause: [],
+        lowerBound: false,
         notMeasured: []
       }
     });
@@ -295,12 +337,54 @@ describe('cost report', () => {
       kind: 'withheld',
       reason: 'the total leaves out per-use charges the scan does not measure'
     });
+    expect(agent.totals.nowUsd).toBeNull();
     const text = formatCostReport(agent, plain).join('\n');
     expect(text).toContain(
       'Known monthly cost: at least $36.00, fixed plus the use seen. Not measured: HTTP API requests (api)'
     );
-    expect(text).toContain('AWS: at least $36.00 a month known now');
+    expect(text).toContain('No total: per-use charges were not measured');
     expect(text).not.toContain('Free, up to');
+  });
+
+  test('a queue-only stage is never $0 and Free: an unpriced per-use charge makes it unknown (reviewer P0-10)', () => {
+    const queues = deployedConfigEstimate({
+      summary: {
+        ...summary(0),
+        unpriced: [{ resourceName: 'jobs', reason: 'SQS requests', fixedCostUnknown: false, alwaysBills: false }]
+      },
+      snapshot: { functions: [], logGroups: [], natGateways: [], metrics: {} },
+      before: { lines: [], missingPrices: [] }
+    });
+    expect(queues).toMatchObject({ knownMonthlyUsd: 0, lowerBound: true, notMeasured: ['jobs: SQS requests'] });
+    const agent = result([stage({ estimate: queues, savingUsd: null, applied: [], findings: [] })]);
+    expect(agent.totals.nowUsd).toBeNull();
+    expect(agent.fee.kind).toBe('withheld');
+    const text = formatCostReport(agent, plain).join('\n');
+    expect(text).toContain(
+      'Known monthly cost: unknown; nothing bills whatever the traffic, and these are not measured: jobs: SQS requests.'
+    );
+    // The fixed part is truly $0 (nothing bills whatever the traffic); the stage's amount and the total are not.
+    expect(text).not.toMatch(/Known monthly cost: (at least )?\$0/);
+    expect(text).not.toContain('Free');
+  });
+
+  test('two stages of $100.004 are $200.01 together and pay the Flexible fee (reviewer P1-1)', () => {
+    const exact = (stackName: string) =>
+      stage({
+        stackName,
+        savingUsd: null,
+        applied: [],
+        findings: [],
+        estimate: deployedConfigEstimate({
+          summary: summary(100),
+          exactFixedUsd: 100.004,
+          snapshot: { functions: [], logGroups: [], natGateways: [], metrics: {} },
+          before: { lines: [], missingPrices: [] }
+        })
+      });
+    const agent = result([exact('a'), exact('b')]);
+    expect(agent.totals.nowUsd).toBe(200.01);
+    expect(agent.fee).toMatchObject({ kind: 'what-if', feeBeforeUsd: 50 });
   });
 
   test('money keeps cents below $100 and shows a negative amount with a minus sign', () => {

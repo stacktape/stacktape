@@ -15,23 +15,43 @@ export const COST_LIMITS = [
   'Findings are not added up: the total applies the priced changes together and prices the stage once.'
 ];
 
-/** The meaning of every money field in the agent result. */
+/**
+ * The meaning of every money field in the agent result, by path (`[]` is any array item, `*` any key). A path not
+ * listed here is covered by the nearest listed parent.
+ */
 export const COST_MONEY_FIELDS: Record<string, string> = {
+  'metricReads.estimatedCostUsd':
+    'What reading the metrics of this scan costs at the CloudWatch list price, $0.01 per 1,000 metrics.',
   'stages[].estimate.summary':
-    "The stage's monthly estimate from its deployed config, as `stacktape deploy` and `diff` show it: fixed cost, per-use rates, third-party charges, what is not priced.",
+    "The stage's monthly estimate from its deployed config, as `stacktape deploy` and `diff` show it: fixed cost, per-use rates, third-party charges, what is not priced. Amounts in it are rounded to cents per resource.",
   'stages[].estimate.observedUsage[].monthlyUsd':
-    'What the deployed config cannot price, from the last 14 days: NAT data, function time and requests, incoming and stored logs, projected over a month at list price.',
+    'What the deployed config cannot price, from the last 14 days: NAT data, function time and requests, incoming and stored logs, projected over a 30-day month at list price.',
   'stages[].estimate.knownMonthlyUsd':
-    'Fixed cost plus the use the scan measured. A lower bound when `notMeasured` lists per-use charges the scan did not measure. Null when a charge that bills whatever the traffic is not priced, or a price is missing: the cost is then unknown, not lower.',
+    'Fixed cost plus the use the scan measured, per 30-day month, unrounded. A lower bound when `lowerBound` is true (`notMeasured` lists what it leaves out). Null when a charge that bills whatever the traffic has no price, a price is missing or what is deployed differs from its config (`unknownBecause`): the cost is then unknown, not lower.',
   'stages[].savingUsd':
-    "The stage's priced changes applied together and priced once, per month. Null when no change is priced.",
-  'findings[].monthlySavingUsd':
-    'One change applied alone, per month at list price. Never add these up. Null when it cannot be priced; always null for an investigation.',
+    "The stage's priced changes applied together and priced once, per month, on the same basis as `knownMonthlyUsd`. Null when no change is priced.",
+  'stages[].findings[].monthlySavingUsd':
+    'One change applied alone, per month at list price, never more than what it changes costs now. Never add these up. Null when it cannot be priced on the same basis as the cost now; always null for an investigation.',
+  'stages[].findings[].effects[].unitPriceUsd': 'The list price per unit a priced change moves a cost line to.',
+  'stages[].findings[].effects[].line':
+    'A cost line a priced change adds (`unitPriceUsd` per `unit`, `quantityPerMonth` units a month).',
+  'stages[].findings[].evidence.facts.*':
+    'Facts with `Usd` in their name are list prices of what is deployed now, per month; they are never savings and never add up to a total.',
   'totals.nowUsd':
-    'Sum of the stages’ known monthly cost. A lower bound when `totals.notMeasured` is not empty. Null when any stage’s cost is unknown.',
+    'Sum of the stages’ `knownMonthlyUsd`, rounded once. Null when any stage is unknown (`unknownBecause`) or only a lower bound (`notMeasured`).',
   'totals.afterUsd': '`nowUsd` minus `savingUsd`. Null when `nowUsd` is.',
   'totals.savingUsd': 'Sum of the stages’ `savingUsd`: priced changes only.',
-  fee: 'A what-if (`kind: "what-if"`) on `totals.nowUsd` and `totals.afterUsd`, or withheld (`kind: "withheld"`) when the total is unknown or only a lower bound. See `fee.label`.'
+  fee: 'A what-if (`kind: "what-if"`) on `totals.nowUsd` and `totals.afterUsd`, or withheld (`kind: "withheld"`) when there is no total. See `fee.label`.',
+  'fee.awsBeforeUsd': '`totals.nowUsd`, the AWS amount the fee is computed on now.',
+  'fee.awsAfterUsd': '`totals.afterUsd`, the AWS amount the fee is computed on after the changes.',
+  'fee.feeBeforeUsd':
+    'The published fee on `awsBeforeUsd`: nothing on Free up to `freePlanLimitUsd`, the Flexible rate above it.',
+  'fee.feeAfterUsd': 'The published fee on `awsAfterUsd`.',
+  'fee.freePlanLimitUsd': 'The monthly AWS amount up to which the Free plan has no fee.',
+  'fee.netSavingIfPayingUsd':
+    'For someone already paying: AWS plus fee now, minus AWS plus fee after. Negative means more.',
+  'fee.netSavingIfStartingUsd':
+    'For someone not paying yet: AWS now, minus AWS plus the whole new fee after. Negative means more.'
 };
 
 export type CostStageEstimate =
@@ -40,9 +60,11 @@ export type CostStageEstimate =
       summary: PriceSummary;
       observedUsage: Array<{ label: string; monthlyUsd: number }>;
       knownMonthlyUsd: number | null;
+      /** `knownMonthlyUsd` leaves out the charges in `notMeasured`: the cost is at least that much. */
+      lowerBound: boolean;
       /** Why the known monthly cost is null, in plain words. */
       unknownBecause: string[];
-      /** Per-use charges of the deployed config the scan did not measure, so `knownMonthlyUsd` leaves them out. */
+      /** Per-use charges of the deployed config the scan did not measure or the estimator could not price. */
       notMeasured: string[];
     }
   | { basis: 'unavailable'; reason: string };
@@ -116,17 +138,20 @@ export const buildTotals = (stages: CostStageResult[]) => {
         : []
   );
   const savingUsd = stages.reduce((sum, stage) => sum + (stage.savingUsd ?? 0), 0);
-  const nowUsd = unknownBecause.length
-    ? null
-    : stages.reduce(
-        (sum, stage) => sum + (stage.estimate.basis === 'deployed-config' ? (stage.estimate.knownMonthlyUsd ?? 0) : 0),
-        0
-      );
   const notMeasured = stages.flatMap((stage) =>
     stage.estimate.basis === 'deployed-config'
       ? stage.estimate.notMeasured.map((charge) => `${stage.stackName}: ${charge}`)
       : []
   );
+  // With any stage unknown or only a lower bound there is no total: a lower bound could sit in another fee band.
+  const nowUsd =
+    unknownBecause.length || notMeasured.length
+      ? null
+      : stages.reduce(
+          (sum, stage) =>
+            sum + (stage.estimate.basis === 'deployed-config' ? (stage.estimate.knownMonthlyUsd ?? 0) : 0),
+          0
+        );
   return {
     nowUsd: nowUsd === null ? null : toCents(nowUsd),
     afterUsd: nowUsd === null ? null : toCents(nowUsd - savingUsd),
@@ -197,10 +222,16 @@ const MEASURED_USAGE: Array<{
  */
 export const deployedConfigEstimate = ({
   summary,
+  exactFixedUsd = summary.fixed.monthlyUsd,
+  drifted = new Map(),
   snapshot,
   before
 }: {
   summary: PriceSummary;
+  /** The fixed amount without rounding (see `./basis`), so stages add up before one rounding. */
+  exactFixedUsd?: number;
+  /** Resources whose deployed size differs from their config (see `./basis`): their cost is unknown. */
+  drifted?: Map<string, string[]>;
   snapshot: MeasuredFacts;
   before: Pick<StageCost, 'lines' | 'missingPrices'>;
 }): CostStageEstimate => {
@@ -214,7 +245,11 @@ export const deployedConfigEstimate = ({
         ({ resourceName, reason }) =>
           `${displayResourceName(resourceName)} is not priced (${reason.replace(/\.$/, '')})`
       ),
-    ...before.missingPrices.map((product) => `no price for ${product}`)
+    ...before.missingPrices.map((product) => `no price for ${product}`),
+    ...[...drifted].map(
+      ([resourceName, products]) =>
+        `${displayResourceName(resourceName)} as deployed differs from its config (${products.join(', ')}), for example storage that grew or a size changed outside the config`
+    )
   ];
   const unmeasured = new Map<string, string[]>();
   for (const usage of summary.usage) {
@@ -225,15 +260,24 @@ export const deployedConfigEstimate = ({
       displayResourceName(usage.resourceName)
     ]);
   }
+  // A per-use charge the estimator has no price for is not zero either: the amount is a lower bound.
+  const unpricedUse = summary.unpriced
+    .filter(({ alwaysBills, fixedCostUnknown }) => !alwaysBills && !fixedCostUnknown)
+    .map(({ resourceName, reason }) => `${displayResourceName(resourceName)}: ${reason.replace(/\.$/, '')}`);
+  const notMeasured = [
+    ...[...unmeasured].map(([description, resources]) => `${description} (${resources.join(', ')})`),
+    ...unpricedUse
+  ];
   return {
     basis: 'deployed-config',
     summary,
     observedUsage,
     knownMonthlyUsd: unknownBecause.length
       ? null
-      : summary.fixed.monthlyUsd + observedUsage.reduce((sum, usage) => sum + usage.monthlyUsd, 0),
+      : exactFixedUsd + observedUsage.reduce((sum, usage) => sum + usage.monthlyUsd, 0),
+    lowerBound: notMeasured.length > 0,
     unknownBecause,
-    notMeasured: [...unmeasured].map(([description, resources]) => `${description} (${resources.join(', ')})`)
+    notMeasured
   };
 };
 
@@ -314,8 +358,10 @@ const estimateLines = (stage: CostStageResult, prices: CostAgentResultV1['prices
   lines.push(
     estimate.knownMonthlyUsd === null
       ? `  Known monthly cost: unknown (${estimate.unknownBecause.join('; ')}).`
-      : estimate.notMeasured.length
-        ? `  Known monthly cost: at least ${money(estimate.knownMonthlyUsd)}, fixed plus the use seen. Not measured: ${shortList(estimate.notMeasured)}.`
+      : estimate.lowerBound
+        ? toCents(estimate.knownMonthlyUsd) === 0
+          ? `  Known monthly cost: unknown; nothing bills whatever the traffic, and these are not measured: ${shortList(estimate.notMeasured)}.`
+          : `  Known monthly cost: at least ${money(estimate.knownMonthlyUsd)}, fixed plus the use seen. Not measured: ${shortList(estimate.notMeasured)}.`
         : `  Known monthly cost: ${money(estimate.knownMonthlyUsd)} (fixed plus the use seen).`
   );
   return lines;
@@ -352,12 +398,15 @@ export const formatCostReport = (result: CostAgentResultV1, style: Style): strin
   const { totals, fee } = result;
   lines.push(style.bold('Totals'));
   if (totals.nowUsd === null) {
-    lines.push(`  The total is unknown: ${shortList(totals.unknownBecause)}.`);
+    lines.push(
+      totals.unknownBecause.length
+        ? `  No total: ${shortList(totals.unknownBecause)}.`
+        : `  No total: per-use charges were not measured (${shortList(totals.notMeasured)}).`
+    );
     if (totals.savingUsd > 0) lines.push(`  The priced changes together save ${money(totals.savingUsd)} a month.`);
   } else {
-    const atLeast = totals.notMeasured.length ? 'at least ' : '';
     lines.push(
-      `  AWS: ${atLeast}${money(totals.nowUsd)} a month known now, ${atLeast}${money(totals.afterUsd!)} with the priced changes applied together (${money(totals.savingUsd)} less).`
+      `  AWS: ${money(totals.nowUsd)} a month now, ${money(totals.afterUsd!)} with the priced changes applied together (${money(totals.savingUsd)} less).`
     );
   }
   if (fee.kind === 'withheld') {
@@ -389,9 +438,9 @@ export const formatCostReport = (result: CostAgentResultV1, style: Style): strin
  * in another fee band, so then there is no fee line at all.
  */
 export const costFee = (totals: CostAgentResultV1['totals']): CostFee =>
-  totals.nowUsd === null || totals.afterUsd === null
+  totals.unknownBecause.length
     ? { kind: 'withheld', reason: 'the total of the scanned stacks is unknown' }
-    : totals.notMeasured.length
+    : totals.notMeasured.length || totals.nowUsd === null || totals.afterUsd === null
       ? { kind: 'withheld', reason: 'the total leaves out per-use charges the scan does not measure' }
       : feeWhatIf({ awsBeforeUsd: totals.nowUsd, awsAfterUsd: totals.afterUsd });
 
