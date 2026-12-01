@@ -1298,7 +1298,14 @@ export const runStageSleepCanary = async ({ cleanupOnly = false }: { cleanupOnly
       rd = deployed;
       const deploySeconds = Math.round((Date.now() - startedAt) / 1000);
       const text = messagesOf(result.records);
-      assert(!/to be healthy/.test(text), 'The wake before the deploy waited for the services to be healthy.');
+      assert(
+        !/Waiting for [^.]* to be healthy/.test(text),
+        'The wake before the deploy waited for the services to be healthy.'
+      );
+      assert(
+        /does not wait for the services to be healthy/.test(text),
+        'The deploy did not say that it does not wait for the services.'
+      );
       const { services: [afterDeploy] = [] } = await clients.ecs.send(
         new DescribeServicesCommand({ cluster: rd.cluster, services: [rd.serviceArn] })
       );
