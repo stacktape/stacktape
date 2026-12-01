@@ -99,6 +99,10 @@ export const workflowRunId = z.string().describe(`#### Run ID
 ---
 The ID of a durable workflow run, as \`workflow start\` printed it or \`workflow runs\` lists it.`);
 
+export const spendStopId = z.string().describe(`#### Stop ID
+---
+The ID of a stop by spend protection, as \`spend list\` lists it and the alert names it.`);
+
 export const workflowStartRunId = z.string().describe(`#### Run ID
 ---
 The ID of the new run: 1–64 letters, digits, \`-\` or \`_\`. Starting the same ID with the same payload again returns the existing run instead of starting a second one. AWS keeps the ID of a finished run until its history retention ends. Without it, a random ID is used.`);

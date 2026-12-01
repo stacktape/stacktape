@@ -4,7 +4,8 @@
  * zones). The function returns the public IP it left through, which names the zone that served it.
  *
  * The canary sets the environment variables below (`STP_AWS_NAT_CANARY_NAT` picks `gateway`, `ha-ec2` or `ec2` for the
- * kind-switch scenario); the defaults only keep the file loadable on its own.
+ * kind-switch scenario, and `STP_AWS_NAT_CANARY_INSTANCE_SIZE=default` leaves the size to Stacktape's default); the defaults
+ * only keep the file loadable on its own.
  */
 import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from '@stacktape/config-authoring';
 
@@ -16,7 +17,7 @@ export default defineConfig(() => {
     natKind === 'gateway'
       ? ({ type: 'gateway', availabilityZones: 2 } as const)
       : natKind === 'ec2'
-        ? ({ type: 'ec2', instanceSize } as const)
+        ? ({ type: 'ec2', ...(instanceSize === 'default' ? {} : { instanceSize }) } as const)
         : ({ type: 'ha-ec2', availabilityZones: 2, instanceSize } as const);
   const egress = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/egress.ts' }),

@@ -309,7 +309,8 @@ export const HELPER_LAMBDA_NAMES = [
   // Functions of the features that act inside a stack. A stack gets them only when it uses such a feature. Their
   // artifacts are named like the functions (`names.ts`), which no user resource can be named.
   'stp_stageCheck',
-  'stp_example'
+  'stp_example',
+  'stp_spendStop'
 ] as const;
 
 export type HelperLambdaName = (typeof HELPER_LAMBDA_NAMES)[number];
@@ -375,7 +376,8 @@ export const HELPER_LAMBDAS = [
   'stacktapeServiceLambda',
   'uptimeProber',
   'stp_stageCheck',
-  'stp_example'
+  'stp_example',
+  'stp_spendStop'
 ] as const satisfies readonly HelperLambdaName[];
 
 // The console API/table still use the legacy "StackOperation" name, but these

@@ -61,6 +61,16 @@ PRIMARY_ENI_ID=$(imds "network/interfaces/macs/$PRIMARY_MAC/interface-id")
 PRIMARY_IF=$(ip -o link show | awk -v mac="$PRIMARY_MAC" '$0 ~ mac {print $2}' | sed 's/://' | head -n 1)
 echo "stacktape-nat: instance $INSTANCE_ID, primary interface $PRIMARY_IF ($PRIMARY_ENI_ID)"
 
+# A t4g.nano has 412 MB for the system. dnf needs about 550 MB to load the package lists, and the image's swap (zram)
+# lives in that same memory, so without disk swap the kernel kills dnf and the instance never serves. A swap file on
+# the root volume is enough: dnf then peaks at about 520 MB of swap and finishes in under a minute. It stays on for the
+# security update below. Best effort: a larger instance needs none of it.
+if [ ! -e /swapfile ]; then
+  { fallocate -l 1G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=1024 status=none; } \\
+    && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile \\
+    || echo 'stacktape-nat: could not add a swap file'
+fi
+
 if ! command -v nft >/dev/null; then
   # The standard image ships without nftables; cloud-init may still hold the package lock, hence the retries.
   install_output=$(retry dnf install -y nftables 2>&1) \

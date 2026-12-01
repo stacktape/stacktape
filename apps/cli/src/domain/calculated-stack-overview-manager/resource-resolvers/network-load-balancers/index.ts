@@ -88,7 +88,9 @@ export const resolveNetworkLoadBalancer = ({ definition }: { definition: StpNetw
       paramName: 'domain',
       paramValue: getAtt(cfLogicalNames.loadBalancer(name), 'DNSName')
     });
-  } else if (usesCustomCerts) {
+  } else if (usesCustomCerts || !configManager.consoleConnected) {
+    // Without the Console there is no `*.stacktape-app.com` default domain: the load balancer keeps its AWS name.
+    // Validation refuses a TLS listener without a certificate, so only TCP and UDP listeners get here.
     calculatedStackOverviewManager.addStacktapeResourceReferenceableParam({
       nameChain,
       paramName: 'domain',
