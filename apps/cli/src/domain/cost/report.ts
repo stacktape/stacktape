@@ -1,10 +1,10 @@
 import { FINDING_FORMAT_VERSION, type ConfigEdit, type ConfigValueState, type Finding } from '@stacktape/cost/findings';
-import type { StageCost } from '@stacktape/cost/scenario';
-import { metricKey, metricSubjects, type MetricName, type StageSnapshot } from '@stacktape/cost/snapshot';
-import { displayResourceName, type PriceSummary } from '@stacktape/pricing/summary';
+import type { CostStageEstimate } from '@stacktape/cost/stage-scan';
+import type { StageSnapshot } from '@stacktape/cost/snapshot';
+import type { PriceSummary } from '@stacktape/pricing/summary';
 import { formatDeployPrice } from '../price-estimate/format';
 import type { DeployPriceV1 } from '../price-estimate/deploy-price';
-import { feeWhatIf, toCents, type FeeWhatIf } from './fee';
+import { feeWhatIf, toCents, type FeeEstimateFromPlan, type FeeWhatIf, type PlanFeeOutcome } from './fee';
 
 export const COST_AGENT_SCHEMA_VERSION = 'stacktape.cost.v1' as const;
 
@@ -41,12 +41,21 @@ export const COST_MONEY_FIELDS: Record<string, string> = {
     'Sum of the stages’ `knownMonthlyUsd`, rounded once. Null when any stage is unknown (`unknownBecause`) or only a lower bound (`notMeasured`).',
   'totals.afterUsd': '`nowUsd` minus `savingUsd`. Null when `nowUsd` is.',
   'totals.savingUsd': 'Sum of the stages’ `savingUsd`: priced changes only.',
-  fee: 'A what-if (`kind: "what-if"`) on `totals.nowUsd` and `totals.afterUsd`, or withheld (`kind: "withheld"`) when there is no total. See `fee.label`.',
-  'fee.awsBeforeUsd': '`totals.nowUsd`, the AWS amount the fee is computed on now.',
-  'fee.awsAfterUsd': '`totals.afterUsd`, the AWS amount the fee is computed on after the changes.',
+  fee: 'A what-if (`kind: "what-if"`) on `totals.nowUsd` and `totals.afterUsd`; signed in, with the scanned AWS account connected to your organization, an estimate on your plan (`kind: "plan-estimate"`), never a charge; or withheld (`kind: "withheld"`) when there is no total. See `fee.label`, and `fee.note` for why your plan was not used.',
+  'fee.awsBeforeUsd': 'What-if: `totals.nowUsd`, the AWS amount the fee is computed on now.',
+  'fee.awsAfterUsd': 'What-if: `totals.afterUsd`, the AWS amount the fee is computed on after the changes.',
   'fee.feeBeforeUsd':
-    'The published fee on `awsBeforeUsd`: nothing on Free up to `freePlanLimitUsd`, the Flexible rate above it.',
-  'fee.feeAfterUsd': 'The published fee on `awsAfterUsd`.',
+    'What-if: the published fee on `awsBeforeUsd`, nothing on Free up to `freePlanLimitUsd`, the Flexible rate above it.',
+  'fee.feeAfterUsd': 'What-if: the published fee on `awsAfterUsd`.',
+  'fee.reportedSpendUsd':
+    'Plan estimate: the organization’s managed AWS spend reported for `fee.month`, as it stands now.',
+  'fee.reportedSpendAfterUsd': 'Plan estimate: `reportedSpendUsd` lowered by `totals.savingUsd`.',
+  'fee.estimatedFeeUsd':
+    'Plan estimate: the fee billing’s rules give on `reportedSpendUsd`. An estimate, not what was or will be charged.',
+  'fee.estimatedFeeAfterUsd': 'Plan estimate: the fee billing’s rules give on `reportedSpendAfterUsd`.',
+  'fee.feeRise': 'Not an amount: why the fee rises although AWS costs less, when it does.',
+  'fee.estimatedNetSavingUsd':
+    'Plan estimate: AWS plus fee before, minus AWS plus fee after, per month. Negative means the organization would pay more.',
   'fee.freePlanLimitUsd': 'The monthly AWS amount up to which the Free plan has no fee.',
   'fee.netSavingIfPayingUsd':
     'For someone already paying: AWS plus fee now, minus AWS plus fee after. Negative means more.',
@@ -54,27 +63,12 @@ export const COST_MONEY_FIELDS: Record<string, string> = {
     'For someone not paying yet: AWS now, minus AWS plus the whole new fee after. Negative means more.'
 };
 
-export type CostStageEstimate =
-  | {
-      basis: 'deployed-config';
-      summary: PriceSummary;
-      observedUsage: Array<{ label: string; monthlyUsd: number }>;
-      knownMonthlyUsd: number | null;
-      /** `knownMonthlyUsd` leaves out the charges in `notMeasured`: the cost is at least that much. */
-      lowerBound: boolean;
-      /** Why the known monthly cost is null, in plain words. */
-      unknownBecause: string[];
-      /** Per-use charges of the deployed config the scan did not measure or the estimator could not price. */
-      notMeasured: string[];
-    }
-  | { basis: 'unavailable'; reason: string };
-
 export type CostStageResult = {
   stackName: string;
   projectName: string;
   stage: string;
   stageType: { type: 'production' | 'non-production'; source: string; decidedBy: string };
-  estimate: CostStageEstimate;
+  estimate: CostStageEstimate<PriceSummary>;
   savingUsd: number | null;
   /** Keys of the findings `savingUsd` includes. */
   applied: string[];
@@ -83,7 +77,7 @@ export type CostStageResult = {
   unreadable: string[];
 };
 
-export type CostFee = FeeWhatIf | { kind: 'withheld'; reason: string };
+export type CostFee = FeeWhatIf | FeeEstimateFromPlan | { kind: 'withheld'; reason: string };
 
 export type CostAgentResultV1 = {
   schemaVersion: typeof COST_AGENT_SCHEMA_VERSION;
@@ -156,126 +150,6 @@ export const buildTotals = (stages: CostStageResult[]) => {
     nowUsd: nowUsd === null ? null : toCents(nowUsd),
     afterUsd: nowUsd === null ? null : toCents(nowUsd - savingUsd),
     savingUsd: toCents(savingUsd),
-    unknownBecause,
-    notMeasured
-  };
-};
-
-// ---------------------------------------------------------------------------------------------------------------
-// The stage estimate
-
-type MeasuredFacts = Pick<StageSnapshot, 'functions' | 'logGroups' | 'natGateways' | 'metrics'>;
-
-const wasRead = (snapshot: MeasuredFacts, subject: string, metric: MetricName) =>
-  snapshot.metrics[metricKey(subject, metric)] !== undefined;
-
-const functionUseRead = (snapshot: MeasuredFacts, resourceName: string) =>
-  snapshot.functions.some(
-    (fn) =>
-      fn.resourceName === resourceName &&
-      wasRead(snapshot, metricSubjects.function(fn.functionName), 'durationMs') &&
-      wasRead(snapshot, metricSubjects.function(fn.functionName), 'invocations')
-  );
-
-const logGroupsOf = (snapshot: MeasuredFacts, resourceName: string) =>
-  snapshot.logGroups.filter((group) => group.resourceName === resourceName && group.logClass === 'standard');
-
-/**
- * Which per-use charges of the deploy estimate the scan measured, by the estimate's description. A charge not listed
- * here, or of a resource the scan did not read, is not measured, so the stage's amount is only a lower bound.
- */
-const MEASURED_USAGE: Array<{
-  description: RegExp;
-  measured: (snapshot: MeasuredFacts, resourceName: string) => boolean;
-}> = [
-  { description: /^Lambda (requests|compute|compute \(arm64\))$/, measured: functionUseRead },
-  {
-    description: /^Log data ingested into CloudWatch$/,
-    measured: (snapshot, resourceName) => {
-      const groups = logGroupsOf(snapshot, resourceName);
-      return (
-        groups.length > 0 &&
-        groups.every((group) => wasRead(snapshot, metricSubjects.logGroup(group.logGroupName), 'incomingBytes'))
-      );
-    }
-  },
-  {
-    description: /^Log data stored in CloudWatch$/,
-    measured: (snapshot, resourceName) => logGroupsOf(snapshot, resourceName).length > 0
-  },
-  {
-    description: /^Data processed by the NAT Gateways$/,
-    measured: (snapshot) =>
-      snapshot.natGateways.length > 0 &&
-      snapshot.natGateways.every(
-        (gateway) =>
-          wasRead(snapshot, metricSubjects.natGateway(gateway.natGatewayId), 'bytesFromVpc') &&
-          wasRead(snapshot, metricSubjects.natGateway(gateway.natGatewayId), 'bytesFromInternet')
-      )
-  }
-];
-
-/**
- * The stage's monthly estimate: the deploy estimate of its deployed config, plus what the scan measured of what that
- * estimate prices per use (and stored logs, which it does not price). Unknown when a charge that bills whatever the
- * traffic has no price; a lower bound when a per-use charge was not measured.
- */
-export const deployedConfigEstimate = ({
-  summary,
-  exactFixedUsd = summary.fixed.monthlyUsd,
-  drifted = new Map(),
-  snapshot,
-  before
-}: {
-  summary: PriceSummary;
-  /** The fixed amount without rounding (see `./basis`), so stages add up before one rounding. */
-  exactFixedUsd?: number;
-  /** Resources whose deployed size differs from their config (see `./basis`): their cost is unknown. */
-  drifted?: Map<string, string[]>;
-  snapshot: MeasuredFacts;
-  before: Pick<StageCost, 'lines' | 'missingPrices'>;
-}): CostStageEstimate => {
-  const observedUsage = before.lines
-    .filter((line) => !line.billsWithZeroTraffic || line.productName.startsWith('CloudWatch-logs-'))
-    .map((line) => ({ label: line.label, monthlyUsd: line.quantityPerMonth * line.unitPriceUsd }));
-  const unknownBecause = [
-    ...summary.unpriced
-      .filter(({ alwaysBills, fixedCostUnknown }) => alwaysBills || fixedCostUnknown)
-      .map(
-        ({ resourceName, reason }) =>
-          `${displayResourceName(resourceName)} is not priced (${reason.replace(/\.$/, '')})`
-      ),
-    ...before.missingPrices.map((product) => `no price for ${product}`),
-    ...[...drifted].map(
-      ([resourceName, products]) =>
-        `${displayResourceName(resourceName)} as deployed differs from its config (${products.join(', ')}), for example storage that grew or a size changed outside the config`
-    )
-  ];
-  const unmeasured = new Map<string, string[]>();
-  for (const usage of summary.usage) {
-    const rule = MEASURED_USAGE.find(({ description }) => description.test(usage.description));
-    if (rule?.measured(snapshot, usage.resourceName)) continue;
-    unmeasured.set(usage.description, [
-      ...(unmeasured.get(usage.description) ?? []),
-      displayResourceName(usage.resourceName)
-    ]);
-  }
-  // A per-use charge the estimator has no price for is not zero either: the amount is a lower bound.
-  const unpricedUse = summary.unpriced
-    .filter(({ alwaysBills, fixedCostUnknown }) => !alwaysBills && !fixedCostUnknown)
-    .map(({ resourceName, reason }) => `${displayResourceName(resourceName)}: ${reason.replace(/\.$/, '')}`);
-  const notMeasured = [
-    ...[...unmeasured].map(([description, resources]) => `${description} (${resources.join(', ')})`),
-    ...unpricedUse
-  ];
-  return {
-    basis: 'deployed-config',
-    summary,
-    observedUsage,
-    knownMonthlyUsd: unknownBecause.length
-      ? null
-      : exactFixedUsd + observedUsage.reduce((sum, usage) => sum + usage.monthlyUsd, 0),
-    lowerBound: notMeasured.length > 0,
     unknownBecause,
     notMeasured
   };
@@ -411,7 +285,19 @@ export const formatCostReport = (result: CostAgentResultV1, style: Style): strin
   }
   if (fee.kind === 'withheld') {
     lines.push(`  Stacktape fee: not shown, because ${fee.reason}.`);
+  } else if (fee.kind === 'plan-estimate') {
+    lines.push(
+      `  Stacktape fee estimate on your plan (not a charge): ${money(fee.estimatedFeeUsd)} on the ${money(fee.reportedSpendUsd)} of managed AWS spend reported for ${fee.month}, ${money(fee.estimatedFeeAfterUsd)} with the priced changes (on ${money(fee.reportedSpendAfterUsd)}).`
+    );
+    if (fee.feeRise) lines.push(`  ${fee.feeRise}`);
+    lines.push(
+      fee.estimatedNetSavingUsd >= 0
+        ? `  With the fee, your organization would pay about ${money(fee.estimatedNetSavingUsd)} a month less in total.`
+        : `  With the fee, your organization would pay about ${money(-fee.estimatedNetSavingUsd)} a month more in total, because the lower bill falls into a band with a higher rate.`
+    );
   } else {
+    if (fee.note) lines.push(`  ${fee.note}`);
+    if (fee.feeRise) lines.push(`  ${fee.feeRise}`);
     const band = (percentage: number) =>
       percentage ? `Flexible, ${percentage}%` : `Free, up to ${money(fee.freePlanLimitUsd)} a month`;
     lines.push(
@@ -444,16 +330,28 @@ export const costFee = (totals: CostAgentResultV1['totals']): CostFee =>
       ? { kind: 'withheld', reason: 'the total leaves out per-use charges the scan does not measure' }
       : feeWhatIf({ awsBeforeUsd: totals.nowUsd, awsAfterUsd: totals.afterUsd });
 
+/**
+ * The fee with the organization's plan applied: only on a complete total (a total that is unknown or only a lower
+ * bound gives no fee line, signed in or not), and only as the plan's answer allows.
+ */
+const withPlan = (fee: CostFee, plan: PlanFeeOutcome | null): CostFee => {
+  if (fee.kind === 'withheld' || !plan) return fee;
+  if (plan.kind === 'estimate') return plan.fee;
+  if (plan.kind === 'withheld') return { kind: 'withheld', reason: plan.reason };
+  return fee.kind === 'what-if' ? { ...fee, note: plan.note } : fee;
+};
+
 export const buildCostResult = ({
   region,
   takenAt,
   prices,
   metricReads,
-  stages
-}: Omit<
-  CostAgentResultV1,
-  'schemaVersion' | 'findingFormatVersion' | 'totals' | 'limits' | 'moneyFields' | 'fee'
->): CostAgentResultV1 => {
+  stages,
+  planFee = null
+}: Omit<CostAgentResultV1, 'schemaVersion' | 'findingFormatVersion' | 'totals' | 'limits' | 'moneyFields' | 'fee'> & {
+  /** What the organization's plan says about the fee, when signed in; without it the fee is a what-if or withheld. */
+  planFee?: PlanFeeOutcome | null;
+}): CostAgentResultV1 => {
   const totals = buildTotals(stages);
   return {
     schemaVersion: COST_AGENT_SCHEMA_VERSION,
@@ -464,7 +362,7 @@ export const buildCostResult = ({
     metricReads,
     stages,
     totals,
-    fee: costFee(totals),
+    fee: withPlan(costFee(totals), planFee),
     moneyFields: COST_MONEY_FIELDS,
     limits: COST_LIMITS
   };

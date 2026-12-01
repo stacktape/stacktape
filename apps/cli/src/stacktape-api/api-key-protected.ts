@@ -3,6 +3,8 @@ import type {
   AwsAccountCredentialsParams,
   AwsAccountCredentialsResponse,
   CanDeployResponse,
+  OrganizationFeePlanParams,
+  OrganizationFeePlanResponse,
   CreateAwsConnectionPendingInput,
   CreateAwsConnectionPendingResponse,
   CreateDeploymentTokenFromCliParams,
@@ -232,6 +234,10 @@ export class ApiKeyProtectedClient {
 
   canDeploy = async (): Promise<CanDeployResponse> => {
     return this.#request('canDeploy', () => this.#ensureInitialized().canDeploy.query());
+  };
+
+  organizationFeePlan = async (args: OrganizationFeePlanParams): Promise<OrganizationFeePlanResponse> => {
+    return this.#request('organizationFeePlan', () => this.#ensureInitialized().organizationFeePlan.query(args));
   };
 
   defaultDomainsInfo = async (args: DefaultDomainsInfoParams): Promise<DefaultDomainsInfoResponse> => {

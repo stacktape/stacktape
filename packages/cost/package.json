@@ -9,7 +9,10 @@
     "./findings": "./src/findings.ts",
     "./rules": "./src/rules.ts",
     "./scenario": "./src/scenario.ts",
-    "./snapshot": "./src/snapshot.ts"
+    "./snapshot": "./src/snapshot.ts",
+    "./stage-reads": "./src/stage-reads.ts",
+    "./stage-scan": "./src/stage-scan.ts",
+    "./edit-support": "./src/edit-support.ts"
   },
   "scripts": {
     "test": "bun test src",
@@ -17,6 +20,8 @@
   },
   "dependencies": {
     "@stacktape/config": "workspace:*",
+    "@stacktape/config-authoring": "workspace:*",
+    "@stacktape/naming": "workspace:*",
     "@stacktape/stack-info": "workspace:*"
   },
   "devDependencies": {

@@ -16,6 +16,7 @@ import type { ConfigValue, CostEffect, Finding } from '../findings';
 import { HOURS_PER_MONTH, metricSubjects, products, type StageSnapshot } from '../snapshot';
 import {
   daysBetween,
+  fewOf,
   investigation,
   isNonProduction,
   observedDays,
@@ -83,7 +84,7 @@ export const natGatewayLowTraffic: CostRule = {
         lineCost(natGatewayDataLineId(gateway.natGatewayId))
       ];
       if (costs.some((cost) => cost === null)) return [];
-      gatewaysUsd += costs.reduce((sum: number, cost) => sum + cost!, 0);
+      gatewaysUsd += costs.reduce<number>((sum, cost) => sum + (cost ?? 0), 0);
       const dataLine = context.priced.lines.find((line) => line.id === natGatewayDataLineId(gateway.natGatewayId));
       monthlyGb += dataLine?.quantityPerMonth ?? 0;
       const subject = metricSubjects.natGateway(gateway.natGatewayId);
@@ -390,9 +391,9 @@ const entryPointActivity = (snapshot: StageSnapshot): EntryPointActivity => {
 /** Why priced sleep is not offered, or null when it can be. */
 const unpricedSleepReason = (context: RuleContext, activity: EntryPointActivity): string | null => {
   if (context.snapshot.entryPointGaps.length)
-    return `the scan may have missed an entry point: ${context.snapshot.entryPointGaps.join('; ')}`;
+    return `the scan may have missed an entry point: ${fewOf(context.snapshot.entryPointGaps, '; ')}`;
   if (context.snapshot.backgroundWork.length)
-    return `${context.snapshot.backgroundWork.join(', ')} can work without a request, and request metrics cannot show when`;
+    return `${fewOf(context.snapshot.backgroundWork)} can work without a request, and request metrics cannot show when`;
   if (activity.measured === false) return activity.reason;
   if (activity.counts.length < context.minimumDays * 24) return 'its entry points have less than a week of requests';
   return null;

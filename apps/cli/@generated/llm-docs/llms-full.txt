@@ -2934,7 +2934,7 @@ Route: `/cli/cost`
 
 The `cost` command reads your deployed stages and lists ways to lower their AWS cost. A finding carries a dollar amount and a config change only when the command could check that the change is safe and saves what it says. Everything else is listed as worth a look, without an amount.
 
-The command only reads. It sends only the AWS reads the scan needs, from a fixed list; anything else, a write or another read, is refused before it is sent. It uploads nothing.
+The command only reads. It sends only the AWS reads the scan needs, from a fixed list; anything else, a write or another read, is refused before it is sent. Without a sign-in it sends nothing to Stacktape. Signed in, it reads your organization's stage types from the Console and, when the scan has a complete total, sends three things to get your fee estimate: your organization's ID, the scanned AWS account's ID and the total monthly saving of the priced changes. Findings, configs and resource names stay on your machine. The CLI's anonymous usage telemetry, unless you turned it off, records that the command ran, as for any command.
 
 ## Usage
 
@@ -2992,7 +2992,9 @@ All amounts are AWS list prices for the scanned stacks in one region. They do no
 
 ### The Stacktape fee
 
-The open-source CLI does not know your Stacktape plan, so the fee line is a what-if: "if these stacks were all the AWS spend Stacktape manages for you". It uses the published fee: the Free plan has no fee up to $200 of managed AWS spend a month, and above that Flexible charges one rate on the whole month's spend. A lower bill can fall into a band with a higher rate, so the command computes the fee on both sides.
+When you are signed in, your role can see billing and the scanned AWS account is connected to your organization, the fee line is an estimate on your plan. The Console applies the same fee rules monthly billing uses to the managed AWS spend reported for last month, and to that spend lowered by the priced saving. It is an estimate, not a charge: billing charges later and may charge another amount. Custom terms and waivers are included; an Enterprise plan gets no amount. When the scanned account is not connected to your organization, its savings do not change your fee, and the command shows the what-if and says so.
+
+Otherwise, or when the Console has no reported month yet, the fee line is a what-if: "if these stacks were all the AWS spend Stacktape manages for you". It uses the published fee: the Free plan has no fee up to $200 of managed AWS spend a month, and above that Flexible charges one rate on the whole month's spend. A lower bill can fall into a band with a higher rate, so the command computes the fee on both sides.
 
 It then shows two results:
 
@@ -3033,7 +3035,7 @@ A metric that could not be read is unknown, never zero. With too little data, a 
 
 ## Agent mode
 
-With `--agent`, the command returns JSON with `schemaVersion: "stacktape.cost.v1"`. `moneyFields` explains every amount in it. A stage's `knownMonthlyUsd` is `null` when its cost is unknown (`unknownBecause`), and a lower bound when `lowerBound` is true (`notMeasured`). `totals.nowUsd` is `null` in both cases, and then `fee.kind` is `withheld`; otherwise `fee.kind` is `what-if` and `fee.label` says what it assumes.
+With `--agent`, the command returns JSON with `schemaVersion: "stacktape.cost.v1"`. `moneyFields` explains every amount in it. A stage's `knownMonthlyUsd` is `null` when its cost is unknown (`unknownBecause`), and a lower bound when `lowerBound` is true (`notMeasured`). When `totals.nowUsd` is `null` (both cases above), `fee.kind` is `withheld`. With a total, `fee.kind` is `plan-estimate` when the Console estimated your fee on your plan (its amounts are named `estimatedFeeUsd` and `estimatedFeeAfterUsd`, and none of them is a charge), and `what-if` otherwise, with `fee.note` saying why your plan was not used. `fee.label` always says what the numbers are.
 
 Each finding has a stable `key`, its `evidence`, `warnings` and `risk`. A finding with `kind: "change"` has ordered `edits`. An edit names the config `path`, the values it `expect`s to find there and the value it `set`s. Apply a finding's edits all together, and only when every `expect` matches the current config. `stageScoped: true` means the change is for that stage only: use a stage condition in a TypeScript config. A finding with `kind: "investigate"` has no edits and no amount.
 

@@ -178,3 +178,17 @@ export const findingKey = ({
   resourceName?: string;
   targetId?: string;
 }): string => `${ruleId}:${awsAccountId}:${region}:${stackId}:${resourceName ?? ''}${targetId ? `:${targetId}` : ''}`;
+
+/**
+ * The longest text a finding carries, which the Console stores as is. Rules list names in their text, so a stage with
+ * many resources would otherwise produce a summary no store accepts.
+ */
+export const FINDING_TEXT_LIMITS = { title: 300, summary: 500, warning: 300, warnings: 10 } as const;
+
+/** Text cut to `max` characters at the last word boundary, ending with an ellipsis when cut. */
+export const boundedText = (text: string, max: number) => {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+};

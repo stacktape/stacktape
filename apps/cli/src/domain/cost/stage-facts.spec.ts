@@ -1,12 +1,16 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import {
+  consoleStageTypesFor,
+  decideStageType,
   listStacktapeStacks,
   readMetrics,
   readStageFacts,
   type ConsoleStageTypes,
-  type CostScanClients,
-  type ScannedStack
+  type CostScanClients
 } from './stage-facts';
+import type { ScannedStack } from '@stacktape/cost/stage-reads';
+import { deployedConfigOf } from '@stacktape/cost/stage-scan';
+import { parseYamlQuietly } from '@utils/yaml';
 
 /** Stand-ins for a secret and an environment value: neither may appear in what the scan returns. */
 const SECRET = 'placeholder-secret-value-0123';
@@ -398,7 +402,8 @@ describe('readStageFacts', () => {
       projectFound: true,
       projectScoped: false,
       deployedStageTypes: {},
-      consoleStageTypes: { dev: 'production' }
+      consoleStageTypes: { dev: 'production' },
+      unreadableStages: []
     });
     expect(facts.stageType).toEqual({ type: 'production', source: 'console' });
   });
@@ -409,7 +414,8 @@ describe('readStageFacts', () => {
       projectFound: false,
       projectScoped: true,
       deployedStageTypes: {},
-      consoleStageTypes: {}
+      consoleStageTypes: {},
+      unreadableStages: []
     });
     expect(facts.stageType).toMatchObject({ type: 'production', source: 'unreadable' });
   });
@@ -518,5 +524,134 @@ describe('readMetrics', () => {
     expect(result.series['service:api|cpuMaxPercent']?.values[22]).toBe(42);
     // Refused is unknown, never a series of zeros.
     expect(result.unreadable).toEqual(['service:api|memoryMaxPercent']);
+  });
+});
+
+describe('decideStageType (review P1-2)', () => {
+  const read = (stageType?: unknown) => ({
+    state: 'read' as const,
+    config: { resources: {} },
+    declaredStageType:
+      stageType === undefined ? { state: 'absent' as const } : { state: 'present' as const, value: stageType },
+    pricedDirectives: []
+  });
+  const consoleWith = (deployedStageTypes: Record<string, string>): ConsoleStageTypes => ({
+    state: 'read',
+    projectFound: true,
+    projectScoped: false,
+    deployedStageTypes,
+    consoleStageTypes: {},
+    unreadableStages: []
+  });
+
+  test('a declared stage type that is not one (an unresolved directive) makes `dev` production', () => {
+    expect(
+      decideStageType({ stage: 'dev', projectName: 'shop', deployed: read("$CfOutput('x')"), console: NOT_SIGNED_IN })
+    ).toMatchObject({ type: 'production', source: 'unreadable' });
+  });
+
+  test('an unreadable deployed config wins over an old recorded non-production type', () => {
+    expect(
+      decideStageType({
+        stage: 'dev',
+        projectName: 'shop',
+        deployed: { state: 'unreadable', reason: 'the deployed config could not be read (AccessDenied)' },
+        console: consoleWith({ dev: 'non-production' })
+      })
+    ).toMatchObject({ type: 'production', source: 'unreadable' });
+  });
+
+  test('no stored config says nothing: the recorded type, then the name, decide', () => {
+    const absent = { state: 'absent' as const, reason: 'the deployed config is no longer stored' };
+    expect(
+      decideStageType({
+        stage: 'main',
+        projectName: 'shop',
+        deployed: absent,
+        console: consoleWith({ main: 'non-production' })
+      })
+    ).toEqual({ type: 'non-production', source: 'explicit' });
+    expect(
+      decideStageType({ stage: 'dev', projectName: 'shop', deployed: absent, console: NOT_SIGNED_IN })
+    ).toMatchObject({
+      type: 'non-production',
+      source: 'name'
+    });
+  });
+
+  test('a stage named like an object property reads nothing inherited from the Console record', () => {
+    for (const stage of ['__proto__', 'constructor', 'prototype']) {
+      expect(decideStageType({ stage, projectName: 'shop', deployed: read(), console: consoleWith({}) }).type).toBe(
+        'production'
+      );
+    }
+  });
+
+  test('an empty stored config is read but unusable: production, before the Console or the name (re-check P1-2)', () => {
+    const empty = deployedConfigOf({ state: 'read', text: '' }, parseYamlQuietly);
+    expect(empty.state).toBe('unreadable');
+    expect(
+      decideStageType({
+        stage: 'dev',
+        projectName: 'shop',
+        deployed: empty,
+        console: consoleWith({ dev: 'non-production' })
+      })
+    ).toMatchObject({ type: 'production', source: 'unreadable' });
+  });
+
+  test('a stored stage type the Console does not recognize counts as production (re-check P1-2)', () => {
+    const absent = { state: 'absent' as const, reason: 'the deployed config is no longer stored' };
+    expect(
+      decideStageType({
+        stage: 'dev',
+        projectName: 'shop',
+        deployed: absent,
+        console: { ...consoleWith({}), unreadableStages: ['dev'] } as ConsoleStageTypes
+      })
+    ).toMatchObject({ type: 'production', source: 'unreadable' });
+  });
+
+  test("another account's stage of the same name takes no type from this organization (re-check: foreign settings)", () => {
+    // Signed into A, which marked its own `staging` non-production; scanning B's production `staging` stack, whose
+    // config is not stored. A's setting must not make B's stage non-production.
+    const data = {
+      isProjectScoped: false,
+      connectedAwsAccounts: [
+        {
+          id: 'c1',
+          organizationId: 'a',
+          name: 'a',
+          awsAccountId: '111111111111',
+          state: 'ACTIVE',
+          primaryRegions: [],
+          defaultRegion: null,
+          connectionMode: 'BASIC',
+          deleted: false
+        }
+      ],
+      projects: [
+        {
+          id: 'p',
+          organizationId: 'a',
+          name: 'shop',
+          configPath: null,
+          defaultRegion: null,
+          consoleStageTypes: { staging: 'production' }
+        }
+      ]
+    } as unknown as Parameters<typeof consoleStageTypesFor>[0]['data'];
+    const absent = { state: 'absent' as const, reason: 'the deployed config is no longer stored' };
+    const own = consoleStageTypesFor({ data, projectName: 'shop', awsAccountId: '111111111111' });
+    const foreign = consoleStageTypesFor({ data, projectName: 'shop', awsAccountId: '222222222222' });
+    expect(foreign).toEqual({ state: 'not-connected' });
+    expect(decideStageType({ stage: 'staging', projectName: 'shop', deployed: absent, console: own })).toEqual({
+      type: 'production',
+      source: 'console'
+    });
+    // B's stage is judged without A's settings.
+    expect(decideStageType({ stage: 'staging', projectName: 'shop', deployed: absent, console: foreign }).source).toBe(
+      'name'
+    );
   });
 });
