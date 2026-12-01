@@ -440,8 +440,14 @@ const checkCliScan = async (options: Options, state: State, report: Record<strin
   assert(stage.savingUsd === null, `No priced change applies, yet the stage saves ${String(stage.savingUsd)}.`);
   assert(scan.metricReads.metrics > 0 && scan.metricReads.estimatedCostUsd < 0.01, 'Metric reads were not reported.');
   assert(scan.prices.asOf && ['downloaded', 'cached', 'bundled'].includes(scan.prices.source), 'Prices were not read.');
-  if (scan.totals.nowUsd === null) {
-    assert(scan.fee.kind === 'withheld', 'The fee is shown for an unknown total.');
+  // The HTTP API bills per request, which the scan does not measure: the amount is a lower bound and there is no fee.
+  assert(
+    stage.estimate.knownMonthlyUsd !== null &&
+      stage.estimate.notMeasured.some((charge) => charge.startsWith('HTTP API requests')),
+    `The estimate does not say the HTTP API requests were not measured: ${JSON.stringify(stage.estimate.notMeasured)}.`
+  );
+  if (scan.totals.nowUsd === null || scan.totals.notMeasured.length) {
+    assert(scan.fee.kind === 'withheld', 'The fee is shown for an unknown or incomplete total.');
   } else {
     assert(
       scan.fee.kind === 'what-if' && scan.fee.feeBeforeUsd === whatIfFeeUsd(scan.totals.nowUsd),

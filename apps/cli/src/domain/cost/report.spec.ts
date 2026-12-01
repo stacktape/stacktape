@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import type { Finding } from '@stacktape/cost/findings';
 import type { PriceSummary } from '@stacktape/pricing/summary';
-import { FEE_WHAT_IF_LABEL, feeWhatIf } from './fee';
+import { FEE_WHAT_IF_LABEL } from './fee';
 import {
   buildCostResult,
   buildTotals,
+  deployedConfigEstimate,
   formatCostReport,
   formatEdit,
   money,
@@ -79,7 +80,8 @@ const stage = (overrides: Partial<CostStageResult> = {}): CostStageResult => ({
     summary: summary(2090),
     observedUsage: [{ label: 'data through NAT gateway nat-1', monthlyUsd: 10 }],
     knownMonthlyUsd: 2100,
-    unknownBecause: []
+    unknownBecause: [],
+    notMeasured: []
   },
   savingUsd: 110,
   applied: [resize.key],
@@ -94,11 +96,7 @@ const result = (stages: CostStageResult[]): CostAgentResultV1 =>
     takenAt: '2026-12-01T12:00:00.000Z',
     prices: { source: 'cached', asOf: '2026-11-30T18:27:28Z', ageDays: 1 },
     metricReads: { metrics: 94, estimatedCostUsd: 0.0009 },
-    stages,
-    fee: (totals) =>
-      totals.nowUsd === null || totals.afterUsd === null
-        ? { kind: 'withheld', reason: 'the known total of the scanned stacks is incomplete' }
-        : feeWhatIf({ awsBeforeUsd: totals.nowUsd, awsAfterUsd: totals.afterUsd })
+    stages
   });
 
 describe('cost report', () => {
@@ -154,17 +152,18 @@ describe('cost report', () => {
         ]),
         observedUsage: [],
         knownMonthlyUsd: null,
-        unknownBecause: ['db is not priced (No price for this engine)']
+        unknownBecause: ['db is not priced (No price for this engine)'],
+        notMeasured: []
       }
     });
     const agent = result([unknown]);
     expect(agent.totals.nowUsd).toBeNull();
     expect(agent.totals.afterUsd).toBeNull();
-    expect(agent.fee).toEqual({ kind: 'withheld', reason: 'the known total of the scanned stacks is incomplete' });
+    expect(agent.fee).toEqual({ kind: 'withheld', reason: 'the total of the scanned stacks is unknown' });
     const text = formatCostReport(agent, plain).join('\n');
     expect(text).toContain('Known monthly cost: unknown (db is not priced (No price for this engine)).');
     expect(text).toContain('The total is unknown: shop-dev: db is not priced');
-    expect(text).toContain('Stacktape fee: not shown, because the known total of the scanned stacks is incomplete.');
+    expect(text).toContain('Stacktape fee: not shown, because the total of the scanned stacks is unknown.');
     expect(text).not.toContain('Free, up to');
     expect(text).not.toContain('$0.00');
   });
@@ -184,7 +183,7 @@ describe('cost report', () => {
     const agent = result([stage()]);
     expect(agent.schemaVersion).toBe('stacktape.cost.v1');
     expect(agent.findingFormatVersion).toBe(1);
-    expect(agent.totals).toEqual({ nowUsd: 2100, afterUsd: 1990, savingUsd: 110, unknownBecause: [] });
+    expect(agent.totals).toEqual({ nowUsd: 2100, afterUsd: 1990, savingUsd: 110, unknownBecause: [], notMeasured: [] });
     expect(agent.fee.kind === 'what-if' && agent.fee.label).toBe(FEE_WHAT_IF_LABEL);
     expect(agent.stages[0]?.findings).toEqual([resize, nat]);
     expect(Object.keys(agent.moneyFields).toSorted()).toEqual(
@@ -212,7 +211,8 @@ describe('cost report', () => {
           summary: summary(knownMonthlyUsd),
           observedUsage: [],
           knownMonthlyUsd,
-          unknownBecause: []
+          unknownBecause: [],
+          notMeasured: []
         }
       });
     const totals = buildTotals([known(119.01), known(17.03), known(63.96)]);
@@ -229,13 +229,78 @@ describe('cost report', () => {
         summary: summary(2001),
         observedUsage: [],
         knownMonthlyUsd: 2001,
-        unknownBecause: []
+        unknownBecause: [],
+        notMeasured: []
       }
     });
     const text = formatCostReport(result([crossing]), plain).join('\n');
     expect(text).toContain(
       'Already paying that fee: you would pay $38.77 a month more in total, because the lower bill falls into a band with a higher rate.'
     );
+  });
+
+  test('per-use charges the scan did not measure make the amount a lower bound and withhold the fee', () => {
+    const series = { periodSeconds: 3600, start: '2026-11-17T12:00:00.000Z', values: [0] };
+    const estimate = deployedConfigEstimate({
+      summary: {
+        ...summary(36),
+        usage: [
+          { resourceName: 'worker', description: 'Lambda compute' },
+          { resourceName: 'worker', description: 'Lambda requests' },
+          { resourceName: 'worker', description: 'Log data stored in CloudWatch' },
+          { resourceName: 'api', description: 'HTTP API requests' },
+          { resourceName: 'web', description: 'S3 storage' },
+          { resourceName: 'site', description: 'S3 storage' },
+          { resourceName: 'vpc nat', description: 'Data processed by the NAT Gateways' }
+        ]
+      },
+      snapshot: {
+        functions: [
+          {
+            resourceName: 'worker',
+            resourceType: 'function',
+            functionName: 'shop-dev-worker',
+            memoryMiB: 1024,
+            architecture: 'x86_64'
+          }
+        ],
+        logGroups: [
+          {
+            logGroupName: '/aws/lambda/shop-dev-worker',
+            resourceName: 'worker',
+            retentionDays: 14,
+            storedBytes: 0,
+            createdAt: '2026-06-01T00:00:00.000Z',
+            logClass: 'standard'
+          }
+        ],
+        // A NAT gateway whose data metrics were not read.
+        natGateways: [{ natGatewayId: 'nat-1', createdAt: '2026-06-01T00:00:00.000Z', managedByStacktape: true }],
+        metrics: { 'fn:shop-dev-worker|durationMs': series, 'fn:shop-dev-worker|invocations': series }
+      },
+      before: { lines: [], missingPrices: [] }
+    });
+    expect(estimate).toMatchObject({
+      knownMonthlyUsd: 36,
+      notMeasured: ['HTTP API requests (api)', 'S3 storage (web, site)', 'Data processed by the NAT Gateways (NAT)']
+    });
+
+    const agent = result([stage({ estimate, savingUsd: null, applied: [] })]);
+    expect(agent.totals.notMeasured).toEqual([
+      'shop-dev: HTTP API requests (api)',
+      'shop-dev: S3 storage (web, site)',
+      'shop-dev: Data processed by the NAT Gateways (NAT)'
+    ]);
+    expect(agent.fee).toEqual({
+      kind: 'withheld',
+      reason: 'the total leaves out per-use charges the scan does not measure'
+    });
+    const text = formatCostReport(agent, plain).join('\n');
+    expect(text).toContain(
+      'Known monthly cost: at least $36.00, fixed plus the use seen. Not measured: HTTP API requests (api)'
+    );
+    expect(text).toContain('AWS: at least $36.00 a month known now');
+    expect(text).not.toContain('Free, up to');
   });
 
   test('money keeps cents below $100 and shows a negative amount with a minus sign', () => {

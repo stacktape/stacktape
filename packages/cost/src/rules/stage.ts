@@ -410,7 +410,12 @@ export const nonProductionAlwaysOn: CostRule = {
     if (stoppableUsd < 1) return [];
     const stillBilling = context.priced.lines.filter((line) => line.billsWithZeroTraffic && !stoppable.has(line.id));
     const stillBillingUsd = stillBilling.reduce((sum, line) => sum + lineCostUsd(line), 0);
-    const stillBillingWarning = `While asleep, the stage still bills ${usd(stillBillingUsd)} a month for what this scan prices: ${stillBilling.map((line) => line.label).join(', ') || 'nothing priced'}. Sleeping never makes a stage free.`;
+    const stillBillingLabels = stillBilling.map((line) => line.label);
+    const stillBillingList =
+      stillBillingLabels.length > 4
+        ? `${stillBillingLabels.slice(0, 4).join(', ')} and ${stillBillingLabels.length - 4} more`
+        : stillBillingLabels.join(', ') || 'nothing priced';
+    const stillBillingWarning = `While asleep, the stage still bills ${usd(stillBillingUsd)} a month for what this scan prices: ${stillBillingList}. Sleeping never makes a stage free.`;
 
     const activity = entryPointActivity(snapshot);
     const notPricedBecause = unpricedSleepReason(context, activity);

@@ -15,10 +15,10 @@ import {
 } from '@stacktape/cost/snapshot';
 import { createSnapshotPriceSource } from '@stacktape/pricing/source';
 import { createConfigOptionSupport } from '@domain-services/cost/config-options';
-import { FEE_WHAT_IF_LABEL, feeWhatIf } from '@domain-services/cost/fee';
 import { readOnlyGuard } from '@domain-services/cost/read-only-guard';
 import {
   buildCostResult,
+  deployedConfigEstimate,
   formatCostReport,
   stageTypeDecidedBy,
   type CostAgentResultV1,
@@ -145,25 +145,7 @@ export const scanStage = async ({
   } else {
     try {
       const { summary } = await estimateConfigPrice({ config: deployed.config, region, prices, sharedNetwork });
-      // The estimator prices what the config fixes; use and stored logs come from what the scan saw.
-      const observedUsage = scenario.before.lines
-        .filter((line) => !line.billsWithZeroTraffic || line.productName.startsWith('CloudWatch-logs-'))
-        .map((line) => ({ label: line.label, monthlyUsd: line.quantityPerMonth * line.unitPriceUsd }));
-      const unknownBecause = [
-        ...summary.unpriced
-          .filter(({ alwaysBills, fixedCostUnknown }) => alwaysBills || fixedCostUnknown)
-          .map(({ resourceName, reason }) => `${resourceName} is not priced (${reason.replace(/\.$/, '')})`),
-        ...scenario.before.missingPrices.map((product) => `no price for ${product}`)
-      ];
-      estimate = {
-        basis: 'deployed-config',
-        summary,
-        observedUsage,
-        knownMonthlyUsd: unknownBecause.length
-          ? null
-          : summary.fixed.monthlyUsd + observedUsage.reduce((sum, usage) => sum + usage.monthlyUsd, 0),
-        unknownBecause
-      };
+      estimate = deployedConfigEstimate({ summary, snapshot, before: scenario.before });
     } catch (error) {
       estimate = { basis: 'unavailable', reason: `the deployed config could not be priced (${errorName(error)})` };
     }
@@ -243,13 +225,8 @@ export const commandCost = async (): Promise<CostAgentResultV1> => {
       metrics: metricsRequested,
       estimatedCostUsd: Math.round(metricReadCostUsd(metricsRequested) * 10_000) / 10_000
     },
-    stages,
-    fee: (totals) =>
-      totals.nowUsd === null || totals.afterUsd === null
-        ? { kind: 'withheld', reason: 'the known total of the scanned stacks is incomplete' }
-        : feeWhatIf({ awsBeforeUsd: totals.nowUsd, awsAfterUsd: totals.afterUsd })
+    stages
   });
-  if (result.fee.kind === 'what-if' && result.fee.label !== FEE_WHAT_IF_LABEL) throw new Error('Fee label mismatch.');
 
   if (!agent) {
     tuiManager.printLines(

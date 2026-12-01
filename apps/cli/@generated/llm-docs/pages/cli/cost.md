@@ -50,11 +50,11 @@ Only sizes, counts, dates and identifiers leave the AWS calls. Environment varia
 
 For each stage:
 
-1. **The monthly estimate** of the deployed config, as `stacktape deploy` shows it, plus what depends on use at the rate seen in the last 14 days (NAT data, function time and requests, incoming and stored logs). When a charge that bills whatever the traffic has no price, the stage's cost is unknown, and the output says why instead of showing a lower number.
+1. **The monthly estimate** of the deployed config, as `stacktape deploy` shows it, plus what depends on use at the rate seen in the last 14 days (NAT data, function time and requests, incoming and stored logs). Other per-use charges, such as HTTP API requests or S3 storage, are not measured: the output names them and the amount reads "at least". When a charge that bills whatever the traffic has no price, the stage's cost is unknown, and the output says why instead of showing a lower number.
 2. **Changes** with an amount, largest first. Each has the evidence, the warnings and the config edit.
 3. **Worth a look**: findings only you can judge, with what was seen and no amount. They never count towards a total.
 
-Then the **totals**. Findings on the same resource overlap, so the total is not their sum. The command applies the priced changes together and prices the stage once. When any stage's cost is unknown, there is no total and no fee.
+Then the **totals**. Findings on the same resource overlap, so the total is not their sum. The command applies the priced changes together and prices the stage once. When any stage's cost is unknown, there is no total. When the total is unknown or only a lower bound, there is no fee line: an amount that is too low could fall into another fee band.
 
 All amounts are AWS list prices for the scanned stacks in one region. They do not include credits, savings plans, reserved capacity, other regions or other accounts.
 
@@ -101,7 +101,7 @@ A metric that could not be read is unknown, never zero. With too little data, a 
 
 ## Agent mode
 
-With `--agent`, the command returns JSON with `schemaVersion: "stacktape.cost.v1"`. `moneyFields` explains every amount in it. `totals.nowUsd` is `null` when a stage's cost is unknown, and then `fee.kind` is `withheld`; otherwise `fee.kind` is `what-if` and `fee.label` says what it assumes.
+With `--agent`, the command returns JSON with `schemaVersion: "stacktape.cost.v1"`. `moneyFields` explains every amount in it. `totals.nowUsd` is `null` when a stage's cost is unknown, and a lower bound when `totals.notMeasured` lists charges. In both cases `fee.kind` is `withheld`; otherwise `fee.kind` is `what-if` and `fee.label` says what it assumes.
 
 Each finding has a stable `key`, its `evidence`, `warnings` and `risk`. A finding with `kind: "change"` has ordered `edits`. An edit names the config `path`, the values it `expect`s to find there and the value it `set`s. Apply a finding's edits all together, and only when every `expect` matches the current config. `stageScoped: true` means the change is for that stage only: use a stage condition in a TypeScript config. A finding with `kind: "investigate"` has no edits and no amount.
 
