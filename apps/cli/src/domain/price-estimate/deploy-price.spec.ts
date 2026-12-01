@@ -242,6 +242,19 @@ describe('the price shown before a deploy', () => {
     expect(compared.comparison?.change.fixedDeltaUsd).toBe(0);
   });
 
+  test('a stack with a database whose password comes from $Secret() is compared', async () => {
+    const environment = [{ name: 'DATABASE_URL', value: "$ResourceParam('db', 'connectionString')" }];
+    const deployed = config({ database: true, environment });
+    const price = await deploy({
+      newConfig: config({ cpu: 1, database: true, environment }),
+      deployedVersion: 'v9',
+      readDeployedConfig: bucket({ v9: deployed }).readDeployedConfig
+    });
+    expect(price.noComparisonReason).toBeUndefined();
+    expect(price.comparison?.change.fixedDeltaUsd).toBeCloseTo(task(1) - task(0.25), 1);
+    expect(price.comparison?.change.changedResources.map(({ resourceName }) => resourceName)).toEqual(['api']);
+  });
+
   test('alarms and overrides from directives count as priced directives (review P1-9)', async () => {
     const alarms = config();
     (alarms.resources.api as unknown as { properties: Record<string, unknown> }).properties.alarms =

@@ -11,6 +11,9 @@ import {
 import type { ScannedStack } from '@stacktape/cost/stage-reads';
 import { deployedConfigOf } from '@stacktape/cost/stage-scan';
 import { parseYamlQuietly } from '@utils/yaml';
+import bundledSnapshotPath from '@generated/aws-price/aws-prices.json.gz' with { type: 'file' };
+import { loadPriceSnapshotUncached } from '@domain-services/price-estimate/snapshot';
+import { scanStage } from '../../commands/cost';
 
 /** Stand-ins for a secret and an environment value: neither may appear in what the scan returns. */
 const SECRET = 'placeholder-secret-value-0123';
@@ -653,5 +656,75 @@ describe('decideStageType (review P1-2)', () => {
     expect(decideStageType({ stage: 'staging', projectName: 'shop', deployed: absent, console: foreign }).source).toBe(
       'name'
     );
+  });
+});
+
+describe('the stage estimate of stacktape cost', () => {
+  /** As authored: the stored config keeps its directives, so the scan sees `$Secret()` and `$ResourceParam()`. */
+  const REALISTIC_CONFIG = `serviceName: shop
+stackConfig:
+  stageType: non-production
+resources:
+  api:
+    type: web-service
+    properties:
+      packaging:
+        type: stacktape-image-buildpack
+        properties:
+          entryfilePath: src/index.ts
+      resources:
+        cpu: 1
+        memory: 2048
+      environment:
+        - name: DATABASE_URL
+          value: $ResourceParam('db', 'connectionString')
+        - name: STRIPE_KEY
+          value: $Secret('stripe-key')
+      connectTo:
+        - db
+  worker:
+    type: function
+    properties:
+      packaging:
+        type: stacktape-lambda-buildpack
+        properties:
+          entryfilePath: src/worker.ts
+      memory: 1024
+  db:
+    type: relational-database
+    properties:
+      credentials:
+        masterUserPassword: $Secret('db-password')
+      engine:
+        type: postgres
+        properties:
+          primaryInstance:
+            instanceSize: db.t4g.micro
+            multiAz: true
+  files:
+    type: bucket
+`;
+
+  test('a stage whose database password comes from $Secret() gets an estimate from its deployed config', async () => {
+    const prices = await loadPriceSnapshotUncached({
+      url: 'off',
+      cacheFile: '/nonexistent/aws-prices.json.gz',
+      bundledPath: bundledSnapshotPath
+    });
+    const { stage } = await scanStage({
+      clients: clients({
+        s3: s3With(REALISTIC_CONFIG),
+        cloudWatch: fakeClient({ GetMetricDataCommand: () => ({ MetricDataResults: [] }) })
+      }),
+      prices,
+      stack,
+      awsAccountId: '111111111111',
+      region: 'eu-west-1',
+      takenAt: new Date('2026-12-01T12:00:00Z'),
+      consoleStageTypes: NOT_SIGNED_IN,
+      rules: {}
+    });
+    expect(stage.estimate.basis).not.toBe('unavailable');
+    expect(JSON.stringify(stage)).not.toContain('db-password');
   });
 });
