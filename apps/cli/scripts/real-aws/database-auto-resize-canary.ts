@@ -444,7 +444,8 @@ export const runDatabaseAutoResizeCanary = async ({ cleanupOnly = false } = {}) 
       };
       assert((await classOf(a)) === 'db.t4g.small', 'A is not on db.t4g.small after the move.');
       assert(downEvent.approvedBy === 'person', 'The move down should be approved by a person.');
-      assert(downWrites.rowsAtEnd === downWrites.acknowledgedWrites, 'An acknowledged write was lost.');
+      // A write whose answer the pause cut off may still have been committed, so the table may hold more rows.
+      assert((downWrites.rowsAtEnd ?? 0) >= downWrites.acknowledgedWrites, 'An acknowledged write was lost.');
       report.resizeEventsAfterDown = await waitFor(
         'ResizeEvents',
         async () => {
@@ -522,7 +523,11 @@ export const runDatabaseAutoResizeCanary = async ({ cleanupOnly = false } = {}) 
         movedBack.history[0]!.approvedBy === 'earlier-approval',
         'The move back should be covered by the first approval.'
       );
-      assert(backWrites.rowsAtEnd === backWrites.acknowledgedWrites, 'An acknowledged write was lost.');
+      // Both probes write into the same table: it must hold every write either of them saw acknowledged.
+      assert(
+        (backWrites.rowsAtEnd ?? 0) >= downWrites.acknowledgedWrites + backWrites.acknowledgedWrites,
+        'An acknowledged write was lost.'
+      );
       report.resizeEventsAfterBack = await waitFor(
         'two ResizeEvents',
         async () => {
