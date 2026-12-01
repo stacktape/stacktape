@@ -396,6 +396,7 @@ The deploy says which of these applies:
 - The engine version is too old: PostgreSQL before 12.16, 13.12, 14.9, 15.4 or 16.1, MySQL before 5.7, MariaDB before 10.2.
 - Automated backups are off (`automatedBackupRetentionDays: 0`). AWS needs them to build the copy.
 - The database has a read replica in another region, a replica of a replica, or an RDS Proxy in front of it.
+- A read replica would keep a different size than the primary gets. AWS restarts such a replica's copy during the switch and then leaves the old replica in place. Change the replica's `instanceSize` together with the primary's to use the short pause.
 - Changes wait for the database's maintenance window, or parameter changes wait for a restart. The resize would apply them at the same moment.
 - The deploy changes more of the database than its size, for example storage, version or the number of replicas. Deploy the size change on its own to use the short pause.
 - Only a read replica or an Aurora reader changes size. The primary keeps serving while AWS restarts it, so there is nothing to shorten.

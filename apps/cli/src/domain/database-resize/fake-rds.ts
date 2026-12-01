@@ -69,6 +69,8 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
     bouncesAfterFailBack: 0,
     /** A switch that AWS undoes after its time limit, this many times. */
     switchTimeouts: 0,
+    /** AWS cancels the switch of the read replicas and still reports the deployment as switched. */
+    replicaSwitchCancelled: false,
     orderableClasses: undefined as string[] | undefined,
     proxies: [] as { name: string; targets: string[] }[],
     proxyListingDenied: false,
@@ -244,29 +246,37 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
 
   const completeSwitch = (deployment: BlueGreenDeployment) => {
     const details = deployment.SwitchoverDetails ?? [];
-    const names = details.map(({ SourceMember, TargetMember }) => ({
+    const primaryName = deployment.Source!.split(':db:')[1];
+    const pairs = details.map(({ SourceMember, TargetMember }) => ({
       source: SourceMember!.split(':db:')[1],
       target: TargetMember!.split(':db:')[1]
     }));
-    for (const { source } of names) rename(source, `${source}-old1`);
-    for (const { source, target } of names) rename(target, source);
-    const primaryName = deployment.Source!.split(':db:')[1];
-    const replicaNames = names.map(({ source }) => source).filter((name) => name !== primaryName);
-    // Each side keeps its own replication topology under the new names.
-    instances.get(primaryName)!.ReadReplicaDBInstanceIdentifiers = replicaNames;
-    instances.get(`${primaryName}-old1`)!.ReadReplicaDBInstanceIdentifiers = replicaNames.map((name) => `${name}-old1`);
-    for (const name of replicaNames) {
-      instances.get(name)!.ReadReplicaSourceDBInstanceIdentifier = primaryName;
-      instances.get(`${name}-old1`)!.ReadReplicaSourceDBInstanceIdentifier = `${primaryName}-old1`;
-    }
-    // AWS reports the pairs under their new names afterwards.
+    const switched = pairs.filter(({ source }) => source === primaryName || !behaviour.replicaSwitchCancelled);
+    const leftOut = pairs.filter((pair) => !switched.includes(pair));
+    for (const { source } of switched) rename(source, `${source}-old1`);
+    for (const { source, target } of switched) rename(target, source);
+    // Each side keeps its own replication topology under whatever names its instances have now.
+    const newSide = pairs.map((pair) => (switched.includes(pair) ? pair.source : pair.target));
+    const oldSide = pairs.map((pair) => (switched.includes(pair) ? `${pair.source}-old1` : pair.source));
+    instances.get(newSide[0])!.ReadReplicaDBInstanceIdentifiers = newSide.slice(1);
+    instances.get(oldSide[0])!.ReadReplicaDBInstanceIdentifiers = oldSide.slice(1);
+    for (const name of newSide.slice(1)) instances.get(name)!.ReadReplicaSourceDBInstanceIdentifier = newSide[0];
+    for (const name of oldSide.slice(1)) instances.get(name)!.ReadReplicaSourceDBInstanceIdentifier = oldSide[0];
+    // AWS reports the pairs under their names after the switch.
     deployment.Source = instanceArn(`${primaryName}-old1`);
     deployment.Target = instanceArn(primaryName);
-    deployment.SwitchoverDetails = names.map(({ source }) => ({
-      SourceMember: instanceArn(`${source}-old1`),
-      TargetMember: instanceArn(source),
-      Status: 'SWITCHOVER_COMPLETED'
-    }));
+    deployment.SwitchoverDetails = [
+      ...switched.map(({ source }) => ({
+        SourceMember: instanceArn(`${source}-old1`),
+        TargetMember: instanceArn(source),
+        Status: 'SWITCHOVER_COMPLETED'
+      })),
+      ...leftOut.map(({ source, target }) => ({
+        SourceMember: instanceArn(source),
+        TargetMember: instanceArn(target),
+        Status: 'SWITCHOVER_FAILED'
+      }))
+    ];
     deployment.Status = 'SWITCHOVER_COMPLETED';
   };
 

@@ -227,6 +227,17 @@ export const checkRdsEligibility = async ({
     const replica = await io.rds.describeInstance(replicaId);
     if (!replica) return no('replica-not-found', `Its read replica ${replicaId} cannot be read.`, facts);
     facts.classes[replicaId] = replica.DBInstanceClass ?? '';
+    const replicaTarget =
+      plan.replicas.find(({ instanceId }) => instanceId === replicaId)?.targetClass ?? replica.DBInstanceClass;
+    if (replicaTarget !== plan.targetClass) {
+      // Seen on real AWS: a replica's copy on a smaller size than the new primary is restarted during the switch
+      // (PostgreSQL needs its max_connections raised), and AWS then leaves the old replica in place.
+      return no(
+        'replica-size-differs',
+        `Its read replica ${replicaId} would stay on ${replicaTarget} while the primary moves to ${plan.targetClass}. AWS does not reliably switch a replica whose size differs from the new primary's.`,
+        facts
+      );
+    }
     if (replica.ReadReplicaDBInstanceIdentifiers?.length) {
       return no('unsupported-replica', `Its read replica ${replicaId} has read replicas of its own.`, facts);
     }

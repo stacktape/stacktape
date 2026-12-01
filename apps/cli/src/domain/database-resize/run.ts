@@ -192,13 +192,33 @@ const removeLeftoversOf = async ({
   if (entry.phase === 'in-progress' && entry.instanceId) {
     const [deployment] = await io.rds.findBlueGreenDeployments({ name: blueGreenDeploymentName(entry.instanceId) });
     const deploymentId = deployment?.BlueGreenDeploymentIdentifier;
-    if (deployment && deploymentId && deployment.Status !== 'DELETING') {
-      if (!hasResizeTag(deployment.TagList, RESIZE_TAG_BLUE_GREEN)) return undefined;
-      if (['SWITCHOVER_IN_PROGRESS', 'SWITCHOVER_COMPLETED', 'SWITCHOVER_FAILED'].includes(deployment.Status ?? '')) {
-        return `The resize of ${resourceName} stopped during or right after its switch (Blue/Green deployment ${deploymentId}). Run \`stacktape database resize\` to finish it, or delete the deployment and the instance ${entry.instanceId}-old1 in the AWS console; otherwise that instance keeps billing.`;
+    const ours = !!deployment && hasResizeTag(deployment.TagList, RESIZE_TAG_BLUE_GREEN);
+    if (deployment && deploymentId && ours && deployment.Status !== 'DELETING') {
+      if (deployment.Status === 'SWITCHOVER_IN_PROGRESS') {
+        return `AWS is switching ${resourceName} to its new instance right now (Blue/Green deployment ${deploymentId}). Delete the stack again in a few minutes; otherwise the instance ${entry.instanceId}-old1 keeps billing.`;
       }
-      onProgress?.(`Removing the unfinished copy of ${resourceName} that a database resize left.`);
-      await io.rds.deleteBlueGreenDeployment({ deploymentId, deleteTarget: true });
+      const beforeSwitch = !['SWITCHOVER_COMPLETED', 'SWITCHOVER_FAILED'].includes(deployment.Status ?? '');
+      onProgress?.(`Removing the Blue/Green deployment that a database resize of ${resourceName} left.`);
+      await io.rds.deleteBlueGreenDeployment({ deploymentId, deleteTarget: beforeSwitch });
+    }
+    // After a switch, the instances of both sides that CloudFormation does not know: the ones that do not have one of
+    // the database's names. They are found by the resource IDs recorded before the switch was requested.
+    const names = new Set((entry.members ?? []).map(({ instanceId }) => instanceId));
+    for (const member of entry.members ?? []) {
+      for (const dbiResourceId of [member.previousDbiResourceId, member.newDbiResourceId]) {
+        const instance = await io.rds.findInstanceByResourceId(dbiResourceId);
+        const instanceId = instance?.DBInstanceIdentifier;
+        if (!instance || !instanceId || names.has(instanceId) || instanceHealth(instance) === 'deleting') continue;
+        onProgress?.(`Deleting ${instanceId}, which a database resize of ${resourceName} left.`);
+        try {
+          if (instance.DeletionProtection) {
+            await io.rds.modifyInstance({ DBInstanceIdentifier: instanceId, DeletionProtection: false });
+          }
+          await io.rds.deleteInstance({ instanceId, skipFinalSnapshot: true, deleteAutomatedBackups: true });
+        } catch (error) {
+          return `${instanceId}, which a database resize of ${resourceName} left, could not be deleted (${(error as Error).message}). Delete it in the AWS console; otherwise it keeps billing.`;
+        }
+      }
     }
     return undefined;
   }

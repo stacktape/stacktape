@@ -61,9 +61,23 @@ describe('whether an RDS instance can be resized with a short pause', () => {
     expect((await rds({ engine: 'mysql', engineVersion: '8.4.3' })).eligible).toBe(true);
     expect((await rds({ engine: 'mariadb', engineVersion: '11.4.4' })).eligible).toBe(true);
     expect((await rds({ multiAz: true })).eligible).toBe(true);
-    expect(await rds({ replicaClasses: ['db.t4g.micro'] })).toMatchObject({
+    expect(
+      await rds({ replicaClasses: ['db.t4g.micro'] }, () => {}, {
+        ...rdsPlan,
+        replicas: [{ instanceId: `${DB}-rep0`, targetClass: 'db.t4g.small' }]
+      })
+    ).toMatchObject({
       eligible: true,
       facts: { instanceCount: 2, classes: { [DB]: 'db.t4g.micro', [`${DB}-rep0`]: 'db.t4g.micro' } }
+    });
+  });
+
+  test('cannot when a read replica would keep a different size than the primary gets', async () => {
+    expect(await rds({ replicaClasses: ['db.t4g.micro'] })).toMatchObject({
+      eligible: false,
+      code: 'replica-size-differs',
+      reason:
+        "Its read replica app-prod-db-rep0 would stay on db.t4g.micro while the primary moves to db.t4g.small. AWS does not reliably switch a replica whose size differs from the new primary's."
     });
   });
 
@@ -182,18 +196,23 @@ describe('whether an RDS instance can be resized with a short pause', () => {
   });
 
   test('cannot when a replica has replicas of its own, or does not replicate', async () => {
-    expect(
-      await rds({ replicaClasses: ['db.t4g.micro'] }, (fake) => {
-        fake.instances.get(`${DB}-rep0`)!.ReadReplicaDBInstanceIdentifiers = ['app-prod-db-rep0-rep0'];
-      })
-    ).toMatchObject({ eligible: false, code: 'unsupported-replica' });
-    expect(
-      await rds({ replicaClasses: ['db.t4g.micro'] }, (fake) => {
-        fake.instances.get(`${DB}-rep0`)!.StatusInfos = [
-          { StatusType: 'read replication', Normal: false, Status: 'error' }
-        ];
-      })
-    ).toMatchObject({ eligible: false, code: 'replica-not-replicating' });
+    const withReplica = { ...rdsPlan, replicas: [{ instanceId: `${DB}-rep0`, targetClass: 'db.t4g.small' }] };
+    const cascading = (fake: FakeRds) => {
+      fake.instances.get(`${DB}-rep0`)!.ReadReplicaDBInstanceIdentifiers = ['app-prod-db-rep0-rep0'];
+    };
+    const broken = (fake: FakeRds) => {
+      fake.instances.get(`${DB}-rep0`)!.StatusInfos = [
+        { StatusType: 'read replication', Normal: false, Status: 'error' }
+      ];
+    };
+    expect(await rds({ replicaClasses: ['db.t4g.micro'] }, cascading, withReplica)).toMatchObject({
+      eligible: false,
+      code: 'unsupported-replica'
+    });
+    expect(await rds({ replicaClasses: ['db.t4g.micro'] }, broken, withReplica)).toMatchObject({
+      eligible: false,
+      code: 'replica-not-replicating'
+    });
   });
 
   test('says there is nothing to shorten when only a replica changes size', async () => {

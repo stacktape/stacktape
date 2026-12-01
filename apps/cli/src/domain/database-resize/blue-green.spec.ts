@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { advanceKeptInstanceCleanup, advanceRdsResize } from './blue-green';
-import { createFakeRds, type FakeRds, Killed } from './fake-rds';
+import { createFakeRds, type FakeRds, instanceArn, Killed } from './fake-rds';
 import { listPendingResizes, removeResizeLeftoversBeforeStackDelete, runKeptInstanceCleanup, runResize } from './run';
 import type { RdsResizePlan } from './types';
 import { RESIZE_TAG_KEY } from './types';
@@ -248,21 +248,41 @@ describe('RDS resize through an AWS Blue/Green deployment', () => {
     ]);
   });
 
-  test('a read replica gets its own copy on its own class, switches with the primary, and is kept too', async () => {
+  test('a replica whose switch AWS cancelled: stops with both names, deletes nothing, and finishes after the rename', async () => {
     const fake = createFakeRds();
     fake.seedRdsInstance({ replicaClasses: ['db.t4g.micro'] });
-    const outcome = await runResize({ plan, io: fake.io });
-    expect(outcome.status).toBe('done');
-    // AWS gives the replica's copy the replica's class, so nothing has to be changed before the switch.
-    expect(fake.calls.filter(({ name, input }) => name === 'ModifyDBInstance' && input.DBInstanceClass)).toEqual([]);
+    const both: RdsResizePlan = { ...plan, replicas: [{ instanceId: `${DB}-rep0`, targetClass: 'db.t4g.small' }] };
+    const oldReplica = fake.instances.get(`${DB}-rep0`)!.DbiResourceId!;
+    fake.behaviour.replicaSwitchCancelled = true;
+    const outcome = await runResize({ plan: both, io: fake.io });
+    expect(outcome).toMatchObject({ status: 'blocked', code: 'replica-not-switched' });
+    expect((outcome as { reason: string }).reason).toBe(
+      'AWS switched db to its new instance but not the read replica app-prod-db-rep0: it cancelled that part of the switch. app-prod-db-rep0 still follows the previous primary and receives no new data. Its replacement runs as app-prod-db-rep0-green-x1.'
+    );
+    // The primary is switched; the old replica still has its name; nothing is deleted or marked.
     expect(fake.instances.get(DB)!.DBInstanceClass).toBe('db.t4g.small');
     expect(fake.instances.get(`${DB}-rep0`)).toMatchObject({
-      DBInstanceClass: 'db.t4g.micro',
-      ReadReplicaSourceDBInstanceIdentifier: DB
+      DbiResourceId: oldReplica,
+      ReadReplicaSourceDBInstanceIdentifier: OLD
     });
-    expect(fake.record()!.databases.db.kept!.instances.map(({ instanceId, role }) => ({ instanceId, role }))).toEqual([
-      { instanceId: OLD, role: 'primary' },
-      { instanceId: `${DB}-rep0-old1`, role: 'replica' }
+    expect(fake.callNames()).not.toContain('DeleteDBInstance');
+    expect(fake.callNames()).not.toContain('DeleteBlueGreenDeployment');
+    expect(fake.record()!.databases.db).toMatchObject({ phase: 'in-progress' });
+    expect(fake.record()!.databases.db.kept).toBeUndefined();
+
+    // The person renames both, as the message says. The next run records the previous instances and finishes.
+    const replacement = fake.instances.get(`${DB}-rep0-green-x1`)!;
+    const stale = fake.instances.get(`${DB}-rep0`)!;
+    fake.instances.delete(`${DB}-rep0`);
+    fake.instances.delete(`${DB}-rep0-green-x1`);
+    Object.assign(stale, { DBInstanceIdentifier: `${DB}-rep0-old1`, DBInstanceArn: instanceArn(`${DB}-rep0-old1`) });
+    Object.assign(replacement, { DBInstanceIdentifier: `${DB}-rep0`, DBInstanceArn: instanceArn(`${DB}-rep0`) });
+    fake.instances.set(`${DB}-rep0-old1`, stale);
+    fake.instances.set(`${DB}-rep0`, replacement);
+    expect((await runResize({ plan: both, io: fake.io })).status).toBe('done');
+    expect(fake.record()!.databases.db.kept!.instances.map(({ instanceId }) => instanceId)).toEqual([
+      OLD,
+      `${DB}-rep0-old1`
     ]);
   });
 
@@ -390,7 +410,12 @@ describe('the kept previous instance', () => {
   const switched = async (options: Parameters<FakeRds['seedRdsInstance']>[0] = {}) => {
     const fake = createFakeRds();
     fake.seedRdsInstance(options);
-    await runResize({ plan, io: fake.io });
+    // A replica changes size with its primary; one that kept its size would not get the short pause.
+    const replicas = (options.replicaClasses ?? []).map((_, index) => ({
+      instanceId: `${DB}-rep${index}`,
+      targetClass: plan.targetClass
+    }));
+    expect((await runResize({ plan: { ...plan, replicas }, io: fake.io })).status).toBe('done');
     fake.calls.length = 0;
     return fake;
   };
@@ -514,6 +539,27 @@ describe('before a stack delete', () => {
     fake.advance(20 * 60_000);
     expect(await removeResizeLeftoversBeforeStackDelete({ io: fake.io })).toEqual([]);
     expect(fake.calls.at(-1)).toMatchObject({ name: 'DeleteBlueGreenDeployment', input: { deleteTarget: true } });
+  });
+
+  test('a resize that stopped after the switch: the previous instance and a replica copy AWS left out are deleted', async () => {
+    const fake = createFakeRds();
+    fake.seedRdsInstance({ replicaClasses: ['db.t4g.micro'] });
+    fake.behaviour.replicaSwitchCancelled = true;
+    const both: RdsResizePlan = { ...plan, replicas: [{ instanceId: `${DB}-rep0`, targetClass: 'db.t4g.small' }] };
+    expect((await runResize({ plan: both, io: fake.io })).status).toBe('blocked');
+    fake.calls.length = 0;
+
+    expect(await removeResizeLeftoversBeforeStackDelete({ io: fake.io })).toEqual([]);
+    // The two names CloudFormation knows stay for it to delete; the previous primary and the unswitched copy go.
+    expect(fake.calls.filter(({ name }) => name === 'DeleteDBInstance').map(({ input }) => input.instanceId)).toEqual([
+      OLD,
+      `${DB}-rep0-green-x1`
+    ]);
+    expect(fake.calls.find(({ name }) => name === 'DeleteBlueGreenDeployment')!.input).toMatchObject({
+      deleteTarget: false
+    });
+    expect(fake.instances.get(DB)!.DBInstanceStatus).toBe('available');
+    expect(fake.instances.get(`${DB}-rep0`)!.DBInstanceStatus).toBe('available');
   });
 
   test('the temporary instance of an Aurora resize is deleted, so the cluster can go', async () => {

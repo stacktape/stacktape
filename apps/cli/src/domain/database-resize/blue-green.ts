@@ -38,7 +38,15 @@ const SHOWS_WITHIN_MS = 60_000;
 const SWITCH_SHOWS_WITHIN_MS = 2 * 60_000;
 
 type Pair = { source?: DBInstance; target?: DBInstance; isPrimary: boolean };
-type ObservedMember = { member: SwitchMember; current?: DBInstance; previous?: DBInstance };
+type ObservedMember = {
+  member: SwitchMember;
+  /** The instance that has the member's name now. */
+  current?: DBInstance;
+  /** The instance that had the name before the switch, wherever it is now. */
+  previous?: DBInstance;
+  /** The instance that was created to take the name, wherever it is now. */
+  replacement?: DBInstance;
+};
 
 export type RdsObservation = {
   /** The instance that has the name now. */
@@ -123,7 +131,8 @@ export const observeRds = async (
           recorded.map(async (member) => ({
             member,
             current: await io.rds.describeInstance(member.instanceId),
-            previous: await io.rds.findInstanceByResourceId(member.previousDbiResourceId)
+            previous: await io.rds.findInstanceByResourceId(member.previousDbiResourceId),
+            replacement: await io.rds.findInstanceByResourceId(member.newDbiResourceId)
           }))
         )
       : [];
@@ -192,6 +201,22 @@ export const decideRds = ({
           'Delete the Blue/Green deployment there (not its databases) once you have confirmed the new instance serves.'
         ]
       );
+    }
+    for (const { member, current, replacement } of members) {
+      // AWS reports the whole deployment as switched also when it cancelled the switch of a read replica, which it does
+      // when the replica's copy is restarting at that moment. Seen on real AWS with a copy smaller than the new primary.
+      if (member.role === 'replica' && current?.DbiResourceId === member.previousDbiResourceId) {
+        const replacementId = replacement?.DBInstanceIdentifier ?? `the instance ${member.newDbiResourceId}`;
+        return stop(
+          'replica-not-switched',
+          `AWS switched ${name} to its new instance but not the read replica ${member.instanceId}: it cancelled that part of the switch. ${member.instanceId} still follows the previous primary and receives no new data. Its replacement runs as ${replacementId}.`,
+          [
+            'Send reads to the primary until the replica is switched.',
+            `Rename ${member.instanceId} to ${member.instanceId}-old1 and then ${replacementId} to ${member.instanceId} (AWS console: Modify, DB instance identifier, apply immediately).`,
+            'Then run the resize again: it records the previous instances and finishes. Nothing was deleted.'
+          ]
+        );
+      }
     }
     for (const { member, current, previous } of members) {
       if (!current || current.DbiResourceId !== member.newDbiResourceId) {
