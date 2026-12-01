@@ -1,5 +1,5 @@
+import { consoleStageTypeOf } from '@domain-services/config-manager/utils/console-stage-type';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
-import { parseStageType } from '@stacktape/console-api/stages';
 import {
   recordStackOperationStart as reportStackOperationStart,
   recordStackOperationEnd,
@@ -134,23 +134,6 @@ const securityScanningAccount = (accountId: string) =>
         SCANNING_RESTRICTIVENESS[b.securityScanning ?? 'CONFIGURATION_AND_DEPENDENCIES'] -
         SCANNING_RESTRICTIVENESS[a.securityScanning ?? 'CONFIGURATION_AND_DEPENDENCIES']
     )[0];
-
-/**
- * The type chosen when the stage was created in the Stacktape Console. Own properties only: a stage named `constructor`
- * must not read a function from the object's prototype, and anything but a stage type counts as none.
- */
-export const consoleStageTypeOf = ({
-  projects,
-  projectName,
-  stage
-}: {
-  projects: { name: string; consoleStageTypes?: Record<string, string> | null }[] | undefined;
-  projectName: string;
-  stage: string;
-}) => {
-  const types = projects?.find(({ name }) => name === projectName)?.consoleStageTypes;
-  return types && Object.hasOwn(types, stage) ? (parseStageType(types[stage]) ?? undefined) : undefined;
-};
 
 export const getConfigManagerContext = (stackContext: StackContext): ConfigManagerInitContext => {
   return {

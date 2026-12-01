@@ -433,7 +433,7 @@ test('deletionProtection production removes deployed protection only on an affir
 
 // Review P0-2: a stage named after an inherited property read a function from the empty `consoleStageTypes` object.
 test('a stage named constructor reads no Console stage type from the prototype', async () => {
-  const { consoleStageTypeOf } = await import('../../../commands/_utils/initialization');
+  const { consoleStageTypeOf } = await import('./console-stage-type');
   const lookup = (consoleStageTypes: Record<string, string>, stage: string) =>
     consoleStageTypeOf({ projects: [{ name: 'api', consoleStageTypes }], projectName: 'api', stage });
   // The lookup this replaces, `consoleStageTypes?.[stage]`, returned Object's constructor function here.
