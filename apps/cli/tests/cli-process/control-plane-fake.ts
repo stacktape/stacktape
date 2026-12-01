@@ -128,9 +128,14 @@ export const startControlPlaneFake = async ({
         ? { canDeploy: false, message: 'Deploys are paused for this organization.', freePlanLimit }
         : { canDeploy: true },
     reportEvent: () => ({ accepted: true }),
-    // A Flexible organization with a billed month, for the real fee `stacktape cost` shows when signed in.
+    // A Flexible organization with a reported month; the saving counts only for an account it has connected.
     organizationFeePlan: (input) => {
-      const { organizationId, monthlySavingUsd = 0 } = input as { organizationId: string; monthlySavingUsd?: number };
+      const {
+        organizationId,
+        awsAccountId,
+        monthlySavingUsd = 0
+      } = input as { organizationId: string; awsAccountId?: string; monthlySavingUsd?: number };
+      const connected = (connectedAwsAccounts ?? []).some((account) => account.awsAccountId === awsAccountId);
       return {
         organizationId,
         plan: 'FLEXIBLE',
@@ -138,11 +143,14 @@ export const startControlPlaneFake = async ({
         customTerms: false,
         currencyCode: 'USD',
         freePlanMonthlyLimitUsd: 200,
-        lastMonth: {
+        scannedAccount: !awsAccountId ? 'not-given' : connected ? 'connected' : 'not-connected',
+        estimate: {
           month: '2026-11',
-          feeBasisUsd: 1000,
+          reportedSpendUsd: 1000,
           feeUsd: 250,
-          withSaving: { feeBasisUsd: 1000 - monthlySavingUsd, feeUsd: (1000 - monthlySavingUsd) / 4 }
+          withSaving: connected
+            ? { reportedSpendUsd: 1000 - monthlySavingUsd, feeUsd: (1000 - monthlySavingUsd) / 4 }
+            : null
         }
       };
     },

@@ -32,22 +32,49 @@ const rejectsEdit = (issues: Issue[], base: Path, edit: Path): boolean =>
     return startsWith(at, edit) || startsWith(edit, at);
   });
 
-const setAt = (target: Record<string | number, unknown>, path: Array<string | number>, value: ConfigValue) => {
+type ProbeNode = Record<string | number, unknown>;
+
+/** Defines an own property, so a key such as `__proto__` or `constructor` is a plain key and never a prototype. */
+const defineOwn = (node: ProbeNode, key: string | number, value: unknown) =>
+  Object.defineProperty(node, key, { value, enumerable: true, writable: true, configurable: true });
+
+/**
+ * A deep copy built from null-prototype objects and own properties only. Resource names in a probe come from a stack
+ * the scan read, so they may be any string; nothing about them may reach a shared prototype.
+ */
+const ownCopy = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(ownCopy);
+  if (typeof value !== 'object' || value === null) return value;
+  const copy: ProbeNode = Object.create(null);
+  for (const key of Object.keys(value)) defineOwn(copy, key, ownCopy((value as ProbeNode)[key]));
+  return copy;
+};
+
+const setAt = (target: ProbeNode, path: Array<string | number>, value: ConfigValue) => {
   let node = target;
   path.forEach((part, index) => {
     if (index === path.length - 1) {
-      node[part] = value;
+      defineOwn(node, part, ownCopy(value));
       return;
     }
-    if (typeof node[part] !== 'object' || node[part] === null)
-      node[part] = typeof path[index + 1] === 'number' ? [] : {};
-    node = node[part] as Record<string | number, unknown>;
+    const child = Object.hasOwn(node, part) ? node[part] : undefined;
+    if (typeof child === 'object' && child !== null) {
+      node = child as ProbeNode;
+      return;
+    }
+    const created: ProbeNode = typeof path[index + 1] === 'number' ? [] : Object.create(null);
+    defineOwn(node, part, created);
+    node = created;
   });
 };
 
-/** The smallest config that holds the edit: the resource's type, the values the schema needs to pick a branch, the edit. */
+/**
+ * The smallest config that holds the edit: the resource's type, the values the schema needs to pick a branch, the
+ * edit. Built fresh for every probe, so one probe never sees another's values.
+ */
 const probeConfig = ({ resourceType, path, value, alongside = [] }: ConfigEditProbe) => {
-  const config: Record<string, unknown> = { resources: {} };
+  const config: ProbeNode = Object.create(null);
+  defineOwn(config, 'resources', Object.create(null));
   if (path[0] === 'resources' && typeof path[1] === 'string' && resourceType) {
     setAt(config, ['resources', path[1], 'type'], resourceType);
     setAt(config, ['resources', path[1], 'properties'], {});

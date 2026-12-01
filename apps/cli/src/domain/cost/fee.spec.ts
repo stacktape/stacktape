@@ -71,44 +71,60 @@ describe('feeFromPlan', () => {
     customTerms: false,
     currencyCode: 'USD',
     freePlanMonthlyLimitUsd: 200,
-    lastMonth: {
+    scannedAccount: 'connected',
+    estimate: {
       month: '2026-11',
-      feeBasisUsd: 2100,
+      reportedSpendUsd: 2100,
       feeUsd: 483,
-      withSaving: { feeBasisUsd: 1990, feeUsd: 497.5 }
+      withSaving: { reportedSpendUsd: 1990, feeUsd: 497.5 }
     },
     ...overrides
   });
 
-  test("shows billing's own fees on last month's spend, labelled with the plan, and says when the total is more", () => {
-    expect(feeFromPlan(plan())).toEqual({
-      kind: 'organization-plan',
-      label:
-        "Your organization's plan (Flexible, the published Flexible rates), on the managed AWS spend billing charged for 2026-11, lowered by the priced changes. Stacktape billing computed both fees.",
-      plan: 'FLEXIBLE',
-      feeRule: 'published-bands',
-      customTerms: false,
-      currencyCode: 'USD',
+  test('an estimate on the reported spend, never called a charge, in the label and the field names (review P0-1)', () => {
+    const outcome = feeFromPlan(plan(), '111111111111');
+    expect(outcome.kind).toBe('estimate');
+    if (outcome.kind !== 'estimate') return;
+    expect(outcome.fee).toMatchObject({
+      kind: 'plan-estimate',
       month: '2026-11',
-      awsBeforeUsd: 2100,
-      awsAfterUsd: 1990,
-      feeBeforeUsd: 483,
-      feeAfterUsd: 497.5,
+      reportedSpendUsd: 2100,
+      reportedSpendAfterUsd: 1990,
+      estimatedFeeUsd: 483,
+      estimatedFeeAfterUsd: 497.5,
       // $110 less AWS, $14.50 more fee: $95.50 less in total.
-      netSavingUsd: 95.5
+      estimatedNetSavingUsd: 95.5
+    });
+    expect(outcome.fee.label).toStartWith('Estimate, not a charge');
+    expect(JSON.stringify(outcome.fee)).not.toMatch(/charged/i);
+  });
+
+  test('a scan of an account the organization does not have changes nothing of its fee (review P0-2)', () => {
+    // Signed into A ($1,000 reported), scanning a local profile B with $100 of priced changes.
+    expect(feeFromPlan(plan({ scannedAccount: 'not-connected', estimate: null }), '222222222222')).toEqual({
+      kind: 'what-if',
+      note: 'AWS account 222222222222 is not connected to your Stacktape organization, so its plan does not apply to this scan.'
     });
   });
 
-  test('custom terms keep billing’s numbers and say whose rule they follow', () => {
-    expect(feeFromPlan(plan({ feeRule: 'custom-terms', customTerms: true }))?.label).toContain(
-      "the fee follows your organization's agreement"
-    );
+  test('custom terms say whose rule they follow; Enterprise gets no amount', () => {
+    const custom = feeFromPlan(plan({ feeRule: 'custom-terms', customTerms: true }), '111111111111');
+    expect(custom.kind === 'estimate' && custom.fee.label).toContain("the fee follows your organization's agreement");
+    expect(
+      feeFromPlan(plan({ plan: 'ORGANIZATION', feeRule: 'billed-separately', estimate: null }), '111111111111')
+    ).toEqual({
+      kind: 'withheld',
+      reason: "your organization's plan is billed under its own agreement"
+    });
   });
 
-  test('without a billed month in USD there is no real fee, so the what-if is shown', () => {
-    expect(feeFromPlan(plan({ lastMonth: null }))).toBeNull();
+  test('without a reported month in USD the what-if stays, and says why', () => {
+    expect(feeFromPlan(plan({ estimate: null }), '111111111111').kind).toBe('what-if');
     expect(
-      feeFromPlan(plan({ lastMonth: { month: '2026-11', feeBasisUsd: null, feeUsd: null, withSaving: null } }))
-    ).toBeNull();
+      feeFromPlan(
+        plan({ estimate: { month: '2026-11', reportedSpendUsd: null, feeUsd: null, withSaving: null } }),
+        '111111111111'
+      ).kind
+    ).toBe('what-if');
   });
 });

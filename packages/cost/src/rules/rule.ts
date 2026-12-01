@@ -1,6 +1,8 @@
 import type { PricedStage } from '../cost-lines';
 import { round } from '../cost-lines';
 import {
+  boundedText,
+  FINDING_TEXT_LIMITS,
   findingKey,
   type ConfigValue,
   type ChangeFinding,
@@ -130,10 +132,16 @@ const identity = ({
   ...(resourceName ? { resourceName } : {}),
   ...(resourceType ? { resourceType } : {}),
   ...(physicalResourceId ? { physicalResourceId } : {}),
-  title,
-  evidence: { ...evidence, coverage: round(evidence.coverage, 2) },
+  title: boundedText(title, FINDING_TEXT_LIMITS.title),
+  evidence: {
+    ...evidence,
+    coverage: round(evidence.coverage, 2),
+    summary: boundedText(evidence.summary, FINDING_TEXT_LIMITS.summary)
+  },
   risk,
-  warnings: warnings ?? [],
+  warnings: (warnings ?? [])
+    .slice(0, FINDING_TEXT_LIMITS.warnings)
+    .map((warning) => boundedText(warning, FINDING_TEXT_LIMITS.warning)),
   ...(alternativeGroup ? { alternativeGroup } : {})
 });
 
@@ -198,6 +206,12 @@ export const observedDays = (snapshot: StageSnapshot, since: string) =>
   Math.min(snapshot.windowDays, Math.max(0, daysBetween(since, snapshot.takenAt)));
 
 export const usd = (value: number) => `$${value < 10 ? value.toFixed(2) : Math.round(value).toLocaleString('en-US')}`;
+
+/** The first few names of a list and how many more there are, so a finding's text stays short on a large stage. */
+export const fewOf = (items: string[], separator = ', ', shown = 3) =>
+  items.length <= shown
+    ? items.join(separator)
+    : `${items.slice(0, shown).join(separator)}${separator}and ${items.length - shown} more`;
 
 export const percent = (value: number) => `${Math.round(value)}%`;
 

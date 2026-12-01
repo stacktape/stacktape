@@ -2,30 +2,31 @@ import type { OrganizationFeePlanResponse } from '@stacktape/console-api/api-key
 import { FREE_PLAN_MONTHLY_LIMIT_USD, feeBandFor, flexibleFeeUsd } from '@stacktape/console-api/billing';
 
 /**
- * The fee with the organization's real plan, for a signed-in user: what monthly billing charged on last month's managed
- * AWS spend, and what it would charge on that spend lowered by the scan's priced saving. Both fees are computed by the
- * Console with billing's own functions (`organizationFeePlan`); nothing here recomputes them.
+ * The fee on the organization's real plan, for a signed-in user whose scanned AWS account is connected to that
+ * organization. It is an estimate, never a charge: the Console applies billing's fee rules to last month's reported
+ * managed AWS spend as it stands now, and to that spend lowered by the scan's priced saving. Monthly billing charges
+ * later and may charge another amount.
  */
-export type FeeFromPlan = {
-  kind: 'organization-plan';
-  /** What the numbers are, in plain words. */
+export type FeeEstimateFromPlan = {
+  kind: 'plan-estimate';
+  /** What the numbers are, in plain words; it starts with "Estimate, not a charge". */
   label: string;
   plan: OrganizationFeePlanResponse['plan'];
   feeRule: OrganizationFeePlanResponse['feeRule'];
   customTerms: boolean;
   currencyCode: 'USD';
-  /** The month billing charged, `2026-11`. */
+  /** The month whose reported spend the estimate uses, `2026-11`. */
   month: string;
-  /** Last month's managed AWS spend that billing charged the fee on. */
-  awsBeforeUsd: number;
-  /** `awsBeforeUsd` lowered by the scan's priced saving. */
-  awsAfterUsd: number;
-  /** The fee billing charged for that month. */
-  feeBeforeUsd: number;
-  /** The fee billing would charge on `awsAfterUsd`. */
-  feeAfterUsd: number;
-  /** AWS plus fee before, minus AWS plus fee after. Negative means the organization would pay more. */
-  netSavingUsd: number;
+  /** The organization's managed AWS spend reported for `month`. */
+  reportedSpendUsd: number;
+  /** `reportedSpendUsd` lowered by the scan's priced saving. */
+  reportedSpendAfterUsd: number;
+  /** The fee billing's rules give on `reportedSpendUsd`: an estimate, not a charge. */
+  estimatedFeeUsd: number;
+  /** The fee billing's rules give on `reportedSpendAfterUsd`. */
+  estimatedFeeAfterUsd: number;
+  /** AWS plus fee before, minus AWS plus fee after, per month. Negative means the organization would pay more. */
+  estimatedNetSavingUsd: number;
 };
 
 const PLAN_NAMES: Record<OrganizationFeePlanResponse['plan'], string> = {
@@ -38,29 +39,58 @@ const FEE_RULE_WORDS: Record<OrganizationFeePlanResponse['feeRule'], string> = {
   'none-free-plan': 'no fee on Free',
   'none-waived': 'the fee is waived',
   'custom-terms': "the fee follows your organization's agreement",
-  'published-bands': 'the published Flexible rates'
+  'published-bands': 'the published Flexible rates',
+  'billed-separately': 'billed under its own agreement'
 };
 
-/** The real fee, or null when the Console has no billed month in USD to compute it on (the what-if is shown then). */
-export const feeFromPlan = (plan: OrganizationFeePlanResponse): FeeFromPlan | null => {
-  const month = plan.lastMonth;
-  if (!month || month.feeBasisUsd === null || month.feeUsd === null) return null;
-  const after = month.withSaving;
-  if (!after || after.feeUsd === null) return null;
-  const feeAfterUsd = after.feeUsd;
+/** What the CLI shows for the fee once the Console answered with the organization's plan. */
+export type PlanFeeOutcome =
+  | { kind: 'estimate'; fee: FeeEstimateFromPlan }
+  /** Show the what-if, with this note. */
+  | { kind: 'what-if'; note: string }
+  /** Show no fee, with this reason. */
+  | { kind: 'withheld'; reason: string };
+
+/**
+ * The fee to show for the organization's answer. The saving of an account that is not connected to the organization
+ * never changes its fee; an Enterprise plan gets no amount; without a reported month in USD the what-if stays.
+ */
+export const feeFromPlan = (plan: OrganizationFeePlanResponse, awsAccountId: string): PlanFeeOutcome => {
+  if (plan.scannedAccount !== 'connected') {
+    return {
+      kind: 'what-if',
+      note: `AWS account ${awsAccountId} is not connected to your Stacktape organization, so its plan does not apply to this scan.`
+    };
+  }
+  if (plan.feeRule === 'billed-separately') {
+    return { kind: 'withheld', reason: "your organization's plan is billed under its own agreement" };
+  }
+  const estimate = plan.estimate;
+  const after = estimate?.withSaving;
+  if (!estimate || estimate.reportedSpendUsd === null || estimate.feeUsd === null || !after || after.feeUsd === null) {
+    return {
+      kind: 'what-if',
+      note: 'The Console has no reported spend in USD for last month to estimate your fee on.'
+    };
+  }
   return {
-    kind: 'organization-plan',
-    label: `Your organization's plan (${PLAN_NAMES[plan.plan]}, ${FEE_RULE_WORDS[plan.feeRule]}), on the managed AWS spend billing charged for ${month.month}, lowered by the priced changes. Stacktape billing computed both fees.`,
-    plan: plan.plan,
-    feeRule: plan.feeRule,
-    customTerms: plan.customTerms,
-    currencyCode: plan.currencyCode,
-    month: month.month,
-    awsBeforeUsd: toCents(month.feeBasisUsd),
-    awsAfterUsd: toCents(after.feeBasisUsd),
-    feeBeforeUsd: month.feeUsd,
-    feeAfterUsd,
-    netSavingUsd: toCents(month.feeBasisUsd + month.feeUsd - (after.feeBasisUsd + feeAfterUsd))
+    kind: 'estimate',
+    fee: {
+      kind: 'plan-estimate',
+      label: `Estimate, not a charge: billing's fee rules for your plan (${PLAN_NAMES[plan.plan]}, ${FEE_RULE_WORDS[plan.feeRule]}) on the managed AWS spend reported for ${estimate.month} as it stands now, and on that spend lowered by the priced changes. Monthly billing charges later and may charge another amount.`,
+      plan: plan.plan,
+      feeRule: plan.feeRule,
+      customTerms: plan.customTerms,
+      currencyCode: plan.currencyCode,
+      month: estimate.month,
+      reportedSpendUsd: toCents(estimate.reportedSpendUsd),
+      reportedSpendAfterUsd: toCents(after.reportedSpendUsd),
+      estimatedFeeUsd: estimate.feeUsd,
+      estimatedFeeAfterUsd: after.feeUsd,
+      estimatedNetSavingUsd: toCents(
+        estimate.reportedSpendUsd + estimate.feeUsd - (after.reportedSpendUsd + after.feeUsd)
+      )
+    }
   };
 };
 
@@ -81,6 +111,8 @@ export type FeeWhatIf = {
   kind: 'what-if';
   /** What the numbers assume, in plain words. */
   label: string;
+  /** Why the organization's plan was not used, when someone is signed in. */
+  note?: string;
   /** The AWS amounts the fee is computed on: the known monthly cost of the scanned stages, now and with the changes. */
   awsBeforeUsd: number;
   awsAfterUsd: number;

@@ -379,30 +379,52 @@ export const listStacktapeStacks = async (
 };
 
 /** The config the stack's last deploy stored, as text, or why it could not be read. It is never written anywhere. */
-export const readDeployedConfigText = async (
-  send: CostScanSend,
-  stack: ScannedStack
-): Promise<
-  | { state: 'read'; text: string }
-  /** `failedRead` names the error when S3 refused or failed the read: the config may be readable next time. */
-  | { state: 'unreadable'; reason: string; failedRead?: string }
-> => {
+export const readDeployedConfigText = async (send: CostScanSend, stack: ScannedStack): Promise<DeployedConfigText> => {
   const bucket = stack.stackInfo?.metadata?.deploymentBucket?.value;
   if (typeof bucket !== 'string' || !stack.deploymentVersion) {
-    return { state: 'unreadable', reason: 'the stack does not name its deployment bucket or version' };
+    return { state: 'absent', reason: 'the stack does not name its deployment bucket or version' };
   }
   let text: string | undefined;
   try {
     const response = await send('s3:GetObject', { Bucket: bucket, Key: `stp-template/${stack.deploymentVersion}.yml` });
     text = await response.Body?.transformToString();
   } catch (error) {
+    // S3 says NoSuchKey only to a caller that may list the prefix; without that right a missing object is a 403.
+    if (errorName(error) === 'NoSuchKey') return { state: 'absent', reason: 'the deployed config is no longer stored' };
     return {
       state: 'unreadable',
       reason: `the deployed config could not be read (${errorName(error)})`,
       failedRead: errorName(error)
     };
   }
-  return text ? { state: 'read', text } : { state: 'unreadable', reason: 'the deployed config is empty' };
+  return text ? { state: 'read', text } : { state: 'absent', reason: 'the deployed config is empty' };
+};
+
+/**
+ * The stored config of a stack's current deploy: read; known to be absent (no bucket or version named, no such object),
+ * which says nothing about the stage; or unreadable now (`failedRead` names the error), which may change tomorrow.
+ */
+export type DeployedConfigText =
+  | { state: 'read'; text: string }
+  | { state: 'absent'; reason: string }
+  | { state: 'unreadable'; reason: string; failedRead: string };
+
+/**
+ * A `send` that records every operation that failed, with its error's name, while passing the error on. Reads that
+ * fail are caught inside the scan so it can report what it could read (the CLI's need); a caller that may retire
+ * findings needs to know that any read failed (the Console's need).
+ */
+export const recordingFailures = (send: CostScanSend) => {
+  const failures: string[] = [];
+  const recording: CostScanSend = async (operation, input) => {
+    try {
+      return await send(operation, input);
+    } catch (error) {
+      failures.push(`${operation}: ${errorName(error)}`);
+      throw error;
+    }
+  };
+  return { send: recording, failures };
 };
 
 // ---------------------------------------------------------------------------------------------------------------

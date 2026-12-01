@@ -18,7 +18,14 @@ import {
   type StageSnapshot,
   type StageTypeDecision
 } from './snapshot';
-import { errorName, readMetrics, readStageFacts, type CostScanSend, type ScannedStack } from './stage-reads';
+import {
+  errorName,
+  readMetrics,
+  readStageFacts,
+  type CostScanSend,
+  type DeployedConfigText,
+  type ScannedStack
+} from './stage-reads';
 
 /**
  * One stage from its stack to its findings, its monthly estimate and the saving of its findings applied together.
@@ -402,22 +409,25 @@ export type DeployedConfig =
   | {
       state: 'read';
       config: StacktapeConfig;
-      /** `stackConfig.stageType` as written, for the caller's stage type decision. */
-      declaredStageType: string | null;
+      /**
+       * `stackConfig.stageType` as written, for the caller's stage type decision. A present value that is not a stage
+       * type (a directive the CLI resolved at deploy time, a typo) cannot be read: the stage counts as production.
+       */
+      declaredStageType: { state: 'absent' } | { state: 'present'; value: unknown };
       /** Priced settings that come from a directive: the config cannot be priced again offline. */
       pricedDirectives: string[];
     }
+  /** No config is stored for the current deploy: nothing about the stage follows from it. */
+  | { state: 'absent'; reason: string }
+  /** A config exists, or may exist, but could not be read or used: the stage counts as production. */
   | { state: 'unreadable'; reason: string };
 
 /**
  * The deployed config from what `readDeployedConfigText` returned. `parse` is the caller's YAML parser; it must print
  * nothing and throw an error that quotes nothing, because the stored config can hold environment values.
  */
-export const deployedConfigOf = (
-  read: { state: 'read'; text: string } | { state: 'unreadable'; reason: string; failedRead?: string },
-  parse: (text: string) => unknown
-): DeployedConfig => {
-  if (read.state === 'unreadable') return { state: 'unreadable', reason: read.reason };
+export const deployedConfigOf = (read: DeployedConfigText, parse: (text: string) => unknown): DeployedConfig => {
+  if (read.state !== 'read') return { state: read.state, reason: read.reason };
   let parsed: unknown;
   try {
     parsed = parse(read.text);
@@ -426,11 +436,14 @@ export const deployedConfigOf = (
   }
   const config = storedConfigOf(parsed);
   if (typeof config === 'string') return { state: 'unreadable', reason: `the deployed config is unusable: ${config}` };
-  const declared = (config.stackConfig as { stageType?: unknown } | undefined)?.stageType;
+  const stackConfig = config.stackConfig as Record<string, unknown> | undefined;
   return {
     state: 'read',
     config,
-    declaredStageType: typeof declared === 'string' ? declared : null,
+    declaredStageType:
+      stackConfig && Object.hasOwn(stackConfig, 'stageType') && stackConfig.stageType !== undefined
+        ? { state: 'present', value: stackConfig.stageType }
+        : { state: 'absent' },
     pricedDirectives: findPricedDirectives(config)
   };
 };
@@ -503,7 +516,7 @@ export const scanStage = async <Summary extends PriceSummaryShape>({
   let estimate: CostStageEstimate<Summary>;
   let basis: EstimateBasis | null = null;
   let drifted = new Map<string, string[]>();
-  if (deployed.state === 'unreadable') {
+  if (deployed.state !== 'read') {
     estimate = { basis: 'unavailable', reason: deployed.reason };
   } else if (deployed.pricedDirectives.length) {
     estimate = {

@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import {
+  decideStageType,
   listStacktapeStacks,
   readMetrics,
   readStageFacts,
@@ -518,5 +519,65 @@ describe('readMetrics', () => {
     expect(result.series['service:api|cpuMaxPercent']?.values[22]).toBe(42);
     // Refused is unknown, never a series of zeros.
     expect(result.unreadable).toEqual(['service:api|memoryMaxPercent']);
+  });
+});
+
+describe('decideStageType (review P1-2)', () => {
+  const read = (stageType?: unknown) => ({
+    state: 'read' as const,
+    config: { resources: {} },
+    declaredStageType:
+      stageType === undefined ? { state: 'absent' as const } : { state: 'present' as const, value: stageType },
+    pricedDirectives: []
+  });
+  const consoleWith = (deployedStageTypes: Record<string, string>): ConsoleStageTypes => ({
+    state: 'read',
+    projectFound: true,
+    projectScoped: false,
+    deployedStageTypes,
+    consoleStageTypes: {}
+  });
+
+  test('a declared stage type that is not one (an unresolved directive) makes `dev` production', () => {
+    expect(
+      decideStageType({ stage: 'dev', projectName: 'shop', deployed: read("$CfOutput('x')"), console: NOT_SIGNED_IN })
+    ).toMatchObject({ type: 'production', source: 'unreadable' });
+  });
+
+  test('an unreadable deployed config wins over an old recorded non-production type', () => {
+    expect(
+      decideStageType({
+        stage: 'dev',
+        projectName: 'shop',
+        deployed: { state: 'unreadable', reason: 'the deployed config could not be read (AccessDenied)' },
+        console: consoleWith({ dev: 'non-production' })
+      })
+    ).toMatchObject({ type: 'production', source: 'unreadable' });
+  });
+
+  test('no stored config says nothing: the recorded type, then the name, decide', () => {
+    const absent = { state: 'absent' as const, reason: 'the deployed config is no longer stored' };
+    expect(
+      decideStageType({
+        stage: 'main',
+        projectName: 'shop',
+        deployed: absent,
+        console: consoleWith({ main: 'non-production' })
+      })
+    ).toEqual({ type: 'non-production', source: 'explicit' });
+    expect(
+      decideStageType({ stage: 'dev', projectName: 'shop', deployed: absent, console: NOT_SIGNED_IN })
+    ).toMatchObject({
+      type: 'non-production',
+      source: 'name'
+    });
+  });
+
+  test('a stage named like an object property reads nothing inherited from the Console record', () => {
+    for (const stage of ['__proto__', 'constructor', 'prototype']) {
+      expect(decideStageType({ stage, projectName: 'shop', deployed: read(), console: consoleWith({}) }).type).toBe(
+        'production'
+      );
+    }
   });
 });

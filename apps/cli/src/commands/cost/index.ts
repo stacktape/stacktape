@@ -93,15 +93,24 @@ const readConsoleStageTypes = async (): Promise<{
 };
 
 /**
- * Signed in, the organization's real fee from the Console: last month's billed fee and the fee on that spend lowered by
- * the scan's saving, both computed by billing. Null (the what-if is shown) when the Console cannot answer, for example
- * for a member who may not see billing.
+ * Signed in, what the organization's plan says about the fee for this scan: the Console's estimate on last month's
+ * reported spend, applied only when the scanned AWS account is connected to the organization. Null (the what-if is
+ * shown) when the Console cannot answer, for example for a member who may not see billing.
  */
-const readFeeFromPlan = async (organizationId: string | null, monthlySavingUsd: number) => {
+const readPlanFee = async ({
+  organizationId,
+  awsAccountId,
+  monthlySavingUsd
+}: {
+  organizationId: string | null;
+  awsAccountId: string;
+  monthlySavingUsd: number;
+}) => {
   if (!organizationId) return null;
   try {
     return feeFromPlan(
-      await stacktapeTrpcApiManager.apiClient.organizationFeePlan({ organizationId, monthlySavingUsd })
+      await stacktapeTrpcApiManager.apiClient.organizationFeePlan({ organizationId, awsAccountId, monthlySavingUsd }),
+      awsAccountId
     );
   } catch {
     return null;
@@ -211,7 +220,15 @@ export const commandCost = async (): Promise<CostAgentResultV1> => {
   }
 
   const result = buildCostResult({
-    feeFromPlan: await readFeeFromPlan(consoleRead.organizationId, buildTotals(stages).savingUsd),
+    // Only a complete total gets a fee line, so the Console is asked only then.
+    planFee:
+      buildTotals(stages).nowUsd === null
+        ? null
+        : await readPlanFee({
+            organizationId: consoleRead.organizationId,
+            awsAccountId: identity.Account!,
+            monthlySavingUsd: buildTotals(stages).savingUsd
+          }),
     region,
     takenAt: takenAt.toISOString(),
     prices: {

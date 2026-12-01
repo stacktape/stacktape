@@ -21,7 +21,7 @@ import {
   RDSClient
 } from '@aws-sdk/client-rds';
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
-import { parseStageType, stageTypeForAutomaticActions } from '@stacktape/console-api/stages';
+import { parseStageType, stageTypeForAutomaticActions, type StageType } from '@stacktape/console-api/stages';
 import type { MetricRequest, MetricSeries, StageFacts, StageTypeDecision } from '@stacktape/cost/snapshot';
 import {
   listStacktapeStacks as listStacks,
@@ -122,10 +122,22 @@ export const listStacktapeStacks = (
   filter: { stage?: string; projectName?: string } = {}
 ): Promise<ScannedStack[]> => listStacks(costScanSend(clients as CostScanClients), filter);
 
+/** A value the record has itself: a stage named `constructor` reads nothing inherited. */
+const ownValue = (record: Record<string, string>, key: string) =>
+  Object.hasOwn(record, key) ? record[key] : undefined;
+
+/** The stage type a deployed config declares: none, a known type, or a value that is not one (unreadable). */
+export const declaredStageTypeOf = (deployed: DeployedConfig): StageType | 'absent' | 'unreadable' => {
+  if (deployed.state !== 'read' || deployed.declaredStageType.state === 'absent') return 'absent';
+  const { value } = deployed.declaredStageType;
+  return parseStageType(typeof value === 'string' ? value : undefined) ?? 'unreadable';
+};
+
 /**
- * The stage type for changes allowed only outside production. An explicit type from the deployed config or the
- * Console's record of it wins; then the Console's chosen type; then the name. A source that could override the name
- * but could not be read makes the stage production.
+ * The stage type for changes allowed only outside production. A source that could override the name but cannot be
+ * read makes the stage production, before anything else is considered: a deployed config that exists but could not be
+ * read, a declared type that is not a stage type, or the Console. Then an explicit type from the deployed config or the
+ * Console's record of it; then the Console's chosen type; then the name.
  */
 export const decideStageType = ({
   stage,
@@ -138,13 +150,22 @@ export const decideStageType = ({
   deployed: DeployedConfig;
   console: ConsoleStageTypes;
 }): StageTypeDecision => {
-  const consoleDeployed = consoleTypes.state === 'read' ? parseStageType(consoleTypes.deployedStageTypes[stage]) : null;
-  const explicit = (deployed.state === 'read' ? parseStageType(deployed.declaredStageType) : null) ?? consoleDeployed;
-  if (explicit) return { type: explicit, source: 'explicit' };
   if (deployed.state === 'unreadable') return { type: 'production', source: 'unreadable', detail: deployed.reason };
+  const declared = declaredStageTypeOf(deployed);
+  if (declared === 'unreadable') {
+    return {
+      type: 'production',
+      source: 'unreadable',
+      detail: 'the deployed config sets `stackConfig.stageType` to a value that is not a stage type'
+    };
+  }
   if (consoleTypes.state === 'unreadable') {
     return { type: 'production', source: 'unreadable', detail: `the Console's stage types ${consoleTypes.reason}` };
   }
+  const consoleDeployed =
+    consoleTypes.state === 'read' ? parseStageType(ownValue(consoleTypes.deployedStageTypes, stage)) : null;
+  const explicit = declared !== 'absent' ? declared : consoleDeployed;
+  if (explicit) return { type: explicit, source: 'explicit' };
   if (consoleTypes.state === 'read' && !consoleTypes.projectFound && consoleTypes.projectScoped) {
     return {
       type: 'production',
@@ -152,7 +173,8 @@ export const decideStageType = ({
       detail: `the project ${projectName} is not among the projects this member can see in the Console`
     };
   }
-  const consoleStageType = consoleTypes.state === 'read' ? parseStageType(consoleTypes.consoleStageTypes[stage]) : null;
+  const consoleStageType =
+    consoleTypes.state === 'read' ? parseStageType(ownValue(consoleTypes.consoleStageTypes, stage)) : null;
   return stageTypeForAutomaticActions({ stageName: stage, consoleStageType });
 };
 

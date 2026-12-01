@@ -230,17 +230,12 @@ describe('stacktape cost', () => {
     expect(operations.some((operation) => operation.includes('shop-dev-worker'))).toBe(true);
     // Not one request that creates, changes or deletes anything.
     expect(aws.requests.filter(({ read }) => !read)).toEqual([]);
-    // The Console was only read: the stage types and the organization's fee plan, never a connection, a recorded
-    // operation or another write.
-    expect(controlPlane.calls.map(({ procedure }) => procedure)).toEqual([
-      'currentUserAndOrgData',
-      'organizationFeePlan'
-    ]);
+    // The Console was only read: the stage types, never a connection, a recorded operation or another write. The
+    // stage's cost is unknown (its config could not be read), so there is no fee line and the plan is not asked for.
+    expect(controlPlane.calls.map(({ procedure }) => procedure)).toEqual(['currentUserAndOrgData']);
     expect(controlPlane.unexpectedProcedures).toEqual([]);
     expect(run.stdout).toContain('shop-dev');
-    // Signed in, the fee is the organization's real one, not the what-if.
-    expect(run.stdout).toContain('Stacktape fee on your plan: $250 for 2026-11 (on $1,000 of managed AWS spend)');
-    expect(run.stdout).not.toContain('if these stacks were all the AWS spend');
+    expect(run.stdout).toContain('Stacktape fee: not shown, because the total of the scanned stacks is unknown.');
     expect(run.stdout).not.toContain('Connect an AWS account');
     if (process.env.COST_READ_ONLY_DEBUG) console.log(aws.requests, run.stdout);
   });

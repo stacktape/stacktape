@@ -4,7 +4,7 @@ import type { StageSnapshot } from '@stacktape/cost/snapshot';
 import type { PriceSummary } from '@stacktape/pricing/summary';
 import { formatDeployPrice } from '../price-estimate/format';
 import type { DeployPriceV1 } from '../price-estimate/deploy-price';
-import { feeWhatIf, toCents, type FeeFromPlan, type FeeWhatIf } from './fee';
+import { feeWhatIf, toCents, type FeeEstimateFromPlan, type FeeWhatIf, type PlanFeeOutcome } from './fee';
 
 export const COST_AGENT_SCHEMA_VERSION = 'stacktape.cost.v1' as const;
 
@@ -41,17 +41,20 @@ export const COST_MONEY_FIELDS: Record<string, string> = {
     'Sum of the stages’ `knownMonthlyUsd`, rounded once. Null when any stage is unknown (`unknownBecause`) or only a lower bound (`notMeasured`).',
   'totals.afterUsd': '`nowUsd` minus `savingUsd`. Null when `nowUsd` is.',
   'totals.savingUsd': 'Sum of the stages’ `savingUsd`: priced changes only.',
-  fee: 'Signed in, the organization’s real fee (`kind: "organization-plan"`) as Stacktape billing computes it on last month’s managed AWS spend. Otherwise a what-if (`kind: "what-if"`) on `totals.nowUsd` and `totals.afterUsd`, or withheld (`kind: "withheld"`) when there is no total. See `fee.label`.',
-  'fee.awsBeforeUsd':
-    'What-if: `totals.nowUsd`, the AWS amount the fee is computed on now. Organization plan: last month’s managed AWS spend billing charged the fee on.',
-  'fee.awsAfterUsd':
-    'What-if: `totals.afterUsd`, the AWS amount the fee is computed on after the changes. Organization plan: `awsBeforeUsd` lowered by `totals.savingUsd`.',
+  fee: 'A what-if (`kind: "what-if"`) on `totals.nowUsd` and `totals.afterUsd`; signed in, with the scanned AWS account connected to your organization, an estimate on your plan (`kind: "plan-estimate"`), never a charge; or withheld (`kind: "withheld"`) when there is no total. See `fee.label`, and `fee.note` for why your plan was not used.',
+  'fee.awsBeforeUsd': 'What-if: `totals.nowUsd`, the AWS amount the fee is computed on now.',
+  'fee.awsAfterUsd': 'What-if: `totals.afterUsd`, the AWS amount the fee is computed on after the changes.',
   'fee.feeBeforeUsd':
-    'What-if: the published fee on `awsBeforeUsd`, nothing on Free up to `freePlanLimitUsd`, the Flexible rate above it. Organization plan: the fee billing charged for `month`.',
-  'fee.feeAfterUsd':
-    'The fee on `awsAfterUsd`: the published one (what-if) or the one billing would charge (organization plan).',
-  'fee.netSavingUsd':
-    'Organization plan: AWS plus fee before, minus AWS plus fee after, per month. Negative means the organization would pay more.',
+    'What-if: the published fee on `awsBeforeUsd`, nothing on Free up to `freePlanLimitUsd`, the Flexible rate above it.',
+  'fee.feeAfterUsd': 'What-if: the published fee on `awsAfterUsd`.',
+  'fee.reportedSpendUsd':
+    'Plan estimate: the organization’s managed AWS spend reported for `fee.month`, as it stands now.',
+  'fee.reportedSpendAfterUsd': 'Plan estimate: `reportedSpendUsd` lowered by `totals.savingUsd`.',
+  'fee.estimatedFeeUsd':
+    'Plan estimate: the fee billing’s rules give on `reportedSpendUsd`. An estimate, not what was or will be charged.',
+  'fee.estimatedFeeAfterUsd': 'Plan estimate: the fee billing’s rules give on `reportedSpendAfterUsd`.',
+  'fee.estimatedNetSavingUsd':
+    'Plan estimate: AWS plus fee before, minus AWS plus fee after, per month. Negative means the organization would pay more.',
   'fee.freePlanLimitUsd': 'The monthly AWS amount up to which the Free plan has no fee.',
   'fee.netSavingIfPayingUsd':
     'For someone already paying: AWS plus fee now, minus AWS plus fee after. Negative means more.',
@@ -73,7 +76,7 @@ export type CostStageResult = {
   unreadable: string[];
 };
 
-export type CostFee = FeeWhatIf | FeeFromPlan | { kind: 'withheld'; reason: string };
+export type CostFee = FeeWhatIf | FeeEstimateFromPlan | { kind: 'withheld'; reason: string };
 
 export type CostAgentResultV1 = {
   schemaVersion: typeof COST_AGENT_SCHEMA_VERSION;
@@ -281,16 +284,17 @@ export const formatCostReport = (result: CostAgentResultV1, style: Style): strin
   }
   if (fee.kind === 'withheld') {
     lines.push(`  Stacktape fee: not shown, because ${fee.reason}.`);
-  } else if (fee.kind === 'organization-plan') {
+  } else if (fee.kind === 'plan-estimate') {
     lines.push(
-      `  Stacktape fee on your plan: ${money(fee.feeBeforeUsd)} for ${fee.month} (on ${money(fee.awsBeforeUsd)} of managed AWS spend), ${money(fee.feeAfterUsd)} with the priced changes (on ${money(fee.awsAfterUsd)}).`
+      `  Stacktape fee estimate on your plan (not a charge): ${money(fee.estimatedFeeUsd)} on the ${money(fee.reportedSpendUsd)} of managed AWS spend reported for ${fee.month}, ${money(fee.estimatedFeeAfterUsd)} with the priced changes (on ${money(fee.reportedSpendAfterUsd)}).`
     );
     lines.push(
-      fee.netSavingUsd >= 0
-        ? `  With the fee, your organization would pay ${money(fee.netSavingUsd)} a month less in total.`
-        : `  With the fee, your organization would pay ${money(-fee.netSavingUsd)} a month more in total, because the lower bill falls into a band with a higher rate.`
+      fee.estimatedNetSavingUsd >= 0
+        ? `  With the fee, your organization would pay about ${money(fee.estimatedNetSavingUsd)} a month less in total.`
+        : `  With the fee, your organization would pay about ${money(-fee.estimatedNetSavingUsd)} a month more in total, because the lower bill falls into a band with a higher rate.`
     );
   } else {
+    if (fee.note) lines.push(`  ${fee.note}`);
     const band = (percentage: number) =>
       percentage ? `Flexible, ${percentage}%` : `Free, up to ${money(fee.freePlanLimitUsd)} a month`;
     lines.push(
@@ -323,16 +327,27 @@ export const costFee = (totals: CostAgentResultV1['totals']): CostFee =>
       ? { kind: 'withheld', reason: 'the total leaves out per-use charges the scan does not measure' }
       : feeWhatIf({ awsBeforeUsd: totals.nowUsd, awsAfterUsd: totals.afterUsd });
 
+/**
+ * The fee with the organization's plan applied: only on a complete total (a total that is unknown or only a lower
+ * bound gives no fee line, signed in or not), and only as the plan's answer allows.
+ */
+const withPlan = (fee: CostFee, plan: PlanFeeOutcome | null): CostFee => {
+  if (fee.kind === 'withheld' || !plan) return fee;
+  if (plan.kind === 'estimate') return plan.fee;
+  if (plan.kind === 'withheld') return { kind: 'withheld', reason: plan.reason };
+  return fee.kind === 'what-if' ? { ...fee, note: plan.note } : fee;
+};
+
 export const buildCostResult = ({
   region,
   takenAt,
   prices,
   metricReads,
   stages,
-  feeFromPlan = null
+  planFee = null
 }: Omit<CostAgentResultV1, 'schemaVersion' | 'findingFormatVersion' | 'totals' | 'limits' | 'moneyFields' | 'fee'> & {
-  /** The organization's real fee, when signed in; without it the fee is a what-if or withheld. */
-  feeFromPlan?: FeeFromPlan | null;
+  /** What the organization's plan says about the fee, when signed in; without it the fee is a what-if or withheld. */
+  planFee?: PlanFeeOutcome | null;
 }): CostAgentResultV1 => {
   const totals = buildTotals(stages);
   return {
@@ -344,7 +359,7 @@ export const buildCostResult = ({
     metricReads,
     stages,
     totals,
-    fee: feeFromPlan ?? costFee(totals),
+    fee: withPlan(costFee(totals), planFee),
     moneyFields: COST_MONEY_FIELDS,
     limits: COST_LIMITS
   };
