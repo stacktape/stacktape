@@ -144,14 +144,22 @@ export class AwsCloudFormationStacks {
       .catch(handleError);
   };
 
-  delete = (stackName: string, { roleArn, express = false }: { roleArn?: string; express?: boolean }) => {
+  delete = (
+    stackName: string,
+    {
+      roleArn,
+      express = false,
+      retainResources = []
+    }: { roleArn?: string; express?: boolean; retainResources?: string[] }
+  ) => {
     const handleError = this.#getErrorHandler('Failed to initiate stack deletion.');
     return this.#createClient()
       .send(
         new DeleteStackCommand({
           StackName: stackName,
           RoleARN: roleArn,
-          ...(express && { DeploymentConfig: { Mode: 'EXPRESS' } })
+          ...(express && { DeploymentConfig: { Mode: 'EXPRESS' } }),
+          ...(retainResources.length && { RetainResources: retainResources })
         })
       )
       .catch(handleError);

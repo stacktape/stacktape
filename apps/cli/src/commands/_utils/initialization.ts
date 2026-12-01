@@ -870,6 +870,10 @@ export const initializeStackServicesForWorkingWithDeployedStack = async ({
   const { existingStackDetails } = stackManager;
   const { stackInfoMap } = deployedStackOverviewManager;
 
+  // A delete that waited for an earlier delete of the same stack has nothing left to do.
+  if (!existingStackDetails && stackLockOperation === 'delete' && stackManager.stackDeletedWhileWaiting) {
+    return { args: captureCommandArgs(), stackContext, deletedByEarlierDelete: true } as const;
+  }
   if (!existingStackDetails) {
     throw stpErrors.e30({
       stackName,
@@ -889,7 +893,7 @@ export const initializeStackServicesForWorkingWithDeployedStack = async ({
     stackActionType: stackManager.stackActionType
   });
 
-  return { args: captureCommandArgs(), stackContext } as const;
+  return { args: captureCommandArgs(), stackContext, deletedByEarlierDelete: false } as const;
 };
 
 export const initializeDeleteOperation = async () => {
