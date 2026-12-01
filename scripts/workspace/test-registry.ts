@@ -1155,7 +1155,7 @@ export const lanes: readonly Lane[] = [
     requires: [],
     release: 'every-candidate',
     proves:
-      'Spend protection prices each meter with its own formula on complete windows only, needs a day of history before it compares with a normal, stops nothing in the grace period after a deploy, stops without a person only levers 1 and 2 where the settings allow, never sets concurrency to 0 without a person or for provisioned concurrency, refuses a run whose stop the state record does not hold or the settings do not allow, undoes exactly what it recorded, and keeps or ends stops correctly before a deploy.'
+      "Spend protection prices each meter with its own formula on complete windows only, needs a day of history from first sight before it compares with a normal, stops nothing in the grace period after a deploy finishes, stops without a person only the queue trigger of a function whose one way in is that queue, approves, refuses and undoes only through the run's own callbacks for the exact plan, voids a plan whose release, resource or policy changed, ends a disabled trigger by its own schedule before messages expire, changes resources only through mutate and stops after an unknown outcome, restores item by item, never prunes a live stop, and ends every stop and proposal before a deploy, rollback or delete."
   },
   {
     id: 'spend-protection-live',
@@ -1166,7 +1166,7 @@ export const lanes: readonly Lane[] = [
     requires: ['aws', 'network'],
     release: 'affected-external-contract',
     proves:
-      'On real AWS, a bounded burst of independent queue traffic makes the scheduled check alert and disable the trigger by itself on a non-production stage, with messages waiting; a stage without history alerts without a stop; a forged run is refused; a deploy keeps the stop; undo restores the trigger and the messages are processed; the workflow role is refused on another stack; and deletion leaves nothing.'
+      "On real AWS, independent queue traffic makes the scheduled check alert on every worker; a function whose only way in is its queue is stopped by itself after the deploy grace, with messages waiting and an end schedule; the same function with an HTTP route only gets a proposal that waits for a person; plain invokes approve and undo nothing; with the check and the run stopped the end schedule alone re-enables the trigger; the CLI approves and undoes through the run's callbacks; a redeploy voids a proposal and a late callback acts on nothing; each workflow role is refused on the other stack; and deletion leaves nothing."
   },
   {
     id: 'durable-workflow-cli-live',
