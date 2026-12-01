@@ -266,9 +266,15 @@ describe('what spend protection stops without a person (P0-3, P1-1)', () => {
   });
 
   test('provisioned concurrency is never set to 0', () => {
-    const { data } = decide({ data: withHistory(['warm:lambda']), rates: [over('warm:lambda')], nonProduction: true });
+    const { data, alerts } = decide({
+      data: withHistory(['warm:lambda']),
+      rates: [over('warm:lambda')],
+      nonProduction: true
+    });
     expect(data.stops).toEqual([]);
     expect(data.events[0]!.noStopReason).toContain('provisioned concurrency');
+    // P1-3: its estimate prices provisioned execution at the on-demand rate, and the alert says so.
+    expect(alerts[0]!.message).toContain('provisioned concurrency is priced at the on-demand rate');
   });
 
   test('a container service always waits for a person, and the alert says its estimate is approximate', () => {

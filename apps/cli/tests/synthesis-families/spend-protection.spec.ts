@@ -223,10 +223,16 @@ describe('a stack with spend protection', () => {
         Condition: {
           StringEquals: { 'aws:SourceAccount': { Ref: 'AWS::AccountId' } },
           ArnLike: {
-            'aws:SourceArn': {
-              'Fn::Sub':
-                'arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/characterization-baseline-spend/*'
-            }
+            'aws:SourceArn': [
+              {
+                'Fn::Sub':
+                  'arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule-group/characterization-baseline-spend'
+              },
+              {
+                'Fn::Sub':
+                  'arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/characterization-baseline-spend/*'
+              }
+            ]
           }
         }
       })

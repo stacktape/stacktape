@@ -506,7 +506,12 @@ export const decideSpend = ({
         eventId: event.eventId,
         action: 'raise',
         title,
-        message: raiseMessage({ event, stop: next.stops.find(({ stopId }) => stopId === event.stopId), command })
+        message: raiseMessage({
+          event,
+          stop: next.stops.find(({ stopId }) => stopId === event.stopId),
+          subject: subjectsByKey.get(keyOf(event)),
+          command
+        })
       });
     } else if (event.endedAt && !event.endAlertedAt) {
       alerts.push({
@@ -552,10 +557,12 @@ const tasksForRate = ({
 const raiseMessage = ({
   event,
   stop,
+  subject,
   command
 }: {
   event: SpendEvent;
   stop: SpendStop | undefined;
+  subject: SpendSubject | undefined;
   command: (verb: string, stopId?: string) => string;
 }) => {
   const { resourceName, meter, usdPerHourNow, peakUsdPerHour, normalUsdPerHour, alertAtUsdPerHour, deployBefore } =
@@ -569,7 +576,9 @@ const raiseMessage = ({
         : `it has too little history for a normal, and spends more than the alert level of ${formatUsd(alertAtUsdPerHour)} an hour`;
   const approximate = (APPROXIMATE_METERS as SpendMeter[]).includes(meter)
     ? ' The task count behind it is approximate: CloudWatch has no exact running-task metric without Container Insights.'
-    : '';
+    : subject?.meter === 'lambda' && subject.provisionedConcurrency
+      ? ' It is approximate: provisioned concurrency is priced at the on-demand rate.'
+      : '';
   const lines = [
     `${resourceName} (${METER_TITLES[meter]}) ${event.endedAt ? 'spent' : 'spends'} about ${formatUsd(amount)} an hour since ${timeOfDay(Date.parse(event.since))}: ${compared}. This is an estimate from CloudWatch metrics and list prices.${approximate}`,
     deployBefore

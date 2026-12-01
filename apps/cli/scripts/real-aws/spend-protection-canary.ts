@@ -147,10 +147,13 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 /** Messages a second to each queue: each takes the worker 2 s at 1 GB, about $0.24 an hour, five times the alert level. */
 const MESSAGES_PER_SECOND = 2;
-/** How long it may take until the check has stopped and proposed what the scenario needs. */
-const BURST_LIMIT_MS = 40 * MINUTE;
+/**
+ * How long it may take until the check has stopped and proposed what the scenario needs. Nothing is stopped within 30
+ * minutes after a deploy finished, by CloudFormation's own time, which the canary cannot change.
+ */
+const BURST_LIMIT_MS = 55 * MINUTE;
 /** The traffic never runs longer than this. */
-const TRAFFIC_LIMIT_MS = 90 * MINUTE;
+const TRAFFIC_LIMIT_MS = 110 * MINUTE;
 /** How long `aa`'s stops last (test-only setting), so the scenario sees one end by itself. */
 const TEST_STOP_MINUTES = 10;
 const NORMAL_USD_PER_HOUR = 0.005;
@@ -803,6 +806,7 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
     const deployed = await step('1 deploy two stages with spend protection', async () => {
       // One after the other: each source-CLI run builds the CLI first.
       const aa = await cli('deploy', 'aa', { args: ['--autoConfirmOperation'], fixture: shortStops });
+      const aaDeployedAt = Date.now();
       const bb = await cli('deploy', 'bb', { args: ['--autoConfirmOperation'], fixture: foreign });
       const notice = cliText(aa.records).match(/Spend protection watches [^"]*?a month[^"]*?function\./)?.[0];
       assert(notice, 'The deploy did not print what the monitoring costs.');
@@ -867,13 +871,14 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
       };
       for (const client of Object.values(leverClients)) (client as { destroy?: () => void }).destroy?.();
       assert(!otherWays.aa.length && otherWays.bb.length, `Other ways in: ${JSON.stringify(otherWays)}`);
-      return { ...result, deployMs: { aa: aa.durationMs, bb: bb.durationMs }, notice, otherWays };
+      return { ...result, deployMs: { aa: aa.durationMs, bb: bb.durationMs }, notice, otherWays, aaDeployedAt };
     });
     const { aa, bb } = deployed;
     const bbQueues = [bb.queueUrl, bb.queueUrl2!];
 
     await step('2 give each worker a normal', async () => {
-      // A real normal needs a day of history. Everything after this uses what AWS reports.
+      // A real normal needs a day of history. Everything after this uses what AWS reports. The deploys stay recorded:
+      // the 30 minutes after them hold stops off.
       const past = new Date(Date.now() - 48 * HOUR).toISOString();
       const normal = (data: SpendData, resourceName: string) => {
         data.firstSeen[`${resourceName}:lambda`] = past;
@@ -959,6 +964,9 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
         assert((await mappingState(clients, aa.mapping)) === 'Disabled', "aa's trigger is not disabled.");
         const waitingMessages = await queueDepth(clients, aa.queueUrl);
         assert(waitingMessages > 0, 'No messages wait in the queue during the stop.');
+        // P1-5: the grace period counts from the end of the deploy; the runaway seen during it was stopped after it.
+        const afterDeployMinutes = (Date.parse(stop.startedAt!) - deployed.aaDeployedAt) / MINUTE;
+        assert(afterDeployMinutes >= 29, `aa was stopped ${afterDeployMinutes} minutes after its deploy.`);
         const minutes = (Date.parse(stop.expiresAt!) - Date.parse(stop.startedAt!)) / MINUTE;
         assert(Math.abs(minutes - TEST_STOP_MINUTES) < 1, `aa's stop lasts ${minutes} minutes.`);
         const schedule = await clients.scheduler.send(
@@ -986,6 +994,7 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
           stopMinutes: Math.round(minutes * 10) / 10,
           schedule: { expression: schedule.ScheduleExpression, target: schedule.Target?.Arn },
           bbLever: found.bb.worker.lever,
+          stoppedMinutesAfterDeploy: Math.round(afterDeployMinutes * 10) / 10,
           stackMetricMax: Math.max(...stackMetric)
         };
       });

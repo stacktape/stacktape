@@ -461,10 +461,15 @@ const addSpendResources = (context: FeatureContext, template: CloudFormationTemp
             Action: 'sts:AssumeRole',
             Condition: {
               StringEquals: { 'aws:SourceAccount': ref('AWS::AccountId') },
+              // Only schedules of the stack's own group. AWS names the group or the schedule here, depending on the
+              // call, so both are listed; the group's name is unique to the stack.
               ArnLike: {
-                'aws:SourceArn': sub(
-                  `arn:\${AWS::Partition}:scheduler:\${AWS::Region}:\${AWS::AccountId}:schedule/${groupName}/*`
-                )
+                'aws:SourceArn': [
+                  sub(
+                    `arn:\${AWS::Partition}:scheduler:\${AWS::Region}:\${AWS::AccountId}:schedule-group/${groupName}`
+                  ),
+                  sub(`arn:\${AWS::Partition}:scheduler:\${AWS::Region}:\${AWS::AccountId}:schedule/${groupName}/*`)
+                ]
               }
             }
           }
