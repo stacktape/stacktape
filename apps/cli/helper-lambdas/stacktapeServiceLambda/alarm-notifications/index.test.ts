@@ -4,6 +4,8 @@ import { createHmac } from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
 import { reportAlarmEventInputSchema } from '@stacktape/console-api/aws-identity';
+import { buildAlertEvent } from '../../stageCheck/failure-alerts';
+import { buildStageSettingsRecord } from '../../stage-runtime/stage-settings';
 
 // Every provider, AWS service and the Console run on loopback. Anything else is a request leaving the test, and fails it.
 const assertLoopback = (target: unknown) => {
@@ -443,4 +445,74 @@ test('a rate-limited Slack call fails at once and gives up its claim, so the ret
   expect(
     JSON.parse(markers.get('stp-deployment-bucket-abc123/alarm-notification-deliveries/eventbridge-event-1/0')!)
   ).toMatchObject({ status: 'sent' });
+});
+
+// The stage check reports a failed internal operation (sleep, resize, spend stop) by handing this function an alarm
+// event. The function is already deployed in customers' stacks and is not changed for that, so the event must be one
+// this handler takes as it is.
+test("the stage check's alert for a failed internal operation is delivered like an alarm", async () => {
+  const { default: handle } = await import('./index');
+  const settings = buildStageSettingsRecord({
+    formatVersion: 1,
+    stack: { name: 'shop-production', projectName: 'shop', stage: 'production', region: 'eu-west-1' },
+    stageType: { type: 'production', source: 'name', positivelyNonProduction: false },
+    alertChannels: [
+      { type: 'console-channel', properties: { channelName: 'on-call' } },
+      { type: 'slack-app', properties: { channel: '#ops', connectionId: 'conn-1', channelId: 'C_OPS' } }
+    ],
+    features: { 'stage-power': {} }
+  });
+  const raised = buildAlertEvent({
+    feature: 'stage-power',
+    decision: {
+      action: 'raise',
+      operationId: 'op-7',
+      kind: 'wake',
+      reason: 'failed',
+      message: 'The database did not start within 10 minutes.'
+    },
+    settings,
+    time: '2026-12-01T10:05:00.000Z'
+  });
+  // What the service function's entry point checks before it calls this handler.
+  expect(Boolean(raised.alarmAwsResourceName && raised.alarmConfig && raised.stackName)).toBe(true);
+
+  await handle(raised);
+  // A retried invocation of the same event reaches the Console with the same ID, which the Console ignores.
+  await handle(raised);
+  expect(providerRequests).toEqual([]);
+  expect(consoleReports).toHaveLength(2);
+  expect(consoleReports[0]).toMatchObject({
+    sourceEventId: 'stacktape-stage-power-op-7-alarm',
+    type: 'ALARM_TRIGGERED',
+    alarmName: 'Stage sleep and wake',
+    triggerType: 'stacktape-operation-failed',
+    title: 'Alarm "Stage sleep and wake" triggered',
+    project: 'shop',
+    stage: 'production',
+    channels: [
+      { name: 'on-call', type: 'console-channel', properties: {} },
+      { name: '#ops', type: 'slack_app' }
+    ],
+    details: {
+      alarmArn: 'shop-production-stacktape-stage-power',
+      description:
+        'Stage sleep and wake: the "wake" operation failed. The database did not start within 10 minutes. Stacktape tries again on its next check.'
+    }
+  });
+  expect(consoleReports[1]!.sourceEventId).toBe(consoleReports[0]!.sourceEventId);
+
+  await handle(
+    buildAlertEvent({
+      feature: 'stage-power',
+      decision: { action: 'resolve', operationId: 'op-7' },
+      settings,
+      time: '2026-12-01T10:20:00.000Z'
+    })
+  );
+  expect(consoleReports[2]).toMatchObject({
+    sourceEventId: 'stacktape-stage-power-op-7-ok',
+    type: 'ALARM_RESOLVED',
+    title: 'Alarm "Stage sleep and wake" resolved'
+  });
 });
