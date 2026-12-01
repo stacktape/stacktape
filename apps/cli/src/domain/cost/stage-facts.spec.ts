@@ -157,8 +157,13 @@ const clients = (overrides: Partial<Record<keyof CostScanClients, ReturnType<typ
           memory: '2048',
           registeredAt: new Date('2026-05-01T00:00:00Z'),
           runtimePlatform: { cpuArchitecture: 'X86_64' },
+          // The app reserves nothing; a sidecar reserves 512 CPU units, which a smaller task must still hold.
           containerDefinitions: [
-            { environment: [{ name: 'DATABASE_URL', value: ENV_VALUE }], secrets: [{ name: 'KEY', valueFrom: SECRET }] }
+            {
+              environment: [{ name: 'DATABASE_URL', value: ENV_VALUE }],
+              secrets: [{ name: 'KEY', valueFrom: SECRET }]
+            },
+            { name: 'sidecar', cpu: 512 }
           ]
         }
       }),
@@ -268,6 +273,7 @@ describe('readStageFacts', () => {
         capacity: 'fargate',
         cpuVcpu: 1,
         memoryMiB: 2048,
+        containerCpuUnits: 512,
         architecture: 'x86_64',
         publicIp: true,
         autoscaling: false,

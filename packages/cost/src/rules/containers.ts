@@ -46,12 +46,13 @@ export const oversizedFargateService: CostRule = {
   minimumDays: MINIMUM_DAYS,
   minimumCoverage: MINIMUM_COVERAGE,
   prices:
-    'A one-task service whose CPU, at its highest hour, would stay under 70% of a smaller CPU size that allows the same memory. Only CPU changes: a task with less CPU runs slower at a peak, it is not stopped.',
+    'A one-task service whose CPU, at its highest hour, would stay under 70% of a smaller CPU size that allows the same memory and still holds the CPU its containers reserve. Only CPU changes: a task with less CPU runs slower at a peak, it is not stopped.',
   investigates:
     'Never. Memory is not resized: ECS samples memory and records no highest point, so a short peak between samples could end a smaller task.',
   exclusions: [
     'Services that scale or run more than one task: the service metric averages tasks and hides one task’s peak.',
     'Services whose size changed, or whose deployment history could not be read, within the last 7 days.',
+    'Services whose containers’ CPU reservations could not be read.',
     'Services on EC2 or Spot capacity.'
   ],
   run: (context) => {
@@ -59,7 +60,8 @@ export const oversizedFargateService: CostRule = {
     const findings: Finding[] = [];
     for (const service of fargateServices(snapshot)) {
       if (service.capacity !== 'fargate' || service.autoscaling || service.desiredCount !== 1) continue;
-      if (!service.sizeSince) continue;
+      if (!service.sizeSince || service.containerCpuUnits === null) continue;
+      const reservedVcpu = service.containerCpuUnits / 1024;
       const days = observedDays(snapshot, service.sizeSince);
       if (days < context.minimumDays) continue;
       const cpuSeries = seriesOf(snapshot, metricSubjects.service(service.resourceName), 'cpuMaxPercent');
@@ -73,6 +75,7 @@ export const oversizedFargateService: CostRule = {
         (cpu) =>
           cpu < service.cpuVcpu &&
           cpu >= usedVcpu / CPU_HEADROOM &&
+          cpu >= reservedVcpu &&
           ALLOWED_MEMORY_VALUES_FOR_CPU[cpu].includes(service.memoryMiB)
       );
       if (target === undefined) continue;
@@ -96,6 +99,7 @@ export const oversizedFargateService: CostRule = {
             memoryMiB: service.memoryMiB,
             peakCpuPercent: round(peakCpu, 1),
             targetCpuVcpu: target,
+            containerCpuUnits: service.containerCpuUnits,
             tasks: 1
           },
           summary: `In ${Math.round(days)} days at this size, the one task of ${name} used at most ${percent(peakCpu)} of its ${service.cpuVcpu} vCPU in any hour; on ${target} vCPU that peak would be ${percent((usedVcpu / target) * 100)}. Memory stays as it is: ECS samples memory and does not record its highest point.`

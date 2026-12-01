@@ -48,6 +48,11 @@ export type ContainerServiceFacts = {
   /** Task size; null on EC2 capacity, where the instances are what bills. */
   cpuVcpu: number | null;
   memoryMiB: number | null;
+  /**
+   * CPU units the task's containers reserve together (`cpu` of each container definition, 1,024 a vCPU). A smaller task
+   * must still hold them, or ECS cannot register it. Null when the task definition could not be read.
+   */
+  containerCpuUnits: number | null;
   architecture: 'x86_64' | 'arm64';
   desiredCount: number;
   /** Scaling policies can change the task count. Without them the count is fixed at `desiredCount`. */

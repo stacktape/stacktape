@@ -117,6 +117,24 @@ describe('oversized-fargate-service (P0-7)', () => {
     expect(resize.evidence.summary).toContain('Memory stays as it is');
   });
 
+  test('a sidecar that reserves 512 CPU units keeps the task at 0.5 vCPU at least (reviewer: 0.25 before)', () => {
+    // 1 vCPU, 2 GB, 10% peak: 0.25 vCPU would fit the load, but ECS cannot register 256 units for 512 reserved.
+    const [finding] = only(
+      run({ ...prod, containerServices: [service({ containerCpuUnits: 512 })], metrics: cpuMetrics(10) }),
+      'oversized-fargate-service'
+    );
+    const resize = change(finding);
+    expect(resize.edits[0]?.set).toEqual({ state: 'present', value: 0.5 });
+    expect(resize.monthlySavingUsd).toBeCloseTo(0.5 * HOURS_PER_MONTH * 0.04048, 2);
+    // Reservations of the whole task leave nothing smaller.
+    expect(
+      only(
+        run({ ...prod, containerServices: [service({ containerCpuUnits: 1024 })], metrics: cpuMetrics(10) }),
+        'oversized-fargate-service'
+      )
+    ).toEqual([]);
+  });
+
   test('memory that 0.25 vCPU cannot have keeps the CPU too', () => {
     // 0.25 vCPU allows at most 2 GB; 0.5 vCPU at most 4 GB; 8 GB needs 1 vCPU.
     expect(
@@ -129,6 +147,7 @@ describe('oversized-fargate-service (P0-7)', () => {
 
   test.each([
     ['the size history could not be read', { sizeSince: null }],
+    ['the containers’ CPU reservations could not be read', { containerCpuUnits: null }],
     ['the size changed 3 days ago (an older revision redeployed counts)', { sizeSince: '2026-11-28T12:00:00.000Z' }],
     ['the service scales', { autoscaling: true, minCount: 1 }],
     ['two tasks share the service average', { desiredCount: 2 }],

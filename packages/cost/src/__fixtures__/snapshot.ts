@@ -66,6 +66,7 @@ export const service = (overrides: Partial<ContainerServiceFacts> = {}): Contain
   capacity: 'fargate',
   cpuVcpu: 1,
   memoryMiB: 2048,
+  containerCpuUnits: 0,
   architecture: 'x86_64',
   desiredCount: 1,
   autoscaling: false,

@@ -621,7 +621,13 @@ export const readStageFacts = async ({
 /** Deployments older than the window, or beyond this many, are not read to find when the size last changed. */
 const MAX_DEPLOYMENTS_READ = 50;
 
-type TaskSize = { cpu: string | null; memory: string | null; architecture: 'x86_64' | 'arm64' };
+type TaskSize = {
+  cpu: string | null;
+  memory: string | null;
+  architecture: 'x86_64' | 'arm64';
+  /** The containers' CPU reservations added up; null when a container's reservation is not a number. */
+  containerCpuUnits: number | null;
+};
 
 const readContainerService = async ({
   clients,
@@ -660,12 +666,19 @@ const readContainerService = async ({
     let size = sizes.get(taskDefinition);
     if (!size) {
       size = clients.ecs.send(new DescribeTaskDefinitionCommand({ taskDefinition })).then((response) => {
-        // Size and architecture only. The task definition also holds environment variables and secrets.
+        // Size, architecture and CPU reservations only. The task definition also holds environment variables and
+        // secrets.
         const definition = response.taskDefinition;
+        const containers = definition?.containerDefinitions;
+        const reservations = (containers ?? []).map((container) => container.cpu ?? 0);
         return {
           cpu: definition?.cpu ?? null,
           memory: definition?.memory ?? null,
-          architecture: definition?.runtimePlatform?.cpuArchitecture === 'ARM64' ? 'arm64' : 'x86_64'
+          architecture: definition?.runtimePlatform?.cpuArchitecture === 'ARM64' ? 'arm64' : 'x86_64',
+          containerCpuUnits:
+            containers?.length && reservations.every((units) => Number.isFinite(units) && units >= 0)
+              ? reservations.reduce((sum, units) => sum + units, 0)
+              : null
         };
       });
       sizes.set(taskDefinition, size);
@@ -714,6 +727,7 @@ const readContainerService = async ({
     capacity,
     cpuVcpu: capacity === 'ec2' || !current.cpu ? null : Number(current.cpu) / 1024,
     memoryMiB: capacity === 'ec2' || !current.memory ? null : Number(current.memory),
+    containerCpuUnits: current.containerCpuUnits,
     architecture: current.architecture,
     desiredCount: service.desiredCount ?? 0,
     autoscaling,
