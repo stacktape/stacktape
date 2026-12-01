@@ -28,6 +28,23 @@ export const wait = (ms: number) => {
   return new Promise((resolve) => setTimeout(resolve, ms));
 };
 
+/**
+ * `work`, or a rejection with `message` after `ms`, when `onTimeout` also runs (to abort the work). The timer does not
+ * keep the process alive.
+ */
+export const withTimeout = <T>(work: Promise<T>, ms: number, message: string, onTimeout?: () => void): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      // Settled first, so the work's own rejection from `onTimeout` (an abort) does not win the race.
+      reject(new Error(message));
+      onTimeout?.();
+    }, ms);
+    timer.unref?.();
+  });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+};
+
 export const stringMatchesGlob = (testedString: string, globPattern: string): boolean => {
   return micromatch.isMatch(testedString, globPattern, { windows: true });
 };

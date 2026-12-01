@@ -121,6 +121,7 @@
 /local-development/dev-mode-overview
 /local-development/local-databases
 /managing-costs/budgets
+/managing-costs/cost-estimates
 /managing-costs/dashboards
 /managing-costs/optimization-tips
 /managing-costs/overview

@@ -5724,10 +5724,17 @@ export const slices: readonly Slice[] = [
     promise: 'Pricing calculations use consistent catalog units and assumptions.',
     status: 'active',
     journeys: ['J10'],
-    paths: ['packages/pricing/**', 'apps/cli/src/init/pricing.ts'],
+    paths: ['packages/pricing/**', 'apps/cli/src/init/pricing.ts', 'apps/cli/src/domain/price-estimate/**'],
     tests: [
+      'apps/cli/src/domain/price-estimate/deploy-price.spec.ts',
+      'apps/cli/src/domain/price-estimate/snapshot.spec.ts',
+      'apps/cli/src/domain/price-estimate/stack-price.spec.ts',
       'apps/cli/src/init/pricing.spec.ts',
+      'packages/pricing/src/estimate.test.ts',
       'packages/pricing/src/pricing.test.ts',
+      'packages/pricing/src/products.test.ts',
+      'packages/pricing/src/snapshot.test.ts',
+      'packages/pricing/src/summary.test.ts',
       'packages/pricing/scripts/pricing-ministack.test.ts'
     ],
     lanes: ['pricing-test', 'pricing-ministack', 'cli', 'cli-2', 'cli-3', 'console-database-insights'],

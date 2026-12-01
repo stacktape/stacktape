@@ -16,7 +16,6 @@ import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import type { StackPriceEstimationResponse } from '@stacktape/console-api/anonymous';
 import { buildOfflineQualificationEnvironment, startOfflineAwsServer } from '../qualification/offline-aws';
 import { runProcess, type ProcessResult } from '../qualification/process';
 import { packageWithSourceCli, isRecord } from '../qualification/source-cli-packaging';
@@ -137,7 +136,7 @@ export const createInitSandbox = async ({
 
 export type StacktapeApiStub = {
   url: string;
-  /** Configs sent for pricing, in order. */
+  /** Configs sent to the retired price API. The CLI prices locally, so a scenario expects none. */
   pricedConfigs: string[];
   /** Any other Stacktape request. A scenario expects none. */
   unexpectedRequests: string[];
@@ -145,10 +144,11 @@ export type StacktapeApiStub = {
 };
 
 /**
- * Loopback stand-in for the anonymous Stacktape API: a recorded price for `stackPriceEstimation`, a 404 for
- * anything else. tRPC's batch link posts `{ "0": input }` to `/<procedure>?batch=1`.
+ * Loopback stand-in for the anonymous Stacktape API. Every request is answered with a 404 and recorded; a config sent
+ * to the retired `stackPriceEstimation` procedure is also recorded in `pricedConfigs`. tRPC's batch link posts
+ * `{ "0": input }` to `/<procedure>?batch=1`.
  */
-export const startStacktapeApiStub = async ({ flatMonthlyCost }: { flatMonthlyCost: number }) => {
+export const startStacktapeApiStub = async () => {
   const pricedConfigs: string[] = [];
   const unexpectedRequests: string[] = [];
   const server: Server = createServer(async (request, response) => {
@@ -160,13 +160,6 @@ export const startStacktapeApiStub = async ({ flatMonthlyCost }: { flatMonthlyCo
         '0'
       ];
       pricedConfigs.push(input?.stackConfig ?? '');
-      const estimate = {
-        success: true,
-        costs: { flatMonthlyCost, incomplete: false, unpricedResources: [], resourcesBreakdown: {} }
-      } satisfies StackPriceEstimationResponse;
-      response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(JSON.stringify([{ result: { data: estimate } }]));
-      return;
     }
     unexpectedRequests.push(`${request.method} ${path}`);
     response.writeHead(404, { 'content-type': 'application/json' });
@@ -206,16 +199,14 @@ export type InitRun = ProcessResult & { output: string; api: StacktapeApiStub; a
 export const runSourceInit = async ({
   sandbox,
   args = [],
-  agent,
-  flatMonthlyCost = 41.6
+  agent
 }: {
   sandbox: InitSandbox;
   args?: string[];
   agent?: AgentScript;
-  flatMonthlyCost?: number;
 }): Promise<InitRun> => {
   await writeFile(sandbox.agentScript, JSON.stringify(agent ?? { behavior: 'fail', exitCode: 1, stderr: '' }));
-  const api = await startStacktapeApiStub({ flatMonthlyCost });
+  const api = await startStacktapeApiStub();
   try {
     const result = await runProcess({
       command: process.execPath,
@@ -294,7 +285,7 @@ export const interruptSourceInitDuringAnalysis = async ({
   const exitPreload = join(sandbox.root, 'exit-on-signal.ts');
   if (hardExit)
     await writeFile(exitPreload, `process.once(${JSON.stringify(signal)}, () => setImmediate(() => process.exit(0)));`);
-  const api = await startStacktapeApiStub({ flatMonthlyCost: 1 });
+  const api = await startStacktapeApiStub();
   const child = spawn(
     process.execPath,
     [

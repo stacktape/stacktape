@@ -5,11 +5,8 @@ import { CreateTableCommand, DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, PutCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
 import { startMiniStack, type MiniStack } from '@stacktape/ministack/fixture';
 import { getCumulatedPriceInfoForStack } from '../src/estimator';
-import {
-  loadProductPricesIntoDynamoTable,
-  parsePricingCsvFile,
-  refreshPricingTable as refreshPricingTableInternal
-} from '../src/internal/pricing';
+import { loadProductPricesIntoDynamoTable } from '../src/internal/dynamodb';
+import { parsePricingCsvFile, refreshPricingTable as refreshPricingTableInternal } from '../src/internal/pricing';
 import type { PricingInfo } from '../src/catalog';
 let ministack: MiniStack;
 let documentClient: DynamoDBDocumentClient;
@@ -51,12 +48,20 @@ const putPrice = (productName: string, prices: PricingInfo[string]) =>
   documentClient.send(new PutCommand({ TableName: PINNED_TABLE, Item: { productName, prices } }));
 // Rows copied verbatim from the AWS price list CSVs (publication dates are in each file's preamble). Only these offers
 // have rows; every other offer contributes nothing, as for a region AWS does not list.
-const PINNED_CATALOG_FILES: Record<string, string> = {
-  AmazonEC2: join(import.meta.dir, '../src/fixtures', 'AmazonEC2.csv'),
-  AmazonECS: join(import.meta.dir, '../src/fixtures', 'AmazonECS.csv'),
-  AmazonEFS: join(import.meta.dir, '../src/fixtures', 'AmazonEFS.csv'),
-  AmazonApiGateway: join(import.meta.dir, '../src/fixtures', 'AmazonApiGateway.csv')
+const PINNED_CATALOG_FILES: Record<string, string[]> = {
+  AmazonEC2: [
+    join(import.meta.dir, '../src/fixtures', 'AmazonEC2.csv'),
+    join(import.meta.dir, '../src/fixtures/regional', 'AmazonEC2-nat.csv')
+  ],
+  AmazonECS: [join(import.meta.dir, '../src/fixtures', 'AmazonECS.csv')],
+  AmazonEFS: [join(import.meta.dir, '../src/fixtures', 'AmazonEFS.csv')],
+  AmazonApiGateway: [join(import.meta.dir, '../src/fixtures', 'AmazonApiGateway.csv')],
+  AmazonCloudWatch: [join(import.meta.dir, '../src/fixtures/regional', 'AmazonCloudWatch.csv')],
+  awswaf: [join(import.meta.dir, '../src/fixtures/regional', 'awswaf.csv')],
+  AWSEvents: [join(import.meta.dir, '../src/fixtures/regional', 'AWSEvents.csv')]
 };
+const parsePinnedFiles = async (paths: string[]) =>
+  Object.assign({}, ...(await Promise.all(paths.map((path) => parsePricingCsvFile(path))))) as PricingInfo;
 const PINNED_TABLE = 'pinned-pricing-table';
 const HOURS_PER_MONTH = 24 * 30;
 
@@ -64,9 +69,11 @@ const loadPinnedCatalog = (dynamoDbTableName: string) =>
   refreshPricingTableInternal({
     downloadDirectory: 'unused-in-test',
     dynamoDbTableName,
+    // Pinned rows cover a few offers only; the snapshot validation is tested in `snapshot.test.ts`.
+    validate: (prices) => prices,
     dependencies: {
       downloadPricing: async ({ awsServiceOfferCode }) =>
-        PINNED_CATALOG_FILES[awsServiceOfferCode] ? parsePricingCsvFile(PINNED_CATALOG_FILES[awsServiceOfferCode]) : {},
+        PINNED_CATALOG_FILES[awsServiceOfferCode] ? parsePinnedFiles(PINNED_CATALOG_FILES[awsServiceOfferCode]) : {},
       writePrices: loadProductPricesIntoDynamoTable
     }
   });
@@ -164,7 +171,7 @@ describe('estimator', () => {
     expect(httpApiRequests?.unsupportedProduct).toBeUndefined();
   });
 
-  test('load balancers pay for two public IPs and scaled services for every minimum instance', async () => {
+  test('load balancers pay for a public IP in each of three zones and scaled services for every minimum instance', async () => {
     await putPrice('EC2-load-balancer-application', {
       'us-east-1': { currency: 'USD', pricePerUnit: '0.0225', unit: 'Hrs' }
     });
@@ -204,11 +211,11 @@ describe('estimator', () => {
     );
     expect(result.incomplete).toBe(false);
     expect(result.resourcesBreakdown.balancer.priceInfo.totalMonthlyFlat).toBeCloseTo(
-      (0.0225 + 2 * 0.005) * HOURS_PER_MONTH,
+      (0.0225 + 3 * 0.005) * HOURS_PER_MONTH,
       10
     );
     expect(result.resourcesBreakdown.networkBalancer.priceInfo.totalMonthlyFlat).toBeCloseTo(
-      (0.0225 + 2 * 0.005) * HOURS_PER_MONTH,
+      (0.0225 + 3 * 0.005) * HOURS_PER_MONTH,
       10
     );
     for (const name of ['scaledApi', 'scaledWorker'])
@@ -234,10 +241,11 @@ describe('estimator', () => {
     expect(result.incomplete).toBe(true);
     expect(result.resourcesBreakdown.api.priceInfo.incomplete).toBe(true);
     expect(result.resourcesBreakdown.api.priceInfo.costBreakdown.length).toBeGreaterThan(0);
+    // The Lambda rates are not in the pinned table; the CloudWatch Logs rates are.
     expect(
-      result.resourcesBreakdown.api.priceInfo.costBreakdown.every(
-        ({ priceModel, unsupportedProduct }) => priceModel === 'pay-per-use' && unsupportedProduct
-      )
+      result.resourcesBreakdown.api.priceInfo.costBreakdown
+        .filter(({ name }) => name.startsWith('Lambda-'))
+        .every(({ priceModel, unsupportedProduct }) => priceModel === 'pay-per-use' && unsupportedProduct)
     ).toBe(true);
   });
 
@@ -267,7 +275,7 @@ describe('estimator', () => {
       expect.objectContaining({ name: 'EC2-public-ip', pricePerMonth: 0.005 * HOURS_PER_MONTH }),
       {
         name: 'EC2-instance-t3.micro-Linux',
-        description: 'Price for EC2 instances',
+        description: 'EC2 instance',
         priceModel: 'flat',
         unsupportedProduct: true
       }
@@ -295,7 +303,7 @@ describe('estimator', () => {
     expect(result.flatMonthlyCost).toBeCloseTo((0.005 + 0.0104) * HOURS_PER_MONTH, 10);
   });
 
-  test('prices the stack-level NAT: gateways from the static catalog, instances from EC2, nothing without a consumer', async () => {
+  test('prices the stack-level NAT: gateways at the regional rate, instances from EC2, nothing without a consumer', async () => {
     const worker = {
       type: 'worker-service',
       properties: {
@@ -312,13 +320,18 @@ describe('estimator', () => {
       }
     };
 
-    // Two gateways and two public IPs, both static USD products of the refresh.
+    // Two gateways at the region's hourly rate (from the EC2 offer) and two public IPs.
     const gateways = await estimate({ stackConfig: { nat: 'gateway' }, resources: { worker } }, 'us-east-1');
     expect(gateways.resourcesBreakdown['vpc nat'].priceInfo.totalMonthlyFlat).toBeCloseTo(
       (0.045 + 0.005) * 2 * HOURS_PER_MONTH,
       10
     );
     expect(gateways.resourcesBreakdown['vpc nat'].customComment).toContain('2 NAT Gateways');
+    const ireland = await estimate({ stackConfig: { nat: 'gateway' }, resources: { worker } }, 'eu-west-1');
+    expect(ireland.resourcesBreakdown['vpc nat'].priceInfo.totalMonthlyFlat).toBeCloseTo(
+      (0.048 + 0.005) * 2 * HOURS_PER_MONTH,
+      10
+    );
 
     // One instance for `ec2`, priced like any EC2 instance once its size is in the catalog.
     await putPrice('EC2-instance-t4g.nano-Linux', {
@@ -451,11 +464,13 @@ test('refresh retains every dynamic offer and every static product as a usable U
   await refreshPricingTableInternal({
     dynamoDbTableName: table,
     downloadDirectory: 'unused-in-test',
+    validate: (prices) => prices,
     dependencies: {
       downloadPricing: ({ awsServiceOfferCode }) =>
-        parsePricingCsvFile(
-          PINNED_CATALOG_FILES[awsServiceOfferCode] ??
+        parsePinnedFiles(
+          PINNED_CATALOG_FILES[awsServiceOfferCode] ?? [
             join(import.meta.dir, '../src/fixtures', `${awsServiceOfferCode}-refresh.csv`)
+          ]
         ),
       writePrices: loadProductPricesIntoDynamoTable
     }
@@ -471,7 +486,11 @@ test('refresh retains every dynamic offer and every static product as a usable U
     'OpenSearch-instance-t3.small.search': ['0.04', 'Hrs'],
     'S3-storage': ['0.023', 'GB-Mo'],
     'DynamoDB-storage': ['0.25', 'GB-Mo'],
-    'Lambda-price-per-request': ['0.0000002', 'Requests']
+    'Lambda-price-per-request': ['0.0000002', 'Requests'],
+    'VPC-nat-gateway': ['0.0450000000', 'Hrs'],
+    'CloudWatch-alarm': ['0.1000000000', 'Alarms'],
+    'WAF-firewall': ['5.0000000000', 'Month'],
+    'Events-published-messages': ['0.0000010000', '64K-Chunks']
   };
   const staticPrices: Record<string, [string, string]> = {
     'Atlas-MongoDB-M2': ['0.0125', 'hr'],
@@ -488,10 +507,6 @@ test('refresh retains every dynamic offer and every static product as a usable U
     'Atlas-MongoDB-M300': ['21.85', 'hr'],
     'Atlas-MongoDB-M400': ['22.40', 'hr'],
     'Atlas-MongoDB-M700': ['33.26', 'hr'],
-    'WAF-firewall': ['0.007', 'hr'],
-    'WAF-firewall-rule': ['0.0013', 'hr'],
-    'WAF-firewall-requests': ['0.6', 'per million requests'],
-    'Events-published-messages': ['1.0', '1M requests'],
     'CloudFront-price-per-10000-req': ['0.009', '10,000 requests'],
     'UpstashRedis-price-per-100k-commands': ['0.2', '100,000 commands'],
     'Cognito-mau': ['0.0055', '1 mau'],
