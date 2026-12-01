@@ -113,6 +113,11 @@ type Variant = {
   finish: 'command' | 'stack-delete';
   /** Restores the retained backup of the previous instance to a time before the switch and reads it. */
   restoreCheck?: boolean;
+  /**
+   * At the end, changes the size back with a deploy that has no flag and cannot ask: it must resize the plain way, as
+   * deploys did before. The probe measures that pause for comparison.
+   */
+  plainResizeBack?: boolean;
 };
 
 const rdsEngine = (type: string, version: string, instanceSize: string, extra = '') =>
@@ -234,7 +239,8 @@ const VARIANTS: Variant[] = [
         kills: ['create-blue-green', 'switch-over']
       }
     ],
-    finish: 'command'
+    finish: 'command',
+    plainResizeBack: true
   }
 ];
 
@@ -719,6 +725,8 @@ const runVariant = async ({
         }
         if (variant.kind === 'aurora') snapshot.cluster = await describeCluster(clients, clusterId);
         else snapshot.blueGreen = await listBlueGreen(clients, primaryId);
+        // The state record of the same moment, once the stack has its deployment bucket.
+        snapshot.record = await readResizeRecord(clients, variantState.deploymentBucket).catch(() => undefined);
         appendFileSync(awsLog, `${JSON.stringify(snapshot)}\n`);
       } catch (error) {
         appendFileSync(awsLog, `${JSON.stringify({ at: new Date().toISOString(), error: String(error) })}\n`);
@@ -1035,6 +1043,44 @@ const runVariant = async ({
           mark('restored-to-before-switch');
         }
       }
+    }
+    if (variant.plainResizeBack) {
+      // 7. Without the flag, a deploy that cannot ask resizes the plain way and says how to get the short pause.
+      const before = await describeInstance(clients, primaryId);
+      const probe = startProbe({
+        engine: variant.probeEngine,
+        host,
+        password,
+        log: join(options.workDirectory, `${variant.id}-plain-probe.log`)
+      });
+      await sleep(45_000);
+      await writeConfig(variant.initialEngine);
+      const plain = await cli(['deploy', ...stackArgs, '--autoConfirmOperation']);
+      await sleep(45_000);
+      const writes = await probe.stop();
+      const resizes = (plain.result?.data?.result as { databaseResizes?: { mode?: string }[] } | undefined)
+        ?.databaseResizes;
+      assert(
+        resizes?.[0]?.mode === 'plain',
+        `A deploy without the flag did not resize the plain way: ${JSON.stringify(resizes)}`
+      );
+      assert(
+        plain.lines.some((line) => /database-resize\S{0,12} short-pause/.test(line)),
+        'The plain resize did not say how to get the short pause.'
+      );
+      const after = await describeInstance(clients, primaryId);
+      assert(
+        after?.DbiResourceId === before?.DbiResourceId && after?.DBInstanceClass !== before?.DBInstanceClass,
+        `The plain resize left ${primaryId} on ${after?.DBInstanceClass} (instance ${after?.DbiResourceId}).`
+      );
+      assert(!(await describeInstance(clients, `${primaryId}-old1`)), 'A plain resize kept a previous instance.');
+      report.plainResize = {
+        deployResult: resizes,
+        writes,
+        seconds: plain.seconds,
+        instanceClass: after?.DBInstanceClass
+      };
+      mark('plain-resize-back');
     }
     report.passed = true;
   } finally {
@@ -1390,9 +1436,16 @@ export const runDatabaseResizeCanary = async ({ cleanupOnly = false }: { cleanup
     });
     const [buildError, buildExit] = await Promise.all([new Response(build.stderr).text(), build.exited]);
     assert(buildExit === 0, `Building the helper Lambdas failed: ${buildError.slice(-1000)}`);
-    const home = await mkdtemp(join(tmpdir(), 'stp-dbr-home-'));
-    await runCli({ options, args: ['version'], home, log: join(options.workDirectory, 'build.log') }).catch(() => {});
-    await rm(home, { recursive: true, force: true });
+    // The dev runner builds the CLI bundle on its first command; every later command reuses it.
+    const bundle = Bun.spawn({
+      cmd: ['bun', 'run', 'scripts/dev.ts', 'version'],
+      cwd: CLI_DIRECTORY,
+      env: { ...process.env, STP_DISABLE_TELEMETRY: '1' },
+      stdout: 'pipe',
+      stderr: 'pipe'
+    });
+    const [bundleError, bundleExit] = await Promise.all([new Response(bundle.stderr).text(), bundle.exited]);
+    assert(bundleExit === 0, `Building the CLI failed: ${bundleError.slice(-1000)}`);
     builtOnce = true;
 
     await Promise.all(

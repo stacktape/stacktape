@@ -113,9 +113,13 @@ export const describeDatabaseTemplateChange = ({
   ];
   let changesSize = false;
   const otherChanges: string[] = [];
+  // The deployed template was parsed from text; the new one is built in memory and can hold `undefined` members. Both
+  // are compared as the JSON CloudFormation gets.
+  const asDeployed = (resource: unknown) =>
+    resource === undefined ? undefined : (JSON.parse(JSON.stringify(resource)) as Record<string, any>);
   for (const logicalId of new Set(logicalIds)) {
-    const before = oldTemplate?.Resources?.[logicalId] as Record<string, any> | undefined;
-    const after = newTemplate.Resources?.[logicalId] as Record<string, any> | undefined;
+    const before = asDeployed(oldTemplate?.Resources?.[logicalId]);
+    const after = asDeployed(newTemplate.Resources?.[logicalId]);
     if (!before && !after) continue;
     if (!before || !after) {
       otherChanges.push(`${logicalId} is ${after ? 'added' : 'removed'}`);

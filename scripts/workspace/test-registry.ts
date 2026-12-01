@@ -625,7 +625,11 @@ export const lanes: readonly Lane[] = [
       'tests/characterization/cloudformation-stack-operations.spec.ts',
       'tests/characterization/cloudformation-stack-monitoring.spec.ts',
       'tests/characterization/cloudformation-stack-delete.spec.ts',
-      'tests/characterization/stack-event-pagination.spec.ts'
+      'tests/characterization/stack-event-pagination.spec.ts',
+      'src/domain/database-resize/aurora.spec.ts',
+      'src/domain/database-resize/blue-green.spec.ts',
+      'src/domain/database-resize/eligibility.spec.ts',
+      'src/commands/database-resize/plan.spec.ts'
     ],
     level: 'focused',
     tier: 'pr',
@@ -652,7 +656,11 @@ export const lanes: readonly Lane[] = [
       'apps/cli/tests/characterization/cloudformation-stack-operations.spec.ts',
       'apps/cli/tests/characterization/cloudformation-stack-monitoring.spec.ts',
       'apps/cli/tests/characterization/cloudformation-stack-delete.spec.ts',
-      'apps/cli/tests/characterization/stack-event-pagination.spec.ts'
+      'apps/cli/tests/characterization/stack-event-pagination.spec.ts',
+      'apps/cli/src/domain/database-resize/aurora.spec.ts',
+      'apps/cli/src/domain/database-resize/blue-green.spec.ts',
+      'apps/cli/src/domain/database-resize/eligibility.spec.ts',
+      'apps/cli/src/commands/database-resize/plan.spec.ts'
     ],
     requires: [],
     release: 'every-candidate',
@@ -1100,6 +1108,17 @@ export const lanes: readonly Lane[] = [
     release: 'affected-external-contract',
     proves:
       'A code-only container deploy behind an ALB and an HTTP API finishes once the new release serves, with no failed request during the rollout, reports a per-phase timeline, and deletion leaves nothing.'
+  },
+  {
+    id: 'database-resize-live',
+    command: ['pnpm', 'test:aws', '--aws-scenario=database-resize-short-pause'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/database-resize-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'An Aurora PostgreSQL cluster (fixed size to Serverless v2 and back) and RDS instances (PostgreSQL single-AZ, Multi-AZ and with a read replica, and MySQL) change size through a deploy with a pause of seconds while a probe writes: no acknowledged write is lost, one healthy writer remains, deletion protection and tags stay, the previous RDS instance is kept and a restore to a time before the switch works from its retained backups, and the following deploy does not touch the database. The CLI is killed after every step at least once and the next deploy or `database resize` continues. Deletion leaves no instance, snapshot, retained backup or Blue/Green deployment.'
   },
   {
     id: 'release-command-live',
@@ -4672,7 +4691,11 @@ export const slices: readonly Slice[] = [
       'apps/cli/_test-stacks/release-command/**',
       'apps/cli/_test-stacks/release-command-variants/**',
       'apps/cli/_test-stacks/release-command-extras/**',
-      'apps/cli/_test-stacks/stack-lock/**'
+      'apps/cli/_test-stacks/stack-lock/**',
+      'apps/cli/src/domain/database-resize/**',
+      'apps/cli/src/commands/database-resize/**',
+      'apps/cli/scripts/real-aws/database-resize-canary.ts',
+      'apps/cli/scripts/real-aws/database-write-probe.ts'
     ],
     tests: [
       'apps/cli/src/domain/cloudformation-stack-manager/progress-plan.spec.ts',
@@ -4710,7 +4733,12 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/stack-operation-lock/lock.spec.ts',
       'apps/cli/src/domain/stack-operation-lock/index.spec.ts',
       'apps/cli/src/domain/deployment-artifact-manager/release-since-start.spec.ts',
-      'apps/cli/tests/synthesis-families/release-command.spec.ts'
+      'apps/cli/tests/synthesis-families/release-command.spec.ts',
+      'apps/cli/src/domain/database-resize/aurora.spec.ts',
+      'apps/cli/src/domain/database-resize/blue-green.spec.ts',
+      'apps/cli/src/domain/database-resize/eligibility.spec.ts',
+      'apps/cli/src/commands/database-resize/plan.spec.ts',
+      'apps/cli/scripts/real-aws/database-resize-canary.ts'
     ],
     lanes: [
       'deployment-rules',
@@ -4724,7 +4752,8 @@ export const slices: readonly Slice[] = [
       'live-aws',
       'cli-test-real-aws-alias-canary',
       'container-fast-deploy-live',
-      'release-command-live'
+      'release-command-live',
+      'database-resize-live'
     ],
     contributors: ['S03', 'S46']
   },

@@ -356,6 +356,21 @@ describe('RDS resize through an AWS Blue/Green deployment', () => {
     expect(fake.record()?.databases.db).toBeUndefined();
   });
 
+  test('credentials that may not create a Blue/Green deployment stop the resize with nothing changed', async () => {
+    const fake = createFakeRds();
+    fake.seedRdsInstance();
+    fake.behaviour.refuseOnce.set(
+      'CreateBlueGreenDeployment',
+      Object.assign(new Error('User is not authorized to perform: rds:CreateBlueGreenDeployment'), {
+        name: 'AccessDeniedException'
+      })
+    );
+    const outcome = await runResize({ plan, io: fake.io });
+    expect(outcome).toMatchObject({ status: 'blocked', code: 'not-allowed' });
+    expect(fake.callNames()).toEqual([]);
+    expect(fake.record()?.databases.db).toBeUndefined();
+  });
+
   test('a second resize while the previous instance is still kept is refused', async () => {
     const fake = createFakeRds();
     fake.seedRdsInstance();

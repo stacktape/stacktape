@@ -107,6 +107,14 @@ By default, Stacktape extracts shared code into Lambda layers to reduce per-func
 
 Deploys without running the [release commands](/deployment-and-lifecycle/release-commands#skipping-and-interrupting). Use it when you already ran the command yourself, or to deploy a fix for the command. The next deploy without the flag runs it if it is still due.
 
+### `--database-resize`
+
+Decides how a deploy that changes the size of a relational database applies the change. With `short-pause`, the database is resized before CloudFormation with a pause of seconds where that is possible, and the deploy takes 20 to 30 minutes longer. With `plain`, AWS restarts the database on the new size, with about two minutes without connections. Without the flag, a deploy in a terminal asks, and a deploy that cannot ask resizes the plain way. See [Changing the instance size](/resources/databases/relational-database#changing-the-instance-size).
+
+```bash
+stacktape deploy --stage production --region eu-west-1 --database-resize short-pause
+```
+
 ### `--runner`
 
 `--runner ec2` runs the build and deployment on the project's [EC2 runner](/ci-cd-and-gitops/build-runners) in your AWS account instead of your machine. It deploys the current Git commit, so uncommitted changes are left out. The runner currently ignores `--skip-release-command`, `--no-cache`, `--no-remote-cache` and `--no-layer-optimization`. It needs a Stacktape Console sign-in and does not accept `--auto-rollback`; set `deploymentConfig.autoRollback` in the config instead.

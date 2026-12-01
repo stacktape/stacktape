@@ -356,6 +356,20 @@ describe('Aurora resize through a temporary instance', () => {
     expectFinished(fake, back);
   });
 
+  test('credentials that may not change RDS stop the resize before anything is created, with no record left', async () => {
+    const fake = createFakeRds();
+    fake.seedAuroraCluster();
+    fake.behaviour.refuseOnce.set(
+      'CreateDBInstance',
+      Object.assign(new Error('User is not authorized to perform: rds:CreateDBInstance'), { name: 'AccessDenied' })
+    );
+    const outcome = await runResize({ plan: toLarge, io: fake.io });
+    expect(outcome).toMatchObject({ status: 'blocked', code: 'not-allowed' });
+    expect((outcome as { reason: string }).reason).toContain('rds:CreateDBInstance');
+    expect(fake.callNames()).toEqual([]);
+    expect(fake.record()?.databases.db).toBeUndefined();
+  });
+
   test('AWS refusing a step because the cluster is busy is waited out, not reported as a failure', async () => {
     const fake = createFakeRds();
     fake.seedAuroraCluster();

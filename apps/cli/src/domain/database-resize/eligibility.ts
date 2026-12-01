@@ -1,6 +1,6 @@
 import type { DBInstance } from '@aws-sdk/client-rds';
 import { observeAurora } from './aurora-observe';
-import { awsErrorName } from './rds-api';
+import { isAccessDenied } from './rds-api';
 import { clusterPendingModificationNames, instanceHealth, pendingModificationNames } from './shared';
 import type { AuroraResizePlan, RdsResizePlan, ResizeIo, ResizePlan } from './types';
 
@@ -106,7 +106,7 @@ const proxyProblem = async (io: ResizeIo, target: { instanceId?: string; cluster
       ? `An RDS Proxy (${proxies.join(', ')}) points at this database, and the short-pause resize is not tested behind a proxy.`
       : undefined;
   } catch (error) {
-    if (!/AccessDenied|NotAuthorized|UnauthorizedOperation/i.test(awsErrorName(error))) throw error;
+    if (!isAccessDenied(error)) throw error;
     return 'These credentials may not list RDS proxies, so it cannot be ruled out that one points at this database.';
   }
 };

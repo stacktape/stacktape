@@ -1,6 +1,6 @@
 import type { BlueGreenDeployment, DBInstance, Tag } from '@aws-sdk/client-rds';
 import { checkRdsEligibility } from './eligibility';
-import { awsErrorName } from './rds-api';
+import { awsErrorName, isAccessDenied } from './rds-api';
 import {
   blocked,
   blueGreenDeploymentName,
@@ -575,6 +575,18 @@ export const advanceRdsResize = async ({
   } catch (error) {
     const errorName = awsErrorName(error);
     const undo = { ...entry, lastRequest: undefined, switchRequests: base.switchRequests };
+    if (isAccessDenied(error)) {
+      // The call changed nothing. A resize that had not started leaves no record behind.
+      await writeEntry(io, plan.resourceName, decision.type === 'create-blue-green' ? undefined : undo);
+      return blocked(
+        'not-allowed',
+        `AWS refused the step "${step}" for these credentials: ${(error as Error).message}`,
+        [
+          'Use credentials that may create and switch RDS Blue/Green deployments, then run the resize again.',
+          'Or resize the plain way through CloudFormation.'
+        ]
+      );
+    }
     if (decision.type === 'create-blue-green' && REFUSALS.has(errorName)) {
       await writeEntry(io, plan.resourceName, undefined);
       return blocked(

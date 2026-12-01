@@ -145,6 +145,16 @@ describe('what a deploy changes of a database', () => {
     expect(change(template({}), next)).toEqual({ changesSize: true, otherChanges: [] });
   });
 
+  test('members that are undefined in the new template are no change', () => {
+    const next = template({
+      DBInstanceClass: 'db.t4g.small',
+      LicenseModel: undefined,
+      Tags: [{ Key: 'a', Value: undefined }]
+    });
+    const previous = template({ Tags: [{ Key: 'a' }] });
+    expect(change(previous, next)).toEqual({ changesSize: true, otherChanges: [] });
+  });
+
   test('nothing of the database', () => {
     expect(change(template({}), template({}))).toEqual({ changesSize: false, otherChanges: [] });
   });

@@ -1,7 +1,7 @@
 import type { DBInstance } from '@aws-sdk/client-rds';
 import { type AuroraObservation, observeAurora } from './aurora-observe';
 import { checkAuroraEligibility } from './eligibility';
-import { awsErrorName } from './rds-api';
+import { awsErrorName, isAccessDenied } from './rds-api';
 import {
   blocked,
   clusterPendingModificationNames,
@@ -316,6 +316,12 @@ const describeDecision = (plan: AuroraResizePlan, decision: AuroraDecision): str
   }
 };
 
+const notAllowed = (step: StepName, error: unknown): Blocked =>
+  blocked('not-allowed', `AWS refused the step "${step}" for these credentials: ${(error as Error).message}`, [
+    'Use credentials that may change RDS instances and clusters, then run the resize again.',
+    'Or resize the plain way through CloudFormation.'
+  ]);
+
 const stepOf = (decision: AuroraDecision): StepName =>
   decision.type === 'fail-over' ? (decision.back ? 'fail-back' : 'fail-over') : (decision.type as StepName);
 
@@ -367,6 +373,7 @@ export const advanceAuroraResize = async ({
   }
 
   const step = stepOf(decision);
+  const entryBefore = entry;
   const { planned, writerId, temporaryId, temporary } = readState(plan, observation);
   if (!entry && !temporary) {
     // Checked again right before the first change, whatever the caller checked earlier.
@@ -441,6 +448,11 @@ export const advanceAuroraResize = async ({
       await io.rds.deleteInstance({ instanceId: decision.instanceId });
     }
   } catch (error) {
+    if (isAccessDenied(error)) {
+      // The call changed nothing. A resize that had not started leaves no record behind.
+      await writeEntry(io, plan.resourceName, base === entryBefore ? { ...base, lastRequest: undefined } : undefined);
+      return notAllowed(step, error);
+    }
     if (!NOT_READY_ERRORS.has(awsErrorName(error))) throw error;
     // Nothing was requested, so the next call may ask again at once.
     await writeEntry(io, plan.resourceName, {

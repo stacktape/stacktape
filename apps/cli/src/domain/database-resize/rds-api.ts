@@ -21,6 +21,10 @@ import type { ResizeRdsApi } from './types';
 
 export const awsErrorName = (error: unknown) => (error as { name?: string } | undefined)?.name ?? '';
 
+/** AWS refused the call because these credentials may not make it. Nothing was changed by it. */
+export const isAccessDenied = (error: unknown) =>
+  /AccessDenied|NotAuthorized|UnauthorizedOperation/i.test(awsErrorName(error));
+
 const isNotFound = (error: unknown) =>
   [
     'DBInstanceNotFound',
