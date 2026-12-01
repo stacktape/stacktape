@@ -209,12 +209,14 @@ const fakeAws = ({
             ApproximateNumberOfMessagesDelayed: '2'
           }
         };
+      case 'ListDeadLetterSourceQueues':
+        return { queueUrls: [] };
       case 'GetMetricData':
         return {
           MetricDataResults: [
             oldestAgeSeconds === null
               ? { Values: [], Timestamps: [] }
-              : { Values: [oldestAgeSeconds], Timestamps: [new Date(NOW - 60_000)] }
+              : { Values: [oldestAgeSeconds], Timestamps: [new Date(NOW - 30_000)] }
           ]
         };
       case 'CreateSchedule':
@@ -595,7 +597,7 @@ describe('a disabled queue trigger ends by itself before its messages expire (P0
     expect(result).toEqual({ outcome: 'released', stopId: proposed().stopId });
     expect(aws.mappings['uuid-worker']).toBe('Enabled');
     expect(aws.schedules).toEqual({});
-    expect(data.stops[0]).toMatchObject({ state: 'released', endedBy: 'person', scheduleName: 'spend-worker' });
+    expect(data.stops[0]).toMatchObject({ state: 'released', endedBy: 'person', scheduleName: null });
   });
 
   test('a queue that cannot hold its messages long enough, or whose oldest message’s age is unknown, is not stopped', async () => {
@@ -621,6 +623,52 @@ describe('a disabled queue trigger ends by itself before its messages expire (P0
     });
     expect(result.outcome).toBe('not-stopped');
     expect(changes(aws.calls)).toEqual([]);
+  });
+});
+
+describe('an end schedule left by a stop that ended outside spend protection (final review)', () => {
+  const ended = (stopId: string, state: SpendStop['state']) =>
+    proposed({
+      overrides: {
+        stopId,
+        state,
+        startedAt: new Date(NOW - HOUR).toISOString(),
+        endedBy: state === 'released' ? 'deploy' : null,
+        scheduleName: 'spend-worker',
+        before: {
+          lever: 'disable-trigger',
+          mappings: [{ uuid: 'uuid-worker', logicalId: 'WorkerMapping0', state: 'Enabled', restored: false }]
+        }
+      }
+    });
+
+  test('is removed by `expire`, and the record says it is gone', async () => {
+    const aws = fakeAws();
+    aws.schedules['spend-worker'] = { Name: 'spend-worker' };
+    const stop = ended('worker.lambda.1.disable-trigger', 'released');
+    const { result, data } = await run({
+      event: { action: 'expire', subjectId: stop.stopId },
+      aws,
+      stores: stage({ stops: [stop] })
+    });
+    expect(result).toEqual({ outcome: 'released', stopId: stop.stopId });
+    expect(aws.schedules).toEqual({});
+    expect(data.stops[0]!.scheduleName).toBeNull();
+    expect(changes(aws.calls)).toEqual([]);
+  });
+
+  test('is kept while a later stop of the resource uses the same schedule', async () => {
+    const aws = fakeAws();
+    aws.schedules['spend-worker'] = { Name: 'spend-worker' };
+    const old = ended('worker.lambda.1.disable-trigger', 'released');
+    const current = ended('worker.lambda.2.disable-trigger', 'active');
+    const { data } = await run({
+      event: { action: 'expire', subjectId: old.stopId },
+      aws,
+      stores: stage({ stops: [current, old] })
+    });
+    expect(aws.schedules['spend-worker']).toBeDefined();
+    expect(data.stops.find(({ stopId }) => stopId === old.stopId)!.scheduleName).toBeNull();
   });
 });
 

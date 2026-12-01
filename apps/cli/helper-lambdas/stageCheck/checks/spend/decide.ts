@@ -443,6 +443,19 @@ export const decideSpend = ({
   // Stops: void what no longer holds, start each proposal's run, end expired ones, follow what happened to active ones.
   for (const stop of next.stops) {
     const event = next.events.find(({ eventId }) => eventId === stop.eventId);
+    const expire = () => runs.push({ runId: expireRunId(stop.stopId, now), action: 'expire', subjectId: stop.stopId });
+    // An end schedule outlives a stop that ended without its run (a deploy or a person turned the trigger back on):
+    // a run removes it, so it cannot turn the trigger on again later.
+    if (stop.state === 'released') {
+      if (stop.scheduleName) expire();
+      continue;
+    }
+    // Its run recorded what it was about to change: it may have changed it. It is never voided here; its run, the next
+    // writer or the next deploy restores it. Past its end time a run is started to do so.
+    if (stop.state === 'proposed' && stop.before) {
+      if (Date.parse(stop.expiresAt ?? '') + EXPIRY_GRACE_MINUTES * 60_000 <= now) expire();
+      continue;
+    }
     if (stop.state === 'proposed') {
       const holds = planNoLongerHolds({
         plan: stop.plan,
@@ -481,9 +494,7 @@ export const decideSpend = ({
     if (live && live.items.some((item) => item !== 'in-effect')) {
       stop.note = `${live.items.filter((item) => item !== 'in-effect').length} of ${live.items.length} changes were undone outside spend protection; the rest stays stopped.`;
     }
-    if (Date.parse(stop.expiresAt ?? '') + EXPIRY_GRACE_MINUTES * 60_000 <= now) {
-      runs.push({ runId: expireRunId(stop.stopId, now), action: 'expire', subjectId: stop.stopId });
-    }
+    if (Date.parse(stop.expiresAt ?? '') + EXPIRY_GRACE_MINUTES * 60_000 <= now) expire();
     if (live) {
       stop.heldBack =
         stop.lever === 'disable-trigger'

@@ -9,6 +9,8 @@
  * so a change must stay readable by the previous version until its runs have ended.
  */
 
+import { createHash } from 'node:crypto';
+
 export const SPEND_FEATURE = 'spend-stop' as const;
 
 /**
@@ -247,6 +249,8 @@ export type SpendStopBefore =
       /** Whether reserved concurrency was set before, and its value. Absent is restored with `DeleteFunctionConcurrency`. */
       reservedConcurrency: number | null;
       restored: boolean;
+      /** Plain words when the restore had to differ: AWS refused the old value, so the function was left unreserved. */
+      fallback?: string;
     };
 
 /**
@@ -368,8 +372,15 @@ export const FUNCTION_ALIAS = 'stp-live';
 /** The workflow's environment variable with the ARN of the role the end schedules act with. Set by the deploy. */
 export const SPEND_SCHEDULER_ROLE_ENV = 'STP_SPEND_SCHEDULER_ROLE_ARN';
 
-/** The name of the schedule that ends a lever-1 stop of a resource. One stop per resource at a time. */
-export const spendScheduleName = (resourceName: string) => `spend-${resourceName}`.slice(0, 64);
+/**
+ * The name of the schedule that ends a lever-1 stop of a resource. One stop per resource at a time. A name over the
+ * 64 characters AWS allows is shortened with a hash of the whole name, so two resources never share a schedule.
+ */
+export const spendScheduleName = (resourceName: string) => {
+  const name = `spend-${resourceName}`;
+  if (name.length <= 64) return name;
+  return `${name.slice(0, 55)}-${createHash('sha256').update(resourceName).digest('hex').slice(0, 8)}`;
+};
 
 /** How long a person has to answer a proposed stop. */
 export const PROPOSAL_HOURS = 6;

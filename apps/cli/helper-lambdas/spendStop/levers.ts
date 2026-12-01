@@ -22,7 +22,7 @@ import {
   GetScheduleCommand,
   SchedulerClient
 } from '@aws-sdk/client-scheduler';
-import { GetQueueAttributesCommand, SQSClient } from '@aws-sdk/client-sqs';
+import { GetQueueAttributesCommand, ListDeadLetterSourceQueuesCommand, SQSClient } from '@aws-sdk/client-sqs';
 import {
   FUNCTION_ALIAS,
   MAX_STOP_HOURS,
@@ -446,28 +446,46 @@ export const restoreStop = async (
   }
   if (before.lever === 'zero-concurrency') {
     if (before.restored) return { before, done: true };
+    let fallback: string | undefined;
     try {
       const { ReservedConcurrentExecutions } = await clients.lambda.send(
         new GetFunctionConcurrencyCommand({ FunctionName: before.functionName }),
         options
       );
       if (ReservedConcurrentExecutions === 0) {
-        await change(
-          clients.lambda,
-          before.reservedConcurrency === null
-            ? new DeleteFunctionConcurrencyCommand({ FunctionName: before.functionName })
-            : new PutFunctionConcurrencyCommand({
+        const unreserve = () =>
+          change(
+            clients.lambda,
+            new DeleteFunctionConcurrencyCommand({ FunctionName: before.functionName }),
+            guard,
+            `remove the reserved concurrency of ${before.functionName}`
+          );
+        if (before.reservedConcurrency === null) {
+          await unreserve();
+        } else {
+          try {
+            await change(
+              clients.lambda,
+              new PutFunctionConcurrencyCommand({
                 FunctionName: before.functionName,
                 ReservedConcurrentExecutions: before.reservedConcurrency
               }),
-          guard,
-          `restore the reserved concurrency of ${before.functionName}`
-        );
+              guard,
+              `restore the reserved concurrency of ${before.functionName}`
+            );
+          } catch (error) {
+            // AWS keeps a minimum of unreserved concurrency in the account, so the old value can be refused for good.
+            // The function is then left unreserved rather than at 0.
+            if (!(error instanceof LeverCallRefusedError) || error.code === 'AccessDeniedException') throw error;
+            await unreserve();
+            fallback = `AWS refused to set the reserved concurrency of ${before.functionName} back to ${before.reservedConcurrency} (${error.code}), so it was removed: the function is unreserved now.`;
+          }
+        }
       }
     } catch (error) {
       if (!isNotFound(error)) throw error;
     }
-    return { before: { ...before, restored: true }, done: true };
+    return { before: { ...before, restored: true, ...(fallback ? { fallback } : {}) }, done: true };
   }
   const restored = { ...before.restored };
   const { ScalableTargets = [] } = await clients.autoScaling.send(
@@ -547,24 +565,37 @@ export const ownQueueUrl = (subject: SpendSubject, physicalIds: PhysicalIds) => 
 
 /** Age data older than this does not count: without fresh evidence, the trigger is not disabled. */
 const FRESH_AGE_MS = 5 * 60_000;
+/** How far before the event the oldest message's age is read. */
+const BEFORE_EVENT_MS = 60 * 60_000;
 
 /**
  * How long the stop may last, in hours, so that it ends well before the oldest waiting message would expire: the
- * queue's retention minus the age of its oldest message, minus a margin of `RETENTION_SAFETY_HOURS` or a quarter of the
- * retention, whichever is larger. With messages waiting, the age must come from a data point of the last five minutes;
- * without one the stop is refused.
+ * queue's retention minus the oldest message's age, minus a margin of `RETENTION_SAFETY_HOURS` or a quarter of the
+ * retention, whichever is larger.
+ *
+ * `ApproximateAgeOfOldestMessage` alone is not the age of the oldest message: SQS leaves out a message received three
+ * times or more, which is what a runaway of failures and timeouts produces. So the oldest message is taken to be at
+ * least as old as the metric says now, and at least as old as the time since the event started plus the largest age
+ * the metric showed in the hour before it. With messages waiting, the metric must have a data point from the last five
+ * minutes, or the stop is refused.
+ *
+ * A queue that is another queue's dead-letter queue is not paused: its messages expire by the time they were first sent
+ * to the other queue, which nothing here can read.
  */
 export const retentionHeadroomHours = async ({
   queueUrl,
   clients,
   now,
+  eventSince,
   maxStopHours = MAX_STOP_HOURS
 }: {
   queueUrl: string;
   clients: Pick<LeverClients, 'sqs' | 'cloudWatch'>;
   now: number;
+  /** When the spending this stop is for started (`SpendEvent.since`). */
+  eventSince: number;
   maxStopHours?: number;
-}): Promise<{ hours: number; messagesWaiting: number }> => {
+}): Promise<{ hours: number; messagesWaiting: number; oldestAgeSeconds: number }> => {
   const { Attributes = {} } = await clients.sqs.send(
     new GetQueueAttributesCommand({
       QueueUrl: queueUrl,
@@ -580,17 +611,26 @@ export const retentionHeadroomHours = async ({
   if (!Number.isFinite(retentionSeconds) || retentionSeconds <= 0) {
     throw new LeverRefusedError("The queue's retention period could not be read.");
   }
+  const { queueUrls = [] } = await clients.sqs.send(
+    new ListDeadLetterSourceQueuesCommand({ QueueUrl: queueUrl, MaxResults: 1 })
+  );
+  if (queueUrls.length) {
+    throw new LeverRefusedError(
+      'Its queue is the dead-letter queue of another queue. Its messages expire counted from when they were first sent to the other queue, which spend protection cannot read, so it is not paused.'
+    );
+  }
   const messagesWaiting =
     Number(Attributes.ApproximateNumberOfMessages ?? 0) +
     Number(Attributes.ApproximateNumberOfMessagesDelayed ?? 0) +
     Number(Attributes.ApproximateNumberOfMessagesNotVisible ?? 0);
   let oldestAgeSeconds = 0;
   if (messagesWaiting > 0) {
-    const end = new Date(Math.floor(now / 60_000) * 60_000 + 60_000);
+    const end = Math.floor(now / 60_000) * 60_000 + 60_000;
+    const start = Math.min(eventSince - BEFORE_EVENT_MS, end - 15 * 60_000);
     const { MetricDataResults = [] } = await clients.cloudWatch.send(
       new GetMetricDataCommand({
-        StartTime: new Date(end.getTime() - 15 * 60_000),
-        EndTime: end,
+        StartTime: new Date(start),
+        EndTime: new Date(end),
         MetricDataQueries: [
           {
             Id: 'age',
@@ -608,21 +648,28 @@ export const retentionHeadroomHours = async ({
       })
     );
     const result = MetricDataResults[0];
-    const latest = (result?.Timestamps ?? [])
+    const points: { at: number; value: number }[] = (result?.Timestamps ?? [])
       .map((timestamp: Date, index: number) => ({ at: new Date(timestamp).getTime(), value: result.Values?.[index] }))
-      .filter(({ value }: { value?: number }) => typeof value === 'number')
-      .sort((a: { at: number }, b: { at: number }) => b.at - a.at)[0];
+      .filter(({ value }: { value?: number }) => typeof value === 'number');
+    const latest = points.reduce<{ at: number; value: number } | undefined>(
+      (newest, point) => (!newest || point.at > newest.at ? point : newest),
+      undefined
+    );
     if (!latest || now - latest.at > FRESH_AGE_MS) {
       throw new LeverRefusedError(
         'Messages wait in its queue, and CloudWatch has no recent age of the oldest one, so it is not known how long they can wait.'
       );
     }
-    oldestAgeSeconds = Math.max(...(result.Values as number[]));
+    const ageNow = Math.max(0, ...points.filter(({ at }) => at >= end - 15 * 60_000).map(({ value }) => value));
+    const ageBeforeEvent = Math.max(0, ...points.filter(({ at }) => at <= eventSince).map(({ value }) => value));
+    // A message hidden from the metric since the event started is at least as old as the event plus its age then.
+    oldestAgeSeconds = Math.max(ageNow, Math.max(0, now - eventSince) / 1000 + ageBeforeEvent);
   }
   const marginSeconds = Math.max(RETENTION_SAFETY_HOURS * 3600, RETENTION_SAFETY_SHARE * retentionSeconds);
   return {
     hours: Math.min(maxStopHours, (retentionSeconds - oldestAgeSeconds - marginSeconds) / 3600),
-    messagesWaiting
+    messagesWaiting,
+    oldestAgeSeconds
   };
 };
 

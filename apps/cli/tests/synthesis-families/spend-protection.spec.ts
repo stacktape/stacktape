@@ -260,6 +260,12 @@ describe('a stack with spend protection', () => {
         }
       ]
     });
+    // A queue that is another queue's dead-letter queue is never paused: the workflow asks the queue itself.
+    expect(workflow).toContainEqual({
+      Effect: 'Allow',
+      Action: ['sqs:ListDeadLetterSourceQueues'],
+      Resource: [{ 'Fn::GetAtt': ['JobsQueue', 'Arn'] }]
+    });
     expect(workflow).toContainEqual({
       Effect: 'Allow',
       Action: ['iam:PassRole'],

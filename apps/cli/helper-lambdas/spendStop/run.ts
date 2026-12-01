@@ -195,11 +195,12 @@ export const runSpendStop = async ({
     let before = stop?.before ?? null;
     let done = true;
     if (before) ({ before, done } = await restoreStop(before, dependencies.leverClients, guarded(writer)));
-    if (done && stop?.scheduleName && spend.scheduleGroupName) {
+    const scheduleRemoved = Boolean(done && stop?.scheduleName && spend.scheduleGroupName);
+    if (scheduleRemoved) {
       await deleteExpirySchedule({
         clients: dependencies.leverClients,
-        groupName: spend.scheduleGroupName,
-        name: stop.scheduleName,
+        groupName: spend.scheduleGroupName!,
+        name: stop!.scheduleName!,
         guard: guarded(writer)
       });
     }
@@ -208,15 +209,19 @@ export const runSpendStop = async ({
       const found = data.stops.find((candidate) => candidate.stopId === interruptedId);
       if (found) {
         found.before = before;
+        if (scheduleRemoved) found.scheduleName = null;
         if (done && found.state !== 'released') {
           release(
             found,
             interrupted.kind === 'release' ? 'person' : 'refused',
-            interrupted.kind === 'release'
-              ? null
-              : unknownOutcome
-                ? 'AWS did not answer clearly whether the stop went through, so what it may have changed was put back.'
-                : 'A run stopped half-way through this stop. What it had changed was restored.'
+            withRestoreNote(
+              before,
+              interrupted.kind === 'release'
+                ? null
+                : unknownOutcome
+                  ? 'AWS did not answer clearly whether the stop went through, so what it may have changed was put back.'
+                  : 'A run stopped half-way through this stop. What it had changed was restored.'
+            )
           );
         }
       }
@@ -257,7 +262,25 @@ export const runSpendStop = async ({
       try {
         if (writer.interrupted) await finishInterrupted(writer);
         const stop = findStop(writer);
-        if (!stop || stop.state !== 'active' || !stop.before)
+        // A stop that ended without its run left its end schedule behind: remove it, unless a later stop of the
+        // resource uses the same schedule now.
+        if (stop?.state === 'released' && stop.scheduleName) {
+          const data = readSpendData(writer.state()?.data)!;
+          const inUse = data.stops.some(
+            (other) => other.stopId !== stopId && other.state !== 'released' && other.scheduleName === stop.scheduleName
+          );
+          if (!inUse && spend.scheduleGroupName) {
+            await deleteExpirySchedule({
+              clients: dependencies.leverClients,
+              groupName: spend.scheduleGroupName,
+              name: stop.scheduleName,
+              guard: guarded(writer)
+            });
+          }
+          await updateStop(writer, (current) => (current.scheduleName = null));
+          return { outcome: 'released', stopId };
+        }
+        if (!stop || stop.state === 'released' || !stop.before)
           return { outcome: 'refused', reason: 'This stop is not in effect.' };
         if (Date.parse(stop.expiresAt ?? '') > now())
           return { outcome: 'refused', reason: 'This stop has not reached its end.' };
@@ -306,11 +329,12 @@ export const runSpendStop = async ({
       await updateStop(writer, (current) => (current.before = before));
       return { busy: true };
     }
-    if (stop.scheduleName && spend!.scheduleGroupName) {
+    const scheduleRemoved = Boolean(stop.scheduleName && spend!.scheduleGroupName);
+    if (scheduleRemoved) {
       await deleteExpirySchedule({
         clients: dependencies.leverClients,
-        groupName: spend!.scheduleGroupName,
-        name: stop.scheduleName,
+        groupName: spend!.scheduleGroupName!,
+        name: stop.scheduleName!,
         guard: guarded(writer)
       });
     }
@@ -318,7 +342,8 @@ export const runSpendStop = async ({
       writer,
       (current) => {
         current.before = before;
-        release(current, endedBy, endedBy === 'expiry' ? 'It ended at its end time.' : null);
+        if (scheduleRemoved) current.scheduleName = null;
+        release(current, endedBy, withRestoreNote(before, endedBy === 'expiry' ? 'It ended at its end time.' : null));
       },
       'finished'
     );
@@ -450,10 +475,12 @@ export const runSpendStop = async ({
           if (!spend.scheduleGroupName || !dependencies.schedulerRoleArn) {
             throw new LeverRefusedError('The schedule that ends the stop by itself is not deployed.');
           }
+          const event = readSpendData(writer.state()?.data)?.events.find(({ eventId }) => eventId === stop.eventId);
           const { hours } = await retentionHeadroomHours({
             queueUrl,
             clients: dependencies.leverClients,
             now: at,
+            eventSince: Date.parse(event?.since ?? stop.proposedAt),
             maxStopHours: maxStopHours(spend)
           });
           if (hours < Math.min(MIN_STOP_HOURS, maxStopHours(spend))) {
@@ -536,17 +563,29 @@ export const runSpendStop = async ({
         }
         const reason = `AWS refused the change (${errorName(error)}).`;
         if (restored.done) {
+          let scheduleRemoved = false;
           if (begun.scheduleName) {
-            await deleteExpirySchedule({
-              clients: dependencies.leverClients,
-              groupName: spend.scheduleGroupName!,
-              name: begun.scheduleName,
-              guard
-            }).catch(() => undefined);
+            try {
+              await deleteExpirySchedule({
+                clients: dependencies.leverClients,
+                groupName: spend.scheduleGroupName!,
+                name: begun.scheduleName,
+                guard
+              });
+              scheduleRemoved = true;
+            } catch (deleteError) {
+              if (isOutcomeUnknown(deleteError)) return { unknown: true };
+              // Left recorded: the check starts a run that removes it.
+            }
           }
-          await updateStop(writer, (stop) => release(stop, 'refused', `${reason} Nothing is stopped.`), {
-            failed: reason
-          });
+          await updateStop(
+            writer,
+            (stop) => {
+              if (scheduleRemoved) stop.scheduleName = null;
+              release(stop, 'refused', `${reason} Nothing is stopped.`);
+            },
+            { failed: reason }
+          );
           return { outcome: 'failed', stopId, reason };
         }
         await updateStop(
@@ -679,6 +718,12 @@ export const runSpendStop = async ({
       runId: holderId
     };
   }
+};
+
+/** The stop's own note, and what its restore had to do differently, in one line each. */
+const withRestoreNote = (before: SpendStopBefore | null, note: string | null) => {
+  const fallback = before?.lever === 'zero-concurrency' ? before.fallback : undefined;
+  return fallback ? [note, fallback].filter(Boolean).join(' ') : note;
 };
 
 const isBusy = (value: unknown): value is { busy: true; unknown?: true } =>

@@ -103,7 +103,8 @@ const reconcile = async ({
   mappingState = 'Disabled',
   failEnable = false,
   schedules = { 'spend-worker': JSON.stringify({ Uuid: 'uuid-1', Enabled: true }) } as Record<string, string>,
-  operationInState
+  operationInState,
+  concurrencyRefused = false
 }: {
   stops: SpendStop[];
   events?: SpendEvent[];
@@ -114,6 +115,8 @@ const reconcile = async ({
   failEnable?: boolean;
   schedules?: Record<string, string>;
   operationInState?: FeatureState['operation'];
+  /** The function's reserved concurrency is 0, and AWS refuses to set it back to its old value. */
+  concurrencyRefused?: boolean;
 }) => {
   let state: FeatureState | undefined = stateWasReset
     ? undefined
@@ -124,6 +127,7 @@ const reconcile = async ({
       };
   const enabled: string[] = [];
   const stoppedRuns: string[] = [];
+  let concurrency: number | undefined = concurrencyRefused ? 0 : undefined;
   const sender = {
     send: async (command: { constructor: { name: string }; input: Record<string, any> }) => {
       const name = command.constructor.name.replace(/Command$/, '');
@@ -141,6 +145,17 @@ const reconcile = async ({
       }
       if (name === 'DeleteSchedule') {
         delete schedules[command.input.Name];
+        return {};
+      }
+      if (name === 'GetFunctionConcurrency') return { ReservedConcurrentExecutions: concurrency };
+      if (name === 'PutFunctionConcurrency' && concurrencyRefused) {
+        throw Object.assign(new Error('below the unreserved minimum'), {
+          name: 'InvalidParameterValueException',
+          $metadata: { httpStatusCode: 400, attempts: 1 }
+        });
+      }
+      if (name === 'DeleteFunctionConcurrency') {
+        concurrency = undefined;
         return {};
       }
       return {};
@@ -249,6 +264,38 @@ describe('before a deploy, a rollback or a dev update', () => {
     const { enabled, schedules } = await reconcile({ stops: [], stateWasReset: true });
     expect(enabled).toEqual(['uuid-1']);
     expect(schedules).toEqual({});
+  });
+});
+
+describe('the final review’s P2s', () => {
+  test('the end schedule a released stop left behind is removed', async () => {
+    const released = stop({ state: 'released', endedBy: 'deploy', endedAt: new Date(NOW - HOUR).toISOString() });
+    const { data, schedules, enabled } = await reconcile({ stops: [released] });
+    expect(schedules).toEqual({});
+    expect(enabled).toEqual([]);
+    expect(data.stops[0]!.scheduleName).toBeNull();
+  });
+
+  test('a proposal whose run recorded its change is restored, not skipped', async () => {
+    const started = stop({ state: 'proposed', startedAt: null, awaiting: null });
+    const { data, enabled } = await reconcile({ stops: [started] });
+    expect(enabled).toEqual(['uuid-1']);
+    expect(data.stops[0]).toMatchObject({ state: 'released', endedBy: 'deploy', scheduleName: null });
+  });
+
+  test('a reserved concurrency AWS refuses to set back is removed instead; the deploy goes on', async () => {
+    const zero = stop({
+      stopId: 'api.lambda.202612011100.zero-concurrency',
+      resourceName: 'api',
+      lever: 'zero-concurrency',
+      scheduleName: null,
+      before: { lever: 'zero-concurrency', functionName: 'shop-staging-api', reservedConcurrency: 900, restored: false }
+    });
+    const { outcome, data, info } = await reconcile({ stops: [zero], concurrencyRefused: true });
+    expect(outcome).toBeUndefined();
+    expect(data.stops[0]!.state).toBe('released');
+    expect(data.stops[0]!.note).toContain('the function is unreserved now');
+    expect(info.some((line) => line.includes('the function is unreserved now'))).toBe(true);
   });
 });
 

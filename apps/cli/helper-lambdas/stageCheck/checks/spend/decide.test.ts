@@ -5,7 +5,8 @@ import {
   type SpendData,
   type SpendProtectionSettings,
   type SpendStop,
-  type SpendSubject
+  type SpendSubject,
+  spendScheduleName
 } from '../../../spendStop/contract';
 import {
   computeBaseline,
@@ -466,6 +467,43 @@ const withStop = (stop: SpendStop) => {
   return data;
 };
 
+describe('the final review’s P2s', () => {
+  test('a stop the check finds ended outside spend protection gets a run that removes its end schedule', () => {
+    const data = withStop(activeStop());
+    const ended = decide({
+      data,
+      nonProduction: true,
+      liveStops: { [STOP_ID]: { items: ['changed'], messagesWaiting: null } }
+    });
+    expect(ended.data.stops[0]).toMatchObject({ state: 'released', scheduleName: 'spend-worker' });
+    const next = decide({ data: ended.data, nonProduction: true });
+    expect(next.runs).toEqual([expect.objectContaining({ action: 'expire', subjectId: STOP_ID })]);
+  });
+
+  test('a proposal whose run recorded its change is never voided; past its end a run restores it', () => {
+    const started = activeStop({ state: 'proposed', startedAt: null, expiresAt: iso(NOW + HOUR) });
+    const redeployed = decide({ data: withStop(started), nonProduction: true, settingsRevision: 'rev-2' });
+    expect(redeployed.data.stops[0]!.state).toBe('proposed');
+    expect(redeployed.runs).toEqual([]);
+    const late = decide({
+      data: withStop({ ...started, expiresAt: iso(NOW - 11 * MINUTE) }),
+      nonProduction: true,
+      settingsRevision: 'rev-2'
+    });
+    expect(late.data.stops[0]!.state).toBe('proposed');
+    expect(late.runs).toEqual([expect.objectContaining({ action: 'expire', subjectId: STOP_ID })]);
+  });
+
+  test('long resource names get schedule names of at most 64 characters that never collide', () => {
+    const first = spendScheduleName(`${'a'.repeat(60)}one`);
+    const second = spendScheduleName(`${'a'.repeat(60)}two`);
+    expect(first.length).toBeLessThanOrEqual(64);
+    expect(second.length).toBeLessThanOrEqual(64);
+    expect(first).not.toBe(second);
+    expect(spendScheduleName('worker')).toBe('spend-worker');
+  });
+});
+
 describe('a stop in effect', () => {
   const live = (items: LiveStop['items'], messagesWaiting: number | null = null) => ({
     [STOP_ID]: { items, messagesWaiting }
@@ -546,7 +584,14 @@ describe('a stop in effect', () => {
 describe('after an undo, the backlog drains first (P1-6)', () => {
   const undone = () => {
     const data = withStop(
-      activeStop({ state: 'released', endedAt: iso(NOW - 30 * MINUTE), endedBy: 'person', awaiting: null })
+      // Its run removed the end schedule when it ended the stop.
+      activeStop({
+        state: 'released',
+        endedAt: iso(NOW - 30 * MINUTE),
+        endedBy: 'person',
+        awaiting: null,
+        scheduleName: null
+      })
     );
     return data;
   };

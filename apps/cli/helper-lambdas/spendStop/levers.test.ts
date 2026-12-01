@@ -18,6 +18,8 @@ import {
 
 const NOW = Date.parse('2026-12-01T12:00:00Z');
 const HOUR = 3_600_000;
+/** An event that started ten minutes before `NOW`. */
+const RECENT = NOW - 10 * 60_000;
 
 type Handler = (input: Record<string, any>) => unknown;
 
@@ -262,14 +264,21 @@ describe('a queue trigger’s stop (P0-4, P0-7)', () => {
         await retentionHeadroomHours({
           queueUrl: 'https://sqs/1/q',
           clients: queue(4 * 24 * 3600, 3600).clients,
-          now: NOW
+          now: NOW,
+          eventSince: RECENT
         })
       ).hours
     ).toBe(24);
     // Ten hours of retention, one hour waited, a quarter of the retention as margin: 6.5 hours.
     expect(
-      (await retentionHeadroomHours({ queueUrl: 'https://sqs/1/q', clients: queue(10 * 3600, 3600).clients, now: NOW }))
-        .hours
+      (
+        await retentionHeadroomHours({
+          queueUrl: 'https://sqs/1/q',
+          clients: queue(10 * 3600, 3600).clients,
+          now: NOW,
+          eventSince: RECENT
+        })
+      ).hours
     ).toBe(6.5);
     // An empty queue: messages that arrive during the stop are younger than the stop.
     expect(
@@ -277,17 +286,56 @@ describe('a queue trigger’s stop (P0-4, P0-7)', () => {
         await retentionHeadroomHours({
           queueUrl: 'https://sqs/1/q',
           clients: queue(4 * 3600, null, NOW, 0).clients,
-          now: NOW
+          now: NOW,
+          eventSince: RECENT
         })
       ).hours
     ).toBe(2);
   });
 
+  // The final review's P0-1: retried messages are left out of the metric, which then shows only the newest arrivals.
+  test('does not take the metric alone for the oldest message: a 12-hour queue paused at noon ends before 20:00', async () => {
+    const at = (time: string) => Date.parse(`2026-12-01T${time}:00Z`);
+    const { clients } = fake({
+      GetQueueAttributes: () => ({
+        Attributes: { MessageRetentionPeriod: String(12 * 3600), ApproximateNumberOfMessages: '600' }
+      }),
+      GetMetricData: () => ({
+        // A minute before the event the oldest message was a minute old; at noon the metric shows 18 minutes.
+        MetricDataResults: [{ Values: [60, 18 * 60], Timestamps: [new Date(at('07:59')), new Date(at('11:59'))] }]
+      })
+    });
+    const { hours, oldestAgeSeconds } = await retentionHeadroomHours({
+      queueUrl: 'https://sqs/1/jobs',
+      clients,
+      now: at('12:00'),
+      eventSince: at('08:00')
+    });
+    // The first message of the event was sent at 08:00 and expires at 20:00.
+    expect(oldestAgeSeconds).toBe(4 * 3600 + 60);
+    expect(at('12:00') + hours * HOUR).toBeLessThan(at('20:00'));
+  });
+
+  test('a queue that is another queue’s dead-letter queue is not paused', async () => {
+    const { clients } = fake({
+      GetQueueAttributes: () => ({ Attributes: { MessageRetentionPeriod: String(4 * 24 * 3600) } }),
+      ListDeadLetterSourceQueues: () => ({ queueUrls: ['https://sqs/1/orders'] })
+    });
+    const refused = await retentionHeadroomHours({
+      queueUrl: 'https://sqs/1/dlq',
+      clients,
+      now: NOW,
+      eventSince: RECENT
+    }).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(LeverRefusedError);
+    expect((refused as Error).message).toContain('dead-letter queue of another queue');
+  });
+
   test('needs a fresh age of the oldest message when messages wait', async () => {
     for (const clients of [queue(10 * 3600, null).clients, queue(10 * 3600, 60, NOW - 10 * 60_000).clients]) {
-      await expect(retentionHeadroomHours({ queueUrl: 'https://sqs/1/q', clients, now: NOW })).rejects.toBeInstanceOf(
-        LeverRefusedError
-      );
+      await expect(
+        retentionHeadroomHours({ queueUrl: 'https://sqs/1/q', clients, now: NOW, eventSince: RECENT })
+      ).rejects.toBeInstanceOf(LeverRefusedError);
     }
   });
 
@@ -346,6 +394,34 @@ describe('a queue trigger’s stop (P0-4, P0-7)', () => {
     expect(calls[2]!.input).toMatchObject({
       ScheduleExpression: 'at(2026-12-01T13:00:00)',
       ActionAfterCompletion: 'DELETE'
+    });
+  });
+});
+
+describe('a reserved concurrency that cannot be set back (final review)', () => {
+  test('is removed instead, so the function is unreserved rather than at 0, and the record says so', async () => {
+    let concurrency: number | undefined = 0;
+    const { clients, guard, changes } = fake({
+      GetFunctionConcurrency: () => ({ ReservedConcurrentExecutions: concurrency }),
+      PutFunctionConcurrency: () => {
+        throw refusal('InvalidParameterValueException');
+      },
+      DeleteFunctionConcurrency: () => {
+        concurrency = undefined;
+        return {};
+      }
+    });
+    const { before, done } = await restoreStop(
+      { lever: 'zero-concurrency', functionName: 'shop-api', reservedConcurrency: 900, restored: false },
+      clients,
+      guard
+    );
+    expect(done).toBe(true);
+    expect(concurrency).toBeUndefined();
+    expect(changes().map(({ name }) => name)).toEqual(['PutFunctionConcurrency', 'DeleteFunctionConcurrency']);
+    expect(before).toMatchObject({
+      restored: true,
+      fallback: expect.stringContaining('the function is unreserved now')
     });
   });
 });

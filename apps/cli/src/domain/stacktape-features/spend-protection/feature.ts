@@ -359,6 +359,11 @@ const workflowStatements = (context: FeatureContext): StpIamRoleStatement[] => {
       allowOnStackResources({
         actions: ['iam:PassRole'],
         resources: [stackResource.arnAttribute(cfLogicalNames.spendStopSchedulerRole())]
+      }),
+      // A queue that is another queue's dead-letter queue is never paused (`retentionHeadroomHours`).
+      allowOnStackResources({
+        actions: ['sqs:ListDeadLetterSourceQueues'],
+        resources: leverOne.map(({ triggers }) => stackResource.arnAttribute(triggers[0]!.sourceLogicalId!))
       })
     );
   }

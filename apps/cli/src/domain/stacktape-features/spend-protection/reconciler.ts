@@ -90,13 +90,34 @@ export const reconcileSpendProtection = async (
     done: boolean;
   };
   const endings: Ending[] = [];
+  /** Stops whose end schedule is gone now. */
+  const schedulesRemoved = new Set<string>();
 
   if (stateWasReset && spend?.scheduleGroupName && operation !== 'delete') {
     await endStopsFoundOnSchedules({ spend, clients: clients(), guard, info });
   }
 
   for (const stop of data.stops) {
-    if (stop.state === 'released') continue;
+    if (stop.state === 'released') {
+      // A stop that ended without its run (someone turned the trigger back on) may have left its end schedule.
+      if (stop.scheduleName && spend?.scheduleGroupName && operation !== 'delete') {
+        const inUse = data.stops.some(
+          (other) =>
+            other.state !== 'released' && other.stopId !== stop.stopId && other.scheduleName === stop.scheduleName
+        );
+        if (!inUse) {
+          await deleteExpirySchedule({
+            clients: clients(),
+            groupName: spend.scheduleGroupName,
+            name: stop.scheduleName,
+            guard
+          });
+        }
+        schedulesRemoved.add(stop.stopId);
+      }
+      continue;
+    }
+    // A proposal whose run recorded what it was about to change counts as a stop: it is restored below.
     if (!stop.before) {
       // A proposal: nothing was changed for it.
       if (stop.runArn) await stopRunOf(stop.runArn, `A ${operation} made this proposal void.`);
@@ -139,10 +160,13 @@ export const reconcileSpendProtection = async (
         name: stop.scheduleName,
         guard
       });
+      schedulesRemoved.add(stop.stopId);
     }
+    const fallback = restored.before.lever === 'zero-concurrency' ? restored.before.fallback : undefined;
+    if (fallback) info(`Spend protection: ${fallback}`);
     endings.push({
       stopId: stop.stopId,
-      note: `Ended before a ${operation} because ${end.reason}.`,
+      note: `Ended before a ${operation} because ${end.reason}.${fallback ? ` ${fallback}` : ''}`,
       endedBy: end.endedBy,
       ...restored
     });
@@ -151,6 +175,7 @@ export const reconcileSpendProtection = async (
   await updateState((current) => {
     const next = readSpendData(current?.data);
     if (!next) return undefined;
+    for (const stop of next.stops) if (schedulesRemoved.has(stop.stopId)) stop.scheduleName = null;
     for (const { stopId, note, endedBy, before, done } of endings) {
       const stop = next.stops.find((candidate) => candidate.stopId === stopId);
       if (!stop) continue;
