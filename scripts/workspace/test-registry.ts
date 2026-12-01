@@ -1156,6 +1156,50 @@ export const lanes: readonly Lane[] = [
       'On real AWS, the example internal workflow and the stage check deploy and run on schedule; a run backs off while the lease is held; its role is refused on another stack; deploys and a delete with a run in progress need no confirmation; a stopped run is cleaned up by the next deploy; turning the feature off leaves no trace; deletion leaves no function, role or bucket.'
   },
   {
+    id: 'spend-protection',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'helper-lambdas/stageCheck/checks/spend/meters.test.ts',
+      'helper-lambdas/stageCheck/checks/spend/decide.test.ts',
+      'helper-lambdas/stageCheck/checks/spend/spend.test.ts',
+      'helper-lambdas/spendStop/run.test.ts',
+      'helper-lambdas/spendStop/levers.test.ts',
+      'src/domain/stacktape-features/spend-protection/reconciler.spec.ts',
+      'tests/synthesis-families/spend-protection.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/meters.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/decide.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/spend.test.ts',
+      'apps/cli/helper-lambdas/spendStop/run.test.ts',
+      'apps/cli/helper-lambdas/spendStop/levers.test.ts',
+      'apps/cli/src/domain/stacktape-features/spend-protection/reconciler.spec.ts',
+      'apps/cli/tests/synthesis-families/spend-protection.spec.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      "Spend protection prices each meter with its own formula on complete windows only, needs a day of history from first sight before it compares with a normal, stops nothing in the grace period after a deploy finishes, stops without a person only the queue trigger of a function whose one way in is that queue, approves, refuses and undoes only through the run's own callbacks for the exact plan, voids a plan whose release, resource or policy changed, ends a disabled trigger by its own schedule before messages expire, changes resources only through mutate and stops after an unknown outcome, restores item by item, never prunes a live stop, and ends every stop and proposal before a deploy, rollback or delete."
+  },
+  {
+    id: 'spend-protection-live',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-spend-protection-canary'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/spend-protection-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      "On real AWS, independent queue traffic makes the scheduled check alert on every worker; a function whose only way in is its queue is stopped by itself after the deploy grace, with messages waiting and an end schedule; the same function with an HTTP route only gets a proposal that waits for a person; plain invokes approve and undo nothing; with the check and the run stopped the end schedule alone re-enables the trigger; the CLI approves and undoes through the run's callbacks; a redeploy voids a proposal and a late callback acts on nothing; each workflow role is refused on the other stack; and deletion leaves nothing."
+  },
+  {
     id: 'durable-workflow-cli-live',
     command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-durable-cli-canary'],
     level: 'live-aws',
@@ -7372,6 +7416,32 @@ export const slices: readonly Slice[] = [
       'apps/cli/scripts/real-aws/stage-features-canary.ts'
     ],
     lanes: ['stage-features', 'stage-features-live', 'cli-test-helper-lambdas', 'synthesis-families']
+  },
+  {
+    id: 'spend-protection',
+    promise:
+      'An alert when a resource spends far above its own normal, usually within 10 to 20 minutes, and a stop that keeps work waiting for causes that can be stopped safely, undone exactly; never a bound on the bill.',
+    status: 'active',
+    journeys: ['J2'],
+    paths: [
+      'apps/cli/helper-lambdas/spendStop/**',
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/**',
+      'apps/cli/src/domain/stacktape-features/spend-protection/**',
+      'apps/cli/src/commands/spend/**',
+      'apps/cli/scripts/real-aws/spend-protection-canary.ts',
+      'apps/cli/_test-stacks/spend-protection/**'
+    ],
+    tests: [
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/meters.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/decide.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/spend.test.ts',
+      'apps/cli/helper-lambdas/spendStop/run.test.ts',
+      'apps/cli/helper-lambdas/spendStop/levers.test.ts',
+      'apps/cli/src/domain/stacktape-features/spend-protection/reconciler.spec.ts',
+      'apps/cli/tests/synthesis-families/spend-protection.spec.ts',
+      'apps/cli/scripts/real-aws/spend-protection-canary.ts'
+    ],
+    lanes: ['spend-protection', 'spend-protection-live', 'stage-features', 'synthesis-families']
   },
   {
     id: 'durable-workflow-runs',

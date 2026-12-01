@@ -209,7 +209,8 @@ const main = async () => {
       cdnOriginResponseLambda: helperLambda,
       uptimeProber: helperLambda,
       stp_stageCheck: helperLambda,
-      stp_example: helperLambda
+      stp_example: helperLambda,
+      stp_spendStop: helperLambda
     };
   }
   globalStateManager.persistedState = { systemId: 'acceptance-system', cliArgsDefaults: {}, otherDefaults: {} };

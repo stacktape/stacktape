@@ -48,7 +48,7 @@ const FEATURE_OPTION_NAMES: Record<StacktapeFeature, string> = {
   example: 'The example feature',
   'stage-power': '`sleep`',
   'database-resize': '`autoResize`',
-  'spend-stop': '`spendProtection.stop`'
+  'spend-stop': '`stackConfig.spendProtection`'
 };
 
 export const getEnabledStacktapeFeatures = (

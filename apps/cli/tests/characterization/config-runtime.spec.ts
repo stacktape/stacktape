@@ -177,7 +177,8 @@ const getInitContext = ({
       cdnOriginResponseLambda: helperLambda,
       uptimeProber: helperLambda,
       stp_stageCheck: helperLambda,
-      stp_example: helperLambda
+      stp_example: helperLambda,
+      stp_spendStop: helperLambda
     },
     resolver: {
       authoringParams,

@@ -820,6 +820,20 @@ export const cfLogicalNames = {
       suffix: { cloudformationResourceType: 'AWS::Lambda::Permission' }
     });
   },
+  /** Spend protection: the group of one-time schedules that end its stops by themselves. */
+  spendStopScheduleGroup() {
+    return buildCfLogicalName({
+      specifier: { type: 'SpendStop' },
+      suffix: { cloudformationResourceType: 'AWS::Scheduler::ScheduleGroup' }
+    });
+  },
+  /** Spend protection: the role those schedules act with. It may only turn the watched queue triggers back on. */
+  spendStopSchedulerRole() {
+    return buildCfLogicalName({
+      specifier: { type: 'SpendStopScheduler' },
+      suffix: { cloudformationResourceType: 'AWS::IAM::Role' }
+    });
+  },
   lambdaStpAlias(stpResourceName: string) {
     return buildCfLogicalName({
       stpResourceName,

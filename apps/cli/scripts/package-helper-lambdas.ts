@@ -68,6 +68,12 @@ const helperLambdas: Record<HelperLambdaName, HelperLambdaBuild> = {
     bundleSizeLimit: 3.35,
     bundleAwsSdk: true,
     outputModuleFormat: 'esm'
+  },
+  stp_spendStop: {
+    filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'spendStop/index.ts'),
+    bundleSizeLimit: 3.35,
+    bundleAwsSdk: true,
+    outputModuleFormat: 'esm'
   }
 };
 

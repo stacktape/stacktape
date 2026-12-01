@@ -34,7 +34,7 @@ mappings accurately. Emitting a map would give production stack traces incorrect
   /** Also shorten local variable and function names when minifying. */
   minifyIdentifiers?: boolean;
   /** The major version of Node.js the buildpack uses to create the artifact. For Lambda packaging, keep the function's `runtime` aligned with this value. */
-  nodeVersion?: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24;
+  nodeVersion?: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26;
   /** Output module format: `cjs` (CommonJS) or `esm` (ES Modules, enables top-level `await`). */
   outputModuleFormat?: "cjs" | "esm";
   /** Also save complete source maps to a local directory. */
@@ -616,7 +616,7 @@ export default defineConfig(() => {
 ## Property: `nodeVersion`
 
 - Required: no
-- Type: `number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24`
+- Type: `number: 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26`
 
 The major version of Node.js the buildpack uses to create the artifact. For Lambda packaging, keep the function's `runtime` aligned with this value.
 

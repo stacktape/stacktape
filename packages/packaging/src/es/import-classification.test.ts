@@ -7,7 +7,7 @@ import { describe, expect, test } from 'bun:test';
 import { isRuntimeProvidedLambdaModule } from './import-classification';
 
 describe('modules a Lambda runtime provides', () => {
-  test.each([24, 22, 20, 18])('Node %i ships the AWS SDK v3 clients', (nodeTarget) => {
+  test.each([26, 24, 22, 20, 18])('Node %i ships the AWS SDK v3 clients', (nodeTarget) => {
     expect(isRuntimeProvidedLambdaModule({ isLambda: true, moduleName: '@aws-sdk/client-s3', nodeTarget })).toBe(true);
   });
 

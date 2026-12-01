@@ -140,7 +140,10 @@ export const allowOnStackResources = ({
  */
 export const TAG_CONDITION_ACTIONS: readonly string[] = [
   // Proven by `scripts/real-aws/stage-features-canary.ts` (the example workflow's `loop-setting` call).
-  'lambda:PutFunctionRecursionConfig'
+  'lambda:PutFunctionRecursionConfig',
+  // Proven by `scripts/real-aws/scalable-target-tag-canary.ts`: allowed on a target with this stack's tag, refused on
+  // one tagged with a name that starts with it. Spend protection's lever 2 (lowering a service's maximum tasks).
+  'application-autoscaling:RegisterScalableTarget'
 ];
 
 export const allowOnResourcesTaggedWithStack = ({
@@ -224,6 +227,8 @@ export const READ_ONLY_ACTIONS: readonly string[] = [
   'application-autoscaling:DescribeScalingPolicies',
   'application-autoscaling:DescribeScheduledActions',
   'autoscaling:DescribeAutoScalingGroups',
+  // Logical and physical IDs of the stack's own resources (spend protection).
+  'cloudformation:ListStackResources',
   'cloudwatch:GetMetricData',
   'cloudwatch:GetMetricStatistics',
   'cloudwatch:ListMetrics',
@@ -245,7 +250,9 @@ export const READ_ONLY_ACTIONS: readonly string[] = [
   'rds:DescribeDBClusters',
   'rds:DescribeDBInstances',
   'rds:DescribeOrderableDBInstanceOptions',
-  'rds:DescribePendingMaintenanceActions'
+  'rds:DescribePendingMaintenanceActions',
+  // Retention, message counts and the queue's settings; no message bodies (spend protection).
+  'sqs:GetQueueAttributes'
 ];
 
 export const allowReadOnly = ({

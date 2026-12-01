@@ -66,6 +66,13 @@ export const resolveStacktapeFeatures = () => {
   assertNamesAreFree([...workflows, stageCheck]);
   const context = { config: configManager, stack: calculatedStackOverviewManager.context };
 
+  // Before the role checks below: a feature's own resources, which its statements may name.
+  for (const { definition } of features) {
+    if (definition.templateOverride) {
+      templateManager.addFinalTemplateOverrideFn(async (template) => definition.templateOverride!(context, template));
+    }
+  }
+
   for (const workflow of workflows) {
     const { definition } = features.find(({ definition: { feature } }) => feature === workflow.stacktapeFeature)!;
     const featureStatements = definition.workflow!.iamRoleStatements(context);
