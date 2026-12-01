@@ -74,7 +74,13 @@ export const chooseCallback = (waiting: RunStep[], requestedStep?: string): Call
   if (requestedStep) {
     const byId = callbacks.find((step) => step.id === requestedStep);
     if (byId) return { ok: true, step: byId };
-    const byName = callbacks.filter((step) => step.name === requestedStep || step.displayName === requestedStep);
+    // `waitForCallback('approval', ...)` names its context, not the callback in it: "approval" means that callback.
+    const byName = callbacks.filter(
+      (step) =>
+        step.name === requestedStep ||
+        step.displayName === requestedStep ||
+        step.displayName === `${requestedStep} (callback)`
+    );
     if (byName.length === 1) return { ok: true, step: byName[0]! };
     return { ok: false, reason: byName.length ? 'ambiguous' : 'not-waiting', waiting: callbacks };
   }
