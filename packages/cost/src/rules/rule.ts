@@ -13,26 +13,43 @@ import {
 import { savingAloneUsd } from '../scenario';
 import type { StageSnapshot } from '../snapshot';
 
-/** What a rule states about itself. The docs page and the agent output list it. */
+/** What a rule states about itself. The docs page, the report and the agent output list it. */
 export type RuleDescription = {
   id: string;
   version: number;
   kind: 'change' | 'investigate';
-  /** What the rule reads, for example "hourly maximum CPU and memory of the service (AWS/ECS)". */
+  /** What the rule reads, for example "hourly maximum CPU of the service (AWS/ECS)". */
   reads: string;
   /** Days of data the rule needs before it says anything. */
   minimumDays: number;
   /** The share of those days with data, from 0 to 1. */
   minimumCoverage: number;
+  /** When it carries a dollar figure and an edit, in plain words. Empty when it never does. */
+  prices: string;
+  /** When it says only "worth a look", without a figure or an edit. */
+  investigates: string;
   /** When the rule stays silent, in plain words. */
   exclusions: string[];
 };
+
+/**
+ * A config option an edit sets. `stack` options sit at the config root (`stackConfig.nat` is `['stackConfig', 'nat']`);
+ * `resource` options sit under a resource's `properties`.
+ */
+export type ConfigOption =
+  | { scope: 'stack'; path: string[] }
+  | { scope: 'resource'; resourceType: string; path: string[] };
 
 export type RuleContext = {
   snapshot: StageSnapshot;
   priced: PricedStage;
   /** The rule's `minimumDays`, unless a qualification run lowered it to test rules on a fresh stack. */
   minimumDays: number;
+  /**
+   * Whether the config this scan runs with accepts the option. A change whose option it does not accept (a feature
+   * that is not released yet) is shown as an investigation: no figure, no edit, not in a total.
+   */
+  supportsOption: (option: ConfigOption) => boolean;
 };
 
 export type CostRule = RuleDescription & { run: (context: RuleContext) => Finding[] };
@@ -46,6 +63,8 @@ type FindingInput = {
   resourceName?: string;
   resourceType?: string;
   physicalResourceId?: string;
+  /** For rules with several targets per resource, or targets no resource owns: keeps their keys apart. */
+  targetId?: string;
   title: string;
   evidence: Evidence;
   risk: FindingRisk;
@@ -59,6 +78,7 @@ const identity = ({
   resourceName,
   resourceType,
   physicalResourceId,
+  targetId,
   title,
   evidence,
   risk,
@@ -72,7 +92,8 @@ const identity = ({
     awsAccountId: snapshot.awsAccountId,
     region: snapshot.region,
     stackId: snapshot.stackId,
-    ...(resourceName ? { resourceName } : {})
+    ...(resourceName ? { resourceName } : {}),
+    ...(targetId ? { targetId } : {})
   }),
   awsAccountId: snapshot.awsAccountId,
   region: snapshot.region,
@@ -93,7 +114,8 @@ const identity = ({
 
 /**
  * A change priced from its effects on the stage's cost lines. Returns nothing when the change saves less than
- * `MINIMUM_MONTHLY_SAVING_USD`, so small findings do not crowd the output.
+ * `MINIMUM_MONTHLY_SAVING_USD`, so small findings do not crowd the output. Call it only once every limit that matters
+ * for the new shape has been checked against what was observed.
  */
 export const pricedChange = (
   input: FindingInput & { context: RuleContext; edits: ConfigEdit[]; effects: CostEffect[] }
@@ -118,22 +140,24 @@ export const unpricedChange = (input: FindingInput & { edits: ConfigEdit[] }): C
   effects: []
 });
 
-export const investigation = (input: FindingInput & { edits?: ConfigEdit[] }): InvestigateFinding => ({
+/** Something only a person can judge: no figure, no edit, never in a total. */
+export const investigation = (input: FindingInput): InvestigateFinding => ({
   ...identity(input),
   kind: 'investigate',
-  monthlySavingUsd: null,
-  ...(input.edits ? { edits: input.edits } : {})
+  monthlySavingUsd: null
 });
 
+/** The stage is positively non-production; an unreadable source that could have overridden the name counts as no. */
 export const isNonProduction = (snapshot: StageSnapshot) => snapshot.stageType.type === 'non-production';
 
 /** Plain words for where the stage type came from, for evidence summaries. */
 export const stageTypeReason = (snapshot: StageSnapshot) => {
-  const { type, source } = snapshot.stageType;
+  const { type, source, detail } = snapshot.stageType;
   const kind = type === 'production' ? 'production' : 'non-production';
   if (source === 'explicit') return `\`stackConfig.stageType\` marks it ${kind}`;
   if (source === 'console') return `the Stacktape Console marks it ${kind}`;
   if (source === 'name') return `its name \`${snapshot.stage}\` says ${kind}`;
+  if (source === 'unreadable') return `${detail ?? 'its stage type could not be read'}, so it counts as production`;
   return `its name \`${snapshot.stage}\` does not say, so it counts as production`;
 };
 

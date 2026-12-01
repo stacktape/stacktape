@@ -14,9 +14,12 @@ const GIB = 1024 ** 3;
 
 export type PricedStage = {
   lines: CostLine[];
-  /** What could not be priced, in plain words. Each one is missing from the totals. */
+  /** What could not be priced, in plain words. None of it is in a total. */
   notPriced: string[];
-  /** Price products the snapshot had no price for. */
+  /**
+   * Price products the stage runs on that the price snapshot has no price for. While this is not empty, the stage's
+   * cost is unknown: a total would leave out something that bills.
+   */
   missingPrices: string[];
 };
 
@@ -25,38 +28,8 @@ export const lineCostUsd = (line: CostLine) => line.quantityPerMonth * line.unit
 export const seriesOf = (snapshot: StageSnapshot, subject: string, metric: MetricName): MetricSeries | undefined =>
   snapshot.metrics[metricKey(subject, metric)];
 
-/** The share of the window with a datapoint. Counted metrics (requests, bytes) are complete once read. */
-export const coverageOf = (series: MetricSeries | undefined, metric: MetricName): number => {
-  if (!series || !series.values.length) return 0;
-  if (COUNTED_METRICS.has(metric)) return 1;
-  return series.values.filter((value) => value !== null).length / series.values.length;
-};
-
-/** Coverage of a utilization series from `since` on: the hours with a datapoint, as a share of those hours. */
-export const coverageSince = (series: MetricSeries | undefined, since: string): number => {
-  const values = valuesSince(series, since);
-  return values.length ? values.filter((value) => value !== null).length / values.length : 0;
-};
-
-export const maxOf = (series: MetricSeries | undefined, since?: string): number | null => {
-  const values = valuesSince(series, since).filter((value): value is number => value !== null);
-  return values.length ? Math.max(...values) : null;
-};
-
-export const minOf = (series: MetricSeries | undefined, since?: string): number | null => {
-  const values = valuesSince(series, since).filter((value): value is number => value !== null);
-  return values.length ? Math.min(...values) : null;
-};
-
-/** A counted metric's total over the window (missing hours count as zero), scaled to a month. */
-export const monthlyTotalOf = (series: MetricSeries | undefined): number | null => {
-  if (!series || !series.values.length) return null;
-  const total = series.values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
-  return (total * HOURS_PER_MONTH) / series.values.length;
-};
-
 /** Values from the hour that contains `since` on. Without `since`, the whole window. */
-export const valuesSince = (series: MetricSeries | undefined, since?: string): Array<number | null> => {
+export const valuesSince = (series: MetricSeries | undefined, since?: string | null): Array<number | null> => {
   if (!series) return [];
   if (!since) return series.values;
   const first = Math.max(0, Math.floor((Date.parse(since) - Date.parse(series.start)) / (series.periodSeconds * 1000)));
@@ -64,8 +37,42 @@ export const valuesSince = (series: MetricSeries | undefined, since?: string): A
 };
 
 /**
+ * The share of hours from `since` on with a datapoint. A series that was not read completely has none: it is absent
+ * from the snapshot, and its coverage is 0. Counted metrics (requests, bytes) of a series read completely have no gaps:
+ * an hour without a datapoint had nothing to count.
+ */
+export const coverageSince = (series: MetricSeries | undefined, metric: MetricName, since?: string | null): number => {
+  const values = valuesSince(series, since);
+  if (!values.length) return 0;
+  if (COUNTED_METRICS.has(metric)) return 1;
+  return values.filter((value) => value !== null).length / values.length;
+};
+
+export const maxOf = (series: MetricSeries | undefined, since?: string | null): number | null => {
+  const values = valuesSince(series, since).filter((value): value is number => value !== null);
+  return values.length ? Math.max(...values) : null;
+};
+
+export const minOf = (series: MetricSeries | undefined, since?: string | null): number | null => {
+  const values = valuesSince(series, since).filter((value): value is number => value !== null);
+  return values.length ? Math.min(...values) : null;
+};
+
+/**
+ * A counted metric's total from `since` on, projected to a month. Null when the series was not read completely, so a
+ * caller never mistakes an unreadable meter for an idle one.
+ */
+export const monthlyTotalOf = (series: MetricSeries | undefined, since?: string | null): number | null => {
+  const values = valuesSince(series, since);
+  if (!series || !values.length) return null;
+  const total = values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+  return (total * HOURS_PER_MONTH) / values.length;
+};
+
+/**
  * The stage as cost lines at the snapshot's regional list prices. Running capacity and stored data bill with zero
- * traffic; observed usage (NAT data, function time, log ingestion) depends on use and is projected from the window.
+ * traffic; observed usage (NAT data, function time and requests, log ingestion) depends on use and is projected from
+ * the window. Rules price their changes against these lines; `./scenario` reprices them.
  */
 export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
   const lines: CostLine[] = [];
@@ -74,42 +81,53 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
   const add = (line: Omit<CostLine, 'unitPriceUsd' | 'unit'>, what: string) => {
     const price = snapshot.prices[line.productName];
     if (!price) {
-      notPriced.push(what);
+      notPriced.push(`${what}: no price in the price list`);
       missingPrices.add(line.productName);
       return;
     }
     lines.push({ ...line, unit: price.unit, unitPriceUsd: price.unitPriceUsd });
   };
+  const unknownUsage = (what: string) => {
+    notPriced.push(what);
+  };
 
   for (const service of snapshot.containerServices) {
     const name = service.resourceName;
     if (service.capacity === 'ec2') {
-      const instanceType = service.ec2?.instanceTypes[0];
-      if (!instanceType || !service.ec2?.instanceCount) continue;
-      add(
-        {
-          id: `${name}:ec2-instances`,
-          resourceName: name,
-          label: `${service.ec2.instanceCount} × ${instanceType} instance of ${name}`,
-          productName: products.ec2Instance(instanceType),
-          quantityPerMonth: service.ec2.instanceCount * HOURS_PER_MONTH,
-          billsWithZeroTraffic: true
-        },
-        `EC2 instances of ${name}`
-      );
+      for (const { instanceType, count } of service.ec2?.instances ?? []) {
+        add(
+          {
+            id: `${name}:ec2:${instanceType}`,
+            resourceName: name,
+            label: `${count} × ${instanceType} instance${count === 1 ? '' : 's'} of ${name}`,
+            productName: products.ec2Instance(instanceType),
+            quantityPerMonth: count * HOURS_PER_MONTH,
+            billsWithZeroTraffic: true
+          },
+          `${instanceType} instances of ${name}`
+        );
+      }
       continue;
     }
     if (service.capacity === 'fargate-spot') {
-      notPriced.push(`${name} runs on Fargate Spot, whose prices change with demand and are not in AWS's price list`);
+      unknownUsage(`${name} runs on Fargate Spot, whose prices change with demand and are not in AWS's price list`);
       continue;
     }
     if (service.cpuVcpu === null || service.memoryMiB === null) continue;
-    const taskHours = service.desiredCount * HOURS_PER_MONTH;
+    // A scaling service always runs its minimum; tasks above it depend on load, which the scan does not measure.
+    const tasks = service.autoscaling ? service.minCount : service.desiredCount;
+    if (tasks === null) {
+      unknownUsage(`tasks of ${name}: its scaling minimum could not be read`);
+      continue;
+    }
+    if (service.autoscaling) unknownUsage(`tasks of ${name} above its minimum of ${tasks}, which depend on load`);
+    if (tasks === 0) continue;
+    const taskHours = tasks * HOURS_PER_MONTH;
     add(
       {
         id: `${name}:fargate-vcpu`,
         resourceName: name,
-        label: `vCPU of ${name} (${service.desiredCount} × ${service.cpuVcpu} vCPU)`,
+        label: `vCPU of ${name} (${tasks} × ${service.cpuVcpu} vCPU)`,
         productName: products.fargateCpu(service.architecture),
         quantityPerMonth: service.cpuVcpu * taskHours,
         billsWithZeroTraffic: true
@@ -120,7 +138,7 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
       {
         id: `${name}:fargate-memory`,
         resourceName: name,
-        label: `memory of ${name} (${service.desiredCount} × ${service.memoryMiB / 1024} GB)`,
+        label: `memory of ${name} (${tasks} × ${service.memoryMiB / 1024} GB)`,
         productName: products.fargateMemory(service.architecture),
         quantityPerMonth: (service.memoryMiB / 1024) * taskHours,
         billsWithZeroTraffic: true
@@ -146,96 +164,108 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
     const name = database.resourceName;
     for (const instance of database.instances) {
       if (instance.instanceClass === 'db.serverless') continue;
+      if (database.auroraStorage === 'io-optimized') {
+        unknownUsage(`${instance.instanceClass} instance of ${name}: I/O-Optimized rates are not in the price list`);
+        missingPrices.add(`${products.databaseInstance(instance.instanceClass, database.engineType)} (I/O-Optimized)`);
+        continue;
+      }
+      const standby = instance.multiAz ? ' with a standby in a second zone' : '';
       add(
         {
           id: databaseInstanceLineId(name, instance.identifier),
           resourceName: name,
-          label: `${instance.instanceClass} instance of ${name}${instance.multiAz ? ' with a standby in a second zone' : ''}`,
-          productName: products.databaseInstance(instance.instanceClass, database.engineType),
-          // A Multi-AZ instance bills its standby too.
-          quantityPerMonth: HOURS_PER_MONTH * (instance.multiAz ? 2 : 1),
+          label: `${instance.instanceClass} ${instance.role === 'replica' ? 'read replica' : 'instance'} of ${name}${standby}`,
+          productName: products.databaseInstance(instance.instanceClass, database.engineType, instance.multiAz),
+          quantityPerMonth: HOURS_PER_MONTH,
           billsWithZeroTraffic: true
         },
         `${instance.instanceClass} instance of ${name}`
       );
+      if (instance.storage) {
+        const storageProduct = products.databaseStorage(instance.storage.type, database.engineType, instance.multiAz);
+        if (!storageProduct) {
+          unknownUsage(`${instance.storage.type} storage of ${name}: this storage type is not in the price list`);
+          missingPrices.add(`RDS ${instance.storage.type} storage`);
+        } else {
+          add(
+            {
+              id: databaseStorageLineId(name, instance.identifier),
+              resourceName: name,
+              label: `${instance.storage.gib} GB ${instance.storage.type} storage of ${name}${standby}`,
+              productName: storageProduct,
+              quantityPerMonth: instance.storage.gib,
+              billsWithZeroTraffic: true
+            },
+            `storage of ${name}`
+          );
+        }
+      }
     }
-    if (database.storageGib !== null) {
-      const multiAz = database.instances.some((instance) => instance.multiAz);
-      add(
-        {
-          id: `${name}:storage`,
-          resourceName: name,
-          label: `${database.storageGib} GB storage of ${name}${multiAz ? ', twice for the standby' : ''}`,
-          productName: products.databaseStorage(database.engineType),
-          quantityPerMonth: database.storageGib * (multiAz ? 2 : 1),
-          billsWithZeroTraffic: true
-        },
-        `storage of ${name}`
-      );
-    } else if (database.kind !== 'rds') {
-      notPriced.push(`Aurora storage and I/O of ${name}, which depend on the data`);
-    }
+    if (database.kind !== 'rds') unknownUsage(`Aurora storage and I/O of ${name}, which depend on the data`);
     if (database.serverlessV2) {
       const serverlessInstances = database.instances.filter((instance) => instance.instanceClass === 'db.serverless');
-      if (database.serverlessV2.minAcu > 0) {
-        add(
-          {
-            id: `${name}:minimum-acu`,
-            resourceName: name,
-            label: `minimum capacity of ${name} (${serverlessInstances.length} × ${database.serverlessV2.minAcu} ACU)`,
-            productName: products.serverlessV2Acu(database.engineType),
-            quantityPerMonth: database.serverlessV2.minAcu * serverlessInstances.length * HOURS_PER_MONTH,
-            billsWithZeroTraffic: true
-          },
-          `minimum capacity of ${name}`
-        );
+      if (database.serverlessV2.minAcu > 0 && serverlessInstances.length) {
+        if (database.auroraStorage === 'io-optimized') {
+          unknownUsage(`minimum capacity of ${name}: I/O-Optimized rates are not in the price list`);
+          missingPrices.add(`${products.serverlessV2Acu(database.engineType)} (I/O-Optimized)`);
+        } else {
+          add(
+            {
+              id: `${name}:minimum-acu`,
+              resourceName: name,
+              label: `minimum capacity of ${name} (${serverlessInstances.length} × ${database.serverlessV2.minAcu} ACU)`,
+              productName: products.serverlessV2Acu(database.engineType),
+              quantityPerMonth: database.serverlessV2.minAcu * serverlessInstances.length * HOURS_PER_MONTH,
+              billsWithZeroTraffic: true
+            },
+            `minimum capacity of ${name}`
+          );
+        }
       }
-      notPriced.push(`Aurora capacity of ${name} above its minimum, which depends on use`);
+      unknownUsage(`Aurora capacity of ${name} above its minimum, which depends on use`);
     }
   }
 
-  const natBytes = snapshot.natGateways.reduce<number | null>((total, gateway) => {
-    const subject = metricSubjects.natGateway(gateway.natGatewayId);
-    const fromVpc = monthlyTotalOf(seriesOf(snapshot, subject, 'bytesFromVpc'));
-    const fromInternet = monthlyTotalOf(seriesOf(snapshot, subject, 'bytesFromInternet'));
-    if (total === null || fromVpc === null || fromInternet === null) return null;
-    return total + fromVpc + fromInternet;
-  }, 0);
   for (const gateway of snapshot.natGateways) {
+    const id = gateway.natGatewayId;
     add(
       {
-        id: natGatewayLineId(gateway.natGatewayId),
-        label: `NAT gateway ${gateway.natGatewayId}`,
+        id: natGatewayLineId(id),
+        label: `NAT gateway ${id}`,
         productName: products.natGatewayHour(),
         quantityPerMonth: HOURS_PER_MONTH,
         billsWithZeroTraffic: true
       },
-      `NAT gateway ${gateway.natGatewayId}`
+      `NAT gateway ${id}`
     );
     add(
       {
-        id: natGatewayIpLineId(gateway.natGatewayId),
-        label: `public IPv4 address of NAT gateway ${gateway.natGatewayId}`,
+        id: natGatewayIpLineId(id),
+        label: `public IPv4 address of NAT gateway ${id}`,
         productName: products.publicIpv4(),
         quantityPerMonth: HOURS_PER_MONTH,
         billsWithZeroTraffic: true
       },
-      `public IPv4 address of NAT gateway ${gateway.natGatewayId}`
+      `public IPv4 address of NAT gateway ${id}`
     );
-  }
-  if (snapshot.natGateways.length) {
-    if (natBytes === null) notPriced.push('data processed by the NAT gateways (metrics not readable)');
-    else
-      add(
-        {
-          id: NAT_DATA_LINE_ID,
-          label: `data through the NAT gateways (${round(natBytes / GIB)} GB a month at the observed rate)`,
-          productName: products.natGatewayData(),
-          quantityPerMonth: natBytes / GIB,
-          billsWithZeroTraffic: false
-        },
-        'data through the NAT gateways'
-      );
+    const subject = metricSubjects.natGateway(id);
+    const fromVpc = monthlyTotalOf(seriesOf(snapshot, subject, 'bytesFromVpc'), gateway.createdAt);
+    const fromInternet = monthlyTotalOf(seriesOf(snapshot, subject, 'bytesFromInternet'), gateway.createdAt);
+    if (fromVpc === null || fromInternet === null) {
+      unknownUsage(`data processed by NAT gateway ${id}: its metrics could not be read`);
+      continue;
+    }
+    const gb = (fromVpc + fromInternet) / GIB;
+    add(
+      {
+        id: natGatewayDataLineId(id),
+        label: `data through NAT gateway ${id} (${round(gb)} GB a month at the observed rate)`,
+        productName: products.natGatewayData(),
+        quantityPerMonth: gb,
+        billsWithZeroTraffic: false
+      },
+      `data through NAT gateway ${id}`
+    );
   }
   snapshot.natInstances.forEach((instance, index) => {
     add(
@@ -251,12 +281,12 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
     add(
       {
         id: `${natInstanceLineId(index)}:public-ip`,
-        label: `public IPv4 address of the NAT instance`,
+        label: 'public IPv4 address of the NAT instance',
         productName: products.publicIpv4(),
         quantityPerMonth: HOURS_PER_MONTH,
         billsWithZeroTraffic: true
       },
-      `public IPv4 address of the NAT instance`
+      'public IPv4 address of the NAT instance'
     );
   });
 
@@ -274,32 +304,48 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
       `load balancer${owner}`
     );
   }
-  if (snapshot.loadBalancers.length) notPriced.push('load balancer capacity units, which depend on traffic');
+  if (snapshot.loadBalancers.length) unknownUsage('load balancer capacity units, which depend on traffic');
 
   for (const fn of snapshot.functions) {
-    const durationMs = monthlyTotalOf(seriesOf(snapshot, metricSubjects.function(fn.functionName), 'durationMs'));
-    if (durationMs === null) {
-      notPriced.push(`compute time of ${fn.resourceName} (metrics not readable)`);
+    const subject = metricSubjects.function(fn.functionName);
+    const durationMs = monthlyTotalOf(seriesOf(snapshot, subject, 'durationMs'));
+    const invocations = monthlyTotalOf(seriesOf(snapshot, subject, 'invocations'));
+    if (durationMs === null || invocations === null) {
+      unknownUsage(`compute time and requests of ${fn.resourceName}: its metrics could not be read`);
       continue;
     }
-    if (durationMs === 0) continue;
-    add(
-      {
-        id: functionLineId(fn.resourceName),
-        resourceName: fn.resourceName,
-        label: `compute time of ${fn.resourceName} at the observed rate`,
-        productName: products.lambdaCompute(fn.architecture),
-        quantityPerMonth: (durationMs / 1000) * (fn.memoryMiB / 1024),
-        billsWithZeroTraffic: false
-      },
-      `compute time of ${fn.resourceName}`
-    );
+    if (durationMs > 0) {
+      add(
+        {
+          id: functionLineId(fn.resourceName),
+          resourceName: fn.resourceName,
+          label: `compute time of ${fn.resourceName} at the observed rate`,
+          productName: products.lambdaCompute(fn.architecture),
+          quantityPerMonth: (durationMs / 1000) * (fn.memoryMiB / 1024),
+          billsWithZeroTraffic: false
+        },
+        `compute time of ${fn.resourceName}`
+      );
+    }
+    if (invocations > 0) {
+      add(
+        {
+          id: `${fn.resourceName}:lambda-requests`,
+          resourceName: fn.resourceName,
+          label: `requests of ${fn.resourceName} at the observed rate`,
+          productName: products.lambdaRequests(),
+          quantityPerMonth: invocations,
+          billsWithZeroTraffic: false
+        },
+        `requests of ${fn.resourceName}`
+      );
+    }
   }
-  if (snapshot.functions.length) notPriced.push('function requests');
 
   for (const logGroup of snapshot.logGroups) {
+    const owner = logGroup.resourceName ?? logGroup.logGroupName;
     if (logGroup.logClass !== 'standard') {
-      notPriced.push(`logs of ${logGroup.logGroupName} (infrequent access class)`);
+      unknownUsage(`logs of ${owner} (infrequent access class)`);
       continue;
     }
     if (logGroup.storedBytes > 0) {
@@ -307,28 +353,32 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
         {
           id: logStorageLineId(logGroup.logGroupName),
           ...(logGroup.resourceName ? { resourceName: logGroup.resourceName } : {}),
-          label: `stored logs of ${logGroup.resourceName ?? logGroup.logGroupName}`,
+          label: `stored logs of ${owner}`,
           productName: products.logsStorage(),
           quantityPerMonth: logGroup.storedBytes / GIB,
           billsWithZeroTraffic: true
         },
-        `stored logs of ${logGroup.logGroupName}`
+        `stored logs of ${owner}`
       );
     }
     const incoming = monthlyTotalOf(
       seriesOf(snapshot, metricSubjects.logGroup(logGroup.logGroupName), 'incomingBytes')
     );
-    if (incoming) {
+    if (incoming === null) {
+      unknownUsage(`incoming logs of ${owner}: the metric could not be read`);
+      continue;
+    }
+    if (incoming > 0) {
       add(
         {
           id: `log:${logGroup.logGroupName}:ingestion`,
           ...(logGroup.resourceName ? { resourceName: logGroup.resourceName } : {}),
-          label: `incoming logs of ${logGroup.resourceName ?? logGroup.logGroupName} at the observed rate`,
+          label: `incoming logs of ${owner} at the observed rate`,
           productName: products.logsIngestion(),
           quantityPerMonth: incoming / GIB,
           billsWithZeroTraffic: false
         },
-        `incoming logs of ${logGroup.logGroupName}`
+        `incoming logs of ${owner}`
       );
     }
   }
@@ -339,9 +389,11 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
 
 export const databaseInstanceLineId = (resourceName: string, identifier: string) =>
   `${resourceName}:instance:${identifier}`;
+export const databaseStorageLineId = (resourceName: string, identifier: string) =>
+  `${resourceName}:storage:${identifier}`;
 export const natGatewayLineId = (natGatewayId: string) => `nat:${natGatewayId}`;
 export const natGatewayIpLineId = (natGatewayId: string) => `nat:${natGatewayId}:public-ip`;
-export const NAT_DATA_LINE_ID = 'nat:data';
+export const natGatewayDataLineId = (natGatewayId: string) => `nat:${natGatewayId}:data`;
 export const natInstanceLineId = (index: number) => `nat-instance:${index}`;
 export const loadBalancerLineId = (metricDimension: string) => `lb:${metricDimension}`;
 export const functionLineId = (resourceName: string) => `${resourceName}:lambda-compute`;

@@ -1,4 +1,12 @@
-import { coverageSince, databaseInstanceLineId, maxOf, minOf, round, seriesOf } from '../cost-lines';
+import {
+  coverageSince,
+  databaseInstanceLineId,
+  databaseStorageLineId,
+  maxOf,
+  minOf,
+  round,
+  seriesOf
+} from '../cost-lines';
 import type { CostEffect, Finding } from '../findings';
 import {
   metricSubjects,
@@ -15,12 +23,12 @@ import {
   pricedChange,
   resourcePath,
   stageTypeReason,
-  unpricedChange,
+  usd,
   type CostRule
 } from './rule';
 
 const MINIMUM_DAYS = 7;
-const MINIMUM_COVERAGE = 0.8;
+const MINIMUM_COVERAGE = 0.9;
 /** Peak CPU the smaller class may reach. */
 const CPU_HEADROOM = 0.6;
 /** Share of the smaller class's memory that must stay free at the lowest point seen. */
@@ -44,29 +52,27 @@ const SUPPORTED_ENGINES = new Set(['postgres', 'mysql', 'mariadb', 'aurora-postg
 
 /** The one provisioned instance a size rule may look at: no replicas, readers or Serverless v2 instances. */
 const singleInstance = (database: DatabaseFacts): DatabaseInstanceFacts | null => {
-  if (database.kind === 'aurora-serverless-v2' || database.hasReplicas) return null;
-  if (!SUPPORTED_ENGINES.has(database.engineType)) return null;
+  if (database.kind === 'aurora-serverless-v2' || !SUPPORTED_ENGINES.has(database.engineType)) return null;
   const [instance, ...others] = database.instances;
   if (!instance || others.length || instance.instanceClass === 'db.serverless') return null;
   return instance;
 };
 
-const instanceSizePath = (database: DatabaseFacts) =>
-  database.kind === 'rds'
-    ? resourcePath(database.resourceName, 'engine', 'properties', 'primaryInstance', 'instanceSize')
-    : resourcePath(database.resourceName, 'engine', 'properties', 'instances', 0, 'instanceSize');
-
 export const oversizedDatabase: CostRule = {
   id: 'oversized-database',
-  version: 1,
-  kind: 'change',
-  reads: 'hourly maximum CPU, lowest freeable memory and most connections of the instance (AWS/RDS)',
+  version: 2,
+  kind: 'investigate',
+  reads:
+    'hourly maximum CPU, lowest freeable memory and most connections of the instance (AWS/RDS), and RDS events of the last 14 days',
   minimumDays: MINIMUM_DAYS,
   minimumCoverage: MINIMUM_COVERAGE,
+  prices: '',
+  investigates:
+    'The next smaller class of the same family would keep CPU under 60%, a quarter of its memory free and connections under half its default limit at the peaks seen. It never prices: whether the smaller class sustains the storage throughput and IOPS the database uses cannot be checked from the price list.',
   exclusions: [
     'Databases with read replicas or Aurora readers, and Serverless v2.',
     'Oracle and SQL Server.',
-    'Instances whose class changed less than 7 days ago.',
+    'Instances whose class changed in the last 7 days, or whose RDS events could not be read completely.',
     'The smallest size of a family.'
   ],
   run: (context) => {
@@ -74,102 +80,80 @@ export const oversizedDatabase: CostRule = {
     const findings: Finding[] = [];
     for (const database of snapshot.databases) {
       const instance = singleInstance(database);
-      if (!instance) continue;
-      const days = observedDays(snapshot, instance.classSince);
+      if (!instance?.classSince) continue;
+      const since = instance.classSince;
+      const days = observedDays(snapshot, since);
       if (days < context.minimumDays) continue;
       const subject = metricSubjects.databaseInstance(instance.identifier);
       const cpu = seriesOf(snapshot, subject, 'cpuMaxPercent');
       const freeable = seriesOf(snapshot, subject, 'freeableMemoryMinBytes');
       const connections = seriesOf(snapshot, subject, 'connectionsMax');
-      const since = instance.classSince;
       const coverage = Math.min(
-        coverageSince(cpu, since),
-        coverageSince(freeable, since),
-        coverageSince(connections, since)
+        coverageSince(cpu, 'cpuMaxPercent', since),
+        coverageSince(freeable, 'freeableMemoryMinBytes', since),
+        coverageSince(connections, 'connectionsMax', since)
       );
       if (coverage < MINIMUM_COVERAGE) continue;
       const peakCpu = maxOf(cpu, since);
       const lowestFreeBytes = minOf(freeable, since);
       const peakConnections = maxOf(connections, since);
-      const current = snapshot.prices[products.databaseInstance(instance.instanceClass, database.engineType)];
+      const current =
+        snapshot.prices[products.databaseInstance(instance.instanceClass, database.engineType, instance.multiAz)];
+      const smaller = smallerDatabaseClass(instance.instanceClass);
+      const target = smaller
+        ? snapshot.prices[products.databaseInstance(smaller, database.engineType, instance.multiAz)]
+        : undefined;
       if (peakCpu === null || lowestFreeBytes === null || peakConnections === null) continue;
-      if (!current?.memoryGib || !current.vcpu) continue;
+      if (!smaller || !current?.memoryGib || !current.vcpu || !target?.memoryGib || !target.vcpu) continue;
       const usedGib = current.memoryGib - lowestFreeBytes / GIB;
-
-      // The smallest of up to two smaller classes that still fits what was seen.
-      let target: { instanceClass: string; vcpu: number; memoryGib: number; unitPriceUsd: number } | null = null;
-      let candidate = smallerDatabaseClass(instance.instanceClass);
-      for (let step = 0; step < 2 && candidate; step++) {
-        const price = snapshot.prices[products.databaseInstance(candidate, database.engineType)];
-        if (!price?.memoryGib || !price.vcpu) break;
-        const projectedCpu = (peakCpu * current.vcpu) / price.vcpu;
-        const projectedFreeShare = (price.memoryGib - usedGib) / price.memoryGib;
-        const maxConnections = defaultMaxConnections(database.engineType, price.memoryGib);
-        const fits =
-          projectedCpu <= CPU_HEADROOM * 100 &&
-          projectedFreeShare >= FREE_MEMORY_SHARE &&
-          maxConnections !== null &&
-          peakConnections <= maxConnections * CONNECTION_HEADROOM;
-        if (!fits) break;
-        target = {
-          instanceClass: candidate,
-          vcpu: price.vcpu,
-          memoryGib: price.memoryGib,
-          unitPriceUsd: price.unitPriceUsd
-        };
-        candidate = smallerDatabaseClass(candidate);
-      }
-      if (!target) continue;
-
-      const name = database.resourceName;
-      const effects: CostEffect[] = [
-        {
-          kind: 'set-unit-price',
-          lineId: databaseInstanceLineId(name, instance.identifier),
-          unitPriceUsd: target.unitPriceUsd,
-          productName: products.databaseInstance(target.instanceClass, database.engineType)
-        }
-      ];
-      const finding = pricedChange({
-        rule: oversizedDatabase,
-        snapshot,
-        context,
-        resourceName: name,
-        resourceType: 'relational-database',
-        physicalResourceId: instance.identifier,
-        title: `Run the database ${name} on ${target.instanceClass} instead of ${instance.instanceClass}.`,
-        evidence: {
-          windowDays: round(days, 1),
-          coverage,
-          facts: {
-            instanceClass: instance.instanceClass,
-            targetInstanceClass: target.instanceClass,
-            peakCpuPercent: round(peakCpu, 1),
-            memoryGib: current.memoryGib,
-            targetMemoryGib: target.memoryGib,
-            lowestFreeableMemoryGib: round(lowestFreeBytes / GIB, 2),
-            peakConnections: Math.round(peakConnections)
+      const maxConnections = defaultMaxConnections(database.engineType, target.memoryGib);
+      const fits =
+        (peakCpu * current.vcpu) / target.vcpu <= CPU_HEADROOM * 100 &&
+        (target.memoryGib - usedGib) / target.memoryGib >= FREE_MEMORY_SHARE &&
+        maxConnections !== null &&
+        peakConnections <= maxConnections * CONNECTION_HEADROOM;
+      if (!fits) continue;
+      const differenceUsd = (current.unitPriceUsd - target.unitPriceUsd) * 730;
+      const autoResize =
+        context.supportsOption({ scope: 'resource', resourceType: 'relational-database', path: ['autoResize'] }) ||
+        context.supportsOption({
+          scope: 'resource',
+          resourceType: 'relational-database',
+          path: ['engine', 'properties', 'autoResize']
+        });
+      findings.push(
+        investigation({
+          rule: oversizedDatabase,
+          snapshot,
+          resourceName: database.resourceName,
+          resourceType: 'relational-database',
+          physicalResourceId: instance.identifier,
+          title: `The database ${database.resourceName} may fit on ${smaller} instead of ${instance.instanceClass}.`,
+          evidence: {
+            windowDays: round(days, 1),
+            coverage,
+            facts: {
+              instanceClass: instance.instanceClass,
+              smallerInstanceClass: smaller,
+              peakCpuPercent: round(peakCpu, 1),
+              memoryGib: current.memoryGib,
+              smallerMemoryGib: target.memoryGib,
+              lowestFreeableMemoryGib: round(lowestFreeBytes / GIB, 2),
+              peakConnections: Math.round(peakConnections),
+              listPriceDifferenceUsdPerMonth: round(differenceUsd, 2)
+            },
+            summary: `In ${Math.round(days)} days at this class, ${database.resourceName} peaked at ${percent(peakCpu)} CPU and ${Math.round(peakConnections)} connections, and kept at least ${round(lowestFreeBytes / GIB, 1)} of its ${current.memoryGib} GB memory free. ${smaller} has ${target.memoryGib} GB and lists ${usd(differenceUsd)} a month lower. Its storage throughput and IOPS limits were not checked.`
           },
-          summary: `In ${Math.round(days)} days ${name} peaked at ${percent(peakCpu)} CPU and ${Math.round(peakConnections)} connections, and never had less than ${round(lowestFreeBytes / GIB, 1)} of its ${current.memoryGib} GB memory free. ${target.instanceClass} has ${target.memoryGib} GB.`
-        },
-        risk: 'needs-approval',
-        warnings: [
-          'Changing the instance class restarts the database. A plain resize takes about two minutes without connections.',
-          'Less memory means a smaller cache: queries that read a lot of data can get slower.',
-          'With `autoResize: { smallest, largest }`, Stacktape keeps the size right within the bounds you set.'
-        ],
-        edits: [
-          {
-            resourceName: name,
-            path: instanceSizePath(database),
-            expect: [{ state: 'present', value: instance.instanceClass }],
-            set: { state: 'present', value: target.instanceClass },
-            stageScoped: true
-          }
-        ],
-        effects
-      });
-      if (finding) findings.push(finding);
+          risk: 'needs-approval',
+          warnings: [
+            'Check that the smaller class sustains the database’s storage throughput and IOPS at its busiest; a class with half the memory often has a lower storage bandwidth too.',
+            'Changing the instance class restarts the database. A plain resize takes about two minutes without connections.',
+            ...(autoResize
+              ? ['With `autoResize: { smallest, largest }`, Stacktape keeps the size right within the bounds you set.']
+              : [])
+          ]
+        })
+      );
     }
     return findings;
   }
@@ -180,20 +164,28 @@ const SERVERLESS_CANDIDATE_PEAK_CPU = 50;
 
 export const auroraServerlessV2Candidate: CostRule = {
   id: 'aurora-serverless-v2-candidate',
-  version: 1,
+  version: 2,
   kind: 'investigate',
-  reads: 'the instance and Serverless v2 capacity prices, and hourly maximum CPU of the instance',
+  reads:
+    'the instance and Serverless v2 capacity prices of the cluster’s storage configuration, and hourly maximum CPU of the instance',
   minimumDays: MINIMUM_DAYS,
   minimumCoverage: MINIMUM_COVERAGE,
-  exclusions: ['Clusters with more than one instance.', 'Instances whose CPU peaked at 50% or more.'],
+  prices: '',
+  investigates:
+    'A one-instance provisioned Aurora cluster on standard storage whose CPU stayed under 50%. Shows the break-even capacity: a provisioned instance reports no capacity units, so no saving can be known.',
+  exclusions: [
+    'Clusters with more than one instance.',
+    'Instances whose CPU peaked at 50% or more.',
+    'I/O-Optimized clusters, whose rates are not in the price list.'
+  ],
   run: ({ snapshot, minimumDays }) => {
     const findings: Finding[] = [];
     for (const database of snapshot.databases) {
-      if (database.kind !== 'aurora') continue;
+      if (database.kind !== 'aurora' || database.auroraStorage !== 'standard') continue;
       const instance = singleInstance(database);
-      if (!instance || observedDays(snapshot, instance.classSince) < minimumDays) continue;
+      if (!instance?.classSince || observedDays(snapshot, instance.classSince) < minimumDays) continue;
       const cpu = seriesOf(snapshot, metricSubjects.databaseInstance(instance.identifier), 'cpuMaxPercent');
-      const coverage = coverageSince(cpu, instance.classSince);
+      const coverage = coverageSince(cpu, 'cpuMaxPercent', instance.classSince);
       const peakCpu = maxOf(cpu, instance.classSince);
       if (coverage < MINIMUM_COVERAGE || peakCpu === null || peakCpu >= SERVERLESS_CANDIDATE_PEAK_CPU) continue;
       const instancePrice = snapshot.prices[products.databaseInstance(instance.instanceClass, database.engineType)];
@@ -222,7 +214,7 @@ export const auroraServerlessV2Candidate: CostRule = {
           },
           risk: 'needs-approval',
           warnings: [
-            'Moving to Serverless v2 changes the engine type in the config; test it on a non-production stage first.'
+            'Moving to Serverless v2 changes the engine type in the config; try it on a non-production stage first.'
           ]
         })
       );
@@ -233,27 +225,60 @@ export const auroraServerlessV2Candidate: CostRule = {
 
 export const nonProductionMultiAzDatabase: CostRule = {
   id: 'non-production-multi-az-database',
-  version: 1,
+  version: 2,
   kind: 'change',
-  reads: 'the instance’s Multi-AZ setting',
+  reads: 'the instance’s Multi-AZ setting and storage, Single-AZ and Multi-AZ list prices, and the stage type',
   minimumDays: 0,
   minimumCoverage: 0,
-  exclusions: ['Stages that are not positively non-production.', 'Aurora, where the standby is a separate reader.'],
+  prices:
+    'A plain RDS instance with a standby on a stage that is positively non-production, when both the Multi-AZ and the Single-AZ rates of its instance and storage are in the price list.',
+  investigates: 'Never.',
+  exclusions: [
+    'Stages that are not positively non-production, or whose stage type could not be read.',
+    'Aurora, where the standby is a separate reader.',
+    'Storage types without both rates in the price list.'
+  ],
   run: (context) => {
     const { snapshot } = context;
     if (!isNonProduction(snapshot)) return [];
+    const option = {
+      scope: 'resource' as const,
+      resourceType: 'relational-database',
+      path: ['engine', 'properties', 'primaryInstance', 'multiAz']
+    };
+    if (!context.supportsOption(option)) return [];
     const findings: Finding[] = [];
     for (const database of snapshot.databases) {
       if (database.kind !== 'rds') continue;
       const instance = database.instances.find((candidate) => candidate.role === 'standalone' && candidate.multiAz);
       if (!instance) continue;
       const name = database.resourceName;
+      const singleProduct = products.databaseInstance(instance.instanceClass, database.engineType, false);
+      const singlePrice = snapshot.prices[singleProduct];
+      if (!singlePrice) continue;
       const effects: CostEffect[] = [
-        { kind: 'scale-quantity', lineId: databaseInstanceLineId(name, instance.identifier), factor: 0.5 },
-        ...(database.storageGib !== null
-          ? [{ kind: 'scale-quantity' as const, lineId: `${name}:storage`, factor: 0.5 }]
-          : [])
+        {
+          kind: 'set-unit-price',
+          lineId: databaseInstanceLineId(name, instance.identifier),
+          unitPriceUsd: singlePrice.unitPriceUsd,
+          productName: singleProduct
+        }
       ];
+      if (instance.storage) {
+        const storageProduct = products.databaseStorage(instance.storage.type, database.engineType, false);
+        const storagePrice = storageProduct ? snapshot.prices[storageProduct] : undefined;
+        const storageLine = context.priced.lines.find(
+          (line) => line.id === databaseStorageLineId(name, instance.identifier)
+        );
+        if (!storageProduct || !storagePrice || !storageLine) continue;
+        effects.push({
+          kind: 'set-unit-price',
+          lineId: storageLine.id,
+          unitPriceUsd: storagePrice.unitPriceUsd,
+          productName: storageProduct
+        });
+      }
+      if (!context.priced.lines.some((line) => line.id === databaseInstanceLineId(name, instance.identifier))) continue;
       const finding = pricedChange({
         rule: nonProductionMultiAzDatabase,
         snapshot,
@@ -266,7 +291,7 @@ export const nonProductionMultiAzDatabase: CostRule = {
           windowDays: 0,
           coverage: 1,
           facts: { instanceClass: instance.instanceClass, multiAz: true },
-          summary: `${name} keeps a standby instance in a second zone, which doubles its instance and storage cost. The stage is non-production: ${stageTypeReason(snapshot)}.`
+          summary: `${name} keeps a standby instance in a second zone, billed at the Multi-AZ rates of its instance and storage. The stage is non-production: ${stageTypeReason(snapshot)}.`
         },
         risk: 'non-production',
         warnings: [
@@ -290,50 +315,36 @@ export const nonProductionMultiAzDatabase: CostRule = {
   }
 };
 
-/** `pr-12`, `pr12`, `preview`, `preview-login`: a name with a preview word. */
-export const isPreviewStageName = (stage: string) =>
-  stage
-    .toLowerCase()
-    .split(/[-_.]/)
-    .map((token) => token.replace(/(?<=[a-z])\d+$/, ''))
-    .some((token) => token === 'pr' || token === 'preview');
-
 export const previewDatabaseDeletionProtection: CostRule = {
   id: 'preview-database-deletion-protection',
-  version: 1,
-  kind: 'change',
-  reads: 'the database’s deletion protection',
+  version: 2,
+  kind: 'investigate',
+  reads: 'the database’s deletion protection, on a stage a trusted source marks as a pull-request preview',
   minimumDays: 0,
   minimumCoverage: 0,
-  exclusions: ['Stages without a preview word in their name (`pr-12`, `preview`).'],
+  prices: '',
+  investigates:
+    'A preview stage’s database has deletion protection on, so deleting the preview fails and it keeps billing. A guardrail or a deliberate choice can require the protection, so this is for a person to decide.',
+  exclusions: ['Stages no trusted source marks as previews. A name like `pr-12` or `preview` is not enough.'],
   run: ({ snapshot }) => {
-    if (!isPreviewStageName(snapshot.stage) || !isNonProduction(snapshot)) return [];
+    if (!snapshot.preview) return [];
     return snapshot.databases
       .filter((database) => database.deletionProtection)
       .map((database) =>
-        unpricedChange({
+        investigation({
           rule: previewDatabaseDeletionProtection,
           snapshot,
           resourceName: database.resourceName,
           resourceType: 'relational-database',
-          title: `The database ${database.resourceName} is protected from deletion, so deleting this preview fails and it keeps billing.`,
+          title: `The database ${database.resourceName} is protected from deletion, so deleting this preview fails.`,
           evidence: {
             windowDays: 0,
             coverage: 1,
             facts: { deletionProtection: true },
-            summary: `${snapshot.stage} looks like a preview stage, and its database ${database.resourceName} has deletion protection on.`
+            summary: `${snapshot.stage} is a pull-request preview, and its database ${database.resourceName} has deletion protection on.`
           },
-          risk: 'non-production',
-          warnings: [],
-          edits: [
-            {
-              resourceName: database.resourceName,
-              path: resourcePath(database.resourceName, 'deletionProtection'),
-              expect: [{ state: 'present', value: true }],
-              set: { state: 'present', value: false },
-              stageScoped: true
-            }
-          ]
+          risk: 'needs-approval',
+          warnings: ['Check that no guardrail or team rule requires the protection before you turn it off.']
         })
       );
   }

@@ -14,7 +14,7 @@ export const WINDOW_START = '2026-11-17T12:00:00.000Z';
 const HOURS = SCAN_WINDOW_DAYS * 24;
 export const LONG_AGO = '2026-06-01T00:00:00.000Z';
 
-/** eu-west-1 list prices read from the AWS Price List API on 1 Dec 2026, rounded as AWS publishes them. */
+/** eu-west-1 list prices from the price snapshot of 1 Dec 2026 (AWS's price files), as AWS publishes them. */
 export const PRICES: Record<string, ResolvedPrice> = {
   'ECS-cpu-AMD64-Linux': { unitPriceUsd: 0.04048, unit: 'hours' },
   'ECS-memory-AMD64-Linux': { unitPriceUsd: 0.004445, unit: 'hours' },
@@ -22,6 +22,8 @@ export const PRICES: Record<string, ResolvedPrice> = {
   'ECS-memory-ARM-Linux': { unitPriceUsd: 0.00356, unit: 'hours' },
   'EC2-public-ip': { unitPriceUsd: 0.005, unit: 'Hrs' },
   'EC2-instance-t4g.nano-Linux': { unitPriceUsd: 0.0046, unit: 'Hrs', vcpu: 2, memoryGib: 0.5 },
+  'EC2-instance-m5.large-Linux': { unitPriceUsd: 0.107, unit: 'Hrs', vcpu: 2, memoryGib: 8 },
+  'EC2-instance-c5.xlarge-Linux': { unitPriceUsd: 0.192, unit: 'Hrs', vcpu: 4, memoryGib: 8 },
   'VPC-nat-gateway': { unitPriceUsd: 0.048, unit: 'Hrs' },
   'VPC-nat-gateway-data': { unitPriceUsd: 0.048, unit: 'GB' },
   'EC2-load-balancer-application': { unitPriceUsd: 0.0252, unit: 'Hrs' },
@@ -29,11 +31,13 @@ export const PRICES: Record<string, ResolvedPrice> = {
   'CloudWatch-logs-ingestion': { unitPriceUsd: 0.57, unit: 'GB' },
   'Lambda-execution-time': { unitPriceUsd: 0.0000166667, unit: 'Lambda-GB-Second' },
   'Lambda-execution-time-arm': { unitPriceUsd: 0.0000133334, unit: 'Lambda-GB-Second' },
+  'Lambda-price-per-request': { unitPriceUsd: 0.0000002, unit: 'Requests' },
   'RDS-instance-db.t4g.micro-postgres': { unitPriceUsd: 0.017, unit: 'Hrs', vcpu: 2, memoryGib: 1 },
-  'RDS-instance-db.t4g.small-postgres': { unitPriceUsd: 0.034, unit: 'Hrs', vcpu: 2, memoryGib: 2 },
+  'RDS-instance-multi-az-db.t4g.micro-postgres': { unitPriceUsd: 0.034, unit: 'Hrs', vcpu: 2, memoryGib: 1 },
   'RDS-instance-db.m6g.large-postgres': { unitPriceUsd: 0.17, unit: 'Hrs', vcpu: 2, memoryGib: 8 },
   'RDS-instance-db.m6g.xlarge-postgres': { unitPriceUsd: 0.34, unit: 'Hrs', vcpu: 4, memoryGib: 16 },
-  'RDS-gp2-storage-postgres': { unitPriceUsd: 0.127, unit: 'GB-Mo' },
+  'RDS-gp3-storage-postgres': { unitPriceUsd: 0.127, unit: 'GB-Mo' },
+  'RDS-gp3-storage-multi-az-postgres': { unitPriceUsd: 0.254, unit: 'GB-Mo' },
   'RDS-instance-db.r6g.large-aurora-postgresql': { unitPriceUsd: 0.32, unit: 'Hrs', vcpu: 2, memoryGib: 16 },
   'RDS-serverless-V2-aurora-postgresql': { unitPriceUsd: 0.14, unit: 'ACU-Hr' }
 };
@@ -65,6 +69,7 @@ export const service = (overrides: Partial<ContainerServiceFacts> = {}): Contain
   architecture: 'x86_64',
   desiredCount: 1,
   autoscaling: false,
+  minCount: null,
   deploymentController: 'ecs',
   publicIp: false,
   createdAt: LONG_AGO,
@@ -77,8 +82,7 @@ export const postgres = (overrides: Partial<DatabaseFacts> = {}, instanceClass =
   engineType: 'postgres',
   kind: 'rds',
   deletionProtection: false,
-  storageGib: 20,
-  hasReplicas: false,
+  auroraStorage: null,
   instances: [
     {
       identifier: 'shop-dev-db',
@@ -86,7 +90,8 @@ export const postgres = (overrides: Partial<DatabaseFacts> = {}, instanceClass =
       role: 'standalone',
       multiAz: false,
       createdAt: LONG_AGO,
-      classSince: LONG_AGO
+      classSince: LONG_AGO,
+      storage: { gib: 20, type: 'gp3' }
     }
   ],
   ...overrides
@@ -103,7 +108,9 @@ export const snapshot = (overrides: Partial<StageSnapshot> = {}): StageSnapshot 
   stackCreatedAt: LONG_AGO,
   lastInfrastructureChangeAt: '2026-11-28T10:00:00.000Z',
   stageType: { type: 'non-production', source: 'name' },
+  preview: false,
   sleepConfigured: false,
+  backgroundWork: [],
   natGateways: [],
   natInstances: [],
   containerServices: [],
@@ -122,3 +129,6 @@ export const snapshot = (overrides: Partial<StageSnapshot> = {}): StageSnapshot 
 });
 
 export const productionMain = { stage: 'main', stageType: { type: 'production', source: 'unknown-name' } } as const;
+
+/** Every config option counts as accepted, as with a CLI whose schema has them all. */
+export const allOptions = { supportsOption: () => true };

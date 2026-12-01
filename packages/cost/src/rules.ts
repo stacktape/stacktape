@@ -12,7 +12,7 @@ import {
   oversizedDatabase,
   previewDatabaseDeletionProtection
 } from './rules/databases';
-import type { CostRule, RuleDescription } from './rules/rule';
+import type { ConfigOption, CostRule, RuleDescription } from './rules/rule';
 import {
   loadBalancerNoRequests,
   logRetentionLong,
@@ -38,7 +38,9 @@ const RULES: readonly CostRule[] = [
   previewDatabaseDeletionProtection
 ];
 
-/** What every rule reads, how much history it needs and when it stays silent. */
+export type { ConfigOption, RuleDescription };
+
+/** What every rule reads, how much history it needs, when it prices, when it only investigates and when it is silent. */
 export const COST_RULES: readonly RuleDescription[] = RULES.map(({ run: _run, ...description }) => description);
 
 export type RunCostRulesOptions = {
@@ -47,6 +49,12 @@ export type RunCostRulesOptions = {
    * scan never sets it, because a rule with too little history must stay silent.
    */
   minimumDaysOverride?: number;
+  /**
+   * Whether the config this scan's caller works with accepts an option. Decide it from the installed config schema, so
+   * a feature that is not released yet offers no edit and no figure, and switches on by itself once it is. Without it,
+   * every option counts as not accepted.
+   */
+  supportsOption?: (option: ConfigOption) => boolean;
 };
 
 /**
@@ -56,7 +64,12 @@ export type RunCostRulesOptions = {
 export const runCostRules = (snapshot: StageSnapshot, options: RunCostRulesOptions = {}): Finding[] => {
   const priced = stageCostLines(snapshot);
   const findings = RULES.flatMap((rule) =>
-    rule.run({ snapshot, priced, minimumDays: options.minimumDaysOverride ?? rule.minimumDays })
+    rule.run({
+      snapshot,
+      priced,
+      minimumDays: options.minimumDaysOverride ?? rule.minimumDays,
+      supportsOption: options.supportsOption ?? (() => false)
+    })
   );
   return findings.toSorted(
     (a, b) =>

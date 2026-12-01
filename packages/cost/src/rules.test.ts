@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   LONG_AGO,
-  PRICES,
-  TAKEN_AT,
+  allOptions,
   postgres,
   productionMain,
   series,
@@ -11,30 +10,32 @@ import {
   withMetric
 } from './__fixtures__/snapshot';
 import type { ChangeFinding, Finding } from './findings';
-import { COST_RULES, runCostRules } from './rules';
+import { COST_RULES, runCostRules, type RunCostRulesOptions } from './rules';
 import { metricSubjects, type StageSnapshot } from './snapshot';
 
 const HOURS_PER_MONTH = 730;
+const GIB = 1024 ** 3;
+const run = (overrides: Partial<StageSnapshot>, options: RunCostRulesOptions = allOptions) =>
+  runCostRules(snapshot(overrides), options);
 const only = (findings: Finding[], ruleId: string) => findings.filter((finding) => finding.ruleId === ruleId);
 const change = (finding: Finding | undefined) => {
   expect(finding?.kind).toBe('change');
   return finding as ChangeFinding;
 };
+const expectInvestigation = (finding: Finding | undefined) => {
+  expect(finding).toMatchObject({ kind: 'investigate', monthlySavingUsd: null });
+  expect(finding && 'edits' in finding).toBe(false);
+};
 
-const apiMetrics = (cpu: number | null, memory: number | null) =>
-  withMetric(
-    withMetric({}, metricSubjects.service('api'), 'cpuMaxPercent', series(cpu)),
-    metricSubjects.service('api'),
-    'memoryMaxPercent',
-    series(memory)
-  );
+const cpuMetrics = (cpu: number | null | ((hour: number) => number | null)) =>
+  withMetric({}, metricSubjects.service('api'), 'cpuMaxPercent', series(cpu));
 
-const natBytes = (perHour: number) =>
+const natMetrics = (id: string, bytesPerHour: number) =>
   withMetric(
-    withMetric({}, metricSubjects.natGateway('nat-0abc'), 'bytesFromVpc', series(perHour / 2)),
-    metricSubjects.natGateway('nat-0abc'),
+    withMetric({}, metricSubjects.natGateway(id), 'bytesFromVpc', series(bytesPerHour / 2)),
+    metricSubjects.natGateway(id),
     'bytesFromInternet',
-    series(perHour / 2)
+    series(bytesPerHour / 2)
   );
 
 const dbMetrics = (cpu: number, freeGib: number, connections: number) => {
@@ -44,7 +45,7 @@ const dbMetrics = (cpu: number, freeGib: number, connections: number) => {
       withMetric({}, subject, 'cpuMaxPercent', series(cpu)),
       subject,
       'freeableMemoryMinBytes',
-      series(freeGib * 1024 ** 3)
+      series(freeGib * GIB)
     ),
     subject,
     'connectionsMax',
@@ -53,91 +54,131 @@ const dbMetrics = (cpu: number, freeGib: number, connections: number) => {
 };
 
 describe('every rule', () => {
-  test('states what it reads, its minimum history and its exclusions', () => {
+  test('states what it reads, its minimum history, when it prices, when it investigates and when it is silent', () => {
     for (const rule of COST_RULES) {
       expect(rule.id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
       expect(rule.reads.length).toBeGreaterThan(10);
+      expect(rule.investigates.length).toBeGreaterThan(5);
       expect(rule.exclusions.length).toBeGreaterThan(0);
+      if (rule.kind === 'investigate') expect(rule.prices).toBe('');
     }
     expect(new Set(COST_RULES.map((rule) => rule.id)).size).toBe(COST_RULES.length);
   });
 
   test('an empty stage has no findings', () => {
-    expect(runCostRules(snapshot())).toEqual([]);
+    expect(run({})).toEqual([]);
+  });
+
+  test('investigations never carry a figure or an edit', () => {
+    const findings = run({
+      containerServices: [service()],
+      natGateways: [{ natGatewayId: 'nat-1', createdAt: LONG_AGO, managedByStacktape: true }],
+      metrics: { ...cpuMetrics(80), ...natMetrics('nat-1', 1024 ** 2) }
+    });
+    for (const finding of findings.filter((candidate) => candidate.kind === 'investigate'))
+      expectInvestigation(finding);
   });
 });
 
-describe('oversized-fargate-service', () => {
-  const run = (overrides: Partial<StageSnapshot>) =>
-    only(
-      runCostRules(snapshot({ stageType: { type: 'production', source: 'explicit' }, ...overrides })),
+describe('stage type (P0-3)', () => {
+  test('a stage whose deployed stage type could not be read gets no change allowed only outside production', () => {
+    const database = postgres({}, 'db.t4g.micro');
+    database.instances[0]!.multiAz = true;
+    const findings = run({
+      stageType: { type: 'production', source: 'unreadable', detail: 'the deployed config could not be read' },
+      containerServices: [service()],
+      databases: [database]
+    });
+    expect(only(findings, 'non-production-multi-az-database')).toEqual([]);
+    expect(only(findings, 'non-production-container-on-demand')).toEqual([]);
+    expect(only(findings, 'non-production-always-on')).toEqual([]);
+  });
+});
+
+describe('oversized-fargate-service (P0-7)', () => {
+  const prod = { stageType: { type: 'production', source: 'explicit' } } as const;
+
+  test('a quiet task gets less CPU and keeps its memory, priced on CPU alone', () => {
+    const [finding] = only(
+      run({ ...prod, containerServices: [service()], metrics: cpuMetrics(10) }),
       'oversized-fargate-service'
     );
-
-  test('one task that peaked at 10% CPU and 20% memory of 1 vCPU and 2 GB fits 0.25 vCPU and 1 GB', () => {
-    const [finding] = run({ containerServices: [service()], metrics: apiMetrics(10, 20) });
     const resize = change(finding);
-    // 0.1 vCPU used needs 0.25 at 70%; 410 MB needs 1,024 MB at 75%.
-    expect(resize.edits.map((edit) => [edit.path.at(-1), edit.expect, edit.set])).toEqual([
-      ['cpu', [{ state: 'present', value: 1 }], { state: 'present', value: 0.25 }],
-      ['memory', [{ state: 'present', value: 2048 }], { state: 'present', value: 1024 }]
+    expect(resize.edits).toEqual([
+      {
+        resourceName: 'api',
+        path: ['resources', 'api', 'properties', 'resources', 'cpu'],
+        expect: [{ state: 'present', value: 1 }],
+        set: { state: 'present', value: 0.25 },
+        stageScoped: true
+      }
     ]);
-    const saving = 0.75 * HOURS_PER_MONTH * 0.04048 + 1 * HOURS_PER_MONTH * 0.004445;
-    expect(resize.monthlySavingUsd).toBeCloseTo(saving, 2);
-    expect(resize.evidence.facts).toMatchObject({ peakCpuPercent: 10, peakMemoryPercent: 20 });
-    expect(resize.risk).toBe('needs-approval');
-    expect(resize.edits.every((edit) => edit.stageScoped)).toBe(true);
+    expect(resize.monthlySavingUsd).toBeCloseTo(0.75 * HOURS_PER_MONTH * 0.04048, 2);
+    expect(resize.evidence.summary).toContain('Memory stays as it is');
+  });
+
+  test('memory that 0.25 vCPU cannot have keeps the CPU too', () => {
+    // 0.25 vCPU allows at most 2 GB; 0.5 vCPU at most 4 GB; 8 GB needs 1 vCPU.
+    expect(
+      only(
+        run({ ...prod, containerServices: [service({ memoryMiB: 8192 })], metrics: cpuMetrics(5) }),
+        'oversized-fargate-service'
+      )
+    ).toEqual([]);
   });
 
   test.each([
-    ['the service scales', { containerServices: [service({ autoscaling: true })] }],
-    ['two tasks share the service average', { containerServices: [service({ desiredCount: 2 })] }],
-    ['the size changed 3 days ago', { containerServices: [service({ sizeSince: '2026-11-28T12:00:00.000Z' })] }],
-    [
-      'half of the hours have no data',
-      {
-        containerServices: [service()],
-        metrics: apiMetrics(null, null)
-      }
-    ]
+    ['the size history could not be read', { sizeSince: null }],
+    ['the size changed 3 days ago (an older revision redeployed counts)', { sizeSince: '2026-11-28T12:00:00.000Z' }],
+    ['the service scales', { autoscaling: true, minCount: 1 }],
+    ['two tasks share the service average', { desiredCount: 2 }],
+    ['it runs on Spot', { capacity: 'fargate-spot' as const }]
   ])('says nothing when %s', (_, overrides) => {
-    expect(run({ metrics: apiMetrics(10, 20), ...overrides })).toEqual([]);
+    expect(
+      only(
+        run({ ...prod, containerServices: [service(overrides)], metrics: cpuMetrics(10) }),
+        'oversized-fargate-service'
+      )
+    ).toEqual([]);
   });
 
-  test('says nothing when the peak already needs the current size', () => {
-    expect(run({ containerServices: [service()], metrics: apiMetrics(80, 70) })).toEqual([]);
+  test('says nothing when a tenth of the hours have no CPU data', () => {
+    const metrics = cpuMetrics((hour) => (hour % 10 === 0 ? null : 10));
+    expect(only(run({ ...prod, containerServices: [service()], metrics }), 'oversized-fargate-service')).toEqual([]);
+  });
+
+  test('says nothing when the CPU metric could not be read', () => {
+    expect(only(run({ ...prod, containerServices: [service()] }), 'oversized-fargate-service')).toEqual([]);
   });
 });
 
-describe('non-production-container-on-demand', () => {
+describe('non-production-container-on-demand (P1-3)', () => {
   test('proposes Spot outside production without guessing a Spot price', () => {
-    const [finding] = only(
-      runCostRules(snapshot({ containerServices: [service()] })),
-      'non-production-container-on-demand'
-    );
-    const spot = change(finding);
+    const spot = change(only(run({ containerServices: [service()] }), 'non-production-container-on-demand')[0]);
     expect(spot.monthlySavingUsd).toBeNull();
-    expect(spot.effects).toEqual([]);
-    expect(spot.risk).toBe('non-production');
-    expect(spot.edits[0]).toMatchObject({
-      path: ['resources', 'api', 'properties', 'resources', 'useSpotInstances'],
-      set: { state: 'present', value: true },
-      stageScoped: true
-    });
+    expect(spot.edits[0]?.set).toEqual({ state: 'present', value: true });
     expect(spot.warnings.join(' ')).toContain('two minutes');
+  });
+
+  test('a config that does not accept useSpotInstances gets nothing', () => {
+    expect(
+      only(
+        run({ containerServices: [service()] }, { supportsOption: () => false }),
+        'non-production-container-on-demand'
+      )
+    ).toEqual([]);
   });
 
   test.each([
     ['a stage called main', { ...productionMain, containerServices: [service()] }],
     ['gradual deployments', { containerServices: [service({ deploymentController: 'code-deploy' })] }],
-    ['arm64', { containerServices: [service({ architecture: 'arm64' })] }],
-    ['a service already on Spot', { containerServices: [service({ capacity: 'fargate-spot' })] }]
+    ['arm64', { containerServices: [service({ architecture: 'arm64' })] }]
   ])('says nothing for %s', (_, overrides) => {
-    expect(only(runCostRules(snapshot(overrides)), 'non-production-container-on-demand')).toEqual([]);
+    expect(only(run(overrides), 'non-production-container-on-demand')).toEqual([]);
   });
 });
 
-describe('non-production-always-on', () => {
+describe('non-production-always-on (P0-4, P1-3)', () => {
   const lb = {
     resourceName: 'web',
     resourceType: 'application-load-balancer',
@@ -146,212 +187,257 @@ describe('non-production-always-on', () => {
     kind: 'application' as const,
     createdAt: LONG_AGO
   };
+  const api = { resourceName: 'api', apiId: 'api1', createdAt: LONG_AGO };
   /** 400 requests an hour on weekdays 08:00–17:59 UTC, 12 an hour (an uptime check) otherwise. */
   const officeHours = series((_, at) => {
     const weekday = at.getUTCDay() >= 1 && at.getUTCDay() <= 5;
     return weekday && at.getUTCHours() >= 8 && at.getUTCHours() <= 17 ? 400 : 12;
   });
-  const stage = (overrides: Partial<StageSnapshot> = {}) =>
-    snapshot({
-      containerServices: [service()],
-      loadBalancers: [lb],
-      metrics: withMetric({}, metricSubjects.loadBalancer(lb.metricDimension), 'requests', officeHours),
-      ...overrides
-    });
+  const lbMetrics = (requests = officeHours) => {
+    const subject = metricSubjects.loadBalancer(lb.metricDimension);
+    return withMetric(
+      withMetric(withMetric({}, subject, 'requests', requests), subject, 'redirects', series(null)),
+      subject,
+      'fixedResponses',
+      series(null)
+    );
+  };
+  const stage = (overrides: Partial<StageSnapshot> = {}) => ({
+    containerServices: [service()],
+    loadBalancers: [lb],
+    metrics: lbMetrics(),
+    ...overrides
+  });
+  const sleepOf = (findings: Finding[]) => only(findings, 'non-production-always-on');
 
-  test('proposes awake hours from the request pattern and prices only what sleep stops', () => {
-    const [finding] = only(runCostRules(stage()), 'non-production-always-on');
-    const sleep = change(finding);
-    expect(sleep.edits).toEqual([
-      {
-        path: ['sleep'],
-        expect: [{ state: 'absent' }],
-        set: {
-          state: 'present',
-          value: {
-            awakeHours: { timezone: 'UTC', days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '07:00', to: '19:00' }
-          }
-        },
-        stageScoped: true
-      }
-    ]);
-    // 5 days × 12 hours awake of 168; the load balancer keeps billing; the stage check is added.
+  test('with every entry point measured and nothing working in the background, it prices awake hours', () => {
+    const sleep = change(sleepOf(run(stage()))[0]);
+    expect(sleep.edits[0]?.set).toEqual({
+      state: 'present',
+      value: { awakeHours: { timezone: 'UTC', days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '07:00', to: '19:00' } }
+    });
     const awake = (5 * 12) / 168;
     const stoppable = HOURS_PER_MONTH * (0.04048 + 2 * 0.004445);
     const check = ((HOURS_PER_MONTH * 60) / 5) * 0.125 * 0.0000166667;
     expect(sleep.monthlySavingUsd).toBeCloseTo(stoppable * (1 - awake) - check, 2);
-    expect(sleep.warnings.join(' ')).toContain('still bills');
-    expect(sleep.warnings.join(' ')).toContain('load balancer');
-    expect(sleep.evidence.summary).toContain('non-production: its name `dev` says non-production');
+  });
+
+  test('a second API whose requests could not be read leaves it an investigation (reviewer: $31.52 before)', () => {
+    // 150 noon requests a day on the measured API; the unread one may serve night traffic.
+    const noon = series((_, at) => (at.getUTCHours() === 12 ? 150 : 0));
+    const metrics = withMetric({}, metricSubjects.httpApi('api1'), 'requests', noon);
+    const findings = sleepOf(
+      run(
+        stage({
+          loadBalancers: [],
+          httpApis: [api, { resourceName: 'night', apiId: 'api2', createdAt: LONG_AGO }],
+          metrics
+        })
+      )
+    );
+    expectInvestigation(findings[0]);
+    expect(findings[0]?.evidence.summary).toContain('requests of night could not be read completely');
+  });
+
+  test('a queue worker that can be busy overnight leaves it an investigation', () => {
+    const [finding] = sleepOf(run(stage({ backgroundWork: ['emails'] })));
+    expectInvestigation(finding);
+    expect(finding?.evidence.summary).toContain('emails can work without a request');
+  });
+
+  test('30 genuine requests an hour above an idle background keep those hours awake', () => {
+    // Weekends are idle (0); weekday nights carry 30 real requests. The quiet limit is 0 + 2, so weekday nights count
+    // as used: the stage stays awake all weekday and sleeps only at weekends.
+    const busyNights = series((_, at) => {
+      if (at.getUTCDay() === 0 || at.getUTCDay() === 6) return 0;
+      return at.getUTCHours() >= 8 && at.getUTCHours() <= 17 ? 400 : 30;
+    });
+    const sleep = change(sleepOf(run(stage({ metrics: lbMetrics(busyNights) })))[0]);
+    expect(sleep.edits[0]?.set).toEqual({
+      state: 'present',
+      value: { awakeHours: { timezone: 'UTC', days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '00:00', to: '24:00' } }
+    });
+  });
+
+  test('requests in every hour above the background mean it is used around the clock', () => {
+    const busy = series((_, at) =>
+      at.getUTCHours() >= 8 && at.getUTCHours() <= 17 ? 400 : 30 + (at.getUTCHours() % 2) * 10
+    );
+    expect(sleepOf(run(stage({ metrics: lbMetrics(busy) })))).toEqual([]);
+  });
+
+  test('a new endpoint on an old stack counts only from its own creation', () => {
+    const young = { ...lb, createdAt: '2026-11-28T12:00:00.000Z' };
+    const [finding] = sleepOf(run(stage({ loadBalancers: [young] })));
+    expectInvestigation(finding);
+    expect(finding?.evidence.summary).toContain('less than a week of requests');
+  });
+
+  test('a CLI whose config does not accept sleep offers no edit and no figure', () => {
+    const [finding] = sleepOf(run(stage(), { supportsOption: (option) => option.path[0] !== 'sleep' }));
+    expectInvestigation(finding);
+    expect(finding?.evidence.summary).toContain('cannot configure sleep yet');
   });
 
   test('a stage named main counts as production and gets nothing', () => {
-    expect(only(runCostRules(stage(productionMain)), 'non-production-always-on')).toEqual([]);
-  });
-
-  test('main marked non-production in the config gets it, and the output says why', () => {
-    const [finding] = only(
-      runCostRules(stage({ stage: 'main', stageType: { type: 'non-production', source: 'explicit' } })),
-      'non-production-always-on'
-    );
-    expect(finding?.evidence.summary).toContain('`stackConfig.stageType` marks it non-production');
-  });
-
-  test.each([500, 200])('a stage with %i requests every hour is used around the clock and gets nothing', (perHour) => {
-    const busy = withMetric({}, metricSubjects.loadBalancer(lb.metricDimension), 'requests', series(perHour));
-    expect(only(runCostRules(stage({ metrics: busy })), 'non-production-always-on')).toEqual([]);
-  });
-
-  test('a stage with no traffic above background gets whenIdle, without a guessed saving', () => {
-    const quiet = withMetric({}, metricSubjects.loadBalancer(lb.metricDimension), 'requests', series(12));
-    const [finding] = only(runCostRules(stage({ metrics: quiet })), 'non-production-always-on');
-    const idle = change(finding);
-    expect(idle.monthlySavingUsd).toBeNull();
-    expect(idle.edits[0]?.set).toEqual({ state: 'present', value: { whenIdle: true } });
-  });
-
-  test('a stage that already sleeps, or is younger than a week, gets nothing', () => {
-    expect(only(runCostRules(stage({ sleepConfigured: true })), 'non-production-always-on')).toEqual([]);
-    expect(
-      only(runCostRules(stage({ stackCreatedAt: '2026-11-29T00:00:00.000Z' })), 'non-production-always-on')
-    ).toEqual([]);
+    expect(sleepOf(run(stage(productionMain)))).toEqual([]);
   });
 });
 
-describe('nat-gateway-low-traffic', () => {
-  const gateway = { natGatewayId: 'nat-0abc', createdAt: LONG_AGO };
+describe('nat-gateway-low-traffic (P0-5, P0-6)', () => {
+  const managed = { natGatewayId: 'nat-1', createdAt: LONG_AGO, managedByStacktape: true };
 
-  test('replaces one quiet gateway with a NAT instance and names the address change', () => {
-    const gbPerHour = 0.1;
+  test('quiet Stacktape gateways are an investigation with the replacement’s list price in the evidence', () => {
     const [finding] = only(
-      runCostRules(snapshot({ natGateways: [gateway], metrics: natBytes(gbPerHour * 1024 ** 3) })),
+      run({ natGateways: [managed], metrics: natMetrics('nat-1', 0.1 * GIB) }),
       'nat-gateway-low-traffic'
     );
-    const nat = change(finding);
-    const gatewayUsd = HOURS_PER_MONTH * (0.048 + 0.005) + gbPerHour * HOURS_PER_MONTH * 0.048;
-    const instanceUsd = HOURS_PER_MONTH * (0.0046 + 0.005);
-    expect(nat.monthlySavingUsd).toBeCloseTo(gatewayUsd - instanceUsd, 2);
-    expect(nat.edits).toEqual([
-      {
-        path: ['stackConfig', 'nat'],
-        expect: [{ state: 'absent' }, { state: 'present', value: 'gateway' }],
-        set: { state: 'present', value: 'ec2' },
-        stageScoped: true
-      }
-    ]);
-    expect(nat.warnings[0]).toContain('new IP address');
-    expect(nat.warnings.join(' ')).toContain('ha-ec2');
-    expect(nat.risk).toBe('needs-approval');
-  });
-
-  test('busy gateways stay', () => {
-    // 20 GB in one hour is about 48 Mbit/s.
-    const busy = series((hour) => (hour === 5 ? 20 * 1024 ** 3 : 0));
-    const metrics = withMetric(
-      withMetric({}, metricSubjects.natGateway('nat-0abc'), 'bytesFromVpc', busy),
-      metricSubjects.natGateway('nat-0abc'),
-      'bytesFromInternet',
-      series(0)
+    expectInvestigation(finding);
+    expect(finding?.evidence.facts.gatewaysMonthlyUsd).toBeCloseTo(
+      HOURS_PER_MONTH * (0.048 + 0.005) + 0.1 * 730 * 0.048,
+      1
     );
-    expect(only(runCostRules(snapshot({ natGateways: [gateway], metrics })), 'nat-gateway-low-traffic')).toEqual([]);
+    expect(finding?.evidence.facts.instanceWithAddressMonthlyUsd).toBeCloseTo(HOURS_PER_MONTH * (0.0046 + 0.005), 2);
+    expect(finding?.warnings.join(' ')).toContain('no limit on its connections');
   });
 
-  test('without readable metrics it says nothing', () => {
-    expect(only(runCostRules(snapshot({ natGateways: [gateway] })), 'nat-gateway-low-traffic')).toEqual([]);
+  test('a gateway declared by hand in the template is never proposed for replacement', () => {
+    const custom = { natGatewayId: 'nat-2', createdAt: LONG_AGO, managedByStacktape: false };
+    expect(only(run({ natGateways: [custom], metrics: natMetrics('nat-2', 0) }), 'nat-gateway-low-traffic')).toEqual(
+      []
+    );
+  });
+
+  test('unread NAT metrics are unknown, not idle (reviewer: $31.68 from two empty series before)', () => {
+    expect(only(run({ natGateways: [managed] }), 'nat-gateway-low-traffic')).toEqual([]);
   });
 });
 
-describe('databases', () => {
-  test('an xlarge that used 4 of 16 GB and 10% CPU moves to large, priced from both classes', () => {
+describe('databases (P0-8, P1-2, P1-8)', () => {
+  test('a database that fits the next smaller class is an investigation that names the unchecked I/O limits', () => {
     const [finding] = only(
-      runCostRules(snapshot({ ...productionMain, databases: [postgres()], metrics: dbMetrics(10, 12, 20) })),
+      run({ ...productionMain, databases: [postgres()], metrics: dbMetrics(10, 12, 20) }),
       'oversized-database'
     );
-    const resize = change(finding);
-    expect(resize.edits[0]).toMatchObject({
-      path: ['resources', 'db', 'properties', 'engine', 'properties', 'primaryInstance', 'instanceSize'],
-      set: { state: 'present', value: 'db.m6g.large' }
-    });
-    expect(resize.monthlySavingUsd).toBeCloseTo((0.34 - 0.17) * HOURS_PER_MONTH, 2);
-    expect(resize.warnings.join(' ')).toContain('autoResize');
-  });
-
-  test.each([
-    ['memory is what limits it', 12 - 10, 10, 20],
-    ['connections would pass half the smaller default', 12, 10, 600],
-    ['CPU would pass 60% on half the vCPUs', 12, 40, 20]
-  ])('stays when %s', (_, freeGib, cpu, connections) => {
+    expectInvestigation(finding);
+    expect(finding?.warnings[0]).toContain('storage throughput and IOPS');
+    expect(finding?.evidence.facts.listPriceDifferenceUsdPerMonth).toBeCloseTo((0.34 - 0.17) * 730, 2);
+    // `autoResize` is not in this CLI's config, so it is not suggested.
     expect(
       only(
-        runCostRules(snapshot({ databases: [postgres()], metrics: dbMetrics(cpu, freeGib, connections) })),
+        run(
+          { ...productionMain, databases: [postgres()], metrics: dbMetrics(10, 12, 20) },
+          { supportsOption: () => false }
+        ),
         'oversized-database'
-      )
-    ).toEqual([]);
+      )[0]?.warnings.join(' ')
+    ).not.toContain('autoResize');
   });
 
-  test('a Multi-AZ instance outside production loses its standby, saving half of instance and storage', () => {
+  test('RDS events that could not be read completely leave the class history unknown', () => {
+    const database = postgres();
+    database.instances[0]!.classSince = null;
+    expect(only(run({ databases: [database], metrics: dbMetrics(10, 12, 20) }), 'oversized-database')).toEqual([]);
+  });
+
+  test('removing a standby is priced from the Multi-AZ and Single-AZ rates of instance and storage', () => {
     const database = postgres({}, 'db.t4g.micro');
     database.instances[0]!.multiAz = true;
-    const [finding] = only(runCostRules(snapshot({ databases: [database] })), 'non-production-multi-az-database');
-    const standby = change(finding);
-    expect(standby.monthlySavingUsd).toBeCloseTo(0.017 * HOURS_PER_MONTH + 20 * 0.127, 2);
-    expect(standby.edits[0]?.set).toEqual({ state: 'present', value: false });
-    expect(
-      only(runCostRules(snapshot({ ...productionMain, databases: [database] })), 'non-production-multi-az-database')
-    ).toEqual([]);
+    const standby = change(only(run({ databases: [database] }), 'non-production-multi-az-database')[0]);
+    expect(standby.monthlySavingUsd).toBeCloseTo((0.034 - 0.017) * 730 + 20 * (0.254 - 0.127), 2);
   });
 
-  test('a provisioned Aurora instance shows the Serverless v2 break-even, not a saving', () => {
-    const aurora = postgres({ kind: 'aurora', engineType: 'aurora-postgresql', storageGib: null }, 'db.r6g.large');
-    const subject = metricSubjects.databaseInstance('shop-dev-db');
-    const [finding] = only(
-      runCostRules(snapshot({ databases: [aurora], metrics: withMetric({}, subject, 'cpuMaxPercent', series(20)) })),
-      'aurora-serverless-v2-candidate'
+  test('an Aurora I/O-Optimized cluster gets no break-even from standard rates', () => {
+    const aurora = postgres(
+      { kind: 'aurora', engineType: 'aurora-postgresql', auroraStorage: 'io-optimized' },
+      'db.r6g.large'
     );
-    expect(finding?.kind).toBe('investigate');
-    expect(finding?.monthlySavingUsd).toBeNull();
+    aurora.instances[0]!.storage = null;
+    const metrics = withMetric({}, metricSubjects.databaseInstance('shop-dev-db'), 'cpuMaxPercent', series(20));
+    expect(only(run({ databases: [aurora], metrics }), 'aurora-serverless-v2-candidate')).toEqual([]);
+    const standard = { ...aurora, auroraStorage: 'standard' as const };
+    const [finding] = only(run({ databases: [standard], metrics }), 'aurora-serverless-v2-candidate');
     expect(finding?.evidence.facts.breakEvenAcu).toBeCloseTo(0.32 / 0.14, 2);
   });
+});
 
-  test('a protected database on a preview stage blocks its delete', () => {
-    const [finding] = only(
-      runCostRules(snapshot({ stage: 'pr-12', databases: [postgres({ deletionProtection: true })] })),
-      'preview-database-deletion-protection'
+describe('previews need a trusted source (P1-5)', () => {
+  const protectedDb = postgres({ deletionProtection: true });
+
+  test('a name with "preview" or "pr" is not enough', () => {
+    for (const stage of ['customer-preview', 'pr-12']) {
+      const findings = run({ stage, databases: [protectedDb], lastInfrastructureChangeAt: '2026-11-01T00:00:00.000Z' });
+      expect(only(findings, 'preview-database-deletion-protection')).toEqual([]);
+      expect(only(findings, 'preview-stage-stale')).toEqual([]);
+    }
+  });
+
+  test('a trusted preview gets investigations, never an edit that drops the protection', () => {
+    const findings = run({
+      stage: 'pr-12',
+      preview: true,
+      databases: [protectedDb],
+      lastInfrastructureChangeAt: '2026-11-01T00:00:00.000Z'
+    });
+    expectInvestigation(only(findings, 'preview-database-deletion-protection')[0]);
+    expectInvestigation(only(findings, 'preview-stage-stale')[0]);
+  });
+});
+
+const counted = (dimension: string, redirects: number | null) => {
+  const subject = metricSubjects.loadBalancer(dimension);
+  return withMetric(
+    withMetric(withMetric({}, subject, 'requests', series(null)), subject, 'redirects', series(redirects)),
+    subject,
+    'fixedResponses',
+    series(null)
+  );
+};
+
+describe('load-balancer-no-requests (P1-6, P1-7)', () => {
+  const albs = ['a', 'b'].map((name) => ({
+    arn: `arn:aws:elasticloadbalancing:eu-west-1:111111111111:loadbalancer/app/${name}/1`,
+    metricDimension: `app/${name}/1`,
+    kind: 'application' as const,
+    createdAt: LONG_AGO
+  }));
+
+  test('two load balancers no resource owns get findings with their own keys', () => {
+    const findings = only(
+      run({ loadBalancers: albs, metrics: { ...counted('app/a/1', null), ...counted('app/b/1', null) } }),
+      'load-balancer-no-requests'
     );
-    expect(change(finding).edits[0]?.set).toEqual({ state: 'present', value: false });
+    expect(findings).toHaveLength(2);
+    expect(new Set(findings.map((finding) => finding.key)).size).toBe(2);
+  });
+
+  test('a redirect-only load balancer is not idle', () => {
     expect(
-      only(
-        runCostRules(snapshot({ databases: [postgres({ deletionProtection: true })] })),
-        'preview-database-deletion-protection'
-      )
+      only(run({ loadBalancers: [albs[0]!], metrics: counted('app/a/1', 50) }), 'load-balancer-no-requests')
     ).toEqual([]);
   });
 });
 
-describe('investigations', () => {
-  test('a load balancer without requests for the whole window', () => {
-    const lb = {
-      arn: 'arn:aws:elasticloadbalancing:eu-west-1:111111111111:loadbalancer/app/shop-dev/abc',
-      metricDimension: 'app/shop-dev/abc',
-      kind: 'application' as const,
-      createdAt: LONG_AGO
+describe('log-retention-long (P0-9)', () => {
+  test('is an investigation without a figure, never called safe', () => {
+    const logGroup = {
+      logGroupName: '/aws/lambda/shop-dev-worker',
+      resourceName: 'worker',
+      retentionConfigPath: ['resources', 'worker', 'properties', 'logging', 'retentionDays'],
+      retentionDays: 90,
+      storedBytes: 100 * GIB,
+      createdAt: '2026-08-31T00:00:00.000Z',
+      logClass: 'standard' as const
     };
-    const metrics = withMetric({}, metricSubjects.loadBalancer(lb.metricDimension), 'requests', series(null));
-    const [finding] = only(runCostRules(snapshot({ loadBalancers: [lb], metrics })), 'load-balancer-no-requests');
-    expect(finding).toMatchObject({ kind: 'investigate', monthlySavingUsd: null });
-    expect(finding?.evidence.facts.monthlyUsd).toBeCloseTo(0.0252 * HOURS_PER_MONTH, 2);
+    const [finding] = only(run({ logGroups: [logGroup] }), 'log-retention-long');
+    expectInvestigation(finding);
+    expect(finding?.risk).toBe('needs-approval');
+    expect(finding?.warnings[0]).toContain('deletes older logs for good');
   });
+});
 
-  test('a preview stage untouched for 20 days says what CloudFormation cannot see', () => {
-    const [finding] = only(
-      runCostRules(snapshot({ stage: 'pr-12', lastInfrastructureChangeAt: '2026-11-11T12:00:00.000Z' })),
-      'preview-stage-stale'
-    );
-    expect(finding?.title).toContain('no infrastructure deploy since 2026-11-11');
-    expect(finding?.evidence.summary).toContain('Code-only deploys do not show');
-  });
-
-  test('a busy x86 function shows the arm64 difference in its evidence only', () => {
+describe('x86-may-run-on-arm64 (P1-4)', () => {
+  test('a busy x86 function gets an investigation with the difference in its evidence, and no edit for any stage', () => {
     const fn = {
       resourceName: 'worker',
       resourceType: 'function',
@@ -359,81 +445,15 @@ describe('investigations', () => {
       memoryMiB: 1024,
       architecture: 'x86_64' as const
     };
-    // 1,000,000 GB-seconds a month.
     const perHour = (1_000_000 * 1000) / HOURS_PER_MONTH;
-    const metrics = withMetric({}, metricSubjects.function('shop-dev-worker'), 'durationMs', series(perHour));
-    const [finding] = only(runCostRules(snapshot({ functions: [fn], metrics })), 'x86-may-run-on-arm64');
-    expect(finding).toMatchObject({ kind: 'investigate', monthlySavingUsd: null });
-    expect(Number(finding?.evidence.facts.x86MonthlyUsd) - Number(finding?.evidence.facts.arm64MonthlyUsd)).toBeCloseTo(
-      1_000_000 * (0.0000166667 - 0.0000133334),
-      1
+    const metrics = withMetric(
+      withMetric({}, metricSubjects.function('shop-dev-worker'), 'durationMs', series(perHour)),
+      metricSubjects.function('shop-dev-worker'),
+      'invocations',
+      series(10)
     );
-    expect(finding?.edits?.[0]?.set).toEqual({ state: 'present', value: 'arm64' });
+    const [finding] = only(run({ functions: [fn], metrics }), 'x86-may-run-on-arm64');
+    expectInvestigation(finding);
+    expect(finding?.title).not.toContain('$');
   });
-});
-
-describe('log-retention-long', () => {
-  const logGroup = {
-    logGroupName: '/aws/lambda/shop-dev-worker',
-    resourceName: 'worker',
-    retentionConfigPath: ['resources', 'worker', 'properties', 'logging', 'retentionDays'],
-    retentionDays: 90,
-    storedBytes: 100 * 1024 ** 3,
-    createdAt: LONG_AGO,
-    logClass: 'standard' as const
-  };
-
-  test('outside production keeps 14 days, saving the share of stored logs older than that', () => {
-    const [finding] = only(runCostRules(snapshot({ logGroups: [logGroup] })), 'log-retention-long');
-    const retention = change(finding);
-    expect(retention.monthlySavingUsd).toBeCloseTo(100 * 0.03 * (1 - 14 / 90), 2);
-    expect(retention.edits[0]?.expect).toEqual([{ state: 'absent' }, { state: 'present', value: 90 }]);
-    expect(retention.warnings[0]).toContain('billed when they arrive');
-    expect(retention.risk).toBe('none');
-  });
-
-  test('a small log group is not worth a finding', () => {
-    expect(
-      only(runCostRules(snapshot({ logGroups: [{ ...logGroup, storedBytes: 1024 ** 3 }] })), 'log-retention-long')
-    ).toEqual([]);
-  });
-});
-
-test('findings carry only identity, evidence and edits: no field outside the format', () => {
-  const findings = runCostRules(
-    snapshot({ containerServices: [service()], natGateways: [{ natGatewayId: 'nat-0abc', createdAt: LONG_AGO }] })
-  );
-  for (const finding of findings) {
-    expect(
-      Object.keys(finding).every((key) =>
-        [
-          'ruleId',
-          'ruleVersion',
-          'key',
-          'awsAccountId',
-          'region',
-          'stackName',
-          'stackId',
-          'projectName',
-          'stage',
-          'deploymentVersion',
-          'resourceName',
-          'resourceType',
-          'physicalResourceId',
-          'title',
-          'evidence',
-          'risk',
-          'warnings',
-          'alternativeGroup',
-          'kind',
-          'monthlySavingUsd',
-          'edits',
-          'effects'
-        ].includes(key)
-      )
-    ).toBe(true);
-    expect(finding.key.startsWith(`${finding.ruleId}:111111111111:eu-west-1:arn:aws:cloudformation:`)).toBe(true);
-  }
-  expect(PRICES).toBeDefined();
-  expect(TAKEN_AT).toBe('2026-12-01T12:00:00.000Z');
 });

@@ -1,6 +1,5 @@
 import { DEFAULT_NAT_INSTANCE_SIZE } from '@stacktape/config/nat';
 import type { MetricQuery } from '@stacktape/stack-info/metric-queries';
-import type { StageTypeForAutomaticActions } from '@stacktape/console-api/stages';
 
 /**
  * What a cost scan reads about one deployed stage. Each caller has its own adapter that fills it: the CLI with the
@@ -10,9 +9,10 @@ import type { StageTypeForAutomaticActions } from '@stacktape/console-api/stages
  * The flow:
  * 1. The adapter reads the stage's facts (`StageFacts`) from describe calls. It copies only the fields typed below.
  *    Describe responses carry environment variables, secrets and tags; none of those may reach a snapshot.
- * 2. `metricRequests(facts)` lists the CloudWatch queries. The adapter runs them with `GetMetricData`.
+ * 2. `metricRequests(facts)` lists the CloudWatch queries. The adapter runs them with `GetMetricData` and keeps only
+ *    series it read completely; the others are unknown, never zero.
  * 3. `priceProducts(facts)` lists the price products. The adapter reads them from its price source and keeps them
- *    with `resolvePrices`.
+ *    with `resolvePrices`. A product without a price is unknown, never free.
  * 4. `buildSnapshot` puts the three together. Rules and repricing read only the snapshot.
  */
 
@@ -21,6 +21,18 @@ export const SCAN_WINDOW_DAYS = 14;
 
 /** Hours in the month every estimate uses (365 × 24 / 12). */
 export const HOURS_PER_MONTH = 730;
+
+/**
+ * The stage type for changes allowed only outside production. Non-production must be positive. When a source that
+ * could override the name cannot be read (the deployed config, or the Console for a signed-in user), the stage counts
+ * as production: `unreadable`.
+ */
+export type StageTypeDecision = {
+  type: 'production' | 'non-production';
+  source: 'explicit' | 'console' | 'name' | 'unknown-name' | 'unreadable';
+  /** For `unreadable`: what could not be read, in plain words. */
+  detail?: string;
+};
 
 export type ServiceCapacity = 'fargate' | 'fargate-spot' | 'ec2';
 
@@ -38,28 +50,38 @@ export type ContainerServiceFacts = {
   memoryMiB: number | null;
   architecture: 'x86_64' | 'arm64';
   desiredCount: number;
-  /** The stack scales the service. Without scaling the task count is fixed at `desiredCount`. */
+  /** Scaling policies can change the task count. Without them the count is fixed at `desiredCount`. */
   autoscaling: boolean;
+  /** The scaling minimum, when the service scales and it could be read; null otherwise. */
+  minCount: number | null;
   /** Rolling updates (`ecs`) or gradual traffic shifting (`code-deploy`). */
   deploymentController: 'ecs' | 'code-deploy' | 'other';
   /** Each task gets a public IPv4 address, which bills per hour. */
   publicIp: boolean;
   createdAt: string;
-  /** When the task's CPU and memory last changed (the oldest task definition revision with today's size). */
-  sizeSince: string;
-  /** EC2 capacity only: the instance types and how many instances run now. */
-  ec2?: { instanceTypes: string[]; instanceCount: number };
+  /**
+   * Since when the service has run tasks of today's CPU and memory without a break, from its deployment history
+   * (a redeploy of an older size breaks it). Null when the history could not be read.
+   */
+  sizeSince: string | null;
+  /** EC2 capacity only: the instances running now, by type. */
+  ec2?: { instances: Array<{ instanceType: string; count: number }> };
 };
 
 export type DatabaseInstanceFacts = {
   identifier: string;
-  instanceClass: string;
   /** `db.serverless` for Aurora Serverless v2 instances. */
+  instanceClass: string;
   role: 'standalone' | 'writer' | 'reader' | 'replica';
   multiAz: boolean;
   createdAt: string;
-  /** When the instance class last changed (from RDS events of the last 14 days), or `createdAt`. */
-  classSince: string;
+  /**
+   * When the instance class last changed, from all RDS events of the last 14 days, or `createdAt`. Null when the
+   * events could not be read completely.
+   */
+  classSince: string | null;
+  /** RDS storage of this instance (replicas have their own); null for Aurora, whose storage grows with the data. */
+  storage: { gib: number; type: string } | null;
 };
 
 export type DatabaseFacts = {
@@ -68,15 +90,22 @@ export type DatabaseFacts = {
   engineType: string;
   kind: 'rds' | 'aurora' | 'aurora-serverless-v2';
   deletionProtection: boolean;
-  /** Allocated storage of an RDS instance. Aurora storage grows with data and is not known from a describe call. */
-  storageGib: number | null;
-  /** The primary instance has read replicas or is one; such topologies are not resized by a rule. */
-  hasReplicas: boolean;
+  /** Aurora's storage configuration; I/O-Optimized clusters bill other instance and capacity rates. */
+  auroraStorage: 'standard' | 'io-optimized' | null;
+  /** Every instance, read replicas included. */
   instances: DatabaseInstanceFacts[];
   serverlessV2?: { minAcu: number; maxAcu: number };
 };
 
-export type NatGatewayFacts = { natGatewayId: string; createdAt: string };
+export type NatGatewayFacts = {
+  natGatewayId: string;
+  createdAt: string;
+  /**
+   * Created by Stacktape for the stage's own VPC (`stackConfig.nat`), so the config can change it. A gateway declared
+   * by hand in the template keeps running whatever `stackConfig.nat` says.
+   */
+  managedByStacktape: boolean;
+};
 
 export type LoadBalancerFacts = {
   /** The Stacktape resource that owns it, when the stack info names one. */
@@ -89,7 +118,7 @@ export type LoadBalancerFacts = {
   createdAt: string;
 };
 
-export type HttpApiFacts = { resourceName: string; apiId: string };
+export type HttpApiFacts = { resourceName: string; apiId: string; createdAt: string | null };
 
 export type FunctionFacts = {
   resourceName: string;
@@ -123,11 +152,20 @@ export type StageFacts = {
   stackCreatedAt: string;
   /** CloudFormation's last update, or the creation time. Code-only deploys do not change it. */
   lastInfrastructureChangeAt: string;
-  /** Decided with `stageTypeForAutomaticActions`. */
-  stageType: StageTypeForAutomaticActions;
+  stageType: StageTypeDecision;
+  /**
+   * A trusted source (the Console's Git deployment, or a CI flag the deploy recorded) says this stage is a pull-request
+   * preview. A stage name never does.
+   */
+  preview: boolean;
   /** The stage already uses `sleep` (a Stacktape-owned `stage-power` workflow is deployed). */
   sleepConfigured: boolean;
-  /** NAT gateways the stack owns. A stage in the shared network has none of its own. */
+  /**
+   * Resources that do work without a request reaching the stage: workers, queue, stream and scheduled triggers, batch
+   * jobs, state machines. Request metrics cannot show when they are busy.
+   */
+  backgroundWork: string[];
+  /** NAT gateways of the stack, whoever declared them. A stage in the shared network has none of its own. */
   natGateways: NatGatewayFacts[];
   /** NAT instances the stack owns (`stackConfig.nat: 'ec2' | 'ha-ec2'`). */
   natInstances: Array<{ instanceType: string }>;
@@ -139,7 +177,7 @@ export type StageFacts = {
   logGroups: LogGroupFacts[];
   /** Stacktape resources the scan does not price, by name and type. */
   notScanned: Array<{ resourceName: string; resourceType: string }>;
-  /** What could not be read, in plain words, for example "metrics of api: access denied". */
+  /** What could not be read, in plain words, for example "metrics of api: AccessDenied". */
   unreadable: string[];
 };
 
@@ -157,7 +195,10 @@ export type ResolvedPrice = {
 export type StageSnapshot = StageFacts & {
   takenAt: string;
   windowDays: number;
-  /** Metric series by subject and metric name (see `metricRequests`). A missing entry was not readable. */
+  /**
+   * Metric series read completely, by `metricKey`. A request missing here was refused, partial or failed: unknown,
+   * which a rule must never read as zero or as full coverage.
+   */
   metrics: Record<string, MetricSeries>;
   /** Regional list prices by product name. A missing product could not be priced. */
   prices: Record<string, ResolvedPrice>;
@@ -166,25 +207,31 @@ export type StageSnapshot = StageFacts & {
 // ---------------------------------------------------------------------------------------------------------------
 // Metric requests
 
-/** What a series measures, and how a rule must read a missing datapoint. */
+/** What a series measures. */
 export type MetricName =
   | 'cpuMaxPercent'
   | 'memoryMaxPercent'
   | 'freeableMemoryMinBytes'
   | 'connectionsMax'
   | 'requests'
+  | 'redirects'
+  | 'fixedResponses'
   | 'bytesFromVpc'
   | 'bytesFromInternet'
+  | 'peakBytesPerSecond'
+  | 'activeConnectionsMax'
   | 'invocations'
   | 'durationMs'
   | 'incomingBytes';
 
 /**
- * Metrics CloudWatch only publishes when something happened (requests, bytes, invocations). A missing datapoint
- * means zero for them; for utilization it means no data.
+ * Metrics CloudWatch publishes only when something happened (requests, bytes, invocations). Within a series that was
+ * read completely, a missing datapoint means zero for them; for utilization it means no data.
  */
 export const COUNTED_METRICS: ReadonlySet<MetricName> = new Set([
   'requests',
+  'redirects',
+  'fixedResponses',
   'bytesFromVpc',
   'bytesFromInternet',
   'invocations',
@@ -256,26 +303,21 @@ export const metricRequests = (facts: StageFacts): MetricRequest[] => {
   };
 
   for (const service of facts.containerServices) {
-    const dimensions = { ClusterName: service.clusterName, ServiceName: service.serviceName };
     if (service.capacity === 'ec2') {
       // Service metrics cannot say how full the hosts are; the cluster's own utilization can hint at it.
       const subject = metricSubjects.ec2Cluster(service.resourceName);
-      const cluster = { ClusterName: service.clusterName };
-      add(subject, 'cpuMaxPercent', {
-        namespace: 'AWS/ECS',
-        name: 'CPUUtilization',
-        dimensions: cluster,
-        stat: 'Maximum'
-      });
+      const dimensions = { ClusterName: service.clusterName };
+      add(subject, 'cpuMaxPercent', { namespace: 'AWS/ECS', name: 'CPUUtilization', dimensions, stat: 'Maximum' });
       add(subject, 'memoryMaxPercent', {
         namespace: 'AWS/ECS',
         name: 'MemoryUtilization',
-        dimensions: cluster,
+        dimensions,
         stat: 'Maximum'
       });
       continue;
     }
     const subject = metricSubjects.service(service.resourceName);
+    const dimensions = { ClusterName: service.clusterName, ServiceName: service.serviceName };
     add(subject, 'cpuMaxPercent', { namespace: 'AWS/ECS', name: 'CPUUtilization', dimensions, stat: 'Maximum' });
     add(subject, 'memoryMaxPercent', { namespace: 'AWS/ECS', name: 'MemoryUtilization', dimensions, stat: 'Maximum' });
   }
@@ -305,26 +347,44 @@ export const metricRequests = (facts: StageFacts): MetricRequest[] => {
     const subject = metricSubjects.natGateway(gateway.natGatewayId);
     // Data processing bills every byte through the gateway: from the VPC out, and the replies back in.
     const dimensions = { NatGatewayId: gateway.natGatewayId };
-    add(subject, 'bytesFromVpc', {
-      namespace: 'AWS/NATGateway',
-      name: 'BytesInFromSource',
-      dimensions,
-      stat: 'Sum'
-    });
+    add(subject, 'bytesFromVpc', { namespace: 'AWS/NATGateway', name: 'BytesInFromSource', dimensions, stat: 'Sum' });
     add(subject, 'bytesFromInternet', {
       namespace: 'AWS/NATGateway',
       name: 'BytesInFromDestination',
       dimensions,
       stat: 'Sum'
     });
+    // The highest rate within each hour, which an hourly sum would average away.
+    add(subject, 'peakBytesPerSecond', {
+      namespace: 'AWS/NATGateway',
+      name: 'PeakBytesPerSecond',
+      dimensions,
+      stat: 'Maximum'
+    });
+    add(subject, 'activeConnectionsMax', {
+      namespace: 'AWS/NATGateway',
+      name: 'ActiveConnectionCount',
+      dimensions,
+      stat: 'Maximum'
+    });
   }
 
   for (const loadBalancer of facts.loadBalancers) {
     if (loadBalancer.kind !== 'application') continue;
-    add(metricSubjects.loadBalancer(loadBalancer.metricDimension), 'requests', {
+    const subject = metricSubjects.loadBalancer(loadBalancer.metricDimension);
+    const dimensions = { LoadBalancer: loadBalancer.metricDimension };
+    // RequestCount counts only requests sent to a target; redirects and fixed responses are counted separately.
+    add(subject, 'requests', { namespace: 'AWS/ApplicationELB', name: 'RequestCount', dimensions, stat: 'Sum' });
+    add(subject, 'redirects', {
       namespace: 'AWS/ApplicationELB',
-      name: 'RequestCount',
-      dimensions: { LoadBalancer: loadBalancer.metricDimension },
+      name: 'HTTP_Redirect_Count',
+      dimensions,
+      stat: 'Sum'
+    });
+    add(subject, 'fixedResponses', {
+      namespace: 'AWS/ApplicationELB',
+      name: 'HTTP_Fixed_Response_Count',
+      dimensions,
       stat: 'Sum'
     });
   }
@@ -433,7 +493,7 @@ export const priceEngine = (engineType: string) =>
 
 const architectureKey = (architecture: 'x86_64' | 'arm64') => (architecture === 'arm64' ? 'ARM' : 'AMD64');
 
-/** Product names in the pricing catalog (`@stacktape/pricing`). */
+/** Product names in the price snapshot of `@stacktape/pricing` (`internal/products.ts`). */
 export const products = {
   fargateCpu: (architecture: 'x86_64' | 'arm64') => `ECS-cpu-${architectureKey(architecture)}-Linux`,
   fargateMemory: (architecture: 'x86_64' | 'arm64') => `ECS-memory-${architectureKey(architecture)}-Linux`,
@@ -441,13 +501,24 @@ export const products = {
   publicIpv4: () => 'EC2-public-ip',
   natGatewayHour: () => 'VPC-nat-gateway',
   natGatewayData: () => 'VPC-nat-gateway-data',
-  databaseInstance: (instanceClass: string, engineType: string) =>
-    `RDS-instance-${instanceClass}-${priceEngine(engineType)}`,
-  databaseStorage: (engineType: string) => `RDS-gp2-storage-${priceEngine(engineType)}`,
+  databaseInstance: (instanceClass: string, engineType: string, multiAz = false) =>
+    multiAz
+      ? `RDS-instance-multi-az-${instanceClass}-${priceEngine(engineType)}`
+      : `RDS-instance-${instanceClass}-${priceEngine(engineType)}`,
+  /** gp3 has its own Multi-AZ rate; gp2 is priced Single-AZ only. Other storage types are not in the snapshot. */
+  databaseStorage: (storageType: string, engineType: string, multiAz = false): string | null =>
+    storageType === 'gp3'
+      ? multiAz
+        ? `RDS-gp3-storage-multi-az-${priceEngine(engineType)}`
+        : `RDS-gp3-storage-${priceEngine(engineType)}`
+      : storageType === 'gp2' && !multiAz
+        ? `RDS-gp2-storage-${priceEngine(engineType)}`
+        : null,
   serverlessV2Acu: (engineType: string) => `RDS-serverless-V2-${priceEngine(engineType)}`,
   loadBalancerHour: (kind: 'application' | 'network') => `EC2-load-balancer-${kind}`,
   lambdaCompute: (architecture: 'x86_64' | 'arm64') =>
     architecture === 'arm64' ? 'Lambda-execution-time-arm' : 'Lambda-execution-time',
+  lambdaRequests: () => 'Lambda-price-per-request',
   logsStorage: () => 'CloudWatch-logs-storage',
   logsIngestion: () => 'CloudWatch-logs-ingestion'
 };
@@ -457,7 +528,7 @@ export const priceProducts = (facts: StageFacts): string[] => {
   const names = new Set<string>();
   for (const service of facts.containerServices) {
     if (service.capacity === 'ec2') {
-      service.ec2?.instanceTypes.forEach((type) => names.add(products.ec2Instance(type)));
+      service.ec2?.instances.forEach(({ instanceType }) => names.add(products.ec2Instance(instanceType)));
       continue;
     }
     // Both architectures, so a rule can price a move to arm64.
@@ -468,19 +539,20 @@ export const priceProducts = (facts: StageFacts): string[] => {
     if (service.publicIp) names.add(products.publicIpv4());
   }
   for (const database of facts.databases) {
-    // A provisioned Aurora cluster needs the ACU price too, for the Serverless v2 break-even.
+    // A provisioned Aurora cluster needs the capacity price too, for the Serverless v2 break-even.
     if (database.kind !== 'rds') names.add(products.serverlessV2Acu(database.engineType));
-    if (database.storageGib !== null) names.add(products.databaseStorage(database.engineType));
     for (const instance of database.instances) {
       if (instance.instanceClass === 'db.serverless') continue;
-      names.add(products.databaseInstance(instance.instanceClass, database.engineType));
-      // Two sizes down, so a rule can check the next smaller class and the one below it.
-      const smaller = smallerDatabaseClass(instance.instanceClass);
-      if (smaller) {
-        names.add(products.databaseInstance(smaller, database.engineType));
-        const smallest = smallerDatabaseClass(smaller);
-        if (smallest) names.add(products.databaseInstance(smallest, database.engineType));
+      // Both deployment options, so a rule can price removing a standby.
+      names.add(products.databaseInstance(instance.instanceClass, database.engineType, false));
+      names.add(products.databaseInstance(instance.instanceClass, database.engineType, true));
+      for (const multiAz of [false, true]) {
+        const storage =
+          instance.storage && products.databaseStorage(instance.storage.type, database.engineType, multiAz);
+        if (storage) names.add(storage);
       }
+      const smaller = smallerDatabaseClass(instance.instanceClass);
+      if (smaller) names.add(products.databaseInstance(smaller, database.engineType, instance.multiAz));
     }
   }
   if (facts.natGateways.length) {
@@ -492,9 +564,11 @@ export const priceProducts = (facts: StageFacts): string[] => {
   for (const instance of facts.natInstances) names.add(products.ec2Instance(instance.instanceType));
   if (facts.natInstances.length) names.add(products.publicIpv4());
   for (const loadBalancer of facts.loadBalancers) names.add(products.loadBalancerHour(loadBalancer.kind));
+  // Functions, and the stage check that `sleep` adds, run on Lambda.
+  names.add(products.lambdaCompute('x86_64'));
   if (facts.functions.length) {
-    names.add(products.lambdaCompute('x86_64'));
     names.add(products.lambdaCompute('arm64'));
+    names.add(products.lambdaRequests());
   }
   if (facts.logGroups.length) {
     names.add(products.logsStorage());

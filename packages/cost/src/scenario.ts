@@ -3,8 +3,13 @@ import type { ChangeFinding, CostEffect, CostLine, Finding } from './findings';
 import type { StageSnapshot } from './snapshot';
 
 export type StageCost = {
-  /** Everything priced, per month at list prices. */
+  /**
+   * Everything priced, per month at list prices. A subtotal: what the scan does not price is in `notPriced`, and while
+   * `complete` is false a priced resource is missing too.
+   */
   totalUsd: number;
+  /** Every resource the scan prices had a price. False means the stage's cost is unknown, not lower. */
+  complete: boolean;
   /** Running capacity and stored data: what bills with zero traffic. */
   zeroTrafficUsd: number;
   /** Observed usage projected over a month. */
@@ -37,6 +42,7 @@ const summarize = (
   }
   return {
     totalUsd: zeroTrafficUsd + dependsOnUseUsd,
+    complete: missingPrices.length === 0,
     zeroTrafficUsd,
     dependsOnUseUsd,
     lines,
@@ -110,11 +116,13 @@ export const stageScenario = (snapshot: StageSnapshot, findings: Finding[]): Sta
       skipped.push({ key: finding.key, reason: 'no-saving' });
     else candidates.push(finding);
   }
-  candidates.sort((a, b) => (b.monthlySavingUsd ?? 0) - (a.monthlySavingUsd ?? 0) || a.key.localeCompare(b.key));
+  const ordered = candidates.toSorted(
+    (a, b) => (b.monthlySavingUsd ?? 0) - (a.monthlySavingUsd ?? 0) || a.key.localeCompare(b.key)
+  );
 
   const chosen: ChangeFinding[] = [];
   const groups = new Set<string>();
-  for (const finding of candidates) {
+  for (const finding of ordered) {
     if (finding.alternativeGroup && groups.has(finding.alternativeGroup)) {
       skipped.push({ key: finding.key, reason: 'alternative' });
       continue;
@@ -134,12 +142,6 @@ export const stageScenario = (snapshot: StageSnapshot, findings: Finding[]): Sta
     skipped
   };
 };
-
-/** Totals over several stages. Each stage's scenario is already free of double counting; stages do not overlap. */
-export const sumScenarios = (scenarios: StageScenario[]) => ({
-  beforeUsd: scenarios.reduce((sum, scenario) => sum + scenario.before.totalUsd, 0),
-  afterUsd: scenarios.reduce((sum, scenario) => sum + scenario.after.totalUsd, 0)
-});
 
 /** The saving of one finding applied alone, as rules report it. */
 export const savingAloneUsd = (lines: CostLine[], finding: Pick<ChangeFinding, 'effects'>): number => {

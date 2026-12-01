@@ -1,6 +1,6 @@
 import { ALLOWED_MEMORY_VALUES_FOR_CPU, type FargateCpu } from '@stacktape/config/container-workload-resources';
 import { coverageSince, functionLineId, lineCostUsd, maxOf, round, seriesOf } from '../cost-lines';
-import type { CostEffect, Finding } from '../findings';
+import type { Finding } from '../findings';
 import { metricSubjects, products, type ContainerServiceFacts, type StageSnapshot } from '../snapshot';
 import {
   MINIMUM_MONTHLY_SAVING_USD,
@@ -17,16 +17,14 @@ import {
   type RuleContext
 } from './rule';
 
-/** Peak CPU a resized task may reach, as a share of its new size. */
+/** Peak CPU a smaller task may reach, as a share of its new size. */
 const CPU_HEADROOM = 0.7;
-/** Peak memory a resized task may reach. Memory runs out abruptly, so it keeps more room than CPU. */
-const MEMORY_HEADROOM = 0.75;
 const MINIMUM_DAYS = 7;
-const MINIMUM_COVERAGE = 0.8;
+const MINIMUM_COVERAGE = 0.9;
 
-const FARGATE_SIZES = (Object.entries(ALLOWED_MEMORY_VALUES_FOR_CPU) as Array<[string, number[]]>)
-  .flatMap(([cpu, memories]) => memories.map((memoryMiB) => ({ cpu: Number(cpu) as FargateCpu, memoryMiB })))
-  .toSorted((a, b) => a.cpu - b.cpu || a.memoryMiB - b.memoryMiB);
+const FARGATE_CPUS = Object.keys(ALLOWED_MEMORY_VALUES_FOR_CPU)
+  .map((cpu) => Number(cpu) as FargateCpu)
+  .toSorted((a, b) => a - b);
 
 const fargateServices = (snapshot: StageSnapshot) =>
   snapshot.containerServices.filter(
@@ -34,56 +32,54 @@ const fargateServices = (snapshot: StageSnapshot) =>
       service.capacity !== 'ec2' && service.cpuVcpu !== null && service.memoryMiB !== null
   );
 
-const lineCost = ({ priced }: RuleContext, id: string) => {
-  const line = priced.lines.find((candidate) => candidate.id === id);
-  return line ? lineCostUsd(line) : 0;
+const linesCost = ({ priced }: RuleContext, ids: string[]) => {
+  const lines = ids.map((id) => priced.lines.find((candidate) => candidate.id === id));
+  return lines.every((line) => line !== undefined) ? lines.reduce((sum, line) => sum + lineCostUsd(line!), 0) : null;
 };
 
 export const oversizedFargateService: CostRule = {
   id: 'oversized-fargate-service',
-  version: 1,
+  version: 2,
   kind: 'change',
-  reads: 'hourly maximum CPU and memory utilization of the service (AWS/ECS)',
+  reads:
+    'hourly maximum CPU utilization of the service (AWS/ECS), and its deployment history for when the size changed',
   minimumDays: MINIMUM_DAYS,
   minimumCoverage: MINIMUM_COVERAGE,
+  prices:
+    'A one-task service whose CPU, at its highest hour, would stay under 70% of a smaller CPU size that allows the same memory. Only CPU changes: a task with less CPU runs slower at a peak, it is not stopped.',
+  investigates:
+    'Never. Memory is not resized: ECS samples memory and records no highest point, so a short peak between samples could end a smaller task.',
   exclusions: [
     'Services that scale or run more than one task: the service metric averages tasks and hides one task’s peak.',
-    'Services whose size changed less than 7 days ago.',
-    'Services on EC2 capacity.'
+    'Services whose size changed, or whose deployment history could not be read, within the last 7 days.',
+    'Services on EC2 or Spot capacity.'
   ],
   run: (context) => {
     const { snapshot } = context;
     const findings: Finding[] = [];
     for (const service of fargateServices(snapshot)) {
-      if (service.autoscaling || service.desiredCount !== 1) continue;
+      if (service.capacity !== 'fargate' || service.autoscaling || service.desiredCount !== 1) continue;
+      if (!service.sizeSince) continue;
       const days = observedDays(snapshot, service.sizeSince);
       if (days < context.minimumDays) continue;
-      const subject = metricSubjects.service(service.resourceName);
-      const cpuSeries = seriesOf(snapshot, subject, 'cpuMaxPercent');
-      const memorySeries = seriesOf(snapshot, subject, 'memoryMaxPercent');
-      const coverage = Math.min(
-        coverageSince(cpuSeries, service.sizeSince),
-        coverageSince(memorySeries, service.sizeSince)
-      );
+      const cpuSeries = seriesOf(snapshot, metricSubjects.service(service.resourceName), 'cpuMaxPercent');
+      const coverage = coverageSince(cpuSeries, 'cpuMaxPercent', service.sizeSince);
       if (coverage < MINIMUM_COVERAGE) continue;
       const peakCpu = maxOf(cpuSeries, service.sizeSince);
-      const peakMemory = maxOf(memorySeries, service.sizeSince);
-      if (peakCpu === null || peakMemory === null) continue;
+      if (peakCpu === null) continue;
 
       const usedVcpu = (peakCpu / 100) * service.cpuVcpu;
-      const usedMiB = (peakMemory / 100) * service.memoryMiB;
-      const target = FARGATE_SIZES.find(
-        (size) => size.cpu >= usedVcpu / CPU_HEADROOM && size.memoryMiB >= usedMiB / MEMORY_HEADROOM
+      const target = FARGATE_CPUS.find(
+        (cpu) =>
+          cpu < service.cpuVcpu &&
+          cpu >= usedVcpu / CPU_HEADROOM &&
+          ALLOWED_MEMORY_VALUES_FOR_CPU[cpu].includes(service.memoryMiB)
       );
-      if (!target) continue;
-      if (target.cpu > service.cpuVcpu || target.memoryMiB > service.memoryMiB) continue;
-      if (target.cpu === service.cpuVcpu && target.memoryMiB === service.memoryMiB) continue;
+      if (target === undefined) continue;
+      const option = { scope: 'resource' as const, resourceType: service.resourceType, path: ['resources', 'cpu'] };
+      if (!context.supportsOption(option)) continue;
 
       const name = service.resourceName;
-      const effects: CostEffect[] = [
-        { kind: 'scale-quantity', lineId: `${name}:fargate-vcpu`, factor: target.cpu / service.cpuVcpu },
-        { kind: 'scale-quantity', lineId: `${name}:fargate-memory`, factor: target.memoryMiB / service.memoryMiB }
-      ];
       const finding = pricedChange({
         rule: oversizedFargateService,
         snapshot,
@@ -91,7 +87,7 @@ export const oversizedFargateService: CostRule = {
         resourceName: name,
         resourceType: service.resourceType,
         physicalResourceId: service.serviceArn,
-        title: `Run ${name} on ${target.cpu} vCPU and ${target.memoryMiB / 1024} GB instead of ${service.cpuVcpu} vCPU and ${service.memoryMiB / 1024} GB.`,
+        title: `Run ${name} on ${target} vCPU instead of ${service.cpuVcpu}, with the same ${service.memoryMiB / 1024} GB of memory.`,
         evidence: {
           windowDays: round(days, 1),
           coverage,
@@ -99,34 +95,23 @@ export const oversizedFargateService: CostRule = {
             cpuVcpu: service.cpuVcpu,
             memoryMiB: service.memoryMiB,
             peakCpuPercent: round(peakCpu, 1),
-            peakMemoryPercent: round(peakMemory, 1),
-            targetCpuVcpu: target.cpu,
-            targetMemoryMiB: target.memoryMiB,
+            targetCpuVcpu: target,
             tasks: 1
           },
-          summary: `The one task of ${name} peaked at ${percent(peakCpu)} CPU and ${percent(peakMemory)} memory in ${Math.round(days)} days. On the smaller size the same peaks would be ${percent((usedVcpu / target.cpu) * 100)} CPU and ${percent((usedMiB / target.memoryMiB) * 100)} memory.`
+          summary: `In ${Math.round(days)} days at this size, the one task of ${name} used at most ${percent(peakCpu)} of its ${service.cpuVcpu} vCPU in any hour; on ${target} vCPU that peak would be ${percent((usedVcpu / target) * 100)}. Memory stays as it is: ECS samples memory and does not record its highest point.`
         },
         risk: 'needs-approval',
-        warnings: [
-          'A traffic peak above anything seen in the window would slow the task down, or restart it when memory runs out.'
-        ],
+        warnings: ['A peak above anything seen in the window runs slower on less CPU.'],
         edits: [
           {
             resourceName: name,
             path: resourcePath(name, 'resources', 'cpu'),
             expect: [{ state: 'present', value: service.cpuVcpu }],
-            set: { state: 'present', value: target.cpu },
-            stageScoped: true
-          },
-          {
-            resourceName: name,
-            path: resourcePath(name, 'resources', 'memory'),
-            expect: [{ state: 'present', value: service.memoryMiB }],
-            set: { state: 'present', value: target.memoryMiB },
+            set: { state: 'present', value: target },
             stageScoped: true
           }
         ],
-        effects
+        effects: [{ kind: 'scale-quantity', lineId: `${name}:fargate-vcpu`, factor: target / service.cpuVcpu }]
       });
       if (finding) findings.push(finding);
     }
@@ -139,31 +124,38 @@ const EC2_PEAK_THRESHOLD_PERCENT = 40;
 
 export const oversizedEcsEc2Instance: CostRule = {
   id: 'oversized-ecs-ec2-instance',
-  version: 1,
+  version: 2,
   kind: 'investigate',
   reads: 'hourly maximum CPU and memory utilization of the ECS cluster (AWS/ECS)',
   minimumDays: MINIMUM_DAYS,
   minimumCoverage: MINIMUM_COVERAGE,
-  exclusions: ['Clusters whose peak CPU or memory reached 40%.'],
+  prices: '',
+  investigates:
+    'Cluster CPU and memory stayed under 40% at their highest hour. How tasks are packed onto hosts cannot be read from these metrics.',
+  exclusions: ['Clusters whose peak CPU or memory reached 40%.', 'Clusters younger than 7 days.'],
   run: (context) => {
     const { snapshot } = context;
     const findings: Finding[] = [];
     for (const service of snapshot.containerServices) {
-      if (service.capacity !== 'ec2' || !service.ec2) continue;
+      if (service.capacity !== 'ec2' || !service.ec2?.instances.length) continue;
       if (observedDays(snapshot, service.createdAt) < context.minimumDays) continue;
       const subject = metricSubjects.ec2Cluster(service.resourceName);
       const cpuSeries = seriesOf(snapshot, subject, 'cpuMaxPercent');
       const memorySeries = seriesOf(snapshot, subject, 'memoryMaxPercent');
       const coverage = Math.min(
-        coverageSince(cpuSeries, service.createdAt),
-        coverageSince(memorySeries, service.createdAt)
+        coverageSince(cpuSeries, 'cpuMaxPercent', service.createdAt),
+        coverageSince(memorySeries, 'memoryMaxPercent', service.createdAt)
       );
       if (coverage < MINIMUM_COVERAGE) continue;
-      const peakCpu = maxOf(cpuSeries);
-      const peakMemory = maxOf(memorySeries);
+      const peakCpu = maxOf(cpuSeries, service.createdAt);
+      const peakMemory = maxOf(memorySeries, service.createdAt);
       if (peakCpu === null || peakMemory === null) continue;
       if (peakCpu >= EC2_PEAK_THRESHOLD_PERCENT || peakMemory >= EC2_PEAK_THRESHOLD_PERCENT) continue;
-      const monthlyUsd = lineCost(context, `${service.resourceName}:ec2-instances`);
+      const monthlyUsd = linesCost(
+        context,
+        service.ec2.instances.map(({ instanceType }) => `${service.resourceName}:ec2:${instanceType}`)
+      );
+      const hosts = service.ec2.instances.map(({ instanceType, count }) => `${count} × ${instanceType}`).join(', ');
       findings.push(
         investigation({
           rule: oversizedEcsEc2Instance,
@@ -176,13 +168,12 @@ export const oversizedEcsEc2Instance: CostRule = {
             windowDays: snapshot.windowDays,
             coverage,
             facts: {
-              instanceType: service.ec2.instanceTypes[0] ?? 'unknown',
-              instances: service.ec2.instanceCount,
+              instances: hosts,
               peakClusterCpuPercent: round(peakCpu, 1),
               peakClusterMemoryPercent: round(peakMemory, 1),
-              monthlyUsd: round(monthlyUsd, 2)
+              ...(monthlyUsd !== null ? { monthlyUsd: round(monthlyUsd, 2) } : {})
             },
-            summary: `The cluster's instances peaked at ${percent(peakCpu)} CPU and ${percent(peakMemory)} memory in ${snapshot.windowDays} days. They cost ${usd(monthlyUsd)} a month.`
+            summary: `The cluster's instances (${hosts}) peaked at ${percent(peakCpu)} CPU and ${percent(peakMemory)} memory in an hour.${monthlyUsd !== null ? ` They list at ${usd(monthlyUsd)} a month.` : ' Their price is not in the price list.'}`
           },
           risk: 'needs-approval',
           warnings: [
@@ -197,16 +188,20 @@ export const oversizedEcsEc2Instance: CostRule = {
 
 export const nonProductionContainerOnDemand: CostRule = {
   id: 'non-production-container-on-demand',
-  version: 1,
+  version: 2,
   kind: 'change',
-  reads: 'the service’s capacity, size and deployment type',
+  reads: 'the service’s capacity, size, architecture and deployment type, and the stage type',
   minimumDays: 0,
   minimumCoverage: 0,
+  prices:
+    'Never with a figure: AWS publishes no Fargate Spot prices. The edit is offered for a rolling x86 Fargate service on a stage that is positively non-production.',
+  investigates: 'Never.',
   exclusions: [
-    'Stages that are not positively non-production.',
-    'Services with gradual (CodeDeploy) deployments or on EC2 capacity, which Spot does not support yet.',
+    'Stages that are not positively non-production, or whose stage type could not be read.',
+    'Services with gradual (CodeDeploy) deployments or on EC2 capacity, which Spot does not support.',
     'arm64 services.',
-    'Services that cost less than $1 a month.'
+    'Services whose regular capacity costs less than $1 a month.',
+    'A CLI whose config does not accept `resources.useSpotInstances`.'
   ],
   run: (context) => {
     const { snapshot } = context;
@@ -215,11 +210,16 @@ export const nonProductionContainerOnDemand: CostRule = {
     for (const service of fargateServices(snapshot)) {
       if (service.capacity !== 'fargate' || service.deploymentController !== 'ecs') continue;
       if (service.architecture !== 'x86_64') continue;
-      const monthlyUsd =
-        lineCost(context, `${service.resourceName}:fargate-vcpu`) +
-        lineCost(context, `${service.resourceName}:fargate-memory`);
-      if (monthlyUsd < MINIMUM_MONTHLY_SAVING_USD) continue;
+      const option = {
+        scope: 'resource' as const,
+        resourceType: service.resourceType,
+        path: ['resources', 'useSpotInstances']
+      };
+      if (!context.supportsOption(option)) continue;
       const name = service.resourceName;
+      const monthlyUsd = linesCost(context, [`${name}:fargate-vcpu`, `${name}:fargate-memory`]);
+      if (monthlyUsd === null || monthlyUsd < MINIMUM_MONTHLY_SAVING_USD) continue;
+      const tasks = service.autoscaling ? `at least ${service.minCount}` : String(service.desiredCount);
       findings.push(
         unpricedChange({
           rule: nonProductionContainerOnDemand,
@@ -232,12 +232,12 @@ export const nonProductionContainerOnDemand: CostRule = {
             windowDays: 0,
             coverage: 1,
             facts: {
-              tasks: service.desiredCount,
+              tasks,
               cpuVcpu: service.cpuVcpu,
               memoryMiB: service.memoryMiB,
               onDemandMonthlyUsd: round(monthlyUsd, 2)
             },
-            summary: `${name} runs ${service.desiredCount} task${service.desiredCount === 1 ? '' : 's'} on regular Fargate capacity for ${usd(monthlyUsd)} a month. The stage is non-production: ${stageTypeReason(snapshot)}. Spot prices change with demand and are not in AWS's price list, so the saving is not estimated.`
+            summary: `${name} runs ${tasks} task${tasks === '1' ? '' : 's'} on regular Fargate capacity, listed at ${usd(monthlyUsd)} a month. The stage is non-production: ${stageTypeReason(snapshot)}. Spot prices change with demand and are not in AWS's price list, so the saving is not estimated.`
           },
           risk: 'non-production',
           warnings: [
@@ -262,12 +262,15 @@ export const nonProductionContainerOnDemand: CostRule = {
 
 export const x86MayRunOnArm64: CostRule = {
   id: 'x86-may-run-on-arm64',
-  version: 1,
+  version: 2,
   kind: 'investigate',
   reads: 'the architecture and cost of Fargate services and functions',
   minimumDays: 0,
   minimumCoverage: 0,
-  exclusions: ['Resources where arm64 would save less than $1 a month.', 'Services on EC2 capacity.'],
+  prices: '',
+  investigates:
+    'The same capacity on arm64 lists at least $1 a month lower. Whether the code and its dependencies run on arm64 cannot be known from AWS.',
+  exclusions: ['Resources where arm64 would list less than $1 a month lower.', 'Services on EC2 or Spot capacity.'],
   run: (context) => {
     const { snapshot } = context;
     const findings: Finding[] = [];
@@ -291,7 +294,6 @@ export const x86MayRunOnArm64: CostRule = {
           physicalResourceId: service.serviceArn,
           nowUsd,
           armUsd,
-          path: resourcePath(service.resourceName, 'resources', 'architecture'),
           what: 'its container images build and run there'
         })
       );
@@ -313,7 +315,6 @@ export const x86MayRunOnArm64: CostRule = {
           physicalResourceId: fn.functionName,
           nowUsd,
           armUsd,
-          path: resourcePath(fn.resourceName, 'architecture'),
           what: 'its dependencies with native code run there'
         })
       );
@@ -329,7 +330,6 @@ const armInvestigation = ({
   physicalResourceId,
   nowUsd,
   armUsd,
-  path,
   what
 }: {
   snapshot: StageSnapshot;
@@ -338,7 +338,6 @@ const armInvestigation = ({
   physicalResourceId: string;
   nowUsd: number;
   armUsd: number;
-  path: Array<string | number>;
   what: string;
 }) =>
   investigation({
@@ -347,22 +346,13 @@ const armInvestigation = ({
     resourceName,
     resourceType,
     physicalResourceId,
-    title: `${resourceName} would cost ${usd(nowUsd - armUsd)} a month less on arm64, if ${what}.`,
+    title: `${resourceName} could cost less on arm64, if ${what}.`,
     evidence: {
       windowDays: snapshot.windowDays,
       coverage: 1,
       facts: { x86MonthlyUsd: round(nowUsd, 2), arm64MonthlyUsd: round(armUsd, 2) },
-      summary: `${resourceName} runs on x86 for ${usd(nowUsd)} a month; the same work on arm64 lists at ${usd(armUsd)}.`
+      summary: `${resourceName} runs on x86 at ${usd(nowUsd)} a month; the same capacity on arm64 lists at ${usd(armUsd)}.`
     },
     risk: 'needs-approval',
-    warnings: ['Whether the code runs on arm64 cannot be known from AWS. Test the change on a non-production stage.'],
-    edits: [
-      {
-        resourceName,
-        path,
-        expect: [{ state: 'absent' }, { state: 'present', value: 'x86_64' }],
-        set: { state: 'present', value: 'arm64' },
-        stageScoped: false
-      }
-    ]
+    warnings: ['Whether the code runs on arm64 cannot be known from AWS. Try it on a non-production stage first.']
   });
