@@ -150,7 +150,8 @@ export const nameStageReleaseBeforeUpdate = async ({
   const bucketName = bucket();
   if (settings) await writeStageSettings({ bucketName, settings });
   await prepareStageRecords({ bucketName, settingsRevision, firstFeature: !before?.hasFeature });
-  await ensureStageWriteGate({ bucketName, region: globalStateManager.region });  if (settings) printDeployNotices();
+  await ensureStageWriteGate({ bucketName, region: globalStateManager.region });
+  if (settings) printDeployNotices();
 };
 
 /** One line per feature that has something to say on a deploy, for example what spend protection itself costs. */
