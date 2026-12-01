@@ -1,41 +1,53 @@
 import { inferStageNameKind, type StageType } from '@stacktape/console-api/stages';
 
-export type DatabaseDeletionProtection = {
-  enabled: boolean;
-  /**
-   * `kept`: only the stage name says the stage is not production, and the deployed database is protected, so the
-   * protection stays on. A name is enough to leave a new database unprotected, not to remove protection.
-   */
-  reason?: 'kept';
-};
+type ProtectionSetting = boolean | 'production' | undefined;
 
 /**
- * Whether a database's `deletionProtection` protects it on this stage.
+ * Whether a database's `deletionProtection` asks for protection on this stage.
  *
- * `'production'` protects every stage except one known not to be production, and it turns protection off only on an
- * affirmative answer: the config's `stackConfig.stageType`, then the type chosen when the stage was created in the
- * Stacktape Console. Without either, a stage name that says non-production (`dev`, `pr-12`) leaves a new database
- * unprotected but keeps the protection of one that is deployed with it: a deploy that cannot see the Console's type
- * (local credentials, no Stacktape account) must not remove protection the Console's type put there. A name that says
- * neither (`main`, `acme`) is protected.
+ * `'production'` protects every stage except one known not to be production: the config's `stackConfig.stageType`,
+ * then the type chosen when the stage was created in the Stacktape Console, then the stage name. A name that says
+ * neither (`main`, `acme`) is protected. This decides a new database; whether an existing protection may be removed is
+ * `mayRemoveDatabaseProtection`.
  */
 export const resolveDatabaseDeletionProtection = ({
   deletionProtection,
   stageName,
   explicitStageType,
-  consoleStageType,
-  deployedWithProtection
+  consoleStageType
 }: {
-  deletionProtection: boolean | 'production' | undefined;
+  deletionProtection: ProtectionSetting;
   stageName: string;
   explicitStageType?: StageType;
   consoleStageType?: StageType;
-  /** Whether the deployed stack protects this database now; undefined when the stack is not known (yet). */
-  deployedWithProtection?: boolean;
-}): DatabaseDeletionProtection => {
-  if (deletionProtection !== 'production') return { enabled: !!deletionProtection };
-  const affirmative = explicitStageType ?? consoleStageType;
-  if (affirmative) return { enabled: affirmative === 'production' };
-  if (inferStageNameKind(stageName) !== 'non-production') return { enabled: true };
-  return deployedWithProtection ? { enabled: true, reason: 'kept' } : { enabled: false };
+}): boolean => {
+  if (deletionProtection !== 'production') return !!deletionProtection;
+  const stageType =
+    explicitStageType ??
+    consoleStageType ??
+    (inferStageNameKind(stageName) === 'non-production' ? 'non-production' : 'production');
+  return stageType === 'production';
+};
+
+/**
+ * Whether a template may drop the protection of a database that is protected now. `true`, `false` or no setting
+ * behave as they always did. `'production'` removes protection only on an affirmative answer: `stackConfig.stageType`
+ * or the type chosen in the Console says non-production now. A stage name alone, or a template restored by a rollback,
+ * never removes it. A database the command knows nothing about (no config) keeps it.
+ */
+export const mayRemoveDatabaseProtection = ({
+  deletionProtection,
+  known,
+  explicitStageType,
+  consoleStageType
+}: {
+  deletionProtection: ProtectionSetting;
+  /** Whether the command's config has this database. */
+  known: boolean;
+  explicitStageType?: StageType;
+  consoleStageType?: StageType;
+}): boolean => {
+  if (!known) return false;
+  if (deletionProtection !== 'production') return !deletionProtection;
+  return (explicitStageType ?? consoleStageType) === 'non-production';
 };

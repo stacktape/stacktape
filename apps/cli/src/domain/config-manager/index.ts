@@ -182,7 +182,6 @@ export class ConfigManager {
   #helperLambdaDetails: HelperLambdaDetails | undefined;
   #securityScanning: SecurityScanningContext = {};
   #consoleStageType: ConfigManagerInitContext['consoleStageType'];
-  #deployedDatabaseProtection: ConfigManagerInitContext['deployedDatabaseProtection'];
   #consoleConnected = true;
   #discoveredConfig: DiscoveredConfig | undefined;
   #cliRemoteResourceNames: readonly string[] = [];
@@ -267,7 +266,6 @@ export class ConfigManager {
     candidate.#cliRemoteResourceNames = [...(context.resolver.builtInDirectives.cliArgs.remoteResources ?? [])];
     candidate.#securityScanning = context.securityScanning ?? {};
     candidate.#consoleStageType = context.consoleStageType;
-    candidate.#deployedDatabaseProtection = context.deployedDatabaseProtection;
     candidate.#consoleConnected = context.consoleConnected ?? true;
     // Reuse what discovery loaded rather than loading the configuration again, so a TypeScript config and its
     // transform side channel are produced by exactly one execution of the user's module.
@@ -784,20 +782,17 @@ export class ConfigManager {
   }
 
   get databases() {
-    const topLevel = this.getResourcesFromConfig('relational-database').map((database) => {
-      const protection = resolveDatabaseDeletionProtection({
+    const topLevel = this.getResourcesFromConfig('relational-database').map((database) => ({
+      ...database,
+      // As written in the config, for `mayRemoveDatabaseProtection`.
+      deletionProtectionSetting: database.deletionProtection,
+      deletionProtection: resolveDatabaseDeletionProtection({
         deletionProtection: database.deletionProtection,
         stageName: this.stackContext.stage,
         explicitStageType: this.stackConfig.stageType,
-        consoleStageType: this.consoleStageType,
-        deployedWithProtection: this.#deployedDatabaseProtection?.(database.name)
-      });
-      return {
-        ...database,
-        deletionProtection: protection.enabled,
-        ...(protection.reason ? { deletionProtectionKept: true } : {})
-      };
-    });
+        consoleStageType: this.consoleStageType
+      })
+    }));
     const fromConvex = this.convexes.map((c) => c._nestedResources.database).filter(Boolean);
     return [...topLevel, ...fromConvex];
   }

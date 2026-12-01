@@ -4,7 +4,8 @@ import type { StacktapeConfig } from '@stacktape/config';
 import { expect, test } from 'bun:test';
 import { ConfigManager } from '../index';
 import { assessSecurityPosture } from './security-posture';
-import { resolveDatabaseDeletionProtection } from './database-deletion-protection';
+import { mayRemoveDatabaseProtection, resolveDatabaseDeletionProtection } from './database-deletion-protection';
+import { keepDeployedDatabaseProtection } from '../../template-manager/database-protection';
 
 const context: StackContext = {
   accountId: '123456789012',
@@ -383,7 +384,6 @@ test('deletionProtection production protects a stage unless it is known not to b
   ] as const) {
     expect(
       resolveDatabaseDeletionProtection({ deletionProtection: 'production', stageName: 'dev', consoleStageType })
-        .enabled
     ).toBe(expected);
   }
   expect(
@@ -392,12 +392,10 @@ test('deletionProtection production protects a stage unless it is known not to b
       stageName: 'dev',
       explicitStageType: 'production',
       consoleStageType: 'non-production'
-    }).enabled
+    })
   ).toBe(true);
-  expect(resolveDatabaseDeletionProtection({ deletionProtection: true, stageName: 'pr-12' }).enabled).toBe(true);
-  expect(resolveDatabaseDeletionProtection({ deletionProtection: undefined, stageName: 'production' }).enabled).toBe(
-    false
-  );
+  expect(resolveDatabaseDeletionProtection({ deletionProtection: true, stageName: 'pr-12' })).toBe(true);
+  expect(resolveDatabaseDeletionProtection({ deletionProtection: undefined, stageName: 'production' })).toBe(false);
   // The organization's guardrail checks the stage's resolved protection.
   expect(() => protectionOn({ stage: 'production' }).manager.validateGuardrails({ hasConfig: true })).not.toThrow();
   expect(() => protectionOn({ stage: 'pr-12' }).manager.validateGuardrails({ hasConfig: true })).toThrow(
@@ -405,30 +403,70 @@ test('deletionProtection production protects a stage unless it is known not to b
   );
 });
 
-// Review P0-1: a deploy without a Stacktape account cannot see the Console's stage type. A stage named `staging` that the
-// Console marks as production must keep the protection its connected deploys gave its database.
-test('deletionProtection production removes deployed protection only on an affirmative stage type', () => {
-  const decide = (input: {
-    stageName: string;
-    explicitStageType?: 'production' | 'non-production';
-    consoleStageType?: 'production' | 'non-production';
-    deployedWithProtection?: boolean;
-  }) => resolveDatabaseDeletionProtection({ deletionProtection: 'production', ...input });
-  // The name alone keeps an existing protection, and says so.
-  expect(decide({ stageName: 'staging', deployedWithProtection: true })).toEqual({ enabled: true, reason: 'kept' });
-  // A name is enough for a database that is being created, or one that is not protected now.
-  expect(decide({ stageName: 'staging' })).toEqual({ enabled: false });
-  expect(decide({ stageName: 'pr-12', deployedWithProtection: false })).toEqual({ enabled: false });
-  // An affirmative type removes it.
-  expect(decide({ stageName: 'staging', consoleStageType: 'non-production', deployedWithProtection: true })).toEqual({
-    enabled: false
-  });
-  expect(decide({ stageName: 'staging', explicitStageType: 'non-production', deployedWithProtection: true })).toEqual({
-    enabled: false
-  });
-  // Any signal turns it on.
-  expect(decide({ stageName: 'staging', consoleStageType: 'production' })).toEqual({ enabled: true });
-  expect(decide({ stageName: 'main' })).toEqual({ enabled: true });
+// Review P0-1 and its re-check: a deploy without a Stacktape account cannot see the Console's stage type, and a rollback
+// restores an older template. Neither may turn off protection a database has now, unless the stage type says so.
+test('an existing protected database keeps its protection on every template change unless the stage type says non-production', () => {
+  const remove = (input: Partial<Parameters<typeof mayRemoveDatabaseProtection>[0]>) =>
+    mayRemoveDatabaseProtection({ deletionProtection: 'production', known: true, ...input });
+  expect(remove({})).toBe(false);
+  expect(remove({ consoleStageType: 'non-production' })).toBe(true);
+  expect(remove({ explicitStageType: 'non-production' })).toBe(true);
+  expect(remove({ explicitStageType: 'production', consoleStageType: 'non-production' })).toBe(false);
+  // Explicit booleans and no setting behave as on main; a database the command has no config for keeps it.
+  expect(remove({ deletionProtection: false })).toBe(true);
+  expect(remove({ deletionProtection: undefined })).toBe(true);
+  expect(remove({ deletionProtection: true })).toBe(false);
+  expect(remove({ deletionProtection: false, known: false })).toBe(false);
+
+  const protector = {
+    Type: 'AWS::CloudFormation::CustomResource',
+    Properties: {
+      ServiceToken: { 'Fn::GetAtt': ['StacktapeServiceLambda', 'Arn'] },
+      setDatabaseDeletionProtection: { instanceId: { Ref: 'OrdersDbInstance' } }
+    }
+  };
+  const deployed = {
+    Resources: {
+      OrdersDbInstance: { Type: 'AWS::RDS::DBInstance' },
+      StacktapeServiceLambda: { Type: 'AWS::Lambda::Function' },
+      OrdersDeletionProtection: protector
+    }
+  } as never;
+  // The first release, restored by a rollback: the same database without its protection resource.
+  const olderRelease = () =>
+    ({
+      Resources: {
+        OrdersDbInstance: { Type: 'AWS::RDS::DBInstance' },
+        StacktapeServiceLambda: { Type: 'AWS::Lambda::Function' }
+      }
+    }) as { Resources: Record<string, unknown> };
+  const kept = olderRelease();
+  expect(
+    keepDeployedDatabaseProtection({ template: kept as never, deployedTemplate: deployed, mayRemove: () => false })
+  ).toEqual(['OrdersDeletionProtection']);
+  expect(kept.Resources.OrdersDeletionProtection).toEqual(protector);
+  const removed = olderRelease();
+  expect(
+    keepDeployedDatabaseProtection({ template: removed as never, deployedTemplate: deployed, mayRemove: () => true })
+  ).toEqual([]);
+  expect(removed.Resources).not.toHaveProperty('OrdersDeletionProtection');
+  // A database that leaves the template is not kept alive by its protection.
+  const withoutDatabase = { Resources: { StacktapeServiceLambda: { Type: 'AWS::Lambda::Function' } } };
+  expect(
+    keepDeployedDatabaseProtection({
+      template: withoutDatabase as never,
+      deployedTemplate: deployed,
+      mayRemove: () => false
+    })
+  ).toEqual([]);
+  // When the protection cannot be put back, the change is refused rather than turning the protection off.
+  expect(() =>
+    keepDeployedDatabaseProtection({
+      template: { Resources: { OrdersDbInstance: { Type: 'AWS::RDS::DBInstance' } } } as never,
+      deployedTemplate: deployed,
+      mayRemove: () => false
+    })
+  ).toThrow('This change would turn off deletion protection');
 });
 
 // Review P0-2: a stage named after an inherited property read a function from the empty `consoleStageTypes` object.
@@ -444,7 +482,5 @@ test('a stage named constructor reads no Console stage type from the prototype',
   expect(lookup({ constructor: 'production' }, 'constructor')).toBe('production');
   expect(lookup({ main: 'not-a-type' }, 'main')).toBeUndefined();
   // With no type, a `constructor` stage's name says neither, so its database is protected.
-  expect(
-    resolveDatabaseDeletionProtection({ deletionProtection: 'production', stageName: 'constructor' }).enabled
-  ).toBe(true);
+  expect(resolveDatabaseDeletionProtection({ deletionProtection: 'production', stageName: 'constructor' })).toBe(true);
 });

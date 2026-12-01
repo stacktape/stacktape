@@ -4,8 +4,8 @@ import type { RelationalDatabase } from '@stacktape/config/relational-databases'
 export type StpRelationalDatabase = Omit<RelationalDatabase['properties'], 'deletionProtection'> & {
   /** Resolved for the stage: `'production'` is `true` on a production stage (`resolveDatabaseDeletionProtection`). */
   deletionProtection?: boolean;
-  /** `production` kept the deployed protection because only the stage name said the stage is not production. */
-  deletionProtectionKept?: boolean;
+  /** The config's own value, before it was resolved for the stage. */
+  deletionProtectionSetting?: boolean | 'production';
   name: string;
   type: RelationalDatabase['type'];
   configParentResourceType: RelationalDatabase['type'] | Convex['type'];

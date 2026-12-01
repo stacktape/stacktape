@@ -1,3 +1,4 @@
+import { keepDatabaseProtectionForCommand } from '@domain-services/template-manager/database-protection';
 import { keepFargateCapacityProvidersForRollback } from '@domain-services/template-manager/fargate-capacity';
 import { codeSwapIntegration } from '@domain-services/code-swap/integration';
 import { STACK_LOCK_S3_KEY } from '@domain-services/stack-operation-lock/lock';
@@ -1632,6 +1633,8 @@ class DeploymentArtifactManager {
       });
       keepFargateCapacityProvidersForRollback({ rollbackTemplate: template, deployedTemplate });
     }
+    // An older release can be one deployed before its database was protected. Rolling back keeps the protection.
+    keepDatabaseProtectionForCommand({ template, deployedTemplate: templateManager.oldTemplate });
     const copies: Promise<unknown>[] = [];
     this.#restoredFunctionTags = [];
     for (const [logicalId, resource] of Object.entries(template.Resources)) {

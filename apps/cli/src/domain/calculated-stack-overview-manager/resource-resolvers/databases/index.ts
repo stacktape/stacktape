@@ -1,4 +1,3 @@
-import { tuiManager } from '@application-services/tui-manager';
 import { resolveCloudwatchLogExports } from '@domain-services/config-manager/database-engine';
 import { resolveDatabasePort } from '@domain-services/config-manager/database-engine';
 import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
@@ -51,11 +50,6 @@ export const resolveDatabases = async () => {
       resource: getDbSecurityGroup({ resource: definition }),
       nameChain
     });
-    if (definition.deletionProtectionKept) {
-      tuiManager.info(
-        `Kept deletion protection on database ${name}: \`deletionProtection: production\` removes it only when \`stackConfig.stageType\` or the type chosen in the Stacktape Console says this stage is not production, not because of its name.`
-      );
-    }
     if (definition.deletionProtection) {
       calculatedStackOverviewManager.addCfChildResource({
         cfLogicalName: cfLogicalNames.customResourceDatabaseDeletionProtection(name),

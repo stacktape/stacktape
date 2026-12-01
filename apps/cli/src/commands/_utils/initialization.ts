@@ -1,5 +1,4 @@
 import { consoleStageTypeOf } from '@domain-services/config-manager/utils/console-stage-type';
-import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import {
   recordStackOperationStart as reportStackOperationStart,
   recordStackOperationEnd,
@@ -146,14 +145,6 @@ export const getConfigManagerContext = (stackContext: StackContext): ConfigManag
         projectName: stackContext.projectName,
         stage: stackContext.stage
       }),
-    // The protection custom resource exists in the deployed template exactly while the database is protected.
-    deployedDatabaseProtection: (databaseName) => {
-      if (!stackManager.existingStackDetails) return undefined;
-      const resources = templateManager.oldTemplate?.Resources;
-      return resources
-        ? Object.hasOwn(resources, cfLogicalNames.customResourceDatabaseDeletionProtection(databaseName))
-        : undefined;
-    },
     securityScanning: {
       awsAccount: () => {
         // Without a control plane there are no levels; with local credentials not yet matched to a connection (validate),
