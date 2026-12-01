@@ -198,7 +198,7 @@ You can also approve from the CLI with [`workflow approve`](/cli/workflow-approv
 | Events | `event-bus`, `sns`, `s3`, `cloudwatch-log` and `cloudwatch-alarm` events |
 | A queue or stream | `sqs`, `kinesis-stream`, `dynamo-db-stream` and `kafka-topic` events, only with `runTimeout` of 1,800 seconds or less |
 | The CLI | [`stacktape workflow start`](/cli/workflow-start) |
-| The Stacktape Console | The Start button on the workflow's Runs tab |
+| The Stacktape Console | Start run on the workflow's Runs tab |
 
 AWS caps runs started from a queue or a stream at 30 minutes, so these events need `runTimeout` of 1,800 seconds or less. HTTP API, load balancer, AppSync, WebSocket and function URL events wait for a response, so a workflow cannot use them. Python apps start runs with boto3; see the [guide](/resources/orchestration/durable-workflows-guide#starting-runs).
 
@@ -239,7 +239,7 @@ Run inputs, outputs and step results stay in your AWS account. Stacktape doesn't
 - **Reading runs.** The Console's Runs tab reads runs, inputs, results, step results, errors and logs straight from your AWS account into your browser. They don't pass through Stacktape's servers. The CLI reads them with your AWS credentials.
 - **Changing runs from the Console.** These actions go through the Stacktape API, which calls Lambda in your account. What passes through is sent on to Lambda and not stored or logged:
   - Start: the input you enter.
-  - Run again and Run all failed again: the API reads each original run's input from Lambda and sends it back to Lambda.
+  - Run again and Rerun failed runs: the API reads each original run's input from Lambda and sends it back to Lambda.
   - Approve: the callback ID and the result you enter.
   - Reject: the callback ID and the reason you enter.
   - Stop and Resume: only the run.
