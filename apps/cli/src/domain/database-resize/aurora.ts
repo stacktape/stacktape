@@ -407,9 +407,10 @@ export const advanceAuroraResize = async ({
     lastRequest: { step, target, at: isoTime(now) },
     ...(step === 'fail-back' ? { failBackRequests: (base.failBackRequests ?? 0) + 1 } : {})
   };
+  // A process that was paused and lost the stack's lock writes and calls nothing: another run owns the database now.
+  await io.confirmLock();
   // Written before the call, so a run that is killed right after it knows the call may have been made.
   await writeEntry(io, plan.resourceName, entry);
-  await io.confirmLock?.();
 
   try {
     if (decision.type === 'set-scaling') {

@@ -75,6 +75,8 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
     switchTimeouts: 0,
     /** AWS cancels the switch of the read replicas and still reports the deployment as switched. */
     replicaSwitchCancelled: false,
+    /** The caller lost the stack's lease: every confirmation before a change throws. */
+    leaseLost: false,
     /** AWS accepts the delete of kept backups but never finishes it. */
     retainedBackupsNeverGo: false,
     orderableClasses: undefined as string[] | undefined,
@@ -551,7 +553,10 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
       nowMs += ms;
       settle();
     },
-    replicaLagSeconds: async () => behaviour.lagSeconds
+    replicaLagSeconds: async () => behaviour.lagSeconds,
+    confirmLock: async () => {
+      if (behaviour.leaseLost) throw new Error('Another operation took over this stack.');
+    }
   };
 
   return {

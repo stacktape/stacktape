@@ -1,6 +1,6 @@
 import { advanceAuroraResize } from './aurora';
 import { advanceKeptInstanceCleanup, advanceRdsResize } from './blue-green';
-import { blocked, blueGreenDeploymentName, instanceHealth } from './shared';
+import { blocked, readEntry, writeEntry } from './shared';
 import type {
   Blocked,
   DatabaseResizeEntry,
@@ -10,7 +10,6 @@ import type {
   StepName,
   StepResult
 } from './types';
-import { hasResizeTag, RESIZE_TAG_BLUE_GREEN, RESIZE_TAG_TEMPORARY } from './types';
 
 /** One step of a resize. Call it until it returns `done` or `blocked`; a workflow calls it once per durable step. */
 export const advanceResize = ({
@@ -66,8 +65,13 @@ const untilSettled = async ({
   }
 };
 
-/** Runs a resize to its end in one process, sleeping between steps. Safe to kill at any moment and to run again. */
-export const runResize = ({
+/**
+ * Runs a resize to its end in one process, sleeping between steps. Safe to kill at any moment and to run again.
+ *
+ * A person runs it, so it starts with fresh attempts: a switch or fail-back that gave up after its last tries is tried
+ * again once the cause is fixed. A workflow that runs the resize unattended calls `advanceResize` and keeps the counts.
+ */
+export const runResize = async ({
   plan,
   io,
   onProgress,
@@ -77,7 +81,47 @@ export const runResize = ({
   io: ResizeIo;
   onProgress?: (progress: ResizeProgress) => void;
   maxWaitMs?: number;
-}): Promise<ResizeOutcome> => untilSettled({ advance: () => advanceResize({ plan, io }), io, onProgress, maxWaitMs });
+}): Promise<ResizeOutcome> => {
+  const entry = await readEntry(io, plan.resourceName);
+  if (entry && (entry.failBackRequests || entry.switchRequests)) {
+    await io.confirmLock();
+    await writeEntry(io, plan.resourceName, { ...entry, failBackRequests: 0, switchRequests: 0 });
+  }
+  return untilSettled({ advance: () => advanceResize({ plan, io }), io, onProgress, maxWaitMs });
+};
+
+/**
+ * The plan of a resize the record says was started: the same database and target sizes. For finishing it where the
+ * config is not at hand. An Aurora cluster that moves to Serverless v2 already got its capacity range in the first step.
+ */
+export const planFromEntry = (resourceName: string, entry: DatabaseResizeEntry): ResizePlan | undefined => {
+  if (entry.kind === 'aurora') {
+    if (!entry.clusterId) return undefined;
+    return {
+      kind: 'aurora',
+      resourceName,
+      clusterId: entry.clusterId,
+      instances: Object.entries(entry.targets).map(([instanceId, targetClass]) => ({ instanceId, targetClass }))
+    };
+  }
+  const targetClass = entry.instanceId ? entry.targets[entry.instanceId] : undefined;
+  if (!entry.instanceId || !targetClass) return undefined;
+  return {
+    kind: 'rds',
+    resourceName,
+    instanceId: entry.instanceId,
+    targetClass,
+    replicas: Object.entries(entry.targets)
+      .filter(([instanceId]) => instanceId !== entry.instanceId)
+      .map(([instanceId, replicaTarget]) => ({ instanceId, targetClass: replicaTarget }))
+  };
+};
+
+/** The resizes that are started and not finished. Nothing else may change their databases meanwhile. */
+export const unfinishedResizes = (record: DatabaseResizeRecord | undefined) =>
+  Object.entries(record?.databases ?? {})
+    .filter(([, entry]) => entry.phase === 'in-progress')
+    .map(([resourceName, entry]) => ({ resourceName, startedAt: entry.startedAt, targets: entry.targets }));
 
 export type PendingResize = {
   resourceName: string;
@@ -144,52 +188,94 @@ export const runKeptInstanceCleanup = async ({
 };
 
 /**
- * Before a stack is deleted: removes what a resize created outside CloudFormation, which would otherwise keep billing
- * (a kept previous instance) or make the delete fail (an Aurora cluster with an instance CloudFormation does not know).
- * The stack goes away, so no size or writer is restored and no backup of a previous instance is kept.
+ * After CloudFormation has deleted a stack's databases: deletes what resizes left outside CloudFormation. The previous
+ * instances that were kept, and the automated backups kept of them and of earlier previous instances. The stack and its
+ * databases are gone, so no recovery copy of them is kept either.
  *
- * Returns what it could not remove, as sentences for the person.
+ * Nothing here runs before CloudFormation has accepted the delete and removed the databases: a delete that is refused
+ * leaves every recovery copy. `io.confirmLock` must say so before each call that deletes something.
+ *
+ * `record` is the record as it was read before the delete: the deployment bucket that held it is gone by now. With
+ * `waitFor`, it also waits until AWS reports no automated backup or snapshot of those instances any more: they keep a
+ * MySQL or MariaDB option group in use, so CloudFormation cannot delete the group before.
+ *
+ * Returns what it could not delete, as sentences for the person.
  */
-export const removeResizeLeftoversBeforeStackDelete = async ({
+export const purgeResizeLeftoversAfterStackDelete = async ({
+  record,
   io,
+  waitFor = [],
   onProgress
 }: {
+  record: DatabaseResizeRecord;
+  /** Its `record` is ignored: the record above is used, in memory. */
   io: ResizeIo;
+  /** Resource IDs of the stack's own instances, whose automated snapshots AWS deletes in the background. */
+  waitFor?: string[];
   onProgress?: (message: string) => void;
 }): Promise<string[]> => {
-  const record = await io.record.read();
+  let current: DatabaseResizeRecord = structuredClone(record);
+  const inMemory: ResizeIo = {
+    ...io,
+    record: {
+      read: async () => structuredClone(current),
+      write: async (next) => {
+        current = structuredClone(next);
+      }
+    }
+  };
   const notRemoved: string[] = [];
-  for (const [resourceName, entry] of Object.entries(record?.databases ?? {})) {
-    const problem = await removeLeftoversOf({ resourceName, entry, io, onProgress });
-    if (problem) notRemoved.push(problem);
-  }
-  // Backups that were kept of a previous instance still use the database's option group, which CloudFormation then
-  // cannot delete. The stack and its database go, so they go too. AWS deletes them in the background, and the stack
-  // delete must not start before they are gone: seen on real AWS, the option group was still in use 4 minutes after the
-  // delete was requested.
-  const deleting: { instanceId: string; dbiResourceId: string }[] = [];
-  for (const { instanceId, dbiResourceId, resourceName } of record?.retainedBackups ?? []) {
-    if (!(await io.rds.hasRetainedBackups(dbiResourceId))) continue;
-    onProgress?.(
-      `Deleting the automated backups that were kept of ${instanceId}, the previous instance of ${resourceName}. AWS takes a few minutes for it.`
-    );
+  for (const [resourceName, entry] of Object.entries(record.databases)) {
+    if (entry.phase !== 'watching' || !entry.kept) continue;
     try {
-      await io.rds.deleteRetainedBackups(dbiResourceId);
-      deleting.push({ instanceId, dbiResourceId });
+      const outcome = await runKeptInstanceCleanup({
+        resourceName,
+        io: inMemory,
+        evenIfEarly: true,
+        deleteBackups: true,
+        onProgress: ({ status, message }) => {
+          if (status === 'acted') onProgress?.(message);
+        }
+      });
+      if (outcome.status === 'blocked') notRemoved.push(`${outcome.reason} ${outcome.whatToDo.join(' ')}`);
     } catch (error) {
+      const kept = entry.kept.instances.map(({ instanceId }) => instanceId).join(', ');
       notRemoved.push(
-        `The automated backups kept of ${instanceId} could not be deleted (${(error as Error).message}). While they exist, the database's option group cannot be deleted.`
+        `The previous instance ${kept} of ${resourceName} was not deleted (${(error as Error).message}).`
       );
     }
   }
-  const waitUntil = io.now() + RETAINED_BACKUP_DELETE_WAIT_MS;
-  for (const { instanceId, dbiResourceId } of deleting) {
+  const backups = [
+    ...(current.retainedBackups ?? []),
+    ...Object.values(record.databases).flatMap((entry) =>
+      (entry.kept?.instances ?? []).map(({ instanceId, dbiResourceId }) => ({ instanceId, dbiResourceId }))
+    )
+  ];
+  for (const { instanceId, dbiResourceId } of backups) {
+    if (!(await io.rds.hasRetainedBackups(dbiResourceId))) continue;
+    onProgress?.(
+      `Deleting the automated backups that were kept of ${instanceId}, a previous instance of the database.`
+    );
+    try {
+      await io.confirmLock();
+      await io.rds.deleteRetainedBackups(dbiResourceId);
+    } catch (error) {
+      notRemoved.push(
+        `The automated backups kept of ${instanceId} could not be deleted (${(error as Error).message}).`
+      );
+    }
+  }
+  const pending = [...new Set([...backups.map(({ dbiResourceId }) => dbiResourceId), ...waitFor])];
+  if (!waitFor.length) return notRemoved;
+  onProgress?.('Waiting for AWS to delete the automated backups and snapshots of the deleted database instances.');
+  const waitUntil = io.now() + LEFTOVER_BACKUP_WAIT_MS;
+  for (const dbiResourceId of pending) {
     while (await io.rds.hasRetainedBackups(dbiResourceId)) {
       if (io.now() >= waitUntil) {
         notRemoved.push(
-          `AWS is still deleting the automated backups kept of ${instanceId}. Until it is done, the database's option group cannot be deleted; if the stack delete fails on it, run the delete again in a few minutes.`
+          `AWS has not finished deleting the automated backups of ${dbiResourceId} after ${LEFTOVER_BACKUP_WAIT_MS / 60_000} minutes.`
         );
-        break;
+        return notRemoved;
       }
       await io.sleep(15_000);
     }
@@ -197,74 +283,5 @@ export const removeResizeLeftoversBeforeStackDelete = async ({
   return notRemoved;
 };
 
-/** How long a stack delete waits for AWS to delete kept backups before it tries anyway. */
-const RETAINED_BACKUP_DELETE_WAIT_MS = 20 * 60_000;
-
-const removeLeftoversOf = async ({
-  resourceName,
-  entry,
-  io,
-  onProgress
-}: {
-  resourceName: string;
-  entry: DatabaseResizeEntry;
-  io: ResizeIo;
-  onProgress?: (message: string) => void;
-}): Promise<string | undefined> => {
-  if (entry.kind === 'aurora') {
-    if (!entry.temporaryInstanceId) return undefined;
-    const temporary = await io.rds.describeInstance(entry.temporaryInstanceId);
-    if (!temporary || instanceHealth(temporary) === 'deleting') return undefined;
-    if (!hasResizeTag(temporary.TagList, RESIZE_TAG_TEMPORARY)) return undefined;
-    onProgress?.(
-      `Deleting the temporary instance ${entry.temporaryInstanceId} that a database resize of ${resourceName} left.`
-    );
-    await io.rds.deleteInstance({ instanceId: entry.temporaryInstanceId });
-    return undefined;
-  }
-
-  if (entry.phase === 'in-progress' && entry.instanceId) {
-    const [deployment] = await io.rds.findBlueGreenDeployments({ name: blueGreenDeploymentName(entry.instanceId) });
-    const deploymentId = deployment?.BlueGreenDeploymentIdentifier;
-    const ours = !!deployment && hasResizeTag(deployment.TagList, RESIZE_TAG_BLUE_GREEN);
-    if (deployment && deploymentId && ours && deployment.Status !== 'DELETING') {
-      if (deployment.Status === 'SWITCHOVER_IN_PROGRESS') {
-        return `AWS is switching ${resourceName} to its new instance right now (Blue/Green deployment ${deploymentId}). Delete the stack again in a few minutes; otherwise the instance ${entry.instanceId}-old1 keeps billing.`;
-      }
-      const beforeSwitch = !['SWITCHOVER_COMPLETED', 'SWITCHOVER_FAILED'].includes(deployment.Status ?? '');
-      onProgress?.(`Removing the Blue/Green deployment that a database resize of ${resourceName} left.`);
-      await io.rds.deleteBlueGreenDeployment({ deploymentId, deleteTarget: beforeSwitch });
-    }
-    // After a switch, the instances of both sides that CloudFormation does not know: the ones that do not have one of
-    // the database's names. They are found by the resource IDs recorded before the switch was requested.
-    const names = new Set((entry.members ?? []).map(({ instanceId }) => instanceId));
-    for (const member of entry.members ?? []) {
-      for (const dbiResourceId of [member.previousDbiResourceId, member.newDbiResourceId]) {
-        const instance = await io.rds.findInstanceByResourceId(dbiResourceId);
-        const instanceId = instance?.DBInstanceIdentifier;
-        if (!instance || !instanceId || names.has(instanceId) || instanceHealth(instance) === 'deleting') continue;
-        onProgress?.(`Deleting ${instanceId}, which a database resize of ${resourceName} left.`);
-        try {
-          if (instance.DeletionProtection) {
-            await io.rds.modifyInstance({ DBInstanceIdentifier: instanceId, DeletionProtection: false });
-          }
-          await io.rds.deleteInstance({ instanceId, skipFinalSnapshot: true, deleteAutomatedBackups: true });
-        } catch (error) {
-          return `${instanceId}, which a database resize of ${resourceName} left, could not be deleted (${(error as Error).message}). Delete it in the AWS console; otherwise it keeps billing.`;
-        }
-      }
-    }
-    return undefined;
-  }
-
-  const outcome = await runKeptInstanceCleanup({
-    resourceName,
-    io,
-    evenIfEarly: true,
-    deleteBackups: true,
-    onProgress: ({ status, message }) => {
-      if (status === 'acted') onProgress?.(message);
-    }
-  });
-  return outcome.status === 'blocked' ? `${outcome.reason} ${outcome.whatToDo.join(' ')}` : undefined;
-};
+/** How long a stack delete waits for AWS to delete automated backups and snapshots. */
+const LEFTOVER_BACKUP_WAIT_MS = 20 * 60_000;

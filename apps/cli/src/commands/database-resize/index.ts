@@ -8,6 +8,7 @@ import { checkResizeEligibility, type Eligibility } from '@domain-services/datab
 import {
   listPendingResizes,
   type PendingResize,
+  planFromEntry,
   runKeptInstanceCleanup,
   runResize
 } from '@domain-services/database-resize/run';
@@ -17,6 +18,7 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { CliError, confirmationRequiredError } from '@utils/errors';
 import { canAskForConfirmation, isAgentMode } from '../_utils/agent-mode';
 import { initializeStackServicesForWorkingWithDeployedStack } from '../_utils/initialization';
+import { sizesDifferingFromPlan } from './deploy-hook';
 import { createCliResizeIo } from './io';
 import {
   blockedResizeError,
@@ -149,6 +151,35 @@ export const commandDatabaseResize = async (): Promise<DatabaseResizeResult> => 
   const result: DatabaseResizeResult = { contractVersion: 1, action, databases: [] };
 
   if (action === 'finish') {
+    const production = !knownNonProduction({ stage: stackContext.stage, projectName: stackContext.projectName });
+    // A resize that stopped before its end is continued to the sizes it was started for, which the record holds.
+    const unfinished = Object.entries((await io.record.read())?.databases ?? {}).filter(
+      ([name, entry]) => entry.phase === 'in-progress' && (!resourceName || name === resourceName)
+    );
+    for (const [name, entry] of unfinished) {
+      const plan = planFromEntry(name, entry);
+      if (!plan) {
+        throw new CliError({
+          category: 'STACK',
+          code: 'DATABASE_RESIZE_RECORD_INCOMPLETE',
+          message: `The record of the resize of database ${name} does not say which instances it changes, so it cannot be continued.`,
+          hints: ['Check the database in the AWS console, then run the resize again with the config at hand.']
+        });
+      }
+      tuiManager.info(
+        `Continuing the resize of database ${name} to ${[...new Set(Object.values(entry.targets))].join(', ')}, started at ${describeUtc(entry.startedAt)}.`
+      );
+      if (production) {
+        await confirm({
+          message: `Continue the resize of ${name} on ${stackContext.stage} now? Writes pause for a few seconds.`,
+          autoConfirm: !!autoConfirmOperation
+        });
+      }
+      const outcome = await runResize({ plan, io, onProgress: createProgressPrinter(name) });
+      if (outcome.status === 'blocked') throw blockedResizeError(name, outcome, { inDeploy: false });
+      result.databases.push({ resourceName: name, outcome: 'resized', message: outcome.message });
+      if (!isAgentMode()) tuiManager.success(outcome.message);
+    }
     const pending = listPendingResizes(await io.record.read(), io.now()).filter(
       (entry) => entry.phase === 'watching' && (!resourceName || entry.resourceName === resourceName)
     );
@@ -178,8 +209,8 @@ export const commandDatabaseResize = async (): Promise<DatabaseResizeResult> => 
       });
       if (!isAgentMode()) tuiManager.success(message);
     }
-    if (!pending.length) {
-      const message = 'No previous database instance is kept.';
+    if (!pending.length && !unfinished.length) {
+      const message = 'No database resize is unfinished, and no previous database instance is kept.';
       result.databases.push({ resourceName: resourceName ?? '', outcome: 'nothing-pending', message });
       if (!isAgentMode()) tuiManager.info(message);
     }
@@ -202,6 +233,18 @@ export const commandDatabaseResize = async (): Promise<DatabaseResizeResult> => 
   type Candidate = { plan: ResizePlan; eligibility: Eligibility; resuming: boolean };
   const candidates: Candidate[] = [];
   for (const database of databases) {
+    // Overrides and a final transform can give the template another size than the config: a deploy resizes such a
+    // database, from the template it builds.
+    if ((database as { overrides?: unknown }).overrides || configManager.finalTransform) {
+      throw new CliError({
+        category: 'CONFIG',
+        code: 'DATABASE_RESIZE_NEEDS_DEPLOY',
+        message: `The size database ${database.name} gets can differ from its config: the config has ${configManager.finalTransform ? 'a final transform' : 'overrides for it'}. This command reads the config only, so it does not resize it.`,
+        hints: [
+          `Resize it with ${tuiManager.prettyCommand('deploy')}, which reads the size from the template it builds. ${tuiManager.prettyCommand('database:resize --finish')} continues a resize that is already started.`
+        ]
+      });
+    }
     const plan = resizePlanFromConfig({ database, stackResources: stackManager.existingStackResources });
     if (!plan) {
       result.databases.push({
@@ -253,6 +296,16 @@ export const commandDatabaseResize = async (): Promise<DatabaseResizeResult> => 
     }
     const outcome = await runResize({ plan, io: io as ResizeIo, onProgress: createProgressPrinter(name) });
     if (outcome.status === 'blocked') throw blockedResizeError(name, outcome, { inDeploy: false });
+    // A resize started for other sizes (the config changed meanwhile) ends on those sizes.
+    const differing = await sizesDifferingFromPlan(plan, io);
+    if (differing.length) {
+      throw new CliError({
+        category: 'STACK',
+        code: 'DATABASE_RESIZE_SIZE_DIFFERS',
+        message: `The resize of database ${name} finished, but on other sizes than the config has: ${differing.join('; ')}.`,
+        hints: [`Run ${tuiManager.prettyCommand('database:resize')} again to move it to the sizes in the config.`]
+      });
+    }
     const pending = listPendingResizes(await io.record.read(), io.now()).find((entry) => entry.resourceName === name);
     const kept = pending?.keptInstances.length
       ? { keptInstances: pending.keptInstances, deleteAfter: pending.deleteAfter }
@@ -261,7 +314,7 @@ export const commandDatabaseResize = async (): Promise<DatabaseResizeResult> => 
       `The stack's template still names the old size. The next ${tuiManager.prettyCommand('deploy')} records the new one without touching the database.`,
       ...(kept.keptInstances
         ? [
-            `The previous instance bills until it is deleted. The first deploy after ${describeUtc(kept.deleteAfter!)} deletes it, and so does this command with --finish.`
+            `The previous instance keeps billing until it is deleted: by this command with --finish, or by the first deploy after ${describeUtc(kept.deleteAfter!)}.`
           ]
         : [])
     ];

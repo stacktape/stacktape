@@ -1,7 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import { advanceKeptInstanceCleanup, advanceRdsResize } from './blue-green';
 import { createFakeRds, type FakeRds, instanceArn, Killed } from './fake-rds';
-import { listPendingResizes, removeResizeLeftoversBeforeStackDelete, runKeptInstanceCleanup, runResize } from './run';
+import {
+  listPendingResizes,
+  planFromEntry,
+  purgeResizeLeftoversAfterStackDelete,
+  runKeptInstanceCleanup,
+  runResize,
+  unfinishedResizes
+} from './run';
 import type { RdsResizePlan } from './types';
 import { RESIZE_TAG_KEY } from './types';
 
@@ -279,6 +286,16 @@ describe('RDS resize through an AWS Blue/Green deployment', () => {
     Object.assign(replacement, { DBInstanceIdentifier: `${DB}-rep0`, DBInstanceArn: instanceArn(`${DB}-rep0`) });
     fake.instances.set(`${DB}-rep0-old1`, stale);
     fake.instances.set(`${DB}-rep0`, replacement);
+    // A renamed replica that does not replicate is not a finished resize: reads from it would be old.
+    replacement.StatusInfos = [
+      { StatusType: 'read replication', Normal: false, Status: 'error', Message: 'Replication has stopped.' }
+    ];
+    expect(await runResize({ plan: both, io: fake.io })).toMatchObject({
+      status: 'blocked',
+      code: 'replica-not-replicating'
+    });
+    expect(fake.record()!.databases.db).toMatchObject({ phase: 'in-progress' });
+    replacement.StatusInfos = [{ StatusType: 'read replication', Normal: true, Status: 'replicating' }];
     expect((await runResize({ plan: both, io: fake.io })).status).toBe('done');
     expect(fake.record()!.databases.db.kept!.instances.map(({ instanceId }) => instanceId)).toEqual([
       OLD,
@@ -364,6 +381,30 @@ describe('RDS resize through an AWS Blue/Green deployment', () => {
       code: 'blue-green-not-ours'
     });
     expect(fake.callNames()).toEqual([]);
+  });
+
+  test('a switched Blue/Green deployment of that name that Stacktape did not create is not taken over', async () => {
+    const fake = createFakeRds();
+    fake.seedRdsInstance();
+    const deployment = await fake.api.createBlueGreenDeployment({
+      BlueGreenDeploymentName: 'stp-resize-app-prod-db',
+      Source: 'arn:aws:rds:eu-west-1:123456789012:db:app-prod-db',
+      TargetDBInstanceClass: 'db.t4g.large'
+    });
+    fake.advance(60 * 60_000);
+    await fake.api.switchoverBlueGreenDeployment({
+      deploymentId: deployment.BlueGreenDeploymentIdentifier!,
+      timeoutSeconds: 300
+    });
+    fake.advance(60 * 60_000);
+    expect(fake.deployments.get(deployment.BlueGreenDeploymentIdentifier!)?.Status).toBe('SWITCHOVER_COMPLETED');
+    fake.calls.length = 0;
+    expect(await runResize({ plan: { ...plan, targetClass: 'db.t4g.medium' }, io: fake.io })).toMatchObject({
+      status: 'blocked',
+      code: 'blue-green-not-ours'
+    });
+    expect(fake.callNames()).toEqual([]);
+    expect(fake.record()?.databases.db).toBeUndefined();
   });
 
   test('AWS refusing to create the copy changes nothing and is reported with its reason', async () => {
@@ -463,7 +504,7 @@ describe('the kept previous instance', () => {
     expect(fake.record()?.databases.db).toBeUndefined();
   });
 
-  test('the backups that stay are noted, and a later stack delete removes them before CloudFormation needs the option group gone', async () => {
+  test('the backups that stay are noted, and a stack delete removes them once CloudFormation has deleted the database', async () => {
     const fake = await switched({ engine: 'mysql', engineVersion: '8.4.3' });
     const previous = fake.record()!.databases.db.kept!.instances[0].dbiResourceId;
     fake.advance(DAY);
@@ -476,31 +517,43 @@ describe('the kept previous instance', () => {
     await runResize({ plan: { ...plan, targetClass: 'db.t4g.small' }, io: fake.io });
     expect(fake.record()!.retainedBackups).toHaveLength(1);
 
+    const record = fake.record()!;
     const messages: string[] = [];
     const startedAt = fake.now();
     expect(
-      await removeResizeLeftoversBeforeStackDelete({ io: fake.io, onProgress: (message) => messages.push(message) })
+      await purgeResizeLeftoversAfterStackDelete({
+        record,
+        io: fake.io,
+        waitFor: [fake.instances.get(DB)!.DbiResourceId!],
+        onProgress: (message) => messages.push(message)
+      })
     ).toEqual([]);
-    // It returns only once AWS has deleted them, so CloudFormation finds the option group free.
+    // With `waitFor` (after CloudFormation failed on the option group) it returns once AWS has deleted them.
     expect([...fake.retainedBackups]).toEqual([]);
     expect(fake.now() - startedAt).toBeGreaterThanOrEqual(300_000);
     expect(messages).toEqual([
-      'Deleting the automated backups that were kept of app-prod-db-old1, the previous instance of db. AWS takes a few minutes for it.'
+      'Deleting the automated backups that were kept of app-prod-db-old1, a previous instance of the database.',
+      'Waiting for AWS to delete the automated backups and snapshots of the deleted database instances.'
     ]);
-    // Run again (a second delete after a failed one), nothing is left to delete or wait for.
+    // Run again (a second delete after a failed one): nothing is left to delete or wait for.
     fake.calls.length = 0;
-    expect(await removeResizeLeftoversBeforeStackDelete({ io: fake.io })).toEqual([]);
+    expect(await purgeResizeLeftoversAfterStackDelete({ record, io: fake.io, waitFor: [previous] })).toEqual([]);
     expect(fake.callNames()).toEqual([]);
   });
 
-  test('a stack delete that waited too long for kept backups goes on and says what to do', async () => {
+  test('a stack delete that waited too long for the backups says so', async () => {
     const fake = await switched({ engine: 'mysql', engineVersion: '8.4.3' });
     fake.advance(DAY);
     await runKeptInstanceCleanup({ resourceName: 'db', io: fake.io });
+    const previous = fake.record()!.retainedBackups![0].dbiResourceId;
     fake.behaviour.retainedBackupsNeverGo = true;
-    const notRemoved = await removeResizeLeftoversBeforeStackDelete({ io: fake.io });
+    const notRemoved = await purgeResizeLeftoversAfterStackDelete({
+      record: fake.record()!,
+      io: fake.io,
+      waitFor: [previous]
+    });
     expect(notRemoved).toEqual([
-      "AWS is still deleting the automated backups kept of app-prod-db-old1. Until it is done, the database's option group cannot be deleted; if the stack delete fails on it, run the delete again in a few minutes."
+      `AWS has not finished deleting the automated backups of ${previous} after 20 minutes.`
     ]);
   });
 
@@ -554,14 +607,19 @@ describe('the kept previous instance', () => {
   });
 });
 
-describe('before a stack delete', () => {
+describe('after a stack delete', () => {
   test('a kept previous instance is deleted with its backups, whatever the watch window says', async () => {
     const fake = createFakeRds();
     fake.seedRdsInstance();
     await runResize({ plan, io: fake.io });
+    const record = fake.record()!;
     const messages: string[] = [];
     expect(
-      await removeResizeLeftoversBeforeStackDelete({ io: fake.io, onProgress: (message) => messages.push(message) })
+      await purgeResizeLeftoversAfterStackDelete({
+        record,
+        io: fake.io,
+        onProgress: (message) => messages.push(message)
+      })
     ).toEqual([]);
     expect(fake.calls.at(-1)).toMatchObject({
       name: 'DeleteDBInstance',
@@ -569,57 +627,104 @@ describe('before a stack delete', () => {
     });
     expect(fake.instances.has(OLD)).toBe(false);
     expect(messages.at(-1)).toBe('Deleting the previous instance app-prod-db-old1.');
+    // The record it was given stays as it was: the deployment bucket that held it is gone.
+    expect(record.databases.db.phase).toBe('watching');
   });
 
-  test('an unfinished copy is removed with its new instance', async () => {
+  test('deletes nothing when CloudFormation has not deleted the stack, and says what stays', async () => {
+    const fake = createFakeRds();
+    fake.seedRdsInstance({ engine: 'mysql', engineVersion: '8.4.3' });
+    await runResize({ plan, io: fake.io });
+    fake.calls.length = 0;
+    fake.behaviour.leaseLost = true;
+    const notRemoved = await purgeResizeLeftoversAfterStackDelete({ record: fake.record()!, io: fake.io });
+    expect(notRemoved).toEqual([
+      'The previous instance app-prod-db-old1 of db was not deleted (Another operation took over this stack.).'
+    ]);
+    expect(fake.callNames()).toEqual([]);
+    expect(fake.instances.get(OLD)!.DBInstanceStatus).toBe('available');
+  });
+
+  test('a resize that is not finished is listed, so the delete is refused', async () => {
     const fake = createFakeRds();
     fake.seedRdsInstance();
     fake.behaviour.killAfterChange = 1;
     await expect(runResize({ plan, io: fake.io })).rejects.toBeInstanceOf(Killed);
+    expect(unfinishedResizes(fake.record())).toEqual([
+      { resourceName: 'db', startedAt: '2026-12-01T10:00:00.000Z', targets: { [DB]: 'db.t4g.small' } }
+    ]);
     fake.behaviour.killAfterChange = undefined;
-    fake.advance(20 * 60_000);
-    expect(await removeResizeLeftoversBeforeStackDelete({ io: fake.io })).toEqual([]);
-    expect(fake.calls.at(-1)).toMatchObject({ name: 'DeleteBlueGreenDeployment', input: { deleteTarget: true } });
+    await runResize({ plan, io: fake.io });
+    expect(unfinishedResizes(fake.record())).toEqual([]);
+  });
+});
+
+describe('a run that lost the stack lock', () => {
+  test('changes nothing in a resize it would start or continue', async () => {
+    const fake = createFakeRds();
+    fake.seedRdsInstance();
+    fake.behaviour.leaseLost = true;
+    await expect(runResize({ plan, io: fake.io })).rejects.toThrow('Another operation took over this stack.');
+    expect(fake.callNames()).toEqual([]);
+    expect(fake.record()).toBeUndefined();
+
+    // Killed after the switch, then resumed by a run whose lock is gone: the switch is not finished by it.
+    fake.behaviour.leaseLost = false;
+    fake.behaviour.killAfterChange = fake.changeCount() + 2;
+    await expect(runResize({ plan, io: fake.io })).rejects.toBeInstanceOf(Killed);
+    fake.behaviour.killAfterChange = undefined;
+    const before = structuredClone(fake.record());
+    fake.calls.length = 0;
+    fake.behaviour.leaseLost = true;
+    await expect(runResize({ plan, io: fake.io })).rejects.toThrow('Another operation took over this stack.');
+    expect(fake.callNames()).toEqual([]);
+    expect(fake.record()).toEqual(before);
   });
 
-  test('a resize that stopped after the switch: the previous instance and a replica copy AWS left out are deleted', async () => {
+  test('never deletes the kept previous instance', async () => {
+    const fake = createFakeRds();
+    fake.seedRdsInstance({ deletionProtection: false });
+    await runResize({ plan, io: fake.io });
+    fake.advance(DAY);
+    fake.calls.length = 0;
+    fake.behaviour.leaseLost = true;
+    await expect(runKeptInstanceCleanup({ resourceName: 'db', io: fake.io })).rejects.toThrow(
+      'Another operation took over this stack.'
+    );
+    expect(fake.callNames()).toEqual([]);
+    expect(fake.instances.has(OLD)).toBe(true);
+  });
+
+  test('never fails over or deletes the temporary instance of an Aurora resize', async () => {
+    const aurora = {
+      kind: 'aurora' as const,
+      resourceName: 'db',
+      clusterId: DB,
+      instances: [{ instanceId: `${DB}-0`, targetClass: 'db.t4g.large' }]
+    };
+    // Killed after each of its first calls (the temporary instance is created, then made the writer), then resumed by a
+    // run without the lock.
+    for (let calls = 2; calls <= 5; calls += 1) {
+      const resumed = createFakeRds();
+      resumed.seedAuroraCluster();
+      resumed.behaviour.killAfterChange = calls;
+      await expect(runResize({ plan: aurora, io: resumed.io })).rejects.toBeInstanceOf(Killed);
+      resumed.behaviour.killAfterChange = undefined;
+      resumed.calls.length = 0;
+      resumed.behaviour.leaseLost = true;
+      await runResize({ plan: aurora, io: resumed.io }).catch(() => undefined);
+      expect(resumed.callNames()).toEqual([]);
+    }
+  });
+});
+
+describe('the plan of a resize from its record', () => {
+  test('has the instances and sizes the resize was started for', async () => {
     const fake = createFakeRds();
     fake.seedRdsInstance({ replicaClasses: ['db.t4g.micro'] });
-    fake.behaviour.replicaSwitchCancelled = true;
     const both: RdsResizePlan = { ...plan, replicas: [{ instanceId: `${DB}-rep0`, targetClass: 'db.t4g.small' }] };
-    expect((await runResize({ plan: both, io: fake.io })).status).toBe('blocked');
-    fake.calls.length = 0;
-
-    expect(await removeResizeLeftoversBeforeStackDelete({ io: fake.io })).toEqual([]);
-    // The two names CloudFormation knows stay for it to delete; the previous primary and the unswitched copy go.
-    expect(fake.calls.filter(({ name }) => name === 'DeleteDBInstance').map(({ input }) => input.instanceId)).toEqual([
-      OLD,
-      `${DB}-rep0-green-x1`
-    ]);
-    expect(fake.calls.find(({ name }) => name === 'DeleteBlueGreenDeployment')!.input).toMatchObject({
-      deleteTarget: false
-    });
-    expect(fake.instances.get(DB)!.DBInstanceStatus).toBe('available');
-    expect(fake.instances.get(`${DB}-rep0`)!.DBInstanceStatus).toBe('available');
-  });
-
-  test('the temporary instance of an Aurora resize is deleted, so the cluster can go', async () => {
-    const fake = createFakeRds();
-    fake.seedAuroraCluster();
-    fake.behaviour.killAfterChange = 2;
-    await expect(
-      runResize({
-        plan: {
-          kind: 'aurora',
-          resourceName: 'db',
-          clusterId: DB,
-          instances: [{ instanceId: `${DB}-0`, targetClass: 'db.t4g.large' }]
-        },
-        io: fake.io
-      })
-    ).rejects.toBeInstanceOf(Killed);
-    fake.behaviour.killAfterChange = undefined;
-    expect(await removeResizeLeftoversBeforeStackDelete({ io: fake.io })).toEqual([]);
-    expect(fake.calls.at(-1)).toMatchObject({ name: 'DeleteDBInstance', input: { instanceId: `${DB}-resize` } });
+    fake.behaviour.killAfterChange = 1;
+    await expect(runResize({ plan: both, io: fake.io })).rejects.toBeInstanceOf(Killed);
+    expect(planFromEntry('db', fake.record()!.databases.db)).toEqual(both);
   });
 });

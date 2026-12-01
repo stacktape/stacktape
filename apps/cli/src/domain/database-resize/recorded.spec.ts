@@ -75,6 +75,7 @@ const recordedIo = ({ aws, entry, now, plan }: Recording): ResizeIo => {
       write: refuse
     },
     now: () => Date.parse(now),
+    confirmLock: refuse,
     sleep: refuse
   };
 };

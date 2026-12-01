@@ -343,14 +343,14 @@ When a deploy changes only the size of a database, `stacktape deploy` shows both
 stacktape deploy --stage production --region eu-west-1 --database-resize short-pause
 ```
 
-`--database-resize plain` skips the question. On a stage that is not known to be non-production, `--yes` does not answer it: only the flag or your answer starts the short-pause resize. To change only the size without deploying anything else, use [`stacktape database resize`](/cli/database-resize).
+`--database-resize plain` skips the question. On a stage that is not known to be non-production, `--yes` does not answer it: only the flag or your answer starts the short-pause resize. When you pass `--database-resize short-pause` and the short pause is not possible, the deploy stops before it changes anything and says why. Pass `--database-resize plain` to restart the database on the new size instead. To change only the size without deploying anything else, use [`stacktape database resize`](/cli/database-resize).
 
-After the resize the deploy continues as usual, and CloudFormation records the new size without touching the database again.
+The resize takes the new size from the template the deploy builds, after [overrides](/configuration/overrides-and-escape-hatches) and transforms. After the resize the deploy continues as usual, and CloudFormation records the new size without touching the database again.
 
 ### What stays afterwards, and what it costs
 
 - **Aurora**: nothing stays. You pay for the temporary instance while the resize runs.
-- **RDS**: you pay for the copy while AWS builds it, and the previous instance is kept for 24 hours after the switch under the name `<database>-old1`. It bills at its normal price for those hours. The first deploy after the 24 hours deletes it, and so does `stacktape database resize --finish` at any time. Its automated backups stay until their retention period ends, and AWS bills their storage until then.
+- **RDS**: you pay for the copy while AWS builds it, and the previous instance is kept after the switch under the name `<database>-old1`. It bills at its normal price until it is deleted: by `stacktape database resize --finish` at any time, or by the first deploy after 24 hours. A stage you rarely deploy keeps paying for it until one of them runs. Its automated backups stay until their retention period ends, and AWS bills their storage until then.
 
 The previous instance is kept because the new one starts its own backup history when it is created. A restore to a point in time before the switch needs the previous instance or its backups. Deletion protection and tags are checked on the new instance and set again if the copy came without them.
 
@@ -359,6 +359,7 @@ The previous instance is kept because the new one starts its own backup history 
 The deploy says which of these applies:
 
 - The engine is Oracle or SQL Server. AWS has no Blue/Green deployments for them.
+- IAM database authentication is on. The switch gives an RDS database a new resource ID, which IAM policies for `rds-db:connect` name, so applications could not sign in until the policies change. On Aurora the short pause was not tested with IAM sign-in.
 - The engine version is too old: PostgreSQL before 12.16, 13.12, 14.9, 15.4 or 16.1, MySQL before 5.7, MariaDB before 10.2.
 - Automated backups are off (`automatedBackupRetentionDays: 0`). AWS needs them to build the copy.
 - The database has a read replica in another region, a replica of a replica, or an RDS Proxy in front of it.
@@ -371,11 +372,13 @@ The deploy says which of these applies:
 
 ### If the resize stops in the middle
 
-The resize can be stopped at any point: a closed terminal, a cancelled CI job, a lost connection. Every step first reads from AWS what is already done, so running the deploy or `stacktape database resize` again continues from there. `stacktape database resize --status` shows what is in progress.
+The resize can be stopped at any point: a closed terminal, a cancelled CI job, a lost connection. Every step first reads from AWS what is already done, so running the deploy or `stacktape database resize` again continues from there. `stacktape database resize --finish` continues it to the sizes it was started for. `stacktape database resize --status` shows what is in progress.
 
 The database serves throughout. In the middle of an Aurora resize the temporary instance may be the one that serves writes, and the cluster endpoint points at it. An RDS database runs on its previous instance until the switch and on the new one after it. To undo a resize that has not finished, set the size back in the config and run the command again.
 
-A deploy does not start CloudFormation while a resize is unfinished. In a terminal it asks whether to finish it; in CI it stops and names the flag. Deleting the stack removes whatever a resize left behind, including the kept backups of a previous instance.
+A deploy does not start CloudFormation while a resize is unfinished. In a terminal it asks whether to finish it; in CI it stops and names the flag. A deploy without the database in its config, a rollback and a stack delete stop until the resize is finished. If a resized database ends on another size than the deploy's template holds (because the config changed in the middle), the deploy stops and names both sizes.
+
+Deleting the stack deletes a kept previous instance and the kept backups of earlier ones only after CloudFormation has deleted the database. A delete that CloudFormation refuses leaves them.
 
 ### Limits
 

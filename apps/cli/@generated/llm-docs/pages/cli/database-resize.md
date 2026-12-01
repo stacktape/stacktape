@@ -17,7 +17,9 @@ For each database, the command compares the size in the config with the deployed
 - **Aurora**: a temporary instance serves writes while the original changes size. Writes pause for a few seconds twice.
 - **RDS for PostgreSQL, MySQL and MariaDB**: AWS builds a copy on the new size and switches to it. Writes pause once for a few seconds. The previous instance is kept for 24 hours.
 
-When the short pause is not possible, the command says why and changes nothing. A deploy then resizes the database the plain way, with about two minutes without connections.
+When the short pause is not possible, the command says why and changes nothing. A deploy with `--database-resize plain` then resizes the database the plain way, with about two minutes without connections.
+
+The command reads sizes from the config. When the config has [overrides](/configuration/overrides-and-escape-hatches) for the database or a final transform, the template can hold another size, so the command refuses and a deploy does the resize instead.
 
 The command takes the same stack lock as a deploy, so the two never change a stack at the same time. On a stage that is not known to be non-production it asks for confirmation; `--yes` confirms it. With `--agent`, `--yes` is required there.
 
@@ -25,7 +27,7 @@ After the resize, the stack's template still names the old size. The next `stack
 
 ## Stopping and continuing
 
-The command can be stopped at any point and run again. It reads from AWS what is already done and continues from there. To undo an unfinished resize, set the size back in the config and run the command again.
+The command can be stopped at any point and run again. It reads from AWS what is already done and continues from there. A run by you starts with fresh attempts, so a switch that gave up after its last tries is tried again once the cause is fixed. To undo an unfinished resize, set the size back in the config and run the command again.
 
 ## `--status`
 
@@ -33,7 +35,7 @@ Shows which resize is in progress and which previous instance is kept until when
 
 ## `--finish`
 
-Deletes the instance an RDS database ran on before its resize. Its automated backups stay until their retention period ends, so a restore to a time before the resize remains possible. Before the 24 hours have passed, the command asks first. Without `--finish`, the first deploy after the 24 hours deletes the instance.
+Continues a resize that stopped in the middle to the sizes it was started for, without reading the config. Then it deletes the instance an RDS database ran on before its resize. Its automated backups stay until their retention period ends, so a restore to a time before the resize remains possible. Before 24 hours have passed since the resize, the command asks first. Without `--finish`, the instance bills until the first deploy after the 24 hours deletes it.
 
 ## Permissions
 
@@ -58,7 +60,7 @@ When an action is refused, the command stops before it has created anything and 
 | `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
 | `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
 | `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
-| `--finish` | no | `boolean` | Finish — Deletes the instance a database ran on before its resize, which is kept for 24 hours after an RDS resize. Its automated backups stay. Before the 24 hours have passed, the command asks first. | - |
+| `--finish` | no | `boolean` | Finish — Finishes a resize that stopped before its end, to the sizes it was started for, and deletes the instance a database ran on before its resize, which is kept after an RDS resize. Its automated backups stay. Before 24 hours have passed since the resize, the command asks first. | - |
 | `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
 | `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
 | `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |

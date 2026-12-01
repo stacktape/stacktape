@@ -94,7 +94,8 @@ import { deleteSupersededSharedLayerVersions, getSharedLayerHotswapInformation }
 import {
   type DatabaseResizeReport,
   describeDatabaseSizesAfterFailedDeploy,
-  planDatabaseResizes
+  planDatabaseResizes,
+  refuseOverUnfinishedResize
 } from '../database-resize/deploy-hook';
 import { printStackPrice, startStackPriceEstimate } from '@domain-services/price-estimate/stack-price';
 
@@ -248,6 +249,15 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   }
   // Before the hooks and anything else that changes or uses the stage: what a feature changed at run time (a sleeping
   // stage, a stop by spend protection) is brought back first. Does nothing for a stack without such a feature.
+  // A resize of a database the config no longer has cannot be continued by this deploy, and CloudFormation must not
+  // change or delete a database while a resize swaps its instances.
+  if (stack.stackActionType === 'update') {
+    await refuseOverUnfinishedResize({
+      bucketName: deploymentArtifacts.deploymentBucketName,
+      operation: 'deploy',
+      continuable: config.databases.map(({ name }) => name)
+    });
+  }
   await reconcileStageBeforeOperation({ operation: 'deploy', featuresAfterOperation: featuresOfConfig() });
   await lifecycle.processHooks({ captureType: 'START' });
 

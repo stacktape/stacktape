@@ -274,6 +274,11 @@ describe('Aurora resize through a temporary instance', () => {
     expect(fake.instances.get(TEMPORARY)?.DBInstanceStatus).toBe('available');
     expect(fake.instances.get(ORIGINAL)?.DBInstanceClass).toBe('db.t4g.large');
     expect(fake.callNames()).not.toContain('DeleteDBInstance');
+
+    // Once the cause is gone, the person runs the resize again: it gets fresh attempts and finishes.
+    fake.behaviour.bouncesAfterFailBack = 0;
+    expect((await runResize({ plan: toLarge, io: fake.io })).status).toBe('done');
+    expectFinished(fake, toLarge);
   });
 
   test('changing the config back in the middle undoes the resize the same careful way', async () => {

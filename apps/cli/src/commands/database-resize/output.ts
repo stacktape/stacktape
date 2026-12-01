@@ -29,7 +29,7 @@ export const describePlainResize = (kind: 'aurora' | 'rds') =>
 export const describeShortPause = (eligibility: Extract<Eligibility, { eligible: true }>) =>
   eligibility.path === 'aurora-temporary-instance'
     ? `A temporary instance serves while the original changes size. Writes pause twice for a few seconds, about ${eligibility.shortPauseSeconds} seconds in total when we measured it; it varies with load. It takes about ${eligibility.extraMinutes} minutes.`
-    : `AWS builds a copy on the new size and switches to it. Writes pause for about ${eligibility.shortPauseSeconds} seconds when we measured it; it varies with load. It takes about ${eligibility.extraMinutes} minutes. The previous instance stays for 24 hours at its normal price and is then deleted; its backups are kept.`;
+    : `AWS builds a copy on the new size and switches to it. Writes pause for about ${eligibility.shortPauseSeconds} seconds when we measured it; it varies with load. It takes about ${eligibility.extraMinutes} minutes. The previous instance is kept, at its normal price, until \`stacktape database resize --finish\` or the first deploy after 24 hours deletes it; its backups are kept.`;
 
 /**
  * Prints each step once when it happens, and a waiting step again every two minutes with how long it has waited. Plain

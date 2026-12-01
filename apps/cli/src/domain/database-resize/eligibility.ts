@@ -189,6 +189,15 @@ export const checkRdsEligibility = async ({
   }
   const versionProblem = blueGreenVersionProblem(engine, engineVersion);
   if (versionProblem) return no('engine-not-supported', versionProblem, facts);
+  if (instance.IAMDatabaseAuthenticationEnabled) {
+    // Blue/Green puts the database on a new instance with a new resource ID, and IAM policies that let applications
+    // sign in name that ID. They would be refused after the switch.
+    return no(
+      'iam-authentication',
+      'IAM database authentication is on, and the switch would give the database a new resource ID that IAM policies of applications do not name yet.',
+      facts
+    );
+  }
   if (instance.DBClusterIdentifier) {
     return no('multi-az-cluster', 'It is part of a Multi-AZ DB cluster, which AWS Blue/Green does not cover.', facts);
   }
@@ -352,6 +361,14 @@ export const checkAuroraEligibility = async ({
     return no(
       'unsupported-topology',
       'The cluster replicates from another database or is part of a global database.',
+      facts
+    );
+  }
+  if (cluster.IAMDatabaseAuthenticationEnabled) {
+    // Not proven safe on real AWS: the writer moves between instances, and IAM sign-in was not tested through that.
+    return no(
+      'iam-authentication',
+      'IAM database authentication is on, and the short pause was not tested with IAM sign-in.',
       facts
     );
   }

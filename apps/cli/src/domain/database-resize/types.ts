@@ -198,8 +198,12 @@ export type ResizeIo = {
    * caller without CloudWatch access leaves it out; AWS's own checks at the switch still apply.
    */
   replicaLagSeconds?: (instanceId: string) => Promise<number | undefined>;
-  /** Throws when the caller no longer holds the stack's operation lock. Called before every change. */
-  confirmLock?: () => Promise<void>;
+  /**
+   * Throws when the caller may no longer change the stack's databases: it lost the stack's operation lock, or (after a
+   * stack delete) CloudFormation has not accepted the delete. Called right before every call that changes or deletes
+   * something, so a process that was paused and lost its lease changes nothing.
+   */
+  confirmLock: () => Promise<void>;
   /** How long a previous RDS instance is kept after the switch. */
   watchWindowMs?: number;
 };

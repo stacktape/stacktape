@@ -1,5 +1,5 @@
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
-import type { ResizeIo, ResizePlan } from '@domain-services/database-resize/types';
+import type { DatabaseResizeRecord, ResizeIo, ResizePlan } from '@domain-services/database-resize/types';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
@@ -7,9 +7,10 @@ import { configManager } from '@domain-services/config-manager';
 import { checkResizeEligibility } from '@domain-services/database-resize/eligibility';
 import {
   listPendingResizes,
-  removeResizeLeftoversBeforeStackDelete,
+  purgeResizeLeftoversAfterStackDelete,
   runKeptInstanceCleanup,
-  runResize
+  runResize,
+  unfinishedResizes
 } from '@domain-services/database-resize/run';
 import { holdStackLock } from '@domain-services/stack-operation-lock';
 import { parseStageType } from '@stacktape/console-api/stages';
@@ -64,6 +65,48 @@ const runToEnd = async ({ plan, io }: { plan: ResizePlan; io: ResizeIo }) => {
   return outcome;
 };
 
+/**
+ * The sizes each instance of the plan has now, where they differ from the plan's targets. Empty when they all match.
+ */
+export const sizesDifferingFromPlan = async (plan: ResizePlan, io: ResizeIo) => {
+  const targets =
+    plan.kind === 'aurora'
+      ? plan.instances
+      : [{ instanceId: plan.instanceId, targetClass: plan.targetClass }, ...plan.replicas];
+  const differing: string[] = [];
+  for (const { instanceId, targetClass } of targets) {
+    const live = (await io.rds.describeInstance(instanceId))?.DBInstanceClass;
+    if (live !== targetClass) differing.push(`${instanceId} runs on ${live ?? 'nothing'}, not ${targetClass}`);
+  }
+  return differing;
+};
+
+/** A resize that finished on other sizes than the template holds: CloudFormation would not correct it. */
+const sizeDiffersError = (name: string, differing: string[]) =>
+  new CliError({
+    category: 'STACK',
+    code: 'DATABASE_RESIZE_SIZE_DIFFERS',
+    message: `The resize of database ${name} finished, but on other sizes than this deploy's template holds: ${differing.join('; ')}. CloudFormation would not change them, so the deploy stopped before it changed anything else.`,
+    hints: [
+      `Set ${name} to the sizes it runs on now and deploy, or run ${tuiManager.prettyCommand('database:resize --finish')} and then ${tuiManager.prettyCommand('database:resize')} to move it to the sizes in the config.`
+    ]
+  });
+
+/** The short pause was asked for explicitly and is not possible: a plain restart needs its own decision. */
+const shortPauseUnavailableError = (name: string, reason: string) =>
+  new CliError({
+    category: 'STACK',
+    code: 'DATABASE_RESIZE_SHORT_PAUSE_UNAVAILABLE',
+    message: `Database ${name} cannot be resized with a short pause: ${reason}`,
+    hints: [
+      `Pass ${tuiManager.prettyOption('databaseResize')} plain to resize it the plain way. ${describePlainResize(
+        configManager.databases.find((database) => database.name === name)?.engine.type.startsWith('aurora')
+          ? 'aurora'
+          : 'rds'
+      )}`
+    ]
+  });
+
 const keptOf = async (io: ResizeIo, resourceName: string) => {
   const pending = listPendingResizes(await io.record.read(), io.now()).find(
     (entry) => entry.resourceName === resourceName
@@ -106,6 +149,7 @@ export const planDatabaseResizes = async ({
   rollsBackOnFailure: boolean;
 }): Promise<DatabaseResizePlan> => {
   const databases = configManager.databases;
+  // A resize of a database the config no longer has was refused when the deploy started (`refuseOverUnfinishedResize`).
   if (!databases.length || stackManager.stackActionType !== 'update') return { run: async () => [] };
   // The deploy of an existing stack holds the stack's lock since it started; this shares it.
   const lock = await holdStackLock({ bucketName, operation: 'deploy' });
@@ -118,7 +162,11 @@ export const planDatabaseResizes = async ({
 
   for (const database of databases) {
     const { name } = database;
-    const plan = resizePlanFromConfig({ database, stackResources: stackManager.existingStackResources });
+    const plan = resizePlanFromConfig({
+      database,
+      stackResources: stackManager.existingStackResources,
+      template: newTemplate
+    });
     if (!plan) continue;
     const change = describeDatabaseTemplateChange({ databaseName: name, oldTemplate, newTemplate });
     let entry = (await io.record.read())?.databases[name];
@@ -156,6 +204,9 @@ export const planDatabaseResizes = async ({
       work.push(async () => {
         tuiManager.info(`Continuing the resize of database ${name} that was started at ${startedAt}.`);
         const outcome = await runToEnd({ plan, io });
+        // A resize started for other sizes (the config changed meanwhile) can end on sizes the template does not hold.
+        const differing = await sizesDifferingFromPlan(plan, io);
+        if (differing.length) throw sizeDiffersError(name, differing);
         tuiManager.success(outcome.message);
         reports.push({ resourceName: name, mode: 'short-pause', detail: outcome.message, ...(await keptOf(io, name)) });
       });
@@ -213,7 +264,9 @@ export const planDatabaseResizes = async ({
       return { resourceName: name, mode: 'plain', ...(sizeChange ? { sizeChange } : {}), detail: reason };
     };
 
+    const explicitShortPause = args.databaseResize === 'short-pause';
     if (eligibility.eligible === false) {
+      if (explicitShortPause) throw shortPauseUnavailableError(name, eligibility.reason);
       reports.push(
         eligibility.code === 'writer-not-resized'
           ? plain(eligibility.reason)
@@ -222,6 +275,12 @@ export const planDatabaseResizes = async ({
       continue;
     }
     if (entry?.kept) {
+      if (explicitShortPause) {
+        throw shortPauseUnavailableError(
+          name,
+          `the instance from before the last resize is still kept until ${describeUtc(entry.kept.deleteAfter)}. Delete it first with ${tuiManager.prettyCommand('database:resize --finish')}.`
+        );
+      }
       reports.push(
         plain(
           `A resize with a short pause is not possible now: the instance from before the last resize is still kept until ${describeUtc(entry.kept.deleteAfter)}.`,
@@ -231,6 +290,12 @@ export const planDatabaseResizes = async ({
       continue;
     }
     if (change.otherChanges.length) {
+      if (explicitShortPause) {
+        throw shortPauseUnavailableError(
+          name,
+          `this deploy changes more of the database than its size (${change.otherChanges.slice(0, 4).join(', ')}). Deploy the size change on its own.`
+        );
+      }
       reports.push(
         plain(
           `A resize with a short pause is not offered because this deploy changes more of the database than its size (${change.otherChanges.slice(0, 4).join(', ')}${change.otherChanges.length > 4 ? ', …' : ''}).`,
@@ -281,11 +346,13 @@ export const planDatabaseResizes = async ({
         `Database ${name} changes size (${sizeChange}) with a short pause, before CloudFormation records the new size. ${describeShortPause(eligibility)}${rollbackNote}`
       );
       const outcome = await runToEnd({ plan, io });
+      const differing = await sizesDifferingFromPlan(plan, io);
+      if (differing.length) throw sizeDiffersError(name, differing);
       tuiManager.success(outcome.message);
       const kept = await keptOf(io, name);
       if (kept.keptInstances) {
         tuiManager.info(
-          `The previous instance bills until it is deleted. The first deploy after ${describeUtc(kept.deleteAfter!)} deletes it, and so does ${tuiManager.prettyCommand(`database:resize --finish --stage ${stage}`)}.`
+          `The previous instance keeps billing until it is deleted: by ${tuiManager.prettyCommand(`database:resize --finish --stage ${stage}`)}, or by the first deploy after ${describeUtc(kept.deleteAfter!)}.`
         );
       }
       reports.push({ resourceName: name, mode: 'short-pause', sizeChange, detail: outcome.message, ...kept });
@@ -337,17 +404,143 @@ export const describeDatabaseSizesAfterFailedDeploy = async (reports: DatabaseRe
   }
 };
 
-/**
- * Before a stack delete: removes what a database resize created outside CloudFormation (a temporary Aurora instance, an
- * unfinished copy, a kept previous instance), which would otherwise keep billing or make the delete fail.
- */
-export const removeDatabaseResizeLeftoversBeforeDelete = async ({ bucketName }: { bucketName: string }) => {
-  const io = createCliResizeIo({ bucketName });
-  const record = await io.record.read();
-  if (!Object.keys(record?.databases ?? {}).length && !record?.retainedBackups?.length) return;
-  const notRemoved = await removeResizeLeftoversBeforeStackDelete({
-    io,
-    onProgress: (message) => tuiManager.info(message)
+const UNFINISHED_HINT_BY_OPERATION: Record<string, string> = {
+  deploy:
+    'CloudFormation must not change a database in the middle of a resize, so the deploy stopped before it changed anything.',
+  rollback:
+    'CloudFormation must not change a database in the middle of a resize, so the rollback stopped before it changed anything.',
+  delete:
+    'Deleting the stack now would leave what the resize created outside CloudFormation, so the delete stopped before it changed anything.'
+};
+
+const unfinishedResizeError = ({ names, operation }: { names: string[]; operation: string }) =>
+  new CliError({
+    category: 'STACK',
+    code: 'DATABASE_RESIZE_UNFINISHED',
+    message: `A resize of database ${names.join(', ')} is not finished. ${UNFINISHED_HINT_BY_OPERATION[operation] ?? UNFINISHED_HINT_BY_OPERATION.deploy}`,
+    hints: [
+      `Finish it with ${tuiManager.prettyCommand('database:resize')} (or ${tuiManager.prettyCommand('database:resize --finish')} where the config is not at hand), then run the ${operation} again.`,
+      `To undo it instead, set the database back to its previous size in the config and run ${tuiManager.prettyCommand('database:resize')}.`
+    ]
   });
-  for (const problem of notRemoved) tuiManager.warn(problem);
+
+/**
+ * Stops a rollback, a CloudFormation rollback, a delete or a deploy that cannot continue the resize, while a database
+ * resize is started and not finished. Nothing is changed. A stack without a deployment bucket has no record.
+ */
+export const refuseOverUnfinishedResize = async ({
+  bucketName,
+  operation,
+  continuable = []
+}: {
+  bucketName: string;
+  operation: 'deploy' | 'rollback' | 'delete';
+  /** Databases whose resize the operation continues itself: a full deploy of a config that still has them. */
+  continuable?: string[];
+}) => {
+  if (!(await awsSdkManager.s3.bucketExists({ bucketName }))) return;
+  const io = createCliResizeIo({ bucketName, confirmLock: async () => {} });
+  const unfinished = unfinishedResizes(await io.record.read()).filter(
+    ({ resourceName }) => !continuable.includes(resourceName)
+  );
+  if (unfinished.length)
+    throw unfinishedResizeError({ names: unfinished.map(({ resourceName }) => resourceName), operation });
+};
+
+const DELETE_STATES = ['DELETE_IN_PROGRESS', 'DELETE_FAILED'];
+
+/**
+ * What a stack delete does about database resizes. Before the delete: refuses while a resize is unfinished, and reads
+ * the record (the deployment bucket that holds it is emptied by the delete). Nothing is deleted before CloudFormation
+ * has accepted the delete and removed the databases: a refused delete leaves every recovery copy.
+ *
+ * Afterwards it deletes the previous instances that were kept and the automated backups kept of them. A MySQL or
+ * MariaDB option group stays in use until AWS has deleted those backups and the deleted instances' own snapshots, which
+ * takes minutes, so CloudFormation fails on it. `afterFailedDelete` then deletes what is left, waits for AWS, and says
+ * whether to run the delete once more.
+ */
+export const prepareDatabaseResizesForDelete = async ({
+  bucketName,
+  stackId,
+  stackResources
+}: {
+  bucketName: string;
+  stackId: string;
+  stackResources: { ResourceType?: string; rdsInstanceDetail?: { DbiResourceId?: string } }[];
+}) => {
+  if (!(await awsSdkManager.s3.bucketExists({ bucketName }))) return undefined;
+  await refuseOverUnfinishedResize({ bucketName, operation: 'delete' });
+  const base = createCliResizeIo({ bucketName, confirmLock: async () => {} });
+  const record: DatabaseResizeRecord | undefined = await base.record.read();
+  if (!record || (!Object.keys(record.databases).length && !record.retainedBackups?.length)) return undefined;
+  const stackInstances = stackResources
+    .filter(({ ResourceType }) => ResourceType === 'AWS::RDS::DBInstance')
+    .flatMap(({ rdsInstanceDetail }) => (rdsInstanceDetail?.DbiResourceId ? [rdsInstanceDetail.DbiResourceId] : []));
+  const { rds } = base;
+  /** The stack's databases that still exist: CloudFormation lists them as deleted only once RDS has deleted them. */
+  const databasesLeft = async () => {
+    const left: string[] = [];
+    for (const { ResourceType, ResourceStatus, PhysicalResourceId } of await awsSdkManager.cloudFormation.getResources(
+      stackId
+    )) {
+      if (ResourceStatus === 'DELETE_COMPLETE' || !PhysicalResourceId) continue;
+      if (ResourceType === 'AWS::RDS::DBInstance' && (await rds.describeInstance(PhysicalResourceId))) {
+        left.push(PhysicalResourceId);
+      }
+      if (ResourceType === 'AWS::RDS::DBCluster' && (await rds.describeCluster(PhysicalResourceId))) {
+        left.push(PhysicalResourceId);
+      }
+    }
+    return left;
+  };
+  const io: ResizeIo = {
+    ...base,
+    // The deployment bucket is emptied by the delete: the record read before it is used, in memory.
+    record: { read: async () => record, write: async () => {} },
+    // A recovery copy may be deleted only once CloudFormation is deleting this very stack and its databases are gone.
+    confirmLock: async () => {
+      const stack = await awsSdkManager.cloudFormation.getDetails(stackId);
+      if (!stack || stack.StackStatus === 'DELETE_COMPLETE') return;
+      const left = DELETE_STATES.includes(stack.StackStatus ?? '') ? await databasesLeft() : undefined;
+      if (!left || left.length) {
+        throw new CliError({
+          category: 'STACK',
+          code: 'DATABASE_RESIZE_DELETE_NOT_DONE',
+          message: left
+            ? `CloudFormation has not deleted ${left.join(', ')} yet, so what a database resize kept stays.`
+            : `The stack is ${stack.StackStatus}, not being deleted, so what a database resize kept stays.`
+        });
+      }
+    }
+  };
+  const purge = (waitFor: string[]) =>
+    purgeResizeLeftoversAfterStackDelete({ record, io, waitFor, onProgress: (message) => tuiManager.info(message) });
+  return {
+    afterDelete: async () => {
+      for (const problem of await purge([])) tuiManager.warn(problem);
+    },
+    /** True when the delete failed only on an option group the deleted databases still held, and may run again. */
+    afterFailedDelete: async (): Promise<boolean> => {
+      const stack = await awsSdkManager.cloudFormation.getDetails(stackId);
+      if (stack?.StackStatus !== 'DELETE_FAILED') return false;
+      const resources = await awsSdkManager.cloudFormation.getResources(stackId);
+      const failed = resources.filter(({ ResourceStatus }) => ResourceStatus === 'DELETE_FAILED');
+      const instancesGone = resources
+        .filter(({ ResourceType }) => ResourceType === 'AWS::RDS::DBInstance')
+        .every(({ ResourceStatus }) => ResourceStatus === 'DELETE_COMPLETE');
+      if (
+        !failed.length ||
+        !instancesGone ||
+        failed.some(({ ResourceType }) => ResourceType !== 'AWS::RDS::OptionGroup')
+      ) {
+        return false;
+      }
+      tuiManager.info(
+        "The database's option group is still in use by the backups of deleted instances. Deleting the ones a resize kept and waiting for AWS to remove the rest, then deleting the stack again."
+      );
+      const problems = await purge(stackInstances);
+      for (const problem of problems) tuiManager.warn(problem);
+      return !problems.length;
+    }
+  };
 };

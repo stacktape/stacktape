@@ -3070,7 +3070,9 @@ For each database, the command compares the size in the config with the deployed
 - **Aurora**: a temporary instance serves writes while the original changes size. Writes pause for a few seconds twice.
 - **RDS for PostgreSQL, MySQL and MariaDB**: AWS builds a copy on the new size and switches to it. Writes pause once for a few seconds. The previous instance is kept for 24 hours.
 
-When the short pause is not possible, the command says why and changes nothing. A deploy then resizes the database the plain way, with about two minutes without connections.
+When the short pause is not possible, the command says why and changes nothing. A deploy with `--database-resize plain` then resizes the database the plain way, with about two minutes without connections.
+
+The command reads sizes from the config. When the config has [overrides](/configuration/overrides-and-escape-hatches) for the database or a final transform, the template can hold another size, so the command refuses and a deploy does the resize instead.
 
 The command takes the same stack lock as a deploy, so the two never change a stack at the same time. On a stage that is not known to be non-production it asks for confirmation; `--yes` confirms it. With `--agent`, `--yes` is required there.
 
@@ -3078,7 +3080,7 @@ After the resize, the stack's template still names the old size. The next `stack
 
 ## Stopping and continuing
 
-The command can be stopped at any point and run again. It reads from AWS what is already done and continues from there. To undo an unfinished resize, set the size back in the config and run the command again.
+The command can be stopped at any point and run again. It reads from AWS what is already done and continues from there. A run by you starts with fresh attempts, so a switch that gave up after its last tries is tried again once the cause is fixed. To undo an unfinished resize, set the size back in the config and run the command again.
 
 ## `--status`
 
@@ -3086,7 +3088,7 @@ Shows which resize is in progress and which previous instance is kept until when
 
 ## `--finish`
 
-Deletes the instance an RDS database ran on before its resize. Its automated backups stay until their retention period ends, so a restore to a time before the resize remains possible. Before the 24 hours have passed, the command asks first. Without `--finish`, the first deploy after the 24 hours deletes the instance.
+Continues a resize that stopped in the middle to the sizes it was started for, without reading the config. Then it deletes the instance an RDS database ran on before its resize. Its automated backups stay until their retention period ends, so a restore to a time before the resize remains possible. Before 24 hours have passed since the resize, the command asks first. Without `--finish`, the instance bills until the first deploy after the 24 hours deletes it.
 
 ## Permissions
 
@@ -3111,7 +3113,7 @@ When an action is refused, the command stops before it has created anything and 
 | `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
 | `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
 | `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
-| `--finish` | no | `boolean` | Finish — Deletes the instance a database ran on before its resize, which is kept for 24 hours after an RDS resize. Its automated backups stay. Before the 24 hours have passed, the command asks first. | - |
+| `--finish` | no | `boolean` | Finish — Finishes a resize that stopped before its end, to the sizes it was started for, and deletes the instance a database ran on before its resize, which is kept after an RDS resize. Its automated backups stay. Before 24 hours have passed since the resize, the command asks first. | - |
 | `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
 | `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
 | `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
@@ -3582,7 +3584,7 @@ Includes secret values, such as database passwords and connection strings with c
 | `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
 | `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
 | `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
-| `--database-resize` | no | `string` | Database Resize — How this deploy changes the size of a relational database, when it changes one. • `short-pause`: The database is resized before CloudFormation, with a pause of seconds, where that is possible: Aurora, and RDS for PostgreSQL, MySQL and MariaDB. The deploy takes 20 to 40 minutes longer, and on RDS the previous instance is kept for 24 hours. Where it is not possible, the deploy says why and resizes the plain way. • `plain`: AWS restarts the database on the new size: about 2 minutes without connections. Without this flag, a deploy in a terminal asks. A deploy that cannot ask (CI, `--agent`) resizes the plain way. | `short-pause`, `plain` |
+| `--database-resize` | no | `string` | Database Resize — How this deploy changes the size of a relational database, when it changes one. • `short-pause`: The database is resized before CloudFormation, with a pause of seconds, where that is possible: Aurora, and RDS for PostgreSQL, MySQL and MariaDB. The deploy takes 20 to 40 minutes longer, and on RDS the previous instance is kept, and billed, until `stacktape database resize --finish` or the first deploy after 24 hours deletes it. Where it is not possible, the deploy stops before it changes anything and says why; pass `plain` to resize such a database the plain way. • `plain`: AWS restarts the database on the new size: about 2 minutes without connections. Without this flag, a deploy in a terminal asks. A deploy that cannot ask (CI, `--agent`) resizes the plain way. | `short-pause`, `plain` |
 | `--no-remote-cache` | no | `boolean` | Disable Docker Remote Cache — In CI, image builds for an existing stack import and export Docker's layer cache in the stack's ECR repository, so a runner without a local build cache still reuses unchanged layers. Outside CI, Docker's local build cache is used and nothing is cached in ECR. Set to `true` to build without the ECR cache in CI as well. | - |
 | `--no-layer-optimization` | no | `boolean` | Disable Layer Optimization — If `true`, disables the shared Lambda layer optimization. By default, Stacktape extracts shared code into Lambda layers to reduce deployment size. Use this flag to bundle all code directly into each Lambda function. | - |
 | `--docker-args` | no | `array` | Docker Arguments — Additional arguments for `docker run` when `stacktape dev` starts local workload containers. | - |
@@ -37648,14 +37650,14 @@ When a deploy changes only the size of a database, `stacktape deploy` shows both
 stacktape deploy --stage production --region eu-west-1 --database-resize short-pause
 ```
 
-`--database-resize plain` skips the question. On a stage that is not known to be non-production, `--yes` does not answer it: only the flag or your answer starts the short-pause resize. To change only the size without deploying anything else, use [`stacktape database resize`](/cli/database-resize).
+`--database-resize plain` skips the question. On a stage that is not known to be non-production, `--yes` does not answer it: only the flag or your answer starts the short-pause resize. When you pass `--database-resize short-pause` and the short pause is not possible, the deploy stops before it changes anything and says why. Pass `--database-resize plain` to restart the database on the new size instead. To change only the size without deploying anything else, use [`stacktape database resize`](/cli/database-resize).
 
-After the resize the deploy continues as usual, and CloudFormation records the new size without touching the database again.
+The resize takes the new size from the template the deploy builds, after [overrides](/configuration/overrides-and-escape-hatches) and transforms. After the resize the deploy continues as usual, and CloudFormation records the new size without touching the database again.
 
 ### What stays afterwards, and what it costs
 
 - **Aurora**: nothing stays. You pay for the temporary instance while the resize runs.
-- **RDS**: you pay for the copy while AWS builds it, and the previous instance is kept for 24 hours after the switch under the name `<database>-old1`. It bills at its normal price for those hours. The first deploy after the 24 hours deletes it, and so does `stacktape database resize --finish` at any time. Its automated backups stay until their retention period ends, and AWS bills their storage until then.
+- **RDS**: you pay for the copy while AWS builds it, and the previous instance is kept after the switch under the name `<database>-old1`. It bills at its normal price until it is deleted: by `stacktape database resize --finish` at any time, or by the first deploy after 24 hours. A stage you rarely deploy keeps paying for it until one of them runs. Its automated backups stay until their retention period ends, and AWS bills their storage until then.
 
 The previous instance is kept because the new one starts its own backup history when it is created. A restore to a point in time before the switch needs the previous instance or its backups. Deletion protection and tags are checked on the new instance and set again if the copy came without them.
 
@@ -37664,6 +37666,7 @@ The previous instance is kept because the new one starts its own backup history 
 The deploy says which of these applies:
 
 - The engine is Oracle or SQL Server. AWS has no Blue/Green deployments for them.
+- IAM database authentication is on. The switch gives an RDS database a new resource ID, which IAM policies for `rds-db:connect` name, so applications could not sign in until the policies change. On Aurora the short pause was not tested with IAM sign-in.
 - The engine version is too old: PostgreSQL before 12.16, 13.12, 14.9, 15.4 or 16.1, MySQL before 5.7, MariaDB before 10.2.
 - Automated backups are off (`automatedBackupRetentionDays: 0`). AWS needs them to build the copy.
 - The database has a read replica in another region, a replica of a replica, or an RDS Proxy in front of it.
@@ -37676,11 +37679,13 @@ The deploy says which of these applies:
 
 ### If the resize stops in the middle
 
-The resize can be stopped at any point: a closed terminal, a cancelled CI job, a lost connection. Every step first reads from AWS what is already done, so running the deploy or `stacktape database resize` again continues from there. `stacktape database resize --status` shows what is in progress.
+The resize can be stopped at any point: a closed terminal, a cancelled CI job, a lost connection. Every step first reads from AWS what is already done, so running the deploy or `stacktape database resize` again continues from there. `stacktape database resize --finish` continues it to the sizes it was started for. `stacktape database resize --status` shows what is in progress.
 
 The database serves throughout. In the middle of an Aurora resize the temporary instance may be the one that serves writes, and the cluster endpoint points at it. An RDS database runs on its previous instance until the switch and on the new one after it. To undo a resize that has not finished, set the size back in the config and run the command again.
 
-A deploy does not start CloudFormation while a resize is unfinished. In a terminal it asks whether to finish it; in CI it stops and names the flag. Deleting the stack removes whatever a resize left behind, including the kept backups of a previous instance.
+A deploy does not start CloudFormation while a resize is unfinished. In a terminal it asks whether to finish it; in CI it stops and names the flag. A deploy without the database in its config, a rollback and a stack delete stop until the resize is finished. If a resized database ends on another size than the deploy's template holds (because the config changed in the middle), the deploy stops and names both sizes.
+
+Deleting the stack deletes a kept previous instance and the kept backups of earlier ones only after CloudFormation has deleted the database. A delete that CloudFormation refuses leaves them.
 
 ### Limits
 

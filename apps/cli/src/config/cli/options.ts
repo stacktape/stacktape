@@ -200,13 +200,13 @@ If \`true\`, deploys every change through CloudFormation. By default, when only 
 export const databaseResize = z.enum(['short-pause', 'plain']).describe(`#### Database Resize
 ---
 How this deploy changes the size of a relational database, when it changes one.
-- \`short-pause\`: The database is resized before CloudFormation, with a pause of seconds, where that is possible: Aurora, and RDS for PostgreSQL, MySQL and MariaDB. The deploy takes 20 to 40 minutes longer, and on RDS the previous instance is kept for 24 hours. Where it is not possible, the deploy says why and resizes the plain way.
+- \`short-pause\`: The database is resized before CloudFormation, with a pause of seconds, where that is possible: Aurora, and RDS for PostgreSQL, MySQL and MariaDB. The deploy takes 20 to 40 minutes longer, and on RDS the previous instance is kept, and billed, until \`stacktape database resize --finish\` or the first deploy after 24 hours deletes it. Where it is not possible, the deploy stops before it changes anything and says why; pass \`plain\` to resize such a database the plain way.
 - \`plain\`: AWS restarts the database on the new size: about 2 minutes without connections.
 Without this flag, a deploy in a terminal asks. A deploy that cannot ask (CI, \`--agent\`) resizes the plain way.`);
 
 export const databaseResizeFinish = z.boolean().describe(`#### Finish
 ---
-Deletes the instance a database ran on before its resize, which is kept for 24 hours after an RDS resize. Its automated backups stay. Before the 24 hours have passed, the command asks first.`);
+Finishes a resize that stopped before its end, to the sizes it was started for, and deletes the instance a database ran on before its resize, which is kept after an RDS resize. Its automated backups stay. Before 24 hours have passed since the resize, the command asks first.`);
 
 export const databaseResizeStatus = z.boolean().describe(`#### Status
 ---

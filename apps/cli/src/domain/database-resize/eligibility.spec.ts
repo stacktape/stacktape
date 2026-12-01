@@ -72,6 +72,19 @@ describe('whether an RDS instance can be resized with a short pause', () => {
     });
   });
 
+  test('cannot with IAM database authentication: the switch gives the database a new resource ID', async () => {
+    expect(
+      await rds({}, (fake) => {
+        fake.instances.get(DB)!.IAMDatabaseAuthenticationEnabled = true;
+      })
+    ).toMatchObject({
+      eligible: false,
+      code: 'iam-authentication',
+      reason:
+        'IAM database authentication is on, and the switch would give the database a new resource ID that IAM policies of applications do not name yet.'
+    });
+  });
+
   test('cannot when a read replica would keep a different size than the primary gets', async () => {
     expect(await rds({ replicaClasses: ['db.t4g.micro'] })).toMatchObject({
       eligible: false,
@@ -264,6 +277,14 @@ describe('whether an Aurora cluster can be resized with a short pause', () => {
       }
     });
     expect((await aurora({ engine: 'aurora-mysql' })).eligible).toBe(true);
+  });
+
+  test('cannot with IAM database authentication', async () => {
+    expect(
+      await aurora({}, (fake) => {
+        fake.clusters.get(DB)!.IAMDatabaseAuthenticationEnabled = true;
+      })
+    ).toMatchObject({ eligible: false, code: 'iam-authentication' });
   });
 
   test('a move to Serverless v2 needs a capacity range from the cluster or the plan', async () => {

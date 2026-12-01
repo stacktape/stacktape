@@ -13,18 +13,30 @@ const MAX_MEMBERS = 16;
 type DeployedResource = { LogicalResourceId?: string; PhysicalResourceId?: string };
 
 /**
- * What the config asks a deployed database to be: its instances by their AWS names, each with the size from the config.
- * Undefined for a database that is not deployed yet. Instances the config adds are left out: CloudFormation creates them.
+ * What a deployed database is to become: its instances by their AWS names, each with its target size. Undefined for a
+ * database that is not deployed yet. Instances the config adds are left out: CloudFormation creates them.
+ *
+ * With `template`, the sizes are the ones the final template gives CloudFormation, after overrides and transforms:
+ * CloudFormation would otherwise change the instance a second time, in place, to the template's size. Without it, the
+ * config's sizes are used.
  */
 export const resizePlanFromConfig = ({
   database,
-  stackResources
+  stackResources,
+  template
 }: {
   database: StpRelationalDatabase;
   stackResources: DeployedResource[];
+  template?: CloudFormationTemplate;
 }): ResizePlan | undefined => {
   const physicalId = (logicalId: string) =>
     stackResources.find(({ LogicalResourceId }) => LogicalResourceId === logicalId)?.PhysicalResourceId;
+  const properties = (logicalId: string) =>
+    (template?.Resources?.[logicalId] as { Properties?: Record<string, unknown> } | undefined)?.Properties;
+  const sizeIn = (logicalId: string, configured: string) => {
+    const fromTemplate = properties(logicalId)?.DBInstanceClass;
+    return typeof fromTemplate === 'string' ? fromTemplate : configured;
+  };
   const { name, engine } = database;
 
   if (!isAuroraEngine(engine.type)) {
@@ -35,10 +47,12 @@ export const resizePlanFromConfig = ({
       kind: 'rds',
       resourceName: name,
       instanceId,
-      targetClass: primaryInstance.instanceSize,
+      targetClass: sizeIn(cfLogicalNames.dbInstance(name), primaryInstance.instanceSize),
       replicas: (readReplicas ?? []).flatMap(({ instanceSize }, index) => {
         const replicaId = physicalId(cfLogicalNames.dbReplica(name, index));
-        return replicaId ? [{ instanceId: replicaId, targetClass: instanceSize }] : [];
+        return replicaId
+          ? [{ instanceId: replicaId, targetClass: sizeIn(cfLogicalNames.dbReplica(name, index), instanceSize) }]
+          : [];
       })
     };
   }
@@ -57,18 +71,28 @@ export const resizePlanFromConfig = ({
     clusterId,
     instances: classes.flatMap((targetClass, index) => {
       const instanceId = physicalId(cfLogicalNames.auroraDbInstance(name, index));
-      return instanceId ? [{ instanceId, targetClass }] : [];
+      return instanceId
+        ? [{ instanceId, targetClass: sizeIn(cfLogicalNames.auroraDbInstance(name, index), targetClass) }]
+        : [];
     }),
-    // The same defaults the template uses.
-    ...(serverless
-      ? {
-          serverlessV2Scaling: {
-            minCapacity: engine.properties.minCapacity || 0,
-            maxCapacity: engine.properties.maxCapacity || 10
+    ...(scalingOf(properties(cfLogicalNames.auroraDbCluster(name))?.ServerlessV2ScalingConfiguration) ??
+      (serverless
+        ? {
+            // The same defaults the template uses.
+            serverlessV2Scaling: {
+              minCapacity: engine.properties.minCapacity || 0,
+              maxCapacity: engine.properties.maxCapacity || 10
+            }
           }
-        }
-      : {})
+        : {}))
   };
+};
+
+const scalingOf = (value: unknown) => {
+  const { MinCapacity, MaxCapacity } = (value ?? {}) as { MinCapacity?: unknown; MaxCapacity?: unknown };
+  return typeof MinCapacity === 'number' && typeof MaxCapacity === 'number'
+    ? { serverlessV2Scaling: { minCapacity: MinCapacity, maxCapacity: MaxCapacity } }
+    : undefined;
 };
 
 export type DatabaseTemplateChange = {

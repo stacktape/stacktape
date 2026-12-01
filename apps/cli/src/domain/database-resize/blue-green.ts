@@ -191,6 +191,14 @@ export const decideRds = ({
   }
 
   const status = deployment?.Status;
+  // A deployment of that name that Stacktape did not create is never adopted, whatever its state.
+  if (deployment && !hasResizeTag(deployment.TagList, RESIZE_TAG_BLUE_GREEN)) {
+    return stop(
+      'blue-green-not-ours',
+      `A Blue/Green deployment named ${deployment.BlueGreenDeploymentName} exists, and Stacktape did not create it.`,
+      ['Finish or delete that deployment in the AWS console, then run the resize again.']
+    );
+  }
 
   if (isSwitched(deployment, entry)) {
     if (!members.length) {
@@ -214,7 +222,7 @@ export const decideRds = ({
           [
             'Send reads to the primary until the replica is switched.',
             `Rename ${member.instanceId} to ${member.instanceId}-old1 and then ${replacementId} to ${member.instanceId} (AWS console: Modify, DB instance identifier, apply immediately).`,
-            'Then run the resize again: it records the previous instances and finishes. Nothing was deleted.'
+            'Once the AWS console shows the renamed replica as replicating, run the resize again: it records the previous instances and finishes. Nothing was deleted.'
           ]
         );
       }
@@ -247,6 +255,28 @@ export const decideRds = ({
       }
       if (health !== 'available') {
         return wait('switch-over', `Waiting for the new instance ${member.instanceId} (${current.DBInstanceStatus}).`);
+      }
+    }
+    // A read replica counts as switched only once it replicates from the new primary: one that serves reads but does
+    // not replicate shows the application stale data.
+    for (const { member, current } of members) {
+      if (member.role !== 'replica') continue;
+      const replication = current!.StatusInfos?.find(({ StatusType }) => StatusType === 'read replication');
+      if (replication?.Normal === false || ['error', 'terminated'].includes(replication?.Status ?? '')) {
+        return stop(
+          'replica-not-replicating',
+          `The read replica ${member.instanceId} does not replicate after the switch (${replication?.Status ?? 'no status'}${replication?.Message ? `: ${replication.Message}` : ''}). Reads from it can return old data, so the resize is not finished.`,
+          [
+            'Send reads to the primary until the replica replicates again.',
+            'Check the replica in the AWS console, then run the resize again. Nothing was deleted.'
+          ]
+        );
+      }
+      if (replication?.Status !== 'replicating') {
+        return wait(
+          'switch-over',
+          `Waiting for the read replica ${member.instanceId} to replicate from the new primary.`
+        );
       }
     }
     for (const { member, current, previous } of members) {
@@ -318,13 +348,6 @@ export const decideRds = ({
   }
 
   const deploymentId = deployment.BlueGreenDeploymentIdentifier ?? '';
-  if (!hasResizeTag(deployment.TagList, RESIZE_TAG_BLUE_GREEN)) {
-    return stop(
-      'blue-green-not-ours',
-      `A Blue/Green deployment named ${deployment.BlueGreenDeploymentName} exists, and Stacktape did not create it.`,
-      ['Finish or delete that deployment in the AWS console, then run the resize again.']
-    );
-  }
   if (status === 'DELETING') return wait('cancel-blue-green', 'Waiting for AWS to remove the copy of the database.');
   if (status === 'INVALID_CONFIGURATION' || status === 'PROVISIONING_FAILED') {
     return {
@@ -543,9 +566,10 @@ export const advanceRdsResize = async ({
     // A lost record is rebuilt from the deployment before anything is removed.
     ...(!base.members && observation.members.length ? { members: observation.members.map(({ member }) => member) } : {})
   };
+  // A process that was paused and lost the stack's lock writes and calls nothing: another run owns the database now.
+  await io.confirmLock();
   // Written before the call, so a run that is killed right after it knows the call may have been made.
   await writeEntry(io, plan.resourceName, entry);
-  await io.confirmLock?.();
 
   try {
     switch (decision.type) {
@@ -717,7 +741,7 @@ export const advanceKeptInstanceCleanup = async ({
         ['Nothing was deleted. Check the instance in the AWS console and delete it there if it is no longer needed.']
       );
     }
-    await io.confirmLock?.();
+    await io.confirmLock();
     try {
       if (live.DeletionProtection) {
         await io.rds.modifyInstance({ DBInstanceIdentifier: liveId, DeletionProtection: false });
