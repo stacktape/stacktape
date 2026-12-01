@@ -211,6 +211,50 @@ export STP_AWS_RELEASE_CANARY_REPORT="$(pwd)/.stacktape-release-canary-${STP_AWS
 pnpm test:aws --aws-scenario=release-command-serving
 ```
 
+## Database resize canary
+
+`test:real-aws-database-resize-canary` (scenario `database-resize-short-pause`) creates one disposable stack per
+variant, each with one `relational-database`, through the source CLI without a Stacktape account: Aurora PostgreSQL
+(fixed size to Serverless v2 and back), RDS PostgreSQL single-AZ, Multi-AZ and with a read replica, and RDS MySQL. The
+variants run in parallel, on the smallest instance classes. For each variant it:
+
+1. deploys the database and starts a probe (`database-write-probe.ts`) that writes a row every 200 ms through the public
+   endpoint, reachable only from this machine's IP address;
+2. changes the size in the config and runs `stacktape deploy --databaseResize short-pause`. The CLI is killed right
+   after chosen steps and started again, alternating between `deploy` and `database resize`, so across the variants
+   every step is interrupted at least once;
+3. requires one healthy writer on the new size, at least as many rows as acknowledged writes, a longest write pause
+   under 30 s on Aurora (recorded for RDS), deletion protection and tags on the result, no drift of the database's
+   CloudFormation resources, and a following deploy that does not touch the database;
+4. on RDS, requires the previous instance kept and recorded with a restore window that starts before the resize, deletes
+   it with `database resize --finish` and requires its automated backups retained. One variant restores those backups to
+   a time before the switch and reads the probe's rows; the Multi-AZ variant leaves the previous instance for
+   `stacktape delete` to remove;
+5. deletes each stack and verifies that no instance, cluster, snapshot, retained backup, Blue/Green deployment,
+   deployment bucket or image repository of the run is left.
+
+Every 20 seconds it also writes what AWS reports for the run's databases to `<state file>.d/<variant>-aws.jsonl`; the
+recorded responses under `src/domain/database-resize/recorded` come from there. The same folder has each variant's CLI
+output and probe logs. A full run takes about 1.5 hours and costs a few dollars. `STP_AWS_DBRESIZE_CANARY_ONLY` selects
+a comma-separated subset of `aurora-postgres`, `rds-postgres`, `rds-postgres-multi-az`, `rds-postgres-replica` and
+`rds-mysql`.
+
+It checks the expected account and takes the profile from the environment like the alias canary, and it has no
+disposable-account confirmation: run it only where the owner has authorized unique disposable stacks.
+
+```sh
+export STP_AWS_DBRESIZE_CANARY_DEPLOY=1
+export STP_AWS_DBRESIZE_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_DBRESIZE_CANARY_PROFILE='<profile>'
+export STP_AWS_DBRESIZE_CANARY_OWNER="local-dbresize-$(date -u +%s)"
+export STP_AWS_DBRESIZE_CANARY_STATE_FILE="$(pwd)/.stacktape-dbresize-canary-${STP_AWS_DBRESIZE_CANARY_OWNER}.json"
+export STP_AWS_DBRESIZE_CANARY_REPORT="$(pwd)/.stacktape-dbresize-canary-${STP_AWS_DBRESIZE_CANARY_OWNER}.report.json"
+pnpm test:aws --aws-scenario=database-resize-short-pause
+```
+
+The state file holds the generated database passwords of the run, with file mode 0600; delete it once cleanup is
+verified. If cleanup does not finish, the canary prints one exact `--cleanup-only` command.
+
 ## Dev-mode canary
 
 This runs the `stacktape dev` loop on `_test-stacks/dev-mode` (a container API, local PostgreSQL and Redis containers,

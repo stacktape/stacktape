@@ -1,9 +1,11 @@
 import { initializeCloudFormationRollbackOperation } from '../_utils/initialization';
 import { configManager } from '@domain-services/config-manager';
 import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
+import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
 import { findDeployedInternalWorkflows } from '@domain-services/stacktape-features/reconcile';
 import { isStacktapeFeature } from '@helper-lambdas/stage-runtime/contracts';
 import { reconcileStageBeforeOperation, settleStageAfterCloudFormationRollback } from '../_utils/stage-features';
+import { refuseOverUnfinishedResize } from '../database-resize/deploy-hook';
 
 type RollbackSpinner = {
   error: (text: string) => void;
@@ -37,13 +39,19 @@ export const commandCfRollback = async () => {
     stackName: stackContext.stackName,
     stage: {
       // The stack goes back to its last good release, which is the one the stack's outputs describe.
-      reconcile: () =>
-        reconcileStageBeforeOperation({
+      reconcile: async () => {
+        // CloudFormation must not change a database while a resize swaps its instances.
+        await refuseOverUnfinishedResize({
+          bucketName: deploymentArtifactManager.deploymentBucketName,
+          operation: 'rollback'
+        });
+        await reconcileStageBeforeOperation({
           operation: 'rollback',
           featuresAfterOperation: findDeployedInternalWorkflows(deployedStackOverviewManager.stackInfoMap)
             .map(({ feature }) => feature)
             .filter(isStacktapeFeature)
-        }),
+        });
+      },
       settle: settleStageAfterCloudFormationRollback
     },
     tui

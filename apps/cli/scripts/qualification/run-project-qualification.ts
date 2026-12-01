@@ -682,6 +682,7 @@ const runGlobalLanes = async (options: ParsedOptions): Promise<QualificationStep
       'dev-mode': 'test:real-aws-dev-canary',
       'container-fast-deploy': 'test:real-aws-container-canary',
       'release-command': 'test:real-aws-release-command-canary',
+      'database-resize': 'test:real-aws-database-resize-canary',
       'scoped-access': 'test:real-aws-scoped-access-canary',
       'alarm-notifications': 'test:real-aws-alarm-notifications-canary',
       'static-site': 'test:real-aws-static-site-canary',

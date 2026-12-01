@@ -320,6 +320,72 @@ export default defineConfig(() => {
 ```
 
 
+## Changing the instance size
+
+To move a database to a larger or smaller machine, change `instanceSize` in the config and deploy. An Aurora database can move between a fixed size and Serverless v2 the same way, by changing its engine type. The data stays where it is. Only the machine the database runs on changes.
+
+The change can happen in two ways.
+
+**Plain resize.** AWS restarts the database on the new size, and it accepts no connections until it is back. On small test databases we measured 113 to 152 seconds (RDS PostgreSQL, RDS MySQL and an Aurora cluster with one instance). This is what a deploy does when you don't choose otherwise in CI.
+
+**Resize with a short pause.** Stacktape prepares the new size next to the running database and switches over at the end:
+
+- **Aurora**: Stacktape adds a temporary instance of the new size, switches writes to it, changes the original instance while it serves no writes, switches writes back and deletes the temporary instance. Writes pause at each of the two switches: 7 to 8 seconds each when we measured it, 15 to 20 seconds together. The resize takes 30 to 40 minutes, and CloudFormation then needs about 10 more minutes to record the new size, without touching the database.
+- **RDS for PostgreSQL, MySQL and MariaDB**: Stacktape asks AWS to build a copy of the database on the new size (an AWS Blue/Green deployment), waits until the copy has caught up and switches to it. The copy takes over the database's name and endpoint. Writes paused for 13 to 16 seconds when we measured it, on PostgreSQL (single-AZ and Multi-AZ) and MySQL. The resize takes 20 to 30 minutes.
+
+We measured these pauses on small databases without load, with a client that wrote a row every 200 ms. A busy or large database can pause for longer. Open connections are closed at each switch, so your application has to reconnect, which most database clients and connection pools do on their own.
+
+### How to use it
+
+When a deploy changes only the size of a database, `stacktape deploy` shows both ways with their pauses and asks which one to use. A deploy that cannot ask (CI, `--agent`) resizes the plain way unless you pass the flag:
+
+```bash
+stacktape deploy --stage production --region eu-west-1 --database-resize short-pause
+```
+
+`--database-resize plain` skips the question. On a stage that is not known to be non-production, `--yes` does not answer it: only the flag or your answer starts the short-pause resize. When you pass `--database-resize short-pause` and the short pause is not possible, the deploy stops before it changes anything and says why. Pass `--database-resize plain` to restart the database on the new size instead. To change only the size without deploying anything else, use [`stacktape database resize`](/cli/database-resize).
+
+The resize takes the new size from the template the deploy builds, after [overrides](/configuration/overrides-and-escape-hatches) and transforms. After the resize the deploy continues as usual, and CloudFormation records the new size without touching the database again.
+
+### What stays afterwards, and what it costs
+
+- **Aurora**: nothing stays. You pay for the temporary instance while the resize runs.
+- **RDS**: you pay for the copy while AWS builds it, and the previous instance is kept after the switch under the name `<database>-old1`. It bills at its normal price until it is deleted: by `stacktape database resize --finish` at any time, or by the first deploy after 24 hours. A stage you rarely deploy keeps paying for it until one of them runs. Its automated backups stay until their retention period ends, and AWS bills their storage until then.
+
+The previous instance is kept because the new one starts its own backup history when it is created. A restore to a point in time before the switch needs the previous instance or its backups. Deletion protection and tags are checked on the new instance and set again if the copy came without them.
+
+### When the plain resize is used instead
+
+The deploy says which of these applies:
+
+- The engine is Oracle or SQL Server. AWS has no Blue/Green deployments for them.
+- IAM database authentication is on. The switch gives an RDS database a new resource ID, which IAM policies for `rds-db:connect` name, so applications could not sign in until the policies change. On Aurora the short pause was not tested with IAM sign-in.
+- The engine version is too old: PostgreSQL before 12.16, 13.12, 14.9, 15.4 or 16.1, MySQL before 5.7, MariaDB before 10.2.
+- Automated backups are off (`automatedBackupRetentionDays: 0`). AWS needs them to build the copy.
+- The database has a read replica in another region, a replica of a replica, or an RDS Proxy in front of it.
+- A read replica would keep a different size than the primary gets. AWS restarts such a replica's copy during the switch and then leaves the old replica in place. Change the replica's `instanceSize` together with the primary's to use the short pause.
+- Changes wait for the database's maintenance window, or parameter changes wait for a restart. The resize would apply them at the same moment.
+- The deploy changes more of the database than its size, for example storage, version or the number of replicas. Deploy the size change on its own to use the short pause.
+- Only a read replica or an Aurora reader changes size. The primary keeps serving while AWS restarts it, so there is nothing to shorten.
+- AWS does not offer the new size for this engine version in this region.
+- The instance from the previous resize is still kept. Delete it with `stacktape database resize --finish` first.
+
+### If the resize stops in the middle
+
+The resize can be stopped at any point: a closed terminal, a cancelled CI job, a lost connection. Every step first reads from AWS what is already done, so running the deploy or `stacktape database resize` again continues from there. `stacktape database resize --finish` continues it to the sizes it was started for. `stacktape database resize --status` shows what is in progress.
+
+The database serves throughout. In the middle of an Aurora resize the temporary instance may be the one that serves writes, and the cluster endpoint points at it. An RDS database runs on its previous instance until the switch and on the new one after it. To undo a resize that has not finished, set the size back in the config and run the command again.
+
+A deploy does not start CloudFormation while a resize is unfinished. In a terminal it asks whether to finish it; in CI it stops and names the flag. A deploy without the database in its config, a rollback and a stack delete stop until the resize is finished. If the database was deleted outside Stacktape in the middle of a resize, `stacktape database resize --finish` removes the record of that resize. If a resized database ends on another size than the deploy's template holds (because the config changed in the middle), the deploy stops and names both sizes.
+
+Deleting the stack deletes a kept previous instance and the kept backups of earlier ones only after CloudFormation has deleted the database. A delete that CloudFormation refuses leaves them. A kept previous instance still uses the database's subnet, parameter and security groups, and kept MySQL or MariaDB backups use its option group, so CloudFormation fails to delete those first. The delete then deletes what was kept, waits until AWS has removed it, and asks CloudFormation once more. This takes a few extra minutes. When the delete fails for another reason after the database is gone, what was kept is deleted anyway, and a later `stacktape delete` finds anything that remains by its tags.
+
+### Limits
+
+- Right after an RDS switch the new instance loads its storage from a snapshot as it is read. Data that was not read yet can be slower for a while. We have not measured this on large databases.
+- With MySQL and MariaDB, AWS copies changes row by row. Tables without a primary key slow the copy down.
+- If the deploy uses [automatic rollback](/cli/deploy#--auto-rollback) and fails after the resize, CloudFormation rolls back and returns the database to its previous size the plain way.
+
 ## Connecting from workloads
 
 Use [`connectTo`](/configuration/connecting-resources) to give your compute resources access to a database. Stacktape opens network access (security group rules) and injects environment variables with connection details.
@@ -605,4 +671,4 @@ AWS automatically takes daily backups and retains them based on `automatedBackup
 
 ### How do I choose the right RDS instance size?
 
-Start with `db.t4g.micro` (2 vCPU, 1 GB RAM, ~$12/month) for development and testing. For small production workloads, `db.t4g.medium` (2 vCPU, 4 GB RAM, ~$50/month) handles most low-traffic applications. The `t` family is burstable — cost-effective for variable workloads but throttled under sustained high CPU. For production with consistent traffic, use the `r` family (memory-optimized), starting with `db.r6g.large` (2 vCPU, 16 GB RAM, ~$180/month). Monitor CPU and memory metrics through [alarms](#alarms) and resize when you see sustained high utilization.
+Start with `db.t4g.micro` (2 vCPU, 1 GB RAM, ~$12/month) for development and testing. For small production workloads, `db.t4g.medium` (2 vCPU, 4 GB RAM, ~$50/month) handles most low-traffic applications. The `t` family is burstable — cost-effective for variable workloads but throttled under sustained high CPU. For production with consistent traffic, use the `r` family (memory-optimized), starting with `db.r6g.large` (2 vCPU, 16 GB RAM, ~$180/month). Monitor CPU and memory metrics through [alarms](#alarms) and [change the size](#changing-the-instance-size) when you see sustained high utilization.

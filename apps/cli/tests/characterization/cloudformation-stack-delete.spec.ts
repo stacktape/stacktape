@@ -1443,9 +1443,14 @@ describe('deletion protection', () => {
       }
     },
     holdLock,
+    prepareDatabaseResizes,
+    failedDeletes = 0,
     calls = []
   }: {
     resources: EnrichedStackResourceInfo[];
+    prepareDatabaseResizes?: Parameters<typeof executeDeleteOperation>[0]['prepareDatabaseResizes'];
+    /** How many delete requests CloudFormation fails before one succeeds. */
+    failedDeletes?: number;
     stackStatus?: string;
     deleteResult?: Awaited<ReturnType<Parameters<typeof executeDeleteOperation>[0]['stack']['deleteStack']>>;
     deployedTemplate?: Record<string, unknown>;
@@ -1467,6 +1472,7 @@ describe('deletion protection', () => {
         deleteArtifactStore: async () => calls.push('artifact-store:delete')
       },
       ...(holdLock ? { holdLock } : {}),
+      ...(prepareDatabaseResizes ? { prepareDatabaseResizes } : {}),
       deployedTemplate: deployedTemplate as never,
       lifecycle: {
         registerHooks: async () => {
@@ -1484,6 +1490,11 @@ describe('deletion protection', () => {
           await beforeDeleteRequest();
           calls.push(`stack:delete${finishInBackground ? ' (may finish in background)' : ''}`);
           await onDeleteRequested();
+          if (failedDeletes > 0) {
+            failedDeletes -= 1;
+            calls.push('stack:delete-failed');
+            throw new Error('The stack delete failed: DbOptionGroup is in use.');
+          }
           return deleteResult;
         },
         existingStackDetails: { StackStatus: stackStatus },
@@ -1616,6 +1627,109 @@ describe('deletion protection', () => {
     expect(calls).toContain('artifacts:delete');
     expect(calls.some((call) => call.startsWith('stack:delete'))).toBe(false);
     expect(calls).not.toContain('lock:detach');
+  });
+
+  describe('what database resizes left outside CloudFormation', () => {
+    const resizes =
+      (calls: string[], { deleteAgain = true, keepsInstances = false } = {}) =>
+      async () => {
+        calls.push('resize:prepare');
+        return {
+          keepsInstances,
+          afterDelete: async () => {
+            calls.push('resize:after-delete');
+          },
+          afterFailedDelete: async () => {
+            calls.push('resize:after-failed-delete');
+            return deleteAgain;
+          }
+        };
+      };
+
+    test('is deleted only once CloudFormation has deleted the stack', async () => {
+      const calls: string[] = [];
+      const { error } = await runDelete({ resources: [], calls, prepareDatabaseResizes: resizes(calls) });
+      expect(error).toBeUndefined();
+      expect(calls.filter((call) => call.startsWith('resize:') || call.startsWith('stack:'))).toEqual([
+        'resize:prepare',
+        'stack:delete (may finish in background)',
+        'resize:after-delete'
+      ]);
+    });
+
+    test('is handed to the resize cleanup when CloudFormation fails the delete for another reason', async () => {
+      const calls: string[] = [];
+      const { error } = await runDelete({
+        resources: [],
+        calls,
+        failedDeletes: 1,
+        prepareDatabaseResizes: resizes(calls, { deleteAgain: false })
+      });
+      // The cleanup deletes what was kept once the databases are gone (`afterFailedDelete`), and the delete still fails.
+      expect(error?.message).toBe('The stack delete failed: DbOptionGroup is in use.');
+      expect(calls.filter((call) => call.startsWith('resize:') || call.startsWith('stack:'))).toEqual([
+        'resize:prepare',
+        'stack:delete (may finish in background)',
+        'stack:delete-failed',
+        'resize:after-failed-delete'
+      ]);
+    });
+
+    test('a delete that failed only on what it kept in use runs once more after it is gone', async () => {
+      const calls: string[] = [];
+      const { error } = await runDelete({
+        resources: [],
+        calls,
+        failedDeletes: 1,
+        prepareDatabaseResizes: resizes(calls)
+      });
+      expect(error).toBeUndefined();
+      expect(calls.filter((call) => call.startsWith('resize:') || call.startsWith('stack:'))).toEqual([
+        'resize:prepare',
+        'stack:delete (may finish in background)',
+        'stack:delete-failed',
+        'resize:after-failed-delete',
+        'stack:delete (may finish in background)',
+        'resize:after-delete'
+      ]);
+      // The second request does not empty the buckets again.
+      expect(calls.filter((call) => call === 'artifacts:delete')).toHaveLength(1);
+    });
+
+    test('a kept previous instance makes the delete wait for CloudFormation to finish, then run once more', async () => {
+      const calls: string[] = [];
+      const { error } = await runDelete({
+        resources: [],
+        calls,
+        failedDeletes: 1,
+        prepareDatabaseResizes: resizes(calls, { keepsInstances: true })
+      });
+      expect(error).toBeUndefined();
+      // The first request waits for the end, where the groups the instance holds fail; once it is gone, the second may
+      // finish in the background.
+      expect(calls.filter((call) => call.startsWith('resize:') || call.startsWith('stack:'))).toEqual([
+        'resize:prepare',
+        'stack:delete',
+        'stack:delete-failed',
+        'resize:after-failed-delete',
+        'stack:delete (may finish in background)',
+        'resize:after-delete'
+      ]);
+    });
+
+    test('an unfinished resize refuses the delete before anything is emptied', async () => {
+      const calls: string[] = [];
+      const { error } = await runDelete({
+        resources: [],
+        calls,
+        prepareDatabaseResizes: async () => {
+          throw new Error('A resize of database db is not finished.');
+        }
+      });
+      expect(error?.message).toBe('A resize of database db is not finished.');
+      expect(calls).not.toContain('artifacts:delete');
+      expect(calls.some((call) => call.startsWith('stack:delete'))).toBe(false);
+    });
   });
 
   test('a delete that lost the stack lock empties nothing', async () => {

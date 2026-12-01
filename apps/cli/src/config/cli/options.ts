@@ -201,6 +201,21 @@ export const fullDeploy = z.boolean().describe(`#### Full Deploy
 ---
 If \`true\`, deploys every change through CloudFormation. By default, when only the code of \`functions\` and container workloads changed, Stacktape updates them directly, which takes seconds instead of minutes. Changes to infrastructure always use CloudFormation.`);
 
+export const databaseResize = z.enum(['short-pause', 'plain']).describe(`#### Database Resize
+---
+How this deploy changes the size of a relational database, when it changes one.
+- \`short-pause\`: The database is resized before CloudFormation, with a pause of seconds, where that is possible: Aurora, and RDS for PostgreSQL, MySQL and MariaDB. The deploy takes 20 to 40 minutes longer, and on RDS the previous instance is kept, and billed, until \`stacktape database resize --finish\` or the first deploy after 24 hours deletes it. Where it is not possible, the deploy stops before it changes anything and says why; pass \`plain\` to resize such a database the plain way.
+- \`plain\`: AWS restarts the database on the new size: about 2 minutes without connections.
+Without this flag, a deploy in a terminal asks. A deploy that cannot ask (CI, \`--agent\`) resizes the plain way.`);
+
+export const databaseResizeFinish = z.boolean().describe(`#### Finish
+---
+Finishes a resize that stopped before its end, to the sizes it was started for (or removes its record when the database no longer exists in AWS), and deletes the instance a database ran on before its resize, which is kept after an RDS resize. Its automated backups stay. Before 24 hours have passed since the resize, the command asks first.`);
+
+export const databaseResizeStatus = z.boolean().describe(`#### Status
+---
+Shows which resize is in progress and which previous instance is kept until when. Changes nothing.`);
+
 export const skipReleaseCommand = z.boolean().describe(`#### Skip Release Command
 ---
 If \`true\`, this deploy does not run the \`releaseCommand\` of any service. Use it when you already ran the command yourself, or to deploy a fix for the command. The next deploy without this flag runs it.`);
@@ -735,6 +750,9 @@ export const allCliArgsSchema = z.object({
   initializeProjectTo: initializeProjectTo.optional(),
   fullDeploy: fullDeploy.optional(),
   skipReleaseCommand: skipReleaseCommand.optional(),
+  databaseResize: databaseResize.optional(),
+  finish: databaseResizeFinish.optional(),
+  showStatus: databaseResizeStatus.optional(),
   runner: deployRunner.optional(),
   disableLayerOptimization: disableLayerOptimization.optional(),
   apiKey: apiKey.optional(),

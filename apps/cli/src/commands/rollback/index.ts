@@ -2,6 +2,7 @@ import { codeSwapRollbackComplete } from '@domain-services/code-swap/runtime';
 import { codeSwapBeginMutation, codeSwapOperation } from '@domain-services/code-swap/lifecycle-hooks';
 import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
 import { holdStackLock } from '@domain-services/stack-operation-lock';
+import { refuseOverUnfinishedResize } from '../database-resize/deploy-hook';
 import { stpErrors } from '@errors';
 import { configManager } from '@domain-services/config-manager';
 import { stackMetadataNames } from '@stacktape/naming/stack-metadata-names';
@@ -247,6 +248,11 @@ const confirmWorkflowRunsBeforeRollback = async (targetVersion: string) => {
   const newTemplate = await deploymentArtifactManager.getTemplate({ version: targetVersion });
   const confirmation = await potentiallyPromptBeforeEndingWorkflowRuns({ newTemplate });
   if (confirmation.abort) return confirmation;
+  // CloudFormation must not change a database while a resize swaps its instances.
+  await refuseOverUnfinishedResize({
+    bucketName: deploymentArtifactManager.deploymentBucketName,
+    operation: 'rollback'
+  });
   // What a feature changed at run time (a sleeping stage, a stop by spend protection) is brought back before the
   // rollback changes anything. The release it restores may be from before a feature was turned on.
   await reconcileStageBeforeOperation({
