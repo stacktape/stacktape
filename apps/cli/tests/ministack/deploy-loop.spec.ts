@@ -16,7 +16,8 @@ import { GetFunctionConfigurationCommand, InvokeCommand } from '@aws-sdk/client-
 import { CloudFormationClient, ListChangeSetsCommand, type StackResourceSummary } from '@aws-sdk/client-cloudformation';
 import { parseYaml } from '../../src/utils/yaml';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
-import { getCfTemplateS3Key } from '../../src/domain/deployment-artifact-manager/artifact-names';
+import { getCfTemplateS3Key, getStpTemplateS3Key } from '../../src/domain/deployment-artifact-manager/artifact-names';
+import type { DeployPriceV1 } from '../../src/domain/price-estimate/deploy-price';
 import { startMiniStack, type MiniStack } from '@stacktape/ministack/fixture';
 // oxlint-disable-next-line import/no-unassigned-import
 import './offline-preload';
@@ -98,6 +99,57 @@ afterAll(async () => {
     }
   }
 });
+
+/**
+ * Every deploy and diff prices the new configuration against the one stored with the deployed release, read back from
+ * the deployment bucket, with the prices bundled with the CLI. A rollback stores the restored release's configuration
+ * under its new version, so the next comparison is against what runs.
+ */
+const assertPriceComparison = async ({
+  step,
+  price,
+  deploymentBucket,
+  checks
+}: {
+  step: DeployStep;
+  price: DeployPriceV1 | undefined;
+  deploymentBucket: string;
+  checks: string[];
+}) => {
+  const readConfig = async (version: string) =>
+    (
+      await clients.s3.send(new GetObjectCommand({ Bucket: deploymentBucket, Key: getStpTemplateS3Key(version) }))
+    ).Body!.transformToString();
+  if (step === 'rollback') {
+    for (const restored of ['v000004', 'v000005']) {
+      assert.equal(
+        await readConfig(restored),
+        await readConfig('v000001'),
+        `${restored} does not store v000001's config`
+      );
+    }
+    checks.push('a rollback stores the restored configuration under the new release for the next price comparison');
+    return;
+  }
+  if (step === 'delete') return;
+  assert.ok(price?.estimate, `${step} reported no price: ${JSON.stringify(price)}`);
+  assert.equal(price.prices?.source, 'bundled', 'an offline run must use the bundled prices');
+  assert.ok(
+    price.estimate.usage.some(({ resourceName }) => resourceName === 'handler'),
+    'the function is not listed as usage-priced'
+  );
+  if (step === 'create') {
+    assert.equal(price.comparison, undefined);
+    assert.equal(price.noComparisonReason, 'This is the first deploy of the stage.');
+    checks.push('the first deploy shows the estimate without a comparison');
+    return;
+  }
+  const deployedVersion = { update: 'v000001', unchanged: 'v000002', diff: 'v000003' }[step as 'update'];
+  assert.equal(price.comparison?.deployedVersion, deployedVersion, `${step}: ${JSON.stringify(price)}`);
+  assert.equal(price.comparison?.change.fixedDeltaUsd, 0);
+  assert.deepEqual(price.comparison?.change.changedResources, []);
+  checks.push(`${step} compares the price with the configuration stored with ${deployedVersion}`);
+};
 
 describe('offline deploy loop against MiniStack', () => {
   for (const family of families) {
@@ -332,6 +384,14 @@ describe('offline deploy loop against MiniStack', () => {
               checks.push(
                 'content restore failure warns after a successful v000004 rollback; retry restores v000001 as v000005'
               );
+            }
+            if (family.name === 'bucket-queue-table-function') {
+              await assertPriceComparison({
+                step,
+                price: result.price,
+                deploymentBucket: project.deploymentBucket,
+                checks
+              });
             }
             if (step === 'unchanged') {
               // Nothing changed, so the deploy takes the fast path, updates nothing and plans no CloudFormation change.

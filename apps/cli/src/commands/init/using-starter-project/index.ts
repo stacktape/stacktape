@@ -8,7 +8,8 @@ import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { stpErrors } from '@errors';
 import { fsPaths } from 'src/config/runtime-paths';
-import { publicApiClient, type StackPriceEstimationResponse } from '@stacktape-api/public';
+import type { StackPricingEstimate } from '@stacktape/pricing/estimator';
+import { estimateConfigYaml } from 'src/init/pricing';
 import { deleteDirectoryContent } from '@utils/fs-utils';
 import { unzip } from '@utils/unzip';
 import color from 'picocolors';
@@ -109,7 +110,7 @@ export const initUsingStarterProject = async ({ region, regionChoice }: { region
   // Read the YAML config before the chosen format may delete it. The TypeScript config describes the same resources.
   const yamlConfigPath = join(absoluteProjectPath, 'stacktape.yml');
   const yamlConfig = (await pathExists(yamlConfigPath)) ? await readFile(yamlConfigPath, 'utf8') : undefined;
-  const costEstimation = yamlConfig === undefined ? null : await fetchCostEstimate({ yamlConfig, region });
+  const costEstimation = yamlConfig === undefined ? undefined : await estimateConfigYaml(yamlConfig, region);
   const commands = starterCommands({
     projectName: projectToUse.starterProjectId,
     region,
@@ -208,22 +209,6 @@ const resolveStarterRoot = async ({
   return join(targetDirectory, capsuleDirName);
 };
 
-const fetchCostEstimate = async ({
-  yamlConfig,
-  region
-}: {
-  yamlConfig: string;
-  region: string;
-}): Promise<StackPriceEstimationResponse | null> => {
-  try {
-    const result = await publicApiClient.stackPriceEstimation({ stackConfig: yamlConfig, region });
-    if (!result.success || !result.costs) return null;
-    return result;
-  } catch {
-    return null;
-  }
-};
-
 const displayResult = ({
   targetDirectory,
   absoluteProjectPath,
@@ -236,14 +221,15 @@ const displayResult = ({
   targetDirectory: string;
   absoluteProjectPath: string;
   projectToUse: StarterProjectMetadata;
-  costEstimation: StackPriceEstimationResponse | null;
+  /** Priced locally; undefined when the configuration could not be priced. */
+  costEstimation: StackPricingEstimate | undefined;
   configFormat: 'typescript' | 'yaml';
   commands: ReturnType<typeof starterCommands>;
   regionChoice: string;
 }) => {
   const configFile = configFormat === 'typescript' ? 'stacktape.ts' : 'stacktape.yml';
-  const costBreakdown = costEstimation?.costs?.resourcesBreakdown || {};
-  const hasCosts = costEstimation?.costs != null;
+  const costBreakdown = costEstimation?.resourcesBreakdown || {};
+  const hasCosts = costEstimation !== undefined;
 
   type ResourceRow = { name: string; type: string; cost: string };
   const rows: ResourceRow[] = [];
@@ -268,8 +254,8 @@ const displayResult = ({
     makeBold: tuiManager.makeBold.bind(tuiManager)
   });
 
-  if (hasCosts && costEstimation.costs) {
-    lines.push(`\n${color.dim('Estimated total costs:')} ${getStackCostLabel(costEstimation.costs)}`);
+  if (costEstimation) {
+    lines.push(`\n${color.dim('Estimated monthly cost:')} ${getStackCostLabel(costEstimation)}`);
   }
 
   lines.push(`${color.dim('Region:')} ${regionChoice}`);

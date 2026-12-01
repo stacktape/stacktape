@@ -1,72 +1,74 @@
-import { beforeAll, describe, expect, mock, test } from 'bun:test';
-import type { StackPriceEstimationResponse } from '@stacktape/console-api/anonymous';
-
-let response: StackPriceEstimationResponse;
-mock.module('@stacktape-api/public', () => ({
-  publicApiClient: { stackPriceEstimation: async () => response }
-}));
+import { describe, expect, test } from 'bun:test';
+import type { StackPricingEstimate } from '@stacktape/pricing/estimator';
 import { getResourceCostLabel, getStackCostLabel } from '../commands/init/utils/output-formatting';
-let estimateMonthlyCost: typeof import('./pricing').estimateMonthlyCost;
-let formatMonthlyDelta: typeof import('./pricing').formatMonthlyDelta;
-beforeAll(async () => {
-  ({ estimateMonthlyCost, formatMonthlyDelta } = await import('./pricing'));
-});
+import { estimateConfigYaml, estimateMonthlyCost, formatMonthlyDelta } from './pricing';
+
+const priced = (costs: StackPricingEstimate) => async () => costs;
 
 describe('pricing presentation', () => {
-  test('an incomplete API subtotal is never presented as a monthly estimate', async () => {
+  test('an incomplete subtotal is never presented as a monthly estimate', async () => {
     const resource = { priceInfo: { totalMonthlyFlat: 3.6, incomplete: true, costBreakdown: [] } };
-    response = {
-      success: true,
-      costs: { flatMonthlyCost: 3.6, incomplete: true, unpricedResources: [], resourcesBreakdown: { api: resource } }
+    const costs = {
+      flatMonthlyCost: 3.6,
+      incomplete: true,
+      unpricedResources: [],
+      resourcesBreakdown: { api: resource }
     };
-    expect(await estimateMonthlyCost('resources: {}', 'eu-west-1')).toEqual({
+    expect(await estimateMonthlyCost('resources: {}', 'eu-west-1', priced(costs))).toEqual({
       monthly: 'Estimate incomplete',
       byResource: { api: 'Price unavailable' },
       region: 'eu-west-1'
     });
     expect(getResourceCostLabel(resource)).toContain('Price unavailable');
-    expect(getStackCostLabel(response.costs!)).toContain('Estimate incomplete');
-    expect(getStackCostLabel(response.costs!)).not.toContain('$3.60');
+    expect(getStackCostLabel(costs)).toContain('Estimate incomplete');
+    expect(getStackCostLabel(costs)).not.toContain('$3.60');
+  });
+
+  test('a resource the estimator cannot price is named as unavailable, not left out', async () => {
+    const costs = {
+      flatMonthlyCost: 0,
+      incomplete: true,
+      unpricedResources: ['construct'],
+      unpricedReasons: { construct: 'Stacktape cannot see which resources the construct creates.' },
+      resourcesBreakdown: {}
+    };
+    expect((await estimateMonthlyCost('resources: {}', 'eu-west-1', priced(costs)))?.byResource).toEqual({
+      construct: 'Price unavailable'
+    });
   });
 
   test('complete and zero-cost estimates retain monthly presentation', async () => {
     for (const amount of [0, 3.6]) {
-      response = {
-        success: true,
-        costs: {
-          flatMonthlyCost: amount,
-          incomplete: false,
-          unpricedResources: [],
-          resourcesBreakdown: { api: { priceInfo: { totalMonthlyFlat: amount, incomplete: false, costBreakdown: [] } } }
-        }
+      const costs = {
+        flatMonthlyCost: amount,
+        incomplete: false,
+        unpricedResources: [],
+        resourcesBreakdown: { api: { priceInfo: { totalMonthlyFlat: amount, incomplete: false, costBreakdown: [] } } }
       };
-      const result = await estimateMonthlyCost('resources: {}');
+      const result = await estimateMonthlyCost('resources: {}', 'eu-west-1', priced(costs));
       expect(result?.monthly).toBe(amount === 0 ? '$0/mo' : '$3.60/mo');
-      expect(getStackCostLabel(response.costs!)).toContain('/mo + pay-per-use costs');
+      expect(getStackCostLabel(costs)).toContain('/mo + pay-per-use costs');
     }
   });
 
   test('a known usage rate is shown as pay-per-use rather than a free monthly resource', async () => {
-    response = {
-      success: true,
-      costs: {
-        flatMonthlyCost: 0,
-        incomplete: false,
-        unpricedResources: [],
-        resourcesBreakdown: {
-          api: {
-            priceInfo: {
-              totalMonthlyFlat: 0,
-              incomplete: false,
-              costBreakdown: [
-                { name: 'requests', description: 'HTTP requests', priceModel: 'pay-per-use', pricePerUnit: 0.000001 }
-              ]
-            }
+    const costs = {
+      flatMonthlyCost: 0,
+      incomplete: false,
+      unpricedResources: [],
+      resourcesBreakdown: {
+        api: {
+          priceInfo: {
+            totalMonthlyFlat: 0,
+            incomplete: false,
+            costBreakdown: [
+              { name: 'requests', description: 'HTTP requests', priceModel: 'pay-per-use', pricePerUnit: 0.000001 }
+            ]
           }
         }
       }
     };
-    expect(await estimateMonthlyCost('resources: {}')).toEqual({
+    expect(await estimateMonthlyCost('resources: {}', 'eu-west-1', priced(costs))).toEqual({
       monthly: '$0/mo + pay-per-use costs',
       byResource: { api: 'pay-per-use' },
       region: 'eu-west-1',
@@ -74,10 +76,9 @@ describe('pricing presentation', () => {
     });
   });
 
-  test('a server without completeness metadata cannot claim a complete estimate', async () => {
-    response = { success: true, costs: { flatMonthlyCost: 3.6, resourcesBreakdown: {} } };
-    expect((await estimateMonthlyCost('resources: {}'))?.monthly).toBe('Estimate incomplete');
-    expect(getStackCostLabel(response.costs!)).toContain('Estimate incomplete');
+  test('a configuration that cannot be read has no price rather than an error', async () => {
+    expect(await estimateMonthlyCost('resources: [unclosed', 'eu-west-1')).toBeUndefined();
+    expect(await estimateConfigYaml('just a string')).toBeUndefined();
   });
 
   test('a choice shows what it adds or saves, and rounding noise reads as the same price', () => {

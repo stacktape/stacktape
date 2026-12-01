@@ -1,6 +1,6 @@
 import color from 'picocolors';
 import stripAnsi from 'strip-ansi';
-import type { ResourcePricingInfo, StackPriceEstimationResponse } from '@stacktape/console-api/anonymous';
+import type { ResourcePricingInformation, StackPricingEstimate } from '@stacktape/pricing/estimator';
 
 export const formatPrice = (price: number): string => {
   if (price < 0.01) return color.green('<$0.01');
@@ -8,7 +8,7 @@ export const formatPrice = (price: number): string => {
   return color.yellow(`$${price.toFixed(2)}`);
 };
 
-export const getResourceCostLabel = (costInfo?: ResourcePricingInfo): string => {
+export const getResourceCostLabel = (costInfo?: ResourcePricingInformation): string => {
   if (!costInfo) return color.dim('-');
   if (costInfo.priceInfo.incomplete !== false) return color.dim('Price unavailable');
   const monthly = costInfo.priceInfo.totalMonthlyFlat;
@@ -18,7 +18,7 @@ export const getResourceCostLabel = (costInfo?: ResourcePricingInfo): string => 
   return color.dim('-');
 };
 
-export const getStackCostLabel = (costs: NonNullable<StackPriceEstimationResponse['costs']>): string =>
+export const getStackCostLabel = (costs: StackPricingEstimate): string =>
   costs.incomplete !== false
     ? 'Estimate incomplete: some resource prices are unavailable'
     : `~${formatPrice(costs.flatMonthlyCost)}/mo + pay-per-use costs`;

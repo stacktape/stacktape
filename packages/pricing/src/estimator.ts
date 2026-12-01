@@ -1,5 +1,6 @@
 import type { StacktapeConfig } from '@stacktape/config';
-import { getCumulatedPriceInfoForStack as getCumulatedPriceInfoForStackInternal } from './internal/pricing';
+import { estimateStackPrice } from './internal/estimate';
+import { createDynamoDbPriceSource, type PriceSource } from './source';
 
 export type ProductCostInformation = {
   name: string;
@@ -11,6 +12,11 @@ export type ProductCostInformation = {
   adjustedPrice?: number;
   pricePerMonth?: number | false;
   pricePerMonthUpper?: number | false;
+  /** Units the resource uses at its smallest configured size. */
+  multiplier?: number;
+  upperThresholdMultiplier?: number;
+  /** Set for a charge another company than AWS bills, such as MongoDB Atlas. */
+  vendor?: string;
   ADDITIONAL_METADATA?: {
     vCpu?: string;
     memory?: string;
@@ -38,11 +44,30 @@ export type StackPricingEstimate = {
   incomplete: boolean;
   /** Resources unsupported by the estimator or whose lookup failed. */
   unpricedResources: string[];
+  /** Why each of `unpricedResources` has no price, in plain words. */
+  unpricedReasons?: Record<string, string>;
   resourcesBreakdown: Record<string, ResourcePricingInformation>;
 };
 
-export const getCumulatedPriceInfoForStack = (options: {
+/**
+ * Prices an authored configuration. Pass `priceSource` (a snapshot in the CLI), or `dynamoDbTableName` for the
+ * Console's price table. `sharedNetwork` says the stage uses the shared non-production network and its NAT.
+ */
+export const getCumulatedPriceInfoForStack = ({
+  stackConfig,
+  region = 'us-east-1',
+  sharedNetwork,
+  ...source
+}: {
   stackConfig: StacktapeConfig;
   region?: string;
-  dynamoDbTableName: string;
-}): Promise<StackPricingEstimate> => getCumulatedPriceInfoForStackInternal(options);
+  sharedNetwork?: boolean;
+} & ({ dynamoDbTableName: string } | { priceSource: PriceSource })): Promise<StackPricingEstimate> =>
+  estimateStackPrice({
+    stackConfig,
+    priceSource:
+      'priceSource' in source
+        ? source.priceSource
+        : createDynamoDbPriceSource({ dynamoDbTableName: source.dynamoDbTableName }),
+    context: { region, sharedNetwork }
+  });

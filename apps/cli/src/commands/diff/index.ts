@@ -11,6 +11,7 @@ import {
   formatDeploymentChangePlanSummary,
   getChangePlanProducerVersion
 } from '@domain-services/deployment-change-plan';
+import { printStackPrice, startStackPriceEstimate } from '@domain-services/price-estimate/stack-price';
 
 const actionToLabel = (action: 'create' | 'delete' | 'replace' | 'update') => {
   if (action === 'create') return 'new';
@@ -132,7 +133,14 @@ export const commandDiff = async () => {
   await ensureMissingSecretsCreated({ projectName: stackContext.projectName });
   await ensureMissingSsmParamsCreated();
 
-  await prepareStageNetwork({ stage: stackContext.stage, mode: 'preview' });
+  const stageNetwork = await prepareStageNetwork({ stage: stackContext.stage, mode: 'preview' });
+  const stackPrice = startStackPriceEstimate({
+    config: config.config,
+    region: stackContext.region,
+    sharedNetwork: stageNetwork.decision.kind === 'shared',
+    bucketName: deploymentArtifacts.deploymentBucketName,
+    deployedVersion: stack.existingStackDetails ? stack.lastVersion : undefined
+  });
   const packagedWorkloads = await packaging.packageAllWorkloads({ commandCanUseCache: true });
   await resolveAllResources();
   await calculatedStackOverview.populateStackMetadata();
@@ -183,6 +191,8 @@ export const commandDiff = async () => {
     dangerousResources
   });
   tui.info(formatDeploymentChangePlanSummary(changePlan));
+  const price = await stackPrice;
+  printStackPrice(tui, price);
 
   const newCount = resourceChanges.filter(({ action }) => action === 'create').length;
   const removedCount = resourceChanges.filter(({ action }) => action === 'delete').length;
@@ -230,5 +240,5 @@ export const commandDiff = async () => {
     tui.printLines([tui.colorize('green', `✓ ${summary}`), tui.colorize('gray', '─'.repeat(54))]);
   }
 
-  return { changes, resourceChanges, changePlan };
+  return { changes, resourceChanges, changePlan, price };
 };

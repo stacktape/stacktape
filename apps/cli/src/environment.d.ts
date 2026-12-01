@@ -18,6 +18,12 @@ declare module '*.html' {
   export = value;
 }
 
+/** A gzip file imported `with { type: 'file' }`: its path, embedded in compiled executables. */
+declare module '*.gz' {
+  const path: string;
+  export default path;
+}
+
 declare module '*.proto' {
   const content: unknown;
   export default content;

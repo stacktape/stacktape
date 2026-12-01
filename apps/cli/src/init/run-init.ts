@@ -340,8 +340,8 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     if (result.agentSkipped === true) say(`  ${AGENT_SKIPPED_NOTE}`);
     for (const line of describeResult(result)) say(line);
 
-    // Priced after the resource list is on screen, because it is a network call in a command that
-    // otherwise needs nothing. No answer means no line, not an error.
+    // Priced after the resource list is on screen, because the first price download can be a network call in a
+    // command that otherwise needs nothing. No answer means no line, not an error.
     // The file declares where the project deploys: the region this machine's AWS environment names, otherwise the
     // one prices use. The price describes that same file and region.
     const region = regionForNewConfig(options.machineRegion);

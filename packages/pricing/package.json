@@ -8,7 +8,10 @@
   "exports": {
     "./catalog": "./src/catalog.ts",
     "./estimator": "./src/estimator.ts",
-    "./refresh": "./src/refresh.ts"
+    "./refresh": "./src/refresh.ts",
+    "./snapshot": "./src/snapshot.ts",
+    "./source": "./src/source.ts",
+    "./summary": "./src/summary.ts"
   },
   "scripts": {
     "test": "bun test src",

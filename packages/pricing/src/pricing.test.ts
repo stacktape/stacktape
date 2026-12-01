@@ -134,3 +134,44 @@ test('handles quoted commas, escaped quotes, blank columns, and a multi-name RDS
     }
   });
 });
+
+test('reads the zonal NAT Gateway from the EC2 offer, not its regional or provisioned-bandwidth variants', async () => {
+  const prices = await parsePricingCsvFile(join(import.meta.dir, 'fixtures', 'regional', 'AmazonEC2-nat.csv'));
+  expect(Object.keys(prices).toSorted()).toEqual(['VPC-nat-gateway', 'VPC-nat-gateway-data']);
+  expect(prices['VPC-nat-gateway']['eu-west-1']).toEqual({
+    currency: 'USD',
+    pricePerUnit: '0.0480000000',
+    unit: 'Hrs'
+  });
+  expect(prices['VPC-nat-gateway']['us-east-1']).toEqual({
+    currency: 'USD',
+    pricePerUnit: '0.0450000000',
+    unit: 'Hrs'
+  });
+  expect(prices['VPC-nat-gateway-data']['ap-south-1']).toEqual({
+    currency: 'USD',
+    pricePerUnit: '0.0560000000',
+    unit: 'GB'
+  });
+});
+
+test('keeps Aurora Serverless v1 and v2 capacity apart', async () => {
+  const prices = await parsePricingCsvFile(join(import.meta.dir, 'fixtures', 'regional', 'AmazonRDS-serverless.csv'));
+  expect(prices['RDS-serverless-V2-aurora-postgresql']['eu-west-1'].pricePerUnit).toBe('0.1400000000');
+  expect(prices['RDS-serverless-aurora-postgresql']['eu-west-1'].pricePerUnit).toBe('0.0700000000');
+});
+
+test('reads ARM, provisioned, durable and CloudWatch prices', async () => {
+  const lambda = await parsePricingCsvFile(join(import.meta.dir, 'fixtures', 'regional', 'AWSLambda.csv'));
+  const cloudWatch = await parsePricingCsvFile(join(import.meta.dir, 'fixtures', 'regional', 'AmazonCloudWatch.csv'));
+  expect(lambda['Lambda-execution-time-arm']['eu-west-1'].pricePerUnit).toBe('0.0000133334');
+  expect(lambda['Lambda-execution-time']['eu-west-1'].pricePerUnit).toBe('0.0000166667');
+  expect(lambda['Lambda-provisioned-concurrency']['eu-west-1'].pricePerUnit).toBe('0.0000046460');
+  expect(lambda['Lambda-durable-operations']['us-east-1'].pricePerUnit).toBe('0.0000080000');
+  expect(cloudWatch['CloudWatch-alarm']['eu-west-1']).toEqual({
+    currency: 'USD',
+    pricePerUnit: '0.1000000000',
+    unit: 'Alarms'
+  });
+  expect(cloudWatch['CloudWatch-logs-ingestion']['eu-west-1'].pricePerUnit).toBe('0.5700000000');
+});

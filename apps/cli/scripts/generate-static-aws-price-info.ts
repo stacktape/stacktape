@@ -1,16 +1,24 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ALLOWED_MEMORY_VALUES_FOR_CPU } from '@stacktape/config/container-workload-resources';
-import {
-  calculateFlatMonthlyCost,
-  downloadSimplePricingInfo,
-  type PricingInfo,
-  type RegionalPricingInfo
-} from '@stacktape/pricing/catalog';
+import { calculateFlatMonthlyCost, type PricingInfo, type RegionalPricingInfo } from '@stacktape/pricing/catalog';
+import { buildPriceSnapshot } from '@stacktape/pricing/refresh';
+import { encodePriceSnapshot } from '@stacktape/pricing/snapshot';
 import { AWS_PRICE_INFO_GENERATED_FOLDER_PATH } from 'src/config/project-paths';
 import { logInfo, logSuccess } from '@scripts/support/logging';
 import { outputFile } from 'fs-extra';
 
-export const generateAwsPricingJson = async () => {
+/**
+ * Refreshes the two committed price files from AWS's public price list, with no Stacktape account or Console:
+ *
+ * - `aws-prices.json.gz`: the complete price snapshot bundled with the CLI. Cost estimates use it when the published
+ *   snapshot cannot be downloaded (offline, blocked, or not published yet).
+ * - `prices.json`: the instance-size picker of the editor tooling, derived from the same prices.
+ *
+ * Downloads every offer file once (the EC2 one is about 6 GB) and takes several minutes.
+ */
+export const generateAwsPricingJson = (products: PricingInfo) => {
   const result: {
     [productType: string]: {
       instanceType?: string;
@@ -29,12 +37,12 @@ export const generateAwsPricingJson = async () => {
     ec2Instances: []
   };
 
-  const [rdsPriceInfo, ecsPriceInfo, elasticachePriceInfo, ec2PriceInfo] = await Promise.all([
-    downloadSimplePricingInfo({ downloadDirectory: '/tmp', awsServiceOfferCode: 'AmazonRDS' }),
-    downloadSimplePricingInfo({ downloadDirectory: '/tmp', awsServiceOfferCode: 'AmazonECS' }),
-    downloadSimplePricingInfo({ downloadDirectory: '/tmp', awsServiceOfferCode: 'AmazonElastiCache' }),
-    downloadSimplePricingInfo({ downloadDirectory: '/tmp', awsServiceOfferCode: 'AmazonEC2' })
-  ]);
+  const productsStartingWith = (prefix: string): PricingInfo =>
+    Object.fromEntries(Object.entries(products).filter(([productName]) => productName.startsWith(prefix)));
+  const rdsPriceInfo = productsStartingWith('RDS-');
+  const ecsPriceInfo = productsStartingWith('ECS-');
+  const elasticachePriceInfo = productsStartingWith('ElastiCache-');
+  const ec2PriceInfo = productsStartingWith('EC2-');
 
   const getAnyRegionProductPrice = (productPriceInfo: PricingInfo[string]): RegionalPricingInfo => {
     const productPriceInfoKeys = Object.keys(productPriceInfo);
@@ -132,12 +140,24 @@ export const generateAwsPricingJson = async () => {
 };
 
 const generateAwsPricingJsonFile = async () => {
-  logInfo('Generating pricing info...');
-  const result = await generateAwsPricingJson();
-  await outputFile(join(AWS_PRICE_INFO_GENERATED_FOLDER_PATH, 'prices.json'), JSON.stringify(result));
-  logSuccess('Price info generated successfully.');
+  logInfo('Downloading AWS price files (several minutes)...');
+  const downloadDirectory = await mkdtemp(join(tmpdir(), 'stacktape-aws-prices-'));
+  try {
+    const snapshot = await buildPriceSnapshot({ downloadDirectory });
+    await outputFile(join(AWS_PRICE_INFO_GENERATED_FOLDER_PATH, 'aws-prices.json.gz'), encodePriceSnapshot(snapshot));
+    await outputFile(
+      join(AWS_PRICE_INFO_GENERATED_FOLDER_PATH, 'prices.json'),
+      JSON.stringify(generateAwsPricingJson(snapshot.products))
+    );
+    logSuccess(`Price files generated from ${Object.keys(snapshot.products).length} products (${snapshot.createdAt}).`);
+  } finally {
+    await rm(downloadDirectory, { recursive: true, force: true });
+  }
 };
 
 if (import.meta.main) {
-  generateAwsPricingJsonFile();
+  generateAwsPricingJsonFile().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
 }

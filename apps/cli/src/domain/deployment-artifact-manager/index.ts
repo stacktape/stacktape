@@ -1680,6 +1680,15 @@ class DeploymentArtifactManager {
       body: stringifyToYaml(template),
       contentType: 'application/x-yaml'
     });
+    // The restored release runs the configuration of `sourceVersion`, so the next deploy compares its price with that.
+    const sourceConfigKey = getStpTemplateS3Key(sourceVersion);
+    if (this.previousObjects.some(({ s3Key }) => s3Key === sourceConfigKey)) {
+      await awsSdkManager.s3.copyObject({
+        bucketName: this.deploymentBucketName,
+        sourceKey: sourceConfigKey,
+        targetKey: getStpTemplateS3Key(newVersion)
+      });
+    }
     return { templateUrl: this.getCloudformationTemplateUrlForVersion(newVersion), template };
   };
 
