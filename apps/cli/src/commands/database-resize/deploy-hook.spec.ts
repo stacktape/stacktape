@@ -1,6 +1,6 @@
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import type { StpRelationalDatabase } from '@domain-services/config-manager/resolved-types/relational-databases';
-import { beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { createFakeRds, type FakeRds } from '@domain-services/database-resize/fake-rds';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 // The real modules, loaded before the mocks below replace them, so a mock keeps every export it does not replace: a
@@ -691,6 +691,19 @@ describe('a stack delete after a resize', () => {
     expect(messages('warn')).toEqual([
       `CloudFormation did not delete ${DB}, so what database resizes kept stays: ${DB}-old1. The next stacktape delete deletes it once CloudFormation has deleted the database.`
     ]);
+  });
+
+  test('a stack without RDS resources or a resize record is deleted without any RDS call', async () => {
+    world.fake = createFakeRds();
+    const rds = world.fake.io.rds;
+    const searches = [spyOn(rds, 'findInstancesTagged'), spyOn(rds, 'findRetainedBackupsTagged')];
+    const hooks = await hook.prepareDatabaseResizesForDelete({
+      bucketName: 'bucket',
+      stackId: 'stack-id',
+      stackResources: [{ ResourceType: 'AWS::Lambda::Function', LogicalResourceId: 'Api', PhysicalResourceId: 'api' }]
+    });
+    expect(hooks).toBeUndefined();
+    for (const search of searches) expect(search).not.toHaveBeenCalled();
   });
 
   test('a record that an earlier, unfinished delete lost: the previous instance is found by its tags', async () => {
