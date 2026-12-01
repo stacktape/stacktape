@@ -2112,6 +2112,18 @@ export const lanes: readonly Lane[] = [
     selections: ['console-database-security']
   },
   {
+    id: 'console-database-costs',
+    command: ['pnpm', '--filter', '@stacktape/console-api-app', 'test:db', '--costs'],
+    level: 'api-db',
+    tier: 'change',
+    tests: ['apps/console/api/scripts/costs-database.test.ts'],
+    requires: ['console', 'docker', 'network'],
+    release: 'every-candidate',
+    proves:
+      'The daily cost analysis queue, the findings lifecycle and its dismissals, applied changes with their before and after, the three numbers and the weekly report through HTTP/PostgreSQL, scoped per member.',
+    selections: ['console-database-costs']
+  },
+  {
     id: 'console-database-security-settings',
     command: ['pnpm', '--filter', '@stacktape/console-api-app', 'test:db', '--security-settings'],
     level: 'api-db',
@@ -4102,12 +4114,19 @@ export const lanes: readonly Lane[] = [
       'bun',
       'test',
       'src/billing',
+      'src/costs',
       'src/security/cvss.test.ts',
       'src/security/inventory-grading.test.ts'
     ],
     level: 'focused',
     tier: 'pr',
     tests: [
+      'apps/console/api/src/costs/daily-costs.test.ts',
+      'apps/console/api/src/costs/daily-series.test.ts',
+      'apps/console/api/src/costs/analysis.test.ts',
+      'apps/console/api/src/costs/applied-edits.test.ts',
+      'apps/console/api/src/costs/stage-controls.test.ts',
+      'apps/console/api/src/costs/weekly-report.test.ts',
       'apps/console/api/src/billing/fees.test.ts',
       'apps/console/api/src/billing/cost-months.test.ts',
       'apps/console/api/src/billing/free-plan-limit.test.ts',
@@ -7234,6 +7253,31 @@ export const slices: readonly Slice[] = [
       'durable-workflow-cli-live',
       'starter-own-tests'
     ]
+  },
+  {
+    id: 'console-cost-data',
+    promise:
+      'The Costs area keeps daily costs per resource lifetime apart from billing, one whole delivery at a time, refreshes findings only from completed scans, credits the deploy that made a change, keeps "never show again" across rescans, shows the fee monthly billing charges, says "not measured yet" instead of a saving it cannot measure, and runs Stacktape-owned workflows only through their fixed actions.',
+    status: 'active',
+    journeys: ['J11'],
+    paths: [
+      'apps/console/api/src/costs/**',
+      'apps/console/api/src/lambdas/cost-analysis-worker.ts',
+      'apps/console/api/src/lambdas/cost-daily-costs.ts',
+      'apps/console/api/src/lambdas/cost-weekly-report.ts',
+      'apps/console/api/src/services/slack-app/cost-report-card.ts',
+      'apps/console/ui/e2e/ui-capture/cost-review.ts'
+    ],
+    tests: [
+      'apps/console/api/scripts/costs-database.test.ts',
+      'apps/console/api/src/costs/daily-costs.test.ts',
+      'apps/console/api/src/costs/daily-series.test.ts',
+      'apps/console/api/src/costs/analysis.test.ts',
+      'apps/console/api/src/costs/applied-edits.test.ts',
+      'apps/console/api/src/costs/stage-controls.test.ts',
+      'apps/console/api/src/costs/weekly-report.test.ts'
+    ],
+    lanes: ['console-fast-rules', 'console-api', 'console-database-costs', 'console-database-billing']
   }
 ];
 
