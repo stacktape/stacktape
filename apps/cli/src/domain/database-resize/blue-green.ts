@@ -459,7 +459,9 @@ const REFUSALS = new Set([
   'InstanceQuotaExceededFault',
   'BlueGreenDeploymentAlreadyExistsFault',
   'DBParameterGroupNotFound',
-  'StorageQuotaExceeded'
+  'DBParameterGroupNotFoundFault',
+  'StorageQuotaExceeded',
+  'StorageQuotaExceededFault'
 ]);
 const NOT_READY_ERRORS = new Set([
   'InvalidBlueGreenDeploymentStateFault',

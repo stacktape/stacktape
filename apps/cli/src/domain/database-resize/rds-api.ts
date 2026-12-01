@@ -73,7 +73,7 @@ export const createResizeRdsApi = (client: Pick<RDSClient, 'send'>): ResizeRdsAp
     createInstance: async (input) => {
       await client.send(new CreateDBInstanceCommand(input)).catch((error) => {
         // An earlier attempt whose answer was lost already created it.
-        if (awsErrorName(error) !== 'DBInstanceAlreadyExists') throw error;
+        if (!awsErrorName(error).startsWith('DBInstanceAlreadyExists')) throw error;
       });
     },
     modifyInstance: async (input) => {
@@ -172,7 +172,7 @@ export const createResizeRdsApi = (client: Pick<RDSClient, 'send'>): ResizeRdsAp
     },
     deleteRetainedBackups: async (dbiResourceId) => {
       await client.send(new DeleteDBInstanceAutomatedBackupCommand({ DbiResourceId: dbiResourceId })).catch((error) => {
-        if (awsErrorName(error) !== 'DBInstanceAutomatedBackupNotFound') throw error;
+        if (!awsErrorName(error).startsWith('DBInstanceAutomatedBackupNotFound')) throw error;
       });
     }
   };

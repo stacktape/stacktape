@@ -603,6 +603,16 @@ const listBlueGreen = async (clients: Clients, instanceId: string) =>
     )
   ).BlueGreenDeployments ?? [];
 
+/** The automated backups AWS has for an instance, existing or deleted. AWS answers "not found" when there are none. */
+const automatedBackupsOf = (clients: Clients, DbiResourceId: string) =>
+  clients.rds.send(new DescribeDBInstanceAutomatedBackupsCommand({ DbiResourceId })).then(
+    ({ DBInstanceAutomatedBackups }) => DBInstanceAutomatedBackups ?? [],
+    (error: unknown) => {
+      if (isMissing(error, ['DBInstanceAutomatedBackupNotFoundFault'])) return [];
+      throw error;
+    }
+  );
+
 const readResizeRecord = async (clients: Clients, bucket: string) => {
   try {
     const { Body } = await clients.s3.send(
@@ -895,12 +905,7 @@ const runVariant = async ({
           entry?.phase === 'watching' && entry.kept?.instances?.[0]?.instanceId === `${primaryId}-old1`,
           `The resize record does not list ${primaryId}-old1 as kept: ${JSON.stringify(entry)}`
         );
-        const backups = (
-          await clients.rds.send(
-            new DescribeDBInstanceAutomatedBackupsCommand({ DbiResourceId: original.DbiResourceId })
-          )
-        ).DBInstanceAutomatedBackups;
-        const window = backups?.[0]?.RestoreWindow;
+        const window = (await automatedBackupsOf(clients, original.DbiResourceId))[0]?.RestoreWindow;
         assert(
           !!window?.EarliestTime && window.EarliestTime.getTime() < beforeResize,
           `The previous instance of ${primaryId} has no restore window that starts before the resize.`
@@ -973,11 +978,7 @@ const runVariant = async ({
           current?.DBInstanceStatus === 'available' && current.DeletionProtection === true,
           `${primaryId} is not available and protected after --finish.`
         );
-        const retained = (
-          await clients.rds.send(
-            new DescribeDBInstanceAutomatedBackupsCommand({ DbiResourceId: original.DbiResourceId })
-          )
-        ).DBInstanceAutomatedBackups?.[0];
+        const [retained] = await automatedBackupsOf(clients, original.DbiResourceId);
         assert(
           retained?.Status === 'retained' &&
             !!retained.RestoreWindow?.EarliestTime &&
@@ -1204,10 +1205,7 @@ const cleanupVariant = async ({
       }
       // Backups kept of a deleted previous instance keep the stack's option group in use.
       for (const DbiResourceId of variantState.dbiResourceIds) {
-        const { DBInstanceAutomatedBackups } = await clients.rds.send(
-          new DescribeDBInstanceAutomatedBackupsCommand({ DbiResourceId })
-        );
-        if (DBInstanceAutomatedBackups?.some(({ Status }) => Status === 'retained')) {
+        if ((await automatedBackupsOf(clients, DbiResourceId)).some(({ Status }) => Status === 'retained')) {
           await clients.rds.send(new DeleteDBInstanceAutomatedBackupCommand({ DbiResourceId }));
         }
       }
@@ -1279,10 +1277,7 @@ const cleanupVariant = async ({
   // Automated backups that were kept on purpose when the previous instance was deleted.
   let retainedDeleted = 0;
   for (const DbiResourceId of variantState.dbiResourceIds) {
-    const { DBInstanceAutomatedBackups } = await clients.rds.send(
-      new DescribeDBInstanceAutomatedBackupsCommand({ DbiResourceId })
-    );
-    for (const backup of DBInstanceAutomatedBackups ?? []) {
+    for (const backup of await automatedBackupsOf(clients, DbiResourceId)) {
       assert(
         backup.DBInstanceIdentifier?.startsWith(`${stackName}-`),
         `Backup ${backup.DBInstanceArn} is not this run's.`
@@ -1297,10 +1292,7 @@ const cleanupVariant = async ({
   await waitUntilGone(
     async () => {
       for (const DbiResourceId of variantState.dbiResourceIds) {
-        const { DBInstanceAutomatedBackups } = await clients.rds.send(
-          new DescribeDBInstanceAutomatedBackupsCommand({ DbiResourceId })
-        );
-        if (DBInstanceAutomatedBackups?.length) return false;
+        if ((await automatedBackupsOf(clients, DbiResourceId)).length) return false;
       }
       return true;
     },
