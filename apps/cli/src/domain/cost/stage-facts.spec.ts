@@ -37,7 +37,9 @@ const stackInfo = {
           outputs: {},
           cloudformationChildResources: {
             ApiService: { cloudformationResourceType: 'AWS::ECS::Service' },
-            ApiLogGroup: { cloudformationResourceType: 'AWS::Logs::LogGroup' }
+            ApiLogGroup: { cloudformationResourceType: 'AWS::Logs::LogGroup' },
+            // Present with a fixed count of one task, too; only scaling policies mean the count can change.
+            ApiScalableTarget: { cloudformationResourceType: 'AWS::ApplicationAutoScaling::ScalableTarget' }
           }
         },
         httpApiGateway: {
@@ -104,6 +106,11 @@ const clients = (overrides: Partial<Record<keyof CostScanClients, ReturnType<typ
             ResourceType: 'AWS::Logs::LogGroup'
           },
           { LogicalResourceId: 'ApiHttpApi', PhysicalResourceId: 'a1b2c3', ResourceType: 'AWS::ApiGatewayV2::Api' },
+          {
+            LogicalResourceId: 'ApiScalableTarget',
+            PhysicalResourceId: 'service/shop-dev-cluster/api|ecs:service:DesiredCount|ecs',
+            ResourceType: 'AWS::ApplicationAutoScaling::ScalableTarget'
+          },
           {
             LogicalResourceId: 'WorkerFunction',
             PhysicalResourceId: 'shop-dev-worker',

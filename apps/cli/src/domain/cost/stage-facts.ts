@@ -576,7 +576,9 @@ const readContainerService = async ({
     memoryMiB: capacity === 'ec2' || !current.memory ? null : Number(current.memory),
     architecture: current.architecture,
     desiredCount: service.desiredCount ?? 0,
-    autoscaling: childrenOf(resourceName, 'AWS::ApplicationAutoScaling::ScalableTarget').length > 0,
+    // Every workload with scaling settings has a scalable target, also with a fixed count; the policies exist only when
+    // the count can change.
+    autoscaling: childrenOf(resourceName, 'AWS::ApplicationAutoScaling::ScalingPolicy').length > 0,
     deploymentController:
       service.deploymentController?.type === 'CODE_DEPLOY'
         ? 'code-deploy'

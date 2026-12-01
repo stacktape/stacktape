@@ -459,6 +459,30 @@ const checkHistoryRules = async (options: Options, state: State, report: Record<
   const snapshot = buildSnapshot({ facts, takenAt, metrics, prices });
   assert(!JSON.stringify(snapshot).includes(secret), 'The snapshot contains the service environment value.');
   const findings = runCostRules(snapshot, { minimumDaysOverride: 0 });
+  // What the rules saw, so a failed assertion below explains itself.
+  const hoursWithData = Object.fromEntries(
+    Object.entries(snapshot.metrics).map(([key, series]) => [
+      key,
+      series.values.filter((value) => value !== null).length
+    ])
+  );
+  report.historyInputs = {
+    services: facts.containerServices.map(
+      ({ resourceName, capacity, desiredCount, autoscaling, sizeSince, cpuVcpu, memoryMiB }) => ({
+        resourceName,
+        capacity,
+        desiredCount,
+        autoscaling,
+        sizeSince,
+        cpuVcpu,
+        memoryMiB
+      })
+    ),
+    natGateways: facts.natGateways.length,
+    httpApis: facts.httpApis.length,
+    hoursWithData,
+    findings: findings.map(({ ruleId, monthlySavingUsd }) => ({ ruleId, monthlySavingUsd }))
+  };
 
   const resize = byRule(findings, 'oversized-fargate-service') as ChangeFinding | undefined;
   assert(resize?.kind === 'change', 'An idle 1 vCPU, 2 GB service did not get the oversized finding.');
