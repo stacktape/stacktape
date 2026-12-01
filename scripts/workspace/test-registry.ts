@@ -7382,6 +7382,7 @@ export const slices: readonly Slice[] = [
       'packages/cost/src/rules.test.ts',
       'packages/cost/src/scenario.test.ts',
       'packages/cost/src/stage-reads.test.ts',
+      'packages/cost/src/stage-scan.test.ts',
       'apps/cli/src/domain/cost/stage-facts.spec.ts',
       'apps/cli/src/domain/cost/config-options.spec.ts',
       'apps/cli/src/domain/cost/basis.spec.ts',
