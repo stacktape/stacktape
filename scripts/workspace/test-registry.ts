@@ -1137,6 +1137,7 @@ export const lanes: readonly Lane[] = [
       'helper-lambdas/stageCheck/checks/spend/decide.test.ts',
       'helper-lambdas/stageCheck/checks/spend/spend.test.ts',
       'helper-lambdas/spendStop/run.test.ts',
+      'helper-lambdas/spendStop/levers.test.ts',
       'src/domain/stacktape-features/spend-protection/reconciler.spec.ts',
       'tests/synthesis-families/spend-protection.spec.ts'
     ],
@@ -1147,6 +1148,7 @@ export const lanes: readonly Lane[] = [
       'apps/cli/helper-lambdas/stageCheck/checks/spend/decide.test.ts',
       'apps/cli/helper-lambdas/stageCheck/checks/spend/spend.test.ts',
       'apps/cli/helper-lambdas/spendStop/run.test.ts',
+      'apps/cli/helper-lambdas/spendStop/levers.test.ts',
       'apps/cli/src/domain/stacktape-features/spend-protection/reconciler.spec.ts',
       'apps/cli/tests/synthesis-families/spend-protection.spec.ts'
     ],
@@ -7378,6 +7380,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/helper-lambdas/stageCheck/checks/spend/decide.test.ts',
       'apps/cli/helper-lambdas/stageCheck/checks/spend/spend.test.ts',
       'apps/cli/helper-lambdas/spendStop/run.test.ts',
+      'apps/cli/helper-lambdas/spendStop/levers.test.ts',
       'apps/cli/src/domain/stacktape-features/spend-protection/reconciler.spec.ts',
       'apps/cli/tests/synthesis-families/spend-protection.spec.ts',
       'apps/cli/scripts/real-aws/spend-protection-canary.ts'
