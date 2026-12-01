@@ -45,6 +45,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import pg from 'pg';
+import { parse as parseYaml } from 'yaml';
 import {
   AUTO_RESIZE_TEST_FOREIGN_DATABASE_ENV,
   AUTO_RESIZE_TEST_TIMING_ENV
@@ -457,7 +458,10 @@ export const runDatabaseAutoResizeCanary = async ({ cleanupOnly = false } = {}) 
       // 4. A deploy of the same config keeps the size autoResize chose.
       const redeploy = await cli('a', ['deploy', ...stackArgs(a), '--autoConfirmOperation']);
       const { TemplateBody } = await clients.cloudFormation.send(new GetTemplateCommand({ StackName: a.stackName }));
-      const template = JSON.parse(TemplateBody!) as {
+      // Stacktape deploys its templates as YAML.
+      const template = (
+        TemplateBody!.trim().startsWith('{') ? JSON.parse(TemplateBody!) : parseYaml(TemplateBody!)
+      ) as {
         Resources: Record<string, { Properties?: { DBInstanceClass?: string } }>;
       };
       report.deployInBetween = {
