@@ -4,13 +4,15 @@
  *
  * It deploys `_test-stacks/cost-command` (one oversized web service behind an HTTP API, reaching the internet
  * through the stage's own NAT gateways, on a stage marked non-production only by `stackConfig.stageType`) with the
- * source-built CLI and no Stacktape account, sends traffic, and waits for CloudWatch to have an hour of metrics. Then:
+ * source-built CLI and no Stacktape account, sends traffic, and waits until CloudWatch has the hour with the traffic and
+ * a few minutes of the quiet hour after it. Then:
  * 1. `stacktape cost --agent` as a user runs it. The stack is minutes old, so the rules that need a week of history must
  *    say nothing; the Spot finding (no history needed) must carry its edit and warnings without a guessed saving; the
  *    stage type must come from the deployed config; the estimate must be plausible for eu-west-1 list prices; the output
  *    must not contain the service's environment value.
  * 2. The same scan in-process with the history minimum lowered to zero (a qualification-only option of `runCostRules`)
- *    and a window that ends after the current hour, so the rules see the minutes of data there are: the oversized
+ *    and a window that ends after the current hour, so the rules see the data there is (a busy hour, then a quiet
+ *    one): the oversized
  *    service, the NAT gateways and the always-on stage must produce their findings, edits and warnings, and the total
  *    with all of them applied together must be smaller than their savings added up.
  * 3. Delete the stack and confirm with AWS that the stack, its deployment bucket and its NAT gateways are gone.
@@ -364,6 +366,16 @@ const waitForMetrics = async (clients: Clients, clusterName: string, serviceName
   throw new Error('CloudWatch had no ECS and HTTP API metrics for the canary after 20 minutes.');
 };
 
+/**
+ * The sleep rule tells busy hours from quiet ones, so the window needs at least one hour after the traffic. Waits until
+ * the next hour has started and CloudWatch has a few minutes of it.
+ */
+const waitForQuietHour = async (trafficEndedAt: Date) => {
+  const nextHour = windowEndFor(trafficEndedAt).getTime() + 3_600_000;
+  const until = nextHour + 8 * 60_000;
+  if (Date.now() < until) await sleep(until - Date.now());
+};
+
 const byRule = (findings: Finding[], ruleId: string) => findings.find((finding) => finding.ruleId === ruleId);
 
 /** Step 1: the shipped command, as a user runs it. */
@@ -664,8 +676,10 @@ export const runCostCanary = async ({ cleanupOnly = false }: { cleanupOnly?: boo
     assert(facts.natGateways.length > 0, 'The stage has no NAT gateway of its own.');
 
     report.okRequests = await sendTraffic(await httpApiUrl(clients, api.apiId), 240);
+    const trafficEndedAt = new Date();
     assert(Number(report.okRequests) > 200, `Only ${String(report.okRequests)} of 240 requests succeeded.`);
     await waitForMetrics(clients, service.clusterName, service.serviceName, api.apiId);
+    await waitForQuietHour(trafficEndedAt);
     await checkCliScan(options, state, report, secret);
     await checkHistoryRules(options, state, report, secret);
   } catch (error) {
