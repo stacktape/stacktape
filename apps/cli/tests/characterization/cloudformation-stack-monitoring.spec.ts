@@ -641,6 +641,9 @@ describe('reporting failed cleanup deletions', () => {
       { Key: 'stacktape-feature-delete-reconciled.json', VersionId: 'null' },
       { Key: 'stacktape-feature-state.json', VersionId: 'null' },
       { Key: 'stacktape-feature-state.backup.json', VersionId: 'null' },
+      // Without the settings of the release in effect, the next command stops: it cannot tell which resources to
+      // bring back (found on real AWS, PR #587 run 9).
+      { Key: 'stage-settings-b7889ab19fda07b7bff8.json', VersionId: 'null' },
       { Key: 'cf-templates/v000002-abc.yml', VersionId: 'null' }
     ];
     const listed = spyOn(awsSdkManager.s3, 'listObjectVersions').mockResolvedValue(
