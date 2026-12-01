@@ -1024,7 +1024,7 @@ export const lanes: readonly Lane[] = [
     requires: ['aws', 'network'],
     release: 'affected-external-contract',
     proves:
-      'A VPC function reaches the internet through NAT instances, a killed instance fails over to the other zone and back, a rolling replacement and an unchanged redeploy behave, and deletion leaves nothing; the nat-kind-switch scenario of the same runner covers gateway → ha-ec2 → ec2 with a broken instance.'
+      'A VPC function reaches the internet through NAT instances, a killed instance fails over to the other zone and back, a rolling replacement and an unchanged redeploy behave, and deletion leaves nothing; the nat-kind-switch scenario of the same runner covers gateway → ha-ec2 → ec2 with a broken instance, and nat-single-default boots one instance of the default size and replaces it.'
   },
   {
     id: 'scoped-access-live',
