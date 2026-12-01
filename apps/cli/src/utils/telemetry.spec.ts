@@ -45,7 +45,10 @@ const collector = (status = 200) => {
           POSTHOG_PROJECT_TOKEN: 'phc_synthetic_test',
           POSTHOG_HOST: `http://127.0.0.1:${server.port}`,
           POSTHOG_ENVIRONMENT: 'test',
-          STP_DISABLE_TELEMETRY: disabled ? '1' : '0'
+          STP_DISABLE_TELEMETRY: disabled ? '1' : '0',
+          ...(mode === 'failure'
+            ? { CLAUDECODE: '1', GITHUB_ACTIONS: 'true', CODESPACES: 'true', STP_TELEMETRY_INTERNAL: '1' }
+            : {})
         },
         stdout: 'pipe',
         stderr: 'pipe'
@@ -83,9 +86,14 @@ test('command completion sends argument keys without values, while opt-out sends
       outcome: 'success',
       args_keys: ['apiKey', 'projectName', 'stage'],
       // Nobody has logged in: no person profile for the anonymous machine identity.
-      $process_person_profile: false
+      $process_person_profile: false,
+      is_ci: false
     });
     expect(event.properties.error_code).toBeUndefined();
+    // Nothing detected is nothing sent, and a success carries no error text.
+    for (const absent of ['agent', 'ci_provider', 'host_kind', 'internal', 'error_message', 'error_category']) {
+      expect(event.properties).not.toHaveProperty(absent);
+    }
     for (const value of [
       'synthetic-api-key-value',
       'synthetic-private-project-value',
@@ -97,8 +105,23 @@ test('command completion sends argument keys without values, while opt-out sends
     expect(await run('failure')).toBe('command-completed');
     expect(JSON.parse(requests[0]!.body).batch[0].properties).toMatchObject({
       outcome: 'error',
-      error_code: 'DEPLOY_FAILED'
+      error_code: 'DEPLOY_FAILED',
+      error_category: 'STACK',
+      // What the user saw, as one plain line, masked like a crash report.
+      error_message:
+        'Stack synthetic-stack failed for [redacted:email]@example.com in account [REDACTED_AWS_ACCOUNT_ID] with token=[REDACTED]',
+      // Where it ran: the spec's own environment marks a coding agent, a CI system and a Stacktape machine.
+      arch: process.arch,
+      is_ci: true,
+      ci_provider: 'github-actions',
+      agent: 'claude-code',
+      host_kind: 'codespaces',
+      is_tty: false,
+      internal: true
     });
+    for (const value of ['user@example.com', '123456789012', 'secret-value']) {
+      expect(requests[0]!.body).not.toContain(value);
+    }
     requests.length = 0;
     expect(await run('completion', true)).toBe('command-completed');
     expect(requests).toHaveLength(0);

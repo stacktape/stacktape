@@ -610,6 +610,21 @@ export class GlobalStateManager {
   #localCredentialProfile?: string;
   #localAwsAccountLookup?: Promise<void>;
 
+  /** The AWS profile `prepareLocalAwsCredentials` selected; undefined when the standard credential chain decides. */
+  get localCredentialProfile() {
+    return this.#localCredentialProfile;
+  }
+
+  /**
+   * Forgets the local credentials prepared by `prepareLocalAwsCredentials` after they could not be loaded, so a
+   * signed-in command can use an AWS account connected in the Console instead.
+   */
+  discardLocalAwsCredentials = () => {
+    this.localCredentialsProvider = undefined;
+    this.#localCredentialProfile = undefined;
+    this.#localAwsAccountLookup = undefined;
+  };
+
   #localTargetAccount = (awsAccountId: string): GlobalStateConnectedAwsAccount => ({
     id: `local:${awsAccountId}`,
     organizationId: 'local',

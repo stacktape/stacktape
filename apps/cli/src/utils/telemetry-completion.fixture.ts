@@ -15,6 +15,15 @@ const run = async () => {
   } else {
     await reportTelemetryEvent({
       outcome: process.argv[2] === 'failure' ? 'DEPLOY_FAILED' : 'SUCCESS',
+      ...(process.argv[2] === 'failure'
+        ? {
+            error: {
+              category: 'STACK',
+              message:
+                '\u001B[31mStack synthetic-stack failed\u001B[39m for user@example.com\n  in account 123456789012 with token=secret-value'
+            }
+          }
+        : {}),
       command: 'version',
       invocationId: 'synthetic-invocation',
       args: {

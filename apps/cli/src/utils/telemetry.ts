@@ -8,6 +8,7 @@ import {
   POSTHOG_PRODUCTION_PROJECT_TOKEN
 } from '@stacktape/analytics/posthog';
 import {
+  redactErrorTelemetryText,
   sanitizeErrorForTelemetry,
   sanitizeExceptionTelemetryValue,
   sanitizeTelemetryValue
@@ -19,6 +20,7 @@ import { getTimeSinceProcessStart } from '@utils/misc';
 import { canHandOffTelemetry, handOffTelemetryRequest } from '@utils/telemetry-sender';
 import { getStacktapeVersion } from '@utils/versioning';
 import { isCiEnvironment, toAccountFreeTelemetryProperties } from '@utils/telemetry-allowlist';
+import { getRunContextProperties, toTelemetryErrorMessage } from '@utils/telemetry-context';
 
 const explicitProjectToken = process.env.POSTHOG_PROJECT_TOKEN || process.env.STP_POSTHOG_PROJECT_TOKEN;
 const version = (() => {
@@ -170,12 +172,15 @@ export const flushPostHog = async () => {
  */
 export const reportTelemetryEvent = async ({
   outcome,
+  error,
   args,
   command,
   invocationId,
   waitForDelivery = false
 }: {
   outcome: string;
+  /** The failure the user saw. Sent only for a signed-in user, masked like a crash report. */
+  error?: { category: string; message: string };
   args: StacktapeArgs;
   command: StacktapeCommand;
   invocationId: string;
@@ -199,6 +204,13 @@ export const reportTelemetryEvent = async ({
             duration_ms: getTimeSinceProcessStart(),
             outcome: normalizedOutcome,
             ...(normalizedOutcome === 'error' ? { error_code: outcome } : {}),
+            ...(normalizedOutcome === 'error' && error
+              ? {
+                  error_category: error.category,
+                  error_message: toTelemetryErrorMessage(redactErrorTelemetryText(error.message))
+                }
+              : {}),
+            ...getRunContextProperties(),
             locale: Intl.DateTimeFormat().resolvedOptions().locale,
             timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             platform: process.platform,
@@ -265,11 +277,13 @@ const registerErrorTrackingChunk = () => {
 
 export const reportErrorToPostHog = async ({
   error,
+  args,
   command,
   invocationId,
   mechanism
 }: {
   error: unknown;
+  args?: StacktapeArgs | null;
   command?: StacktapeCommand;
   invocationId?: string;
   mechanism: 'command_handler' | 'uncaught_exception' | 'unhandled_rejection';
@@ -288,9 +302,9 @@ export const reportErrorToPostHog = async ({
       command,
       invocation_id: invocationId,
       platform: process.platform,
-      arch: process.arch,
       runtime_version: process.versions.bun ? `bun ${process.versions.bun}` : `node ${process.versions.node}`,
-      is_ci: Boolean(process.env.CI),
+      ...getRunContextProperties(),
+      ...(args ? { args_keys: Object.keys(args).sort() } : {}),
       ...(groups ? { $groups: groups } : {}),
       ...(!hasIdentifiedUser ? { $process_person_profile: false } : {})
     });
