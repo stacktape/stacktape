@@ -841,6 +841,21 @@ Shows stack name, status, last update time, creation time, and estimated spend. 
     requiredArgs: ['region'] as const
   },
 
+  cost: {
+    description: `Finds ways to lower the AWS cost of your deployed stages, with dollar amounts and the config change for each.
+
+Reads every Stacktape stack in the region, or one stage with \`--stage\`, using your AWS credentials. It needs no Stacktape account and uploads nothing. It reads 14 days of CloudWatch metrics, which AWS bills at $0.01 per 1,000 metrics, and list prices from the AWS Price List API.
+
+For each stage it shows the monthly estimate (what bills with zero traffic and what depends on use), then the findings with their evidence, warnings and config edit, then the total with all compatible changes applied together. Changes that are allowed only outside production (sleeping, Spot, removing a database standby) are offered only for stages that are positively non-production: \`stackConfig.stageType\`, or a stage name like \`dev\` or \`pr-12\`. A name like \`main\` counts as production.
+
+In agent mode the result is JSON (\`stacktape.cost.v1\`). Apply a finding's \`edits\` to the config only when each edit's \`expect\` matches the current value.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs
+    },
+    requiredArgs: ['region'] as const
+  },
+
   upgrade: {
     description: `Upgrades Stacktape to the latest version.
 

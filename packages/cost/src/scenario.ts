@@ -12,6 +12,8 @@ export type StageCost = {
   lines: CostLine[];
   /** What could not be priced, in plain words. None of it is in the totals. */
   notPriced: string[];
+  /** Price products the snapshot had no price for. */
+  missingPrices: string[];
 };
 
 export type StageScenario = {
@@ -23,20 +25,30 @@ export type StageScenario = {
   skipped: Array<{ key: string; reason: 'alternative' | 'conflict' | 'no-saving' | 'investigation' }>;
 };
 
-const summarize = (lines: CostLine[], notPriced: string[]): StageCost => {
+const summarize = (
+  lines: CostLine[],
+  { notPriced, missingPrices }: Pick<StageCost, 'notPriced' | 'missingPrices'>
+): StageCost => {
   let zeroTrafficUsd = 0;
   let dependsOnUseUsd = 0;
   for (const line of lines) {
     if (line.billsWithZeroTraffic) zeroTrafficUsd += lineCostUsd(line);
     else dependsOnUseUsd += lineCostUsd(line);
   }
-  return { totalUsd: zeroTrafficUsd + dependsOnUseUsd, zeroTrafficUsd, dependsOnUseUsd, lines, notPriced };
+  return {
+    totalUsd: zeroTrafficUsd + dependsOnUseUsd,
+    zeroTrafficUsd,
+    dependsOnUseUsd,
+    lines,
+    notPriced,
+    missingPrices
+  };
 };
 
 /** The stage's monthly estimate at the snapshot's list prices. */
 export const stageCost = (snapshot: StageSnapshot): StageCost => {
-  const { lines, notPriced } = stageCostLines(snapshot);
-  return summarize(lines, notPriced);
+  const { lines, ...unpriced } = stageCostLines(snapshot);
+  return summarize(lines, unpriced);
 };
 
 /**
@@ -89,7 +101,7 @@ const conflicts = (a: ChangeFinding, b: ChangeFinding) =>
  * with a larger one is left out instead of being counted twice.
  */
 export const stageScenario = (snapshot: StageSnapshot, findings: Finding[]): StageScenario => {
-  const { lines, notPriced } = stageCostLines(snapshot);
+  const { lines, ...unpriced } = stageCostLines(snapshot);
   const skipped: StageScenario['skipped'] = [];
   const candidates: ChangeFinding[] = [];
   for (const finding of findings) {
@@ -116,8 +128,8 @@ export const stageScenario = (snapshot: StageSnapshot, findings: Finding[]): Sta
   }
 
   return {
-    before: summarize(lines, notPriced),
-    after: summarize(applyEffects(lines, chosen), notPriced),
+    before: summarize(lines, unpriced),
+    after: summarize(applyEffects(lines, chosen), unpriced),
     applied: chosen.map((finding) => finding.key),
     skipped
   };

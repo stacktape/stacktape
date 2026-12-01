@@ -16,6 +16,8 @@ export type PricedStage = {
   lines: CostLine[];
   /** What could not be priced, in plain words. Each one is missing from the totals. */
   notPriced: string[];
+  /** Price products the snapshot had no price for. */
+  missingPrices: string[];
 };
 
 export const lineCostUsd = (line: CostLine) => line.quantityPerMonth * line.unitPriceUsd;
@@ -68,10 +70,12 @@ export const valuesSince = (series: MetricSeries | undefined, since?: string): A
 export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
   const lines: CostLine[] = [];
   const notPriced: string[] = [];
+  const missingPrices = new Set<string>();
   const add = (line: Omit<CostLine, 'unitPriceUsd' | 'unit'>, what: string) => {
     const price = snapshot.prices[line.productName];
     if (!price) {
-      notPriced.push(`${what} (no price for ${line.productName})`);
+      notPriced.push(what);
+      missingPrices.add(line.productName);
       return;
     }
     lines.push({ ...line, unit: price.unit, unitPriceUsd: price.unitPriceUsd });
@@ -330,7 +334,7 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
   }
 
   for (const resource of snapshot.notScanned) notPriced.push(`${resource.resourceName} (${resource.resourceType})`);
-  return { lines, notPriced };
+  return { lines, notPriced, missingPrices: [...missingPrices].toSorted() };
 };
 
 export const databaseInstanceLineId = (resourceName: string, identifier: string) =>

@@ -45,7 +45,13 @@ const COMMANDS_WITHOUT_PROJECT_SETTINGS = new Set<string>([
 ]);
 
 /** Account-wide lists use `projectName` as a filter. A filter stays explicit; only the region comes from the config. */
-const COMMANDS_FILTERING_BY_PROJECT = new Set<string>(['incidents', 'errors:list', 'info:operations', 'info:stacks']);
+const COMMANDS_FILTERING_BY_PROJECT = new Set<string>([
+  'incidents',
+  'errors:list',
+  'info:operations',
+  'info:stacks',
+  'cost'
+]);
 
 /** The settings a command takes from the project config: only arguments it accepts, and never for excluded commands. */
 export const projectSettingsForCommand = (command: StacktapeCommand): readonly ProjectSettingName[] => {

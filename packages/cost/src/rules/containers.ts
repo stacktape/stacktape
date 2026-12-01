@@ -292,7 +292,7 @@ export const x86MayRunOnArm64: CostRule = {
           nowUsd,
           armUsd,
           path: resourcePath(service.resourceName, 'resources', 'architecture'),
-          what: 'its container images and their native dependencies build'
+          what: 'its container images build and run there'
         })
       );
     }
@@ -314,7 +314,7 @@ export const x86MayRunOnArm64: CostRule = {
           nowUsd,
           armUsd,
           path: resourcePath(fn.resourceName, 'architecture'),
-          what: 'its dependencies with native code'
+          what: 'its dependencies with native code run there'
         })
       );
     }
@@ -347,7 +347,7 @@ const armInvestigation = ({
     resourceName,
     resourceType,
     physicalResourceId,
-    title: `${resourceName} would cost ${usd(nowUsd - armUsd)} a month less on arm64, if ${what} run there.`,
+    title: `${resourceName} would cost ${usd(nowUsd - armUsd)} a month less on arm64, if ${what}.`,
     evidence: {
       windowDays: snapshot.windowDays,
       coverage: 1,

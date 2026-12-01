@@ -360,9 +360,9 @@ export const metricRequests = (facts: StageFacts): MetricRequest[] => {
 /** CloudWatch's list price for `GetMetricData`, per 1,000 metrics requested. The same in every commercial region. */
 export const GET_METRIC_DATA_USD_PER_THOUSAND_METRICS = 0.01;
 
-/** What reading these metrics costs the account, at list price. */
-export const metricReadCostUsd = (requests: MetricRequest[]) =>
-  (requests.length / 1000) * GET_METRIC_DATA_USD_PER_THOUSAND_METRICS;
+/** What reading this many metrics costs the account, at list price. */
+export const metricReadCostUsd = (metricCount: number) =>
+  (metricCount / 1000) * GET_METRIC_DATA_USD_PER_THOUSAND_METRICS;
 
 /** Turns CloudWatch's sparse timestamps and values into one value per hour of the window, oldest first. */
 export const toHourlySeries = ({
