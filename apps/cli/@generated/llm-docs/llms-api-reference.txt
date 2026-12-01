@@ -43930,6 +43930,132 @@ export default defineConfig(() => {
 
 ---
 
+# SpendProtection API Reference
+
+Source: `packages/config/src/shared.ts`
+Route: `/config-reference/helpers`
+
+## TypeScript definition
+
+```typescript
+import type { SpendProtectionAlarm } from 'stacktape';
+
+type SpendProtection = {
+  /** When to alert.
+
+A resource needs 24 hours of history before Stacktape knows its normal. Until then, it alerts only when the
+resource spends more than `minimumUsdPerHour`. After that, it alerts when the resource spends more than
+`timesNormal` times its normal and more than `minimumUsdPerHour`.
+
+`false` turns spend protection off for this stage. */
+  alarm?: SpendProtectionAlarmChoices;
+  /** What to do about a cause that can be stopped without losing work.
+
+`ask`: propose the stop and wait for a person to approve it.
+`automatic`: stop it right away. Only for the stops that keep work waiting: disabling a function's queue or
+stream trigger (messages wait in the queue), and lowering a container service's maximum number of tasks to its
+normal. Setting a function's concurrency to 0 always waits for a person.
+`never`: only alert.
+
+Left out, it is `automatic` on a stage that is known not to be production (`stageType: non-production`, the type
+chosen in the Console, or a name such as `dev` or `staging`), and `ask` everywhere else. A launch or a scheduled
+batch can look like a runaway, which is why production asks.
+
+Nothing is stopped within 30 minutes after a deploy, or before a resource has 24 hours of history. Every stop ends
+by itself after at most 24 hours, earlier for a queue whose messages would otherwise expire, and
+`stacktape spend undo` ends it at any time. */
+  stop?: "ask" | "automatic" | "never";
+};
+
+/** Union choices used by the properties above. */
+type SpendProtectionAlarmChoices =
+  | SpendProtectionAlarm
+  | "option-2";
+```
+
+## Property: `alarm`
+
+- Required: no
+- Type: `SpendProtectionAlarm | option-2`
+- Default: `true`
+
+When to alert.
+
+A resource needs 24 hours of history before Stacktape knows its normal. Until then, it alerts only when the
+resource spends more than `minimumUsdPerHour`. After that, it alerts when the resource spends more than
+`timesNormal` times its normal and more than `minimumUsdPerHour`.
+
+`false` turns spend protection off for this stage.
+
+Choices:
+- `SpendProtectionAlarm` (`SpendProtectionAlarm`). Properties: `timesNormal?: number`, `minimumUsdPerHour?: number`.
+- `option-2`
+
+## Property: `stop`
+
+- Required: no
+- Type: `string: "ask" | "automatic" | "never"`
+
+What to do about a cause that can be stopped without losing work.
+
+`ask`: propose the stop and wait for a person to approve it.
+`automatic`: stop it right away. Only for the stops that keep work waiting: disabling a function's queue or
+stream trigger (messages wait in the queue), and lowering a container service's maximum number of tasks to its
+normal. Setting a function's concurrency to 0 always waits for a person.
+`never`: only alert.
+
+Left out, it is `automatic` on a stage that is known not to be production (`stageType: non-production`, the type
+chosen in the Console, or a name such as `dev` or `staging`), and `ask` everywhere else. A launch or a scheduled
+batch can look like a runaway, which is why production asks.
+
+Nothing is stopped within 30 minutes after a deploy, or before a resource has 24 hours of history. Every stop ends
+by itself after at most 24 hours, earlier for a queue whose messages would otherwise expire, and
+`stacktape spend undo` ends it at any time.
+
+---
+
+# SpendProtectionAlarm API Reference
+
+Source: `packages/config/src/shared.ts`
+Route: `/config-reference/helpers`
+
+## TypeScript definition
+
+```typescript
+type SpendProtectionAlarm = {
+  /** The spend in US dollars an hour below which nothing alerts, whatever its normal. Before a resource has 24 hours
+of history, it alerts only above this. */
+  minimumUsdPerHour?: number;
+  /** How many times its normal a resource must spend before it alerts.
+
+The normal is a busy five minutes of the last 7 days: the 99th percentile of its five-minute estimates, leaving
+out earlier alerts. */
+  timesNormal?: number;
+};
+```
+
+## Property: `minimumUsdPerHour`
+
+- Required: no
+- Type: `number`
+- Default: `1`
+
+The spend in US dollars an hour below which nothing alerts, whatever its normal. Before a resource has 24 hours
+of history, it alerts only above this.
+
+## Property: `timesNormal`
+
+- Required: no
+- Type: `number`
+- Default: `5`
+
+How many times its normal a resource must spend before it alerts.
+
+The normal is a busy five minutes of the last 7 days: the 99th percentile of its five-minute estimates, leaving
+out earlier alerts.
+
+---
+
 # StackConfig API Reference
 
 Source: `packages/config/src/shared.ts`
@@ -43938,7 +44064,7 @@ Route: `/config-reference/helpers`
 ## TypeScript definition
 
 ```typescript
-import type { CloudformationTag, NatSettings, StackOutput, TracingOptions, VpcSettings } from 'stacktape';
+import type { CloudformationTag, NatSettings, SpendProtection, StackOutput, TracingOptions, VpcSettings } from 'stacktape';
 
 type StackConfig = {
   /** Stop saving stack info to a local file after each deployment. */
@@ -43947,6 +44073,22 @@ type StackConfig = {
   nat?: StackConfigNat;
   /** Custom values to display and save after each deployment. */
   outputs?: Array<StackOutput>;
+  /** Alerts when a resource of this stage spends far above its own normal, and can stop the cause when it can be
+stopped without losing work.
+
+Every five minutes a small function in the stack estimates what each function, container service, Aurora
+Serverless database, on-demand DynamoDB table, HTTP API, log group, NAT gateway and CDN spends an hour, from
+CloudWatch metrics and list prices. When one spends far above its normal for two five-minute windows in a row,
+you get an alert, usually 10 to 20 minutes after it started. It goes to the Stacktape Console and to the channels
+of your organization-wide alarms.
+
+It does not put a bound on your bill. It sees only the meters listed above, the estimate leaves some charges out,
+and an alert comes minutes after the spending started.
+
+The monitoring itself costs money: about $0.09 a month for each metric it reads (three per function), plus about
+$0.45 a month for the stack. A stack with 20 functions costs about $6 a month. The deploy prints the estimate for
+your stack. */
+  spendProtection?: SpendProtection;
   /** Directory for the stack info JSON file. */
   stackInfoDirectory?: string;
   /** Explicitly classifies this stack's stage as production or not.
@@ -44138,6 +44280,62 @@ export default defineConfig(() => {
       outputs: [{ name: 'ApiUrl', value: $ResourceParam('api', 'url') }]
     },
     resources: { api }
+  };
+});
+```
+
+## Property: `spendProtection`
+
+- Required: no
+- Type: `SpendProtection`
+
+Alerts when a resource of this stage spends far above its own normal, and can stop the cause when it can be
+stopped without losing work.
+
+Every five minutes a small function in the stack estimates what each function, container service, Aurora
+Serverless database, on-demand DynamoDB table, HTTP API, log group, NAT gateway and CDN spends an hour, from
+CloudWatch metrics and list prices. When one spends far above its normal for two five-minute windows in a row,
+you get an alert, usually 10 to 20 minutes after it started. It goes to the Stacktape Console and to the channels
+of your organization-wide alarms.
+
+It does not put a bound on your bill. It sees only the meters listed above, the estimate leaves some charges out,
+and an alert comes minutes after the spending started.
+
+The monitoring itself costs money: about $0.09 a month for each metric it reads (three per function), plus about
+$0.45 a month for the stack. A stack with 20 functions costs about $6 a month. The deploy prints the estimate for
+your stack.
+
+### Example 1 (yaml)
+
+```yaml
+stackConfig:
+  spendProtection:
+    alarm:
+      timesNormal: 5
+      minimumUsdPerHour: 1
+    stop: ask
+resources:
+  worker:
+    type: function
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: src/worker.ts
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { LambdaFunction, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const worker = new LambdaFunction({
+    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/worker.ts' } }
+  });
+  return {
+    stackConfig: { spendProtection: { alarm: { timesNormal: 5, minimumUsdPerHour: 1 }, stop: 'ask' } },
+    resources: { worker }
   };
 });
 ```

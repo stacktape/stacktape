@@ -241,7 +241,12 @@ const commandPolicies: Record<StacktapeCommand, Omit<CliCommandPolicy, 'requires
   'workflow:resume': { category: 'deployment', safety: 'mutating', runData: true },
   'workflow:rerun': { category: 'deployment', safety: 'mutating', runData: true },
   'workflow:approve': { category: 'deployment', safety: 'mutating', runData: true },
-  'workflow:reject': { category: 'deployment', safety: 'mutating', runData: true }
+  'workflow:reject': { category: 'deployment', safety: 'mutating', runData: true },
+
+  'spend:list': { category: 'diagnostics', safety: 'readOnly' },
+  'spend:approve': { category: 'deployment', safety: 'mutating' },
+  'spend:reject': { category: 'deployment', safety: 'mutating' },
+  'spend:undo': { category: 'deployment', safety: 'mutating' }
 };
 
 export const normalizeCliArgs = (args?: Record<string, unknown>): Record<string, unknown> =>

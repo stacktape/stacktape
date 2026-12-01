@@ -85,6 +85,12 @@ export const resolveStacktapeFeatures = () => {
     });
   }
 
+  for (const { definition } of features) {
+    if (definition.templateOverride) {
+      templateManager.addFinalTemplateOverrideFn(async (template) => definition.templateOverride!(context, template));
+    }
+  }
+
   const checkStatements = features.flatMap(({ definition }) => definition.checkIamRoleStatements?.(context) ?? []);
   assertStackScopedStatements({
     owner: 'the stage check',

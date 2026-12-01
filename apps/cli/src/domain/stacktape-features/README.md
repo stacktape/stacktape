@@ -374,6 +374,14 @@ account, also when that stack's name starts with this one's (`app-prod` and `app
   (`helper-lambdas/stage-runtime/owned-resources.ts`) right before every call. It compares whole identifiers. Never take
   the target from a list or describe call: those return other stacks' resources too.
 
+Two optional parts of a definition, both used by spend protection:
+
+- `templateOverride(context, template)` changes the finished template when the feature is on, for example to put the
+  stack's tag on resources CloudFormation does not tag, so `allowOnResourcesTaggedWithStack` can reach them. Never
+  change a property that replaces a resource.
+- `deployNotice({ settings, context, template })` returns one line the deploy prints before the stack update, for
+  example what the feature itself costs.
+
 ### 2. The workflow artifact
 
 `helper-lambdas/exampleInternalWorkflow/index.ts` is the model: about 200 lines that follow every rule above.
@@ -494,6 +502,8 @@ export const powerCheck: StageCheck = {
   must get another ID.
 - `updateState` writes your state without the lease. Use it for decisions and requests (`phase`, `data`), never as a
   substitute for a run. It refuses a change of `operation` or `before`.
+- `sendAlert(event)` hands an alarm notification to the stack's service function, the same path as the foundation's
+  failure alerts. Give each alert a stable `sourceEventId`: the same ID is delivered once.
 - An error in your check is caught and logged by name. The other checks still run.
 - The check cannot change a resource, and its role cannot either. Do not ask for more than `allowReadOnly`.
 - `time` is the moment the tick began, by the function's own clock. Decide by it. The time in the event that started the

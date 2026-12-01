@@ -113,7 +113,8 @@ const STACKTAPE_WORKFLOW_HINTS: Record<StacktapeFeature, string> = {
     'Stacktape puts the stage to sleep and wakes it with this workflow. Change `sleep` in the config instead.',
   'database-resize':
     'Stacktape resizes the database with this workflow. Change `autoResize` on the database in the config instead.',
-  'spend-stop': 'Stacktape stops runaway resources with this workflow. Change `spendProtection` in the config instead.'
+  'spend-stop':
+    'Spend protection stops and undoes with this workflow. Use `stacktape spend list|approve|reject|undo` instead, and `stackConfig.spendProtection` in the config.'
 };
 
 /**

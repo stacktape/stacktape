@@ -1,3 +1,4 @@
+import type { AlarmNotificationEventRuleInput } from '@domain-services/config-manager/resolved-types/alarms';
 import type { StacktapeFeature } from '../stage-runtime/contracts';
 import type { StageSettingsRecord } from '../stage-runtime/stage-settings';
 import type { FeatureState } from '../stage-runtime/stage-state';
@@ -49,6 +50,12 @@ export type StageCheckContext = {
    * change `operation` or `before`: those are what a restore needs, and only a run that holds the lease records them.
    */
   updateState: (update: (state: FeatureState | undefined) => FeatureState | undefined) => Promise<void>;
+  /**
+   * Hands an alert to the stack's service function, the path every alarm notification takes (Console history,
+   * incident, the Console's channels). For a feature's own alerts, such as spend protection's; the foundation reports
+   * failed and stuck operations itself. The event's `sourceEventId` is its identity: the same ID is delivered once.
+   */
+  sendAlert: (event: AlarmNotificationEventRuleInput) => Promise<void>;
   /** One structured log line. Never log settings values that could hold secrets, or AWS responses. */
   log: (message: string, details?: Record<string, string | number | boolean>) => void;
 };

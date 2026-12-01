@@ -265,6 +265,7 @@ export const runTick = async ({
         runsStarted.push({ feature: check.feature, runId: run.runId, outcome });
         return outcome;
       },
+      sendAlert,
       updateState: async (update) => {
         assertInTime();
         await updateFeatureState({

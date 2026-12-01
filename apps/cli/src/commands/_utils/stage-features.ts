@@ -1,9 +1,11 @@
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { tuiManager } from '@application-services/tui-manager';
+import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { configManager } from '@domain-services/config-manager';
 import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
 import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
 import { holdStackLock, releaseHeldStackLock } from '@domain-services/stack-operation-lock';
+import { templateManager } from '@domain-services/template-manager';
 import {
   type StackOperationKind,
   featuresOfTemplate,
@@ -148,7 +150,16 @@ export const nameStageReleaseBeforeUpdate = async ({
   const bucketName = bucket();
   if (settings) await writeStageSettings({ bucketName, settings });
   await prepareStageRecords({ bucketName, settingsRevision, firstFeature: !before?.hasFeature });
-  await ensureStageWriteGate({ bucketName, region: globalStateManager.region });
+  await ensureStageWriteGate({ bucketName, region: globalStateManager.region });  if (settings) printDeployNotices();
+};
+
+/** One line per feature that has something to say on a deploy, for example what spend protection itself costs. */
+const printDeployNotices = () => {
+  const context = { config: configManager, stack: calculatedStackOverviewManager.context };
+  for (const { definition, settings } of configManager.stacktapeFeatures) {
+    const notice = definition.deployNotice?.({ settings, context, template: templateManager.getTemplate() });
+    if (notice) tuiManager.info(notice);
+  }
 };
 
 /**

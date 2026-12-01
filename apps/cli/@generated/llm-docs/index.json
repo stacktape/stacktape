@@ -8762,6 +8762,52 @@
       ]
     },
     {
+      "id": "config-reference:SpendProtection",
+      "title": "SpendProtection API Reference",
+      "route": "/config-reference/helpers",
+      "sourcePath": "packages/config/src/shared.ts",
+      "outputPath": "config-reference/helpers/spendprotection.md",
+      "docKind": "config-reference",
+      "definitionNames": [
+        "SpendProtection"
+      ],
+      "tags": [
+        "config-reference",
+        "SpendProtection",
+        "alarm",
+        "stop"
+      ],
+      "chunks": [
+        "config-reference:SpendProtection#spendprotection-api-reference",
+        "config-reference:SpendProtection#typescript-definition",
+        "config-reference:SpendProtection#property-alarm",
+        "config-reference:SpendProtection#property-stop"
+      ]
+    },
+    {
+      "id": "config-reference:SpendProtectionAlarm",
+      "title": "SpendProtectionAlarm API Reference",
+      "route": "/config-reference/helpers",
+      "sourcePath": "packages/config/src/shared.ts",
+      "outputPath": "config-reference/helpers/spendprotectionalarm.md",
+      "docKind": "config-reference",
+      "definitionNames": [
+        "SpendProtectionAlarm"
+      ],
+      "tags": [
+        "config-reference",
+        "SpendProtectionAlarm",
+        "minimumUsdPerHour",
+        "timesNormal"
+      ],
+      "chunks": [
+        "config-reference:SpendProtectionAlarm#spendprotectionalarm-api-reference",
+        "config-reference:SpendProtectionAlarm#typescript-definition",
+        "config-reference:SpendProtectionAlarm#property-minimumusdperhour",
+        "config-reference:SpendProtectionAlarm#property-timesnormal"
+      ]
+    },
+    {
       "id": "config-reference:StackConfig",
       "title": "StackConfig API Reference",
       "route": "/config-reference/helpers",
@@ -8777,6 +8823,7 @@
         "disableStackInfoSaving",
         "nat",
         "outputs",
+        "spendProtection",
         "stackInfoDirectory",
         "stageType",
         "tags",
@@ -8795,18 +8842,21 @@
         "config-reference:StackConfig#property-outputs",
         "config-reference:StackConfig#example-1-yaml-3",
         "config-reference:StackConfig#example-2-typescript-3",
-        "config-reference:StackConfig#property-stackinfodirectory",
+        "config-reference:StackConfig#property-spendprotection",
         "config-reference:StackConfig#example-1-yaml-4",
         "config-reference:StackConfig#example-2-typescript-4",
-        "config-reference:StackConfig#property-stagetype",
+        "config-reference:StackConfig#property-stackinfodirectory",
         "config-reference:StackConfig#example-1-yaml-5",
         "config-reference:StackConfig#example-2-typescript-5",
-        "config-reference:StackConfig#property-tags",
+        "config-reference:StackConfig#property-stagetype",
         "config-reference:StackConfig#example-1-yaml-6",
         "config-reference:StackConfig#example-2-typescript-6",
-        "config-reference:StackConfig#property-tracing",
+        "config-reference:StackConfig#property-tags",
         "config-reference:StackConfig#example-1-yaml-7",
         "config-reference:StackConfig#example-2-typescript-7",
+        "config-reference:StackConfig#property-tracing",
+        "config-reference:StackConfig#example-1-yaml-8",
+        "config-reference:StackConfig#example-2-typescript-8",
         "config-reference:StackConfig#property-vpc"
       ]
     },
@@ -19785,6 +19835,30 @@
         "page:/managing-costs/per-resource-breakdown#does-this-include-stacktape-s-subscription-fee",
         "page:/managing-costs/per-resource-breakdown#why-is-my-database-the-most-expensive-resource",
         "page:/managing-costs/per-resource-breakdown#how-does-this-differ-from-aws-cost-explorer"
+      ]
+    },
+    {
+      "id": "page:/managing-costs/spend-protection",
+      "title": "Spend Protection",
+      "route": "/managing-costs/spend-protection",
+      "sourcePath": "apps/docs/content/managing-costs/spend-protection.mdx",
+      "outputPath": "pages/managing-costs/spend-protection.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "managing-costs",
+        "spend-protection"
+      ],
+      "chunks": [
+        "page:/managing-costs/spend-protection#spend-protection",
+        "page:/managing-costs/spend-protection#turn-it-on",
+        "page:/managing-costs/spend-protection#how-it-decides",
+        "page:/managing-costs/spend-protection#what-it-watches-and-what-it-cannot-see",
+        "page:/managing-costs/spend-protection#how-late-an-alert-can-be",
+        "page:/managing-costs/spend-protection#what-gets-stopped",
+        "page:/managing-costs/spend-protection#commands",
+        "page:/managing-costs/spend-protection#deploys-rollbacks-and-deletes-during-a-stop",
+        "page:/managing-costs/spend-protection#what-the-monitoring-costs"
       ]
     },
     {
