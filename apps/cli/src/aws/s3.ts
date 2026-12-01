@@ -14,6 +14,7 @@ import {
   CopyObjectCommand,
   CreateBucketCommand,
   DeleteBucketCommand,
+  DeleteObjectCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
   HeadBucketCommand,
@@ -286,13 +287,18 @@ export class AwsS3 {
   /** The object and its ETag, or undefined when the key does not exist. */
   getObjectIfExists = async ({
     bucketName,
-    s3Key
+    s3Key,
+    abortSignal
   }: {
     bucketName: string;
     s3Key: string;
+    /** Stops the request, retries included. */
+    abortSignal?: AbortSignal;
   }): Promise<{ etag: string; body: string } | undefined> => {
     try {
-      const response = await this.#createClient().send(new GetObjectCommand({ Bucket: bucketName, Key: s3Key }));
+      const response = await this.#createClient().send(new GetObjectCommand({ Bucket: bucketName, Key: s3Key }), {
+        abortSignal
+      });
       return { etag: response.ETag as string, body: await streamToString(response.Body as Readable) };
     } catch (error) {
       if ((error as { name?: string }).name === 'NoSuchKey') return undefined;
@@ -362,15 +368,36 @@ export class AwsS3 {
   copyObject = async ({
     bucketName,
     sourceKey,
-    targetKey
+    targetKey,
+    abortSignal
   }: {
     bucketName: string;
     sourceKey: string;
     targetKey: string;
+    /** Stops the request, retries included. */
+    abortSignal?: AbortSignal;
   }) => {
     const errorHandler = this.#getErrorHandler(`Failed to copy ${sourceKey} to ${targetKey} in bucket ${bucketName}.`);
     return this.#createClient()
-      .send(new CopyObjectCommand({ Bucket: bucketName, CopySource: `${bucketName}/${sourceKey}`, Key: targetKey }))
+      .send(new CopyObjectCommand({ Bucket: bucketName, CopySource: `${bucketName}/${sourceKey}`, Key: targetKey }), {
+        abortSignal
+      })
+      .catch(errorHandler);
+  };
+
+  /** Deletes one key; succeeds when it does not exist. */
+  deleteObject = async ({
+    bucketName,
+    s3Key,
+    abortSignal
+  }: {
+    bucketName: string;
+    s3Key: string;
+    abortSignal?: AbortSignal;
+  }) => {
+    const errorHandler = this.#getErrorHandler(`Failed to delete ${s3Key} from bucket ${bucketName}.`);
+    return this.#createClient()
+      .send(new DeleteObjectCommand({ Bucket: bucketName, Key: s3Key }), { abortSignal })
       .catch(errorHandler);
   };
 

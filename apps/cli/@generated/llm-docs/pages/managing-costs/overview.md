@@ -2,10 +2,11 @@
 
 AWS infrastructure costs are billed directly to your AWS account, separate from Stacktape's subscription fee. The Stacktape Console provides cost dashboards, cost attribution by project and stage, and budget alerts to help you understand and control your AWS spend. This section also covers optimization strategies to reduce costs.
 
-Managing costs involves three activities, each covered in a dedicated page:
+Managing costs involves four activities, each covered in a dedicated page:
 
 | Activity | Question it answers | Details |
 |----------|---------------------|---------|
+| **Estimating costs** | What will this cost, and what does this deploy change? | [Cost estimates](/managing-costs/cost-estimates) |
 | **Viewing costs** | What am I spending and where? | [Dashboards](/managing-costs/dashboards), [Per-resource breakdown](/managing-costs/per-resource-breakdown) |
 | **Controlling costs** | How do I prevent overspend? | [Budgets](/managing-costs/budgets) |
 | **Reducing costs** | How do I spend less? | [Optimization tips](/managing-costs/optimization-tips) |

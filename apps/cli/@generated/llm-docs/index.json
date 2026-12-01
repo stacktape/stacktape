@@ -10173,6 +10173,7 @@
         "enableWarmPool",
         "instanceTypes",
         "memory",
+        "useSpotInstances",
         "multi-container-workload"
       ],
       "chunks": [
@@ -10192,7 +10193,10 @@
         "config-reference:ContainerWorkloadResourcesConfig#example-2-typescript-4",
         "config-reference:ContainerWorkloadResourcesConfig#property-memory",
         "config-reference:ContainerWorkloadResourcesConfig#example-1-yaml-5",
-        "config-reference:ContainerWorkloadResourcesConfig#example-2-typescript-5"
+        "config-reference:ContainerWorkloadResourcesConfig#example-2-typescript-5",
+        "config-reference:ContainerWorkloadResourcesConfig#property-usespotinstances",
+        "config-reference:ContainerWorkloadResourcesConfig#example-1-yaml-6",
+        "config-reference:ContainerWorkloadResourcesConfig#example-2-typescript-6"
       ]
     },
     {
@@ -10255,6 +10259,29 @@
         "config-reference:ContainerWorkloadScalingPolicy#property-keepavgmemoryutilizationunder",
         "config-reference:ContainerWorkloadScalingPolicy#example-1-yaml-2",
         "config-reference:ContainerWorkloadScalingPolicy#example-2-typescript-2"
+      ]
+    },
+    {
+      "id": "config-reference:ContainerWorkloadSpotInstances",
+      "title": "ContainerWorkloadSpotInstances API Reference",
+      "route": "/config-reference/multi-container-workload",
+      "sourcePath": "packages/config/src/multi-container-workloads.ts",
+      "outputPath": "config-reference/multi-container-workload/containerworkloadspotinstances.md",
+      "docKind": "config-reference",
+      "resourceType": "multi-container-workload",
+      "definitionNames": [
+        "ContainerWorkloadSpotInstances"
+      ],
+      "tags": [
+        "config-reference",
+        "ContainerWorkloadSpotInstances",
+        "onDemandInstances",
+        "multi-container-workload"
+      ],
+      "chunks": [
+        "config-reference:ContainerWorkloadSpotInstances#containerworkloadspotinstances-api-reference",
+        "config-reference:ContainerWorkloadSpotInstances#typescript-definition",
+        "config-reference:ContainerWorkloadSpotInstances#property-ondemandinstances"
       ]
     },
     {
@@ -19576,6 +19603,28 @@
       ]
     },
     {
+      "id": "page:/managing-costs/cost-estimates",
+      "title": "Cost Estimates",
+      "route": "/managing-costs/cost-estimates",
+      "sourcePath": "apps/docs/content/managing-costs/cost-estimates.mdx",
+      "outputPath": "pages/managing-costs/cost-estimates.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "managing-costs",
+        "cost-estimates"
+      ],
+      "chunks": [
+        "page:/managing-costs/cost-estimates#cost-estimates",
+        "page:/managing-costs/cost-estimates#what-a-deploy-shows",
+        "page:/managing-costs/cost-estimates#the-change-from-the-deployed-version",
+        "page:/managing-costs/cost-estimates#a-price-never-holds-up-a-deploy",
+        "page:/managing-costs/cost-estimates#where-the-prices-come-from",
+        "page:/managing-costs/cost-estimates#what-the-estimate-does-not-know",
+        "page:/managing-costs/cost-estimates#for-coding-agents"
+      ]
+    },
+    {
       "id": "page:/managing-costs/dashboards",
       "title": "Cost Dashboards",
       "route": "/managing-costs/dashboards",
@@ -21153,6 +21202,7 @@
         "page:/resources/compute/multi-container-workload#network-load-balancer",
         "page:/resources/compute/multi-container-workload#internal-and-service-connect",
         "page:/resources/compute/multi-container-workload#compute-resources",
+        "page:/resources/compute/multi-container-workload#spot-instances",
         "page:/resources/compute/multi-container-workload#scaling",
         "page:/resources/compute/multi-container-workload#packaging",
         "page:/resources/compute/multi-container-workload#connecting-to-other-resources",
@@ -21201,6 +21251,7 @@
         "page:/resources/compute/private-service#compute-resources",
         "page:/resources/compute/private-service#fargate",
         "page:/resources/compute/private-service#ec2",
+        "page:/resources/compute/private-service#spot-instances",
         "page:/resources/compute/private-service#scaling",
         "page:/resources/compute/private-service#load-balancing",
         "page:/resources/compute/private-service#feature-comparison",
@@ -21257,6 +21308,7 @@
         "page:/resources/compute/web-service#domains-and-cors",
         "page:/resources/compute/web-service#cdn",
         "page:/resources/compute/web-service#compute-resources",
+        "page:/resources/compute/web-service#spot-instances",
         "page:/resources/compute/web-service#scaling",
         "page:/resources/compute/web-service#packaging",
         "page:/resources/compute/web-service#port",
@@ -21314,6 +21366,7 @@
         "page:/resources/compute/worker-service#fargate",
         "page:/resources/compute/worker-service#ec2",
         "page:/resources/compute/worker-service#feature-comparison",
+        "page:/resources/compute/worker-service#spot-instances",
         "page:/resources/compute/worker-service#scaling",
         "page:/resources/compute/worker-service#packaging",
         "page:/resources/compute/worker-service#connecting-resources",

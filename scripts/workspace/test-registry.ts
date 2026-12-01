@@ -625,7 +625,8 @@ export const lanes: readonly Lane[] = [
       'tests/characterization/cloudformation-stack-operations.spec.ts',
       'tests/characterization/cloudformation-stack-monitoring.spec.ts',
       'tests/characterization/cloudformation-stack-delete.spec.ts',
-      'tests/characterization/stack-event-pagination.spec.ts'
+      'tests/characterization/stack-event-pagination.spec.ts',
+      'src/commands/rollback/index.spec.ts'
     ],
     level: 'focused',
     tier: 'pr',
@@ -652,7 +653,8 @@ export const lanes: readonly Lane[] = [
       'apps/cli/tests/characterization/cloudformation-stack-operations.spec.ts',
       'apps/cli/tests/characterization/cloudformation-stack-monitoring.spec.ts',
       'apps/cli/tests/characterization/cloudformation-stack-delete.spec.ts',
-      'apps/cli/tests/characterization/stack-event-pagination.spec.ts'
+      'apps/cli/tests/characterization/stack-event-pagination.spec.ts',
+      'apps/cli/src/commands/rollback/index.spec.ts'
     ],
     requires: [],
     release: 'every-candidate',
@@ -1100,6 +1102,17 @@ export const lanes: readonly Lane[] = [
     release: 'affected-external-contract',
     proves:
       'A code-only container deploy behind an ALB and an HTTP API finishes once the new release serves, with no failed request during the rollout, reports a per-phase timeline, and deletion leaves nothing.'
+  },
+  {
+    id: 'fargate-spot-live',
+    command: ['pnpm', 'test:aws', '--aws-scenario=fargate-spot-switch'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/fargate-spot-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'A web service behind its HTTP API switches to Fargate Spot, to an on-demand base and back with ordinary deploys, keeping the same ECS service and serving every probe request within the tolerance, with its tasks on the expected capacity; deletion leaves nothing.'
   },
   {
     id: 'release-command-live',
@@ -4680,6 +4693,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/scripts/network-guard-preload.ts',
       'apps/cli/src/commands/_utils/cw-deployment.ts',
       'apps/cli/scripts/real-aws/container-fast-deploy-canary.ts',
+      'apps/cli/scripts/real-aws/fargate-spot-canary.ts',
       'apps/cli/_test-stacks/container-fast-deploy/**',
       'apps/cli/src/domain/release-command/**',
       'apps/cli/src/domain/stack-operation-lock/**',
@@ -4721,6 +4735,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/deployment-artifact-manager/shared-layer-transition.test.ts',
       'apps/cli/src/domain/deployment-artifact-manager/shared-layer-compatibility.test.ts',
       'apps/cli/scripts/real-aws/container-fast-deploy-canary.ts',
+      'apps/cli/scripts/real-aws/fargate-spot-canary.ts',
       'apps/cli/scripts/real-aws/release-command-canary.ts',
       'apps/cli/src/aws/ecs-release-task.spec.ts',
       'apps/cli/src/domain/release-command/hash-path.spec.ts',
@@ -4742,6 +4757,7 @@ export const slices: readonly Slice[] = [
       'live-aws',
       'cli-test-real-aws-alias-canary',
       'container-fast-deploy-live',
+      'fargate-spot-live',
       'release-command-live'
     ],
     contributors: ['S03', 'S46']
@@ -4774,7 +4790,8 @@ export const slices: readonly Slice[] = [
       'apps/cli/tests/characterization/cdn-edge-lambdas.spec.ts',
       'apps/cli/tests/characterization/cdn-selectors.spec.ts',
       'apps/cli/src/domain/config-manager/utils/cdn.spec.ts',
-      'apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/edge-functions.spec.ts'
+      'apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/edge-functions.spec.ts',
+      'apps/cli/src/commands/rollback/index.spec.ts'
     ],
     lanes: [
       'deployment-rules',
@@ -5725,10 +5742,17 @@ export const slices: readonly Slice[] = [
     promise: 'Pricing calculations use consistent catalog units and assumptions.',
     status: 'active',
     journeys: ['J10'],
-    paths: ['packages/pricing/**', 'apps/cli/src/init/pricing.ts'],
+    paths: ['packages/pricing/**', 'apps/cli/src/init/pricing.ts', 'apps/cli/src/domain/price-estimate/**'],
     tests: [
+      'apps/cli/src/domain/price-estimate/deploy-price.spec.ts',
+      'apps/cli/src/domain/price-estimate/snapshot.spec.ts',
+      'apps/cli/src/domain/price-estimate/stack-price.spec.ts',
       'apps/cli/src/init/pricing.spec.ts',
+      'packages/pricing/src/estimate.test.ts',
       'packages/pricing/src/pricing.test.ts',
+      'packages/pricing/src/products.test.ts',
+      'packages/pricing/src/snapshot.test.ts',
+      'packages/pricing/src/summary.test.ts',
       'packages/pricing/scripts/pricing-ministack.test.ts'
     ],
     lanes: ['pricing-test', 'pricing-ministack', 'cli', 'cli-2', 'cli-3', 'console-database-insights'],

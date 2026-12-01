@@ -5,6 +5,7 @@
  * assertions.
  */
 import type { SecurityScanningLevel } from '@stacktape/console-api/security';
+import type { DeployPriceV1 } from '../../src/domain/price-estimate/deploy-price';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -51,6 +52,8 @@ export type CliStepResult = {
   /** The planned Stacktape resource changes, with CloudFormation's replacement verdicts after a diff. */
   resourceChanges: Array<{ resourceName: string; action: string; willReplace: string[] }> | undefined;
   packagedWorkloads: Array<{ skipped?: boolean }> | undefined;
+  /** The monthly estimate of the new configuration and its comparison with the deployed version. */
+  price: DeployPriceV1 | undefined;
   /** The last part of stdout and stderr, for failure messages; the whole output is in `logPath`. */
   tail: string;
   logPath: string;
@@ -155,7 +158,7 @@ export const installedPackageFiles = ({ name, source }: { name: string; source: 
   };
 };
 
-const parseTerminalResult = (stdout: string) =>
+export const parseTerminalResult = (stdout: string) =>
   stdout
     .split('\n')
     .filter(Boolean)
@@ -337,6 +340,7 @@ export const runSourceCli = async ({
     resourceChanges: (result?.changePlan as { stacktapeResourceChanges?: CliStepResult['resourceChanges'] } | undefined)
       ?.stacktapeResourceChanges,
     packagedWorkloads: result?.packagedWorkloads as CliStepResult['packagedWorkloads'],
+    price: result?.price as DeployPriceV1 | undefined,
     tail: `${stdout}\n${stderr}`.slice(-3_000),
     logPath
   };

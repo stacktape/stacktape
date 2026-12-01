@@ -99,6 +99,36 @@ export const classifyStage = ({
   return { isProduction: isProductionStageName(stageName), source: 'inferred' };
 };
 
+export type StageTypeForAutomaticActions = {
+  type: StageType;
+  /**
+   * What decided: the config's `stackConfig.stageType`, the type chosen in the Console, a stage name with words of one
+   * kind only, or a name that says nothing (which counts as production).
+   */
+  source: 'explicit' | 'console' | 'name' | 'unknown-name';
+};
+
+/**
+ * The stage type for changes that are allowed only outside production: sleeping a stage, Spot capacity, removing a
+ * database standby, stopping work automatically. Unlike `classifyStage`, non-production must be positive. A name that
+ * says nothing, such as `main` or `acme`, counts as production. Every deploy-time feature and every read-only scan
+ * decides with this one function.
+ */
+export const stageTypeForAutomaticActions = ({
+  stageName,
+  explicitStageType,
+  consoleStageType
+}: {
+  stageName: string;
+  explicitStageType?: StageType | null;
+  consoleStageType?: StageType | null;
+}): StageTypeForAutomaticActions => {
+  if (explicitStageType) return { type: explicitStageType, source: 'explicit' };
+  if (consoleStageType) return { type: consoleStageType, source: 'console' };
+  const nameKind = inferStageNameKind(stageName);
+  return nameKind === 'unknown' ? { type: 'production', source: 'unknown-name' } : { type: nameKind, source: 'name' };
+};
+
 /** A stored stage type, or null for anything this version does not know. */
 export const parseStageType = (value: string | null | undefined): StageType | null =>
   value === 'production' || value === 'non-production' ? value : null;

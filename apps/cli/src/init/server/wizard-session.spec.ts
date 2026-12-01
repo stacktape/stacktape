@@ -93,6 +93,44 @@ describe('startWizardSession', () => {
     expect(state.composition.resources.mainDatabase).toMatchObject({ type: 'relational-database' });
   });
 
+  it('a price estimate that throws leaves the page without a price, never an unhandled rejection (re-check)', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      let calls = 0;
+      session = await startWizardSession({
+        projectName: 'demo',
+        result: resultFor(factsWith({})),
+        estimateCost: async () => {
+          calls++;
+          throw new Error('the composition could not be priced');
+        }
+      });
+      const origin = `http://127.0.0.1:${session.server.port}`;
+      const token = new URL(session.server.url).hash.replace('#token=', '');
+      const handshake = await fetch(`${origin}/api/handshake?token=${token}`, {
+        method: 'POST',
+        headers: { Origin: origin }
+      });
+      const cookie = handshake.headers.get('set-cookie')?.split(';')[0] ?? '';
+      const state = async () =>
+        (await (await fetch(`${origin}/api/state`, { headers: { Origin: origin, Cookie: cookie } })).json()) as {
+          composition?: { priceUnavailable?: boolean; price?: unknown };
+        };
+      for (let attempt = 0; attempt < 100 && (await state()).composition?.priceUnavailable !== true; attempt++) {
+        await Bun.sleep(10);
+      }
+      expect(calls).toBeGreaterThan(0);
+      expect((await state()).composition).toMatchObject({ priceUnavailable: true });
+      expect((await state()).composition?.price).toBeUndefined();
+      await Bun.sleep(20);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
   it('sends decisions as values, never as agent-written words', async () => {
     const facts = factsWith({
       uncertainties: [

@@ -8,7 +8,12 @@ import { stackManager } from '@domain-services/cloudformation-stack-manager';
 import { operationReporter } from '@application-services/operation-manager';
 import { deploymentArtifactManager as manager } from './index';
 import { CLOUD_MAP_DRAIN_IMAGES, cloudMapDrainImageTag } from './cloud-map-drain-image';
-import { getCfTemplateS3Key } from './artifact-names';
+import { getCfTemplateS3Key, getStpTemplateS3Key, PRICE_BASELINE_UNKNOWN_METADATA_KEY } from './artifact-names';
+import { loadPriceSnapshotUncached } from '../price-estimate/snapshot';
+import { startStackPriceEstimate } from '../price-estimate/stack-price';
+
+/** The bundled prices only: a unit test never downloads. */
+const bundledPrices = () => loadPriceSnapshotUncached({ url: 'off' });
 
 let template: CloudFormationTemplate;
 const repository = '123456789012.dkr.ecr.eu-west-1.amazonaws.com/deployment';
@@ -265,5 +270,134 @@ describe('cleanup keeps the artifacts in use', () => {
     });
     expect(deletedObjects).toEqual(['api/v000030-abandoned.zip']);
     expect(deletedImages).toEqual(['web--abandoned--v000030']);
+  });
+});
+
+/**
+ * The configuration a rollback stores for the next price comparison is optional: no failure or slowness of it may stop
+ * the rollback, and the new release never keeps a configuration another attempt left behind (review P0-2).
+ */
+describe('the configuration a rollback stores for the next price comparison', () => {
+  const sourceKey = getStpTemplateS3Key('v000001');
+  const targetKey = getStpTemplateS3Key('v000004');
+  let copy: ReturnType<typeof spyOn<typeof awsSdkManager.s3, 'copyObject'>>;
+  let remove: ReturnType<typeof spyOn<typeof awsSdkManager.s3, 'deleteObject'>>;
+  let put: ReturnType<typeof spyOn<typeof awsSdkManager.s3, 'putObject'>>;
+
+  beforeEach(() => {
+    manager.previousObjects.push({
+      name: 'stp-template',
+      version: 'v000001',
+      digest: '',
+      type: 'stp-template',
+      s3Key: sourceKey
+    } as never);
+    copy = spyOn(awsSdkManager.s3, 'copyObject').mockResolvedValue({} as never);
+    remove = spyOn(awsSdkManager.s3, 'deleteObject').mockResolvedValue({} as never);
+    put = spyOn(awsSdkManager.s3, 'putObject').mockResolvedValue({} as never);
+  });
+  afterEach(() => {
+    copy.mockRestore();
+    remove.mockRestore();
+    put.mockRestore();
+  });
+
+  test('copies the restored release’s configuration to the new release', async () => {
+    expect(await manager.recordRestoredConfig({ sourceVersion: 'v000001', newVersion: 'v000004' })).toEqual({
+      copied: true,
+      trusted: true
+    });
+    expect(copy).toHaveBeenCalledWith(expect.objectContaining({ sourceKey, targetKey }));
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  test('without a stored configuration, deletes what an earlier failed attempt left under the new release', async () => {
+    manager.previousObjects = manager.previousObjects.filter(({ s3Key }) => s3Key !== sourceKey);
+    expect(await manager.recordRestoredConfig({ sourceVersion: 'v000001', newVersion: 'v000004' })).toEqual({
+      copied: false,
+      trusted: true
+    });
+    expect(copy).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledWith(expect.objectContaining({ bucketName: 'deployment-bucket', s3Key: targetKey }));
+  });
+
+  test('a copy the role may not make, or a source removed since the listing, does not stop the rollback', async () => {
+    for (const error of ['AccessDenied', 'NoSuchKey']) {
+      copy.mockRejectedValueOnce(Object.assign(new Error(error), { name: error }));
+      remove.mockRejectedValueOnce(new Error('AccessDenied'));
+      expect(await manager.recordRestoredConfig({ sourceVersion: 'v000001', newVersion: 'v000004' })).toEqual({
+        copied: false,
+        trusted: false
+      });
+    }
+    copy.mockRejectedValueOnce(new Error('AccessDenied'));
+    const prepared = await manager.prepareRollbackTemplate('v000001', 'v000004');
+    expect(prepared.templateUrl).toContain(getCfTemplateS3Key('v000004'));
+    expect(put).toHaveBeenCalledTimes(1);
+  });
+
+  test('when neither the copy nor the cleanup works, the release is marked and the next deploy does not compare (re-check P0-2)', async () => {
+    // The reviewer's case: the copy and the removal of a failed attempt's leftover are both denied.
+    copy.mockRejectedValueOnce(new Error('AccessDenied'));
+    remove.mockRejectedValueOnce(new Error('AccessDenied'));
+    const { template: rolledBack } = await manager.prepareRollbackTemplate('v000001', 'v000004');
+    expect(rolledBack.Metadata).toEqual({ [PRICE_BASELINE_UNKNOWN_METADATA_KEY]: 'v000004' });
+    expect(String(put.mock.calls.at(-1)?.[0].body)).toContain(`${PRICE_BASELINE_UNKNOWN_METADATA_KEY}: v000004`);
+
+    const reads: string[] = [];
+    const nextDeploy = await startStackPriceEstimate({
+      config: { resources: {} } as never,
+      region: 'eu-west-1',
+      bucketName: 'deployment-bucket',
+      deployedVersion: 'v000004',
+      deployedTemplate: rolledBack,
+      loadPrices: bundledPrices,
+      readDeployedConfig: async ({ version }) => {
+        reads.push(version);
+        return 'resources: {}';
+      }
+    }).result();
+    expect(reads).toEqual([]);
+    expect(nextDeploy.estimate).toBeDefined();
+    expect(nextDeploy.noComparisonReason).toBe(
+      'The rollback that created v000004 could not store its configuration, so the deployed configuration is not known.'
+    );
+
+    // A later release (here a fast deploy that stored its own configuration) is compared again.
+    const later = await startStackPriceEstimate({
+      config: { resources: {} } as never,
+      region: 'eu-west-1',
+      bucketName: 'deployment-bucket',
+      deployedVersion: 'v000005',
+      deployedTemplate: rolledBack,
+      loadPrices: bundledPrices,
+      readDeployedConfig: async () => 'resources: {}'
+    }).result();
+    expect(later.comparison?.deployedVersion).toBe('v000005');
+
+    // A rollback that could store or clean up leaves no mark, also when its source template had one.
+    template.Metadata = { [PRICE_BASELINE_UNKNOWN_METADATA_KEY]: 'v000001' };
+    const { template: clean } = await manager.prepareRollbackTemplate('v000001', 'v000006');
+    expect(clean.Metadata).toBeUndefined();
+  });
+
+  test('a copy that hangs is abandoned within its time limit', async () => {
+    let aborted = false;
+    copy.mockImplementation(
+      ({ abortSignal }) =>
+        new Promise((_, reject) =>
+          abortSignal?.addEventListener('abort', () => {
+            aborted = true;
+            reject(new Error('aborted'));
+          })
+        )
+    );
+    const started = performance.now();
+    expect(
+      await manager.recordRestoredConfig({ sourceVersion: 'v000001', newVersion: 'v000004', timeoutMs: 100 })
+    ).toEqual({ copied: false, trusted: true });
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(aborted).toBe(true);
+    expect(remove).toHaveBeenCalledWith(expect.objectContaining({ s3Key: targetKey }));
   });
 });

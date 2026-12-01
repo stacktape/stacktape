@@ -38,8 +38,7 @@ test('a first deploy goes from analysis to a live URL, and a reload keeps the se
   await page.getByRole('tab', { name: /stacktape\.yml|File/ }).click();
   await expect(page.locator('.wizard-source')).toContainText('type: bastion');
 
-  // The region is picked before the file is saved. The file and the price follow it (the stand-in prices us-east-1
-  // 10% lower).
+  // The region is picked before the file is saved. The file and the price follow it.
   await expect(page.locator('.wizard-source')).toContainText('region: eu-west-1');
   await page.getByRole('combobox', { name: 'Region' }).click();
   await page.getByRole('option', { name: /us-east-1/ }).click();

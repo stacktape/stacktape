@@ -1142,6 +1142,19 @@ export const cfLogicalNames = {
       suffix: { cloudformationResourceType: 'AWS::ECS::ClusterCapacityProviderAssociations' }
     });
   },
+  /**
+   * The FARGATE and FARGATE_SPOT capacity providers of a Fargate workload's cluster, present once it used Spot.
+   *
+   * Every name `buildCfLogicalName` gives a resource ends with its type, so this one ends with `Fargate` instead: a
+   * specifier before the type would equal the EC2 association of a resource whose name ends with the specifier
+   * (`api` + `Fargate` and `apiFargate`).
+   */
+  ecsFargateCapacityProviderAssociation(stpResourceName: string) {
+    return `${buildCfLogicalName({
+      stpResourceName,
+      suffix: { cloudformationResourceType: 'AWS::ECS::ClusterCapacityProviderAssociations' }
+    })}Fargate`;
+  },
   ecsEc2InstanceProfile() {
     return buildCfLogicalName({
       specifier: {

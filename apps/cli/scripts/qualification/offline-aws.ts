@@ -288,6 +288,8 @@ export const buildOfflineQualificationEnvironment = ({
     SKIP_LOADING_ENV: '1',
     STP_CUSTOM_TRPC_API_ENDPOINT: `${endpoint}/stacktape-api`,
     STP_DISABLE_TELEMETRY: '1',
+    // Cost estimates use the prices bundled with the CLI; nothing is downloaded.
+    STACKTAPE_PRICE_SNAPSHOT_URL: 'off',
     STP_INVOCATION_ID: invocationId
   };
 };

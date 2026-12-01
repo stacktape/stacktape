@@ -128,7 +128,8 @@ export const startWizardSession = async ({
   preferences: initialPreferences,
   timeline = [],
   staticRoot,
-  watchStatic
+  watchStatic,
+  estimateCost = estimateMonthlyCost
 }: {
   projectName: string;
   /** Shown on the first screen so the user can see exactly which directory will be read. */
@@ -273,6 +274,8 @@ export const startWizardSession = async ({
   staticRoot?: string;
   /** Reload connected pages when that bundle changes. For working on the wizard itself. */
   watchStatic?: boolean;
+  /** Prices a rendered configuration. Tests replace it. */
+  estimateCost?: typeof estimateMonthlyCost;
 }): Promise<WizardSession> => {
   let facts = result?.facts;
   let composition = result?.composition;
@@ -297,13 +300,19 @@ export const startWizardSession = async ({
     const region = declaredRegion();
     price = undefined;
     priceUnavailable = false;
-    void priceWithOptions(current, region).then((estimate) => {
-      // Another recomposition or region may have come in while this was in flight. Its own call publishes.
-      if (composition !== current || declaredRegion() !== region) return;
-      price = estimate;
-      priceUnavailable = estimate === undefined;
-      publish(buildState());
-    });
+    void priceWithOptions(current, region)
+      // A composition or estimate that throws leaves the page without a price, never an unhandled rejection.
+      .catch(() => undefined)
+      .then((estimate) => {
+        // Another recomposition or region may have come in while this was in flight. Its own call publishes.
+        if (composition !== current || declaredRegion() !== region) return;
+        price = estimate;
+        priceUnavailable = estimate === undefined;
+        publish(buildState());
+      })
+      .catch(() => {
+        // Nothing to publish to (the page went away); the next recomposition publishes again.
+      });
   };
 
   /**
@@ -319,7 +328,7 @@ export const startWizardSession = async ({
     region: string | undefined
   ): Promise<PriceEstimate | undefined> => {
     const baseYaml = renderYaml(current);
-    const base = await estimateMonthlyCost(baseYaml, region);
+    const base = await estimateCost(baseYaml, region);
     if (base?.flatMonthly === undefined || facts === undefined) return base;
     const baseFlat = base.flatMonthly;
     const currentFacts = facts;
@@ -339,8 +348,12 @@ export const startWizardSession = async ({
         });
         const yaml = renderYaml(alternative);
         if (yaml === baseYaml) return { key, value, delta: 0 };
-        const estimate = await estimateMonthlyCost(yaml, region);
-        return { key, value, delta: estimate?.flatMonthly === undefined ? undefined : estimate.flatMonthly - baseFlat };
+        const estimate = await estimateCost(yaml, region);
+        // Two lower bounds compare only when the same charges are missing from both.
+        const comparable =
+          estimate?.flatMonthly !== undefined &&
+          JSON.stringify(estimate.unpricedFixed ?? []) === JSON.stringify(base.unpricedFixed ?? []);
+        return { key, value, delta: comparable ? estimate.flatMonthly! - baseFlat : undefined };
       })
     );
     const options: Record<string, Record<string, string>> = {};
