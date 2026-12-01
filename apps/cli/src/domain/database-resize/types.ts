@@ -15,7 +15,6 @@ import type {
   CreateDBInstanceCommandInput,
   DBCluster,
   DBInstance,
-  DBInstanceAutomatedBackup,
   ModifyDBClusterCommandInput,
   ModifyDBInstanceCommandInput,
   OrderableDBInstanceOption,
@@ -53,7 +52,6 @@ export type ResizeRdsApi = {
   }) => Promise<OrderableDBInstanceOption[]>;
   /** Names of the RDS proxies that have this instance or cluster as a target. */
   findProxiesTargeting: (input: { instanceId?: string; clusterId?: string }) => Promise<string[]>;
-  listAutomatedBackups: (dbiResourceId: string) => Promise<DBInstanceAutomatedBackup[]>;
 };
 
 /** What the caller wants an Aurora cluster to end at. Instances of the cluster that are not listed are left alone. */

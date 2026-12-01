@@ -16390,6 +16390,7 @@
         "page:/cli/database-resize#stopping-and-continuing",
         "page:/cli/database-resize#status",
         "page:/cli/database-resize#finish",
+        "page:/cli/database-resize#permissions",
         "page:/cli/database-resize#flags-reference",
         "page:/cli/database-resize#cli-options-stacktape-database-resize",
         "page:/cli/database-resize#examples",

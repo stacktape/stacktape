@@ -56,7 +56,6 @@ const recordedIo = ({ aws, entry, now, plan }: Recording): ResizeIo => {
       { DBInstanceClass: instanceClass, StorageType: 'gp3', MultiAZCapable: true }
     ],
     findProxiesTargeting: async () => [],
-    listAutomatedBackups: async () => [],
     createInstance: refuse,
     modifyInstance: refuse,
     modifyCluster: refuse,

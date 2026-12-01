@@ -7,7 +7,6 @@ import {
   DeleteDBInstanceCommand,
   DescribeBlueGreenDeploymentsCommand,
   DescribeDBClustersCommand,
-  DescribeDBInstanceAutomatedBackupsCommand,
   DescribeDBInstancesCommand,
   DescribeDBProxiesCommand,
   DescribeDBProxyTargetsCommand,
@@ -169,12 +168,6 @@ export const createResizeRdsApi = (client: Pick<RDSClient, 'send'>): ResizeRdsAp
         if (hit) names.push(DBProxyName);
       }
       return names;
-    },
-    listAutomatedBackups: async (dbiResourceId) => {
-      const response = await client.send(
-        new DescribeDBInstanceAutomatedBackupsCommand({ DbiResourceId: dbiResourceId })
-      );
-      return response.DBInstanceAutomatedBackups ?? [];
     }
   };
 };

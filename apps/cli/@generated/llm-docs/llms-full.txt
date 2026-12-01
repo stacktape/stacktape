@@ -2967,6 +2967,16 @@ Shows which resize is in progress and which previous instance is kept until when
 
 Deletes the instance an RDS database ran on before its resize. Its automated backups stay until their retention period ends, so a restore to a time before the resize remains possible. Before the 24 hours have passed, the command asks first. Without `--finish`, the first deploy after the 24 hours deletes the instance.
 
+## Permissions
+
+With credentials from the Stacktape Console nothing needs to be set up. With your own restricted AWS credentials, the resize needs these RDS actions in addition to what a deploy needs:
+
+- Aurora: `rds:CreateDBInstance`, `rds:ModifyDBInstance`, `rds:ModifyDBCluster`, `rds:FailoverDBCluster`, `rds:DeleteDBInstance`, `rds:AddTagsToResource`.
+- RDS: `rds:CreateBlueGreenDeployment`, `rds:CreateDBInstanceReadReplica`, `rds:SwitchoverBlueGreenDeployment`, `rds:PromoteReadReplica`, `rds:DeleteBlueGreenDeployment`, `rds:ModifyDBInstance`, `rds:DeleteDBInstance`, `rds:AddTagsToResource`.
+- Both: the `rds:Describe*` actions, including `rds:DescribeDBProxies` and `rds:DescribeDBProxyTargets`, and `cloudwatch:GetMetricData`.
+
+When an action is refused, the command stops before it has created anything and names the action.
+
 ## Flags reference
 
 

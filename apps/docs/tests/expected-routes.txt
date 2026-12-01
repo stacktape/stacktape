@@ -20,6 +20,7 @@
 /cli/cf-rollback
 /cli/container-exec
 /cli/container-session
+/cli/database-resize
 /cli/defaults-configure
 /cli/defaults-list
 /cli/delete

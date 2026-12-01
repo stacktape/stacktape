@@ -503,8 +503,7 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
       return behaviour.proxies
         .filter(({ targets }) => targets.includes(instanceId ?? '') || targets.includes(clusterId ?? ''))
         .map(({ name }) => name);
-    },
-    listAutomatedBackups: async () => []
+    }
   };
 
   const io: ResizeIo = {
