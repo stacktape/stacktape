@@ -22,8 +22,21 @@ const FARGATE_ASSOCIATION_SUFFIX = 'ClusterCapacityProviderAssociationsFargate';
 
 const resourcesOf = (template: CloudFormationTemplate) =>
   Object.entries(template.Resources ?? {}) as [string, TemplateResource][];
-const strategyOf = (resource: TemplateResource | undefined) =>
-  (resource?.Properties?.CapacityProviderStrategy ?? []) as StrategyItem[];
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+/**
+ * A service's strategy as this feature writes it: a plain array of plain entries. Anything else (absent, or wrapped
+ * in an intrinsic such as `Fn::If` by a transform) reads as empty, so it never counts as Spot or EC2 history.
+ */
+const strategyOf = (resource: TemplateResource | undefined): StrategyItem[] => {
+  const strategy: unknown = resource?.Properties?.CapacityProviderStrategy;
+  return Array.isArray(strategy) && strategy.every(isPlainObject) ? (strategy as StrategyItem[]) : [];
+};
+/** Whether a service has any capacity provider strategy at all, also one this feature cannot read. */
+const hasStrategy = (resource: TemplateResource | undefined) => {
+  const strategy: unknown = resource?.Properties?.CapacityProviderStrategy;
+  return strategy !== undefined && !(Array.isArray(strategy) && strategy.length === 0);
+};
 const dependenciesOf = (resource: TemplateResource) => [resource.DependsOn ?? []].flat();
 const ecsService = (template: CloudFormationTemplate | undefined, serviceId: string) => {
   const resource = template?.Resources?.[serviceId] as TemplateResource | undefined;
@@ -96,7 +109,7 @@ export const validateFargateCapacityTransitions = ({
             'Give the resource a new name to create a new service on EC2 instances; Stacktape removes the old service in the same deploy.'
         });
       }
-      if (!strategyOf(candidate).length) {
+      if (!hasStrategy(candidate)) {
         throw new CliError({
           category: 'CONFIG_VALIDATION',
           code: 'CONFIG_SPOT_SERVICE_TO_LAUNCH_TYPE',
@@ -140,7 +153,7 @@ export const keepFargateCapacityProvidersForRollback = ({
     if (
       service.Type !== 'AWS::ECS::Service' ||
       service.Properties?.LaunchType !== 'FARGATE' ||
-      strategyOf(service).length ||
+      hasStrategy(service) ||
       !usesSpotCapacityProviders(deployedTemplate, serviceId)
     ) {
       continue;

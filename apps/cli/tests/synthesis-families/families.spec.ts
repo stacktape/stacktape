@@ -53,6 +53,7 @@ import { deploymentArtifactManager } from '@domain-services/deployment-artifact-
 import {
   findAllSpotServices,
   keepFargateCapacityProvidersForRollback,
+  usesSpotCapacityProviders,
   validateFargateCapacityTransitions
 } from '@domain-services/template-manager/fargate-capacity';
 import { checkRollbackCapacity } from '../../src/commands/rollback';
@@ -1304,6 +1305,24 @@ describe('Fargate Spot family', () => {
     await expect(
       checkRollback({ v000003: allSpot }, { stageName: 'main', targetVersion: 'v000003' })
     ).rejects.toMatchObject({ code: 'ROLLBACK_SPOT_ON_PRODUCTION_STAGE' });
+  });
+
+  // A transform may wrap the strategy in an intrinsic; that is not this feature's strategy and must not crash.
+  test('a strategy that is not a plain array is never read as Spot history', async () => {
+    const withSpot = await synthesizeSpot('wrapped-strategy', { web: web(true) }, { stage: 'dev' });
+    const wrapped = structuredClone(withSpot);
+    const serviceId = cfLogicalNames.ecsService('web', false);
+    (wrapped.Resources[serviceId] as Resource).Properties!.CapacityProviderStrategy = {
+      'Fn::If': ['UseSpot', [{ CapacityProvider: 'FARGATE_SPOT', Weight: 1 }], { Ref: 'AWS::NoValue' }]
+    };
+    expect(usesSpotCapacityProviders(wrapped, serviceId)).toBe(false);
+    expect(findAllSpotServices(wrapped)).toEqual([]);
+    expect(
+      keepFargateCapacityProvidersForRollback({ rollbackTemplate: structuredClone(wrapped), deployedTemplate: wrapped })
+    ).toEqual([]);
+    // Neither direction throws: the wrapped strategy is not history, and as a candidate it is still a strategy.
+    validateFargateCapacityTransitions({ previousTemplate: wrapped, candidateTemplate: withSpot });
+    validateFargateCapacityTransitions({ previousTemplate: withSpot, candidateTemplate: wrapped });
   });
 
   // A deploy refuses moving a Spot service to EC2 in place; a rollback to an EC2 release must refuse it as well.
