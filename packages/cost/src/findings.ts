@@ -21,14 +21,15 @@ export type ConfigValueState = { state: 'absent' } | { state: 'present'; value: 
 /**
  * One change to the config. A finding's edits are ordered and apply all together or not at all.
  *
- * `path` starts at the config root, for example `['resources', 'api', 'properties', 'resources', 'cpu']`. In a
+ * `path` starts at the config root, for example `['resources', 'api', 'properties', 'resources', 'cpu']`. A number
+ * indexes an array (`['resources', 'db', 'properties', 'engine', 'properties', 'instances', 0, 'instanceSize']`). In a
  * TypeScript config the same path names the property of the object the config returns, or of the resource class
  * instance passed in `resources`.
  */
 export type ConfigEdit = {
   /** The resource the path points into. Absent for stack-level options such as `nat` or `sleep`. */
   resourceName?: string;
-  path: string[];
+  path: Array<string | number>;
   /**
    * The edit's precondition: it applies only while the current value matches one of these. A rule reads the deployed
    * stack, not the config, so it lists every way the config can express what it saw (for example absent, which means
