@@ -4054,6 +4054,9 @@ export const lanes: readonly Lane[] = [
       'apps/console/api/src/billing/daily-costs.test.ts',
       'apps/console/api/src/costs/observation.test.ts',
       'apps/console/api/src/costs/analysis.test.ts',
+      'apps/console/api/src/costs/applied-edits.test.ts',
+      'apps/console/api/src/costs/stage-controls.test.ts',
+      'apps/console/api/src/costs/weekly-report.test.ts',
       'apps/console/api/src/billing/fees.test.ts',
       'apps/console/api/src/billing/cost-months.test.ts',
       'apps/console/api/src/billing/free-plan-limit.test.ts',
@@ -7151,7 +7154,10 @@ export const slices: readonly Slice[] = [
     tests: [
       'apps/console/api/scripts/costs-database.test.ts',
       'apps/console/api/src/costs/observation.test.ts',
-      'apps/console/api/src/costs/analysis.test.ts'
+      'apps/console/api/src/costs/analysis.test.ts',
+      'apps/console/api/src/costs/applied-edits.test.ts',
+      'apps/console/api/src/costs/stage-controls.test.ts',
+      'apps/console/api/src/costs/weekly-report.test.ts'
     ],
     lanes: ['console-fast-rules', 'console-api', 'console-database-costs', 'console-database-billing']
   }
