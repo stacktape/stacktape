@@ -364,7 +364,8 @@ const entryPointRequests = (snapshot: StageSnapshot) => {
   ].filter((candidate) => candidate !== undefined);
   if (!series.length) return null;
   const start = Date.parse(series[0]!.start);
-  const first = Math.max(0, Math.ceil((Date.parse(snapshot.stackCreatedAt) - start) / 3_600_000));
+  // From the hour the stack was created in; hours before it are not quiet, they did not exist.
+  const first = Math.max(0, Math.floor((Date.parse(snapshot.stackCreatedAt) - start) / 3_600_000));
   const hours = series[0]!.values.length;
   const counts: Array<{ at: Date; requests: number }> = [];
   for (let index = first; index < hours; index++) {
@@ -401,6 +402,7 @@ export const nonProductionAlwaysOn: CostRule = {
     const stillBillingWarning = `While asleep, the stage still bills ${usd(stillBillingUsd)} a month: ${stillBilling.map((line) => line.label).join(', ') || 'nothing priced'}. Sleeping never makes a stage free.`;
 
     const counts = entryPointRequests(snapshot);
+    if (counts && !counts.length) return [];
     if (!counts) {
       return [
         investigation({

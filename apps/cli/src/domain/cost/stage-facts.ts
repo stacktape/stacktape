@@ -363,12 +363,16 @@ export const readStageFacts = async ({
       )
     : [];
 
-  // HTTP APIs, for when the stage is used
-  const httpApis = stacktapeResources
-    .filter(([, resource]) => resource.resourceType === 'http-api-gateway')
-    .flatMap(([resourceName]) =>
-      childrenOf(resourceName, 'AWS::ApiGatewayV2::Api').map((api) => ({ resourceName, apiId: api.physicalId }))
-    );
+  // HTTP APIs, for when the stage is used: `http-api-gateway` resources and the APIs web services create for themselves.
+  // WebSocket APIs count connections and messages, not requests.
+  const httpApis = cfResources
+    .filter((resource) => resource.type === 'AWS::ApiGatewayV2::Api')
+    .flatMap((resource) => {
+      const owner = owners.get(resource.logicalId);
+      return owner && owner.resourceType !== 'websocket-api-gateway'
+        ? [{ resourceName: owner.resourceName, apiId: resource.physicalId }]
+        : [];
+    });
 
   // Functions
   const functions = (

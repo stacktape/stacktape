@@ -1082,6 +1082,17 @@ export const lanes: readonly Lane[] = [
       'On real AWS, the workflow commands start a run once per ID, list, show, approve, reject, stop and rerun runs, start --wait returns the output, @stacktape/workflows starts and approves runs through connectTo, and deletion leaves no function or role.'
   },
   {
+    id: 'cost-command-live',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-cost-canary'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/cost-command-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'On real AWS, stacktape cost reads the stage type from the deployed config, prices a stage plausibly, proposes Spot with its edit and no guessed saving, stays silent where a week of history is needed, never prints an environment value, and with history its oversized, NAT and sleep findings total less than their savings added up.'
+  },
+  {
     id: 'v3-upgrade-live',
     command: ['pnpm', 'test:aws', '--aws-scenario=v3-upgrade-customer-shapes'],
     level: 'live-aws',
@@ -7250,7 +7261,13 @@ export const slices: readonly Slice[] = [
       'stacktape cost reads a deployed stage without changing it, and its findings are keyed per account, region and stack, carry only allowlisted evidence, never claim a saving they cannot price, and total without double counting.',
     status: 'active',
     journeys: ['J10'],
-    paths: ['packages/cost/**', 'apps/cli/src/domain/cost/**', 'apps/cli/src/commands/cost/**'],
+    paths: [
+      'packages/cost/**',
+      'apps/cli/src/domain/cost/**',
+      'apps/cli/src/commands/cost/**',
+      'apps/cli/scripts/real-aws/cost-command-canary.ts',
+      'apps/cli/_test-stacks/cost-command/**'
+    ],
     tests: [
       'packages/cost/src/findings.test.ts',
       'packages/cost/src/rules.test.ts',
@@ -7258,9 +7275,10 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/cost/stage-facts.spec.ts',
       'apps/cli/src/domain/cost/price-source.spec.ts',
       'apps/cli/src/domain/cost/fee.spec.ts',
-      'apps/cli/src/domain/cost/report.spec.ts'
+      'apps/cli/src/domain/cost/report.spec.ts',
+      'apps/cli/scripts/real-aws/cost-command-canary.ts'
     ],
-    lanes: ['cost-package', 'cost-command']
+    lanes: ['cost-package', 'cost-command', 'cost-command-live']
   }
 ];
 
