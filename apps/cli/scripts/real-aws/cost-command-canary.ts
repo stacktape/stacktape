@@ -440,11 +440,15 @@ const checkCliScan = async (options: Options, state: State, report: Record<strin
   assert(stage.savingUsd === null, `No priced change applies, yet the stage saves ${String(stage.savingUsd)}.`);
   assert(scan.metricReads.metrics > 0 && scan.metricReads.estimatedCostUsd < 0.01, 'Metric reads were not reported.');
   assert(scan.prices.asOf && ['downloaded', 'cached', 'bundled'].includes(scan.prices.source), 'Prices were not read.');
-  // The HTTP API bills per request, which the scan does not measure: the amount is a lower bound and there is no fee.
+  // The HTTP API bills per request, which the scan does not measure, so the amount is at most a lower bound. The
+  // service's Cloud Map registration has no price in the snapshot: the cost is then unknown, never a lower number.
   assert(
-    stage.estimate.knownMonthlyUsd !== null &&
-      stage.estimate.notMeasured.some((charge) => charge.startsWith('HTTP API requests')),
+    stage.estimate.notMeasured.some((charge) => charge.startsWith('HTTP API requests')),
     `The estimate does not say the HTTP API requests were not measured: ${JSON.stringify(stage.estimate.notMeasured)}.`
+  );
+  assert(
+    (stage.estimate.knownMonthlyUsd === null) === stage.estimate.unknownBecause.length > 0,
+    `The known cost ${String(stage.estimate.knownMonthlyUsd)} disagrees with ${JSON.stringify(stage.estimate.unknownBecause)}.`
   );
   if (scan.totals.nowUsd === null || scan.totals.notMeasured.length) {
     assert(scan.fee.kind === 'withheld', 'The fee is shown for an unknown or incomplete total.');

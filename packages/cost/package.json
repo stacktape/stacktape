@@ -17,7 +17,6 @@
   },
   "dependencies": {
     "@stacktape/config": "workspace:*",
-    "@stacktape/console-api": "workspace:*",
     "@stacktape/stack-info": "workspace:*"
   },
   "devDependencies": {
