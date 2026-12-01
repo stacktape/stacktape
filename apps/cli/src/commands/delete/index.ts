@@ -219,6 +219,7 @@ export const commandDelete = async () => {
   const {
     application,
     config,
+    deletedByEarlierDelete,
     deployedStackOverview,
     deploymentArtifacts,
     lifecycle,
@@ -229,6 +230,13 @@ export const commandDelete = async () => {
     template,
     tui
   } = await initializeDeleteOperation();
+
+  if (deletedByEarlierDelete) {
+    tui.info(
+      `Stack ${stackContext.stackName} was already being deleted. This delete waited for that one, and the stack is now gone.`
+    );
+    return null;
+  }
 
   await codeSwapOperation('delete');
   await config.loadGlobalConfig();

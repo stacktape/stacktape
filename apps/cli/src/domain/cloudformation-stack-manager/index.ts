@@ -271,6 +271,8 @@ export const countResourcesDeletedDuringCleanup = (templateDiff: TemplateDiff | 
 class StackManager {
   callerIdentity: AwsCallerIdentity;
   existingStackDetails: StackDetails;
+  /** The stack existed when this command started and was gone once another operation on it had finished. */
+  stackDeletedWhileWaiting = false;
   existingStackResources: EnrichedStackResourceInfo[] = [];
   stackMonitoringInterval: NodeJS.Timeout;
   #stackName: string;
@@ -366,8 +368,9 @@ class StackManager {
       // A delete that held the lock leaves a stack that is going away. The command then works as on a new stack, which
       // takes the lock again when it needs it.
       if (!current || current.StackStatus?.startsWith('DELETE_')) lock.abandon();
-      ({ stackDetails } = await waitUntilReady(current));
+      ({ stackDetails } = current ? await waitUntilReady(current) : { stackDetails: current });
     }
+    this.stackDeletedWhileWaiting = Boolean(fetchedDetails.value) && !stackDetails;
     const stackResources =
       stackDetails === fetchedDetails.value && listedResources.status === 'fulfilled'
         ? listedResources.value

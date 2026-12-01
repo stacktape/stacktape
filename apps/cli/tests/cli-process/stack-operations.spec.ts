@@ -386,7 +386,8 @@ const runCli = async ({
   aws,
   bucket,
   tty = false,
-  environment = {}
+  environment = {},
+  accountFree = false
 }: {
   args: string[];
   controlPlane: ControlPlaneFake;
@@ -395,11 +396,19 @@ const runCli = async ({
   tty?: boolean;
   /** Overrides for one scenario, such as an endpoint that must be refused. */
   environment?: Record<string, string>;
+  /** Without a Stacktape API key, and so without `--awsAccount`, which names a Console connection. */
+  accountFree?: boolean;
 }): Promise<CliRun> => {
   const home = await mkdtemp(join(tmpdir(), 'stacktape-cli-process-home-'));
   temporaryDirectories.push(home);
-  const env = { ...cliEnvironment({ home, controlPlane, aws, bucket, tty }), ...environment };
-  const child = Bun.spawn(['bun', ...cliArguments(args), '--outputFormat', 'jsonl'], {
+  const env = {
+    ...cliEnvironment({ home, controlPlane, aws, bucket, tty }),
+    ...(accountFree ? { STACKTAPE_API_KEY: '' } : {}),
+    ...environment
+  };
+  const commandArguments = cliArguments(args);
+  if (accountFree) commandArguments.splice(commandArguments.indexOf('--awsAccount'), 2);
+  const child = Bun.spawn(['bun', ...commandArguments, '--outputFormat', 'jsonl'], {
     cwd: cliRoot,
     env,
     stdin: 'ignore',
@@ -464,6 +473,41 @@ describe('delete', () => {
     expect(printable(run)).toContain(stackName);
     expect(aws.mutations).toEqual([]);
     expect(await bucket.keys()).toEqual([]);
+    expect(aws.unexpectedRequests).toEqual([]);
+  });
+
+  test('without a Stacktape account, an absent stack is reported with a hint about the AWS credentials', async () => {
+    const { controlPlane, aws, bucket } = await startFakes(undefined);
+    const run = await runCli({
+      args: ['delete', '--autoConfirmOperation'],
+      controlPlane,
+      aws,
+      bucket,
+      accountFree: true
+    });
+
+    expect(run.exitCode).not.toBe(0);
+    expect(printable(run)).not.toContain('UNEXPECTED_ERROR');
+    expect(JSON.stringify(run.errors)).toContain('Check that your AWS credentials belong to the AWS account');
+    expect(aws.mutations).toEqual([]);
+  });
+
+  test('a delete of a stack that is already being deleted waits for that delete and exits cleanly', async () => {
+    const stack = { ...(await deployedStack('DELETE_IN_PROGRESS')), goneOnceDeleted: true };
+    const { controlPlane, aws, bucket } = await startFakes(stack);
+    const run = await runCli({
+      args: ['delete', '--autoConfirmOperation'],
+      controlPlane,
+      aws,
+      bucket,
+      accountFree: true
+    });
+
+    expect(printable(run)).toBe('');
+    expect(run.exitCode).toBe(0);
+    expect(JSON.stringify(run.records)).toContain('Waiting for AWS to finish the earlier delete of this stack');
+    expect(JSON.stringify(run.records)).toContain(`Stack ${stackName} was already being deleted.`);
+    expect(aws.mutations).toEqual([]);
     expect(aws.unexpectedRequests).toEqual([]);
   });
 
