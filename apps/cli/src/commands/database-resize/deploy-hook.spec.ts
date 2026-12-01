@@ -1,0 +1,406 @@
+import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
+import type { StpRelationalDatabase } from '@domain-services/config-manager/resolved-types/relational-databases';
+import { beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { createFakeRds, type FakeRds } from '@domain-services/database-resize/fake-rds';
+import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
+
+/**
+ * The deploy's side of the database resize: who decides, what is said, and that nothing changes without that decision.
+ * The steps themselves run against the in-memory RDS of the step library's own tests.
+ */
+const said: { level: string; message: string }[] = [];
+const prompts: { message: string; defaultValue?: boolean }[] = [];
+const world = {
+  args: {} as Record<string, unknown>,
+  stage: 'main',
+  stageType: undefined as string | undefined,
+  canAsk: false,
+  answer: true,
+  action: 'update',
+  databases: [] as StpRelationalDatabase[],
+  stackResources: [] as { LogicalResourceId: string; PhysicalResourceId: string }[],
+  fake: undefined as unknown as FakeRds
+};
+
+const say = (level: string) => (message: string) => {
+  said.push({ level, message });
+};
+mock.module('@application-services/tui-manager', () => ({
+  tuiManager: {
+    info: say('info'),
+    warn: say('warn'),
+    success: say('success'),
+    debug: say('debug'),
+    prettyCommand: (command: string) => `stacktape ${command.replace(':', ' ')}`,
+    prettyOption: () => '--database-resize',
+    promptConfirm: async (prompt: { message: string; defaultValue?: boolean }) => {
+      prompts.push(prompt);
+      return world.answer;
+    }
+  }
+}));
+mock.module('@application-services/global-state-manager', () => ({
+  globalStateManager: {
+    get args() {
+      return world.args;
+    },
+    get targetStack() {
+      return { stage: world.stage };
+    }
+  }
+}));
+mock.module('@domain-services/cloudformation-stack-manager', () => ({
+  stackManager: {
+    get stackActionType() {
+      return world.action;
+    },
+    get existingStackResources() {
+      return world.stackResources;
+    }
+  }
+}));
+mock.module('@domain-services/config-manager', () => ({
+  configManager: {
+    get databases() {
+      return world.databases;
+    },
+    get stackConfig() {
+      return { stageType: world.stageType };
+    },
+    consoleStageType: undefined
+  }
+}));
+mock.module('@domain-services/stack-operation-lock', () => ({
+  holdStackLock: async () => ({ confirm: async () => {} })
+}));
+mock.module('../_utils/agent-mode', () => ({ canAskForConfirmation: () => world.canAsk }));
+mock.module('./io', () => ({ createCliResizeIo: () => world.fake.io }));
+mock.module('@utils/aws-sdk-manager', () => ({
+  awsSdkManager: {
+    rds: { getInstance: ({ identifier }: { identifier: string }) => world.fake.api.describeInstance(identifier) }
+  }
+}));
+
+let hook: typeof import('./deploy-hook');
+beforeAll(async () => {
+  hook = await import('./deploy-hook');
+});
+
+const DB = 'app-prod-db';
+const instanceLogicalId = cfLogicalNames.dbInstance('db');
+const template = (instanceClass: string, more: Record<string, unknown> = {}): CloudFormationTemplate =>
+  ({
+    Resources: {
+      [instanceLogicalId]: {
+        Type: 'AWS::RDS::DBInstance',
+        Properties: { DBInstanceClass: instanceClass, AllocatedStorage: '20', ...more }
+      }
+    }
+  }) as unknown as CloudFormationTemplate;
+
+const postgres = (instanceSize: string): StpRelationalDatabase => ({
+  name: 'db',
+  type: 'relational-database',
+  configParentResourceType: 'relational-database',
+  nameChain: ['db'],
+  credentials: { masterUserPassword: 'x' },
+  engine: { type: 'postgres', properties: { version: '18.3', primaryInstance: { instanceSize } } }
+});
+
+const run = (newTemplate = template('db.t4g.small'), { rollsBackOnFailure = false } = {}) =>
+  hook.resizeDatabasesBeforeCloudFormation({
+    oldTemplate: template('db.t4g.micro'),
+    newTemplate,
+    bucketName: 'bucket',
+    rollsBackOnFailure
+  });
+
+const messages = (level = 'info') => said.filter((entry) => entry.level === level).map(({ message }) => message);
+
+beforeEach(() => {
+  said.length = 0;
+  prompts.length = 0;
+  Object.assign(world, {
+    args: {},
+    stage: 'main',
+    stageType: undefined,
+    canAsk: false,
+    answer: true,
+    action: 'update'
+  });
+  world.fake = createFakeRds();
+  world.fake.seedRdsInstance();
+  world.databases = [postgres('db.t4g.small')];
+  world.stackResources = [{ LogicalResourceId: instanceLogicalId, PhysicalResourceId: DB }];
+});
+
+describe('a deploy that changes only the size of a database', () => {
+  test('with the flag: resizes with a short pause before CloudFormation, and reports the kept instance', async () => {
+    world.args = { databaseResize: 'short-pause' };
+    const reports = await run();
+    expect(world.fake.instances.get(DB)!.DBInstanceClass).toBe('db.t4g.small');
+    expect(reports).toMatchObject([
+      {
+        resourceName: 'db',
+        mode: 'short-pause',
+        sizeChange: 'db.t4g.micro → db.t4g.small',
+        keptInstances: [`${DB}-old1`]
+      }
+    ]);
+    expect(prompts).toEqual([]);
+    expect(messages()[0]).toBe(
+      'Database db changes size (db.t4g.micro → db.t4g.small) with a short pause, before CloudFormation records the new size. AWS builds a copy on the new size and switches to it. Writes pause for about 13 seconds when we measured it; it varies with load. It takes about 20 minutes. The previous instance stays for 24 hours at its normal price and is then deleted; its backups are kept.'
+    );
+    expect(messages('success')).toEqual([
+      'db runs on db.t4g.small. The previous instance app-prod-db-old1 is kept until 2026-12-02 10:14 UTC.'
+    ]);
+    expect(messages().at(-1)).toBe(
+      'The previous instance bills until it is deleted. The first deploy after 2026-12-02 10:14 UTC deletes it, and so does stacktape database resize --finish --stage main.'
+    );
+  });
+
+  test('without the flag and without a terminal: resizes the plain way, as before, and names the flag', async () => {
+    const reports = await run();
+    expect(world.fake.callNames()).toEqual([]);
+    expect(reports).toMatchObject([{ resourceName: 'db', mode: 'plain' }]);
+    expect(messages()).toEqual([
+      'Database db changes size (db.t4g.micro → db.t4g.small). AWS restarts it on the new size: about 2 minutes without connections. To pause writes for about 13 seconds instead, pass --database-resize short-pause; the deploy then takes about 20 minutes longer.'
+    ]);
+  });
+
+  test('--yes never starts the short pause, in CI or on a stage that may be production', async () => {
+    world.args = { autoConfirmOperation: true };
+    expect(await run()).toMatchObject([{ mode: 'plain' }]);
+    expect(world.fake.callNames()).toEqual([]);
+    expect(prompts).toEqual([]);
+
+    // In a terminal on a stage whose type is unknown, the question is still asked.
+    world.canAsk = true;
+    world.answer = false;
+    expect(await run()).toMatchObject([{ mode: 'plain' }]);
+    expect(prompts).toHaveLength(1);
+    expect(world.fake.callNames()).toEqual([]);
+  });
+
+  test('in a terminal it shows both ways and asks; Enter means "no" unless the stage is known non-production', async () => {
+    world.canAsk = true;
+    world.answer = false;
+    await run();
+    expect(prompts).toEqual([
+      { message: 'Resize db with a short pause? "No" resizes it the plain way.', defaultValue: false }
+    ]);
+    expect(messages()[0]).toBe(
+      [
+        'Database db changes size (db.t4g.micro → db.t4g.small).',
+        '  Plain: AWS restarts it on the new size: about 2 minutes without connections.',
+        '  Short pause: AWS builds a copy on the new size and switches to it. Writes pause for about 13 seconds when we measured it; it varies with load. It takes about 20 minutes. The previous instance stays for 24 hours at its normal price and is then deleted; its backups are kept.'
+      ].join('\n')
+    );
+    expect(world.fake.callNames()).toEqual([]);
+
+    prompts.length = 0;
+    world.stage = 'staging';
+    await run();
+    expect(prompts[0].defaultValue).toBe(true);
+    prompts.length = 0;
+    world.stage = 'staging';
+    world.stageType = 'production';
+    await run();
+    expect(prompts[0].defaultValue).toBe(false);
+  });
+
+  test('answering yes runs the resize', async () => {
+    world.canAsk = true;
+    expect(await run()).toMatchObject([{ mode: 'short-pause' }]);
+    expect(world.fake.instances.get(DB)!.DBInstanceClass).toBe('db.t4g.small');
+  });
+
+  test('on a known non-production stage, --yes in a terminal resizes the plain way without asking', async () => {
+    world.canAsk = true;
+    world.stage = 'dev';
+    world.args = { autoConfirmOperation: true };
+    expect(await run()).toMatchObject([{ mode: 'plain' }]);
+    expect(prompts).toEqual([]);
+  });
+
+  test('says that a rollback would undo the resize the plain way when the deploy rolls back on failure', async () => {
+    world.args = { databaseResize: 'short-pause' };
+    await run(undefined, { rollsBackOnFailure: true });
+    expect(messages()[0]).toEndWith(
+      'If this deploy fails afterwards, CloudFormation rolls back and returns the database to its previous size the plain way.'
+    );
+  });
+});
+
+describe('a deploy where the short pause is not used', () => {
+  test('more of the database changes than its size: plain, with what else changes, even with the flag', async () => {
+    world.args = { databaseResize: 'short-pause' };
+    const reports = await run(template('db.t4g.small', { AllocatedStorage: '50' }));
+    expect(world.fake.callNames()).toEqual([]);
+    expect(reports).toMatchObject([{ mode: 'plain' }]);
+    expect(messages()[0]).toBe(
+      `Database db changes size (db.t4g.micro → db.t4g.small). AWS restarts it on the new size: about 2 minutes without connections. A resize with a short pause is not offered because this deploy changes more of the database than its size (${instanceLogicalId}.AllocatedStorage). Deploy the size change on its own to use the short pause.`
+    );
+  });
+
+  test('an engine without Blue/Green: plain, with the reason', async () => {
+    world.fake = createFakeRds();
+    world.fake.seedRdsInstance({ engine: 'sqlserver-ex', engineVersion: '15.00.4073.23.v1' });
+    world.args = { databaseResize: 'short-pause' };
+    expect(await run()).toMatchObject([{ mode: 'plain' }]);
+    expect(messages()[0]).toContain(
+      'A resize with a short pause is not possible here: AWS has no Blue/Green deployments for sqlserver-ex.'
+    );
+    expect(world.fake.callNames()).toEqual([]);
+  });
+
+  test('a database that already has the size (a deploy run again after the resize): nothing is said or done', async () => {
+    world.fake = createFakeRds();
+    world.fake.seedRdsInstance({ instanceClass: 'db.t4g.small' });
+    world.args = { databaseResize: 'short-pause' };
+    expect(await run()).toMatchObject([{ mode: 'none' }]);
+    expect(said).toEqual([]);
+    expect(world.fake.callNames()).toEqual([]);
+  });
+
+  test('a first deploy, a stack without databases, or a deploy that leaves the database alone reads nothing', async () => {
+    world.action = 'create';
+    expect(await run()).toEqual([]);
+    world.action = 'update';
+    world.databases = [];
+    expect(await run()).toEqual([]);
+    world.databases = [postgres('db.t4g.micro')];
+    expect(await run(template('db.t4g.micro'))).toEqual([]);
+    expect(said).toEqual([]);
+  });
+});
+
+describe('a deploy that finds an unfinished resize', () => {
+  const interrupt = async () => {
+    world.args = { databaseResize: 'short-pause' };
+    world.fake.behaviour.killAfterChange = 1;
+    await expect(run()).rejects.toThrow('killed');
+    world.fake.behaviour.killAfterChange = undefined;
+    world.args = {};
+    said.length = 0;
+  };
+
+  test('cannot ask and has no flag: stops before CloudFormation and says how to continue or undo', async () => {
+    await interrupt();
+    const error = await run().catch((caught: unknown) => caught as { code: string; message: string; hints: string[] });
+    expect(error).toMatchObject({ code: 'DATABASE_RESIZE_UNFINISHED' });
+    expect((error as { message: string }).message).toBe(
+      'A resize of database db with a short pause was started at 2026-12-01 10:00 UTC and is not finished. CloudFormation must not change the database in the middle of it.'
+    );
+    expect((error as { hints: string[] }).hints).toEqual([
+      'Pass --database-resize short-pause to finish it in this deploy, or run stacktape database resize first.',
+      'To undo it instead, set db back to its previous size in the config and do the same.'
+    ]);
+  });
+
+  test('with the flag: continues it, also when the deploy itself no longer changes the size', async () => {
+    await interrupt();
+    world.args = { databaseResize: 'short-pause' };
+    // The config was set back: the deploy changes nothing of the database, and the copy is removed.
+    world.databases = [postgres('db.t4g.micro')];
+    const reports = await run(template('db.t4g.micro'));
+    expect(reports).toMatchObject([{ mode: 'short-pause', detail: 'db runs on db.t4g.micro.' }]);
+    expect(world.fake.calls.at(-1)).toMatchObject({ name: 'DeleteBlueGreenDeployment', input: { deleteTarget: true } });
+    expect(messages()[0]).toBe('Continuing the resize of database db that was started at 2026-12-01 10:00 UTC.');
+  });
+
+  test('in a terminal: asks, and "no" stops the deploy', async () => {
+    await interrupt();
+    world.canAsk = true;
+    world.answer = false;
+    await expect(run()).rejects.toMatchObject({ code: 'DATABASE_RESIZE_UNFINISHED' });
+    expect(prompts[0]).toMatchObject({ defaultValue: false });
+    world.answer = true;
+    expect(await run()).toMatchObject([{ mode: 'short-pause' }]);
+  });
+
+  test('a resize that cannot go on stops the deploy with the reason and what to do', async () => {
+    world.args = { databaseResize: 'short-pause' };
+    world.fake.behaviour.switchTimeouts = 5;
+    const error = await run().catch((caught: unknown) => caught as { code: string; hints: string[] });
+    expect(error).toMatchObject({ code: 'DATABASE_RESIZE_STOPPED' });
+    expect((error as { hints: string[] }).hints.slice(-2)).toEqual([
+      'CloudFormation was not started, so nothing else of this deploy was applied.',
+      'stacktape database resize --status shows what is in progress.'
+    ]);
+  });
+});
+
+describe('a deploy after a resize, while the previous instance is kept', () => {
+  const resized = async () => {
+    world.args = { databaseResize: 'short-pause' };
+    await run();
+    world.args = {};
+    said.length = 0;
+    world.fake.calls.length = 0;
+  };
+  const sameSize = () =>
+    hook.resizeDatabasesBeforeCloudFormation({
+      oldTemplate: template('db.t4g.small'),
+      newTemplate: template('db.t4g.small'),
+      bucketName: 'bucket',
+      rollsBackOnFailure: false
+    });
+
+  test('reminds of it and what it costs, and leaves it', async () => {
+    await resized();
+    expect(await sameSize()).toEqual([]);
+    expect(messages()).toEqual([
+      'Database db: the instance from before its last resize (app-prod-db-old1) is kept until 2026-12-02 10:14 UTC and bills until it is deleted. stacktape database resize --finish deletes it earlier.'
+    ]);
+    expect(world.fake.callNames()).toEqual([]);
+  });
+
+  test('deletes it once the 24 hours have passed, keeping its backups', async () => {
+    await resized();
+    world.fake.advance(25 * 60 * 60 * 1000);
+    await sameSize();
+    expect(world.fake.instances.has(`${DB}-old1`)).toBe(false);
+    expect(world.fake.calls.at(-1)).toMatchObject({
+      name: 'DeleteDBInstance',
+      input: { deleteAutomatedBackups: false }
+    });
+    expect(messages()[0]).toBe(
+      'Database db: the instance from before its last resize (app-prod-db-old1) was kept until 2026-12-02 10:14 UTC. Deleting it now; its automated backups stay.'
+    );
+  });
+
+  test('another size change meanwhile is resized the plain way, with the reason', async () => {
+    await resized();
+    world.args = { databaseResize: 'short-pause' };
+    world.databases = [postgres('db.t4g.medium')];
+    const reports = await hook.resizeDatabasesBeforeCloudFormation({
+      oldTemplate: template('db.t4g.small'),
+      newTemplate: template('db.t4g.medium'),
+      bucketName: 'bucket',
+      rollsBackOnFailure: false
+    });
+    expect(reports).toMatchObject([{ mode: 'plain' }]);
+    expect(messages().at(-1)).toContain(
+      'A resize with a short pause is not possible now: the instance from before the last resize is still kept until 2026-12-02 10:14 UTC.'
+    );
+    expect(world.fake.callNames()).toEqual([]);
+  });
+});
+
+describe('after a deploy failed past the resize', () => {
+  test('says on which size the database runs now', async () => {
+    world.args = { databaseResize: 'short-pause' };
+    const reports = await run();
+    said.length = 0;
+    await hook.describeDatabaseSizesAfterFailedDeploy(reports);
+    expect(messages('warn')).toEqual([
+      "Database db was resized before this deploy failed and runs on db.t4g.small. The stack's template still names the old size; the next successful deploy records the new one without touching the database."
+    ]);
+    // CloudFormation's rollback put the old size back.
+    world.fake.instances.get(DB)!.DBInstanceClass = 'db.t4g.micro';
+    said.length = 0;
+    await hook.describeDatabaseSizesAfterFailedDeploy(reports);
+    expect(messages('warn')[0]).toContain("it runs on db.t4g.micro now: CloudFormation's rollback returned it");
+  });
+});

@@ -629,7 +629,9 @@ export const lanes: readonly Lane[] = [
       'src/domain/database-resize/aurora.spec.ts',
       'src/domain/database-resize/blue-green.spec.ts',
       'src/domain/database-resize/eligibility.spec.ts',
-      'src/commands/database-resize/plan.spec.ts'
+      'src/commands/database-resize/plan.spec.ts',
+      'src/commands/database-resize/deploy-hook.spec.ts',
+      'src/domain/database-resize/recorded.spec.ts'
     ],
     level: 'focused',
     tier: 'pr',
@@ -660,7 +662,9 @@ export const lanes: readonly Lane[] = [
       'apps/cli/src/domain/database-resize/aurora.spec.ts',
       'apps/cli/src/domain/database-resize/blue-green.spec.ts',
       'apps/cli/src/domain/database-resize/eligibility.spec.ts',
-      'apps/cli/src/commands/database-resize/plan.spec.ts'
+      'apps/cli/src/commands/database-resize/plan.spec.ts',
+      'apps/cli/src/commands/database-resize/deploy-hook.spec.ts',
+      'apps/cli/src/domain/database-resize/recorded.spec.ts'
     ],
     requires: [],
     release: 'every-candidate',
@@ -4738,6 +4742,8 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/database-resize/blue-green.spec.ts',
       'apps/cli/src/domain/database-resize/eligibility.spec.ts',
       'apps/cli/src/commands/database-resize/plan.spec.ts',
+      'apps/cli/src/commands/database-resize/deploy-hook.spec.ts',
+      'apps/cli/src/domain/database-resize/recorded.spec.ts',
       'apps/cli/scripts/real-aws/database-resize-canary.ts'
     ],
     lanes: [
