@@ -344,6 +344,18 @@ const createLatencyProbe = (clients: Clients, queries: { meter: string; query: O
   return { poll, summary };
 };
 
+/** Every matching log event. A page can be empty and still have a next one: CloudWatch Logs scans in slices. */
+const filterAllLogEvents = async (clients: Clients, logGroupName: string, filterPattern: string) => {
+  const events: { message?: string }[] = [];
+  let nextToken: string | undefined;
+  do {
+    const page = await clients.logs.send(new FilterLogEventsCommand({ logGroupName, filterPattern, nextToken }));
+    events.push(...(page.events ?? []));
+    nextToken = page.nextToken;
+  } while (nextToken && events.length < 1000);
+  return events;
+};
+
 /** A log line of a function, in plain or JSON log format, as the object the code logged. */
 const loggedObject = (message: string): Json | undefined => {
   for (const candidate of [message, message.slice(message.indexOf('{'))]) {
@@ -988,24 +1000,12 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
     });
 
     await step('9 what the check itself cost', async () => {
-      const { events = [] } = await clients.logs.send(
-        new FilterLogEventsCommand({
-          logGroupName: `/aws/lambda/${aa.check}`,
-          filterPattern: '"spend checked"',
-          limit: 100
-        })
-      );
+      const events = await filterAllLogEvents(clients, `/aws/lambda/${aa.check}`, '"spend checked"');
       const ticks = events.flatMap(({ message = '' }) => {
         const entry = loggedObject(message);
         return entry?.message === 'spend checked' ? [entry] : [];
       });
-      const { events: tickEvents = [] } = await clients.logs.send(
-        new FilterLogEventsCommand({
-          logGroupName: `/aws/lambda/${aa.check}`,
-          filterPattern: '"stage check ran"',
-          limit: 100
-        })
-      );
+      const tickEvents = await filterAllLogEvents(clients, `/aws/lambda/${aa.check}`, '"stage check ran"');
       // How long the spend check took in each tick, from the tick's own log line.
       const spendCheckMs = tickEvents.flatMap(({ message = '' }) => {
         const checks = loggedObject(message)?.checks;
