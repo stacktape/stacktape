@@ -146,8 +146,8 @@ export type ChangeFinding = FindingBase & {
 };
 
 /**
- * Something only a person can decide is safe. It never counts towards a total. When a possible amount is known it
- * is in `evidence.facts` and the title, not in `monthlySavingUsd`.
+ * Something only a person can decide is safe. It never counts towards a total and offers no edit. Its evidence may
+ * state the list price of what is deployed now; neither the evidence nor the title states a saving.
  */
 export type InvestigateFinding = FindingBase & {
   kind: 'investigate';
