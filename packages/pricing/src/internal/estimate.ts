@@ -207,7 +207,8 @@ const functionProducts = ({
   const arm = architecture === 'arm64';
   return [
     { ...(arm ? productsInfo.AWSLambda.durationArm() : productsInfo.AWSLambda.duration()), multiplier: memory / 1024 },
-    { ...productsInfo.AWSLambda.ephemeralStorage(), multiplier: (storage - 512) / 1024 },
+    // The first 512 MB of ephemeral storage are free.
+    ...(storage > 512 ? [{ ...productsInfo.AWSLambda.ephemeralStorage(), multiplier: (storage - 512) / 1024 }] : []),
     productsInfo.AWSLambda.request(),
     ...(provisionedConcurrency
       ? [

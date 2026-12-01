@@ -37,7 +37,9 @@ const UNIT_NAMES: Record<string, string> = {
 
 /** `0.40`, `0.023`, `1.11`, `0.0000167`: three significant digits, and cents shown as cents. */
 const formatAmount = (value: number) => {
-  const text = Number(value.toPrecision(3)).toString();
+  const rounded = Number(value.toPrecision(3));
+  // Never `3.4e-8`: write the zeros out.
+  const text = rounded.toString().includes('e') ? rounded.toFixed(12).replace(/0+$/, '') : rounded.toString();
   return /^\d+\.\d$/.test(text) ? `${text}0` : text;
 };
 

@@ -194,3 +194,13 @@ describe('the price shown before a deploy', () => {
     expect(brokenYaml.noComparisonReason).toBe('The stored configuration of v7 is not valid YAML.');
   });
 });
+
+describe('unit prices', () => {
+  test('are written out in plain numbers, per 1M for tiny request rates', async () => {
+    const { formatUnitPrice } = await import('./format');
+    expect(formatUnitPrice({ pricePerUnit: 0.0000002, unit: 'Requests' })).toBe('$0.20 per 1M requests');
+    expect(formatUnitPrice({ pricePerUnit: 0.000000034, unit: 'GB-Seconds' })).toBe('$0.000000034 per GB-second');
+    expect(formatUnitPrice({ pricePerUnit: 0.0000166667, unit: 'Lambda-GB-Second' })).toBe('$0.0000167 per GB-second');
+    expect(formatUnitPrice({ pricePerUnit: 0.4, unit: 'GB-Mo' })).toBe('$0.40 per GB-month');
+  });
+});
