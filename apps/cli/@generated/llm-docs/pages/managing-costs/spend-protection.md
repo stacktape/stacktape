@@ -178,8 +178,9 @@ after the 30 minutes that follow a deploy. A rollback never carries a stop into 
 have allowed it. A delete removes the resources together with their stop.
 
 A deploy, rollback or delete that was interrupted (a closed terminal, a killed CI job) keeps the stage locked until the
-next deploy, rollback or delete of that stage. Until then spend protection stops nothing new and may not alert. A
-disabled queue trigger still ends at its end time, because its schedule runs in AWS. A stop that lowered a service's
+next deploy, rollback or delete of that stage. Until then spend protection stops nothing new and may not alert about
+spending; the stage check sends one alert that nothing acts in the stage. A disabled queue trigger still ends at its end
+time, because its schedule runs in AWS. A stop that lowered a service's
 tasks or set a function's concurrency to 0, which a person approved, ends at the next deploy, rollback or delete. Run
 the deploy again soon.
 
