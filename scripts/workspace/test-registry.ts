@@ -4060,13 +4060,14 @@ export const lanes: readonly Lane[] = [
       'bun',
       'test',
       'src/billing',
+      'src/costs',
       'src/security/cvss.test.ts',
       'src/security/inventory-grading.test.ts'
     ],
     level: 'focused',
     tier: 'pr',
     tests: [
-      'apps/console/api/src/billing/daily-costs.test.ts',
+      'apps/console/api/src/costs/daily-costs.test.ts',
       'apps/console/api/src/costs/daily-series.test.ts',
       'apps/console/api/src/costs/analysis.test.ts',
       'apps/console/api/src/costs/applied-edits.test.ts',
@@ -6296,7 +6297,6 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/billing/cost-months.test.ts',
       'apps/console/api/src/billing/free-plan-limit.test.ts',
       'apps/console/api/src/billing/paddle-signature.test.ts',
-      'apps/console/api/src/billing/daily-costs.test.ts',
       'apps/console/api/src/services/customer-announcements.test.ts'
     ],
     lanes: ['console-fast-rules', 'console-api', 'console-api-2', 'console-database-billing']
@@ -7168,18 +7168,20 @@ export const slices: readonly Slice[] = [
   {
     id: 'console-cost-data',
     promise:
-      'The Costs area keeps daily costs per resource lifetime in delivery order, refreshes findings only from completed scans, credits the deploy that made a change, keeps "never show again" across rescans, shows the fee monthly billing charges, says "not measured yet" instead of a saving it cannot measure, and runs Stacktape-owned workflows only through their fixed actions.',
+      'The Costs area keeps daily costs per resource lifetime apart from billing, one whole delivery at a time, refreshes findings only from completed scans, credits the deploy that made a change, keeps "never show again" across rescans, shows the fee monthly billing charges, says "not measured yet" instead of a saving it cannot measure, and runs Stacktape-owned workflows only through their fixed actions.',
     status: 'active',
     journeys: ['J11'],
     paths: [
       'apps/console/api/src/costs/**',
       'apps/console/api/src/lambdas/cost-analysis-worker.ts',
+      'apps/console/api/src/lambdas/cost-daily-costs.ts',
       'apps/console/api/src/lambdas/cost-weekly-report.ts',
       'apps/console/api/src/services/slack-app/cost-report-card.ts',
       'apps/console/ui/e2e/ui-capture/cost-review.ts'
     ],
     tests: [
       'apps/console/api/scripts/costs-database.test.ts',
+      'apps/console/api/src/costs/daily-costs.test.ts',
       'apps/console/api/src/costs/daily-series.test.ts',
       'apps/console/api/src/costs/analysis.test.ts',
       'apps/console/api/src/costs/applied-edits.test.ts',
