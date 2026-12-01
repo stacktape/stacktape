@@ -76,6 +76,7 @@ import { getAuthoredOverrides } from './normalized-resource';
 import { getAlarmsToBeAppliedToResource, isGlobalAlarmEligibleForStack } from './utils/alarms';
 import { DEFAULT_TEST_LISTENER_PORT } from './utils/application-load-balancers';
 import { normalizeCustomDomains } from './utils/custom-domains';
+import { resolveDatabaseDeletionProtection } from './utils/database-deletion-protection';
 import { cdnNeedsOriginRequestLambda } from './utils/cdn';
 import { buildConvexNestedResources, getConvexSecretName } from './utils/convex';
 import { getStacktapeOriginRequestLambdaIamStatement } from './utils/iam';
@@ -781,7 +782,15 @@ export class ConfigManager {
   }
 
   get databases() {
-    const topLevel = this.getResourcesFromConfig('relational-database');
+    const topLevel = this.getResourcesFromConfig('relational-database').map((database) => ({
+      ...database,
+      deletionProtection: resolveDatabaseDeletionProtection({
+        deletionProtection: database.deletionProtection,
+        stageName: this.stackContext.stage,
+        explicitStageType: this.stackConfig.stageType,
+        consoleStageType: this.consoleStageType
+      })
+    }));
     const fromConvex = this.convexes.map((c) => c._nestedResources.database).filter(Boolean);
     return [...topLevel, ...fromConvex];
   }

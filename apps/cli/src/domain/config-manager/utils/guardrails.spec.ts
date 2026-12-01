@@ -4,6 +4,7 @@ import type { StacktapeConfig } from '@stacktape/config';
 import { expect, test } from 'bun:test';
 import { ConfigManager } from '../index';
 import { assessSecurityPosture } from './security-posture';
+import { resolveDatabaseDeletionProtection } from './database-deletion-protection';
 
 const context: StackContext = {
   accountId: '123456789012',
@@ -352,4 +353,51 @@ test('each limit admits its boundary and the defaults it applies, and blocks the
       properties: { blockedCommands: ['deploy:all'] }
     }).success
   ).toBe(false);
+});
+
+// `deletionProtection: production` is what init writes: production databases are protected, previews stay deletable.
+test('deletionProtection production protects a stage unless it is known not to be production', () => {
+  const protectionOn = ({ stage, stageType }: { stage: string; stageType?: 'production' | 'non-production' }) => {
+    const config = protectedConfig() as StacktapeConfig;
+    (config.resources.orders.properties as { deletionProtection?: unknown }).deletionProtection = 'production';
+    if (stageType) config.stackConfig = { stageType };
+    const manager = new ConfigManager();
+    manager.setStackContext({ ...context, stage, stackName: `api-${stage}` });
+    manager.config = config;
+    manager.globalConfigGuardrails = [{ type: 'require-deletion-protection', properties: { enabled: true } }];
+    const protectedNames = manager.databases.filter((db) => db.deletionProtection).map((db) => db.name);
+    return { protectedNames, manager };
+  };
+  expect(protectionOn({ stage: 'production' }).protectedNames).toEqual(['orders']);
+  // A name that says neither is protected: leaving a production database unprotected is the mistake to avoid.
+  expect(protectionOn({ stage: 'main' }).protectedNames).toEqual(['orders']);
+  expect(protectionOn({ stage: 'pr-12' }).protectedNames).toEqual([]);
+  expect(protectionOn({ stage: 'dev' }).protectedNames).toEqual([]);
+  // The config's stage type decides before the name.
+  expect(protectionOn({ stage: 'pr-12', stageType: 'production' }).protectedNames).toEqual(['orders']);
+  expect(protectionOn({ stage: 'main', stageType: 'non-production' }).protectedNames).toEqual([]);
+  // Without one in the config, the type chosen in the Console decides before the name.
+  for (const [consoleStageType, expected] of [
+    ['production', true],
+    ['non-production', false]
+  ] as const) {
+    expect(
+      resolveDatabaseDeletionProtection({ deletionProtection: 'production', stageName: 'dev', consoleStageType })
+    ).toBe(expected);
+  }
+  expect(
+    resolveDatabaseDeletionProtection({
+      deletionProtection: 'production',
+      stageName: 'dev',
+      explicitStageType: 'production',
+      consoleStageType: 'non-production'
+    })
+  ).toBe(true);
+  expect(resolveDatabaseDeletionProtection({ deletionProtection: true, stageName: 'pr-12' })).toBe(true);
+  expect(resolveDatabaseDeletionProtection({ deletionProtection: undefined, stageName: 'production' })).toBe(false);
+  // The organization's guardrail checks the stage's resolved protection.
+  expect(() => protectionOn({ stage: 'production' }).manager.validateGuardrails({ hasConfig: true })).not.toThrow();
+  expect(() => protectionOn({ stage: 'pr-12' }).manager.validateGuardrails({ hasConfig: true })).toThrow(
+    'Database `orders` must enable `deletionProtection`.'
+  );
 });

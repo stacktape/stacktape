@@ -37659,7 +37659,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `accessibility` | no | `DatabaseAccessibility` | - |
 | `alarms` | no | `Array<RelationalDatabaseAlarm>` | - |
 | `automatedBackupRetentionDays` | no | `number` | `1` |
-| `deletionProtection` | no | `boolean` | `false` |
+| `deletionProtection` | no | `boolean \| string: false \| "production" \| true` | `false` |
 | `dev` | no | `DevModeConfig` | - |
 | `disabledGlobalAlarms` | no | `Array<string>` | - |
 | `logging` | no | `RelationalDatabaseLogging` | - |
@@ -116833,7 +116833,7 @@ type RelationalDatabaseProps = {
   /** Days to keep automated daily backups (0-35). Set to 0 to disable (RDS only). */
   automatedBackupRetentionDays?: number;
   /** Prevent accidental deletion of the database. Must be disabled before deleting. */
-  deletionProtection?: boolean;
+  deletionProtection?: false | "production" | true;
   /** Dev mode: runs locally in Docker by default. Set `remote: true` to use the deployed database. */
   dev?: DevModeConfig;
   /** Global alarm names to exclude from this database. */
@@ -117127,10 +117127,20 @@ return { resources: { mainDatabase } };
 ## Property: `deletionProtection`
 
 - Required: no
-- Type: `boolean`
+- Type: `boolean | string: false | "production" | true`
 - Default: `false`
 
 Prevent accidental deletion of the database. Must be disabled before deleting.
+
+`true`: protected on every stage.
+`production`: protected on production stages only, so previews, dev and test stages can be deleted. A stage is
+left unprotected only when Stacktape knows it is not production: `stackConfig.stageType: non-production`, a
+non-production type chosen in the Stacktape Console, or a name such as `dev`, `staging`, `test`, `preview` or
+`pr-12`. A stage whose name says neither (`main`, `acme`) is protected.
+`false`: not protected.
+
+`stacktape delete` refuses to start while a database is protected. It names the database and the command that
+turns the protection off.
 
 ### Example 1 (yaml)
 

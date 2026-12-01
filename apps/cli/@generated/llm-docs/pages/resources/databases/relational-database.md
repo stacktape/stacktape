@@ -572,7 +572,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `accessibility` | no | `DatabaseAccessibility` | - |
 | `alarms` | no | `Array<RelationalDatabaseAlarm>` | - |
 | `automatedBackupRetentionDays` | no | `number` | `1` |
-| `deletionProtection` | no | `boolean` | `false` |
+| `deletionProtection` | no | `boolean \| string: false \| "production" \| true` | `false` |
 | `dev` | no | `DevModeConfig` | - |
 | `disabledGlobalAlarms` | no | `Array<string>` | - |
 | `logging` | no | `RelationalDatabaseLogging` | - |

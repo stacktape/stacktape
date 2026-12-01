@@ -589,7 +589,9 @@ AWS automatically takes daily backups of your database. The `automatedBackupRete
 
 The `preferredMaintenanceWindow` property sets when AWS applies patches and minor version upgrades (format: `Sun:02:00-Sun:04:00` in UTC). The database may be briefly unavailable during this window. Multi-AZ and Aurora reduce downtime during maintenance. Pick a window during your lowest-traffic period.
 
-Set `deletionProtection` to `true` on production databases to prevent accidental deletion. You must deploy with `deletionProtection: false` before Stacktape can delete the database. Until then, `stacktape delete` stops before deleting anything and lists the protected databases, and a deploy cannot remove or replace them.
+Set `deletionProtection` to prevent accidental deletion of the database. `true` protects it on every stage. `production` protects it on production stages only, so previews, dev and test stages stay deletable; this is what `stacktape init` writes. A stage counts as not production when `stackConfig.stageType` is `non-production`, when a non-production type was chosen in the Stacktape Console, or when its name says so (`dev`, `staging`, `test`, `preview`, `pr-12`). A stage whose name says neither, such as `main`, is protected.
+
+While a database is protected, `stacktape delete` stops before deleting anything. It names the database and prints the AWS command that turns the protection off, for example `aws rds modify-db-instance --db-instance-identifier <id> --no-deletion-protection --apply-immediately --region <region>`. Run it and delete again, or deploy with `deletionProtection: false` first. A deploy cannot remove or replace a protected database.
 
 ## Dev mode
 
