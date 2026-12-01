@@ -1630,7 +1630,11 @@ class DeploymentArtifactManager {
    * CloudFormation updates each function and container service, including those a fast deployment changed without
    * CloudFormation. For the same reason, Lambda version publishers run again and move their aliases.
    */
-  prepareRollbackTemplate = async (sourceVersion: string, newVersion: string) => {
+  prepareRollbackTemplate = async (
+    sourceVersion: string,
+    newVersion: string,
+    adjust?: (template: CloudFormationTemplate) => Promise<void>
+  ) => {
     const template = await this.getTemplate({ version: sourceVersion });
     codeSwapIntegration.rollbackTemplate(template);
     if (stackManager.lastVersion && stackManager.lastVersion !== sourceVersion) {
@@ -1644,6 +1648,8 @@ class DeploymentArtifactManager {
     }
     // An older release can be one deployed before its database was protected. Rolling back keeps the protection.
     keepDatabaseProtectionForCommand({ template, deployedTemplate: templateManager.oldTemplate });
+    // The command's own changes before the template is stored: a database `autoResize` manages keeps its size.
+    await adjust?.(template);
     const copies: Promise<unknown>[] = [];
     this.#restoredFunctionTags = [];
     for (const [logicalId, resource] of Object.entries(template.Resources)) {

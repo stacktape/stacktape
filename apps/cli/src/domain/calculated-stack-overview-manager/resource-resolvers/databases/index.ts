@@ -1,4 +1,5 @@
 import { resolveCloudwatchLogExports } from '@domain-services/config-manager/database-engine';
+import { frozenInstanceClass } from '@domain-services/stacktape-features/database-resize/deployed-sizes';
 import { resolveDatabasePort } from '@domain-services/config-manager/database-engine';
 import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import { getAtt, join, ref } from '@stacktape/cloudformation/intrinsics';
@@ -156,7 +157,11 @@ export const resolveDatabases = async () => {
                 stpResourceName: name,
                 resource: definition,
                 instanceNum: index,
-                instanceSize
+                // With `autoResize`, the size the instance runs on wins over the configured one.
+                instanceSize:
+                  frozenInstanceClass(
+                    awsResourceNames.auroraDbInstance(name, calculatedStackOverviewManager.context.stackName, index)
+                  ) ?? instanceSize
               }),
               nameChain
             });
@@ -246,7 +251,11 @@ export const resolveDatabases = async () => {
 
       // non aurora rds
     } else {
-      const instanceSize = (definition.engine as RdsEngine).properties.primaryInstance.instanceSize;
+      // With `autoResize`, the size the instance runs on wins over the configured one, also for the parameter and option
+      // groups this size feeds.
+      const instanceSize =
+        frozenInstanceClass(awsResourceNames.dbInstance(name, calculatedStackOverviewManager.context.stackName)) ??
+        (definition.engine as RdsEngine).properties.primaryInstance.instanceSize;
       calculatedStackOverviewManager.addCfChildResource({
         cfLogicalName: cfLogicalNames.dbInstance(name),
         resource: getBasicRdsInstance({
@@ -353,7 +362,10 @@ export const resolveDatabases = async () => {
                 resource: definition,
                 replicaNum: index,
                 multiAz,
-                instanceSize: replicaInstanceSize
+                instanceSize:
+                  frozenInstanceClass(
+                    awsResourceNames.dbReplicaInstance(name, calculatedStackOverviewManager.context.stackName, index)
+                  ) ?? replicaInstanceSize
               }),
               nameChain
             });

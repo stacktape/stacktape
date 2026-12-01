@@ -14,7 +14,8 @@ const requiredHelperLambdas = [
   'uptimeProber',
   'stp_stageCheck',
   'stp_example',
-  'stp_spendStop'
+  'stp_spendStop',
+  'stp_databaseResize'
 ] as const;
 
 export const verifyHelperLambdaArtifacts = async ({

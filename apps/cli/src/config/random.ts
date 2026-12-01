@@ -310,7 +310,8 @@ export const HELPER_LAMBDA_NAMES = [
   // artifacts are named like the functions (`names.ts`), which no user resource can be named.
   'stp_stageCheck',
   'stp_example',
-  'stp_spendStop'
+  'stp_spendStop',
+  'stp_databaseResize'
 ] as const;
 
 export type HelperLambdaName = (typeof HELPER_LAMBDA_NAMES)[number];
@@ -377,7 +378,8 @@ export const HELPER_LAMBDAS = [
   'uptimeProber',
   'stp_stageCheck',
   'stp_example',
-  'stp_spendStop'
+  'stp_spendStop',
+  'stp_databaseResize'
 ] as const satisfies readonly HelperLambdaName[];
 
 // The console API/table still use the legacy "StackOperation" name, but these
