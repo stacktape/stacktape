@@ -1090,7 +1090,7 @@ export const lanes: readonly Lane[] = [
     requires: ['aws', 'network'],
     release: 'affected-external-contract',
     proves:
-      'On real AWS, stacktape cost reads the stage type from the deployed config, prices a stage plausibly, proposes Spot with its edit and no guessed saving, stays silent where a week of history is needed, never prints an environment value, and with history its oversized, NAT and sleep findings total less than their savings added up.'
+      'On real AWS, stacktape cost reads the stage type from the deployed config, estimates the stage as deploy does and names what it did not measure, proposes Spot with its edit and no saving, stays silent where a week of history is needed, never prints an environment value, and with history prices only the CPU resize while the NAT and sleep findings stay investigations without a figure.'
   },
   {
     id: 'v3-upgrade-live',
