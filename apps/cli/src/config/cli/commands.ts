@@ -34,6 +34,9 @@ import {
   follow,
   headersPreset,
   fullDeploy,
+  databaseResize,
+  databaseResizeFinish,
+  databaseResizeStatus,
   skipReleaseCommand,
   headless,
   noBrowser,
@@ -144,6 +147,7 @@ If the stack doesn't exist, it creates a new one. If it already exists, it updat
       showSensitiveValues: showSensitiveValues.optional(),
       fullDeploy: fullDeploy.optional(),
       skipReleaseCommand: skipReleaseCommand.optional(),
+      databaseResize: databaseResize.optional(),
       runner: deployRunner.optional(),
       disableLayerOptimization: disableLayerOptimization.optional()
     },
@@ -1211,6 +1215,30 @@ Shows error message, type, function name, project/stage, occurrence count, and s
       issueId
     },
     requiredArgs: ['issueId'] as const
+  },
+  'database:resize': {
+    description: `Changes a deployed relational database to the size in the config with a pause of seconds, without deploying anything else.
+
+Aurora: a temporary instance serves writes while the original changes size, and the temporary instance is deleted at the end. RDS for PostgreSQL, MySQL and MariaDB: AWS builds a copy on the new size (a Blue/Green deployment) and switches to it; the previous instance is kept for 24 hours and then deleted, with its automated backups kept. Where neither is possible, the command says why and changes nothing.
+
+The command can be stopped and run again at any point: it continues from what AWS shows. \`--status\` shows what is in progress and which previous instance is kept. \`--finish\` deletes the kept previous instance.
+
+On a stage that is not known to be non-production the command asks for confirmation; \`--yes\` confirms it. The next deploy records the new size in the stack without touching the database.
+
+Examples:
+  stacktape database resize mainDatabase --stage prod --region eu-west-1
+  stacktape database resize --stage prod --region eu-west-1 --status
+  stacktape database resize mainDatabase --stage prod --region eu-west-1 --finish`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      resourceName: resourceName.optional(),
+      showStatus: databaseResizeStatus.optional(),
+      finish: databaseResizeFinish.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional()
+    },
+    requiredArgs: ['stage', 'region'] as const
   },
   'workflow:start': {
     description: `Starts a run of a deployed durable workflow.

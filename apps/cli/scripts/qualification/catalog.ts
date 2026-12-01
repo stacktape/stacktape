@@ -27,6 +27,7 @@ export type AwsQualificationScenario = {
     | 'dev-mode'
     | 'container-fast-deploy'
     | 'release-command'
+    | 'database-resize'
     | 'scoped-access'
     | 'alarm-notifications'
     | 'static-site'
@@ -111,6 +112,15 @@ export const AWS_QUALIFICATION_SCENARIOS: readonly AwsQualificationScenario[] = 
     coverage: ['container', 'web-service', 'worker-service', 'relational-database', 'fast-deploy', 'cleanup'],
     reason:
       'A release command must run once in the deployed image inside the VPC before workloads get the new code, stop the deploy when it fails with the old code serving, and not rerun on a rollback.'
+  },
+  {
+    id: 'database-resize-short-pause',
+    runner: 'database-resize',
+    policy: 'deep',
+    costClass: 'medium',
+    coverage: ['relational-database', 'aurora', 'rds', 'blue-green', 'resize', 'interrupted-operation', 'cleanup'],
+    reason:
+      'A database must change size with a pause of seconds, keep every acknowledged write and stay recoverable to a time before the switch when the CLI is killed after any step, and the following deploy must not touch it.'
   },
   {
     id: 'dev-mode-local-loop',

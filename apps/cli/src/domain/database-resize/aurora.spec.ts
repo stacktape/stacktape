@@ -307,6 +307,7 @@ describe('Aurora resize through a temporary instance', () => {
       fake.api.createInstance({
         DBInstanceIdentifier: TEMPORARY,
         DBClusterIdentifier: CLUSTER,
+        Engine: 'aurora-postgresql',
         DBInstanceClass: 'db.t4g.large'
       });
       fake.calls.length = 0;

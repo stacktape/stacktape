@@ -40,7 +40,7 @@ const s3Store = (bucketName: string): StackLockStore => ({
   }
 });
 
-export type StackLockOperation = 'deploy' | 'rollback' | 'delete';
+export type StackLockOperation = 'deploy' | 'rollback' | 'delete' | 'database resize';
 
 let heldLock: HeldStackLock | undefined;
 /** Set when a later step, such as a code swap, settles the operation at exit and releases the lock only then. */

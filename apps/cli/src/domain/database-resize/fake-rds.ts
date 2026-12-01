@@ -92,7 +92,7 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
     for (const observe of observers) observe();
   };
   const read = <T>(value: T): T => structuredClone(value);
-  const change = <T>(name: string, input: Record<string, unknown>, apply: () => T): T => {
+  const change = <T>(name: string, input: object, apply: () => T): T => {
     settle();
     const refusal = behaviour.refuseOnce.get(name);
     if (refusal) {
@@ -102,7 +102,7 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
     changes += 1;
     if (behaviour.killBeforeChange === changes) throw new Killed();
     const result = apply();
-    calls.push({ name, input, at: nowMs });
+    calls.push({ name, input: { ...input } as Record<string, unknown>, at: nowMs });
     if (behaviour.killAfterChange === changes) throw new Killed();
     return result;
   };
@@ -291,7 +291,7 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
       return instance && read(instance);
     },
     createInstance: async (input) =>
-      change('CreateDBInstance', input as Record<string, unknown>, () => {
+      change('CreateDBInstance', input, () => {
         const id = input.DBInstanceIdentifier!;
         if (instances.has(id)) return;
         addInstance({
@@ -316,7 +316,7 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
         });
       }),
     modifyInstance: async (input) =>
-      change('ModifyDBInstance', input as Record<string, unknown>, () => {
+      change('ModifyDBInstance', input, () => {
         const id = input.DBInstanceIdentifier!;
         const instance = instances.get(id);
         if (!instance) throw awsError('DBInstanceNotFound', `DBInstance ${id} not found.`);
@@ -340,7 +340,7 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
         }
       }),
     modifyCluster: async (input) =>
-      change('ModifyDBCluster', input as Record<string, unknown>, () => {
+      change('ModifyDBCluster', input, () => {
         const cluster = clusters.get(input.DBClusterIdentifier!)!;
         if (input.ServerlessV2ScalingConfiguration) {
           cluster.ServerlessV2ScalingConfiguration = { ...input.ServerlessV2ScalingConfiguration };
@@ -400,7 +400,7 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
         .map(read);
     },
     createBlueGreenDeployment: async (input) =>
-      change('CreateBlueGreenDeployment', input as Record<string, unknown>, () => {
+      change('CreateBlueGreenDeployment', input, () => {
         const sourceId = input.Source!.split(':db:')[1];
         const source = instances.get(sourceId)!;
         const id = `bgd-${String(deployments.size + 1).padStart(4, '0')}`;

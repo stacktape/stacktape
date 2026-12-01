@@ -80,6 +80,11 @@ import { newDistributionInputs } from '@domain-services/cloudfront-manager/new-d
 import { recordSourceMapActivation, recordSourceMapsBeforeSwitch } from '../_utils/source-map-manifest';
 import { readWorkflowVersionsBeforeSwitch, recordPublishedWorkflowVersions } from '../_utils/workflow-versions';
 import { deleteSupersededSharedLayerVersions, getSharedLayerHotswapInformation } from '../_utils/fn-deployment';
+import {
+  type DatabaseResizeReport,
+  describeDatabaseSizesAfterFailedDeploy,
+  resizeDatabasesBeforeCloudFormation
+} from '../database-resize/deploy-hook';
 
 type DeployOperation = Awaited<ReturnType<typeof initializeDeployOperation>>;
 
@@ -417,6 +422,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   const releaseVersion = createsRelease ? stack.nextVersion : stack.lastVersion;
 
   let changePlan: DeploymentChangePlanV1 | undefined;
+  let databaseResizes: DatabaseResizeReport[] = [];
   if (!fastDeployPlan) {
     const dangerousResources = getCriticalResourcesPotentiallyEndangeredByOperation({
       calculatedStackInfoMap: calculatedStackOverview.stackInfoMap,
@@ -467,6 +473,13 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
       await application.handleExitSignal('SIGINT');
       return;
     }
+    // A database whose size changes can take the change with a pause of seconds, before CloudFormation records it.
+    databaseResizes = await resizeDatabasesBeforeCloudFormation({
+      oldTemplate: template.oldTemplate,
+      newTemplate: template.getTemplate(),
+      bucketName: deploymentArtifacts.deploymentBucketName,
+      rollsBackOnFailure: stack.rollsBackOnFailure
+    });
   }
 
   // A newly added or changed EmailSender or API stage changes the template, so it never takes the fast path. Existing
@@ -579,6 +592,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
       recordSourceMapActivation(sourceMapManifest),
       recordPublishedWorkflowVersions(workflowVersionsBefore)
     ]);
+    await describeDatabaseSizesAfterFailedDeploy(databaseResizes);
     throw error;
   } finally {
     // The stage stack now imports the shared stacks it uses, which keeps them.
@@ -765,6 +779,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     stackInfo: detailedStackInfo,
     packagedWorkloads,
     ...(changePlan ? { changePlan } : {}),
+    ...(databaseResizes.length ? { databaseResizes } : {}),
     ...(securityAssessment ? { security: securityAssessment } : {})
   };
 };

@@ -197,6 +197,21 @@ export const fullDeploy = z.boolean().describe(`#### Full Deploy
 ---
 If \`true\`, deploys every change through CloudFormation. By default, when only the code of \`functions\` and container workloads changed, Stacktape updates them directly, which takes seconds instead of minutes. Changes to infrastructure always use CloudFormation.`);
 
+export const databaseResize = z.enum(['short-pause', 'plain']).describe(`#### Database Resize
+---
+How this deploy changes the size of a relational database, when it changes one.
+- \`short-pause\`: The database is resized before CloudFormation, with a pause of seconds, where that is possible: Aurora, and RDS for PostgreSQL, MySQL and MariaDB. The deploy takes 20 to 30 minutes longer, and on RDS the previous instance is kept for 24 hours. Where it is not possible, the deploy says why and resizes the plain way.
+- \`plain\`: AWS restarts the database on the new size: about 2 minutes without connections.
+Without this flag, a deploy in a terminal asks. A deploy that cannot ask (CI, \`--agent\`) resizes the plain way.`);
+
+export const databaseResizeFinish = z.boolean().describe(`#### Finish
+---
+Deletes the instance a database ran on before its resize, which is kept for 24 hours after an RDS resize. Its automated backups stay. Before the 24 hours have passed, the command asks first.`);
+
+export const databaseResizeStatus = z.boolean().describe(`#### Status
+---
+Shows which resize is in progress and which previous instance is kept until when. Changes nothing.`);
+
 export const skipReleaseCommand = z.boolean().describe(`#### Skip Release Command
 ---
 If \`true\`, this deploy does not run the \`releaseCommand\` of any service. Use it when you already ran the command yourself, or to deploy a fix for the command. The next deploy without this flag runs it.`);
@@ -731,6 +746,9 @@ export const allCliArgsSchema = z.object({
   initializeProjectTo: initializeProjectTo.optional(),
   fullDeploy: fullDeploy.optional(),
   skipReleaseCommand: skipReleaseCommand.optional(),
+  databaseResize: databaseResize.optional(),
+  finish: databaseResizeFinish.optional(),
+  showStatus: databaseResizeStatus.optional(),
   runner: deployRunner.optional(),
   disableLayerOptimization: disableLayerOptimization.optional(),
   apiKey: apiKey.optional(),

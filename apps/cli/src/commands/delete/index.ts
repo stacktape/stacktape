@@ -1,6 +1,7 @@
 import { codeSwapBeginMutation, codeSwapOperation } from '@domain-services/code-swap/lifecycle-hooks';
 import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
 import { holdStackLock } from '@domain-services/stack-operation-lock';
+import { removeDatabaseResizeLeftoversBeforeDelete } from '../database-resize/deploy-hook';
 import { createDevNetworkAws, getDevNetworkName } from '@domain-services/dev-network';
 import { releaseStackLeases } from '@domain-services/dev-network/leases';
 import { createStageHolderStore, getStageHolderParameterName } from '@domain-services/dev-network/holders';
@@ -230,10 +231,14 @@ export const commandDelete = async () => {
     // A dev stage releases its relay ports and secrets once its stack is gone, so its delete waits for the end.
     finishInBackground: !wasDevStack,
     // A stack whose deployment bucket is already gone has no deploy to overlap with: a deploy starts by uploading to it.
-    holdLock: async () =>
-      (await awsSdkManager.s3.bucketExists({ bucketName: deploymentArtifactManager.deploymentBucketName }))
-        ? holdStackLock({ bucketName: deploymentArtifactManager.deploymentBucketName, operation: 'delete' })
-        : undefined,
+    holdLock: async () => {
+      const bucketName = deploymentArtifactManager.deploymentBucketName;
+      if (!(await awsSdkManager.s3.bucketExists({ bucketName }))) return undefined;
+      const lock = await holdStackLock({ bucketName, operation: 'delete' });
+      // What a database resize left outside CloudFormation would keep billing or make the delete fail.
+      await removeDatabaseResizeLeftoversBeforeDelete({ bucketName });
+      return lock;
+    },
     lifecycle,
     notification,
     progress,
