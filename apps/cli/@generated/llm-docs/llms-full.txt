@@ -21696,38 +21696,70 @@ Before the last confirmation, the deploy prints a block like this one:
 
 ```text
 Monthly cost estimate at AWS list prices in eu-west-1 as of 1 Dec 2026:
-  Fixed: $125/mo · NAT $76/mo, db $31/mo (up to $54/mo at its configured maximum), api $18/mo
-  Change from the deployed version v000012: +$13/mo fixed · db $18/mo → $31/mo
-  Billed per use: HTTP API requests $1.11 per 1M requests (api), S3 storage $0.023 per GB-month (uploads)
-  Billed by others: mongo (MongoDB Atlas, $58/mo)
-  Not priced: construct (Stacktape cannot see which resources the construct creates)
+  Fixed: at least $53/mo
+    db $31/mo (up to $54/mo at its configured maximum)
+    api $21/mo (up to $64/mo at its configured maximum)
+  Change from the deployed version v000012: +$13/mo fixed
+    db $18/mo → $31/mo, at the configured maximum $41/mo → $54/mo
+  Billed per use:
+    Log data ingested into CloudWatch: $0.57 per GB (api)
+    Log data stored in CloudWatch: $0.03 per GB-month (api)
+    HTTP API requests: $1.11 per 1M requests (api)
+    S3 storage: $0.023 per GB-month (uploads)
+  Billed by others (not priced; see their pricing):
+    mongo: MongoDB Atlas, cluster tier M10
+  Not priced:
+    api: Cloud Map service discovery (a private namespace and one registration per running task)
+    db: backup storage beyond the size of the database
 ```
 
-The estimate has four parts. It never shows one total, because a total would hide what depends on your traffic.
+The estimate never shows one total, because a total would hide what depends on your traffic.
 
 | Part | What it contains |
 | --- | --- |
-| **Fixed** | What the stage costs every month, whatever the traffic: container tasks at their minimum count, database instances and their allocated storage, load balancers, NAT, public IPv4 addresses, CloudWatch alarms and Lambda provisioned concurrency. "Up to" is the cost at the maximum you configured, such as the most tasks scaling can start or the largest database storage. |
-| **Billed per use** | Requests, compute time, stored data and processed data, with the unit price. The estimate does not know your traffic, so these are not in the fixed amount. |
-| **Billed by others** | Charges another company sends you, such as MongoDB Atlas or Upstash. They are not part of your AWS bill. |
-| **Not priced** | Resources Stacktape cannot price, with the reason. A CDK construct is one: Stacktape cannot see which resources it creates. |
+| **Fixed** | What the stage costs every month, whatever the traffic: container tasks at their minimum count, database instances and their allocated storage, load balancers and their public IPv4 addresses, NAT, CloudWatch alarms (per metric each alarm watches, Console global alarms included) and Lambda provisioned concurrency. "Up to" is the cost at the maximum you configured, such as the most tasks scaling can start, the largest database storage or the highest Aurora capacity; a service that scales from zero tasks is listed with $0 and its maximum. "At least" means a charge that bills every month is listed under "Not priced". |
+| **Billed per use** | Requests, compute time, logs, stored data and processed data, each with its unit price. The estimate does not know your traffic, so these are not in the fixed amount. |
+| **Billed by others** | Resources another company bills, such as MongoDB Atlas or Upstash. They are not part of your AWS bill, and Stacktape does not quote their prices. |
+| **Not priced** | Charges Stacktape does not price, with the reason. |
+| **Notes** | Context that is not a charge, such as a stage that uses the shared NAT of the non-production network. |
+
+Stacktape prices a product only when its rate and unit were checked against AWS's price page. A charge it cannot price
+reliably is listed under "Not priced" instead of being guessed. Today that includes:
+
+- CloudFront requests and data transfer (the rates depend on where your viewers are);
+- Cognito user pools (the rate depends on the feature plan);
+- Cloud Map service discovery behind an HTTP API, backup storage beyond the database size, SQS requests, Step Functions
+  state transitions, CloudWatch Synthetics canaries and the compute of batch jobs;
+- changes made by CloudFormation `overrides`, alarms of a kind the estimate cannot count, and resources it does not
+  know, such as CDK constructs.
 
 ## The change from the deployed version
 
 Each deploy stores the configuration it deployed with its release, in the stack's deployment bucket in your AWS
 account. The next deploy reads that configuration back and prices it with the same prices as the new one. The
-difference therefore comes from your changes, never from AWS changing a price in between.
+difference therefore comes from your changes, never from AWS changing a price in between. The comparison also names a
+changed scaling maximum, a changed unit price (for example a function moved from x86 to arm64) and a resource that is
+newly billed by another company.
 
 - A deploy that changes only code shows "no change".
 - After `stacktape rollback`, the next deploy compares with the release the rollback restored.
 - `stacktape diff` shows the same comparison without deploying.
 
-The deploy shows the new estimate without a comparison when:
+The deploy shows the new estimate without a comparison, and says why, when:
 
 - it is the stage's first deploy;
+- the last deploy failed and left the stack half updated, so its resources may not match the stored configuration;
 - the deployed release has no stored configuration (for example, a release made by an old CLI version);
-- the deployed configuration sets a priced value, such as a size or a task count, with a directive like `$CliArgs()`
-  that cannot be resolved again later.
+- the stored configuration cannot be read or priced;
+- the deployed configuration sets a priced value, such as a size, a task count, an alarm or an override, with a
+  directive like `$CliArgs()` that cannot be resolved again later.
+
+## A price never holds up a deploy
+
+The estimate is computed while the deploy builds. Reading the stored configuration and downloading prices each have a
+time limit of four seconds, and the deploy waits at most five seconds more for the estimate. When something goes wrong,
+the deploy prints one line, such as `Could not estimate the price: …`, and continues. A rollback copies the restored
+configuration for the next comparison only when it can, within the same limit.
 
 ## Where the prices come from
 
@@ -21735,9 +21767,10 @@ The prices are AWS's on-demand list prices in USD, from AWS's public price list.
 publishes them as one file at `https://prices.stacktape.com/v1/aws-prices.json.gz`.
 
 The CLI downloads that file with a plain request that carries no account, project or machine information. It keeps the
-last valid copy in `~/.stacktape/aws-prices.json.gz` and downloads again after six hours. When the download fails, it
-uses that copy or the prices bundled with the CLI, so estimates also work offline. The first line of the estimate says
-how old the prices are.
+last valid copy in `~/.stacktape/aws-prices.json.gz` and downloads again after six hours. It always uses the newest of
+the downloaded file, that copy and the prices bundled with the CLI, so an older file never replaces newer prices. When
+the download fails, estimates use the copy or the bundled prices, so they also work offline. The first line of the
+estimate says how old the prices are.
 
 To never download prices and always use the bundled copy, set `STACKTAPE_PRICE_SNAPSHOT_URL=off`.
 
@@ -21756,9 +21789,10 @@ The estimate uses a 30-day month (720 hours).
 ## For coding agents
 
 `stacktape deploy --agent` and `stacktape diff --agent` return the estimate in the command result as `price`
-(`schemaVersion: 1`): the four parts under `estimate`, the age and source of the prices under `prices`, and, when there
-is one, the comparison under `comparison` with the deployed version, its estimate and the change per resource. When there
-is no comparison, `noComparisonReason` says why.
+(`schemaVersion: 1`): the parts under `estimate` (`fixed`, `usage`, `thirdParty`, `unpriced` and `notes`), the age and
+source of the prices under `prices`, and, when there is one, the comparison under `comparison` with the deployed
+version, its estimate and the change. When there is no comparison, `noComparisonReason` says why; when there is no
+estimate at all, `problem` does.
 
 ---
 
