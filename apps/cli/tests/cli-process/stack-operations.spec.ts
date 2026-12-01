@@ -511,6 +511,52 @@ describe('delete', () => {
     expect(aws.unexpectedRequests).toEqual([]);
   });
 
+  test('a delete that waits for the lock of an earlier delete, which removes the bucket, exits cleanly', async () => {
+    const startedAtMs = Date.now();
+    const { controlPlane, aws, bucket } = await startFakes(
+      { ...(await deployedStack('CREATE_COMPLETE')), goneOnceDeleted: true },
+      {
+        [STACK_LOCK_S3_KEY]: JSON.stringify({
+          invocationId: 'first-delete',
+          operation: 'delete',
+          renewedAtMs: startedAtMs,
+          startedAtMs
+        })
+      }
+    );
+    const deleting = runCli({
+      args: ['delete', '--autoConfirmOperation'],
+      controlPlane,
+      aws,
+      bucket,
+      accountFree: true
+    });
+    for (const deadline = Date.now() + 60_000; !aws.reads.includes('DescribeStacks') && Date.now() < deadline;) {
+      await Bun.sleep(100);
+    }
+    await Bun.sleep(3000);
+    expect(aws.mutations).toEqual([]);
+    // The first delete empties and removes the deployment bucket, then CloudFormation deletes the stack.
+    const s3 = new S3Client(ministack.clientConfig(bucket.account));
+    try {
+      await s3.send(
+        new DeleteObjectsCommand({ Bucket: deploymentBucketName, Delete: { Objects: [{ Key: STACK_LOCK_S3_KEY }] } })
+      );
+      await s3.send(new DeleteBucketCommand({ Bucket: deploymentBucketName }));
+    } finally {
+      s3.destroy();
+    }
+    aws.stack!.status = 'DELETE_IN_PROGRESS';
+    const run = await deleting;
+
+    expect(printable(run)).toBe('');
+    expect(run.exitCode).toBe(0);
+    expect(JSON.stringify(run.records)).toContain('Waiting for another delete of this stack to finish');
+    expect(JSON.stringify(run.records)).toContain(`Stack ${stackName} was already being deleted.`);
+    expect(aws.mutations).toEqual([]);
+    expect(aws.unexpectedRequests).toEqual([]);
+  });
+
   test('a delete started while a deploy holds the stack waits for it, then deletes', async () => {
     const startedAtMs = Date.now();
     const { controlPlane, aws, bucket } = await startFakes(await deployedStack('UPDATE_COMPLETE'), {
