@@ -88,7 +88,7 @@ class ApplicationManager {
    */
   failAfterCompletedCommand = async (err: unknown) => {
     const stacktapeError = normalizeCliError(err);
-    await this.reportTelemetryEvent({ outcome: stacktapeError.details.code });
+    await this.reportTelemetryEvent({ outcome: stacktapeError.details.code, error: stacktapeError });
     await tuiManager.stop();
     tuiManager.error(stacktapeError);
     await this.cleanUp({ success: true, hookFailure: stacktapeError });
@@ -121,11 +121,12 @@ class ApplicationManager {
     }
     const stacktapeError = normalizeCliError(err);
     this.cancelPendingPromises(stacktapeError);
-    await this.reportTelemetryEvent({ outcome: stacktapeError.details.code });
+    await this.reportTelemetryEvent({ outcome: stacktapeError.details.code, error: stacktapeError });
     if (!(stacktapeError instanceof CliError) && !IS_TELEMETRY_DISABLED) {
       const errorTrackingId = await timeAsync('telemetry:report-error', () =>
         reportErrorToPostHog({
           error: stacktapeError,
+          args: propertyFromObjectOrNull(globalStateManager, 'args'),
           command: globalStateManager.command,
           invocationId: globalStateManager.invocationId,
           mechanism: 'command_handler'
@@ -227,11 +228,20 @@ class ApplicationManager {
     });
   };
 
-  private reportTelemetryEvent = ({ outcome, waitForDelivery }: { outcome: string; waitForDelivery?: boolean }) => {
+  private reportTelemetryEvent = ({
+    outcome,
+    error,
+    waitForDelivery
+  }: {
+    outcome: string;
+    error?: ReturnType<typeof normalizeCliError>;
+    waitForDelivery?: boolean;
+  }) => {
     if (!IS_TELEMETRY_DISABLED) {
       return timeAsync('telemetry:report', () =>
         reportTelemetryEvent({
           outcome,
+          ...(error ? { error: { category: error.details.errorType, message: error.message } } : {}),
           args: propertyFromObjectOrNull(globalStateManager, 'args'),
           command: propertyFromObjectOrNull(globalStateManager, 'command'),
           invocationId: propertyFromObjectOrNull(globalStateManager, 'invocationId'),
