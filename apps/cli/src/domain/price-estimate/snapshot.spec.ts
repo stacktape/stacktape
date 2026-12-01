@@ -29,7 +29,7 @@ const snapshotBytes = (createdAt: string, natPrice = '0.045') => {
 const fakeFetch = (respond: () => Response | Promise<Response>) => {
   const requests: Request[] = [];
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
-    requests.push(new Request(input, init));
+    requests.push(input instanceof Request ? input : new Request(String(input), init));
     return respond();
   }) as typeof fetch;
   return { fetchImpl, requests };
