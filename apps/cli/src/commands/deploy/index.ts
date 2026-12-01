@@ -13,6 +13,13 @@ import {
   waitForEarlierReleaseCommands
 } from '@domain-services/release-command';
 import { holdStackLock, releaseHeldStackLock } from '@domain-services/stack-operation-lock';
+import {
+  endInternalWorkflowRuns,
+  featuresOfConfig,
+  nameStageReleaseBeforeUpdate,
+  reconcileStageBeforeOperation,
+  settleStageAfterUpdate
+} from '../_utils/stage-features';
 import { registerReleaseTaskDefinition, releaseCommandClusterOf } from '../_utils/cw-deployment';
 import {
   recordSecurityReport,
@@ -234,6 +241,9 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     await application.handleExitSignal('SIGINT');
     return;
   }
+  // Before the hooks and anything else that changes or uses the stage: what a feature changed at run time (a sleeping
+  // stage, a stop by spend protection) is brought back first. Does nothing for a stack without such a feature.
+  await reconcileStageBeforeOperation({ operation: 'deploy', featuresAfterOperation: featuresOfConfig() });
   await lifecycle.processHooks({ captureType: 'START' });
 
   await codeSwapOperation('deploy');
@@ -438,6 +448,15 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   const price = await stackPrice.result();
   printStackPrice(tui, price, stackPrice);
 
+  // The order of what a deploy shows and asks from here on is fixed, so the features that add to it do not have to
+  // agree on it again:
+  //   1. the change plan (below, full deployments only);
+  //   2. the price of the stack and what changed in it: computed once, here, outside the branch below, so a code-only
+  //      deployment shows it too;
+  //   3. the offer to resize a database with a short pause: inside the branch below, before the final confirmation,
+  //      because it needs the template diff and must finish before CloudFormation starts;
+  //   4. the final confirmation, after which the runs of removed internal workflows are ended.
+  // What a feature changed at run time was already brought back before the hooks (`reconcileStageBeforeOperation`).
   let changePlan: DeploymentChangePlanV1 | undefined;
   if (!fastDeployPlan) {
     const dangerousResources = getCriticalResourcesPotentiallyEndangeredByOperation({
@@ -484,11 +503,15 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
       tui.warn(formatBatchComputeEnvironmentReplacementWarning(replacedComputeEnvironments));
     }
 
-    const { abort } = await potentiallyPromptBeforeOperation({ cfTemplateDiff, confirmed: confirmation.confirmed });
+    const { abort, internalWorkflowsEnded } = await potentiallyPromptBeforeOperation({
+      cfTemplateDiff,
+      confirmed: confirmation.confirmed
+    });
     if (abort) {
       await application.handleExitSignal('SIGINT');
       return;
     }
+    await endInternalWorkflowRuns(internalWorkflowsEnded);
   }
 
   // A newly added or changed EmailSender or API stage changes the template, so it never takes the fast path. Existing
@@ -517,6 +540,8 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     await sharedLayerPublication?.settle();
     throw error;
   }
+  // The new template names a settings revision; its record is in place before CloudFormation applies the template.
+  if (!fastDeployPlan) await nameStageReleaseBeforeUpdate();
   const sourceMapManifest = await recordSourceMapsBeforeSwitch(template.getTemplate());
 
   // The dependency inventory (lockfiles plus the packages inside every image this deployment rebuilt) is read while
@@ -864,6 +889,7 @@ export const performFullDeploy = async ({ deploymentArtifacts, stack, tui }: Ful
         `AWS is still deleting ${resourcesDeletedInBackground === 1 ? '1 old resource' : `${resourcesDeletedInBackground} old resources`} in the background. The next deploy or delete waits for it to finish.`
       );
     }
+    await settleStageAfterUpdate({ rolledBack: false });
   } catch (err) {
     // Cleanup in case the deploy was rolled back. When only monitoring failed, the outcome is unknown, and when the CLI
     // reported a failure while CloudFormation still runs (a container that cannot start), the stack still uses the new
@@ -874,6 +900,8 @@ export const performFullDeploy = async ({ deploymentArtifacts, stack, tui }: Ful
       !(err as ExpectedError).metadata?.stackOperationStillRunning
     ) {
       await deploymentArtifacts.deleteArtifactsRollbackedDeploy();
+      // The release from before this deploy is deployed again: its functions are the ones in effect.
+      await settleStageAfterUpdate({ rolledBack: true });
     }
     throw err;
   }

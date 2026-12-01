@@ -87,7 +87,8 @@ describe('migrated naming compatibility contracts', () => {
       debugAgentRoleExternalId: 'debugAgentRoleExternalId',
       rollbackSafety: 'rollbackSafety',
       retainedSharedResources: 'retainedSharedResources',
-      emailSenderBindingsFingerprint: 'emailSenderBindingsFingerprint'
+      emailSenderBindingsFingerprint: 'emailSenderBindingsFingerprint',
+      stageSettingsRevision: 'stageSettingsRevision'
     });
   });
 

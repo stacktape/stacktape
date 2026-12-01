@@ -191,7 +191,9 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
   } = lambdaProps;
   const durableConfig = 'durableConfig' in lambdaProps ? lambdaProps.durableConfig : undefined;
 
-  if (nameChain[0] !== PARENT_IDENTIFIER_SHARED_GLOBAL) {
+  // A workflow Stacktape adds for a feature gets no alarms, the organization's global ones included: nobody asked to be
+  // told about its runs. The stage check reports its failed operations instead.
+  if (nameChain[0] !== PARENT_IDENTIFIER_SHARED_GLOBAL && !lambdaProps.stacktapeFeature) {
     resolveAlarmsForResource({ resource: lambdaProps as StpLambdaFunction });
   }
   // A dev stack's function that is a VPC function or reaches a local database runs in the shared dev network.

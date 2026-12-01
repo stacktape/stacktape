@@ -807,6 +807,19 @@ export const cfLogicalNames = {
       suffix: { cloudformationResourceType: 'AWS::Lambda::Function' }
     });
   },
+  /** The rule that invokes the stage check every few minutes. Present only with a feature that acts inside the stack. */
+  stageCheckScheduleRule() {
+    return buildCfLogicalName({
+      specifier: { type: 'StageCheck' },
+      suffix: { cloudformationResourceType: 'AWS::Events::Rule' }
+    });
+  },
+  stageCheckScheduleRulePermission() {
+    return buildCfLogicalName({
+      specifier: { type: 'StageCheck' },
+      suffix: { cloudformationResourceType: 'AWS::Lambda::Permission' }
+    });
+  },
   lambdaStpAlias(stpResourceName: string) {
     return buildCfLogicalName({
       stpResourceName,

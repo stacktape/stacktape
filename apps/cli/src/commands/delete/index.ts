@@ -10,6 +10,11 @@ import { globalStateManager } from '@application-services/global-state-manager';
 import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-api-manager';
 import { withSyncRetries } from '@domain-services/config-manager/utils/uptime-checks';
 import { potentiallyPromptBeforeOperation } from '../_utils/common';
+import {
+  endInternalWorkflowRuns,
+  reconcileStageBeforeOperation,
+  removeStageRecordsBeforeStackDelete
+} from '../_utils/stage-features';
 import { releaseDevGeneratedSecrets } from '../_utils/secret-preflight';
 import { isStackCreatedByDev } from '../dev/dev-stack-safety';
 import { initializeDeleteOperation } from '../_utils/initialization';
@@ -204,6 +209,10 @@ type DeleteExecutionOperation = {
   resourceNameOf?: (logicalId: string) => string | undefined;
   /** Takes the stack's lock, so that the delete cannot overlap a deploy or a rollback. */
   holdLock?: () => Promise<{ confirm: () => Promise<void>; detach: () => void } | undefined>;
+  /** Brings back what the features that act inside the stack changed at run time. Runs after every refusal. */
+  reconcileStage?: () => Promise<void>;
+  /** Removes the records of those features before the deployment bucket is emptied. */
+  removeStageRecords?: () => Promise<void>;
 };
 
 export const commandDelete = async () => {
@@ -228,7 +237,9 @@ export const commandDelete = async () => {
 
   const stackName = stackContext.stackName;
 
-  const { abort } = await potentiallyPromptBeforeOperation({ cfTemplateDiff: template.getOldTemplateDiff() });
+  const { abort, internalWorkflowsEnded } = await potentiallyPromptBeforeOperation({
+    cfTemplateDiff: template.getOldTemplateDiff()
+  });
   if (abort) {
     await application.handleExitSignal('SIGINT');
     return;
@@ -263,6 +274,13 @@ export const commandDelete = async () => {
     lifecycle,
     notification,
     progress,
+    // A stage a feature changed at run time is brought to a state CloudFormation can delete: a stopped database must
+    // run again before it can be deleted. Only then are the runs of Stacktape's own workflows ended.
+    reconcileStage: async () => {
+      await reconcileStageBeforeOperation({ operation: 'delete', featuresAfterOperation: [] });
+      await endInternalWorkflowRuns(internalWorkflowsEnded);
+    },
+    removeStageRecords: removeStageRecordsBeforeStackDelete,
     retainedSharedResources,
     stack,
     stackName,
@@ -334,7 +352,9 @@ export const executeDeleteOperation = async ({
   lifecycle,
   notification,
   progress,
+  reconcileStage,
   region,
+  removeStageRecords,
   resourceNameOf,
   retainedSharedResources,
   stack,
@@ -372,6 +392,9 @@ export const executeDeleteOperation = async ({
     });
   }
 
+  // After the refusals above, which leave the stage untouched, and before the hooks and the delete.
+  await reconcileStage?.();
+
   await notification.sendDeploymentNotification({
     message: { text: `Deleting stack ${stackName}.`, type: 'progress' }
   });
@@ -391,6 +414,8 @@ export const executeDeleteOperation = async ({
     // then on a deploy sees the stack being deleted.
     beforeDelete: async () => {
       await lock?.confirm();
+      // First, so a function that is still running cannot write a record again while the bucket is emptied.
+      await removeStageRecords?.();
       await deploymentArtifacts.deleteAllArtifacts();
     },
     // Emptying can take long, and a paused machine could have lost the lock to an operation that now uses the stack.

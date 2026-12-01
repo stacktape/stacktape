@@ -23,6 +23,11 @@ export type WorkflowRunsAtRisk = {
   /** Running, pausing and paused runs. `unknown` when they could not be listed: the operation still asks. */
   runsInProgress: number | 'unknown';
   impact: WorkflowFunctionImpact;
+  /**
+   * Set on a workflow Stacktape added itself for a feature (the stack info's `outputs.stacktapeFeature`). Its runs are
+   * Stacktape's to end: the operation never asks about them, reconciles what they were changing, and then stops them.
+   */
+  stacktapeFeature?: string;
 };
 
 type TemplateSections = Pick<CloudFormationTemplate, 'Resources' | 'Parameters'>;
@@ -106,7 +111,16 @@ export const findWorkflowFunctionsEndedByOperation = ({
         ({ LogicalResourceId }) => LogicalResourceId === functionLogicalId
       )?.PhysicalResourceId;
       if (!functionName) return [];
-      const ended = (impact: WorkflowFunctionImpact) => [{ stpResourceName, functionLogicalId, functionName, impact }];
+      const stacktapeFeature = (resource.outputs as { stacktapeFeature?: unknown } | undefined)?.stacktapeFeature;
+      const ended = (impact: WorkflowFunctionImpact) => [
+        {
+          stpResourceName,
+          functionLogicalId,
+          functionName,
+          impact,
+          ...(typeof stacktapeFeature === 'string' && { stacktapeFeature })
+        }
+      ];
       if (operation === 'delete') return ended('deleted');
       const change = cfTemplateDiff.resources.changes[functionLogicalId];
       if (change?.isRemoval) return ended('deleted');
@@ -116,6 +130,16 @@ export const findWorkflowFunctionsEndedByOperation = ({
     }
   );
 };
+
+/**
+ * The workflows an operation ends, split by whose they are. The user's need a confirmation when they have runs in
+ * progress. The ones Stacktape added for a feature never do: the command reconciles what their runs were changing and
+ * then ends the runs itself.
+ */
+export const partitionWorkflowsEnded = <Workflow extends { stacktapeFeature?: string }>(workflows: Workflow[]) => ({
+  userWorkflows: workflows.filter(({ stacktapeFeature }) => !stacktapeFeature),
+  internalWorkflows: workflows.filter(({ stacktapeFeature }) => stacktapeFeature)
+});
 
 /** Counts the runs in progress of each workflow the operation ends, and keeps those that have some. */
 export const findWorkflowRunsAtRisk = async ({

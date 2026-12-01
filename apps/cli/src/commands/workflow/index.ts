@@ -28,6 +28,7 @@ import {
   parseSince,
   productionConfirmation,
   RUN_ID_PATTERN,
+  stacktapeWorkflowRefusal,
   WORKFLOW_ALIAS
 } from '@domain-services/durable-workflows/run-rules';
 import { classifyStage, parseStageType } from '@stacktape/console-api/stages';
@@ -60,6 +61,8 @@ type DeployedWorkflow = {
   stage: string;
   region: string;
   production: boolean;
+  /** Set when Stacktape added the workflow itself for a feature. Its runs are not changed through these commands. */
+  stacktapeFeature?: string;
 };
 
 const WAIT_LIMIT_MS = 15 * 60_000;
@@ -79,14 +82,34 @@ const print = (json: unknown, text: () => string) => {
  * Loads the deployed stack and the workflow. `workflow` commands act on an existing stage, so they never create a
  * Console project.
  */
-const setUp = async () => {
+const setUp = async ({ changesRuns }: { changesRuns?: string } = {}) => {
   const { args, stackContext } = await initializeStackServicesForWorkingWithDeployedStack({
     commandModifiesStack: false,
     commandRequiresConfig: false,
     projectMustExist: true
   });
   const workflowArgs = args as WorkflowArgs;
-  return { args: workflowArgs, workflow: resolveWorkflow(workflowArgs.resourceName, stackContext) };
+  const workflow = resolveWorkflow(workflowArgs.resourceName, stackContext);
+  if (changesRuns) assertNotStacktapeWorkflow(workflow, changesRuns);
+  return { args: workflowArgs, workflow };
+};
+
+/**
+ * Refuses a command that changes runs of a workflow Stacktape added itself for a feature (`stacktapeWorkflowRefusal`).
+ */
+const assertNotStacktapeWorkflow = (workflow: DeployedWorkflow, command: string) => {
+  const refusal = stacktapeWorkflowRefusal({
+    workflowName: workflow.name,
+    stacktapeFeature: workflow.stacktapeFeature,
+    command
+  });
+  if (!refusal) return;
+  throw new CliError({
+    category: 'INPUT',
+    code: 'WORKFLOW_MANAGED_BY_STACKTAPE',
+    message: refusal.message,
+    hints: [refusal.hint, `To see its runs: \`${commandHint('runs', workflow)}\`.`]
+  });
 };
 
 /**
@@ -109,8 +132,13 @@ const resolveWorkflow = (
   resourceName: string | undefined,
   context: { stage: string; region: string; accountId: string; projectName: string }
 ): DeployedWorkflow => {
+  // The workflows Stacktape runs itself are not offered: only their runs can be listed and shown.
   const workflowNames = Object.entries(deployedStackOverviewManager.stackInfoMap?.resources ?? {})
-    .filter(([, resource]) => resource.resourceType === 'durable-workflow')
+    .filter(
+      ([, resource]) =>
+        resource.resourceType === 'durable-workflow' &&
+        !(resource.outputs as { stacktapeFeature?: unknown } | undefined)?.stacktapeFeature
+    )
     .map(([name]) => name);
   const known = workflowNames.length
     ? `Durable workflows in this stack: ${workflowNames.join(', ')}.`
@@ -168,7 +196,8 @@ const resolveWorkflow = (
     accountId: context.accountId,
     stage: context.stage,
     region: context.region,
-    production: isProductionStage(context)
+    production: isProductionStage(context),
+    ...(typeof outputs.stacktapeFeature === 'string' && { stacktapeFeature: outputs.stacktapeFeature })
   };
 };
 
@@ -290,7 +319,7 @@ const runErrorText = (execution: GetDurableExecutionResponse) =>
 // ============ start ============
 
 export const commandWorkflowStart = async () => {
-  const { args, workflow } = await setUp();
+  const { args, workflow } = await setUp({ changesRuns: 'start' });
   const runId = args.runId ?? randomUUID();
   if (!RUN_ID_PATTERN.test(runId)) {
     throw new CliError({
@@ -455,7 +484,7 @@ export const commandWorkflowShow = async () => {
 // ============ stop ============
 
 export const commandWorkflowStop = async () => {
-  const { args, workflow } = await setUp();
+  const { args, workflow } = await setUp({ changesRuns: 'stop' });
   const execution = await findRun(workflow, args.runId);
   const runId = execution.DurableExecutionName;
   if (!STOPPABLE.has(execution.Status ?? '')) {
@@ -481,7 +510,7 @@ export const commandWorkflowStop = async () => {
 // ============ resume ============
 
 export const commandWorkflowResume = async () => {
-  const { args, workflow } = await setUp();
+  const { args, workflow } = await setUp({ changesRuns: 'resume' });
   const execution = await findRun(workflow, args.runId);
   const runId = execution.DurableExecutionName;
   const qualifier = parseRunArn(execution.DurableExecutionArn)?.qualifier ?? '';
@@ -562,7 +591,7 @@ const failedRunsSince = async (workflow: DeployedWorkflow, since: Date) => {
 };
 
 export const commandWorkflowRerun = async () => {
-  const { args, workflow } = await setUp();
+  const { args, workflow } = await setUp({ changesRuns: 'rerun' });
   if (args.runId && args.startTime !== undefined) {
     throw new CliError({
       category: 'INPUT',
@@ -701,7 +730,7 @@ const resolveCallback = async (workflow: DeployedWorkflow, args: WorkflowArgs) =
 };
 
 export const commandWorkflowApprove = async () => {
-  const { args, workflow } = await setUp();
+  const { args, workflow } = await setUp({ changesRuns: 'approve' });
   const answer = args.result !== undefined ? parseJsonFlag(args.result, '--result') : undefined;
   const { step, runId } = await resolveCallback(workflow, args);
   const label = stepLabel(step, runId);
@@ -719,7 +748,7 @@ export const commandWorkflowApprove = async () => {
 };
 
 export const commandWorkflowReject = async () => {
-  const { args, workflow } = await setUp();
+  const { args, workflow } = await setUp({ changesRuns: 'reject' });
   const { step, runId } = await resolveCallback(workflow, args);
   const label = stepLabel(step, runId);
   await confirmProductionChange(workflow, args, `Rejecting the ${label}`);

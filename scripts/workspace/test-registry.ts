@@ -1071,6 +1071,60 @@ export const lanes: readonly Lane[] = [
       "A batch job deploys on Amazon Linux 2023 compute environments that AWS Batch accepts, runs for a message of its SQS queue with the launch template's 100 GB root volume, a deploy that CloudFormation's pre-deployment validation rejects names the resource, property path and reason, and deletion leaves no compute environment, job queue or other resource."
   },
   {
+    id: 'stage-features',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'src/commands/_utils/stage-features.spec.ts',
+      'src/commands/cf-rollback/index.spec.ts',
+      'src/domain/stacktape-features/stage-records.spec.ts',
+      'src/domain/stacktape-features/names.spec.ts',
+      'src/domain/stacktape-features/reconcile.spec.ts',
+      'src/domain/stacktape-features/role-statements.spec.ts',
+      'helper-lambdas/stage-runtime/owned-resources.test.ts',
+      'helper-lambdas/stage-runtime/runtime-writer.test.ts',
+      'helper-lambdas/stage-runtime/stage-settings.test.ts',
+      'helper-lambdas/stage-runtime/stage-state.test.ts',
+      'helper-lambdas/stageCheck/dispatch.test.ts',
+      'tests/synthesis-families/stacktape-features.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'apps/cli/src/commands/_utils/stage-features.spec.ts',
+      'apps/cli/src/commands/cf-rollback/index.spec.ts',
+      'apps/cli/src/domain/stacktape-features/stage-records.spec.ts',
+      'apps/cli/src/domain/stacktape-features/names.spec.ts',
+      'apps/cli/src/domain/stacktape-features/reconcile.spec.ts',
+      'apps/cli/src/domain/stacktape-features/role-statements.spec.ts',
+      'apps/cli/helper-lambdas/stage-runtime/owned-resources.test.ts',
+      'apps/cli/helper-lambdas/stage-runtime/runtime-writer.test.ts',
+      'apps/cli/helper-lambdas/stage-runtime/stage-settings.test.ts',
+      'apps/cli/helper-lambdas/stage-runtime/stage-state.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/dispatch.test.ts',
+      'apps/cli/tests/synthesis-families/stacktape-features.spec.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'A stack with a feature that acts inside it gets the feature workflow, the stage check and its rule, with roles that cannot reach outside the stack or invoke its service function, and a stack without one gets nothing; a run-time writer stops when a deploy holds the lease, moved the generation or changed the release, when CloudFormation changes the stack, and after another writer held its lease; a call that changes a resource gets 15 seconds with its retries, and after one without a clear answer the writer stops and leaves its lease to end, so nobody acts on the stack before AWS applied or dropped the call; a state write whose answer was lost is applied once; a late, early or foreign tick is dropped; a failed operation is reported once and closed on evidence; the reconcile stops an operation when the state is lost, a feature is unknown to this version, or a reconciler fails or runs out of time; cf:rollback reconciles before it rolls back.'
+  },
+  {
+    id: 'stage-features-live',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-stage-features-canary'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/stage-features-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'On real AWS, the example internal workflow and the stage check deploy and run on schedule; a run backs off while the lease is held; its role is refused on another stack; deploys and a delete with a run in progress need no confirmation; a stopped run is cleaned up by the next deploy; turning the feature off leaves no trace; deletion leaves no function, role or bucket.'
+  },
+  {
     id: 'durable-workflow-cli-live',
     command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-durable-cli-canary'],
     level: 'live-aws',
@@ -7204,6 +7258,41 @@ export const slices: readonly Slice[] = [
       'apps/cli/scripts/real-aws/nat-instance-canary.ts'
     ],
     lanes: ['nat-instances', 'nat-instances-live']
+  },
+  {
+    id: 'stage-features',
+    promise:
+      'Features that act inside a customer stack (sleep, database auto-resize, spend protection) share one foundation that cannot race a deploy or reach another stack, and cost nothing in a stack that does not use them.',
+    status: 'active',
+    journeys: ['J2'],
+    paths: [
+      'apps/cli/src/domain/stacktape-features/**',
+      'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/stacktape-features/**',
+      'apps/cli/src/commands/_utils/stage-features.ts',
+      'apps/cli/src/commands/_utils/stage-features.spec.ts',
+      'apps/cli/src/commands/cf-rollback/**',
+      'apps/cli/helper-lambdas/stage-runtime/**',
+      'apps/cli/helper-lambdas/stageCheck/**',
+      'apps/cli/helper-lambdas/exampleInternalWorkflow/**',
+      'apps/cli/scripts/real-aws/stage-features-canary.ts',
+      'apps/cli/_test-stacks/stage-features/**'
+    ],
+    tests: [
+      'apps/cli/src/commands/_utils/stage-features.spec.ts',
+      'apps/cli/src/commands/cf-rollback/index.spec.ts',
+      'apps/cli/src/domain/stacktape-features/stage-records.spec.ts',
+      'apps/cli/src/domain/stacktape-features/names.spec.ts',
+      'apps/cli/src/domain/stacktape-features/reconcile.spec.ts',
+      'apps/cli/src/domain/stacktape-features/role-statements.spec.ts',
+      'apps/cli/helper-lambdas/stage-runtime/owned-resources.test.ts',
+      'apps/cli/helper-lambdas/stage-runtime/runtime-writer.test.ts',
+      'apps/cli/helper-lambdas/stage-runtime/stage-settings.test.ts',
+      'apps/cli/helper-lambdas/stage-runtime/stage-state.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/dispatch.test.ts',
+      'apps/cli/tests/synthesis-families/stacktape-features.spec.ts',
+      'apps/cli/scripts/real-aws/stage-features-canary.ts'
+    ],
+    lanes: ['stage-features', 'stage-features-live', 'cli-test-helper-lambdas', 'synthesis-families']
   },
   {
     id: 'durable-workflow-runs',

@@ -1,6 +1,7 @@
 import { ref, sub } from '@stacktape/cloudformation/intrinsics';
 import type { StpIamRoleStatement } from '@stacktape/config/shared';
 import type { StpLambdaFunction } from '@domain-services/config-manager/resolved-types/functions';
+import type { StacktapeFeature } from '@helper-lambdas/stage-runtime/contracts';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 
@@ -12,6 +13,12 @@ export type DurableWorkflowOutputs = {
   /** Seconds. */
   runTimeout: number;
   historyRetentionDays: number;
+  /**
+   * Set only on a workflow Stacktape adds itself for a feature that acts inside the stack (`stage-power`,
+   * `database-resize`, `spend-stop`). The Console and the CLI find such workflows by it, and neither starts, stops or
+   * answers their runs through the generic workflow actions. Absent on a user's workflow.
+   */
+  stacktapeFeature?: StacktapeFeature;
 };
 
 /** The function ARN built from the known name, so the role does not depend on the function it belongs to. */
@@ -49,7 +56,7 @@ export const resolveDurableWorkflowStackInfo = ({
   lambdaProps: StpLambdaFunction;
   durableConfig: NonNullable<StpLambdaFunction['durableConfig']>;
 }) => {
-  const { nameChain, aliasLogicalName, resourceName } = lambdaProps;
+  const { nameChain, aliasLogicalName, resourceName, stacktapeFeature } = lambdaProps;
   const aliasArn = ref(aliasLogicalName!);
   calculatedStackOverviewManager.addStacktapeResourceReferenceableParam({
     nameChain,
@@ -70,7 +77,8 @@ export const resolveDurableWorkflowStackInfo = ({
       aliasName: awsResourceNames.lambdaStpAlias(),
       aliasArn: aliasArn as unknown as string,
       runTimeout: durableConfig.runTimeout,
-      historyRetentionDays: durableConfig.historyRetentionDays
+      historyRetentionDays: durableConfig.historyRetentionDays,
+      ...(stacktapeFeature && { stacktapeFeature })
     }
   });
 };

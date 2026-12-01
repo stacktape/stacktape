@@ -1,4 +1,5 @@
 import type { HelperLambdaPackaging } from '@domain-services/packaging-manager/types';
+import type { StacktapeFeature } from '@helper-lambdas/stage-runtime/contracts';
 import type { AstroWeb } from '@stacktape/config/astro-web';
 import type { BatchJob } from '@stacktape/config/batch-jobs';
 import type { CustomResourceDefinition } from '@stacktape/config/custom-resources';
@@ -43,6 +44,11 @@ export type StpLambdaFunction = Omit<LambdaFunctionProps, 'alarms'> & {
    * with `DurableConfig` and is always invoked through its `stp-live` alias.
    */
   durableConfig?: { runTimeout: number; historyRetentionDays: number };
+  /**
+   * Set only on a workflow Stacktape adds itself for a feature that acts inside the stack (`internalWorkflowFunctions`).
+   * It gets no alarms, and its stack info entry carries the feature's name.
+   */
+  stacktapeFeature?: StacktapeFeature;
 };
 export type StpHelperLambdaFunction = Omit<StpLambdaFunction, 'packaging'> & {
   packaging: HelperLambdaPackaging;
