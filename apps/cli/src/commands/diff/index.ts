@@ -1,4 +1,4 @@
-import { prepareStageNetwork } from '@domain-services/shared-network';
+import { deployedTemplateUsesSharedNetwork, prepareStageNetwork } from '@domain-services/shared-network';
 import { resolveAllResources } from '@domain-services/calculated-stack-overview-manager/synthesize';
 import { initializeDiffOperation } from '../_utils/initialization';
 import { isAgentMode } from '../_utils/agent-mode';
@@ -12,6 +12,7 @@ import {
   getChangePlanProducerVersion
 } from '@domain-services/deployment-change-plan';
 import { printStackPrice, startStackPriceEstimate } from '@domain-services/price-estimate/stack-price';
+import { isFailedStackStatus } from '@domain-services/cloudformation-stack-manager/auto-rollback';
 
 const actionToLabel = (action: 'create' | 'delete' | 'replace' | 'update') => {
   if (action === 'create') return 'new';
@@ -138,8 +139,13 @@ export const commandDiff = async () => {
     config: config.config,
     region: stackContext.region,
     sharedNetwork: stageNetwork.decision.kind === 'shared',
+    deployedSharedNetwork: deployedTemplateUsesSharedNetwork(),
+    globalAlarms: config.globalConfigAlarms,
     bucketName: deploymentArtifacts.deploymentBucketName,
-    deployedVersion: stack.existingStackDetails ? stack.lastVersion : undefined
+    deployedVersion: stack.existingStackDetails ? stack.lastVersion : undefined,
+    skipComparisonReason: isFailedStackStatus(stack.existingStackDetails?.StackStatus)
+      ? `The last deploy failed and left the stack in ${stack.existingStackDetails?.StackStatus}, so its resources may not match the deployed configuration.`
+      : undefined
   });
   const packagedWorkloads = await packaging.packageAllWorkloads({ commandCanUseCache: true });
   await resolveAllResources();
@@ -191,8 +197,8 @@ export const commandDiff = async () => {
     dangerousResources
   });
   tui.info(formatDeploymentChangePlanSummary(changePlan));
-  const price = await stackPrice;
-  printStackPrice(tui, price);
+  const price = await stackPrice.result();
+  printStackPrice(tui, price, stackPrice);
 
   const newCount = resourceChanges.filter(({ action }) => action === 'create').length;
   const removedCount = resourceChanges.filter(({ action }) => action === 'delete').length;

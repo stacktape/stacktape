@@ -8,7 +8,7 @@ import { stackManager } from '@domain-services/cloudformation-stack-manager';
 import { operationReporter } from '@application-services/operation-manager';
 import { deploymentArtifactManager as manager } from './index';
 import { CLOUD_MAP_DRAIN_IMAGES, cloudMapDrainImageTag } from './cloud-map-drain-image';
-import { getCfTemplateS3Key } from './artifact-names';
+import { getCfTemplateS3Key, getStpTemplateS3Key } from './artifact-names';
 
 let template: CloudFormationTemplate;
 const repository = '123456789012.dkr.ecr.eu-west-1.amazonaws.com/deployment';
@@ -265,5 +265,86 @@ describe('cleanup keeps the artifacts in use', () => {
     });
     expect(deletedObjects).toEqual(['api/v000030-abandoned.zip']);
     expect(deletedImages).toEqual(['web--abandoned--v000030']);
+  });
+});
+
+/**
+ * The configuration a rollback stores for the next price comparison is optional: no failure or slowness of it may stop
+ * the rollback, and the new release never keeps a configuration another attempt left behind (review P0-2).
+ */
+describe('the configuration a rollback stores for the next price comparison', () => {
+  const sourceKey = getStpTemplateS3Key('v000001');
+  const targetKey = getStpTemplateS3Key('v000004');
+  let copy: ReturnType<typeof spyOn<typeof awsSdkManager.s3, 'copyObject'>>;
+  let remove: ReturnType<typeof spyOn<typeof awsSdkManager.s3, 'deleteObject'>>;
+  let put: ReturnType<typeof spyOn<typeof awsSdkManager.s3, 'putObject'>>;
+
+  beforeEach(() => {
+    manager.previousObjects.push({
+      name: 'stp-template',
+      version: 'v000001',
+      digest: '',
+      type: 'stp-template',
+      s3Key: sourceKey
+    } as never);
+    copy = spyOn(awsSdkManager.s3, 'copyObject').mockResolvedValue({} as never);
+    remove = spyOn(awsSdkManager.s3, 'deleteObject').mockResolvedValue({} as never);
+    put = spyOn(awsSdkManager.s3, 'putObject').mockResolvedValue({} as never);
+  });
+  afterEach(() => {
+    copy.mockRestore();
+    remove.mockRestore();
+    put.mockRestore();
+  });
+
+  test('copies the restored release’s configuration to the new release', async () => {
+    expect(await manager.recordRestoredConfig({ sourceVersion: 'v000001', newVersion: 'v000004' })).toEqual({
+      copied: true
+    });
+    expect(copy).toHaveBeenCalledWith(expect.objectContaining({ sourceKey, targetKey }));
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  test('without a stored configuration, deletes what an earlier failed attempt left under the new release', async () => {
+    manager.previousObjects = manager.previousObjects.filter(({ s3Key }) => s3Key !== sourceKey);
+    expect(await manager.recordRestoredConfig({ sourceVersion: 'v000001', newVersion: 'v000004' })).toEqual({
+      copied: false
+    });
+    expect(copy).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledWith(expect.objectContaining({ bucketName: 'deployment-bucket', s3Key: targetKey }));
+  });
+
+  test('a copy the role may not make, or a source removed since the listing, does not stop the rollback', async () => {
+    for (const error of ['AccessDenied', 'NoSuchKey']) {
+      copy.mockRejectedValueOnce(Object.assign(new Error(error), { name: error }));
+      remove.mockRejectedValueOnce(new Error('AccessDenied'));
+      expect(await manager.recordRestoredConfig({ sourceVersion: 'v000001', newVersion: 'v000004' })).toEqual({
+        copied: false
+      });
+    }
+    copy.mockRejectedValueOnce(new Error('AccessDenied'));
+    const prepared = await manager.prepareRollbackTemplate('v000001', 'v000004');
+    expect(prepared.templateUrl).toContain(getCfTemplateS3Key('v000004'));
+    expect(put).toHaveBeenCalledTimes(1);
+  });
+
+  test('a copy that hangs is abandoned within its time limit', async () => {
+    let aborted = false;
+    copy.mockImplementation(
+      ({ abortSignal }) =>
+        new Promise((_, reject) =>
+          abortSignal?.addEventListener('abort', () => {
+            aborted = true;
+            reject(new Error('aborted'));
+          })
+        )
+    );
+    const started = performance.now();
+    expect(
+      await manager.recordRestoredConfig({ sourceVersion: 'v000001', newVersion: 'v000004', timeoutMs: 100 })
+    ).toEqual({ copied: false });
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(aborted).toBe(true);
+    expect(remove).toHaveBeenCalledWith(expect.objectContaining({ s3Key: targetKey }));
   });
 });

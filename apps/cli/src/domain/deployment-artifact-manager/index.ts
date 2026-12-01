@@ -38,7 +38,7 @@ import {
 } from '@domain-services/deployment-artifact-manager/artifact-names';
 import { dockerLogin, pushDockerImage, tagDockerImage } from '@utils/docker';
 import { getLocalS3Endpoint } from '@utils/local-aws-endpoint';
-import { processConcurrently } from '@utils/misc';
+import { processConcurrently, withTimeout } from '@utils/misc';
 import { outputNames } from '@stacktape/naming/stack-output-names';
 import { parseYaml, stringifyToYaml } from '@utils/yaml';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
@@ -113,6 +113,8 @@ const LEGACY_HOTSWAP_VERSION = 'v000000';
 const FAST_RELEASE_MARKER_NAME = 'fast-release';
 
 const ECR_LOGIN_REUSE_MS = 60 * 60 * 1000;
+/** The configuration copy a rollback makes for the next price comparison waits at most this long. */
+const ROLLBACK_CONFIG_COPY_TIMEOUT_MS = 4000;
 
 class DeploymentArtifactManager {
   #packagingSource: ArtifactPackagingSource | undefined;
@@ -1680,16 +1682,44 @@ class DeploymentArtifactManager {
       body: stringifyToYaml(template),
       contentType: 'application/x-yaml'
     });
-    // The restored release runs the configuration of `sourceVersion`, so the next deploy compares its price with that.
-    const sourceConfigKey = getStpTemplateS3Key(sourceVersion);
-    if (this.previousObjects.some(({ s3Key }) => s3Key === sourceConfigKey)) {
-      await awsSdkManager.s3.copyObject({
-        bucketName: this.deploymentBucketName,
-        sourceKey: sourceConfigKey,
-        targetKey: getStpTemplateS3Key(newVersion)
-      });
-    }
+    await this.recordRestoredConfig({ sourceVersion, newVersion });
     return { templateUrl: this.getCloudformationTemplateUrlForVersion(newVersion), template };
+  };
+
+  /**
+   * Stores the configuration of `sourceVersion` as that of `newVersion`: the restored release runs it, so the next
+   * deploy prices against it. Only the price comparison needs it, so it is optional and time-bound, and a missing
+   * source, a role without access, or a slow S3 never stops the rollback. Whenever the copy is not made, any
+   * configuration an earlier failed attempt left under `newVersion` is deleted, so that release never reads as running
+   * another release's configuration. Never rejects.
+   */
+  recordRestoredConfig = async ({
+    sourceVersion,
+    newVersion,
+    timeoutMs = ROLLBACK_CONFIG_COPY_TIMEOUT_MS
+  }: {
+    sourceVersion: string;
+    newVersion: string;
+    timeoutMs?: number;
+  }) => {
+    const bucketName = this.deploymentBucketName;
+    const sourceKey = getStpTemplateS3Key(sourceVersion);
+    const targetKey = getStpTemplateS3Key(newVersion);
+    const bounded = (request: (abortSignal: AbortSignal) => Promise<unknown>) => {
+      const abort = new AbortController();
+      return withTimeout(request(abort.signal), timeoutMs, `S3 did not answer within ${timeoutMs / 1000} s`, () =>
+        abort.abort()
+      ).then(
+        () => true,
+        () => false
+      );
+    };
+    const copied =
+      this.previousObjects.some(({ s3Key }) => s3Key === sourceKey) &&
+      (await bounded((abortSignal) => awsSdkManager.s3.copyObject({ bucketName, sourceKey, targetKey, abortSignal })));
+    if (!copied)
+      await bounded((abortSignal) => awsSdkManager.s3.deleteObject({ bucketName, s3Key: targetKey, abortSignal }));
+    return { copied };
   };
 
   /**

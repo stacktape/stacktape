@@ -263,6 +263,9 @@ const getDeployedPlacement = (): DeployedNetworkPlacement => {
   return 'none';
 };
 
+/** The deployed template runs in the shared non-production network, whatever the new configuration does. */
+export const deployedTemplateUsesSharedNetwork = () => getDeployedPlacement() === 'shared';
+
 /** Why this stage cannot run in the shared network. */
 const getSharedNetworkExclusions = () => {
   const names = (resources: { name: string }[]) => resources.map(({ name }) => `\`${name}\``).join(', ');

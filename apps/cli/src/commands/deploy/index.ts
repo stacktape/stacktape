@@ -73,7 +73,11 @@ import {
 } from '../../init/deploy/stack-expectation';
 import { inspectDeployTargetWithDeployCredentials } from './init-target-check';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
-import { prepareStageNetwork, stopMarkingSharedNetworkUsed } from '@domain-services/shared-network';
+import {
+  deployedTemplateUsesSharedNetwork,
+  prepareStageNetwork,
+  stopMarkingSharedNetworkUsed
+} from '@domain-services/shared-network';
 import { SHARED_NAT_INSTANCE_TYPE } from '@domain-services/shared-network/template';
 import { getSharedNatStackName } from '@stacktape/naming/shared-stacks';
 import { newDistributionInputs } from '@domain-services/cloudfront-manager/new-distribution-inputs';
@@ -259,8 +263,13 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     config: config.config,
     region: stackContext.region,
     sharedNetwork: inSharedNetwork,
+    deployedSharedNetwork: deployedTemplateUsesSharedNetwork(),
+    globalAlarms: config.globalConfigAlarms,
     bucketName: deploymentArtifacts.deploymentBucketName,
-    deployedVersion: stack.stackActionType === 'create' ? undefined : stack.lastVersion
+    deployedVersion: stack.stackActionType === 'create' ? undefined : stack.lastVersion,
+    skipComparisonReason: stack.continuesFailedStack
+      ? `The last deploy failed and left the stack in ${stack.existingStackDetails?.StackStatus}, so its resources may not match the deployed configuration.`
+      : undefined
   });
 
   // A function in the VPC has no outbound internet until the stack has NAT; the failure otherwise only shows at
@@ -425,8 +434,8 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     config.allBucketsToSync.length > 0;
   const releaseVersion = createsRelease ? stack.nextVersion : stack.lastVersion;
   // Shown for every deploy, fast or full, before the last confirmation.
-  const price = await stackPrice;
-  printStackPrice(tui, price);
+  const price = await stackPrice.result();
+  printStackPrice(tui, price, stackPrice);
 
   let changePlan: DeploymentChangePlanV1 | undefined;
   if (!fastDeployPlan) {

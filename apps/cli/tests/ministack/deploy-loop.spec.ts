@@ -10,6 +10,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { stringify } from 'yaml';
 import { join } from 'node:path';
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { GetFunctionConfigurationCommand, InvokeCommand } from '@aws-sdk/client-lambda';
@@ -35,9 +36,11 @@ import {
   describeStackFailure,
   describeStackResources,
   getStackTemplate,
+  parseTerminalResult,
   resourceSnapshot,
   writeStackEvidence,
   runSourceCli,
+  runSourceCliCommand,
   writeProjectFiles,
   type DeployStep
 } from './harness';
@@ -783,3 +786,63 @@ test('a preview without changes is empty rather than an endless wait, and no pre
     sdk.destroy();
   }
 }, 60_000);
+
+/**
+ * Rule 1 of the cost features, end to end: a deploy whose deployed configuration is damaged, whose price download
+ * returns a corrupt file and whose price cache cannot be written deploys exactly as it would otherwise, with the same
+ * estimate of the new configuration and one reason for the missing comparison.
+ */
+test('price failures never change a deploy: damaged stored config, corrupt download, unwritable cache', async () => {
+  const family = families.find(({ name }) => name === 'lambda-http-api')!;
+  const project = await createFamilyProject({ familyName: `${family.name}-price-failures`, out, ministack });
+  const corruptPrices = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('not a snapshot') });
+  try {
+    await writeProjectFiles(project, { 'stacktape.yml': family.config(1), ...family.files(1) });
+    const created = await runSourceCli({ project, step: 'create', ministack });
+    assert.equal(created.exitCode, 0, created.tail);
+    assert.ok(created.price?.estimate, `the first deploy reported no price: ${JSON.stringify(created.price)}`);
+    const templateBefore = await getStackTemplate(cloudFormation, project.stackName);
+
+    // The reviewer's reproduction: the stored configuration of the deployed release has a null resource.
+    await clients.s3.send(
+      new PutObjectCommand({
+        Bucket: project.deploymentBucket,
+        Key: getStpTemplateS3Key('v000001'),
+        Body: stringify({ resources: { old: null } })
+      })
+    );
+    // A directory where the cache file goes: the cache can be neither read nor replaced.
+    await mkdir(join(project.home, '.stacktape', 'aws-prices.json.gz'), { recursive: true });
+
+    const redeploy = await runSourceCliCommand({
+      project,
+      ministack,
+      args: ['deploy', '--autoConfirmOperation', '--outputFormat', 'jsonl'],
+      logName: 'price-failures',
+      env: { STACKTAPE_PRICE_SNAPSHOT_URL: `http://127.0.0.1:${corruptPrices.port}/v1/aws-prices.json.gz` }
+    });
+    assert.equal(redeploy.exitCode, 0, `${redeploy.stdout}\n${redeploy.stderr}`.slice(-3000));
+    const price = parseTerminalResult(redeploy.stdout)?.data?.result?.price as DeployPriceV1 | undefined;
+    assert.ok(price, 'the deploy returned no price');
+    assert.deepEqual(price.estimate, created.price.estimate, 'the estimate of the same configuration changed');
+    assert.equal(price.prices?.source, 'bundled');
+    assert.match(price.prices?.downloadProblem ?? '', /not a gzip file/);
+    assert.equal(
+      price.noComparisonReason,
+      'The stored configuration of v000001 cannot be priced: its resource old has no type.'
+    );
+    assert.equal(
+      await getStackTemplate(cloudFormation, project.stackName),
+      templateBefore,
+      'the deploy changed the stack'
+    );
+  } finally {
+    corruptPrices.stop(true);
+    try {
+      const deleted = await runSourceCli({ project, step: 'delete', ministack });
+      assert.equal(deleted.exitCode, 0, deleted.tail);
+    } finally {
+      await project.close();
+    }
+  }
+}, 600_000);

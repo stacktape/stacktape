@@ -158,7 +158,7 @@ export const installedPackageFiles = ({ name, source }: { name: string; source: 
   };
 };
 
-const parseTerminalResult = (stdout: string) =>
+export const parseTerminalResult = (stdout: string) =>
   stdout
     .split('\n')
     .filter(Boolean)
