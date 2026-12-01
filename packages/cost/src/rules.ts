@@ -22,9 +22,6 @@ import {
 } from './rules/stage';
 import type { StageSnapshot } from './snapshot';
 
-export type { RuleDescription };
-export { isPreviewStageName } from './rules/databases';
-
 const RULES: readonly CostRule[] = [
   nonProductionAlwaysOn,
   oversizedFargateService,
