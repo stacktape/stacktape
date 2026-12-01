@@ -24,7 +24,18 @@ export type PriceSummary = {
     /** Resources with a fixed cost or a scaling maximum, largest first. `upToMonthlyUsd`: at the configured maximum. */
     resources: { resourceName: string; monthlyUsd: number; upToMonthlyUsd?: number }[];
   };
-  usage: { resourceName: string; description: string; pricePerUnit?: number; unit?: string }[];
+  /**
+   * `multiplier`: units of `unit` one use bills (1,024 MB of memory is 1 GB per second of run time). `basis`: what one
+   * use is and what the multiplier stands for, as people read it.
+   */
+  usage: {
+    resourceName: string;
+    description: string;
+    pricePerUnit?: number;
+    unit?: string;
+    multiplier?: number;
+    basis?: { per: string; amount: string };
+  }[];
   thirdParty: { resourceName: string; vendor: string; description: string }[];
   /**
    * `fixedCostUnknown`: the resource's own fixed cost could not be computed, so a comparison leaves it out.
@@ -94,7 +105,9 @@ export const summarizeEstimate = ({
         resourceName,
         description: product.description,
         pricePerUnit: product.pricePerUnit,
-        unit: product.unit
+        unit: product.unit,
+        ...(product.multiplier !== undefined && product.multiplier !== 1 ? { multiplier: product.multiplier } : {}),
+        ...(product.usageBasis ? { basis: product.usageBasis } : {})
       });
     }
     for (const { vendor, description } of resource.thirdParty ?? []) {
@@ -151,6 +164,17 @@ export type PriceComparison = {
   /** Usage-priced lines that are new or gone; a changed rate or unit (for example x86 to arm64) is both. */
   usageAdded: UsageLine[];
   usageRemoved: UsageLine[];
+  /**
+   * The same meter at the same rate, with a different quantity per use: a function with more memory pays `factor`
+   * times as much for each second of run time. No monthly amount, because the usage is unknown.
+   */
+  usageChanged: {
+    resourceName: string;
+    description: string;
+    factor: number;
+    before?: { per: string; amount: string };
+    after?: { per: string; amount: string };
+  }[];
   /** Charges another company bills that are new or gone. */
   thirdPartyAdded: VendorLine[];
   thirdPartyRemoved: VendorLine[];
@@ -208,11 +232,27 @@ export const comparePriceSummaries = ({
         Math.abs(right.afterUsd - right.beforeUsd) - Math.abs(left.afterUsd - left.beforeUsd) ||
         left.resourceName.localeCompare(right.resourceName)
     );
+  const beforeUsage = new Map(before.usage.map((line) => [usageKey(line), line]));
+  const usageChanged = after.usage.flatMap((line) => {
+    const old = beforeUsage.get(usageKey(line));
+    const factor = old ? (line.multiplier ?? 1) / (old.multiplier ?? 1) : 1;
+    if (!old || !Number.isFinite(factor) || Math.abs(factor - 1) < 0.005) return [];
+    return [
+      {
+        resourceName: line.resourceName,
+        description: line.description,
+        factor,
+        ...(old.basis ? { before: old.basis } : {}),
+        ...(line.basis ? { after: line.basis } : {})
+      }
+    ];
+  });
   return {
     fixedDeltaUsd: round(changedResources.reduce((sum, { beforeUsd, afterUsd }) => sum + afterUsd - beforeUsd, 0)),
     changedResources,
     usageAdded: added(before.usage, after.usage, usageKey),
     usageRemoved: added(after.usage, before.usage, usageKey),
+    usageChanged,
     thirdPartyAdded: added(before.thirdParty, after.thirdParty, vendorKey),
     thirdPartyRemoved: added(after.thirdParty, before.thirdParty, vendorKey),
     notCompared: [...unpricedNames].toSorted()
@@ -223,9 +263,30 @@ export const comparePriceSummaries = ({
 export const hasNonFixedChanges = (change: PriceComparison) =>
   change.usageAdded.length +
     change.usageRemoved.length +
+    change.usageChanged.length +
     change.thirdPartyAdded.length +
     change.thirdPartyRemoved.length >
   0;
+
+/** `8×`, `2.7×`. */
+const times = (value: number) => `${Number(value.toPrecision(2)).toLocaleString('en-US')}×`;
+
+/**
+ * `resizeImage: each second of run time costs 8× more (1,024 MB instead of 128 MB)`. One sentence per resource and kind
+ * of use, so a function's on-demand and provisioned compute say it once.
+ */
+export const describeUsageChanges = (change: PriceComparison): string[] => [
+  ...new Set(
+    change.usageChanged.map(({ resourceName, description, factor, before, after }) => {
+      const how = factor > 1 ? `${times(factor)} more` : `${times(1 / factor)} less`;
+      const what = after?.per ?? before?.per;
+      const detail = before && after ? ` (${after.amount} instead of ${before.amount})` : '';
+      return what
+        ? `${displayResourceName(resourceName)}: ${what} costs ${how}${detail}`
+        : `${displayResourceName(resourceName)}: ${description} costs ${how} for the same use`;
+    })
+  )
+];
 
 /** `$23/mo`, or `$4.20/mo` when the cents matter. */
 export const formatMonthlyUsd = (amount: number) =>

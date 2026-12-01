@@ -1,7 +1,10 @@
 import type { StacktapeConfig } from '@stacktape/config';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { withTimeout } from '@utils/misc';
-import { getStpTemplateS3Key } from '../deployment-artifact-manager/artifact-names';
+import {
+  getStpTemplateS3Key,
+  PRICE_BASELINE_UNKNOWN_METADATA_KEY
+} from '../deployment-artifact-manager/artifact-names';
 import { computeDeployPrice, DEPLOY_PRICE_SCHEMA_VERSION, type DeployPriceV1, type GlobalAlarm } from './deploy-price';
 import { formatDeployPrice } from './format';
 import type { LoadedPriceSnapshot } from './snapshot';
@@ -34,6 +37,7 @@ export const startStackPriceEstimate = ({
   bucketName,
   deployedVersion,
   skipComparisonReason,
+  deployedTemplate,
   globalAlarms,
   readDeployedConfig,
   loadPrices,
@@ -51,6 +55,8 @@ export const startStackPriceEstimate = ({
   deployedVersion: string | null | undefined;
   /** Why the deployed version must not be compared, such as a stack a failed deploy left half updated. */
   skipComparisonReason?: string;
+  /** The deployed CloudFormation template; a rollback marks in it a release whose stored configuration is unknown. */
+  deployedTemplate?: { Metadata?: Record<string, unknown> };
   /** The Console's global alarms for this stage. */
   globalAlarms?: GlobalAlarm[];
   /** Tests replace the S3 read and the price loading. */
@@ -77,7 +83,11 @@ export const startStackPriceEstimate = ({
         sharedNetwork,
         deployedSharedNetwork,
         deployedVersion: deployedVersion ?? undefined,
-        skipComparisonReason,
+        skipComparisonReason:
+          skipComparisonReason ??
+          (deployedVersion && deployedTemplate?.Metadata?.[PRICE_BASELINE_UNKNOWN_METADATA_KEY] === deployedVersion
+            ? `The rollback that created ${deployedVersion} could not store its configuration, so the deployed configuration is not known.`
+            : undefined),
         globalAlarms,
         ...(loadPrices ? { loadPrices } : {}),
         readDeployedConfig: (version) => {

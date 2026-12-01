@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import bundledSnapshotFile from '@generated/aws-price/aws-prices.json.gz' with { type: 'file' };
 import { parsePriceSnapshot, type PriceSnapshot } from '@stacktape/pricing/snapshot';
@@ -43,6 +43,8 @@ export type LoadedPriceSnapshot = {
 
 type LoadOptions = {
   url?: string;
+  /** False reads only the cached and bundled copies, however old, and never downloads. */
+  network?: boolean;
   cacheFile?: string;
   bundledPath?: string;
   fetchImpl?: typeof fetch;
@@ -52,16 +54,28 @@ type LoadOptions = {
 
 const readSnapshotFile = async (path: string) => parsePriceSnapshot(new Uint8Array(await readFile(path)));
 
-const writeCache = async (cacheFile: string, bytes: Uint8Array) => {
+const createdAtOf = (snapshot: PriceSnapshot) => Date.parse(snapshot.createdAt);
+
+/**
+ * Caches `snapshot` unless the cache holds newer prices by now: another command may have downloaded a newer file while
+ * this one downloaded an older one. Returns that newer copy when it finds one.
+ */
+const writeCache = async (cacheFile: string, bytes: Uint8Array, snapshot: PriceSnapshot) => {
+  // A command killed mid-write must not leave a truncated copy where the next one reads it.
+  const temporaryFile = `${cacheFile}.${process.pid}.tmp`;
   try {
     await mkdir(dirname(cacheFile), { recursive: true });
-    // A command killed mid-write must not leave a truncated copy where the next one reads it.
-    const temporaryFile = `${cacheFile}.${process.pid}.tmp`;
     await writeFile(temporaryFile, bytes);
+    const current = await readSnapshotFile(cacheFile).catch(() => undefined);
+    if (current && createdAtOf(current) > createdAtOf(snapshot)) {
+      await unlink(temporaryFile).catch(() => undefined);
+      return current;
+    }
     await rename(temporaryFile, cacheFile);
   } catch {
     // An unwritable home only means the next command downloads again.
   }
+  return undefined;
 };
 
 /** The published file, within `timeoutMs` for the request and the body together. */
@@ -75,8 +89,6 @@ const download = ({ url, fetchImpl, timeoutMs }: { url: string; fetchImpl: typeo
   })();
   return withTimeout(work, timeoutMs, `the price download took longer than ${timeoutMs / 1000} s`, () => abort.abort());
 };
-
-const createdAtOf = (snapshot: PriceSnapshot) => Date.parse(snapshot.createdAt);
 
 /** The copy with the newest prices; on a tie, the first one given. */
 const newest = <Copy extends { snapshot: PriceSnapshot }>(...copies: (Copy | undefined)[]): Copy | undefined =>
@@ -93,6 +105,7 @@ type Copy = { snapshot: PriceSnapshot; origin: LoadedPriceSnapshot['origin'] };
  */
 export const loadPriceSnapshotUncached = async ({
   url = process.env.STACKTAPE_PRICE_SNAPSHOT_URL || PRICE_SNAPSHOT_URL,
+  network = true,
   cacheFile = localStatePaths.priceSnapshotCacheFile(),
   bundledPath = bundledSnapshotPath,
   fetchImpl = globalThis.fetch,
@@ -123,7 +136,8 @@ export const loadPriceSnapshotUncached = async ({
         .catch(() => undefined)
     : undefined;
   // A copy written "in the future" (the clock was set back) is not fresh: its age is unknown.
-  if (cacheAgeMs !== undefined && cacheAgeMs >= 0 && cacheAgeMs < CACHE_FRESH_MS) {
+  const fresh = cacheAgeMs !== undefined && cacheAgeMs >= 0 && cacheAgeMs < CACHE_FRESH_MS;
+  if ((fresh || !network) && (cached || bundled)) {
     return result(newest(cached, bundled)!);
   }
 
@@ -131,11 +145,9 @@ export const loadPriceSnapshotUncached = async ({
   try {
     const downloaded = await download({ url, fetchImpl, timeoutMs: downloadTimeoutMs });
     const copy: Copy = { snapshot: downloaded.snapshot, origin: 'downloaded' };
-    // Replace the cache only with prices at least as new; an older published file is used for nothing.
-    if (!cached || createdAtOf(copy.snapshot) >= createdAtOf(cached.snapshot)) {
-      await writeCache(cacheFile, downloaded.bytes);
-    }
-    return result(newest(copy, cached, bundled)!);
+    // The cache keeps the newest copy, also when another command cached newer prices during this download.
+    const newerInCache = await writeCache(cacheFile, downloaded.bytes, copy.snapshot);
+    return result(newest(copy, cached, newerInCache && { snapshot: newerInCache, origin: 'cached' }, bundled)!);
   } catch (error) {
     downloadProblem = error instanceof Error ? error.message : String(error);
   }
@@ -153,4 +165,28 @@ let loading: Promise<LoadedPriceSnapshot> | undefined;
 export const loadPriceSnapshot = (): Promise<LoadedPriceSnapshot> => {
   loading ??= loadPriceSnapshotUncached();
   return loading;
+};
+
+/** How long `init` waits for newer prices before it uses the cached or bundled ones. */
+export const INIT_PRICE_WAIT_MS = 1000;
+
+/**
+ * The prices for `init`, which shows its price while someone waits at the terminal: the download gets `waitMs`, then
+ * the cached or bundled copy is used and the download goes on (it caches newer prices for the next command).
+ */
+export const loadPriceSnapshotWithin = async (
+  waitMs = INIT_PRICE_WAIT_MS,
+  {
+    load = loadPriceSnapshot,
+    loadLocal = () => loadPriceSnapshotUncached({ network: false })
+  }: { load?: () => Promise<LoadedPriceSnapshot>; loadLocal?: () => Promise<LoadedPriceSnapshot> } = {}
+): Promise<LoadedPriceSnapshot> => {
+  const full = load();
+  // Whatever happens to the download after the wait, it never becomes an unhandled rejection.
+  full.catch(() => undefined);
+  try {
+    return await withTimeout(full, waitMs, `the prices took longer than ${waitMs / 1000} s`);
+  } catch {
+    return loadLocal();
+  }
 };

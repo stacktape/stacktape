@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { ProductCostInformation, ResourcePricingInformation, StackPricingEstimate } from './estimator';
 import {
   comparePriceSummaries,
+  describeUsageChanges,
   formatFixedTotal,
   formatPullRequestCostLine,
   hasNonFixedChanges,
@@ -129,6 +130,7 @@ describe('comparison with the deployed version', () => {
       changedResources: [],
       usageAdded: [],
       usageRemoved: [],
+      usageChanged: [],
       thirdPartyAdded: [],
       thirdPartyRemoved: [],
       notCompared: []
@@ -157,6 +159,40 @@ describe('comparison with the deployed version', () => {
     ]);
     expect(change.notCompared).toEqual(['construct']);
     expect(hasNonFixedChanges(change)).toBe(true);
+  });
+
+  test('more memory per second of run time is a change of the usage price, in plain words (re-check P1-10)', () => {
+    const compute = (memory: number) =>
+      estimateOf({
+        resizeImage: resource([
+          {
+            ...usage('Lambda compute', 0.0000166667, 'Lambda-GB-Second'),
+            multiplier: memory / 1024,
+            usageBasis: { per: 'each second of run time', amount: `${memory.toLocaleString('en-US')} MB` }
+          },
+          usage('Lambda requests', 0.0000002, 'Requests')
+        ])
+      });
+    const change = comparePriceSummaries({ before: summaryOf(compute(128)), after: summaryOf(compute(1024)) });
+    expect(change.fixedDeltaUsd).toBe(0);
+    expect(change.usageAdded).toEqual([]);
+    expect(change.usageChanged).toEqual([
+      {
+        resourceName: 'resizeImage',
+        description: 'Lambda compute',
+        factor: 8,
+        before: { per: 'each second of run time', amount: '128 MB' },
+        after: { per: 'each second of run time', amount: '1,024 MB' }
+      }
+    ]);
+    expect(hasNonFixedChanges(change)).toBe(true);
+    expect(describeUsageChanges(change)).toEqual([
+      'resizeImage: each second of run time costs 8× more (1,024 MB instead of 128 MB)'
+    ]);
+    const smaller = comparePriceSummaries({ before: summaryOf(compute(1024)), after: summaryOf(compute(256)) });
+    expect(describeUsageChanges(smaller)).toEqual([
+      'resizeImage: each second of run time costs 4× less (256 MB instead of 1,024 MB)'
+    ]);
   });
 
   test('a higher maximum alone is a change, with no change to the fixed amount', () => {

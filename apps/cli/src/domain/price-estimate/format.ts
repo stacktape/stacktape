@@ -1,4 +1,5 @@
 import {
+  describeUsageChanges,
   displayResourceName,
   formatFixedTotal,
   formatMonthlyDeltaUsd,
@@ -90,6 +91,7 @@ const changeLines = (change: PriceComparison) => [
   ...change.usageRemoved.map(
     (line) => `    ${displayResourceName(line.resourceName)} no longer billed per use: ${line.description}`
   ),
+  ...describeUsageChanges(change).map((sentence) => `    ${sentence}`),
   ...change.thirdPartyAdded.map(
     ({ resourceName, vendor }) => `    ${displayResourceName(resourceName)} is now billed by ${vendor}`
   ),

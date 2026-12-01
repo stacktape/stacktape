@@ -85,6 +85,23 @@ describe('price snapshot', () => {
     ).toThrow('product euros has a malformed price');
   });
 
+  test('refuses a snapshot without one product the estimator prices (re-check P1-12)', () => {
+    const { 'DynamoDB-onDemand-read': _lost, ...withoutReads } = completeProducts();
+    expect(() => createPriceSnapshot({ products: withoutReads, createdAt: new Date() })).toThrow(
+      'it lacks DynamoDB-onDemand-read'
+    );
+    expect(() =>
+      parsePriceSnapshot(
+        encode({
+          format: 'stacktape-aws-prices',
+          formatVersion: 1,
+          createdAt: '2026-12-01T00:00:00Z',
+          products: withoutReads
+        })
+      )
+    ).toThrow('it lacks DynamoDB-onDemand-read');
+  });
+
   test('refuses a refresh that kept the sentinel products but lost regions or whole families (review P1-12)', () => {
     // The reviewer's file: only the required products, and only their N. Virginia rows.
     const virginiaOnly = Object.fromEntries(

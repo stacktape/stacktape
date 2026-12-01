@@ -89,6 +89,7 @@ describe('the price shown before a deploy', () => {
       changedResources: [],
       usageAdded: [],
       usageRemoved: [],
+      usageChanged: [],
       thirdPartyAdded: [],
       thirdPartyRemoved: [],
       notCompared: []
@@ -115,6 +116,27 @@ describe('the price shown before a deploy', () => {
     expect(lines).toContainEqual(expect.stringMatching(/^ {4}db \$0\.00\/mo → \$\d+\/mo, at the configured maximum/));
     // No maximum on either side: the line does not repeat the amounts as a maximum.
     expect(lines).toContainEqual(expect.stringMatching(/^ {4}api \$\d+(\.\d+)?\/mo → \$\d+(\.\d+)?\/mo$/));
+  });
+
+  test('a function with eight times the memory says each second costs 8× more (re-check P1-10)', async () => {
+    const resizeImage = (memory: number) =>
+      ({
+        resources: {
+          resizeImage: { type: 'function', properties: { packaging: { type: 'stacktape-lambda-buildpack' }, memory } }
+        }
+      }) as unknown as StacktapeConfig;
+    const price = await deploy({
+      newConfig: resizeImage(1024),
+      deployedVersion: 'v7',
+      readDeployedConfig: bucket({ v7: resizeImage(128) }).readDeployedConfig
+    });
+    expect(price.comparison?.change.fixedDeltaUsd).toBe(0);
+    expect(price.comparison?.change.usageChanged).toContainEqual(
+      expect.objectContaining({ resourceName: 'resizeImage', description: 'Lambda compute', factor: 8 })
+    );
+    const lines = formatDeployPrice(price);
+    expect(lines).toContain('  Change from the deployed version v7: no change fixed');
+    expect(lines).toContain('    resizeImage: each second of run time costs 8× more (1,024 MB instead of 128 MB)');
   });
 
   test('rollback: the deployed version is the restored release, whose stored config is a copy of the older one', async () => {

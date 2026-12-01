@@ -140,6 +140,7 @@ export const commandDiff = async () => {
     region: stackContext.region,
     sharedNetwork: stageNetwork.decision.kind === 'shared',
     deployedSharedNetwork: deployedTemplateUsesSharedNetwork(),
+    deployedTemplate: template.oldTemplate,
     globalAlarms: config.globalConfigAlarms,
     bucketName: deploymentArtifacts.deploymentBucketName,
     deployedVersion: stack.existingStackDetails ? stack.lastVersion : undefined,

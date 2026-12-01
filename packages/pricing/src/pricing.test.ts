@@ -3,7 +3,35 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parsePricingCsvFile, refreshPricingTable } from './internal/pricing';
-import { createPriceSnapshot } from './snapshot';
+import type { PricingInfo } from './catalog';
+import {
+  createPriceSnapshot,
+  PRICE_SNAPSHOT_MIN_PRODUCTS,
+  PRICE_SNAPSHOT_MIN_REGIONS,
+  PRICE_SNAPSHOT_REQUIRED_PRODUCTS,
+  PRICE_SNAPSHOT_REQUIRED_REGIONS
+} from './snapshot';
+
+/** The shape of a complete refresh: every required product in enough regions, and full instance families. */
+const regions = [
+  ...PRICE_SNAPSHOT_REQUIRED_REGIONS,
+  ...Array.from({ length: PRICE_SNAPSHOT_MIN_REGIONS }, (_, index) => `xx-region-${index + 1}`)
+];
+const anyPrice = { currency: 'USD', pricePerUnit: '0.01', unit: 'Hrs' };
+const complete: PricingInfo = {
+  ...Object.fromEntries(
+    PRICE_SNAPSHOT_REQUIRED_PRODUCTS.map((productName) => [
+      productName,
+      Object.fromEntries(regions.map((region) => [region, anyPrice]))
+    ])
+  ),
+  ...Object.fromEntries(
+    Object.entries(PRICE_SNAPSHOT_MIN_PRODUCTS).flatMap(([prefix, minimum]) =>
+      Array.from({ length: minimum }, (_, index) => [`${prefix}size${index}`, { 'us-east-1': anyPrice }])
+    )
+  )
+};
+
 let fixtureDirectory: string;
 beforeAll(async () => {
   fixtureDirectory = await mkdtemp(join(tmpdir(), 'stacktape-pricing-csv-'));
@@ -175,6 +203,28 @@ test('reads ARM, provisioned, durable and CloudWatch prices', async () => {
     unit: 'Alarms'
   });
   expect(cloudWatch['CloudWatch-logs-ingestion']['eu-west-1'].pricePerUnit).toBe('0.5700000000');
+});
+
+test('a refresh without one product the estimator prices writes nothing, so nothing is published (re-check P1-12)', async () => {
+  const written: string[] = [];
+  const refresh = refreshPricingTable({
+    dynamoDbTableName: 'prices',
+    downloadDirectory: 'unused',
+    dependencies: {
+      downloadPricing: async () => ({}),
+      writePrices: async ({ prices }) => {
+        written.push(...Object.keys(prices));
+        return [];
+      }
+    },
+    // Everything a complete refresh has except the on-demand read rate, as the reviewer's snapshot.
+    validate: (products) => {
+      const { 'DynamoDB-onDemand-read': _lost, ...rest } = { ...complete, ...products };
+      return createPriceSnapshot({ products: rest, createdAt: new Date() });
+    }
+  });
+  await expect(refresh).rejects.toThrow('it lacks DynamoDB-onDemand-read');
+  expect(written).toEqual([]);
 });
 
 test('a refresh validates every price before it writes the table, so a partial one changes nothing (review P1-12)', async () => {

@@ -17,7 +17,16 @@ type PricedProduct = ProductInfo & {
   multiplier?: number;
   /** Units at the largest configured size, when the resource scales. */
   upperThresholdMultiplier?: number;
+  /** For a usage price: what one use is and what `multiplier` stands for, as people read it. */
+  usageBasis?: { per: string; amount: string };
 };
+
+const megabytes = (value: number) => `${value.toLocaleString('en-US')} MB`;
+/** Lambda compute is billed per GB-second: the configured memory multiplies the price of every second. */
+const perSecondOf = (memory: number, what = '') => ({
+  per: 'each second of run time',
+  amount: `${megabytes(memory)}${what}`
+});
 
 type ResourcePricingPlan = Omit<ResourcePricingInformation, 'priceInfo'> & {
   products: PricedProduct[];
@@ -237,14 +246,28 @@ const containerWorkloadProducts = (properties: ContainerWorkloadProperties): Pri
     onSpot?: boolean;
   }) =>
     [
-      { product: productsInfo.AmazonECS.cpu({ cpuArchitecture, operatingSystem: 'Linux' }), unitsPerTask: cpu },
-      { product: productsInfo.AmazonECS.memory({ cpuArchitecture, operatingSystem: 'Linux' }), unitsPerTask: memoryGb }
-    ].map(({ product, unitsPerTask }): PricedProduct => ({
+      {
+        product: productsInfo.AmazonECS.cpu({ cpuArchitecture, operatingSystem: 'Linux' }),
+        unitsPerTask: cpu,
+        unitName: 'vCPU'
+      },
+      {
+        product: productsInfo.AmazonECS.memory({ cpuArchitecture, operatingSystem: 'Linux' }),
+        unitsPerTask: memoryGb,
+        unitName: 'GB'
+      }
+    ].map(({ product, unitsPerTask, unitName }): PricedProduct => ({
       name: product.name,
       description: onSpot ? `${product.description} ${spotNote}` : product.description,
       priceModel: onSpot ? 'pay-per-use' : product.priceModel,
       multiplier: taskCount * unitsPerTask,
-      upperThresholdMultiplier: upperTaskCount === undefined ? undefined : upperTaskCount * unitsPerTask
+      upperThresholdMultiplier: upperTaskCount === undefined ? undefined : upperTaskCount * unitsPerTask,
+      usageBasis: onSpot
+        ? {
+            per: 'each hour on Spot',
+            amount: `${taskCount} task${taskCount === 1 ? '' : 's'} × ${unitsPerTask} ${unitName}`
+          }
+        : undefined
     }));
   return [
     ...fargate({ taskCount: onDemandTasks, upperTaskCount: upperOnDemand }),
@@ -282,10 +305,19 @@ const functionProducts = ({
       ...(provisionedConcurrency
         ? { description: `${onDemandCompute.description} above provisioned concurrency` }
         : {}),
-      multiplier: memory / 1024
+      multiplier: memory / 1024,
+      usageBasis: perSecondOf(memory)
     },
     // The first 512 MB of ephemeral storage are free.
-    ...(storage > 512 ? [{ ...productsInfo.AWSLambda.ephemeralStorage(), multiplier: (storage - 512) / 1024 }] : []),
+    ...(storage > 512
+      ? [
+          {
+            ...productsInfo.AWSLambda.ephemeralStorage(),
+            multiplier: (storage - 512) / 1024,
+            usageBasis: perSecondOf(storage, ' of ephemeral storage')
+          }
+        ]
+      : []),
     productsInfo.AWSLambda.request(),
     ...(provisionedConcurrency
       ? [
@@ -293,7 +325,11 @@ const functionProducts = ({
             ...productsInfo.AWSLambda.provisionedConcurrency({ arm }),
             multiplier: (provisionedConcurrency * memory) / 1024
           },
-          { ...productsInfo.AWSLambda.durationProvisioned({ arm }), multiplier: memory / 1024 }
+          {
+            ...productsInfo.AWSLambda.durationProvisioned({ arm }),
+            multiplier: memory / 1024,
+            usageBasis: perSecondOf(memory)
+          }
         ]
       : []),
     ...logProducts()
@@ -305,11 +341,19 @@ const ssrWebPlan = ({ memory, useEdgeLambda }: { memory?: number; useEdgeLambda?
     productsInfo.AmazonS3.storage(),
     ...(useEdgeLambda
       ? [
-          { ...productsInfo.AWSLambda.durationEdge(), multiplier: (memory || 1024) / 1024 },
+          {
+            ...productsInfo.AWSLambda.durationEdge(),
+            multiplier: (memory || 1024) / 1024,
+            usageBasis: perSecondOf(memory || 1024)
+          },
           productsInfo.AWSLambda.requestEdge()
         ]
       : [
-          { ...productsInfo.AWSLambda.duration(), multiplier: (memory || 1024) / 1024 },
+          {
+            ...productsInfo.AWSLambda.duration(),
+            multiplier: (memory || 1024) / 1024,
+            usageBasis: perSecondOf(memory || 1024)
+          },
           productsInfo.AWSLambda.request()
         ]),
     ...logProducts()
@@ -528,7 +572,11 @@ const getResourcePlan = (resource: StacktapeResourceDefinition): ResourcePricing
     case 'edge-lambda-function':
       return {
         products: [
-          { ...productsInfo.AWSLambda.durationEdge(), multiplier: (resource.properties.memory || 128) / 1024 },
+          {
+            ...productsInfo.AWSLambda.durationEdge(),
+            multiplier: (resource.properties.memory || 128) / 1024,
+            usageBasis: perSecondOf(resource.properties.memory || 128)
+          },
           productsInfo.AWSLambda.requestEdge(),
           ...logProducts()
         ],
@@ -643,7 +691,8 @@ const getResourcePlan = (resource: StacktapeResourceDefinition): ResourcePricing
         underTheHoodLink: 'https://docs.stacktape.com/compute-resources/private-services/#under-the-hood'
       };
     case 'web-service': {
-      const loadBalancing = resource.properties.loadBalancing?.type;
+      // `http-api-gateway` is also the default when `loadBalancing` is not set.
+      const loadBalancing = resource.properties.loadBalancing?.type ?? 'http-api-gateway';
       const alarmsPlan = alarmPlan(resource.properties.alarms);
       return {
         products: [
@@ -657,7 +706,7 @@ const getResourcePlan = (resource: StacktapeResourceDefinition): ResourcePricing
         ],
         // Behind an HTTP API, the integration reaches the tasks through Cloud Map.
         notPriced: [
-          ...(loadBalancing ? [] : [CLOUD_MAP_NOT_PRICED]),
+          ...(loadBalancing === 'http-api-gateway' ? [CLOUD_MAP_NOT_PRICED] : []),
           ...cdnNotPriced(resource.properties),
           ...alarmsPlan.notPriced
         ],

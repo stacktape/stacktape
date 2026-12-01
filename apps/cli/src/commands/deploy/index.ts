@@ -264,6 +264,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     region: stackContext.region,
     sharedNetwork: inSharedNetwork,
     deployedSharedNetwork: deployedTemplateUsesSharedNetwork(),
+    deployedTemplate: template.oldTemplate,
     globalAlarms: config.globalConfigAlarms,
     bucketName: deploymentArtifacts.deploymentBucketName,
     deployedVersion: stack.stackActionType === 'create' ? undefined : stack.lastVersion,

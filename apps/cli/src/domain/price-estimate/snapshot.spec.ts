@@ -2,9 +2,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:tes
 import { chmod, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { encodePriceSnapshot, parsePriceSnapshot, type PriceSnapshot } from '@stacktape/pricing/snapshot';
 import bundledSnapshotPath from '@generated/aws-price/aws-prices.json.gz' with { type: 'file' };
-import { loadPriceSnapshotUncached, PRICE_SNAPSHOT_URL } from './snapshot';
+import { loadPriceSnapshotUncached, loadPriceSnapshotWithin, PRICE_SNAPSHOT_URL } from './snapshot';
 
 const NOW = Date.parse('2026-12-01T12:00:00Z');
 const DAY = 24 * 60 * 60 * 1000;
@@ -88,6 +89,44 @@ describe('price snapshot loading', () => {
     const next = await load({ fetchImpl: fakeFetch(() => new Response('unused')).fetchImpl });
     expect(next.origin).toBe('bundled');
     expect(next.snapshot.createdAt).toBe('2026-11-01T00:00:00.000Z');
+  });
+
+  test('two overlapping downloads leave the newer prices in the cache (re-check P1-13)', async () => {
+    await load({ fetchImpl: respondWith('2026-11-20T00:00:00Z') });
+    const stale = new Date(NOW - 2 * DAY);
+    await utimes(cacheFile, stale, stale);
+    // While this command downloads an older file, another command caches newer prices.
+    const overlapping = fakeFetch(async () => {
+      await writeFile(cacheFile, snapshotBytes('2026-11-30T00:00:00Z'));
+      return new Response(snapshotBytes('2026-11-25T00:00:00Z'));
+    });
+    const loaded = await load({ fetchImpl: overlapping.fetchImpl });
+    expect(loaded.snapshot.createdAt).toBe('2026-11-30T00:00:00.000Z');
+    expect(await readFile(cacheFile)).toEqual(Buffer.from(snapshotBytes('2026-11-30T00:00:00Z')));
+  });
+
+  test('a published file without a product the estimator prices is refused and replaces nothing (re-check P1-12)', async () => {
+    await load({ fetchImpl: respondWith('2026-11-28T00:00:00Z') });
+    const stale = new Date(NOW - 2 * DAY);
+    await utimes(cacheFile, stale, stale);
+    const { 'DynamoDB-onDemand-read': _lost, ...products } = complete.products;
+    const incomplete = gzipSync(JSON.stringify({ ...complete, createdAt: '2026-11-30T00:00:00.000Z', products }));
+    const loaded = await load({ fetchImpl: fakeFetch(() => new Response(incomplete)).fetchImpl });
+    expect(loaded.origin).toBe('cached');
+    expect(loaded.snapshot.createdAt).toBe('2026-11-28T00:00:00.000Z');
+    expect(loaded.downloadProblem).toContain('it lacks DynamoDB-onDemand-read');
+    expect(await readFile(cacheFile)).toEqual(Buffer.from(snapshotBytes('2026-11-28T00:00:00Z')));
+  });
+
+  test('init waits about a second for a stalled price server, then uses the local prices', async () => {
+    const stalled = fakeFetch(() => new Promise<Response>(() => undefined));
+    const started = performance.now();
+    const loaded = await loadPriceSnapshotWithin(1000, {
+      load: () => load({ fetchImpl: stalled.fetchImpl }),
+      loadLocal: () => load({ network: false })
+    });
+    expect(performance.now() - started).toBeLessThan(1500);
+    expect(loaded.origin).toBe('bundled');
   });
 
   test('a fresh copy is used without contacting the network', async () => {

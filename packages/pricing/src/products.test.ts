@@ -6,6 +6,7 @@ import type { PricingInfo } from './catalog';
 import { getCumulatedPriceInfoForStack } from './estimator';
 import { collectAllPrices, parsePricingCsvFile } from './internal/pricing';
 import { ALL_REGIONS_MACRO } from './internal/products';
+import { PRICE_SNAPSHOT_REQUIRED_PRODUCTS } from './snapshot';
 import type { PriceSource } from './source';
 
 /**
@@ -432,6 +433,10 @@ describe('every priced product matches the rate AWS publishes, in two regions', 
       }
     });
   }
+
+  test('a snapshot must contain every checked product (re-check P1-12)', () => {
+    expect([...PRICE_SNAPSHOT_REQUIRED_PRODUCTS].toSorted() as string[]).toEqual(Object.keys(CHECKED_RATES).toSorted());
+  });
 
   test('the static public IPv4 rate is the in-use address rate of the VPC offer in both regions', () => {
     const [header, ...rows] = readFileSync(join(FIXTURES, 'AmazonVPC-ipv4.csv'), 'utf8')

@@ -17,6 +17,11 @@ export type ProductCostInformation = {
   upperThresholdMultiplier?: number;
   /** Set for a charge another company than AWS bills, such as MongoDB Atlas. */
   vendor?: string;
+  /**
+   * For a usage price whose quantity comes from the configuration: what one use is and what the quantity is, such as
+   * `each second of run time` and `1,024 MB`. A comparison names a change of it.
+   */
+  usageBasis?: { per: string; amount: string };
   ADDITIONAL_METADATA?: {
     vCpu?: string;
     memory?: string;

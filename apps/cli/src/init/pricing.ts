@@ -18,7 +18,7 @@
 import type { StacktapeConfig } from '@stacktape/config';
 import type { PriceSummary } from '@stacktape/pricing/summary';
 import { estimateConfigPrice, type ConfigPriceEstimate } from '@domain-services/price-estimate/estimate';
-import { loadPriceSnapshot } from '@domain-services/price-estimate/snapshot';
+import { loadPriceSnapshotWithin, type LoadedPriceSnapshot } from '@domain-services/price-estimate/snapshot';
 import { parseYaml } from '@utils/yaml';
 
 /**
@@ -65,12 +65,14 @@ export const PRICE_UNAVAILABLE = 'Price unavailable';
  */
 export const estimateConfigYaml = async (
   configYaml: string,
-  region: string = DEFAULT_PRICING_REGION
+  region: string = DEFAULT_PRICING_REGION,
+  // Someone waits at the terminal: a slow price server gets about a second, then the cached or bundled prices are used.
+  loadPrices: () => Promise<LoadedPriceSnapshot> = loadPriceSnapshotWithin
 ): Promise<ConfigPriceEstimate | undefined> => {
   try {
     const config = parseYaml(configYaml.trim()) as StacktapeConfig | null;
     if (!config || typeof config !== 'object' || Array.isArray(config)) return undefined;
-    return await estimateConfigPrice({ config, region, prices: await loadPriceSnapshot() });
+    return await estimateConfigPrice({ config, region, prices: await loadPrices() });
   } catch {
     // Unparsable YAML or unreadable prices. All the same answer here.
     return undefined;

@@ -175,6 +175,16 @@ describe('containers', () => {
     expect(summary.fixed.incomplete).toBe(true);
   });
 
+  test('an explicit HTTP API is priced exactly like the default one (re-check P1-3)', async () => {
+    const byDefault = await estimate({ resources: { api: webService() } }, 'eu-west-1');
+    const explicit = await estimate(
+      { resources: { api: webService({ loadBalancing: { type: 'http-api-gateway' } }) } },
+      'eu-west-1'
+    );
+    expect(explicit.summary).toEqual(byDefault.summary);
+    expect(explicit.summary.fixed.incomplete).toBe(true);
+  });
+
   test('Spot tasks are usage at most the on-demand rate, and the on-demand base stays fixed', async () => {
     const base = await estimate(
       {
@@ -219,13 +229,15 @@ describe('functions, workflows and monitoring', () => {
       resourceName: 'api',
       description: 'Lambda compute within provisioned concurrency',
       pricePerUnit: RATES.provisionedExecution['eu-west-1'],
-      unit: 'Lambda-GB-Second'
+      unit: 'Lambda-GB-Second',
+      basis: { per: 'each second of run time', amount: '1,024 MB' }
     });
     expect(summary.usage).toContainEqual({
       resourceName: 'api',
       description: 'Lambda compute above provisioned concurrency',
       pricePerUnit: RATES.onDemandExecution,
-      unit: 'Lambda-GB-Second'
+      unit: 'Lambda-GB-Second',
+      basis: { per: 'each second of run time', amount: '1,024 MB' }
     });
   });
 

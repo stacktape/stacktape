@@ -61,8 +61,10 @@ reliably is listed under "Not priced" instead of being guessed. Today that inclu
 Each deploy stores the configuration it deployed with its release, in the stack's deployment bucket in your AWS
 account. The next deploy reads that configuration back and prices it with the same prices as the new one. The
 difference therefore comes from your changes, never from AWS changing a price in between. The comparison also names a
-changed scaling maximum, a changed unit price (for example a function moved from x86 to arm64) and a resource that is
-newly billed by another company.
+changed scaling maximum, a changed unit price (for example a function moved from x86 to arm64), a resource that is
+newly billed by another company, and a setting that changes what each use costs, such as
+`resizeImage: each second of run time costs 8× more (1,024 MB instead of 128 MB)`. That last kind has no monthly
+amount, because the estimate does not know your usage.
 
 - A deploy that changes only code shows "no change".
 - After `stacktape rollback`, the next deploy compares with the release the rollback restored.
@@ -82,7 +84,9 @@ The deploy shows the new estimate without a comparison, and says why, when:
 The estimate is computed while the deploy builds. Reading the stored configuration and downloading prices each have a
 time limit of four seconds, and the deploy waits at most five seconds more for the estimate. When something goes wrong,
 the deploy prints one line, such as `Could not estimate the price: …`, and continues. A rollback copies the restored
-configuration for the next comparison only when it can, within the same limit.
+configuration for the next comparison only when it can, within the same limit; when it cannot, the next deploy says
+there is no comparison instead of comparing with a configuration it cannot trust. `stacktape init` waits about a second
+for newer prices, then uses the cached or bundled ones.
 
 ## Where the prices come from
 
