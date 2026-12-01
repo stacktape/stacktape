@@ -255,17 +255,9 @@ export const captureCommandArgs = (): Readonly<StacktapeCliArgs> => Object.freez
 /**
  * For a command that only reads the user's AWS account, such as `stacktape cost`: local AWS credentials (the profile
  * or the environment), never a Console connection. It does not reach the onboarding that connects an AWS account,
- * which creates a stack, whether or not the user is signed in.
+ * which creates a stack, whether or not the user is signed in. Such a command does not accept `--aws-account`.
  */
 export const initializeLocalReadOnlyAwsCommand = async () => {
-  if (globalStateManager.args.awsAccount) {
-    throw new CliError({
-      category: 'CLI',
-      code: 'CLI_LOCAL_AWS_CREDENTIALS_ONLY',
-      message: `\`${publicCommandName(globalStateManager.command)}\` reads your AWS account with your own credentials, so it does not take \`--aws-account\`.`,
-      hints: 'Choose the AWS profile with `--profile`, or set AWS credentials in the environment.'
-    });
-  }
   await loadLocalAwsCredentials({ lookUpAccount: true, callerIdentity: true });
   return Object.freeze({ args: captureCommandArgs(), region: globalStateManager.region });
 };

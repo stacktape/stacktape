@@ -1732,15 +1732,6 @@
         "flag": "region"
       },
       {
-        "name": "awsAccount",
-        "description": "#### AWS Account\n---\nThe name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts).\n\nWithout it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account.",
-        "required": false,
-        "allowedTypes": [
-          "string"
-        ],
-        "flag": "aws-account"
-      },
-      {
         "name": "help",
         "description": "#### Show Help\n---\nIf provided, the command will not execute and will instead print help information.",
         "required": false,

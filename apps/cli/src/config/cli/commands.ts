@@ -842,15 +842,15 @@ Shows stack name, status, last update time, creation time, and estimated spend. 
   },
 
   cost: {
-    description: `Finds ways to lower the AWS cost of your deployed stages, with dollar amounts and the config change for each.
+    description: `Finds ways to lower the AWS cost of your deployed stages, with the config change for each.
 
-Reads every Stacktape stack in the region, or one stage with \`--stage\`, using your AWS credentials. It needs no Stacktape account and uploads nothing. It reads 14 days of CloudWatch metrics, which AWS bills at $0.01 per 1,000 metrics, and list prices from the AWS Price List API.
+Reads every Stacktape stack in the region, or one stage with \`--stage\`, with your own AWS credentials (\`--profile\`, \`AWS_PROFILE\` or the environment), never an account connected in the Console. It only reads and uploads nothing. It reads 14 days of CloudWatch metrics, which AWS bills at $0.01 per 1,000 metrics, and uses the same list prices as \`stacktape deploy\`.
 
-For each stage it shows the monthly estimate (what bills with zero traffic and what depends on use), then the findings with their evidence, warnings and config edit, then the total with all compatible changes applied together. Changes that are allowed only outside production (sleeping, Spot, removing a database standby) are offered only for stages that are positively non-production: \`stackConfig.stageType\`, or a stage name like \`dev\` or \`pr-12\`. A name like \`main\` counts as production.
+For each stage it shows the monthly estimate of the deployed config, then the changes with an amount, then what is worth a look without one. A change carries an amount only when the evidence was checked against every limit that matters; when any price is missing, the total and the fee are not shown. Changes allowed only outside production (Spot, removing a database standby) are offered only for stages that are positively non-production: \`stackConfig.stageType\`, the type chosen in the Console, or a stage name like \`dev\` or \`pr-12\`. A name like \`main\`, or a stage type that could not be read, counts as production.
 
 In agent mode the result is JSON (\`stacktape.cost.v1\`). Apply a finding's \`edits\` to the config only when each edit's \`expect\` matches the current value.`,
     args: {
-      ...universalArgs,
+      ...localUniversalArgs,
       ...stackArgs
     },
     requiredArgs: ['region'] as const

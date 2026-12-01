@@ -140,7 +140,15 @@ const startAwsFake = async () => {
   return { endpoint: `http://127.0.0.1:${address.port}`, requests };
 };
 
-const runCost = async ({ consoleEndpoint, awsEndpoint }: { consoleEndpoint: string; awsEndpoint: string }) => {
+const runCost = async ({
+  consoleEndpoint,
+  awsEndpoint,
+  args = []
+}: {
+  consoleEndpoint: string;
+  awsEndpoint: string;
+  args?: string[];
+}) => {
   const home = await mkdtemp(join(tmpdir(), 'stacktape-cost-read-only-'));
   cleanups.push(() => rm(home, { recursive: true, force: true }));
   const child = Bun.spawn(
@@ -153,7 +161,8 @@ const runCost = async ({ consoleEndpoint, awsEndpoint }: { consoleEndpoint: stri
       '--region',
       'eu-west-1',
       '--outputFormat',
-      'jsonl'
+      'jsonl',
+      ...args
     ],
     {
       cwd: cliRoot,
@@ -213,5 +222,21 @@ describe('stacktape cost', () => {
     expect(run.stdout).toContain('shop-dev');
     expect(run.stdout).not.toContain('Connect an AWS account');
     if (process.env.COST_READ_ONLY_DEBUG) console.log(aws.requests, run.stdout);
+  });
+
+  test('--aws-account is refused before AWS or the Console is asked anything', async () => {
+    const controlPlane = await startControlPlaneFake({ projectName: 'shop', connectedAwsAccounts: [] });
+    cleanups.push(controlPlane.close);
+    const aws = await startAwsFake();
+    const run = await runCost({
+      consoleEndpoint: controlPlane.endpoint,
+      awsEndpoint: aws.endpoint,
+      args: ['--awsAccount', 'production']
+    });
+
+    expect(run.exitCode).not.toBe(0);
+    expect(run.stdout).toContain('CLI_ARGUMENT_UNKNOWN');
+    expect(aws.requests).toEqual([]);
+    expect(controlPlane.calls).toEqual([]);
   });
 });

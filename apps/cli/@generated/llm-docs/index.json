@@ -16418,6 +16418,7 @@
         "page:/cli/cost#one-stage",
         "page:/cli/cost#api-reference",
         "page:/cli/cost#cli-options-stacktape-cost",
+        "page:/cli/cost#credentials",
         "page:/cli/cost#what-it-reads-and-what-that-costs",
         "page:/cli/cost#what-the-output-shows",
         "page:/cli/cost#the-stacktape-fee",

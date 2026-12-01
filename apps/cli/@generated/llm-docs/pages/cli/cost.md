@@ -1,8 +1,8 @@
 # cost
 
-The `cost` command reads your deployed stages and lists ways to lower their AWS cost. Each finding says what was seen, what it would save at AWS list prices, what could go wrong, and the exact config change. It only reads: it changes nothing in your account and uploads nothing.
+The `cost` command reads your deployed stages and lists ways to lower their AWS cost. A finding carries a dollar amount and a config change only when the command could check that the change is safe and saves what it says. Everything else is listed as worth a look, without an amount.
 
-It runs with your own AWS credentials and needs no Stacktape account.
+The command only reads. Every AWS call it makes is a `Describe`, `List` or `Get`; anything else is refused before it is sent. It uploads nothing.
 
 ## Usage
 
@@ -22,7 +22,6 @@ stacktape cost --region eu-west-1 --stage dev --project my-app
 | Option | Required | Type | Description | Values |
 | --- | --- | --- | --- | --- |
 | `-r, --region` | yes | `string` | AWS Region — The AWS region for the operation. For a list of available regions, see the [AWS documentation](https://docs.aws.amazon.com/general/latest/gr/rande.html). For commands such as `deploy`, this flag overrides the project's configured region. If you omit it, Stacktape checks the project's config, `AWS_DEFAULT_REGION`, the default saved with `defaults set`, then the AWS profile. | `us-east-2`, `us-east-1`, `us-west-1`, `us-west-2`, `ap-east-1`, `ap-south-1`, `ap-northeast-3`, `ap-northeast-2`, `ap-southeast-1`, `ap-southeast-2`, `ap-northeast-1`, `ca-central-1`, `eu-central-1`, `eu-west-1`, `eu-west-2`, `eu-west-3`, `eu-north-1`, `me-south-1`, `sa-east-1`, `af-south-1`, `eu-south-1` |
-| `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
 | `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
 | `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
 | `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
@@ -31,27 +30,33 @@ stacktape cost --region eu-west-1 --stage dev --project my-app
 | `-s, --stage` | no | `string` | Stage — The stage for the operation (e.g., `production`, `staging`, `dev-john`). You can set a default stage using the `defaults set` command. Stage names use lowercase letters, numbers and dashes, with at least 2 characters. The project name, a dash and the stage form the CloudFormation stack name, which can have at most 128 characters. Stacktape shortens an AWS resource name that would be too long and adds a hash. | - |
 
 
+## Credentials
+
+The command uses your own AWS credentials: the profile from `--profile` or `AWS_PROFILE`, or credentials in the environment. It does not take `--aws-account` and never uses an AWS account connected in the Stacktape Console, so it needs no Stacktape account.
+
+When you are signed in, it also reads the stage types chosen in the Console. If that read fails, every stage counts as production.
+
 ## What it reads, and what that costs
 
-For each stack the command reads its resources from CloudFormation, the sizes of its services, databases and functions, and 14 days of hourly CloudWatch metrics: CPU and memory peaks, database connections and free memory, requests at load balancers and HTTP APIs, bytes through NAT gateways, and log volume.
+For each stack the command reads its resources from CloudFormation, the sizes of its services, databases and functions, their deployment and RDS event history, the config the last deploy uploaded, and 14 days of hourly CloudWatch metrics.
 
 AWS bills metric reads at $0.01 per 1,000 metrics. A stage with a dozen resources needs about 30 to 100 metrics, so a scan costs a fraction of a cent. The command says this before it starts and prints the number of metrics it read at the end.
 
-Unit prices come from the AWS Price List API, which is free to call. The output shows the date AWS published them.
+Prices are the same AWS list prices `stacktape deploy` uses: a copy published daily, or the copy bundled with the CLI when it cannot be downloaded. The output shows their date.
 
-Only allowlisted values leave the AWS calls: sizes, counts, dates and identifiers. Environment variables, secrets and tags in the describe responses are never copied into the output, logs or telemetry.
+Only sizes, counts, dates and identifiers leave the AWS calls. Environment variables, secrets and tags are never copied into the output or logs. The deployed config is read only to estimate the stage and find its stage type, and nothing from it is printed.
 
 ## What the output shows
 
 For each stage:
 
-1. **The monthly estimate**, split into what **bills with zero traffic** (running tasks and instances, databases, NAT gateways, load balancers, stored logs) and what **depends on use** (NAT data, function compute time and log ingestion at the rate seen in the last 14 days). Resources the scan cannot price are named.
-2. **Changes**, largest saving first. Each has the evidence, the warnings and the config edit.
-3. **Worth a look**: things only you can tell are safe, such as moving to arm64 or removing a load balancer that got no requests. They never count towards a total.
+1. **The monthly estimate** of the deployed config, as `stacktape deploy` shows it, plus what depends on use at the rate seen in the last 14 days (NAT data, function time and requests, incoming and stored logs). When a charge that bills whatever the traffic has no price, the stage's cost is unknown, and the output says why instead of showing a lower number.
+2. **Changes** with an amount, largest first. Each has the evidence, the warnings and the config edit.
+3. **Worth a look**: findings only you can judge, with what was seen and no amount. They never count towards a total.
 
-Then the **totals**. Savings of findings on the same resource overlap: a sleeping stage, a smaller task and Spot capacity all cut the same compute hours. The total is therefore not the sum of the findings. The command applies the compatible findings together and prices the stage once. When two findings are alternatives for the same thing, only the larger one counts.
+Then the **totals**. Findings on the same resource overlap, so the total is not their sum. The command applies the priced changes together and prices the stage once. When any stage's cost is unknown, there is no total and no fee.
 
-All amounts are AWS list prices for the scanned stacks in one region. They do not know about credits, savings plans, reserved capacity, other regions or other accounts.
+All amounts are AWS list prices for the scanned stacks in one region. They do not include credits, savings plans, reserved capacity, other regions or other accounts.
 
 ### The Stacktape fee
 
@@ -64,36 +69,41 @@ It then shows two results:
 
 ## Production and non-production stages
 
-Some changes are offered only on a stage that is **positively non-production**: sleeping outside working hours, Fargate Spot, and turning off a database standby. A stage counts as non-production when:
+Some changes are offered only on a stage that is **positively non-production**. The command decides the type in this order:
 
-- the deployed config sets `stackConfig.stageType: non-production`, or
-- its name contains only non-production words, such as `dev`, `staging`, `test` or `pr-12`.
+1. `stackConfig.stageType` in the deployed config.
+2. The type chosen for the stage in the Stacktape Console, when you are signed in.
+3. The stage name, when it contains only non-production words such as `dev`, `staging`, `test` or `pr-12`.
 
-A name that says nothing, such as `main` or `acme`, counts as production. The output names what decided the type of each stage.
+A name that says nothing, such as `main` or `acme`, counts as production. So does a stage whose deployed config or Console type could not be read. The output names what decided the type of each stage.
 
 ## Findings
 
-| Finding | Kind | What it needs |
-|---|---|---|
-| A non-production stage runs all day | change: `sleep` | 7 days of requests at a load balancer or HTTP API. The proposed hours are in UTC; set your time zone. What keeps billing while asleep is listed. |
-| Oversized Fargate service | change: `cpu` and `memory` | One task without scaling (the service metric averages tasks and would hide a peak), 7 days at the current size, 80% of hours with data. |
-| EC2 instances of a container workload may be too large | worth a look | Cluster CPU and memory below 40% at their peak. How tasks pack onto hosts cannot be read from metrics. |
-| Oversized database | change: `instanceSize` | One instance without replicas, 7 days at the current class. Peak CPU, the lowest free memory and peak connections must all fit the smaller class. Points to `autoResize`. |
-| Provisioned Aurora that may be cheaper on Serverless v2 | worth a look | Shows the break-even capacity, not a saving: a provisioned instance reports no capacity units. |
-| Non-production service not on Spot | change: `useSpotInstances` | Rolling deployments on Fargate x86. The saving is not estimated: Spot prices change with demand and are not in AWS's price list. |
-| NAT gateway with little traffic | change: `nat: 'ec2'` | 7 days of NAT metrics and no hour above 25 Mbit/s. Outbound traffic gets a new IP address, and one NAT instance has no standby; both are stated. A deployed stage is never moved to the shared network, which would need a delete. |
-| Database standby on a non-production stage | change: `multiAz: false` | Plain RDS with Multi-AZ on. |
-| Long log retention | change: `retentionDays` | 14 days outside production, 90 in production. Saves stored logs only; ingestion is billed when logs arrive and does not change. |
-| x86 that may run on arm64 | worth a look | Whether the code runs on arm64 cannot be known from AWS. |
-| Load balancer with no requests | worth a look | No requests in 14 days. No traffic does not prove it can go. |
-| Preview stage with no deploy for 14 days | worth a look | Code-only deploys do not show in CloudFormation, so check the pull request. |
-| Protected database on a preview stage | change: `deletionProtection: false` | Deleting the preview fails while its database is protected. |
+A change is offered only when the installed Stacktape accepts its config option. An option a later release adds, such as `sleep`, turns its finding into worth a look until you upgrade.
 
-A finding needs enough data. With too little, the rule says nothing, or lists the item as worth a look without an amount. It never guesses.
+| Finding | Amount and edit when | Otherwise |
+|---|---|---|
+| A non-production stage runs all day | Every entry point's requests were read for 7 days, nothing in the stage works without a request, and Stacktape accepts `sleep`. Edit: `sleep`. | Worth a look, with the reason. |
+| Oversized Fargate service | One task without scaling, 7 days at its current size with CPU data for 90% of hours, and a smaller CPU that allows the same memory keeps the peak under 70%. Edit: `cpu` only. | Nothing. Memory is never resized: ECS does not record its peak. |
+| EC2 instances of a container workload may be too large | Never. | Worth a look when cluster CPU and memory stayed under 40%. |
+| Oversized database | Never: whether a smaller class keeps up with the storage throughput and IOPS cannot be checked. | Worth a look when CPU, memory and connections fit the next smaller class. |
+| Provisioned Aurora that may be cheaper on Serverless v2 | Never. | Worth a look, with the break-even capacity. |
+| Non-production service not on Spot | Never an amount: AWS publishes no Fargate Spot prices. Edit: `useSpotInstances` on a rolling x86 Fargate service. | Nothing. |
+| NAT gateway with little traffic | Never: AWS publishes no connection limit for a NAT instance. | Worth a look, with the peak throughput and connections. |
+| Database standby on a non-production stage | Plain RDS, and both the Multi-AZ and the Single-AZ prices of its instance and storage are known. Edit: `multiAz: false`. | Nothing. |
+| Long log retention | Never: how old the stored logs are is not known. | Worth a look above 14 days outside production, 90 in production. |
+| x86 that may run on arm64 | Never. | Worth a look. |
+| Load balancer with no requests | Never. | Worth a look after 14 days without a request, redirect or fixed response. |
+| Preview stage with no deploy for 14 days | Never. | Worth a look on a stage a trusted source marks as a preview. A name like `pr-12` is not enough. |
+| Protected database on a preview stage | Never. | Worth a look, on a trusted preview only. |
+
+A metric that could not be read is unknown, never zero. With too little data, a rule says nothing.
 
 ## Agent mode
 
-With `--agent`, the command returns JSON with `schemaVersion: "stacktape.cost.v1"`. Each finding has a stable `key`, its `evidence`, `warnings`, `risk` and ordered `edits`. An edit names the config `path`, the values it `expect`s to find there and the value it `set`s. Apply a finding's edits all together, and only when every `expect` matches the current config. `stageScoped: true` means the change is for that stage only: use a stage condition in a TypeScript config.
+With `--agent`, the command returns JSON with `schemaVersion: "stacktape.cost.v1"`. `moneyFields` explains every amount in it. `totals.nowUsd` is `null` when a stage's cost is unknown, and then `fee.kind` is `withheld`; otherwise `fee.kind` is `what-if` and `fee.label` says what it assumes.
+
+Each finding has a stable `key`, its `evidence`, `warnings` and `risk`. A finding with `kind: "change"` has ordered `edits`. An edit names the config `path`, the values it `expect`s to find there and the value it `set`s. Apply a finding's edits all together, and only when every `expect` matches the current config. `stageScoped: true` means the change is for that stage only: use a stage condition in a TypeScript config. A finding with `kind: "investigate"` has no edits and no amount.
 
 There is no automatic fix: a coding agent or you apply the edits.
 
