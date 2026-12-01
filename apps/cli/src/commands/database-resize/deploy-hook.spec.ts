@@ -33,7 +33,12 @@ const world = {
   /** The stack as CloudFormation describes it, for the stack delete. */
   cloudFormation: {
     status: 'UPDATE_COMPLETE' as string | undefined,
-    resources: [] as { ResourceType: string; ResourceStatus: string; PhysicalResourceId: string }[]
+    resources: [] as {
+      ResourceType: string;
+      LogicalResourceId: string;
+      ResourceStatus: string;
+      PhysicalResourceId: string;
+    }[]
   }
 };
 
@@ -511,7 +516,14 @@ describe('a stack delete after a resize', () => {
     hook.prepareDatabaseResizesForDelete({
       bucketName: 'bucket',
       stackId: 'stack-id',
-      stackResources: [{ ResourceType: 'AWS::RDS::DBInstance', rdsInstanceDetail: { DbiResourceId: 'db-current' } }]
+      stackResources: [
+        {
+          ResourceType: 'AWS::RDS::DBInstance',
+          LogicalResourceId: instanceLogicalId,
+          PhysicalResourceId: DB,
+          rdsInstanceDetail: { DbiResourceId: 'db-current' }
+        }
+      ]
     });
   const resized = async (seed: Parameters<FakeRds['seedRdsInstance']>[0] = {}) => {
     world.fake = createFakeRds();
@@ -556,17 +568,47 @@ describe('a stack delete after a resize', () => {
     world.cloudFormation = {
       status: 'DELETE_IN_PROGRESS',
       resources: [
-        { ResourceType: 'AWS::RDS::DBInstance', ResourceStatus: 'DELETE_IN_PROGRESS', PhysicalResourceId: DB }
+        {
+          ResourceType: 'AWS::RDS::DBInstance',
+          LogicalResourceId: instanceLogicalId,
+          ResourceStatus: 'DELETE_IN_PROGRESS',
+          PhysicalResourceId: DB
+        }
       ]
     };
     await hooks.afterDelete();
     expect(world.fake.callNames()).toEqual([]);
     expect(messages('warn')[0]).toContain(`CloudFormation has not deleted ${DB} yet`);
-    // The database is gone.
+    // RDS has deleted it, but CloudFormation has not recorded it as deleted yet: still nothing.
+    said.length = 0;
     world.fake.instances.delete(DB);
+    await hooks.afterDelete();
+    expect(world.fake.callNames()).toEqual([]);
+    expect(messages('warn')[0]).toContain(`CloudFormation has not deleted ${DB} yet`);
+    // CloudFormation has deleted it.
+    world.cloudFormation.resources[0].ResourceStatus = 'DELETE_COMPLETE';
     await hooks.afterDelete();
     expect(world.fake.callNames()).toContain('DeleteDBInstance');
     expect(world.fake.instances.has(`${DB}-old1`)).toBe(false);
+  });
+
+  test('copies of a database the stack retains stay', async () => {
+    await resized();
+    const hooks = (await prepare())!;
+    world.cloudFormation = {
+      status: 'DELETE_COMPLETE',
+      resources: [
+        {
+          ResourceType: 'AWS::RDS::DBInstance',
+          LogicalResourceId: instanceLogicalId,
+          ResourceStatus: 'DELETE_SKIPPED',
+          PhysicalResourceId: DB
+        }
+      ]
+    };
+    await hooks.afterDelete();
+    expect(world.fake.callNames()).toEqual([]);
+    expect(world.fake.instances.has(`${DB}-old1`)).toBe(true);
   });
 
   test('a delete that failed on another resource deletes what was kept once the database is gone, and does not run again', async () => {
@@ -575,8 +617,18 @@ describe('a stack delete after a resize', () => {
     world.cloudFormation = {
       status: 'DELETE_FAILED',
       resources: [
-        { ResourceType: 'AWS::RDS::DBInstance', ResourceStatus: 'DELETE_COMPLETE', PhysicalResourceId: DB },
-        { ResourceType: 'AWS::EC2::SecurityGroup', ResourceStatus: 'DELETE_FAILED', PhysicalResourceId: 'sg-1' }
+        {
+          ResourceType: 'AWS::RDS::DBInstance',
+          LogicalResourceId: instanceLogicalId,
+          ResourceStatus: 'DELETE_COMPLETE',
+          PhysicalResourceId: DB
+        },
+        {
+          ResourceType: 'AWS::EC2::SecurityGroup',
+          LogicalResourceId: 'StpSecurityGroup',
+          ResourceStatus: 'DELETE_FAILED',
+          PhysicalResourceId: 'sg-1'
+        }
       ]
     };
     world.fake.instances.delete(DB);
@@ -592,7 +644,14 @@ describe('a stack delete after a resize', () => {
     const hooks = (await prepare())!;
     world.cloudFormation = {
       status: 'DELETE_FAILED',
-      resources: [{ ResourceType: 'AWS::RDS::DBInstance', ResourceStatus: 'DELETE_FAILED', PhysicalResourceId: DB }]
+      resources: [
+        {
+          ResourceType: 'AWS::RDS::DBInstance',
+          LogicalResourceId: instanceLogicalId,
+          ResourceStatus: 'DELETE_FAILED',
+          PhysicalResourceId: DB
+        }
+      ]
     };
     expect(await hooks.afterFailedDelete()).toBe(false);
     expect(world.fake.callNames()).toEqual([]);
@@ -610,7 +669,17 @@ describe('a stack delete after a resize', () => {
     });
     world.fake.setRecord(undefined);
     const hooks = (await prepare())!;
-    world.cloudFormation = { status: 'DELETE_COMPLETE', resources: [] };
+    world.cloudFormation = {
+      status: 'DELETE_COMPLETE',
+      resources: [
+        {
+          ResourceType: 'AWS::RDS::DBInstance',
+          LogicalResourceId: instanceLogicalId,
+          ResourceStatus: 'DELETE_COMPLETE',
+          PhysicalResourceId: DB
+        }
+      ]
+    };
     world.fake.instances.delete(DB);
     await hooks.afterDelete();
     expect(world.fake.instances.has(`${DB}-old1`)).toBe(false);
@@ -623,8 +692,18 @@ describe('a stack delete after a resize', () => {
     world.cloudFormation = {
       status: 'DELETE_FAILED',
       resources: [
-        { ResourceType: 'AWS::RDS::DBInstance', ResourceStatus: 'DELETE_COMPLETE', PhysicalResourceId: DB },
-        { ResourceType: 'AWS::RDS::OptionGroup', ResourceStatus: 'DELETE_FAILED', PhysicalResourceId: 'og' }
+        {
+          ResourceType: 'AWS::RDS::DBInstance',
+          LogicalResourceId: instanceLogicalId,
+          ResourceStatus: 'DELETE_COMPLETE',
+          PhysicalResourceId: DB
+        },
+        {
+          ResourceType: 'AWS::RDS::OptionGroup',
+          LogicalResourceId: 'DbOptionGroup',
+          ResourceStatus: 'DELETE_FAILED',
+          PhysicalResourceId: 'og'
+        }
       ]
     };
     world.fake.instances.delete(DB);

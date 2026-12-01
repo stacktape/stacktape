@@ -1305,6 +1305,7 @@ const cleanupVariant = async ({
         verification.recordDeletedBeforeDelete = true;
       }
     }
+    let deleteLines: string[] | undefined;
     try {
       const deleted = await runCli({
         options,
@@ -1326,13 +1327,7 @@ const cleanupVariant = async ({
         log
       });
       verification.deletedBy = 'stacktape delete --autoConfirmOperation';
-      verification.deleteOrder = await describeDeleteOrder({
-        clients,
-        stackId: stack.StackId!,
-        databaseLogicalId:
-          variant.kind === 'aurora' ? cfLogicalNames.auroraDbCluster(DATABASE) : cfLogicalNames.dbInstance(DATABASE),
-        lines: deleted.lines
-      });
+      deleteLines = deleted.lines;
     } catch (cliError) {
       console.warn(
         `[${variant.id}] stacktape delete failed; deleting the owned stack directly. ${String(cliError).slice(0, 600)}`
@@ -1382,6 +1377,16 @@ const cleanupVariant = async ({
       { StackName: stack.StackId }
     ).catch((error: unknown) => ({ state: `FAILED: ${String(error).slice(0, 300)}` }));
     verification.stackDelete = waited.state;
+    // Read once CloudFormation has finished, so its event for the database is there.
+    if (deleteLines) {
+      verification.deleteOrder = await describeDeleteOrder({
+        clients,
+        stackId: stack.StackId!,
+        databaseLogicalId:
+          variant.kind === 'aurora' ? cfLogicalNames.auroraDbCluster(DATABASE) : cfLogicalNames.dbInstance(DATABASE),
+        lines: deleteLines
+      });
+    }
   }
 
   // Whatever the stack delete left under this run's names: instances outside the stack, such as a kept previous one.

@@ -451,7 +451,9 @@ export const refuseOverUnfinishedResize = async ({
     throw unfinishedResizeError({ names: unfinished.map(({ resourceName }) => resourceName), operation });
 };
 
-const DELETE_STATES = ['DELETE_IN_PROGRESS', 'DELETE_FAILED'];
+const DELETE_STATES = ['DELETE_IN_PROGRESS', 'DELETE_FAILED', 'DELETE_COMPLETE'];
+/** How long a finished stack delete waits for CloudFormation to record its databases as deleted. */
+const DATABASE_DELETE_WAIT_MS = 15 * 60_000;
 
 /**
  * What a stack delete does about database resizes. Before the delete: refuses while a resize is unfinished, and reads
@@ -471,7 +473,12 @@ export const prepareDatabaseResizesForDelete = async ({
 }: {
   bucketName: string;
   stackId: string;
-  stackResources: { ResourceType?: string; rdsInstanceDetail?: { DbiResourceId?: string } }[];
+  stackResources: {
+    ResourceType?: string;
+    LogicalResourceId?: string;
+    PhysicalResourceId?: string;
+    rdsInstanceDetail?: { DbiResourceId?: string };
+  }[];
 }) => {
   const bucketExists = await awsSdkManager.s3.bucketExists({ bucketName });
   if (bucketExists) await refuseOverUnfinishedResize({ bucketName, operation: 'delete' });
@@ -491,19 +498,34 @@ export const prepareDatabaseResizesForDelete = async ({
     .filter(({ ResourceType }) => ResourceType === 'AWS::RDS::DBInstance')
     .flatMap(({ rdsInstanceDetail }) => (rdsInstanceDetail?.DbiResourceId ? [rdsInstanceDetail.DbiResourceId] : []));
   const { rds } = base;
-  /** The stack's databases that still exist: CloudFormation lists them as deleted only once RDS has deleted them. */
+  const stackDatabases = stackResources.flatMap(({ ResourceType, LogicalResourceId, PhysicalResourceId }) =>
+    (ResourceType === 'AWS::RDS::DBInstance' || ResourceType === 'AWS::RDS::DBCluster') &&
+    LogicalResourceId &&
+    PhysicalResourceId
+      ? [
+          {
+            cluster: ResourceType === 'AWS::RDS::DBCluster',
+            logicalId: LogicalResourceId,
+            physicalId: PhysicalResourceId
+          }
+        ]
+      : []
+  );
+  /**
+   * The stack's databases that CloudFormation has not deleted: not `DELETE_COMPLETE` in the stack, or still in RDS. A
+   * database the stack retains (`DELETE_SKIPPED`) counts as not deleted, so the copies a resize kept of it stay.
+   */
   const databasesLeft = async () => {
+    const statuses = new Map(
+      (await awsSdkManager.cloudFormation.getResources(stackId)).map(({ LogicalResourceId, ResourceStatus }) => [
+        LogicalResourceId,
+        ResourceStatus
+      ])
+    );
     const left: string[] = [];
-    for (const { ResourceType, ResourceStatus, PhysicalResourceId } of await awsSdkManager.cloudFormation.getResources(
-      stackId
-    )) {
-      if (ResourceStatus === 'DELETE_COMPLETE' || !PhysicalResourceId) continue;
-      if (ResourceType === 'AWS::RDS::DBInstance' && (await rds.describeInstance(PhysicalResourceId))) {
-        left.push(PhysicalResourceId);
-      }
-      if (ResourceType === 'AWS::RDS::DBCluster' && (await rds.describeCluster(PhysicalResourceId))) {
-        left.push(PhysicalResourceId);
-      }
+    for (const { cluster, logicalId, physicalId } of stackDatabases) {
+      const inRds = cluster ? await rds.describeCluster(physicalId) : await rds.describeInstance(physicalId);
+      if (statuses.get(logicalId) !== 'DELETE_COMPLETE' || inRds) left.push(physicalId);
     }
     return left;
   };
@@ -514,15 +536,14 @@ export const prepareDatabaseResizesForDelete = async ({
     // A recovery copy may be deleted only once CloudFormation is deleting this very stack and its databases are gone.
     confirmLock: async () => {
       const stack = await awsSdkManager.cloudFormation.getDetails(stackId);
-      if (!stack || stack.StackStatus === 'DELETE_COMPLETE') return;
-      const left = DELETE_STATES.includes(stack.StackStatus ?? '') ? await databasesLeft() : undefined;
+      const left = !stack || DELETE_STATES.includes(stack.StackStatus ?? '') ? await databasesLeft() : undefined;
       if (!left || left.length) {
         throw new CliError({
           category: 'STACK',
           code: 'DATABASE_RESIZE_DELETE_NOT_DONE',
           message: left
             ? `CloudFormation has not deleted ${left.join(', ')} yet, so what a database resize kept stays.`
-            : `The stack is ${stack.StackStatus}, not being deleted, so what a database resize kept stays.`
+            : `The stack is ${stack?.StackStatus}, not being deleted, so what a database resize kept stays.`
         });
       }
     }
@@ -535,6 +556,13 @@ export const prepareDatabaseResizesForDelete = async ({
   ];
   return {
     afterDelete: async () => {
+      // The delete can return while CloudFormation still records the database as deleted; it takes seconds.
+      const waitUntil = io.now() + DATABASE_DELETE_WAIT_MS;
+      while (io.now() < waitUntil) {
+        const stack = await awsSdkManager.cloudFormation.getDetails(stackId);
+        if (stack?.StackStatus !== 'DELETE_IN_PROGRESS' || !(await databasesLeft()).length) break;
+        await io.sleep(10_000);
+      }
       for (const problem of await purge([])) tuiManager.warn(problem);
     },
     /**

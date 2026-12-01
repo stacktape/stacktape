@@ -280,11 +280,11 @@ export const purgeResizeLeftoversAfterStackDelete = async ({
   ];
   for (const { instanceId, dbiResourceId } of backups) {
     if (!(await io.rds.hasRetainedBackups(dbiResourceId))) continue;
-    onProgress?.(
-      `Deleting the automated backups that were kept of ${instanceId}, a previous instance of the database.`
-    );
     try {
       await io.confirmLock();
+      onProgress?.(
+        `Deleting the automated backups that were kept of ${instanceId}, a previous instance of the database.`
+      );
       await io.rds.deleteRetainedBackups(dbiResourceId);
     } catch (error) {
       notRemoved.push(
