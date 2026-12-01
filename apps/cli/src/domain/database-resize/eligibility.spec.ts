@@ -172,6 +172,15 @@ describe('whether an RDS instance can be resized with a short pause', () => {
     expect(await rds({}, arrange)).toMatchObject({ eligible: false, code, reason });
   });
 
+  test('a change of exported log types that AWS is applying by itself is not a waiting change', async () => {
+    const result = await rds({}, (fake) => {
+      fake.instances.get(DB)!.PendingModifiedValues = {
+        PendingCloudwatchLogsExports: { LogTypesToEnable: ['postgresql'] }
+      };
+    });
+    expect(result).toMatchObject({ eligible: true, facts: { pendingModifications: [] } });
+  });
+
   test('cannot when a replica has replicas of its own, or does not replicate', async () => {
     expect(
       await rds({ replicaClasses: ['db.t4g.micro'] }, (fake) => {

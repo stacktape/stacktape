@@ -37,12 +37,18 @@ const isSet = (value: unknown): boolean => {
 };
 
 /**
+ * AWS lists a change of the exported log types here while it applies it, which it does at once and by itself: a new
+ * copy of an instance shows it for its first minutes. It never waits for a maintenance window.
+ */
+const APPLIED_BY_AWS_AT_ONCE = ['PendingCloudwatchLogsExports'];
+
+/**
  * Changes that wait on the instance for its maintenance window. A change with `ApplyImmediately` applies all of them
  * too, so the steps stop when there is one they did not ask for.
  */
 export const pendingModificationNames = (instance: DBInstance, { ignore = [] }: { ignore?: string[] } = {}) =>
   Object.entries(instance.PendingModifiedValues ?? {})
-    .filter(([name, value]) => !ignore.includes(name) && isSet(value))
+    .filter(([name, value]) => !ignore.includes(name) && !APPLIED_BY_AWS_AT_ONCE.includes(name) && isSet(value))
     .map(([name]) => name)
     .toSorted();
 

@@ -1,0 +1,104 @@
+{
+  "source": "database resize canary, run 1, rds-postgres, 2026-12-01T01:41:46.708Z",
+  "moment": "A single-AZ PostgreSQL instance before anything was changed.",
+  "plan": {
+    "kind": "rds",
+    "resourceName": "db",
+    "instanceId": "stp-dbr-b4ar1-pg-main-db",
+    "targetClass": "db.t4g.small",
+    "replicas": []
+  },
+  "now": "2026-12-01T01:41:46.708Z",
+  "aws": {
+    "instances": [
+      {
+        "DBInstanceIdentifier": "stp-dbr-b4ar1-pg-main-db",
+        "DBInstanceClass": "db.t4g.micro",
+        "DBInstanceStatus": "available",
+        "DbiResourceId": "db-X7O67K2T5DHAHBGSBXLPWKEIX4",
+        "DBInstanceArn": "arn:aws:rds:eu-west-1:123456789012:db:stp-dbr-b4ar1-pg-main-db",
+        "Engine": "postgres",
+        "EngineVersion": "18.6",
+        "TagList": [
+          {
+            "Key": "owner",
+            "Value": "cost-b4a-database-resize"
+          },
+          {
+            "Key": "stp:stage",
+            "Value": "main"
+          },
+          {
+            "Key": "aws:cloudformation:stack-name",
+            "Value": "stp-dbr-b4ar1-pg-main"
+          },
+          {
+            "Key": "stacktape-canary-owner",
+            "Value": "canary-owner"
+          },
+          {
+            "Key": "stp:stack-name",
+            "Value": "stp-dbr-b4ar1-pg-main"
+          },
+          {
+            "Key": "aws:cloudformation:stack-id",
+            "Value": "arn:aws:cloudformation:eu-west-1:123456789012:stack/stp-dbr-b4ar1-pg-main/bfdc44e0-ed26-11f1-a61d-02ffc42332ef"
+          },
+          {
+            "Key": "aws:cloudformation:logical-id",
+            "Value": "DbDbInstance"
+          },
+          {
+            "Key": "stp:project-name",
+            "Value": "stp-dbr-b4ar1-pg"
+          },
+          {
+            "Key": "stp:globally-unique-stack-hash",
+            "Value": "72a88b58"
+          }
+        ],
+        "DBParameterGroups": [
+          {
+            "DBParameterGroupName": "stp-dbr-b4ar1-pg-main-dbdbparametergroup-nctr4wlxaljx",
+            "ParameterApplyStatus": "in-sync"
+          }
+        ],
+        "OptionGroupMemberships": [
+          {
+            "OptionGroupName": "default:postgres-18",
+            "Status": "in-sync"
+          }
+        ],
+        "MultiAZ": false,
+        "StorageType": "gp3",
+        "AllocatedStorage": 20,
+        "BackupRetentionPeriod": 1,
+        "DeletionProtection": true,
+        "PubliclyAccessible": true,
+        "CACertificateIdentifier": "rds-ca-rsa2048-g1",
+        "LicenseModel": "postgresql-license",
+        "AutoMinorVersionUpgrade": true,
+        "PendingModifiedValues": {}
+      }
+    ],
+    "blueGreen": []
+  },
+  "expect": {
+    "type": "create-blue-green"
+  },
+  "eligibility": {
+    "eligible": true,
+    "path": "rds-blue-green",
+    "facts": {
+      "engine": "postgres",
+      "engineVersion": "18.6",
+      "classes": {
+        "stp-dbr-b4ar1-pg-main-db": "db.t4g.micro"
+      },
+      "multiAz": false,
+      "backupRetentionDays": 1,
+      "deletionProtection": true,
+      "pendingModifications": []
+    }
+  }
+}
