@@ -113,10 +113,38 @@ describe('the stored config (review P1-3)', () => {
       state: 'absent',
       reason: 'the deployed config is no longer stored'
     });
-    expect(await readDeployedConfigText(sendOf({ 's3:GetObject': fail('AccessDenied') }), stack)).toMatchObject({
+    expect(await readDeployedConfigText(sendOf({ 's3:GetObject': fail('SlowDown') }), stack)).toMatchObject({
       state: 'unreadable',
-      failedRead: 'AccessDenied'
+      failedRead: 'SlowDown'
     });
+  });
+
+  test('a 403 is checked with a listing of that one key: empty is absent, listed or refused is unreadable (re-check P1-3)', async () => {
+    const denied = fail('AccessDenied');
+    expect(
+      await readDeployedConfigText(
+        sendOf({ 's3:GetObject': denied, 's3:ListObjectsV2': () => ({ Contents: [] }) }),
+        stack
+      )
+    ).toEqual({ state: 'absent', reason: 'the deployed config is no longer stored' });
+    expect(
+      await readDeployedConfigText(
+        sendOf({ 's3:GetObject': denied, 's3:ListObjectsV2': (input) => ({ Contents: [{ Key: input.Prefix }] }) }),
+        stack
+      )
+    ).toMatchObject({ state: 'unreadable', failedRead: 'AccessDenied' });
+    expect(
+      await readDeployedConfigText(sendOf({ 's3:GetObject': denied, 's3:ListObjectsV2': fail('AccessDenied') }), stack)
+    ).toMatchObject({ state: 'unreadable', failedRead: 'AccessDenied, listing AccessDenied' });
+  });
+
+  test('an empty stored config is read, not absent, so nothing about the stage is taken from it (re-check P1-2)', async () => {
+    const empty = await readDeployedConfigText(
+      sendOf({ 's3:GetObject': () => ({ Body: { transformToString: async () => '' } }) }),
+      stack
+    );
+    expect(empty).toEqual({ state: 'read', text: '' });
+    expect(deployedConfigOf(empty, JSON.parse).state).toBe('unreadable');
   });
 
   test('a declared stage type is kept as written, so an unreadable one can be told from none (review P1-2)', () => {

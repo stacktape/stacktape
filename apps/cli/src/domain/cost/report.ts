@@ -53,6 +53,7 @@ export const COST_MONEY_FIELDS: Record<string, string> = {
   'fee.estimatedFeeUsd':
     'Plan estimate: the fee billing’s rules give on `reportedSpendUsd`. An estimate, not what was or will be charged.',
   'fee.estimatedFeeAfterUsd': 'Plan estimate: the fee billing’s rules give on `reportedSpendAfterUsd`.',
+  'fee.feeRise': 'Not an amount: why the fee rises although AWS costs less, when it does.',
   'fee.estimatedNetSavingUsd':
     'Plan estimate: AWS plus fee before, minus AWS plus fee after, per month. Negative means the organization would pay more.',
   'fee.freePlanLimitUsd': 'The monthly AWS amount up to which the Free plan has no fee.',
@@ -288,6 +289,7 @@ export const formatCostReport = (result: CostAgentResultV1, style: Style): strin
     lines.push(
       `  Stacktape fee estimate on your plan (not a charge): ${money(fee.estimatedFeeUsd)} on the ${money(fee.reportedSpendUsd)} of managed AWS spend reported for ${fee.month}, ${money(fee.estimatedFeeAfterUsd)} with the priced changes (on ${money(fee.reportedSpendAfterUsd)}).`
     );
+    if (fee.feeRise) lines.push(`  ${fee.feeRise}`);
     lines.push(
       fee.estimatedNetSavingUsd >= 0
         ? `  With the fee, your organization would pay about ${money(fee.estimatedNetSavingUsd)} a month less in total.`
@@ -295,6 +297,7 @@ export const formatCostReport = (result: CostAgentResultV1, style: Style): strin
     );
   } else {
     if (fee.note) lines.push(`  ${fee.note}`);
+    if (fee.feeRise) lines.push(`  ${fee.feeRise}`);
     const band = (percentage: number) =>
       percentage ? `Flexible, ${percentage}%` : `Free, up to ${money(fee.freePlanLimitUsd)} a month`;
     lines.push(

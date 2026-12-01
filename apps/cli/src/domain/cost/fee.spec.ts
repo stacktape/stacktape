@@ -116,6 +116,41 @@ describe('feeFromPlan', () => {
       kind: 'withheld',
       reason: "your organization's plan is billed under its own agreement"
     });
+    // Re-check: Enterprise gets no amount even for an account it has not connected, so not the published what-if.
+    expect(
+      feeFromPlan(
+        plan({ plan: 'ORGANIZATION', feeRule: 'billed-separately', scannedAccount: 'not-connected', estimate: null }),
+        '222222222222'
+      ).kind
+    ).toBe('withheld');
+  });
+
+  test('a fee that rises on a lower bill says why next to the numbers (re-check)', () => {
+    // $2,000.004 is charged 23% ($460); $1,900.004 falls into the 25% band ($475).
+    const outcome = feeFromPlan(
+      plan({
+        estimate: {
+          month: '2026-11',
+          reportedSpendUsd: 2000.004,
+          feeUsd: 460,
+          withSaving: { reportedSpendUsd: 1900.004, feeUsd: 475 }
+        }
+      }),
+      '111111111111'
+    );
+    expect(outcome.kind === 'estimate' && outcome.fee.feeRise).toBe(
+      'The estimated fee rises from $460 to $475 because spend of $2,000 or less a month has a rate of 25% instead of 23%, on the whole month.'
+    );
+    expect(outcome.kind === 'estimate' && outcome.fee.estimatedNetSavingUsd).toBe(85);
+    // No rise, no sentence.
+    const lower = feeFromPlan(plan(), '111111111111');
+    expect(lower.kind === 'estimate' && 'feeRise' in lower.fee && lower.fee.feeRise).toBe(
+      'The estimated fee rises from $483 to $497.50 because spend of $2,000 or less a month has a rate of 25% instead of 23%, on the whole month.'
+    );
+    expect(feeWhatIf({ awsBeforeUsd: 3000, awsAfterUsd: 2900 }).feeRise).toBeUndefined();
+    expect(feeWhatIf({ awsBeforeUsd: 2100, awsAfterUsd: 1990 }).feeRise).toBe(
+      'The fee rises from $483 to $497.50 because spend of $2,000 or less a month has a rate of 25% instead of 23%, on the whole month.'
+    );
   });
 
   test('without a reported month in USD the what-if stays, and says why', () => {

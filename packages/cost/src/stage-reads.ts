@@ -63,6 +63,10 @@ export type CostScanApi = {
     input: { Bucket: string; Key: string };
     output: { Body?: { transformToString: () => Promise<string> } };
   };
+  's3:ListObjectsV2': {
+    input: { Bucket: string; Prefix: string; MaxKeys: number };
+    output: { Contents?: Array<{ Key?: string }> };
+  };
   'ecs:DescribeServices': {
     input: { cluster: string; services: string[] };
     output: {
@@ -215,6 +219,9 @@ export const COST_SCAN_OPERATIONS: Readonly<
     iamAction: 'cloudformation:ListStackResources'
   },
   's3:GetObject': { client: 'S3Client', command: 'GetObject', iamAction: 's3:GetObject' },
+  // Only to tell a stored config that is not there from one that is refused: S3 answers both with 403 to a caller
+  // that may not list. Callers grant it for the stage's own bucket and config prefix only.
+  's3:ListObjectsV2': { client: 'S3Client', command: 'ListObjectsV2', iamAction: 's3:ListBucket' },
   'ecs:DescribeServices': { client: 'ECSClient', command: 'DescribeServices', iamAction: 'ecs:DescribeServices' },
   'ecs:DescribeTaskDefinition': {
     client: 'ECSClient',
@@ -384,20 +391,45 @@ export const readDeployedConfigText = async (send: CostScanSend, stack: ScannedS
   if (typeof bucket !== 'string' || !stack.deploymentVersion) {
     return { state: 'absent', reason: 'the stack does not name its deployment bucket or version' };
   }
-  let text: string | undefined;
-  try {
-    const response = await send('s3:GetObject', { Bucket: bucket, Key: `stp-template/${stack.deploymentVersion}.yml` });
-    text = await response.Body?.transformToString();
-  } catch (error) {
-    // S3 says NoSuchKey only to a caller that may list the prefix; without that right a missing object is a 403.
-    if (errorName(error) === 'NoSuchKey') return { state: 'absent', reason: 'the deployed config is no longer stored' };
+  const read = await readStoredObject(send, bucket, `stp-template/${stack.deploymentVersion}.yml`);
+  if (read.state === 'absent') return { state: 'absent', reason: 'the deployed config is no longer stored' };
+  if (read.state === 'unreadable') {
     return {
       state: 'unreadable',
-      reason: `the deployed config could not be read (${errorName(error)})`,
-      failedRead: errorName(error)
+      reason: `the deployed config could not be read (${read.failedRead})`,
+      failedRead: read.failedRead
     };
   }
-  return text ? { state: 'read', text } : { state: 'absent', reason: 'the deployed config is empty' };
+  // An empty file is read, not absent: it cannot be used, so the stage type it may declare is unknown.
+  return { state: 'read', text: read.text };
+};
+
+/**
+ * One object of a stack's deployment bucket: read, known not to be there, or unreadable. A missing object is a 404
+ * (`NoSuchKey`) to a caller that may list the bucket and a 403 to one that may not, so a refusal is checked with a
+ * listing of that one key: only an empty listing proves the object is not there.
+ */
+export const readStoredObject = async (
+  send: CostScanSend,
+  bucket: string,
+  key: string
+): Promise<{ state: 'read'; text: string } | { state: 'absent' } | { state: 'unreadable'; failedRead: string }> => {
+  try {
+    const response = await send('s3:GetObject', { Bucket: bucket, Key: key });
+    return { state: 'read', text: (await response.Body?.transformToString()) ?? '' };
+  } catch (error) {
+    const name = errorName(error);
+    if (name === 'NoSuchKey') return { state: 'absent' };
+    if (name !== 'AccessDenied') return { state: 'unreadable', failedRead: name };
+    try {
+      const listed = await send('s3:ListObjectsV2', { Bucket: bucket, Prefix: key, MaxKeys: 1 });
+      return (listed.Contents ?? []).some((object) => object.Key === key)
+        ? { state: 'unreadable', failedRead: name }
+        : { state: 'absent' };
+    } catch (listError) {
+      return { state: 'unreadable', failedRead: `${name}, listing ${errorName(listError)}` };
+    }
+  }
 };
 
 /**

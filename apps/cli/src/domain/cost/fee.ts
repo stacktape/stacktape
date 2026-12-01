@@ -1,5 +1,5 @@
 import type { OrganizationFeePlanResponse } from '@stacktape/console-api/api-key';
-import { FREE_PLAN_MONTHLY_LIMIT_USD, feeBandFor, flexibleFeeUsd } from '@stacktape/console-api/billing';
+import { FEE_BANDS, FREE_PLAN_MONTHLY_LIMIT_USD, feeBandFor, flexibleFeeUsd } from '@stacktape/console-api/billing';
 
 /**
  * The fee on the organization's real plan, for a signed-in user whose scanned AWS account is connected to that
@@ -27,7 +27,45 @@ export type FeeEstimateFromPlan = {
   estimatedFeeAfterUsd: number;
   /** AWS plus fee before, minus AWS plus fee after, per month. Negative means the organization would pay more. */
   estimatedNetSavingUsd: number;
+  /** Why the estimated fee rises although AWS costs less, in one plain sentence; absent when it does not rise. */
+  feeRise?: string;
 };
+
+/** A dollar amount for a sentence: cents only when there are any. */
+const dollars = (value: number) =>
+  Number.isInteger(value) ? `$${value.toLocaleString('en-US')}` : `$${value.toFixed(2)}`;
+
+/**
+ * Why a lower AWS bill gives a higher fee: the Flexible rate applies to the whole month's spend, and a lower spend can
+ * fall into a band with a higher rate. Undefined when the fee does not rise.
+ */
+export const feeRiseReason = ({
+  label,
+  spendAfterUsd,
+  feeBeforeUsd,
+  feeAfterUsd,
+  rule
+}: {
+  /** `fee` or `estimated fee`. */
+  label: string;
+  spendAfterUsd: number;
+  feeBeforeUsd: number;
+  feeAfterUsd: number;
+  rule: 'published-bands' | 'custom-terms';
+}): string | undefined => {
+  if (feeAfterUsd <= feeBeforeUsd) return undefined;
+  const rise = `The ${label} rises from ${dollars(feeBeforeUsd)} to ${dollars(feeAfterUsd)}`;
+  if (rule === 'custom-terms')
+    return `${rise} because your organization's agreement charges a higher rate at that spend.`;
+  const band = feeBandFor(spendAfterUsd);
+  const next = FEE_BANDS[FEE_BANDS.indexOf(band) + 1];
+  return `${rise} because spend of ${dollars(band.upToUsd)} or less a month has a rate of ${band.percentage}%${
+    next ? ` instead of ${next.percentage}%` : ''
+  }, on the whole month.`;
+};
+
+/** The `feeRise` field, only when there is one (the agent result omits it otherwise). */
+const withFeeRise = (feeRise: string | undefined) => (feeRise ? { feeRise } : {});
 
 const PLAN_NAMES: Record<OrganizationFeePlanResponse['plan'], string> = {
   FREE: 'Free',
@@ -56,14 +94,15 @@ export type PlanFeeOutcome =
  * never changes its fee; an Enterprise plan gets no amount; without a reported month in USD the what-if stays.
  */
 export const feeFromPlan = (plan: OrganizationFeePlanResponse, awsAccountId: string): PlanFeeOutcome => {
+  // Enterprise is billed under its own agreement: no amount at all, not even the published what-if.
+  if (plan.feeRule === 'billed-separately') {
+    return { kind: 'withheld', reason: "your organization's plan is billed under its own agreement" };
+  }
   if (plan.scannedAccount !== 'connected') {
     return {
       kind: 'what-if',
       note: `AWS account ${awsAccountId} is not connected to your Stacktape organization, so its plan does not apply to this scan.`
     };
-  }
-  if (plan.feeRule === 'billed-separately') {
-    return { kind: 'withheld', reason: "your organization's plan is billed under its own agreement" };
   }
   const estimate = plan.estimate;
   const after = estimate?.withSaving;
@@ -89,6 +128,15 @@ export const feeFromPlan = (plan: OrganizationFeePlanResponse, awsAccountId: str
       estimatedFeeAfterUsd: after.feeUsd,
       estimatedNetSavingUsd: toCents(
         estimate.reportedSpendUsd + estimate.feeUsd - (after.reportedSpendUsd + after.feeUsd)
+      ),
+      ...withFeeRise(
+        feeRiseReason({
+          label: 'estimated fee',
+          spendAfterUsd: after.reportedSpendUsd,
+          feeBeforeUsd: estimate.feeUsd,
+          feeAfterUsd: after.feeUsd,
+          rule: plan.feeRule === 'custom-terms' ? 'custom-terms' : 'published-bands'
+        })
       )
     }
   };
@@ -113,6 +161,8 @@ export type FeeWhatIf = {
   label: string;
   /** Why the organization's plan was not used, when someone is signed in. */
   note?: string;
+  /** Why the fee rises although AWS costs less, in one plain sentence; absent when it does not rise. */
+  feeRise?: string;
   /** The AWS amounts the fee is computed on: the known monthly cost of the scanned stages, now and with the changes. */
   awsBeforeUsd: number;
   awsAfterUsd: number;
@@ -151,6 +201,9 @@ export const feeWhatIf = ({ awsBeforeUsd, awsAfterUsd }: { awsBeforeUsd: number;
     feePercentageAfter: feePercentage(after),
     freePlanLimitUsd: FREE_PLAN_MONTHLY_LIMIT_USD,
     netSavingIfPayingUsd: toCents(before + feeBeforeUsd - (after + feeAfterUsd)),
-    netSavingIfStartingUsd: toCents(before - (after + feeAfterUsd))
+    netSavingIfStartingUsd: toCents(before - (after + feeAfterUsd)),
+    ...withFeeRise(
+      feeRiseReason({ label: 'fee', spendAfterUsd: after, feeBeforeUsd, feeAfterUsd, rule: 'published-bands' })
+    )
   };
 };

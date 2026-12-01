@@ -21,6 +21,7 @@ import {
 } from '@domain-services/cost/report';
 import {
   COST_SCAN_CLIENT_CLASSES,
+  consoleStageTypesFor,
   costScanSend,
   decideStageType,
   listStacktapeStacks,
@@ -61,11 +62,12 @@ export const createCostScanClients = (): CostScanClients => {
 
 /**
  * Signed in, the Console's record of each stage's declared type and the type chosen in the Console, read with a
- * read-only query, and the organization the API key belongs to. Without an account there is none; a failed read makes
- * the stages production.
+ * read-only query, and the organization the API key belongs to. The records apply only to a stage in an AWS account
+ * that is an active connection of that organization: another account's stage with the same project and stage name is
+ * not that stage. Without an account there is none; a failed read makes the stages production.
  */
 const readConsoleStageTypes = async (): Promise<{
-  stageTypesOf: (projectName: string) => ConsoleStageTypes;
+  stageTypesOf: (projectName: string, awsAccountId: string) => ConsoleStageTypes;
   organizationId: string | null;
 }> => {
   if (globalStateManager.isAccountFree)
@@ -75,16 +77,7 @@ const readConsoleStageTypes = async (): Promise<{
     const data = await stacktapeTrpcApiManager.apiClient.currentUserAndOrgData();
     return {
       organizationId: data.organization.id,
-      stageTypesOf: (projectName) => {
-        const project = data.projects.find(({ name }) => name === projectName);
-        return {
-          state: 'read',
-          projectFound: project !== undefined,
-          projectScoped: data.isProjectScoped,
-          deployedStageTypes: project?.deployedStageTypes ?? {},
-          consoleStageTypes: project?.consoleStageTypes ?? {}
-        };
-      }
+      stageTypesOf: (projectName, awsAccountId) => consoleStageTypesFor({ data, projectName, awsAccountId })
     };
   } catch (error) {
     const reason = `could not be read (${errorName(error)})`;
@@ -212,7 +205,7 @@ export const commandCost = async (): Promise<CostAgentResultV1> => {
       awsAccountId: identity.Account!,
       region,
       takenAt,
-      consoleStageTypes: consoleRead.stageTypesOf(stack.projectName),
+      consoleStageTypes: consoleRead.stageTypesOf(stack.projectName, identity.Account!),
       rules
     });
     metricsRequested += scanned.metricsRequested;

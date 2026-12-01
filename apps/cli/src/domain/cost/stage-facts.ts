@@ -20,7 +20,8 @@ import {
   DescribeEventsCommand,
   RDSClient
 } from '@aws-sdk/client-rds';
-import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { GetObjectCommand, ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
+import type { CurrentUserAndOrgDataResponse } from '@stacktape/console-api/api-key';
 import { parseStageType, stageTypeForAutomaticActions, type StageType } from '@stacktape/console-api/stages';
 import type { MetricRequest, MetricSeries, StageFacts, StageTypeDecision } from '@stacktape/cost/snapshot';
 import {
@@ -77,6 +78,7 @@ export const costScanSend = (clients: CostScanClients): CostScanSend => {
     'cloudformation:DescribeStacks': (input) => clients.cloudFormation.send(new DescribeStacksCommand(input)),
     'cloudformation:ListStackResources': (input) => clients.cloudFormation.send(new ListStackResourcesCommand(input)),
     's3:GetObject': (input) => clients.s3.send(new GetObjectCommand(input)),
+    's3:ListObjectsV2': (input) => clients.s3.send(new ListObjectsV2Command(input)),
     'ecs:DescribeServices': (input) => clients.ecs.send(new DescribeServicesCommand(input)),
     'ecs:DescribeTaskDefinition': (input) => clients.ecs.send(new DescribeTaskDefinitionCommand(input)),
     'ecs:ListServiceDeployments': (input) => clients.ecs.send(new ListServiceDeploymentsCommand(input)),
@@ -105,6 +107,11 @@ export const costScanSend = (clients: CostScanClients): CostScanSend => {
  */
 export type ConsoleStageTypes =
   | { state: 'not-signed-in' }
+  /**
+   * Signed in, but the scanned AWS account is not an active connection of the signed-in organization: that
+   * organization's stage settings say nothing about this account's stages, so no Console type applies.
+   */
+  | { state: 'not-connected' }
   | { state: 'unreadable'; reason: string }
   | {
       state: 'read';
@@ -114,7 +121,38 @@ export type ConsoleStageTypes =
       projectScoped: boolean;
       deployedStageTypes: Record<string, string>;
       consoleStageTypes: Record<string, string>;
+      /** Stages whose stored type the Console does not recognize: they count as production. */
+      unreadableStages: string[];
     };
+
+/**
+ * The Console's stage types for one stage of the signed-in organization. They apply only when the scanned AWS account is
+ * an active connection of that organization: the settings are kept by project and stage name, and another account's
+ * stage of the same name is not this organization's stage.
+ */
+export const consoleStageTypesFor = ({
+  data,
+  projectName,
+  awsAccountId
+}: {
+  data: Pick<CurrentUserAndOrgDataResponse, 'connectedAwsAccounts' | 'projects' | 'isProjectScoped'>;
+  projectName: string;
+  awsAccountId: string;
+}): ConsoleStageTypes => {
+  const connected = data.connectedAwsAccounts.some(
+    (account) => account.awsAccountId === awsAccountId && account.state === 'ACTIVE' && !account.deleted
+  );
+  if (!connected) return { state: 'not-connected' };
+  const project = data.projects.find(({ name }) => name === projectName);
+  return {
+    state: 'read',
+    projectFound: project !== undefined,
+    projectScoped: data.isProjectScoped,
+    deployedStageTypes: project?.deployedStageTypes ?? {},
+    consoleStageTypes: project?.consoleStageTypes ?? {},
+    unreadableStages: project?.unreadableStageTypes ?? []
+  };
+};
 
 /** The Stacktape stacks in the region, optionally of one stage and project. */
 export const listStacktapeStacks = (
@@ -161,6 +199,13 @@ export const decideStageType = ({
   }
   if (consoleTypes.state === 'unreadable') {
     return { type: 'production', source: 'unreadable', detail: `the Console's stage types ${consoleTypes.reason}` };
+  }
+  if (consoleTypes.state === 'read' && consoleTypes.unreadableStages.includes(stage)) {
+    return {
+      type: 'production',
+      source: 'unreadable',
+      detail: 'the stage type stored in the Console is not one this CLI knows'
+    };
   }
   const consoleDeployed =
     consoleTypes.state === 'read' ? parseStageType(ownValue(consoleTypes.deployedStageTypes, stage)) : null;

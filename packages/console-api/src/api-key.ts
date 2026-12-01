@@ -700,6 +700,11 @@ export type CurrentUserAndOrgDataResponse = {
      * use it before the Console stage type, and the CLI's run commands follow them; an older Console omits it.
      */
     deployedStageTypes?: Record<string, StageType>;
+    /**
+     * Stages with a stored type (Console or deployed) that is not a stage type this Console knows. The CLI's cost scan
+     * counts them as production; an older Console omits it.
+     */
+    unreadableStageTypes?: string[];
     [otherProperties: string]: unknown;
   }>;
   permissions: string[];
