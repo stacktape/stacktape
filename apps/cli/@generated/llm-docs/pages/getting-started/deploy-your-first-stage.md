@@ -222,7 +222,7 @@ Without an account, the CLI sends only anonymous usage data: the command name, w
 When you are signed in, the CLI sends usage statistics and reports of its own crashes, so we can see which commands fail and fix them. Set `STP_DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` to turn both off.
 
 - **After every command:** the command name, the names of the options you used (not their values), how long it took, whether it succeeded, your operating system, CPU architecture, locale, time zone and the CLI version. It also sends where the command ran: in a terminal or not, in which CI system, in which hosted workspace (such as GitHub Codespaces), and which coding agent started it, each as a fixed label.
-- **When a command fails:** the error code, its category and the error message you saw, masked as described below. This tells us what went wrong, not only that something did.
+- **When a command fails:** the error code, its category and, for errors about AWS, your stack or the CLI itself, the error message you saw, masked as described below. Messages of errors in your configuration, code, hooks or builds are not sent, because they quote your files and command output. This tells us what went wrong, not only that something did.
 - **When the CLI crashes:** the error type, message and stack trace, the command, the names of the options you used, your operating system, CPU architecture and where it ran. The CLI prints an error ID you can give our support. Errors in your configuration, code or AWS account are not reported this way; only failures of the CLI itself are.
 - **Identity:** a random ID of your machine. After `stacktape login`, events are linked to your Stacktape user and organization, and your account's email and name are attached to your user.
 

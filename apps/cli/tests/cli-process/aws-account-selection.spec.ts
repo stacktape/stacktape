@@ -293,6 +293,24 @@ describe('AWS account selection by local credentials', () => {
     });
   }
 
+  test('validate with a web identity token that cannot be read fails and asks the Console nothing', async () => {
+    const controlPlane = await startConsole([connected.production]);
+    const aws = await startAwsFake();
+    const run = await runDelete({
+      controlPlane,
+      awsEndpoint: aws.endpoint,
+      command: 'validate',
+      environment: {
+        AWS_WEB_IDENTITY_TOKEN_FILE: '/nonexistent/web-identity-token',
+        AWS_ROLE_ARN: `arn:aws:iam::${E2E}:role/ci`
+      }
+    });
+
+    expect(run.exitCode, run.stdout + run.stderr).not.toBe(0);
+    expect(credentialRequests(controlPlane)).toEqual([]);
+    expect(run.stdout).not.toContain('Using the AWS account connected in the Stacktape Console');
+  });
+
   test('validate with a selected profile that cannot be loaded fails under its name and asks the Console nothing', async () => {
     const controlPlane = await startConsole([connected.production]);
     const aws = await startAwsFake();

@@ -86,3 +86,35 @@ export const toTelemetryErrorMessage = (message: string) => {
   const plain = message.replace(ANSI_ESCAPE, '').replace(/\s+/g, ' ').trim();
   return plain.length > ERROR_MESSAGE_LIMIT ? `${plain.slice(0, ERROR_MESSAGE_LIMIT)}…` : plain;
 };
+
+/**
+ * Categories whose messages describe AWS, the stack, the account or the CLI itself. The others quote what the user
+ * wrote or ran: configuration snippets (an environment variable's value next to its name), source code, hook and build
+ * output. No masking can tell a secret in those from ordinary text, so their messages are never sent.
+ */
+const CATEGORIES_WITH_REPORTABLE_MESSAGE = new Set([
+  'API_KEY',
+  'API_SERVER',
+  'AWS',
+  'AWS_ACCOUNT',
+  'BUDGET',
+  'CLI',
+  'CLOUDFORMATION',
+  'CREDENTIALS',
+  'DEPLOYMENT',
+  'DOMAIN_MANAGEMENT',
+  'EXISTING_STACK',
+  'LIMIT_EXCEEDED',
+  'LOGIN',
+  'MISSING_OUTPUT',
+  'MISSING_PREREQUISITE',
+  'NON_EXISTING_RESOURCE',
+  'NON_EXISTING_STACK',
+  'QUOTA',
+  'STACK',
+  'STACK_MONITORING',
+  'SUBSCRIPTION_REQUIRED',
+  'UNEXPECTED'
+]);
+
+export const hasReportableErrorMessage = (category: string) => CATEGORIES_WITH_REPORTABLE_MESSAGE.has(category);

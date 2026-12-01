@@ -20,7 +20,7 @@ const collector = (status = 200) => {
   });
 
   const run = async (
-    mode: 'completion' | 'failure' | 'init' | 'exception' | 'workflow',
+    mode: 'completion' | 'failure' | 'config-failure' | 'init' | 'exception' | 'workflow',
     disabled = false,
     { signedIn = true }: { signedIn?: boolean } = {}
   ) => {
@@ -122,6 +122,14 @@ test('command completion sends argument keys without values, while opt-out sends
     for (const value of ['user@example.com', '123456789012', 'secret-value']) {
       expect(requests[0]!.body).not.toContain(value);
     }
+    requests.length = 0;
+    // A configuration error quotes the configuration, where a value can be a secret no mask recognizes: its category
+    // is sent, its message never.
+    expect(await run('config-failure')).toBe('command-completed');
+    const configFailure = JSON.parse(requests[0]!.body).batch[0].properties;
+    expect(configFailure).toMatchObject({ error_code: 'CONFIG_SCHEMA_INVALID', error_category: 'CONFIG_VALIDATION' });
+    expect(configFailure).not.toHaveProperty('error_message');
+    expect(requests[0]!.body).not.toContain('synthetic-plaintext-password');
     requests.length = 0;
     expect(await run('completion', true)).toBe('command-completed');
     expect(requests).toHaveLength(0);

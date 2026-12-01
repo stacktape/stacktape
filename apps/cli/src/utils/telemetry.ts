@@ -20,7 +20,7 @@ import { getTimeSinceProcessStart } from '@utils/misc';
 import { canHandOffTelemetry, handOffTelemetryRequest } from '@utils/telemetry-sender';
 import { getStacktapeVersion } from '@utils/versioning';
 import { isCiEnvironment, toAccountFreeTelemetryProperties } from '@utils/telemetry-allowlist';
-import { getRunContextProperties, toTelemetryErrorMessage } from '@utils/telemetry-context';
+import { getRunContextProperties, hasReportableErrorMessage, toTelemetryErrorMessage } from '@utils/telemetry-context';
 
 const explicitProjectToken = process.env.POSTHOG_PROJECT_TOKEN || process.env.STP_POSTHOG_PROJECT_TOKEN;
 const version = (() => {
@@ -179,7 +179,10 @@ export const reportTelemetryEvent = async ({
   waitForDelivery = false
 }: {
   outcome: string;
-  /** The failure the user saw. Sent only for a signed-in user, masked like a crash report. */
+  /**
+   * The failure the user saw. Sent only for a signed-in user, masked like a crash report, and only for categories that
+   * do not quote the user's configuration, code or command output.
+   */
   error?: { category: string; message: string };
   args: StacktapeArgs;
   command: StacktapeCommand;
@@ -207,7 +210,9 @@ export const reportTelemetryEvent = async ({
             ...(normalizedOutcome === 'error' && error
               ? {
                   error_category: error.category,
-                  error_message: toTelemetryErrorMessage(redactErrorTelemetryText(error.message))
+                  ...(hasReportableErrorMessage(error.category)
+                    ? { error_message: toTelemetryErrorMessage(redactErrorTelemetryText(error.message)) }
+                    : {})
                 }
               : {}),
             ...getRunContextProperties(),

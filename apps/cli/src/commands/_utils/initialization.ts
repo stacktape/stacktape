@@ -31,6 +31,7 @@ import { thirdPartyProviderManager } from '@domain-services/third-party-provider
 import { vpcManager } from '@domain-services/vpc-manager';
 import { stpErrors } from '@errors';
 import { CliError } from '@utils/errors';
+import { hasEnvironmentCredentialSource } from '@application-services/global-state-manager/credential-source';
 import { redirectPlugin, retryPlugin } from 'src/aws/client-middleware';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { dependencyInstaller } from '@domain-services/packaging-manager/dependency-installer';
@@ -242,7 +243,7 @@ const loadLocalAwsCredentials = async ({
 
 /**
  * A signed-in command found no local AWS credentials, and the user selected none: no `--profile`, `AWS_PROFILE` or
- * access key, and no default profile other than `default`. A selection that fails is reported under its own name and
+ * access key, web identity token or container credentials, and no default profile other than `default`. A selection that fails is reported under its own name and
  * is never replaced by another account.
  */
 const canUseConnectedAwsAccountInstead = (error: unknown) => {
@@ -250,7 +251,9 @@ const canUseConnectedAwsAccountInstead = (error: unknown) => {
   if (!(error instanceof CliError) || error.code !== 'LOCAL_AWS_CREDENTIALS_UNAVAILABLE') return false;
   const { profile, environmentKeys } = globalStateManager.localAwsSelectors;
   const usedProfile = globalStateManager.localCredentialProfile;
-  return !profile && !environmentKeys && (!usedProfile || usedProfile === 'default');
+  // A web identity token or a container endpoint in the environment is a selection too, like keys.
+  if (profile || environmentKeys || hasEnvironmentCredentialSource(process.env)) return false;
+  return !usedProfile || usedProfile === 'default';
 };
 
 /** `--aws-account` names an AWS account connected in the Console, which supplies its credentials. */

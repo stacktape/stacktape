@@ -14,7 +14,20 @@ const run = async () => {
     console.log(JSON.stringify({ id }));
   } else {
     await reportTelemetryEvent({
-      outcome: process.argv[2] === 'failure' ? 'DEPLOY_FAILED' : 'SUCCESS',
+      outcome:
+        process.argv[2] === 'failure'
+          ? 'DEPLOY_FAILED'
+          : process.argv[2] === 'config-failure'
+            ? 'CONFIG_SCHEMA_INVALID'
+            : 'SUCCESS',
+      ...(process.argv[2] === 'config-failure'
+        ? {
+            error: {
+              category: 'CONFIG_VALIDATION',
+              message: 'Invalid environment entry: {name: DB_PASSWORD, value: synthetic-plaintext-password}'
+            }
+          }
+        : {}),
       ...(process.argv[2] === 'failure'
         ? {
             error: {
