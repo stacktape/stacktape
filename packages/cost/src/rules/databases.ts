@@ -23,7 +23,6 @@ import {
   pricedChange,
   resourcePath,
   stageTypeReason,
-  usd,
   type CostRule
 } from './rule';
 
@@ -113,13 +112,18 @@ export const oversizedDatabase: CostRule = {
         maxConnections !== null &&
         peakConnections <= maxConnections * CONNECTION_HEADROOM;
       if (!fits) continue;
-      const differenceUsd = (current.unitPriceUsd - target.unitPriceUsd) * 730;
       const autoResizeExample = { smallest: smaller, largest: instance.instanceClass };
       const autoResize =
-        context.supportsOption({ resourceType: 'relational-database', example: { autoResize: autoResizeExample } }) ||
-        context.supportsOption({
+        context.supportsEdit({
           resourceType: 'relational-database',
-          example: { engine: { type: database.engineType, properties: { autoResize: autoResizeExample } } }
+          path: resourcePath(database.resourceName, 'autoResize'),
+          value: autoResizeExample
+        }) ||
+        context.supportsEdit({
+          resourceType: 'relational-database',
+          path: resourcePath(database.resourceName, 'engine', 'properties', 'autoResize'),
+          value: autoResizeExample,
+          alongside: [{ path: resourcePath(database.resourceName, 'engine', 'type'), value: database.engineType }]
         });
       findings.push(
         investigation({
@@ -139,10 +143,9 @@ export const oversizedDatabase: CostRule = {
               memoryGib: current.memoryGib,
               smallerMemoryGib: target.memoryGib,
               lowestFreeableMemoryGib: round(lowestFreeBytes / GIB, 2),
-              peakConnections: Math.round(peakConnections),
-              listPriceDifferenceUsdPerMonth: round(differenceUsd, 2)
+              peakConnections: Math.round(peakConnections)
             },
-            summary: `In ${Math.round(days)} days at this class, ${database.resourceName} peaked at ${percent(peakCpu)} CPU and ${Math.round(peakConnections)} connections, and kept at least ${round(lowestFreeBytes / GIB, 1)} of its ${current.memoryGib} GB memory free. ${smaller} has ${target.memoryGib} GB and lists ${usd(differenceUsd)} a month lower. Its storage throughput and IOPS limits were not checked.`
+            summary: `In ${Math.round(days)} days at this class, ${database.resourceName} peaked at ${percent(peakCpu)} CPU and ${Math.round(peakConnections)} connections, and kept at least ${round(lowestFreeBytes / GIB, 1)} of its ${current.memoryGib} GB memory free. ${smaller} has ${target.memoryGib} GB. Its storage throughput and IOPS limits were not checked, so no saving is shown.`
           },
           risk: 'needs-approval',
           warnings: [
@@ -244,11 +247,6 @@ export const nonProductionMultiAzDatabase: CostRule = {
     const findings: Finding[] = [];
     for (const database of snapshot.databases) {
       if (database.kind !== 'rds') continue;
-      const option = {
-        resourceType: 'relational-database',
-        example: { engine: { type: database.engineType, properties: { primaryInstance: { multiAz: false } } } }
-      };
-      if (!context.supportsOption(option)) continue;
       const instance = database.instances.find((candidate) => candidate.role === 'standalone' && candidate.multiAz);
       if (!instance) continue;
       const name = database.resourceName;
@@ -285,6 +283,7 @@ export const nonProductionMultiAzDatabase: CostRule = {
         resourceName: name,
         resourceType: 'relational-database',
         physicalResourceId: instance.identifier,
+        schemaContext: [{ path: resourcePath(name, 'engine', 'type'), value: database.engineType }],
         title: `Turn off the standby of the database ${name} on this non-production stage.`,
         evidence: {
           windowDays: 0,

@@ -297,8 +297,8 @@ const QUIET_MARGIN = { requests: 2, share: 0.1 };
 const ACTIVE_TRAFFIC_SHARE = 0.8;
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
 /** The stage check that runs sleep: one 1-second run at 128 MB every 5 minutes. An estimate, labelled as one. */
-const STAGE_CHECK_GB_SECONDS_PER_MONTH = ((HOURS_PER_MONTH * 60) / 5) * 1 * 0.125;
-const SLEEP_OPTION = { example: { sleep: { whenIdle: true } } };
+const STAGE_CHECK_RUNS_PER_MONTH = (HOURS_PER_MONTH * 60) / 5;
+const STAGE_CHECK_GB_SECONDS_PER_MONTH = STAGE_CHECK_RUNS_PER_MONTH * 1 * 0.125;
 
 /** The cost lines sleep stops: Fargate tasks with rolling updates, provisioned databases and NAT instances. */
 const stoppableLineIds = (snapshot: StageSnapshot) => {
@@ -375,7 +375,8 @@ const entryPointActivity = (snapshot: StageSnapshot): EntryPointActivity => {
 
 /** Why priced sleep is not offered, or null when it can be. */
 const unpricedSleepReason = (context: RuleContext, activity: EntryPointActivity): string | null => {
-  if (!context.supportsOption(SLEEP_OPTION)) return 'this Stacktape version cannot configure sleep yet';
+  if (context.snapshot.entryPointGaps.length)
+    return `the scan may have missed an entry point: ${context.snapshot.entryPointGaps.join('; ')}`;
   if (context.snapshot.backgroundWork.length)
     return `${context.snapshot.backgroundWork.join(', ')} can work without a request, and request metrics cannot show when`;
   if (activity.measured === false) return activity.reason;
@@ -426,7 +427,7 @@ export const nonProductionAlwaysOn: CostRule = {
         title: `The non-production stage ${snapshot.stage} runs all day.`,
         evidence: {
           windowDays: snapshot.windowDays,
-          coverage: activity.measured ? 1 : 0,
+          coverage: activity.measured && !snapshot.entryPointGaps.length ? 1 : 0,
           facts: { stoppableMonthlyUsd: round(stoppableUsd, 2) },
           summary: `Capacity that sleep could stop lists at ${usd(stoppableUsd)} a month. No saving is estimated: ${reason}. The stage is non-production: ${stageTypeReason(snapshot)}.`
         },
@@ -451,7 +452,9 @@ export const nonProductionAlwaysOn: CostRule = {
     if (to - from >= 22 && activeDays.length === 7) return [];
     const awakeShare = (activeDays.length * (to - from)) / (7 * 24);
     const lambdaRate = snapshot.prices[products.lambdaCompute('x86_64')];
-    if (!lambdaRate) return investigate('the price of the stage check that runs sleep is not in the price list');
+    const requestRate = snapshot.prices[products.lambdaRequests()];
+    if (!lambdaRate || !requestRate)
+      return investigate('the price of the stage check that runs sleep is not in the price list');
 
     const effects: CostEffect[] = [
       ...stoppableLines.map((line): CostEffect => ({ kind: 'scale-quantity', lineId: line.id, factor: awakeShare })),
@@ -466,6 +469,18 @@ export const nonProductionAlwaysOn: CostRule = {
           quantityPerMonth: STAGE_CHECK_GB_SECONDS_PER_MONTH,
           billsWithZeroTraffic: true
         }
+      },
+      {
+        kind: 'add-line',
+        line: {
+          id: 'sleep:stage-check-requests',
+          label: 'runs of the stage check that runs sleep',
+          productName: products.lambdaRequests(),
+          unit: requestRate.unit,
+          unitPriceUsd: requestRate.unitPriceUsd,
+          quantityPerMonth: STAGE_CHECK_RUNS_PER_MONTH,
+          billsWithZeroTraffic: true
+        }
       }
     ];
     const awakeHours: { [property: string]: ConfigValue } = {
@@ -474,6 +489,9 @@ export const nonProductionAlwaysOn: CostRule = {
       from: hourLabel(from),
       to: to === 24 ? '24:00' : hourLabel(to)
     };
+    // The edit itself, with its hours, must be one the installed config accepts; `sleep: { whenIdle }` alone is not.
+    if (!context.supportsEdit({ path: ['sleep'], value: { awakeHours } }))
+      return investigate('this Stacktape version cannot configure sleep with awake hours yet');
     const dayWords = activeDays.length === 7 ? 'every day' : activeDays.map((day) => WEEKDAYS[day]).join(', ');
     const days = round(counts.length / 24, 1);
     const finding = pricedChange({

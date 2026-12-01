@@ -496,6 +496,44 @@ export const readStageFacts = async ({
     })
   );
 
+  // Every way a request could reach the stage that the counts above may miss. Sleep is priced only without any.
+  const uncountedEntryTypes: Record<string, string> = {
+    'AWS::CloudFront::Distribution': 'CloudFront distribution',
+    'AWS::ApiGateway::RestApi': 'REST API',
+    'AWS::AppSync::GraphQLApi': 'AppSync API',
+    'AWS::Lambda::Url': 'function URL'
+  };
+  const entryPointGaps = [
+    ...(unreadable.some((entry) => entry.startsWith('stack resources:'))
+      ? ['the stack’s resources could not be read']
+      : []),
+    ...(loadBalancers.length < loadBalancerResources.length ? ['a load balancer could not be read'] : []),
+    ...loadBalancers
+      .filter((loadBalancer) => loadBalancer.kind === 'network')
+      .map(
+        (loadBalancer) =>
+          `the network load balancer of ${loadBalancer.resourceName ?? loadBalancer.metricDimension} does not count requests`
+      ),
+    ...cfResources
+      .filter(
+        (resource) =>
+          resource.type === 'AWS::ApiGatewayV2::Api' && !httpApis.some((api) => api.apiId === resource.physicalId)
+      )
+      .map(
+        (resource) =>
+          `the API ${owners.get(resource.logicalId)?.resourceName ?? resource.logicalId} is not an HTTP API whose requests the scan counts`
+      ),
+    ...httpApis
+      .filter((api) => !api.createdAt)
+      .map((api) => `when the HTTP API of ${api.resourceName} was created could not be read`),
+    ...cfResources
+      .filter((resource) => uncountedEntryTypes[resource.type])
+      .map(
+        (resource) =>
+          `the ${uncountedEntryTypes[resource.type]} ${owners.get(resource.logicalId)?.resourceName ?? resource.logicalId} is not counted`
+      )
+  ];
+
   const functions = (
     await mapLimit(
       stacktapeResources
@@ -604,6 +642,7 @@ export const readStageFacts = async ({
       preview: false,
       sleepConfigured,
       backgroundWork,
+      entryPointGaps,
       natGateways,
       natInstances,
       containerServices,

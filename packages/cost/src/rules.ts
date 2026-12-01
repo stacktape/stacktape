@@ -12,7 +12,7 @@ import {
   oversizedDatabase,
   previewDatabaseDeletionProtection
 } from './rules/databases';
-import type { ConfigOption, CostRule, RuleDescription } from './rules/rule';
+import type { ConfigEditProbe, CostRule, RuleDescription } from './rules/rule';
 import {
   loadBalancerNoRequests,
   logRetentionLong,
@@ -38,7 +38,7 @@ const RULES: readonly CostRule[] = [
   previewDatabaseDeletionProtection
 ];
 
-export type { ConfigOption, RuleDescription };
+export type { ConfigEditProbe, RuleDescription };
 
 /** What every rule reads, how much history it needs, when it prices, when it only investigates and when it is silent. */
 export const COST_RULES: readonly RuleDescription[] = RULES.map(({ run: _run, ...description }) => description);
@@ -54,7 +54,7 @@ export type RunCostRulesOptions = {
    * a feature that is not released yet offers no edit and no figure, and switches on by itself once it is. Without it,
    * every option counts as not accepted.
    */
-  supportsOption?: (option: ConfigOption) => boolean;
+  supportsEdit?: (probe: ConfigEditProbe) => boolean;
 };
 
 /**
@@ -68,7 +68,7 @@ export const runCostRules = (snapshot: StageSnapshot, options: RunCostRulesOptio
       snapshot,
       priced,
       minimumDays: options.minimumDaysOverride ?? rule.minimumDays,
-      supportsOption: options.supportsOption ?? (() => false)
+      supportsEdit: options.supportsEdit ?? (() => false)
     })
   );
   return findings.toSorted(

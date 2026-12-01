@@ -19,8 +19,11 @@ import type { MetricQuery } from '@stacktape/stack-info/metric-queries';
 /** Days of history a scan reads. Rules state their own minimum within it. */
 export const SCAN_WINDOW_DAYS = 14;
 
-/** Hours in the month every estimate uses (365 × 24 / 12). */
-export const HOURS_PER_MONTH = 730;
+/**
+ * Hours in the month every amount uses: 30 days, the month of `@stacktape/pricing`'s estimator. Savings and the stage
+ * estimate they are subtracted from must use the same month.
+ */
+export const HOURS_PER_MONTH = 720;
 
 /**
  * The stage type for changes allowed only outside production. Non-production must be positive. When a source that
@@ -170,6 +173,12 @@ export type StageFacts = {
    * jobs, state machines. Request metrics cannot show when they are busy.
    */
   backgroundWork: string[];
+  /**
+   * Why the scan may have missed an entry point of the stage, in plain words: resources or load balancers it could not
+   * read, entry points whose requests it does not count (CloudFront, REST and WebSocket APIs, AppSync, function URLs,
+   * network load balancers). Empty when every entry point was found and is counted.
+   */
+  entryPointGaps: string[];
   /** NAT gateways of the stack, whoever declared them. A stage in the shared network has none of its own. */
   natGateways: NatGatewayFacts[];
   /** NAT instances the stack owns (`stackConfig.nat: 'ec2' | 'ha-ec2'`). */
@@ -571,10 +580,8 @@ export const priceProducts = (facts: StageFacts): string[] => {
   for (const loadBalancer of facts.loadBalancers) names.add(products.loadBalancerHour(loadBalancer.kind));
   // Functions, and the stage check that `sleep` adds, run on Lambda.
   names.add(products.lambdaCompute('x86_64'));
-  if (facts.functions.length) {
-    names.add(products.lambdaCompute('arm64'));
-    names.add(products.lambdaRequests());
-  }
+  names.add(products.lambdaRequests());
+  if (facts.functions.length) names.add(products.lambdaCompute('arm64'));
   if (facts.logGroups.length) {
     names.add(products.logsStorage());
     names.add(products.logsIngestion());

@@ -414,6 +414,40 @@ describe('readStageFacts', () => {
     expect(facts.stageType).toMatchObject({ type: 'production', source: 'unreadable' });
   });
 
+  test('an entry point the scan could not read or does not count is a gap, so sleep is never priced on it', async () => {
+    const base = clients();
+    const withEntryPoints = fakeClient({
+      ListStackResourcesCommand: async (input) => {
+        const page = (await (base.cloudFormation as ReturnType<typeof fakeClient>).send({
+          constructor: { name: 'ListStackResourcesCommand' },
+          input
+        })) as { StackResourceSummaries: object[] };
+        return {
+          StackResourceSummaries: [
+            ...page.StackResourceSummaries,
+            {
+              LogicalResourceId: 'WebLoadBalancer',
+              PhysicalResourceId: 'arn:aws:elasticloadbalancing:eu-west-1:111111111111:loadbalancer/app/shop-dev/abc',
+              ResourceType: 'AWS::ElasticLoadBalancingV2::LoadBalancer'
+            },
+            { LogicalResourceId: 'SiteCdn', PhysicalResourceId: 'E123', ResourceType: 'AWS::CloudFront::Distribution' }
+          ]
+        };
+      }
+    });
+    const denied = fakeClient({
+      DescribeLoadBalancersCommand: () => {
+        throw Object.assign(new Error('denied'), { name: 'AccessDenied' });
+      }
+    });
+    const facts = await read(clients({ cloudFormation: withEntryPoints, loadBalancers: denied }));
+    expect(facts.entryPointGaps).toEqual([
+      'a load balancer could not be read',
+      'the CloudFront distribution SiteCdn is not counted'
+    ]);
+    expect((await read()).entryPointGaps).toEqual([]);
+  });
+
   test('a stage name never makes a stage a preview', async () => {
     const facts = await read();
     expect(facts.preview).toBe(false);

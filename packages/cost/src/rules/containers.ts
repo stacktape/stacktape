@@ -79,8 +79,6 @@ export const oversizedFargateService: CostRule = {
           ALLOWED_MEMORY_VALUES_FOR_CPU[cpu].includes(service.memoryMiB)
       );
       if (target === undefined) continue;
-      if (!context.supportsOption({ resourceType: service.resourceType, example: { resources: { cpu: target } } }))
-        continue;
 
       const name = service.resourceName;
       const finding = pricedChange({
@@ -214,52 +212,45 @@ export const nonProductionContainerOnDemand: CostRule = {
     for (const service of fargateServices(snapshot)) {
       if (service.capacity !== 'fargate' || service.deploymentController !== 'ecs') continue;
       if (service.architecture !== 'x86_64') continue;
-      if (
-        !context.supportsOption({
-          resourceType: service.resourceType,
-          example: { resources: { useSpotInstances: true } }
-        })
-      )
-        continue;
       const name = service.resourceName;
       const monthlyUsd = linesCost(context, [`${name}:fargate-vcpu`, `${name}:fargate-memory`]);
       if (monthlyUsd === null || monthlyUsd < MINIMUM_MONTHLY_SAVING_USD) continue;
       const tasks = service.autoscaling ? `at least ${service.minCount}` : String(service.desiredCount);
-      findings.push(
-        unpricedChange({
-          rule: nonProductionContainerOnDemand,
-          snapshot,
-          resourceName: name,
-          resourceType: service.resourceType,
-          physicalResourceId: service.serviceArn,
-          title: `Run ${name} on Fargate Spot capacity.`,
-          evidence: {
-            windowDays: 0,
-            coverage: 1,
-            facts: {
-              tasks,
-              cpuVcpu: service.cpuVcpu,
-              memoryMiB: service.memoryMiB,
-              onDemandMonthlyUsd: round(monthlyUsd, 2)
-            },
-            summary: `${name} runs ${tasks} task${tasks === '1' ? '' : 's'} on regular Fargate capacity, listed at ${usd(monthlyUsd)} a month. The stage is non-production: ${stageTypeReason(snapshot)}. Spot prices change with demand and are not in AWS's price list, so the saving is not estimated.`
+      const finding = unpricedChange({
+        rule: nonProductionContainerOnDemand,
+        snapshot,
+        context,
+        resourceName: name,
+        resourceType: service.resourceType,
+        physicalResourceId: service.serviceArn,
+        title: `Run ${name} on Fargate Spot capacity.`,
+        evidence: {
+          windowDays: 0,
+          coverage: 1,
+          facts: {
+            tasks,
+            cpuVcpu: service.cpuVcpu,
+            memoryMiB: service.memoryMiB,
+            onDemandMonthlyUsd: round(monthlyUsd, 2)
           },
-          risk: 'non-production',
-          warnings: [
-            'AWS can stop a Spot task with two minutes’ notice. ECS starts a replacement, which can take a minute.',
-            'When AWS has no Spot capacity in the region, new tasks wait until it has.'
-          ],
-          edits: [
-            {
-              resourceName: name,
-              path: resourcePath(name, 'resources', 'useSpotInstances'),
-              expect: [{ state: 'absent' }, { state: 'present', value: false }],
-              set: { state: 'present', value: true },
-              stageScoped: true
-            }
-          ]
-        })
-      );
+          summary: `${name} runs ${tasks} task${tasks === '1' ? '' : 's'} on regular Fargate capacity, listed at ${usd(monthlyUsd)} a month. The stage is non-production: ${stageTypeReason(snapshot)}. Spot prices change with demand and are not in AWS's price list, so the saving is not estimated.`
+        },
+        risk: 'non-production',
+        warnings: [
+          'AWS can stop a Spot task with two minutes’ notice. ECS starts a replacement, which can take a minute.',
+          'When AWS has no Spot capacity in the region, new tasks wait until it has.'
+        ],
+        edits: [
+          {
+            resourceName: name,
+            path: resourcePath(name, 'resources', 'useSpotInstances'),
+            expect: [{ state: 'absent' }, { state: 'present', value: false }],
+            set: { state: 'present', value: true },
+            stageScoped: true
+          }
+        ]
+      });
+      if (finding) findings.push(finding);
     }
     return findings;
   }

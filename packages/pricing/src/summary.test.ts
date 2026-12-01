@@ -122,6 +122,16 @@ describe('four-part summary', () => {
   });
 });
 
+describe('rounding', () => {
+  test('the total adds exact amounts and rounds once: two charges of $100.004 are $200.01 (cost re-check P1-1)', () => {
+    const summary = summaryOf(
+      estimateOf({ a: resource([flat('ECS-cpu', 100.004)]), b: resource([flat('RDS', 100.004)]) })
+    );
+    expect(summary.fixed.resources.map(({ monthlyUsd }) => monthlyUsd)).toEqual([100, 100]);
+    expect(summary.fixed.monthlyUsd).toBe(200.01);
+  });
+});
+
 describe('comparison with the deployed version', () => {
   test('the same configuration is no change', () => {
     const change = comparePriceSummaries({ before: summaryOf(before), after: summaryOf(before) });

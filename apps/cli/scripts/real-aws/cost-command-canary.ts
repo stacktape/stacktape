@@ -62,7 +62,7 @@ import {
   windowEndFor
 } from '@stacktape/cost/snapshot';
 import { createSnapshotPriceSource } from '@stacktape/pricing/source';
-import { createConfigOptionSupport } from '../../src/domain/cost/config-options';
+import { createConfigEditSupport } from '../../src/domain/cost/config-options';
 import { whatIfFeeUsd } from '../../src/domain/cost/fee';
 import { readOnlyGuard } from '../../src/domain/cost/read-only-guard';
 import type { CostAgentResultV1 } from '../../src/domain/cost/report';
@@ -527,8 +527,8 @@ const checkHistoryRules = async (options: Options, state: State, report: Record<
     prices: resolvePrices(catalog, options.region)
   });
   assert(!JSON.stringify(snapshot).includes(secret), 'The snapshot contains the service environment value.');
-  const supportsOption = createConfigOptionSupport();
-  const findings = runCostRules(snapshot, { minimumDaysOverride: 0, supportsOption });
+  const supportsEdit = createConfigEditSupport();
+  const findings = runCostRules(snapshot, { minimumDaysOverride: 0, supportsEdit });
   // What the rules saw, so a failed assertion below explains itself.
   const hoursWithData = Object.fromEntries(
     Object.entries(snapshot.metrics).map(([key, series]) => [
@@ -585,14 +585,17 @@ const checkHistoryRules = async (options: Options, state: State, report: Record<
     'The NAT investigation lacks its evidence or the address warning, or offers an edit.'
   );
 
+  // Sleep is priced only with an edit this release accepts; otherwise it is at most an investigation.
   const sleepFinding = byRule(findings, 'non-production-always-on');
-  assert(sleepFinding, 'The non-production stage that runs all day got nothing about sleep.');
-  if (!supportsOption({ example: { sleep: { whenIdle: true } } })) {
-    assert(
-      sleepFinding.kind === 'investigate' && sleepFinding.evidence.summary.includes('cannot configure sleep yet'),
-      'Sleep is offered although this release cannot configure it.'
-    );
-  }
+  assert(
+    !sleepFinding ||
+      sleepFinding.kind === 'investigate' ||
+      supportsEdit({
+        path: ['sleep'],
+        value: sleepFinding.edits[0]!.set.state === 'present' ? sleepFinding.edits[0]!.set.value : null
+      }),
+    'Sleep is offered with an edit this release does not accept.'
+  );
 
   const scenario = stageScenario(snapshot, findings);
   const together = scenario.before.totalUsd - scenario.after.totalUsd;

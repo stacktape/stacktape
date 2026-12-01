@@ -34,11 +34,16 @@ export type RuleDescription = {
 };
 
 /**
- * A config option an edit sets, as a small example that sets it. For a resource option, `example` is the resource's
- * `properties` and `resourceType` its type; otherwise `example` is the config root. The example names a union's
- * `type` where the option depends on it (a database engine), so a schema can check the right branch.
+ * One edit as the installed config schema sees it: `value` at `path` (from the config root) in a config that holds
+ * only what the schema needs to choose the right branch: the resource's `type` for a path under `resources`, and
+ * `alongside` values such as a database engine's `type`.
  */
-export type ConfigOption = { resourceType?: string; example: { [property: string]: ConfigValue } };
+export type ConfigEditProbe = {
+  resourceType?: string;
+  path: Array<string | number>;
+  value: ConfigValue;
+  alongside?: Array<{ path: Array<string | number>; value: ConfigValue }>;
+};
 
 export type RuleContext = {
   snapshot: StageSnapshot;
@@ -46,10 +51,10 @@ export type RuleContext = {
   /** The rule's `minimumDays`, unless a qualification run lowered it to test rules on a fresh stack. */
   minimumDays: number;
   /**
-   * Whether the config this scan runs with accepts the option. A change whose option it does not accept (a feature
-   * that is not released yet) is shown as an investigation: no figure, no edit, not in a total.
+   * Whether the config this scan runs with accepts the edit with its value. A change with an edit it does not accept
+   * (a feature or a value not released yet) is not offered: no figure, no edit, not in a total.
    */
-  supportsOption: (option: ConfigOption) => boolean;
+  supportsEdit: (probe: ConfigEditProbe) => boolean;
 };
 
 export type CostRule = RuleDescription & { run: (context: RuleContext) => Finding[] };
@@ -71,6 +76,26 @@ type FindingInput = {
   warnings?: string[];
   alternativeGroup?: string;
 };
+
+type ChangeInput = FindingInput & {
+  context: RuleContext;
+  edits: ConfigEdit[];
+  /** Values the schema needs next to the edits to choose the right branch, for example a database engine's type. */
+  schemaContext?: ConfigEditProbe['alongside'];
+};
+
+/** Every edit sets a value the installed config schema accepts at its path. */
+export const editsSupported = ({ context, edits, resourceType, schemaContext }: ChangeInput) =>
+  edits.every(
+    (edit) =>
+      edit.set.state === 'absent' ||
+      context.supportsEdit({
+        ...(resourceType ? { resourceType } : {}),
+        path: edit.path,
+        value: edit.set.value,
+        ...(schemaContext ? { alongside: schemaContext } : {})
+      })
+  );
 
 const identity = ({
   rule,
@@ -117,9 +142,8 @@ const identity = ({
  * `MINIMUM_MONTHLY_SAVING_USD`, so small findings do not crowd the output. Call it only once every limit that matters
  * for the new shape has been checked against what was observed.
  */
-export const pricedChange = (
-  input: FindingInput & { context: RuleContext; edits: ConfigEdit[]; effects: CostEffect[] }
-): ChangeFinding | null => {
+export const pricedChange = (input: ChangeInput & { effects: CostEffect[] }): ChangeFinding | null => {
+  if (!editsSupported(input)) return null;
   const saving = savingAloneUsd(input.context.priced.lines, { effects: input.effects });
   if (saving < MINIMUM_MONTHLY_SAVING_USD) return null;
   return {
@@ -131,14 +155,11 @@ export const pricedChange = (
   };
 };
 
-/** A change whose saving cannot be priced from what was observed. */
-export const unpricedChange = (input: FindingInput & { edits: ConfigEdit[] }): ChangeFinding => ({
-  ...identity(input),
-  kind: 'change',
-  monthlySavingUsd: null,
-  edits: input.edits,
-  effects: []
-});
+/** A change whose saving cannot be priced from what was observed. Null when the schema rejects one of its edits. */
+export const unpricedChange = (input: ChangeInput): ChangeFinding | null =>
+  editsSupported(input)
+    ? { ...identity(input), kind: 'change', monthlySavingUsd: null, edits: input.edits, effects: [] }
+    : null;
 
 /** Something only a person can judge: no figure, no edit, never in a total. */
 export const investigation = (input: FindingInput): InvestigateFinding => ({

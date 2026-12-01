@@ -13,7 +13,7 @@ import type { ChangeFinding, Finding } from './findings';
 import { COST_RULES, runCostRules, type RunCostRulesOptions } from './rules';
 import { metricSubjects, type StageSnapshot } from './snapshot';
 
-const HOURS_PER_MONTH = 730;
+const HOURS_PER_MONTH = 720;
 const GIB = 1024 ** 3;
 const run = (overrides: Partial<StageSnapshot>, options: RunCostRulesOptions = allOptions) =>
   runCostRules(snapshot(overrides), options);
@@ -181,10 +181,7 @@ describe('non-production-container-on-demand (P1-3)', () => {
 
   test('a config that does not accept useSpotInstances gets nothing', () => {
     expect(
-      only(
-        run({ containerServices: [service()] }, { supportsOption: () => false }),
-        'non-production-container-on-demand'
-      )
+      only(run({ containerServices: [service()] }, { supportsEdit: () => false }), 'non-production-container-on-demand')
     ).toEqual([]);
   });
 
@@ -196,6 +193,10 @@ describe('non-production-container-on-demand (P1-3)', () => {
     expect(only(run(overrides), 'non-production-container-on-demand')).toEqual([]);
   });
 });
+
+/** A config that accepts `sleep` only as `{ whenIdle: true }`. */
+const whenIdleOnly = (probe: { path: Array<string | number>; value: unknown }) =>
+  probe.path[0] !== 'sleep' || JSON.stringify(probe.value) === JSON.stringify({ whenIdle: true });
 
 describe('non-production-always-on (P0-4, P1-3)', () => {
   const lb = {
@@ -237,8 +238,27 @@ describe('non-production-always-on (P0-4, P1-3)', () => {
     });
     const awake = (5 * 12) / 168;
     const stoppable = HOURS_PER_MONTH * (0.04048 + 2 * 0.004445);
-    const check = ((HOURS_PER_MONTH * 60) / 5) * 0.125 * 0.0000166667;
+    const runs = (HOURS_PER_MONTH * 60) / 5;
+    const check = runs * 0.125 * 0.0000166667 + runs * 0.0000002;
     expect(sleep.monthlySavingUsd).toBeCloseTo(stoppable * (1 - awake) - check, 2);
+  });
+
+  test('an entry point discovery could have missed leaves it an investigation (reviewer: $31.52 with ALB discovery denied)', () => {
+    // The load balancer could not be described, so only the API is left, with 150 requests at noon.
+    const noon = series((_, at) => (at.getUTCHours() === 12 ? 150 : 0));
+    const [finding] = sleepOf(
+      run(
+        stage({
+          loadBalancers: [],
+          httpApis: [api],
+          entryPointGaps: ['a load balancer could not be read'],
+          metrics: withMetric({}, metricSubjects.httpApi('api1'), 'requests', noon)
+        })
+      )
+    );
+    expectInvestigation(finding);
+    expect(finding?.evidence.coverage).toBe(0);
+    expect(finding?.evidence.summary).toContain('may have missed an entry point: a load balancer could not be read');
   });
 
   test('a second API whose requests could not be read leaves it an investigation (reviewer: $31.52 before)', () => {
@@ -293,9 +313,15 @@ describe('non-production-always-on (P0-4, P1-3)', () => {
   });
 
   test('a CLI whose config does not accept sleep offers no edit and no figure', () => {
-    const [finding] = sleepOf(run(stage(), { supportsOption: (option) => !('sleep' in option.example) }));
+    const [finding] = sleepOf(run(stage(), { supportsEdit: (probe) => probe.path[0] !== 'sleep' }));
     expectInvestigation(finding);
-    expect(finding?.evidence.summary).toContain('cannot configure sleep yet');
+    expect(finding?.evidence.summary).toContain('cannot configure sleep');
+  });
+
+  test('a config that accepts only `sleep.whenIdle` does not enable an `awakeHours` edit (reviewer P1-3)', () => {
+    const [finding] = sleepOf(run(stage(), { supportsEdit: whenIdleOnly }));
+    expectInvestigation(finding);
+    expect(finding?.evidence.summary).toContain('cannot configure sleep with awake hours');
   });
 
   test('a stage named main counts as production and gets nothing', () => {
@@ -313,7 +339,7 @@ describe('nat-gateway-low-traffic (P0-5, P0-6)', () => {
     );
     expectInvestigation(finding);
     expect(finding?.evidence.facts.gatewaysMonthlyUsd).toBeCloseTo(
-      HOURS_PER_MONTH * (0.048 + 0.005) + 0.1 * 730 * 0.048,
+      HOURS_PER_MONTH * (0.048 + 0.005) + 0.1 * HOURS_PER_MONTH * 0.048,
       1
     );
     expect(finding?.evidence.facts.instanceWithAddressMonthlyUsd).toBeCloseTo(HOURS_PER_MONTH * (0.0046 + 0.005), 2);
@@ -340,13 +366,15 @@ describe('databases (P0-8, P1-2, P1-8)', () => {
     );
     expectInvestigation(finding);
     expect(finding?.warnings[0]).toContain('storage throughput and IOPS');
-    expect(finding?.evidence.facts.listPriceDifferenceUsdPerMonth).toBeCloseTo((0.34 - 0.17) * 730, 2);
+    // No monthly difference anywhere: the smaller class may not sustain the I/O (reviewer P2).
+    expect(Object.keys(finding?.evidence.facts ?? {}).join()).not.toContain('Usd');
+    expect([finding?.title, finding?.evidence.summary, ...(finding?.warnings ?? [])].join(' ')).not.toMatch(/\$\d/);
     // `autoResize` is not in this CLI's config, so it is not suggested.
     expect(
       only(
         run(
           { ...productionMain, databases: [postgres()], metrics: dbMetrics(10, 12, 20) },
-          { supportsOption: () => false }
+          { supportsEdit: () => false }
         ),
         'oversized-database'
       )[0]?.warnings.join(' ')
@@ -363,7 +391,7 @@ describe('databases (P0-8, P1-2, P1-8)', () => {
     const database = postgres({}, 'db.t4g.micro');
     database.instances[0]!.multiAz = true;
     const standby = change(only(run({ databases: [database] }), 'non-production-multi-az-database')[0]);
-    expect(standby.monthlySavingUsd).toBeCloseTo((0.034 - 0.017) * 730 + 20 * (0.254 - 0.127), 2);
+    expect(standby.monthlySavingUsd).toBeCloseTo((0.034 - 0.017) * HOURS_PER_MONTH + 20 * (0.254 - 0.127), 2);
   });
 
   test('an Aurora I/O-Optimized cluster gets no break-even from standard rates', () => {

@@ -1,34 +1,73 @@
 import { describe, expect, test } from 'bun:test';
 import { z } from 'zod';
-import { createConfigOptionSupport } from './config-options';
+import { createConfigEditSupport } from './config-options';
 
-describe('createConfigOptionSupport', () => {
-  const supports = createConfigOptionSupport();
+const resourcePath = (name: string, ...path: string[]) => ['resources', name, 'properties', ...path];
 
-  test('options this CLI ships are supported, decided by its generated config schema', () => {
-    expect(supports({ resourceType: 'web-service', example: { resources: { useSpotInstances: true } } })).toBe(true);
-    expect(supports({ resourceType: 'web-service', example: { resources: { cpu: 1 } } })).toBe(true);
+describe('createConfigEditSupport', () => {
+  const supports = createConfigEditSupport();
+
+  test('edits this CLI accepts, with their values, decided by its generated config schema', () => {
+    expect(
+      supports({ resourceType: 'web-service', path: resourcePath('api', 'resources', 'useSpotInstances'), value: true })
+    ).toBe(true);
+    expect(supports({ resourceType: 'web-service', path: resourcePath('api', 'resources', 'cpu'), value: 0.5 })).toBe(
+      true
+    );
     expect(
       supports({
         resourceType: 'relational-database',
-        example: { engine: { type: 'postgres', properties: { primaryInstance: { multiAz: false } } } }
+        path: resourcePath('db', 'engine', 'properties', 'primaryInstance', 'multiAz'),
+        value: false,
+        alongside: [{ path: resourcePath('db', 'engine', 'type'), value: 'postgres' }]
       })
     ).toBe(true);
   });
 
-  test('options a later release adds are not supported yet, so their findings offer no edit', () => {
-    expect(supports({ example: { sleep: { whenIdle: true } } })).toBe(false);
+  test('a value the option does not take is rejected, not only an unknown option', () => {
+    // 0.3 vCPU is not a Fargate size; `multiAz` takes a boolean.
+    expect(supports({ resourceType: 'web-service', path: resourcePath('api', 'resources', 'cpu'), value: 0.3 })).toBe(
+      false
+    );
     expect(
       supports({
         resourceType: 'relational-database',
-        example: { autoResize: { smallest: 'db.t4g.micro', largest: 'db.t4g.large' } }
+        path: resourcePath('db', 'engine', 'properties', 'primaryInstance', 'multiAz'),
+        value: 'no',
+        alongside: [{ path: resourcePath('db', 'engine', 'type'), value: 'postgres' }]
       })
     ).toBe(false);
-    expect(supports({ resourceType: 'web-service', example: { resources: { inventedOption: true } } })).toBe(false);
   });
 
-  test('a union branch of another engine type does not count as rejecting the option', () => {
-    // Only the branch whose `type` matches is followed; the others reject `type`, not the option.
+  test('options a later release adds are not accepted yet, so their findings offer no edit', () => {
+    expect(supports({ path: ['sleep'], value: { awakeHours: { timezone: 'UTC', from: '08:00', to: '18:00' } } })).toBe(
+      false
+    );
+    expect(
+      supports({
+        resourceType: 'relational-database',
+        path: resourcePath('db', 'autoResize'),
+        value: { smallest: 'db.t4g.micro', largest: 'db.t4g.large' }
+      })
+    ).toBe(false);
+    expect(
+      supports({ resourceType: 'web-service', path: resourcePath('api', 'resources', 'inventedOption'), value: true })
+    ).toBe(false);
+  });
+
+  test('accepting `sleep.whenIdle` does not accept an `awakeHours` edit (reviewer P1-3)', () => {
+    const schema = z.strictObject({
+      resources: z.record(z.string(), z.object({})),
+      sleep: z.strictObject({ whenIdle: z.boolean() }).optional()
+    });
+    const check = createConfigEditSupport(schema);
+    expect(check({ path: ['sleep'], value: { whenIdle: true } })).toBe(true);
+    expect(check({ path: ['sleep'], value: { awakeHours: { timezone: 'UTC', from: '08:00', to: '18:00' } } })).toBe(
+      false
+    );
+  });
+
+  test('a union branch of another engine type does not count as rejecting the edit', () => {
     const schema = z.object({
       resources: z.record(
         z.string(),
@@ -38,15 +77,21 @@ describe('createConfigOptionSupport', () => {
         ])
       )
     });
-    const check = createConfigOptionSupport(schema);
-    expect(check({ resourceType: 'a', example: { size: 1 } })).toBe(true);
-    expect(check({ resourceType: 'b', example: { size: 1 } })).toBe(false);
+    const check = createConfigEditSupport(schema);
+    expect(check({ resourceType: 'a', path: resourcePath('r', 'size'), value: 1 })).toBe(true);
+    expect(check({ resourceType: 'b', path: resourcePath('r', 'size'), value: 1 })).toBe(false);
+    expect(check({ resourceType: 'c', path: resourcePath('r', 'size'), value: 1 })).toBe(false);
   });
 
-  test('a new schema switches an option on without a code change', () => {
-    const before = z.strictObject({ resources: z.object({}) });
-    const after = z.strictObject({ resources: z.object({}), sleep: z.object({ whenIdle: z.boolean() }) });
-    expect(createConfigOptionSupport(before)({ example: { sleep: { whenIdle: true } } })).toBe(false);
-    expect(createConfigOptionSupport(after)({ example: { sleep: { whenIdle: true } } })).toBe(true);
+  test('a required option missing elsewhere in the probe is not about the edit', () => {
+    const schema = z.object({
+      resources: z.record(
+        z.string(),
+        z.object({ type: z.literal('a'), properties: z.strictObject({ size: z.number(), name: z.string() }) })
+      )
+    });
+    expect(createConfigEditSupport(schema)({ resourceType: 'a', path: resourcePath('r', 'size'), value: 1 })).toBe(
+      true
+    );
   });
 });

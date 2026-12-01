@@ -14,7 +14,7 @@ import {
   windowEndFor
 } from '@stacktape/cost/snapshot';
 import { createSnapshotPriceSource } from '@stacktape/pricing/source';
-import { createConfigOptionSupport } from '@domain-services/cost/config-options';
+import { createConfigEditSupport } from '@domain-services/cost/config-options';
 import { readOnlyGuard } from '@domain-services/cost/read-only-guard';
 import {
   buildCostResult,
@@ -193,7 +193,7 @@ export const commandCost = async (): Promise<CostAgentResultV1> => {
     );
   }
 
-  const rules: RunCostRulesOptions = { supportsOption: createConfigOptionSupport() };
+  const rules: RunCostRulesOptions = { supportsEdit: createConfigEditSupport() };
   let metricsRequested = 0;
   const stages: CostStageResult[] = [];
   // One stage at a time keeps the read rate well inside CloudWatch's and the describe APIs' throttling limits.

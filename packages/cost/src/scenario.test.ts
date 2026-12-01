@@ -14,7 +14,7 @@ import {
   type StageSnapshot
 } from './snapshot';
 
-const HOURS_PER_MONTH = 730;
+const HOURS_PER_MONTH = 720;
 
 const lb = {
   resourceName: 'web',
@@ -199,6 +199,8 @@ describe('snapshot helpers', () => {
 
   test('price products include the stage check’s Lambda rate even without functions (P2)', () => {
     expect(smallerDatabaseClass('db.m6g.xlarge')).toBe('db.m6g.large');
-    expect(priceProducts(snapshot({ containerServices: [service()] }))).toContain('Lambda-execution-time');
+    expect(priceProducts(snapshot({ containerServices: [service()] }))).toEqual(
+      expect.arrayContaining(['Lambda-execution-time', 'Lambda-price-per-request'])
+    );
   });
 });
