@@ -431,6 +431,35 @@ export STP_AWS_STAGE_FEATURES_CANARY_STATE_FILE="$(pwd)/.stacktape-stage-feature
 pnpm --filter @stacktape/cli run test:real-aws-stage-features-canary
 ```
 
+## Cost command canary
+
+`test:real-aws-cost-canary` deploys `_test-stacks/cost-command` on local AWS credentials, without the Console: one web
+service sized 1 vCPU and 2 GB for a static page, behind an HTTP API (a load balancer without a custom domain needs the
+Console), reaching the internet every 20 seconds through the stage's own NAT gateways. The stage is called `canary`, a
+name that says nothing about production, so only `stackConfig.stageType: non-production` makes it non-production; the
+scan must read that from the deployed config. The service has an environment value unique to the run, which must never
+appear in the scan's output.
+
+After 240 requests to the service's HTTP API, it waits until CloudWatch has that hour and a few minutes of the quiet
+hour after it (the sleep rule compares busy and quiet hours), then runs `stacktape cost --agent` and checks: the stage
+type and where it came from, a plausible eu-west-1 estimate, the Spot finding with its edit and warnings and no guessed
+saving, the arm64 investigation, the metric-read cost and the price date, and that the rules that need a week of history
+said nothing. Then it repeats the scan in-process with the history minimum lowered to zero and a window that ends after
+the current hour: the oversized service, the NAT gateways and the always-on stage must produce their findings with
+plausible savings, and the total with all of them applied together must be smaller than their savings added up. Cleanup
+deletes the stack with `stacktape delete` and verifies the stack, the deployment bucket and the NAT gateways are gone. A
+run takes 40 to 80 minutes, most of it waiting for the next hour, and costs about $0.30. The project name starts with
+`v4costcanary-`.
+
+```sh
+export STP_AWS_COST_CANARY_DEPLOY=1
+export STP_AWS_COST_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_COST_CANARY_PROFILE='<profile>'
+export STP_AWS_COST_CANARY_OWNER="local-cost-$(date -u +%s)"
+export STP_AWS_COST_CANARY_STATE_FILE="$(pwd)/.stacktape-cost-canary-${STP_AWS_COST_CANARY_OWNER}.json"
+pnpm --filter @stacktape/cli run test:real-aws-cost-canary
+```
+
 ## v3 upgrade canary
 
 `test:real-aws-v3-upgrade` (scenario `v3-upgrade-customer-shapes`) proves that stacks created by the released 3.x CLIs
