@@ -76,6 +76,9 @@ export const summarizeEstimate = ({
     })),
     notes: []
   };
+  // Resources are shown in cents; the total adds their exact amounts and rounds once, so two charges of $100.004
+  // are $200.01, not $200.00.
+  let exactFixedTotal = 0;
   for (const [resourceName, resource] of Object.entries(estimate.resourcesBreakdown).toSorted(([left], [right]) =>
     left.localeCompare(right)
   )) {
@@ -127,6 +130,7 @@ export const summarizeEstimate = ({
     }
     // A resource that costs nothing at its minimum but scales (tasks from 0, capacity that pauses) is listed too.
     if (fixed > 0 || (scales && upTo > 0)) {
+      exactFixedTotal += fixed;
       summary.fixed.resources.push({
         resourceName,
         monthlyUsd: round(fixed),
@@ -140,7 +144,7 @@ export const summarizeEstimate = ({
       (right.upToMonthlyUsd ?? 0) - (left.upToMonthlyUsd ?? 0) ||
       left.resourceName.localeCompare(right.resourceName)
   );
-  summary.fixed.monthlyUsd = round(summary.fixed.resources.reduce((sum, { monthlyUsd }) => sum + monthlyUsd, 0));
+  summary.fixed.monthlyUsd = round(exactFixedTotal);
   summary.fixed.incomplete = summary.unpriced.some(({ alwaysBills }) => alwaysBills);
   summary.unpriced = summary.unpriced.toSorted((left, right) => left.resourceName.localeCompare(right.resourceName));
   return summary;

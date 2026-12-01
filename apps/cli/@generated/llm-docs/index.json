@@ -16400,6 +16400,35 @@
       ]
     },
     {
+      "id": "page:/cli/cost",
+      "title": "cost",
+      "route": "/cli/cost",
+      "sourcePath": "apps/docs/content/cli/cost.mdx",
+      "outputPath": "pages/cli/cost.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "cost"
+      ],
+      "chunks": [
+        "page:/cli/cost#cost",
+        "page:/cli/cost#usage",
+        "page:/cli/cost#every-stacktape-stack-in-the-region",
+        "page:/cli/cost#one-stage",
+        "page:/cli/cost#api-reference",
+        "page:/cli/cost#cli-options-stacktape-cost",
+        "page:/cli/cost#credentials",
+        "page:/cli/cost#what-it-reads-and-what-that-costs",
+        "page:/cli/cost#what-the-output-shows",
+        "page:/cli/cost#the-stacktape-fee",
+        "page:/cli/cost#production-and-non-production-stages",
+        "page:/cli/cost#findings",
+        "page:/cli/cost#agent-mode",
+        "page:/cli/cost#related-commands"
+      ]
+    },
+    {
       "id": "page:/cli/defaults-configure",
       "title": "defaults set",
       "route": "/cli/defaults-configure",

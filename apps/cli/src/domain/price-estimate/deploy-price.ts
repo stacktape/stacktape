@@ -2,7 +2,7 @@ import type { StacktapeConfig } from '@stacktape/config';
 import { comparePriceSummaries, type PriceComparison, type PriceSummary } from '@stacktape/pricing/summary';
 import { alarmTypeAppliesToResourceType } from '@domain-services/config-manager/utils/alarms';
 import { getIsDirective } from '@utils/directives';
-import { parseYaml } from '@utils/yaml';
+import { parseYamlQuietly } from '@utils/yaml';
 import { estimateConfigPrice } from './estimate';
 import { loadPriceSnapshot, type LoadedPriceSnapshot } from './snapshot';
 
@@ -76,11 +76,14 @@ export const findPricedDirectives = (config: StacktapeConfig): string[] => [
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** The stored YAML as a configuration, or why it cannot be priced. */
-const readStoredConfig = (yaml: string): StacktapeConfig | string => {
+/**
+ * The stored YAML as a configuration, or why it cannot be priced. Parsed quietly: the stored config can hold
+ * environment values, and the parser's warnings quote its lines.
+ */
+export const readStoredConfig = (yaml: string): StacktapeConfig | string => {
   let parsed: unknown;
   try {
-    parsed = parseYaml(yaml);
+    parsed = parseYamlQuietly(yaml);
   } catch {
     return 'it is not valid YAML';
   }

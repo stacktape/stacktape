@@ -1082,6 +1082,17 @@ export const lanes: readonly Lane[] = [
       'On real AWS, the workflow commands start a run once per ID, list, show, approve, reject, stop and rerun runs, start --wait returns the output, @stacktape/workflows starts and approves runs through connectTo, and deletion leaves no function or role.'
   },
   {
+    id: 'cost-command-live',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-cost-canary'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/cost-command-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'On real AWS, stacktape cost reads the stage type from the deployed config, estimates the stage as deploy does and names what it did not measure, proposes Spot with its edit and no saving, stays silent where a week of history is needed, never prints an environment value, and with history prices only the CPU resize while the NAT and sleep findings stay investigations without a figure.'
+  },
+  {
     id: 'v3-upgrade-live',
     command: ['pnpm', 'test:aws', '--aws-scenario=v3-upgrade-customer-shapes'],
     level: 'live-aws',
@@ -3542,7 +3553,49 @@ export const lanes: readonly Lane[] = [
     requires: [],
     release: 'every-candidate',
     proves:
-      'Finding keys never collide across accounts, regions or recreated stacks, and an investigation cannot carry a saving that a total would add up.'
+      'Finding keys never collide across accounts, regions or recreated stacks; rules stay silent without enough data; overlapping findings are repriced together instead of summed.'
+  },
+  {
+    id: 'cost-command',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'src/domain/cost/stage-facts.spec.ts',
+      'src/domain/cost/config-options.spec.ts',
+      'src/domain/cost/basis.spec.ts',
+      'src/domain/cost/read-only-guard.spec.ts',
+      'src/domain/cost/fee.spec.ts',
+      'src/domain/cost/report.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'apps/cli/src/domain/cost/stage-facts.spec.ts',
+      'apps/cli/src/domain/cost/config-options.spec.ts',
+      'apps/cli/src/domain/cost/basis.spec.ts',
+      'apps/cli/src/domain/cost/read-only-guard.spec.ts',
+      'apps/cli/src/domain/cost/fee.spec.ts',
+      'apps/cli/src/domain/cost/report.spec.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'stacktape cost copies only sizes, counts and dates from describe calls (never environment values, secrets or tags), prints nothing from a deployed config, refuses any AWS call that is not a read, offers only options the installed config schema accepts, counts an unreadable stage type as production, withholds totals and the fee when a price is missing, and computes the fee what-if on both sides with the published helpers.'
+  },
+  {
+    id: 'cost-command-process',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'exec', 'bun', 'test', 'tests/cli-process/cost-read-only.spec.ts'],
+    level: 'process',
+    tier: 'pr',
+    tests: ['apps/cli/tests/cli-process/cost-read-only.spec.ts'],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'The source CLI runs stacktape cost, signed in without a connected AWS account, with local credentials; it sends AWS nothing but reads and calls no Console procedure except the read of stage types.'
   },
   {
     id: 'cli-setup-token',
@@ -7220,12 +7273,31 @@ export const slices: readonly Slice[] = [
   {
     id: 'cost-findings',
     promise:
-      'Cost findings for a deployed stage are keyed per account, region and stack, carry only allowlisted evidence, and never claim a saving they cannot price.',
+      'stacktape cost reads a deployed stage without changing it, and its findings are keyed per account, region and stack, carry only allowlisted evidence, never claim a saving they cannot price, and total without double counting.',
     status: 'active',
     journeys: ['J10'],
-    paths: ['packages/cost/**'],
-    tests: ['packages/cost/src/findings.test.ts'],
-    lanes: ['cost-package']
+    paths: [
+      'packages/cost/**',
+      'apps/cli/src/domain/cost/**',
+      'apps/cli/src/commands/cost/**',
+      'apps/cli/tests/cli-process/cost-read-only.spec.ts',
+      'apps/cli/scripts/real-aws/cost-command-canary.ts',
+      'apps/cli/_test-stacks/cost-command/**'
+    ],
+    tests: [
+      'packages/cost/src/findings.test.ts',
+      'packages/cost/src/rules.test.ts',
+      'packages/cost/src/scenario.test.ts',
+      'apps/cli/src/domain/cost/stage-facts.spec.ts',
+      'apps/cli/src/domain/cost/config-options.spec.ts',
+      'apps/cli/src/domain/cost/basis.spec.ts',
+      'apps/cli/src/domain/cost/read-only-guard.spec.ts',
+      'apps/cli/src/domain/cost/fee.spec.ts',
+      'apps/cli/src/domain/cost/report.spec.ts',
+      'apps/cli/tests/cli-process/cost-read-only.spec.ts',
+      'apps/cli/scripts/real-aws/cost-command-canary.ts'
+    ],
+    lanes: ['cost-package', 'cost-command', 'cost-command-process', 'cost-command-live']
   }
 ];
 

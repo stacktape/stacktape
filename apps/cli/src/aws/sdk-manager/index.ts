@@ -464,6 +464,17 @@ export class AwsSdkManager {
     return applyAwsClientPlugins(client, this.plugins);
   }
 
+  /**
+   * A client for a feature that makes its own read calls (the cost scan), with this manager's credentials, region and
+   * instrumentation.
+   */
+  createClient<TClient extends AwsClientWithMiddleware>(
+    Client: new (config: ReturnType<typeof awsClientConfig>) => TClient,
+    overrides?: Parameters<typeof awsClientConfig>[1]
+  ): TClient {
+    return this.#applyPlugins(new Client(this.#getClientArgs(overrides)));
+  }
+
   #iamClient() {
     return this.#applyPlugins(new IAMClient(this.#getClientArgs()));
   }

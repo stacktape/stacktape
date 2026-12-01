@@ -6,11 +6,18 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    "./findings": "./src/findings.ts"
+    "./findings": "./src/findings.ts",
+    "./rules": "./src/rules.ts",
+    "./scenario": "./src/scenario.ts",
+    "./snapshot": "./src/snapshot.ts"
   },
   "scripts": {
     "test": "bun test src",
     "typecheck": "bun check -p tsconfig.json"
+  },
+  "dependencies": {
+    "@stacktape/config": "workspace:*",
+    "@stacktape/stack-info": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
