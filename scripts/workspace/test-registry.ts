@@ -2426,6 +2426,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/src/components/Logs/newest-lines.test.ts',
       'apps/console/ui/src/pages/AuditLogPage/audit-log-format.test.ts',
       'apps/console/ui/src/pages/CostsAndUsagePage/cost-view.test.ts',
+      'apps/console/ui/src/pages/SavingsPage/savings-model.test.ts',
       'apps/console/ui/src/pages/DeployNewProject/starter-projects.test.ts',
       'apps/console/ui/src/pages/DeployNewProject/agent-prompt.test.ts',
       'apps/console/ui/src/pages/CostsAndUsagePage/cost-month.test.ts',
@@ -7500,7 +7501,8 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/lambdas/cost-daily-costs.ts',
       'apps/console/api/src/lambdas/cost-weekly-report.ts',
       'apps/console/api/src/services/slack-app/cost-report-card.ts',
-      'apps/console/ui/e2e/ui-capture/cost-review.ts'
+      'apps/console/ui/e2e/ui-capture/cost-review.ts',
+      'apps/console/ui/src/pages/SavingsPage/**'
     ],
     tests: [
       'apps/console/api/scripts/costs-database.test.ts',
@@ -7515,11 +7517,13 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/costs/weekly-report.test.ts',
       'apps/console/api/src/costs/measurement/measure.test.ts',
       'apps/console/api/src/costs/measurement/load.test.ts',
-      'apps/console/api/scripts/cost-measurement-database.test.ts'
+      'apps/console/api/scripts/cost-measurement-database.test.ts',
+      'apps/console/ui/src/pages/SavingsPage/savings-model.test.ts'
     ],
     lanes: [
       'console-fast-rules',
       'console-api',
+      'console-ui',
       'console-database-costs',
       'console-database-cost-measurement',
       'console-database-billing'
