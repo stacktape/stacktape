@@ -212,6 +212,54 @@ export default defineConfig(() => {
 
 `instanceTypes` selects EC2-based compute instead of Fargate. `c6g.large` is an example ARM (Graviton) instance type; choose instance families that match your container image architecture and workload profile. You can specify multiple instance types for capacity flexibility.
 
+### Spot instances
+
+Fargate Spot runs your containers on spare AWS capacity at a lower price. AWS can take that capacity back at any time:
+it stops the instance with a two-minute warning, and ECS starts a replacement on Spot. Nothing falls back to normal
+capacity. While no Spot capacity is free, the service runs with fewer instances, and a deploy can stall or fail. Spot
+suits development, staging and preview stages, and services that can wait.
+
+- `useSpotInstances: true` runs every instance on Spot. Stacktape allows it only on a stage that is known to be
+  non-production: `stackConfig.stageType: 'non-production'`, a stage name such as `dev`, `staging`, `test` or
+  `preview`, or a non-production type chosen for the stage in the Stacktape Console. A name like `main` does not count.
+  The CLI sees the Console's type only when it deploys with a Stacktape account; `stacktape validate` and deploys
+  without an account go by the stage name. Set `stackConfig.stageType` in the config to make the stage type certain
+  everywhere.
+- `useSpotInstances: { onDemandInstances: 1 }` makes ECS place that many instances on normal capacity first and the
+  rest on Spot. It is allowed on every stage. The number must be at least 1 and not more than `scaling.minInstances`.
+
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, WebService, JsBundleImagePackaging } from 'stacktape';
+
+export default defineConfig(({ stage }) => {
+  const api = new WebService({
+    packaging: new JsBundleImagePackaging({ entryfilePath: './src/server.ts' }),
+    resources: {
+      cpu: 0.5,
+      memory: 1024,
+      useSpotInstances: stage === 'dev' || stage === 'staging' ? true : { onDemandInstances: 1 }
+    },
+    scaling: { minInstances: 2, maxInstances: 4 }
+  });
+
+  return { resources: { api } };
+});
+```
+
+
+Turning Spot on or off is a normal deploy. The service stays the same: ECS replaces the instances with a rolling
+deployment and tries to keep healthy instances running while the new ones start. A Spot instance can still be taken
+back during the switch, and a shortage of Spot capacity can stall the deploy. A service that has used Spot keeps a capacity provider setting with
+normal capacity only after you turn Spot off, because going back to the original setting would make AWS create a new
+service. `stacktape diff` lists the service under "May replace" for this change; the deploy updates it in
+place.
+
+Spot works with Fargate only. Stacktape refuses it together with `instanceTypes` (EC2) and with `deployment` (gradual
+traffic shifting). The same option exists on worker services, private services and multi-container workloads.
+
 ## Scaling
 
 A Stacktape web service scales horizontally by running more container instances and distributing traffic across healthy instances. The `scaling` property uses the `ContainerWorkloadScaling` configuration shared by all Stacktape container workloads. Use scaling when request volume changes enough that one fixed instance count is either too expensive during quiet periods or too small during peaks.

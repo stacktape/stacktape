@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { classifyStage, inferStageNameKind, isProductionStageName } from './stages.js';
+import { classifyStage, inferStageNameKind, isProductionStageName, stageTypeForAutomaticActions } from './stages.js';
 
 describe('isProductionStageName', () => {
   test('recognizes the canonical production names case-insensitively', () => {
@@ -107,6 +107,41 @@ describe('classifyStage', () => {
     assert.deepEqual(classifyStage({ stageName: 'staging', explicitStageType: null }), {
       isProduction: false,
       source: 'inferred'
+    });
+  });
+});
+
+describe('stageTypeForAutomaticActions', () => {
+  test('a name that says nothing counts as production, unlike classifyStage', () => {
+    for (const stageName of ['main', 'acme', 'pre-prod', 'prod-ci']) {
+      assert.deepEqual(stageTypeForAutomaticActions({ stageName }), { type: 'production', source: 'unknown-name' });
+      assert.equal(classifyStage({ stageName }).isProduction, false, stageName);
+    }
+  });
+
+  test('a name with non-production words only is non-production', () => {
+    for (const stageName of ['dev', 'staging', 'pr-42', 'preview-feature-x']) {
+      assert.deepEqual(stageTypeForAutomaticActions({ stageName }), { type: 'non-production', source: 'name' });
+    }
+    assert.deepEqual(stageTypeForAutomaticActions({ stageName: 'prod-eu' }), { type: 'production', source: 'name' });
+  });
+
+  test('the config wins over the Console, and the Console over the name', () => {
+    assert.deepEqual(
+      stageTypeForAutomaticActions({
+        stageName: 'main',
+        explicitStageType: 'non-production',
+        consoleStageType: 'production'
+      }),
+      { type: 'non-production', source: 'explicit' }
+    );
+    assert.deepEqual(stageTypeForAutomaticActions({ stageName: 'dev', consoleStageType: 'production' }), {
+      type: 'production',
+      source: 'console'
+    });
+    assert.deepEqual(stageTypeForAutomaticActions({ stageName: 'main', consoleStageType: 'non-production' }), {
+      type: 'non-production',
+      source: 'console'
     });
   });
 });
