@@ -479,7 +479,7 @@ export const runDatabaseAutoResizeCanary = async ({ cleanupOnly = false } = {}) 
 
       // 5. Load that trips the watch, and the move back.
       const loadUntil = Date.now() + 12 * MINUTE;
-      const load = cpuLoad({ host, password: a.password, until: loadUntil, connections: 3 });
+      const load = cpuLoad({ host, password: a.password, until: loadUntil, connections: 4 });
       const back = await waitFor(
         'a move back',
         async () => {
@@ -617,7 +617,13 @@ export const runDatabaseAutoResizeCanary = async ({ cleanupOnly = false } = {}) 
           });
           try {
             await client.connect();
-            while (Date.now() < until) await client.query('SELECT count(*) FROM generate_series(1, 30000000)');
+            // A loop in PL/pgSQL only uses CPU. `generate_series` in a FROM clause writes temporary files, and on a
+            // db.t4g.small three such queries peaked at 53 % CPU.
+            while (Date.now() < until) {
+              await client.query(
+                'DO $$ DECLARE x bigint := 0; BEGIN FOR i IN 1..20000000 LOOP x := x + i; END LOOP; END $$'
+              );
+            }
           } catch {
             await sleep(5000);
           } finally {
