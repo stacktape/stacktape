@@ -504,6 +504,41 @@ export STP_AWS_COST_CANARY_STATE_FILE="$(pwd)/.stacktape-cost-canary-${STP_AWS_C
 pnpm --filter @stacktape/cli run test:real-aws-cost-canary
 ```
 
+## Database auto-resize canary
+
+`test:real-aws-database-auto-resize-canary` proves `autoResize` end to end with two disposable stacks, deployed through
+the source CLI without a Stacktape account, on stage `main` (which counts as production): A, one RDS PostgreSQL database
+on `db.t4g.medium` with `autoResize: { smallest: db.t4g.small, largest: db.t4g.medium }`, and B, whose stack name starts
+with A's and whose settings a test-only variable (`STP_INTERNAL_AUTO_RESIZE_TEST_FOREIGN_DATABASE`) points at A's
+database. A second test-only variable (`STP_INTERNAL_AUTO_RESIZE_TEST_TIMING`) makes the check look every 5 minutes at
+the last hour of 1-minute metrics and makes a proposal due 8 minutes after it is made. The canary ticks the stage checks
+itself as their schedule does. It:
+
+1. starts B's workflow on A's database as B's check would: AWS must refuse B's role and A must stay as it is; an IAM
+   simulation shows each changing action refused for B's role on A's database, and A's own role denied deleting it;
+2. waits for A's proposal to move to `db.t4g.small` and its approval run, checks that nothing moves at the due time
+   without an approval, then approves with `stacktape database approve`;
+3. waits for the move while `database-write-probe.ts` writes a row every 200 ms: no acknowledged write lost, the move in
+   the history, the previous instance kept for the watch, `ResizeEvents` in CloudWatch;
+4. deploys A again unchanged: the database and the template keep `db.t4g.small`;
+5. loads A's CPU until the watch moves it back to `db.t4g.medium`, covered by the first approval;
+6. deletes both stacks with the resize canary's verified cleanup: no stack, instance, snapshot, retained backup,
+   Blue/Green deployment, group, bucket or repository of the run is left.
+
+A run takes about 2½ hours and costs well under a dollar. Logs and the probe's records are in `<state file>.d/`.
+
+```sh
+export STP_AWS_AUTORESIZE_CANARY_DEPLOY=1
+export STP_AWS_AUTORESIZE_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_AUTORESIZE_CANARY_PROFILE='<profile>'
+export STP_AWS_AUTORESIZE_CANARY_OWNER="local-autoresize-$(date -u +%s)"
+export STP_AWS_AUTORESIZE_CANARY_STATE_FILE="$(pwd)/.stacktape-autoresize-canary-${STP_AWS_AUTORESIZE_CANARY_OWNER}.json"
+export STP_AWS_AUTORESIZE_CANARY_REPORT="$(pwd)/.stacktape-autoresize-canary-${STP_AWS_AUTORESIZE_CANARY_OWNER}.report.json"
+pnpm --filter @stacktape/cli run test:real-aws-database-auto-resize-canary
+```
+
+After an interruption, the printed cleanup command (`--cleanup-only`) deletes and verifies what the state file names.
+
 ## Spend protection canary
 
 `test:real-aws-spend-protection-canary` deploys `_test-stacks/spend-protection` as two throwaway stages of one project,

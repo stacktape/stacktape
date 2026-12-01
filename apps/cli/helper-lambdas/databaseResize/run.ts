@@ -542,7 +542,15 @@ export const runAutoResize = async ({
         );
         return { result: { outcome: 'failed', subjectId, reason: message } };
       }
-      return { result: await finish({ writer, database, proposal, liveClasses }) };
+      // Read again: the step that ended the move may have changed what the read before it saw.
+      return {
+        result: await finish({
+          writer,
+          database,
+          proposal,
+          liveClasses: await dependencies.sizeReads.liveClasses(database)
+        })
+      };
     } catch (error) {
       if (isOutcomeUnknown(error)) return { unknown: true };
       if (error instanceof StaleGenerationError) return { superseded: true };

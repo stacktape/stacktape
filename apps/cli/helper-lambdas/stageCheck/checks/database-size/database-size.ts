@@ -476,7 +476,11 @@ export const createDatabaseSizeDependencies = (context: StageCheckContext): Data
       });
       return parseDatabaseResizeRecord(await response.Body?.transformToString());
     } catch (error) {
-      if ((error as { name?: string }).name === 'NoSuchKey') return undefined;
+      // The role may not list the bucket, so S3 answers a read of a missing key with 403 instead of 404.
+      const { name, $metadata } = error as { name?: string; $metadata?: { httpStatusCode?: number } };
+      if (name === 'NoSuchKey' || name === 'AccessDenied' || [403, 404].includes($metadata?.httpStatusCode ?? 0)) {
+        return undefined;
+      }
       throw error;
     }
   };

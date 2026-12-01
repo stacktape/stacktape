@@ -113,12 +113,14 @@ export const oversizedDatabase: CostRule = {
         peakConnections <= maxConnections * CONNECTION_HEADROOM;
       if (!fits) continue;
       const autoResizeExample = { smallest: smaller, largest: instance.instanceClass };
+      // `autoResize` moves RDS databases; Aurora is not supported by it yet.
       const autoResize =
-        context.supportsEdit({
-          resourceType: 'relational-database',
-          path: resourcePath(database.resourceName, 'autoResize'),
-          value: autoResizeExample
-        }) ||
+        (database.kind === 'rds' &&
+          context.supportsEdit({
+            resourceType: 'relational-database',
+            path: resourcePath(database.resourceName, 'autoResize'),
+            value: autoResizeExample
+          })) ||
         context.supportsEdit({
           resourceType: 'relational-database',
           path: resourcePath(database.resourceName, 'engine', 'properties', 'autoResize'),

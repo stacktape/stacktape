@@ -116,6 +116,16 @@ describe('the daily look at a database’s size', () => {
     expect(evaluate(hours(14).filter((_, index) => index % 24 >= 12))).toMatchObject({ outcome: 'not-enough-data' });
   });
 
+  test('a database younger than the look counts from its first metric', () => {
+    // Created 9 days ago: no data for the first 5 days of the 14, then every hour.
+    expect(evaluate(hours(9))).toMatchObject({ kind: 'propose', direction: 'down' });
+    // Stopped every night after it was created: still not enough.
+    const nightly = hours(9).map((sample, index) =>
+      index % 24 < 6 ? { ...sample, cpuPercent: null, freeableBytes: null, connections: null } : sample
+    );
+    expect(evaluate(nightly)).toMatchObject({ outcome: 'not-enough-data' });
+  });
+
   test('only the data after the last move counts, and a week of it is needed', () => {
     expect(evaluate(hours(14), 'db.t4g.medium', NOW - 3 * DAY)).toMatchObject({ outcome: 'not-enough-data' });
     expect(evaluate(hours(14), 'db.t4g.medium', NOW - 8 * DAY)).toMatchObject({ kind: 'propose', direction: 'down' });

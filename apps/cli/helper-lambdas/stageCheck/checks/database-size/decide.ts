@@ -189,8 +189,11 @@ export const evaluateSize = ({
     };
   }
   const periodMs = timing.periodSeconds * 1000;
-  const inWindow = samples.filter(({ at }) => at >= since && at + periodMs <= now);
-  const expected = Math.floor((now - since) / periodMs);
+  // A database younger than the look counts from its first metric. After it, every period without data is missing.
+  const first = samples.find(({ at, cpuPercent }) => at >= since && cpuPercent !== null)?.at;
+  const from = Math.max(since, first ?? now);
+  const inWindow = samples.filter(({ at }) => at >= from && at + periodMs <= now);
+  const expected = Math.floor((now - from) / periodMs);
   const covered = inWindow.filter(
     ({ cpuPercent, freeableBytes, connections }) =>
       cpuPercent !== null && freeableBytes !== null && connections !== null
@@ -200,7 +203,7 @@ export const evaluateSize = ({
     return {
       kind: 'none',
       outcome: 'not-enough-data',
-      note: `Only ${round(coveredMinutes / 60)} hours of metrics since ${new Date(since).toISOString().slice(0, 16)}Z; at least ${round(timing.minimumDataMinutes / 60)} are needed. Hours without data, such as while the database is paused or stopped, never count as idle.`
+      note: `Only ${round(coveredMinutes / 60)} hours of metrics since ${new Date(from).toISOString().slice(0, 16)}Z (${Math.round((covered.length / Math.max(1, expected)) * 100)}% of the time); at least ${round(timing.minimumDataMinutes / 60)} hours and ${MINIMUM_COVERAGE * 100}% are needed. Hours without data, such as while the database is paused or stopped, never count as idle.`
     };
   }
   const index = database.ladder.findIndex(({ instanceClass }) => instanceClass === currentClass);
