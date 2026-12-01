@@ -155,12 +155,18 @@ const fakeAws = ({
       const { input } = command;
       const target = input.UUID ?? input.FunctionName ?? input.QueueUrl ?? input.Name ?? '';
       calls.push(`${name} ${target}`.trim());
-      if (deny.includes(target)) throw Object.assign(new Error('denied'), { name: 'AccessDeniedException' });
+      if (deny.includes(target)) {
+        throw Object.assign(new Error('denied'), { name: 'AccessDeniedException', $metadata: { httpStatusCode: 403 } });
+      }
       const failing = failures.findIndex((entry) => entry.replace(/!$/, '') === `${name} ${target}`.trim());
       const [failure] = failing >= 0 ? failures.splice(failing, 1) : [];
       if (failure && !failure.endsWith('!'))
-        throw Object.assign(new Error('throttled'), { name: 'ThrottlingException' });
+        throw Object.assign(new Error('throttled'), {
+          name: 'ThrottlingException',
+          $metadata: { httpStatusCode: 400 }
+        });
       const response = await answer(name, input);
+      // No answer: the request may still land, so the outcome is unknown.
       if (failure) throw Object.assign(new Error('timed out'), { name: 'TimeoutError' });
       return response;
     }
@@ -240,6 +246,8 @@ const stage = ({
   settingsRevision = record().revision
 }: { stops?: SpendStop[]; generation?: number; settingsRevision?: string } = {}) => {
   const data: SpendData = { ...emptySpendData(), stops };
+  // S3's clock, shared by the records: a lease left to end ends when the run's waits move it on.
+  const clock = { now: 0 };
   const state = createMemoryRecordStore({
     body: JSON.stringify({
       ...emptyStageState(),
@@ -247,10 +255,15 @@ const stage = ({
       settingsRevision,
       features: { 'spend-stop': { phase: 'watching', data } }
     } satisfies StageStateRecord),
-    runtime: true
+    runtime: true,
+    clock
   });
-  const lease = createMemoryRecordStore({ body: JSON.stringify({ released: true, releasedAtMs: 0 }), runtime: true });
-  return { state, lease };
+  const lease = createMemoryRecordStore({
+    body: JSON.stringify({ released: true, releasedAtMs: 0 }),
+    runtime: true,
+    clock
+  });
+  return { state, lease, clock };
 };
 
 /** What the run's callbacks get: by default nobody answers. */
@@ -276,6 +289,7 @@ const run = async ({
   holderId?: string;
 }) => {
   const callbacks: string[] = [];
+  const waits: string[] = [];
   const result = await runSpendStop({
     event,
     dependencies: {
@@ -302,7 +316,11 @@ const run = async ({
       now: () => clock.now
     },
     step: (_name, work) => work(),
-    wait: async () => {},
+    wait: async (name, seconds) => {
+      waits.push(name);
+      stores.clock.now += seconds * 1000;
+      clock.now += seconds * 1000;
+    },
     callback: async (name) => {
       callbacks.push(name);
       const answer = answers[name] ?? { outcome: 'failed' };
@@ -311,7 +329,7 @@ const run = async ({
     leaseAttempts: 1
   });
   const stored = stores.state.json<StageStateRecord>().features['spend-stop']!;
-  return { result, state: stored, data: stored.data as unknown as SpendData, aws, callbacks };
+  return { result, state: stored, data: stored.data as unknown as SpendData, aws, callbacks, waits };
 };
 
 const checkStarts = (stop: SpendStop) => ({ action: 'stop', subjectId: stop.stopId, authorizedBy: { generation: 4 } });
@@ -654,30 +672,44 @@ describe('undo restores exactly, and finishes after a retry (P0-7)', () => {
     expect(data.stops[0]).toMatchObject({ state: 'released', endedBy: 'refused' });
   });
 
-  test('a change that went through although AWS reported a failure, and whose putting back failed too, stays recorded as in effect with its end schedule', async () => {
-    const aws = fakeAws({
-      failures: ['UpdateEventSourceMapping uuid-worker!', 'UpdateEventSourceMapping uuid-worker']
-    });
+  // The final check of the foundation: after a change without a clear answer the run records nothing, reads nothing,
+  // lets its lease end, then a fresh writer reads what is really there and puts it back.
+  test('a change without a clear answer is recorded no further; after the lease ends, the run reads and puts it back', async () => {
+    const aws = fakeAws({ failures: ['UpdateEventSourceMapping uuid-worker!'] });
     const stores = stage();
-    let duringStop: { state?: string; mapping?: string; schedule?: boolean } = {};
-    const { result } = await run({
+    const { result, data, state, waits, callbacks } = await run({ event: checkStarts(proposed()), aws, stores });
+    expect(waits).toContain('change-unknown');
+    expect(callbacks).toEqual([]);
+    expect(result).toEqual({
+      outcome: 'not-stopped',
+      stopId: proposed().stopId,
+      reason: 'AWS did not answer clearly whether the change went through, so what it may have changed was put back.'
+    });
+    // The change had landed: the fresh writer read the trigger disabled and turned it back on.
+    expect(aws.calls.filter((call) => call === 'UpdateEventSourceMapping uuid-worker')).toHaveLength(2);
+    expect(aws.mappings['uuid-worker']).toBe('Enabled');
+    expect(aws.schedules).toEqual({});
+    expect(data.stops[0]).toMatchObject({ state: 'released', endedBy: 'refused' });
+    expect(data.stops[0]!.note).toContain('did not answer clearly');
+    expect(state.operation).toBeUndefined();
+    expect((state as { unknownOutcome?: unknown }).unknownOutcome).toBeUndefined();
+  });
+
+  test('an undo without a clear answer is tried again after the lease ends, and finishes', async () => {
+    const aws = fakeAws();
+    const { result, data, waits } = await run({
       event: checkStarts(proposed()),
       aws,
-      stores,
       answers: {
         undo: async () => {
-          const data = stores.state.json<StageStateRecord>().features['spend-stop']!.data as unknown as SpendData;
-          duringStop = {
-            state: data.stops[0]!.state,
-            mapping: aws.mappings['uuid-worker'],
-            schedule: Boolean(aws.schedules['spend-worker'])
-          };
-          return { outcome: 'failed' };
+          aws.failures.push('UpdateEventSourceMapping uuid-worker!');
+          return { outcome: 'answered', result: '{}' };
         }
       }
     });
-    expect(duringStop).toEqual({ state: 'active', mapping: 'Disabled', schedule: true });
+    expect(waits).toContain('release-busy-1');
     expect(result).toEqual({ outcome: 'released', stopId: proposed().stopId });
     expect(aws.mappings['uuid-worker']).toBe('Enabled');
+    expect(data.stops[0]).toMatchObject({ state: 'released', endedBy: 'person' });
   });
 });

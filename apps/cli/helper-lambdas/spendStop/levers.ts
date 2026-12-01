@@ -37,9 +37,10 @@ import {
  * The three stop levers: what each reads before it acts, how it acts, and how it is undone exactly, item by item.
  *
  * The workflow uses these with its own role, and the CLI with the user's credentials when a deploy or a delete must
- * end a stop. Every restore writes a value back only where the live value is still the one the stop put there: a value
- * that someone or a deploy changed meanwhile is left as it is. A restore marks each item done separately, so a retry
- * finishes what the last attempt did not.
+ * end a stop. Every change goes through `mutate` (the workflow's `writer.mutate`), one request each. Every restore
+ * reads the live value first and writes a value back only where it is still the one the stop put there: a value that
+ * someone or a deploy changed meanwhile is left as it is. A restore marks each item done separately, so a retry
+ * finishes what the last attempt did not, also after a change whose outcome was unknown.
  */
 
 type Sender = { send: (command: any, options?: any) => Promise<any> };
@@ -86,17 +87,75 @@ const ecsServiceDimension = 'ecs:service:DesiredCount';
 /** `service/<cluster>/<service>|ecs:service:DesiredCount|ecs` → `service/<cluster>/<service>`. */
 const scalableTargetResourceId = (physicalId: string) => physicalId.split('|')[0]!;
 
-/**
- * How a change is guarded. A workflow passes `beforeChange: writer.confirm` and `signal: writer.signal`, so each call
- * that changes a resource runs right after a confirm of the lease and is aborted when the lease's time is up. The CLI
- * passes the reconcile's signal.
- */
-export type ChangeGuard = { beforeChange?: () => Promise<unknown>; signal?: () => AbortSignal | undefined };
+/** What became of a call that changes a resource: the foundation's `MutationResult` (`runtime-writer.ts`). */
+export type ChangeResult<T> =
+  | { outcome: 'succeeded'; value: T }
+  | { outcome: 'refused'; code: string; error: unknown }
+  | { outcome: 'unknown'; error: unknown };
 
-/** Sends a command that changes a resource: confirm first, then bound the call. */
-const change = async (sender: Sender, command: unknown, guard: ChangeGuard) => {
-  await guard.beforeChange?.();
-  return sender.send(command, { abortSignal: guard.signal?.() });
+/** Makes one call that changes a resource and says what became of it. A workflow passes `writer.mutate`. */
+export type Mutate = <T>(description: string, call: (signal: AbortSignal) => Promise<T>) => Promise<ChangeResult<T>>;
+
+/**
+ * How the levers change and read. Every change goes through `mutate`; `signal` bounds the reads (the CLI passes its
+ * reconcile's signal).
+ */
+export type ChangeGuard = { mutate: Mutate; signal?: () => AbortSignal | undefined };
+
+/**
+ * A change got no clear answer: AWS may still apply it. Whoever catches this records nothing more and reads nothing to
+ * decide; the next writer reads the real resource before it finishes or undoes anything.
+ */
+export class LeverOutcomeUnknownError extends Error {
+  constructor(readonly description: string) {
+    super(`AWS did not answer clearly whether it applied this change: ${description}.`);
+  }
+}
+
+/** AWS answered a change with a refusal. `name` is AWS's error code, so callers test it like an AWS error. */
+export class LeverCallRefusedError extends Error {
+  constructor(
+    readonly code: string,
+    readonly description: string
+  ) {
+    super(`AWS refused to ${description} (${code}).`);
+    this.name = code;
+  }
+}
+
+/**
+ * For the CLI, which has no runtime writer: makes the call once and sorts its outcome the way `writer.mutate` does. Give
+ * its clients `maxAttempts: 1`.
+ */
+export const directMutate =
+  (signal?: AbortSignal): Mutate =>
+  async (_description, call) => {
+    try {
+      return { outcome: 'succeeded', value: await call(signal ?? new AbortController().signal) };
+    } catch (error) {
+      const { name, $metadata } = (error ?? {}) as {
+        name?: unknown;
+        $metadata?: { httpStatusCode?: unknown; attempts?: unknown };
+      };
+      const status = $metadata?.httpStatusCode;
+      const refused =
+        typeof status === 'number' &&
+        status >= 400 &&
+        status <= 499 &&
+        status !== 408 &&
+        (typeof $metadata?.attempts !== 'number' || $metadata.attempts <= 1) &&
+        typeof name === 'string' &&
+        !/timeout/iu.test(name);
+      return refused ? { outcome: 'refused', code: name as string, error } : { outcome: 'unknown', error };
+    }
+  };
+
+/** Sends a command that changes a resource through `mutate`. Throws on a refusal or an unknown outcome. */
+const change = async (sender: Sender, command: unknown, guard: ChangeGuard, description: string) => {
+  const result = await guard.mutate(description, (signal) => sender.send(command, { abortSignal: signal }));
+  if (result.outcome === 'unknown') throw new LeverOutcomeUnknownError(description);
+  if (result.outcome === 'refused') throw new LeverCallRefusedError(result.code, description);
+  return result.value;
 };
 
 const targetOf = (plan: SpendPlan, logicalId: string) =>
@@ -250,10 +309,15 @@ export const readBefore = async ({
 };
 
 /** Makes the change. `before` must come from `readBefore` and be recorded first. */
-export const applyStop = async (before: SpendStopBefore, clients: LeverClients, guard: ChangeGuard = {}) => {
+export const applyStop = async (before: SpendStopBefore, clients: LeverClients, guard: ChangeGuard) => {
   if (before.lever === 'disable-trigger') {
     for (const { uuid } of before.mappings) {
-      await change(clients.lambda, new UpdateEventSourceMappingCommand({ UUID: uuid, Enabled: false }), guard);
+      await change(
+        clients.lambda,
+        new UpdateEventSourceMappingCommand({ UUID: uuid, Enabled: false }),
+        guard,
+        `disable the queue trigger ${uuid}`
+      );
     }
     return;
   }
@@ -261,7 +325,8 @@ export const applyStop = async (before: SpendStopBefore, clients: LeverClients, 
     await change(
       clients.lambda,
       new PutFunctionConcurrencyCommand({ FunctionName: before.functionName, ReservedConcurrentExecutions: 0 }),
-      guard
+      guard,
+      `set the reserved concurrency of ${before.functionName} to 0`
     );
     return;
   }
@@ -275,7 +340,8 @@ export const applyStop = async (before: SpendStopBefore, clients: LeverClients, 
       ScalableDimension: ecsServiceDimension,
       MaxCapacity: before.cappedAt
     }),
-    guard
+    guard,
+    `lower the maximum number of tasks of ${before.resourceId} to ${before.cappedAt}`
   );
   if (before.desiredCount > before.cappedAt) {
     await change(
@@ -285,7 +351,8 @@ export const applyStop = async (before: SpendStopBefore, clients: LeverClients, 
         service: before.serviceArn,
         desiredCount: before.cappedAt
       }),
-      guard
+      guard,
+      `set the desired task count of ${before.resourceId} to ${before.cappedAt}`
     );
   }
 };
@@ -344,7 +411,7 @@ export const stopStatus = async (
 export const restoreStop = async (
   before: SpendStopBefore,
   clients: LeverClients,
-  guard: ChangeGuard = {}
+  guard: ChangeGuard
 ): Promise<{ before: SpendStopBefore; done: boolean }> => {
   const options = { abortSignal: guard.signal?.() };
   if (before.lever === 'disable-trigger') {
@@ -362,7 +429,8 @@ export const restoreStop = async (
           await change(
             clients.lambda,
             new UpdateEventSourceMappingCommand({ UUID: mapping.uuid, Enabled: true }),
-            guard
+            guard,
+            `enable the queue trigger ${mapping.uuid} again`
           );
         }
         mapping.restored = true;
@@ -392,7 +460,8 @@ export const restoreStop = async (
                 FunctionName: before.functionName,
                 ReservedConcurrentExecutions: before.reservedConcurrency
               }),
-          guard
+          guard,
+          `restore the reserved concurrency of ${before.functionName}`
         );
       }
     } catch (error) {
@@ -422,7 +491,8 @@ export const restoreStop = async (
           ScalableDimension: ecsServiceDimension,
           MaxCapacity: before.maxCapacity
         }),
-        guard
+        guard,
+        `restore the maximum number of tasks of ${before.resourceId} to ${before.maxCapacity}`
       );
     }
     restored.maxCapacity = true;
@@ -444,7 +514,8 @@ export const restoreStop = async (
             service: before.serviceArn,
             desiredCount: Math.min(before.desiredCount, ceiling)
           }),
-          guard
+          guard,
+          `restore the desired task count of ${before.resourceId}`
         );
       }
     } catch (error) {
@@ -586,7 +657,7 @@ export const createExpirySchedule = async ({
   at,
   mappingUuid,
   roleArn,
-  guard = {}
+  guard
 }: {
   clients: Pick<LeverClients, 'scheduler'>;
   groupName: string;
@@ -594,7 +665,7 @@ export const createExpirySchedule = async ({
   at: number;
   mappingUuid: string;
   roleArn: string;
-  guard?: ChangeGuard;
+  guard: ChangeGuard;
 }) => {
   const partition = roleArn.split(':')[1] ?? 'aws';
   const create = () =>
@@ -615,7 +686,8 @@ export const createExpirySchedule = async ({
           RetryPolicy: { MaximumEventAgeInSeconds: 86_400, MaximumRetryAttempts: 185 }
         }
       }),
-      guard
+      guard,
+      `create the schedule ${name} that ends the stop`
     );
   try {
     await create();
@@ -652,15 +724,20 @@ export const deleteExpirySchedule = async ({
   clients,
   groupName,
   name,
-  guard = {}
+  guard
 }: {
   clients: Pick<LeverClients, 'scheduler'>;
   groupName: string;
   name: string;
-  guard?: ChangeGuard;
+  guard: ChangeGuard;
 }) => {
   try {
-    await change(clients.scheduler, new DeleteScheduleCommand({ Name: name, GroupName: groupName }), guard);
+    await change(
+      clients.scheduler,
+      new DeleteScheduleCommand({ Name: name, GroupName: groupName }),
+      guard,
+      `delete the schedule ${name}`
+    );
   } catch (error) {
     if (!isNotFound(error)) throw error;
   }

@@ -29,7 +29,8 @@ import { type CallbackAnswer, runSpendStop, type SpendStopDependencies, type Spe
 const requestHandler = { requestTimeout: 8000, connectionTimeout: 2000 };
 const s3 = new S3Client({ maxAttempts: 3, requestHandler });
 const cloudFormation = new CloudFormationClient({ maxAttempts: 3, requestHandler });
-const leverClients = createLeverClients({ maxAttempts: 3, requestHandler });
+// One attempt per call: a change is sent through `writer.mutate`, which must see a throttle as a refusal, not retry it.
+const leverClients = createLeverClients({ maxAttempts: 1, requestHandler });
 
 const requiredEnv = (name: string) => {
   const value = process.env[name];

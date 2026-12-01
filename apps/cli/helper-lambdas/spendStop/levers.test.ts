@@ -2,8 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import type { SpendPlan, SpendStopBefore, SpendSubject } from './contract';
 import {
   applyStop,
+  type ChangeGuard,
   createExpirySchedule,
+  directMutate,
+  LeverCallRefusedError,
   type LeverClients,
+  LeverOutcomeUnknownError,
   LeverRefusedError,
   otherWaysIn,
   readBefore,
@@ -17,10 +21,11 @@ const HOUR = 3_600_000;
 
 type Handler = (input: Record<string, any>) => unknown;
 
-/** A fake AWS that answers each command with its handler and records the calls, with whether a confirm came first. */
+/** A fake AWS that answers each command with its handler and records the calls, with whether `mutate` sent it. */
 const fake = (handlers: Record<string, Handler>) => {
-  const calls: { name: string; input: Record<string, any>; confirmedJustBefore: boolean; signal: unknown }[] = [];
-  let confirmed = false;
+  const calls: { name: string; input: Record<string, any>; throughMutate: boolean; signal: unknown }[] = [];
+  const mutations: string[] = [];
+  let inMutate = false;
   const signal = new AbortController().signal;
   const sender = {
     send: async (
@@ -28,8 +33,7 @@ const fake = (handlers: Record<string, Handler>) => {
       options?: { abortSignal?: AbortSignal }
     ) => {
       const name = command.constructor.name.replace(/Command$/, '');
-      calls.push({ name, input: command.input, confirmedJustBefore: confirmed, signal: options?.abortSignal });
-      confirmed = false;
+      calls.push({ name, input: command.input, throughMutate: inMutate, signal: options?.abortSignal });
       const handler = handlers[name];
       if (!handler) return {};
       return handler(command.input);
@@ -43,19 +47,29 @@ const fake = (handlers: Record<string, Handler>) => {
     cloudWatch: sender,
     scheduler: sender
   };
-  const guard = {
-    beforeChange: async () => {
-      confirmed = true;
-    },
-    signal: () => signal
+  // `writer.mutate` as the CLI's `directMutate` implements it, recording each description.
+  const guard: ChangeGuard = {
+    signal: () => signal,
+    mutate: async (description, call) => {
+      mutations.push(description);
+      inMutate = true;
+      try {
+        return await directMutate(signal)(description, call);
+      } finally {
+        inMutate = false;
+      }
+    }
   };
   const changes = () => calls.filter(({ name }) => !/^(Get|Describe|List)/.test(name));
-  return { calls, changes, clients, guard, signal };
+  return { calls, changes, clients, guard, signal, mutations };
 };
 
 const notFound = () => {
-  throw Object.assign(new Error('missing'), { name: 'ResourceNotFoundException' });
+  throw Object.assign(new Error('missing'), { name: 'ResourceNotFoundException', $metadata: { httpStatusCode: 404 } });
 };
+/** AWS's answer to the only attempt: not applied. */
+const refusal = (name: string) =>
+  Object.assign(new Error(name), { name, $metadata: { httpStatusCode: 400, attempts: 1 } });
 
 const capped = (overrides: Partial<Extract<SpendStopBefore, { lever: 'cap-tasks' }>> = {}): SpendStopBefore => ({
   lever: 'cap-tasks',
@@ -70,8 +84,8 @@ const capped = (overrides: Partial<Extract<SpendStopBefore, { lever: 'cap-tasks'
 });
 
 describe('every call that changes a resource', () => {
-  test('runs right after a confirm and is bounded by the lease', async () => {
-    const { changes, clients, guard, signal } = fake({
+  test('goes through mutate, one request each, with its signal and a description in plain words', async () => {
+    const { changes, clients, guard, signal, mutations } = fake({
       GetEventSourceMapping: () => ({ State: 'Disabled' }),
       DescribeScalableTargets: () => ({ ScalableTargets: [{ MaxCapacity: 2 }] }),
       DescribeServices: () => ({ services: [{ desiredCount: 2 }] })
@@ -87,19 +101,61 @@ describe('every call that changes a resource', () => {
       'RegisterScalableTarget',
       'UpdateService'
     ]);
-    expect(changes().every(({ confirmedJustBefore, signal: given }) => confirmedJustBefore && given === signal)).toBe(
-      true
+    expect(changes().every(({ throughMutate, signal: given }) => throughMutate && given === signal)).toBe(true);
+    expect(mutations).toEqual([
+      'disable the queue trigger a',
+      'restore the maximum number of tasks of service/c/web to 10',
+      'restore the desired task count of service/c/web'
+    ]);
+  });
+
+  test('a refusal carries AWS’s code; an unknown outcome stops before anything else is sent', async () => {
+    const refused = fake({
+      UpdateEventSourceMapping: () => {
+        throw refusal('AccessDeniedException');
+      }
+    });
+    const before: SpendStopBefore = {
+      lever: 'disable-trigger',
+      mappings: [
+        { uuid: 'a', logicalId: 'A', state: 'Enabled', restored: false },
+        { uuid: 'b', logicalId: 'B', state: 'Enabled', restored: false }
+      ]
+    };
+    const refusedError = await applyStop(before, refused.clients, refused.guard).catch((error: unknown) => error);
+    expect(refusedError).toBeInstanceOf(LeverCallRefusedError);
+    expect((refusedError as Error).name).toBe('AccessDeniedException');
+    // A timeout without an answer: AWS may still apply it. The second mapping is never sent.
+    const unknown = fake({
+      UpdateEventSourceMapping: () => {
+        throw Object.assign(new Error('socket hang up'), { name: 'TimeoutError' });
+      }
+    });
+    const unknownError = await applyStop(before, unknown.clients, unknown.guard).catch((error: unknown) => error);
+    expect(unknownError).toBeInstanceOf(LeverOutcomeUnknownError);
+    expect(unknown.changes().map(({ input }) => input.UUID)).toEqual(['a']);
+    // A refusal after a retry is unknown too: the first attempt may still land.
+    const retried = fake({
+      UpdateEventSourceMapping: () => {
+        throw Object.assign(new Error('throttled'), {
+          name: 'ThrottlingException',
+          $metadata: { httpStatusCode: 400, attempts: 2 }
+        });
+      }
+    });
+    expect(await applyStop(before, retried.clients, retried.guard).catch((error: unknown) => error)).toBeInstanceOf(
+      LeverOutcomeUnknownError
     );
   });
 });
 
 describe('a container service’s undo (P1-2)', () => {
   test('leaves a maximum that an operator changed since the stop, and restores only the desired count the stop left', async () => {
-    const { changes, clients } = fake({
+    const { changes, clients, guard } = fake({
       DescribeScalableTargets: () => ({ ScalableTargets: [{ MinCapacity: 1, MaxCapacity: 4 }] }),
       DescribeServices: () => ({ services: [{ desiredCount: 2 }] })
     });
-    const { done, before } = await restoreStop(capped(), clients);
+    const { done, before } = await restoreStop(capped(), clients, guard);
     expect(done).toBe(true);
     // The operator's maximum of 4 stays; the desired count goes back to 6, but never above the live maximum.
     expect(changes().map(({ name, input }) => [name, input.MaxCapacity ?? input.desiredCount])).toEqual([
@@ -109,17 +165,17 @@ describe('a container service’s undo (P1-2)', () => {
   });
 
   test('leaves a desired count the scaler or an operator changed since', async () => {
-    const { changes, clients } = fake({
+    const { changes, clients, guard } = fake({
       DescribeScalableTargets: () => ({ ScalableTargets: [{ MaxCapacity: 2 }] }),
       DescribeServices: () => ({ services: [{ desiredCount: 1 }] })
     });
-    await restoreStop(capped(), clients);
+    await restoreStop(capped(), clients, guard);
     expect(changes().map(({ name }) => name)).toEqual(['RegisterScalableTarget']);
   });
 
   test('a failed desired-count update is finished by the next attempt, without writing the maximum again', async () => {
     let failUpdate = true;
-    const { changes, clients } = fake({
+    const { changes, clients, guard } = fake({
       DescribeScalableTargets: () => ({
         ScalableTargets: [{ MaxCapacity: changes().some(({ name }) => name === 'RegisterScalableTarget') ? 10 : 2 }]
       }),
@@ -127,18 +183,18 @@ describe('a container service’s undo (P1-2)', () => {
       UpdateService: () => {
         if (failUpdate) {
           failUpdate = false;
-          throw Object.assign(new Error('throttled'), { name: 'ThrottlingException' });
+          throw refusal('ThrottlingException');
         }
         return {};
       }
     });
     let partial: SpendStopBefore | undefined;
-    await restoreStop(capped(), clients).catch((error: { before?: SpendStopBefore }) => {
+    await restoreStop(capped(), clients, guard).catch((error: { before?: SpendStopBefore }) => {
       partial = error.before;
     });
     // The maximum was written back before the failure; the record says so.
     expect(partial).toMatchObject({ restored: { maxCapacity: true, desiredCount: false } });
-    const retried = await restoreStop(partial!, clients);
+    const retried = await restoreStop(partial!, clients, guard);
     expect(retried.done).toBe(true);
     expect(changes().map(({ name }) => name)).toEqual(['RegisterScalableTarget', 'UpdateService', 'UpdateService']);
   });
@@ -237,7 +293,7 @@ describe('a queue trigger’s stop (P0-4, P0-7)', () => {
 
   test('a mapping that is still changing its state is tried again, item by item', async () => {
     const states: Record<string, string> = { a: 'Disabled', b: 'Disabling' };
-    const { clients, changes } = fake({
+    const { clients, changes, guard } = fake({
       GetEventSourceMapping: ({ UUID }) => ({ State: states[UUID] }),
       UpdateEventSourceMapping: ({ UUID, Enabled }) => {
         states[UUID] = Enabled ? 'Enabled' : 'Disabled';
@@ -251,7 +307,7 @@ describe('a queue trigger’s stop (P0-4, P0-7)', () => {
         { uuid: 'b', logicalId: 'B', state: 'Enabled', restored: false }
       ]
     };
-    const first = await restoreStop(before, clients).catch((error: { before: SpendStopBefore }) => error.before);
+    const first = await restoreStop(before, clients, guard).catch((error: { before: SpendStopBefore }) => error.before);
     expect(first).toMatchObject({
       mappings: [
         { uuid: 'a', restored: true },
@@ -260,16 +316,16 @@ describe('a queue trigger’s stop (P0-4, P0-7)', () => {
     });
     expect(await stopStatus(first as SpendStopBefore, clients)).toEqual(['changed', 'in-effect']);
     states.b = 'Disabled';
-    const second = await restoreStop(first as SpendStopBefore, clients);
+    const second = await restoreStop(first as SpendStopBefore, clients, guard);
     expect(second.done).toBe(true);
     expect(changes().map(({ input }) => input.UUID)).toEqual(['a', 'b']);
   });
 
   test('a schedule left behind by an earlier stop of the same resource is replaced', async () => {
     let existing = true;
-    const { clients, calls } = fake({
+    const { clients, calls, guard } = fake({
       CreateSchedule: () => {
-        if (existing) throw Object.assign(new Error('exists'), { name: 'ConflictException' });
+        if (existing) throw refusal('ConflictException');
         return {};
       },
       DeleteSchedule: () => {
@@ -283,7 +339,8 @@ describe('a queue trigger’s stop (P0-4, P0-7)', () => {
       name: 'spend-worker',
       at: NOW + HOUR,
       mappingUuid: 'uuid-worker',
-      roleArn: 'arn:aws:iam::1:role/r'
+      roleArn: 'arn:aws:iam::1:role/r',
+      guard
     });
     expect(calls.map(({ name }) => name)).toEqual(['CreateSchedule', 'DeleteSchedule', 'CreateSchedule']);
     expect(calls[2]!.input).toMatchObject({

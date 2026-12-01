@@ -6,7 +6,9 @@ import {
   spendScheduleName
 } from '@helper-lambdas/spendStop/contract';
 import {
+  type ChangeGuard,
   createLeverClients,
+  directMutate,
   deleteExpirySchedule,
   type LeverClients,
   restoreStop,
@@ -37,7 +39,9 @@ const leverClients = (): LeverClients =>
   createLeverClients({
     region: awsSdkManager.region,
     credentials: awsSdkManager.credentialsProvider,
-    requestHandler: createFetchHandler()
+    requestHandler: createFetchHandler(),
+    // One attempt per change, so a throttle is a refusal and a retried request can never land late.
+    maxAttempts: 1
   } as Parameters<typeof createLeverClients>[0]);
 
 const stopRun = async (runArn: string, reason: string) => {
@@ -74,7 +78,9 @@ export const reconcileSpendProtection = async (
     return;
   }
   const spend = settings?.features['spend-stop'] as SpendProtectionSettings | undefined;
-  const guard = { signal: () => signal };
+  // The same three outcomes as a workflow's `writer.mutate`. An unknown one stops the command before it records
+  // anything; the next command reads every item again.
+  const guard: ChangeGuard = { mutate: directMutate(signal), signal: () => signal };
   const at = new Date(now).toISOString();
   type Ending = {
     stopId: string;
@@ -193,7 +199,7 @@ const endStopsFoundOnSchedules = async ({
 }: {
   spend: SpendProtectionSettings;
   clients: LeverClients;
-  guard: { signal: () => AbortSignal };
+  guard: ChangeGuard;
   info: (message: string) => void;
 }) => {
   for (const subject of spend.subjects) {

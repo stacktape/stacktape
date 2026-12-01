@@ -1,5 +1,5 @@
 import { authorizedGenerationOf } from '../stage-runtime/contracts';
-import type { RuntimeWriter } from '../stage-runtime/runtime-writer';
+import { ChangeOutcomeUnknownError, type RuntimeWriter } from '../stage-runtime/runtime-writer';
 import type { StageSettingsRecord } from '../stage-runtime/stage-settings';
 import type { FeatureState, StageOperation } from '../stage-runtime/stage-state';
 import { leverFor, planNoLongerHolds } from '../stageCheck/checks/spend/decide';
@@ -25,6 +25,7 @@ import {
   deleteExpirySchedule,
   LeverBusyError,
   type LeverClients,
+  LeverOutcomeUnknownError,
   LeverRefusedError,
   otherWaysIn,
   ownQueueUrl,
@@ -93,11 +94,21 @@ const phaseOf = (data: SpendData) => (data.stops.some(({ state }) => state === '
 const errorName = (error: unknown) => (error as { name?: string } | undefined)?.name ?? 'Error';
 const secondsUntil = (at: string | null, now: number) => Math.max(60, Math.ceil((Date.parse(at ?? '') - now) / 1000));
 
-/** Each change runs right after a confirm of this writer's lease, and is aborted when the lease's time is up. */
-const guarded = (writer: RuntimeWriter): ChangeGuard => ({
-  beforeChange: () => writer.confirm(),
-  signal: () => writer.signal()
-});
+/** Every change goes through the writer's `mutate`: it confirms the lease first and says what became of the call. */
+const guarded = (writer: RuntimeWriter): ChangeGuard => ({ mutate: writer.mutate });
+
+/**
+ * A change got no clear answer, here or in the writer (`ChangeOutcomeUnknownError`). The run records nothing more, lets
+ * the lease end, and comes back after `UNKNOWN_WAIT_SECONDS` with a fresh writer, which reads the real resource first.
+ */
+const isOutcomeUnknown = (error: unknown) =>
+  error instanceof LeverOutcomeUnknownError || error instanceof ChangeOutcomeUnknownError;
+
+/** The lease ends 150 s after the writer's last renewal; a fresh writer can open after that. */
+const UNKNOWN_WAIT_SECONDS = 170;
+
+type Busy = { busy: true; unknown?: true };
+const busyOf = (error: unknown): Busy => (isOutcomeUnknown(error) ? { busy: true, unknown: true } : { busy: true });
 
 type Claimed = { generation: number; automatic: boolean; planId: string; expiresAt: string | null };
 type Begun = {
@@ -177,7 +188,8 @@ export const runSpendStop = async ({
    * the stop's `before`, and the stop ends.
    */
   const finishInterrupted = async (writer: RuntimeWriter) => {
-    const { operation: interrupted } = writer.interrupted!;
+    // With `unknownOutcome` set, one of that run's calls got no clear answer; restoring reads every item first.
+    const { operation: interrupted, unknownOutcome } = writer.interrupted!;
     const interruptedId = interrupted.id.replace(/^(stop|release)-/, '');
     const stop = readSpendData(writer.state()?.data)?.stops.find((candidate) => candidate.stopId === interruptedId);
     let before = stop?.before ?? null;
@@ -202,7 +214,9 @@ export const runSpendStop = async ({
             interrupted.kind === 'release' ? 'person' : 'refused',
             interrupted.kind === 'release'
               ? null
-              : 'A run stopped half-way through this stop. What it had changed was restored.'
+              : unknownOutcome
+                ? 'AWS did not answer clearly whether the stop went through, so what it may have changed was put back.'
+                : 'A run stopped half-way through this stop. What it had changed was restored.'
           );
         }
       }
@@ -215,11 +229,13 @@ export const runSpendStop = async ({
   };
 
   /** Tries `work` under the lease a few times while another operation holds it. */
-  const underLease = async <T>(name: string, work: () => Promise<T | { busy: true }>): Promise<T | { busy: true }> => {
-    let result: T | { busy: true } = { busy: true };
+  const underLease = async <T>(name: string, work: () => Promise<T | Busy>): Promise<T | Busy> => {
+    let result: T | Busy = { busy: true };
     for (let attempt = 1; attempt <= leaseAttempts && isBusy(result); attempt++) {
       result = await step(`${name}-${attempt}`, work);
-      if (isBusy(result) && attempt < leaseAttempts) await wait(`${name}-busy-${attempt}`, leaseRetrySeconds);
+      if (isBusy(result) && attempt < leaseAttempts) {
+        await wait(`${name}-busy-${attempt}`, result.unknown ? UNKNOWN_WAIT_SECONDS : leaseRetrySeconds);
+      }
     }
     return result;
   };
@@ -235,7 +251,7 @@ export const runSpendStop = async ({
 
   // `expire`: end a stop whose end time has passed. Before that time it does nothing.
   if (action === 'expire') {
-    const ended = await underLease('expire', async (): Promise<SpendStopResult | { busy: true }> => {
+    const ended = await underLease('expire', async (): Promise<SpendStopResult | Busy> => {
       const writer = await open({});
       if (!writer) return { busy: true };
       try {
@@ -247,7 +263,7 @@ export const runSpendStop = async ({
           return { outcome: 'refused', reason: 'This stop has not reached its end.' };
         return await endStop(writer, stop, 'expiry');
       } catch (error) {
-        if (isBackOffError(error)) return { busy: true };
+        if (isBackOffError(error) || isOutcomeUnknown(error)) return busyOf(error);
         throw error;
       } finally {
         await writer.close();
@@ -261,13 +277,14 @@ export const runSpendStop = async ({
     writer: RuntimeWriter,
     stop: SpendStop,
     endedBy: 'person' | 'expiry'
-  ): Promise<SpendStopResult | { busy: true }> {
+  ): Promise<SpendStopResult | Busy> {
     let before = stop.before!;
     let done: boolean;
     try {
       ({ before, done } = await restoreStop(before, dependencies.leverClients, guarded(writer)));
     } catch (error) {
-      if (isBackOffError(error)) return { busy: true };
+      // After an unknown outcome nothing is recorded: the next attempt reads every item again.
+      if (isBackOffError(error) || isOutcomeUnknown(error)) return busyOf(error);
       // The items restored so far stay recorded, so the next attempt finishes only the rest.
       const partial = (error as { before?: SpendStopBefore }).before;
       if (error instanceof LeverBusyError) {
@@ -309,7 +326,7 @@ export const runSpendStop = async ({
   }
 
   // 1. Claim the stop.
-  const claimed = await underLease('claim', async (): Promise<Claimed | { done: SpendStopResult } | { busy: true }> => {
+  const claimed = await underLease('claim', async (): Promise<Claimed | { done: SpendStopResult } | Busy> => {
     const writer = await open({ expectedGeneration: authorizedGeneration });
     if (!writer) return { busy: true };
     try {
@@ -339,7 +356,7 @@ export const runSpendStop = async ({
       });
       return { generation: writer.generation, automatic, planId: stop.plan.planId, expiresAt: stop.expiresAt };
     } catch (error) {
-      if (isBackOffError(error)) return { busy: true };
+      if (isBackOffError(error) || isOutcomeUnknown(error)) return busyOf(error);
       throw error;
     } finally {
       await writer.close();
@@ -384,7 +401,7 @@ export const runSpendStop = async ({
           }
           return { closed: true as const };
         } catch (error) {
-          if (isBackOffError(error)) return { busy: true as const };
+          if (isBackOffError(error) || isOutcomeUnknown(error)) return busyOf(error);
           throw error;
         } finally {
           await writer.close();
@@ -399,7 +416,7 @@ export const runSpendStop = async ({
   }
 
   // 3. Record what is there, schedule the end, then stop.
-  const begun = await underLease('act', async (): Promise<Begun | { done: SpendStopResult } | { busy: true }> => {
+  const begun = await underLease('act', async (): Promise<Begun | { done: SpendStopResult } | Busy> => {
     const writer = await open({ expectedGeneration: claimed.generation });
     if (!writer) return { busy: true };
     let keepLease = false;
@@ -476,7 +493,7 @@ export const runSpendStop = async ({
         scheduleName
       };
     } catch (error) {
-      if (isBackOffError(error)) return { busy: true };
+      if (isBackOffError(error) || isOutcomeUnknown(error)) return busyOf(error);
       throw error;
     } finally {
       await writer.close({ keepLease });
@@ -485,7 +502,7 @@ export const runSpendStop = async ({
   if (isBusy(begun)) return { outcome: 'backed-off' };
   if ('done' in begun) return begun.done;
 
-  const changed = await step('change', async (): Promise<SpendStopResult | { active: true }> => {
+  const changed = await step('change', async (): Promise<SpendStopResult | { active: true } | { unknown: true }> => {
     const writer = await open({ expectedGeneration: begun.generation, resume: begun.tenure });
     // A deploy took over: its reconcile handles what this run recorded.
     if (!writer) return { outcome: 'superseded' };
@@ -505,12 +522,16 @@ export const runSpendStop = async ({
         }
         await applyStop(begun.before, dependencies.leverClients, guard);
       } catch (error) {
+        // No clear answer: record nothing, read nothing. The run comes back with a fresh writer (below).
+        if (isOutcomeUnknown(error)) return { unknown: true };
         if (isBackOffError(error)) return { outcome: 'superseded' };
-        // Put back whatever part of the change went through; the stop ends only once every item is restored.
+        // AWS refused: put back whatever part of the change went through; the stop ends only once every item is
+        // restored.
         let restored = { before: begun.before, done: false };
         try {
           restored = await restoreStop(begun.before, dependencies.leverClients, guard);
-        } catch {
+        } catch (restoreError) {
+          if (isOutcomeUnknown(restoreError)) return { unknown: true };
           // Recorded below as still in effect, so its end restores it.
         }
         const reason = `AWS refused the change (${errorName(error)}).`;
@@ -550,12 +571,37 @@ export const runSpendStop = async ({
       );
       return { active: true };
     } catch (error) {
+      if (isOutcomeUnknown(error)) return { unknown: true };
       if (isBackOffError(error)) return { outcome: 'superseded' };
       throw error;
     } finally {
       await writer.close();
     }
   });
+  if ('unknown' in changed) {
+    // The lease ends by itself; then a fresh writer finds this run's stop as interrupted, reads what is really there
+    // and puts it back.
+    await wait('change-unknown', UNKNOWN_WAIT_SECONDS);
+    const recovered = await underLease('recover', async (): Promise<SpendStopResult | Busy> => {
+      const writer = await open({});
+      if (!writer) return { busy: true };
+      try {
+        if (writer.interrupted) await finishInterrupted(writer);
+        return {
+          outcome: 'not-stopped',
+          stopId,
+          reason:
+            'AWS did not answer clearly whether the change went through, so what it may have changed was put back.'
+        };
+      } catch (error) {
+        if (isBackOffError(error) || isOutcomeUnknown(error)) return busyOf(error);
+        throw error;
+      } finally {
+        await writer.close();
+      }
+    });
+    return isBusy(recovered) ? { outcome: 'backed-off' } : recovered;
+  }
   if (!('active' in changed)) return changed;
 
   // 4. Wait for a person's undo, or the stop's end, then restore until every item is done.
@@ -567,7 +613,7 @@ export const runSpendStop = async ({
       : ('expiry' as const)
   );
   for (let attempt = 1; attempt <= RELEASE_ATTEMPTS; attempt++) {
-    const ended = await step(`release-${attempt}`, async (): Promise<SpendStopResult | { busy: true }> => {
+    const ended = await step(`release-${attempt}`, async (): Promise<SpendStopResult | Busy> => {
       const writer = await open({});
       if (!writer) return { busy: true };
       try {
@@ -576,14 +622,16 @@ export const runSpendStop = async ({
         if (!stop || stop.state !== 'active' || !stop.before) return { outcome: 'released', stopId };
         return await endStop(writer, stop, endedBy);
       } catch (error) {
-        if (isBackOffError(error)) return { busy: true };
+        if (isBackOffError(error) || isOutcomeUnknown(error)) return busyOf(error);
         throw error;
       } finally {
         await writer.close();
       }
     });
     if (!isBusy(ended)) return ended;
-    if (attempt < RELEASE_ATTEMPTS) await wait(`release-busy-${attempt}`, RELEASE_RETRY_SECONDS);
+    if (attempt < RELEASE_ATTEMPTS) {
+      await wait(`release-busy-${attempt}`, ended.unknown ? UNKNOWN_WAIT_SECONDS : RELEASE_RETRY_SECONDS);
+    }
   }
   return {
     outcome: 'release-pending',
@@ -633,7 +681,7 @@ export const runSpendStop = async ({
   }
 };
 
-const isBusy = (value: unknown): value is { busy: true } =>
+const isBusy = (value: unknown): value is { busy: true; unknown?: true } =>
   typeof value === 'object' && value !== null && (value as { busy?: unknown }).busy === true;
 
 const parseAnswer = (result: string): SpendCallbackResult | undefined => {
