@@ -56,7 +56,9 @@ const PINNED_CATALOG_FILES: Record<string, string[]> = {
   AmazonECS: [join(import.meta.dir, '../src/fixtures', 'AmazonECS.csv')],
   AmazonEFS: [join(import.meta.dir, '../src/fixtures', 'AmazonEFS.csv')],
   AmazonApiGateway: [join(import.meta.dir, '../src/fixtures', 'AmazonApiGateway.csv')],
-  AmazonCloudWatch: [join(import.meta.dir, '../src/fixtures/regional', 'AmazonCloudWatch.csv')]
+  AmazonCloudWatch: [join(import.meta.dir, '../src/fixtures/regional', 'AmazonCloudWatch.csv')],
+  awswaf: [join(import.meta.dir, '../src/fixtures/regional', 'awswaf.csv')],
+  AWSEvents: [join(import.meta.dir, '../src/fixtures/regional', 'AWSEvents.csv')]
 };
 const parsePinnedFiles = async (paths: string[]) =>
   Object.assign({}, ...(await Promise.all(paths.map((path) => parsePricingCsvFile(path))))) as PricingInfo;
@@ -169,7 +171,7 @@ describe('estimator', () => {
     expect(httpApiRequests?.unsupportedProduct).toBeUndefined();
   });
 
-  test('load balancers pay for two public IPs and scaled services for every minimum instance', async () => {
+  test('load balancers pay for a public IP in each of three zones and scaled services for every minimum instance', async () => {
     await putPrice('EC2-load-balancer-application', {
       'us-east-1': { currency: 'USD', pricePerUnit: '0.0225', unit: 'Hrs' }
     });
@@ -209,11 +211,11 @@ describe('estimator', () => {
     );
     expect(result.incomplete).toBe(false);
     expect(result.resourcesBreakdown.balancer.priceInfo.totalMonthlyFlat).toBeCloseTo(
-      (0.0225 + 2 * 0.005) * HOURS_PER_MONTH,
+      (0.0225 + 3 * 0.005) * HOURS_PER_MONTH,
       10
     );
     expect(result.resourcesBreakdown.networkBalancer.priceInfo.totalMonthlyFlat).toBeCloseTo(
-      (0.0225 + 2 * 0.005) * HOURS_PER_MONTH,
+      (0.0225 + 3 * 0.005) * HOURS_PER_MONTH,
       10
     );
     for (const name of ['scaledApi', 'scaledWorker'])
@@ -239,10 +241,11 @@ describe('estimator', () => {
     expect(result.incomplete).toBe(true);
     expect(result.resourcesBreakdown.api.priceInfo.incomplete).toBe(true);
     expect(result.resourcesBreakdown.api.priceInfo.costBreakdown.length).toBeGreaterThan(0);
+    // The Lambda rates are not in the pinned table; the CloudWatch Logs rates are.
     expect(
-      result.resourcesBreakdown.api.priceInfo.costBreakdown.every(
-        ({ priceModel, unsupportedProduct }) => priceModel === 'pay-per-use' && unsupportedProduct
-      )
+      result.resourcesBreakdown.api.priceInfo.costBreakdown
+        .filter(({ name }) => name.startsWith('Lambda-'))
+        .every(({ priceModel, unsupportedProduct }) => priceModel === 'pay-per-use' && unsupportedProduct)
     ).toBe(true);
   });
 
@@ -485,7 +488,9 @@ test('refresh retains every dynamic offer and every static product as a usable U
     'DynamoDB-storage': ['0.25', 'GB-Mo'],
     'Lambda-price-per-request': ['0.0000002', 'Requests'],
     'VPC-nat-gateway': ['0.0450000000', 'Hrs'],
-    'CloudWatch-alarm': ['0.1000000000', 'Alarms']
+    'CloudWatch-alarm': ['0.1000000000', 'Alarms'],
+    'WAF-firewall': ['5.0000000000', 'Month'],
+    'Events-published-messages': ['0.0000010000', '64K-Chunks']
   };
   const staticPrices: Record<string, [string, string]> = {
     'Atlas-MongoDB-M2': ['0.0125', 'hr'],
@@ -502,10 +507,6 @@ test('refresh retains every dynamic offer and every static product as a usable U
     'Atlas-MongoDB-M300': ['21.85', 'hr'],
     'Atlas-MongoDB-M400': ['22.40', 'hr'],
     'Atlas-MongoDB-M700': ['33.26', 'hr'],
-    'WAF-firewall': ['0.007', 'hr'],
-    'WAF-firewall-rule': ['0.0013', 'hr'],
-    'WAF-firewall-requests': ['0.6', 'per million requests'],
-    'Events-published-messages': ['1.0', '1M requests'],
     'CloudFront-price-per-10000-req': ['0.009', '10,000 requests'],
     'UpstashRedis-price-per-100k-commands': ['0.2', '100,000 commands'],
     'Cognito-mau': ['0.0055', '1 mau'],

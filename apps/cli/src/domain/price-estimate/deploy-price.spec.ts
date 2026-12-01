@@ -113,6 +113,8 @@ describe('the price shown before a deploy', () => {
     const lines = formatDeployPrice(price);
     expect(lines).toContainEqual(expect.stringMatching(/^ {2}Change from the deployed version v7: \+\$\d+\/mo fixed$/));
     expect(lines).toContainEqual(expect.stringMatching(/^ {4}db \$0\.00\/mo → \$\d+\/mo, at the configured maximum/));
+    // No maximum on either side: the line does not repeat the amounts as a maximum.
+    expect(lines).toContainEqual(expect.stringMatching(/^ {4}api \$\d+(\.\d+)?\/mo → \$\d+(\.\d+)?\/mo$/));
   });
 
   test('rollback: the deployed version is the restored release, whose stored config is a copy of the older one', async () => {

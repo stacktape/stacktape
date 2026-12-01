@@ -75,7 +75,9 @@ const usageLines = (usage: PriceSummary['usage']) => {
 
 const changeLines = (change: PriceComparison) => [
   ...change.changedResources.map(({ resourceName, beforeUsd, afterUsd, beforeUpToUsd, afterUpToUsd }) => {
+    // Only for a resource with a scaling maximum on either side; otherwise the maximum is the fixed amount.
     const scaling =
+      (beforeUpToUsd !== undefined || afterUpToUsd !== undefined) &&
       (beforeUpToUsd ?? beforeUsd) !== (afterUpToUsd ?? afterUsd)
         ? `, at the configured maximum ${formatMonthlyUsd(beforeUpToUsd ?? beforeUsd)} → ${formatMonthlyUsd(afterUpToUsd ?? afterUsd)}`
         : '';
