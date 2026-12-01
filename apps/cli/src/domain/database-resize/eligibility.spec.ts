@@ -40,9 +40,9 @@ describe('whether an RDS instance can be resized with a short pause', () => {
     expect(await rds()).toEqual({
       eligible: true,
       path: 'rds-blue-green',
-      shortPauseSeconds: 13,
-      plainPauseSeconds: 115,
-      extraMinutes: 20,
+      shortPauseSeconds: 15,
+      plainPauseSeconds: 120,
+      extraMinutes: 25,
       facts: {
         kind: 'rds',
         engine: 'postgres',

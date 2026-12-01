@@ -5,8 +5,9 @@ import { clusterPendingModificationNames, instanceHealth, pendingModificationNam
 import type { AuroraResizePlan, RdsResizePlan, ResizeIo, ResizePlan } from './types';
 
 /**
- * Measured on real AWS in eu-west-1 with a probe that wrote one row every 200 ms (30 Nov – 1 Dec 2026). "Pause" is the
- * longest gap between two acknowledged writes. Small databases without load; the numbers vary.
+ * Measured on real AWS in eu-west-1 with a probe that wrote one row every 200 ms (30 Nov – 1 Dec 2026, the resize
+ * spike and the database resize canary). "Pause" is the longest gap between two acknowledged writes. Small databases
+ * without load; the numbers vary.
  */
 export const MEASURED_RESIZE = {
   aurora: {
@@ -17,9 +18,11 @@ export const MEASURED_RESIZE = {
     extraMinutes: 30
   },
   rds: {
-    plainPauseSeconds: 115,
-    shortPauseSeconds: 13,
-    extraMinutes: 20
+    /** 113 to 122 s on PostgreSQL and MySQL. */
+    plainPauseSeconds: 120,
+    /** 13 to 16 s on PostgreSQL (single-AZ and Multi-AZ) and MySQL. */
+    shortPauseSeconds: 15,
+    extraMinutes: 25
   }
 } as const;
 

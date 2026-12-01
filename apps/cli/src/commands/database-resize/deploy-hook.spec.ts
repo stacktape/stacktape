@@ -149,7 +149,7 @@ describe('a deploy that changes only the size of a database', () => {
     ]);
     expect(prompts).toEqual([]);
     expect(messages()[0]).toBe(
-      'Database db changes size (db.t4g.micro → db.t4g.small) with a short pause, before CloudFormation records the new size. AWS builds a copy on the new size and switches to it. Writes pause for about 13 seconds when we measured it; it varies with load. It takes about 20 minutes. The previous instance stays for 24 hours at its normal price and is then deleted; its backups are kept.'
+      'Database db changes size (db.t4g.micro → db.t4g.small) with a short pause, before CloudFormation records the new size. AWS builds a copy on the new size and switches to it. Writes pause for about 15 seconds when we measured it; it varies with load. It takes about 25 minutes. The previous instance stays for 24 hours at its normal price and is then deleted; its backups are kept.'
     );
     expect(messages('success')).toEqual([
       'db runs on db.t4g.small. The previous instance app-prod-db-old1 is kept until 2026-12-02 10:14 UTC.'
@@ -179,7 +179,7 @@ describe('a deploy that changes only the size of a database', () => {
     expect(world.fake.callNames()).toEqual([]);
     expect(reports).toMatchObject([{ resourceName: 'db', mode: 'plain' }]);
     expect(messages()).toEqual([
-      'Database db changes size (db.t4g.micro → db.t4g.small). AWS restarts it on the new size: about 2 minutes without connections. To pause writes for about 13 seconds instead, pass --database-resize short-pause; the deploy then takes about 20 minutes longer.'
+      'Database db changes size (db.t4g.micro → db.t4g.small). AWS restarts it on the new size: about 2 minutes without connections. To pause writes for about 15 seconds instead, pass --database-resize short-pause; the deploy then takes about 25 minutes longer.'
     ]);
   });
 
@@ -208,7 +208,7 @@ describe('a deploy that changes only the size of a database', () => {
       [
         'Database db changes size (db.t4g.micro → db.t4g.small).',
         '  Plain: AWS restarts it on the new size: about 2 minutes without connections.',
-        '  Short pause: AWS builds a copy on the new size and switches to it. Writes pause for about 13 seconds when we measured it; it varies with load. It takes about 20 minutes. The previous instance stays for 24 hours at its normal price and is then deleted; its backups are kept.'
+        '  Short pause: AWS builds a copy on the new size and switches to it. Writes pause for about 15 seconds when we measured it; it varies with load. It takes about 25 minutes. The previous instance stays for 24 hours at its normal price and is then deleted; its backups are kept.'
       ].join('\n')
     );
     expect(world.fake.callNames()).toEqual([]);
