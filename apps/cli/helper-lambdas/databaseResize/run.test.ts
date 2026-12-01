@@ -1,0 +1,698 @@
+import { describe, expect, test } from 'bun:test';
+import { createFakeRds, type FakeRds, Killed } from '@domain-services/database-resize/fake-rds';
+import type { ResizeIo, ResizeRdsApi } from '@domain-services/database-resize/types';
+import { createMemoryRecordStore } from '../stage-runtime/memory-record-store.fixture';
+import { isBackOffError, openRuntimeWriter, type RuntimeWriter } from '../stage-runtime/runtime-writer';
+import { buildStageSettingsRecord } from '../stage-runtime/stage-settings';
+import {
+  emptyStageState,
+  type StageStateRecord,
+  updateFeatureState,
+  updateStageState,
+  withOperationFailed,
+  withOperationFinished,
+  withOperationStarted
+} from '../stage-runtime/stage-state';
+import type { Sample } from './size-reads';
+import {
+  type AutoResizeData,
+  type AutoResizeDatabase,
+  type AutoResizeSettings,
+  buildPlanId,
+  emptyAutoResizeData,
+  readAutoResizeData,
+  type ResizeProposal
+} from './contract';
+import { ResizeOutcomeUnknownError } from './resize-io';
+import { type AutoResizeRunResult, type CallbackAnswer, runAutoResize } from './run';
+
+const DB = 'shop-prod-main';
+const STACK = 'shop-prod';
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const GIB = 1024 ** 3;
+
+const DATABASE: AutoResizeDatabase = {
+  resourceName: 'main',
+  kind: 'rds',
+  engineType: 'postgres',
+  databaseId: DB,
+  instanceIds: [DB],
+  smallest: 'db.t4g.micro',
+  largest: 'db.t4g.medium',
+  approval: 'production',
+  ladder: [
+    { instanceClass: 'db.t4g.micro', vcpu: 2, memoryGib: 1, usdPerHour: 0.017 },
+    { instanceClass: 'db.t4g.small', vcpu: 2, memoryGib: 2, usdPerHour: 0.035 },
+    { instanceClass: 'db.t4g.medium', vcpu: 2, memoryGib: 4, usdPerHour: 0.069 }
+  ]
+};
+
+const settingsRecord = ({
+  nonProduction = false,
+  database = DATABASE
+}: { nonProduction?: boolean; database?: AutoResizeDatabase } = {}) =>
+  buildStageSettingsRecord({
+    formatVersion: 1,
+    stack: { name: STACK, projectName: 'shop', stage: 'prod', region: 'eu-west-1' },
+    stageType: nonProduction
+      ? { type: 'non-production', source: 'explicit', positivelyNonProduction: true }
+      : { type: 'production', source: 'unknown-name', positivelyNonProduction: false },
+    alertChannels: [],
+    features: {
+      'database-resize': { databases: [database] } satisfies AutoResizeSettings as unknown as Record<string, unknown>
+    }
+  });
+
+/** A proposal the check made: `main` from small to micro, due now. */
+const proposal = ({
+  now,
+  direction = 'down',
+  fromClass = 'db.t4g.small',
+  toClass = 'db.t4g.micro',
+  approval = 'approved',
+  overrides = {}
+}: {
+  now: number;
+  direction?: ResizeProposal['direction'];
+  fromClass?: string;
+  toClass?: string;
+  approval?: ResizeProposal['approval'];
+  overrides?: Partial<ResizeProposal>;
+}): ResizeProposal => {
+  const expiresAt = new Date(now + 2 * HOUR).toISOString();
+  const plan = {
+    resourceName: 'main',
+    databaseId: DB,
+    fromClasses: { [DB]: fromClass },
+    toClass,
+    expiresAt,
+    coversMoveBack: direction === 'down'
+  };
+  const planId = buildPlanId(plan);
+  return {
+    proposalId: 'resize-main-1',
+    resourceName: 'main',
+    direction,
+    fromClass,
+    toClass,
+    reason: 'It fits.',
+    facts: {},
+    planId,
+    plan: { ...plan, planId },
+    proposedAt: new Date(now - HOUR).toISOString(),
+    dueAt: new Date(now).toISOString(),
+    expiresAt,
+    approval,
+    state: 'proposed',
+    approvalRunArn: approval === 'approved' ? 'arn:approval-run' : null,
+    awaiting: null,
+    approvedAt: approval === 'approved' ? new Date(now - 30 * MINUTE).toISOString() : null,
+    resizeRunArn: null,
+    heartbeatAt: null,
+    startedAt: null,
+    endedAt: null,
+    endedBy: null,
+    note: null,
+    monthlyUsdChange: -13.14,
+    ...overrides
+  };
+};
+
+/** Quiet samples of the last day: 10% CPU, 1.5 GB free of 2 GB, 5 connections. */
+const quiet = (now: number): Sample[] =>
+  Array.from({ length: 24 }, (_, index) => ({
+    at: now - (24 - index) * HOUR,
+    cpuPercent: 10,
+    freeableBytes: 1.5 * GIB,
+    connections: 5
+  }));
+
+type Harness = ReturnType<typeof harness>;
+
+const harness = ({
+  fake = createFakeRds(),
+  data,
+  settings = settingsRecord(),
+  generation = 7,
+  samples
+}: {
+  fake?: FakeRds;
+  data?: (now: number) => AutoResizeData;
+  settings?: ReturnType<typeof settingsRecord>;
+  generation?: number;
+  samples?: (now: number) => Sample[];
+} = {}) => {
+  if (!fake.instances.has(DB)) {
+    fake.seedRdsInstance({
+      instanceId: DB,
+      instanceClass: 'db.t4g.small',
+      tags: [{ Key: 'stp:stack-name', Value: STACK }]
+    });
+  }
+  // S3's clock is the fake's: a lease left to end ends when the fake's time moves on.
+  const clock = {
+    get now() {
+      return fake.now();
+    }
+  };
+  const start = fake.now();
+  const initial = data?.(start) ?? { ...emptyAutoResizeData(), proposals: [proposal({ now: start })] };
+  const state = createMemoryRecordStore({
+    body: JSON.stringify({
+      ...emptyStageState(),
+      generation,
+      settingsRevision: settings.revision,
+      features: { 'database-resize': { phase: 'idle', data: initial as unknown as Record<string, unknown> } }
+    } satisfies StageStateRecord),
+    runtime: true,
+    clock
+  });
+  const lease = createMemoryRecordStore({
+    body: JSON.stringify({ released: true, releasedAtMs: 0 }),
+    runtime: true,
+    clock
+  });
+  const metrics: unknown[] = [];
+  return { fake, state, lease, clock, settings, metrics, samples: samples ?? quiet };
+};
+
+/** The fake's RDS calls that change something, through the writer's `mutate`, as the workflow's client sends them. */
+const guardedApi = (fake: FakeRds, writer: RuntimeWriter, killed: { value: boolean }): ResizeRdsApi => {
+  const guard =
+    <Args extends unknown[], Result>(description: string, call: (...args: Args) => Promise<Result>) =>
+    async (...args: Args) => {
+      let died = false;
+      const result = await writer.mutate(description, async () => {
+        try {
+          return await call(...args);
+        } catch (error) {
+          // The process dies right before or after the request: the request may have landed.
+          if (error instanceof Killed) died = true;
+          throw error;
+        }
+      });
+      if (died) {
+        killed.value = true;
+        throw new Killed();
+      }
+      if (result.outcome === 'succeeded') return result.value;
+      if (result.outcome === 'refused') throw result.error;
+      throw new ResizeOutcomeUnknownError(description);
+    };
+  const { api } = fake;
+  return {
+    ...api,
+    createInstance: guard('create', api.createInstance),
+    modifyInstance: guard('modify', api.modifyInstance),
+    modifyCluster: guard('modify cluster', api.modifyCluster),
+    failoverCluster: guard('fail over', api.failoverCluster),
+    deleteInstance: guard('delete', api.deleteInstance),
+    addTags: guard('tag', api.addTags),
+    createBlueGreenDeployment: guard('create copy', api.createBlueGreenDeployment),
+    switchoverBlueGreenDeployment: guard('switch', api.switchoverBlueGreenDeployment),
+    deleteBlueGreenDeployment: guard('delete deployment', api.deleteBlueGreenDeployment),
+    deleteRetainedBackups: guard('delete backups', api.deleteRetainedBackups)
+  };
+};
+
+const run = async (
+  h: Harness,
+  {
+    event,
+    holderId = 'arn:run-1',
+    answer,
+    settings = h.settings
+  }: {
+    event: unknown;
+    holderId?: string;
+    answer?: CallbackAnswer | (() => CallbackAnswer);
+    settings?: ReturnType<typeof settingsRecord> | null;
+  }
+): Promise<AutoResizeRunResult> => {
+  const killed = { value: false };
+  const stores = { leaseStore: h.lease.store, stateStore: h.state.store };
+  return runAutoResize({
+    event,
+    dependencies: {
+      settings,
+      holderId,
+      openWriter: ({ expectedGeneration }) =>
+        openRuntimeWriter({
+          feature: 'database-resize',
+          ...stores,
+          settingsRevision: h.settings.revision,
+          stackStatus: async () => 'UPDATE_COMPLETE',
+          holderId,
+          operation: 'database resize',
+          expectedGeneration,
+          now: () => h.fake.now()
+        }),
+      isBackOffError,
+      states: { withOperationStarted, withOperationFinished, withOperationFailed },
+      updateData: async (update) => {
+        await updateFeatureState({
+          store: h.state.store,
+          feature: 'database-resize',
+          update: (state) => {
+            const data = readAutoResizeData(state?.data);
+            const next = data && update(structuredClone(data));
+            return next && { ...(state ?? { phase: 'idle' }), data: next as unknown as Record<string, unknown> };
+          }
+        });
+      },
+      resizeIo: (writer): ResizeIo => ({
+        ...h.fake.io,
+        rds: guardedApi(h.fake, writer, killed),
+        confirmLock: async () => {
+          await writer.confirm();
+        },
+        watchWindowMs: 24 * HOUR
+      }),
+      sizeReads: {
+        liveClasses: async (database) =>
+          Object.fromEntries(
+            database.instanceIds
+              .map((instanceId) => [instanceId, h.fake.instances.get(instanceId)?.DBInstanceClass])
+              .filter(([, instanceClass]) => instanceClass)
+          ) as Record<string, string>,
+        readSamples: async () => h.samples(h.fake.now())
+      },
+      putResizeEvent: async (event) => {
+        h.metrics.push(event);
+      },
+      now: () => h.fake.now()
+    },
+    step: async (_name, work) => {
+      const result = await work();
+      if (killed.value) throw new Killed();
+      return result;
+    },
+    wait: async (_name, seconds) => {
+      h.fake.advance(seconds * 1000);
+    },
+    callback: async () => (typeof answer === 'function' ? answer() : (answer ?? { outcome: 'failed' }))
+  });
+};
+
+const stateOf = (h: Harness) => JSON.parse(h.state.get()!) as StageStateRecord;
+const dataOf = (h: Harness) => readAutoResizeData(stateOf(h).features['database-resize']?.data)!;
+const resize = (generation = 7) => ({ action: 'resize', subjectId: 'resize-main-1', authorizedBy: { generation } });
+
+/** Runs, and after a kill starts the next run as the check would: once the run stopped showing it is alive. */
+const runUntilDone = async (h: Harness, { generation = 7 } = {}) => {
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    try {
+      return await run(h, { event: resize(generation), holderId: `arn:run-${attempt}` });
+    } catch (error) {
+      if (!(error instanceof Killed)) throw error;
+      h.fake.behaviour.killAfterChange = undefined;
+      h.fake.behaviour.killBeforeChange = undefined;
+      h.fake.advance(11 * MINUTE);
+    }
+  }
+  throw new Error('did not finish');
+};
+
+describe('the database-resize workflow: what starts it', () => {
+  test.each([
+    ['an action it does not know', { action: 'approve', subjectId: 'resize-main-1', authorizedBy: { generation: 7 } }],
+    ['no proposal', { action: 'resize', authorizedBy: { generation: 7 } }],
+    ['a resize started by hand, without the check’s generation', { action: 'resize', subjectId: 'resize-main-1' }],
+    ['an approval started by hand', { action: 'approval', subjectId: 'resize-main-1' }],
+    [
+      'a forged database name as the subject',
+      { action: 'resize', subjectId: 'shop-prod-other', authorizedBy: { generation: 7 } }
+    ]
+  ])('refuses %s, and calls nothing in AWS', async (_label, event) => {
+    const h = harness();
+    const result = await run(h, { event });
+    expect(result.outcome).toBe('refused');
+    expect(h.fake.calls).toEqual([]);
+    expect(h.fake.instances.get(DB)!.DBInstanceClass).toBe('db.t4g.small');
+  });
+
+  test('a run of a stage whose settings have no autoResize does nothing', async () => {
+    const h = harness();
+    expect(await run(h, { event: resize(), settings: null })).toEqual({ outcome: 'feature-off' });
+    expect(h.fake.calls).toEqual([]);
+  });
+});
+
+describe('the database-resize workflow: a move', () => {
+  test('moves an RDS database with Blue/Green, records the move, keeps the previous instance and starts the watch', async () => {
+    const h = harness();
+    const result = await run(h, { event: resize() });
+    expect(result).toMatchObject({ outcome: 'moved', proposalId: 'resize-main-1' });
+    expect(h.fake.instances.get(DB)!.DBInstanceClass).toBe('db.t4g.micro');
+    expect(h.fake.callNames().filter((name) => name === 'CreateBlueGreenDeployment')).toHaveLength(1);
+    expect(h.fake.record()?.databases.main).toMatchObject({
+      phase: 'watching',
+      kept: { instances: [{ instanceId: `${DB}-old1` }] }
+    });
+    const state = stateOf(h).features['database-resize']!;
+    expect(state.operation).toBeUndefined();
+    expect(state.phase).toBe('watching');
+    const data = dataOf(h);
+    expect(data.proposals[0]).toMatchObject({ state: 'done', endedBy: 'done' });
+    expect(data.history[0]).toMatchObject({
+      resourceName: 'main',
+      fromClass: 'db.t4g.small',
+      toClass: 'db.t4g.micro',
+      approvedBy: 'person'
+    });
+    expect(data.databases.main?.watch).toMatchObject({ backTo: 'db.t4g.small', movedTo: 'db.t4g.micro' });
+    expect(data.databases.main?.lastPlannedMoveAt).toBeDefined();
+    expect(h.metrics).toHaveLength(1);
+  });
+
+  const changingCalls = async () => {
+    const h = harness();
+    await run(h, { event: resize() });
+    return h.fake.changeCount();
+  };
+
+  test('killed right after each change, the next run continues from what AWS shows and the move happens once', async () => {
+    const total = await changingCalls();
+    expect(total).toBeGreaterThanOrEqual(4);
+    for (let n = 1; n <= total; n++) {
+      const h = harness();
+      h.fake.behaviour.killAfterChange = n;
+      const result = await runUntilDone(h);
+      expect(result.outcome).toBe('moved');
+      expect(h.fake.instances.get(DB)!.DBInstanceClass).toBe('db.t4g.micro');
+      expect(h.fake.callNames().filter((name) => name === 'CreateBlueGreenDeployment')).toHaveLength(1);
+      expect(h.fake.callNames().filter((name) => name === 'SwitchoverBlueGreenDeployment')).toHaveLength(1);
+      expect(dataOf(h).history).toHaveLength(1);
+      expect(stateOf(h).features['database-resize']!.operation).toBeUndefined();
+    }
+  });
+
+  test('killed right before each change, the next run continues and the move happens once', async () => {
+    const total = await changingCalls();
+    for (let n = 1; n <= total; n++) {
+      const h = harness();
+      h.fake.behaviour.killBeforeChange = n;
+      const result = await runUntilDone(h);
+      expect(result.outcome).toBe('moved');
+      expect(h.fake.instances.get(DB)!.DBInstanceClass).toBe('db.t4g.micro');
+      expect(h.fake.callNames().filter((name) => name === 'CreateBlueGreenDeployment')).toHaveLength(1);
+      expect(dataOf(h).history).toHaveLength(1);
+    }
+  });
+
+  test('a run that finds another run alive for the move does nothing', async () => {
+    const h = harness({
+      data: (now) => ({
+        ...emptyAutoResizeData(),
+        proposals: [
+          proposal({
+            now,
+            overrides: {
+              state: 'running',
+              resizeRunArn: 'arn:other',
+              heartbeatAt: new Date(now).toISOString(),
+              runGeneration: 7
+            }
+          })
+        ]
+      })
+    });
+    expect(await run(h, { event: resize() })).toMatchObject({
+      outcome: 'refused',
+      reason: 'Another run carries this move.'
+    });
+    expect(h.fake.calls).toEqual([]);
+  });
+
+  test('a deploy in between: the run stops at its next step, and a run for the new generation finishes the move', async () => {
+    const h = harness();
+    let steps = 0;
+    // The deploy's reconcile moves the generation after the copy was requested.
+    const original = h.fake.api.createBlueGreenDeployment;
+    h.fake.api.createBlueGreenDeployment = async (input) => {
+      const created = await original(input);
+      steps += 1;
+      await updateStageState({
+        store: h.state.store,
+        update: ({ writer: _writer, ...current }) => ({ ...current, generation: current.generation + 1 })
+      });
+      return created;
+    };
+    expect(await run(h, { event: resize(7) })).toEqual({ outcome: 'superseded' });
+    expect(steps).toBe(1);
+    expect(h.fake.instances.get(DB)!.DBInstanceClass).toBe('db.t4g.small');
+    const result = await run(h, { event: resize(8), holderId: 'arn:run-after-deploy' });
+    expect(result.outcome).toBe('moved');
+    expect(h.fake.callNames().filter((name) => name === 'CreateBlueGreenDeployment')).toHaveLength(1);
+  });
+
+  test('a call without a clear answer: the run records nothing, waits for its lease to end and continues', async () => {
+    const h = harness();
+    let unknownOnce = true;
+    const original = h.fake.api.switchoverBlueGreenDeployment;
+    h.fake.api.switchoverBlueGreenDeployment = async (input) => {
+      await original(input);
+      if (unknownOnce) {
+        unknownOnce = false;
+        throw Object.assign(new Error('socket hang up'), { name: 'TimeoutError' });
+      }
+    };
+    const result = await run(h, { event: resize() });
+    expect(result.outcome).toBe('moved');
+    expect(h.fake.callNames().filter((name) => name === 'SwitchoverBlueGreenDeployment')).toHaveLength(1);
+  });
+
+  test('a move a person must approve is not made without the approval', async () => {
+    const h = harness({
+      data: (now) => ({ ...emptyAutoResizeData(), proposals: [proposal({ now, approval: 'pending' })] })
+    });
+    expect(await run(h, { event: resize() })).toMatchObject({
+      outcome: 'refused',
+      reason: 'it waits for a person’s approval'
+    });
+    expect(h.fake.calls).toEqual([]);
+    expect(dataOf(h).proposals[0]!.state).toBe('proposed');
+  });
+
+  test('on a stage marked non-production, the default policy needs no approval', async () => {
+    const h = harness({
+      settings: settingsRecord({ nonProduction: true }),
+      data: (now) => ({ ...emptyAutoResizeData(), proposals: [proposal({ now, approval: 'not-needed' })] })
+    });
+    expect((await run(h, { event: resize() })).outcome).toBe('moved');
+    expect(dataOf(h).history[0]!.approvedBy).toBe('not-needed');
+  });
+
+  test('a move down is checked against the last day again: a busier database is not moved', async () => {
+    const h = harness({
+      samples: (now) => quiet(now).map((sample, index) => (index > 20 ? { ...sample, cpuPercent: 95 } : sample))
+    });
+    const result = await run(h, { event: resize() });
+    expect(result.outcome).toBe('refused');
+    expect(h.fake.calls).toEqual([]);
+    expect(dataOf(h).proposals[0]).toMatchObject({ state: 'ended', endedBy: 'refused' });
+  });
+
+  test('a size that changed since the proposal makes it void', async () => {
+    const h = harness();
+    h.fake.instances.get(DB)!.DBInstanceClass = 'db.t4g.medium';
+    expect((await run(h, { event: resize() })).outcome).toBe('refused');
+    expect(dataOf(h).proposals[0]).toMatchObject({ state: 'ended', endedBy: 'void' });
+    expect(h.fake.calls).toEqual([]);
+  });
+
+  test('bounds that no longer include the target make it void', async () => {
+    const settings = settingsRecord({
+      database: { ...DATABASE, smallest: 'db.t4g.small', ladder: DATABASE.ladder.slice(1) }
+    });
+    const h = harness({ settings });
+    expect((await run(h, { event: resize() })).outcome).toBe('refused');
+    expect(dataOf(h).proposals[0]).toMatchObject({ endedBy: 'void' });
+  });
+
+  test('a planned move within 3 days of the last one is void; a move back is not', async () => {
+    const h = harness({
+      data: (now) => ({
+        ...emptyAutoResizeData(),
+        databases: { main: { lastPlannedMoveAt: new Date(now - 24 * HOUR).toISOString() } },
+        proposals: [proposal({ now })]
+      })
+    });
+    expect((await run(h, { event: resize() })).outcome).toBe('refused');
+    expect(dataOf(h).proposals[0]).toMatchObject({ endedBy: 'void' });
+  });
+
+  test('AWS refusing a step ends the move with what AWS said, and leaves the database as it was', async () => {
+    const h = harness();
+    h.fake.behaviour.refuseOnce.set(
+      'CreateBlueGreenDeployment',
+      Object.assign(new Error('User is not authorized to perform rds:CreateBlueGreenDeployment'), {
+        name: 'AccessDenied',
+        $metadata: { httpStatusCode: 403 }
+      })
+    );
+    const result = await run(h, { event: resize() });
+    expect(result.outcome).toBe('failed');
+    expect(h.fake.instances.get(DB)!.DBInstanceClass).toBe('db.t4g.small');
+    const state = stateOf(h).features['database-resize']!;
+    expect(state.failure?.message).toContain('stopped');
+    expect(state.operation).toBeUndefined();
+    expect(dataOf(h).proposals[0]).toMatchObject({ state: 'ended', endedBy: 'failed' });
+  });
+});
+
+describe('the database-resize workflow: moving back', () => {
+  test('a move back first deletes the instance the move down kept, then moves the database back', async () => {
+    const h = harness();
+    await run(h, { event: resize() });
+    const down = dataOf(h).proposals[0]!;
+    const now = h.fake.now();
+    // The check proposed the move back, covered by the approval of the move down.
+    const back = proposal({
+      now,
+      direction: 'back',
+      fromClass: 'db.t4g.micro',
+      toClass: 'db.t4g.small',
+      approval: 'approved',
+      overrides: { proposalId: 'resize-main-2', undoes: down.proposalId, approvalRunArn: null }
+    });
+    await updateFeatureState({
+      store: h.state.store,
+      feature: 'database-resize',
+      update: (state) => {
+        const data = readAutoResizeData(state?.data)!;
+        data.proposals.unshift(back);
+        return { ...state!, data: data as unknown as Record<string, unknown> };
+      }
+    });
+    const result = await run(h, {
+      event: { action: 'resize', subjectId: 'resize-main-2', authorizedBy: { generation: 7 } },
+      holderId: 'arn:run-back'
+    });
+    expect(result).toMatchObject({ outcome: 'moved' });
+    expect(h.fake.instances.get(DB)!.DBInstanceClass).toBe('db.t4g.small');
+    // The instance the move down kept went first; the move back keeps the one it replaced, on the smaller size.
+    expect(h.fake.callNames()).toContain('DeleteDBInstance');
+    expect(h.fake.record()?.databases.main?.kept?.instances[0]?.instanceClass).toBe('db.t4g.micro');
+    const data = dataOf(h);
+    expect(data.history.map(({ direction }) => direction)).toEqual(['back', 'down']);
+    expect(data.history[0]!.approvedBy).toBe('earlier-approval');
+    expect(data.databases.main?.watch).toBeUndefined();
+  });
+});
+
+describe('the database-resize workflow: approval', () => {
+  const pending = (now: number) => ({
+    ...emptyAutoResizeData(),
+    proposals: [proposal({ now, approval: 'pending' })]
+  });
+  const approval = { action: 'approval', subjectId: 'resize-main-1', authorizedBy: { generation: 7 } };
+
+  test('an answer that names the plan approves it; nothing changes in AWS', async () => {
+    const h = harness({ data: pending });
+    const planId = dataOf(h).proposals[0]!.plan.planId;
+    const result = await run(h, {
+      event: approval,
+      answer: { outcome: 'answered', result: JSON.stringify({ planId }) }
+    });
+    expect(result).toEqual({ outcome: 'approved', proposalId: 'resize-main-1' });
+    expect(dataOf(h).proposals[0]).toMatchObject({ approval: 'approved', awaiting: null, state: 'proposed' });
+    expect(h.fake.calls).toEqual([]);
+  });
+
+  test('an answer that names another plan approves nothing', async () => {
+    const h = harness({ data: pending });
+    const result = await run(h, {
+      event: approval,
+      answer: { outcome: 'answered', result: JSON.stringify({ planId: 'plan-other' }) }
+    });
+    expect(result.outcome).toBe('refused');
+    expect(dataOf(h).proposals[0]).toMatchObject({ state: 'ended', endedBy: 'refused', approval: 'pending' });
+  });
+
+  test('a refusal ends the proposal; no answer before its time ends it as not answered', async () => {
+    const refused = harness({ data: pending });
+    expect(await run(refused, { event: approval, answer: { outcome: 'failed' } })).toMatchObject({
+      outcome: 'rejected'
+    });
+    expect(dataOf(refused).proposals[0]).toMatchObject({ endedBy: 'rejected', approval: 'rejected' });
+
+    const silent = harness({ data: pending });
+    const result = await run(silent, {
+      event: approval,
+      answer: () => {
+        silent.fake.advance(3 * HOUR);
+        return { outcome: 'failed' };
+      }
+    });
+    expect(result).toMatchObject({ outcome: 'not-answered' });
+    expect(dataOf(silent).proposals[0]).toMatchObject({ endedBy: 'not-answered' });
+  });
+
+  test('a proposal that was voided while the run waited stays void', async () => {
+    const h = harness({ data: pending });
+    const planId = dataOf(h).proposals[0]!.plan.planId;
+    const result = await run(h, {
+      event: approval,
+      answer: () => {
+        // The check voided it meanwhile.
+        const state = stateOf(h);
+        const data = readAutoResizeData(state.features['database-resize']!.data)!;
+        Object.assign(data.proposals[0]!, { state: 'ended', endedBy: 'void' });
+        h.state.set(
+          JSON.stringify({
+            ...state,
+            features: { 'database-resize': { phase: 'idle', data } }
+          } satisfies StageStateRecord)
+        );
+        return { outcome: 'answered', result: JSON.stringify({ planId }) };
+      }
+    });
+    expect(result.outcome).toBe('refused');
+    expect(dataOf(h).proposals[0]).toMatchObject({ endedBy: 'void', approval: 'pending' });
+  });
+
+  test('a second approval run for the same proposal is refused', async () => {
+    const h = harness({
+      data: (now) => ({
+        ...emptyAutoResizeData(),
+        proposals: [
+          proposal({ now, approval: 'pending', overrides: { approvalRunArn: 'arn:first', awaiting: 'approval' } })
+        ]
+      })
+    });
+    expect((await run(h, { event: approval, holderId: 'arn:second' })).outcome).toBe('refused');
+  });
+});
+
+describe('the database-resize workflow: the kept previous instance', () => {
+  test('a cleanup run deletes it once its watch window passed, and keeps its automated backups', async () => {
+    const h = harness();
+    await run(h, { event: resize() });
+    h.fake.advance(25 * HOUR);
+    const cleanupId = 'cleanup-main-1';
+    await updateFeatureState({
+      store: h.state.store,
+      feature: 'database-resize',
+      update: (state) => {
+        const data = readAutoResizeData(state?.data)!;
+        data.databases.main = {
+          ...data.databases.main,
+          cleanup: { cleanupId, attempts: 1, startedAt: new Date(h.fake.now()).toISOString() }
+        };
+        return { ...state!, data: data as unknown as Record<string, unknown> };
+      }
+    });
+    const result = await run(h, {
+      event: { action: 'cleanup', subjectId: cleanupId, authorizedBy: { generation: 7 } },
+      holderId: 'arn:cleanup'
+    });
+    expect(result).toEqual({ outcome: 'cleaned-up', subjectId: cleanupId });
+    expect(h.fake.instances.has(`${DB}-old1`)).toBe(false);
+    expect(h.fake.record()?.databases.main).toBeUndefined();
+    expect(h.fake.instances.get(DB)!.DBInstanceClass).toBe('db.t4g.micro');
+    expect(dataOf(h).databases.main?.cleanup).toBeUndefined();
+    expect(stateOf(h).features['database-resize']!.operation).toBeUndefined();
+  });
+});

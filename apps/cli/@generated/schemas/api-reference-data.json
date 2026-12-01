@@ -24883,6 +24883,58 @@
     },
     "typeDeclaration": "// [!code focus-start]\ntype DatabaseAccessibility = {\n  /** Controls who can connect to your database. */\n  accessibilityMode: \"internet\" | \"scoping-workloads-in-vpc\" | \"vpc\" | \"whitelisted-ips-only\";\n  /** Remove the database's public IP entirely (VPC-only access). */\n  forceDisablePublicIp?: boolean;\n  /** IP addresses or CIDR ranges allowed to connect (e.g., `203.0.113.50/32`). */\n  whitelistedIps?: Array<string>;\n};\n// [!code focus-end]"
   },
+  "DatabaseAutoResize": {
+    "definitionName": "DatabaseAutoResize",
+    "properties": [
+      {
+        "name": "largest",
+        "required": true,
+        "shortDescription": "<p> The largest size Stacktape may move the database to, for example <code>db.t4g.xlarge</code>.</p>",
+        "longDescription": "<p>The same family as <code>smallest</code>. A larger size costs more: Stacktape moves up only when the database needs it.</p>",
+        "typeInfo": {
+          "kind": "primitive",
+          "types": [
+            "string"
+          ]
+        }
+      },
+      {
+        "name": "smallest",
+        "required": true,
+        "shortDescription": "<p> The smallest size Stacktape may move the database to, for example <code>db.t4g.small</code>.</p>",
+        "longDescription": "<p>The same family as <code>largest</code> (<code>db.t4g</code>, <code>db.m7g</code>, <code>db.r7g</code>, …). The database&#39;s <code>instanceSize</code> must be between\n<code>smallest</code> and <code>largest</code>.</p>",
+        "typeInfo": {
+          "kind": "primitive",
+          "types": [
+            "string"
+          ]
+        }
+      },
+      {
+        "name": "approval",
+        "required": false,
+        "shortDescription": "<p> Whether a person approves each move before it happens.</p>",
+        "longDescription": "<ul>\n<li><code>production</code>: a person approves each move on a stage that is not known to be non-production. On a stage marked\nnon-production (<code>stackConfig.stageType</code>, the Console, or a name such as <code>dev</code> or <code>staging</code>), moves need no\napproval.</li>\n<li><code>always</code>: a person approves every move, on every stage.</li>\n<li><code>never</code>: no approval, also on production.</li>\n</ul>\n<p>Approve or refuse in the Stacktape Console or with <code>stacktape database approve</code>. An approval covers that one move\nand, after a move down, the move back if the database gets worse. A move nobody approves before its time does not\nhappen; Stacktape proposes it again later.</p>",
+        "defaultValue": "production",
+        "typeInfo": {
+          "kind": "primitive",
+          "types": [
+            "string"
+          ],
+          "enumValues": [
+            "always",
+            "never",
+            "production"
+          ]
+        }
+      }
+    ],
+    "stats": {
+      "requiredCount": 2,
+      "optionalCount": 1
+    },
+    "typeDeclaration": "// [!code focus-start]\ntype DatabaseAutoResize = {\n  /** The largest size Stacktape may move the database to, for example `db.t4g.xlarge`. */\n  largest: string;\n  /** The smallest size Stacktape may move the database to, for example `db.t4g.small`. */\n  smallest: string;\n  /** Whether a person approves each move before it happens. */\n  approval?: \"always\" | \"never\" | \"production\";\n};\n// [!code focus-end]"
+  },
   "DatadogLogForwarding": {
     "definitionName": "DatadogLogForwarding",
     "properties": [
@@ -54698,6 +54750,26 @@
         ]
       },
       {
+        "name": "autoResize",
+        "required": false,
+        "shortDescription": "<p> Let Stacktape keep the instance size right, within the sizes you allow.</p>",
+        "longDescription": "<p>Once a day Stacktape looks at the last 14 days of CPU, free memory and connections. When the database would fit\nthe next smaller size, or needs the next larger one, it plans the move for the quietest hour of the week (a move\nup: of the next day). A move pauses writes for seconds, not minutes. After a move down it watches the database for\n24 hours and moves it back if it gets worse. It plans at most one move every 3 days, and never goes below\n<code>smallest</code> or above <code>largest</code>.</p>\n<p>While this is on, the size the database runs on wins: <code>instanceSize</code> is only the size it is created with.</p>\n<p>For PostgreSQL, MySQL, MariaDB and Aurora with fixed instance sizes. Not for Aurora Serverless v2, Oracle or SQL\nServer.</p>",
+        "typeInfo": {
+          "kind": "reference",
+          "typeName": "DatabaseAutoResize"
+        },
+        "examples": [
+          {
+            "lang": "yaml",
+            "code": "resources:\n  mainDatabase:\n    type: relational-database\n    properties:\n      credentials:\n        masterUserPassword: $Secret('mainDatabase', 'password')\n      engine:\n        type: postgres\n        properties:\n          version: '17'\n          primaryInstance:\n            instanceSize: db.t4g.medium\n      # [!code focus-start]\n      autoResize:\n        smallest: db.t4g.small\n        largest: db.t4g.xlarge\n      # [!code focus-end]"
+          },
+          {
+            "lang": "typescript",
+            "code": "import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';\n\nexport default defineConfig(() => {\n  const mainDatabase = new RelationalDatabase({\n    credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },\n    engine: {\n      type: 'postgres',\n      properties: { version: '17', primaryInstance: { instanceSize: 'db.t4g.medium' } }\n    },\n    // [!code focus-start]\n    autoResize: { smallest: 'db.t4g.small', largest: 'db.t4g.xlarge' }\n    // [!code focus-end]\n  });\n  return { resources: { mainDatabase } };\n});"
+          }
+        ]
+      },
+      {
         "name": "automatedBackupRetentionDays",
         "required": false,
         "shortDescription": "<p> Days to keep automated daily backups (0-35). Set to 0 to disable (RDS only).</p>",
@@ -54839,9 +54911,9 @@
     ],
     "stats": {
       "requiredCount": 2,
-      "optionalCount": 8
+      "optionalCount": 9
     },
-    "typeDeclaration": "import type { AuroraEngine, AuroraServerlessV2Engine, DatabaseAccessibility, DevModeConfig, RdsEngine, RelationalDatabaseAlarm, RelationalDatabaseCredentials, RelationalDatabaseLogging } from 'stacktape';\n\n// [!code focus-start]\ntype RelationalDatabaseProps = {\n  /** Master user credentials (username and password). */\n  credentials: RelationalDatabaseCredentials;\n  /** Database engine: what type of database and how it runs. */\n  engine: RelationalDatabaseEngine;\n  /** Who can connect to this database (network-level access control). */\n  accessibility?: DatabaseAccessibility;\n  /** Alarms for this database (merged with global alarms from the Stacktape Console). */\n  alarms?: Array<RelationalDatabaseAlarm>;\n  /** Days to keep automated daily backups (0-35). Set to 0 to disable (RDS only). */\n  automatedBackupRetentionDays?: number;\n  /** Prevent accidental deletion of the database. Must be disabled before deleting. */\n  deletionProtection?: false | \"production\" | true;\n  /** Dev mode: runs locally in Docker by default. Set `remote: true` to use the deployed database. */\n  dev?: DevModeConfig;\n  /** Global alarm names to exclude from this database. */\n  disabledGlobalAlarms?: Array<string>;\n  /** Database logging (connections, slow queries, errors). */\n  logging?: RelationalDatabaseLogging;\n  /** When maintenance (patching, upgrades) happens. Format: `Sun:02:00-Sun:04:00` (UTC). */\n  preferredMaintenanceWindow?: string;\n};\n\n/** Union choices used by the properties above. */\ntype RelationalDatabaseEngine =\n  | AuroraEngine\n  | AuroraServerlessV2Engine\n  | RdsEngine;\n// [!code focus-end]"
+    "typeDeclaration": "import type { AuroraEngine, AuroraServerlessV2Engine, DatabaseAccessibility, DatabaseAutoResize, DevModeConfig, RdsEngine, RelationalDatabaseAlarm, RelationalDatabaseCredentials, RelationalDatabaseLogging } from 'stacktape';\n\n// [!code focus-start]\ntype RelationalDatabaseProps = {\n  /** Master user credentials (username and password). */\n  credentials: RelationalDatabaseCredentials;\n  /** Database engine: what type of database and how it runs. */\n  engine: RelationalDatabaseEngine;\n  /** Who can connect to this database (network-level access control). */\n  accessibility?: DatabaseAccessibility;\n  /** Alarms for this database (merged with global alarms from the Stacktape Console). */\n  alarms?: Array<RelationalDatabaseAlarm>;\n  /** Let Stacktape keep the instance size right, within the sizes you allow. */\n  autoResize?: DatabaseAutoResize;\n  /** Days to keep automated daily backups (0-35). Set to 0 to disable (RDS only). */\n  automatedBackupRetentionDays?: number;\n  /** Prevent accidental deletion of the database. Must be disabled before deleting. */\n  deletionProtection?: false | \"production\" | true;\n  /** Dev mode: runs locally in Docker by default. Set `remote: true` to use the deployed database. */\n  dev?: DevModeConfig;\n  /** Global alarm names to exclude from this database. */\n  disabledGlobalAlarms?: Array<string>;\n  /** Database logging (connections, slow queries, errors). */\n  logging?: RelationalDatabaseLogging;\n  /** When maintenance (patching, upgrades) happens. Format: `Sun:02:00-Sun:04:00` (UTC). */\n  preferredMaintenanceWindow?: string;\n};\n\n/** Union choices used by the properties above. */\ntype RelationalDatabaseEngine =\n  | AuroraEngine\n  | AuroraServerlessV2Engine\n  | RdsEngine;\n// [!code focus-end]"
   },
   "RelationalDatabaseReadLatencyTrigger": {
     "definitionName": "RelationalDatabaseReadLatencyTrigger",

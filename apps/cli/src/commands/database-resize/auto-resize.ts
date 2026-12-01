@@ -61,6 +61,71 @@ const readSizes = async ({
   return { configured, running, differing };
 };
 
+type SizesOf = { configured: Record<string, string>; running: Record<string, string>; differing: string[] };
+
+/**
+ * The decisions of `freezeAutoResizedSizes`, with what it reads and how it talks to the person passed in. Returns the
+ * sizes to freeze, by instance; throws when `autoResize` was removed and nobody decided which size to keep.
+ */
+export const decideDeployedSizes = async ({
+  withAutoResize,
+  removed,
+  sizesOf,
+  resizeToConfiguredSize,
+  canAsk,
+  confirm,
+  info,
+  warn,
+  flagName
+}: {
+  withAutoResize: string[];
+  removed: string[];
+  sizesOf: (resourceName: string) => Promise<SizesOf>;
+  resizeToConfiguredSize: boolean;
+  canAsk: boolean;
+  confirm: (message: string) => Promise<boolean>;
+  info: (message: string) => void;
+  warn: (message: string) => void;
+  flagName: string;
+}): Promise<Record<string, string>> => {
+  const frozen: Record<string, string> = {};
+  for (const name of withAutoResize) {
+    const { configured, running, differing } = await sizesOf(name);
+    Object.assign(frozen, running);
+    if (differing.length) {
+      info(
+        `Database ${name} runs on ${describe(running)}, which autoResize chose. The configured instanceSize (${describe(configured)}) is the size it is created with, so this deploy keeps ${describe(running)}.`
+      );
+    }
+  }
+  for (const name of removed) {
+    const { configured, running, differing } = await sizesOf(name);
+    if (!differing.length) continue;
+    const situation = `autoResize was removed from database ${name}. It runs on ${describe(running)}, and the config's instanceSize is ${describe(configured)}.`;
+    if (resizeToConfiguredSize) {
+      info(`${situation} This deploy resizes it to ${describe(configured)} (${flagName}).`);
+      continue;
+    }
+    if (canAsk) {
+      warn(situation);
+      const resize = await confirm(
+        `Resize ${name} to ${describe(configured)}? "No" stops the deploy so you can set instanceSize to ${describe(running)} instead.`
+      );
+      if (resize) continue;
+    }
+    throw new CliError({
+      category: 'CONFIG_VALIDATION',
+      code: 'DATABASE_AUTO_RESIZE_REMOVED',
+      message: `${situation} Stacktape does not resize a database back without your decision, so the deploy stopped before it changed anything.`,
+      hints: [
+        `To keep ${describe(running)}, set instanceSize to ${describe(running)} in the config and deploy again.`,
+        `To resize it to ${describe(configured)}, deploy with ${flagName}.`
+      ]
+    });
+  }
+  return frozen;
+};
+
 /**
  * Before a deploy builds its template: freezes the running sizes of the databases with `autoResize`, and asks about each
  * database whose `autoResize` this deploy removes while it runs on another size than the config's.
@@ -76,46 +141,19 @@ export const freezeAutoResizedSizes = async ({ bucketName }: { bucketName: strin
   if (!withAutoResize.length && !removed.length) return;
   const io = createCliResizeIo({ bucketName });
   const record = await io.record.read();
-
-  const frozen: Record<string, string> = {};
-  for (const database of withAutoResize) {
-    const { configured, running, differing } = await readSizes({ database, io, record });
-    Object.assign(frozen, running);
-    if (differing.length) {
-      tuiManager.info(
-        `Database ${database.name} runs on ${describe(running)}, which autoResize chose. The configured instanceSize (${describe(configured)}) is the size it is created with, so this deploy keeps ${describe(running)}.`
-      );
-    }
-  }
+  const frozen = await decideDeployedSizes({
+    withAutoResize: withAutoResize.map(({ name }) => name),
+    removed: removed.map(({ name }) => name),
+    sizesOf: (name) =>
+      readSizes({ database: configManager.databases.find((database) => database.name === name)!, io, record }),
+    resizeToConfiguredSize: Boolean((globalStateManager.args as DeployArgs).resizeToConfiguredSize),
+    canAsk: canAskForConfirmation(),
+    confirm: (message) => tuiManager.promptConfirm({ message, defaultValue: false }),
+    info: (message) => tuiManager.info(message),
+    warn: (message) => tuiManager.warn(message),
+    flagName: tuiManager.prettyOption('resizeToConfiguredSize')
+  });
   setFrozenInstanceClasses(frozen);
-
-  const args = globalStateManager.args as DeployArgs;
-  for (const database of removed) {
-    const { configured, running, differing } = await readSizes({ database, io, record });
-    if (!differing.length) continue;
-    const situation = `autoResize was removed from database ${database.name}. It runs on ${describe(running)}, and the config's instanceSize is ${describe(configured)}.`;
-    if (args.resizeToConfiguredSize) {
-      tuiManager.info(`${situation} This deploy resizes it to ${describe(configured)} (--resize-to-configured-size).`);
-      continue;
-    }
-    if (canAskForConfirmation()) {
-      tuiManager.warn(situation);
-      const resize = await tuiManager.promptConfirm({
-        message: `Resize ${database.name} to ${describe(configured)}? "No" stops the deploy so you can set instanceSize to ${describe(running)} instead.`,
-        defaultValue: false
-      });
-      if (resize) continue;
-    }
-    throw new CliError({
-      category: 'CONFIG_VALIDATION',
-      code: 'DATABASE_AUTO_RESIZE_REMOVED',
-      message: `${situation} Stacktape does not resize a database back without your decision, so the deploy stopped before it changed anything.`,
-      hints: [
-        `To keep ${describe(running)}, set instanceSize to ${describe(running)} in the config and deploy again.`,
-        `To resize it to ${describe(configured)}, deploy with ${tuiManager.prettyOption('resizeToConfiguredSize')}.`
-      ]
-    });
-  }
 };
 
 const instanceLogicalIds = (database: AutoResizeDatabase) =>
@@ -133,6 +171,38 @@ const instanceLogicalIds = (database: AutoResizeDatabase) =>
       }));
 
 /**
+ * Sets the size each database instance runs on in a restored template, for every database the deployed release has
+ * `autoResize` on for. Returns a line for each instance it changed.
+ */
+export const keepRunningSizesInTemplate = ({
+  template,
+  databases,
+  running
+}: {
+  template: CloudFormationTemplate;
+  databases: AutoResizeDatabase[];
+  running: Record<string, string>;
+}): string[] => {
+  const lines: string[] = [];
+  for (const database of databases) {
+    for (const { instanceId, logicalId } of instanceLogicalIds(database)) {
+      const properties = template.Resources[logicalId]?.Properties as { DBInstanceClass?: unknown } | undefined;
+      const size = running[instanceId];
+      if (!properties || !size || properties.DBInstanceClass === size) continue;
+      lines.push(
+        `Database ${database.resourceName} keeps ${size}, which autoResize chose. The release you roll back to had ${String(properties.DBInstanceClass)}.${
+          releaseHasAutoResize(template)
+            ? ''
+            : ` That release does not use autoResize: a later deploy of a config without it resizes the database to that config's instanceSize, unless you set instanceSize to ${size}.`
+        }`
+      );
+      properties.DBInstanceClass = size;
+    }
+  }
+  return lines;
+};
+
+/**
  * Before a rollback uploads the template it restores: every database the deployed release has `autoResize` on for
  * keeps the size it runs on. Without this, CloudFormation would resize it to the size the old release recorded.
  */
@@ -147,27 +217,19 @@ export const keepAutoResizedSizesForRollback = async ({
   if (!deployed.length) return;
   const io = createCliResizeIo({ bucketName });
   const record = await io.record.read();
+  const running: Record<string, string> = {};
   for (const database of deployed) {
-    const running = await readDeployedSizes({
-      resourceName: database.resourceName,
-      instanceIds: database.instanceIds,
-      describeInstanceClass: async (instanceId) => (await io.rds.describeInstance(instanceId))?.DBInstanceClass,
-      record
-    });
-    for (const { instanceId, logicalId } of instanceLogicalIds(database)) {
-      const properties = template.Resources[logicalId]?.Properties as { DBInstanceClass?: unknown } | undefined;
-      const size = running[instanceId];
-      if (!properties || !size || properties.DBInstanceClass === size) continue;
-      tuiManager.info(
-        `Database ${database.resourceName} keeps ${size}, which autoResize chose. The release you roll back to had ${String(properties.DBInstanceClass)}.${
-          releaseHasAutoResize(template)
-            ? ''
-            : ` That release does not use autoResize: a later deploy of a config without it resizes the database to that config's instanceSize, unless you set instanceSize to ${size}.`
-        }`
-      );
-      properties.DBInstanceClass = size;
-    }
+    Object.assign(
+      running,
+      await readDeployedSizes({
+        resourceName: database.resourceName,
+        instanceIds: database.instanceIds,
+        describeInstanceClass: async (instanceId) => (await io.rds.describeInstance(instanceId))?.DBInstanceClass,
+        record
+      })
+    );
   }
+  for (const line of keepRunningSizesInTemplate({ template, databases: deployed, running })) tuiManager.info(line);
 };
 
 /** Whether the restored release has the database-resize workflow, and with it `autoResize`. */

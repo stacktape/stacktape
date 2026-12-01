@@ -639,6 +639,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `engine` | yes | `AuroraEngine \| AuroraServerlessV2Engine \| RdsEngine` | - |
 | `accessibility` | no | `DatabaseAccessibility` | - |
 | `alarms` | no | `Array<RelationalDatabaseAlarm>` | - |
+| `autoResize` | no | `DatabaseAutoResize` | - |
 | `automatedBackupRetentionDays` | no | `number` | `1` |
 | `deletionProtection` | no | `boolean \| string: false \| "production" \| true` | `false` |
 | `dev` | no | `DevModeConfig` | - |

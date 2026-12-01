@@ -11736,6 +11736,33 @@
       ]
     },
     {
+      "id": "config-reference:DatabaseAutoResize",
+      "title": "DatabaseAutoResize API Reference",
+      "route": "/config-reference/relational-database",
+      "sourcePath": "packages/config/src/relational-databases.ts",
+      "outputPath": "config-reference/relational-database/databaseautoresize.md",
+      "docKind": "config-reference",
+      "resourceType": "relational-database",
+      "definitionNames": [
+        "DatabaseAutoResize"
+      ],
+      "tags": [
+        "config-reference",
+        "DatabaseAutoResize",
+        "largest",
+        "smallest",
+        "approval",
+        "relational-database"
+      ],
+      "chunks": [
+        "config-reference:DatabaseAutoResize#databaseautoresize-api-reference",
+        "config-reference:DatabaseAutoResize#typescript-definition",
+        "config-reference:DatabaseAutoResize#property-largest",
+        "config-reference:DatabaseAutoResize#property-smallest",
+        "config-reference:DatabaseAutoResize#property-approval"
+      ]
+    },
+    {
       "id": "config-reference:MysqlLoggingOptions",
       "title": "MysqlLoggingOptions API Reference",
       "route": "/config-reference/relational-database",
@@ -12085,6 +12112,7 @@
         "engine",
         "accessibility",
         "alarms",
+        "autoResize",
         "automatedBackupRetentionDays",
         "deletionProtection",
         "dev",
@@ -12108,24 +12136,27 @@
         "config-reference:RelationalDatabaseProps#property-alarms",
         "config-reference:RelationalDatabaseProps#example-1-yaml-4",
         "config-reference:RelationalDatabaseProps#example-2-typescript-4",
-        "config-reference:RelationalDatabaseProps#property-automatedbackupretentiondays",
+        "config-reference:RelationalDatabaseProps#property-autoresize",
         "config-reference:RelationalDatabaseProps#example-1-yaml-5",
         "config-reference:RelationalDatabaseProps#example-2-typescript-5",
-        "config-reference:RelationalDatabaseProps#property-deletionprotection",
+        "config-reference:RelationalDatabaseProps#property-automatedbackupretentiondays",
         "config-reference:RelationalDatabaseProps#example-1-yaml-6",
         "config-reference:RelationalDatabaseProps#example-2-typescript-6",
-        "config-reference:RelationalDatabaseProps#property-dev",
+        "config-reference:RelationalDatabaseProps#property-deletionprotection",
         "config-reference:RelationalDatabaseProps#example-1-yaml-7",
         "config-reference:RelationalDatabaseProps#example-2-typescript-7",
-        "config-reference:RelationalDatabaseProps#property-disabledglobalalarms",
+        "config-reference:RelationalDatabaseProps#property-dev",
         "config-reference:RelationalDatabaseProps#example-1-yaml-8",
         "config-reference:RelationalDatabaseProps#example-2-typescript-8",
-        "config-reference:RelationalDatabaseProps#property-logging",
+        "config-reference:RelationalDatabaseProps#property-disabledglobalalarms",
         "config-reference:RelationalDatabaseProps#example-1-yaml-9",
         "config-reference:RelationalDatabaseProps#example-2-typescript-9",
-        "config-reference:RelationalDatabaseProps#property-preferredmaintenancewindow",
+        "config-reference:RelationalDatabaseProps#property-logging",
         "config-reference:RelationalDatabaseProps#example-1-yaml-10",
-        "config-reference:RelationalDatabaseProps#example-2-typescript-10"
+        "config-reference:RelationalDatabaseProps#example-2-typescript-10",
+        "config-reference:RelationalDatabaseProps#property-preferredmaintenancewindow",
+        "config-reference:RelationalDatabaseProps#example-1-yaml-11",
+        "config-reference:RelationalDatabaseProps#example-2-typescript-11"
       ]
     },
     {

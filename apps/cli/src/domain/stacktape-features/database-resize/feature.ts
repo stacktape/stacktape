@@ -164,6 +164,14 @@ export const describeAutoResizeDatabase = (
   const { autoResize, engine, name } = database;
   if (!autoResize) return undefined;
   const kind = RDS_ENGINES.has(engine.type) ? 'rds' : AURORA_ENGINES.has(engine.type) ? 'aurora' : undefined;
+  if (kind === 'aurora') {
+    // The steps support Aurora, and its role statements are written below, but they are not proven on real AWS yet.
+    // Until they are, an Aurora cluster is resized by a person: `stacktape database resize` or a deploy.
+    throw configError(
+      name,
+      `autoResize works with RDS for PostgreSQL, MySQL and MariaDB. For Aurora (\`${engine.type}\`) it is not available yet: change instanceSize and deploy, or run \`stacktape database resize\`, which both resize with a pause of seconds.`
+    );
+  }
   if (!kind) {
     throw configError(
       name,

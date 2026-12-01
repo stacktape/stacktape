@@ -361,8 +361,11 @@ export const runAutoResize = async ({
       };
       if (proposal.state === 'running') {
         // A run before this one started the move. Continue it unless that run is still alive.
+        // A run of the same generation that showed it is alive carries it. One of an earlier generation stopped at the
+        // CLI operation that moved the generation.
         const heartbeat = Date.parse(proposal.heartbeatAt ?? '') || 0;
-        if (proposal.resizeRunArn && proposal.resizeRunArn !== holderId && at - heartbeat < HEARTBEAT_STALE_MS) {
+        const alive = at - heartbeat < HEARTBEAT_STALE_MS && proposal.runGeneration === writer.generation;
+        if (proposal.resizeRunArn && proposal.resizeRunArn !== holderId && alive) {
           return { done: { outcome: 'refused', reason: 'Another run carries this move.' } };
         }
         if (!database) {
@@ -372,7 +375,12 @@ export const runAutoResize = async ({
         }
         await writeData(
           writer,
-          (current) => Object.assign(proposalOf(current)!, { resizeRunArn: holderId, heartbeatAt: iso(at) }),
+          (current) =>
+            Object.assign(proposalOf(current)!, {
+              resizeRunArn: holderId,
+              heartbeatAt: iso(at),
+              runGeneration: writer.generation
+            }),
           { started }
         );
         return { generation: writer.generation, resourceName: proposal.resourceName, toClass: proposal.toClass };
@@ -404,6 +412,7 @@ export const runAutoResize = async ({
             startedAt: iso(at),
             resizeRunArn: holderId,
             heartbeatAt: iso(at),
+            runGeneration: writer.generation,
             awaiting: null,
             ...(claimed.approval === 'pending' ? { approval: 'not-needed' } : {})
           });

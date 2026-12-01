@@ -137,8 +137,7 @@ export interface RelationalDatabaseProps {
    *
    * While this is on, the size the database runs on wins: `instanceSize` is only the size it is created with.
    *
-   * For PostgreSQL, MySQL, MariaDB and Aurora with fixed instance sizes. Not for Aurora Serverless v2, Oracle or SQL
-   * Server.
+   * For RDS databases with PostgreSQL, MySQL or MariaDB. Not for Aurora, Oracle or SQL Server.
    *
    * **Example (YAML):**
    *
