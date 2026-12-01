@@ -16,8 +16,8 @@
  */
 
 import type { StacktapeConfig } from '@stacktape/config';
-import type { StackPricingEstimate } from '@stacktape/pricing/estimator';
-import { estimateConfigPrice } from '@domain-services/price-estimate/estimate';
+import type { PriceSummary } from '@stacktape/pricing/summary';
+import { estimateConfigPrice, type ConfigPriceEstimate } from '@domain-services/price-estimate/estimate';
 import { loadPriceSnapshot } from '@domain-services/price-estimate/snapshot';
 import { parseYaml } from '@utils/yaml';
 
@@ -29,14 +29,16 @@ import { parseYaml } from '@utils/yaml';
  * with itself. Nothing downstream does arithmetic on these.
  */
 export type PriceEstimate = {
-  /** Fixed monthly base plus a usage-cost label, or an incomplete-estimate label. */
+  /** The fixed AWS part, then what comes on top: usage, other companies' charges, and charges not priced. */
   monthly: string;
   /** Per-resource monthly cost, keyed by the name in the configuration. */
   byResource: Record<string, string>;
   /** The region it was priced for, since prices differ and the user has not chosen one yet. */
   region: string;
-  /** The fixed monthly part as a number, for comparing two estimates. Absent when incomplete. */
+  /** The fixed AWS monthly part as a number, for comparing two estimates. A lower bound when `unpricedFixed` is set. */
   flatMonthly?: number;
+  /** Charges that bill whatever the traffic but are not priced, so two estimates compare only when these match. */
+  unpricedFixed?: string[];
   /**
    * What each other answer to an infrastructure choice would change, keyed by choice and then
    * by answer: `+$15/mo`, `-$4/mo`, or `Same price`. Only for answers that could be priced.
@@ -56,7 +58,7 @@ export const DEFAULT_PRICING_REGION = 'eu-west-1';
 export const PRICE_UNAVAILABLE = 'Price unavailable';
 
 /**
- * The estimator's breakdown of a rendered configuration, priced locally, or nothing when it cannot be priced.
+ * The estimate of a rendered configuration, priced locally, or nothing when it cannot be priced.
  *
  * Takes the rendered YAML rather than the composition, so the price describes the file the user is about to write,
  * not an in-memory object that might serialise differently.
@@ -64,51 +66,67 @@ export const PRICE_UNAVAILABLE = 'Price unavailable';
 export const estimateConfigYaml = async (
   configYaml: string,
   region: string = DEFAULT_PRICING_REGION
-): Promise<StackPricingEstimate | undefined> => {
+): Promise<ConfigPriceEstimate | undefined> => {
   try {
     const config = parseYaml(configYaml.trim()) as StacktapeConfig | null;
-    if (!config || typeof config !== 'object') return undefined;
-    return (await estimateConfigPrice({ config, region, prices: await loadPriceSnapshot() })).estimate;
+    if (!config || typeof config !== 'object' || Array.isArray(config)) return undefined;
+    return await estimateConfigPrice({ config, region, prices: await loadPriceSnapshot() });
   } catch {
     // Unparsable YAML or unreadable prices. All the same answer here.
     return undefined;
   }
 };
 
+/**
+ * Each resource's label: its fixed AWS cost (and its maximum when it scales), `pay-per-use`, the company that bills it,
+ * or `Price unavailable`. Resources with nothing to say are left out.
+ */
+export const resourceCostLabels = (summary: PriceSummary): Record<string, string> => {
+  const labels: Record<string, string> = {};
+  for (const { resourceName } of summary.usage) labels[resourceName] = 'pay-per-use';
+  for (const { resourceName, vendor } of summary.thirdParty) labels[resourceName] = `billed by ${vendor}`;
+  for (const { resourceName, monthlyUsd, upToMonthlyUsd } of summary.fixed.resources) {
+    labels[resourceName] =
+      upToMonthlyUsd === undefined
+        ? formatMonthly(monthlyUsd)
+        : `${formatMonthly(monthlyUsd)} (up to ${formatMonthly(upToMonthlyUsd)})`;
+  }
+  // Resources the estimator cannot price (a CDK construct, a type it does not know) are named, not left out.
+  for (const { resourceName, fixedCostUnknown } of summary.unpriced) {
+    if (fixedCostUnknown) labels[resourceName] = PRICE_UNAVAILABLE;
+  }
+  return labels;
+};
+
+/** `$21/mo + pay-per-use costs + MongoDB Atlas charges`, with `or more` when a charge that always bills is not priced. */
+export const monthlyCostLabel = (summary: PriceSummary) => {
+  const vendors = [...new Set(summary.thirdParty.map(({ vendor }) => vendor))];
+  return [
+    `${formatMonthly(summary.fixed.monthlyUsd)}${summary.fixed.incomplete ? ' or more' : ''}`,
+    ...(summary.usage.length ? ['pay-per-use costs'] : []),
+    ...(vendors.length ? [`${vendors.join(' and ')} charges`] : [])
+  ].join(' + ');
+};
+
 /** Price a configuration for display, or return nothing. */
 export const estimateMonthlyCost = async (
   configYaml: string,
   region: string = DEFAULT_PRICING_REGION,
-  estimate: (configYaml: string, region: string) => Promise<StackPricingEstimate | undefined> = estimateConfigYaml
+  estimate: (configYaml: string, region: string) => Promise<ConfigPriceEstimate | undefined> = estimateConfigYaml
 ): Promise<PriceEstimate | undefined> => {
-  const costs: StackPricingEstimate | undefined = await estimate(configYaml, region).catch(() => undefined);
-  if (!costs) return undefined;
-
-  const byResource: Record<string, string> = {};
-  for (const [name, info] of Object.entries(costs.resourcesBreakdown)) {
-    const total = info.priceInfo.totalMonthlyFlat;
-    const hasUsageCosts = info.priceInfo.costBreakdown.some(({ priceModel }) => priceModel === 'pay-per-use');
-    byResource[name] =
-      info.priceInfo.incomplete !== false
-        ? PRICE_UNAVAILABLE
-        : total === 0 && hasUsageCosts
-          ? 'pay-per-use'
-          : formatMonthly(total ?? 0);
-  }
-  // Resources the estimator cannot price (a CDK construct, a type it does not know) are named, not left out.
-  for (const name of costs.unpricedResources) byResource[name] = PRICE_UNAVAILABLE;
-
-  const hasUsageCosts = Object.values(costs.resourcesBreakdown).some(({ priceInfo }) =>
-    priceInfo.costBreakdown.some(({ priceModel }) => priceModel === 'pay-per-use')
-  );
+  const priced = await estimate(configYaml, region).catch(() => undefined);
+  if (!priced) return undefined;
+  const { summary } = priced;
+  const unpricedFixed = summary.unpriced
+    .filter(({ alwaysBills }) => alwaysBills)
+    .map(({ resourceName, reason }) => `${resourceName}: ${reason}`)
+    .toSorted();
   return {
-    monthly:
-      costs.incomplete !== false
-        ? 'Estimate incomplete'
-        : `${formatMonthly(costs.flatMonthlyCost)}${hasUsageCosts ? ' + pay-per-use costs' : ''}`,
-    byResource,
+    monthly: monthlyCostLabel(summary),
+    byResource: resourceCostLabels(summary),
     region,
-    ...(costs.incomplete !== false ? {} : { flatMonthly: costs.flatMonthlyCost })
+    flatMonthly: summary.fixed.monthlyUsd,
+    ...(unpricedFixed.length ? { unpricedFixed } : {})
   };
 };
 

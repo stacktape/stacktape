@@ -1,27 +1,16 @@
 import color from 'picocolors';
 import stripAnsi from 'strip-ansi';
-import type { ResourcePricingInformation, StackPricingEstimate } from '@stacktape/pricing/estimator';
+import type { PriceSummary } from '@stacktape/pricing/summary';
+import { monthlyCostLabel, resourceCostLabels } from 'src/init/pricing';
 
-export const formatPrice = (price: number): string => {
-  if (price < 0.01) return color.green('<$0.01');
-  if (price < 1) return color.green(`$${price.toFixed(2)}`);
-  return color.yellow(`$${price.toFixed(2)}`);
+/** The same labels as the init review screen: fixed AWS cost, `pay-per-use`, another company, or unavailable. */
+export const getResourceCostLabel = (summary: PriceSummary | undefined, resourceName: string): string => {
+  const label = summary ? resourceCostLabels(summary)[resourceName] : undefined;
+  if (!label) return color.dim('-');
+  return label.startsWith('$') ? color.yellow(`~${label}`) : color.dim(label);
 };
 
-export const getResourceCostLabel = (costInfo?: ResourcePricingInformation): string => {
-  if (!costInfo) return color.dim('-');
-  if (costInfo.priceInfo.incomplete !== false) return color.dim('Price unavailable');
-  const monthly = costInfo.priceInfo.totalMonthlyFlat;
-  if (monthly && monthly > 0) return `~${formatPrice(monthly)}/mo`;
-  const hasPayPerUse = costInfo.priceInfo.costBreakdown.some((item) => item.priceModel === 'pay-per-use');
-  if (hasPayPerUse) return color.dim('pay-per-use');
-  return color.dim('-');
-};
-
-export const getStackCostLabel = (costs: StackPricingEstimate): string =>
-  costs.incomplete !== false
-    ? 'Estimate incomplete: some resource prices are unavailable'
-    : `~${formatPrice(costs.flatMonthlyCost)}/mo + pay-per-use costs`;
+export const getStackCostLabel = (summary: PriceSummary): string => `~${monthlyCostLabel(summary)}`;
 
 export const formatResourceType = (type: string, resource?: any): string => {
   if (type === 'relational-database') {

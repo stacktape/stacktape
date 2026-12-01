@@ -340,7 +340,11 @@ export const startWizardSession = async ({
         const yaml = renderYaml(alternative);
         if (yaml === baseYaml) return { key, value, delta: 0 };
         const estimate = await estimateMonthlyCost(yaml, region);
-        return { key, value, delta: estimate?.flatMonthly === undefined ? undefined : estimate.flatMonthly - baseFlat };
+        // Two lower bounds compare only when the same charges are missing from both.
+        const comparable =
+          estimate?.flatMonthly !== undefined &&
+          JSON.stringify(estimate.unpricedFixed ?? []) === JSON.stringify(base.unpricedFixed ?? []);
+        return { key, value, delta: comparable ? estimate.flatMonthly! - baseFlat : undefined };
       })
     );
     const options: Record<string, Record<string, string>> = {};

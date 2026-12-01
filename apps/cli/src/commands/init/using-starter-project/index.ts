@@ -8,7 +8,7 @@ import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { stpErrors } from '@errors';
 import { fsPaths } from 'src/config/runtime-paths';
-import type { StackPricingEstimate } from '@stacktape/pricing/estimator';
+import type { ConfigPriceEstimate } from '@domain-services/price-estimate/estimate';
 import { estimateConfigYaml } from 'src/init/pricing';
 import { deleteDirectoryContent } from '@utils/fs-utils';
 import { unzip } from '@utils/unzip';
@@ -222,21 +222,23 @@ const displayResult = ({
   absoluteProjectPath: string;
   projectToUse: StarterProjectMetadata;
   /** Priced locally; undefined when the configuration could not be priced. */
-  costEstimation: StackPricingEstimate | undefined;
+  costEstimation: ConfigPriceEstimate | undefined;
   configFormat: 'typescript' | 'yaml';
   commands: ReturnType<typeof starterCommands>;
   regionChoice: string;
 }) => {
   const configFile = configFormat === 'typescript' ? 'stacktape.ts' : 'stacktape.yml';
-  const costBreakdown = costEstimation?.resourcesBreakdown || {};
   const hasCosts = costEstimation !== undefined;
 
   type ResourceRow = { name: string; type: string; cost: string };
   const rows: ResourceRow[] = [];
   for (const resource of projectToUse.usedResources) {
     const friendlyType = formatResourceType(resource.type);
-    const costInfo = costBreakdown[resource.name];
-    rows.push({ name: resource.name, type: friendlyType, cost: getResourceCostLabel(costInfo) });
+    rows.push({
+      name: resource.name,
+      type: friendlyType,
+      cost: getResourceCostLabel(costEstimation?.summary, resource.name)
+    });
   }
 
   const lines: string[] = [];
@@ -255,7 +257,7 @@ const displayResult = ({
   });
 
   if (costEstimation) {
-    lines.push(`\n${color.dim('Estimated monthly cost:')} ${getStackCostLabel(costEstimation)}`);
+    lines.push(`\n${color.dim('Estimated monthly cost:')} ${getStackCostLabel(costEstimation.summary)}`);
   }
 
   lines.push(`${color.dim('Region:')} ${regionChoice}`);
