@@ -1287,7 +1287,10 @@ const cleanupVariant = async ({
         backup.DBInstanceIdentifier?.startsWith(`${stackName}-`),
         `Backup ${backup.DBInstanceArn} is not this run's.`
       );
-      await clients.rds.send(new DeleteDBInstanceAutomatedBackupCommand({ DbiResourceId }));
+      // Backups of an instance that was deleted a moment ago can be gone between the two calls.
+      await clients.rds.send(new DeleteDBInstanceAutomatedBackupCommand({ DbiResourceId })).catch((error: unknown) => {
+        if (!isMissing(error, ['DBInstanceAutomatedBackupNotFound'])) throw error;
+      });
       retainedDeleted += 1;
     }
   }
