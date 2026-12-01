@@ -49,6 +49,12 @@ import type { RedisProps } from '@stacktape/config/redis';
 import type { UserAuthPoolProps } from '@stacktape/config/user-pools';
 import { validateConfigStructure } from '@domain-services/config-manager/utils/validation';
 import { existingResourcesOf, synthesizeFixture } from '../characterization/synthesis-fixture';
+import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
+import {
+  findAllSpotServices,
+  keepFargateCapacityProvidersForRollback
+} from '@domain-services/deployment-artifact-manager/fargate-capacity-rollback';
+import { refuseAllSpotOnProductionStage } from '../../src/commands/rollback';
 
 const fixturesDir = join(import.meta.dir, 'fixtures');
 const templateOutputDirectory = process.env.STACKTAPE_SYNTHESIS_FAMILY_TEMPLATE_OUTPUT_DIR;
@@ -1176,7 +1182,7 @@ describe('Fargate Spot family', () => {
     ]);
   });
 
-  test('refuses EC2 instances, also for a service that used Spot before', async () => {
+  const withEc2InstanceTypes = async <Result>(run: () => Promise<Result>) => {
     const init = spyOn(ec2Manager, 'init').mockImplementation(async () => {
       ec2Manager.ec2InstanceTypes = [
         {
@@ -1187,11 +1193,16 @@ describe('Fargate Spot family', () => {
       ];
     });
     try {
-      const ec2 = (useSpotInstances?: Spot) =>
-        new WebService({
-          packaging,
-          resources: { instanceTypes: ['t3.micro'], useSpotInstances }
-        });
+      return await run();
+    } finally {
+      init.mockRestore();
+    }
+  };
+  const ec2 = (useSpotInstances?: Spot) =>
+    new WebService({ packaging, resources: { instanceTypes: ['t3.micro'], useSpotInstances } });
+
+  test('refuses EC2 instances, also for a service that used Spot before', () =>
+    withEc2InstanceTypes(async () => {
       await expect(synthesizeSpot('ec2-spot', { web: ec2(true) }, { stage: 'dev' })).rejects.toMatchObject({
         code: 'CONFIG_SPOT_REQUIRES_FARGATE'
       });
@@ -1199,10 +1210,118 @@ describe('Fargate Spot family', () => {
       await expect(
         synthesizeSpot('spot-to-ec2', { web: ec2() }, { stage: 'dev', deployedTemplate: deployed })
       ).rejects.toMatchObject({ code: 'CONFIG_SPOT_SERVICE_TO_EC2' });
+    }));
+
+  // A release from before Spot has `LaunchType: FARGATE`; moving back to it replaces the service.
+  test('a rollback to a release from before Spot keeps the service on a strategy, as a deploy without Spot does', async () => {
+    const beforeSpot = await synthesizeSpot('rollback-before-spot', { web: web() }, { stage: 'dev' });
+    const withSpot = await synthesizeSpot(
+      'rollback-with-spot',
+      { web: web(true) },
+      { stage: 'dev', deployedTemplate: beforeSpot }
+    );
+    const spotOff = await synthesizeSpot(
+      'rollback-spot-off',
+      { web: web() },
+      { stage: 'dev', deployedTemplate: withSpot }
+    );
+    const rollbackTemplate = structuredClone(beforeSpot);
+    expect(keepFargateCapacityProvidersForRollback({ rollbackTemplate, deployedTemplate: withSpot })).toEqual([
+      cfLogicalNames.ecsService('web', false)
+    ]);
+    const associationId = cfLogicalNames.ecsFargateCapacityProviderAssociation('web');
+    expect(service(rollbackTemplate, 'web').Properties).toEqual(service(spotOff, 'web').Properties);
+    expect(service(rollbackTemplate, 'web').DependsOn).toContain(associationId);
+    expect(rollbackTemplate.Resources[associationId]).toEqual(spotOff.Resources[associationId]);
+    // A release that already has the association, or a stack that never used Spot, stays as it is.
+    expect(
+      keepFargateCapacityProvidersForRollback({
+        rollbackTemplate: structuredClone(spotOff),
+        deployedTemplate: withSpot
+      })
+    ).toEqual([]);
+    expect(
+      keepFargateCapacityProvidersForRollback({
+        rollbackTemplate: structuredClone(beforeSpot),
+        deployedTemplate: beforeSpot
+      })
+    ).toEqual([]);
+  });
+
+  test('a rollback to a release with every instance on Spot needs a stage that is non-production now', async () => {
+    const allSpot = await synthesizeSpot('rollback-all-spot', { web: web(true) }, { stage: 'dev' });
+    const withBase = await synthesizeSpot('rollback-base', {
+      web: web({ onDemandInstances: 1 }, { scaling: { minInstances: 2, maxInstances: 2 } })
+    });
+    expect(findAllSpotServices(allSpot)).toEqual([cfLogicalNames.ecsService('web', false)]);
+    expect(findAllSpotServices(withBase)).toEqual([]);
+    const getTemplate = spyOn(deploymentArtifactManager, 'getTemplate').mockImplementation(async () =>
+      structuredClone(allSpot)
+    );
+    try {
+      // The config now loaded marks no stage type, so the stage name decides.
+      await refuseAllSpotOnProductionStage('dev')('v000003');
+      await expect(refuseAllSpotOnProductionStage('main')('v000003')).rejects.toMatchObject({
+        code: 'ROLLBACK_SPOT_ON_PRODUCTION_STAGE'
+      });
     } finally {
-      init.mockRestore();
+      getTemplate.mockRestore();
     }
   });
+
+  test('refuses Spot on a Convex backend, which skips the validation of container services', async () => {
+    await expect(
+      synthesizeSpot(
+        'convex-spot',
+        {
+          backend: new Convex({
+            appDirectory: './convex',
+            backend: { resources: { ...fargate, useSpotInstances: true } }
+          })
+        },
+        { stage: 'dev' }
+      )
+    ).rejects.toMatchObject({ code: 'CONFIG_SPOT_CONVEX_UNSUPPORTED' });
+  });
+
+  // The new FARGATE/FARGATE_SPOT association would replace the cluster's providers before the service moves, while the
+  // old EC2 tasks still use the EC2 capacity provider.
+  test('refuses moving an EC2 service to Spot in one deploy, and allows Spot once it runs on Fargate', () =>
+    withEc2InstanceTypes(async () => {
+      const onEc2 = await synthesizeSpot('ec2-before-spot', { web: ec2() }, { stage: 'dev' });
+      await expect(
+        synthesizeSpot('ec2-to-spot', { web: web(true) }, { stage: 'dev', deployedTemplate: onEc2 })
+      ).rejects.toMatchObject({ code: 'CONFIG_SPOT_SERVICE_FROM_EC2' });
+      const onFargate = await synthesizeSpot(
+        'ec2-to-fargate',
+        { web: web() },
+        { stage: 'dev', deployedTemplate: onEc2 }
+      );
+      const onSpot = await synthesizeSpot(
+        'fargate-to-spot',
+        { web: web(true) },
+        { stage: 'dev', deployedTemplate: onFargate }
+      );
+      expect(service(onSpot, 'web').Properties?.CapacityProviderStrategy).toEqual([
+        { CapacityProvider: 'FARGATE_SPOT', Weight: 1 }
+      ]);
+    }));
+
+  // An EC2 service's association is `<Name>ClusterCapacityProviderAssociations`. For `apiFargate` that read like the
+  // Spot association of `api`, so an unchanged stack that never used Spot stopped deploying.
+  test.each([
+    ['a Fargate service and an EC2 service', { api: web(), apiFargate: ec2() }],
+    ['two EC2 services', { api: ec2(), apiFargate: ec2() }]
+  ] as const)('a stack with %s named like a Spot association redeploys unchanged', (_, resources) =>
+    withEc2InstanceTypes(async () => {
+      const deployed = await synthesizeSpot('spot-name-collision', resources, { stage: 'main' });
+      const redeployed = await synthesizeSpot('spot-name-collision-redeploy', resources, {
+        stage: 'main',
+        deployedTemplate: deployed
+      });
+      expect(redeployed.Resources).toEqual(deployed.Resources);
+    })
+  );
 });
 
 describe('EC2-backed container family', () => {

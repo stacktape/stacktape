@@ -19912,7 +19912,7 @@
         "name": "useSpotInstances",
         "required": false,
         "shortDescription": "<p> Run instances on Fargate Spot: spare AWS capacity at a lower price, which AWS can take back at any time.</p>",
-        "longDescription": "<p>AWS stops a Spot instance with a two-minute warning when it needs the capacity back. ECS then starts a\nreplacement, but while no Spot capacity is free, the service runs with fewer instances. Use it for development,\nstaging and preview stages, or for services that can wait.</p>\n<ul>\n<li><code>true</code>: every instance runs on Spot. Allowed only on a stage that is known to be non-production:\n<code>stackConfig.stageType: non-production</code>, a non-production type chosen for the stage in the Stacktape Console, or\na stage name such as <code>dev</code>, <code>staging</code> or <code>preview</code>.</li>\n<li><code>{ onDemandInstances: 1 }</code>: this many instances always run on normal capacity, and the rest run on Spot. Allowed\non every stage. The number must be at least 1 and not more than <code>scaling.minInstances</code>.</li>\n</ul>\n<p>Works with Fargate only: not with <code>instanceTypes</code>, and not with <code>deployment</code> (gradual traffic shifting). Turning\nit on or off keeps the same service: a normal deploy moves the instances, keeping the old ones until the new ones\nare healthy.</p>",
+        "longDescription": "<p>AWS stops a Spot instance with a two-minute warning when it needs the capacity back, and ECS starts a replacement\non Spot. Nothing falls back to normal capacity: while no Spot capacity is free, the service runs with fewer\ninstances, and a deploy can stall or fail. Use it for development, staging and preview stages, or for services\nthat can wait.</p>\n<ul>\n<li><code>true</code>: every instance runs on Spot. Allowed only on a stage that is known to be non-production:\n<code>stackConfig.stageType: non-production</code>, a stage name such as <code>dev</code>, <code>staging</code> or <code>preview</code>, or a non-production\ntype chosen for the stage in the Stacktape Console. The Console&#39;s type is read by <code>deploy</code>, not by a plain\n<code>stacktape validate</code>, so a stage like <code>main</code> that is non-production only in the Console fails local validation:\nset <code>stackConfig.stageType</code> in the config instead.</li>\n<li><code>{ onDemandInstances: 1 }</code>: ECS places this many instances on normal capacity first and the rest on Spot.\nAllowed on every stage. The number must be at least 1 and not more than <code>scaling.minInstances</code>.</li>\n</ul>\n<p>Works with Fargate only: not with <code>instanceTypes</code>, and not with <code>deployment</code> (gradual traffic shifting). Turning\nit on or off keeps the same service. ECS replaces the instances with a rolling deployment and tries to keep\nhealthy instances running, but a Spot instance can still be taken back during the switch.</p>",
         "defaultValue": "false",
         "typeInfo": {
           "kind": "union",
@@ -19925,7 +19925,7 @@
                 {
                   "name": "onDemandInstances",
                   "required": true,
-                  "shortDescription": "<p> How many instances always run on normal (on-demand) capacity. The rest run on Spot.</p>\n<p>At least 1, and not more than <code>scaling.minInstances</code>.</p>",
+                  "shortDescription": "<p> How many instances ECS places on normal (on-demand) capacity first. The rest run on Spot.</p>\n<p>At least 1, and not more than <code>scaling.minInstances</code>.</p>",
                   "longDescription": "",
                   "typeInfo": {
                     "kind": "primitive",
@@ -20200,7 +20200,7 @@
       {
         "name": "onDemandInstances",
         "required": true,
-        "shortDescription": "<p> How many instances always run on normal (on-demand) capacity. The rest run on Spot.</p>\n<p>At least 1, and not more than <code>scaling.minInstances</code>.</p>",
+        "shortDescription": "<p> How many instances ECS places on normal (on-demand) capacity first. The rest run on Spot.</p>\n<p>At least 1, and not more than <code>scaling.minInstances</code>.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "primitive",
@@ -20214,7 +20214,7 @@
       "requiredCount": 1,
       "optionalCount": 0
     },
-    "typeDeclaration": "// [!code focus-start]\ntype ContainerWorkloadSpotInstances = {\n  /** How many instances always run on normal (on-demand) capacity. The rest run on Spot.\n\nAt least 1, and not more than `scaling.minInstances`. */\n  onDemandInstances: number;\n};\n// [!code focus-end]"
+    "typeDeclaration": "// [!code focus-start]\ntype ContainerWorkloadSpotInstances = {\n  /** How many instances ECS places on normal (on-demand) capacity first. The rest run on Spot.\n\nAt least 1, and not more than `scaling.minInstances`. */\n  onDemandInstances: number;\n};\n// [!code focus-end]"
   },
   "Convex": {
     "definitionName": "Convex",

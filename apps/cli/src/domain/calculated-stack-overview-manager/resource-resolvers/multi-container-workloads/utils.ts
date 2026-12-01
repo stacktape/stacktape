@@ -1011,13 +1011,11 @@ export const getEcsServiceNetworkConfiguration = (workload: StpContainerWorkload
         }
       };
 
+const isDeployed = (logicalId: string) =>
+  Boolean(stackManager.existingStackResources?.some(({ LogicalResourceId }) => LogicalResourceId === logicalId));
+
 const isFargateCapacityProviderAssociationDeployed = (workload: StpContainerWorkload) =>
-  Boolean(
-    stackManager.existingStackResources?.some(
-      ({ LogicalResourceId }) =>
-        LogicalResourceId === cfLogicalNames.ecsFargateCapacityProviderAssociation(workload.name)
-    )
-  );
+  isDeployed(cfLogicalNames.ecsFargateCapacityProviderAssociation(workload.name));
 
 /**
  * The capacity provider strategy of a Fargate service, or `undefined` for a service that keeps `LaunchType: FARGATE`.
@@ -1039,6 +1037,25 @@ export const getFargateCapacityProviderStrategy = (workload: StpContainerWorkloa
   }
   if (workload.resources.instanceTypes || workload.deployment) return undefined;
   const spot = workload.resources.useSpotInstances;
+  if (spot && workload.configParentResourceType === 'convex') {
+    // Convex runs one backend and one dashboard task; validation of the option covers only the other workloads.
+    throw new CliError({
+      category: 'CONFIG_VALIDATION',
+      code: 'CONFIG_SPOT_CONVEX_UNSUPPORTED',
+      message: `Convex \`${workload.nameChain[0]}\` sets \`resources.useSpotInstances\`. Its backend and dashboard run one instance each and do not support Spot.`,
+      hints: 'Remove `useSpotInstances` from the Convex resources.'
+    });
+  }
+  if (spot && isDeployed(cfLogicalNames.ecsEc2CapacityProviderAssociation(workload.name))) {
+    // The FARGATE/FARGATE_SPOT association would replace the cluster's providers before the service moves, while its
+    // tasks still run on the EC2 capacity provider.
+    throw new CliError({
+      category: 'CONFIG_VALIDATION',
+      code: 'CONFIG_SPOT_SERVICE_FROM_EC2',
+      message: `\`${workload.configParentResourceType}\` \`${workload.name}\` runs on EC2 instances now. It cannot move to Fargate and to Spot (\`resources.useSpotInstances\`) in the same deploy.`,
+      hints: 'Deploy it on Fargate without `resources.useSpotInstances` first, then turn Spot on in a second deploy.'
+    });
+  }
   if (spot === true) return [{ CapacityProvider: 'FARGATE_SPOT', Weight: 1 }];
   if (spot) {
     return [

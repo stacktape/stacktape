@@ -52642,19 +52642,22 @@ export default defineConfig(() => {
 
 Run instances on Fargate Spot: spare AWS capacity at a lower price, which AWS can take back at any time.
 
-AWS stops a Spot instance with a two-minute warning when it needs the capacity back. ECS then starts a
-replacement, but while no Spot capacity is free, the service runs with fewer instances. Use it for development,
-staging and preview stages, or for services that can wait.
+AWS stops a Spot instance with a two-minute warning when it needs the capacity back, and ECS starts a replacement
+on Spot. Nothing falls back to normal capacity: while no Spot capacity is free, the service runs with fewer
+instances, and a deploy can stall or fail. Use it for development, staging and preview stages, or for services
+that can wait.
 
 `true`: every instance runs on Spot. Allowed only on a stage that is known to be non-production:
-`stackConfig.stageType: non-production`, a non-production type chosen for the stage in the Stacktape Console, or
-a stage name such as `dev`, `staging` or `preview`.
-`{ onDemandInstances: 1 }`: this many instances always run on normal capacity, and the rest run on Spot. Allowed
-on every stage. The number must be at least 1 and not more than `scaling.minInstances`.
+`stackConfig.stageType: non-production`, a stage name such as `dev`, `staging` or `preview`, or a non-production
+type chosen for the stage in the Stacktape Console. The Console's type is read by `deploy`, not by a plain
+`stacktape validate`, so a stage like `main` that is non-production only in the Console fails local validation:
+set `stackConfig.stageType` in the config instead.
+`{ onDemandInstances: 1 }`: ECS places this many instances on normal capacity first and the rest on Spot.
+Allowed on every stage. The number must be at least 1 and not more than `scaling.minInstances`.
 
 Works with Fargate only: not with `instanceTypes`, and not with `deployment` (gradual traffic shifting). Turning
-it on or off keeps the same service: a normal deploy moves the instances, keeping the old ones until the new ones
-are healthy.
+it on or off keeps the same service. ECS replaces the instances with a rolling deployment and tries to keep
+healthy instances running, but a Spot instance can still be taken back during the switch.
 
 Choices:
 - `ContainerWorkloadSpotInstances` (`ContainerWorkloadSpotInstances`). Properties: `onDemandInstances: number`.
@@ -53015,7 +53018,7 @@ Resource type: `multi-container-workload`
 
 ```typescript
 type ContainerWorkloadSpotInstances = {
-  /** How many instances always run on normal (on-demand) capacity. The rest run on Spot.
+  /** How many instances ECS places on normal (on-demand) capacity first. The rest run on Spot.
 
 At least 1, and not more than `scaling.minInstances`. */
   onDemandInstances: number;
@@ -53027,7 +53030,7 @@ At least 1, and not more than `scaling.minInstances`. */
 - Required: yes
 - Type: `number`
 
-How many instances always run on normal (on-demand) capacity. The rest run on Spot.
+How many instances ECS places on normal (on-demand) capacity first. The rest run on Spot.
 
 At least 1, and not more than `scaling.minInstances`.
 

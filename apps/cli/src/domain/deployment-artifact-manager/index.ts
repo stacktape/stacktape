@@ -1,3 +1,4 @@
+import { keepFargateCapacityProvidersForRollback } from './fargate-capacity-rollback';
 import { codeSwapIntegration } from '@domain-services/code-swap/integration';
 import { STACK_LOCK_S3_KEY } from '@domain-services/stack-operation-lock/lock';
 import { CLOUD_MAP_DRAIN_IMAGES, cloudMapDrainImageTag } from './cloud-map-drain-image';
@@ -1620,11 +1621,13 @@ class DeploymentArtifactManager {
     const template = await this.getTemplate({ version: sourceVersion });
     codeSwapIntegration.rollbackTemplate(template);
     if (stackManager.lastVersion && stackManager.lastVersion !== sourceVersion) {
+      const deployedTemplate = await this.getTemplate({ version: stackManager.lastVersion });
       keepServiceLambdaCodeForRollback({
         rollbackTemplate: template,
-        deployedTemplate: await this.getTemplate({ version: stackManager.lastVersion }),
+        deployedTemplate,
         serviceLambdaLogicalName: cfLogicalNames.lambda('stacktapeServiceLambda', true)
       });
+      keepFargateCapacityProvidersForRollback({ rollbackTemplate: template, deployedTemplate });
     }
     const copies: Promise<unknown>[] = [];
     this.#restoredFunctionTags = [];

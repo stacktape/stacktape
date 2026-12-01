@@ -13,6 +13,9 @@ import { readWorkflowVersionsBeforeSwitch, recordPublishedWorkflowVersions } fro
 import { deleteSupersededSharedLayerVersions } from '../_utils/fn-deployment';
 import { potentiallyPromptBeforeEndingWorkflowRuns } from '../_utils/common';
 import { getSharedLayersOfTemplate } from '@domain-services/deployment-artifact-manager/shared-layers';
+import { findAllSpotServices } from '@domain-services/deployment-artifact-manager/fargate-capacity-rollback';
+import { stageTypeForAutomaticActions } from '@stacktape/console-api/stages';
+import { CliError } from '@utils/errors';
 
 type RollbackOperation = Awaited<ReturnType<typeof initializeRollbackOperation>>;
 
@@ -24,6 +27,8 @@ type RollbackSpinner = {
 type RollbackExecutionOperation = {
   /** Asks before the target release deletes or replaces durable workflows with runs in progress. */
   confirmWorkflowRuns?: (targetVersion: string) => Promise<{ abort: boolean }>;
+  /** Refuses a target release that would put every instance of a service on Spot on a stage that may be production. */
+  checkSpotCapacity?: (targetVersion: string) => Promise<void>;
   args: Pick<RollbackOperation['args'], 'listVersions' | 'rollbackSteps' | 'targetVersion'>;
   deployedStackOverview: Pick<RollbackOperation['deployedStackOverview'], 'getStackMetadata'>;
   deploymentArtifacts: Pick<
@@ -174,6 +179,7 @@ export const commandRollback = async () => {
   const { args, deployedStackOverview, deploymentArtifacts, progress, stack, stackContext, tui } = operation;
 
   return executeRollbackOperation({
+    checkSpotCapacity: refuseAllSpotOnProductionStage(stackContext.stage),
     args,
     deployedStackOverview,
     deploymentArtifacts,
@@ -181,6 +187,30 @@ export const commandRollback = async () => {
     stack,
     stackName: stackContext.stackName,
     tui
+  });
+};
+
+/**
+ * A release can run every instance of a service on Spot, which a deploy allows only on a stage that is positively
+ * non-production. The stage may have become production since; the rollback decides with the current classification.
+ */
+export const refuseAllSpotOnProductionStage = (stageName: string) => async (targetVersion: string) => {
+  const allSpot = findAllSpotServices(await deploymentArtifactManager.getTemplate({ version: targetVersion }));
+  if (!allSpot.length) return;
+  const { type } = stageTypeForAutomaticActions({
+    stageName,
+    explicitStageType: configManager.config?.stackConfig?.stageType,
+    consoleStageType: configManager.consoleStageType
+  });
+  if (type === 'non-production') return;
+  throw new CliError({
+    category: 'CONFIG_VALIDATION',
+    code: 'ROLLBACK_SPOT_ON_PRODUCTION_STAGE',
+    message: `Release ${targetVersion} runs every instance of ${allSpot.map((id) => `\`${id}\``).join(', ')} on Spot capacity, which AWS can take back at any time. Stage \`${stageName}\` is not known to be non-production, so the rollback stops before it changes anything.`,
+    hints: [
+      'If this stage is not production, set `stackConfig.stageType: non-production` in the config and run the rollback from the project directory.',
+      'Otherwise deploy the old code with `resources.useSpotInstances: { onDemandInstances: 1 }` instead of rolling back.'
+    ]
   });
 };
 
@@ -192,6 +222,7 @@ const confirmWorkflowRunsBeforeRollback = async (targetVersion: string) =>
 
 export const executeRollbackOperation = async ({
   confirmWorkflowRuns = confirmWorkflowRunsBeforeRollback,
+  checkSpotCapacity,
   args,
   deployedStackOverview,
   deploymentArtifacts,
@@ -229,6 +260,7 @@ export const executeRollbackOperation = async ({
   // The target release may predate a durable workflow, or replace its function: its runs in progress would fail.
   const { abort } = await confirmWorkflowRuns(targetVersion);
   if (abort) return null;
+  await checkSpotCapacity?.(targetVersion);
 
   // Check rollback safety and warn
   const { warnings } = checkRollbackSafety({ deployedStackOverview });

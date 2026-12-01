@@ -253,14 +253,17 @@ export default defineConfig(() => {
 ### Spot instances
 
 Fargate Spot runs your containers on spare AWS capacity at a lower price. AWS can take that capacity back at any time:
-it stops the instance with a two-minute warning, and ECS starts a replacement. While no Spot capacity is free, the
-service runs with fewer instances. Spot suits development, staging and preview stages, and services that can wait.
+it stops the instance with a two-minute warning, and ECS starts a replacement on Spot. Nothing falls back to normal
+capacity. While no Spot capacity is free, the service runs with fewer instances, and a deploy can stall or fail. Spot
+suits development, staging and preview stages, and services that can wait.
 
 - `useSpotInstances: true` runs every instance on Spot. Stacktape allows it only on a stage that is known to be
-  non-production: `stackConfig.stageType: 'non-production'`, a non-production type chosen for the stage in the
-  Stacktape Console, or a stage name such as `dev`, `staging`, `test` or `preview`. A name like `main` does not count.
-- `useSpotInstances: { onDemandInstances: 1 }` keeps that many instances on normal capacity and runs the rest on Spot.
-  It is allowed on every stage. The number must be at least 1 and not more than `scaling.minInstances`.
+  non-production: `stackConfig.stageType: 'non-production'`, a stage name such as `dev`, `staging`, `test` or
+  `preview`, or a non-production type chosen for the stage in the Stacktape Console. A name like `main` does not count.
+  `stacktape deploy` reads the Console's type, but a plain `stacktape validate` does not. If your stage is
+  non-production only in the Console and you also validate locally or in CI, set `stackConfig.stageType` in the config.
+- `useSpotInstances: { onDemandInstances: 1 }` makes ECS place that many instances on normal capacity first and the
+  rest on Spot. It is allowed on every stage. The number must be at least 1 and not more than `scaling.minInstances`.
 
 <CodeBlock
   intellisense
@@ -289,8 +292,9 @@ export default defineConfig(({ stage }) => {
   ]}
 />
 
-Turning Spot on or off is a normal deploy. The service stays the same: ECS starts the new instances, waits until they
-are healthy, and only then stops the old ones. A service that has used Spot keeps a capacity provider setting with
+Turning Spot on or off is a normal deploy. The service stays the same: ECS replaces the instances with a rolling
+deployment and tries to keep healthy instances running while the new ones start. A Spot instance can still be taken
+back during the switch, and a shortage of Spot capacity can stall the deploy. A service that has used Spot keeps a capacity provider setting with
 normal capacity only after you turn Spot off, because going back to the original setting would make AWS create a new
 service. `stacktape diff` lists the service under "May replace" for this change; the deploy updates it in
 place.

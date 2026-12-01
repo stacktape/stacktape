@@ -9,9 +9,13 @@
  *
  * 1. deploys on normal capacity: the service uses `LaunchType: FARGATE`;
  * 2. deploys `useSpotInstances: true`: the same service ARN, and both tasks run on `FARGATE_SPOT`;
- * 3. deploys `useSpotInstances: { onDemandInstances: 1 }`: the same service, one task on `FARGATE`, one on Spot;
- * 4. deploys without `useSpotInstances`: the same service, both tasks on `FARGATE`;
- * 5. deletes the stack and verifies that the stack, its deployment bucket, image repository and log groups are gone.
+ * 3. runs `stacktape rollback` to the release from step 1: the same service, both tasks on `FARGATE`, on a strategy
+ *    with normal capacity only (going back to the launch type would replace the service);
+ * 4. deploys `useSpotInstances: { onDemandInstances: 1 }`: the same service, one task on `FARGATE`, one on Spot;
+ * 5. deploys without `useSpotInstances`: the same service, both tasks on `FARGATE`;
+ * 6. marks the stage production in the config and requires `stacktape rollback` to the all-Spot release of step 2 to
+ *    refuse before it changes anything;
+ * 7. deletes the stack and verifies that the stack, its deployment bucket, image repository and log groups are gone.
  *
  * Every switch must keep failed probe requests at or below `FAILED_REQUESTS_TOLERANCE`. The report records the
  * requests, failures and duration of each deploy.
@@ -53,6 +57,7 @@ import {
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { fromIni } from '@aws-sdk/credential-providers';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
+import { outputNames } from '@stacktape/naming/stack-output-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
 import { randomBytes } from 'node:crypto';
@@ -116,6 +121,9 @@ const assert: (condition: unknown, message: string) => asserts condition = (cond
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+/** Set by Ctrl+C or SIGTERM: polling stops and no further command starts; cleanup still runs. */
+const run = { cancelled: false };
+const assertNotCancelled = () => assert(!run.cancelled, 'Cancelled.');
 
 export const resolveOptions = (env: Environment = process.env): Options => {
   assert(env[`${PREFIX}DEPLOY`] === '1', `Refusing to mutate AWS without explicit opt-in. Set ${PREFIX}DEPLOY=1.`);
@@ -222,8 +230,15 @@ const sourceCliEnvironment = (options: Options, invocationId: string, home: stri
   return env;
 };
 
-/** One source-built CLI command in agent mode; returns its duration. */
-const runSourceCli = async (options: Options, args: string[], invocationId: string, home: string) => {
+/** One source-built CLI command in agent mode; returns its duration, or its error code when it must fail. */
+const runSourceCli = async (
+  options: Options,
+  args: string[],
+  invocationId: string,
+  home: string,
+  { expectFailure = false }: { expectFailure?: boolean } = {}
+) => {
+  if (args[0] !== 'delete') assertNotCancelled();
   const startedAt = Date.now();
   const child = Bun.spawn({
     cmd: ['bun', 'run', 'scripts/dev.ts', ...args, '--agent'],
@@ -256,14 +271,18 @@ const runSourceCli = async (options: Options, args: string[], invocationId: stri
       }
     })
     .at(-1);
+  if (expectFailure) {
+    assert(exitCode !== 0 && result?.ok !== true, `CLI ${args[0]} was expected to fail but succeeded.`);
+    return { seconds: Math.round((Date.now() - startedAt) / 100) / 10, code: String(result?.code) };
+  }
   assert(
     exitCode === 0 && result?.ok === true,
     `CLI ${args[0]} failed (${exitCode}): ${String(result?.code)}: ${String(result?.message)}\n${stderr.trim().slice(-2000)}`
   );
-  return Math.round((Date.now() - startedAt) / 100) / 10;
+  return { seconds: Math.round((Date.now() - startedAt) / 100) / 10, code: undefined };
 };
 
-const stackCommandArgs = (options: Options, command: 'deploy' | 'delete', configPath: string) => [
+const stackCommandArgs = (options: Options, command: 'deploy' | 'delete' | 'rollback', configPath: string) => [
   command,
   '--configPath',
   configPath,
@@ -288,7 +307,9 @@ const server = createServer((_request, response) => {
 process.on('SIGTERM', () => server.close(() => process.exit(0)));
 `;
 
-const configSource = (owner: string, spot: Spot) => `stackConfig:
+const configSource = (owner: string, spot: Spot, stageType?: 'production') => `stackConfig:${
+  stageType ? `\n  stageType: ${stageType}` : ''
+}
   tags:
     - name: ${OWNER_TAG}
       value: '${owner}'
@@ -383,7 +404,11 @@ const readCapacity = async (clients: Clients, serviceArn: string) => {
 const waitForTasks = async (clients: Clients, serviceArn: string, expected: string[]) => {
   const deadline = Date.now() + 8 * 60 * 1000;
   let capacity = await readCapacity(clients, serviceArn);
-  while (JSON.stringify(capacity.tasks) !== JSON.stringify([...expected].sort()) && Date.now() < deadline) {
+  while (
+    JSON.stringify(capacity.tasks) !== JSON.stringify([...expected].sort()) &&
+    Date.now() < deadline &&
+    !run.cancelled
+  ) {
     await sleep(10_000);
     capacity = await readCapacity(clients, serviceArn);
   }
@@ -535,7 +560,10 @@ const main = async () => {
   let bodyError: unknown;
   let cleanupError: unknown;
   let probe: ReturnType<typeof startProbe> | undefined;
-  const onSignal = (signal: NodeJS.Signals) => stopActiveChild(signal);
+  const onSignal = (signal: NodeJS.Signals) => {
+    run.cancelled = true;
+    stopActiveChild(signal);
+  };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
 
@@ -581,12 +609,18 @@ const main = async () => {
 
     // 1. On normal capacity.
     deployAttempted = true;
-    const firstSeconds = await runSourceCli(
+    const { seconds: firstSeconds } = await runSourceCli(
       options,
       stackCommandArgs(options, 'deploy', configPath),
       `spot-canary-1-${Date.now()}`,
       home
     );
+    const deployedVersion = async () =>
+      (await describeStack(clients.cloudFormation, stackName))?.Outputs?.find(
+        ({ OutputKey }) => OutputKey === outputNames.deploymentVersion()
+      )?.OutputValue;
+    const onDemandVersion = await deployedVersion();
+    assert(onDemandVersion, 'The stack has no deployment version output.');
     const stack = await describeStack(clients.cloudFormation, stackName);
     assert(stack, `${stackName} does not exist after the first deploy.`);
     assertOwned(stack, options);
@@ -615,12 +649,21 @@ const main = async () => {
     probe.setWindow('baseline');
     await sleep(15_000);
 
-    const switchTo = async (label: string, spot: Spot, expectedTasks: string[]) => {
+    /** Runs one deploy or rollback while the probe counts its requests, then checks the service and its tasks. */
+    const switchTo = async (
+      label: string,
+      spot: Spot,
+      expectedTasks: string[],
+      command: { name: 'deploy' } | { name: 'rollback'; targetVersion: string } = { name: 'deploy' }
+    ) => {
       await writeFile(configPath, configSource(options.owner, spot));
       probe!.setWindow(label);
-      const deploySeconds = await runSourceCli(
+      const { seconds: deploySeconds } = await runSourceCli(
         options,
-        stackCommandArgs(options, 'deploy', configPath),
+        [
+          ...stackCommandArgs(options, command.name, configPath),
+          ...(command.name === 'rollback' ? ['--targetVersion', command.targetVersion] : [])
+        ],
         `spot-canary-${label}-${Date.now()}`,
         home
       );
@@ -650,14 +693,39 @@ const main = async () => {
         JSON.stringify(spot.strategy) === JSON.stringify([{ capacityProvider: 'FARGATE_SPOT', base: 0, weight: 1 }]),
       `The service runs with ${JSON.stringify(spot)}.`
     );
-    // 3. One instance on normal capacity, the other on Spot.
-    await switchTo('spot-with-on-demand-base', { onDemandInstances: 1 }, ['FARGATE', 'FARGATE_SPOT']);
-    // 4. Back to normal capacity: a strategy with FARGATE only, since going back to the launch type replaces a service.
-    const back = await switchTo('on-demand-again', undefined, ['FARGATE', 'FARGATE']);
+    const allSpotVersion = await deployedVersion();
+    assert(allSpotVersion && allSpotVersion !== onDemandVersion, 'The Spot deploy published no new version.');
+    const normalCapacityOnly = JSON.stringify([{ capacityProvider: 'FARGATE', base: 0, weight: 1 }]);
+    // 3. Roll back to the release from before Spot.
+    const rolledBack = await switchTo('rollback-to-before-spot', undefined, ['FARGATE', 'FARGATE'], {
+      name: 'rollback',
+      targetVersion: onDemandVersion
+    });
     assert(
-      JSON.stringify(back.strategy) === JSON.stringify([{ capacityProvider: 'FARGATE', base: 0, weight: 1 }]),
-      `The service runs with ${JSON.stringify(back)}.`
+      !rolledBack.launchType && JSON.stringify(rolledBack.strategy) === normalCapacityOnly,
+      `After the rollback the service runs with ${JSON.stringify(rolledBack)}.`
     );
+    // 4. One instance on normal capacity, the other on Spot.
+    await switchTo('spot-with-on-demand-base', { onDemandInstances: 1 }, ['FARGATE', 'FARGATE_SPOT']);
+    // 5. Back to normal capacity: a strategy with FARGATE only, since going back to the launch type replaces a service.
+    const back = await switchTo('on-demand-again', undefined, ['FARGATE', 'FARGATE']);
+    assert(JSON.stringify(back.strategy) === normalCapacityOnly, `The service runs with ${JSON.stringify(back)}.`);
+    // 6. On a stage marked production, a rollback to the all-Spot release must refuse before it changes anything.
+    const versionBeforeRefusal = await deployedVersion();
+    await writeFile(configPath, configSource(options.owner, undefined, 'production'));
+    const refused = await runSourceCli(
+      options,
+      [...stackCommandArgs(options, 'rollback', configPath), '--targetVersion', allSpotVersion],
+      `spot-canary-refused-rollback-${Date.now()}`,
+      home,
+      { expectFailure: true }
+    );
+    const afterRefusal = await readCapacity(clients, serviceArn);
+    report['refused-rollback-on-production'] = { ...refused, version: await deployedVersion(), ...afterRefusal };
+    await writeReport();
+    assert(refused.code === 'ROLLBACK_SPOT_ON_PRODUCTION_STAGE', `The rollback failed with ${refused.code}.`);
+    assert((await deployedVersion()) === versionBeforeRefusal, 'The refused rollback changed the stack.');
+    assert(JSON.stringify(afterRefusal.tasks) === JSON.stringify(['FARGATE', 'FARGATE']), 'The tasks changed.');
     await probe.stop();
     report.probe = probe.windows;
     await writeReport();

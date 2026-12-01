@@ -6,7 +6,7 @@ Resource type: `multi-container-workload`
 
 ```typescript
 type ContainerWorkloadSpotInstances = {
-  /** How many instances always run on normal (on-demand) capacity. The rest run on Spot.
+  /** How many instances ECS places on normal (on-demand) capacity first. The rest run on Spot.
 
 At least 1, and not more than `scaling.minInstances`. */
   onDemandInstances: number;
@@ -18,6 +18,6 @@ At least 1, and not more than `scaling.minInstances`. */
 - Required: yes
 - Type: `number`
 
-How many instances always run on normal (on-demand) capacity. The rest run on Spot.
+How many instances ECS places on normal (on-demand) capacity first. The rest run on Spot.
 
 At least 1, and not more than `scaling.minInstances`.
