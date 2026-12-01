@@ -59,7 +59,7 @@ const singleInstance = (database: DatabaseFacts): DatabaseInstanceFacts | null =
 
 export const oversizedDatabase: CostRule = {
   id: 'oversized-database',
-  version: 2,
+  version: 3,
   kind: 'investigate',
   reads:
     'hourly maximum CPU, lowest freeable memory and most connections of the instance (AWS/RDS), and RDS events of the last 14 days',

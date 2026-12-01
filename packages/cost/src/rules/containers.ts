@@ -39,7 +39,7 @@ const linesCost = ({ priced }: RuleContext, ids: string[]) => {
 
 export const oversizedFargateService: CostRule = {
   id: 'oversized-fargate-service',
-  version: 2,
+  version: 3,
   kind: 'change',
   reads:
     'hourly maximum CPU utilization of the service (AWS/ECS), and its deployment history for when the size changed',

@@ -2,7 +2,7 @@
 
 The `cost` command reads your deployed stages and lists ways to lower their AWS cost. A finding carries a dollar amount and a config change only when the command could check that the change is safe and saves what it says. Everything else is listed as worth a look, without an amount.
 
-The command only reads. Every AWS call it makes is a `Describe`, `List` or `Get`; anything else is refused before it is sent. It uploads nothing.
+The command only reads. It sends only the AWS reads the scan needs, from a fixed list; anything else, a write or another read, is refused before it is sent. It uploads nothing.
 
 ## Usage
 
@@ -50,11 +50,11 @@ Only sizes, counts, dates and identifiers leave the AWS calls. Environment varia
 
 For each stage:
 
-1. **The monthly estimate** of the deployed config, as `stacktape deploy` shows it, plus what depends on use at the rate seen in the last 14 days (NAT data, function time and requests, incoming and stored logs). Other per-use charges, such as HTTP API requests or S3 storage, are not measured: the output names them and the amount reads "at least". When a charge that bills whatever the traffic has no price, the stage's cost is unknown, and the output says why instead of showing a lower number.
+1. **The monthly estimate** of the deployed config, as `stacktape deploy` shows it, plus what depends on use at the rate seen in the last 14 days (NAT data, function time and requests, incoming and stored logs). Other per-use charges, such as HTTP API requests, queue requests or S3 storage, are not measured or have no price: the output names them and the amount reads "at least". When a charge that bills whatever the traffic has no price, or a resource as deployed differs from its config (storage that grew, a size changed outside the config), the stage's cost is unknown, and the output says why instead of showing a lower number. All amounts use a 30-day month, as `stacktape deploy` does.
 2. **Changes** with an amount, largest first. Each has the evidence, the warnings and the config edit.
 3. **Worth a look**: findings only you can judge, with what was seen and no amount. They never count towards a total.
 
-Then the **totals**. Findings on the same resource overlap, so the total is not their sum. The command applies the priced changes together and prices the stage once. When any stage's cost is unknown, there is no total. When the total is unknown or only a lower bound, there is no fee line: an amount that is too low could fall into another fee band.
+Then the **totals**. Findings on the same resource overlap, so the total is not their sum. The command applies the priced changes together and prices the stage once. A saving is computed on the same basis as the cost now and is never larger than what the change affects costs now; when that cannot be checked, the change is shown without an amount. When any stage's cost is unknown or only "at least", there is no total and no fee line: an amount that is too low could fall into another fee band.
 
 All amounts are AWS list prices for the scanned stacks in one region. They do not include credits, savings plans, reserved capacity, other regions or other accounts.
 
@@ -75,16 +75,16 @@ Some changes are offered only on a stage that is **positively non-production**. 
 2. The type chosen for the stage in the Stacktape Console, when you are signed in.
 3. The stage name, when it contains only non-production words such as `dev`, `staging`, `test` or `pr-12`.
 
-A name that says nothing, such as `main` or `acme`, counts as production. So does a stage whose deployed config or Console type could not be read. The output names what decided the type of each stage.
+A name that says nothing, such as `main` or `acme`, counts as production. So does a stage whose deployed config or Console type could not be read. The output names what decided the type of each stage, and a change offered because of the name says so: set `stageType` if the name is wrong.
 
 ## Findings
 
-A change is offered only when the installed Stacktape accepts its config option. An option a later release adds, such as `sleep`, turns its finding into worth a look until you upgrade.
+A change is offered only when the installed Stacktape accepts its exact edit: the option and the value. An option a later release adds, such as `sleep` with awake hours, turns its finding into worth a look until you upgrade.
 
 | Finding | Amount and edit when | Otherwise |
 |---|---|---|
-| A non-production stage runs all day | Every entry point's requests were read for 7 days, nothing in the stage works without a request, and Stacktape accepts `sleep`. Edit: `sleep`. | Worth a look, with the reason. |
-| Oversized Fargate service | One task without scaling, 7 days at its current size with CPU data for 90% of hours, and a smaller CPU that allows the same memory keeps the peak under 70%. Edit: `cpu` only. | Nothing. Memory is never resized: ECS does not record its peak. |
+| A non-production stage runs all day | Every entry point was found and its requests read for 7 days, nothing in the stage works without a request, and Stacktape accepts the `sleep` edit. A CloudFront distribution, REST, WebSocket or AppSync API, function URL or network load balancer counts as an entry point the scan cannot read. Edit: `sleep`. | Worth a look, with the reason. |
+| Oversized Fargate service | One task without scaling, 7 days at its current size with CPU data for 90% of hours, and a smaller CPU that allows the same memory, holds the CPU its containers reserve and keeps the peak under 70%. Edit: `cpu` only. | Nothing. Memory is never resized: ECS does not record its peak. |
 | EC2 instances of a container workload may be too large | Never. | Worth a look when cluster CPU and memory stayed under 40%. |
 | Oversized database | Never: whether a smaller class keeps up with the storage throughput and IOPS cannot be checked. | Worth a look when CPU, memory and connections fit the next smaller class. |
 | Provisioned Aurora that may be cheaper on Serverless v2 | Never. | Worth a look, with the break-even capacity. |
@@ -93,7 +93,7 @@ A change is offered only when the installed Stacktape accepts its config option.
 | Database standby on a non-production stage | Plain RDS, and both the Multi-AZ and the Single-AZ prices of its instance and storage are known. Edit: `multiAz: false`. | Nothing. |
 | Long log retention | Never: how old the stored logs are is not known. | Worth a look above 14 days outside production, 90 in production. |
 | x86 that may run on arm64 | Never. | Worth a look. |
-| Load balancer with no requests | Never. | Worth a look after 14 days without a request, redirect or fixed response. |
+| Load balancer with no requests | Never. | Worth a look after 14 days without any response: no request to a target, redirect, fixed response, or 4xx or 5xx of its own (such as an authentication 401). |
 | Preview stage with no deploy for 14 days | Never. | Worth a look on a stage a trusted source marks as a preview. A name like `pr-12` is not enough. |
 | Protected database on a preview stage | Never. | Worth a look, on a trusted preview only. |
 
@@ -101,7 +101,7 @@ A metric that could not be read is unknown, never zero. With too little data, a 
 
 ## Agent mode
 
-With `--agent`, the command returns JSON with `schemaVersion: "stacktape.cost.v1"`. `moneyFields` explains every amount in it. `totals.nowUsd` is `null` when a stage's cost is unknown, and a lower bound when `totals.notMeasured` lists charges. In both cases `fee.kind` is `withheld`; otherwise `fee.kind` is `what-if` and `fee.label` says what it assumes.
+With `--agent`, the command returns JSON with `schemaVersion: "stacktape.cost.v1"`. `moneyFields` explains every amount in it. A stage's `knownMonthlyUsd` is `null` when its cost is unknown (`unknownBecause`), and a lower bound when `lowerBound` is true (`notMeasured`). `totals.nowUsd` is `null` in both cases, and then `fee.kind` is `withheld`; otherwise `fee.kind` is `what-if` and `fee.label` says what it assumes.
 
 Each finding has a stable `key`, its `evidence`, `warnings` and `risk`. A finding with `kind: "change"` has ordered `edits`. An edit names the config `path`, the values it `expect`s to find there and the value it `set`s. Apply a finding's edits all together, and only when every `expect` matches the current config. `stageScoped: true` means the change is for that stage only: use a stage condition in a TypeScript config. A finding with `kind: "investigate"` has no edits and no amount.
 

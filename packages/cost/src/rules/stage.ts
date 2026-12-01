@@ -44,7 +44,7 @@ const priceOf = (snapshot: StageSnapshot, productName: string) => snapshot.price
 
 export const natGatewayLowTraffic: CostRule = {
   id: 'nat-gateway-low-traffic',
-  version: 2,
+  version: 3,
   kind: 'investigate',
   reads:
     'bytes through each NAT gateway per hour, their peak bytes per second and most active connections (AWS/NATGateway)',
@@ -142,7 +142,7 @@ export const natGatewayLowTraffic: CostRule = {
 
 export const loadBalancerNoRequests: CostRule = {
   id: 'load-balancer-no-requests',
-  version: 2,
+  version: 3,
   kind: 'investigate',
   reads:
     'requests sent to targets, redirects, fixed responses and its own 4xx and 5xx responses per hour of each application load balancer (AWS/ApplicationELB)',
@@ -400,7 +400,7 @@ const unpricedSleepReason = (context: RuleContext, activity: EntryPointActivity)
 
 export const nonProductionAlwaysOn: CostRule = {
   id: 'non-production-always-on',
-  version: 2,
+  version: 3,
   kind: 'change',
   reads:
     'requests per hour at the stage’s load balancers and HTTP APIs, what else can work without a request, and what sleep can stop',
