@@ -24,6 +24,11 @@ export type ConfigManagerInitContext = Readonly<{
    * organization data (a plain `validate`) or the stage has none; the stage name then decides.
    */
   consoleStageType?: () => StageType | undefined;
+  /**
+   * Whether the deployed stack protects this database (by its resource name) from deletion now. Undefined while the
+   * stack is not loaded, or when it does not exist.
+   */
+  deployedDatabaseProtection?: (databaseName: string) => boolean | undefined;
   /** Absent when the command never loaded organization data; scanning then follows the config file alone. */
   securityScanning?: SecurityScanningContext;
   resolver: ConfigResolverContext;

@@ -1,3 +1,5 @@
+import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
+import { parseStageType } from '@stacktape/console-api/stages';
 import {
   recordStackOperationStart as reportStackOperationStart,
   recordStackOperationEnd,
@@ -133,15 +135,42 @@ const securityScanningAccount = (accountId: string) =>
         SCANNING_RESTRICTIVENESS[a.securityScanning ?? 'CONFIGURATION_AND_DEPENDENCIES']
     )[0];
 
+/**
+ * The type chosen when the stage was created in the Stacktape Console. Own properties only: a stage named `constructor`
+ * must not read a function from the object's prototype, and anything but a stage type counts as none.
+ */
+export const consoleStageTypeOf = ({
+  projects,
+  projectName,
+  stage
+}: {
+  projects: { name: string; consoleStageTypes?: Record<string, string> | null }[] | undefined;
+  projectName: string;
+  stage: string;
+}) => {
+  const types = projects?.find(({ name }) => name === projectName)?.consoleStageTypes;
+  return types && Object.hasOwn(types, stage) ? (parseStageType(types[stage]) ?? undefined) : undefined;
+};
+
 export const getConfigManagerContext = (stackContext: StackContext): ConfigManagerInitContext => {
   return {
     helperLambdaDetails: globalStateManager.helperLambdaDetails,
     // Organization data is loaded by commands that use the Console (deploy); a plain validate decides by the config
     // and the stage name.
     consoleStageType: () =>
-      globalStateManager.projects?.find(({ name }) => name === stackContext.projectName)?.consoleStageTypes?.[
-        stackContext.stage
-      ],
+      consoleStageTypeOf({
+        projects: globalStateManager.projects,
+        projectName: stackContext.projectName,
+        stage: stackContext.stage
+      }),
+    // The protection custom resource exists in the deployed template exactly while the database is protected.
+    deployedDatabaseProtection: (databaseName) => {
+      if (!stackManager.existingStackDetails) return undefined;
+      const resources = templateManager.oldTemplate?.Resources;
+      return resources
+        ? Object.hasOwn(resources, cfLogicalNames.customResourceDatabaseDeletionProtection(databaseName))
+        : undefined;
+    },
     securityScanning: {
       awsAccount: () => {
         // Without a control plane there are no levels; with local credentials not yet matched to a connection (validate),

@@ -367,6 +367,7 @@ export const executeDeleteOperation = async ({
       stackName,
       stackStatus: stack.existingStackDetails.StackStatus,
       region,
+      awsAccountId,
       resources: protectedResources
     });
   }

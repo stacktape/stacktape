@@ -1520,7 +1520,7 @@ describe('deletion protection', () => {
         '- `database` (RDS instance project-prod-db)',
         'Nothing was deleted.',
         '',
-        'Turn the protection off in AWS, then run the delete again:',
+        'Turn the protection off in AWS account 123456789012, with credentials for that account, then run the delete again:',
         '  aws rds modify-db-instance --db-instance-identifier project-prod-db --no-deletion-protection --apply-immediately --region eu-west-1',
         '',
         'To keep previews and other non-production stages deletable, set `deletionProtection: production` on `database` in the config: it protects production stages only.'

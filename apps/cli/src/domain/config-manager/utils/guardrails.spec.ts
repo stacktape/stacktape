@@ -383,6 +383,7 @@ test('deletionProtection production protects a stage unless it is known not to b
   ] as const) {
     expect(
       resolveDatabaseDeletionProtection({ deletionProtection: 'production', stageName: 'dev', consoleStageType })
+        .enabled
     ).toBe(expected);
   }
   expect(
@@ -391,13 +392,59 @@ test('deletionProtection production protects a stage unless it is known not to b
       stageName: 'dev',
       explicitStageType: 'production',
       consoleStageType: 'non-production'
-    })
+    }).enabled
   ).toBe(true);
-  expect(resolveDatabaseDeletionProtection({ deletionProtection: true, stageName: 'pr-12' })).toBe(true);
-  expect(resolveDatabaseDeletionProtection({ deletionProtection: undefined, stageName: 'production' })).toBe(false);
+  expect(resolveDatabaseDeletionProtection({ deletionProtection: true, stageName: 'pr-12' }).enabled).toBe(true);
+  expect(resolveDatabaseDeletionProtection({ deletionProtection: undefined, stageName: 'production' }).enabled).toBe(
+    false
+  );
   // The organization's guardrail checks the stage's resolved protection.
   expect(() => protectionOn({ stage: 'production' }).manager.validateGuardrails({ hasConfig: true })).not.toThrow();
   expect(() => protectionOn({ stage: 'pr-12' }).manager.validateGuardrails({ hasConfig: true })).toThrow(
     'Database `orders` must enable `deletionProtection`.'
   );
+});
+
+// Review P0-1: a deploy without a Stacktape account cannot see the Console's stage type. A stage named `staging` that the
+// Console marks as production must keep the protection its connected deploys gave its database.
+test('deletionProtection production removes deployed protection only on an affirmative stage type', () => {
+  const decide = (input: {
+    stageName: string;
+    explicitStageType?: 'production' | 'non-production';
+    consoleStageType?: 'production' | 'non-production';
+    deployedWithProtection?: boolean;
+  }) => resolveDatabaseDeletionProtection({ deletionProtection: 'production', ...input });
+  // The name alone keeps an existing protection, and says so.
+  expect(decide({ stageName: 'staging', deployedWithProtection: true })).toEqual({ enabled: true, reason: 'kept' });
+  // A name is enough for a database that is being created, or one that is not protected now.
+  expect(decide({ stageName: 'staging' })).toEqual({ enabled: false });
+  expect(decide({ stageName: 'pr-12', deployedWithProtection: false })).toEqual({ enabled: false });
+  // An affirmative type removes it.
+  expect(decide({ stageName: 'staging', consoleStageType: 'non-production', deployedWithProtection: true })).toEqual({
+    enabled: false
+  });
+  expect(decide({ stageName: 'staging', explicitStageType: 'non-production', deployedWithProtection: true })).toEqual({
+    enabled: false
+  });
+  // Any signal turns it on.
+  expect(decide({ stageName: 'staging', consoleStageType: 'production' })).toEqual({ enabled: true });
+  expect(decide({ stageName: 'main' })).toEqual({ enabled: true });
+});
+
+// Review P0-2: a stage named after an inherited property read a function from the empty `consoleStageTypes` object.
+test('a stage named constructor reads no Console stage type from the prototype', async () => {
+  const { consoleStageTypeOf } = await import('../../../commands/_utils/initialization');
+  const lookup = (consoleStageTypes: Record<string, string>, stage: string) =>
+    consoleStageTypeOf({ projects: [{ name: 'api', consoleStageTypes }], projectName: 'api', stage });
+  // The lookup this replaces, `consoleStageTypes?.[stage]`, returned Object's constructor function here.
+  expect(typeof ({} as Record<string, unknown>).constructor).toBe('function');
+  for (const stage of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    expect(lookup({}, stage)).toBeUndefined();
+  }
+  expect(lookup({ constructor: 'production' }, 'constructor')).toBe('production');
+  expect(lookup({ main: 'not-a-type' }, 'main')).toBeUndefined();
+  // With no type, a `constructor` stage's name says neither, so its database is protected.
+  expect(
+    resolveDatabaseDeletionProtection({ deletionProtection: 'production', stageName: 'constructor' }).enabled
+  ).toBe(true);
 });

@@ -111,11 +111,14 @@ export const getDeletionProtectionError = ({
   stackName,
   stackStatus,
   region,
+  awsAccountId,
   resources
 }: {
   stackName: string;
   stackStatus: string | undefined;
   region: string;
+  /** The account the stack is in. The command must run with credentials for this account. */
+  awsAccountId: string;
   resources: DeletionProtectedResource[];
 }) => {
   // AWS reports the protection of an RDS instance or Aurora cluster, and the check reads it, so turning the protection
@@ -132,7 +135,7 @@ export const getDeletionProtectionError = ({
     ...(releasable.length
       ? [
           '',
-          `Turn the protection off in AWS, then run the delete again:`,
+          `Turn the protection off in AWS account ${awsAccountId}, with credentials for that account, then run the delete again:`,
           ...releasable.map(
             ({ resourceType, physicalId }) =>
               `  ${RDS_RELEASE_COMMANDS[resourceType](physicalId)} --no-deletion-protection --apply-immediately --region ${region}`
