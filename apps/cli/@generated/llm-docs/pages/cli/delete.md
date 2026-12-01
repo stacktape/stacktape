@@ -50,7 +50,7 @@ Deletion fails when the CloudFormation stack has `EnableTerminationProtection` s
 
 ## Deletion protection
 
-Deletion also stops, before anything is deleted, when a resource of the stack has deletion protection on, such as a [relational database](/resources/databases/relational-database) or [Aurora DSQL database](/resources/databases/dsql) with `deletionProtection: true`. The error lists the protected resources. Deploy with `deletionProtection: false`, then run the delete command again. When an earlier delete already failed with `DELETE_FAILED`, the stack cannot be deployed, so turn the protection off in AWS instead.
+Deletion also stops, before anything is deleted, when a resource of the stack has deletion protection on, such as a [relational database](/resources/databases/relational-database) or [Aurora DSQL database](/resources/databases/dsql) with `deletionProtection: true`. The error names the protected resources. For an RDS database or Aurora cluster, it prints the AWS command that turns the protection off; run it, then run the delete command again. This also works when an earlier delete failed with `DELETE_FAILED` and the stack can no longer be deployed. For other resources, deploy with `deletionProtection: false` first. To keep previews and other non-production stages deletable, set `deletionProtection: production` on the database: it protects production stages only.
 
 ## Examples
 

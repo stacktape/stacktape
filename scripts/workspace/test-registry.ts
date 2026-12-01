@@ -2048,6 +2048,18 @@ export const lanes: readonly Lane[] = [
     selections: ['console-database-runner']
   },
   {
+    id: 'console-database-previews',
+    command: ['pnpm', '--filter', '@stacktape/console-api-app', 'test:db', '--previews'],
+    level: 'api-db',
+    tier: 'change',
+    tests: ['apps/console/api/scripts/preview-lifecycle-database.test.ts'],
+    requires: ['console', 'docker'],
+    release: 'every-candidate',
+    proves:
+      'Pull-request previews of GitHub, GitLab and Bitbucket through webhook processing, the CLI report and PostgreSQL: one receipt or failure alert per delete, retries, reopen.',
+    selections: ['console-database-previews']
+  },
+  {
     id: 'console-database-bitbucket-pairing',
     command: ['pnpm', '--filter', '@stacktape/console-api-app', 'test:db', '--bitbucket-pairing'],
     level: 'api-db',
@@ -6172,6 +6184,7 @@ export const slices: readonly Slice[] = [
     paths: [
       'apps/console/api/src/integrations/git/**',
       'apps/console/api/src/controllers/git-providers.ts',
+      'apps/console/api/src/previews/**',
       'apps/console/api/src/lambdas/github-app/**',
       'apps/console/api/src/services/github*.ts',
       'apps/console/api/src/services/github-app-client.ts',
@@ -6198,12 +6211,15 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/e2e/git-provider-writes-live.spec.ts',
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/repository-option.test.tsx',
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/stage-order.test.ts',
+      'apps/console/api/src/previews/receipt.test.ts',
+      'apps/console/api/scripts/preview-lifecycle-database.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/git-deployments-summary.test.ts'
     ],
     lanes: [
       'console-github-actions-cleanup',
       'console-api',
       'console-api-2',
+      'console-database-previews',
       'console-database-git-deploy',
       'console-browser-local-api',
       'console-browser-git-provider-writes-live-2',

@@ -1,3 +1,4 @@
+import { inferStageNameKind } from '@stacktape/console-api/stages';
 /**
  * Copyable stack commands shown by the wizard.
  *
@@ -38,14 +39,21 @@ export const secretCommand = (name: string, region: string, awsAccount?: string)
   `stacktape secret set ${name} --region ${region}${awsAccount === undefined ? '' : ` --aws-account ${quoteArgument(awsAccount)}`}`;
 
 /**
- * Resources whose configuration turns deletion protection on, by name.
+ * Resources whose configuration turns deletion protection on for this stage, by name.
  *
  * `stacktape delete` refuses a stack that still has one, and it never turns the protection off on
- * its own. The wizard names them so its removal steps can say what to change first.
+ * its own. The wizard names them so its removal steps can say what to change first. `production`
+ * protects a stage unless its name says it is not production (`dev`, `staging`, `pr-12`): the
+ * wizard's config declares no stage type, and the CLI decides the same way.
  */
 export const deletionProtectedResources = (
-  resources: Record<string, { type: string; properties: Record<string, unknown> }>
+  resources: Record<string, { type: string; properties: Record<string, unknown> }>,
+  stage: string
 ): string[] =>
   Object.entries(resources)
-    .filter(([, resource]) => resource.properties.deletionProtection === true)
+    .filter(
+      ([, { properties }]) =>
+        properties.deletionProtection === true ||
+        (properties.deletionProtection === 'production' && inferStageNameKind(stage) !== 'non-production')
+    )
     .map(([name]) => name);
