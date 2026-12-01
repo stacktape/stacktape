@@ -145,7 +145,7 @@ Queue and stream events (`sqs`, `kinesis-stream`, `dynamo-db-stream`, `kafka-top
 ### From the CLI and the Console
 
 - [`stacktape workflow start`](/cli/workflow-start) starts a run with a JSON input. `--wait` waits up to 15 minutes and prints the result.
-- The Stacktape Console has a Start button on the workflow's Runs tab.
+- The Stacktape Console has Start run on the workflow's Runs tab.
 
 ## Approvals
 
@@ -170,9 +170,9 @@ Answer a callback in one of three ways:
 |---|---|---|
 | Your app | `approve(callbackId, { approvedBy })` | `reject(callbackId, 'reason')` |
 | The CLI | [`stacktape workflow approve`](/cli/workflow-approve) | [`stacktape workflow reject`](/cli/workflow-reject) |
-| The Stacktape Console | Approve on the waiting step | Reject on the waiting step |
+| The Stacktape Console | Approve on the run's page | Reject on the run's page |
 
-The CLI and the Console find the callback ID of a waiting step themselves. Answering a callback twice fails.
+The CLI and the Console find the callback ID of a waiting step themselves. Answering a callback twice fails. In the Console, Needs approval on the Runs tab shows the runs that wait for an answer.
 
 ## Failures and retries
 
@@ -200,7 +200,7 @@ A failed or timed-out run raises an incident in the Stacktape Console through th
 A failed run cannot continue. AWS does not retry it from the failed step. To recover:
 
 - **Run it again.** [`stacktape workflow rerun`](/cli/workflow-rerun) or Run again in the Console starts a new run with the same input, on the code deployed now. It starts from the first step. Finished steps of the old run are not reused, so outside writes must be safe to repeat. The new run's ID comes from the old run, the same in the CLI and the Console, so running the same run again finds the rerun that already started.
-- **Run all failed runs again.** `stacktape workflow rerun <workflow> --since 24h` or Run all failed again in the Console, for example after you deploy a fix. Both take the runs that failed in that period, also ones that started long before it, and failed runs only. A timed-out run usually needs a config change first, so run those again one by one.
+- **Run all failed runs again.** `stacktape workflow rerun <workflow> --since 24h` or Rerun failed runs in the Console, for example after you deploy a fix. Both take the runs that failed in that period, also ones that started long before it, and failed runs only. A timed-out run usually needs a config change first, so run those again one by one.
 - **Stop a run.** [`stacktape workflow stop`](/cli/workflow-stop) or Stop in the Console. The step in progress finishes, and no further step starts.
 
 ### Pause and resume
@@ -286,7 +286,7 @@ The workflow, its runs and their data live in your AWS account. Stacktape does n
 - **Read in your browser.** The Console's Runs tab reads runs straight from Lambda and CloudWatch Logs in your account, with credentials limited to that workflow: the list of runs, statuses, inputs, results, step results, errors, approval answers and logs. These never pass through Stacktape's servers.
 - **Passed through, not stored.** Actions go through the Stacktape API, which calls Lambda in your account. The API sends these values on to Lambda and does not store or log them:
   - Start: the input you enter.
-  - Run again and Run all failed again: the API reads each original run's input from Lambda and sends it back.
+  - Run again and Rerun failed runs: the API reads each original run's input from Lambda and sends it back.
   - Approve: the callback ID and the result you enter.
   - Reject: the callback ID and the reason you enter.
   - Stop and Resume send only the run.
