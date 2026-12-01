@@ -59,6 +59,7 @@ import {
 } from '@domain-services/stacktape-features/spend-protection/prices';
 import type { SpendData, SpendStop } from '@helper-lambdas/spendStop/contract';
 import { STAGE_STATE_S3_KEY } from '@helper-lambdas/stage-runtime/contracts';
+import { withStageProtocolMarker } from '@helper-lambdas/stage-runtime/record-store';
 import type { StageStateRecord } from '@helper-lambdas/stage-runtime/stage-state';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
@@ -210,8 +211,11 @@ const updateSpendData = async (clients: Clients, bucket: string, change: (data: 
     change(data);
     record.features['spend-stop'] = { ...feature, data: data as unknown as Record<string, unknown> };
     try {
+      // Marked like every writer that knows the stage's records: the bucket refuses other writes to the state record.
       await clients.s3.send(
-        new PutObjectCommand({ Bucket: bucket, Key: STAGE_STATE_S3_KEY, Body: JSON.stringify(record), IfMatch: etag })
+        withStageProtocolMarker(
+          new PutObjectCommand({ Bucket: bucket, Key: STAGE_STATE_S3_KEY, Body: JSON.stringify(record), IfMatch: etag })
+        )
       );
       return;
     } catch (error) {
