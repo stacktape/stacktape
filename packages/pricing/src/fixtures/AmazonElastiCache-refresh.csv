@@ -3,5 +3,5 @@ fixture
 fixture
 fixture
 fixture
-Service Code,Product Family,Instance Type,Cache Engine,Location Type,Region Code,Unit,Price Per Unit,Currency
-AmazonElastiCache,Cache Instance,cache.t4g.micro,Redis,AWS Region,us-east-1,Hrs,0.02,USD
+Service Code,Product Family,Instance Type,Cache Engine,Location Type,usageType,Region Code,Unit,Price Per Unit,Currency
+AmazonElastiCache,Cache Instance,cache.t4g.micro,Redis,AWS Region,NodeUsage:cache.t4g.micro,us-east-1,Hrs,0.02,USD

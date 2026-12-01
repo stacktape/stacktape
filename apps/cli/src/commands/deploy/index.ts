@@ -80,13 +80,18 @@ import {
 } from '../../init/deploy/stack-expectation';
 import { inspectDeployTargetWithDeployCredentials } from './init-target-check';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
-import { prepareStageNetwork, stopMarkingSharedNetworkUsed } from '@domain-services/shared-network';
+import {
+  deployedTemplateUsesSharedNetwork,
+  prepareStageNetwork,
+  stopMarkingSharedNetworkUsed
+} from '@domain-services/shared-network';
 import { SHARED_NAT_INSTANCE_TYPE } from '@domain-services/shared-network/template';
 import { getSharedNatStackName } from '@stacktape/naming/shared-stacks';
 import { newDistributionInputs } from '@domain-services/cloudfront-manager/new-distribution-inputs';
 import { recordSourceMapActivation, recordSourceMapsBeforeSwitch } from '../_utils/source-map-manifest';
 import { readWorkflowVersionsBeforeSwitch, recordPublishedWorkflowVersions } from '../_utils/workflow-versions';
 import { deleteSupersededSharedLayerVersions, getSharedLayerHotswapInformation } from '../_utils/fn-deployment';
+import { printStackPrice, startStackPriceEstimate } from '@domain-services/price-estimate/stack-price';
 
 type DeployOperation = Awaited<ReturnType<typeof initializeDeployOperation>>;
 
@@ -263,6 +268,20 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   });
   application.registerCleanUpHook(stopMarkingSharedNetworkUsed);
   const inSharedNetwork = stageNetwork.decision.kind === 'shared';
+  // Priced locally while the workloads build: the new config against the deployed one, with the same prices.
+  const stackPrice = startStackPriceEstimate({
+    config: config.config,
+    region: stackContext.region,
+    sharedNetwork: inSharedNetwork,
+    deployedSharedNetwork: deployedTemplateUsesSharedNetwork(),
+    deployedTemplate: template.oldTemplate,
+    globalAlarms: config.globalConfigAlarms,
+    bucketName: deploymentArtifacts.deploymentBucketName,
+    deployedVersion: stack.stackActionType === 'create' ? undefined : stack.lastVersion,
+    skipComparisonReason: stack.continuesFailedStack
+      ? `The last deploy failed and left the stack in ${stack.existingStackDetails?.StackStatus}, so its resources may not match the deployed configuration.`
+      : undefined
+  });
 
   // A function in the VPC has no outbound internet until the stack has NAT; the failure otherwise only shows at
   // runtime, as a timeout on the first external call.
@@ -425,6 +444,9 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     fastDeployPlan.functions.length + fastDeployPlan.services.length > 0 ||
     config.allBucketsToSync.length > 0;
   const releaseVersion = createsRelease ? stack.nextVersion : stack.lastVersion;
+  // Shown for every deploy, fast or full, before the last confirmation.
+  const price = await stackPrice.result();
+  printStackPrice(tui, price, stackPrice);
 
   // The order of what a deploy shows and asks from here on is fixed, so the features that add to it do not have to
   // agree on it again:
@@ -790,7 +812,8 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     stackInfo: detailedStackInfo,
     packagedWorkloads,
     ...(changePlan ? { changePlan } : {}),
-    ...(securityAssessment ? { security: securityAssessment } : {})
+    ...(securityAssessment ? { security: securityAssessment } : {}),
+    price
   };
 };
 

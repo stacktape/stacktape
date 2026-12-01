@@ -140,6 +140,7 @@ Use the concise index below to locate the canonical documentation page for a tas
 - [Dev Mode Overview](/local-development/dev-mode-overview) - source: apps/docs/content/local-development/dev-mode-overview.mdx
 - [Local Databases](/local-development/local-databases) - source: apps/docs/content/local-development/local-databases.mdx
 - [Budgets](/managing-costs/budgets) - source: apps/docs/content/managing-costs/budgets.mdx
+- [Cost Estimates](/managing-costs/cost-estimates) - source: apps/docs/content/managing-costs/cost-estimates.mdx
 - [Cost Dashboards](/managing-costs/dashboards) - source: apps/docs/content/managing-costs/dashboards.mdx
 - [Cost Optimization Tips](/managing-costs/optimization-tips) - source: apps/docs/content/managing-costs/optimization-tips.mdx
 - [Managing Costs Overview](/managing-costs/overview) - source: apps/docs/content/managing-costs/overview.mdx

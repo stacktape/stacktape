@@ -15,7 +15,6 @@ export type WizardScenario = {
   existingConfig?: boolean;
   aws?: 'available' | 'no-credentials' | 'rejected';
   account?: 'signed-in' | 'signed-out' | 'no-page-sign-in';
-  price?: boolean;
   target?: 'absent' | 'updateable' | 'blocked';
   verify?: 'passed' | 'failed' | 'unavailable';
   deploy?: 'succeed' | 'fail' | 'held';

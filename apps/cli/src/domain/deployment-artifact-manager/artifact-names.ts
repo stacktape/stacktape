@@ -23,6 +23,13 @@ export const getStpTemplateS3Key = (version: string) => {
   return `${STP_TEMPLATE_FILE_NAME_WITHOUT_EXT}/${version}.yml`;
 };
 
+/**
+ * Set in a rollback's template, to the release it creates, when the rollback could neither store the restored
+ * configuration under that release nor remove an older one there. The stored configuration of that release is then
+ * not known to be the one running, so the next price comparison skips it.
+ */
+export const PRICE_BASELINE_UNKNOWN_METADATA_KEY = 'StacktapePriceBaselineUnknown';
+
 export const getEcrRepositoryUrl = (accountId: string, region: string, repositoryName: string) => {
   return `${accountId}.dkr.ecr.${region}.amazonaws.com/${repositoryName}`;
 };
