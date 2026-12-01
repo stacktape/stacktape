@@ -477,12 +477,30 @@ describe('the kept previous instance', () => {
     expect(fake.record()!.retainedBackups).toHaveLength(1);
 
     const messages: string[] = [];
+    const startedAt = fake.now();
     expect(
       await removeResizeLeftoversBeforeStackDelete({ io: fake.io, onProgress: (message) => messages.push(message) })
     ).toEqual([]);
+    // It returns only once AWS has deleted them, so CloudFormation finds the option group free.
     expect([...fake.retainedBackups]).toEqual([]);
+    expect(fake.now() - startedAt).toBeGreaterThanOrEqual(300_000);
     expect(messages).toEqual([
-      'Deleting the automated backups that were kept of app-prod-db-old1, the previous instance of db.'
+      'Deleting the automated backups that were kept of app-prod-db-old1, the previous instance of db. AWS takes a few minutes for it.'
+    ]);
+    // Run again (a second delete after a failed one), nothing is left to delete or wait for.
+    fake.calls.length = 0;
+    expect(await removeResizeLeftoversBeforeStackDelete({ io: fake.io })).toEqual([]);
+    expect(fake.callNames()).toEqual([]);
+  });
+
+  test('a stack delete that waited too long for kept backups goes on and says what to do', async () => {
+    const fake = await switched({ engine: 'mysql', engineVersion: '8.4.3' });
+    fake.advance(DAY);
+    await runKeptInstanceCleanup({ resourceName: 'db', io: fake.io });
+    fake.behaviour.retainedBackupsNeverGo = true;
+    const notRemoved = await removeResizeLeftoversBeforeStackDelete({ io: fake.io });
+    expect(notRemoved).toEqual([
+      "AWS is still deleting the automated backups kept of app-prod-db-old1. Until it is done, the database's option group cannot be deleted; if the stack delete fails on it, run the delete again in a few minutes."
     ]);
   });
 

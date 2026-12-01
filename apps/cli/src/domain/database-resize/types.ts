@@ -54,6 +54,11 @@ export type ResizeRdsApi = {
   findProxiesTargeting: (input: { instanceId?: string; clusterId?: string }) => Promise<string[]>;
   /** Deletes the automated backups AWS retained of a deleted instance. Nothing happens when there are none. */
   deleteRetainedBackups: (dbiResourceId: string) => Promise<void>;
+  /**
+   * Whether AWS still has automated backups or automated snapshots of a deleted instance. Deleting them takes AWS
+   * minutes, and until they are gone they keep the database's option group in use.
+   */
+  hasRetainedBackups: (dbiResourceId: string) => Promise<boolean>;
 };
 
 /** What the caller wants an Aurora cluster to end at. Instances of the cluster that are not listed are left alone. */

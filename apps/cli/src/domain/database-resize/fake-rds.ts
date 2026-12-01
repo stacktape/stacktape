@@ -29,6 +29,7 @@ export type FakeDurations = {
   newInstanceBackup: number;
   switchover: number;
   blueGreenDelete: number;
+  retainedBackupDelete: number;
 };
 
 const DEFAULT_DURATIONS: FakeDurations = {
@@ -39,7 +40,8 @@ const DEFAULT_DURATIONS: FakeDurations = {
   blueGreenProvision: 700_000,
   newInstanceBackup: 120_000,
   switchover: 45_000,
-  blueGreenDelete: 20_000
+  blueGreenDelete: 20_000,
+  retainedBackupDelete: 300_000
 };
 
 export type FakeRds = ReturnType<typeof createFakeRds>;
@@ -73,6 +75,8 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
     switchTimeouts: 0,
     /** AWS cancels the switch of the read replicas and still reports the deployment as switched. */
     replicaSwitchCancelled: false,
+    /** AWS accepts the delete of kept backups but never finishes it. */
+    retainedBackupsNeverGo: false,
     orderableClasses: undefined as string[] | undefined,
     proxies: [] as { name: string; targets: string[] }[],
     proxyListingDenied: false,
@@ -522,8 +526,15 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
     },
     deleteRetainedBackups: async (dbiResourceId) =>
       change('DeleteDBInstanceAutomatedBackup', { dbiResourceId }, () => {
-        retainedBackups.delete(dbiResourceId);
-      })
+        // Seen on real AWS: the backups keep the option group in use for minutes after the delete was accepted.
+        if (!behaviour.retainedBackupsNeverGo) {
+          after(timing.retainedBackupDelete, () => retainedBackups.delete(dbiResourceId));
+        }
+      }),
+    hasRetainedBackups: async (dbiResourceId) => {
+      settle();
+      return retainedBackups.has(dbiResourceId);
+    }
   };
 
   const io: ResizeIo = {

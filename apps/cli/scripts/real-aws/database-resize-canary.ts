@@ -1208,11 +1208,28 @@ const cleanupVariant = async ({
           .catch((error: unknown) => console.warn(String(error)));
       }
       // Backups kept of a deleted previous instance keep the stack's option group in use.
+      // AWS deletes them in the background; the option group stays in use until they are gone.
+      const retained: string[] = [];
       for (const DbiResourceId of variantState.dbiResourceIds) {
         if ((await automatedBackupsOf(clients, DbiResourceId)).some(({ Status }) => Status === 'retained')) {
-          await clients.rds.send(new DeleteDBInstanceAutomatedBackupCommand({ DbiResourceId }));
+          await clients.rds
+            .send(new DeleteDBInstanceAutomatedBackupCommand({ DbiResourceId }))
+            .catch((error: unknown) => {
+              if (!isMissing(error, ['DBInstanceAutomatedBackupNotFoundFault'])) throw error;
+            });
+          retained.push(DbiResourceId);
         }
       }
+      await waitUntilGone(
+        async () => {
+          for (const DbiResourceId of retained) {
+            if ((await automatedBackupsOf(clients, DbiResourceId)).length) return false;
+          }
+          return true;
+        },
+        'A kept automated backup',
+        20
+      );
       await sleep(30_000);
       await clients.cloudFormation.send(new DeleteStackCommand({ StackName: stack.StackId }));
     } finally {

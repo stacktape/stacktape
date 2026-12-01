@@ -164,21 +164,41 @@ export const removeResizeLeftoversBeforeStackDelete = async ({
     if (problem) notRemoved.push(problem);
   }
   // Backups that were kept of a previous instance still use the database's option group, which CloudFormation then
-  // cannot delete. The stack and its database go, so they go too.
+  // cannot delete. The stack and its database go, so they go too. AWS deletes them in the background, and the stack
+  // delete must not start before they are gone: seen on real AWS, the option group was still in use 4 minutes after the
+  // delete was requested.
+  const deleting: { instanceId: string; dbiResourceId: string }[] = [];
   for (const { instanceId, dbiResourceId, resourceName } of record?.retainedBackups ?? []) {
+    if (!(await io.rds.hasRetainedBackups(dbiResourceId))) continue;
     onProgress?.(
-      `Deleting the automated backups that were kept of ${instanceId}, the previous instance of ${resourceName}.`
+      `Deleting the automated backups that were kept of ${instanceId}, the previous instance of ${resourceName}. AWS takes a few minutes for it.`
     );
     try {
       await io.rds.deleteRetainedBackups(dbiResourceId);
+      deleting.push({ instanceId, dbiResourceId });
     } catch (error) {
       notRemoved.push(
         `The automated backups kept of ${instanceId} could not be deleted (${(error as Error).message}). While they exist, the database's option group cannot be deleted.`
       );
     }
   }
+  const waitUntil = io.now() + RETAINED_BACKUP_DELETE_WAIT_MS;
+  for (const { instanceId, dbiResourceId } of deleting) {
+    while (await io.rds.hasRetainedBackups(dbiResourceId)) {
+      if (io.now() >= waitUntil) {
+        notRemoved.push(
+          `AWS is still deleting the automated backups kept of ${instanceId}. Until it is done, the database's option group cannot be deleted; if the stack delete fails on it, run the delete again in a few minutes.`
+        );
+        break;
+      }
+      await io.sleep(15_000);
+    }
+  }
   return notRemoved;
 };
+
+/** How long a stack delete waits for AWS to delete kept backups before it tries anyway. */
+const RETAINED_BACKUP_DELETE_WAIT_MS = 20 * 60_000;
 
 const removeLeftoversOf = async ({
   resourceName,

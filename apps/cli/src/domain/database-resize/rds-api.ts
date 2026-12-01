@@ -9,6 +9,8 @@ import {
   DescribeBlueGreenDeploymentsCommand,
   DescribeDBClustersCommand,
   DescribeDBInstancesCommand,
+  DescribeDBInstanceAutomatedBackupsCommand,
+  DescribeDBSnapshotsCommand,
   DescribeDBProxiesCommand,
   DescribeDBProxyTargetsCommand,
   DescribeOrderableDBInstanceOptionsCommand,
@@ -174,6 +176,26 @@ export const createResizeRdsApi = (client: Pick<RDSClient, 'send'>): ResizeRdsAp
       await client.send(new DeleteDBInstanceAutomatedBackupCommand({ DbiResourceId: dbiResourceId })).catch((error) => {
         if (!awsErrorName(error).startsWith('DBInstanceAutomatedBackupNotFound')) throw error;
       });
+    },
+    hasRetainedBackups: async (dbiResourceId) => {
+      const backups = await client
+        .send(new DescribeDBInstanceAutomatedBackupsCommand({ DbiResourceId: dbiResourceId }))
+        .then(
+          ({ DBInstanceAutomatedBackups }) => DBInstanceAutomatedBackups ?? [],
+          (error) => {
+            // AWS answers "not found" instead of an empty list.
+            if (awsErrorName(error).startsWith('DBInstanceAutomatedBackupNotFound')) return [];
+            throw error;
+          }
+        );
+      if (backups.length) return true;
+      const { DBSnapshots } = await client.send(
+        new DescribeDBSnapshotsCommand({
+          SnapshotType: 'automated',
+          Filters: [{ Name: 'dbi-resource-id', Values: [dbiResourceId] }]
+        })
+      );
+      return !!DBSnapshots?.length;
     }
   };
 };

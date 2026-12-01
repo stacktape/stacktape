@@ -65,7 +65,8 @@ const recordedIo = ({ aws, entry, now, plan }: Recording): ResizeIo => {
     createBlueGreenDeployment: refuse,
     switchoverBlueGreenDeployment: refuse,
     deleteBlueGreenDeployment: refuse,
-    deleteRetainedBackups: refuse
+    deleteRetainedBackups: refuse,
+    hasRetainedBackups: async () => false
   };
   return {
     rds,
