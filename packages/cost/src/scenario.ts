@@ -21,6 +21,11 @@ export type StageCost = {
   missingPrices: string[];
 };
 
+/** What repricing reads of a finding. */
+export type ScenarioFinding =
+  | Pick<ChangeFinding, 'kind' | 'key' | 'monthlySavingUsd' | 'effects' | 'alternativeGroup'>
+  | (Pick<Finding, 'kind' | 'key'> & { kind: 'investigate' });
+
 export type StageScenario = {
   before: StageCost;
   after: StageCost;
@@ -61,7 +66,7 @@ export const stageCost = (snapshot: StageSnapshot): StageCost => {
  * Applies the effects of change findings to cost lines. Quantity factors multiply, so findings that cut the same
  * hours (sleep, a smaller size, Spot) compose instead of adding up. A removed line stays removed.
  */
-export const applyEffects = (lines: CostLine[], findings: ChangeFinding[]): CostLine[] => {
+export const applyEffects = (lines: CostLine[], findings: Array<Pick<ChangeFinding, 'effects'>>): CostLine[] => {
   const removed = new Set<string>();
   const factors = new Map<string, number>();
   const prices = new Map<string, { unitPriceUsd: number; productName: string }>();
@@ -86,7 +91,7 @@ export const applyEffects = (lines: CostLine[], findings: ChangeFinding[]): Cost
 };
 
 /** The lines a finding's effects of these kinds touch. */
-const touchedLines = (finding: ChangeFinding, kinds: ReadonlySet<CostEffect['kind']>) =>
+const touchedLines = (finding: Pick<ChangeFinding, 'effects'>, kinds: ReadonlySet<CostEffect['kind']>) =>
   new Set(finding.effects.flatMap((effect) => (kinds.has(effect.kind) && 'lineId' in effect ? [effect.lineId] : [])));
 
 const overlap = (x: Set<string>, y: Set<string>) => [...x].some((id) => y.has(id));
@@ -96,7 +101,7 @@ const REMOVE: ReadonlySet<CostEffect['kind']> = new Set(['remove-line']);
 const CHANGE: ReadonlySet<CostEffect['kind']> = new Set(['set-unit-price', 'scale-quantity', 'remove-line']);
 
 /** Two findings conflict when both set the price of the same line, or one removes a line the other changes. */
-const conflicts = (a: ChangeFinding, b: ChangeFinding) =>
+const conflicts = (a: Pick<ChangeFinding, 'effects'>, b: Pick<ChangeFinding, 'effects'>) =>
   overlap(touchedLines(a, PRICE), touchedLines(b, PRICE)) ||
   overlap(touchedLines(a, REMOVE), touchedLines(b, CHANGE)) ||
   overlap(touchedLines(b, REMOVE), touchedLines(a, CHANGE));
@@ -106,10 +111,19 @@ const conflicts = (a: ChangeFinding, b: ChangeFinding) =>
  * left out. Of alternatives (same `alternativeGroup`) only the largest saving counts, and a finding that conflicts
  * with a larger one is left out instead of being counted twice.
  */
-export const stageScenario = (snapshot: StageSnapshot, findings: Finding[]): StageScenario => {
-  const { lines, ...unpriced } = stageCostLines(snapshot);
+export const stageScenario = (snapshot: StageSnapshot, findings: Finding[]): StageScenario =>
+  pricedScenario(stageCostLines(snapshot), findings);
+
+/**
+ * `stageScenario` on cost lines priced earlier, for a caller that stored a scan's lines and reprices later with a
+ * different set of findings (the Console leaves out the ones someone chose never to see again).
+ */
+export const pricedScenario = (
+  { lines, ...unpriced }: Pick<StageCost, 'lines' | 'notPriced' | 'missingPrices'>,
+  findings: ScenarioFinding[]
+): StageScenario => {
   const skipped: StageScenario['skipped'] = [];
-  const candidates: ChangeFinding[] = [];
+  const candidates: Extract<ScenarioFinding, { kind: 'change' }>[] = [];
   for (const finding of findings) {
     if (finding.kind === 'investigate') skipped.push({ key: finding.key, reason: 'investigation' });
     else if (!finding.monthlySavingUsd || finding.monthlySavingUsd <= 0 || !finding.effects.length)
@@ -120,7 +134,7 @@ export const stageScenario = (snapshot: StageSnapshot, findings: Finding[]): Sta
     (a, b) => (b.monthlySavingUsd ?? 0) - (a.monthlySavingUsd ?? 0) || a.key.localeCompare(b.key)
   );
 
-  const chosen: ChangeFinding[] = [];
+  const chosen: Extract<ScenarioFinding, { kind: 'change' }>[] = [];
   const groups = new Set<string>();
   for (const finding of ordered) {
     if (finding.alternativeGroup && groups.has(finding.alternativeGroup)) {

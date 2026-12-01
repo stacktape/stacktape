@@ -155,6 +155,43 @@ export const createDeploymentTokenFromCliInputSchema = z.object({
   invocationId: z.string().trim().min(1)
 });
 
+/**
+ * The organization's plan and how monthly billing charges its fee, for `stacktape cost`. `monthlySavingUsd` is the
+ * scan's priced saving per month (list prices): with it, the answer also says what billing would charge on last month's
+ * spend lowered by that much.
+ */
+export const organizationFeePlanInputSchema = z.object({
+  organizationId: z.string().min(1),
+  monthlySavingUsd: z.number().finite().min(0).max(10_000_000).optional()
+});
+export type OrganizationFeePlanParams = z.infer<typeof organizationFeePlanInputSchema>;
+export type OrganizationFeePlanResponse = {
+  organizationId: string;
+  /** `ORGANIZATION` is the legacy and Enterprise plan; it is billed like `FLEXIBLE`. */
+  plan: 'FREE' | 'FLEXIBLE' | 'ORGANIZATION';
+  /**
+   * How billing computes the fee: none on Free (up to `freePlanMonthlyLimitUsd` of managed AWS spend) or with a waiver,
+   * the published Flexible bands (`FEE_BANDS` in `./billing`), or the organization's own agreement.
+   */
+  feeRule: 'none-free-plan' | 'none-waived' | 'published-bands' | 'custom-terms';
+  customTerms: boolean;
+  /** The currency of every amount in this response. */
+  currencyCode: 'USD';
+  /** Managed AWS spend per month up to which the Free plan has no fee. */
+  freePlanMonthlyLimitUsd: number;
+  /** The last full month monthly billing charged, or null when billing has no cost report for it. */
+  lastMonth: {
+    /** `2026-11` */
+    month: string;
+    /** The managed AWS spend billing charged the fee on; null when the reports are not in USD. */
+    feeBasisUsd: number | null;
+    /** The Stacktape fee billing charged on `feeBasisUsd`; null when that is null. */
+    feeUsd: number | null;
+    /** `feeBasisUsd` lowered by `monthlySavingUsd`, and the fee billing would charge on it; null without both. */
+    withSaving: { feeBasisUsd: number; feeUsd: number | null } | null;
+  } | null;
+};
+
 export const exchangeGithubActionsTokenInputSchema = z.object({ nonce: z.uuid() });
 export type ExchangeGithubActionsTokenParams = z.infer<typeof exchangeGithubActionsTokenInputSchema>;
 export type ExchangeGithubActionsTokenResponse = { apiKey: string; invocationId: string };
@@ -931,6 +968,9 @@ export type ApiKeyTrpcClient = {
   };
   canDeploy: {
     query: () => Promise<CanDeployResponse>;
+  };
+  organizationFeePlan: {
+    query: (args: OrganizationFeePlanParams) => Promise<OrganizationFeePlanResponse>;
   };
   defaultDomainsInfo: {
     query: (args: DefaultDomainsInfoParams) => Promise<DefaultDomainsInfoResponse>;

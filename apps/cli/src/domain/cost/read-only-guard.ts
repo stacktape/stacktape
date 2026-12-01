@@ -1,24 +1,16 @@
 import type { Pluggable } from '@aws-sdk/types';
+import { COST_SCAN_OPERATIONS as SCAN_READS } from '@stacktape/cost/stage-reads';
 
 /**
- * The only AWS operations `stacktape cost` sends, by client. A read that is not listed (EC2's `GetConsoleScreenshot`
- * wakes an instance) is refused as firmly as a write: a new read in the scan must be added here on purpose.
+ * The only AWS operations `stacktape cost` sends, by client: the scan's reads (`@stacktape/cost/stage-reads`, shared with
+ * the Console) and the caller identity. A read that is not listed (EC2's `GetConsoleScreenshot` wakes an instance) is
+ * refused as firmly as a write: a new read in the scan must be added there on purpose.
  */
-export const COST_SCAN_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
-  CloudFormationClient: ['DescribeStacks', 'ListStackResources'],
-  S3Client: ['GetObject'],
-  ECSClient: ['DescribeServices', 'DescribeTaskDefinition', 'ListServiceDeployments', 'DescribeServiceRevisions'],
-  AutoScalingClient: ['DescribeAutoScalingGroups'],
-  ApplicationAutoScalingClient: ['DescribeScalableTargets'],
-  EC2Client: ['DescribeNatGateways'],
-  ElasticLoadBalancingV2Client: ['DescribeLoadBalancers'],
-  ApiGatewayV2Client: ['GetApi'],
-  LambdaClient: ['GetFunctionConfiguration'],
-  CloudWatchLogsClient: ['DescribeLogGroups'],
-  RDSClient: ['DescribeDBInstances', 'DescribeDBClusters', 'DescribeEvents'],
-  CloudWatchClient: ['GetMetricData'],
+export const COST_SCAN_OPERATIONS: Readonly<Record<string, readonly string[]>> = Object.values(SCAN_READS).reduce<
+  Record<string, string[]>
+>((byClient, { client, command }) => ({ ...byClient, [client]: [...(byClient[client] ?? []), command] }), {
   STSClient: ['GetCallerIdentity']
-};
+});
 
 /**
  * Refuses every AWS operation outside `COST_SCAN_OPERATIONS`, whatever code path sends it through the client.

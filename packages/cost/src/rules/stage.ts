@@ -83,7 +83,7 @@ export const natGatewayLowTraffic: CostRule = {
         lineCost(natGatewayDataLineId(gateway.natGatewayId))
       ];
       if (costs.some((cost) => cost === null)) return [];
-      gatewaysUsd += costs.reduce((sum: number, cost) => sum + cost!, 0);
+      gatewaysUsd += costs.reduce<number>((sum, cost) => sum + (cost ?? 0), 0);
       const dataLine = context.priced.lines.find((line) => line.id === natGatewayDataLineId(gateway.natGatewayId));
       monthlyGb += dataLine?.quantityPerMonth ?? 0;
       const subject = metricSubjects.natGateway(gateway.natGatewayId);

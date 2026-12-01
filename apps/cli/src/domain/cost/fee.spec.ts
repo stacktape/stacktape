@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { FEE_WHAT_IF_LABEL, feeWhatIf, whatIfFeeUsd } from './fee';
+import type { OrganizationFeePlanResponse } from '@stacktape/console-api/api-key';
+import { FEE_WHAT_IF_LABEL, feeFromPlan, feeWhatIf, whatIfFeeUsd } from './fee';
 
 describe('feeWhatIf', () => {
   test('under the Free limit there is no fee on either side', () => {
@@ -59,5 +60,55 @@ describe('feeWhatIf', () => {
     expect(fee.kind).toBe('what-if');
     expect(fee.label).toBe(FEE_WHAT_IF_LABEL);
     expect(FEE_WHAT_IF_LABEL).toContain('does not know your plan');
+  });
+});
+
+describe('feeFromPlan', () => {
+  const plan = (overrides: Partial<OrganizationFeePlanResponse> = {}): OrganizationFeePlanResponse => ({
+    organizationId: 'org-1',
+    plan: 'FLEXIBLE',
+    feeRule: 'published-bands',
+    customTerms: false,
+    currencyCode: 'USD',
+    freePlanMonthlyLimitUsd: 200,
+    lastMonth: {
+      month: '2026-11',
+      feeBasisUsd: 2100,
+      feeUsd: 483,
+      withSaving: { feeBasisUsd: 1990, feeUsd: 497.5 }
+    },
+    ...overrides
+  });
+
+  test("shows billing's own fees on last month's spend, labelled with the plan, and says when the total is more", () => {
+    expect(feeFromPlan(plan())).toEqual({
+      kind: 'organization-plan',
+      label:
+        "Your organization's plan (Flexible, the published Flexible rates), on the managed AWS spend billing charged for 2026-11, lowered by the priced changes. Stacktape billing computed both fees.",
+      plan: 'FLEXIBLE',
+      feeRule: 'published-bands',
+      customTerms: false,
+      currencyCode: 'USD',
+      month: '2026-11',
+      awsBeforeUsd: 2100,
+      awsAfterUsd: 1990,
+      feeBeforeUsd: 483,
+      feeAfterUsd: 497.5,
+      // $110 less AWS, $14.50 more fee: $95.50 less in total.
+      netSavingUsd: 95.5
+    });
+  });
+
+  test('custom terms keep billing’s numbers and say whose rule they follow', () => {
+    expect(feeFromPlan(plan({ feeRule: 'custom-terms', customTerms: true }))?.label).toContain(
+      "the fee follows your organization's agreement"
+    );
+  });
+
+  test('without a billed month in USD there is no real fee, so the what-if is shown', () => {
+    expect(feeFromPlan(plan({ lastMonth: null }))).toBeNull();
+    expect(
+      feeFromPlan(plan({ lastMonth: { month: '2026-11', feeBasisUsd: null, feeUsd: null, withSaving: null } }))
+    ).toBeNull();
   });
 });

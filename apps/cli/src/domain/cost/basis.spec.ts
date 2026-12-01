@@ -8,8 +8,8 @@ import { createSnapshotPriceSource } from '@stacktape/pricing/source';
 import type { StackPricingEstimate } from '@stacktape/pricing/estimator';
 import { estimateConfigPrice } from '../price-estimate/estimate';
 import { loadPriceSnapshotUncached } from '../price-estimate/snapshot';
-import { alignFindings, driftedResources, estimateBasis, exactFixedMonthlyUsd } from './basis';
-import { deployedConfigEstimate } from './report';
+import { alignFindings, driftedResources, estimateBasis, exactFixedMonthlyUsd } from '@stacktape/cost/stage-scan';
+import { deployedConfigEstimate } from '@stacktape/cost/stage-scan';
 
 const HOURS = 720;
 /** eu-west-1 list prices used by the synthetic case. */

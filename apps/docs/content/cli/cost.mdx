@@ -55,7 +55,9 @@ All amounts are AWS list prices for the scanned stacks in one region. They do no
 
 ### The Stacktape fee
 
-The open-source CLI does not know your Stacktape plan, so the fee line is a what-if: "if these stacks were all the AWS spend Stacktape manages for you". It uses the published fee: the Free plan has no fee up to $200 of managed AWS spend a month, and above that Flexible charges one rate on the whole month's spend. A lower bill can fall into a band with a higher rate, so the command computes the fee on both sides.
+When you are signed in and your role can see billing, the fee line is your organization's real fee. The Console returns your plan and computes, with the same code monthly billing uses, the fee it charged on last month's managed AWS spend and the fee it would charge on that spend lowered by the priced saving. Custom terms and waivers are included. The line then says how much less (or more) your organization would pay in total.
+
+Without a sign-in, or when the Console has no billed month yet, the fee line is a what-if: "if these stacks were all the AWS spend Stacktape manages for you". It uses the published fee: the Free plan has no fee up to $200 of managed AWS spend a month, and above that Flexible charges one rate on the whole month's spend. A lower bill can fall into a band with a higher rate, so the command computes the fee on both sides.
 
 It then shows two results:
 
@@ -96,7 +98,7 @@ A metric that could not be read is unknown, never zero. With too little data, a 
 
 ## Agent mode
 
-With `--agent`, the command returns JSON with `schemaVersion: "stacktape.cost.v1"`. `moneyFields` explains every amount in it. A stage's `knownMonthlyUsd` is `null` when its cost is unknown (`unknownBecause`), and a lower bound when `lowerBound` is true (`notMeasured`). `totals.nowUsd` is `null` in both cases, and then `fee.kind` is `withheld`; otherwise `fee.kind` is `what-if` and `fee.label` says what it assumes.
+With `--agent`, the command returns JSON with `schemaVersion: "stacktape.cost.v1"`. `moneyFields` explains every amount in it. A stage's `knownMonthlyUsd` is `null` when its cost is unknown (`unknownBecause`), and a lower bound when `lowerBound` is true (`notMeasured`). `fee.kind` is `organization-plan` when the Console answered with your plan. Otherwise `totals.nowUsd` decides: it is `null` in both cases above, and then `fee.kind` is `withheld`; with a total, `fee.kind` is `what-if`. `fee.label` always says what the numbers are.
 
 Each finding has a stable `key`, its `evidence`, `warnings` and `risk`. A finding with `kind: "change"` has ordered `edits`. An edit names the config `path`, the values it `expect`s to find there and the value it `set`s. Apply a finding's edits all together, and only when every `expect` matches the current config. `stageScoped: true` means the change is for that stage only: use a stage condition in a TypeScript config. A finding with `kind: "investigate"` has no edits and no amount.
 

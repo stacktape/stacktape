@@ -108,6 +108,7 @@ export const API_KEY_PROCEDURE_SCOPES = {
 
   listOrganizationsFromCli: organizationRead,
   getAwsConnectionStatus: organizationRead,
+  organizationFeePlan: organizationRead,
   createOrganizationFromCli: organizationWrite,
   deleteOrganizationFromCli: organizationWrite,
   initAwsConnectionForCli: organizationWrite,

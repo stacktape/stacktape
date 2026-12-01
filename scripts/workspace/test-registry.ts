@@ -4200,6 +4200,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/api/src/costs/daily-costs.test.ts',
       'apps/console/api/src/costs/daily-series.test.ts',
       'apps/console/api/src/costs/analysis.test.ts',
+      'apps/console/api/src/costs/config-schema.test.ts',
       'apps/console/api/src/costs/applied-edits.test.ts',
       'apps/console/api/src/costs/stage-controls.test.ts',
       'apps/console/api/src/costs/weekly-report.test.ts',
@@ -7353,6 +7354,7 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/costs/daily-costs.test.ts',
       'apps/console/api/src/costs/daily-series.test.ts',
       'apps/console/api/src/costs/analysis.test.ts',
+      'apps/console/api/src/costs/config-schema.test.ts',
       'apps/console/api/src/costs/applied-edits.test.ts',
       'apps/console/api/src/costs/stage-controls.test.ts',
       'apps/console/api/src/costs/weekly-report.test.ts'

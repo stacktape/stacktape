@@ -23,6 +23,12 @@ importers:
       '@stacktape/config':
         specifier: workspace:*
         version: link:../config
+      '@stacktape/config-authoring':
+        specifier: workspace:*
+        version: link:../config-authoring
+      '@stacktape/naming':
+        specifier: workspace:*
+        version: link:../naming
       '@stacktape/stack-info':
         specifier: workspace:*
         version: link:../stack-info

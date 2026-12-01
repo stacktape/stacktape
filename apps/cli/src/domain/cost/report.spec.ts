@@ -5,13 +5,13 @@ import { FEE_WHAT_IF_LABEL } from './fee';
 import {
   buildCostResult,
   buildTotals,
-  deployedConfigEstimate,
   formatCostReport,
   formatEdit,
   money,
   type CostAgentResultV1,
   type CostStageResult
 } from './report';
+import { deployedConfigEstimate } from '@stacktape/cost/stage-scan';
 
 const plain = { bold: (text: string) => text, color: (_: string, text: string) => text };
 

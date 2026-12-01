@@ -128,6 +128,24 @@ export const startControlPlaneFake = async ({
         ? { canDeploy: false, message: 'Deploys are paused for this organization.', freePlanLimit }
         : { canDeploy: true },
     reportEvent: () => ({ accepted: true }),
+    // A Flexible organization with a billed month, for the real fee `stacktape cost` shows when signed in.
+    organizationFeePlan: (input) => {
+      const { organizationId, monthlySavingUsd = 0 } = input as { organizationId: string; monthlySavingUsd?: number };
+      return {
+        organizationId,
+        plan: 'FLEXIBLE',
+        feeRule: 'published-bands',
+        customTerms: false,
+        currencyCode: 'USD',
+        freePlanMonthlyLimitUsd: 200,
+        lastMonth: {
+          month: '2026-11',
+          feeBasisUsd: 1000,
+          feeUsd: 250,
+          withSaving: { feeBasisUsd: 1000 - monthlySavingUsd, feeUsd: (1000 - monthlySavingUsd) / 4 }
+        }
+      };
+    },
     ...(existingStacks ? { findExistingStacksFromCli: () => existingStacks } : {}),
     deleteUndeployedStageFromCli: () => ({ deleted: true }),
     // The AWS-identity procedures a stack's default-domain custom resource calls from inside the deployment.

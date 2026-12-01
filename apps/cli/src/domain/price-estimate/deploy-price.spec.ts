@@ -3,7 +3,8 @@ import type { StacktapeConfig } from '@stacktape/config';
 import { getRegionalPrice } from '@stacktape/pricing/catalog';
 import { stringify } from 'yaml';
 import bundledSnapshotPath from '@generated/aws-price/aws-prices.json.gz' with { type: 'file' };
-import { computeDeployPrice, findPricedDirectives, withGlobalAlarms } from './deploy-price';
+import { findPricedDirectives } from '@stacktape/cost/stage-scan';
+import { computeDeployPrice, withGlobalAlarms } from './deploy-price';
 import { formatDeployPrice, formatUnitPrice } from './format';
 import { loadPriceSnapshotUncached, type LoadedPriceSnapshot } from './snapshot';
 

@@ -2,47 +2,32 @@ import { globalStateManager } from '@application-services/global-state-manager';
 import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-api-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
-import { runCostRules, type RunCostRulesOptions } from '@stacktape/cost/rules';
-import { stageCost, stageScenario } from '@stacktape/cost/scenario';
-import {
-  SCAN_WINDOW_DAYS,
-  buildSnapshot,
-  metricReadCostUsd,
-  metricRequests,
-  priceProducts,
-  resolvePrices,
-  windowEndFor
-} from '@stacktape/cost/snapshot';
+import type { RunCostRulesOptions } from '@stacktape/cost/rules';
+import { SCAN_WINDOW_DAYS, metricReadCostUsd } from '@stacktape/cost/snapshot';
+import { errorName, type ScannedStack } from '@stacktape/cost/stage-reads';
+import { scanStage as scanStageWith } from '@stacktape/cost/stage-scan';
 import { createSnapshotPriceSource } from '@stacktape/pricing/source';
-import {
-  alignFindings,
-  driftedResources,
-  estimateBasis,
-  exactFixedMonthlyUsd,
-  type EstimateBasis
-} from '@domain-services/cost/basis';
+import { estimateConfigPrice } from '@domain-services/price-estimate/estimate';
 import { createConfigEditSupport } from '@domain-services/cost/config-options';
 import { readOnlyGuard } from '@domain-services/cost/read-only-guard';
+import { feeFromPlan } from '@domain-services/cost/fee';
 import {
   buildCostResult,
-  deployedConfigEstimate,
+  buildTotals,
   formatCostReport,
   stageTypeDecidedBy,
   type CostAgentResultV1,
-  type CostStageEstimate,
   type CostStageResult
 } from '@domain-services/cost/report';
 import {
   COST_SCAN_CLIENT_CLASSES,
-  errorName,
+  costScanSend,
+  decideStageType,
   listStacktapeStacks,
-  readMetrics,
-  readStageFacts,
+  readDeployedConfig,
   type ConsoleStageTypes,
-  type CostScanClients,
-  type ScannedStack
+  type CostScanClients
 } from '@domain-services/cost/stage-facts';
-import { estimateConfigPrice } from '@domain-services/price-estimate/estimate';
 import { loadPriceSnapshot, type LoadedPriceSnapshot } from '@domain-services/price-estimate/snapshot';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { isAgentMode } from '../_utils/agent-mode';
@@ -76,30 +61,54 @@ export const createCostScanClients = (): CostScanClients => {
 
 /**
  * Signed in, the Console's record of each stage's declared type and the type chosen in the Console, read with a
- * read-only query. Without an account there is none; a failed read makes the stages production.
+ * read-only query, and the organization the API key belongs to. Without an account there is none; a failed read makes
+ * the stages production.
  */
-const readConsoleStageTypes = async (): Promise<(projectName: string) => ConsoleStageTypes> => {
-  if (globalStateManager.isAccountFree) return () => ({ state: 'not-signed-in' });
+const readConsoleStageTypes = async (): Promise<{
+  stageTypesOf: (projectName: string) => ConsoleStageTypes;
+  organizationId: string | null;
+}> => {
+  if (globalStateManager.isAccountFree)
+    return { stageTypesOf: () => ({ state: 'not-signed-in' }), organizationId: null };
   try {
     await stacktapeTrpcApiManager.init({ apiKey: globalStateManager.apiKey });
     const data = await stacktapeTrpcApiManager.apiClient.currentUserAndOrgData();
-    return (projectName) => {
-      const project = data.projects.find(({ name }) => name === projectName);
-      return {
-        state: 'read',
-        projectFound: project !== undefined,
-        projectScoped: data.isProjectScoped,
-        deployedStageTypes: project?.deployedStageTypes ?? {},
-        consoleStageTypes: project?.consoleStageTypes ?? {}
-      };
+    return {
+      organizationId: data.organization.id,
+      stageTypesOf: (projectName) => {
+        const project = data.projects.find(({ name }) => name === projectName);
+        return {
+          state: 'read',
+          projectFound: project !== undefined,
+          projectScoped: data.isProjectScoped,
+          deployedStageTypes: project?.deployedStageTypes ?? {},
+          consoleStageTypes: project?.consoleStageTypes ?? {}
+        };
+      }
     };
   } catch (error) {
     const reason = `could not be read (${errorName(error)})`;
-    return () => ({ state: 'unreadable', reason });
+    return { stageTypesOf: () => ({ state: 'unreadable', reason }), organizationId: null };
   }
 };
 
-/** One stage from its stack to its findings and repriced total. */
+/**
+ * Signed in, the organization's real fee from the Console: last month's billed fee and the fee on that spend lowered by
+ * the scan's saving, both computed by billing. Null (the what-if is shown) when the Console cannot answer, for example
+ * for a member who may not see billing.
+ */
+const readFeeFromPlan = async (organizationId: string | null, monthlySavingUsd: number) => {
+  if (!organizationId) return null;
+  try {
+    return feeFromPlan(
+      await stacktapeTrpcApiManager.apiClient.organizationFeePlan({ organizationId, monthlySavingUsd })
+    );
+  } catch {
+    return null;
+  }
+};
+
+/** One stage from its stack to its findings and repriced total, with `@stacktape/cost`'s scan, as the Console runs it. */
 export const scanStage = async ({
   clients,
   prices,
@@ -119,59 +128,27 @@ export const scanStage = async ({
   consoleStageTypes: ConsoleStageTypes;
   rules: RunCostRulesOptions;
 }) => {
-  const { facts, deployed, sharedNetwork } = await readStageFacts({
-    clients,
+  const send = costScanSend(clients);
+  const deployed = await readDeployedConfig(send, stack);
+  const scanned = await scanStageWith({
+    send,
+    priceSource: createSnapshotPriceSource(prices.snapshot),
+    estimator: ({ config, region: estimateRegion, sharedNetwork }) =>
+      estimateConfigPrice({ config, region: estimateRegion, prices, sharedNetwork }),
     stack,
     awsAccountId,
     region,
     takenAt,
-    windowDays: SCAN_WINDOW_DAYS,
-    consoleStageTypes
+    stageType: decideStageType({
+      stage: stack.stage,
+      projectName: stack.projectName,
+      deployed,
+      console: consoleStageTypes
+    }),
+    deployed,
+    rules
   });
-  const requests = metricRequests(facts);
-  const metrics = await readMetrics({
-    cloudWatch: clients.cloudWatch,
-    requests,
-    windowEnd: windowEndFor(takenAt),
-    windowDays: SCAN_WINDOW_DAYS
-  });
-  if (metrics.unreadable.length) facts.unreadable.push(`${metrics.unreadable.length} of ${requests.length} metrics`);
-  const catalog = await createSnapshotPriceSource(prices.snapshot).getPrices(priceProducts(facts));
-  const snapshot = buildSnapshot({ facts, takenAt, metrics: metrics.series, prices: resolvePrices(catalog, region) });
-  const ruleFindings = runCostRules(snapshot, rules);
-  const before = stageCost(snapshot);
-
-  let estimate: CostStageEstimate;
-  let basis: EstimateBasis | null = null;
-  let drifted = new Map<string, string[]>();
-  if (deployed.state === 'unreadable') {
-    estimate = { basis: 'unavailable', reason: deployed.reason };
-  } else if (deployed.pricedDirectives.length) {
-    estimate = {
-      basis: 'unavailable',
-      reason: `the deployed config sets ${deployed.pricedDirectives.join(', ')} with directives that cannot be resolved again`
-    };
-  } else {
-    try {
-      const priced = await estimateConfigPrice({ config: deployed.config, region, prices, sharedNetwork });
-      basis = estimateBasis(priced.estimate);
-      drifted = driftedResources(before.lines, basis);
-      estimate = deployedConfigEstimate({
-        summary: priced.summary,
-        exactFixedUsd: exactFixedMonthlyUsd(basis),
-        drifted,
-        snapshot,
-        before
-      });
-    } catch (error) {
-      estimate = { basis: 'unavailable', reason: `the deployed config could not be priced (${errorName(error)})` };
-    }
-  }
-
-  // Every finding's saving on the basis of the cost now, and never above it (see `@domain-services/cost/basis`).
-  const findings = alignFindings({ findings: ruleFindings, lines: before.lines, basis, drifted });
-  const scenario = stageScenario(snapshot, findings);
-
+  const { snapshot, findings, scenario } = scanned;
   const stage: CostStageResult = {
     stackName: snapshot.stackName,
     projectName: snapshot.projectName,
@@ -181,13 +158,13 @@ export const scanStage = async ({
       source: snapshot.stageType.source,
       decidedBy: stageTypeDecidedBy(snapshot)
     },
-    estimate,
-    savingUsd: scenario.applied.length ? scenario.before.totalUsd - scenario.after.totalUsd : null,
+    estimate: scanned.estimate,
+    savingUsd: scanned.savingUsd,
     applied: scenario.applied,
     findings,
     unreadable: snapshot.unreadable
   };
-  return { stage, snapshot, findings, scenario, metricsRequested: requests.length };
+  return { stage, snapshot, findings, scenario, metricsRequested: scanned.metricsRequested };
 };
 
 export const commandCost = async (): Promise<CostAgentResultV1> => {
@@ -201,7 +178,7 @@ export const commandCost = async (): Promise<CostAgentResultV1> => {
 
   const clients = createCostScanClients();
   const sts = createReadOnlyClient(STSClient);
-  const [identity, stacks, prices, consoleStageTypesOf] = await Promise.all([
+  const [identity, stacks, prices, consoleRead] = await Promise.all([
     sts.send(new GetCallerIdentityCommand({})),
     listStacktapeStacks(clients, { stage: args.stage, projectName: args.projectName }),
     loadPriceSnapshot(),
@@ -226,7 +203,7 @@ export const commandCost = async (): Promise<CostAgentResultV1> => {
       awsAccountId: identity.Account!,
       region,
       takenAt,
-      consoleStageTypes: consoleStageTypesOf(stack.projectName),
+      consoleStageTypes: consoleRead.stageTypesOf(stack.projectName),
       rules
     });
     metricsRequested += scanned.metricsRequested;
@@ -234,6 +211,7 @@ export const commandCost = async (): Promise<CostAgentResultV1> => {
   }
 
   const result = buildCostResult({
+    feeFromPlan: await readFeeFromPlan(consoleRead.organizationId, buildTotals(stages).savingUsd),
     region,
     takenAt: takenAt.toISOString(),
     prices: {

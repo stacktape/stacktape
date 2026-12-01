@@ -4,9 +4,9 @@ import {
   readMetrics,
   readStageFacts,
   type ConsoleStageTypes,
-  type CostScanClients,
-  type ScannedStack
+  type CostScanClients
 } from './stage-facts';
+import type { ScannedStack } from '@stacktape/cost/stage-reads';
 
 /** Stand-ins for a secret and an environment value: neither may appear in what the scan returns. */
 const SECRET = 'placeholder-secret-value-0123';
