@@ -19,6 +19,16 @@ catalogs:
 importers:
 
   .:
+    dependencies:
+      '@stacktape/config':
+        specifier: workspace:*
+        version: link:../config
+      '@stacktape/console-api':
+        specifier: workspace:*
+        version: link:../console-api
+      '@stacktape/stack-info':
+        specifier: workspace:*
+        version: link:../stack-info
     devDependencies:
       '@types/bun':
         specifier: 'catalog:'
