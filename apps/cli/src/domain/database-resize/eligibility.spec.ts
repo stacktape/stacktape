@@ -248,7 +248,7 @@ describe('whether an Aurora cluster can be resized with a short pause', () => {
       path: 'aurora-temporary-instance',
       shortPauseSeconds: 20,
       plainPauseSeconds: 152,
-      extraMinutes: 30,
+      extraMinutes: 40,
       facts: {
         kind: 'aurora',
         engine: 'aurora-postgresql',

@@ -326,12 +326,12 @@ To move a database to a larger or smaller machine, change `instanceSize` in the 
 
 The change can happen in two ways.
 
-**Plain resize.** AWS restarts the database on the new size, and it accepts no connections until it is back. On small test databases we measured 113 to 152 seconds. This is what a deploy does when you don't choose otherwise in CI.
+**Plain resize.** AWS restarts the database on the new size, and it accepts no connections until it is back. On small test databases we measured 113 to 152 seconds (RDS PostgreSQL, RDS MySQL and an Aurora cluster with one instance). This is what a deploy does when you don't choose otherwise in CI.
 
 **Resize with a short pause.** Stacktape prepares the new size next to the running database and switches over at the end:
 
-- **Aurora**: Stacktape adds a temporary instance of the new size, switches writes to it, changes the original instance while it serves no writes, switches writes back and deletes the temporary instance. Writes pause for a few seconds at each of the two switches. Together that was about 20 seconds when we measured it. The resize takes about 30 minutes.
-- **RDS for PostgreSQL, MySQL and MariaDB**: Stacktape asks AWS to build a copy of the database on the new size (an AWS Blue/Green deployment), waits until the copy has caught up and switches to it. The copy takes over the database's name and endpoint. Writes paused for about 13 seconds when we measured it. The resize takes about 20 minutes.
+- **Aurora**: Stacktape adds a temporary instance of the new size, switches writes to it, changes the original instance while it serves no writes, switches writes back and deletes the temporary instance. Writes pause at each of the two switches: 7 to 8 seconds each when we measured it, 15 to 20 seconds together. The resize takes 30 to 40 minutes, and CloudFormation then needs about 10 more minutes to record the new size, without touching the database.
+- **RDS for PostgreSQL, MySQL and MariaDB**: Stacktape asks AWS to build a copy of the database on the new size (an AWS Blue/Green deployment), waits until the copy has caught up and switches to it. The copy takes over the database's name and endpoint. Writes paused for 13 to 16 seconds when we measured it, on PostgreSQL (single-AZ and Multi-AZ) and MySQL. The resize takes 20 to 30 minutes.
 
 We measured these pauses on small databases without load, with a client that wrote a row every 200 ms. A busy or large database can pause for longer. Open connections are closed at each switch, so your application has to reconnect, which most database clients and connection pools do on their own.
 
@@ -349,7 +349,7 @@ After the resize the deploy continues as usual, and CloudFormation records the n
 
 ### What stays afterwards, and what it costs
 
-- **Aurora**: nothing stays. You pay for the temporary instance for the half hour the resize takes.
+- **Aurora**: nothing stays. You pay for the temporary instance while the resize runs.
 - **RDS**: you pay for the copy while AWS builds it, and the previous instance is kept for 24 hours after the switch under the name `<database>-old1`. It bills at its normal price for those hours. The first deploy after the 24 hours deletes it, and so does `stacktape database resize --finish` at any time. Its automated backups stay until their retention period ends, and AWS bills their storage until then.
 
 The previous instance is kept because the new one starts its own backup history when it is created. A restore to a point in time before the switch needs the previous instance or its backups. Deletion protection and tags are checked on the new instance and set again if the copy came without them.
@@ -362,6 +362,7 @@ The deploy says which of these applies:
 - The engine version is too old: PostgreSQL before 12.16, 13.12, 14.9, 15.4 or 16.1, MySQL before 5.7, MariaDB before 10.2.
 - Automated backups are off (`automatedBackupRetentionDays: 0`). AWS needs them to build the copy.
 - The database has a read replica in another region, a replica of a replica, or an RDS Proxy in front of it.
+- A read replica would keep a different size than the primary gets. AWS restarts such a replica's copy during the switch and then leaves the old replica in place. Change the replica's `instanceSize` together with the primary's to use the short pause.
 - Changes wait for the database's maintenance window, or parameter changes wait for a restart. The resize would apply them at the same moment.
 - The deploy changes more of the database than its size, for example storage, version or the number of replicas. Deploy the size change on its own to use the short pause.
 - Only a read replica or an Aurora reader changes size. The primary keeps serving while AWS restarts it, so there is nothing to shorten.
@@ -374,7 +375,7 @@ The resize can be stopped at any point: a closed terminal, a cancelled CI job, a
 
 The database serves throughout. In the middle of an Aurora resize the temporary instance may be the one that serves writes, and the cluster endpoint points at it. An RDS database runs on its previous instance until the switch and on the new one after it. To undo a resize that has not finished, set the size back in the config and run the command again.
 
-A deploy does not start CloudFormation while a resize is unfinished. In a terminal it asks whether to finish it; in CI it stops and names the flag. Deleting the stack removes whatever a resize left behind.
+A deploy does not start CloudFormation while a resize is unfinished. In a terminal it asks whether to finish it; in CI it stops and names the flag. Deleting the stack removes whatever a resize left behind, including the kept backups of a previous instance.
 
 ### Limits
 

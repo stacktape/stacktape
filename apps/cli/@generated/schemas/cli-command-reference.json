@@ -2201,7 +2201,7 @@
       },
       {
         "name": "databaseResize",
-        "description": "#### Database Resize\n---\nHow this deploy changes the size of a relational database, when it changes one.\n- `short-pause`: The database is resized before CloudFormation, with a pause of seconds, where that is possible: Aurora, and RDS for PostgreSQL, MySQL and MariaDB. The deploy takes 20 to 30 minutes longer, and on RDS the previous instance is kept for 24 hours. Where it is not possible, the deploy says why and resizes the plain way.\n- `plain`: AWS restarts the database on the new size: about 2 minutes without connections.\nWithout this flag, a deploy in a terminal asks. A deploy that cannot ask (CI, `--agent`) resizes the plain way.",
+        "description": "#### Database Resize\n---\nHow this deploy changes the size of a relational database, when it changes one.\n- `short-pause`: The database is resized before CloudFormation, with a pause of seconds, where that is possible: Aurora, and RDS for PostgreSQL, MySQL and MariaDB. The deploy takes 20 to 40 minutes longer, and on RDS the previous instance is kept for 24 hours. Where it is not possible, the deploy says why and resizes the plain way.\n- `plain`: AWS restarts the database on the new size: about 2 minutes without connections.\nWithout this flag, a deploy in a terminal asks. A deploy that cannot ask (CI, `--agent`) resizes the plain way.",
         "required": false,
         "allowedTypes": [
           "string"

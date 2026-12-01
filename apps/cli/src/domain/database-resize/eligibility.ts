@@ -13,9 +13,9 @@ export const MEASURED_RESIZE = {
   aurora: {
     /** A plain resize of a one-instance cluster: the instance restarts on the new size. */
     plainPauseSeconds: 152,
-    /** The longest single pause of the short-pause path; the two switches together stayed near 20 s. */
+    /** Both switches together: 7 to 8 s each in the canary, 20 s in total in the spike. */
     shortPauseSeconds: 20,
-    extraMinutes: 30
+    extraMinutes: 40
   },
   rds: {
     /** 113 to 122 s on PostgreSQL and MySQL. */

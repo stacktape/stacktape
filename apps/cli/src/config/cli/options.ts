@@ -200,7 +200,7 @@ If \`true\`, deploys every change through CloudFormation. By default, when only 
 export const databaseResize = z.enum(['short-pause', 'plain']).describe(`#### Database Resize
 ---
 How this deploy changes the size of a relational database, when it changes one.
-- \`short-pause\`: The database is resized before CloudFormation, with a pause of seconds, where that is possible: Aurora, and RDS for PostgreSQL, MySQL and MariaDB. The deploy takes 20 to 30 minutes longer, and on RDS the previous instance is kept for 24 hours. Where it is not possible, the deploy says why and resizes the plain way.
+- \`short-pause\`: The database is resized before CloudFormation, with a pause of seconds, where that is possible: Aurora, and RDS for PostgreSQL, MySQL and MariaDB. The deploy takes 20 to 40 minutes longer, and on RDS the previous instance is kept for 24 hours. Where it is not possible, the deploy says why and resizes the plain way.
 - \`plain\`: AWS restarts the database on the new size: about 2 minutes without connections.
 Without this flag, a deploy in a terminal asks. A deploy that cannot ask (CI, \`--agent\`) resizes the plain way.`);
 
