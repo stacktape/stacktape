@@ -19857,7 +19857,7 @@
         "page:/managing-costs/spend-protection#how-late-an-alert-can-be",
         "page:/managing-costs/spend-protection#what-gets-stopped",
         "page:/managing-costs/spend-protection#commands",
-        "page:/managing-costs/spend-protection#deploys-rollbacks-and-deletes-during-a-stop",
+        "page:/managing-costs/spend-protection#deploys-rollbacks-and-deletes",
         "page:/managing-costs/spend-protection#what-the-monitoring-costs"
       ]
     },
