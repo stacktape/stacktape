@@ -119,6 +119,7 @@ Options:
       --show-secrets               If true, the command includes secret values in its output: database passwords, connection strings with credentials and other stack parameters Stacktape stores as sensitive, and the value a secret get reads. Without it, each of them is <<OMITTED>> in the terminal, in JSON output and in the stack-info file. Use it only where the output stays private, never in shared CI logs.
       --full                       If true, deploys every change through CloudFormation. By default, when only the code of functions and container workloads changed, Stacktape updates them directly, which takes seconds instead of minutes. Changes to infrastructure always use CloudFormation.
       --skip-release-command       If true, this deploy does not run the releaseCommand of any service. Use it when you already ran the command yourself, or to deploy a fix for the command. The next deploy without this flag runs it.
+      --database-resize <value>    How this deploy changes the size of a relational database, when it changes one.
       --runner <value>             Controls where deployment build and packaging work runs.
       --no-layer-optimization      If true, disables the shared Lambda layer optimization. By default, Stacktape extracts shared code into Lambda layers to reduce deployment size. Use this flag to bundle all code directly into each Lambda function.
 

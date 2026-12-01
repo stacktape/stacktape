@@ -1427,25 +1427,28 @@ export const runDatabaseResizeCanary = async ({ cleanupOnly = false }: { cleanup
     await writeState(options, state);
     console.info(`State: ${options.stateFile}\nLogs: ${options.workDirectory}\nCleanup: ${cleanupCommand(options)}`);
 
-    // One build for every command of every variant.
-    const build = Bun.spawn({
-      cmd: ['pnpm', '--filter', '@stacktape/cli', 'run', 'build:dev-artifacts'],
-      cwd: CLI_DIRECTORY,
-      stdout: 'pipe',
-      stderr: 'pipe'
-    });
-    const [buildError, buildExit] = await Promise.all([new Response(build.stderr).text(), build.exited]);
-    assert(buildExit === 0, `Building the helper Lambdas failed: ${buildError.slice(-1000)}`);
-    // The dev runner builds the CLI bundle on its first command; every later command reuses it.
-    const bundle = Bun.spawn({
-      cmd: ['bun', 'run', 'scripts/dev.ts', 'version'],
-      cwd: CLI_DIRECTORY,
-      env: { ...process.env, STP_DISABLE_TELEMETRY: '1' },
-      stdout: 'pipe',
-      stderr: 'pipe'
-    });
-    const [bundleError, bundleExit] = await Promise.all([new Response(bundle.stderr).text(), bundle.exited]);
-    assert(bundleExit === 0, `Building the CLI failed: ${bundleError.slice(-1000)}`);
+    // One build for every command of every variant. A run started next to a running one reuses that run's build
+    // (`REUSE_BUILD=1`), so the running one never starts a command while its bundle is being rewritten.
+    if (process.env[`${PREFIX}REUSE_BUILD`] !== '1') {
+      const build = Bun.spawn({
+        cmd: ['pnpm', '--filter', '@stacktape/cli', 'run', 'build:dev-artifacts'],
+        cwd: CLI_DIRECTORY,
+        stdout: 'pipe',
+        stderr: 'pipe'
+      });
+      const [buildError, buildExit] = await Promise.all([new Response(build.stderr).text(), build.exited]);
+      assert(buildExit === 0, `Building the helper Lambdas failed: ${buildError.slice(-1000)}`);
+      // The dev runner builds the CLI bundle on its first command; every later command reuses it.
+      const bundle = Bun.spawn({
+        cmd: ['bun', 'run', 'scripts/dev.ts', 'version'],
+        cwd: CLI_DIRECTORY,
+        env: { ...process.env, STP_DISABLE_TELEMETRY: '1' },
+        stdout: 'pipe',
+        stderr: 'pipe'
+      });
+      const [bundleError, bundleExit] = await Promise.all([new Response(bundle.stderr).text(), bundle.exited]);
+      assert(bundleExit === 0, `Building the CLI failed: ${bundleError.slice(-1000)}`);
+    }
     builtOnce = true;
 
     await Promise.all(
