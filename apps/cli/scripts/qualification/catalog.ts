@@ -32,6 +32,7 @@ export type AwsQualificationScenario = {
     | 'static-site'
     | 'batch-job'
     | 'durable-workflows'
+    | 'fargate-spot'
     | 'v3-upgrade';
   fixture?: 'express-basic' | 'express-postgres-migration' | 'vite-static' | 'fastapi-basic';
   policy: 'routine' | 'periodic' | 'deep';
@@ -93,6 +94,15 @@ export const AWS_QUALIFICATION_SCENARIOS: readonly AwsQualificationScenario[] = 
     coverage: ['vpc', 'nat-gateway', 'nat-instance', 'nat-kind-switch', 'probe-failover', 'cleanup'],
     reason:
       'Switching an existing stack between NAT gateways, two instances and one instance must keep the VPC and subnets, and a broken instance must be rerouted around and replaced.'
+  },
+  {
+    id: 'fargate-spot-switch',
+    runner: 'fargate-spot',
+    policy: 'periodic',
+    costClass: 'low',
+    coverage: ['container', 'web-service', 'http-api-gateway', 'fargate-spot', 'capacity-provider-switch', 'cleanup'],
+    reason:
+      'Turning `useSpotInstances` on, to an on-demand base and off again must keep the same ECS service serving, with its tasks on the expected capacity.'
   },
   {
     id: 'container-fast-deploy-serving',
