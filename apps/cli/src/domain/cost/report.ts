@@ -152,7 +152,9 @@ export const formatCostReport = (result: CostAgentResultV1, style: Style): strin
         style.color('gray', ` (decided by ${stage.stageType.decidedBy})`)
     );
     lines.push(
-      `  ${money(stage.estimate.totalUsd)} a month: ${money(stage.estimate.zeroTrafficUsd)} bills with zero traffic, ${money(stage.estimate.dependsOnUseUsd)} depends on use.`
+      stage.estimate.totalUsd > 0
+        ? `  ${money(stage.estimate.totalUsd)} a month: ${money(stage.estimate.zeroTrafficUsd)} bills with zero traffic, ${money(stage.estimate.dependsOnUseUsd)} depends on use.`
+        : '  None of what runs here is priced by this scan, so there is no estimate.'
     );
     if (stage.estimate.notPriced.length)
       lines.push(style.color('gray', `  Not priced: ${shortList(stage.estimate.notPriced)}.`));

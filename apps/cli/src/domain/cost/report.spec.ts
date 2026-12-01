@@ -89,6 +89,25 @@ describe('cost report', () => {
     expect(agent.stages[0]?.findings[0]).toBe(finding);
   });
 
+  test('a stage with nothing priced says so instead of showing $0.00', () => {
+    const unpriced = {
+      ...stage,
+      estimate: {
+        ...stage.estimate,
+        totalUsd: 0,
+        zeroTrafficUsd: 0,
+        dependsOnUseUsd: 0,
+        notPriced: ['site (hosting-bucket)']
+      },
+      afterUsd: 0,
+      applied: [],
+      findings: []
+    };
+    const text = formatCostReport(result([unpriced]), plain).join('\n');
+    expect(text).toContain('None of what runs here is priced by this scan');
+    expect(text).not.toContain('$0.00 a month:');
+  });
+
   test('money keeps cents below $100 and shows a negative amount with a minus sign', () => {
     expect(money(4.256)).toBe('$4.26');
     expect(money(1234.5)).toBe('$1,235');
