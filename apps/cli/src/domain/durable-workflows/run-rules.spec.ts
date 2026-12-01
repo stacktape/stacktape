@@ -83,6 +83,11 @@ describe('callback choice', () => {
     expect(chooseCallback([callback('c')], 'approval (callback)')).toMatchObject({ ok: true, step: { id: 'c' } });
     expect(chooseCallback(waiting, 'z')).toMatchObject({ ok: false, reason: 'not-waiting' });
   });
+  test('two approvals asked at once are chosen by the name the code gave waitForCallback', () => {
+    const waiting = [callback('a', 'manager-approval'), callback('b', 'finance-approval')];
+    expect(chooseCallback(waiting, 'finance-approval')).toMatchObject({ ok: true, step: { id: 'b' } });
+    expect(chooseCallback(waiting, 'manager-approval')).toMatchObject({ ok: true, step: { id: 'a' } });
+  });
   test('a name shared by several waiting steps needs the step ID', () => {
     expect(chooseCallback([named('a', 'item'), named('b', 'item')], 'item')).toMatchObject({
       ok: false,
