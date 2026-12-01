@@ -8791,7 +8791,7 @@ How severe a finding is depends on whether the stage is production. A password-p
 
 Wide IAM statements keep their severity because dev stages often share the AWS account with production, so a role that can do anything in the account reaches production too.
 
-A stage is production when [`stackConfig.stageType`](/configuration/stages-and-environments#production-and-non-production-stages) is `production`. Without that setting, `deploy` uses the type you chose when you created the stage in the Stacktape Console; `validate` does not contact the Console, so it skips this step unless you pass `--aws-account`. Otherwise the stage name decides: `prod`, `production`, `prd` and `live`, alone, as a segment (`prod-eu`) or followed by a number (`prod2`), count as production, and names with a rehearsal marker (`pre-prod`, `prod-test`) do not. The same answer decides incident handling and the delete-production permission in the Console. Set `stageType` when your production stage has another name, so `validate` and `deploy` always agree:
+A stage is production when [`stackConfig.stageType`](/configuration/stages-and-environments#production-and-non-production-stages) is `production`. Without that setting, `deploy` uses the type you chose when you created the stage in the Stacktape Console; `validate` does not contact the Console when it runs on local AWS credentials, so it skips this step unless you pass `--aws-account`. Otherwise the stage name decides: `prod`, `production`, `prd` and `live`, alone, as a segment (`prod-eu`) or followed by a number (`prod2`), count as production, and names with a rehearsal marker (`pre-prod`, `prod-test`) do not. The same answer decides incident handling and the delete-production permission in the Console. Set `stageType` when your production stage has another name, so `validate` and `deploy` always agree:
 
 ```yaml
 stackConfig:
@@ -8913,7 +8913,7 @@ Both commands synthesize a CloudFormation template from your configuration. [`sy
 
 ### Do I need AWS credentials to run validate in CI?
 
-Stacktape normally needs an AWS identity because the account id participates in deterministic names and synthesized ARNs. `--thorough` additionally calls CloudFormation's `ValidateTemplate` API, and for a template over 51,200 bytes writes and deletes a temporary object in the stack's deployment bucket. Use a CI profile scoped to the intended account that can read the stack and write to that bucket.
+Stacktape normally needs an AWS identity because the account id participates in deterministic names and synthesized ARNs. When you are signed in and the machine has no AWS credentials, `validate` uses the AWS account connected in the Stacktape Console, as `deploy` does; with more than one connected account, pass `--aws-account`. `--thorough` additionally calls CloudFormation's `ValidateTemplate` API, and for a template over 51,200 bytes writes and deletes a temporary object in the stack's deployment bucket. Use a CI profile scoped to the intended account that can read the stack and write to that bucket.
 
 ### What errors does --thorough catch that the default level misses?
 
@@ -17205,11 +17205,12 @@ Without an account, the CLI sends only anonymous usage data: the command name, w
 
 When you are signed in, the CLI sends usage statistics and reports of its own crashes, so we can see which commands fail and fix them. Set `STP_DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` to turn both off.
 
-- **After every command:** the command name, the names of the options you used (not their values), how long it took, whether it succeeded, the error code if it failed, your operating system, locale, time zone and the CLI version.
-- **When the CLI crashes:** the error type, message and stack trace, the command, your operating system, CPU architecture and whether it ran in CI. The CLI prints an error ID you can give our support. Errors in your configuration, code or AWS account are not reported this way; only failures of the CLI itself are.
+- **After every command:** the command name, the names of the options you used (not their values), how long it took, whether it succeeded, your operating system, CPU architecture, locale, time zone and the CLI version. It also sends where the command ran: in a terminal or not, in which CI system, in which hosted workspace (such as GitHub Codespaces), and which coding agent started it, each as a fixed label.
+- **When a command fails:** the error code, its category and the error message you saw, masked as described below. This tells us what went wrong, not only that something did.
+- **When the CLI crashes:** the error type, message and stack trace, the command, the names of the options you used, your operating system, CPU architecture and where it ran. The CLI prints an error ID you can give our support. Errors in your configuration, code or AWS account are not reported this way; only failures of the CLI itself are.
 - **Identity:** a random ID of your machine. After `stacktape login`, events are linked to your Stacktape user and organization, and your account's email and name are attached to your user.
 
-Before a crash report leaves your machine, the CLI masks tokens and other credentials, email and IP addresses, AWS account IDs and the user name in home-directory paths. Error messages can still contain other text, such as file or resource names. The CLI never sends configuration values, source code, environment variables or AWS credentials. Stacktape processes this data in [PostHog](https://posthog.com) in the EU.
+Before an error message or a crash report leaves your machine, the CLI masks tokens and other credentials, email and IP addresses, AWS account IDs and the user name in home-directory paths. Error messages can still contain other text, such as file or resource names. The CLI never sends configuration values, source code, environment variables or AWS credentials. Stacktape processes this data in [PostHog](https://posthog.com) in the EU.
 
 ---
 
@@ -18457,7 +18458,7 @@ These v3 commands were renamed. The old names still run the new command and prin
 | `--disableAutoRollback`, `--dar` | Accepted as `--auto-rollback=false`, which is now the default. Use `--auto-rollback` for v3's behaviour. See [Automatic rollback](#automatic-rollback). |
 | `--disableDriftDetection`, `--ddd` | Accepted and ignored. `deploy` no longer checks for drift. |
 | `--templateId`, `--ti` | Fails with `CLI_ARGUMENT_REMOVED`. Use a configuration file in the repository and pass its path with `--config` if it is not in the project root. See [Before you upgrade](#before-you-upgrade). |
-| `--awsAccount` on `compile-template`/`synth` or `package-workloads`/`package` | Fails with `CLI_ARGUMENT_REMOVED`. These commands use local AWS credentials (`--profile` or AWS keys in the environment) when the configuration needs AWS. Delete it. |
+| `--awsAccount` on `compile-template`/`synth` or `package-workloads`/`package` | Fails with `CLI_ARGUMENT_REMOVED`. These commands use local AWS credentials (`--profile` or AWS keys in the environment) when the configuration needs AWS. When you are signed in and the machine has none, `synth` uses the AWS account connected in the Console. Delete it. |
 | `--devMode`, `--dm` | Delete it. Use [`stacktape dev`](/cli/dev). |
 | `dev --container`, `dev --resourceName` | Use `dev --resources <name>` (and `--skip-resources`). |
 
