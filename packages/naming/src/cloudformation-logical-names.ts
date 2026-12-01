@@ -1142,6 +1142,14 @@ export const cfLogicalNames = {
       suffix: { cloudformationResourceType: 'AWS::ECS::ClusterCapacityProviderAssociations' }
     });
   },
+  /** The FARGATE and FARGATE_SPOT capacity providers of a Fargate workload's cluster, present once it used Spot. */
+  ecsFargateCapacityProviderAssociation(stpResourceName: string) {
+    return buildCfLogicalName({
+      stpResourceName,
+      specifier: { type: 'Fargate' },
+      suffix: { cloudformationResourceType: 'AWS::ECS::ClusterCapacityProviderAssociations' }
+    });
+  },
   ecsEc2InstanceProfile() {
     return buildCfLogicalName({
       specifier: {

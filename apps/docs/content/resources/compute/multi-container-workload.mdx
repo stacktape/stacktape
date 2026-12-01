@@ -471,6 +471,10 @@ The following table shows approximate monthly costs for a single Fargate task (x
 
 <Info>Prices are approximate us-east-1 list prices for a single running task. ARM tasks cost ~20% less. All containers share the total allocation — plan for peak combined usage, not per-container averages.</Info>
 
+### Spot instances
+
+Set `resources.useSpotInstances` to run instances on Fargate Spot, spare AWS capacity at a lower price that AWS can take back at any time. `true` runs every instance on Spot and is allowed only on a stage known to be non-production; `{ onDemandInstances: 1 }` keeps a base on normal capacity and is allowed on every stage. [How Spot works and when Stacktape allows it](/resources/compute/web-service#spot-instances).
+
 ## Scaling
 
 Multi-container-workloads auto-scale horizontally by adding or removing whole task instances. When a new task starts, all containers in that task start together. Traffic is distributed across all healthy task instances. The example below keeps at least 2 instances running for availability and allows scaling up to 10 during traffic spikes. The `keepAvgCpuUtilizationUnder: 70` threshold is set below the default of 80 to leave headroom for burst traffic — adjust this based on your workload's traffic patterns.

@@ -5,6 +5,8 @@ Resource type: `multi-container-workload`
 ## TypeScript definition
 
 ```typescript
+import type { ContainerWorkloadSpotInstances } from 'stacktape';
+
 type ContainerWorkloadResourcesConfig = {
   /** CPU architecture for Fargate. `arm64` is ~20% cheaper. Ignored when using `instanceTypes`. */
   architecture?: "arm64" | "x86_64";
@@ -16,7 +18,14 @@ type ContainerWorkloadResourcesConfig = {
   instanceTypes?: Array<string>;
   /** Memory in MB. Must be compatible with the vCPU count on Fargate. */
   memory?: number;
+  /** Run instances on Fargate Spot: spare AWS capacity at a lower price, which AWS can take back at any time. */
+  useSpotInstances?: ContainerWorkloadResourcesConfigUseSpotInstances;
 };
+
+/** Union choices used by the properties above. */
+type ContainerWorkloadResourcesConfigUseSpotInstances =
+  | ContainerWorkloadSpotInstances
+  | "option-2";
 ```
 
 ## Property: `architecture`
@@ -244,6 +253,72 @@ export default defineConfig(() => {
       cpu: 1,
       memory: 4096
     }
+  });
+  return { resources: { app } };
+});
+```
+
+## Property: `useSpotInstances`
+
+- Required: no
+- Type: `ContainerWorkloadSpotInstances | option-2`
+- Default: `false`
+
+Run instances on Fargate Spot: spare AWS capacity at a lower price, which AWS can take back at any time.
+
+AWS stops a Spot instance with a two-minute warning when it needs the capacity back. ECS then starts a
+replacement, but while no Spot capacity is free, the service runs with fewer instances. Use it for development,
+staging and preview stages, or for services that can wait.
+
+`true`: every instance runs on Spot. Allowed only on a stage that is known to be non-production:
+`stackConfig.stageType: non-production`, a non-production type chosen for the stage in the Stacktape Console, or
+a stage name such as `dev`, `staging` or `preview`.
+`{ onDemandInstances: 1 }`: this many instances always run on normal capacity, and the rest run on Spot. Allowed
+on every stage. The number must be at least 1 and not more than `scaling.minInstances`.
+
+Works with Fargate only: not with `instanceTypes`, and not with `deployment` (gradual traffic shifting). Turning
+it on or off keeps the same service: a normal deploy moves the instances, keeping the old ones until the new ones
+are healthy.
+
+Choices:
+- `ContainerWorkloadSpotInstances` (`ContainerWorkloadSpotInstances`). Properties: `onDemandInstances: number`.
+- `option-2`
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  app:
+    type: multi-container-workload
+    properties:
+      containers:
+        - name: api
+          packaging:
+            type: js-bundle
+            properties:
+              entryfilePath: src/server.ts
+      resources:
+        cpu: 0.5
+        memory: 1024
+        useSpotInstances: true
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { MultiContainerWorkload, defineConfig, JsBundleImagePackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const app = new MultiContainerWorkload({
+    containers: [
+      { name: 'api', packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }) }
+    ],
+    resources: {
+      cpu: 0.5,
+      memory: 1024,
+      useSpotInstances: { onDemandInstances: 1 }
+    },
+    scaling: { minInstances: 2, maxInstances: 4 }
   });
   return { resources: { app } };
 });

@@ -37,6 +37,7 @@ import {
   JsBundleImagePackaging,
   JsBundleLambdaPackaging,
   LambdaFunction,
+  MultiContainerWorkload,
   PrivateService,
   Redis,
   WebService,
@@ -1003,6 +1004,204 @@ describe('container rolling deployment family', () => {
       (template.Resources[cpuPolicy('tuned')] as Resource).Properties?.TargetTrackingScalingPolicyConfiguration
         .ScaleOutCooldown
     ).toBe(120);
+  });
+});
+
+describe('Fargate Spot family', () => {
+  const packaging = new JsBundleImagePackaging({
+    entryfilePath: './src/web.ts'
+  });
+  const fargate = { cpu: 0.25, memory: 512 } as const;
+  type Spot = boolean | { onDemandInstances: number };
+  const service = (template: CloudFormationTemplate, workloadName: string) =>
+    template.Resources[cfLogicalNames.ecsService(workloadName, false)] as Resource;
+  const association = (template: CloudFormationTemplate, workloadName: string) =>
+    template.Resources[cfLogicalNames.ecsFargateCapacityProviderAssociation(workloadName)] as Resource | undefined;
+  const synthesizeSpot = (
+    family: string,
+    resources: Record<string, unknown>,
+    {
+      stage,
+      stageType,
+      deployedTemplate
+    }: {
+      stage?: string;
+      stageType?: 'production' | 'non-production';
+      deployedTemplate?: CloudFormationTemplate;
+    } = {}
+  ) =>
+    synthesizeFixture({
+      compiledConfig: defineConfig(() => ({
+        resources: resources as never,
+        ...(stageType ? { stackConfig: { stageType } } : {})
+      }))(authoringParams),
+      workingDir: fixturesDir,
+      ...(stage ? { identity: { stage } } : {}),
+      deployedTemplate
+    }).then(async (template) => {
+      if (templateOutputDirectory) {
+        await mkdir(templateOutputDirectory, { recursive: true });
+        await writeFile(join(templateOutputDirectory, `${family}.json`), `${JSON.stringify(template, null, 2)}\n`);
+      }
+      return template;
+    });
+  const web = (useSpotInstances?: Spot, extra: Record<string, unknown> = {}) =>
+    new WebService({
+      packaging,
+      resources: { ...fargate, useSpotInstances },
+      ...extra
+    });
+
+  test('a service without Spot keeps the Fargate launch type and gets no capacity providers', async () => {
+    const template = await synthesizeSpot('fargate-on-demand', { web: web() });
+    expect(service(template, 'web').Properties?.LaunchType).toBe('FARGATE');
+    expect(service(template, 'web').Properties?.CapacityProviderStrategy).toBeUndefined();
+    expect(resourcesOfType(template, 'AWS::ECS::ClusterCapacityProviderAssociations')).toEqual([]);
+  });
+
+  test('every container service type runs all instances on Spot on a non-production stage', async () => {
+    const template = await synthesizeSpot(
+      'fargate-spot',
+      {
+        web: web(true),
+        worker: new WorkerService({
+          packaging,
+          resources: { ...fargate, useSpotInstances: true }
+        }),
+        internal: new PrivateService({
+          packaging,
+          resources: { ...fargate, useSpotInstances: true }
+        }),
+        multi: new MultiContainerWorkload({
+          containers: [{ name: 'main', packaging }],
+          resources: { ...fargate, useSpotInstances: true }
+        })
+      },
+      { stage: 'dev' }
+    );
+    expectReferencesResolve(template);
+    for (const name of ['web', 'worker', 'internal', 'multi']) {
+      const { Properties, DependsOn } = service(template, name);
+      expect(Properties?.LaunchType).toBeUndefined();
+      expect(Properties?.CapacityProviderStrategy).toEqual([{ CapacityProvider: 'FARGATE_SPOT', Weight: 1 }]);
+      // The cluster must offer FARGATE_SPOT before the service asks for it.
+      expect(DependsOn).toContain(cfLogicalNames.ecsFargateCapacityProviderAssociation(name));
+      expect(association(template, name)?.Properties).toEqual({
+        Cluster: { Ref: cfLogicalNames.ecsCluster(name) },
+        CapacityProviders: ['FARGATE', 'FARGATE_SPOT'],
+        DefaultCapacityProviderStrategy: []
+      });
+    }
+  });
+
+  test('on-demand instances form a base on normal capacity and the rest run on Spot, on any stage', async () => {
+    const template = await synthesizeSpot('fargate-spot-base', {
+      web: web({ onDemandInstances: 1 }, { scaling: { minInstances: 2, maxInstances: 4 } })
+    });
+    expect(service(template, 'web').Properties?.CapacityProviderStrategy).toEqual([
+      { CapacityProvider: 'FARGATE', Base: 1, Weight: 0 },
+      { CapacityProvider: 'FARGATE_SPOT', Weight: 1 }
+    ]);
+  });
+
+  test('a service that used Spot stays on a capacity provider strategy with normal capacity only', async () => {
+    const deployed = await synthesizeSpot('fargate-spot-before-off', { web: web(true) }, { stage: 'dev' });
+    const template = await synthesizeSpot(
+      'fargate-spot-off',
+      { web: web() },
+      { stage: 'dev', deployedTemplate: deployed }
+    );
+    // Going back to `LaunchType` would replace the service.
+    expect(service(template, 'web').Properties?.LaunchType).toBeUndefined();
+    expect(service(template, 'web').Properties?.CapacityProviderStrategy).toEqual([
+      { CapacityProvider: 'FARGATE', Weight: 1 }
+    ]);
+    expect(association(template, 'web')).toBeDefined();
+  });
+
+  test.each([
+    [
+      'all instances on a stage not known to be non-production',
+      'baseline',
+      undefined,
+      true,
+      {},
+      'CONFIG_SPOT_ALL_INSTANCES_IN_PRODUCTION'
+    ],
+    [
+      'all instances on a stage marked production',
+      'dev',
+      'production',
+      true,
+      {},
+      'CONFIG_SPOT_ALL_INSTANCES_IN_PRODUCTION'
+    ],
+    [
+      'zero on-demand instances',
+      'baseline',
+      undefined,
+      { onDemandInstances: 0 },
+      {},
+      'CONFIG_SPOT_ON_DEMAND_INSTANCES_INVALID'
+    ],
+    [
+      'more on-demand instances than the minimum',
+      'baseline',
+      undefined,
+      { onDemandInstances: 3 },
+      { scaling: { minInstances: 2, maxInstances: 4 } },
+      'CONFIG_SPOT_ON_DEMAND_INSTANCES_INVALID'
+    ],
+    [
+      'gradual deployments',
+      'dev',
+      undefined,
+      true,
+      {
+        loadBalancing: { type: 'application-load-balancer' },
+        deployment: { strategy: 'AllAtOnce' }
+      },
+      'CONFIG_SPOT_WITH_GRADUAL_DEPLOYMENT'
+    ]
+  ] as const)('refuses %s', async (_, stage, stageType, spot, extra, code) => {
+    await expect(
+      synthesizeSpot('fargate-spot-invalid', { web: web(spot, extra) }, { stage, stageType })
+    ).rejects.toMatchObject({ code });
+  });
+
+  test('allows all instances on Spot on a stage whose config marks it non-production', async () => {
+    const template = await synthesizeSpot('fargate-spot-typed', { web: web(true) }, { stageType: 'non-production' });
+    expect(service(template, 'web').Properties?.CapacityProviderStrategy).toEqual([
+      { CapacityProvider: 'FARGATE_SPOT', Weight: 1 }
+    ]);
+  });
+
+  test('refuses EC2 instances, also for a service that used Spot before', async () => {
+    const init = spyOn(ec2Manager, 'init').mockImplementation(async () => {
+      ec2Manager.ec2InstanceTypes = [
+        {
+          InstanceType: 't3.micro',
+          MemoryInfo: { SizeInMiB: 1024 },
+          ProcessorInfo: { SupportedArchitectures: ['x86_64'] }
+        }
+      ];
+    });
+    try {
+      const ec2 = (useSpotInstances?: Spot) =>
+        new WebService({
+          packaging,
+          resources: { instanceTypes: ['t3.micro'], useSpotInstances }
+        });
+      await expect(synthesizeSpot('ec2-spot', { web: ec2(true) }, { stage: 'dev' })).rejects.toMatchObject({
+        code: 'CONFIG_SPOT_REQUIRES_FARGATE'
+      });
+      const deployed = await synthesizeSpot('fargate-spot-before-ec2', { web: web(true) }, { stage: 'dev' });
+      await expect(
+        synthesizeSpot('spot-to-ec2', { web: ec2() }, { stage: 'dev', deployedTemplate: deployed })
+      ).rejects.toMatchObject({ code: 'CONFIG_SPOT_SERVICE_TO_EC2' });
+    } finally {
+      init.mockRestore();
+    }
   });
 });
 

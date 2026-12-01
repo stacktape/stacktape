@@ -1052,7 +1052,7 @@ export const runInitialValidations = ({
   });
   // multi container workload
   configManager.allContainerWorkloads.forEach((definition) => {
-    validateMultiContainerWorkloadConfig({ activeConfig: configManager, definition });
+    validateMultiContainerWorkloadConfig({ activeConfig: configManager, definition, stageName: stackContext.stage });
   });
   // sns topics
   configManager.snsTopics.forEach((resource) => {
