@@ -65,7 +65,7 @@ export const exampleFeature: StacktapeFeatureDefinition = {
           )
         )
       }),
-      // Reading the function's tags, to learn whether a tag call without an answer was applied.
+      // Reading the function's tags: the next run learns from them whether a tag call without a clear answer was applied.
       allowOnStackResources({
         actions: ['lambda:ListTags'],
         resources: config.functions.map(({ cfLogicalName }) => stackResource.arnAttribute(cfLogicalName))

@@ -52,9 +52,19 @@ export type FeatureState = {
    * failed only when an operation finished after it: a run that merely ended is no proof that anything works again.
    */
   finishedAt?: string;
+  /**
+   * A call that changes a resource got no clear answer, so AWS may have applied it or not. The writer sets it
+   * (`RuntimeWriter.mutate`) and stops, and `withOperationFinished` and `withOperationFailed` remove it. Whoever finds
+   * it reads the resource itself before deciding anything: the next run, or the CLI's reconcile. Both get the lease
+   * only after it has ended, and by then AWS has applied the call or dropped it.
+   */
+  unknownOutcome?: UnknownOutcome;
   /** Anything else the feature keeps, for example a wake request or a resize proposal. */
   data?: Record<string, unknown>;
 };
+
+/** `description`: what the call was to change, in plain words. `at`: when the writer gave up on it. */
+export type UnknownOutcome = { description: string; at: string };
 
 export type StageStateRecord = {
   formatVersion: typeof STAGE_STATE_FORMAT_VERSION;
@@ -380,7 +390,7 @@ export const withOperationFinished = (
   state: FeatureState | undefined,
   { phase, at = new Date().toISOString() }: { phase: string; at?: string }
 ): FeatureState => {
-  const { operation: _operation, failure: _failure, ...rest } = state ?? { phase };
+  const { operation: _operation, failure: _failure, unknownOutcome: _unknownOutcome, ...rest } = state ?? { phase };
   return { ...rest, phase, finishedAt: at };
 };
 
@@ -389,7 +399,7 @@ export const withOperationFailed = (
   state: FeatureState | undefined,
   { phase, message, at }: { phase: string; message: string; at: string }
 ): FeatureState => {
-  const { operation, ...rest } = state ?? { phase };
+  const { operation, unknownOutcome: _unknownOutcome, ...rest } = state ?? { phase };
   return {
     ...rest,
     phase,

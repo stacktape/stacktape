@@ -1,7 +1,15 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { LambdaClient, TagResourceCommand } from '@aws-sdk/client-lambda';
 import { describe, expect, test } from 'bun:test';
-import { STACK_LOCK_LEASE_MS, STACK_LOCK_RUNTIME_GUARD_MS } from '@domain-services/stack-operation-lock/lock';
+import {
+  acquireStackLock,
+  STACK_LOCK_LEASE_MS,
+  STACK_LOCK_RUNTIME_GUARD_MS
+} from '@domain-services/stack-operation-lock/lock';
 import { createMemoryRecordStore } from './memory-record-store.fixture';
 import {
+  ChangeOutcomeUnknownError,
   isBackOffError,
   LeaseEndingError,
   openRuntimeWriter,
@@ -78,6 +86,7 @@ const open = (
     settingsRevision?: string;
     stateStore?: Stores['stateStore'];
     monotonicNow?: () => number;
+    setTimer?: (callback: () => void, ms: number) => () => void;
   } = {}
 ) => {
   if (at !== undefined) clock.now = at;
@@ -97,6 +106,34 @@ const operation = (id: string) => ({
   startedAt: '2026-12-01T00:00:00.000Z',
   dueBy: '2026-12-01T00:02:00.000Z'
 });
+
+/** The writer's timer for the limit of a call, held by the test: `fire()` lets the time run out. */
+const heldTimer = () => {
+  const timers: { ms: number; fire: () => void; cancelled: boolean }[] = [];
+  return {
+    timers,
+    setTimer: (callback: () => void, ms: number) => {
+      const timer = { ms, fire: callback, cancelled: false };
+      timers.push(timer);
+      return () => {
+        timer.cancelled = true;
+      };
+    }
+  };
+};
+
+const until = async (condition: () => boolean) => {
+  for (let round = 0; round < 400 && !condition(); round++) await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(condition()).toBe(true);
+};
+
+/** An error as the AWS SDK throws it when AWS answered with an error. */
+const awsError = (name: string, httpStatusCode: number, attempts = 1) =>
+  Object.assign(new Error(`${name}: the request was not accepted`), {
+    name,
+    $fault: httpStatusCode < 500 ? 'client' : 'server',
+    $metadata: { httpStatusCode, attempts }
+  });
 
 /** What a deploy does before it changes the stack: it adds one to the generation, under the lease. */
 const cliOperation = (state: ReturnType<typeof stack>['state']) =>
@@ -415,5 +452,316 @@ describe('a run-time writer', () => {
     lease.set(undefined);
     await expect(open(stores, 'run-1')).rejects.toBeInstanceOf(StackLockedError);
     expect(lease.get()).toBeUndefined();
+  });
+});
+
+describe('a change made with mutate', () => {
+  test('a call that timed out and that AWS applies later: nobody acts on the stack before it has landed', async () => {
+    const { clock, lease, state, stores } = stack();
+    const timer = heldTimer();
+    const a = await open(stores, 'run-a', { at: 1000, setTimer: timer.setTimer });
+    await a.update((current) =>
+      withOperationStarted(current, { phase: 'going-to-sleep', operation: operation('op-a'), before: { size: 2 } })
+    );
+
+    // AWS has the request and does not answer.
+    let sent: AbortSignal | undefined;
+    const changing = a.mutate('set the size of the service to 0', (signal) => {
+      sent = signal;
+      return new Promise<never>(() => {});
+    });
+    await until(() => timer.timers.length === 1);
+    // The call has 15 seconds, a whole number of milliseconds, whatever its client is set to.
+    expect(timer.timers[0]!.ms).toBe(RUNTIME_CALL_TIMEOUT_MS);
+    expect(RUNTIME_CALL_TIMEOUT_MS).toBe(15_000);
+    expect(sent?.aborted).toBe(false);
+    const gaveUpAt = 1000 + RUNTIME_CALL_TIMEOUT_MS;
+    clock.now = gaveUpAt;
+    timer.timers[0]!.fire();
+    const result = await changing;
+    expect(result.outcome).toBe('unknown');
+    // The request is aborted, so its client sends nothing more.
+    expect(sent?.aborted).toBe(true);
+
+    // The record says so, and the operation stays in flight for whoever comes next.
+    expect(state.json<StageStateRecord>().features.example).toMatchObject({
+      phase: 'going-to-sleep',
+      operation: { id: 'op-a' },
+      before: { size: 2 },
+      unknownOutcome: { description: 'set the size of the service to 0' }
+    });
+    // The run looks at the service, sees the old size and would conclude that nothing happened. The writer does not
+    // let it act on that: no further change, no "finished" in the record, and the lease is not given back.
+    const refused = await a.mutate('set the size back', async () => 'done').catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(ChangeOutcomeUnknownError);
+    expect(isBackOffError(refused)).toBe(true);
+    await expect(a.update((current) => withOperationFinished(current, { phase: 'awake' }))).rejects.toBeInstanceOf(
+      ChangeOutcomeUnknownError
+    );
+    await expect(a.confirm()).rejects.toBeInstanceOf(ChangeOutcomeUnknownError);
+    await a.close();
+    expect(lease.json<{ invocationId: string; released?: boolean }>()).toMatchObject({ invocationId: 'run-a' });
+    expect(lease.json<{ released?: boolean }>().released).toBeUndefined();
+
+    // AWS gets round to the request a minute after the client gave up.
+    const service = { size: 2 };
+    const appliedAt = gaveUpAt + 60_000;
+    const sizeAt = (time: number) => {
+      if (time >= appliedAt) service.size = 0;
+      return service.size;
+    };
+
+    // A deploy tries every ten seconds from the moment the run ended. It gets the lease only after the request landed.
+    let deployGotLeaseAt: number | undefined;
+    for (let time = gaveUpAt + 1000; deployGotLeaseAt === undefined; time += 10_000) {
+      clock.now = time;
+      const deploy = await acquireStackLock({
+        store: stores.leaseStore,
+        invocationId: 'deploy-1',
+        operation: 'deploy',
+        now: () => clock.now,
+        setRenewTimer: () => () => {}
+      }).catch((error: unknown) => error);
+      if (deploy instanceof StackLockedError) continue;
+      deployGotLeaseAt = time;
+      await (deploy as Awaited<ReturnType<typeof acquireStackLock>>).release();
+    }
+    expect(deployGotLeaseAt).toBeGreaterThanOrEqual(appliedAt);
+    // Not before the lease has ended and the guard time has passed, counted from the confirm before the call.
+    expect(deployGotLeaseAt).toBeGreaterThanOrEqual(1000 + LEASE + GUARD);
+    expect(sizeAt(deployGotLeaseAt!)).toBe(0);
+
+    // The next run is told that the outcome of a call is unknown, with the operation it belongs to.
+    const next = await open(stores, 'run-next', { at: deployGotLeaseAt! + 1000 });
+    expect(next.interrupted).toMatchObject({
+      operation: { id: 'op-a' },
+      before: { size: 2 },
+      unknownOutcome: { description: 'set the size of the service to 0' }
+    });
+    // It reads the service, which now has the size the first run asked for, and closes the operation. The mark goes
+    // with it.
+    await next.update((current) => withOperationFinished(current, { phase: 'asleep' }));
+    expect(state.json<StageStateRecord>().features.example?.unknownOutcome).toBeUndefined();
+    await next.close();
+    expect(lease.json<{ released?: boolean }>().released).toBe(true);
+  });
+
+  test('the next run cannot take the lease early either', async () => {
+    const { clock, stores } = stack();
+    const timer = heldTimer();
+    const a = await open(stores, 'run-a', { at: 1000, setTimer: timer.setTimer });
+    const changing = a.mutate('set the size of the service to 0', () => new Promise<never>(() => {}));
+    await until(() => timer.timers.length === 1);
+    clock.now = 1000 + RUNTIME_CALL_TIMEOUT_MS;
+    timer.timers[0]!.fire();
+    expect((await changing).outcome).toBe('unknown');
+    // Keeping the lease for a later step of the same run is no way round it.
+    await a.close({ keepLease: true });
+    await expect(open(stores, 'run-a', { at: 20_000, resume: a.tenure })).rejects.toBeInstanceOf(StackLockLostError);
+    await expect(open(stores, 'run-b', { at: 1000 + LEASE + GUARD - 1 })).rejects.toBeInstanceOf(StackLockedError);
+    const b = await open(stores, 'run-b', { at: 1000 + LEASE + GUARD });
+    // The feature had recorded no operation. The mark is in its state all the same.
+    expect(b.interrupted).toBeUndefined();
+    expect(b.state()?.unknownOutcome?.description).toBe('set the size of the service to 0');
+  });
+
+  test('a call AWS refuses is settled at once: the writer goes on and gives the lease back', async () => {
+    const { lease, state, stores } = stack();
+    const timer = heldTimer();
+    const writer = await open(stores, 'run-1', { at: 1000, setTimer: timer.setTimer });
+    const refused = await writer.mutate('tag the function', async () => {
+      throw awsError('AccessDeniedException', 403);
+    });
+    expect(refused).toMatchObject({ outcome: 'refused', code: 'AccessDeniedException' });
+    // The timer of a call that was answered is cancelled.
+    expect(timer.timers.map(({ cancelled }) => cancelled)).toEqual([true]);
+    for (const [name, status] of [
+      ['ValidationException', 400],
+      ['ResourceNotFoundException', 404],
+      ['ResourceConflictException', 409],
+      ['TooManyRequestsException', 429]
+    ] as const) {
+      const result = await writer.mutate('tag the function', async () => {
+        throw awsError(name, status);
+      });
+      expect(result).toMatchObject({ outcome: 'refused', code: name });
+    }
+    // The writer is as good as before: it changes something else, records it and gives the lease back.
+    expect(await writer.mutate('tag the function', async () => 'tagged')).toEqual({
+      outcome: 'succeeded',
+      value: 'tagged'
+    });
+    await writer.update(() => ({ phase: 'idle' }));
+    expect(state.json<StageStateRecord>().features.example).toEqual({ phase: 'idle' });
+    await writer.close();
+    expect(lease.json<{ released: boolean }>().released).toBe(true);
+    // The next holder gets the lease right away.
+    const next = await open(stores, 'run-2', { at: 1001 });
+    await next.close();
+  });
+
+  test('an error that does not say whether AWS applied the call leaves the outcome unknown', async () => {
+    for (const error of [
+      awsError('ServiceException', 500),
+      awsError('ServiceUnavailableException', 503),
+      awsError('RequestTimeoutException', 408),
+      awsError('RequestTimeout', 400),
+      Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }),
+      Object.assign(new Error('Request aborted'), { name: 'AbortError' }),
+      Object.assign(new Error('The operation timed out.'), { name: 'TimeoutError' }),
+      new TypeError('fetch failed'),
+      'not even an error'
+    ]) {
+      const { lease, stores } = stack();
+      const writer = await open(stores, 'run-1', { at: 1000 });
+      const result = await writer.mutate('set the size of the service to 0', async () => {
+        throw error;
+      });
+      expect(result).toEqual({ outcome: 'unknown', error });
+      await writer.close();
+      expect(lease.json<{ released?: boolean }>().released).toBeUndefined();
+    }
+  });
+
+  test('an answer after a retry says nothing about the attempts before it: the lease is left to end', async () => {
+    // The first attempt got no answer, the second one was refused: the first may still be applied.
+    const first = stack();
+    const refusedLate = await open(first.stores, 'run-1', { at: 1000 });
+    const result = await refusedLate.mutate('set the size of the service to 0', async () => {
+      throw awsError('ResourceConflictException', 409, 2);
+    });
+    expect(result.outcome).toBe('unknown');
+    await refusedLate.close();
+    expect(first.lease.json<{ released?: boolean }>().released).toBeUndefined();
+
+    // The second attempt was applied. The writer goes on, and still does not give the lease back early.
+    const second = stack();
+    const appliedLate = await open(second.stores, 'run-2', { at: 1000 });
+    const applied = await appliedLate.mutate('set the size of the service to 0', async () => ({
+      $metadata: { httpStatusCode: 200, attempts: 2 }
+    }));
+    expect(applied.outcome).toBe('succeeded');
+    await appliedLate.update(() => ({ phase: 'asleep' }));
+    await appliedLate.close();
+    expect(second.lease.json<{ invocationId: string; released?: boolean }>()).toMatchObject({ invocationId: 'run-2' });
+    expect(second.lease.json<{ released?: boolean }>().released).toBeUndefined();
+    await expect(open(second.stores, 'run-3', { at: 1000 + LEASE + GUARD - 1 })).rejects.toBeInstanceOf(
+      StackLockedError
+    );
+  });
+
+  test('the retries of an AWS client do not get the call past its 15 seconds', async () => {
+    // Lambda's API, played by a server that takes 300 ms and then reports an internal error, which the client retries.
+    const requestsAt: number[] = [];
+    const server = createServer((_request, response) => {
+      requestsAt.push(performance.now());
+      setTimeout(() => {
+        response.writeHead(500, { 'content-type': 'application/json', 'x-amzn-errortype': 'ServiceException' });
+        response.end(JSON.stringify({ Message: 'internal error' }));
+      }, 300);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const client = new LambdaClient({
+      region: 'eu-west-1',
+      endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      credentials: { accessKeyId: 'test', secretAccessKey: 'test' },
+      // Five attempts take 1.5 seconds and more. The client's own timeout is far away.
+      maxAttempts: 5,
+      requestHandler: { requestTimeout: 60_000 }
+    });
+    try {
+      const { lease, stores } = stack();
+      // The writer's 15 seconds, played thirty times faster: half a second.
+      const delays: number[] = [];
+      const writer = await open(stores, 'run-1', {
+        at: 1000,
+        setTimer: (callback, ms) => {
+          delays.push(ms);
+          const timer = setTimeout(callback, ms / 30);
+          return () => clearTimeout(timer);
+        }
+      });
+      const startedAt = performance.now();
+      const result = await writer.mutate('tag the function', (abortSignal) =>
+        client.send(
+          new TagResourceCommand({
+            Resource: 'arn:aws:lambda:eu-west-1:123456789012:function:example',
+            Tags: { touched: 'now' }
+          }),
+          { abortSignal }
+        )
+      );
+      const tookMs = performance.now() - startedAt;
+      expect(delays).toEqual([RUNTIME_CALL_TIMEOUT_MS]);
+      expect(result.outcome).toBe('unknown');
+      // It ended when the time was up, in the middle of the retries, and not when the client ran out of attempts.
+      expect(tookMs).toBeGreaterThanOrEqual(450);
+      expect(tookMs).toBeLessThan(1000);
+      expect(requestsAt.length).toBeGreaterThanOrEqual(1);
+      expect(requestsAt.length).toBeLessThan(5);
+      // Nothing is sent after it: the client's remaining attempts are cancelled with the same signal.
+      const sentByThen = requestsAt.length;
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      expect(requestsAt.length).toBe(sentByThen);
+      expect(Math.max(...requestsAt) - startedAt).toBeLessThan(550);
+      await writer.close();
+      expect(lease.json<{ released?: boolean }>().released).toBeUndefined();
+    } finally {
+      client.destroy();
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  test('checks the lease, the generation and the release before the call, and sends nothing when one fails', async () => {
+    const { state, stores } = stack({ generation: 3 });
+    const writer = await open(stores, 'run-1', { at: 1000 });
+    await cliOperation(state);
+    let called = false;
+    const stale = await writer
+      .mutate('tag the function', async () => {
+        called = true;
+      })
+      .catch((error: unknown) => error);
+    expect(stale).toBeInstanceOf(StaleGenerationError);
+    expect(called).toBe(false);
+    await writer.close();
+    await expect(writer.mutate('tag the function', async () => {})).rejects.toBeInstanceOf(StackLockLostError);
+  });
+
+  test('a call that throws before it sent anything is not trusted either', async () => {
+    const { lease, stores } = stack();
+    const writer = await open(stores, 'run-1', { at: 1000 });
+    const result = await writer.mutate('tag the function', () => {
+      throw new Error('a mistake in the feature');
+    });
+    expect(result.outcome).toBe('unknown');
+    await writer.close();
+    expect(lease.json<{ released?: boolean }>().released).toBeUndefined();
+  });
+});
+
+describe('a writer that still uses confirm() and signal()', () => {
+  test('does not give the lease back early once a signal it handed out has fired', async () => {
+    const { lease, stores } = stack();
+    let monotonic = 0;
+    const writer = await open(stores, 'run-1', { at: 1000, monotonicNow: () => monotonic });
+    await writer.confirm();
+    // 20 ms are left of what the confirm covers. The call is still running when they are over.
+    monotonic = LEASE - GUARD - 20;
+    const signal = writer.signal();
+    await until(() => signal.aborted);
+    await writer.close();
+    expect(lease.json<{ invocationId: string; released?: boolean }>()).toMatchObject({ invocationId: 'run-1' });
+    expect(lease.json<{ released?: boolean }>().released).toBeUndefined();
+  });
+
+  test('gives the lease back when no signal fired', async () => {
+    const { lease, stores } = stack();
+    const writer = await open(stores, 'run-1', { at: 1000 });
+    await writer.confirm();
+    expect(writer.signal().aborted).toBe(false);
+    await writer.close();
+    expect(lease.json<{ released: boolean }>().released).toBe(true);
   });
 });

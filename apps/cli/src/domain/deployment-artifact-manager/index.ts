@@ -2,6 +2,7 @@ import { keepDatabaseProtectionForCommand } from '@domain-services/template-mana
 import { keepFargateCapacityProvidersForRollback } from '@domain-services/template-manager/fargate-capacity';
 import { codeSwapIntegration } from '@domain-services/code-swap/integration';
 import { STACK_LOCK_S3_KEY } from '@domain-services/stack-operation-lock/lock';
+import { STAGE_DELETE_RECONCILED_S3_KEY } from '@domain-services/stacktape-features/stage-records';
 import { CLOUD_MAP_DRAIN_IMAGES, cloudMapDrainImageTag } from './cloud-map-drain-image';
 import { needsCloudMapDrain } from '@domain-services/calculated-stack-overview-manager/resource-resolvers/multi-container-workloads/cloud-map-drain';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
@@ -1181,12 +1182,14 @@ class DeploymentArtifactManager {
    * Listing versions also covers an unversioned bucket, whose objects list with the version "null".
    *
    * `keepStackLock` is for a stack delete, which removes the lock with a second call once CloudFormation accepted it.
+   * The mark of a delete that brought the stage's features back stays as long as the lock: a delete that is killed
+   * before CloudFormation has it is run again, and must find why the features' records are gone.
    */
   deleteAllObjects = async ({ keepStackLock = false }: { keepStackLock?: boolean } = {}) => {
     let versions: ObjectIdentifier[];
     try {
       versions = ((await awsSdkManager.s3.listObjectVersions(this.deploymentBucketName)) as ObjectIdentifier[]).filter(
-        ({ Key }) => !keepStackLock || Key !== STACK_LOCK_S3_KEY
+        ({ Key }) => !keepStackLock || (Key !== STACK_LOCK_S3_KEY && Key !== STAGE_DELETE_RECONCILED_S3_KEY)
       );
     } catch (err) {
       if (`${err}`.includes('NoSuchBucket')) return this.previousObjects;

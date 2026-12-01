@@ -116,6 +116,17 @@ describe('the stage state record', () => {
     expect(finished.operation).toBeUndefined();
     expect(finished.failure).toBeUndefined();
     expect(finished.phase).toBe('asleep');
+
+    // The mark of a call without a clear answer stays while the operation is in flight, and goes with its end.
+    const unknownOutcome = { description: 'set the size of the service to 0', at: '2026-12-01T19:01:00Z' };
+    const unsettled = { ...started, unknownOutcome };
+    expect(withOperationStarted(unsettled, { phase: 'going-to-sleep', operation }).unknownOutcome).toEqual(
+      unknownOutcome
+    );
+    expect(withOperationFinished(unsettled, { phase: 'asleep' }).unknownOutcome).toBeUndefined();
+    expect(
+      withOperationFailed(unsettled, { phase: 'awake', message: 'x', at: '2026-12-01T19:02:00Z' }).unknownOutcome
+    ).toBeUndefined();
   });
 
   test('a write whose answer was lost is applied once, not twice', async () => {

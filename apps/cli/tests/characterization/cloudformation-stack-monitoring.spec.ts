@@ -632,6 +632,32 @@ describe('reporting failed cleanup deletions', () => {
     }
   });
 
+  // A delete that is killed between emptying the bucket and asking CloudFormation is run again. It then needs the lock,
+  // and the mark that says why the records of the stage's features are already gone.
+  test('before the delete is requested, the lock and the mark of a reconciled delete stay in the bucket', async () => {
+    const stored = [
+      { Key: 'stack-operation-lock.json', VersionId: 'null' },
+      { Key: 'stacktape-feature-delete-reconciled.json', VersionId: 'null' },
+      { Key: 'cf-templates/v000002-abc.yml', VersionId: 'null' }
+    ];
+    const listed = spyOn(awsSdkManager.s3, 'listObjectVersions').mockResolvedValue(
+      stored as Awaited<ReturnType<typeof awsSdkManager.s3.listObjectVersions>>
+    );
+    const deleted = spyOn(awsSdkManager.s3, 'deleteObjects').mockResolvedValue(
+      {} as Awaited<ReturnType<typeof awsSdkManager.s3.deleteObjects>>
+    );
+    try {
+      await deploymentArtifactManager.deleteAllObjects({ keepStackLock: true });
+      expect(deleted.mock.calls[0]?.[1]).toEqual([{ Key: 'cf-templates/v000002-abc.yml', VersionId: 'null' }]);
+      // Once CloudFormation has the delete, everything goes.
+      await deploymentArtifactManager.deleteAllObjects();
+      expect(deleted.mock.calls[1]?.[1]).toEqual(stored);
+    } finally {
+      listed.mockRestore();
+      deleted.mockRestore();
+    }
+  });
+
   test('reports every failure when the record cannot be read or there is no deployment bucket', async () => {
     await withBucket(
       async () => {

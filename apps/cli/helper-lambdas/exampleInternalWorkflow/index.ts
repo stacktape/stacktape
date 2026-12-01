@@ -10,7 +10,7 @@ import { S3Client } from '@aws-sdk/client-s3';
 import { authorizedGenerationOf, STAGE_RUNTIME_ENV } from '../stage-runtime/contracts';
 import { createRuntimeStores } from '../stage-runtime/record-store';
 import { EXAMPLE_TAG_NAME, EXAMPLE_UNUSED_TAG_NAME, type ExampleCall, type ExampleFeatureSettings } from './contract';
-import { isBackOffError, openRuntimeWriter, RUNTIME_CALL_TIMEOUT_MS } from '../stage-runtime/runtime-writer';
+import { isBackOffError, openRuntimeWriter } from '../stage-runtime/runtime-writer';
 import { readStageSettings } from '../stage-runtime/stage-settings';
 import { withOperationFailed, withOperationFinished, withOperationStarted } from '../stage-runtime/stage-state';
 
@@ -28,10 +28,11 @@ import { withOperationFailed, withOperationFinished, withOperationStarted } from
  *   was decided before that deploy.
  * - It finishes or undoes the operation a run before it left in flight, before it records its own.
  * - It records the operation in the state record before the change, and the result after it.
- * - It confirms the lease, the generation and the release right before the change, and bounds the call by the lease:
- *   the call gets the writer's signal, and its client a timeout shorter than the lease's guard time.
+ * - It changes the function only through `writer.mutate()`, which checks the lease, the generation and the release
+ *   right before the call, gives the call 15 seconds, and says what became of it.
  * - A later step continues only under the lease the earlier step kept (`resume`), once, and only while it is live.
- * - When a call fails without a clear answer, it looks at the resource before it records an outcome.
+ * - When a call gets no clear answer, it stops and records nothing more: AWS may still apply the call. The next run
+ *   reads the function before it decides anything.
  * - It is short: one transition, then it ends.
  */
 
@@ -43,19 +44,18 @@ export type ExampleResult =
   /** `reason`: the kind of error that told the run to stop, for whoever reads the run's result. */
   | { outcome: 'backed-off' | 'superseded'; reason: string }
   | { outcome: 'touched'; touches: number }
-  | { outcome: 'failed'; error: string; refused: ExampleCall[] };
+  | { outcome: 'failed'; error: string; refused: ExampleCall[] }
+  /** `call` got no clear answer, so AWS may still apply it. The operation stays recorded as in flight. */
+  | { outcome: 'unknown'; call: ExampleCall };
 
 const LEASE_ATTEMPTS = 3;
 const LEASE_RETRY_SECONDS = 20;
 
 const requestHandler = { requestTimeout: 8000, connectionTimeout: 2000 };
 const s3 = new S3Client({ maxAttempts: 3, requestHandler });
-// The client that changes resources gives up within the guard time of the lease. Its retries end with the writer's
-// signal, so nothing is sent after the time a confirm covers.
-const lambda = new LambdaClient({
-  maxAttempts: 3,
-  requestHandler: { requestTimeout: Math.min(8000, RUNTIME_CALL_TIMEOUT_MS), connectionTimeout: 2000 }
-});
+// The client that changes resources needs no settings of its own for the lease: `writer.mutate()` gives each call 15
+// seconds in all and cancels the client's remaining attempts then.
+const lambda = new LambdaClient({ maxAttempts: 3, requestHandler });
 
 const requiredEnv = (name: string) => {
   const value = process.env[name];
@@ -70,12 +70,6 @@ const kindOf = (error: unknown) => {
   const { constructor, detail } = (error ?? {}) as { constructor?: { name?: string }; detail?: unknown };
   return `${constructor?.name ?? 'Error'}${typeof detail === 'string' ? ` (${detail})` : ''}`;
 };
-
-/** AWS said no. Any other error leaves open whether the call was applied. */
-const isRefusal = (error: unknown) =>
-  ['AccessDeniedException', 'AccessDenied', 'ResourceNotFoundException'].includes(
-    (error as { name?: string }).name ?? ''
-  );
 
 export const exampleWorkflow = async (event: unknown, context: DurableContext): Promise<ExampleResult> => {
   const action = (event as { action?: unknown } | null)?.action;
@@ -114,7 +108,17 @@ export const exampleWorkflow = async (event: unknown, context: DurableContext): 
           if (writer.interrupted) {
             // A run before this one recorded a touch and did not record its end. A tag needs no undoing, so the
             // example closes that operation. A real feature restores from `writer.interrupted.before` here.
-            await writer.update((state) => withOperationFinished(state, { phase: 'idle' }));
+            let landedAt: string | undefined;
+            if (writer.interrupted.unknownOutcome) {
+              // One of that run's calls got no clear answer. Its lease has ended since, so AWS has applied the call or
+              // dropped it, and the function itself says which.
+              const { Tags } = await lambda.send(new ListTagsCommand({ Resource: settings.targetFunctionArn }));
+              landedAt = Tags?.[EXAMPLE_TAG_NAME];
+            }
+            await writer.update((state) => ({
+              ...withOperationFinished(state, { phase: 'idle' }),
+              ...(landedAt ? { data: { ...state?.data, lastTouchedAt: landedAt } } : {})
+            }));
           }
           await writer.update((state) =>
             withOperationStarted(state, {
@@ -167,46 +171,51 @@ export const exampleWorkflow = async (event: unknown, context: DurableContext): 
       try {
         const at = new Date().toISOString();
         const target = settings.targetFunctionArn;
+        // What the first step recorded before the change.
+        const state = writer.state();
+        const calls: [ExampleCall, string, (abortSignal: AbortSignal) => Promise<unknown>][] = [
+          [
+            'tag',
+            'tag the function',
+            (abortSignal) =>
+              lambda.send(new TagResourceCommand({ Resource: target, Tags: { [EXAMPLE_TAG_NAME]: at } }), {
+                abortSignal
+              })
+          ],
+          // Removing a tag that is never set changes nothing, whether or not it is repeated.
+          [
+            'untag',
+            'remove a tag from the function',
+            (abortSignal) =>
+              lambda.send(new UntagResourceCommand({ Resource: target, TagKeys: [EXAMPLE_UNUSED_TAG_NAME] }), {
+                abortSignal
+              })
+          ],
+          // Setting the default again changes nothing either.
+          [
+            'loop-setting',
+            "set the function's loop protection",
+            (abortSignal) =>
+              lambda.send(new PutFunctionRecursionConfigCommand({ FunctionName: target, RecursiveLoop: 'Terminate' }), {
+                abortSignal
+              })
+          ]
+        ];
         const refused: ExampleCall[] = [];
         let refusal = 'AccessDeniedException';
-        /** One call that changes the function, right after a confirm and bounded by what that confirm covers. */
-        const change = async (name: ExampleCall, call: (abortSignal: AbortSignal) => Promise<unknown>) => {
-          // The lease is still this run's, no deploy reconciled the stack, and CloudFormation is at rest.
-          await writer.confirm();
-          try {
-            await call(writer.signal());
-          } catch (error) {
-            if (!isRefusal(error)) throw error;
+        for (const [name, description, call] of calls) {
+          // The writer checks that the lease is still this run's, that no deploy reconciled the stack and that
+          // CloudFormation is at rest. Then it runs the call, for 15 seconds at most.
+          const result = await writer.mutate(description, call);
+          // No clear answer: AWS may still apply the call, so looking at the function now settles nothing. The
+          // operation stays recorded as in flight, the writer has added that its outcome is unknown, and it lets the
+          // lease end instead of giving it back. The next run reads the function first.
+          if (result.outcome === 'unknown') return { outcome: 'unknown', call: name };
+          if (result.outcome === 'refused') {
             refused.push(name);
-            refusal = (error as { name: string }).name;
+            refusal = result.code;
           }
-        };
-
-        const state = await writer.confirm();
-        await change('tag', async (abortSignal) => {
-          try {
-            await lambda.send(new TagResourceCommand({ Resource: target, Tags: { [EXAMPLE_TAG_NAME]: at } }), {
-              abortSignal
-            });
-          } catch (error) {
-            if (isRefusal(error)) throw error;
-            // No clear answer (a timeout, a dropped connection): the tag may be there. Look before recording anything.
-            const { Tags } = await lambda.send(new ListTagsCommand({ Resource: target }));
-            if (Tags?.[EXAMPLE_TAG_NAME] !== at) throw error;
-          }
-        });
-        // Removing a tag that is never set changes nothing, whether or not it is repeated.
-        await change('untag', (abortSignal) =>
-          lambda.send(new UntagResourceCommand({ Resource: target, TagKeys: [EXAMPLE_UNUSED_TAG_NAME] }), {
-            abortSignal
-          })
-        );
-        // Setting the default again changes nothing either.
-        await change('loop-setting', (abortSignal) =>
-          lambda.send(new PutFunctionRecursionConfigCommand({ FunctionName: target, RecursiveLoop: 'Terminate' }), {
-            abortSignal
-          })
-        );
+        }
 
         if (refused.length) {
           await writer.update((current) =>

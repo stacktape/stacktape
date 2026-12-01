@@ -38,8 +38,8 @@ a customer's stage.
    or undoes it first.
 5. **Write the state before the change.** Record the operation and what was there before. A run that dies must leave
    enough for someone else to finish or undo.
-6. **Confirm right before each change, and be done before the deadline.** `writer.confirm()` renews the lease and checks
-   everything again. The call that changes a resource must return before `writer.deadline()`.
+6. **Change a resource only with `writer.mutate()`.** It renews the lease, checks everything again, gives the call 15
+   seconds and tells you what became of it. When the outcome is `unknown`, stop: AWS may still apply the call.
 7. **Restore only what is still yours.** Write a saved value back only if the live value is still the one you put there.
 8. **A check decides, a run acts.** The stage check's role cannot change anything.
 9. **Runs are short.** One transition, then the run ends. Nothing waits for hours inside a run.
@@ -60,22 +60,26 @@ bucket. Taking, renewing and giving it back are conditional writes, so two holde
 
 They rest on time margins, not on knowing what each AWS service does with a request.
 
-| Time                                                        | Value                       | Constant                           |
-| ----------------------------------------------------------- | --------------------------- | ---------------------------------- |
-| Lease                                                       | 120 s from the last renewal | `STACK_LOCK_LEASE_MS`              |
-| Guard                                                       | 30 s                        | `STACK_LOCK_RUNTIME_GUARD_MS`      |
-| Longest wait of a client for a call that changes a resource | 15 s, half the guard        | `RUNTIME_CALL_TIMEOUT_MS`          |
-| Longest one run holds the lease in one go                   | 15 minutes                  | `STACK_LOCK_RUNTIME_MAX_TENURE_MS` |
+| Time                                                          | Value                       | Constant                           |
+| ------------------------------------------------------------- | --------------------------- | ---------------------------------- |
+| Lease                                                         | 120 s from the last renewal | `STACK_LOCK_LEASE_MS`              |
+| Guard                                                         | 30 s                        | `STACK_LOCK_RUNTIME_GUARD_MS`      |
+| Longest a call that changes a resource may take, with retries | 15 s, half the guard        | `RUNTIME_CALL_TIMEOUT_MS`          |
+| Longest one run holds the lease in one go                     | 15 minutes                  | `STACK_LOCK_RUNTIME_MAX_TENURE_MS` |
 
-1. **A change is started only while more than the guard time is left of the lease.** `writer.confirm()` renews the lease
-   and counts 90 seconds (lease less guard) from the moment it sent the renewal, on a clock that only goes forward. If
-   its own checks took so long that nothing is left, it throws `LeaseEndingError` and the change is not started.
-   `writer.signal()` aborts at the end of those 90 seconds: pass it to the call, and the client sends nothing after it,
-   also no retry. Give the client a `requestTimeout` of at most `RUNTIME_CALL_TIMEOUT_MS`.
+1. **A change is started only while more than the guard time is left of the lease, and has 15 seconds.**
+   `writer.mutate()` renews the lease and counts 90 seconds (lease less guard) from the moment it sent the renewal, on a
+   clock that only goes forward. If its own checks took so long that nothing is left, it throws `LeaseEndingError` and
+   the call is not made. The call then gets 15 seconds in all, the client's retries included. At that moment the writer
+   aborts the signal it passed to the call, which cancels what the client still has queued, and stops waiting, also for
+   a client that ignores the signal. The limit is the writer's because a client's timeout is none: the AWS SDK only logs
+   a warning when `requestTimeout` passes, and each retry starts a new request.
 2. **Nobody takes over a run's lease early.** A CLI operation, and another run, wait until the lease is given back, or
    until it has ended **and the guard time has passed** (150 seconds after the last renewal). So a call that was started
-   under the old lease has landed, or never will, before the next holder looks at the resource. A lease that a CLI
-   operation left behind is taken over after 120 seconds, as before, and only by a CLI operation.
+   under the old lease has landed, or never will, before the next holder looks at the resource. This only holds when the
+   lease is left to end. A writer therefore never gives its lease back after a call without a clear answer (see "When a
+   call gets no clear answer" below). A lease that a CLI operation left behind is taken over after 120 seconds, as
+   before, and only by a CLI operation.
 3. **A lease that has ended is dead.** `resume` works only on a lease that is still live, and only once for each
    `tenure`: the writer that continues has a new `tenure`. A run whose lease has ended starts over: it opens a writer
    without `resume`, which takes the lease again (after the guard time), reads the state again and checks the generation
@@ -99,6 +103,36 @@ They rest on time margins, not on knowing what each AWS service does with a requ
 | A CLI operation that was killed                    | Only the next CLI operation takes the lease over, 120 seconds after the last renewal. It repairs what the killed one left half-done. No run acts on the stack until then, however long that takes. The stage check reports it once, on its first tick after the lease ended |
 | A CLI operation that ended with Ctrl+C or an error | It gave the lease back. A run may take it, but acts only once CloudFormation is at rest (see below)                                                                                                                                                                         |
 
+### When a call gets no clear answer
+
+A call that timed out, lost its connection or got an error of AWS's own may still be applied by AWS, seconds later.
+Reading the resource right after it proves nothing: it can show the old value now and the new one in a moment. A run
+that read the old value, recorded "nothing happened" and gave the lease back would let a deploy in before the request
+lands. So the writer decides, not the feature. `mutate()` returns one of three outcomes:
+
+| `outcome`   | When                                                                                                                                                     | The writer                                            | You                                      |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------- |
+| `succeeded` | AWS answered that it applied the call. `value` is what your call returned                                                                                | Goes on                                               | Record the result                        |
+| `refused`   | AWS answered the only attempt with an error of the 4xx kind: no permission, not found, not valid, throttled. `code` is the error's name                  | Goes on. `close()` gives the lease back as usual      | Record the failure, or do something else |
+| `unknown`   | The 15 seconds ran out, the connection failed, AWS reported an error of its own (5xx), the client failed after a retry, or your call threw anything else | Stops for good, and lets its lease end (see the list) | Return from the step. Record nothing     |
+
+After `unknown`:
+
+- The writer refuses `mutate()`, `confirm()` and `update()` with `ChangeOutcomeUnknownError`, for which `isBackOffError`
+  is true. You cannot record "finished" or "failed" for an operation whose outcome nobody knows.
+- `close()` does not give the lease back, and does not keep it for a later step either: a `resume` of that tenure fails.
+  The lease ends by itself, so the next holder, a run or a CLI operation, gets it 150 seconds after the writer's last
+  renewal. By then AWS has applied the request or dropped it.
+- The feature's state gets `unknownOutcome: { description, at }`, and the operation stays recorded as in flight. The
+  next writer finds both in `writer.interrupted`, and a CLI reconciler in its `state`. Whoever finds the mark reads the
+  resource first and decides from what is there. `withOperationFinished` and `withOperationFailed` remove the mark.
+- The stage check reports the operation as stuck after its `dueBy`, like any other operation that was left in flight.
+
+One more case is treated with the same care. When the client needed more than one attempt before AWS answered, the
+earlier attempt may still land. A success after a retry is a success, and the writer goes on, but `close()` lets the
+lease end instead of giving it back. A refusal after a retry counts as `unknown`. The writer reads the number of
+attempts from what your call returns or throws (`$metadata.attempts`), so return the client's answer as it is.
+
 ### The steps of a writer
 
 In this order, every time:
@@ -117,21 +151,24 @@ In this order, every time:
 2. **Recover.** If `writer.interrupted` is set, a run before you recorded an operation and did not record its end. Its
    `before` says what was there before it changed anything. Finish or undo it now, and record that
    (`withOperationFinished` or `withOperationFailed`). `withOperationStarted` throws `OperationInFlightError` while
-   another operation is recorded, so you cannot skip this.
+   another operation is recorded, so you cannot skip this. If `writer.interrupted.unknownOutcome` is set, one of that
+   run's calls got no clear answer: read the resource before you finish or undo anything.
 3. **Record.** `writer.update((state) => withOperationStarted(state, { phase, operation, before }))`. Read `before` from
    the live resources now, under the lease. Give the operation an ID that is the same when the step runs again (derive
    it from the run's ARN): recording the same operation twice keeps the first `before`.
-4. **Confirm, then change.** `await writer.confirm()` right before every call that changes a resource, then the call
-   with `{ abortSignal: writer.signal() }` (rule 1).
-5. **When a call gives no clear answer** (a timeout, a dropped connection, an abort): the change may or may not have
-   happened. Do not record success, and do not record failure. Read the resource (a describe call) and record what you
-   find. If you cannot find out, leave the operation recorded as in flight and end the step: the next writer sees it as
-   `interrupted`, and the stage check reports it as stuck after its `dueBy`.
+4. **Change with `mutate`.** Every call that changes a resource goes through
+   `await writer.mutate('set the size of the web service to 0', (signal) => ecs.send(command, { abortSignal: signal }))`:
+   one request per `mutate`, the signal passed on, the client's answer returned as it is. The description is plain words
+   without a payload or a secret: it is written to the state record when the outcome is unknown. The client needs no
+   timeout or retry settings for this (rule 1).
+5. **When the outcome is `unknown`:** return from the step. Do not read the resource to decide, and do not record
+   success or failure: the writer would refuse it. The next writer does that, after the lease has ended.
 6. **Record the result.** `withOperationFinished` or `withOperationFailed`. Compute what you write from `before`, not
    from a counter you increment: writing the same result twice must give the same state.
 7. **Close.** `writer.close()` gives the lease back. To continue in a later invocation of the same run (after a
    `context.wait`), close with `{ keepLease: true }`, return `writer.tenure` from the step, and open the next writer
-   with `resume: tenure` (rule 3). Wait at most a minute in between.
+   with `resume: tenure` (rule 3). Wait at most a minute in between. Always close, in a `finally`: after an `unknown`
+   outcome `close()` knows not to give the lease back.
 
 **A retry after an S3 timeout.** You do not handle this; the library does, and here is what it does. A write can be
 applied although its answer is lost. The SDK then sends it again with the old `If-Match` and S3 answers "precondition
@@ -147,12 +184,16 @@ failed", which looks like another writer.
 anything and does not write anything: the CLI operation that moved the generation has already brought back what this
 feature changed, or is doing so now. The run ends with what it has; the next tick decides again.
 
-**What you may assume after `confirm()` returned**, for the 90 seconds it covers: you hold the lease; no CLI operation
-started since you opened; CloudFormation was at rest a moment ago; the release in effect is yours; nobody else's writer
-claimed the record. **What you may not assume:** that a resource is as you last saw it (read it under the lease), that
-the previous writer finished (check `interrupted`), that another feature has nothing in flight on a resource you both
-change (`writer.record().features` shows every feature's `operation`), or that nobody outside Stacktape starts a
-CloudFormation update between your confirm and your call.
+**What you may assume inside the call of `mutate()`**, for its 15 seconds: you hold the lease; no CLI operation started
+since you opened; CloudFormation was at rest a moment ago; the release in effect is yours; nobody else's writer claimed
+the record. **What you may not assume:** that a resource is as you last saw it (read it under the lease), that the
+previous writer finished (check `interrupted`), that another feature has nothing in flight on a resource you both change
+(`writer.record().features` shows every feature's `operation`), or that nobody outside Stacktape starts a CloudFormation
+update between the check and your call.
+
+**`confirm()` and `signal()`** are still there for code from before `mutate()`. `confirm()` does the checks, and
+`signal()` aborts 90 seconds after them. A writer whose signal fired lets its lease end. That is all this way protects
+against: it does not notice a call that failed without a clear answer for another reason. Do not use it in new code.
 
 **The stage check writes without the lease** (`updateState`). It may write what it decided or was asked: `phase`,
 `data`. It may not change `operation` or `before`. The dispatcher compares them with a copy it took before your code
@@ -198,6 +239,7 @@ type FeatureState = {
   operation?: { id; kind; startedAt; dueBy; runId? }; // the transition in flight
   before?: Record<string, unknown>; // what was there before the change
   failure?: { operationId; kind; at; message }; // the last failed operation
+  unknownOutcome?: { description; at }; // the writer's: a call got no clear answer, read the resource first
   data?: Record<string, unknown>; // anything else you keep
 };
 ```
@@ -396,8 +438,16 @@ export const handler = async (event: unknown, context: DurableContext) => {
     try {
       const writer = await openRuntimeWriter({ ...same, expectedGeneration: begun.generation, resume: begun.tenure });
       try {
-        await writer.confirm(); // rule 6, right before the call that changes something
-        await ecs.send(new UpdateServiceCommand({ desiredCount: 0 /* ... */ }), { abortSignal: writer.signal() });
+        // Rule 6. The writer checks the lease right before the call, gives it 15 seconds and says what became of it.
+        const change = await writer.mutate('set the size of the web service to 0', (signal) =>
+          ecs.send(new UpdateServiceCommand({ desiredCount: 0 /* ... */ }), { abortSignal: signal })
+        );
+        // AWS may still apply the call. Record nothing: the next run reads the service first.
+        if (change.outcome === 'unknown') return { outcome: 'unknown' };
+        if (change.outcome === 'refused') {
+          await writer.update((state) => withOperationFailed(state, { phase: 'awake', at, message: change.code }));
+          return { outcome: 'failed' };
+        }
         await writer.update((state) => withOperationFinished(state, { phase: 'asleep' }));
         return { outcome: 'asleep' };
       } finally {
@@ -487,6 +537,9 @@ export const stagePowerReconciler: StageReconciler = {
   afterwards.
 - `stateWasReset` is true after the user started from an empty record. `state` is `undefined` then, although the feature
   may have changed resources. Bring back what you can see on the resources themselves.
+- `state.unknownOutcome` is set when a run's call got no clear answer. The command waited for that run's lease to end,
+  so AWS has applied the call or dropped it. Read the resource and decide from what is there, as you do for any
+  operation that was left in flight.
 - Runs of an internal workflow never make a deploy or a delete ask the user. After the reconcile, the command stops the
   runs of a workflow it deletes or replaces, and goes on only when none is left (`endInternalWorkflowRuns`).
 
@@ -567,7 +620,7 @@ place there.
 - **Workflow and check logic against the records**: `createMemoryRecordStore` in
   `helper-lambdas/stage-runtime/memory-record-store.fixture.ts` behaves like the bucket, including the fact that code in
   the stack cannot create a record. `runtime-writer.test.ts` shows how to set up a stack, a dead holder, a deploy in
-  between and a lost answer.
+  between, a lost answer, and a call that times out and is applied later (`setTimer` holds the 15 seconds).
 - **Synthesis**: `tests/synthesis-families/stacktape-features.spec.ts` shows how to assert what a feature adds, and that
   a stack without it keeps its template.
 - **Real AWS**: `scripts/real-aws/stage-features-canary.ts`. It ticks the stage check directly instead of waiting five
