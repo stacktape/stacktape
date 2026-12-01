@@ -156,6 +156,14 @@ const SCANNED_TYPES = new Set([
 ]);
 const STRUCTURAL_TYPES = new Set(['SHARED_GLOBAL', 'CUSTOM_CLOUDFORMATION']);
 
+type StackInfoResource = NonNullable<ScannedStack['stackInfo']>['resources'][string];
+
+/** The CloudFormation logical IDs of a resource and of its nested resources. */
+const logicalIdsOf = (resource: StackInfoResource): string[] => [
+  ...Object.keys(resource.cloudformationChildResources ?? {}),
+  ...Object.values(resource._nestedResources ?? {}).flatMap(logicalIdsOf)
+];
+
 const mapLimit = async <Item, Result>(items: Item[], limit: number, run: (item: Item) => Promise<Result>) => {
   const results: Result[] = [];
   let next = 0;
@@ -249,14 +257,18 @@ export const readStageFacts = async ({
   );
   const byLogicalId = new Map(cfResources.map((resource) => [resource.logicalId, resource]));
   const stacktapeResources = Object.entries(stack.stackInfo?.resources ?? {});
+  // A web service keeps its container workload and HTTP API as nested resources; they belong to the web service.
+  const childLogicalIds = new Map(
+    stacktapeResources.map(([resourceName, resource]) => [resourceName, logicalIdsOf(resource)])
+  );
   const owners = new Map<string, { resourceName: string; resourceType: string }>();
   for (const [resourceName, resource] of stacktapeResources) {
     if (STRUCTURAL_TYPES.has(resource.resourceType)) continue;
-    for (const logicalId of Object.keys(resource.cloudformationChildResources ?? {}))
+    for (const logicalId of childLogicalIds.get(resourceName) ?? [])
       owners.set(logicalId, { resourceName, resourceType: resource.resourceType });
   }
   const childrenOf = (resourceName: string, type: string) =>
-    Object.keys(stack.stackInfo?.resources?.[resourceName]?.cloudformationChildResources ?? {})
+    (childLogicalIds.get(resourceName) ?? [])
       .map((logicalId) => byLogicalId.get(logicalId))
       .filter((resource): resource is CfResource => resource?.type === type);
 

@@ -22,14 +22,31 @@ const stackInfo = {
       outputs: {},
       cloudformationChildResources: { StpNatGateway0: { cloudformationResourceType: 'AWS::EC2::NatGateway' } }
     },
+    // A web service keeps its container workload and HTTP API as nested resources.
     api: {
       resourceType: 'web-service',
       referencableParams: {},
       links: {},
       outputs: {},
-      cloudformationChildResources: {
-        ApiService: { cloudformationResourceType: 'AWS::ECS::Service' },
-        ApiLogGroup: { cloudformationResourceType: 'AWS::Logs::LogGroup' }
+      cloudformationChildResources: {},
+      _nestedResources: {
+        containerWorkload: {
+          resourceType: 'multi-container-workload',
+          referencableParams: {},
+          links: {},
+          outputs: {},
+          cloudformationChildResources: {
+            ApiService: { cloudformationResourceType: 'AWS::ECS::Service' },
+            ApiLogGroup: { cloudformationResourceType: 'AWS::Logs::LogGroup' }
+          }
+        },
+        httpApiGateway: {
+          resourceType: 'http-api-gateway',
+          referencableParams: {},
+          links: {},
+          outputs: {},
+          cloudformationChildResources: { ApiHttpApi: { cloudformationResourceType: 'AWS::ApiGatewayV2::Api' } }
+        }
       }
     },
     worker: {
@@ -86,6 +103,7 @@ const clients = (overrides: Partial<Record<keyof CostScanClients, ReturnType<typ
             PhysicalResourceId: '/stp/shop-dev/api',
             ResourceType: 'AWS::Logs::LogGroup'
           },
+          { LogicalResourceId: 'ApiHttpApi', PhysicalResourceId: 'a1b2c3', ResourceType: 'AWS::ApiGatewayV2::Api' },
           {
             LogicalResourceId: 'WorkerFunction',
             PhysicalResourceId: 'shop-dev-worker',
@@ -235,6 +253,7 @@ describe('readStageFacts', () => {
       retentionConfigPath: ['resources', 'api', 'properties', 'logging', 'retentionDays'],
       retentionDays: 90
     });
+    expect(facts.httpApis).toEqual([{ resourceName: 'api', apiId: 'a1b2c3' }]);
     expect(facts.notScanned).toEqual([{ resourceName: 'files', resourceType: 'bucket' }]);
     expect(facts.unreadable).toEqual([]);
   });
