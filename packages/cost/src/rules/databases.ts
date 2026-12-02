@@ -49,9 +49,19 @@ const dbInstanceClassMemoryBytes = (memoryGib: number) => memoryGib * GIB - Math
 
 /**
  * The engines' default `max_connections`, which follows `DBInstanceClassMemory`: PostgreSQL
- * `LEAST(DBInstanceClassMemory/9531392, 5000)`, MySQL and MariaDB `DBInstanceClassMemory/12582880`.
+ * `LEAST(DBInstanceClassMemory/9531392, 5000)`, MySQL and MariaDB `DBInstanceClassMemory/12582880`. Aurora MySQL
+ * follows AWS's table for its classes (90 on 4 GiB, 135 on 8 GiB, 1000 on 16 GiB and 1000 more for each doubling; we
+ * measured 90 and 135 on db.t4g), which `GREATEST(log2(M/805306368)*45, log2(M/8187281408)*1000)` gives with each log2
+ * rounded and M the class's memory.
  */
 const defaultMaxConnections = (engineType: string, memoryGib: number) => {
+  if (engineType === 'aurora-mysql') {
+    const memory = memoryGib * GIB;
+    return Math.max(
+      Math.round(Math.log2(memory / 805_306_368)) * 45,
+      Math.round(Math.log2(memory / 8_187_281_408)) * 1000
+    );
+  }
   const bytes = dbInstanceClassMemoryBytes(memoryGib);
   if (engineType.includes('postgres')) return Math.min(Math.floor(bytes / 9_531_392), 5000);
   if (engineType.includes('mysql') || engineType === 'mariadb') return Math.floor(bytes / 12_582_880);

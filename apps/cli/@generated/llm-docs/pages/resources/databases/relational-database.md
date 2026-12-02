@@ -330,7 +330,7 @@ The change can happen in two ways.
 
 **Resize with a short pause.** Stacktape prepares the new size next to the running database and switches over at the end:
 
-- **Aurora**: Stacktape adds a temporary instance of the new size, switches writes to it, changes the original instance while it serves no writes, switches writes back and deletes the temporary instance. Writes pause at each of the two switches: 7 to 8 seconds each when we measured it, 15 to 20 seconds together. The resize takes 30 to 40 minutes, and CloudFormation then needs about 10 more minutes to record the new size, without touching the database.
+- **Aurora**: Stacktape adds a temporary instance of the new size, switches writes to it, changes the original instance while it serves no writes, switches writes back and deletes the temporary instance. Writes pause at each of the two switches: up to 8 seconds each when we measured it on Aurora PostgreSQL and on Aurora MySQL with a reader, 20 seconds at most together. The resize takes 30 to 40 minutes, and CloudFormation then needs about 10 more minutes to record the new size, without touching the database.
 - **RDS for PostgreSQL, MySQL and MariaDB**: Stacktape asks AWS to build a copy of the database on the new size (an AWS Blue/Green deployment), waits until the copy has caught up and switches to it. The copy takes over the database's name and endpoint. Writes paused for 13 to 16 seconds when we measured it, on PostgreSQL (single-AZ and Multi-AZ) and MySQL. The resize takes 20 to 30 minutes.
 
 We measured these pauses on small databases without load, with a client that wrote a row every 200 ms. A busy or large database can pause for longer. Open connections are closed at each switch, so your application has to reconnect, which most database clients and connection pools do on their own.
@@ -409,7 +409,7 @@ resources:
         approval: production
 ```
 
-`autoResize` works with RDS for PostgreSQL, MySQL and MariaDB. `smallest` and `largest` are sizes of one family (`db.t4g`, `db.m7g`, `db.r7g`, …), and `instanceSize` must be between them. A primary and its read replicas move together and must start on the same size. Aurora, Oracle and SQL Server are not supported: resize those by changing `instanceSize`.
+`autoResize` works with RDS for PostgreSQL, MySQL and MariaDB. `smallest` and `largest` are sizes of one family (`db.t4g`, `db.m7g`, `db.r7g`, …), and `instanceSize` must be between them. A primary and its read replicas move together and must start on the same size. Aurora, Oracle and SQL Server are not supported: resize those by changing `instanceSize`. A busy Aurora database fills most of its memory with its cache, so its free memory does not show whether another size fits: when we measured it, an Aurora PostgreSQL `db.t4g.medium` that read more data than its memory kept 6–10 % of its memory free, against 60 % idle.
 
 ### When it moves
 
