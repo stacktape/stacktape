@@ -240,7 +240,7 @@ describe("the stage's production mark", () => {
   const before = buildStageSettingsRecord({
     formatVersion: 1,
     stack: { name: 'shop-staging', projectName: 'shop', stage: 'staging', region: 'eu-west-1' },
-    stageType: { type: 'non-production', source: 'config', positivelyNonProduction: true },
+    stageType: { type: 'non-production', source: 'explicit', positivelyNonProduction: true },
     alertChannels: [],
     features: { 'stage-power': { targets: [] }, 'spend-stop': { stop: undefined } }
   });
@@ -323,7 +323,7 @@ describe('the first deploy with sleep', () => {
   const withSleep = buildStageSettingsRecord({
     formatVersion: 1,
     stack: { name: 'shop-staging', projectName: 'shop', stage: 'staging', region: 'eu-west-1' },
-    stageType: { type: 'non-production', source: 'config', positivelyNonProduction: true },
+    stageType: { type: 'non-production', source: 'explicit', positivelyNonProduction: true },
     alertChannels: [],
     features: { 'stage-power': { targets: [] }, 'spend-stop': {} }
   });
