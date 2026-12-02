@@ -1114,7 +1114,8 @@ export const lanes: readonly Lane[] = [
       'src/domain/tunnel/ingress.spec.ts',
       'src/domain/tunnel/template.spec.ts',
       'src/domain/tunnel/client.spec.ts',
-      'src/commands/tunnel/index.spec.ts'
+      'src/commands/tunnel/index.spec.ts',
+      'src/aws/client-instrumentation.spec.ts'
     ],
     level: 'focused',
     tier: 'pr',
@@ -1123,12 +1124,13 @@ export const lanes: readonly Lane[] = [
       'apps/cli/src/domain/tunnel/ingress.spec.ts',
       'apps/cli/src/domain/tunnel/template.spec.ts',
       'apps/cli/src/domain/tunnel/client.spec.ts',
-      'apps/cli/src/commands/tunnel/index.spec.ts'
+      'apps/cli/src/commands/tunnel/index.spec.ts',
+      'apps/cli/src/aws/client-instrumentation.spec.ts'
     ],
     requires: [],
     release: 'every-candidate',
     proves:
-      'A tunnel request and its response survive the trip through SQS and DynamoDB byte for byte: large bodies split into ordered parts, a request delivered twice runs once, hop-by-hop headers are removed and the app sees its own host and the visitor; only a live lease serves, a password is checked before the app, and the endpoint template keeps the logical ids and names its stable address depends on, with both function URL permissions; the lease uses AWS time from the first write, stop() never lets a renewal rewrite a released lease, and delete refuses when it cannot read the lease.'
+      'A tunnel request and its response survive the trip through SQS and DynamoDB byte for byte: large bodies split into ordered parts, a request delivered twice runs once, hop-by-hop headers are removed and the app sees its own host and the visitor; only a live lease serves, a password is checked before the app, and the endpoint template keeps the logical ids and names its stable address depends on, with both function URL permissions; the lease uses AWS time from the first write, stop() never lets a renewal rewrite a released lease, delete refuses when it cannot read the lease, and debug logs name the AWS requests of a tunnel without their inputs.'
   },
   {
     id: 'tunnel-ministack',
@@ -7629,6 +7631,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/tunnel/template.spec.ts',
       'apps/cli/src/domain/tunnel/client.spec.ts',
       'apps/cli/src/commands/tunnel/index.spec.ts',
+      'apps/cli/src/aws/client-instrumentation.spec.ts',
       'apps/cli/tests/ministack/tunnel.spec.ts',
       'apps/cli/scripts/real-aws/tunnel-canary.ts'
     ],
