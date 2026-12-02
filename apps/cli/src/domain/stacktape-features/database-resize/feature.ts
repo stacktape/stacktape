@@ -171,11 +171,13 @@ export const describeAutoResizeDatabase = (
   if (!autoResize) return undefined;
   const kind = RDS_ENGINES.has(engine.type) ? 'rds' : AURORA_ENGINES.has(engine.type) ? 'aurora' : undefined;
   if (kind === 'aurora') {
-    // The steps support Aurora, and its role statements are written below, but they are not proven on real AWS yet.
-    // Until they are, an Aurora cluster is resized by a person: `stacktape database resize` or a deploy.
+    // Aurora fills its memory with its own cache, so the free-memory rules cannot judge it. Measured on db.t4g.medium
+    // (B4c, Dec 2026): a busy Aurora PostgreSQL writer kept 6–10% free (60% idle) and its reader 2.5%, and Aurora MySQL
+    // reserves more memory on a larger size. A busy cluster would move up for nothing and never move down. The steps and
+    // the role statements below support Aurora; until the rules can, an Aurora cluster is resized by a person.
     throw configError(
       name,
-      `autoResize works with RDS for PostgreSQL, MySQL and MariaDB. For Aurora (\`${engine.type}\`) it is not available yet: change instanceSize and deploy, or run \`stacktape database resize\`, which both resize with a pause of seconds.`
+      `autoResize works with RDS for PostgreSQL, MySQL and MariaDB, not with Aurora (\`${engine.type}\`): a busy Aurora database fills most of its memory with its cache, so its free memory does not show whether another size fits. Change instanceSize and deploy, or run \`stacktape database resize\`, which both resize with a pause of seconds.`
     );
   }
   if (!kind) {

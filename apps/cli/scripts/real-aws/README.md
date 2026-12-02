@@ -215,8 +215,9 @@ pnpm test:aws --aws-scenario=release-command-serving
 
 `test:real-aws-database-resize-canary` (scenario `database-resize-short-pause`) creates one disposable stack per
 variant, each with one `relational-database`, through the source CLI without a Stacktape account: Aurora PostgreSQL
-(fixed size to Serverless v2 and back), RDS PostgreSQL single-AZ, Multi-AZ and with a read replica, and RDS MySQL. The
-variants run in parallel, on the smallest instance classes. For each variant it:
+(fixed size to Serverless v2 and back), Aurora MySQL with a writer and a reader (both to a larger size), RDS PostgreSQL
+single-AZ, Multi-AZ and with a read replica, and RDS MySQL. The variants run in parallel, on the smallest instance
+classes. For each variant it:
 
 1. deploys the database and starts a probe (`database-write-probe.ts`) that writes a row every 200 ms through the public
    endpoint, reachable only from this machine's IP address;
@@ -236,8 +237,8 @@ variants run in parallel, on the smallest instance classes. For each variant it:
 Every 20 seconds it also writes what AWS reports for the run's databases to `<state file>.d/<variant>-aws.jsonl`; the
 recorded responses under `src/domain/database-resize/recorded` come from there. The same folder has each variant's CLI
 output and probe logs. A full run takes about 1.5 hours and costs a few dollars. `STP_AWS_DBRESIZE_CANARY_ONLY` selects
-a comma-separated subset of `aurora-postgres`, `rds-postgres`, `rds-postgres-multi-az`, `rds-postgres-replica` and
-`rds-mysql`.
+a comma-separated subset of `aurora-postgres`, `aurora-mysql`, `rds-postgres`, `rds-postgres-multi-az`,
+`rds-postgres-replica` and `rds-mysql`.
 
 It checks the expected account and takes the profile from the environment like the alias canary, and it has no
 disposable-account confirmation: run it only where the owner has authorized unique disposable stacks.
@@ -593,11 +594,36 @@ backup retention, and once with a change that fails on a later resource and roll
 run on db.t4g.small and RDS must show no size change. The stack is deleted in `finally`, without a final snapshot or
 kept backups, and the deletion is checked. It takes about 45 minutes.
 
-````sh
+```sh
 STP_AWS_RDS_CLASS_PROBE_DEPLOY=1 STP_AWS_RDS_CLASS_PROBE_EXPECTED_ACCOUNT_ID='<12-digit account id>' \
 STP_AWS_RDS_CLASS_PROBE_PROFILE='<profile>' STP_AWS_RDS_CLASS_PROBE_OWNER="local-rds-probe-$(date -u +%s)" \
 STP_AWS_RDS_CLASS_PROBE_STATE_FILE="$(pwd)/.stacktape-rds-class-probe.json" \
 bun scripts/real-aws/rds-template-class-probe.ts
+```
+
+## Aurora resize probe
+
+`aurora-resize-probe.ts` measures how a provisioned Aurora cluster behaves when its instances change size, without the
+CLI. One plain CloudFormation stack per run: a cluster with a writer and a reader on `db.t4g.medium`, in its own VPC and
+reachable only from this machine. A probe writes a row every 200 ms through the cluster endpoint while the reader
+changes size in place, the cluster fails over to it, the previous writer changes size as a reader, and the writer
+changes size in place. The report gives the longest write pause and the writers seen in each step. Then, with one
+instance on `db.t4g.large` and the template still naming `db.t4g.medium`, four stack updates (nothing of the database,
+the cluster's backup retention, a property of both instances, and a change that rolls back) must leave every size as it
+was. The report also holds `max_connections` and the lowest free memory CloudWatch reported, idle, on each size. The
+stack is deleted in `finally`, and the deletion is checked. `STP_AWS_AURORA_PROBE_ENGINE` is `postgres` or `mysql`. It
+takes about 1½ hours.
+
+`STP_AWS_AURORA_PROBE_MODE=cache` measures free memory with a full cache instead of resizing: idle for 5 minutes, then
+with about 5 GB of data written to the writer (more than its 4 GB of memory) and read again and again for 10 minutes.
+The report's `cache` holds the free memory of both, the cache setting and the table's size. It takes about 45 minutes.
+
+```sh
+STP_AWS_AURORA_PROBE_DEPLOY=1 STP_AWS_AURORA_PROBE_EXPECTED_ACCOUNT_ID='<12-digit account id>' \
+STP_AWS_AURORA_PROBE_PROFILE='<profile>' STP_AWS_AURORA_PROBE_OWNER="local-aurora-probe-$(date -u +%s)" \
+STP_AWS_AURORA_PROBE_ENGINE=postgres STP_AWS_AURORA_PROBE_STATE_FILE="$(pwd)/.stacktape-aurora-probe.json" \
+bun scripts/real-aws/aurora-resize-probe.ts
+```
 
 ## Stage sleep canary
 
@@ -644,7 +670,7 @@ export STP_AWS_STAGE_SLEEP_CANARY_OWNER="local-stage-sleep-$(date -u +%s)"
 export STP_AWS_STAGE_SLEEP_CANARY_STATE_FILE="$(pwd)/.stacktape-stage-sleep-canary-${STP_AWS_STAGE_SLEEP_CANARY_OWNER}.json"
 export STP_AWS_STAGE_SLEEP_CANARY_OLD_CLI_VERSION=4.0.1 # optional
 pnpm --filter @stacktape/cli run test:real-aws-stage-sleep-canary
-````
+```
 
 ## Preview defaults canary
 

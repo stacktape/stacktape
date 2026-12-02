@@ -240,12 +240,20 @@ describe('a stack with autoResize on a database', () => {
       'must be between'
     ],
     [
-      'Aurora, whose unattended steps are not proven on AWS yet',
+      'Aurora PostgreSQL, whose cache fills its memory',
       database(
         { autoResize: { smallest: 'db.t4g.medium', largest: 'db.t4g.large' } },
         { type: 'aurora-postgresql', properties: { version: '17', instances: [{ instanceSize: 'db.t4g.medium' }] } }
       ),
-      'not available yet'
+      'fills most of its memory with its cache'
+    ],
+    [
+      'Aurora MySQL, whose cache fills its memory',
+      database(
+        { autoResize: { smallest: 'db.t4g.medium', largest: 'db.t4g.large' } },
+        { type: 'aurora-mysql', properties: { version: '8.0', instances: [{ instanceSize: 'db.t4g.medium' }] } }
+      ),
+      'not with Aurora (`aurora-mysql`)'
     ],
     [
       'Aurora Serverless v2',

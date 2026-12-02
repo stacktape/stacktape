@@ -289,6 +289,23 @@ describe('the power check', () => {
     await tick('2026-12-01T19:05:00Z');
     expect(powerDataOf(state())).toMatchObject({ asleepHoursLast7Days: 1.1, statsAt: '2026-12-01T19:05:00.000Z' });
   });
+
+  test('a deploy that turned whenIdle off clears its minutes at the next check, not an hour later', async () => {
+    const { tick, power: state } = harness({
+      state: {
+        phase: 'awake',
+        data: {
+          since: '2026-12-01T07:00:00.000Z',
+          asleepHoursLast7Days: 0,
+          statsAt: '2026-12-01T09:00:00.000Z',
+          nextChangeAt: '2026-12-01T18:00:00.000Z',
+          idleAfterMinutes: 30
+        }
+      }
+    });
+    await tick('2026-12-01T09:05:00Z');
+    expect(powerDataOf(state())).toMatchObject({ idleAfterMinutes: null, nextChangeAt: '2026-12-01T18:00:00.000Z' });
+  });
 });
 
 describe('the power check and the review of PR #587', () => {
