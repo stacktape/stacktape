@@ -167,6 +167,56 @@ export const allowOnStackResources = ({
   return statement;
 };
 
+const LOG_GROUP_ARN = 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:';
+/** Where RDS sends an instance's logs: `/aws/rds/instance/<instance identifier>/<log type>`. */
+export const RDS_INSTANCE_LOG_GROUP_PREFIX = '/aws/rds/instance/';
+
+/**
+ * Deleting the log groups RDS created for the instances a database resize removed: AWS names the Blue/Green copy
+ * `<instance>-green-<random>` and the previous instance `<instance>-oldN`, so their log groups are
+ * `/aws/rds/instance/<instance>-green-…/…` and `/aws/rds/instance/<instance>-old…/…`. AWS chooses those names and
+ * RDS creates the log groups without tags, so neither an exact ARN nor a tag condition can name them: this is the one
+ * allow that takes a pattern.
+ *
+ * Each pattern starts with the whole identifier of one of the stack's instances, from the template, and continues with
+ * `-old` or `-green-`. It never matches that instance's own log groups (`<instance>/…`). It reaches another stack's
+ * log group only when that stack's instance is named exactly this instance plus `-old…` or `-green-…` (stack `app-db`
+ * with a database `old1`, next to stack `app` with a database `db`). The workflow deletes a log group only when RDS
+ * has no instance of its name (`deleteRemovedInstanceLogGroups` in `src/domain/database-resize/blue-green.ts`), and
+ * `denyLogGroupsOfStackInstances` keeps the stack's other databases out of reach.
+ */
+export const allowDeletingLogGroupsOfRemovedRdsInstances = ({
+  instanceLogicalIds
+}: {
+  instanceLogicalIds: string[];
+}): StpIamRoleStatement => {
+  if (!instanceLogicalIds.length) throw new Error('Name at least one RDS instance of the stack.');
+  const statement: ScopedStatement = {
+    Effect: 'Allow',
+    Action: ['logs:DeleteLogGroup'],
+    Resource: instanceLogicalIds.flatMap((logicalId) =>
+      ['-old*', '-green-*'].map((suffix) =>
+        sub(`${LOG_GROUP_ARN}${RDS_INSTANCE_LOG_GROUP_PREFIX}\${${logicalId}}${suffix}`)
+      )
+    ) as unknown as string[]
+  };
+  builtStatements.set(statement, { kind: 'stack-resources', cfLogicalNames: instanceLogicalIds });
+  return statement;
+};
+
+/** The log groups of the stack's RDS instances, for a deny: `/aws/rds/instance/<instance>/…`. */
+export const denyLogGroupsOfStackInstances = ({
+  instanceLogicalIds
+}: {
+  instanceLogicalIds: string[];
+}): StpIamRoleStatement =>
+  denyOnStackResources({
+    actions: ['logs:DeleteLogGroup'],
+    resources: instanceLogicalIds.map((logicalId) =>
+      stackResource.denyPatternFromTemplate(`${LOG_GROUP_ARN}${RDS_INSTANCE_LOG_GROUP_PREFIX}\${${logicalId}}/*`)
+    )
+  });
+
 /**
  * The actions that were shown, on real AWS, to honour the `aws:ResourceTag` condition key: allowed on a resource with
  * this stack's tag, refused on the same kind of resource of a stack whose name starts with this stack's name.
@@ -415,6 +465,9 @@ export const READ_ONLY_ACTIONS: readonly string[] = [
   'lambda:GetEventSourceMapping',
   'lambda:GetFunctionConcurrency',
   'lambda:ListEventSourceMappings',
+  // Names, retention and sizes of log groups; no log events. AWS has no resource type for it, so it is `*`. The
+  // database resize finds the log groups of the instances it removed with it.
+  'logs:DescribeLogGroups',
   // A Blue/Green deployment's status and members (the database resize).
   'rds:DescribeBlueGreenDeployments',
   'rds:DescribeDBClusters',
