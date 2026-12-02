@@ -185,6 +185,12 @@ export const settleStageAfterUpdate = async ({ rolledBack }: { rolledBack: boole
   if (!before || !after || (!before.hasFeature && !after.settingsRevision)) return;
   const bucketName = bucket();
   const inEffect = rolledBack ? before.settingsRevision : after.settingsRevision;
+  const deployed = !rolledBack && (operationKind === 'deploy' || operationKind === 'dev');
+  // The mark comes first. When a rollback cannot write it, the release it brought back is not named here, so after
+  // `stacktape rollback` the stage check pauses on the mismatch instead of acting on restored settings that may say
+  // the stage is not production. A failed deploy restores the release the record still names: there only the warning
+  // is left.
+  if (!(await recordStageType({ bucketName, settingsRevision: inEffect, deployed })) && !deployed) return;
   try {
     await activateStageSettings({ bucketName, settingsRevision: inEffect });
     // The state of a feature this command removed goes only now: a deploy that rolled back keeps it.
@@ -195,14 +201,9 @@ export const settleStageAfterUpdate = async ({ rolledBack }: { rolledBack: boole
       `Could not record which release of this stage is in effect (${(error as Error)?.message ?? error}). Sleep, database resizing and spend protection may stay paused in this stage until its next deploy.`
     );
   }
-  await recordStageType({
-    bucketName,
-    settingsRevision: inEffect,
-    deployed: !rolledBack && (operationKind === 'deploy' || operationKind === 'dev')
-  });
 };
 
-/** The stage's production mark after an update: see `recordStageTypeAfterUpdate`. Never throws. */
+/** The stage's production mark after an update (`recordStageTypeAfterUpdate`). Never throws; `false` if it failed. */
 const recordStageType = ({
   bucketName,
   settingsRevision,
@@ -274,10 +275,11 @@ export const settleStageAfterCloudFormationRollback = async () => {
   try {
     if (left.kind === 'unknown') throw new Error(`the deployed release could not be read: ${left.reason}`);
     if (left.kind === 'revision') {
+      // The mark first, as after an update: without it the release stays unnamed and the stage paused.
+      if (!(await recordStageType({ bucketName, settingsRevision: left.settingsRevision, deployed: false }))) return;
       await activateStageSettings({ bucketName, settingsRevision: left.settingsRevision });
       await keepStateOfReleaseInEffect({ bucketName, settingsRevision: left.settingsRevision });
       await ensureStageWriteGate({ bucketName, region: globalStateManager.region });
-      await recordStageType({ bucketName, settingsRevision: left.settingsRevision, deployed: false });
     } else {
       await activateStageSettings({ bucketName, settingsRevision: undefined });
       await keepStateOfReleaseInEffect({ bucketName, settingsRevision: undefined });

@@ -256,11 +256,13 @@ describe("the stage's production mark", () => {
     put(STAGE_STATE_BACKUP_S3_KEY, body);
     put(`stage-settings-${before.revision}.json`, JSON.stringify(before));
   };
+  /** What the last `settle` returned: `false` tells the settle not to name the release. */
+  let recorded: boolean | undefined;
   const settle = async (
     input: Pick<Parameters<typeof recordStageTypeAfterUpdate>[0], 'deployed' | 'countsAsProductionNow'>
   ) => {
     const warnings: string[] = [];
-    await recordStageTypeAfterUpdate({
+    recorded = await recordStageTypeAfterUpdate({
       bucketName: BUCKET,
       settingsRevision: before.revision,
       stageName: 'staging',
@@ -314,6 +316,11 @@ describe("the stage's production mark", () => {
   test('a record that cannot be written leaves a warning, and the command stands', async () => {
     const warnings = await settle({ deployed: false, countsAsProductionNow: true });
     expect(warnings[0]).toContain('Could not record whether stage `staging` counts as production');
+    // The review's P2: the settle then leaves the release it brought back unnamed, so the stage stays paused.
+    expect(recorded).toBe(false);
+    startWith();
+    await settle({ deployed: false, countsAsProductionNow: true });
+    expect(recorded).toBe(true);
   });
 });
 

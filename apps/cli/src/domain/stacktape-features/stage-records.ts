@@ -170,8 +170,8 @@ export const recordStageProduction = ({
 /**
  * Production is a fact of the stage, kept in the state record (`StageStateRecord.production`). Every feature reads it
  * before it acts without asking: sleep, spend protection's automatic stops and its approval rule, database resizing.
- * Called after CloudFormation finished or rolled back, under the stack's lease. Never throws: the command's result
- * stands.
+ * Called after CloudFormation finished or rolled back, under the stack's lease, before the release is named. Never
+ * throws: the command's result stands. Returns `false` when the mark could not be written.
  *
  * - A deploy (or `dev`) that worked (`deployed`) writes what its config says: the mark when the stage counts as
  *   production, no mark when it is positively not production. Only this removes a mark.
@@ -198,7 +198,7 @@ export const recordStageTypeAfterUpdate = async ({
   stageName: string;
   warn: (message: string) => void;
   now?: () => Date;
-}) => {
+}): Promise<boolean> => {
   try {
     if (deployed) {
       await recordStageProduction({
@@ -206,22 +206,24 @@ export const recordStageTypeAfterUpdate = async ({
         production: countsAsProductionNow ? { why: 'A deploy said the stage is production.', at: now() } : undefined
       });
       if (settingsRevision) await startStagePowerAwake({ bucketName, settingsRevision, now });
-      return;
+      return true;
     }
-    if (!countsAsProductionNow || !settingsRevision) return;
+    if (!countsAsProductionNow || !settingsRevision) return true;
     await recordStageProduction({
       bucketName,
       production: { why: 'The stage counted as production when an earlier release came back.', at: now() }
     });
     const settings = await readStageSettingsRecord({ bucketName, revision: settingsRevision });
-    if (!settings?.stageType.positivelyNonProduction) return;
+    if (!settings?.stageType.positivelyNonProduction) return true;
     warn(
       `The release in effect says stage \`${stageName}\` is not production, but the stage counts as production now. Until a deploy says otherwise, Stacktape treats it as production: it does not sleep, and spend protection applies its production rules.`
     );
+    return true;
   } catch (error) {
     warn(
       `Could not record whether stage \`${stageName}\` counts as production (${(error as Error)?.message ?? error}). Deploy the stage again so that sleep and spend protection know.`
     );
+    return false;
   }
 };
 
