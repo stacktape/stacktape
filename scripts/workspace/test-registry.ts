@@ -6625,6 +6625,8 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/repository-option.test.tsx',
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/stage-order.test.ts',
       'apps/console/api/src/previews/receipt.test.ts',
+      'apps/console/api/src/previews/asleep-rate.test.ts',
+      'apps/console/api/src/previews/sleep-metric.test.ts',
       'apps/console/api/scripts/preview-lifecycle-database.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/git-deployments-summary.test.ts'
     ],
