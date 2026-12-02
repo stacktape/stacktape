@@ -280,7 +280,7 @@ export type SleepInterval = { from: string; to?: string };
 
 /**
  * The state record's `data` for this feature. The Console shows `since`, `nextChangeAt`, `heldAwakeUntil`,
- * `asleepHoursLast7Days`, `lastWakeSeconds` and `stillBilling`.
+ * `idleAfterMinutes`, `asleepHoursLast7Days`, `lastWakeSeconds` and `stillBilling`.
  */
 export type PowerData = {
   /** When the stage entered its current phase. */
@@ -308,6 +308,11 @@ export type PowerData = {
    * stage does not count as unused. Only for a stage that has not changed state since `whenIdle` was turned on.
    */
   idleWatchSince?: string;
+  /**
+   * `whenIdle.afterMinutes` of the deployed settings, `null` without `whenIdle`. Written by the stage check, so the
+   * Console can say that an awake stage sleeps only once nobody has used it for that long, not at `nextChangeAt`.
+   */
+  idleAfterMinutes?: number | null;
   /** While a wake waits for Fargate Spot capacity that AWS does not have: since when, and for which services. */
   spotShortage?: { at: string; resourceNames: string[] };
   /** Hours asleep in the last 7 days, the current sleep included up to `statsAt`. */

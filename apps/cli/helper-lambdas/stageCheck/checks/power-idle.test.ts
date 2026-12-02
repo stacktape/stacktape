@@ -521,3 +521,13 @@ describe('whenIdle: where requests reach the stack', () => {
     ]);
   });
 });
+
+describe('whenIdle: what the Console reads', () => {
+  test('the record says how long the stage must go unused, so the end of the awake hours is not read as a sleep', async () => {
+    // Tuesday 10:00 in Prague: inside the awake hours, which end at 19:00 (18:00 UTC).
+    const { tick, started, power } = harness({ state: awakeSince('2026-12-01T08:00:00Z'), awakeHours: true });
+    await tick('2026-12-01T09:00:00Z');
+    expect(started).toEqual([]);
+    expect(powerDataOf(power())).toMatchObject({ idleAfterMinutes: 30, nextChangeAt: '2026-12-01T18:00:00.000Z' });
+  });
+});
