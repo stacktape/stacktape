@@ -23,6 +23,7 @@ import {
   withAttempt
 } from '../../stagePower/decide';
 import type { StageCheck, StageCheckContext } from '../types';
+import { type IdleReads, createIdleReads, observeIdle } from './power-idle';
 
 /**
  * The `power` check: every five minutes it works out whether the stage should be awake or asleep (`decide.ts`) and,
@@ -203,19 +204,22 @@ export const createPowerCheck = ({
   databaseRunning = isStoppedDatabaseRunning,
   oldestMessageAges = readOldestMessageAges,
   waitingMessages = readWaitingMessages,
-  putMetric = putAsleepSeconds
+  putMetric = putAsleepSeconds,
+  idleReads = createIdleReads
 }: {
   databaseRunning?: typeof isStoppedDatabaseRunning;
   oldestMessageAges?: typeof readOldestMessageAges;
   waitingMessages?: typeof readWaitingMessages;
   putMetric?: typeof putAsleepSeconds;
+  /** `sleep.whenIdle`: request counts and queue depths. */
+  idleReads?: (context: StageCheckContext) => IdleReads;
 } = {}): StageCheck => ({
   feature: 'stage-power',
   name: 'power',
   run: async (context) => {
     const { time, state, updateState, log } = context;
     try {
-      await runPowerCheck(context, { databaseRunning, oldestMessageAges, waitingMessages, putMetric });
+      await runPowerCheck(context, { databaseRunning, oldestMessageAges, waitingMessages, putMetric, idleReads });
     } catch (error) {
       // Recorded, so that a check that cannot work is seen in the Console and not only in its log.
       await updateState((current) =>
@@ -236,21 +240,26 @@ const runPowerCheck = async (
     databaseRunning,
     oldestMessageAges,
     waitingMessages,
-    putMetric
+    putMetric,
+    idleReads
   }: {
     databaseRunning: typeof isStoppedDatabaseRunning;
     oldestMessageAges: typeof readOldestMessageAges;
     waitingMessages: typeof readWaitingMessages;
     putMetric: typeof putAsleepSeconds;
+    idleReads: (context: StageCheckContext) => IdleReads;
   }
 ) => {
-  const { time, settings, featureSettings, state, startRun, updateState, log } = context;
+  const { time, settings, featureSettings, startRun, updateState, log } = context;
   const power = featureSettings as StagePowerSettings;
+  // With `whenIdle`, an unused stage gets a request to sleep and a sleeping one with queued work a request to wake.
+  const state = await observeIdle(context, power, idleReads(context));
   const nowMs = time.getTime();
   const data = powerDataOf(state);
   const phase = phaseOf(state);
   const positivelyNonProduction = settings.stageType.positivelyNonProduction;
-  const withoutQueues = decidePower({ awakeHours: power.awakeHours, positivelyNonProduction, data, nowMs });
+  const whenIdle = Boolean(power.whenIdle);
+  const withoutQueues = decidePower({ awakeHours: power.awakeHours, whenIdle, positivelyNonProduction, data, nowMs });
 
   // The queues matter whenever the stage is, or is about to be, without its workers.
   const queues = power.queues ?? [];
@@ -264,7 +273,7 @@ const runPowerCheck = async (
   if (due.length)
     log('power: queue messages near their retention', { queues: due.map(({ queueName }) => queueName).join(', ') });
   const decision = due.length
-    ? decidePower({ awakeHours: power.awakeHours, positivelyNonProduction, data, nowMs, queueDue: true })
+    ? decidePower({ awakeHours: power.awakeHours, whenIdle, positivelyNonProduction, data, nowMs, queueDue: true })
     : withoutQueues;
 
   const asleepInPlace = phase === 'asleep' && decision.desired === 'asleep' && !state?.operation;

@@ -37,9 +37,9 @@ import { internalWorkflowResourceName, STAGE_CHECK_RESOURCE_NAME } from './names
 const REGIONS_WITHOUT_DURABLE_FUNCTIONS = ['me-south-1'];
 
 const HISTORY_RETENTION_DAYS = 14;
-const LOG_RETENTION_DAYS = 30;
+export const LOG_RETENTION_DAYS = 30;
 /** Pinned. A workflow's handler and the durable SDK inside its artifact are built and tested for this runtime. */
-const INTERNAL_FUNCTION_RUNTIME = 'nodejs22.x' as const;
+export const INTERNAL_FUNCTION_RUNTIME = 'nodejs22.x' as const;
 
 export type EnabledStacktapeFeature = { definition: StacktapeFeatureDefinition; settings: Record<string, unknown> };
 
@@ -130,7 +130,7 @@ const deploymentBucketObjectArn = ({ stack }: FeatureContext, key: string) =>
  * only with `If-Match`: the role can replace the version it read and can never create an object, also not after a
  * stack delete removed the record.
  */
-const getRecordStatements = (context: FeatureContext, { lease }: { lease: boolean }): StpIamRoleStatement[] => {
+export const getRecordStatements = (context: FeatureContext, { lease }: { lease: boolean }): StpIamRoleStatement[] => {
   const lock = deploymentBucketObjectArn(context, STACK_LOCK_S3_KEY);
   const written = [
     deploymentBucketObjectArn(context, STAGE_STATE_S3_KEY),
@@ -158,7 +158,7 @@ const getRecordStatements = (context: FeatureContext, { lease }: { lease: boolea
   ];
 };
 
-const getRuntimeEnvironment = (context: FeatureContext, settingsRevision: string): EnvironmentVar[] => [
+export const getRuntimeEnvironment = (context: FeatureContext, settingsRevision: string): EnvironmentVar[] => [
   { name: STAGE_RUNTIME_ENV.stackName, value: context.stack.stackName },
   { name: STAGE_RUNTIME_ENV.stackId, value: ref('AWS::StackId') as unknown as string },
   {
@@ -168,7 +168,7 @@ const getRuntimeEnvironment = (context: FeatureContext, settingsRevision: string
   { name: STAGE_RUNTIME_ENV.settingsRevision, value: settingsRevision }
 ];
 
-const getHelperArtifact = (helperArtifacts: Partial<HelperLambdaDetails>, artifactName: HelperLambdaName) => {
+export const getHelperArtifact = (helperArtifacts: Partial<HelperLambdaDetails>, artifactName: HelperLambdaName) => {
   const artifact = helperArtifacts[artifactName];
   if (!artifact) {
     throw new CliError({

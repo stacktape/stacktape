@@ -211,6 +211,7 @@ const main = async () => {
       stp_stageCheck: helperLambda,
       stp_example: helperLambda,
       stp_stagePower: helperLambda,
+      stp_stageWaker: helperLambda,
       stp_spendStop: helperLambda
     };
   }

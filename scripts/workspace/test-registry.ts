@@ -1193,6 +1193,48 @@ export const lanes: readonly Lane[] = [
       'On real AWS, a stage sleeps by schedule and by command (no tasks, a stopped or paused database, no NAT instance or bastion) and wakes with the values from before; two checks at once start one run; a sleep run stopped half-way is finished by the next check; a deploy and a delete of a sleeping stage wake what they need first; the workflow is refused on another stack, also one whose name starts with its own; a released CLI from before the feature is refused; deletion leaves nothing.'
   },
   {
+    id: 'stage-sleep-idle',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'helper-lambdas/stagePower/swap.test.ts',
+      'helper-lambdas/stageCheck/checks/power-idle.test.ts',
+      'helper-lambdas/stageWaker/waker.test.ts',
+      'src/domain/stacktape-features/stage-power-reconciler-when-idle.spec.ts',
+      'src/commands/stage/status-when-idle.spec.ts',
+      'tests/synthesis-families/stage-sleep-idle.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'apps/cli/helper-lambdas/stagePower/swap.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/power-idle.test.ts',
+      'apps/cli/helper-lambdas/stageWaker/waker.test.ts',
+      'apps/cli/src/domain/stacktape-features/stage-power-reconciler-when-idle.spec.ts',
+      'apps/cli/src/commands/stage/status-when-idle.spec.ts',
+      'apps/cli/tests/synthesis-families/stage-sleep-idle.spec.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'A stage with sleep.whenIdle sleeps only after a whole window without traffic above what monitors make, without queued work and without a deploy or a wake, and never on missing data, in production, inside its awake hours or during a hold; a queue message wakes a sleeping stage at the next check, whenever it arrives; a sleep points the routes at the waker before any task stops, and a wake points them back only after the services are healthy and only where they still lead to the waker; a deploy finds the routes back; twenty visits at once record one request and start one run; the waker answers with a 503 that no cache keeps and never wakes for monitors, bots, HEAD or an IP address; a stack without whenIdle gets no waker.'
+  },
+  {
+    id: 'stage-sleep-idle-live',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-stage-sleep-idle-canary'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/stage-sleep-idle-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'On real AWS, a stage with whenIdle falls asleep without traffic, a visit gets the waking page and then the application, twenty requests at once start one wake run, a POST during sleep gets a 503 and is never applied, a queue message during sleep wakes the stage and is processed, a visit during the sleep wakes it, a deploy during sleep finds the original route, the same works behind a load balancer and with a CDN in front, and the waker is refused on another stack.'
+  },
+  {
     id: 'stage-features-live',
     command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-stage-features-canary'],
     level: 'live-aws',
@@ -7498,6 +7540,31 @@ export const slices: readonly Slice[] = [
       'apps/cli/scripts/real-aws/stage-sleep-canary.ts'
     ],
     lanes: ['stage-sleep', 'stage-sleep-live', 'cli-test-helper-lambdas', 'synthesis-families']
+  },
+  {
+    id: 'stage-sleep-idle',
+    promise:
+      'A non-production stage with whenIdle sleeps when nobody uses it and wakes when someone opens it or work arrives; a visitor sees a waking page, no request is replayed, no queued message expires because the stage slept, and a deploy never finds a route swapped.',
+    status: 'active',
+    journeys: ['J2'],
+    paths: [
+      'apps/cli/helper-lambdas/stageWaker/**',
+      'apps/cli/helper-lambdas/stageCheck/checks/power-idle.ts',
+      'apps/cli/src/domain/stacktape-features/stage-power-idle.ts',
+      'apps/cli/src/domain/stacktape-features/stage-waker.ts',
+      'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/stacktape-features/stage-waker.ts',
+      'apps/cli/scripts/real-aws/stage-sleep-idle-canary.ts'
+    ],
+    tests: [
+      'apps/cli/helper-lambdas/stagePower/swap.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/power-idle.test.ts',
+      'apps/cli/helper-lambdas/stageWaker/waker.test.ts',
+      'apps/cli/src/domain/stacktape-features/stage-power-reconciler-when-idle.spec.ts',
+      'apps/cli/src/commands/stage/status-when-idle.spec.ts',
+      'apps/cli/tests/synthesis-families/stage-sleep-idle.spec.ts',
+      'apps/cli/scripts/real-aws/stage-sleep-idle-canary.ts'
+    ],
+    lanes: ['stage-sleep-idle', 'stage-sleep-idle-live', 'cli-test-helper-lambdas', 'synthesis-families']
   },
   {
     id: 'spend-protection',

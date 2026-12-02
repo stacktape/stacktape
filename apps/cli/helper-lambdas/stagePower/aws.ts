@@ -8,6 +8,7 @@ import {
   DescribeAutoScalingGroupsCommand,
   UpdateAutoScalingGroupCommand
 } from '@aws-sdk/client-auto-scaling';
+import { type ApiGatewayV2Client, GetRouteCommand, UpdateRouteCommand } from '@aws-sdk/client-apigatewayv2';
 import { type CloudFormationClient, ListStackResourcesCommand } from '@aws-sdk/client-cloudformation';
 import { type CloudWatchClient, PutMetricDataCommand } from '@aws-sdk/client-cloudwatch';
 import {
@@ -19,7 +20,9 @@ import {
 } from '@aws-sdk/client-ecs';
 import {
   type ElasticLoadBalancingV2Client,
-  DescribeTargetHealthCommand
+  DescribeRulesCommand,
+  DescribeTargetHealthCommand,
+  ModifyRuleCommand
 } from '@aws-sdk/client-elastic-load-balancing-v2';
 import {
   type RDSClient,
@@ -53,7 +56,16 @@ export type LiveService = {
   /** One deployment, with as many tasks running as wanted. */
   steady: boolean;
   targetGroupArns: string[];
+  /** The service runs on Fargate Spot, and AWS said lately that it had no capacity: the time it said so last. */
+  spotCapacityShortAt?: string;
 };
+
+/**
+ * A load balancer rule as a sleep may swap it: one forward action, to its target groups with their weights. `other`
+ * for any other rule, which a sleep leaves alone.
+ */
+export type RuleForward = { groups: { targetGroupArn: string; weight: number }[]; order?: number };
+export type LiveRuleForward = RuleForward | 'other';
 
 export type LiveDatabase = {
   /** AWS's status word: `available`, `stopping`, `stopped`, `starting`, `backing-up`, ... */
@@ -110,9 +122,15 @@ export type PowerAws = {
   putMetric: (metric: { name: string; value: number; at: Date }) => Promise<void>;
   /** The last heartbeat of a NAT instance, or `undefined` when there is none yet or it cannot be read. */
   readNatHeartbeat: (parameterName: string) => Promise<NatHeartbeat | undefined>;
+  /** `integrations/<id>`, the route's target. */
+  getRouteTarget: (apiId: string, routeId: string) => Promise<string | undefined>;
+  setRouteTarget: (apiId: string, routeId: string, target: string, signal: AbortSignal) => Promise<unknown>;
+  getRuleForward: (ruleArn: string) => Promise<LiveRuleForward | undefined>;
+  setRuleForward: (ruleArn: string, forward: RuleForward, signal: AbortSignal) => Promise<unknown>;
 };
 
 export type PowerAwsClients = {
+  apiGateway: ApiGatewayV2Client;
   cloudFormation: CloudFormationClient;
   ecs: ECSClient;
   scaling: ApplicationAutoScalingClient;
@@ -128,7 +146,12 @@ const ECS_SCALABLE_DIMENSION = 'ecs:service:DesiredCount';
 const CONTAINERS_STOPPED = new Set(['DEPROVISIONING', 'STOPPED']);
 
 const isNotFound = (error: unknown) =>
-  /NotFound|DBInstanceNotFound|DBClusterNotFoundFault/.test((error as { name?: string }).name ?? '');
+  /NotFound|DBInstanceNotFound|DBClusterNotFoundFault|RuleNotFound/.test((error as { name?: string }).name ?? '');
+
+/** What ECS says in a service's events when Fargate Spot has no capacity for a task. */
+const SPOT_CAPACITY_SHORT = /capacity is unavailable/i;
+/** Events older than this say nothing about the wake at hand. */
+const SPOT_EVENT_WINDOW_MS = 60 * 60_000;
 
 /** `service/<cluster>/<service>`: how Application Auto Scaling names an ECS service. */
 export const scalingResourceId = (cluster: string, serviceArn: string) =>
@@ -141,11 +164,14 @@ export const clusterOfServiceArn = (serviceArn: string): string | undefined => {
 };
 
 /** The clients that send the calls that change a resource. */
-export type PowerChangeClients = Pick<PowerAwsClients, 'ecs' | 'scaling' | 'rds' | 'autoScaling'>;
+export type PowerChangeClients = Pick<
+  PowerAwsClients,
+  'ecs' | 'scaling' | 'rds' | 'autoScaling' | 'apiGateway' | 'loadBalancing'
+>;
 
 export const createPowerAws = ({
-  clients: { cloudFormation, ecs, scaling, rds, autoScaling, loadBalancing, cloudWatch, ssm },
-  changeClients = { ecs, scaling, rds, autoScaling },
+  clients: { apiGateway, cloudFormation, ecs, scaling, rds, autoScaling, loadBalancing, cloudWatch, ssm },
+  changeClients = { ecs, scaling, rds, autoScaling, apiGateway, loadBalancing },
   stackId,
   stackName,
   signal
@@ -191,6 +217,18 @@ export const createPowerAws = ({
       const fargate =
         found.launchType === 'FARGATE' ||
         (found.capacityProviderStrategy ?? []).some(({ capacityProvider }) => capacityProvider?.startsWith('FARGATE'));
+      const spot = (found.capacityProviderStrategy ?? []).some(
+        ({ capacityProvider }) => capacityProvider === 'FARGATE_SPOT'
+      );
+      // Newest first. Only the time is kept: an event's message names the service, nothing more.
+      const shortAt = spot
+        ? (found.events ?? []).find(
+            ({ message, createdAt }) =>
+              SPOT_CAPACITY_SHORT.test(message ?? '') &&
+              createdAt &&
+              Date.now() - createdAt.getTime() < SPOT_EVENT_WINDOW_MS
+          )?.createdAt
+        : undefined;
       return {
         desiredCount,
         runningCount,
@@ -198,7 +236,8 @@ export const createPowerAws = ({
         stoppable:
           fargate && (found.deploymentController?.type ?? 'ECS') === 'ECS' && found.schedulingStrategy !== 'DAEMON',
         steady: deployments.length <= 1 && runningCount === desiredCount && pendingCount === 0,
-        targetGroupArns: loadBalancers.flatMap(({ targetGroupArn }) => (targetGroupArn ? [targetGroupArn] : []))
+        targetGroupArns: loadBalancers.flatMap(({ targetGroupArn }) => (targetGroupArn ? [targetGroupArn] : [])),
+        ...(shortAt && { spotCapacityShortAt: shortAt.toISOString() })
       };
     },
     setServiceDesiredCount: (cluster, service, desiredCount, allowed) =>
@@ -357,6 +396,71 @@ export const createPowerAws = ({
           AutoScalingGroupName: groupName,
           MinSize: minSize,
           DesiredCapacity: desiredCapacity
+        }),
+        changing(allowed)
+      ),
+
+    getRouteTarget: async (apiId, routeId) => {
+      try {
+        const { Target } = await apiGateway.send(new GetRouteCommand({ ApiId: apiId, RouteId: routeId }), options);
+        return Target;
+      } catch (error) {
+        if (isNotFound(error)) return undefined;
+        throw error;
+      }
+    },
+    // Only the target. The route's authorization (an authorizer, IAM, JWT) stays as the deploy set it.
+    setRouteTarget: (apiId, routeId, target, allowed) =>
+      changeClients.apiGateway.send(
+        new UpdateRouteCommand({ ApiId: apiId, RouteId: routeId, Target: target }),
+        changing(allowed)
+      ),
+
+    getRuleForward: async (ruleArn) => {
+      try {
+        const { Rules = [] } = await loadBalancing.send(new DescribeRulesCommand({ RuleArns: [ruleArn] }), options);
+        const actions = Rules[0]?.Actions;
+        if (!actions) return undefined;
+        const [action] = actions;
+        if (actions.length !== 1 || action?.Type !== 'forward') return 'other';
+        const weighted = action.ForwardConfig?.TargetGroups ?? [];
+        const groups = weighted.length
+          ? weighted.map(({ TargetGroupArn, Weight }) => ({
+              targetGroupArn: TargetGroupArn ?? '',
+              weight: Weight ?? 1
+            }))
+          : action.TargetGroupArn
+            ? [{ targetGroupArn: action.TargetGroupArn, weight: 1 }]
+            : [];
+        if (!groups.length || groups.some(({ targetGroupArn }) => !targetGroupArn)) return 'other';
+        return { groups, ...(action.Order !== undefined && { order: action.Order }) };
+      } catch (error) {
+        if (isNotFound(error)) return undefined;
+        throw error;
+      }
+    },
+    // The rule's conditions and priority stay; only its one forward action changes. One target group is written as
+    // the template writes it; several with their weights.
+    setRuleForward: (ruleArn, { groups, order }, allowed) =>
+      changeClients.loadBalancing.send(
+        new ModifyRuleCommand({
+          RuleArn: ruleArn,
+          Actions: [
+            {
+              Type: 'forward',
+              ...(groups.length === 1
+                ? { TargetGroupArn: groups[0]!.targetGroupArn }
+                : {
+                    ForwardConfig: {
+                      TargetGroups: groups.map(({ targetGroupArn, weight }) => ({
+                        TargetGroupArn: targetGroupArn,
+                        Weight: weight
+                      }))
+                    }
+                  }),
+              ...(order !== undefined && { Order: order })
+            }
+          ]
         }),
         changing(allowed)
       ),

@@ -26,6 +26,7 @@ import {
   allowReadOnly,
   stackResource
 } from './role-statements';
+import { resolveWhenIdle } from './stage-power-idle';
 
 /**
  * Stage sleep (`stackConfig.sleep`): what a deploy writes for the `stage-power` workflow and the `power` check, and
@@ -418,11 +419,72 @@ export const resolveStagePowerSettings = (context: FeatureContext): StagePowerSe
   assertNotProduction(context);
   const awakeHours = resolveAwakeHours(config);
   const foreign = foreignTargets();
+  const targets = resolveTargets(config, context.stack);
+  const whenIdle = resolveWhenIdle(config, targets.targets);
   return {
     ...(awakeHours && { awakeHours }),
-    ...resolveTargets(config, context.stack),
+    ...(whenIdle && { whenIdle }),
+    ...targets,
     ...(foreign && { foreignTargets: foreign })
   };
+};
+
+/**
+ * `whenIdle`: pointing a route at the waker and back, and a load balancer rule at the waker's target group and back.
+ * Each statement names the stack's own routes and rules.
+ */
+const visitSwapStatements = (settings: StagePowerSettings | undefined): StpIamRoleStatement[] => {
+  const swaps = settings?.whenIdle?.swaps ?? [];
+  const routes = swaps.flatMap((swap) => (swap.kind === 'http-api-route' ? [swap] : []));
+  const rules = swaps.flatMap((swap) => (swap.kind === 'listener-rule' ? [swap] : []));
+  return [
+    ...(routes.length
+      ? [
+          allowOnStackResources({
+            actions: ['apigateway:GET', 'apigateway:PATCH'],
+            resources: routes.map(({ apiLogicalId, routeLogicalId }) =>
+              stackResource.arnFromTemplate(
+                `arn:\${AWS::Partition}:apigateway:\${AWS::Region}::/apis/\${${apiLogicalId}}/routes/\${${routeLogicalId}}`
+              )
+            )
+          })
+        ]
+      : []),
+    ...(rules.length
+      ? [
+          allowReadOnly({ actions: ['elasticloadbalancing:DescribeRules'] }),
+          allowOnStackResources({
+            actions: ['elasticloadbalancing:ModifyRule'],
+            resources: rules.map(({ ruleLogicalId }) => stackResource.ref(ruleLogicalId))
+          })
+        ]
+      : [])
+  ];
+};
+
+/**
+ * `whenIdle`: what the check reads to tell whether anyone uses the stage. The stack's own resource list (to find the
+ * entry points and queues behind their logical IDs), request counts in CloudWatch, and the message counts of the
+ * stage's own queues. `cloudwatch:GetMetricData` and `sqs:GetQueueAttributes` on a queue come once: the retention
+ * watch's statements already allow them for its queues.
+ */
+const idleCheckStatements = (settings: StagePowerSettings | undefined): StpIamRoleStatement[] => {
+  const whenIdle = settings?.whenIdle;
+  if (!whenIdle) return [];
+  const watched = new Set((settings.queues ?? []).map(({ resourceName }) => resourceName));
+  const queues = whenIdle.queues.filter(({ resourceName }) => !watched.has(resourceName));
+  return [
+    allowReadOnly({ actions: ['cloudformation:ListStackResources'], resources: [ref('AWS::StackId')] }),
+    ...(whenIdle.entryPoints.length && !watched.size ? [allowReadOnly({ actions: ['cloudwatch:GetMetricData'] })] : []),
+    ...(queues.length
+      ? [
+          allowReadOnly({
+            actions: ['sqs:GetQueueAttributes'],
+            resources: queues.map(({ logicalId }) => getAtt(logicalId, 'Arn'))
+          })
+        ]
+      : [])
+  ];
 };
 
 const rdsArn = (kind: 'cluster' | 'db', logicalId: string) =>
@@ -454,7 +516,7 @@ const databaseReadStatements = (targets: PowerTarget[]): StpIamRoleStatement[] =
 
 export const stagePowerFeature: StacktapeFeatureDefinition = {
   feature: 'stage-power',
-  settingsFields: ['awakeHours', 'targets', 'stillBilling', 'queues', 'foreignTargets'],
+  settingsFields: ['awakeHours', 'whenIdle', 'targets', 'stillBilling', 'queues', 'foreignTargets'],
   settings: (context) => resolveStagePowerSettings(context),
   workflow: {
     memory: 256,
@@ -463,7 +525,8 @@ export const stagePowerFeature: StacktapeFeatureDefinition = {
     // A run ends when the stage is asleep or awake. Stopping or starting a database takes the longest: minutes.
     runTimeout: 3600,
     iamRoleStatements: (context) => {
-      const { targets = [] } = resolveStagePowerSettings(context) ?? {};
+      const settings = resolveStagePowerSettings(context);
+      const { targets = [] } = settings ?? {};
       const { stackName } = context.stack;
       const of = (kind: PowerTarget['kind']) => targets.filter((target) => target.kind === kind);
       const services = of('service');
@@ -563,12 +626,13 @@ export const stagePowerFeature: StacktapeFeatureDefinition = {
                 )
               })
             ]
-          : [])
+          : []),
+        ...visitSwapStatements(settings)
       ];
     }
   },
   // The check looks whether a database the sleep stopped is running again, how old the oldest message of a watched
-  // queue is, and writes how long the stage slept.
+  // queue is, and writes how long the stage slept. With `whenIdle`, it also reads the stage's traffic and queues.
   checkIamRoleStatements: (context) => {
     const settings = resolveStagePowerSettings(context);
     return [
@@ -584,7 +648,8 @@ export const stagePowerFeature: StacktapeFeatureDefinition = {
             })
           ]
         : []),
-      allowCostMetrics()
+      allowCostMetrics(),
+      ...idleCheckStatements(settings)
     ];
   }
 };

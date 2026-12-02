@@ -234,7 +234,8 @@ Stops this stage when nobody needs it, and starts it again.
 
 For stages that are not production: a staging or test stage usually runs all night and all weekend for nobody.
 With `awakeHours`, Stacktape stops the stage's containers, databases, NAT instances and bastion outside those
-hours and starts them again in time. Without `awakeHours`, the stage sleeps and wakes only when you say so:
+hours and starts them again in time. With `whenIdle`, it sleeps when nobody uses it and wakes when someone opens
+its address or work arrives in a worker's queue. Without either, the stage sleeps and wakes only when you say so:
 `stacktape stage sleep`, `stacktape stage wake`, or the buttons in the Stacktape Console.
 
 **What stops:**

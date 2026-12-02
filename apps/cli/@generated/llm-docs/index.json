@@ -8909,14 +8909,17 @@
         "config-reference",
         "StageSleep",
         "awakeHours",
-        "keepAwake"
+        "keepAwake",
+        "whenIdle"
       ],
       "chunks": [
         "config-reference:StageSleep#stagesleep-api-reference",
         "config-reference:StageSleep#typescript-definition",
         "config-reference:StageSleep#property-awakehours",
         "config-reference:StageSleep#property-keepawake",
-        "config-reference:StageSleep#example-1-yaml"
+        "config-reference:StageSleep#example-1-yaml",
+        "config-reference:StageSleep#property-whenidle",
+        "config-reference:StageSleep#example-1-yaml-2"
       ]
     },
     {
@@ -8944,6 +8947,27 @@
         "config-reference:StageSleepAwakeHours#property-timezone",
         "config-reference:StageSleepAwakeHours#property-to",
         "config-reference:StageSleepAwakeHours#property-days"
+      ]
+    },
+    {
+      "id": "config-reference:StageSleepWhenIdle",
+      "title": "StageSleepWhenIdle API Reference",
+      "route": "/config-reference/helpers",
+      "sourcePath": "packages/config/src/shared.ts",
+      "outputPath": "config-reference/helpers/stagesleepwhenidle.md",
+      "docKind": "config-reference",
+      "definitionNames": [
+        "StageSleepWhenIdle"
+      ],
+      "tags": [
+        "config-reference",
+        "StageSleepWhenIdle",
+        "afterMinutes"
+      ],
+      "chunks": [
+        "config-reference:StageSleepWhenIdle#stagesleepwhenidle-api-reference",
+        "config-reference:StageSleepWhenIdle#typescript-definition",
+        "config-reference:StageSleepWhenIdle#property-afterminutes"
       ]
     },
     {
@@ -19998,6 +20022,14 @@
         "page:/managing-costs/sleeping-stages#turning-it-on",
         "page:/managing-costs/sleeping-stages#which-stages-may-sleep",
         "page:/managing-costs/sleeping-stages#daylight-saving-time",
+        "page:/managing-costs/sleeping-stages#when-nobody-uses-it",
+        "page:/managing-costs/sleeping-stages#what-counts-as-use",
+        "page:/managing-costs/sleeping-stages#uptime-monitors-and-bots",
+        "page:/managing-costs/sleeping-stages#with-awake-hours",
+        "page:/managing-costs/sleeping-stages#opening-a-sleeping-stage",
+        "page:/managing-costs/sleeping-stages#work-that-arrives-while-it-sleeps",
+        "page:/managing-costs/sleeping-stages#fargate-spot",
+        "page:/managing-costs/sleeping-stages#what-the-check-costs",
         "page:/managing-costs/sleeping-stages#what-stops",
         "page:/managing-costs/sleeping-stages#what-keeps-billing",
         "page:/managing-costs/sleeping-stages#work-that-runs-at-night",

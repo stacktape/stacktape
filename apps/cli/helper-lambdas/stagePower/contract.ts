@@ -82,10 +82,64 @@ export const PAUSING_DATABASE_REASON =
 /** A resource that keeps costing money while the stage is asleep, and why. `monthlyUsd` is `null` when unknown. */
 export type StillBilling = { resourceName: string; reason: string; monthlyUsd: number | null };
 
+/** Where requests reach the stage. The check reads their request counts while the stage is awake. */
+export type IdleEntryPoint = { kind: 'http-api' | 'load-balancer'; resourceName: string; logicalId: string };
+
+/**
+ * A route or a load balancer rule that sends requests to a service the sleep stops, and the waker's counterpart that
+ * the deploy created next to it. A sleep points the route at the waker before the service's tasks stop; a wake points
+ * it back once the service is healthy. All names are CloudFormation logical IDs of this stack.
+ */
+export type VisitSwap =
+  | {
+      kind: 'http-api-route';
+      /** The service the route leads to. */
+      resourceName: string;
+      apiLogicalId: string;
+      routeLogicalId: string;
+      integrationLogicalId: string;
+      wakerIntegrationLogicalId: string;
+    }
+  | {
+      kind: 'listener-rule';
+      resourceName: string;
+      ruleLogicalId: string;
+      targetGroupLogicalId: string;
+      wakerTargetGroupLogicalId: string;
+    };
+
+/** `sleep.whenIdle` as the deploy resolved it. */
+export type WhenIdleSettings = {
+  afterMinutes: number;
+  /** Requests a minute that count as no traffic: uptime monitors and bots. */
+  backgroundRequestsPerMinute: number;
+  entryPoints: IdleEntryPoint[];
+  /** The SQS queues the services the sleep stops connect to. Work in them keeps the stage awake and wakes it. */
+  queues: { resourceName: string; logicalId: string }[];
+  swaps: VisitSwap[];
+};
+
+/** `sleep.whenIdle.afterMinutes` when the config says `true`, and the smallest value allowed. */
+export const DEFAULT_IDLE_MINUTES = 30;
+export const MIN_IDLE_MINUTES = 10;
+export const MAX_IDLE_MINUTES = 24 * 60;
+/** Requests a minute that an uptime monitor or a bot makes. Uptime checks of the config add to it. */
+export const BACKGROUND_REQUESTS_PER_MINUTE = 3;
+
+/**
+ * How long a wake takes, measured on AWS (eu-west-1, December 2026), for the waking page when the stage has not woken
+ * before: containers behind an HTTP API (96 s from the visit to the application's first answer), and a stage with a
+ * stopped RDS PostgreSQL `db.t4g.micro` behind a load balancer (299 and 340 s). The page uses the stage's own last wake
+ * when there is one.
+ */
+export const EXPECTED_WAKE_SECONDS = { containers: 100, database: 320 } as const;
+
 /** The feature's entry in the settings record. Written by the deploy (`stagePowerFeature.settings`). */
 export type StagePowerSettings = {
   /** Absent: no schedule. The stage sleeps and wakes only when asked. */
   awakeHours?: AwakeHours;
+  /** Absent: the stage does not sleep by itself when nobody uses it. */
+  whenIdle?: WhenIdleSettings;
   targets: PowerTarget[];
   /** What a sleep leaves running, as the config says it at deploy time. */
   stillBilling: StillBilling[];
@@ -118,8 +172,11 @@ export const QUEUE_WAKE_HOLD_MINUTES = 30;
  * - `production`: the stage counts as production, where nothing sleeps: its deployed settings say so, or a rollback
  *   brought sleep back to a stage that is production now (`data.production`).
  * - `queue`: the oldest message of a queue that a stopped service reads from is close to the queue's retention.
+ * - `idle`: nobody used the stage for `whenIdle.afterMinutes`.
+ * - `visit`: someone opened the stage's address while it slept.
+ * - `work`: a message arrived in the queue of a worker that sleeps (`whenIdle`).
  */
-export type PowerSource = 'schedule' | 'manual' | 'deploy' | 'production' | 'queue';
+export type PowerSource = 'schedule' | 'manual' | 'deploy' | 'production' | 'queue' | 'idle' | 'visit' | 'work';
 
 /**
  * The newest request to sleep or wake. It is written before a run is started for it, so a request is never lost
@@ -159,6 +216,21 @@ export type SleptGroup = {
   minSize: number;
   desiredCapacity: number;
 };
+/** An HTTP API route the sleep pointed at the waker. Targets are `integrations/<id>`. */
+export type SwappedRoute = {
+  resourceName: string;
+  apiId: string;
+  routeId: string;
+  target: string;
+  wakerTarget: string;
+};
+/** A load balancer rule the sleep pointed at the waker's target group. */
+export type SwappedRule = {
+  resourceName: string;
+  ruleArn: string;
+  targetGroupArn: string;
+  wakerTargetGroupArn: string;
+};
 
 /**
  * The state record's `before`: what a sleep changed and what was there. An entry is written before its resource is
@@ -169,6 +241,9 @@ export type PowerBefore = {
   clusters: SleptCluster[];
   instances: SleptInstance[];
   groups: SleptGroup[];
+  /** `whenIdle`. Absent in a record written before `whenIdle` existed, and read as empty (`beforeOf`). */
+  routes: SwappedRoute[];
+  rules: SwappedRule[];
 };
 
 /** A finished or running sleep, for the hours asleep. `to` is absent while the stage is still asleep. */
@@ -197,6 +272,15 @@ export type PowerData = {
   heartbeatAt?: string;
   /** How long the last wake took, from its start to healthy services. */
   lastWakeSeconds?: number;
+  /** The last wake of a stage that slept: what asked for it, when it finished, and how long it took. */
+  lastWake?: { by: PowerSource; at: string; seconds: number };
+  /**
+   * `whenIdle`: the first check that watched the stage for traffic. Before `afterMinutes` have passed since then, the
+   * stage does not count as unused. Only for a stage that has not changed state since `whenIdle` was turned on.
+   */
+  idleWatchSince?: string;
+  /** While a wake waits for Fargate Spot capacity that AWS does not have: since when, and for which services. */
+  spotShortage?: { at: string; resourceNames: string[] };
   /** Hours asleep in the last 7 days, the current sleep included up to `statsAt`. */
   asleepHoursLast7Days?: number;
   statsAt?: string;
