@@ -14,7 +14,9 @@
  * 5. A start without `--public` keeps the endpoints, does not update the dev stack, warns that `caller` calls an
  *    address nobody serves, and the URLs answer with the offline page.
  * 6. `dev --public all` again: no update, the same URLs, serving.
- * 7. `stacktape delete` removes the dev stack, and AWS confirms that its functions, queues, tables, log groups,
+ * 7. A second session of the stage, from a copy of the project, is refused at its start while the first serves the
+ *    URLs, and holds nothing afterwards; with `--take-over` it takes the URLs and the first session stops.
+ * 8. `stacktape delete` removes the dev stack, and AWS confirms that its functions, queues, tables, log groups,
  *    bucket and repositories are gone.
  *
  * Usage (see README.md):
@@ -141,6 +143,8 @@ type CliRecord = Record<string, unknown> & {
 
 const homeOf = (state: State) => join(state.workDirectory, 'home');
 const projectOf = (state: State) => join(state.workDirectory, 'project');
+/** A copy of the project: a session there is another developer's session of the same stage. */
+const secondProjectOf = (state: State) => join(state.workDirectory, 'project2');
 
 const cliEnvironment = (options: CanaryOptions, state: State) => {
   const developerHome = process.env.HOME ?? homedir();
@@ -167,9 +171,9 @@ const cliEnvironment = (options: CanaryOptions, state: State) => {
   return env;
 };
 
-const stackArgs = (options: CanaryOptions, state: State) => [
+const stackArgs = (options: CanaryOptions, state: State, project = projectOf(state)) => [
   '--currentWorkingDirectory',
-  projectOf(state),
+  project,
   '--configPath',
   'stacktape.yml',
   '--projectName',
@@ -257,11 +261,11 @@ const freePort = () =>
 type ReadyWorkload = { name: string; type: string; url?: string; publicUrl?: string };
 type Ready = { port: number; tokenFile?: string; logFile?: string; workloads: ReadyWorkload[]; notices?: string[] };
 
-const startDev = async (options: CanaryOptions, state: State, extraArgs: string[]) => {
+const startDev = async (options: CanaryOptions, state: State, extraArgs: string[], project = projectOf(state)) => {
   const agentPort = await freePort();
   const run = await runCli(options, state, [
     'dev',
-    ...stackArgs(options, state),
+    ...stackArgs(options, state, project),
     '--resources',
     'all',
     '--agentPort',
@@ -303,6 +307,28 @@ const fetchUntil = async (url: string, expectedStatus: number, timeoutMs = 60_00
   }
   throw new Error(`${url} did not answer ${expectedStatus} within ${timeoutMs / 1000} s; last: ${last}`);
 };
+
+/** The label of the session that holds each endpoint's lease (its user, machine and project directory), if any. */
+const leaseHolders = async (clients: Clients, state: State) => {
+  const endpoints = readDevPublicEndpoints(await stackOutputs(clients, state));
+  return Object.fromEntries(
+    await Promise.all(
+      [...endpoints.values()].map(async ({ resourceName, tableName }) => {
+        const { Item } = await clients.dynamo.send(
+          new GetItemCommand({ TableName: tableName, Key: { pk: { S: LEASE_KEY } }, ConsistentRead: true })
+        );
+        const live = Item && Number(Item.exp?.N) > Date.now();
+        return [resourceName, live ? Item.label?.S : undefined] as const;
+      })
+    )
+  );
+};
+
+const agentResponds = (port: number) =>
+  fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(2_000) }).then(
+    () => true,
+    () => false
+  );
 
 /** Whether each endpoint's lease is held, read consistently: a stopped session must have released it. */
 const readLeases = async (clients: Clients, state: State) => {
@@ -573,6 +599,44 @@ const runJourney = async ({
       await fetchUntil(`${urls.web}/config`, 200);
       await callThroughLambda(clients, state, 200);
       return { startMs: started.run.durationMs, apiServingAfterReadyMs: api.ms };
+    });
+
+    // A label ends with the session's project directory.
+    const heldFrom = (holders: Record<string, string | undefined>, project: string) =>
+      Object.values(holders).length > 0 && Object.values(holders).every((label) => label?.endsWith(`${project})`));
+
+    await step('a second session of the stage is refused at its start and holds nothing', async () => {
+      await cp(projectOf(state), secondProjectOf(state), {
+        recursive: true,
+        filter: (source) => !source.split(/[\\/]/).includes('.stacktape')
+      });
+      const second = await startDev(options, state, ['--public', 'all'], secondProjectOf(state));
+      assert(second.run.result?.ok !== true, 'The second session started.');
+      const code = String(second.run.result?.code);
+      assert(code === 'DEV_PUBLIC_URL_IN_USE', `The second session failed with ${code}: ${second.run.result?.message}`);
+      const message = String(second.run.result?.message);
+      assert(message.includes(`${projectOf(state)})`), `The refusal does not name the first session: ${message}`);
+      const holders = await leaseHolders(clients, state);
+      assert(heldFrom(holders, projectOf(state)), `Leases after the refusal: ${JSON.stringify(holders)}`);
+      assert(!(await agentResponds(second.agentPort)), 'The refused session left its agent running.');
+      await fetchUntil(`${urls.api}/ping`, 200);
+      return { refusedAfterMs: second.run.durationMs, code };
+    });
+
+    await step('--take-over moves the public URLs to the second session, and the first one stops', async () => {
+      const firstAgentPort = agentPort!;
+      const second = await startDev(options, state, ['--public', 'all', '--take-over'], secondProjectOf(state));
+      expectOk(second.run, 'dev --public all --take-over');
+      agentPort = second.agentPort;
+      const startedAt = Date.now();
+      while ((await agentResponds(firstAgentPort)) && Date.now() - startedAt < 90_000) await sleep(1_000);
+      assert(!(await agentResponds(firstAgentPort)), 'The first session still runs 90 s after the take-over.');
+      const firstStoppedMs = Date.now() - startedAt;
+      const holders = await leaseHolders(clients, state);
+      assert(heldFrom(holders, secondProjectOf(state)), `Leases after the take-over: ${JSON.stringify(holders)}`);
+      await fetchUntil(`${urls.api}/ping`, 200);
+      await callThroughLambda(clients, state, 200);
+      return { takeOverStartMs: second.run.durationMs, firstStoppedAfterMs: firstStoppedMs };
     });
   } finally {
     await stopRunning().catch((error: unknown) => console.error(`dev stop failed: ${String(error)}`));
