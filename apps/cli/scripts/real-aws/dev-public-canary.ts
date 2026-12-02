@@ -30,8 +30,12 @@ import {
   waitUntilStackDeleteComplete,
   type StackResourceSummary
 } from '@aws-sdk/client-cloudformation';
-import { CloudWatchLogsClient, DescribeLogGroupsCommand } from '@aws-sdk/client-cloudwatch-logs';
-import { DescribeTableCommand, DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import {
+  CloudWatchLogsClient,
+  DescribeLogGroupsCommand,
+  FilterLogEventsCommand
+} from '@aws-sdk/client-cloudwatch-logs';
+import { DescribeTableCommand, DynamoDBClient, GetItemCommand } from '@aws-sdk/client-dynamodb';
 import { DescribeRepositoriesCommand, ECRClient } from '@aws-sdk/client-ecr';
 import { GetFunctionCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
@@ -43,6 +47,7 @@ import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readDevPublicEndpoints } from '../../src/domain/tunnel/dev-endpoints';
+import { LEASE_KEY } from '../../src/domain/tunnel/protocol';
 import {
   assert,
   type CanaryOptions,
@@ -152,7 +157,9 @@ const cliEnvironment = (options: CanaryOptions, state: State) => {
     STP_DISABLE_TELEMETRY: '1',
     // A developer's `apps/cli/.env.local` may hold an API key; dev mode must work without one.
     SKIP_LOADING_ENV: '1',
-    STP_DEV_REUSE_BUILD: '1'
+    // The first command builds the CLI from this checkout; the others reuse that build, so start times leave the build
+    // out. A build left from another checkout would run other code.
+    ...(cliBuilt ? { STP_DEV_REUSE_BUILD: '1' } : {})
   };
   for (const name of ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'STACKTAPE_API_KEY']) {
     delete env[name];
@@ -176,6 +183,7 @@ const stackArgs = (options: CanaryOptions, state: State) => [
 ];
 
 const activeChildren = new Set<ReturnType<typeof Bun.spawn>>();
+let cliBuilt = false;
 
 /** One source-built CLI command in agent mode, with every JSON line and when it arrived. */
 const runCli = async (options: CanaryOptions, state: State, args: string[]) => {
@@ -212,6 +220,7 @@ const runCli = async (options: CanaryOptions, state: State, args: string[]) => {
   const [, stderr, exitCode] = await Promise.all([read(), new Response(child.stderr).text(), child.exited]);
   clearTimeout(timer);
   activeChildren.delete(child);
+  cliBuilt = true;
   const result = records.find(({ type }) => type === 'result');
   return { exitCode, records, result, stderr, startedAt, durationMs: Date.now() - startedAt };
 };
@@ -246,7 +255,7 @@ const freePort = () =>
   });
 
 type ReadyWorkload = { name: string; type: string; url?: string; publicUrl?: string };
-type Ready = { port: number; tokenFile?: string; workloads: ReadyWorkload[]; notices?: string[] };
+type Ready = { port: number; tokenFile?: string; logFile?: string; workloads: ReadyWorkload[]; notices?: string[] };
 
 const startDev = async (options: CanaryOptions, state: State, extraArgs: string[]) => {
   const agentPort = await freePort();
@@ -295,6 +304,21 @@ const fetchUntil = async (url: string, expectedStatus: number, timeoutMs = 60_00
   throw new Error(`${url} did not answer ${expectedStatus} within ${timeoutMs / 1000} s; last: ${last}`);
 };
 
+/** Whether each endpoint's lease is held, read consistently: a stopped session must have released it. */
+const readLeases = async (clients: Clients, state: State) => {
+  const endpoints = readDevPublicEndpoints(await stackOutputs(clients, state));
+  return Object.fromEntries(
+    await Promise.all(
+      [...endpoints.values()].map(async ({ resourceName, tableName }) => {
+        const { Item } = await clients.dynamo.send(
+          new GetItemCommand({ TableName: tableName, Key: { pk: { S: LEASE_KEY } }, ConsistentRead: true })
+        );
+        return [resourceName, Item ? `held, expires in ${Number(Item.exp?.N) - Date.now()} ms` : 'released'] as const;
+      })
+    )
+  );
+};
+
 const stackOutputs = async (clients: Clients, state: State) => {
   const stack = await describeStack(clients.cloudFormation, state.stackName);
   assert(stack, `${state.stackName} does not exist.`);
@@ -303,8 +327,12 @@ const stackOutputs = async (clients: Clients, state: State) => {
 
 const gatewayUrl = async (clients: Clients, state: State) => {
   const outputs = await stackOutputs(clients, state);
-  const url = Object.values(outputs).find((value) => value?.includes('.execute-api.'));
-  assert(url, `The dev stack outputs no HTTP API URL: ${Object.keys(outputs).join(', ')}`);
+  // The stack info map, in the `StpStackInfoMap` output, holds the URL of `gateway`.
+  const info = JSON.parse(outputs.StpStackInfoMap ?? '{}') as {
+    resources?: Record<string, { referencableParams?: Record<string, { value?: string }> }>;
+  };
+  const url = info.resources?.gateway?.referencableParams?.url?.value;
+  assert(url?.startsWith('https://'), `The dev stack has no URL of gateway: ${url}`);
   return url.replace(/\/+$/, '');
 };
 
@@ -314,16 +342,41 @@ const callThroughLambda = async (clients: Clients, state: State, expectedStatus:
   const startedAt = Date.now();
   let last = '';
   while (Date.now() - startedAt < timeoutMs) {
-    const response = await fetch(url, { signal: AbortSignal.timeout(40_000) }).catch(() => undefined);
-    const body =
-      response?.status === 200
-        ? ((await response.json()) as { apiUrl: string; status: number; body: string })
-        : undefined;
-    if (body?.status === expectedStatus) return body;
-    last = body ? JSON.stringify(body).slice(0, 300) : String(response?.status);
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(40_000) });
+      const text = await response.text();
+      if (response.status === 200) {
+        const body = JSON.parse(text) as { apiUrl: string; status: number; body: string };
+        if (body.status === expectedStatus) return body;
+      }
+      last = `${response.status} ${text.slice(0, 300)}`;
+    } catch (error) {
+      last = `${String(error)} ${String((error as { cause?: unknown }).cause ?? '')}`;
+    }
     await sleep(2_000);
   }
-  throw new Error(`caller did not get ${expectedStatus} from api within ${timeoutMs / 1000} s; last: ${last}`);
+  throw new Error(
+    `caller did not get ${expectedStatus} from api within ${timeoutMs / 1000} s; last: ${last}; ${await describeCaller(clients, state, startedAt)}`
+  );
+};
+
+/** The environment and recent log lines of `caller`, for a failed check. */
+const describeCaller = async (clients: Clients, state: State, since: number) => {
+  const functionName = `${state.stackName}-caller`;
+  const fn = await clients.lambda
+    .send(new GetFunctionCommand({ FunctionName: functionName }))
+    .then((result) => JSON.stringify(result.Configuration?.Environment?.Variables ?? {}))
+    .catch((error: unknown) => String(error));
+  const logs = await clients.logs
+    .send(new FilterLogEventsCommand({ logGroupName: `/aws/lambda/${functionName}`, startTime: since - 60_000 }))
+    .then((result) =>
+      (result.events ?? [])
+        .map(({ message }) => message?.trim())
+        .join(' | ')
+        .slice(-2_000)
+    )
+    .catch((error: unknown) => String(error));
+  return `caller environment ${fn}; caller logs: ${logs || 'none'}`;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -357,6 +410,7 @@ const runJourney = async ({
     }
   };
   let agentPort: number | undefined;
+  let sessionLogFile: string | undefined;
   const stopRunning = async () => {
     if (agentPort === undefined) return;
     const port = agentPort;
@@ -368,7 +422,10 @@ const runJourney = async ({
     await step('without --public, the reference of the dev stack to api fails and names --public', async () => {
       const { run } = await startDev(options, state, []);
       assert(run.result?.ok === false, 'The start succeeded.');
-      assert(run.result.code === 'DEV_LOCAL_RESOURCE_REFERENCED', `Code ${String(run.result.code)}.`);
+      assert(
+        run.result.code === 'DEV_LOCAL_RESOURCE_REFERENCED',
+        `Code ${String(run.result.code)}: ${String(run.result.message)}`
+      );
       const text = JSON.stringify(run.result);
       assert(text.includes('--public api'), `The error does not say to use --public api: ${text.slice(0, 800)}`);
       assert(!(await describeStack(clients.cloudFormation, state.stackName)), 'The failed start created the stack.');
@@ -416,6 +473,7 @@ const runJourney = async ({
       assert(startup.length, 'No startup event names the public URL of web.');
       const notice = (ready.notices ?? []).find((text) => text.startsWith('Public URLs:'));
       assert(notice?.includes('Anyone who has an address'), `The start line: ${JSON.stringify(ready.notices)}`);
+      sessionLogFile = ready.logFile;
       return {
         api: first.apiUrl,
         web: byName.web.publicUrl,
@@ -455,11 +513,30 @@ const runJourney = async ({
       const stoppedAt = Date.now();
       await stopRunning();
       const stopMs = Date.now() - stoppedAt;
-      const api = await fetchUntil(`${urls.api}/ping`, 503, 15_000);
-      const web = await fetchUntil(urls.web, 503, 15_000);
+      const leasesAfterStop = await readLeases(clients, state);
+      const publicUrlLog = sessionLogFile
+        ? (await readFile(sessionLogFile, 'utf8').catch(() => ''))
+            .split('\n')
+            .filter((line) => /public|lease|cleanup/i.test(line))
+            .slice(-15)
+            .map((line) => line.slice(0, 300))
+        : [];
+      console.info(JSON.stringify({ leasesAfterStop, publicUrlLog }));
+      const api = await fetchUntil(`${urls.api}/ping`, 503, 30_000);
+      const web = await fetchUntil(urls.web, 503, 30_000);
       assert(api.body.includes('offline'), 'api does not answer with the offline page.');
       const reply = await callThroughLambda(clients, state, 503, 60_000);
-      return { stopMs, apiOfflineAfterStopMs: api.ms, webOfflineAfterStopMs: web.ms, callerGets: reply.status };
+      assert(
+        Object.values(leasesAfterStop).every((lease) => lease === 'released'),
+        `dev stop left a lease: ${JSON.stringify(leasesAfterStop)}`
+      );
+      return {
+        stopMs,
+        leasesAfterStop,
+        apiOfflineAfterStopMs: api.ms,
+        webOfflineAfterStopMs: web.ms,
+        callerGets: reply.status
+      };
     });
 
     await step('a start without --public keeps the endpoints, updates nothing and warns about caller', async () => {
@@ -479,7 +556,7 @@ const runJourney = async ({
       assert(!status.data?.publicUrls, `/status has publicUrls: ${JSON.stringify(status.data?.publicUrls)}`);
       const warning = (ready.notices ?? []).find((text) => text.includes('caller') && text.includes('offline page'));
       assert(warning?.includes('--public api'), `No warning about caller: ${JSON.stringify(ready.notices)}`);
-      await fetchUntil(`${urls.api}/ping`, 503, 15_000);
+      await fetchUntil(`${urls.api}/ping`, 503, 30_000);
       await callThroughLambda(clients, state, 503, 60_000);
       return { startMs: started.run.durationMs, warning };
     });

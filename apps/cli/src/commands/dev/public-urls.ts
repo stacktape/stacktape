@@ -161,9 +161,13 @@ let session: PublicUrlSession | undefined;
 
 /** Tells the developer, in the dashboard or the log, what happened to a public URL. */
 const report = (name: string, message: string, level: 'info' | 'warn' = 'info') => {
+  // The running dashboard writes the agent log itself in agent mode.
+  if (devTuiManager.running) {
+    devTuiManager.log(name, message, level);
+    return;
+  }
   if (devTuiManager.agentMode) agentLog(name, message, level);
-  if (devTuiManager.running) devTuiManager.log(name, message, level);
-  else if (level === 'warn') tuiManager.warn(`[${name}] ${message}`);
+  if (level === 'warn') tuiManager.warn(`[${name}] ${message}`);
   else tuiManager.info(`[${name}] ${message}`);
 };
 
