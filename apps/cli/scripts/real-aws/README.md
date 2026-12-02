@@ -624,6 +624,40 @@ export STP_AWS_STAGE_SLEEP_CANARY_OLD_CLI_VERSION=4.0.1 # optional
 pnpm --filter @stacktape/cli run test:real-aws-stage-sleep-canary
 ````
 
+## Preview defaults canary
+
+`test:real-aws-preview-defaults-canary` checks what a preview deploy (`deploy --preview`) adds when the config does not
+say otherwise: sleep when unused and Spot. One throwaway stack, stage `pr-1`, on local AWS credentials and without the
+Console: a web service behind an HTTP API that runs a public `node` image, so nothing is built. The config says nothing
+about sleep, Spot or the stage type.
+
+It asserts that:
+
+- the first `deploy --preview` says in one line that the stage sleeps after 30 minutes without use and runs `web` on
+  Spot; the settings record has `whenIdle` 30, the service's only capacity provider is `FARGATE_SPOT`, its running tasks
+  are on Spot, and the stored configuration has both defaults;
+- a second `deploy --preview` with `sleep.whenIdle.afterMinutes: 10` keeps the config's sleep, keeps Spot, and holds the
+  stage awake for 30 minutes (the `afterMinutes` of the release it replaces) instead of 2 hours;
+- left alone, the stage falls asleep by itself, its service wants no tasks, and the `AsleepSeconds` metric records the
+  time asleep;
+- a visit gets the waking page, then the application, again on Spot;
+- `stacktape delete` leaves nothing: stack, functions, roles, bucket.
+
+The report's `receiptInputs` are what the Console's receipt needs (the stored configuration, the settings record, the
+stack's life and the hours asleep). `apps/console/api/scripts/preview-receipt-from-canary.ts` states the receipt from
+them. A run takes about 50 minutes and costs a few cents. The project name starts with `stp-pd-`. It is a durable
+canary: run one at a time in the account.
+
+```sh
+export STP_AWS_PREVIEW_DEFAULTS_CANARY_DEPLOY=1
+export STP_AWS_PREVIEW_DEFAULTS_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_PREVIEW_DEFAULTS_CANARY_PROFILE='<profile>'
+export STP_AWS_PREVIEW_DEFAULTS_CANARY_OWNER="local-preview-defaults-$(date -u +%s)"
+export STP_AWS_PREVIEW_DEFAULTS_CANARY_STATE_FILE="$(pwd)/.stacktape-preview-defaults-canary-${STP_AWS_PREVIEW_DEFAULTS_CANARY_OWNER}.json"
+export STP_AWS_PREVIEW_DEFAULTS_CANARY_REPORT="$(pwd)/.stacktape-preview-defaults-canary-${STP_AWS_PREVIEW_DEFAULTS_CANARY_OWNER}-report.json"
+pnpm --filter @stacktape/cli run test:real-aws-preview-defaults-canary
+```
+
 ## Spend protection canary
 
 `test:real-aws-spend-protection-canary` deploys `_test-stacks/spend-protection` as two throwaway stages of one project,

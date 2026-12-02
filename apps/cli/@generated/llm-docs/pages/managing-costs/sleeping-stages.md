@@ -96,6 +96,8 @@ stackConfig:
 
 `whenIdle: true` waits 30 minutes. The shortest wait is 10 minutes.
 
+A preview deploy turns `whenIdle` on by itself when the config leaves it out: see [Sleep and Spot for previews](/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews).
+
 ### What counts as use
 
 Stacktape's check looks every 5 minutes. The stage counts as unused when, for the whole of `afterMinutes`:
@@ -271,13 +273,13 @@ With `whenIdle`, from opening the address to the application's first answer:
 | Containers behind a load balancer, and a stopped RDS PostgreSQL instance (`db.t4g.micro`) | 4.5 to 6 minutes (277 to 340 seconds in 6 wakes) |
 | A message in a sleeping worker's queue | Up to 5 minutes until the next check, then 1.5 minutes until the worker processed it |
 
-With `afterMinutes: 10`, a stage that nobody used went to sleep 15 minutes after the deploy that created it: the 10 minutes, the 2 minutes CloudWatch needs to publish request counts, and up to 5 minutes until the next check. After a later deploy it first stays awake for the 2 hours of the deploy's hold.
+With `afterMinutes: 10`, a stage that nobody used went to sleep 15 minutes after the deploy that created it: the 10 minutes, the 2 minutes CloudWatch needs to publish request counts, and up to 5 minutes until the next check. After a later deploy, the deploy holds it awake for the same 10 minutes, counted from the start of the deploy.
 
 Going to sleep took 1.5 minutes with containers only and 5 to 8 minutes with a database. Set `from` early enough for the first person: with a stopped database, 15 minutes before they start.
 
 ## Deploys, rollbacks and deletes
 
-A deploy, a rollback or a `dev` session on a sleeping stage wakes the stage first. The CLI says so and waits until the databases, the NAT instances and the bastion run and the services have their tasks and scaling back. It does not wait for the services to be healthy: a stage that went to sleep with a service that does not start stays deployable, and the deploy can be the fix. After every deploy the stage stays awake for 2 hours, counted from the start of the deploy, also when the stage was awake already.
+A deploy, a rollback or a `dev` session on a sleeping stage wakes the stage first. The CLI says so and waits until the databases, the NAT instances and the bastion run and the services have their tasks and scaling back. It does not wait for the services to be healthy: a stage that went to sleep with a service that does not start stays deployable, and the deploy can be the fix. After every deploy the stage stays awake for 2 hours, counted from the start of the deploy, also when the stage was awake already. With `whenIdle`, it stays awake for `afterMinutes` instead (30 minutes by default), or longer when something held it awake longer already.
 
 The one exception is the first deploy that turns `sleep` on: outside the awake hours, the stage goes to sleep within 5 minutes of it.
 

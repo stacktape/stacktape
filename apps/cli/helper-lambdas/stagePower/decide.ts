@@ -152,7 +152,8 @@ export const withRequest = (
     positivelyNonProduction,
     nowMs,
     id,
-    hold = true
+    hold = true,
+    holdMinutes
   }: {
     target: PowerRequest['target'];
     source: Exclude<PowerSource, 'schedule' | 'production'>;
@@ -167,6 +168,11 @@ export const withRequest = (
      * end any hold that is running. The stage check decides from the traffic how long the stage stays.
      */
     hold?: boolean;
+    /**
+     * A shorter hold for a wake: a deploy of a stage with `whenIdle` holds it only as long as `whenIdle` waits, and
+     * never cuts short a longer hold that is running (someone woke the stage by hand).
+     */
+    holdMinutes?: number;
   }
 ): FeatureState => {
   const data = powerDataOf(state);
@@ -176,11 +182,12 @@ export const withRequest = (
     source,
     at: iso(nowMs)
   };
-  const holdMinutes = source === 'queue' ? QUEUE_WAKE_HOLD_MINUTES : WAKE_HOLD_MINUTES;
+  const minutes = holdMinutes ?? (source === 'queue' ? QUEUE_WAKE_HOLD_MINUTES : WAKE_HOLD_MINUTES);
+  const runningHold = holdMinutes !== undefined && data.heldAwakeUntil ? Date.parse(data.heldAwakeUntil) || 0 : 0;
   const holds: Pick<PowerData, 'heldAwakeUntil' | 'heldAsleepUntil'> = !hold
     ? { heldAwakeUntil: null, heldAsleepUntil: null }
     : target === 'awake'
-      ? { heldAwakeUntil: iso(nowMs + holdMinutes * MINUTE_MS), heldAsleepUntil: null }
+      ? { heldAwakeUntil: iso(Math.max(nowMs + minutes * MINUTE_MS, runningHold)), heldAsleepUntil: null }
       : {
           heldAwakeUntil: null,
           // Without a schedule nothing wakes the stage but a wake: the request itself keeps it asleep.

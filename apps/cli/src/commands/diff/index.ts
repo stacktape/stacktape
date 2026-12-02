@@ -1,3 +1,4 @@
+import { describePreviewDefaults } from '@domain-services/config-manager/utils/preview-defaults';
 import { deployedTemplateUsesSharedNetwork, prepareStageNetwork } from '@domain-services/shared-network';
 import { resolveAllResources } from '@domain-services/calculated-stack-overview-manager/synthesize';
 import { initializeDiffOperation } from '../_utils/initialization';
@@ -130,6 +131,7 @@ export const commandDiff = async () => {
 
   const issueDetectionPolicy = config.issueDetectionPolicy;
   tui.info(`Error tracking: ${issueDetectionPolicy.enabled ? 'on' : 'off'} (${issueDetectionPolicy.reason}).`);
+  if (config.previewDefaults) tui.info(describePreviewDefaults(config.previewDefaults));
 
   await ensureMissingSecretsCreated({ projectName: stackContext.projectName });
   await ensureMissingSsmParamsCreated();

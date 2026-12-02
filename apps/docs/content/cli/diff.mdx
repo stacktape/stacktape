@@ -52,6 +52,8 @@ Replaced resources are destroyed and recreated. For databases or stateful resour
 
 **`--agent`** — selects agent-oriented output (implies `--json`). Each resource change prints a primary line (symbol, name, type, action label) plus optional sub-lines for highlights, will-replace, and may-replace properties.
 
+**`--preview`** — shows the changes of a [preview deploy](/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews), with its sleep and Spot defaults. `STACKTAPE_PREVIEW=true` does the same.
+
 **`--profile`** — the AWS profile to use. Manage profiles with [`aws-profile create`](/cli/aws-profile-create) and set a default with [`defaults set`](/cli/defaults-configure).
 
 ## Examples

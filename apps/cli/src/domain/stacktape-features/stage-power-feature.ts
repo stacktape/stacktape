@@ -26,7 +26,7 @@ import {
   allowReadOnly,
   stackResource
 } from './role-statements';
-import { resolveWhenIdle } from './stage-power-idle';
+import { resolveWhenIdle, sleepConfigOf } from './stage-power-idle';
 
 /**
  * Stage sleep (`stackConfig.sleep`): what a deploy writes for the `stage-power` workflow and the `power` check, and
@@ -54,7 +54,7 @@ const configError = (code: string, message: string, hints: string | string[]) =>
   new CliError({ category: 'CONFIG_VALIDATION', code, message, hints });
 
 const resolveAwakeHours = (config: ConfigManager): AwakeHours | undefined => {
-  const awakeHours = config.stackConfig.sleep?.awakeHours;
+  const awakeHours = sleepConfigOf(config)?.awakeHours;
   if (!awakeHours) return undefined;
   const { timezone, from, to } = awakeHours;
   const days = awakeHours.days ?? DEFAULT_DAYS;
@@ -107,7 +107,7 @@ type RawResource = { type?: string; properties?: { connectTo?: unknown } };
 /** Refuses a `keepAwake` entry that is not a resource of the config. */
 const assertKeepAwakeKnown = (config: ConfigManager) => {
   const resources = (config.config?.resources ?? {}) as Record<string, RawResource>;
-  const unknown = (config.stackConfig.sleep?.keepAwake ?? []).find((name) => !resources[name]);
+  const unknown = (sleepConfigOf(config)?.keepAwake ?? []).find((name) => !resources[name]);
   if (unknown === undefined) return;
   throw configError(
     'CONFIG_SLEEP_KEEP_AWAKE_UNKNOWN',
@@ -141,7 +141,7 @@ export const stageClassificationForSleep = ({
 export const stageMaySleep = (input: Parameters<typeof stageClassificationForSleep>[0]) =>
   stageClassificationForSleep(input).type === 'non-production';
 
-const productionReason = (stageName: string, source: ReturnType<typeof stageClassificationForSleep>['source']) =>
+export const productionReason = (stageName: string, source: ReturnType<typeof stageClassificationForSleep>['source']) =>
   ({
     explicit: 'its config says `stageType: production`',
     console: 'it was created as a production stage in the Stacktape Console',
@@ -235,10 +235,10 @@ const sleepPlanOf = (config: ConfigManager) => {
   const resources = (config.config?.resources ?? {}) as Record<string, RawResource>;
   const connectsTo = connectionsOf(config);
   const usesNat = config.allResourcesRequiringPrivateSubnets.length > 0 && !config.reuseVpcConfig;
-  const whenIdle = Boolean(config.stackConfig.sleep?.whenIdle);
+  const whenIdle = Boolean(sleepConfigOf(config)?.whenIdle);
   return planSleep({
     connectTo: Object.fromEntries(Object.keys(resources).map((name) => [name, connectsTo(name)])),
-    keepAwake: config.stackConfig.sleep?.keepAwake ?? [],
+    keepAwake: sleepConfigOf(config)?.keepAwake ?? [],
     services: config.allContainerWorkloads.map((workload) => ({
       resourceName: ownerName(workload.nameChain, workload.name),
       unstoppable: unstoppableServiceReason({
@@ -268,7 +268,7 @@ const sleepPlanOf = (config: ConfigManager) => {
  * that the sleep would stop otherwise. `undefined` when there is none.
  */
 export const describeKeptAwakeWhileIdle = (config: ConfigManager): string | undefined => {
-  if (!config.stackConfig.sleep?.whenIdle) return undefined;
+  if (!sleepConfigOf(config)?.whenIdle) return undefined;
   const kept = sleepPlanOf(config).usedWhileAsleep;
   if (!kept.length) return undefined;
   const quoted = (names: string[]) => names.map((name) => `\`${name}\``).join(', ');
@@ -417,7 +417,7 @@ const foreignTargets = (): StagePowerSettings['foreignTargets'] => {
 /** The feature's settings for a config that uses `sleep`, or `undefined`. Throws for a `sleep` that cannot work. */
 export const resolveStagePowerSettings = (context: FeatureContext): StagePowerSettings | undefined => {
   const { config } = context;
-  if (!config.stackConfig.sleep) return undefined;
+  if (!sleepConfigOf(config)) return undefined;
   assertNotProduction(context);
   const awakeHours = resolveAwakeHours(config);
   const foreign = foreignTargets();

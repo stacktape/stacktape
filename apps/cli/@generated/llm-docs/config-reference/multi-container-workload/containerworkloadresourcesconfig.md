@@ -283,6 +283,9 @@ Works with Fargate only: not with `instanceTypes`, and not with `deployment` (gr
 it on or off keeps the same service. ECS replaces the instances with a rolling deployment and tries to keep
 healthy instances running, but a Spot instance can still be taken back during the switch.
 
+A preview deploy (`stacktape deploy --preview`, and every pull-request deploy of the Stacktape Console) uses
+`true` when the config does not set this option. Set `false` to keep a preview on normal capacity.
+
 Choices:
 - `ContainerWorkloadSpotInstances` (`ContainerWorkloadSpotInstances`). Properties: `onDemandInstances: number`.
 - `option-2`

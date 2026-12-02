@@ -19918,7 +19918,7 @@
         "name": "useSpotInstances",
         "required": false,
         "shortDescription": "<p> Run instances on Fargate Spot: spare AWS capacity at a lower price, which AWS can take back at any time.</p>",
-        "longDescription": "<p>AWS stops a Spot instance with a two-minute warning when it needs the capacity back, and ECS starts a replacement\non Spot. Nothing falls back to normal capacity: while no Spot capacity is free, the service runs with fewer\ninstances, and a deploy can stall or fail. Use it for development, staging and preview stages, or for services\nthat can wait.</p>\n<ul>\n<li><code>true</code>: every instance runs on Spot. Allowed only on a stage that is known to be non-production:\n<code>stackConfig.stageType: non-production</code>, a stage name such as <code>dev</code>, <code>staging</code> or <code>preview</code>, or a non-production\ntype chosen for the stage in the Stacktape Console. The CLI sees the Console&#39;s type only when it deploys with a\nStacktape account; <code>stacktape validate</code> and deploys without an account go by the stage name. Set\n<code>stackConfig.stageType</code> in the config to make the stage type certain everywhere.</li>\n<li><code>{ onDemandInstances: 1 }</code>: ECS places this many instances on normal capacity first and the rest on Spot.\nAllowed on every stage. The number must be at least 1 and not more than <code>scaling.minInstances</code>.</li>\n</ul>\n<p>Works with Fargate only: not with <code>instanceTypes</code>, and not with <code>deployment</code> (gradual traffic shifting). Turning\nit on or off keeps the same service. ECS replaces the instances with a rolling deployment and tries to keep\nhealthy instances running, but a Spot instance can still be taken back during the switch.</p>",
+        "longDescription": "<p>AWS stops a Spot instance with a two-minute warning when it needs the capacity back, and ECS starts a replacement\non Spot. Nothing falls back to normal capacity: while no Spot capacity is free, the service runs with fewer\ninstances, and a deploy can stall or fail. Use it for development, staging and preview stages, or for services\nthat can wait.</p>\n<ul>\n<li><code>true</code>: every instance runs on Spot. Allowed only on a stage that is known to be non-production:\n<code>stackConfig.stageType: non-production</code>, a stage name such as <code>dev</code>, <code>staging</code> or <code>preview</code>, or a non-production\ntype chosen for the stage in the Stacktape Console. The CLI sees the Console&#39;s type only when it deploys with a\nStacktape account; <code>stacktape validate</code> and deploys without an account go by the stage name. Set\n<code>stackConfig.stageType</code> in the config to make the stage type certain everywhere.</li>\n<li><code>{ onDemandInstances: 1 }</code>: ECS places this many instances on normal capacity first and the rest on Spot.\nAllowed on every stage. The number must be at least 1 and not more than <code>scaling.minInstances</code>.</li>\n</ul>\n<p>Works with Fargate only: not with <code>instanceTypes</code>, and not with <code>deployment</code> (gradual traffic shifting). Turning\nit on or off keeps the same service. ECS replaces the instances with a rolling deployment and tries to keep\nhealthy instances running, but a Spot instance can still be taken back during the switch.</p>\n<p>A preview deploy (<code>stacktape deploy --preview</code>, and every pull-request deploy of the Stacktape Console) uses\n<code>true</code> when the config does not set this option. Set <code>false</code> to keep a preview on normal capacity.</p>",
         "defaultValue": "false",
         "typeInfo": {
           "kind": "union",
@@ -59627,10 +59627,94 @@
         "name": "sleep",
         "required": false,
         "shortDescription": "<p> Stops this stage when nobody needs it, and starts it again.</p>",
-        "longDescription": "<p>For stages that are not production: a staging or test stage usually runs all night and all weekend for nobody.\nWith <code>awakeHours</code>, Stacktape stops the stage&#39;s containers, databases, NAT instances and bastion outside those\nhours and starts them again in time. With <code>whenIdle</code>, it sleeps when nobody uses it and wakes when someone opens\nits address or work arrives in a worker&#39;s queue. Without either, the stage sleeps and wakes only when you say so:\n<code>stacktape stage sleep</code>, <code>stacktape stage wake</code>, or the buttons in the Stacktape Console.</p>\n<p><strong>What stops:</strong></p>\n<ul>\n<li>Containers on Fargate with rolling updates (<code>web-service</code>, <code>private-service</code>, <code>worker-service</code>,\n<code>multi-container-workload</code>): their tasks go to 0.</li>\n<li>Databases: an Aurora Serverless v2 database with <code>minCapacity: 0</code> (the default) pauses by itself once nothing\nis connected. Other Aurora clusters and RDS instances are stopped.</li>\n<li>The stage&#39;s own NAT instances (<code>nat: ec2</code> or <code>ha-ec2</code>) and its bastion.</li>\n</ul>\n<p><strong>What keeps running and keeps billing:</strong> load balancers, NAT gateways, Redis, OpenSearch, containers on EC2\nor with <code>deployment</code> (blue/green), a database with read replicas, the storage and backups of a stopped database,\nand everything billed by use. A sleeping stage costs less, not nothing. <code>stacktape stage status</code> lists what\nstill bills.</p>\n<p><strong>Functions keep working.</strong> Functions, schedules and queue triggers are not stopped. A function that runs\nwhile the stage sleeps and needs a stopped database fails: list it in <code>keepAwake</code>.</p>\n<p><strong>Deploys.</strong> A deploy, rollback or delete wakes the stage first and says so. After a wake by a deploy or by\nhand, the stage stays awake for 2 hours, then follows <code>awakeHours</code> again.</p>\n<p>Only allowed on a stage that is clearly not production: <code>stageType: non-production</code>, a stage created as\nnon-production in the Console, or a stage name such as <code>staging</code>, <code>dev</code>, <code>test</code> or <code>pr-123</code>. A name that says\nnothing (for example <code>main</code>) counts as production.</p>",
+        "longDescription": "<p>For stages that are not production: a staging or test stage usually runs all night and all weekend for nobody.\nWith <code>awakeHours</code>, Stacktape stops the stage&#39;s containers, databases, NAT instances and bastion outside those\nhours and starts them again in time. With <code>whenIdle</code>, it sleeps when nobody uses it and wakes when someone opens\nits address or work arrives in a worker&#39;s queue. Without either, the stage sleeps and wakes only when you say so:\n<code>stacktape stage sleep</code>, <code>stacktape stage wake</code>, or the buttons in the Stacktape Console.</p>\n<p><strong>What stops:</strong></p>\n<ul>\n<li>Containers on Fargate with rolling updates (<code>web-service</code>, <code>private-service</code>, <code>worker-service</code>,\n<code>multi-container-workload</code>): their tasks go to 0.</li>\n<li>Databases: an Aurora Serverless v2 database with <code>minCapacity: 0</code> (the default) pauses by itself once nothing\nis connected. Other Aurora clusters and RDS instances are stopped.</li>\n<li>The stage&#39;s own NAT instances (<code>nat: ec2</code> or <code>ha-ec2</code>) and its bastion.</li>\n</ul>\n<p><strong>What keeps running and keeps billing:</strong> load balancers, NAT gateways, Redis, OpenSearch, containers on EC2\nor with <code>deployment</code> (blue/green), a database with read replicas, the storage and backups of a stopped database,\nand everything billed by use. A sleeping stage costs less, not nothing. <code>stacktape stage status</code> lists what\nstill bills.</p>\n<p><strong>Functions keep working.</strong> Functions, schedules and queue triggers are not stopped. A function that runs\nwhile the stage sleeps and needs a stopped database fails: list it in <code>keepAwake</code>.</p>\n<p><strong>Deploys.</strong> A deploy, rollback or delete wakes the stage first and says so. After a wake by a deploy or by\nhand, the stage stays awake for 2 hours, then follows <code>awakeHours</code> again.</p>\n<p>Only allowed on a stage that is clearly not production: <code>stageType: non-production</code>, a stage created as\nnon-production in the Console, or a stage name such as <code>staging</code>, <code>dev</code>, <code>test</code> or <code>pr-123</code>. A name that says\nnothing (for example <code>main</code>) counts as production.</p>\n<p><strong>Previews.</strong> A preview deploy (<code>stacktape deploy --preview</code>, and every pull-request deploy of the Stacktape\nConsole) gets <code>whenIdle: true</code> unless the config sets <code>whenIdle</code> itself. <code>sleep: false</code> turns sleep off, also for\npreviews.</p>",
         "typeInfo": {
-          "kind": "reference",
-          "typeName": "StageSleep"
+          "kind": "union",
+          "discriminator": null,
+          "branches": [
+            {
+              "label": "StageSleep",
+              "typeName": "StageSleep",
+              "properties": [
+                {
+                  "name": "awakeHours",
+                  "required": false,
+                  "shortDescription": "<p> The hours the stage is awake. Outside them it sleeps.</p>",
+                  "longDescription": "<p>Stacktape checks every 5 minutes, so a change happens up to 5 minutes after the time you set. Without\n<code>awakeHours</code> nothing happens by itself: use <code>stacktape stage sleep</code> and <code>stacktape stage wake</code>.</p>",
+                  "typeInfo": {
+                    "kind": "reference",
+                    "typeName": "StageSleepAwakeHours"
+                  }
+                },
+                {
+                  "name": "whenIdle",
+                  "required": false,
+                  "shortDescription": "<p> Puts the stage to sleep when nobody uses it, and wakes it when someone opens it or work arrives.</p>",
+                  "longDescription": "<p>The stage sleeps after <code>afterMinutes</code> (30 by default) without requests at its HTTP APIs, load balancers, function\nURLs and CDNs, without messages waiting in or taken from the queues its workers connect to, and without a deploy or a\nwake. When someone opens its address while\nit sleeps, they see a page that says the stage is waking up and how long that takes; it reloads by itself. Other\nrequests get <code>503 Service Unavailable</code> with <code>Retry-After</code>. Nothing a sleeping stage receives is passed on later:\na request that arrives while it sleeps is answered and dropped. A message that arrives in a worker&#39;s queue wakes the\nstage, and the worker picks it up once it runs.</p>\n<p>With <code>awakeHours</code> as well, the stage stays awake inside the awake hours whatever the traffic. Outside them it\nsleeps once nobody uses it, and a visit or a queue message wakes it.</p>\n<p>Functions keep running while the stage sleeps, so what they connect to (<code>connectTo</code>) keeps running too. The deploy\nsays which resources that is.</p>\n<p>Every request counts as use, except the probes of the uptime checks in the config: an outside monitor or a\ndashboard that polls every 30 seconds keeps the stage awake. While the stage sleeps, known monitors and bots, <code>HEAD</code>\nrequests and requests to a load balancer&#39;s IP address are answered without waking it, and so are requests to the\nAWS address (<code>*.elb.amazonaws.com</code>) of a public load balancer without custom domains or certificates.</p>\n<p>A queue that a sleeping worker reads must keep messages for at least an hour, or the worker must be in\n<code>keepAwake</code>: a message waits up to 5 minutes for the check and a few more while the stage wakes.</p>\n<p>Containers take about a minute to wake, a stage with a stopped database several minutes. Not for WebSockets: while\nthe stage sleeps, a WebSocket connection cannot open. Behind a load balancer a request body larger than 1 MB is\nrefused while the stage sleeps.</p>\n<p>Checking for traffic reads CloudWatch metrics every 5 minutes while the stage is awake: about $0.09 a month for\neach HTTP API, load balancer, function URL and CDN of the stage, and twice that for each queue.</p>",
+                  "typeInfo": {
+                    "kind": "union",
+                    "discriminator": null,
+                    "branches": [
+                      {
+                        "label": "StageSleepWhenIdle",
+                        "typeName": "StageSleepWhenIdle",
+                        "properties": [
+                          {
+                            "name": "afterMinutes",
+                            "required": false,
+                            "shortDescription": "<p> How long the stage must go unused before it sleeps, in minutes. At least 10.</p>",
+                            "longDescription": "<p>A deploy and a wake start the count again. A short time saves more and makes the next visitor wait more often.</p>",
+                            "defaultValue": "30",
+                            "typeInfo": {
+                              "kind": "primitive",
+                              "types": [
+                                "number"
+                              ]
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "label": "option-2",
+                        "properties": []
+                      }
+                    ]
+                  },
+                  "examples": [
+                    {
+                      "lang": "yaml",
+                      "code": "stackConfig:\n  sleep:\n    # [!code focus-start]\n    whenIdle:\n      afterMinutes: 20\n    # [!code focus-end]"
+                    }
+                  ]
+                },
+                {
+                  "name": "keepAwake",
+                  "required": false,
+                  "shortDescription": "<p> Resources that are never stopped, by name.</p>",
+                  "longDescription": "<p>What a listed resource connects to (<code>connectTo</code>) keeps running as well, and so do the stage&#39;s NAT instances.\nUse it for a function or a worker that must run at night: list the function, and the database it connects to\nstays up.</p>",
+                  "typeInfo": {
+                    "kind": "array",
+                    "itemType": {
+                      "kind": "primitive",
+                      "types": [
+                        "string"
+                      ]
+                    }
+                  },
+                  "examples": [
+                    {
+                      "lang": "yaml",
+                      "code": "stackConfig:\n  sleep:\n    awakeHours:\n      timezone: Europe/Prague\n      from: '08:00'\n      to: '19:00'\n    # [!code focus-start]\n    keepAwake:\n      - nightlyReport\n    # [!code focus-end]"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "label": "option-2",
+              "properties": []
+            }
+          ]
         },
         "examples": [
           {
@@ -59770,7 +59854,7 @@
       "requiredCount": 0,
       "optionalCount": 10
     },
-    "typeDeclaration": "import type { CloudformationTag, NatSettings, SpendProtection, StackOutput, StageSleep, TracingOptions, VpcSettings } from 'stacktape';\n\n// [!code focus-start]\ntype StackConfig = {\n  /** Stop saving stack info to a local file after each deployment. */\n  disableStackInfoSaving?: boolean;\n  /** NAT: outbound internet for workloads in the private subnets. */\n  nat?: StackConfigNat;\n  /** Custom values to display and save after each deployment. */\n  outputs?: Array<StackOutput>;\n  /** Stops this stage when nobody needs it, and starts it again. */\n  sleep?: StageSleep;\n  /** Alerts when a resource of this stage spends far above its own normal, and can stop the cause when it can be\nstopped without losing work.\n\nEvery five minutes a small function in the stack estimates what each function, container service, Aurora\nServerless database, on-demand DynamoDB table, HTTP API, log group, NAT gateway and CDN spends an hour, from\nCloudWatch metrics and list prices. When one spends far above its normal for two five-minute windows in a row,\nyou get an alert, usually 10 to 20 minutes after it started. It goes to the Stacktape Console and to the channels\nof your organization-wide alarms.\n\nIt does not put a bound on your bill. It sees only the meters listed above, the estimate leaves some charges out,\nand an alert comes minutes after the spending started.\n\nThe monitoring itself costs money: about $0.09 a month for each metric it reads (three per function), plus about\n$0.45 a month for the stack. A stack with 20 functions costs about $6 a month. The deploy prints the estimate for\nyour stack. */\n  spendProtection?: SpendProtection;\n  /** Directory for the stack info JSON file. */\n  stackInfoDirectory?: string;\n  /** Explicitly classifies this stack's stage as production or not.\n\nThe classification drives everything that treats production differently: error-tracking\nincidents (every production error group enters the incident queue), the stricter\ndelete-production permission, deploy gates, AI remediation autonomy limits, and the severity\nof security findings (a database reachable from the internet is `HIGH` in production and `LOW`\nelsewhere; production-only findings such as missing deletion protection are listed by\n`stacktape validate` but not reported for other stages).\n\nWhen omitted, the type chosen when the stage was created in the Stacktape Console decides.\nWithout either, Stacktape infers it from the stage name: `prod`, `production`, `prd`, and `live`\n(case-insensitive, including segmented variants like `prod-eu` or `client-a-prod` and numbered\nones like `prod2`) count as production, while names carrying a rehearsal marker (`pre-prod`,\n`prod-test`, `staging-live`) do not. Set it explicitly when your naming does not follow those\nconventions.\n\nThis is a per-stage classification: with a TypeScript config, branch on the `stage` argument\nto return different values for different stages. */\n  stageType?: \"non-production\" | \"production\";\n  /** Tags applied to every AWS resource in this stack. */\n  tags?: Array<CloudformationTag>;\n  /** Stack-wide distributed tracing default. */\n  tracing?: TracingOptions;\n  /** VPC configuration: the shared non-production network, or an existing VPC to reuse. */\n  vpc?: VpcSettings;\n};\n\n/** Union choices used by the properties above. */\ntype StackConfigNat =\n  | NatSettings\n  | \"option-2\";\n// [!code focus-end]"
+    "typeDeclaration": "import type { CloudformationTag, NatSettings, SpendProtection, StackOutput, StageSleep, TracingOptions, VpcSettings } from 'stacktape';\n\n// [!code focus-start]\ntype StackConfig = {\n  /** Stop saving stack info to a local file after each deployment. */\n  disableStackInfoSaving?: boolean;\n  /** NAT: outbound internet for workloads in the private subnets. */\n  nat?: StackConfigNat;\n  /** Custom values to display and save after each deployment. */\n  outputs?: Array<StackOutput>;\n  /** Stops this stage when nobody needs it, and starts it again. */\n  sleep?: StackConfigSleep;\n  /** Alerts when a resource of this stage spends far above its own normal, and can stop the cause when it can be\nstopped without losing work.\n\nEvery five minutes a small function in the stack estimates what each function, container service, Aurora\nServerless database, on-demand DynamoDB table, HTTP API, log group, NAT gateway and CDN spends an hour, from\nCloudWatch metrics and list prices. When one spends far above its normal for two five-minute windows in a row,\nyou get an alert, usually 10 to 20 minutes after it started. It goes to the Stacktape Console and to the channels\nof your organization-wide alarms.\n\nIt does not put a bound on your bill. It sees only the meters listed above, the estimate leaves some charges out,\nand an alert comes minutes after the spending started.\n\nThe monitoring itself costs money: about $0.09 a month for each metric it reads (three per function), plus about\n$0.45 a month for the stack. A stack with 20 functions costs about $6 a month. The deploy prints the estimate for\nyour stack. */\n  spendProtection?: SpendProtection;\n  /** Directory for the stack info JSON file. */\n  stackInfoDirectory?: string;\n  /** Explicitly classifies this stack's stage as production or not.\n\nThe classification drives everything that treats production differently: error-tracking\nincidents (every production error group enters the incident queue), the stricter\ndelete-production permission, deploy gates, AI remediation autonomy limits, and the severity\nof security findings (a database reachable from the internet is `HIGH` in production and `LOW`\nelsewhere; production-only findings such as missing deletion protection are listed by\n`stacktape validate` but not reported for other stages).\n\nWhen omitted, the type chosen when the stage was created in the Stacktape Console decides.\nWithout either, Stacktape infers it from the stage name: `prod`, `production`, `prd`, and `live`\n(case-insensitive, including segmented variants like `prod-eu` or `client-a-prod` and numbered\nones like `prod2`) count as production, while names carrying a rehearsal marker (`pre-prod`,\n`prod-test`, `staging-live`) do not. Set it explicitly when your naming does not follow those\nconventions.\n\nThis is a per-stage classification: with a TypeScript config, branch on the `stage` argument\nto return different values for different stages. */\n  stageType?: \"non-production\" | \"production\";\n  /** Tags applied to every AWS resource in this stack. */\n  tags?: Array<CloudformationTag>;\n  /** Stack-wide distributed tracing default. */\n  tracing?: TracingOptions;\n  /** VPC configuration: the shared non-production network, or an existing VPC to reuse. */\n  vpc?: VpcSettings;\n};\n\n/** Union choices used by the properties above. */\ntype StackConfigNat =\n  | NatSettings\n  | \"option-2\";\n\ntype StackConfigSleep =\n  | StageSleep\n  | \"option-2\";\n// [!code focus-end]"
   },
   "StackOutput": {
     "definitionName": "StackOutput",
