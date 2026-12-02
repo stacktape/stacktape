@@ -179,14 +179,17 @@ Stops and proposals belong to the release they were made for. Before a deploy, a
 the CLI ends every stop in effect and restores exactly what was there, drops every proposed stop, and closes open
 alerts with a message. If the spending goes on with the new release, spend protection alerts again, and decides a stop
 after the 30 minutes that follow a deploy. A rollback never carries a stop into a release whose settings would not
-have allowed it. A delete removes the resources together with their stop.
+have allowed it. A delete removes the resources together with their stop. A resource that CloudFormation keeps when
+it deletes the stack (`DeletionPolicy: Retain`) is the exception: its stop ends and what was there is restored before
+the delete, because nothing would end it afterwards.
 
 A deploy, rollback or delete that was interrupted (a closed terminal, a killed CI job) keeps the stage locked until the
 next deploy, rollback or delete of that stage. Until then spend protection stops nothing new and may not alert about
 spending; the stage check sends one alert that nothing acts in the stage. A disabled queue trigger still ends at its end
 time, because its schedule runs in AWS. A stop that lowered a service's
-tasks or set a function's concurrency to 0, which a person approved, ends at the next deploy, rollback or delete. Run
-the deploy again soon.
+tasks or set a function's concurrency to 0, which a person approved, ends at the next deploy, rollback or delete. The
+stage check alerts about such a stop as soon as the stage is paused, with its end time and the command that ends the
+pause. Run the deploy again soon.
 
 ## What the monitoring costs
 

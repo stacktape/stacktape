@@ -258,6 +258,9 @@ still bills.
 **Functions keep working.** Functions, schedules and queue triggers are not stopped. A function that runs
 while the stage sleeps and needs a stopped database fails: list it in `keepAwake`.
 
+**Queues.** A queue that a sleeping worker reads must keep messages for at least an hour, or the worker must be in
+`keepAwake`: a message waits up to 5 minutes for the check and a few more while the stage wakes.
+
 **Deploys.** A deploy, rollback or delete wakes the stage first and says so. After a wake by a deploy or by
 hand, the stage stays awake for 2 hours, then follows `awakeHours` again.
 

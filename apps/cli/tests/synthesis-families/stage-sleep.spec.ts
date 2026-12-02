@@ -337,6 +337,35 @@ describe('queues that a sleeping service reads from', () => {
     });
     expect(describeQueueRetentionRisks(powerSettings())).toEqual([]);
   });
+
+  test('a scheduled sleep refuses a queue whose message could expire between two checks, as idle sleep does (cross-feature review 2, P0 1)', async () => {
+    // An overnight schedule and a queue that keeps a message for 120 seconds: a message that arrives just after a
+    // check expires before the next one starts.
+    const shortRetention = {
+      ...queued,
+      jobs: { type: 'sqs-queue', properties: { messageRetentionPeriodSeconds: 120 } }
+    };
+    const error = await failure(() => synthesize({ sleep: { awakeHours }, resources: shortRetention }));
+    expect(error.code).toBe('CONFIG_SLEEP_QUEUE_RETENTION_TOO_SHORT');
+    expect(error.message).toContain('`worker`');
+    expect(error.message).toContain('queue `jobs`');
+    expect(error.message).toContain('120 seconds');
+    // `keepAwake` is offered first.
+    expect(error.hints?.[0]).toContain('`sleep.keepAwake`');
+    expect(error.hints?.[1]).toContain('at least 3600');
+    // A sleep by hand only (no hours) is refused the same way: the checks that wake it are the same.
+    expect((await failure(() => synthesize({ sleep: {}, resources: shortRetention }))).code).toBe(
+      'CONFIG_SLEEP_QUEUE_RETENTION_TOO_SHORT'
+    );
+    // Kept awake, or with an hour of retention, it is fine.
+    await synthesize({ sleep: { awakeHours, keepAwake: ['worker'] }, resources: shortRetention });
+    expect(powerSettings().queues).toBeUndefined();
+    await synthesize({
+      sleep: { awakeHours },
+      resources: { ...queued, jobs: { type: 'sqs-queue', properties: { messageRetentionPeriodSeconds: 3600 } } }
+    });
+    expect(powerSettings().queues?.[0]?.retentionSeconds).toBe(3600);
+  });
 });
 
 describe('a rollback to a release with sleep', () => {

@@ -576,6 +576,17 @@ describe('the kept previous instance', () => {
     expect(fake.instances.has(`${DB}-rep0`)).toBe(true);
   });
 
+  // Cross-feature review 2, P1 4: the stage slept past the deadline of the previous instance, so the current one is
+  // stopped. `--finish` and the automatic cleanup both come here.
+  test("the review's case: is deleted while the current instance is stopped by sleep", async () => {
+    const fake = await switched({ deletionProtection: false });
+    fake.advance(DAY);
+    fake.instances.get(DB)!.DBInstanceStatus = 'stopped';
+    expect((await runKeptInstanceCleanup({ resourceName: 'db', io: fake.io })).status).toBe('done');
+    expect(fake.instances.has(OLD)).toBe(false);
+    expect(fake.instances.get(DB)!.DBInstanceStatus).toBe('stopped');
+  });
+
   test('stays when the current instance is not healthy', async () => {
     const fake = await switched();
     fake.advance(DAY);
