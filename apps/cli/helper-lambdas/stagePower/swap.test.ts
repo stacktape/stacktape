@@ -123,19 +123,24 @@ describe('a sleep with whenIdle', () => {
     expect(await run('sleep', 'sleep-1')).toEqual({ status: 'done', phase: 'asleep' });
     expect(stage.routes.get('route-api')).toBe(ROUTE_TO_APP);
     expect(beforeOf(state()).routes).toEqual([]);
+  });
 
-    const other = setUp();
-    other.stage.routes.set('route-api', 'integrations/someone-elses');
-    expect(await other.run('sleep', 'sleep-1')).toEqual({ status: 'done', phase: 'asleep' });
-    expect(other.stage.routes.get('route-api')).toBe('integrations/someone-elses');
-    expect(beforeOf(other.state()).routes).toEqual([]);
-    // The rule still led to the service, so it was swapped.
-    expect(other.stage.rules.get('rule-api')).toEqual({
-      groups: [
-        { targetGroupArn: 'tg-api', weight: 0 },
-        { targetGroupArn: 'tg-waker', weight: 1 }
-      ],
-      order: 1
+  test("the review's case: a route someone else changed keeps its service running, and what the service uses", async () => {
+    const { stage, run, state } = setUp();
+    stage.routes.set('route-api', 'integrations/someone-elses');
+    expect(await run('sleep', 'sleep-1')).toEqual({ status: 'done', phase: 'asleep' });
+    // A request to that route could never reach the waker, so nothing would wake a stopped service.
+    expect(stage.services.get(SERVICE_ARN('api'))!.desired).toBe(2);
+    expect(stage.routes.get('route-api')).toBe('integrations/someone-elses');
+    expect(stage.rules.get('rule-api')).toEqual({ groups: [{ targetGroupArn: 'tg-api', weight: 1 }], order: 1 });
+    expect(beforeOf(state()).routes).toEqual([]);
+    expect(beforeOf(state()).rules).toEqual([]);
+    expect(beforeOf(state()).services.map(({ resourceName }) => resourceName)).not.toContain('api');
+    expect(powerDataOf(state()).stillBilling).toContainEqual({
+      resourceName: 'api',
+      reason:
+        'A route or load balancer rule to it was changed outside Stacktape, so a visit could not wake it. It keeps running.',
+      monthlyUsd: null
     });
   });
 

@@ -8,11 +8,12 @@ import {
   wakerTargetGroupName
 } from '@domain-services/stacktape-features/stage-waker';
 import { templateManager } from '@domain-services/template-manager';
-import type { StagePowerSettings } from '@helper-lambdas/stagePower/contract';
+import { STAGE_WAKER_RESERVED_CONCURRENCY, type StagePowerSettings } from '@helper-lambdas/stagePower/contract';
 import { getAtt, ref } from '@stacktape/cloudformation/intrinsics';
 import { cfnResource } from '@stacktape/cloudformation/resource';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
+import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { getHttpApiLambdaPermission } from '../_utils/http-api-events';
 import { resolveFunction } from '../functions';
 
@@ -51,6 +52,22 @@ const distributionsInFront = ({ httpApis, loadBalancers }: { httpApis: string[];
     ...httpApis.flatMap((name) => associations['http-api-gateway'][name] ?? []),
     ...loadBalancers.flatMap((name) => associations['application-load-balancer'][name] ?? [])
   ].map(({ cdnAttachedResource }) => cfLogicalNames.cloudfrontDistribution(cdnAttachedResource.name, 0));
+};
+
+/** Lambda keeps this much of an account's concurrency unreserved and refuses a reservation that would leave less. */
+const MIN_UNRESERVED_CONCURRENCY = 100;
+
+/**
+ * Whether the account can reserve the waker's concurrency, so that a flood of requests to a sleeping stage cannot take
+ * concurrency from the account's other functions. A new account often has a quota of 10 and can reserve nothing: there
+ * the waker shares the account's concurrency like any function, and the deploy still works. `false` when the account's
+ * settings cannot be read.
+ */
+const accountCanReserve = async () => {
+  const concurrency = await awsSdkManager.lambda.getAccountConcurrency().catch(() => undefined);
+  return Boolean(
+    concurrency && concurrency.unreserved - STAGE_WAKER_RESERVED_CONCURRENCY >= MIN_UNRESERVED_CONCURRENCY
+  );
 };
 
 export const resolveStageWaker = ({
@@ -142,6 +159,14 @@ export const resolveStageWaker = ({
       throw new Error(`sleep.whenIdle names ${missing}, which is not a resource of this stack's template.`);
     }
     doNotCache503(template, distributions);
+    if (await accountCanReserve()) {
+      const wakerResource = template.Resources?.[waker.cfLogicalName] as
+        | { Properties?: Record<string, unknown> }
+        | undefined;
+      if (wakerResource?.Properties) {
+        wakerResource.Properties.ReservedConcurrentExecutions = STAGE_WAKER_RESERVED_CONCURRENCY;
+      }
+    }
     // A sleeping route or rule leads to the waker's integration or target group, which the template does not show.
     // CloudFormation must delete the route or rule first, or deleting a sleeping stage fails with "in use".
     for (const swap of power.whenIdle!.swaps) {

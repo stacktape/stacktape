@@ -1221,7 +1221,7 @@ export const lanes: readonly Lane[] = [
     requires: [],
     release: 'every-candidate',
     proves:
-      'A stage with sleep.whenIdle sleeps only after a whole window without traffic above what monitors make, without queued work and without a deploy or a wake, and never on missing data, in production, inside its awake hours or during a hold; a queue message wakes a sleeping stage at the next check, whenever it arrives; a sleep points the routes at the waker before any task stops, and a wake points them back only after the services are healthy and only where they still lead to the waker; a deploy finds the routes back; twenty visits at once record one request and start one run; the waker answers with a 503 that no cache keeps and never wakes for monitors, bots, HEAD or an IP address; a stack without whenIdle gets no waker.'
+      'A stage with sleep.whenIdle sleeps only after a whole window without requests beyond its own uptime probes at any HTTP API, load balancer, function URL or CDN, without queued or handled queue work and without a deploy or a wake, and never on missing data, in production, inside its awake hours or during a hold; a queue message wakes a sleeping stage at the next check, whenever it arrives, and stops a sleep in progress; a sleep points the routes at the waker before any task stops, keeps running a service whose route it could not swap, and a wake points them back only after the services are healthy and only where they still lead to the waker; a deploy finds the routes back; what functions connect to keeps running and the deploy says so; a worker queue with less than an hour of retention is refused; twenty visits at once record one request and start one run, and a visit after a failed wake starts the next attempt; the waker answers with a 503 that no cache keeps, serves the waking page to a GET without Accept, wakes for an internal load balancer and never for monitors, bots, HEAD or an IP address; a stack without whenIdle gets no waker.'
   },
   {
     id: 'stage-sleep-idle-live',
@@ -1232,7 +1232,7 @@ export const lanes: readonly Lane[] = [
     requires: ['aws', 'network'],
     release: 'affected-external-contract',
     proves:
-      'On real AWS, a stage with whenIdle falls asleep without traffic, a visit gets the waking page and then the application, twenty requests at once start one wake run, a POST during sleep gets a 503 and is never applied, a queue message during sleep wakes the stage and is processed, a visit during the sleep wakes it, a deploy during sleep finds the original route, the same works behind a load balancer and with a CDN in front, and the waker is refused on another stack.'
+      'On real AWS, a stage with whenIdle falls asleep without traffic, a visit gets the waking page and then the application, twenty requests at once start one wake run, a POST during sleep gets a 503 and is never applied, a queue message during sleep wakes the stage and is processed, a visit during the sleep wakes it, a deploy during sleep finds the original route, the same works behind a load balancer and with a CDN in front, and the waker is refused on another stack. The review scenario: API calls every 30 seconds keep a stage awake, a database a function connects to keeps running and the function route keeps answering while the stage sleeps, a call through an internal load balancer wakes the stage, and a worker queue with short retention is refused at deploy.'
   },
   {
     id: 'stage-features-live',

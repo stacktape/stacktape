@@ -9,11 +9,13 @@
  * - Nothing is passed on. A write (`POST`, `PUT`, ...) gets the same `503` and is dropped: the client must send it
  *   again once the stage is awake. The waker never redirects.
  * - Nothing of a request is kept or logged: not its body, not its headers, not its path.
- * - Uptime monitors and bots (by their `User-Agent`), `HEAD` requests, and requests that name the load balancer by its
- *   IP address or its AWS address (`*.elb.amazonaws.com`) are answered without a wake. Otherwise a monitor would wake
- *   the stage every time it went to sleep. Internet scanners reach load balancers by those addresses all the time (seen
- *   on AWS: a preview stage woken by two such requests within minutes); a person never does, because the stage's
- *   certificate is for its own domain and a browser refuses the AWS address.
+ * - Uptime monitors and bots (by their `User-Agent`), `HEAD` requests, and requests that name a load balancer by its
+ *   IP address are answered without a wake. Otherwise a monitor would wake the stage every time it went to sleep.
+ * - So are requests that name a load balancer by its AWS address (`*.elb.amazonaws.com`) when nobody is meant to use
+ *   that address: a public load balancer with a Stacktape domain. Internet scanners reach load balancers by those
+ *   addresses all the time (seen on AWS: a preview stage woken by two such requests within minutes). An internal load
+ *   balancer has no other address, and a load balancer with custom domains or certificates gives it to the stack's
+ *   functions as its `domain` parameter: there it wakes the stage (`STAGE_WAKER_ENV.awsNameTargetGroups`).
  */
 
 export type Visit = {
@@ -24,6 +26,8 @@ export type Visit = {
   host: string;
   /** Which kind of entry point sent the request: the answer's format differs. */
   via: 'http-api' | 'load-balancer';
+  /** The load balancer's AWS address is one that people and the stack's functions use. */
+  awsNameIsAddress: boolean;
 };
 
 const header = (headers: unknown, name: string): string => {
@@ -33,10 +37,17 @@ const header = (headers: unknown, name: string): string => {
   return typeof first === 'string' ? first.toLowerCase() : '';
 };
 
-/** The parts of an HTTP API (payload 2.0) or load balancer event the waker uses. */
-export const readVisit = (event: unknown): Visit => {
+/** The name of a target group, from its ARN: `arn:…:targetgroup/<name>/<id>`. */
+const targetGroupNameOf = (arn: unknown) =>
+  typeof arn === 'string' && arn.includes(':targetgroup/') ? (arn.split(':targetgroup/')[1]?.split('/')[0] ?? '') : '';
+
+/**
+ * The parts of an HTTP API (payload 2.0) or load balancer event the waker uses. `awsNameTargetGroups`: the waker's
+ * target groups in load balancers whose AWS address is in use (`STAGE_WAKER_ENV.awsNameTargetGroups`).
+ */
+export const readVisit = (event: unknown, awsNameTargetGroups: ReadonlySet<string> = new Set()): Visit => {
   const { requestContext, headers, multiValueHeaders, httpMethod } = (event ?? {}) as {
-    requestContext?: { elb?: unknown; http?: { method?: string } };
+    requestContext?: { elb?: { targetGroupArn?: unknown }; http?: { method?: string } };
     headers?: unknown;
     multiValueHeaders?: unknown;
     httpMethod?: string;
@@ -48,7 +59,9 @@ export const readVisit = (event: unknown): Visit => {
     userAgent: header(all, 'user-agent'),
     accept: header(all, 'accept'),
     host: header(all, 'host'),
-    via: fromLoadBalancer ? 'load-balancer' : 'http-api'
+    via: fromLoadBalancer ? 'load-balancer' : 'http-api',
+    awsNameIsAddress:
+      fromLoadBalancer && awsNameTargetGroups.has(targetGroupNameOf(requestContext?.elb?.targetGroupArn))
   };
 };
 
@@ -91,16 +104,32 @@ export type VisitDecision =
   | { wake: true }
   | { wake: false; why: 'head' | 'monitor-or-bot' | 'ip-address' | 'load-balancer-address' };
 
-export const decideVisit = ({ method, userAgent, host }: Visit): VisitDecision => {
+export const decideVisit = ({ method, userAgent, host, awsNameIsAddress }: Visit): VisitDecision => {
   if (method === 'HEAD') return { wake: false, why: 'head' };
   if (NOT_A_VISITOR.some((word) => userAgent.includes(word))) return { wake: false, why: 'monitor-or-bot' };
   if (IP_ADDRESS.test(host)) return { wake: false, why: 'ip-address' };
-  if (LOAD_BALANCER_ADDRESS.test(host)) return { wake: false, why: 'load-balancer-address' };
+  if (LOAD_BALANCER_ADDRESS.test(host) && !awsNameIsAddress) return { wake: false, why: 'load-balancer-address' };
   return { wake: true };
 };
 
-/** A browser that asks for a page: it gets the waking page. */
-export const isPageLoad = ({ method, accept }: Visit) => method === 'GET' && accept.includes('text/html');
+/**
+ * Whether an `Accept` header allows HTML. A missing one does: a CDN that forwards only some headers drops it, and the
+ * visitor behind it is usually a browser. `application/json` alone does not, and neither does `text/html;q=0`.
+ */
+export const acceptsHtml = (accept: string) => {
+  if (!accept.trim()) return true;
+  const ranges = accept.split(',').map((part) => {
+    const [type = '', ...parameters] = part.split(';').map((piece) => piece.trim());
+    const q = parameters.find((parameter) => parameter.startsWith('q='));
+    return { type, q: q ? Number(q.slice(2)) : 1 };
+  });
+  const html = ranges.find(({ type }) => type === 'text/html');
+  if (html) return html.q > 0;
+  return ranges.some(({ type, q }) => (type === 'text/*' || type === '*/*') && q > 0);
+};
+
+/** A browser, or something that cannot be told from one, that asks for a page: it gets the waking page. */
+export const isPageLoad = ({ method, accept }: Visit) => method === 'GET' && acceptsHtml(accept);
 
 /** What the page says. Built from the state record and the settings, never from the request. */
 export type WakingView = {
@@ -114,7 +143,7 @@ export type WakingView = {
   elapsedSeconds?: number;
   /** AWS has no Fargate Spot capacity for the stage's services right now. */
   spotShortage: boolean;
-  /** The last attempt to wake failed. Stacktape tries again by itself. */
+  /** The last attempt to wake failed. A visit starts another one. */
   failed: boolean;
 };
 
@@ -141,7 +170,7 @@ export const wakingSentences = (view: WakingView): string[] => {
       'AWS has no Fargate Spot capacity for it right now. Stacktape keeps trying, and the stage starts as soon as AWS has capacity.'
     );
   } else if (view.failed) {
-    sentences.push('The last attempt to wake it failed. Stacktape tries again within 5 minutes.');
+    sentences.push('The last attempt to wake it failed. Loading this page starts another one.');
   }
   return sentences;
 };

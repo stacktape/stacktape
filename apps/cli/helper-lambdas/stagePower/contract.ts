@@ -82,9 +82,6 @@ export const PAUSING_DATABASE_REASON =
 /** A resource that keeps costing money while the stage is asleep, and why. `monthlyUsd` is `null` when unknown. */
 export type StillBilling = { resourceName: string; reason: string; monthlyUsd: number | null };
 
-/** Where requests reach the stage. The check reads their request counts while the stage is awake. */
-export type IdleEntryPoint = { kind: 'http-api' | 'load-balancer'; resourceName: string; logicalId: string };
-
 /**
  * A route or a load balancer rule that sends requests to a service the sleep stops, and the waker's counterpart that
  * the deploy created next to it. A sleep points the route at the waker before the service's tasks stop; a wake points
@@ -108,13 +105,21 @@ export type VisitSwap =
       wakerTargetGroupLogicalId: string;
     };
 
-/** `sleep.whenIdle` as the deploy resolved it. */
+/**
+ * `sleep.whenIdle` as the deploy resolved it. The stage check finds where requests reach the stage in the stack itself
+ * (every HTTP API, application load balancer, function URL and CloudFront distribution), so they are not listed here.
+ */
 export type WhenIdleSettings = {
   afterMinutes: number;
-  /** Requests a minute that count as no traffic: uptime monitors and bots. */
+  /**
+   * Requests a minute that count as no traffic: the probes of the uptime checks in the config. Every other request
+   * counts as use.
+   */
   backgroundRequestsPerMinute: number;
-  entryPoints: IdleEntryPoint[];
-  /** The SQS queues the services the sleep stops connect to. Work in them keeps the stage awake and wakes it. */
+  /**
+   * The SQS queues the services the sleep stops connect to. Messages in them, and messages received or deleted in the
+   * idle window, keep the stage awake; messages in them wake it.
+   */
   queues: { resourceName: string; logicalId: string }[];
   swaps: VisitSwap[];
 };
@@ -123,8 +128,20 @@ export type WhenIdleSettings = {
 export const DEFAULT_IDLE_MINUTES = 30;
 export const MIN_IDLE_MINUTES = 10;
 export const MAX_IDLE_MINUTES = 24 * 60;
-/** Requests a minute that an uptime monitor or a bot makes. Uptime checks of the config add to it. */
-export const BACKGROUND_REQUESTS_PER_MINUTE = 3;
+/**
+ * The shortest retention of a queue whose workers `whenIdle` lets sleep. A message that arrives just after a check waits
+ * up to 5 minutes for the next one, and the slowest wake measured took about 6 minutes; an hour leaves a wide margin.
+ */
+export const MIN_WHEN_IDLE_QUEUE_RETENTION_SECONDS = 3600;
+
+/**
+ * The waker's environment. `awsNameTargetGroups`: comma-separated names of the waker's target groups in load balancers
+ * whose AWS address (`*.elb.amazonaws.com`) is an address people and the stack's own functions use: internal load
+ * balancers, and load balancers whose `domain` parameter is that address. A request to such an address wakes the stage.
+ */
+export const STAGE_WAKER_ENV = { awsNameTargetGroups: 'STP_STAGE_WAKER_AWS_NAME_TARGET_GROUPS' } as const;
+/** How many requests the waker answers at once. More wait in line or get a `503` from AWS: the stage is asleep anyway. */
+export const STAGE_WAKER_RESERVED_CONCURRENCY = 5;
 
 /**
  * How long a wake takes, measured on AWS (eu-west-1, December 2026), for the waking page when the stage has not woken

@@ -18,8 +18,12 @@ const httpApiEvent = (method: string, headers: Record<string, string>) => ({
   headers,
   body: '{"secret":"never read"}'
 });
-const loadBalancerEvent = (method: string, headers: Record<string, string>) => ({
-  requestContext: { elb: { targetGroupArn: 'tg' } },
+const loadBalancerEvent = (
+  method: string,
+  headers: Record<string, string>,
+  targetGroupArn = 'arn:aws:elasticloadbalancing:eu-west-1:111111111111:targetgroup/shop-web-stp-waker/6d0ecf831eec9f09'
+) => ({
+  requestContext: { elb: { targetGroupArn } },
   httpMethod: method,
   path: '/orders',
   headers,
@@ -36,9 +40,20 @@ describe('what the waker reads of a request', () => {
       userAgent: BROWSER.toLowerCase(),
       accept: 'text/html,*/*',
       host: 'shop.example.com',
-      via: 'http-api'
+      via: 'http-api',
+      awsNameIsAddress: false
     });
     expect(readVisit(loadBalancerEvent('post', headers))).toMatchObject({ method: 'POST', via: 'load-balancer' });
+  });
+
+  test('which load balancer sent it, from the target group: one whose AWS address is in use', () => {
+    const internal =
+      'arn:aws:elasticloadbalancing:eu-west-1:111111111111:targetgroup/shop-ps-stp-waker/7d0ecf831eec9f09';
+    const inUse = new Set(['shop-ps-stp-waker']);
+    expect(readVisit(loadBalancerEvent('GET', {}, internal), inUse).awsNameIsAddress).toBe(true);
+    expect(readVisit(loadBalancerEvent('GET', {}), inUse).awsNameIsAddress).toBe(false);
+    // An HTTP API has no target group.
+    expect(readVisit(httpApiEvent('GET', {}), inUse).awsNameIsAddress).toBe(false);
   });
 });
 
@@ -49,6 +64,7 @@ describe('which requests wake the stage', () => {
     accept: 'text/html',
     host: 'shop.example.com',
     via: 'http-api',
+    awsNameIsAddress: false,
     ...overrides
   });
   const cases: [string, Partial<Visit>, ReturnType<typeof decideVisit>][] = [
@@ -80,6 +96,23 @@ describe('which requests wake the stage', () => {
       "a scanner that names the load balancer's AWS address",
       { host: 'stp-si-weblo-o1wim4e9nj3n-1234567890.eu-west-1.elb.amazonaws.com' },
       { wake: false, why: 'load-balancer-address' }
+    ],
+    [
+      // The review's case: a function calls a private service through its internal load balancer, which has no other
+      // address.
+      'a function that calls an internal load balancer by its AWS address',
+      {
+        host: 'internal-stp-ps-lb-123.eu-west-1.elb.amazonaws.com:3000',
+        via: 'load-balancer',
+        awsNameIsAddress: true,
+        userAgent: 'node'
+      },
+      { wake: true }
+    ],
+    [
+      'a function that uses the `domain` parameter of a load balancer with custom domains',
+      { host: 'stp-si-weblo-o1wim4e9nj3n-1234567890.eu-west-1.elb.amazonaws.com', awsNameIsAddress: true },
+      { wake: true }
     ],
     ['a CDN in front, which names the origin by the stage domain', { host: 'web.example.com' }, { wake: true }],
     ['the HTTP API address people use', { host: 'abc123.execute-api.eu-west-1.amazonaws.com' }, { wake: true }]
@@ -138,7 +171,28 @@ describe('the answer', () => {
     const spot = respond(readVisit(httpApiEvent('GET', {})), { ...view, spotShortage: true }).body;
     expect(spot).toContain('AWS has no Fargate Spot capacity for it right now.');
     const failed = respond(readVisit(httpApiEvent('GET', {})), { ...view, failed: true }).body;
-    expect(failed).toContain('The last attempt to wake it failed. Stacktape tries again within 5 minutes.');
+    expect(failed).toContain('The last attempt to wake it failed. Loading this page starts another one.');
+  });
+
+  test("the review's case: a CDN that forwards only `User-Agent` drops `Accept`, and the browser still gets the page", () => {
+    const answer = respond(readVisit(httpApiEvent('GET', { 'user-agent': BROWSER })), view);
+    expect(answer.headers['content-type']).toBe('text/html; charset=utf-8');
+    expect(answer.body).toContain('<meta http-equiv="refresh" content="10">');
+  });
+
+  const accepts: [string, string, 'page' | 'text'][] = [
+    ['no Accept', '', 'page'],
+    ['a browser', 'text/html,application/xhtml+xml,*/*;q=0.8', 'page'],
+    ['anything', '*/*', 'page'],
+    ['any text', 'text/*', 'page'],
+    ['JSON only', 'application/json', 'text'],
+    ['JSON or plain text', 'application/json, text/plain', 'text'],
+    ['anything but HTML', 'text/html;q=0, */*', 'text'],
+    ['nothing at all', '*/*;q=0', 'text']
+  ];
+  test.each(accepts)('a GET with %s gets the %s', (_name, accept, answer) => {
+    const type = respond(readVisit(httpApiEvent('GET', accept ? { accept } : {})), view).headers['content-type'];
+    expect(type.startsWith(answer === 'page' ? 'text/html' : 'text/plain')).toBe(true);
   });
 });
 
@@ -229,6 +283,70 @@ describe('recording a wake', () => {
     expect(outcome.runId).toBeUndefined();
     expect(runs).toEqual([]);
     expect(powerDataOf(feature()).request).toBeUndefined();
+  });
+
+  test("the review's case: a visit after the wake failed starts the next attempt at once, under a new name", async () => {
+    const { store, backup, feature } = sleepingStage({
+      phase: 'waking',
+      failure: {
+        operationId: 'wake-op',
+        kind: 'wake',
+        at: '2026-12-01T23:20:00.000Z',
+        message: 'AWS had no Fargate Spot capacity for api, so it did not start in time. Stacktape keeps trying.'
+      },
+      data: {
+        request: { id: 'awake-visit-20261201T230000Z', target: 'awake', source: 'visit', at: '2026-12-01T23:00:00Z' },
+        // The check retried twice and now waits 30 minutes before the next attempt.
+        attempt: 3,
+        attemptAt: '2026-12-01T23:10:00.000Z'
+      }
+    });
+    const runs: string[] = [];
+    const visit = (iso: string) =>
+      recordWake({
+        store: store.store,
+        backupStore: backup.store,
+        settings: SETTINGS,
+        nowMs: Date.parse(iso),
+        startRun: async ({ runId }) => {
+          runs.push(runId);
+        }
+      });
+    // Twenty visitors at once start the fourth attempt once.
+    await Promise.all(Array.from({ length: 20 }, () => visit('2026-12-01T23:25:00Z')));
+    expect(new Set(runs)).toEqual(new Set(['wake-20261201T230000Z-4']));
+    expect(powerDataOf(feature())).toMatchObject({ attempt: 4, attemptAt: '2026-12-01T23:25:00.000Z' });
+    // A reload ten seconds later finds that attempt under way, also before its run recorded its operation.
+    runs.length = 0;
+    await visit('2026-12-01T23:25:10Z');
+    expect(runs).toEqual(['wake-20261201T230000Z-4']);
+    // The page says what happened.
+    expect(
+      wakingView({ state: feature(), settings: SETTINGS, woke: true, nowMs: Date.parse('2026-12-01T23:25:10Z') }).failed
+    ).toBe(true);
+  });
+
+  test('a failure of the stage check itself starts no new attempt', async () => {
+    const { store, backup } = sleepingStage({
+      phase: 'asleep',
+      failure: { operationId: 'stage-check', kind: 'wake', at: '2026-12-01T23:20:00.000Z', message: 'x' },
+      data: {
+        request: { id: 'awake-visit-20261201T230000Z', target: 'awake', source: 'visit', at: '2026-12-01T23:00:00Z' },
+        attempt: 1,
+        attemptAt: '2026-12-01T23:00:00.000Z'
+      }
+    });
+    const runs: string[] = [];
+    await recordWake({
+      store: store.store,
+      backupStore: backup.store,
+      settings: SETTINGS,
+      nowMs: Date.parse('2026-12-01T23:25:00Z'),
+      startRun: async ({ runId }) => {
+        runs.push(runId);
+      }
+    });
+    expect(runs).toEqual(['wake-20261201T230000Z-1']);
   });
 
   test('a wake the check already retries keeps its attempt', async () => {

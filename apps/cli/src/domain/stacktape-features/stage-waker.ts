@@ -1,7 +1,7 @@
 import type { HelperLambdaName } from '@config';
 import type { StpHelperLambdaFunction } from '@domain-services/config-manager/resolved-types/functions';
 import { STAGE_RUNTIME_ENV } from '@helper-lambdas/stage-runtime/contracts';
-import type { StagePowerSettings } from '@helper-lambdas/stagePower/contract';
+import { STAGE_WAKER_ENV, type StagePowerSettings } from '@helper-lambdas/stagePower/contract';
 import { sub } from '@stacktape/cloudformation/intrinsics';
 import type { StpIamRoleStatement } from '@stacktape/config/shared';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
@@ -10,7 +10,7 @@ import type { HelperLambdaDetails } from '@utils/helper-lambdas';
 import { transformIntoCloudformationSubstitutedString } from '@utils/cloudformation';
 import { PARENT_IDENTIFIER_SHARED_GLOBAL } from 'src/config/constants';
 import type { FeatureContext } from './definitions';
-import { STAGE_WAKER_RESOURCE_NAME } from './stage-power-idle';
+import { resolveVisitEntries, STAGE_WAKER_RESOURCE_NAME } from './stage-power-idle';
 import {
   type EnabledStacktapeFeature,
   getHelperArtifact,
@@ -62,8 +62,16 @@ export const getStageWakerFunction = (
   workflows: StpHelperLambdaFunction[]
 ): StpHelperLambdaFunction | undefined => {
   const workflow = workflows.find(({ stacktapeFeature }) => stacktapeFeature === 'stage-power');
-  if (!wakerSettingsOf(enabled) || !settingsRevision || !workflow) return undefined;
+  const power = wakerSettingsOf(enabled);
+  if (!power || !settingsRevision || !workflow) return undefined;
   const artifact = getHelperArtifact(helperArtifacts, STAGE_WAKER_RESOURCE_NAME as HelperLambdaName);
+  const awsNameTargetGroups = [
+    ...new Set(
+      resolveVisitEntries(context.config, power.targets).swaps.flatMap(({ awsNameIsAddress, loadBalancerName }) =>
+        awsNameIsAddress && loadBalancerName ? [wakerTargetGroupName(context.stack.stackName, loadBalancerName)] : []
+      )
+    )
+  ];
   return {
     name: STAGE_WAKER_RESOURCE_NAME,
     nameChain: [PARENT_IDENTIFIER_SHARED_GLOBAL, 'stageWaker'],
@@ -88,7 +96,10 @@ export const getStageWakerFunction = (
         value: transformIntoCloudformationSubstitutedString({
           'stage-power': workflowAliasArn(workflow)
         }) as unknown as string
-      }
+      },
+      ...(awsNameTargetGroups.length
+        ? [{ name: STAGE_WAKER_ENV.awsNameTargetGroups, value: awsNameTargetGroups.join(',') }]
+        : [])
     ]
   };
 };

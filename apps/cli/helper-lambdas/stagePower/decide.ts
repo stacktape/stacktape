@@ -233,7 +233,16 @@ export const planCheck = ({
   if (inPlace && !(phase === 'asleep' && databaseRunning)) return { do: 'nothing', why: 'in-place' };
 
   const working = state?.operation && nowMs - timeOf(data.heartbeatAt ?? state.operation.startedAt) < RUN_SILENCE_MS;
-  if (working) return { do: 'nothing', why: 'run-working' };
+  // `whenIdle`: queued work (or a visit whose waker could not start its run) during a sleep. Its wake starts now and
+  // takes the sleep over, as the waker's does: the sleep's run stops at its next round, and the wake puts back what it
+  // changed. Once, for the request's first attempt.
+  const overtakesSleep =
+    state?.operation?.kind === 'sleep' &&
+    decision.desired === 'awake' &&
+    (data.request?.source === 'work' || data.request?.source === 'visit') &&
+    data.request.target === 'awake' &&
+    !data.attempt;
+  if (working && !overtakesSleep) return { do: 'nothing', why: 'run-working' };
 
   const restop = inPlace;
   const id = `${decision.desired}-${decision.source}-${decision.cycle}`;

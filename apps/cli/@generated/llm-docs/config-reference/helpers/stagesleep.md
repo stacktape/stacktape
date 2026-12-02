@@ -61,8 +61,9 @@ stackConfig:
 
 Puts the stage to sleep when nobody uses it, and wakes it when someone opens it or work arrives.
 
-The stage sleeps after `afterMinutes` (30 by default) without requests at its HTTP APIs and load balancers, without
-messages in the queues its workers connect to, and without a deploy or a wake. When someone opens its address while
+The stage sleeps after `afterMinutes` (30 by default) without requests at its HTTP APIs, load balancers, function
+URLs and CDNs, without messages waiting in or taken from the queues its workers connect to, and without a deploy or a
+wake. When someone opens its address while
 it sleeps, they see a page that says the stage is waking up and how long that takes; it reloads by itself. Other
 requests get `503 Service Unavailable` with `Retry-After`. Nothing a sleeping stage receives is passed on later:
 a request that arrives while it sleeps is answered and dropped. A message that arrives in a worker's queue wakes the
@@ -71,16 +72,23 @@ stage, and the worker picks it up once it runs.
 With `awakeHours` as well, the stage stays awake inside the awake hours whatever the traffic. Outside them it
 sleeps once nobody uses it, and a visit or a queue message wakes it.
 
-Uptime monitors and bots do not keep the stage awake: up to 3 requests a minute (more when the config has uptime
-checks) count as no traffic. While the stage sleeps, known monitors and bots, `HEAD` requests and requests to the
-load balancer's IP address or AWS address (`*.elb.amazonaws.com`) are answered without waking it.
+Functions keep running while the stage sleeps, so what they connect to (`connectTo`) keeps running too. The deploy
+says which resources that is.
+
+Every request counts as use, except the probes of the uptime checks in the config: an outside monitor or a
+dashboard that polls every 30 seconds keeps the stage awake. While the stage sleeps, known monitors and bots, `HEAD`
+requests and requests to a load balancer's IP address are answered without waking it, and so are requests to the
+AWS address (`*.elb.amazonaws.com`) of a public load balancer without custom domains or certificates.
+
+A queue that a sleeping worker reads must keep messages for at least an hour, or the worker must be in
+`keepAwake`: a message waits up to 5 minutes for the check and a few more while the stage wakes.
 
 Containers take about a minute to wake, a stage with a stopped database several minutes. Not for WebSockets: while
 the stage sleeps, a WebSocket connection cannot open. Behind a load balancer a request body larger than 1 MB is
 refused while the stage sleeps.
 
 Checking for traffic reads CloudWatch metrics every 5 minutes while the stage is awake: about $0.09 a month for
-each HTTP API and load balancer of the stage.
+each HTTP API, load balancer, function URL and CDN of the stage, and twice that for each queue.
 
 Choices:
 - `StageSleepWhenIdle` (`StageSleepWhenIdle`). Properties: `afterMinutes?: number`.

@@ -551,6 +551,9 @@ const BUSY_DATABASE_REASON =
   'It was busy with a backup or maintenance, so it is still running. Stacktape stops it once AWS allows.';
 const UNSUSPENDABLE_SCALING_REASON =
   'Its scaling cannot be paused, so a scaling rule could start tasks while the stage sleeps. It keeps running.';
+/** `whenIdle`: a route or rule of the service leads somewhere the deploy did not set, so a visit could not wake it. */
+const UNSWAPPABLE_ROUTE_REASON =
+  'A route or load balancer rule to it was changed outside Stacktape, so a visit could not wake it. It keeps running.';
 
 /** What keeps billing in this sleep: what AWS does not stop, what a stop leaves behind, and what the config listed. */
 const stillBillingFor = (settings: StagePowerSettings, before: PowerBefore, notStopped: StillBilling[]) => {
@@ -600,15 +603,28 @@ const waiting = async (
  * Points every swapped route and rule at the waker, unless it already does. A route that points somewhere else was
  * changed by someone else: the sleep leaves it, and has nothing to put back.
  */
-const swapToWaker = async ({ aws, access }: TransitionContext, before: PowerBefore, round: Round) => {
+const swapToWaker = async (context: TransitionContext, before: PowerBefore, round: Round) => {
+  const { aws, access } = context;
   // A service that keeps running keeps its routes: the restore further down puts back any it had already lost.
-  const stopping = (name: string) => before.services.some(({ resourceName }) => resourceName === name);
+  const serviceOf = (name: string) =>
+    beforeOf(access.state()).services.find(({ resourceName }) => resourceName === name);
+  /**
+   * A route or rule that leads somewhere else was changed by someone else: the sleep leaves it and has nothing to put
+   * back. Its service then keeps running, unless this sleep has already stopped it: a request to that route could not
+   * reach the waker, and nothing would wake the service.
+   */
+  const leftAlone = async (swapped: SwappedRoute | SwappedRule) => {
+    await access.update((current) => withoutSwap(current, swapped));
+    const service = serviceOf(swapped.resourceName);
+    const live = service && (await aws.describeService(service.cluster, service.service));
+    if (service && live && live.desiredCount > 0) await keepServiceRunning(context, service, UNSWAPPABLE_ROUTE_REASON);
+  };
   for (const route of before.routes) {
-    if (!stopping(route.resourceName)) continue;
+    if (!serviceOf(route.resourceName)) continue;
     const live = await aws.getRouteTarget(route.apiId, route.routeId);
     if (live === route.wakerTarget) continue;
     if (live !== route.target) {
-      await access.update((current) => withoutSwap(current, route));
+      await leftAlone(route);
       continue;
     }
     await change(
@@ -619,12 +635,12 @@ const swapToWaker = async ({ aws, access }: TransitionContext, before: PowerBefo
     );
   }
   for (const rule of before.rules) {
-    if (!stopping(rule.resourceName)) continue;
+    if (!serviceOf(rule.resourceName)) continue;
     const live = await aws.getRuleForward(rule.ruleArn);
     const leadsTo = ruleLeadsTo(rule, live);
     if (leadsTo === 'waker') continue;
     if (leadsTo !== 'service' || !live || live === 'other') {
-      await access.update((current) => withoutSwap(current, rule));
+      await leftAlone(rule);
       continue;
     }
     await change(
@@ -783,7 +799,8 @@ export const advanceSleep = async (
     if (round.refused.length) return fail(context, 'going-to-sleep', round.refused.join(' '));
     if (round.pending.length) return waiting(context, `the requests of ${round.pending.join(', ')} to reach the waker`);
 
-    for (const entry of before.services) {
+    // Read again: a service whose route could not be swapped keeps running, and is out of `before` now.
+    for (const entry of beforeOf(access.state()).services) {
       const { resourceName, cluster, service, scaling } = entry;
       const live = await aws.describeService(cluster, service);
       if (!live) continue;

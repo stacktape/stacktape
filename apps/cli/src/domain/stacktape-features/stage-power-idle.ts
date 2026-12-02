@@ -2,11 +2,10 @@ import type { ConfigManager } from '@domain-services/config-manager';
 import { resolveReferenceToApplicationLoadBalancer } from '@domain-services/config-manager/utils/application-load-balancers';
 import { resolveReferenceToHttpApiGateway } from '@domain-services/config-manager/utils/http-api-gateways';
 import {
-  BACKGROUND_REQUESTS_PER_MINUTE,
   DEFAULT_IDLE_MINUTES,
-  type IdleEntryPoint,
   MAX_IDLE_MINUTES,
   MIN_IDLE_MINUTES,
+  MIN_WHEN_IDLE_QUEUE_RETENTION_SECONDS,
   type PowerTarget,
   type VisitSwap,
   type WhenIdleSettings
@@ -15,8 +14,9 @@ import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { CliError } from '@utils/errors';
 
 /**
- * `sleep.whenIdle` in the stage's settings: how long the stage must go unused, where its traffic arrives, the queues of
- * its workers, and the routes and load balancer rules a sleep swaps to the waker (`stage-waker.ts`).
+ * `sleep.whenIdle` in the stage's settings: how long the stage must go unused, the queues of its workers, and the
+ * routes and load balancer rules a sleep swaps to the waker (`stage-waker.ts`). Where requests reach the stage, the
+ * stage check finds in the stack itself.
  */
 
 /** The Stacktape resource name of the waker. Its logical IDs come from it, as a user function's would. */
@@ -25,8 +25,15 @@ export const STAGE_WAKER_RESOURCE_NAME = 'stp_stageWaker';
 const configError = (code: string, message: string, hints: string | string[]) =>
   new CliError({ category: 'CONFIG_VALIDATION', code, message, hints });
 
-/** One route or rule to swap, with the names synthesis needs besides the logical IDs in the settings. */
-export type ResolvedVisitSwap = VisitSwap & { httpApiName?: string; loadBalancerName?: string };
+/**
+ * One route or rule to swap, with what synthesis needs besides the logical IDs in the settings. `awsNameIsAddress`: the
+ * load balancer's AWS address is one that callers use (`STAGE_WAKER_ENV.awsNameTargetGroups`).
+ */
+export type ResolvedVisitSwap = VisitSwap & {
+  httpApiName?: string;
+  loadBalancerName?: string;
+  awsNameIsAddress?: boolean;
+};
 
 /** `afterMinutes` of `sleep.whenIdle`, validated. `undefined` without `whenIdle`. */
 const resolveIdleMinutes = (config: ConfigManager): number | undefined => {
@@ -43,31 +50,53 @@ const resolveIdleMinutes = (config: ConfigManager): number | undefined => {
   return minutes;
 };
 
-const displayName = (nameChain: string[] | undefined, name: string) => (nameChain?.length ? nameChain.join('.') : name);
+/**
+ * Whether people or the stack's own functions reach a load balancer by its AWS address: an internal load balancer has
+ * no other, and a load balancer with custom domains or certificates gives it as its `domain` parameter.
+ */
+const awsNameIsAddress = (loadBalancer: {
+  interface?: string;
+  customDomains?: unknown[];
+  listeners?: { customCertificateArns?: unknown[] }[];
+}) =>
+  loadBalancer.interface === 'internal' ||
+  Boolean(loadBalancer.customDomains?.length) ||
+  Boolean(loadBalancer.listeners?.some(({ customCertificateArns }) => customCertificateArns?.length));
 
 /**
- * The entry points, queues and swaps of the services a sleep stops. A service reached through a network load
- * balancer cannot be woken by a visit (a network load balancer has no function targets), so it is refused.
+ * The queues and swaps of the services a sleep stops. A service reached through a network load balancer cannot be
+ * woken by a visit (a network load balancer has no function targets), so it is refused. So is a queue whose messages
+ * could expire before a sleeping worker wakes for them.
  */
 export const resolveVisitEntries = (
   config: ConfigManager,
   targets: PowerTarget[]
-): { entryPoints: IdleEntryPoint[]; queues: WhenIdleSettings['queues']; swaps: ResolvedVisitSwap[] } => {
+): { queues: WhenIdleSettings['queues']; swaps: ResolvedVisitSwap[] } => {
   const stopped = new Map(
     targets.flatMap((target) => (target.kind === 'service' ? [[target.logicalId, target.resourceName] as const] : []))
   );
-  const entryPoints = new Map<string, IdleEntryPoint>();
   const swaps = new Map<string, ResolvedVisitSwap>();
-  const queueNames = new Set(config.sqsQueues.map(({ name }) => name));
+  const sqsQueues = new Map(config.sqsQueues.map((queue) => [queue.name, queue]));
   const queues = new Map<string, WhenIdleSettings['queues'][number]>();
 
   for (const workload of config.allContainerWorkloads) {
     const resourceName = stopped.get(cfLogicalNames.ecsService(workload.name, false));
     if (!resourceName) continue;
     for (const name of (workload as { connectTo?: unknown[] }).connectTo ?? []) {
-      if (typeof name === 'string' && queueNames.has(name)) {
-        queues.set(name, { resourceName: name, logicalId: cfLogicalNames.sqsQueue(name) });
+      const queue = typeof name === 'string' ? sqsQueues.get(name) : undefined;
+      if (!queue) continue;
+      const retention = queue.messageRetentionPeriodSeconds;
+      if (retention !== undefined && retention < MIN_WHEN_IDLE_QUEUE_RETENTION_SECONDS) {
+        throw configError(
+          'CONFIG_SLEEP_WHEN_IDLE_QUEUE_RETENTION_TOO_SHORT',
+          `\`sleep.whenIdle\` lets \`${resourceName}\` sleep, and it reads queue \`${queue.name}\`, which keeps a message for ${retention} seconds. A message can wait up to 5 minutes before Stacktape notices it and several more minutes while the stage wakes, so it could expire before \`${resourceName}\` reads it.`,
+          [
+            `List \`${resourceName}\` in \`sleep.keepAwake\`, so it keeps running and reads every message at once.`,
+            `Or raise \`messageRetentionPeriodSeconds\` of \`${queue.name}\` to at least ${MIN_WHEN_IDLE_QUEUE_RETENTION_SECONDS} (1 hour).`
+          ]
+        );
       }
+      queues.set(queue.name, { resourceName: queue.name, logicalId: cfLogicalNames.sqsQueue(queue.name) });
     }
     for (const container of workload.containers) {
       for (const event of container.events ?? []) {
@@ -89,11 +118,6 @@ export const resolveVisitEntries = (
             referencedFrom: workload.name
           });
           const apiLogicalId = cfLogicalNames.httpApi(api.name);
-          entryPoints.set(apiLogicalId, {
-            kind: 'http-api',
-            resourceName: displayName(api.nameChain, api.name),
-            logicalId: apiLogicalId
-          });
           const routeLogicalId = cfLogicalNames.httpApiRoute({ method, path, stpResourceName: api.name });
           swaps.set(routeLogicalId, {
             kind: 'http-api-route',
@@ -121,12 +145,6 @@ export const resolveVisitEntries = (
             config
           );
           const { loadBalancer, listenerPort, priority, containerPort } = reference;
-          const loadBalancerLogicalId = cfLogicalNames.loadBalancer(loadBalancer.name);
-          entryPoints.set(loadBalancerLogicalId, {
-            kind: 'load-balancer',
-            resourceName: displayName(loadBalancer.nameChain, loadBalancer.name),
-            logicalId: loadBalancerLogicalId
-          });
           const ruleLogicalId = cfLogicalNames.listenerRule(listenerPort, loadBalancer.name, priority);
           swaps.set(ruleLogicalId, {
             kind: 'listener-rule',
@@ -141,21 +159,21 @@ export const resolveVisitEntries = (
               stpResourceName: STAGE_WAKER_RESOURCE_NAME,
               loadBalancerName: loadBalancer.name
             }),
-            loadBalancerName: loadBalancer.name
+            loadBalancerName: loadBalancer.name,
+            awsNameIsAddress: awsNameIsAddress(loadBalancer)
           });
         }
       }
     }
   }
-  return { entryPoints: [...entryPoints.values()], queues: [...queues.values()], swaps: [...swaps.values()] };
+  return { queues: [...queues.values()], swaps: [...swaps.values()] };
 };
 
 /**
- * Requests a minute that count as no traffic: what an outside monitor or a bot makes, plus the probes of the config's
- * own uptime checks (each region probes on its own; 3 regions and once a minute when not set).
+ * Requests a minute that count as no traffic: the probes of the config's own uptime checks (each region probes on its
+ * own; 3 regions and once a minute when not set). Any other request, a person's or a program's, counts as use.
  */
 const backgroundRequestsPerMinute = (config: ConfigManager) =>
-  BACKGROUND_REQUESTS_PER_MINUTE +
   config.uptimeChecks.reduce((total, check) => {
     const { regions, intervalSeconds } = check as { regions?: unknown[]; intervalSeconds?: number };
     return total + (regions?.length || 3) * Math.ceil(60 / (intervalSeconds || 60));
@@ -165,13 +183,14 @@ const backgroundRequestsPerMinute = (config: ConfigManager) =>
 export const resolveWhenIdle = (config: ConfigManager, targets: PowerTarget[]): WhenIdleSettings | undefined => {
   const afterMinutes = resolveIdleMinutes(config);
   if (afterMinutes === undefined) return undefined;
-  const { entryPoints, queues, swaps } = resolveVisitEntries(config, targets);
+  const { queues, swaps } = resolveVisitEntries(config, targets);
   return {
     afterMinutes,
     backgroundRequestsPerMinute: backgroundRequestsPerMinute(config),
-    entryPoints,
     queues,
-    // The settings hold logical IDs only; the names synthesis needs stay out of the record.
-    swaps: swaps.map(({ httpApiName: _api, loadBalancerName: _loadBalancer, ...swap }) => swap)
+    // The settings hold logical IDs only; what synthesis needs besides stays out of the record.
+    swaps: swaps.map(
+      ({ httpApiName: _api, loadBalancerName: _loadBalancer, awsNameIsAddress: _awsName, ...swap }) => swap
+    )
   };
 };

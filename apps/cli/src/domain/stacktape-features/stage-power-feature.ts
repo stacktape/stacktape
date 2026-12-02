@@ -104,9 +104,41 @@ const resolveAwakeHours = (config: ConfigManager): AwakeHours | undefined => {
 
 type RawResource = { type?: string; properties?: { connectTo?: unknown } };
 
+/** Resource types a sleep can stop. Everything else keeps running while the stage sleeps. */
+const SLEEPING_TYPES = new Set([
+  'web-service',
+  'private-service',
+  'worker-service',
+  'multi-container-workload',
+  'relational-database',
+  'bastion'
+]);
+
+const quoted = (names: string[]) => names.map((name) => `\`${name}\``).join(', ');
+
 /**
- * `keepAwake`, the services a sleep cannot stop, and everything those resources connect to, directly or through
- * another resource. A service that keeps running needs its database.
+ * `whenIdle`: the resources that something running connects to, with what connects to them. Functions, batch jobs and
+ * web apps on Lambda keep answering while the stage sleeps, and a request to them never reaches the waker, so what they
+ * use must keep running. Empty without `whenIdle`: `awakeHours` alone stops what they use at the hours someone chose.
+ */
+export const usedWhileAsleep = (config: ConfigManager): Map<string, string[]> => {
+  const users = new Map<string, string[]>();
+  if (!config.stackConfig.sleep?.whenIdle) return users;
+  const resources = (config.config?.resources ?? {}) as Record<string, RawResource>;
+  for (const [name, resource] of Object.entries(resources)) {
+    if (SLEEPING_TYPES.has(resource.type ?? '')) continue;
+    const connectTo = resource.properties?.connectTo;
+    for (const target of Array.isArray(connectTo) ? connectTo : []) {
+      if (typeof target === 'string' && resources[target]) users.set(target, [...(users.get(target) ?? []), name]);
+    }
+  }
+  return users;
+};
+
+/**
+ * `keepAwake`, the services a sleep cannot stop, what keeps running anyway connects to (`usedWhileAsleep`), and
+ * everything those resources connect to, directly or through another resource. A service that keeps running needs its
+ * database.
  */
 const resolveKeptAwake = (config: ConfigManager, unstoppable: { name: string; reason: string }[]) => {
   const resources = (config.config?.resources ?? {}) as Record<string, RawResource>;
@@ -134,7 +166,35 @@ const resolveKeptAwake = (config: ConfigManager, unstoppable: { name: string; re
   };
   for (const name of listed) visit(name, 'It is listed in `keepAwake`, so it keeps running.');
   for (const { name, reason: why } of unstoppable) visit(name, why);
+  for (const [name, users] of usedWhileAsleep(config)) {
+    visit(
+      name,
+      users.length === 1
+        ? `\`${users[0]}\` connects to it and keeps running while the stage sleeps, so it keeps running too.`
+        : `${quoted(users)} connect to it and keep running while the stage sleeps, so it keeps running too.`
+    );
+  }
   return reason;
+};
+
+/**
+ * `whenIdle`: one line for the deploy's output when what keeps running keeps a container service or a database awake
+ * that the sleep would stop otherwise. `undefined` when there is none.
+ */
+export const describeKeptAwakeWhileIdle = (config: ConfigManager): string | undefined => {
+  const sleeping = new Set([
+    ...config.allContainerWorkloads.map(({ name, nameChain }) => ownerName(nameChain, name)),
+    ...config.databases
+      .filter((database) => !isPausingServerless(database))
+      .map(({ name, nameChain }) => ownerName(nameChain, name))
+  ]);
+  const kept = [...usedWhileAsleep(config)].filter(([name]) => sleeping.has(name));
+  if (!kept.length) return undefined;
+  return `\`sleep.whenIdle\` keeps ${kept
+    .map(([name, users]) => `\`${name}\` (used by ${quoted(users)})`)
+    .join(
+      ', '
+    )} running while the stage sleeps: functions and other resources that do not sleep connect to ${kept.length === 1 ? 'it' : 'them'}.`;
 };
 
 /** Container workloads a sleep does not stop, and why. */
@@ -274,7 +334,11 @@ const resolveTargets = (
   const natNames = Array.from({ length: Math.min(availabilityZones, MAX_NAT_ZONES) }, (_, azIndex) =>
     natType === 'ec2' ? 'NAT instance' : `NAT instance ${azIndex + 1}`
   );
-  const natInstancesStop = usesNat && natKind === 'instance' && !keptAwake.size;
+  // `whenIdle`: functions in the VPC keep running while the stage sleeps and reach the internet through the NAT.
+  const natFunctions = config.stackConfig.sleep?.whenIdle
+    ? [...new Set(config.vpcLambdasUsingNat.map(({ name, nameChain }) => ownerName(nameChain, name)))]
+    : [];
+  const natInstancesStop = usesNat && natKind === 'instance' && !keptAwake.size && !natFunctions.length;
 
   /** The services the sleep stops, with the queues they read from. */
   const stopped: { name: string; queues: string[] }[] = [];
@@ -330,6 +394,13 @@ const resolveTargets = (
     if (keptAwake.size) {
       stillBilling.push(
         billing('NAT instance', 'Something is kept awake and may need the internet, so it keeps running.')
+      );
+    } else if (natFunctions.length) {
+      stillBilling.push(
+        billing(
+          'NAT instance',
+          `${quoted(natFunctions)} reach${natFunctions.length === 1 ? 'es' : ''} the internet through it and keep${natFunctions.length === 1 ? 's' : ''} running while the stage sleeps, so it keeps running.`
+        )
       );
     } else {
       // One NAT instance group for each zone: a single-zone `ec2` NAT has only the first.
@@ -463,9 +534,9 @@ const visitSwapStatements = (settings: StagePowerSettings | undefined): StpIamRo
 };
 
 /**
- * `whenIdle`: what the check reads to tell whether anyone uses the stage. The stack's own resource list (to find the
- * entry points and queues behind their logical IDs), request counts in CloudWatch, and the message counts of the
- * stage's own queues. `cloudwatch:GetMetricData` and `sqs:GetQueueAttributes` on a queue come once: the retention
+ * `whenIdle`: what the check reads to tell whether anyone uses the stage. The stack's own resource list (to find its
+ * entry points and its queues), request and message counts in CloudWatch, and the message counts of the stage's own
+ * queues. `cloudwatch:GetMetricData` and `sqs:GetQueueAttributes` on a queue come once: the retention
  * watch's statements already allow them for its queues.
  */
 const idleCheckStatements = (settings: StagePowerSettings | undefined): StpIamRoleStatement[] => {
@@ -475,7 +546,8 @@ const idleCheckStatements = (settings: StagePowerSettings | undefined): StpIamRo
   const queues = whenIdle.queues.filter(({ resourceName }) => !watched.has(resourceName));
   return [
     allowReadOnly({ actions: ['cloudformation:ListStackResources'], resources: [ref('AWS::StackId')] }),
-    ...(whenIdle.entryPoints.length && !watched.size ? [allowReadOnly({ actions: ['cloudwatch:GetMetricData'] })] : []),
+    // Request counts of every entry point of the stack, and how many messages its queues received.
+    ...(!watched.size ? [allowReadOnly({ actions: ['cloudwatch:GetMetricData'] })] : []),
     ...(queues.length
       ? [
           allowReadOnly({

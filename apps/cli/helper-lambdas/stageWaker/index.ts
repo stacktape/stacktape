@@ -4,7 +4,7 @@ import { STAGE_RUNTIME_ENV, STAGE_STATE_BACKUP_S3_KEY, STAGE_STATE_S3_KEY } from
 import { createRuntimeRecordStore } from '../stage-runtime/record-store';
 import { readStageSettings } from '../stage-runtime/stage-settings';
 import { readStageState } from '../stage-runtime/stage-state';
-import { STAGE_POWER_FEATURE, type StagePowerSettings } from '../stagePower/contract';
+import { STAGE_POWER_FEATURE, STAGE_WAKER_ENV, type StagePowerSettings } from '../stagePower/contract';
 import { decideVisit, readVisit, respond } from './visit';
 import { recordWake, wakingView } from './wake';
 
@@ -41,13 +41,18 @@ const readSettings = (bucketName: string, revision: string) =>
     throw error;
   });
 
+/** The waker's target groups in load balancers whose AWS address wakes the stage. */
+const awsNameTargetGroups = new Set(
+  (process.env[STAGE_WAKER_ENV.awsNameTargetGroups] ?? '').split(',').filter(Boolean)
+);
+
 /** Runs this instance started lately. Many requests in a row start the run once; AWS would start it once anyway. */
 const started = new Map<string, number>();
 const STARTED_MEMORY_MS = 60_000;
 
 export const handler = async (event: unknown) => {
   const nowMs = Date.now();
-  const visit = readVisit(event);
+  const visit = readVisit(event, awsNameTargetGroups);
   const decision = decideVisit(visit);
   const bucketName = requiredEnv(STAGE_RUNTIME_ENV.deploymentBucket);
   const store = createRuntimeRecordStore({ s3, bucketName, s3Key: STAGE_STATE_S3_KEY });

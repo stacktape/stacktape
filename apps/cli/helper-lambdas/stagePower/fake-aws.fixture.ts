@@ -291,7 +291,6 @@ export const FAKE_STAGE_SETTINGS: StagePowerSettings = {
 export const FAKE_WHEN_IDLE: WhenIdleSettings = {
   afterMinutes: 30,
   backgroundRequestsPerMinute: 3,
-  entryPoints: [{ kind: 'http-api', resourceName: 'api', logicalId: 'ApiHttpApi' }],
   queues: [{ resourceName: 'jobs', logicalId: 'JobsQueue' }],
   swaps: [
     {

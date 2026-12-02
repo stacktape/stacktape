@@ -22930,20 +22930,19 @@ stackConfig:
 
 Stacktape's check looks every 5 minutes. The stage counts as unused when, for the whole of `afterMinutes`:
 
-- **no requests arrived** at its HTTP APIs and load balancers, apart from the background described below,
-- **no work waits** in the SQS queues its services connect to (`connectTo`): no message visible, in flight or delayed,
+- **no requests arrived** at any HTTP API, application load balancer (internal ones too), function URL or CDN of the stack, apart from the probes of the uptime checks in your config,
+- **no work waits** in the SQS queues its services connect to (`connectTo`), and none of them received or deleted a message: a worker that finished a job a minute ago was in use,
 - **nobody deployed or woke it.** A deploy and a wake start the count again. A deploy or a wake by hand also keeps the stage awake for 2 hours.
 
-Requests through a CDN count when they reach the HTTP API or the load balancer behind it. A page the CDN serves from its cache does not need the stage.
+The check counts requests up to the moment it looks, as soon as CloudWatch has published them, which takes a minute or two. A request in the last minute before the stage goes to sleep can be missed; the next one wakes the stage.
 
 If the check cannot read the request counts or the queues, for example because CloudWatch did not answer, the stage stays awake. A stage is put to sleep only on numbers that show it is unused.
 
 ### Uptime monitors and bots
 
-An uptime monitor or a search engine must not keep a stage awake for ever, and must not wake it every time it goes to sleep.
-
-- **While the stage is awake**, up to 3 requests a minute count as no traffic: what a monitor that checks once a minute from a few places makes. Uptime checks in your config add their own probes to that number. A person who uses the stage makes more requests than that within a minute.
-- **While the stage sleeps**, these requests get an answer but do not wake it: uptime monitors and bots (known names in the `User-Agent`, and any `User-Agent` with `bot`, `crawler`, `spider` or `monitor` in it), `HEAD` requests, and requests that name the load balancer by its IP address or by its AWS address (`*.elb.amazonaws.com`). Internet scanners use those addresses all the time; people open the stage by its own domain, the only one its certificate is for.
+- **While the stage is awake**, only the probes of the [uptime checks](/observability/uptime-checks) in your config count as no traffic. Every other request counts as use: a dashboard that polls the stage every 30 seconds keeps it awake, and so does an outside monitor or a bot. To watch a stage that should sleep, use an uptime check in its config.
+- **While the stage sleeps**, these requests get an answer but do not wake it: uptime monitors and bots (known names in the `User-Agent`, and any `User-Agent` with `bot`, `crawler`, `spider` or `monitor` in it), `HEAD` requests, and requests that name a load balancer by its IP address. Internet scanners use those addresses all the time.
+- **A load balancer's AWS address** (`*.elb.amazonaws.com`) wakes the stage when it is an address the stage gives out: for an internal load balancer, the only address it has, and for a load balancer with custom domains or certificates, the address in its `domain` parameter. For a load balancer with a Stacktape domain, people and functions use that domain, and a request to the AWS address does not wake the stage.
 
 A client this list does not know wakes the stage like a person. The stage then goes back to sleep after `afterMinutes`.
 
@@ -22974,14 +22973,16 @@ All the rules together, the first that applies decides:
 
 While the stage sleeps, its HTTP API routes and load balancer rules lead to a small function, the waker, instead of to your services. The waker asks for a wake and answers right away:
 
-- **A page in a browser** gets a short page that says the stage is waking up and how long that takes. The page reloads every 10 seconds and shows your application as soon as it runs.
+- **A page in a browser** gets a short page that says the stage is waking up and how long that takes. The page reloads every 10 seconds and shows your application as soon as it runs. Any `GET` whose `Accept` header allows HTML gets this page, and so does a `GET` without `Accept`, which is what arrives through a CDN that forwards only some headers.
 - **Every other request** gets `503 Service Unavailable` with `Retry-After`, the standard answer for "try again in a moment".
 
 Both answers carry `Cache-Control: no-store`. If the stage has a Stacktape CDN, Stacktape also tells the CDN not to keep a `503`, so nobody gets the waking page from the cache after the stage is awake.
 
 The waker does not pass anything on. A `POST` or any other write that arrives while the stage sleeps gets a `503` and is dropped; the client must send it again. The waker never redirects, and it logs neither the body nor the headers of a request. Authorizers on your HTTP API routes stay in front of the waker: a request they refuse does not wake the stage.
 
-However many requests arrive, the stage gets one wake. A request that arrives while the stage is still going to sleep stops the sleep and wakes it again.
+However many requests arrive, the stage gets one wake. A request that arrives while the stage is still going to sleep stops the sleep and wakes it again. If a wake fails, the page says so, and the next page load starts another attempt.
+
+The waker answers at most 5 requests at once when the account has room to reserve that much Lambda concurrency, so a flood of requests to a sleeping stage cannot take concurrency from the account's other functions. A new AWS account often cannot reserve any; the waker then shares the account's concurrency like any function.
 
 When the services answer their health checks, the routes lead to them again. A deploy of a sleeping stage wakes it and puts the routes back before it changes anything.
 
@@ -22990,10 +22991,13 @@ Limits while the stage sleeps:
 - A WebSocket connection cannot open. Clients that reconnect get through once the stage is awake.
 - Behind a load balancer, a request with a body larger than 1 MB is refused by the load balancer.
 - A service behind a network load balancer cannot be woken by a visit. Stacktape refuses `whenIdle` for it unless it is in `keepAwake`.
+- Function routes keep answering. Only the routes and rules that lead to a sleeping container service lead to the waker. If someone changed such a route or rule outside Stacktape, the service keeps running, because a visit could not wake it.
 
 ### Work that arrives while it sleeps
 
-When a message arrives in a queue that a sleeping service connects to, the check wakes the stage within 5 minutes and the service picks the message up. No message waits longer than that, so none expires because the stage slept. A delayed message wakes the stage too.
+When a message arrives in a queue that a sleeping service connects to, the check wakes the stage within 5 minutes and the service picks the message up. A delayed message wakes the stage too, and so does a message that arrives while the stage is still going to sleep: the sleep stops.
+
+A message waits up to 5 minutes for the check, and the wake takes a few minutes more. So Stacktape refuses `whenIdle` when a queue that a sleeping service reads keeps messages for less than an hour (`messageRetentionPeriodSeconds` below 3600). List the service in `keepAwake`, or raise the queue's retention.
 
 ### Fargate Spot
 
@@ -23001,7 +23005,7 @@ A stage whose services run on [Fargate Spot](/resources/compute/web-service#spot
 
 ### What the check costs
 
-While the stage is awake, the check reads one CloudWatch request count per HTTP API and load balancer every 5 minutes. At CloudWatch's list price that is about $0.09 a month for each. Reading the queues costs a fraction of a cent. The waker costs nothing while nobody opens a sleeping stage, and a few Lambda invocations when someone does.
+While the stage is awake, the check reads one CloudWatch request count per HTTP API, load balancer, function URL and CDN every 5 minutes, and two message counts per queue. At CloudWatch's list price that is about $0.09 a month for each count. Reading the queues' depths costs a fraction of a cent. The waker costs nothing while nobody opens a sleeping stage, and a few Lambda invocations when someone does.
 
 ## What stops
 
@@ -23037,7 +23041,9 @@ AWS applies maintenance and takes automated backups only while a database runs. 
 
 Functions, schedules and queue triggers are not stopped. AWS bills a function only for the time it runs, so stopping one saves nothing.
 
-But a function that runs while the stage sleeps finds its database stopped and fails. If a scheduled function or a queue consumer must work at night, list it in `keepAwake`:
+With `whenIdle`, functions, batch jobs and web apps on Lambda keep answering while the stage sleeps, and a request to them never wakes it. So everything they connect to with `connectTo` keeps running, and so do the stage's NAT instances when functions in the VPC reach the internet through them. The deploy says which resources that keeps running, and `stacktape stage status` lists them with the reason.
+
+With `awakeHours` alone, a function that runs while the stage sleeps finds its database stopped and fails. If a scheduled function or a queue consumer must work at night, list it in `keepAwake`:
 
 ```yaml
 stackConfig:
@@ -99526,8 +99532,9 @@ stackConfig:
 
 Puts the stage to sleep when nobody uses it, and wakes it when someone opens it or work arrives.
 
-The stage sleeps after `afterMinutes` (30 by default) without requests at its HTTP APIs and load balancers, without
-messages in the queues its workers connect to, and without a deploy or a wake. When someone opens its address while
+The stage sleeps after `afterMinutes` (30 by default) without requests at its HTTP APIs, load balancers, function
+URLs and CDNs, without messages waiting in or taken from the queues its workers connect to, and without a deploy or a
+wake. When someone opens its address while
 it sleeps, they see a page that says the stage is waking up and how long that takes; it reloads by itself. Other
 requests get `503 Service Unavailable` with `Retry-After`. Nothing a sleeping stage receives is passed on later:
 a request that arrives while it sleeps is answered and dropped. A message that arrives in a worker's queue wakes the
@@ -99536,16 +99543,23 @@ stage, and the worker picks it up once it runs.
 With `awakeHours` as well, the stage stays awake inside the awake hours whatever the traffic. Outside them it
 sleeps once nobody uses it, and a visit or a queue message wakes it.
 
-Uptime monitors and bots do not keep the stage awake: up to 3 requests a minute (more when the config has uptime
-checks) count as no traffic. While the stage sleeps, known monitors and bots, `HEAD` requests and requests to the
-load balancer's IP address or AWS address (`*.elb.amazonaws.com`) are answered without waking it.
+Functions keep running while the stage sleeps, so what they connect to (`connectTo`) keeps running too. The deploy
+says which resources that is.
+
+Every request counts as use, except the probes of the uptime checks in the config: an outside monitor or a
+dashboard that polls every 30 seconds keeps the stage awake. While the stage sleeps, known monitors and bots, `HEAD`
+requests and requests to a load balancer's IP address are answered without waking it, and so are requests to the
+AWS address (`*.elb.amazonaws.com`) of a public load balancer without custom domains or certificates.
+
+A queue that a sleeping worker reads must keep messages for at least an hour, or the worker must be in
+`keepAwake`: a message waits up to 5 minutes for the check and a few more while the stage wakes.
 
 Containers take about a minute to wake, a stage with a stopped database several minutes. Not for WebSockets: while
 the stage sleeps, a WebSocket connection cannot open. Behind a load balancer a request body larger than 1 MB is
 refused while the stage sleeps.
 
 Checking for traffic reads CloudWatch metrics every 5 minutes while the stage is awake: about $0.09 a month for
-each HTTP API and load balancer of the stage.
+each HTTP API, load balancer, function URL and CDN of the stage, and twice that for each queue.
 
 Choices:
 - `StageSleepWhenIdle` (`StageSleepWhenIdle`). Properties: `afterMinutes?: number`.

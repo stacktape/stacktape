@@ -18,6 +18,9 @@ import type { WakingView } from './visit';
  * the same input, which AWS starts once. A request that arrives while the stage is still going to sleep replaces the
  * sleep: the sleep run stops at its next round, and the wake puts back what it changed.
  *
+ * A visit after the wake failed starts the next attempt at once, under the next run name: the first waker to record
+ * it wins, and the others start the same run.
+ *
  * Waking is allowed in every stage, production included: a wake never stops anything.
  */
 
@@ -42,6 +45,17 @@ export type WakeOutcome = {
 /** Whether a wake is already asked for or under way: the newest request asks for the stage to be awake. */
 const wakeAsked = (state: FeatureState | undefined) => powerDataOf(state).request?.target === 'awake';
 
+/**
+ * The wake asked for failed after its last attempt began, and no run works on it now. A failure of the stage check
+ * itself is not one: a run would not fix it.
+ */
+const wakeFailed = (state: FeatureState | undefined) => {
+  const failure = state?.failure;
+  if (!failure || failure.kind !== 'wake' || failure.operationId === 'stage-check' || state?.operation) return false;
+  const attemptAt = Date.parse(powerDataOf(state).attemptAt ?? '');
+  return Number.isNaN(attemptAt) || Date.parse(failure.at) >= attemptAt;
+};
+
 /** The stage is awake and has nothing to put back: a request reached the waker while the routes were turning back. */
 const fullyAwake = (state: FeatureState | undefined) =>
   phaseOf(state) === 'awake' && !state?.operation && !state?.before;
@@ -64,9 +78,12 @@ export const recordWake = async ({
       state = feature;
       if (fullyAwake(feature)) return undefined;
       if (wakeAsked(feature)) {
-        request = powerDataOf(feature).request;
+        request = powerDataOf(feature).request!;
         attempt = Math.max(1, powerDataOf(feature).attempt ?? 0);
-        return undefined;
+        if (!wakeFailed(feature)) return undefined;
+        attempt += 1;
+        state = withAttempt(feature, { request, attempt, nowMs }) ?? feature;
+        return { ...current, features: { ...current.features, [STAGE_POWER_FEATURE]: state } };
       }
       const asked = withRequest(feature, {
         target: 'awake',

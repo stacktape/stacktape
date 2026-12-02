@@ -6,9 +6,10 @@ import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource'
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { configManager } from '@domain-services/config-manager';
+import { describeKeptAwakeWhileIdle } from '@domain-services/stacktape-features/stage-power-feature';
 import type { StagePowerSettings } from '@helper-lambdas/stagePower/contract';
 import type { CliError } from '@utils/errors';
-import { synthesizeFixture } from '../characterization/synthesis-fixture';
+import { synthesisAccount, synthesizeFixture } from '../characterization/synthesis-fixture';
 
 const fixturesDir = join(import.meta.dir, 'fixtures');
 const packaging = { type: 'js-bundle', properties: { entryfilePath: './src/web.ts' } };
@@ -131,15 +132,12 @@ const findCycle = (template: Template): string[] | undefined => {
 };
 
 describe('a stage with sleep.whenIdle', () => {
-  test("the settings name its entry points, its workers' queues and every route to swap", async () => {
+  test("the settings name its workers' queues and every route to swap", async () => {
     await synthesize({ sleep: { whenIdle: { afterMinutes: 20 } } });
+    // Where requests arrive, the check finds in the stack itself. Without uptime checks every request is use.
     expect(powerSettings().whenIdle).toEqual({
       afterMinutes: 20,
-      backgroundRequestsPerMinute: 3,
-      entryPoints: [
-        { kind: 'http-api', resourceName: 'api.httpApiGateway', logicalId: 'ApiApi' },
-        { kind: 'load-balancer', resourceName: 'web.loadBalancer', logicalId: 'WebLoadBalancer' }
-      ],
+      backgroundRequestsPerMinute: 0,
       queues: [{ resourceName: 'jobs', logicalId: 'JobsQueue' }],
       swaps: [
         {
@@ -167,7 +165,9 @@ describe('a stage with sleep.whenIdle', () => {
     expect(template.Resources.StpStageWakerFunction!.Properties).toMatchObject({
       FunctionName: 'characterization-preview-stp_stageWaker',
       Runtime: 'nodejs22.x',
-      Timeout: 10
+      Timeout: 10,
+      // A flood of requests to a sleeping stage takes at most 5 of the account's concurrency.
+      ReservedConcurrentExecutions: 5
     });
     expect(template.Resources.StpStageWakerApiIntegration!.Properties).toEqual({
       ApiId: { Ref: 'ApiApi' },
@@ -208,6 +208,22 @@ describe('a stage with sleep.whenIdle', () => {
         'STP_STAGE_SETTINGS_REVISION'
       ])
     );
+    // `web` has a custom domain, so its `domain` parameter is the load balancer's AWS address: a request to it wakes.
+    expect(environment.STP_STAGE_WAKER_AWS_NAME_TARGET_GROUPS).toBe(
+      template.Resources.StpStageWakerWebTargetGroup!.Properties!.Name
+    );
+  });
+
+  test('an account that cannot reserve concurrency gets a waker without a reservation, and the deploy works', async () => {
+    const original = synthesisAccount.concurrency;
+    try {
+      // A new account: a quota of 10, of which Lambda keeps all unreserved.
+      synthesisAccount.concurrency = { limit: 10, unreserved: 10 };
+      const template = await synthesize({ sleep: { whenIdle: true } });
+      expect(template.Resources.StpStageWakerFunction!.Properties!.ReservedConcurrentExecutions).toBeUndefined();
+    } finally {
+      synthesisAccount.concurrency = original;
+    }
   });
 
   test('CloudFormation can order the template: no circle of references', async () => {
@@ -292,8 +308,130 @@ describe('a stage with sleep.whenIdle', () => {
         ping: { type: 'uptime-check', properties: { url: 'https://example.com', intervalSeconds: 30 } }
       }
     });
-    // Three probe regions when the check names none, twice a minute each.
-    expect(powerSettings().whenIdle!.backgroundRequestsPerMinute).toBe(3 + 3 * 2);
+    // Three probe regions when the check names none, twice a minute each. Nothing else is subtracted.
+    expect(powerSettings().whenIdle!.backgroundRequestsPerMinute).toBe(3 * 2);
+  });
+});
+
+const database = {
+  type: 'relational-database',
+  properties: {
+    credentials: { masterUserPassword: 'not-a-real-password' },
+    engine: { type: 'postgres', properties: { version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } } }
+  }
+};
+const functionPackaging = { type: 'js-bundle', properties: { entryfilePath: './src/handler.ts' } };
+
+/**
+ * The review's case: an HTTP API with a container route and a function route, and a database the function connects to.
+ */
+const lambdaAndRdsResources = {
+  gateway: { type: 'http-api-gateway', properties: {} },
+  app: {
+    type: 'multi-container-workload',
+    properties: {
+      resources,
+      containers: [
+        {
+          name: 'app',
+          packaging,
+          events: [
+            {
+              type: 'http-api-gateway',
+              properties: { httpApiGatewayName: 'gateway', containerPort: 3000, path: '/app', method: '*' }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  orders: {
+    type: 'function',
+    properties: {
+      packaging: functionPackaging,
+      connectTo: ['db'],
+      events: [
+        { type: 'http-api-gateway', properties: { httpApiGatewayName: 'gateway', path: '/orders', method: 'GET' } }
+      ]
+    }
+  },
+  db: database
+};
+
+describe('whenIdle and what keeps running while the stage sleeps', () => {
+  test("the review's case: a database a function connects to keeps running, and the deploy says so", async () => {
+    await synthesize({ sleep: { whenIdle: true }, resources: lambdaAndRdsResources });
+    const settings = powerSettings();
+    expect(settings.targets.map(({ kind, resourceName }) => `${kind}:${resourceName}`)).toEqual(['service:app']);
+    expect(settings.stillBilling).toContainEqual({
+      resourceName: 'db',
+      reason: '`orders` connects to it and keeps running while the stage sleeps, so it keeps running too.',
+      monthlyUsd: null
+    });
+    expect(describeKeptAwakeWhileIdle(configManager)).toBe(
+      '`sleep.whenIdle` keeps `db` (used by `orders`) running while the stage sleeps: functions and other resources that do not sleep connect to it.'
+    );
+  });
+
+  test('only the container route of a shared HTTP API is swapped: the function route keeps answering', async () => {
+    const template = await synthesize({ sleep: { whenIdle: true }, resources: lambdaAndRdsResources });
+    const swaps = powerSettings().whenIdle!.swaps;
+    expect(swaps).toHaveLength(1);
+    expect(swaps[0]).toMatchObject({ kind: 'http-api-route', resourceName: 'app' });
+    const routes = Object.entries(template.Resources).filter(([, { Type }]) => Type === 'AWS::ApiGatewayV2::Route');
+    expect(routes).toHaveLength(2);
+    // The workflow may change the container's route and no other.
+    const patch = statements(template, 'StpStagePowerRole').find(({ Action }) =>
+      [Action].flat().includes('apigateway:PATCH')
+    );
+    expect(patch.Resource).toHaveLength(1);
+    expect(JSON.stringify(patch.Resource)).toContain(
+      swaps[0]!.kind === 'http-api-route' ? swaps[0]!.routeLogicalId : ''
+    );
+  });
+
+  test('without whenIdle, the awake hours still stop that database: someone chose them', async () => {
+    await synthesize({
+      sleep: { awakeHours: { timezone: 'UTC', from: '08:00', to: '19:00' } },
+      resources: lambdaAndRdsResources
+    });
+    expect(powerSettings().targets.map(({ kind, resourceName }) => `${kind}:${resourceName}`)).toEqual([
+      'service:app',
+      'instance:db'
+    ]);
+    expect(describeKeptAwakeWhileIdle(configManager)).toBeUndefined();
+  });
+
+  test("the review's case: an internal load balancer's AWS address wakes the stage", async () => {
+    const template = await synthesize({
+      sleep: { whenIdle: true },
+      resources: {
+        ps: {
+          type: 'private-service',
+          properties: { packaging, resources, loadBalancing: { type: 'application-load-balancer' } }
+        }
+      }
+    });
+    const environment = template.Resources.StpStageWakerFunction!.Properties!.Environment.Variables;
+    const wakerTargetGroup = Object.values(template.Resources).find(
+      ({ Type, Properties }) =>
+        Type === 'AWS::ElasticLoadBalancingV2::TargetGroup' && Properties?.TargetType === 'lambda'
+    );
+    expect(environment.STP_STAGE_WAKER_AWS_NAME_TARGET_GROUPS).toBe(wakerTargetGroup!.Properties!.Name);
+  });
+
+  test('a public load balancer with a Stacktape domain keeps ignoring requests to its AWS address', async () => {
+    const template = await synthesize({
+      sleep: { whenIdle: true },
+      resources: {
+        web: {
+          type: 'web-service',
+          properties: { packaging, resources, loadBalancing: { type: 'application-load-balancer' } }
+        }
+      }
+    });
+    const environment = template.Resources.StpStageWakerFunction!.Properties!.Environment.Variables;
+    expect(environment.STP_STAGE_WAKER_AWS_NAME_TARGET_GROUPS).toBeUndefined();
   });
 });
 
@@ -333,6 +471,24 @@ describe('a whenIdle that cannot work is refused before anything is built', () =
     expect(error.message).toContain('`tcp`');
     await synthesize({ sleep: { whenIdle: true, keepAwake: ['tcp'] }, resources: nlbResources });
     expect(powerSettings().whenIdle!.swaps).toEqual([]);
+  });
+
+  test("the review's case: a worker queue whose messages could expire before the worker wakes", async () => {
+    const shortRetention = {
+      worker: { type: 'worker-service', properties: { packaging, resources, connectTo: ['jobs'] } },
+      jobs: { type: 'sqs-queue', properties: { messageRetentionPeriodSeconds: 120 } }
+    };
+    const error = await failure(() => synthesize({ sleep: { whenIdle: true }, resources: shortRetention }));
+    expect(error.code).toBe('CONFIG_SLEEP_WHEN_IDLE_QUEUE_RETENTION_TOO_SHORT');
+    expect(error.message).toContain('`jobs`');
+    expect(error.message).toContain('120 seconds');
+    expect(error.hints?.join(' ')).toContain('`sleep.keepAwake`');
+    // Kept awake, or with an hour of retention, it is fine.
+    await synthesize({ sleep: { whenIdle: true, keepAwake: ['worker'] }, resources: shortRetention });
+    await synthesize({
+      sleep: { whenIdle: true },
+      resources: { ...shortRetention, jobs: { type: 'sqs-queue', properties: { messageRetentionPeriodSeconds: 3600 } } }
+    });
   });
 
   test('production is refused as for any sleep', async () => {

@@ -2,19 +2,20 @@
  * Real-AWS check of `sleep.whenIdle`: a stage that sleeps when nobody uses it and wakes when someone opens it or work
  * arrives in a worker's queue.
  *
- * Two throwaway stacks of one project, through the source-built CLI on local AWS credentials (no Console). The first
- * stack's name is the start of the second's, on purpose: a role scoped by a name pattern would reach the other stack.
+ * Throwaway stacks of one project, through the source-built CLI on local AWS credentials (no Console).
+ *
+ * Scenario `full` (the default) deploys two stacks. The first stack's name is the start of the second's, on purpose: a
+ * role scoped by a name pattern would reach the other stack.
  *
  * - stage `ia`: a web service behind an HTTP API with a CloudFront CDN in front, a worker service that reads an SQS
  *   queue, and an Aurora Serverless v2 database (minimum capacity 0: it pauses by itself).
  * - stage `iab`: a web service behind an application load balancer (own domain, with a self-signed certificate this
  *   script imports into ACM, so no DNS and no Console) and an RDS PostgreSQL instance, which the sleep stops.
  *
- * Steps:
  *  1. Deploy both.
- *  2. `ia` falls asleep by idleness, while a monitor sends two requests a minute. Every route leads to the waker.
- *     At the same time, `iab` is put to sleep by hand; opening its address shows the waking page, then the
- *     application; the time is recorded (a stage with a stopped database).
+ *  2. `ia` falls asleep by idleness; every route leads to the waker. At the same time, `iab` is put to sleep by hand;
+ *     opening its address shows the waking page, then the application; the time is recorded (a stage with a stopped
+ *     database).
  *  3. `ia` asleep: a monitor's request does not wake it. Twenty page loads and one POST arrive at once: all get a 503,
  *     the page loads get the waking page, exactly one wake run starts. The application answers; the time is recorded.
  *     The POST never reached the application, and the waker logged neither the body nor a header.
@@ -26,10 +27,24 @@
  *  8. `ia`'s waker pointed at `iab`'s records and workflow: refused.
  *  9. Both stacks are deleted, and the certificate; nothing is left.
  *
+ * Scenario `review` checks what the review of #596 changed, on one stack and one refused deploy:
+ *
+ * - stage `irq`: a worker whose queue keeps messages for 2 minutes. The deploy is refused before anything is built.
+ * - stage `ir`: one HTTP API with a route to a container (`app`) and a route to a function (`orders`) that connects to
+ *   an RDS PostgreSQL instance; a private service (`ps`) behind its internal load balancer; and a function in the VPC
+ *   (`caller`) that calls the private service at its `address` parameter, the load balancer's AWS address.
+ *
+ *  1. Deploy `ir`: the deploy says the database keeps running; the settings stop the containers, not the database.
+ *  2. A dashboard calls `/orders` every 30 seconds for longer than the idle window: the stage stays awake.
+ *  3. The calls stop and the stage falls asleep. The database still runs, `/orders` still answers from it, and only
+ *     the container route and the private service's rule lead to the waker.
+ *  4. `caller` calls the private service: the waker answers, the stage wakes, and the private service answers.
+ *  5. `ir` is deleted; nothing is left.
+ *
  *   STP_AWS_STAGE_SLEEP_IDLE_CANARY_DEPLOY=1 STP_AWS_STAGE_SLEEP_IDLE_CANARY_EXPECTED_ACCOUNT_ID=<12 digits>
  *   STP_AWS_STAGE_SLEEP_IDLE_CANARY_PROFILE=<name> STP_AWS_STAGE_SLEEP_IDLE_CANARY_OWNER=<run id>
  *   STP_AWS_STAGE_SLEEP_IDLE_CANARY_STATE_FILE=<absolute path> [STP_AWS_STAGE_SLEEP_IDLE_CANARY_REPORT=<absolute path>]
- *   [STP_AWS_STAGE_SLEEP_IDLE_CANARY_REGION=eu-west-1]
+ *   [STP_AWS_STAGE_SLEEP_IDLE_CANARY_REGION=eu-west-1] [STP_AWS_STAGE_SLEEP_IDLE_CANARY_SCENARIO=full|review]
  *   pnpm --filter @stacktape/cli run test:real-aws-stage-sleep-idle-canary [-- --cleanup-only]
  */
 import { ACMClient, DeleteCertificateCommand, ImportCertificateCommand } from '@aws-sdk/client-acm';
@@ -87,12 +102,13 @@ import {
 import type { FeatureState, StageStateRecord } from '@helper-lambdas/stage-runtime/stage-state';
 import type { PowerData, StagePowerSettings } from '@helper-lambdas/stagePower/contract';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
+import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   assert,
   assertOwned,
@@ -113,8 +129,10 @@ import {
   writeState
 } from './source-cli-canary';
 
-type StageName = 'ia' | 'iab';
-const STAGES: StageName[] = ['ia', 'iab'];
+type Scenario = 'full' | 'review';
+type StageName = 'ia' | 'iab' | 'ir' | 'irq';
+/** The stages of each scenario. The first one's stack names the run in the state file. */
+const SCENARIO_STAGES: Record<Scenario, StageName[]> = { full: ['ia', 'iab'], review: ['ir', 'irq'] };
 type StackState = {
   stackName: string;
   stackId?: string;
@@ -129,7 +147,7 @@ type State = BaseState & {
   workDirectory?: string;
   cliHome?: string;
   certificateArn?: string;
-  stacks: Record<StageName, StackState>;
+  stacks: Partial<Record<StageName, StackState>>;
 };
 type Runner = ReturnType<typeof createSourceCliRunner>;
 type Json = Record<string, unknown>;
@@ -141,11 +159,15 @@ const MINUTE = 60_000;
 const AFTER_MINUTES = 10;
 const BROWSER =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15';
-const MONITOR = 'stacktape-uptime-prober/1';
 const PAGE_HEADERS = { 'user-agent': BROWSER, accept: 'text/html,application/xhtml+xml' };
 
 export const resolveOptions = (env = process.env) =>
   resolveCanaryOptions(env, { prefix: PREFIX, projectPrefix: 'stp-si-' });
+export const scenarioOf = (env = process.env): Scenario => {
+  const scenario = env[`${PREFIX}SCENARIO`] ?? 'full';
+  assert(scenario === 'full' || scenario === 'review', `${PREFIX}SCENARIO must be full or review, not ${scenario}.`);
+  return scenario;
+};
 
 const createClients = ({ profile, region }: CanaryOptions) => {
   const config = { credentials: fromIni({ profile }), region, maxAttempts: 6, ignoreConfiguredEndpointUrls: true };
@@ -178,7 +200,7 @@ const stackStateOf = (options: CanaryOptions, stage: StageName): StackState => {
   return {
     stackName,
     deploymentBucket: awsResourceNames.deploymentBucket(stackHash),
-    databaseInstanceIds: stage === 'iab' ? [awsResourceNames.dbInstance('db', stackName)] : [],
+    databaseInstanceIds: stage === 'iab' || stage === 'ir' ? [awsResourceNames.dbInstance('db', stackName)] : [],
     databaseClusterIds: stage === 'ia' ? [awsResourceNames.dbCluster(stackName, 'db')] : [],
     functionNames: [
       awsResourceNames.lambda(WORKFLOW, stackName),
@@ -214,6 +236,129 @@ const WORKER = [
   'done'
 ].join('\n');
 
+/** `orders`: answers whether it reached the database at the host and port `connectTo` gives it. */
+const ORDERS_SOURCE = `import { connect } from 'node:net';
+
+const databaseReachable = () =>
+  new Promise<boolean>((resolve) => {
+    const socket = connect({ host: process.env.STP_DB_HOST, port: Number(process.env.STP_DB_PORT) });
+    const done = (reachable: boolean) => {
+      socket.destroy();
+      resolve(reachable);
+    };
+    socket.setTimeout(5000);
+    socket.once('connect', () => done(true));
+    socket.once('timeout', () => done(false));
+    socket.once('error', () => done(false));
+  });
+
+export const handler = async () => ({
+  statusCode: 200,
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ orders: [], databaseReachable: await databaseReachable() })
+});
+`;
+
+/** `caller`: one request to the private service at its `address` parameter, and what came back. */
+const CALLER_SOURCE = `export const handler = async () => {
+  try {
+    const response = await fetch(\`http://\${process.env.PS_ADDRESS}/\`, { signal: AbortSignal.timeout(8000) });
+    return { status: response.status, body: (await response.text()).slice(0, 2000) };
+  } catch (error) {
+    return { status: 0, body: String(error).slice(0, 500) };
+  }
+};
+`;
+
+const nodeServer = (release: string) => ({
+  packaging: {
+    type: 'prebuilt-image',
+    properties: { image: 'public.ecr.aws/docker/library/node:22-alpine', command: ['node', '-e', SERVER] }
+  },
+  environment: [{ name: 'RELEASE', value: release }]
+});
+const SMALL = { cpu: 0.25, memory: 512 };
+const postgresInstance = (password: string) => ({
+  type: 'relational-database',
+  properties: {
+    credentials: { masterUserPassword: password },
+    engine: { type: 'postgres', properties: { version: '17', primaryInstance: { instanceSize: 'db.t4g.micro' } } }
+  }
+});
+
+/** Stage `ir`: functions, a database they use, a container route next to a function route, an internal load balancer. */
+const reviewResources = ({ release, password }: { release: string; password: string }) => ({
+  gateway: { type: 'http-api-gateway', properties: {} },
+  app: {
+    type: 'multi-container-workload',
+    properties: {
+      resources: SMALL,
+      containers: [
+        {
+          name: 'app',
+          ...nodeServer(release),
+          events: [
+            {
+              type: 'http-api-gateway',
+              properties: { httpApiGatewayName: 'gateway', containerPort: 3000, path: '/app', method: '*' }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  orders: {
+    type: 'function',
+    properties: {
+      packaging: { type: 'js-bundle', properties: { entryfilePath: './src/orders.ts' } },
+      connectTo: ['db'],
+      timeout: 10,
+      events: [
+        { type: 'http-api-gateway', properties: { httpApiGatewayName: 'gateway', path: '/orders', method: 'GET' } }
+      ]
+    }
+  },
+  db: postgresInstance(password),
+  ps: {
+    type: 'private-service',
+    properties: { ...nodeServer(release), resources: SMALL, loadBalancing: { type: 'application-load-balancer' } }
+  },
+  caller: {
+    type: 'function',
+    properties: {
+      packaging: { type: 'js-bundle', properties: { entryfilePath: './src/caller.ts' } },
+      joinDefaultVpc: true,
+      timeout: 15,
+      environment: [{ name: 'PS_ADDRESS', value: "$ResourceParam('ps', 'address')" }]
+    }
+  }
+});
+
+/** Stage `irq`: a worker whose queue keeps a message for 2 minutes. `whenIdle` must refuse it. */
+const shortRetentionResources = (region: string) => ({
+  worker: {
+    type: 'worker-service',
+    properties: {
+      packaging: {
+        type: 'prebuilt-image',
+        properties: {
+          image: 'public.ecr.aws/aws-cli/aws-cli:2.27.50',
+          entryPoint: ['/bin/sh', '-c'],
+          command: [WORKER]
+        }
+      },
+      environment: [{ name: 'AWS_DEFAULT_REGION', value: region }],
+      resources: SMALL,
+      connectTo: ['jobs']
+    }
+  },
+  jobs: { type: 'sqs-queue', properties: { messageRetentionPeriodSeconds: 120 } }
+});
+
+/** The function sources a stage's config points at, by path in the stage's directory. */
+export const sourcesFor = (stage: StageName): Record<string, string> =>
+  stage === 'ir' ? { 'src/orders.ts': ORDERS_SOURCE, 'src/caller.ts': CALLER_SOURCE } : {};
+
 /** The fixture, as JSON (which YAML reads as it is). */
 export const configFor = ({
   stage,
@@ -232,6 +377,8 @@ export const configFor = ({
   certificateArn?: string;
   domainName?: string;
 }) => {
+  if (stage === 'ir') return asConfig(owner, reviewResources({ release, password }));
+  if (stage === 'irq') return asConfig(owner, shortRetentionResources(region));
   const web = {
     type: 'web-service',
     properties: {
@@ -294,7 +441,11 @@ export const configFor = ({
             }
           }
         };
-  return `${JSON.stringify(
+  return asConfig(owner, resources);
+};
+
+const asConfig = (owner: string, resources: Json) =>
+  `${JSON.stringify(
     {
       stackConfig: {
         stageType: 'non-production',
@@ -310,7 +461,6 @@ export const configFor = ({
     null,
     2
   )}\n`;
-};
 
 const until = async <T>(
   what: string,
@@ -372,12 +522,13 @@ type Deployed = {
   physical: Map<string, string>;
   /** Where people open the stage. */
   url: string;
+  /** The HTTP API's address, without a path. */
+  apiBase?: string;
   cdnUrl?: string;
-  /**
-   * The `Host` people send: the stage's own domain. A load balancer is reached here by its AWS address, which the waker
-   * ignores (only scanners use it), so the requests name the domain its certificate is for.
-   */
+  /** The `Host` people send: the stage's own domain, the one its certificate is for. */
   host?: string;
+  /** `ir`'s function that calls the private service. */
+  callerFunction?: string;
   services: { cluster: string; service: string }[];
   queueUrl?: string;
 };
@@ -412,9 +563,8 @@ const describeDeployed = async (clients: Clients, stage: StageName, stack: Stack
         .LoadBalancers?.[0]
     : undefined;
   const region = described.StackId.split(':')[3];
-  const url = loadBalancer
-    ? `https://${loadBalancer.DNSName}/app`
-    : `https://${apiId}.execute-api.${region}.amazonaws.com/app`;
+  const apiBase = apiId ? `https://${apiId}.execute-api.${region}.amazonaws.com` : undefined;
+  const url = apiBase ? `${apiBase}/app` : `https://${loadBalancer?.DNSName}/app`;
   const cdnUrl = distributionId
     ? `https://${(await clients.cloudFront.send(new GetDistributionCommand({ Id: distributionId }))).Distribution?.DomainName}/app`
     : undefined;
@@ -436,7 +586,11 @@ const describeDeployed = async (clients: Clients, stage: StageName, stack: Stack
     settings,
     physical,
     url,
+    ...(apiBase && { apiBase }),
     ...(cdnUrl && { cdnUrl }),
+    ...(physical.has(cfLogicalNames.lambda('caller')) && {
+      callerFunction: physical.get(cfLogicalNames.lambda('caller'))
+    }),
     services,
     // The worker's queue, found as the stage check finds it: by the logical ID the settings name.
     ...(settings.whenIdle?.queues[0] && { queueUrl: physical.get(settings.whenIdle.queues[0].logicalId) })
@@ -760,7 +914,7 @@ const deleteStack = async ({
   stage: StageName;
   home: string;
 }) => {
-  const stackState = state.stacks[stage];
+  const stackState = state.stacks[stage]!;
   const verification: Json = {};
   const stack = await describeStack(clients.cloudFormation, stackState.stackName);
   if (stack) {
@@ -835,14 +989,14 @@ const deleteStack = async ({
 };
 
 const cleanup = async (clients: Clients, options: CanaryOptions, runner: Runner, only?: StageName[]) => {
-  const state = await readState<State>(options, `${options.projectName}-ia`);
+  const state = await readState<State>(options, `${options.projectName}-${SCENARIO_STAGES[scenarioOf()][0]}`);
   assert(state.region === options.region, `The state file is for region ${state.region}, not ${options.region}.`);
   const verification: Json = {};
   const failures: string[] = [];
   const home = await mkdtemp(join(tmpdir(), 'stp-stage-sleep-idle-canary-home-'));
   try {
     await Promise.all(
-      (only ?? STAGES).map(async (stage) => {
+      (only ?? (Object.keys(state.stacks) as StageName[])).map(async (stage) => {
         try {
           verification[stage] = await deleteStack({ clients, options, runner, state, stage, home });
         } catch (error) {
@@ -876,12 +1030,302 @@ const cleanup = async (clients: Clients, options: CanaryOptions, runner: Runner,
   return verification;
 };
 
+type RunResult = Awaited<ReturnType<Runner['run']>>;
+type CliFailure = Error & { result?: { code?: unknown; message?: unknown; data?: { hints?: unknown } } };
+
+/** `caller`'s one request to the private service, through its internal load balancer. */
+const callPrivateService = async (clients: Clients, deployed: Deployed) => {
+  assert(deployed.callerFunction, `${deployed.stack.stackName} has no caller function.`);
+  const response = await clients.lambda.send(new InvokeCommand({ FunctionName: deployed.callerFunction }));
+  const payload = Buffer.from(response.Payload ?? []).toString();
+  assert(!response.FunctionError, `The caller failed: ${payload.slice(0, 500)}`);
+  return JSON.parse(payload) as { status: number; body: string };
+};
+
+/** The review scenario: see the top of this file. */
+const runReviewScenario = async ({
+  clients,
+  state,
+  step,
+  deploy,
+  cleanup
+}: {
+  clients: Clients;
+  state: State;
+  step: (name: string, body: () => Promise<Json>) => Promise<void>;
+  deploy: (stage: StageName, release: string) => Promise<{ result: RunResult; deployed: Deployed }>;
+  cleanup: () => Promise<Json>;
+}) => {
+  await step(
+    '1 irq: a worker queue that keeps messages for 2 minutes is refused before anything is built',
+    async () => {
+      const failure = await deploy('irq', 'r1').then(
+        () => undefined,
+        (error: unknown) => error as CliFailure
+      );
+      assert(failure, 'The deploy of irq was not refused.');
+      const message = String(failure.result?.message ?? failure);
+      const hints = Array.isArray(failure.result?.data?.hints) ? (failure.result.data.hints as string[]) : [];
+      assert(
+        message.includes('`jobs`') && message.includes('120 seconds'),
+        `irq failed for another reason: ${String(failure).slice(0, 1000)}`
+      );
+      assert(
+        hints.some((hint) => hint.includes('sleep.keepAwake')),
+        `The refusal does not offer keepAwake: ${JSON.stringify(hints)}`
+      );
+      const stack = state.stacks.irq!;
+      assert(!(await describeStack(clients.cloudFormation, stack.stackName)), 'The refused deploy created a stack.');
+      assert(!(await bucketExists(clients, stack.deploymentBucket)), 'The refused deploy created a deployment bucket.');
+      return { code: failure.result?.code, message, hints, stackCreated: false, deploymentBucketCreated: false };
+    }
+  );
+
+  let ir!: Deployed;
+  const ordersUrl = () => `${ir.apiBase}/orders`;
+  const callOrders = async () => {
+    const answer = await request(ordersUrl(), { headers: { 'user-agent': BROWSER, accept: 'application/json' } });
+    let reachable = false;
+    try {
+      reachable =
+        answer.status === 200 &&
+        (JSON.parse(answer.body) as { databaseReachable?: boolean }).databaseReachable === true;
+    } catch {
+      // Not the function's JSON.
+    }
+    return { status: answer.status, databaseReachable: reachable };
+  };
+  await step(
+    '2 deploy ir: functions and the database they use, a container route, an internal load balancer',
+    async () => {
+      const { result, deployed } = await deploy('ir', 'r1');
+      ir = deployed;
+      // The deploy says once that the database keeps running. Backticks may be styled; the words are what count.
+      const said = result.records.some(({ message }) =>
+        /keeps \W*db\W* \(used by \W*orders\W*\) running while the stage sleeps/.test(String(message ?? ''))
+      );
+      assert(said, 'The deploy did not say that the database keeps running.');
+      const targets = ir.settings.targets.map(({ kind, resourceName }) => `${kind}:${resourceName}`).sort();
+      assert(
+        JSON.stringify(targets) === JSON.stringify(['service:app', 'service:ps']),
+        `The sleep stops ${targets.join(', ')}, not the two services alone.`
+      );
+      const keptDatabase = ir.settings.stillBilling.find(({ resourceName }) => resourceName === 'db');
+      assert(
+        keptDatabase?.reason.includes('`orders` connects to it'),
+        `The database is not listed as kept running for orders: ${JSON.stringify(ir.settings.stillBilling)}`
+      );
+      // The container's route and the private service's rule. Never the function's route.
+      const swaps = ir.settings.whenIdle?.swaps ?? [];
+      assert(
+        swaps.length === 2 && swaps.every(({ resourceName }) => resourceName === 'app' || resourceName === 'ps'),
+        `Swaps: ${JSON.stringify(swaps)}`
+      );
+      const { seconds: ordersSeconds } = await until(
+        '/orders to answer from the database',
+        10 * MINUTE,
+        async () => (await callOrders()).databaseReachable,
+        5000
+      );
+      const { seconds: appSeconds } = await until(
+        'the container route to answer',
+        10 * MINUTE,
+        async () => isApp(await request(ir.url)),
+        5000
+      );
+      const { value: viaCaller, seconds: callerSeconds } = await until(
+        'the private service to answer the caller',
+        10 * MINUTE,
+        async () => {
+          const answer = await callPrivateService(clients, ir);
+          return answer.status === 200 && answer.body.startsWith('stage-sleep-idle-canary') ? answer : undefined;
+        },
+        10_000
+      );
+      return {
+        deploySeconds: Math.round(result.durationMs / 1000),
+        deploySaidTheDatabaseKeepsRunning: said,
+        targets,
+        keptDatabase,
+        swaps: swaps.map(({ kind, resourceName }) => `${kind}:${resourceName}`),
+        ordersAnsweredAfterSeconds: ordersSeconds,
+        appAnsweredAfterSeconds: appSeconds,
+        privateServiceAnsweredTheCallerAfterSeconds: callerSeconds,
+        callerSaw: viaCaller.body.trim()
+      };
+    }
+  );
+
+  await step('3 ir: a dashboard that calls /orders every 30 seconds keeps the stage awake', async () => {
+    const startedAt = Date.now();
+    // A tick reads a whole window of the dashboard's calls alone once the window and CloudWatch's delay have passed
+    // since this step began, and since the deploy's request.
+    const requestAt = Date.parse(dataOf(await powerState(clients, ir.stack)).request?.at ?? '');
+    const wholeWindowFrom =
+      Math.max(startedAt, Number.isNaN(requestAt) ? startedAt : requestAt) + (AFTER_MINUTES + 2) * MINUTE;
+    const dashboard = { stop: false, statuses: [] as number[] };
+    const polling = (async () => {
+      while (!dashboard.stop) {
+        dashboard.statuses.push((await callOrders()).status);
+        await sleep(30_000);
+      }
+    })();
+    const ticks: Json[] = [];
+    try {
+      while (Date.now() < wholeWindowFrom + 4 * MINUTE) {
+        ticks.push(await tick(clients, ir));
+        const current = await powerState(clients, ir.stack);
+        assert(
+          current?.phase === 'awake' && dataOf(current).request?.source !== 'idle',
+          `ir went to sleep while the dashboard used it: ${current?.phase}, ${JSON.stringify(dataOf(current).request)}`
+        );
+        await sleep(MINUTE);
+      }
+    } finally {
+      dashboard.stop = true;
+      await polling;
+    }
+    const checkLog = `/aws/lambda/${ir.checkFunction}`;
+    const { value: used } = await until(
+      'the stage check to log the use',
+      3 * MINUTE,
+      async () => {
+        const lines = await logLines(clients, checkLog, wholeWindowFrom, 'power: the stage is used', 0);
+        return lines.length ? lines : undefined;
+      },
+      15_000
+    );
+    const unused = await logLines(clients, checkLog, startedAt, 'nobody used the stage', 0);
+    assert(!unused.length, `The check found the stage unused: ${unused.join(' | ')}`);
+    const tasks = await tasksOf(clients, ir);
+    assert(
+      tasks.every(({ desired }) => desired > 0),
+      `A service was stopped: ${JSON.stringify(tasks)}`
+    );
+    assert(
+      !(await runsSince(clients, ir, 'sleep-', startedAt)).length,
+      'A sleep run started while the dashboard used the stage.'
+    );
+    return {
+      minutesOfCalls: Math.round((Date.now() - startedAt) / 6000) / 10,
+      dashboardStatuses: [...new Set(dashboard.statuses)],
+      dashboardCalls: dashboard.statuses.length,
+      ticks: ticks.length,
+      checkSaidUsed: used.length,
+      lastUseLine: used.at(-1)?.slice(0, 400),
+      tasks
+    };
+  });
+
+  await step('4 ir: the calls stop; it falls asleep, the database keeps running, /orders keeps answering', async () => {
+    const stoppedAt = Date.now();
+    let ticks = 0;
+    const { value: asleep } = await until(
+      'ir to fall asleep by idleness',
+      30 * MINUTE,
+      async () => {
+        if (ticks++ % 2 === 0) await tick(clients, ir);
+        const current = await powerState(clients, ir.stack);
+        return current?.phase === 'asleep' && !current.operation ? current : undefined;
+      },
+      30_000
+    );
+    const data = dataOf(asleep);
+    assert(data.why === 'idle' && data.request?.source === 'idle', `ir went to sleep for ${data.why}, not idle.`);
+    const stopped = await until(
+      'the containers to stop',
+      5 * MINUTE,
+      async () => (await containersStillUp(clients, ir)) === 0
+    );
+    const routes = await routesOf(clients, ir);
+    assert(
+      routes.every((where) => where === 'waker'),
+      `Routes lead to ${routes.join(', ')}.`
+    );
+    const database = await instanceStatus(clients, ir.stack.databaseInstanceIds[0]!);
+    assert(database === 'available', `The database is ${database}, not available.`);
+    const orders = await callOrders();
+    assert(
+      orders.status === 200 && orders.databaseReachable,
+      `/orders answered ${orders.status} while the stage sleeps, database reachable: ${orders.databaseReachable}.`
+    );
+    // The function's answer is no visit: the stage sleeps on.
+    await sleep(10_000);
+    const after = await powerState(clients, ir.stack);
+    assert(
+      after?.phase === 'asleep' && dataOf(after).request?.id === data.request?.id,
+      `/orders changed the stage: ${after?.phase}, ${JSON.stringify(dataOf(after).request)}`
+    );
+    const keptDatabase = data.stillBilling?.find(({ resourceName }) => resourceName === 'db');
+    assert(
+      keptDatabase,
+      `The stage's record does not list the database as still billing: ${JSON.stringify(data.stillBilling)}`
+    );
+    return {
+      minutesFromLastCallToAsleep: Math.round((Date.parse(data.since!) - stoppedAt) / 6000) / 10,
+      asleepSince: data.since,
+      containersStoppedSecondsAfterAsleep: stopped.seconds,
+      routes,
+      database,
+      ordersWhileAsleep: orders,
+      keptDatabase
+    };
+  });
+
+  await step("5 ir: a function calls the private service's internal load balancer; the stage wakes", async () => {
+    const calledAt = Date.now();
+    const first = await callPrivateService(clients, ir);
+    assert(
+      first.status === 503,
+      `The first call got ${first.status}, not the waker's 503: ${first.body.slice(0, 300)}`
+    );
+    const statuses = [first.status];
+    const { seconds } = await until(
+      'the private service to answer the caller',
+      25 * MINUTE,
+      async () => {
+        const answer = await callPrivateService(clients, ir);
+        statuses.push(answer.status);
+        return answer.status === 200 && answer.body.startsWith('stage-sleep-idle-canary');
+      },
+      5000
+    );
+    const answeredAt = Date.now();
+    const awake = await waitForPhase(clients, ir, 'awake', 10);
+    const lastWake = dataOf(awake.value).lastWake;
+    assert(lastWake?.by === 'visit', `The stage woke by ${JSON.stringify(lastWake)}, not by a visit.`);
+    const routes = await routesOf(clients, ir);
+    assert(
+      routes.every((where) => where === 'app'),
+      `After the wake the routes lead to ${routes.join(', ')}.`
+    );
+    const wakeRuns = await runsSince(clients, ir, 'wake-', calledAt);
+    return {
+      firstAnswer: { status: first.status, wakingPage: first.body.includes('<h1>Waking up</h1>') },
+      statusesSeen: [...new Set(statuses)],
+      wakeSecondsUntilThePrivateServiceAnswered: Math.round((answeredAt - calledAt) / 1000),
+      pollSeconds: seconds,
+      recordedWake: lastWake,
+      wakeRuns: wakeRuns.map(({ DurableExecutionName }) => DurableExecutionName),
+      routes
+    };
+  });
+
+  await step('6 delete ir; nothing is left', async () => {
+    const startedAt = Date.now();
+    const verification = await cleanup();
+    return { deleteSeconds: Math.round((Date.now() - startedAt) / 1000), verification };
+  });
+};
+
 export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanupOnly?: boolean } = {}) => {
   const options = resolveOptions();
+  const scenario = scenarioOf();
   const clients = createClients(options);
   const runner = createSourceCliRunner(options, `${PREFIX}OWNER`);
   const report: Json = {
     kind: 'stacktape-stage-sleep-idle-canary',
+    scenario,
     startedAt: new Date().toISOString(),
     region: options.region,
     projectName: options.projectName,
@@ -905,9 +1349,6 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
     await writeReport();
   };
 
-  /** An uptime monitor on ia, from right after its deploy until it sleeps: one request every 30 seconds. */
-  const monitor = { answers: [] as number[], stop: false, startedAt: 0, done: Promise.resolve() };
-
   const { Account } = await clients.sts.send(new GetCallerIdentityCommand({}));
   assert(
     Account === options.expectedAccountId,
@@ -923,29 +1364,30 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
 
     const workDirectory = await mkdtemp(join(tmpdir(), 'stp-stage-sleep-idle-canary-'));
     const home = await mkdtemp(join(tmpdir(), 'stp-stage-sleep-idle-canary-home-'));
+    const stages = SCENARIO_STAGES[scenario];
     const state: State = {
       accountId: options.expectedAccountId,
       region: options.region,
       projectName: options.projectName,
-      stage: 'ia',
-      stackName: `${options.projectName}-ia`,
+      stage: stages[0]!,
+      stackName: `${options.projectName}-${stages[0]}`,
       owner: options.owner,
       awsAccountName: '',
       workDirectory,
       cliHome: home,
-      stacks: { ia: stackStateOf(options, 'ia'), iab: stackStateOf(options, 'iab') }
+      stacks: Object.fromEntries(stages.map((stage) => [stage, stackStateOf(options, stage)]))
     };
     await writeState(options, state);
-    for (const stage of STAGES) {
-      assert(
-        !(await describeStack(clients.cloudFormation, state.stacks[stage].stackName)),
-        `${state.stacks[stage].stackName} already exists.`
-      );
+    for (const stage of stages) {
+      const { stackName } = state.stacks[stage]!;
+      assert(!(await describeStack(clients.cloudFormation, stackName)), `${stackName} already exists.`);
     }
     const password = `Stp${randomBytes(12).toString('hex')}`;
     const domainName = `${options.projectName}.stage-sleep-idle.invalid`;
-    state.certificateArn = await importCertificate(clients, workDirectory, domainName, options.owner);
-    await writeState(options, state);
+    if (scenario === 'full') {
+      state.certificateArn = await importCertificate(clients, workDirectory, domainName, options.owner);
+      await writeState(options, state);
+    }
 
     const cli = (stage: StageName, command: string, extra: string[] = []) =>
       runner.run({
@@ -968,6 +1410,10 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
       });
     const deploy = async (stage: StageName, release: string) => {
       await mkdir(join(workDirectory, stage), { recursive: true });
+      for (const [path, body] of Object.entries(sourcesFor(stage))) {
+        await mkdir(dirname(join(workDirectory, stage, path)), { recursive: true });
+        await writeFile(join(workDirectory, stage, path), body);
+      }
       await writeFile(
         join(workDirectory, stage, 'stacktape.yml'),
         configFor({
@@ -982,7 +1428,7 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
         { mode: 0o600 }
       );
       const result = await cli(stage, 'deploy', ['--autoConfirmOperation']);
-      const deployed = await describeDeployed(clients, stage, state.stacks[stage]);
+      const deployed = await describeDeployed(clients, stage, state.stacks[stage]!);
       await writeState(options, state);
       return { result, deployed };
     };
@@ -1040,8 +1486,15 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
       };
     };
 
+    if (scenario === 'review') {
+      await runReviewScenario({ clients, state, step, deploy, cleanup: () => cleanup(clients, options, runner) });
+      report.passed = true;
+      return report;
+    }
+
     let ia!: Deployed;
     let iab!: Deployed;
+    let iaAnsweredAt = 0;
     await step(
       '1 deploy ia (HTTP API, CDN, worker, queue, Aurora Serverless v2) and iab (load balancer, RDS)',
       async () => {
@@ -1053,14 +1506,7 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
           async () => isApp(await request(ia.url)),
           5000
         );
-        // Two requests a minute, below the three a minute that count as no traffic, for the whole idle window.
-        monitor.startedAt = Date.now();
-        monitor.done = (async () => {
-          while (!monitor.stop) {
-            monitor.answers.push((await request(ia.url, { headers: { 'user-agent': MONITOR } })).status);
-            await sleep(30_000);
-          }
-        })();
+        iaAnsweredAt = Date.now();
         const second = await deploy('iab', 'r1');
         iab = { ...second.deployed, host: domainName };
         const { seconds: iabAnswers } = await until(
@@ -1087,7 +1533,7 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
     );
 
     await Promise.all([
-      step('2a ia falls asleep by idleness while a monitor sends two requests a minute', async () => {
+      step('2a ia falls asleep by idleness', async () => {
         const watchStartedAt = Date.now();
         let ticks = 0;
         const { value: asleep } = await until(
@@ -1099,14 +1545,6 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
             return state?.phase === 'asleep' && !state.operation ? state : undefined;
           },
           30_000
-        );
-        monitor.stop = true;
-        await monitor.done;
-        // The monitor answered by the application all the way through the idle window, then by the waker.
-        const answeredByTheApp = monitor.answers.filter((status) => status === 200).length;
-        assert(
-          answeredByTheApp >= AFTER_MINUTES * 2,
-          `The monitor reached the application ${answeredByTheApp} times, fewer than the window needs.`
         );
         const data = dataOf(asleep);
         assert(data.why === 'idle' && data.request?.source === 'idle', `ia went to sleep for ${data.why}, not idle.`);
@@ -1122,11 +1560,9 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
         );
         const sleepRuns = await runsSince(clients, ia, 'sleep-', watchStartedAt);
         return {
-          minutesFromDeployToAsleep: Math.round((Date.parse(data.since!) - monitor.startedAt) / 6000) / 10,
+          minutesFromDeployToAsleep: Math.round((Date.parse(data.since!) - iaAnsweredAt) / 6000) / 10,
           minutesWaitedInThisStep: Math.round((Date.now() - watchStartedAt) / 6000) / 10,
           asleepSince: data.since,
-          monitorRequestsAnsweredByTheApplication: answeredByTheApp,
-          monitorAnswers: [...new Set(monitor.answers)],
           sleepRuns: sleepRuns.map(({ DurableExecutionName }) => DurableExecutionName),
           tasks,
           routes,
@@ -1139,15 +1575,8 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
           (await instanceStatus(clients, iab.stack.databaseInstanceIds[0]!)) === 'stopped',
           'The database is not stopped.'
         );
-        // A browser that names the load balancer by its AWS address, as a scanner does: answered, no wake.
-        const before = dataOf(await powerState(clients, iab.stack)).request?.id;
-        const scanner = await request(iab.url, { headers: PAGE_HEADERS });
-        assert(scanner.status === 503, `A request to the AWS address got ${scanner.status}.`);
-        await sleep(5000);
-        assert(
-          dataOf(await powerState(clients, iab.stack)).request?.id === before,
-          'A request to the AWS address woke the stage.'
-        );
+        // iab's load balancer has a custom domain, so its AWS address is the `domain` parameter the stack's functions
+        // get: a request to it wakes the stage. The requests here name the custom domain, as people do.
         const opened = await openAddress(iab, iab.url);
         assert(
           (await instanceStatus(clients, iab.stack.databaseInstanceIds[0]!)) !== 'stopped',
@@ -1156,7 +1585,6 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
         const status = await statusOf('iab');
         return {
           sleepByHandSeconds: slept.seconds,
-          awsAddressRequest: { status: scanner.status, woke: false },
           ...opened,
           status: { why: status.why, lastWake: status.lastWake }
         };
@@ -1505,13 +1933,14 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
     report.error = String(error).slice(0, 3000);
     throw error;
   } finally {
-    monitor.stop = true;
     if (!cleanupOnly && report.passed !== true) {
       try {
         report.cleanup = await cleanup(clients, options, runner);
       } catch (cleanupError) {
         report.cleanupError = String(cleanupError).slice(0, 2000);
-        console.error(`Cleanup did not finish. Run it again with:\n${cleanupCommand(options, PREFIX, SCRIPT)}`);
+        console.error(
+          `Cleanup did not finish. Run it again with:\n${PREFIX}SCENARIO=${scenario} ${cleanupCommand(options, PREFIX, SCRIPT)}`
+        );
       }
     }
     report.finishedAt = new Date().toISOString();
