@@ -726,6 +726,54 @@ describe('a stage check tick', () => {
   });
 });
 
+describe("the Console's copy of the state", () => {
+  test('a tick sends the record as the checks left it, a missing record as missing, and a failure never fails the tick', async () => {
+    const { dependencies, state } = harness({ features: { example: { phase: 'idle', data: { touched: 1 } } } });
+    const reports: { record: StageStateRecord | undefined; problem?: string }[] = [];
+    const reportState = async ({ record, problem }: { record: StageStateRecord | undefined; problem?: string }) => {
+      reports.push({ record, ...(problem && { problem }) });
+      return 'sent' as const;
+    };
+    const ran = await runTick({
+      event: event(),
+      environment,
+      checks: [exampleCheck],
+      dependencies: { ...dependencies, reportState }
+    });
+    expect(ran).toMatchObject({ status: 'ran', stateReport: 'sent' });
+    expect(reports[0]?.record?.features.example?.phase).toBe('idle');
+    state.set(undefined);
+    await runTick({
+      event: event(),
+      environment,
+      checks: [exampleCheck],
+      dependencies: { ...dependencies, reportState }
+    });
+    expect(reports[1]).toEqual({ record: undefined, problem: 'missing' });
+    const failing = await runTick({
+      event: event(),
+      environment,
+      checks: [exampleCheck],
+      dependencies: {
+        ...harness().dependencies,
+        reportState: async () => {
+          throw Object.assign(new Error('Console down'), { name: 'TRPCClientError' });
+        }
+      }
+    });
+    expect(failing).toMatchObject({ status: 'ran', stateReport: { error: 'TRPCClientError' } });
+  });
+  test('without the Console nothing is sent and the result says nothing about it', async () => {
+    const result = await runTick({
+      event: event(),
+      environment,
+      checks: [exampleCheck],
+      dependencies: harness().dependencies
+    });
+    expect(result).not.toHaveProperty('stateReport');
+  });
+});
+
 describe('deciding an alert', () => {
   const operation = { id: 'op-2', kind: 'wake', startedAt: '2026-12-01T09:00:00Z', dueBy: '2026-12-01T09:10:00Z' };
   const state: FeatureState = { phase: 'waking', operation };
