@@ -1,5 +1,5 @@
 import type { ConfigManager } from '@domain-services/config-manager';
-import { longestSleepSeconds, isTimeZone, parseClock } from '@helper-lambdas/stagePower/schedule';
+import { describeAwakeHours, isTimeZone, longestSleepSeconds, parseClock } from '@helper-lambdas/stagePower/schedule';
 import {
   type AwakeHours,
   MIN_SLEEP_QUEUE_RETENTION_SECONDS,
@@ -416,6 +416,32 @@ const resolveTargets = (
 };
 
 /**
+ * The line a deploy prints for `sleep`: what a sleep stops, when, and what wakes it. Some resources keep billing while
+ * the stage sleeps (a load balancer, storage, an Elastic IP); `stacktape stage status` lists them with their prices.
+ */
+export const describeSleepOnDeploy = ({ awakeHours, whenIdle, targets }: StagePowerSettings): string => {
+  if (!targets.length) {
+    return 'Sleep: nothing in this stage can be stopped, so a sleep changes nothing. `stacktape stage status` lists what keeps billing.';
+  }
+  const isNat = (target: PowerTarget) => target.kind === 'group' && target.use === 'nat';
+  const nats = targets.filter(isNat).length;
+  const names = [
+    ...new Set(targets.filter((target) => !isNat(target)).map(({ resourceName }) => `\`${resourceName}\``)),
+    ...(nats ? [nats === 1 ? 'the NAT instance' : 'the NAT instances'] : [])
+  ];
+  const stops = new Intl.ListFormat('en-GB', { type: 'conjunction' }).format(names);
+  const hours = awakeHours && `outside the awake hours (${describeAwakeHours(awakeHours)})`;
+  const idle = whenIdle && `once nobody has used the stage for ${whenIdle.afterMinutes} minutes`;
+  const when = hours && idle ? `${hours}, ${idle}` : (hours ?? idle);
+  const wakes = whenIdle
+    ? ` Opening the stage's address${whenIdle.queues.length ? " or a message in a worker's queue" : ''} wakes it.`
+    : '';
+  return when
+    ? `Sleep: Stacktape stops ${stops} ${when}.${wakes} Some resources keep billing while it sleeps: \`stacktape stage status\` lists them.`
+    : `Sleep: Stacktape stops ${stops} only when someone puts the stage to sleep (\`stacktape stage sleep\` or the Console). Some resources keep billing while it sleeps: \`stacktape stage status\` lists them.`;
+};
+
+/**
  * The queues a schedule leaves without their workers for longer than SQS keeps a message, with what to say about
  * each. Nothing is lost: the stage check wakes the stage before a message gets that old. But the stage then wakes
  * outside its awake hours, which the people who set the hours should know.
@@ -553,6 +579,7 @@ export const stagePowerFeature: StacktapeFeatureDefinition = {
   feature: 'stage-power',
   settingsFields: ['awakeHours', 'whenIdle', 'targets', 'stillBilling', 'queues', 'foreignTargets'],
   settings: (context) => resolveStagePowerSettings(context),
+  deployNotice: ({ settings }) => describeSleepOnDeploy(settings as StagePowerSettings),
   workflow: {
     memory: 256,
     // One round of a run: a few reads and changes, each with its own short deadline.
