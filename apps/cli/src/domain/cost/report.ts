@@ -160,10 +160,14 @@ export const buildTotals = (stages: CostStageResult[]) => {
 
 type Style = { bold: (text: string) => string; color: (color: string, text: string) => string };
 
+/**
+ * Dollars and cents, as the amounts are stored: rounded once, to the cent. A second rounding to whole dollars showed
+ * $125 for a finding and $124 for its stage (Astra P0 11).
+ */
 export const money = (value: number) => {
   const sign = value < 0 ? '−' : '';
   const amount = Math.abs(value);
-  return `${sign}$${amount < 100 ? amount.toFixed(2) : Math.round(amount).toLocaleString('en-US')}`;
+  return `${sign}$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 };
 
 const describeValue = (state: ConfigValueState) =>

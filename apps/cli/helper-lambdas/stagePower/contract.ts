@@ -75,10 +75,6 @@ export type WatchedQueue = {
   consumers: string[];
 };
 
-/** For an Aurora Serverless v2 database with minimum capacity 0, which Stacktape does not stop. */
-export const PAUSING_DATABASE_REASON =
-  'It pauses by itself after 5 minutes without connections. Its storage and backups keep billing.';
-
 /** A resource that keeps costing money while the stage is asleep, and why. `monthlyUsd` is `null` when unknown. */
 export type StillBilling = { resourceName: string; reason: string; monthlyUsd: number | null };
 

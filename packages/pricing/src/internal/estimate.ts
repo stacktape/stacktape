@@ -1,4 +1,5 @@
 import type { StacktapeConfig } from '@stacktape/config';
+import { natInstancesMonthlyUsage, ROOT_VOLUME_GB } from '@stacktape/config/instance-footprint';
 import { DEFAULT_NAT_INSTANCE_SIZE } from '@stacktape/config/nat';
 import type { RdsEngine } from '@stacktape/config/relational-databases';
 import type { StacktapeResourceDefinition } from '@stacktape/config/shared';
@@ -38,6 +39,11 @@ export type EstimateContext = {
   region: string;
   /** The stage runs in the shared non-production network, whose NAT another stack pays for. */
   sharedNetwork?: boolean;
+  /**
+   * Aurora databases whose deployed cluster is I/O-Optimized (`aurora-iopt1`), by resource name. The config cannot
+   * choose it; a scan of the deployed stage knows it, and they bill other rates and no I/O requests.
+   */
+  ioOptimizedDatabases?: readonly string[];
 };
 
 /** `GB-Mo`, `MiBps-Mo`, `GigaBytesMonth`. */
@@ -127,9 +133,52 @@ const CLOUDFRONT_NOT_PRICED: NotPriced = {
   description: 'CloudFront requests and data transfer (the rates depend on where the viewers are)',
   fixed: false
 };
-const CLOUD_MAP_NOT_PRICED: NotPriced = {
-  description: 'Cloud Map service discovery (a private namespace and one registration per running task)',
-  fixed: true
+/**
+ * Cloud Map service discovery: one registered instance per running task, billed per month, and discovery calls per use.
+ * The stack's private namespace is one Route 53 hosted zone, priced once for the stack (`SERVICE_DISCOVERY_KEY`).
+ */
+const cloudMapProducts = ({ minimum, maximum }: { minimum: number; maximum?: number }): PricedProduct[] => [
+  {
+    ...productsInfo.AWSCloudMap.registeredResource(),
+    multiplier: minimum,
+    upperThresholdMultiplier: maximum
+  },
+  productsInfo.AWSCloudMap.apiCalls()
+];
+
+const taskCountOf = (properties: { scaling?: { minInstances?: number; maxInstances?: number } } | undefined) => ({
+  minimum: properties?.scaling?.minInstances ?? 1,
+  maximum: properties?.scaling?.maxInstances
+});
+
+/**
+ * How a workload's tasks are found in the stack's private namespace: through Cloud Map service discovery, which bills
+ * each registered task and discovery call (an HTTP API integration), or through ECS Service Connect, whose Cloud Map
+ * use AWS includes (`service-connect` events, a private service without a load balancer). Either way the namespace is
+ * a Route 53 hosted zone.
+ */
+type NamespaceUse = 'cloud-map' | 'service-connect' | null;
+
+const containerEventsNamespaceUse = (containers: unknown): NamespaceUse => {
+  const types = new Set(
+    (Array.isArray(containers) ? containers : []).flatMap((container) =>
+      Array.isArray((container as { events?: unknown } | null)?.events)
+        ? (container as { events: unknown[] }).events.map((event) => (event as { type?: unknown } | null)?.type)
+        : []
+    )
+  );
+  return types.has('http-api-gateway') ? 'cloud-map' : types.has('service-connect') ? 'service-connect' : null;
+};
+
+const namespaceUseOf = (resource: StacktapeResourceDefinition): NamespaceUse => {
+  const properties = (resource as { properties?: { loadBalancing?: { type?: string }; containers?: unknown } })
+    .properties;
+  if (resource.type === 'multi-container-workload') return containerEventsNamespaceUse(properties?.containers);
+  if (resource.type === 'private-service')
+    return properties?.loadBalancing?.type === 'application-load-balancer' ? null : 'service-connect';
+  if (resource.type === 'web-service')
+    return (properties?.loadBalancing?.type ?? 'http-api-gateway') === 'http-api-gateway' ? 'cloud-map' : null;
+  return null;
 };
 
 /**
@@ -380,17 +429,25 @@ const cdnNotPriced = (properties: unknown): NotPriced[] =>
   (properties as { cdn?: { enabled?: boolean } } | undefined)?.cdn?.enabled ? [CLOUDFRONT_NOT_PRICED] : [];
 
 const relationalDatabasePlan = (
-  resource: Extract<StacktapeResourceDefinition, { type: 'relational-database' }>
+  resource: Extract<StacktapeResourceDefinition, { type: 'relational-database' }>,
+  ioOptimized: boolean
 ): { products: PricedProduct[]; notPriced: NotPriced[]; comment?: string } => {
   const { engine, accessibility, alarms } = resource.properties;
   const databaseEngine = normalizeEngineType(engine.type);
   const publicIp = accessibility?.forceDisablePublicIp ? [] : [productsInfo.AmazonEC2.publicIp()];
   const backups: NotPriced = { description: 'backup storage beyond the size of the database', fixed: false };
-  // Aurora storage grows with the data and every I/O request is billed (Aurora Standard), so both are usage-priced.
-  const auroraUsage: PricedProduct[] = [
-    { ...productsInfo.AmazonRDS.storage({ databaseEngine }), priceModel: 'pay-per-use', description: 'Aurora storage' },
-    productsInfo.AmazonRDS.auroraIoRequests()
-  ];
+  // Aurora storage grows with the data, so it is usage-priced. Aurora Standard also bills every I/O request;
+  // I/O-Optimized bills none, at a higher storage rate.
+  const auroraUsage: PricedProduct[] = ioOptimized
+    ? [productsInfo.AmazonRDS.auroraIoOptimizedStorage()]
+    : [
+        {
+          ...productsInfo.AmazonRDS.storage({ databaseEngine }),
+          priceModel: 'pay-per-use',
+          description: 'Aurora storage'
+        },
+        productsInfo.AmazonRDS.auroraIoRequests()
+      ];
   if (engine.type === 'aurora-mysql-serverless-v2' || engine.type === 'aurora-postgresql-serverless-v2') {
     const minCapacity = engine.properties?.minCapacity ?? 0;
     const maxCapacity = engine.properties?.maxCapacity ?? 10;
@@ -398,7 +455,9 @@ const relationalDatabasePlan = (
     return {
       products: [
         {
-          ...productsInfo.AmazonRDS.serverlessV2({ databaseEngine }),
+          ...(ioOptimized
+            ? productsInfo.AmazonRDS.serverlessV2IoOptimized({ databaseEngine })
+            : productsInfo.AmazonRDS.serverlessV2({ databaseEngine })),
           multiplier: minCapacity,
           upperThresholdMultiplier: maxCapacity
         },
@@ -419,7 +478,11 @@ const relationalDatabasePlan = (
     return {
       products: [
         ...instances.flatMap(({ instanceSize }) =>
-          [productsInfo.AmazonRDS.instance({ databaseEngine, instanceType: instanceSize })].concat(publicIp)
+          [
+            ioOptimized
+              ? productsInfo.AmazonRDS.instanceIoOptimized({ databaseEngine, instanceType: instanceSize })
+              : productsInfo.AmazonRDS.instance({ databaseEngine, instanceType: instanceSize })
+          ].concat(publicIp)
         ),
         ...auroraUsage,
         ...alarmsPlan.products
@@ -468,7 +531,7 @@ const UNPRICED_TYPES: Record<string, string> = {
 };
 
 /** What a resource is billed for, from its configuration alone. Synchronous; prices are read once for the stack. */
-const getResourcePlan = (resource: StacktapeResourceDefinition): ResourcePricingPlan => {
+const getResourcePlan = (resource: StacktapeResourceDefinition, ioOptimized = false): ResourcePricingPlan => {
   if (Object.hasOwn(UNPRICED_TYPES, resource.type)) {
     return { products: [], unpricedReason: UNPRICED_TYPES[resource.type] };
   }
@@ -501,7 +564,12 @@ const getResourcePlan = (resource: StacktapeResourceDefinition): ResourcePricing
           productsInfo.AmazonEC2.instance({
             instanceType: resource.properties?.instanceSize || 't3.micro',
             operatingSystem: 'Linux'
-          })
+          }),
+          {
+            ...productsInfo.AmazonEC2.ebsGp3Storage(),
+            description: 'bastion root volume (gp3)',
+            multiplier: ROOT_VOLUME_GB
+          }
         ],
         relatedAwsPricingDocs: { 'AWS EC2 pricing': 'https://aws.amazon.com/ec2/pricing/on-demand/' },
         underTheHoodLink: 'https://docs.stacktape.com/security-resources/bastions/#overview'
@@ -660,8 +728,12 @@ const getResourcePlan = (resource: StacktapeResourceDefinition): ResourcePricing
     case 'multi-container-workload':
     case 'worker-service':
       return {
-        products: containerWorkloadProducts(resource.properties as ContainerWorkloadProperties),
-        notPriced: resource.type === 'multi-container-workload' ? [CLOUD_MAP_NOT_PRICED] : [],
+        products: [
+          ...containerWorkloadProducts(resource.properties as ContainerWorkloadProperties),
+          ...(namespaceUseOf(resource) === 'cloud-map'
+            ? cloudMapProducts(taskCountOf(resource.properties as ContainerWorkloadProperties))
+            : [])
+        ],
         relatedAwsPricingDocs: {
           'AWS ECS Fargate pricing': 'https://aws.amazon.com/fargate/pricing/',
           'AWS EC2 instances pricing': 'https://aws.amazon.com/ec2/pricing/on-demand/'
@@ -680,8 +752,6 @@ const getResourcePlan = (resource: StacktapeResourceDefinition): ResourcePricing
             ? loadBalancerProducts({ type: 'application', internal: true })
             : [])
         ],
-        notPriced:
-          resource.properties.loadBalancing?.type === 'application-load-balancer' ? [] : [CLOUD_MAP_NOT_PRICED],
         relatedAwsPricingDocs: {
           'AWS ECS Fargate pricing': 'https://aws.amazon.com/fargate/pricing/',
           'AWS EC2 instances pricing': 'https://aws.amazon.com/ec2/pricing/on-demand/',
@@ -701,15 +771,14 @@ const getResourcePlan = (resource: StacktapeResourceDefinition): ResourcePricing
             ? loadBalancerProducts({ type: 'application', internal: false })
             : loadBalancing === 'network-load-balancer'
               ? loadBalancerProducts({ type: 'network', internal: false })
-              : [productsInfo.AmazonApiGateway.httpApiRequests()]),
+              : [
+                  productsInfo.AmazonApiGateway.httpApiRequests(),
+                  // Behind an HTTP API, the integration reaches the tasks through Cloud Map.
+                  ...cloudMapProducts(taskCountOf(resource.properties as ContainerWorkloadProperties))
+                ]),
           ...alarmsPlan.products
         ],
-        // Behind an HTTP API, the integration reaches the tasks through Cloud Map.
-        notPriced: [
-          ...(loadBalancing === 'http-api-gateway' ? [CLOUD_MAP_NOT_PRICED] : []),
-          ...cdnNotPriced(resource.properties),
-          ...alarmsPlan.notPriced
-        ],
+        notPriced: [...cdnNotPriced(resource.properties), ...alarmsPlan.notPriced],
         relatedAwsPricingDocs: {
           'AWS ECS Fargate pricing': 'https://aws.amazon.com/fargate/pricing/',
           'AWS EC2 instances pricing': 'https://aws.amazon.com/ec2/pricing/on-demand/',
@@ -818,7 +887,7 @@ const getResourcePlan = (resource: StacktapeResourceDefinition): ResourcePricing
       };
     }
     case 'relational-database': {
-      const { products, notPriced, comment } = relationalDatabasePlan(resource);
+      const { products, notPriced, comment } = relationalDatabasePlan(resource, ioOptimized);
       return {
         products,
         notPriced,
@@ -898,8 +967,8 @@ const getResourcePlan = (resource: StacktapeResourceDefinition): ResourcePricing
 };
 
 /** A plan plus what the configuration adds around it: CloudFormation overrides the estimate cannot see. */
-const getResourcePricingPlan = (resource: StacktapeResourceDefinition): ResourcePricingPlan => {
-  const plan = getResourcePlan(resource);
+const getResourcePricingPlan = (resource: StacktapeResourceDefinition, ioOptimized = false): ResourcePricingPlan => {
+  const plan = getResourcePlan(resource, ioOptimized);
   const overrides = (resource as { overrides?: unknown }).overrides;
   if (overrides && typeof overrides === 'object' && Object.keys(overrides).length) {
     plan.notPriced = [
@@ -914,12 +983,64 @@ const getResourcePricingPlan = (resource: StacktapeResourceDefinition): Resource
 export const NAT_BREAKDOWN_KEY = 'vpc nat';
 /** The breakdown key for raw CloudFormation resources in the configuration. */
 export const CLOUDFORMATION_RESOURCES_KEY = 'cloudformation resources';
+/** The breakdown key of the stack's service discovery namespace, which workloads registered in Cloud Map share. */
+export const SERVICE_DISCOVERY_KEY = 'service discovery';
 
 /**
  * NAT is a stack-level cost that exists when a container workload uses the private subnets or when `vpc.nat` is set
  * and a function joins the VPC. Each zone costs one gateway (or one instance) plus its public IP. In the shared
  * non-production network, the stage uses the shared NAT instance, which its own stack pays for.
  */
+/**
+ * NAT instances as `stacktape cost` prices them too (`natInstancesMonthlyUsage`): the instances, their addresses and
+ * root volumes, and for `ha-ec2` the failover check. Each quantity is already per month.
+ */
+const natInstanceProducts = ({
+  type,
+  zones,
+  instanceSize
+}: {
+  type: 'ec2' | 'ha-ec2';
+  zones: number;
+  instanceSize?: string;
+}): PricedProduct[] => {
+  const usage = natInstancesMonthlyUsage({ type, zones, hoursPerMonth: HOURS_PER_MONTH });
+  const monthly = { period: 'month' as const, priceModel: 'flat' as const };
+  return [
+    {
+      ...productsInfo.AmazonEC2.instance({
+        instanceType: instanceSize || DEFAULT_NAT_INSTANCE_SIZE,
+        operatingSystem: 'Linux'
+      }),
+      ...monthly,
+      multiplier: usage.instanceHours
+    },
+    { ...productsInfo.AmazonEC2.publicIp(), ...monthly, multiplier: usage.publicIpHours },
+    {
+      ...productsInfo.AmazonEC2.ebsGp3Storage(),
+      description: 'NAT instance root volumes (gp3)',
+      ...monthly,
+      multiplier: usage.rootVolumeGb
+    },
+    ...(usage.failoverCheck
+      ? [
+          {
+            ...productsInfo.AWSLambda.duration(),
+            description: 'NAT failover check (estimate: a 1-second run of a 2 GB function every minute)',
+            ...monthly,
+            multiplier: usage.failoverCheck.gbSeconds
+          },
+          {
+            ...productsInfo.AWSLambda.request(),
+            description: 'runs of the NAT failover check',
+            ...monthly,
+            multiplier: usage.failoverCheck.runs
+          }
+        ]
+      : [])
+  ];
+};
+
 const getNatPricingPlan = (stackConfig: StacktapeConfig, context: EstimateContext): ResourcePricingPlan | null => {
   // A reused VPC brings its owner's NAT; this stack pays nothing for it.
   if (stackConfig.stackConfig?.vpc?.reuseVpc) return null;
@@ -954,16 +1075,7 @@ const getNatPricingPlan = (stackConfig: StacktapeConfig, context: EstimateContex
             { ...productsInfo.AmazonEC2.publicIp(), multiplier: zones },
             productsInfo.AmazonVPC.natGatewayData()
           ]
-        : [
-            {
-              ...productsInfo.AmazonEC2.instance({
-                instanceType: nat?.instanceSize || DEFAULT_NAT_INSTANCE_SIZE,
-                operatingSystem: 'Linux'
-              }),
-              multiplier: zones
-            },
-            { ...productsInfo.AmazonEC2.publicIp(), multiplier: zones }
-          ],
+        : natInstanceProducts({ type: type === 'ec2' ? 'ec2' : 'ha-ec2', zones, instanceSize: nat?.instanceSize }),
     customComment:
       type === 'gateway'
         ? `${zones} NAT Gateway${zones > 1 ? 's' : ''} (one per availability zone), plus a charge per GB they process.`
@@ -1027,7 +1139,7 @@ export const estimateStackPrice = async ({
         unpricedReasons[resourceName] = 'Its configuration has no resource type.';
         continue;
       }
-      const plan = getResourcePricingPlan(resource);
+      const plan = getResourcePricingPlan(resource, context.ioOptimizedDatabases?.includes(resourceName) === true);
       if (plan.unpricedReason) unpricedReasons[resourceName] = plan.unpricedReason;
       else plans[resourceName] = plan;
     } catch {
@@ -1039,6 +1151,21 @@ export const estimateStackPrice = async ({
     if (natPlan) plans[NAT_BREAKDOWN_KEY] = natPlan;
   } catch {
     unpricedReasons[NAT_BREAKDOWN_KEY] = 'The NAT configuration could not be read for pricing.';
+  }
+  // Workloads found through Cloud Map or Service Connect share the stack's private namespace: one Route 53 hosted zone.
+  if (
+    Object.entries(resources ?? {}).some(
+      ([resourceName, resource]) => plans[resourceName] && namespaceUseOf(resource as StacktapeResourceDefinition)
+    )
+  ) {
+    plans[SERVICE_DISCOVERY_KEY] = {
+      products: [productsInfo.AmazonRoute53.hostedZone()],
+      customComment: 'The private namespace the stack’s workloads find each other in: one Route 53 hosted zone.',
+      relatedAwsPricingDocs: {
+        'AWS Cloud Map pricing': 'https://aws.amazon.com/cloud-map/pricing/',
+        'Route 53 pricing': 'https://aws.amazon.com/route53/pricing/'
+      }
+    };
   }
   const rawCloudformationResources = (stackConfig as { cloudformationResources?: unknown }).cloudformationResources;
   const cloudformationResourceCount =

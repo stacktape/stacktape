@@ -27,6 +27,16 @@ export type PriceSnapshot = {
  */
 export const PRICE_SNAPSHOT_REQUIRED_PRODUCTS = [
   'ApiGateway-http-api-requests',
+  'CloudMap-api-calls',
+  'CloudMap-registered-resource',
+  'CloudWatch-custom-metric',
+  'EC2-ebs-gp3-storage',
+  'RDS-aurora-io-optimized-storage',
+  'RDS-instance-io-optimized-db.r6g.large-aurora-mysql',
+  'RDS-instance-io-optimized-db.r6g.large-aurora-postgresql',
+  'RDS-serverless-V2-io-optimized-aurora-mysql',
+  'RDS-serverless-V2-io-optimized-aurora-postgresql',
+  'Route53-hosted-zone',
   'CloudWatch-alarm',
   'CloudWatch-logs-ingestion',
   'CloudWatch-logs-storage',

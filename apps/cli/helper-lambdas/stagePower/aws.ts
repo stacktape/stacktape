@@ -10,6 +10,7 @@ import {
 } from '@aws-sdk/client-auto-scaling';
 import { type CloudFormationClient, ListStackResourcesCommand } from '@aws-sdk/client-cloudformation';
 import { type CloudWatchClient, PutMetricDataCommand } from '@aws-sdk/client-cloudwatch';
+import { clusterCannotStop, instanceCannotStop } from '@stacktape/cost/sleep-plan';
 import {
   type ECSClient,
   DescribeServicesCommand,
@@ -286,13 +287,7 @@ export const createPowerAws = ({
         );
         const [cluster] = DBClusters;
         if (!cluster) return undefined;
-        const cannotStop = cluster.ReplicationSourceIdentifier
-          ? 'it replicates from another database'
-          : cluster.ReadReplicaIdentifiers?.length
-            ? 'another database replicates from it'
-            : cluster.EngineMode && cluster.EngineMode !== 'provisioned'
-              ? `AWS cannot stop a cluster in ${cluster.EngineMode} mode`
-              : undefined;
+        const cannotStop = clusterCannotStop(cluster);
         return { status: cluster.Status ?? 'unknown', ...(cannotStop && { cannotStop }) };
       } catch (error) {
         if (isNotFound(error)) return undefined;
@@ -312,15 +307,7 @@ export const createPowerAws = ({
         );
         const [instance] = DBInstances;
         if (!instance) return undefined;
-        const cannotStop = instance.ReadReplicaSourceDBInstanceIdentifier
-          ? 'it is a read replica'
-          : instance.ReadReplicaDBInstanceIdentifiers?.length || instance.ReadReplicaDBClusterIdentifiers?.length
-            ? 'it has read replicas'
-            : instance.DBClusterIdentifier
-              ? 'it belongs to a database cluster'
-              : instance.MultiAZ && instance.Engine?.startsWith('sqlserver')
-                ? 'AWS cannot stop SQL Server with a standby in a second zone'
-                : undefined;
+        const cannotStop = instanceCannotStop(instance);
         return { status: instance.DBInstanceStatus ?? 'unknown', ...(cannotStop && { cannotStop }) };
       } catch (error) {
         if (isNotFound(error)) return undefined;

@@ -3,7 +3,6 @@ import { longestSleepSeconds, isTimeZone, parseClock } from '@helper-lambdas/sta
 import {
   type AwakeHours,
   type PowerTarget,
-  PAUSING_DATABASE_REASON,
   type StagePowerSettings,
   type StillBilling,
   type WatchedQueue,
@@ -12,6 +11,7 @@ import {
 } from '@helper-lambdas/stagePower/contract';
 import { ASSUMED_WAKE_SECONDS, queueWakeMarginSeconds } from '@helper-lambdas/stagePower/decide';
 import { getAtt, ref, sub } from '@stacktape/cloudformation/intrinsics';
+import { planSleep, unstoppableServiceReason } from '@stacktape/cost/sleep-plan';
 import type { StpIamRoleStatement } from '@stacktape/config/shared';
 import { parseStageType, stageTypeForAutomaticActions } from '@stacktape/console-api/stages';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
@@ -103,51 +103,19 @@ const resolveAwakeHours = (config: ConfigManager): AwakeHours | undefined => {
 
 type RawResource = { type?: string; properties?: { connectTo?: unknown } };
 
-/**
- * `keepAwake`, the services a sleep cannot stop, and everything those resources connect to, directly or through
- * another resource. A service that keeps running needs its database.
- */
-const resolveKeptAwake = (config: ConfigManager, unstoppable: { name: string; reason: string }[]) => {
+/** Refuses a `keepAwake` entry that is not a resource of the config. */
+const assertKeepAwakeKnown = (config: ConfigManager) => {
   const resources = (config.config?.resources ?? {}) as Record<string, RawResource>;
-  const listed = config.stackConfig.sleep?.keepAwake ?? [];
-  const unknown = listed.find((name) => !resources[name]);
-  if (unknown !== undefined) {
-    throw configError(
-      'CONFIG_SLEEP_KEEP_AWAKE_UNKNOWN',
-      `\`sleep.keepAwake\` lists \`${String(unknown)}\`, which is not a resource of this config.`,
-      `The resources are: ${Object.keys(resources)
-        .map((name) => `\`${name}\``)
-        .join(', ')}.`
-    );
-  }
-  const reason = new Map<string, string>();
-  const visit = (name: string, why: string) => {
-    if (reason.has(name)) return;
-    reason.set(name, why);
-    const connectTo = resources[name]?.properties?.connectTo;
-    for (const target of Array.isArray(connectTo) ? connectTo : []) {
-      if (typeof target === 'string' && resources[target]) {
-        visit(target, `\`${name}\`, which is kept awake, connects to it, so it keeps running.`);
-      }
-    }
-  };
-  for (const name of listed) visit(name, 'It is listed in `keepAwake`, so it keeps running.');
-  for (const { name, reason: why } of unstoppable) visit(name, why);
-  return reason;
+  const unknown = (config.stackConfig.sleep?.keepAwake ?? []).find((name) => !resources[name]);
+  if (unknown === undefined) return;
+  throw configError(
+    'CONFIG_SLEEP_KEEP_AWAKE_UNKNOWN',
+    `\`sleep.keepAwake\` lists \`${String(unknown)}\`, which is not a resource of this config.`,
+    `The resources are: ${Object.keys(resources)
+      .map((name) => `\`${name}\``)
+      .join(', ')}.`
+  );
 };
-
-/** Container workloads a sleep does not stop, and why. */
-const unstoppableWorkloads = (config: ConfigManager) =>
-  config.allContainerWorkloads.flatMap((workload) => {
-    const name = ownerName(workload.nameChain, workload.name);
-    if (workload.resources?.instanceTypes) {
-      return [{ name, reason: 'It runs on EC2 instances (`instanceTypes`). Sleep stops only containers on Fargate.' }];
-    }
-    if (workload.deployment) {
-      return [{ name, reason: 'It uses gradual deployments (`deployment`). Sleep does not stop such a service yet.' }];
-    }
-    return [];
-  });
 
 /**
  * The one rule for every path that can make sleep active on a stage: a deploy, a rollback, and CloudFormation's own
@@ -260,9 +228,8 @@ const resolveTargets = (
   config: ConfigManager,
   stack: FeatureContext['stack']
 ): Pick<StagePowerSettings, 'targets' | 'stillBilling' | 'queues'> => {
-  const keptAwake = resolveKeptAwake(config, unstoppableWorkloads(config));
+  assertKeepAwakeKnown(config);
   const targets: PowerTarget[] = [];
-  const stillBilling: StillBilling[] = [];
   const resources = (config.config?.resources ?? {}) as Record<string, RawResource>;
   const connectsTo = (name: string) => {
     const connectTo = resources[name]?.properties?.connectTo;
@@ -273,19 +240,40 @@ const resolveTargets = (
   const natNames = Array.from({ length: Math.min(availabilityZones, MAX_NAT_ZONES) }, (_, azIndex) =>
     natType === 'ec2' ? 'NAT instance' : `NAT instance ${azIndex + 1}`
   );
-  const natInstancesStop = usesNat && natKind === 'instance' && !keptAwake.size;
+  // What stops and what keeps running: the same plan `stacktape cost` prices.
+  const plan = planSleep({
+    connectTo: Object.fromEntries(Object.keys(resources).map((name) => [name, connectsTo(name)])),
+    keepAwake: config.stackConfig.sleep?.keepAwake ?? [],
+    services: config.allContainerWorkloads.map((workload) => ({
+      resourceName: ownerName(workload.nameChain, workload.name),
+      unstoppable: unstoppableServiceReason({
+        onEc2: Boolean(workload.resources?.instanceTypes),
+        gradual: Boolean(workload.deployment)
+      })
+    })),
+    databases: config.databases.map((database) => ({
+      resourceName: ownerName(database.nameChain, database.name),
+      aurora: isAurora(database),
+      pausing: isPausingServerless(database),
+      readReplicas: Boolean(
+        (database.engine.properties as { readReplicas?: unknown[] } | undefined)?.readReplicas?.length
+      )
+    })),
+    bastions: config.bastions.map((bastion) => bastion.name),
+    nat: !usesNat ? 'none' : natKind === 'instance' ? 'instances' : 'gateways'
+  });
+  const stillBilling: StillBilling[] = plan.stillBilling.map(({ resourceName, reason }) =>
+    billing(resourceName, reason)
+  );
 
   /** The services the sleep stops, with the queues they read from. */
   const stopped: { name: string; queues: string[] }[] = [];
+  const stoppedServices = new Set(plan.services);
   for (const workload of config.allContainerWorkloads) {
     const resourceName = ownerName(workload.nameChain, workload.name);
-    const kept = keptAwake.get(resourceName);
-    if (kept) {
-      stillBilling.push(billing(resourceName, kept));
-      continue;
-    }
+    if (!stoppedServices.has(resourceName)) continue;
     const uses = connectsTo(resourceName);
-    const usesNatInstances = natInstancesStop && workload.usePrivateSubnetsWithNAT;
+    const usesNatInstances = plan.natInstancesStop && workload.usePrivateSubnetsWithNAT;
     targets.push({
       kind: 'service',
       resourceName,
@@ -296,60 +284,41 @@ const resolveTargets = (
     stopped.push({ name: resourceName, queues: uses.filter((name) => resources[name]?.type === 'sqs-queue') });
   }
 
+  const stoppedDatabases = new Map(plan.databases.map(({ resourceName, kind }) => [resourceName, kind]));
   for (const database of config.databases) {
     const resourceName = ownerName(database.nameChain, database.name);
-    const kept = keptAwake.get(resourceName);
-    const replicas = (database.engine.properties as { readReplicas?: unknown[] } | undefined)?.readReplicas;
-    if (kept) stillBilling.push(billing(resourceName, kept));
-    else if (isPausingServerless(database)) {
-      stillBilling.push(billing(resourceName, PAUSING_DATABASE_REASON));
-    } else if (isAurora(database)) {
+    const kind = stoppedDatabases.get(resourceName);
+    if (kind === 'cluster') {
       targets.push({ kind: 'cluster', resourceName, logicalId: cfLogicalNames.auroraDbCluster(database.name) });
-    } else if (replicas?.length) {
-      stillBilling.push(billing(resourceName, 'AWS cannot stop a database that has read replicas. It keeps running.'));
-    } else {
+    } else if (kind === 'instance') {
       targets.push({ kind: 'instance', resourceName, logicalId: cfLogicalNames.dbInstance(database.name) });
     }
   }
 
-  for (const bastion of config.bastions) {
-    const kept = keptAwake.get(bastion.name);
-    if (kept) stillBilling.push(billing(bastion.name, kept));
-    else {
-      targets.push({
-        kind: 'group',
-        use: 'bastion',
-        resourceName: bastion.name,
-        logicalId: cfLogicalNames.bastionEc2AutoscalingGroup(bastion.name)
-      });
-    }
+  for (const name of plan.bastions) {
+    targets.push({
+      kind: 'group',
+      use: 'bastion',
+      resourceName: name,
+      logicalId: cfLogicalNames.bastionEc2AutoscalingGroup(name)
+    });
   }
 
-  if (usesNat && natKind === 'instance') {
-    if (keptAwake.size) {
-      stillBilling.push(
-        billing('NAT instance', 'Something is kept awake and may need the internet, so it keeps running.')
-      );
-    } else {
-      // One NAT instance group for each zone: a single-zone `ec2` NAT has only the first.
-      for (let azIndex = 0; azIndex < natNames.length; azIndex++) {
-        targets.push({
-          kind: 'group',
-          use: 'nat',
-          resourceName: natNames[azIndex]!,
-          logicalId: cfLogicalNames.natInstanceAutoscalingGroup(azIndex),
-          heartbeatParameter: getNatInstanceHeartbeatParameterName({
-            stackName: stack.stackName,
-            region: stack.region,
-            azIndex
-          })
-        });
-      }
+  if (plan.natInstancesStop) {
+    // One NAT instance group for each zone: a single-zone `ec2` NAT has only the first.
+    for (let azIndex = 0; azIndex < natNames.length; azIndex++) {
+      targets.push({
+        kind: 'group',
+        use: 'nat',
+        resourceName: natNames[azIndex]!,
+        logicalId: cfLogicalNames.natInstanceAutoscalingGroup(azIndex),
+        heartbeatParameter: getNatInstanceHeartbeatParameterName({
+          stackName: stack.stackName,
+          region: stack.region,
+          azIndex
+        })
+      });
     }
-  } else if (usesNat) {
-    stillBilling.push(
-      billing('NAT gateway', 'AWS bills a NAT gateway by the hour, used or not. It cannot be stopped.')
-    );
   }
 
   const alwaysOn: [{ name: string; nameChain?: string[] }[], string][] = [

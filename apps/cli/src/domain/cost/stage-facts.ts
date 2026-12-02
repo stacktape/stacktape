@@ -4,7 +4,12 @@ import { AutoScalingClient, DescribeAutoScalingGroupsCommand } from '@aws-sdk/cl
 import { CloudFormationClient, DescribeStacksCommand, ListStackResourcesCommand } from '@aws-sdk/client-cloudformation';
 import { CloudWatchClient, GetMetricDataCommand } from '@aws-sdk/client-cloudwatch';
 import { CloudWatchLogsClient, DescribeLogGroupsCommand } from '@aws-sdk/client-cloudwatch-logs';
-import { DescribeNatGatewaysCommand, EC2Client } from '@aws-sdk/client-ec2';
+import {
+  DescribeInstanceTypesCommand,
+  DescribeNatGatewaysCommand,
+  EC2Client,
+  type _InstanceType
+} from '@aws-sdk/client-ec2';
 import {
   DescribeServiceRevisionsCommand,
   DescribeServicesCommand,
@@ -18,6 +23,7 @@ import {
   DescribeDBClustersCommand,
   DescribeDBInstancesCommand,
   DescribeEventsCommand,
+  DescribeOrderableDBInstanceOptionsCommand,
   RDSClient
 } from '@aws-sdk/client-rds';
 import { GetObjectCommand, ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
@@ -96,6 +102,11 @@ export const costScanSend = (clients: CostScanClients): CostScanSend => {
     'rds:DescribeDBInstances': (input) => clients.rds.send(new DescribeDBInstancesCommand(input)),
     'rds:DescribeDBClusters': (input) => clients.rds.send(new DescribeDBClustersCommand(input)),
     'rds:DescribeEvents': (input) => clients.rds.send(new DescribeEventsCommand(input)),
+    'rds:DescribeOrderableDBInstanceOptions': (input) =>
+      clients.rds.send(new DescribeOrderableDBInstanceOptionsCommand(input)),
+    // The scan names types as strings; EC2 refuses one it does not have.
+    'ec2:DescribeInstanceTypes': (input) =>
+      clients.ec2.send(new DescribeInstanceTypesCommand({ InstanceTypes: input.InstanceTypes as _InstanceType[] })),
     'cloudwatch:GetMetricData': (input) => clients.cloudWatch.send(new GetMetricDataCommand(input))
   };
   return sendThrough(handlers);

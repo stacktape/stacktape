@@ -13,9 +13,10 @@
  *    prices; the output must not contain the service's environment value.
  * 2. The same scan in-process with the history minimum lowered to zero (a qualification-only option of `runCostRules`;
  *    its amounts belong in no document or example) and a window that ends after the current hour, so the rules see the
- *    data there is: the idle service must get the CPU-only resize with the exact saving of its vCPU line, the NAT
- *    gateways an investigation without a figure, the always-on stage an investigation while this release cannot
- *    configure `sleep`, and the stage total must apply only the priced change.
+ *    data there is: the idle service must get the CPU-only resize with the exact saving of its vCPU line; the NAT
+ *    gateways either `ha-ec2` priced below what the gateways cost (when their peaks were read for every hour) or an
+ *    investigation without a figure; sleep, when priced, an edit at `stackConfig.sleep` the installed schema accepts;
+ *    and the stage total must apply every priced change once, repriced together rather than added up.
  * 3. Delete the stack and confirm with AWS that the stack, its deployment bucket and its NAT gateways are gone.
  *
  * Guardrails (docs/testing/live-aws.md): an explicit opt-in; STS must resolve the profile to the expected account; a new
@@ -573,40 +574,58 @@ const checkHistoryRules = async (options: Options, state: State, report: Record<
     `The resize saving ${resize.monthlySavingUsd} is not three quarters of the vCPU line (${expectedSaving.toFixed(2)}).`
   );
 
-  const nat = byRule(findings, 'nat-gateway-low-traffic') as InvestigateFinding | undefined;
+  // Two quiet gateways: priced as `ha-ec2` when every hour's peaks were read, otherwise worth a look without a figure.
+  const nat = byRule(findings, 'nat-gateway-low-traffic') as ChangeFinding | InvestigateFinding | undefined;
+  assert(nat, 'The NAT gateways got no finding.');
   assert(
-    nat?.kind === 'investigate' && nat.monthlySavingUsd === null,
-    'The NAT gateways got no investigation, or a figure.'
-  );
-  assert(
-    !('edits' in nat) &&
-      nat.warnings.some((warning) => warning.includes('new IP address')) &&
+    nat.warnings.some((warning) => warning.includes('new IP address')) &&
       typeof nat.evidence.facts.gatewaysMonthlyUsd === 'number',
-    'The NAT investigation lacks its evidence or the address warning, or offers an edit.'
+    'The NAT finding lacks its evidence or the address warning.'
   );
+  if (nat.kind === 'change') {
+    const gatewaysUsd = nat.evidence.facts.gatewaysMonthlyUsd as number;
+    assert(
+      nat.edits.length === 1 &&
+        nat.edits[0]!.path.join('.') === 'stackConfig.nat' &&
+        nat.edits[0]!.set.state === 'present' &&
+        nat.edits[0]!.set.value === 'ha-ec2' &&
+        nat.monthlySavingUsd !== null &&
+        nat.monthlySavingUsd > 0 &&
+        nat.monthlySavingUsd < gatewaysUsd,
+      `The NAT change is not ha-ec2 priced below the gateways: ${JSON.stringify({ edits: nat.edits, saving: nat.monthlySavingUsd })}.`
+    );
+  } else {
+    assert(nat.monthlySavingUsd === null && !('edits' in nat), 'The NAT investigation offers an edit or a figure.');
+  }
 
   // Sleep is priced only with an edit this release accepts; otherwise it is at most an investigation.
   const sleepFinding = byRule(findings, 'non-production-always-on');
   assert(
     !sleepFinding ||
       sleepFinding.kind === 'investigate' ||
-      supportsEdit({
-        path: ['sleep'],
-        value: sleepFinding.edits[0]!.set.state === 'present' ? sleepFinding.edits[0]!.set.value : null
-      }),
+      (sleepFinding.edits[0]!.path.join('.') === 'stackConfig.sleep' &&
+        supportsEdit({
+          path: ['stackConfig', 'sleep'],
+          value: sleepFinding.edits[0]!.set.state === 'present' ? sleepFinding.edits[0]!.set.value : null
+        })),
     'Sleep is offered with an edit this release does not accept.'
   );
 
+  // Every priced change applies once; changes to the same lines are repriced together, never added up.
   const scenario = stageScenario(snapshot, findings);
   const together = scenario.before.totalUsd - scenario.after.totalUsd;
   const priced = findings.filter((finding) => finding.kind === 'change' && finding.monthlySavingUsd !== null);
+  const added = priced.reduce((sum, finding) => sum + finding.monthlySavingUsd!, 0);
+  const largest = Math.max(0, ...priced.map((finding) => finding.monthlySavingUsd!));
   assert(
     scenario.applied.toSorted().join() ===
       priced
         .map((finding) => finding.key)
         .toSorted()
-        .join() && Math.abs(together - priced.reduce((sum, finding) => sum + finding.monthlySavingUsd!, 0)) < 0.01,
-    `The stage total applies ${scenario.applied.join(', ')}, saving ${together.toFixed(2)}, not only the priced changes.`
+        .join() &&
+      together <= added + 0.01 &&
+      together >= largest - 0.01,
+    `The stage total applies ${scenario.applied.join(', ')}, saving ${together.toFixed(2)} (added up ${added.toFixed(2)}).`
   );
   report.historyRules = {
     note: 'Qualification only: history minimum 0. These amounts belong in no document or example.',

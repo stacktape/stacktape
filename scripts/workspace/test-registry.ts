@@ -1309,7 +1309,7 @@ export const lanes: readonly Lane[] = [
     requires: ['aws', 'network'],
     release: 'affected-external-contract',
     proves:
-      'On real AWS, stacktape cost reads the stage type from the deployed config, estimates the stage as deploy does and names what it did not measure, proposes Spot with its edit and no saving, stays silent where a week of history is needed, never prints an environment value, and with history prices only the CPU resize while the NAT and sleep findings stay investigations without a figure.'
+      'On real AWS, stacktape cost reads the stage type from the deployed config, estimates the stage as deploy does and names what it did not measure, proposes Spot with its edit and no saving, stays silent where a week of history is needed, never prints an environment value, and with history prices the CPU resize, prices the NAT gateways as NAT instances only when their peaks were read for every hour, offers sleep only with an edit the schema accepts, and reprices overlapping changes together.'
   },
   {
     id: 'v3-upgrade-live',
@@ -3820,7 +3820,8 @@ export const lanes: readonly Lane[] = [
       'src/domain/cost/basis.spec.ts',
       'src/domain/cost/read-only-guard.spec.ts',
       'src/domain/cost/fee.spec.ts',
-      'src/domain/cost/report.spec.ts'
+      'src/domain/cost/report.spec.ts',
+      'src/domain/cost/resize-pause.spec.ts'
     ],
     level: 'focused',
     tier: 'pr',
@@ -3830,7 +3831,8 @@ export const lanes: readonly Lane[] = [
       'apps/cli/src/domain/cost/basis.spec.ts',
       'apps/cli/src/domain/cost/read-only-guard.spec.ts',
       'apps/cli/src/domain/cost/fee.spec.ts',
-      'apps/cli/src/domain/cost/report.spec.ts'
+      'apps/cli/src/domain/cost/report.spec.ts',
+      'apps/cli/src/domain/cost/resize-pause.spec.ts'
     ],
     requires: [],
     release: 'every-candidate',
@@ -7702,6 +7704,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/cost/read-only-guard.spec.ts',
       'apps/cli/src/domain/cost/fee.spec.ts',
       'apps/cli/src/domain/cost/report.spec.ts',
+      'apps/cli/src/domain/cost/resize-pause.spec.ts',
       'apps/cli/tests/cli-process/cost-read-only.spec.ts',
       'apps/cli/scripts/real-aws/cost-command-canary.ts'
     ],

@@ -37,6 +37,7 @@
     "./functions": "./src/functions.ts",
     "./hosting-buckets": "./src/hosting-buckets.ts",
     "./http-api-gateways": "./src/http-api-gateways.ts",
+    "./instance-footprint": "./src/instance-footprint.ts",
     "./kafka-clusters": "./src/kafka-clusters.ts",
     "./kinesis-streams": "./src/kinesis-streams.ts",
     "./log-forwarding": "./src/log-forwarding.ts",
