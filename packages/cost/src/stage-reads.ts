@@ -1,3 +1,4 @@
+import { clusterCannotStop, instanceCannotStop } from './sleep-plan';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { outputNames } from '@stacktape/naming/stack-output-names';
 import { tagNames } from '@stacktape/naming/tag-names';
@@ -79,6 +80,9 @@ export type CostScanApi = {
         desiredCount?: number;
         deploymentController?: { type?: string };
         networkConfiguration?: { awsvpcConfiguration?: { assignPublicIp?: string } };
+        serviceRegistries?: Array<{ registryArn?: string }>;
+        deployments?: Array<{ status?: string; serviceConnectConfiguration?: { enabled?: boolean } }>;
+        schedulingStrategy?: string;
         createdAt?: Date;
       }>;
     };
@@ -156,8 +160,11 @@ export type CostScanApi = {
     output: {
       DBClusters?: Array<{
         Engine?: string;
+        EngineMode?: string;
         DeletionProtection?: boolean;
         StorageType?: string;
+        ReplicationSourceIdentifier?: string;
+        ReadReplicaIdentifiers?: string[];
         DBClusterMembers?: Array<{ DBInstanceIdentifier?: string; IsClusterWriter?: boolean }>;
         ServerlessV2ScalingConfiguration?: { MinCapacity?: number; MaxCapacity?: number };
       }>;
@@ -182,7 +189,12 @@ export type CostScanApi = {
       Marker?: string | undefined;
     };
     output: {
-      OrderableDBInstanceOptions?: Array<{ StorageType?: string; MultiAZCapable?: boolean }>;
+      OrderableDBInstanceOptions?: Array<{
+        StorageType?: string;
+        MultiAZCapable?: boolean;
+        MinStorageSize?: number;
+        MaxStorageSize?: number;
+      }>;
       Marker?: string;
     };
   };
@@ -222,6 +234,9 @@ type RdsInstance = {
   DeletionProtection?: boolean;
   InstanceCreateTime?: Date;
   ReadReplicaSourceDBInstanceIdentifier?: string;
+  ReadReplicaDBInstanceIdentifiers?: string[];
+  ReadReplicaDBClusterIdentifiers?: string[];
+  DBClusterIdentifier?: string;
 };
 
 export type CostScanOperation = keyof CostScanApi;
@@ -934,6 +949,7 @@ export const readStageFacts = async ({
       natGateways,
       natInstances,
       bastions,
+      connections: null,
       containerServices,
       databases,
       loadBalancers,
@@ -1062,6 +1078,12 @@ const readContainerService = async ({
           ? 'ecs'
           : 'other',
     publicIp: service.networkConfiguration?.awsvpcConfiguration?.assignPublicIp === 'ENABLED',
+    serviceDiscovery: service.serviceRegistries?.length
+      ? 'cloud-map'
+      : service.deployments?.some((deployment) => deployment.serviceConnectConfiguration?.enabled)
+        ? 'service-connect'
+        : null,
+    daemon: service.schedulingStrategy === 'DAEMON',
     createdAt: (service.createdAt ?? new Date()).toISOString(),
     sizeSince,
     ...(ec2 ? { ec2 } : {})
@@ -1178,7 +1200,12 @@ const readSmallerClasses = async (
   try {
     return await Promise.all(
       classes.map(async (instanceClass): Promise<SmallerClassFacts> => {
-        const options: Array<{ StorageType?: string; MultiAZCapable?: boolean }> = [];
+        const options: Array<{
+          StorageType?: string;
+          MultiAZCapable?: boolean;
+          MinStorageSize?: number;
+          MaxStorageSize?: number;
+        }> = [];
         let marker: string | undefined;
         do {
           const page = await send('rds:DescribeOrderableDBInstanceOptions', {
@@ -1191,10 +1218,16 @@ const readSmallerClasses = async (
           options.push(...(page.OrderableDBInstanceOptions ?? []));
           marker = page.Marker;
         } while (marker);
+        // The class must also take the storage already allocated: a smaller class can have a lower maximum (16 TiB on
+        // a db.t4g.small for PostgreSQL, 32 TiB on a db.t4g.medium), and AWS refuses the move.
+        const allocated = instance.AllocatedStorage;
         const orderable = options.some(
           (option) =>
             (!instance.StorageType || option.StorageType === instance.StorageType) &&
-            (!instance.MultiAZ || option.MultiAZCapable === true)
+            (!instance.MultiAZ || option.MultiAZCapable === true) &&
+            allocated !== undefined &&
+            (option.MinStorageSize === undefined || allocated >= option.MinStorageSize) &&
+            (option.MaxStorageSize === undefined || allocated <= option.MaxStorageSize)
         );
         // AWS refuses the whole call for a type EC2 does not have, so each class is asked on its own.
         const ebs = await send('ec2:DescribeInstanceTypes', { InstanceTypes: [instanceClass.replace(/^db\./, '')] })
@@ -1266,6 +1299,7 @@ const readDatabase = async ({
       kind: serverless ? 'aurora-serverless-v2' : 'aurora',
       deletionProtection: cluster.DeletionProtection === true,
       auroraStorage: cluster.StorageType === 'aurora-iopt1' ? 'io-optimized' : 'standard',
+      cannotStop: clusterCannotStop(cluster) ?? null,
       instances: await Promise.all(
         members
           .filter((member) => member.DBInstanceIdentifier)
@@ -1301,6 +1335,7 @@ const readDatabase = async ({
     kind: 'rds',
     deletionProtection: primary.DeletionProtection === true,
     auroraStorage: null,
+    cannotStop: instanceCannotStop(primary) ?? null,
     instances: [{ ...primaryFacts!, ...(smallerClasses ? { smallerClasses } : {}) }, ...replicaFacts],
     autoResize: null
   };

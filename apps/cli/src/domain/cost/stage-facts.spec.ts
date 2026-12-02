@@ -727,4 +727,29 @@ resources:
     expect(stage.estimate.basis).not.toBe('unavailable');
     expect(JSON.stringify(stage)).not.toContain('db-password');
   });
+
+  test('what connects to what comes from the deployed config, so sleep is priced as the deploy would plan it', async () => {
+    const prices = await loadPriceSnapshotUncached({
+      url: 'off',
+      cacheFile: '/nonexistent/aws-prices.json.gz',
+      bundledPath: bundledSnapshotPath
+    });
+    const { snapshot } = await scanStage({
+      clients: clients({
+        s3: s3With(REALISTIC_CONFIG),
+        cloudWatch: fakeClient({ GetMetricDataCommand: () => ({ MetricDataResults: [] }) })
+      }),
+      prices,
+      stack,
+      awsAccountId: '111111111111',
+      region: 'eu-west-1',
+      takenAt: new Date('2026-12-01T12:00:00Z'),
+      consoleStageTypes: NOT_SIGNED_IN,
+      rules: {}
+    });
+    expect(snapshot.connections).toEqual({
+      connectTo: { api: ['db'], worker: [], db: [], files: [] },
+      keepAwake: []
+    });
+  });
 });

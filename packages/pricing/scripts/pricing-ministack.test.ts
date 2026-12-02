@@ -51,7 +51,8 @@ const putPrice = (productName: string, prices: PricingInfo[string]) =>
 const PINNED_CATALOG_FILES: Record<string, string[]> = {
   AmazonEC2: [
     join(import.meta.dir, '../src/fixtures', 'AmazonEC2.csv'),
-    join(import.meta.dir, '../src/fixtures/regional', 'AmazonEC2-nat.csv')
+    join(import.meta.dir, '../src/fixtures/regional', 'AmazonEC2-nat.csv'),
+    join(import.meta.dir, '../src/fixtures/regional', 'AmazonEC2-ebs.csv')
   ],
   AmazonECS: [join(import.meta.dir, '../src/fixtures', 'AmazonECS.csv')],
   AmazonEFS: [join(import.meta.dir, '../src/fixtures', 'AmazonEFS.csv')],
@@ -64,6 +65,8 @@ const parsePinnedFiles = async (paths: string[]) =>
   Object.assign({}, ...(await Promise.all(paths.map((path) => parsePricingCsvFile(path))))) as PricingInfo;
 const PINNED_TABLE = 'pinned-pricing-table';
 const HOURS_PER_MONTH = 24 * 30;
+/** A bastion's or NAT instance's 8 GB gp3 root volume, at the pinned gp3 rates. */
+const ROOT_VOLUME = { 'us-east-1': 8 * 0.08, 'eu-west-1': 8 * 0.088 };
 
 const loadPinnedCatalog = (dynamoDbTableName: string) =>
   refreshPricingTableInternal({
@@ -147,7 +150,7 @@ describe('estimator', () => {
   test('prices a stack completely from the pinned catalog in a listed region', async () => {
     const result = await estimate(pricedStack, 'us-east-1');
 
-    const bastion = 0.005 * HOURS_PER_MONTH + 0.0104 * HOURS_PER_MONTH;
+    const bastion = 0.005 * HOURS_PER_MONTH + 0.0104 * HOURS_PER_MONTH + ROOT_VOLUME['us-east-1'];
     // Behind the HTTP API, the one task is registered in Cloud Map ($0.10 a month).
     const webService =
       0.04048 * HOURS_PER_MONTH * 0.25 + 0.004445 * HOURS_PER_MONTH * 0.5 + 0.005 * HOURS_PER_MONTH + 0.1;
@@ -258,13 +261,13 @@ describe('estimator', () => {
       'eu-west-1'
     );
     expect(result.incomplete).toBe(false);
-    expect(result.flatMonthlyCost).toBeCloseTo((0.005 + 0.107) * HOURS_PER_MONTH, 10);
+    expect(result.flatMonthlyCost).toBeCloseTo((0.005 + 0.107) * HOURS_PER_MONTH + ROOT_VOLUME['eu-west-1'], 10);
     const micro = await estimate(
       { resources: { adminBastion: { type: 'bastion', properties: { instanceSize: 't3.micro' } } } },
       'eu-west-1'
     );
     expect(micro.incomplete).toBe(false);
-    expect(micro.flatMonthlyCost).toBeCloseTo((0.005 + 0.0114) * HOURS_PER_MONTH, 10);
+    expect(micro.flatMonthlyCost).toBeCloseTo((0.005 + 0.0114) * HOURS_PER_MONTH + ROOT_VOLUME['eu-west-1'], 10);
   });
 
   test('marks a stack incomplete when a region has no price for a fixed-cost product', async () => {
@@ -280,6 +283,13 @@ describe('estimator', () => {
         name: 'EC2-instance-t3.micro-Linux',
         description: 'EC2 instance',
         priceModel: 'flat',
+        unsupportedProduct: true
+      },
+      {
+        name: 'EC2-ebs-gp3-storage',
+        description: 'bastion root volume (gp3)',
+        priceModel: 'flat',
+        multiplier: 8,
         unsupportedProduct: true
       }
     ]);
@@ -304,7 +314,7 @@ describe('estimator', () => {
     expect(result.incomplete).toBe(true);
     expect(result.unpricedResources).toEqual(['notifications']);
     expect(Object.keys(result.resourcesBreakdown)).toEqual(['adminBastion']);
-    expect(result.flatMonthlyCost).toBeCloseTo((0.005 + 0.0104) * HOURS_PER_MONTH, 10);
+    expect(result.flatMonthlyCost).toBeCloseTo((0.005 + 0.0104) * HOURS_PER_MONTH + ROOT_VOLUME['us-east-1'], 10);
   });
 
   test('prices the stack-level NAT: gateways at the regional rate, instances from EC2, nothing without a consumer', async () => {
@@ -342,8 +352,9 @@ describe('estimator', () => {
       'us-east-1': { currency: 'USD', pricePerUnit: '0.0042', unit: 'Hrs' }
     });
     const single = await estimate({ stackConfig: { nat: 'ec2' }, resources: { api: vpcFunction } }, 'us-east-1');
+    // With its 8 GB gp3 root volume; `ec2` has no failover check.
     expect(single.resourcesBreakdown['vpc nat'].priceInfo.totalMonthlyFlat).toBeCloseTo(
-      (0.0042 + 0.005) * HOURS_PER_MONTH,
+      (0.0042 + 0.005) * HOURS_PER_MONTH + ROOT_VOLUME['us-east-1'],
       10
     );
     expect(single.resourcesBreakdown['vpc nat'].customComment).toContain('1 NAT instance');
@@ -367,7 +378,7 @@ describe('estimator', () => {
       'us-east-1'
     );
     expect(result.incomplete).toBe(true);
-    expect(result.flatMonthlyCost).toBeCloseTo(0.005 * HOURS_PER_MONTH, 10);
+    expect(result.flatMonthlyCost).toBeCloseTo(0.005 * HOURS_PER_MONTH + ROOT_VOLUME['us-east-1'], 10);
   });
 
   test('invalid fixed rates remain unavailable while an explicit zero rate is valid', async () => {
@@ -387,7 +398,7 @@ describe('estimator', () => {
         'us-east-1'
       );
       expect(result.incomplete).toBe(true);
-      expect(result.flatMonthlyCost).toBeCloseTo(3.6, 10);
+      expect(result.flatMonthlyCost).toBeCloseTo(3.6 + ROOT_VOLUME['us-east-1'], 10);
     }
     await putPrice('EC2-instance-t3.nano-Linux', {
       'us-east-1': { currency: 'USD', pricePerUnit: '0', unit: 'Hrs' }
@@ -397,7 +408,7 @@ describe('estimator', () => {
       'us-east-1'
     );
     expect(free.incomplete).toBe(false);
-    expect(free.flatMonthlyCost).toBeCloseTo(3.6, 10);
+    expect(free.flatMonthlyCost).toBeCloseTo(3.6 + ROOT_VOLUME['us-east-1'], 10);
   });
 
   test('retries price reads that DynamoDB leaves unprocessed', async () => {
@@ -407,7 +418,7 @@ describe('estimator', () => {
       'us-east-1'
     );
     expect(result.incomplete).toBe(false);
-    expect(result.flatMonthlyCost).toBeCloseTo((0.005 + 0.0104) * HOURS_PER_MONTH, 10);
+    expect(result.flatMonthlyCost).toBeCloseTo((0.005 + 0.0104) * HOURS_PER_MONTH + ROOT_VOLUME['us-east-1'], 10);
     expect(faults.injectedReadFaults).toBe(1);
   });
 

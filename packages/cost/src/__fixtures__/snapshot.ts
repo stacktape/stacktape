@@ -21,6 +21,8 @@ export const PRICES: Record<string, ResolvedPrice> = {
   'ECS-cpu-ARM-Linux': { unitPriceUsd: 0.03238, unit: 'hours' },
   'ECS-memory-ARM-Linux': { unitPriceUsd: 0.00356, unit: 'hours' },
   'EC2-public-ip': { unitPriceUsd: 0.005, unit: 'Hrs' },
+  'CloudMap-registered-resource': { unitPriceUsd: 0.1, unit: 'Resources' },
+  'Route53-hosted-zone': { unitPriceUsd: 0.5, unit: 'HostedZone' },
   'EC2-instance-t4g.nano-Linux': { unitPriceUsd: 0.0046, unit: 'Hrs', vcpu: 2, memoryGib: 0.5 },
   'EC2-instance-m5.large-Linux': { unitPriceUsd: 0.107, unit: 'Hrs', vcpu: 2, memoryGib: 8 },
   'EC2-instance-c5.xlarge-Linux': { unitPriceUsd: 0.192, unit: 'Hrs', vcpu: 4, memoryGib: 8 },
@@ -85,6 +87,8 @@ export const service = (overrides: Partial<ContainerServiceFacts> = {}): Contain
   minCount: null,
   deploymentController: 'ecs',
   publicIp: false,
+  serviceDiscovery: null,
+  daemon: false,
   createdAt: LONG_AGO,
   sizeSince: LONG_AGO,
   ...overrides
@@ -96,6 +100,7 @@ export const postgres = (overrides: Partial<DatabaseFacts> = {}, instanceClass =
   kind: 'rds',
   deletionProtection: false,
   auroraStorage: null,
+  cannotStop: null,
   instances: [
     {
       identifier: 'shop-dev-db',
@@ -129,6 +134,7 @@ export const snapshot = (overrides: Partial<StageSnapshot> = {}): StageSnapshot 
   natGateways: [],
   natInstances: [],
   bastions: [],
+  connections: { connectTo: {}, keepAwake: [] },
   containerServices: [],
   databases: [],
   loadBalancers: [],

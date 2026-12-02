@@ -69,6 +69,8 @@ export type StageEstimator<Summary extends PriceSummaryShape> = (input: {
   config: StacktapeConfig;
   region: string;
   sharedNetwork: boolean;
+  /** Aurora databases whose deployed cluster is I/O-Optimized, which the config cannot say. */
+  ioOptimizedDatabases?: readonly string[];
 }) => Promise<{ estimate: StackEstimateShape; summary: Summary }>;
 
 /** Where the scan gets regional list prices: `@stacktape/pricing/source`'s price source. */
@@ -566,6 +568,18 @@ export const scanStage = async <Summary extends PriceSummaryShape>({
       const autoResize = resource?.properties?.autoResize;
       database.autoResize = autoResize !== undefined && autoResize !== null;
     }
+    // What a sleep would keep awake because an awake resource connects to it.
+    const connectTo = Object.fromEntries(
+      Object.entries(config.resources ?? {}).map(([name, resource]) => {
+        const targets = (resource as { properties?: { connectTo?: unknown } } | null)?.properties?.connectTo;
+        return [name, (Array.isArray(targets) ? targets : []).filter((target) => typeof target === 'string')];
+      })
+    );
+    const keepAwake = (config.stackConfig as { sleep?: { keepAwake?: unknown } } | undefined)?.sleep?.keepAwake;
+    facts.connections = {
+      connectTo,
+      keepAwake: (Array.isArray(keepAwake) ? keepAwake : []).filter((name) => typeof name === 'string')
+    };
   }
   const requests = metricRequests(facts);
   const metrics = await readMetrics({
@@ -596,7 +610,14 @@ export const scanStage = async <Summary extends PriceSummaryShape>({
     };
   } else {
     try {
-      const priced = await estimator({ config, region, sharedNetwork });
+      const priced = await estimator({
+        config,
+        region,
+        sharedNetwork,
+        ioOptimizedDatabases: facts.databases
+          .filter((database) => database.auroraStorage === 'io-optimized')
+          .map((database) => database.resourceName)
+      });
       basis = estimateBasis(priced.estimate);
       drifted = driftedResources(before.lines, basis);
       estimate = deployedConfigEstimate({
@@ -621,7 +642,10 @@ export const scanStage = async <Summary extends PriceSummaryShape>({
     before,
     scenario,
     estimate,
-    savingUsd: scenario.applied.length ? scenario.before.totalUsd - scenario.after.totalUsd : null,
+    // Rounded once, to the cent, as each finding's saving is.
+    savingUsd: scenario.applied.length
+      ? Math.round((scenario.before.totalUsd - scenario.after.totalUsd) * 100) / 100
+      : null,
     metricsRequested: requests.length
   };
 };

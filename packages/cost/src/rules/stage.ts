@@ -1,3 +1,4 @@
+import { natInstancesMonthlyUsage, ROOT_VOLUME_GB } from '@stacktape/config/instance-footprint';
 import { DEFAULT_NAT_INSTANCE_SIZE } from '@stacktape/config/nat';
 import {
   bastionInstanceLineId,
@@ -16,6 +17,7 @@ import {
   seriesOf,
   valuesSince
 } from '../cost-lines';
+import { cannotStopReason, planSleep, unstoppableServiceReason } from '../sleep-plan';
 import type { ConfigValue, ConfigValueState, CostEffect, Finding } from '../findings';
 import { HOURS_PER_MONTH, metricSubjects, products, type StageSnapshot } from '../snapshot';
 import {
@@ -54,14 +56,6 @@ const NAT_INSTANCE_BURST_BYTES_PER_SECOND = 5_000_000_000 / 8;
 const NAT_BASELINE_SHARE = 0.5;
 /** Half of the connection tracking table of a `t4g.nano` (131,072 entries). */
 const NAT_INSTANCE_CONNECTIONS = 65_536;
-/** The root volume of a NAT instance: 8 GB of gp3. */
-const NAT_INSTANCE_VOLUME_GB = 8;
-/**
- * The failover check of `ha-ec2`: Stacktape's service function (2 GB) every minute. An estimate of one second a run,
- * labelled as one.
- */
-const NAT_PROBE_RUNS_PER_MONTH = HOURS_PER_MONTH * 60;
-const NAT_PROBE_GB_SECONDS_PER_MONTH = NAT_PROBE_RUNS_PER_MONTH * 1 * 2;
 
 type GatewayTraffic = {
   natGatewayId: string;
@@ -151,6 +145,9 @@ export const natGatewayLowTraffic: CostRule = {
     );
 
     const zones = managed.length;
+    // The same usage the deploy estimate prices for `ha-ec2`.
+    const usage = natInstancesMonthlyUsage({ type: 'ha-ec2', zones, hoursPerMonth: HOURS_PER_MONTH });
+    const failoverCheck = usage.failoverCheck!;
     const instanceProduct = products.ec2Instance(DEFAULT_NAT_INSTANCE_SIZE);
     const instanceRate = snapshot.prices[instanceProduct];
     const ipRate = snapshot.prices[products.publicIpv4()];
@@ -158,7 +155,7 @@ export const natGatewayLowTraffic: CostRule = {
     const lambdaRate = snapshot.prices[products.lambdaCompute('x86_64')];
     const requestRate = snapshot.prices[products.lambdaRequests()];
     if (!instanceRate || !ipRate) return [];
-    const instanceUsd = (instanceRate.unitPriceUsd + ipRate.unitPriceUsd) * HOURS_PER_MONTH * zones;
+    const instanceUsd = instanceRate.unitPriceUsd * usage.instanceHours + ipRate.unitPriceUsd * usage.publicIpHours;
     if (gatewaysUsd - instanceUsd < 1) return [];
 
     const traffic = managed.map((gateway) => gatewayTraffic(snapshot, gateway));
@@ -227,7 +224,7 @@ export const natGatewayLowTraffic: CostRule = {
           productName: instanceProduct,
           unit: instanceRate.unit,
           unitPriceUsd: instanceRate.unitPriceUsd,
-          quantityPerMonth: zones * HOURS_PER_MONTH,
+          quantityPerMonth: usage.instanceHours,
           billsWithZeroTraffic: true
         }
       },
@@ -239,7 +236,7 @@ export const natGatewayLowTraffic: CostRule = {
           productName: products.publicIpv4(),
           unit: ipRate.unit,
           unitPriceUsd: ipRate.unitPriceUsd,
-          quantityPerMonth: zones * HOURS_PER_MONTH,
+          quantityPerMonth: usage.publicIpHours,
           billsWithZeroTraffic: true
         }
       },
@@ -247,11 +244,11 @@ export const natGatewayLowTraffic: CostRule = {
         kind: 'add-line',
         line: {
           id: 'nat-instance:proposed:volume',
-          label: `${NAT_INSTANCE_VOLUME_GB} GB gp3 disks of ${zones} NAT instances`,
+          label: `${ROOT_VOLUME_GB} GB gp3 disks of ${zones} NAT instances`,
           productName: products.ebsGp3Storage(),
           unit: volumeRate.unit,
           unitPriceUsd: volumeRate.unitPriceUsd,
-          quantityPerMonth: zones * NAT_INSTANCE_VOLUME_GB,
+          quantityPerMonth: usage.rootVolumeGb,
           billsWithZeroTraffic: true
         }
       },
@@ -263,7 +260,7 @@ export const natGatewayLowTraffic: CostRule = {
           productName: products.lambdaCompute('x86_64'),
           unit: lambdaRate.unit,
           unitPriceUsd: lambdaRate.unitPriceUsd,
-          quantityPerMonth: NAT_PROBE_GB_SECONDS_PER_MONTH,
+          quantityPerMonth: failoverCheck.gbSeconds,
           billsWithZeroTraffic: true
         }
       },
@@ -275,7 +272,7 @@ export const natGatewayLowTraffic: CostRule = {
           productName: products.lambdaRequests(),
           unit: requestRate.unit,
           unitPriceUsd: requestRate.unitPriceUsd,
-          quantityPerMonth: NAT_PROBE_RUNS_PER_MONTH,
+          quantityPerMonth: failoverCheck.runs,
           billsWithZeroTraffic: true
         }
       }
@@ -304,7 +301,8 @@ export const natGatewayLowTraffic: CostRule = {
       warnings: [
         addressWarning,
         failoverWarning,
-        'Traffic that grows past these peaks would slow down on an instance, where a gateway scales by itself.'
+        'Traffic that grows past these peaks would slow down on an instance, where a gateway scales by itself.',
+        'The peaks come from CloudWatch periods, so bursts shorter than a period are not visible in them.'
       ],
       edits: [
         { path: ['stackConfig', 'nat'], expect: gateway, set: { state: 'present', value: target }, stageScoped: true }
@@ -489,11 +487,19 @@ const QUIET_MARGIN = { requests: 2, share: 0.1 };
 const ACTIVE_TRAFFIC_SHARE = 0.8;
 /** `sleep.awakeHours.days` names, by `Date.getUTCDay()`. */
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const;
-/** The stage check that runs sleep: one 1-second run at 128 MB every 5 minutes. An estimate, labelled as one. */
+/**
+ * The stage check that runs sleep: a 1-second run every 5 minutes at the 256 MB a deploy gives it
+ * (`stack-additions.ts`). The duration is an estimate, labelled as one.
+ */
 const STAGE_CHECK_RUNS_PER_MONTH = (HOURS_PER_MONTH * 60) / 5;
-const STAGE_CHECK_GB_SECONDS_PER_MONTH = STAGE_CHECK_RUNS_PER_MONTH * 1 * 0.125;
-/** The custom metrics sleep writes: `AsleepSeconds` and `WakeSeconds`. */
-const SLEEP_CUSTOM_METRICS = 2;
+const STAGE_CHECK_MEMORY_GB = 0.25;
+const STAGE_CHECK_GB_SECONDS_PER_MONTH = STAGE_CHECK_RUNS_PER_MONTH * 1 * STAGE_CHECK_MEMORY_GB;
+/**
+ * Sleep publishes one custom metric, `WakeSeconds`, once per wake. CloudWatch bills a custom metric for the hours in
+ * which it publishes, so with one wake per awake day it bills about that many hours of the month. Wakes by hand add a
+ * few more hours.
+ */
+const sleepMetricMonths = (awakeDaysPerWeek: number) => (awakeDaysPerWeek * (30 / 7)) / HOURS_PER_MONTH;
 /**
  * Billed hours each awake period adds beyond its awake hours: the check runs every 5 minutes, and a database takes
  * minutes to start before `from` is useful and to stop after `to`.
@@ -503,40 +509,77 @@ const TRANSITION_HOURS = 0.25;
 const REGIONS_WITHOUT_SLEEP = new Set(['me-south-1']);
 
 /**
- * The cost lines sleep stops, as `stage-power` decides: Fargate services with rolling updates, databases without
- * read replicas (RDS instances, Aurora clusters, Serverless v2 above a minimum of 0), NAT instances and bastions.
- * Services on EC2 or with gradual deployments stay awake, and so does everything they connect to; the scan does not read
- * `connectTo`, so with such a service it counts no database or NAT instance as stopped.
+ * What a sleep of this stage would stop, as the deployed sleep would: `planSleep` (the plan a deploy writes) on the
+ * stage's resources, `connectTo` and `keepAwake`, then the checks the workflow makes before each stop. A service that
+ * is not on Fargate with rolling updates, and a database AWS cannot stop (a read replica in another stack, for
+ * example), keep running. Returns the cost line ids that stop, what keeps running and why, and what makes the figure
+ * unknown. Null without the deployed config, which says what connects to what.
  */
-const stoppableLineIds = (snapshot: StageSnapshot) => {
+const sleepTargets = (snapshot: StageSnapshot, priced: { missingLineIds: string[] }) => {
+  if (!snapshot.connections) return null;
+  const owners = [...new Set(snapshot.containerServices.map((service) => service.resourceName))];
+  const servicesOf = (name: string) => snapshot.containerServices.filter((service) => service.resourceName === name);
+  const plan = planSleep({
+    connectTo: snapshot.connections.connectTo,
+    keepAwake: snapshot.connections.keepAwake,
+    services: owners.map((resourceName) => ({
+      resourceName,
+      unstoppable: unstoppableServiceReason({
+        onEc2: servicesOf(resourceName).some((service) => service.capacity === 'ec2' || service.daemon),
+        gradual: servicesOf(resourceName).some((service) => service.deploymentController !== 'ecs')
+      })
+    })),
+    databases: snapshot.databases.map((database) => ({
+      resourceName: database.resourceName,
+      aurora: database.kind !== 'rds',
+      pausing: database.kind === 'aurora-serverless-v2' && (database.serverlessV2?.minAcu ?? 0) === 0,
+      readReplicas: database.instances.some((instance) => instance.role === 'replica')
+    })),
+    bastions: snapshot.bastions.map((bastion) => bastion.resourceName),
+    nat: snapshot.natInstances.length ? 'instances' : snapshot.natGateways.length ? 'gateways' : 'none'
+  });
+  const keptRunning = [...plan.stillBilling];
+  const unknown: string[] = [];
   const ids: string[] = [];
-  const somethingStaysAwake = snapshot.containerServices.some(
-    (service) => service.capacity === 'ec2' || service.deploymentController !== 'ecs'
-  );
-  for (const service of snapshot.containerServices) {
-    if (service.capacity !== 'fargate' || service.deploymentController !== 'ecs') continue;
-    ids.push(`${service.resourceName}:fargate-vcpu`, `${service.resourceName}:fargate-memory`);
-    if (service.publicIp) ids.push(`${service.resourceName}:public-ip`);
-  }
-  if (!somethingStaysAwake) {
-    for (const database of snapshot.databases) {
-      if (database.instances.some((instance) => instance.role === 'replica')) continue;
-      for (const instance of database.instances) {
-        if (instance.instanceClass !== 'db.serverless')
-          ids.push(databaseInstanceLineId(database.resourceName, instance.identifier));
-      }
-      if (database.serverlessV2) ids.push(serverlessMinimumLineId(database.resourceName));
+  for (const name of plan.services) {
+    for (const service of servicesOf(name)) {
+      if (service.capacity === 'fargate-spot') unknown.push(`the Fargate Spot capacity of ${name} has no list price`);
+      else if (
+        service.cpuVcpu === null ||
+        service.memoryMiB === null ||
+        (service.autoscaling && service.minCount === null)
+      )
+        unknown.push(`the size of ${name} could not be read`);
     }
-    // The NAT instance stops; its Elastic IP address keeps billing.
-    snapshot.natInstances.forEach((_, index) => ids.push(natInstanceLineId(index)));
+    ids.push(`${name}:fargate-vcpu`, `${name}:fargate-memory`, `${name}:public-ip`, `${name}:cloud-map`);
+  }
+  const stoppedDatabases = new Set(plan.databases.map(({ resourceName }) => resourceName));
+  for (const database of snapshot.databases) {
+    if (!stoppedDatabases.has(database.resourceName)) continue;
+    if (database.cannotStop) {
+      keptRunning.push({ resourceName: database.resourceName, reason: cannotStopReason(database.cannotStop) });
+      continue;
+    }
+    for (const instance of database.instances)
+      ids.push(databaseInstanceLineId(database.resourceName, instance.identifier));
+    ids.push(serverlessMinimumLineId(database.resourceName));
   }
   for (const bastion of snapshot.bastions) {
+    if (!plan.bastions.includes(bastion.resourceName)) continue;
     bastion.instanceTypes.forEach((_, index) => {
-      ids.push(bastionInstanceLineId(bastion.resourceName, index));
-      ids.push(`${bastionInstanceLineId(bastion.resourceName, index)}:public-ip`);
+      const id = bastionInstanceLineId(bastion.resourceName, index);
+      ids.push(id, `${id}:public-ip`, `${id}:root-volume`);
     });
   }
-  return ids;
+  // A NAT instance stops with its root volume; its Elastic IP address keeps billing.
+  if (plan.natInstancesStop)
+    snapshot.natInstances.forEach((_, index) =>
+      ids.push(natInstanceLineId(index), `${natInstanceLineId(index)}:root-volume`)
+    );
+  const lineIds = new Set(ids);
+  for (const id of priced.missingLineIds)
+    if (lineIds.has(id)) unknown.push(`a price of ${id} is not in the price list`);
+  return { lineIds, keptRunning, unknown };
 };
 
 const hourLabel = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
@@ -624,7 +667,9 @@ export const nonProductionAlwaysOn: CostRule = {
     const { snapshot } = context;
     if (!isNonProduction(snapshot) || snapshot.sleepConfigured || REGIONS_WITHOUT_SLEEP.has(snapshot.region)) return [];
     if (observedDays(snapshot, snapshot.stackCreatedAt) < context.minimumDays) return [];
-    const stoppable = new Set(stoppableLineIds(snapshot));
+    const targets = sleepTargets(snapshot, context.priced);
+    if (!targets) return [];
+    const stoppable = targets.lineIds;
     const stoppableLines = context.priced.lines.filter((line) => stoppable.has(line.id));
     const stoppableUsd = stoppableLines.reduce((sum, line) => sum + lineCostUsd(line), 0);
     if (stoppableUsd < 1) return [];
@@ -637,6 +682,15 @@ export const nonProductionAlwaysOn: CostRule = {
         : stillBillingLabels.join(', ') || 'nothing priced';
     const aurora = snapshot.databases.some((database) => database.kind !== 'rds');
     const stillBillingWarning = `While asleep, the stage still bills ${usd(stillBillingUsd)} a month for what this scan prices: ${stillBillingList}${aurora ? ', and Aurora storage, which it does not' : ''}. A sleeping stage costs less, not nothing.`;
+    const kept = targets.keptRunning.filter(({ resourceName }) => resourceName !== 'NAT gateway');
+    const keptWarning = kept.length
+      ? [
+          `Sleep keeps running: ${kept
+            .slice(0, 4)
+            .map(({ resourceName, reason }) => `${resourceName} (${reason.replace(/\.$/, '')})`)
+            .join('; ')}${kept.length > 4 ? ` and ${kept.length - 4} more` : ''}.`
+        ]
+      : [];
 
     const activity = entryPointActivity(snapshot);
     const notPricedBecause = unpricedSleepReason(context, activity);
@@ -652,10 +706,12 @@ export const nonProductionAlwaysOn: CostRule = {
           summary: `Capacity that sleep could stop lists at ${usd(stoppableUsd)} a month. No saving is estimated: ${reason}. ${nonProductionNote(snapshot)}`
         },
         risk: 'non-production',
-        warnings: [stillBillingWarning]
+        warnings: [stillBillingWarning, ...keptWarning]
       })
     ];
     if (notPricedBecause || !activity.measured) return investigate(notPricedBecause ?? 'its activity is not measured');
+    // A saving that leaves out something sleep stops would be a number for part of the change.
+    if (targets.unknown.length) return investigate(targets.unknown.join('; '));
 
     const { counts } = activity;
     const background = Math.min(...counts.map((count) => count.requests));
@@ -707,11 +763,11 @@ export const nonProductionAlwaysOn: CostRule = {
         kind: 'add-line',
         line: {
           id: 'sleep:metrics',
-          label: 'custom metrics sleep writes (AsleepSeconds, WakeSeconds)',
+          label: 'custom metric sleep writes once a wake (WakeSeconds)',
           productName: products.customMetric(),
           unit: metricRate.unit,
           unitPriceUsd: metricRate.unitPriceUsd,
-          quantityPerMonth: SLEEP_CUSTOM_METRICS,
+          quantityPerMonth: sleepMetricMonths(activeDays.length),
           billsWithZeroTraffic: true
         }
       }
@@ -761,7 +817,8 @@ export const nonProductionAlwaysOn: CostRule = {
               'AWS starts a stopped database again after 7 days. Sleep stops it again at its next check, within about 5 minutes.'
             ]
           : []),
-        stillBillingWarning
+        stillBillingWarning,
+        ...keptWarning
       ],
       edits: [
         {

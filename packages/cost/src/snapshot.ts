@@ -66,6 +66,13 @@ export type ContainerServiceFacts = {
   deploymentController: 'ecs' | 'code-deploy' | 'other';
   /** Each task gets a public IPv4 address, which bills per hour. */
   publicIp: boolean;
+  /**
+   * How other resources find the tasks: Cloud Map service discovery (each registered task bills), Service Connect (its
+   * Cloud Map use is included), or neither. Both need the stack's namespace, a Route 53 hosted zone.
+   */
+  serviceDiscovery: 'cloud-map' | 'service-connect' | null;
+  /** One task on each instance (`DAEMON`), which sleep does not stop. */
+  daemon: boolean;
   createdAt: string;
   /**
    * Since when the service has run tasks of today's CPU and memory without a break, from its deployment history
@@ -117,6 +124,11 @@ export type DatabaseFacts = {
   deletionProtection: boolean;
   /** Aurora's storage configuration; I/O-Optimized clusters bill other instance and capacity rates. */
   auroraStorage: 'standard' | 'io-optimized' | null;
+  /**
+   * Why AWS cannot stop it, from what AWS says now (`sleep-plan`'s checks, which the sleep workflow runs too): a read
+   * replica, also one in another stack, for example. Null when it can be stopped.
+   */
+  cannotStop: string | null;
   /** Every instance, read replicas included. */
   instances: DatabaseInstanceFacts[];
   serverlessV2?: { minAcu: number; maxAcu: number };
@@ -207,6 +219,11 @@ export type StageFacts = {
   natInstances: Array<{ instanceType: string }>;
   /** Bastion hosts and the instances they run now, by type. Each instance has a public IPv4 address. */
   bastions: Array<{ resourceName: string; instanceTypes: string[] }>;
+  /**
+   * From the deployed config: every resource with its `connectTo` names, and `sleep.keepAwake`. A sleep keeps awake
+   * what an awake resource connects to. Null when the deployed config was not read.
+   */
+  connections: { connectTo: Record<string, string[]>; keepAwake: string[] } | null;
   containerServices: ContainerServiceFacts[];
   databases: DatabaseFacts[];
   loadBalancers: LoadBalancerFacts[];
@@ -604,6 +621,8 @@ export const products = {
   serverlessV2Acu: (engineType: string) => `RDS-serverless-V2-${priceEngine(engineType)}`,
   serverlessV2AcuIoOptimized: (engineType: string) => `RDS-serverless-V2-io-optimized-${priceEngine(engineType)}`,
   ebsGp3Storage: () => 'EC2-ebs-gp3-storage',
+  cloudMapRegistration: () => 'CloudMap-registered-resource',
+  hostedZone: () => 'Route53-hosted-zone',
   customMetric: () => 'CloudWatch-custom-metric',
   loadBalancerHour: (kind: 'application' | 'network') => `EC2-load-balancer-${kind}`,
   lambdaCompute: (architecture: 'x86_64' | 'arm64') =>
@@ -667,12 +686,21 @@ export const priceProducts = (facts: StageFacts): string[] => {
     names.add(products.ebsGp3Storage());
   }
   for (const instance of facts.natInstances) names.add(products.ec2Instance(instance.instanceType));
-  if (facts.natInstances.length) names.add(products.publicIpv4());
+  if (facts.natInstances.length) {
+    names.add(products.publicIpv4());
+    names.add(products.ebsGp3Storage());
+  }
   for (const bastion of facts.bastions) {
     bastion.instanceTypes.forEach((instanceType) => names.add(products.ec2Instance(instanceType)));
-    if (bastion.instanceTypes.length) names.add(products.publicIpv4());
+    if (bastion.instanceTypes.length) {
+      names.add(products.publicIpv4());
+      names.add(products.ebsGp3Storage());
+    }
   }
-  // Sleep writes two custom metrics of its own.
+  if (facts.containerServices.some((service) => service.serviceDiscovery === 'cloud-map'))
+    names.add(products.cloudMapRegistration());
+  if (facts.containerServices.some((service) => service.serviceDiscovery)) names.add(products.hostedZone());
+  // Sleep writes a custom metric of its own.
   names.add(products.customMetric());
   for (const loadBalancer of facts.loadBalancers) names.add(products.loadBalancerHour(loadBalancer.kind));
   // Functions, and the stage check that `sleep` adds, run on Lambda.

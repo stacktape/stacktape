@@ -1,3 +1,4 @@
+import { ROOT_VOLUME_GB } from '@stacktape/config/instance-footprint';
 import type { CostLine } from './findings';
 import {
   COUNTED_METRICS,
@@ -14,6 +15,8 @@ const GIB = 1024 ** 3;
 
 export type PricedStage = {
   lines: CostLine[];
+  /** The ids of lines the stage has but that could not be priced, so a change to them has no figure. */
+  missingLineIds: string[];
   /** What could not be priced, in plain words. None of it is in a total. */
   notPriced: string[];
   /**
@@ -78,11 +81,13 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
   const lines: CostLine[] = [];
   const notPriced: string[] = [];
   const missingPrices = new Set<string>();
+  const missingLineIds: string[] = [];
   const add = (line: Omit<CostLine, 'unitPriceUsd' | 'unit'>, what: string) => {
     const price = snapshot.prices[line.productName];
     if (!price) {
       notPriced.push(`${what}: no price in the price list`);
       missingPrices.add(line.productName);
+      missingLineIds.push(line.id);
       return;
     }
     lines.push({ ...line, unit: price.unit, unitPriceUsd: price.unitPriceUsd });
@@ -158,6 +163,33 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
         `public IPv4 addresses of ${name}`
       );
     }
+    // Behind an HTTP API, each running task is registered in Cloud Map. Service Connect's registrations are free.
+    if (service.serviceDiscovery === 'cloud-map') {
+      add(
+        {
+          id: `${name}:cloud-map`,
+          resourceName: name,
+          label: `Cloud Map registrations of ${name}'s ${tasks} task${tasks === 1 ? '' : 's'}`,
+          productName: products.cloudMapRegistration(),
+          quantityPerMonth: tasks,
+          billsWithZeroTraffic: true
+        },
+        `Cloud Map registrations of ${name}`
+      );
+      unknownUsage(`Cloud Map discovery calls of ${name}, which depend on use`);
+    }
+  }
+  if (snapshot.containerServices.some((service) => service.serviceDiscovery)) {
+    add(
+      {
+        id: SERVICE_DISCOVERY_ZONE_LINE_ID,
+        label: 'Route 53 hosted zone of the private namespace the services find each other in',
+        productName: products.hostedZone(),
+        quantityPerMonth: 1,
+        billsWithZeroTraffic: true
+      },
+      'hosted zone of the service discovery namespace'
+    );
   }
 
   for (const database of snapshot.databases) {
@@ -286,6 +318,16 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
       },
       'public IPv4 address of the NAT instance'
     );
+    add(
+      {
+        id: `${natInstanceLineId(index)}:root-volume`,
+        label: `${ROOT_VOLUME_GB} GB gp3 root volume of the NAT instance`,
+        productName: products.ebsGp3Storage(),
+        quantityPerMonth: ROOT_VOLUME_GB,
+        billsWithZeroTraffic: true
+      },
+      'root volume of the NAT instance'
+    );
   });
 
   for (const bastion of snapshot.bastions) {
@@ -312,6 +354,17 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
           billsWithZeroTraffic: true
         },
         `public IPv4 address of the bastion ${name}`
+      );
+      add(
+        {
+          id: `${bastionInstanceLineId(name, index)}:root-volume`,
+          resourceName: name,
+          label: `${ROOT_VOLUME_GB} GB gp3 root volume of the bastion ${name}`,
+          productName: products.ebsGp3Storage(),
+          quantityPerMonth: ROOT_VOLUME_GB,
+          billsWithZeroTraffic: true
+        },
+        `root volume of the bastion ${name}`
       );
     });
   }
@@ -410,7 +463,7 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
   }
 
   for (const resource of snapshot.notScanned) notPriced.push(`${resource.resourceName} (${resource.resourceType})`);
-  return { lines, notPriced, missingPrices: [...missingPrices].toSorted() };
+  return { lines, missingLineIds, notPriced, missingPrices: [...missingPrices].toSorted() };
 };
 
 export const databaseInstanceLineId = (resourceName: string, identifier: string) =>
@@ -423,6 +476,8 @@ export const natGatewayLineId = (natGatewayId: string) => `nat:${natGatewayId}`;
 export const natGatewayIpLineId = (natGatewayId: string) => `nat:${natGatewayId}:public-ip`;
 export const natGatewayDataLineId = (natGatewayId: string) => `nat:${natGatewayId}:data`;
 export const natInstanceLineId = (index: number) => `nat-instance:${index}`;
+/** The stack's service discovery namespace: one hosted zone, whichever services use it. */
+export const SERVICE_DISCOVERY_ZONE_LINE_ID = 'service-discovery:hosted-zone';
 export const loadBalancerLineId = (metricDimension: string) => `lb:${metricDimension}`;
 export const functionLineId = (resourceName: string) => `${resourceName}:lambda-compute`;
 export const logStorageLineId = (logGroupName: string) => `log:${logGroupName}:storage`;

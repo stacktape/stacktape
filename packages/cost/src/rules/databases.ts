@@ -39,11 +39,18 @@ const CONNECTION_HEADROOM = 0.5;
 const GIB = 1024 ** 3;
 
 /**
- * The engines' default `max_connections`, which follows the instance's memory: PostgreSQL
+ * `DBInstanceClassMemory`: the class's memory less what RDS and the operating system keep, which AWS does not publish.
+ * Assumed on the low side, at least 512 MiB or 10% of the memory, so a default limit computed from it is never above
+ * AWS's: about 42 MySQL connections on a 1 GiB class, where AWS allows about 60.
+ */
+const dbInstanceClassMemoryBytes = (memoryGib: number) => memoryGib * GIB - Math.max(0.5 * GIB, 0.1 * memoryGib * GIB);
+
+/**
+ * The engines' default `max_connections`, which follows `DBInstanceClassMemory`: PostgreSQL
  * `LEAST(DBInstanceClassMemory/9531392, 5000)`, MySQL and MariaDB `DBInstanceClassMemory/12582880`.
  */
 const defaultMaxConnections = (engineType: string, memoryGib: number) => {
-  const bytes = memoryGib * GIB;
+  const bytes = dbInstanceClassMemoryBytes(memoryGib);
   if (engineType.includes('postgres')) return Math.min(Math.floor(bytes / 9_531_392), 5000);
   if (engineType.includes('mysql') || engineType === 'mariadb') return Math.floor(bytes / 12_582_880);
   return null;

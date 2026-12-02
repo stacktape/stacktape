@@ -24,6 +24,9 @@ const RATES = {
   /** Cloud Map: one registered instance per task, per month; the stack's namespace is one Route 53 hosted zone. */
   cloudMapPerTaskMonthly: 0.1,
   hostedZoneMonthly: 0.5,
+  /** eu-west-1. */
+  gp3: 0.088,
+  t4gNano: 0.0046,
   alarm: 0.1,
   auroraServerlessV2: { 'eu-west-1': 0.14 },
   provisionedConcurrency: { 'eu-west-1': 0.000004646 },
@@ -43,7 +46,12 @@ beforeAll(async () => {
   }
 });
 
-const estimate = async (stackConfig: object, region: string, sharedNetwork?: boolean) => {
+const estimate = async (
+  stackConfig: object,
+  region: string,
+  sharedNetwork?: boolean,
+  ioOptimizedDatabases?: string[]
+) => {
   const priceSource = createSnapshotPriceSource({
     format: PRICE_SNAPSHOT_FORMAT,
     formatVersion: PRICE_SNAPSHOT_FORMAT_VERSION,
@@ -54,6 +62,7 @@ const estimate = async (stackConfig: object, region: string, sharedNetwork?: boo
     stackConfig: stackConfig as StacktapeConfig,
     region,
     sharedNetwork,
+    ioOptimizedDatabases,
     priceSource
   });
   return { result, summary: summarizeEstimate({ estimate: result, region, pricesAsOf: '2026-11-30T00:00:00.000Z' }) };
@@ -189,6 +198,76 @@ describe('containers', () => {
       expect.objectContaining({ resourceName: 'api', description: 'Cloud Map discovery calls', pricePerUnit: 0.000001 })
     );
     expect(summary.fixed.incomplete).toBe(false);
+  });
+
+  test('Service Connect’s Cloud Map use is included by AWS: a private service pays only for the namespace (Astra P0 5)', async () => {
+    const { result } = await estimate(
+      {
+        resources: {
+          internal: { ...webService({ scaling: { minInstances: 10, maxInstances: 10 } }), type: 'private-service' }
+        }
+      },
+      'eu-west-1'
+    );
+    const names = result.resourcesBreakdown.internal.priceInfo.costBreakdown.map(({ name }) => name);
+    expect(names.filter((name) => name.startsWith('CloudMap-'))).toEqual([]);
+    expect(result.resourcesBreakdown['service discovery'].priceInfo.totalMonthlyFlat).toBe(RATES.hostedZoneMonthly);
+  });
+
+  test('a bastion’s 8 GB gp3 root volume is in its fixed price (Astra P0 9)', async () => {
+    const { result } = await estimate({ resources: { jump: { type: 'bastion' } } }, 'eu-west-1');
+    const volume = result.resourcesBreakdown.jump.priceInfo.costBreakdown.find(
+      ({ name }) => name === 'EC2-ebs-gp3-storage'
+    );
+    expect(volume?.pricePerMonth).toBeCloseTo(8 * RATES.gp3, 8);
+    expect(result.resourcesBreakdown.jump.priceInfo.incomplete).toBe(false);
+  });
+
+  test('ha-ec2 NAT instances include their gp3 root volumes and the failover check, as `stacktape cost` prices them (Astra P0 8)', async () => {
+    const { result } = await estimate(
+      { stackConfig: { nat: 'ha-ec2' }, resources: { api: webService({ usePrivateSubnetsWithNAT: true }) } },
+      'eu-west-1'
+    );
+    const nat = result.resourcesBreakdown['vpc nat'].priceInfo;
+    const monthlyOf = (name: string) => nat.costBreakdown.find((item) => item.name === name)?.pricePerMonth;
+    expect(monthlyOf('EC2-instance-t4g.nano-Linux')).toBeCloseTo(2 * HOURS * RATES.t4gNano, 8);
+    expect(monthlyOf('EC2-public-ip')).toBeCloseTo(2 * HOURS * RATES.publicIp, 8);
+    expect(monthlyOf('EC2-ebs-gp3-storage')).toBeCloseTo(16 * RATES.gp3, 8);
+    // 43,200 one-second runs of a 2 GB function: 86,400 GB-seconds and 43,200 requests.
+    expect(monthlyOf('Lambda-execution-time')).toBeCloseTo(86_400 * RATES.onDemandExecution, 8);
+    expect(monthlyOf('Lambda-price-per-request')).toBeCloseTo(43_200 * 0.0000002, 8);
+    expect(nat.incomplete).toBe(false);
+  });
+
+  test('a deployed I/O-Optimized Aurora cluster is priced at its own rates, with no I/O charge (Astra P0 4)', async () => {
+    const config = {
+      resources: {
+        db: {
+          type: 'relational-database',
+          properties: {
+            engine: { type: 'aurora-postgresql-serverless-v2', properties: { minCapacity: 0, maxCapacity: 4 } }
+          }
+        }
+      }
+    };
+    const { result, summary } = await estimate(config, 'eu-west-1', false, ['db']);
+    const capacity = result.resourcesBreakdown.db.priceInfo.costBreakdown.find(({ name }) =>
+      name.startsWith('RDS-serverless-V2')
+    );
+    expect(capacity?.name).toBe('RDS-serverless-V2-io-optimized-aurora-postgresql');
+    // 4 ACU at the I/O-Optimized $0.19 an ACU-hour: $547.20 a month at most, not $403.20 at the Standard rate.
+    expect(capacity?.pricePerMonthUpper).toBeCloseTo(4 * 0.19 * HOURS, 6);
+    const usage = summary.usage.filter(({ resourceName }) => resourceName === 'db');
+    expect(usage.map(({ description }) => description)).toContain('Aurora storage (I/O-Optimized)');
+    expect(usage.find(({ description }) => description === 'Aurora storage (I/O-Optimized)')?.pricePerUnit).toBe(0.248);
+    expect(usage.some(({ description }) => description === 'Aurora I/O requests')).toBe(false);
+    // The same config without the scan's fact is Aurora Standard.
+    const standard = await estimate(config, 'eu-west-1');
+    expect(
+      standard.result.resourcesBreakdown.db.priceInfo.costBreakdown.some(
+        ({ name }) => name === 'RDS-aurora-io-requests'
+      )
+    ).toBe(true);
   });
 
   test('a load balancer needs no Cloud Map: no registration and no namespace', async () => {

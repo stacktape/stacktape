@@ -137,8 +137,8 @@ export const scanStage = async ({
   const scanned = await scanStageWith({
     send,
     priceSource: createSnapshotPriceSource(prices.snapshot),
-    estimator: ({ config, region: estimateRegion, sharedNetwork }) =>
-      estimateConfigPrice({ config, region: estimateRegion, prices, sharedNetwork }),
+    estimator: ({ config, region: estimateRegion, sharedNetwork, ioOptimizedDatabases }) =>
+      estimateConfigPrice({ config, region: estimateRegion, prices, sharedNetwork, ioOptimizedDatabases }),
     stack,
     awsAccountId,
     region,

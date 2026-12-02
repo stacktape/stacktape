@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { natInstancesMonthlyUsage } from '@stacktape/config/instance-footprint';
 import {
   LONG_AGO,
+  PRICES,
   allOptions,
   postgres,
   productionMain,
@@ -260,9 +262,16 @@ describe('non-production-always-on (P0-4, P1-3)', () => {
     const awake = (5 * 12.25) / 168;
     const stoppable = HOURS_PER_MONTH * (0.04048 + 2 * 0.004445);
     const runs = (HOURS_PER_MONTH * 60) / 5;
-    const check = runs * 0.125 * 0.0000166667 + runs * 0.0000002;
-    const metrics = 2 * 0.3;
+    // The deployed check has 256 MB; WakeSeconds publishes once a wake, so it bills about 5 × 30/7 hours a month.
+    const check = runs * 0.25 * 0.0000166667 + runs * 0.0000002;
+    const metrics = (0.3 * (5 * 30)) / 7 / HOURS_PER_MONTH;
     expect(sleep.monthlySavingUsd).toBeCloseTo(stoppable * (1 - awake) - check - metrics, 2);
+    const added = Object.fromEntries(
+      sleep.effects.flatMap((effect) => (effect.kind === 'add-line' ? [[effect.line.id, effect.line]] : []))
+    );
+    // Astra P0 10: 1,080 GB-seconds at 128 MB, and two metrics around the clock ($0.60), before.
+    expect(added['sleep:stage-check']?.quantityPerMonth).toBeCloseTo(2160, 6);
+    expect(added['sleep:metrics']?.quantityPerMonth! * added['sleep:metrics']?.unitPriceUsd!).toBeCloseTo(0.0089, 4);
     expect(sleep.warnings.join(' ')).toContain('costs less, not nothing');
   });
 
@@ -369,7 +378,8 @@ describe('non-production-always-on (P0-4, P1-3)', () => {
       'api:fargate-vcpu',
       'db:instance:shop-dev-db',
       'jump:bastion:0',
-      'jump:bastion:0:public-ip'
+      'jump:bastion:0:public-ip',
+      'jump:bastion:0:root-volume'
     ]);
     expect(sleep.warnings.join(' ')).toContain('20 GB gp3 storage of db');
     expect(sleep.warnings).toContain(
@@ -377,7 +387,7 @@ describe('non-production-always-on (P0-4, P1-3)', () => {
     );
   });
 
-  test('a service on EC2 keeps the databases it may connect to awake, so they are not in the figure', () => {
+  test('a service on EC2 keeps the database it connects to awake, so it is not in the figure', () => {
     const ec2 = service({
       resourceName: 'legacy',
       serviceName: 'legacy',
@@ -385,11 +395,76 @@ describe('non-production-always-on (P0-4, P1-3)', () => {
       cpuVcpu: null,
       memoryMiB: null
     });
-    const sleep = change(sleepOf(run(stage({ containerServices: [service(), ec2], databases: [postgres()] })))[0]);
+    const sleep = change(
+      sleepOf(
+        run(
+          stage({
+            containerServices: [service(), ec2],
+            databases: [postgres()],
+            connections: { connectTo: { api: [], legacy: ['db'], db: [] }, keepAwake: [] }
+          })
+        )
+      )[0]
+    );
     expect(sleep.effects.some((effect) => effect.kind === 'scale-quantity' && effect.lineId.startsWith('db:'))).toBe(
       false
     );
+    expect(sleep.warnings.join(' ')).toContain('db (`legacy`, which is kept awake, connects to it');
     expect(sleep.warnings.join(' ')).not.toContain('7 days');
+  });
+
+  test('a database with a read replica in another stack keeps running, and with nothing else to stop there is no saving (Astra P0 1)', () => {
+    // An HTTP API in front, nothing on Fargate: the database is the only capacity sleep could stop.
+    const noon = series((_, at) =>
+      at.getUTCDay() >= 1 && at.getUTCDay() <= 5 && at.getUTCHours() >= 8 && at.getUTCHours() < 18 ? 400 : 0
+    );
+    const database = { ...postgres({}, 'db.t4g.medium'), cannotStop: 'it has read replicas' };
+    const findings = sleepOf(
+      run(
+        stage({
+          containerServices: [],
+          loadBalancers: [],
+          httpApis: [api],
+          databases: [database],
+          metrics: withMetric({}, metricSubjects.httpApi('api1'), 'requests', noon)
+        })
+      )
+    );
+    expect(findings).toEqual([]);
+  });
+
+  test('a Fargate workload an EC2 service connects to stays awake, so it is not in the figure (Astra P0 2)', () => {
+    const ec2 = service({ resourceName: 'web', serviceName: 'web', capacity: 'ec2', cpuVcpu: null, memoryMiB: null });
+    const worker = service({ resourceName: 'jobs', serviceName: 'jobs', publicIp: true });
+    const findings = sleepOf(
+      run(
+        stage({
+          containerServices: [ec2, worker],
+          connections: { connectTo: { web: ['jobs'], jobs: [] }, keepAwake: [] }
+        })
+      )
+    );
+    // Before: $24.25 for the three Fargate charges of `jobs`. Nothing else stops, so nothing is offered.
+    expect(findings).toEqual([]);
+  });
+
+  test('a missing price for anything sleep stops leaves no figure (Astra P0 7)', () => {
+    const { 'ECS-cpu-AMD64-Linux': _cpu, ...prices } = PRICES;
+    const [finding] = sleepOf(run(stage({ containerServices: [service({ publicIp: true })], prices })));
+    expectInvestigation(finding);
+    expect(finding?.evidence.summary).toContain('a price of api:fargate-vcpu is not in the price list');
+  });
+
+  test('task registrations scale with the awake hours; the hosted zone keeps billing (Astra P0 6)', () => {
+    const sleep = change(sleepOf(run(stage({ containerServices: [service({ serviceDiscovery: 'cloud-map' })] })))[0]);
+    const scaled = sleep.effects.flatMap((effect) => (effect.kind === 'scale-quantity' ? [effect.lineId] : []));
+    expect(scaled).toContain('api:cloud-map');
+    expect(scaled).not.toContain('service-discovery:hosted-zone');
+    expect(sleep.warnings.join(' ')).toContain('Route 53 hosted zone');
+  });
+
+  test('a stage whose deployed config was not read gets no sleep figure', () => {
+    expect(sleepOf(run(stage({ connections: null })))).toEqual([]);
   });
 
   test('a stage that already sleeps, or a region without sleep, gets nothing', () => {
@@ -443,6 +518,22 @@ describe('nat-gateway-low-traffic (P0-5, P0-6)', () => {
     expect(nat.monthlySavingUsd).toBeCloseTo(gateways - instances - probe, 2);
     expect(nat.evidence.facts).toMatchObject({ natGateways: 2, peakActiveConnections: 40, peakMbps: 0.4 });
     expect(nat.warnings.join(' ')).toContain('new IP addresses');
+    // Astra P1 2: a gateway's peak is a CloudWatch period's, so shorter bursts are not visible.
+    expect(nat.warnings.join(' ')).toContain('bursts shorter than a period are not visible');
+    // Astra P0 8: the same quantities the deploy estimate prices for `ha-ec2`.
+    const usage = natInstancesMonthlyUsage({ type: 'ha-ec2', zones: 2, hoursPerMonth: HOURS_PER_MONTH });
+    const added = Object.fromEntries(
+      nat.effects.flatMap((effect) =>
+        effect.kind === 'add-line' ? [[effect.line.id, effect.line.quantityPerMonth]] : []
+      )
+    );
+    expect(added).toEqual({
+      'nat-instance:proposed': usage.instanceHours,
+      'nat-instance:proposed:public-ip': usage.publicIpHours,
+      'nat-instance:proposed:volume': usage.rootVolumeGb,
+      'nat-instance:proposed:failover-check': usage.failoverCheck!.gbSeconds,
+      'nat-instance:proposed:failover-check-requests': usage.failoverCheck!.runs
+    });
   });
 
   test('three gateways become three NAT instances', () => {
@@ -581,6 +672,26 @@ describe('databases (P0-8, P1-2, P1-8)', () => {
     expect(db.evidence.summary).toContain('above the 10% db.t4g.micro sustains');
     const busier = storageMetrics(dbMetrics(30, 3.6, 10), { cpuAvg: 25, throughputMBps: 1, iops: 50 });
     expect(dbOf(run({ databases: [database], metrics: busier }))).toEqual([]);
+  });
+
+  test('MySQL connections are checked against the limit of what RDS leaves of the memory (Astra P1 1)', () => {
+    // 40 connections at the peak. A db.t4g.micro has 1 GiB; AWS allows about 60 MySQL connections on it, not the 85
+    // its whole memory gives, so 40 is above half of its limit and the class stays.
+    const database = withClasses('db.t4g.small', [smaller('db.t4g.micro')]);
+    database.engineType = 'mysql';
+    const prices = {
+      ...PRICES,
+      'RDS-instance-db.t4g.small-mysql': { unitPriceUsd: 0.034, unit: 'Hrs', vcpu: 2, memoryGib: 2 },
+      'RDS-instance-db.t4g.micro-mysql': { unitPriceUsd: 0.016, unit: 'Hrs', vcpu: 2, memoryGib: 1 }
+    };
+    const busy = storageMetrics(dbMetrics(4, 1.4, 40), { cpuAvg: 4, throughputMBps: 1, iops: 20 });
+    expect(dbOf(run({ databases: [database], prices, metrics: busy }))).toEqual([]);
+    // With 15 connections the same database moves.
+    const quiet = storageMetrics(dbMetrics(4, 1.4, 15), { cpuAvg: 4, throughputMBps: 1, iops: 20 });
+    expect(change(dbOf(run({ databases: [database], prices, metrics: quiet }))[0]).edits[0]?.set).toEqual({
+      state: 'present',
+      value: 'db.t4g.micro'
+    });
   });
 
   test('a class AWS does not offer for the engine version is never proposed', () => {

@@ -68,11 +68,14 @@ export const getCumulatedPriceInfoForStack = ({
   stackConfig,
   region = 'us-east-1',
   sharedNetwork,
+  ioOptimizedDatabases,
   ...source
 }: {
   stackConfig: StacktapeConfig;
   region?: string;
   sharedNetwork?: boolean;
+  /** Aurora databases whose deployed cluster is I/O-Optimized, which the config cannot say. */
+  ioOptimizedDatabases?: readonly string[];
 } & ({ dynamoDbTableName: string } | { priceSource: PriceSource })): Promise<StackPricingEstimate> =>
   estimateStackPrice({
     stackConfig,
@@ -80,5 +83,5 @@ export const getCumulatedPriceInfoForStack = ({
       'priceSource' in source
         ? source.priceSource
         : createDynamoDbPriceSource({ dynamoDbTableName: source.dynamoDbTableName }),
-    context: { region, sharedNetwork }
+    context: { region, sharedNetwork, ioOptimizedDatabases }
   });

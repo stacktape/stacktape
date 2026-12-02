@@ -103,6 +103,27 @@ describe('a read that failed is known to the caller (review P1-1)', () => {
   });
 });
 
+describe('how other resources find a service’s tasks (Astra P0 5, P0 6)', () => {
+  const discoveryOf = async (fields: Record<string, unknown>) => {
+    const send = accountWith(['api'], {
+      'ecs:DescribeServices': () => ({
+        services: [
+          { taskDefinition: 'td:1', launchType: 'FARGATE', desiredCount: 1, createdAt: new Date(TAKEN_AT), ...fields }
+        ]
+      })
+    });
+    return (await read(send, ['api'])).facts.containerServices[0]?.serviceDiscovery;
+  };
+
+  test('a Cloud Map registry (behind an HTTP API), Service Connect, or neither', async () => {
+    expect(await discoveryOf({ serviceRegistries: [{ registryArn: 'arn:aws:servicediscovery:x' }] })).toBe('cloud-map');
+    expect(
+      await discoveryOf({ deployments: [{ status: 'PRIMARY', serviceConnectConfiguration: { enabled: true } }] })
+    ).toBe('service-connect');
+    expect(await discoveryOf({})).toBeNull();
+  });
+});
+
 const configOf = (stackConfig: unknown) =>
   deployedConfigOf({ state: 'read', text: JSON.stringify({ stackConfig, resources: {} }) }, JSON.parse);
 
@@ -212,10 +233,10 @@ describe('what decides a smaller database class and a bastion (recorded in eu-we
   /** `DescribeOrderableDBInstanceOptions` for PostgreSQL 18.7 and `db.t4g.small`, the fields the scan reads. */
   const ORDERABLE_T4G_SMALL = {
     OrderableDBInstanceOptions: [
-      { StorageType: 'gp2', MultiAZCapable: true },
-      { StorageType: 'gp3', MultiAZCapable: true },
-      { StorageType: 'io1', MultiAZCapable: true },
-      { StorageType: 'io2', MultiAZCapable: true }
+      { StorageType: 'gp2', MultiAZCapable: true, MinStorageSize: 20, MaxStorageSize: 16384 },
+      { StorageType: 'gp3', MultiAZCapable: true, MinStorageSize: 20, MaxStorageSize: 16384 },
+      { StorageType: 'io1', MultiAZCapable: true, MinStorageSize: 100, MaxStorageSize: 16384 },
+      { StorageType: 'io2', MultiAZCapable: true, MinStorageSize: 100, MaxStorageSize: 16384 }
     ]
   };
   /** `DescribeInstanceTypes`: the EBS-optimized baselines of the EC2 equivalents. */
@@ -248,7 +269,7 @@ describe('what decides a smaller database class and a bastion (recorded in eu-we
       }
     } as unknown as ScannedStack['stackInfo']
   };
-  const account = (overrides: Parameters<typeof sendOf>[0] = {}) =>
+  const account = (overrides: Parameters<typeof sendOf>[0] = {}, allocatedGib = 20) =>
     sendOf({
       'cloudformation:ListStackResources': () => ({
         StackResourceSummaries: [
@@ -269,7 +290,7 @@ describe('what decides a smaller database class and a bastion (recorded in eu-we
             EngineVersion: '18.7',
             LicenseModel: 'postgresql-license',
             MultiAZ: false,
-            AllocatedStorage: 20,
+            AllocatedStorage: allocatedGib,
             StorageType: 'gp3',
             InstanceCreateTime: new Date('2026-06-01T00:00:00.000Z')
           }
@@ -328,5 +349,50 @@ describe('what decides a smaller database class and a bastion (recorded in eu-we
       })
     );
     expect(facts.databases[0]?.instances[0]?.smallerClasses?.every((candidate) => !candidate.orderable)).toBe(true);
+  });
+
+  test('allocated storage above the class’s maximum makes it not orderable (Astra P0 3: 17 TiB on a db.t4g.small)', async () => {
+    const { facts } = await readStage(account({}, 17 * 1024));
+    expect(facts.databases[0]?.instances[0]?.smallerClasses?.[0]).toMatchObject({
+      instanceClass: 'db.t4g.small',
+      orderable: false
+    });
+    const atMaximum = await readStage(account({}, 16384));
+    expect(atMaximum.facts.databases[0]?.instances[0]?.smallerClasses?.[0]?.orderable).toBe(true);
+  });
+
+  test('a read replica in another stack is what AWS says, and the sleep workflow would skip the database (Astra P0 1)', async () => {
+    const { facts } = await readStage(
+      account({
+        'rds:DescribeDBInstances': () => ({
+          DBInstances: [
+            {
+              DBInstanceIdentifier: 'shop-dev-db',
+              DBInstanceClass: 'db.t4g.medium',
+              Engine: 'postgres',
+              EngineVersion: '18.7',
+              MultiAZ: false,
+              AllocatedStorage: 20,
+              StorageType: 'gp3',
+              InstanceCreateTime: new Date('2026-06-01T00:00:00.000Z'),
+              ReadReplicaDBInstanceIdentifiers: ['reporting-prod-replica']
+            }
+          ]
+        })
+      })
+    );
+    expect(facts.databases[0]?.cannotStop).toBe('it has read replicas');
+    expect((await readStage(account())).facts.databases[0]?.cannotStop).toBeNull();
+  });
+
+  test('allocated storage below the storage type’s minimum makes it not orderable', async () => {
+    const { facts } = await readStage(
+      account({
+        'rds:DescribeOrderableDBInstanceOptions': () => ({
+          OrderableDBInstanceOptions: [{ StorageType: 'gp3', MultiAZCapable: true, MinStorageSize: 100 }]
+        })
+      })
+    );
+    expect(facts.databases[0]?.instances[0]?.smallerClasses?.[0]?.orderable).toBe(false);
   });
 });
