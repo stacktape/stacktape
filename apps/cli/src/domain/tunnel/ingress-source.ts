@@ -188,8 +188,12 @@ const serve = async (event, responseStream) => {
       if (now - lastLeaseCheck > (next === 0 ? 1000 : 5000)) {
         lastLeaseCheck = now;
         const current = await readLease();
-        // The session ended (Ctrl-C, a crash) or another one took over a while ago: nobody writes this response any more.
-        if (!current || (next > 0 && current.session !== lease.session && now - lastData > 10000)) {
+        // The session ended (Ctrl-C, a crash), or another one took over: the new session never runs a request queued
+        // for the old one, so a response that has not started never comes. One that has started may still finish.
+        if (
+          !current ||
+          (current.session !== lease.session && (next === 0 || now - lastData > 10000))
+        ) {
           if (next === 0) return page('ended');
           out.end();
           return;

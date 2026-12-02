@@ -1112,19 +1112,23 @@ export const lanes: readonly Lane[] = [
       'test',
       'src/domain/tunnel/protocol.spec.ts',
       'src/domain/tunnel/ingress.spec.ts',
-      'src/domain/tunnel/template.spec.ts'
+      'src/domain/tunnel/template.spec.ts',
+      'src/domain/tunnel/client.spec.ts',
+      'src/commands/tunnel/index.spec.ts'
     ],
     level: 'focused',
     tier: 'pr',
     tests: [
       'apps/cli/src/domain/tunnel/protocol.spec.ts',
       'apps/cli/src/domain/tunnel/ingress.spec.ts',
-      'apps/cli/src/domain/tunnel/template.spec.ts'
+      'apps/cli/src/domain/tunnel/template.spec.ts',
+      'apps/cli/src/domain/tunnel/client.spec.ts',
+      'apps/cli/src/commands/tunnel/index.spec.ts'
     ],
     requires: [],
     release: 'every-candidate',
     proves:
-      'A tunnel request and its response survive the trip through SQS and DynamoDB byte for byte: large bodies split into ordered parts, a request delivered twice runs once, hop-by-hop headers are removed and the app sees its own host and the visitor; only a live lease serves, a password is checked before the app, and the endpoint template keeps the logical ids and names its stable address depends on, with both function URL permissions.'
+      'A tunnel request and its response survive the trip through SQS and DynamoDB byte for byte: large bodies split into ordered parts, a request delivered twice runs once, hop-by-hop headers are removed and the app sees its own host and the visitor; only a live lease serves, a password is checked before the app, and the endpoint template keeps the logical ids and names its stable address depends on, with both function URL permissions; the lease uses AWS time from the first write, stop() never lets a renewal rewrite a released lease, and delete refuses when it cannot read the lease.'
   },
   {
     id: 'tunnel-ministack',
@@ -1135,7 +1139,7 @@ export const lanes: readonly Lane[] = [
     requires: ['docker'],
     release: 'every-candidate',
     proves:
-      'The deployed ingress source and the real tunnel client pass GET, POST, bodies larger than one message or chunk in both directions, server-sent events as they are written, cookies, redirects, HEAD, 204 and 304, and 100 concurrent requests through MiniStack SQS and DynamoDB to an app on the IPv6 loopback; duplicate delivery runs a request once, a stopped or crashed session gives the offline page, a new session serves within seconds, --take-over ends the first session, and the password and a stopped app give 401 and 502.'
+      'The deployed ingress source and the real tunnel client pass GET, POST, bodies larger than one message or chunk in both directions, server-sent events as they are written, cookies, redirects, HEAD, 204 and 304, and 100 concurrent requests through MiniStack SQS and DynamoDB to an app on the IPv6 loopback; duplicate delivery runs a request once, a request queued for an earlier session never runs, a cut-off compressed response and one that reaches the time limit end, a stopped, crashed or replaced session gives the offline page, a new session serves within seconds, --take-over ends the first session, and the password and a stopped app give 401 and 502.'
   },
   {
     id: 'tunnel-live',
@@ -7623,6 +7627,8 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/tunnel/protocol.spec.ts',
       'apps/cli/src/domain/tunnel/ingress.spec.ts',
       'apps/cli/src/domain/tunnel/template.spec.ts',
+      'apps/cli/src/domain/tunnel/client.spec.ts',
+      'apps/cli/src/commands/tunnel/index.spec.ts',
       'apps/cli/tests/ministack/tunnel.spec.ts',
       'apps/cli/scripts/real-aws/tunnel-canary.ts'
     ],

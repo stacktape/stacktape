@@ -2,7 +2,7 @@ import { getAtt, ref, sub } from '@stacktape/cloudformation/intrinsics';
 import { cfnResource, type CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { getTunnelFunctionName } from '@stacktape/naming/shared-stacks';
 import { TUNNEL_INGRESS_SOURCE } from './ingress-source';
-import { MESSAGE_VISIBILITY_SECONDS } from './protocol';
+import { INGRESS_TIMEOUT_SECONDS, MESSAGE_VISIBILITY_SECONDS } from './protocol';
 
 /**
  * Increment when the endpoint's template changes, the ingress source included: an endpoint created by an older CLI is
@@ -98,7 +98,7 @@ export const buildTunnelEndpointResources = ({
         Architectures: ['arm64'],
         Handler: 'index.handler',
         MemorySize: 256,
-        Timeout: 900,
+        Timeout: INGRESS_TIMEOUT_SECONDS,
         Role: getAtt(id('Role'), 'Arn'),
         Code: { ZipFile: TUNNEL_INGRESS_SOURCE },
         Environment: {

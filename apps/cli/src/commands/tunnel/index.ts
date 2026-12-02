@@ -18,6 +18,7 @@ import { startTunnelClient, type TunnelRequestLog, type TunnelSessionEnd } from 
 import { createLeaseStore, trackAwsClock } from '@domain-services/tunnel/lease';
 import { isLeaseLive, type TunnelLease } from '@domain-services/tunnel/protocol';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
+import { omitRequestInputFromDebugLog } from 'src/aws/client-instrumentation';
 import { CliError, confirmationRequiredError } from '@utils/errors';
 import { formatTimeWithZone } from '@utils/formatting';
 import { canAskForConfirmation, isAgentMode } from '../_utils/agent-mode';
@@ -51,6 +52,9 @@ const createDataClients = () => {
   const clock = trackAwsClock(dynamo);
   // Long polls wait up to 20 s for a request.
   const sqs = awsSdkManager.createClient(SQSClient, { requestTimeout: 30_000 });
+  // Their requests carry the visitors' requests and the app's responses: `--debug` shows only operations and times.
+  omitRequestInputFromDebugLog(dynamo);
+  omitRequestInputFromDebugLog(sqs);
   return { dynamo, sqs, clock };
 };
 
@@ -217,6 +221,40 @@ export const commandTunnelList = async () => {
   return result;
 };
 
+/**
+ * `tunnel delete` refuses while a session serves the tunnel, and when it cannot tell: deleting a served tunnel takes
+ * its address away from someone who is using it.
+ */
+export const assertNoTunnelSession = async ({
+  name,
+  readLease,
+  now
+}: {
+  name: string;
+  readLease: () => Promise<TunnelLease | undefined>;
+  now: () => number;
+}) => {
+  let holder: TunnelLease | undefined;
+  try {
+    holder = await readLease();
+  } catch (error) {
+    throw new CliError({
+      category: 'CLI',
+      code: 'TUNNEL_SESSION_UNKNOWN',
+      message: `Cannot tell whether a session serves the tunnel \`${name}\`: reading its lease failed (${(error as Error).message}).`,
+      hints: 'Try again once AWS answers, or pass `--force` to delete the tunnel anyway.'
+    });
+  }
+  if (isLeaseLive(holder, now())) {
+    throw new CliError({
+      category: 'CLI',
+      code: 'TUNNEL_IN_USE',
+      message: `The tunnel \`${name}\` is served by a running session: ${describeHolder(holder)}.`,
+      hints: 'Stop that session first (Ctrl+C in its terminal), or pass `--force` to delete the tunnel anyway.'
+    });
+  }
+};
+
 /** `stacktape tunnel delete`: deletes a tunnel's stack, and with it the address. */
 export const commandTunnelDelete = async () => {
   const { args, region } = await loadUserCredentials();
@@ -234,17 +272,8 @@ export const commandTunnelDelete = async () => {
   }
   if (existing.endpoint && !args.force) {
     const { dynamo, clock } = createDataClients();
-    const holder = await createLeaseStore({ dynamo, tableName: existing.endpoint.tableName, now: clock.now })
-      .read()
-      .catch(() => undefined);
-    if (isLeaseLive(holder, clock.now())) {
-      throw new CliError({
-        category: 'CLI',
-        code: 'TUNNEL_IN_USE',
-        message: `The tunnel \`${name}\` is served by a running session: ${describeHolder(holder)}.`,
-        hints: 'Stop that session first (Ctrl+C in its terminal), or pass `--force` to delete the tunnel anyway.'
-      });
-    }
+    const leases = createLeaseStore({ dynamo, tableName: existing.endpoint.tableName, now: clock.now });
+    await assertNoTunnelSession({ name, readLease: leases.read, now: clock.now });
   }
   if (!args.autoConfirmOperation) {
     if (!canAskForConfirmation()) {

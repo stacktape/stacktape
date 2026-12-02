@@ -8912,7 +8912,7 @@ lists the tunnels of the region: name, address, and whether a session serves it 
 stacktape tunnel delete --name shop --region eu-west-1
 ```
 
-deletes the tunnel's stack, about a minute and a half. Its address stops working for good; a new tunnel with the same name gets a new address. The command refuses while a session serves the tunnel, unless you pass `--force`. It asks for confirmation first; pass `--yes` to skip it, for example in a script.
+deletes the tunnel's stack, about a minute and a half. Its address stops working for good; a new tunnel with the same name gets a new address. The command refuses while a session serves the tunnel, or when it cannot tell, unless you pass `--force`. It asks for confirmation first; pass `--yes` to skip it, for example in a script.
 
 ## What passes through
 
@@ -8925,7 +8925,7 @@ deletes the tunnel's stack, about a minute and a half. Its address stops working
 
 - **No WebSockets.** A WebSocket connection is refused with status 501. Dev servers with hot reload, such as Vite, still serve the page and do not reload it in a loop; only the live reload does not connect, so reload the page yourself after a change.
 - **Request bodies up to 6 MB**, about 4.5 MB for binary uploads, which Lambda encodes. Function URLs accept no larger requests. Responses can be larger: up to 200 MB, the first 6 MB at full speed and the rest at about 2 MB/s.
-- **A response must start within 60 seconds.** Otherwise the visitor gets status 504. Once the response has started, it can take up to 15 minutes.
+- **A response must start within 60 seconds.** Otherwise the visitor gets status 504. Once the response has started, it can take up to about 15 minutes; then the tunnel ends it and closes the connection to your app.
 - **Added time per request:** about 150 ms (220 ms for the slowest 5%) on top of what your app takes and the trip to the AWS region. A 5 MB response took about 3 seconds in our tests, and a few hundred milliseconds for text, which travels compressed.
 
 ## Cost

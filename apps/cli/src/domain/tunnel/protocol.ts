@@ -22,6 +22,10 @@ export const MESSAGE_MAX_BYTES = 240 * 1024;
 /** The ingress answers 504 when a request has no response head after this long; older requests are not run. */
 export const FIRST_BYTE_TIMEOUT_MS = 60_000;
 export const REQUEST_MAX_AGE_MS = FIRST_BYTE_TIMEOUT_MS - 5_000;
+/** The ingress function's timeout: Lambda stops it, and the visitor's connection with it, after this long. */
+export const INGRESS_TIMEOUT_SECONDS = 900;
+/** The client ends a response this long after the ingress queued its request, just before the ingress stops. */
+export const RESPONSE_TIME_LIMIT_MS = (INGRESS_TIMEOUT_SECONDS - 20) * 1000;
 /** Body bytes in one response item. DynamoDB items hold 400 KB; writes cost the same per KB at any size. */
 /**
  * How long a received request message stays hidden from other polls. The client deletes each message as it arrives

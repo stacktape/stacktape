@@ -276,7 +276,7 @@ Moves the tunnel to this session when another \`stacktape tunnel\` session serve
   'tunnel:delete': {
     description: `Deletes a tunnel and its public address. A new tunnel with the same name gets a new address.
 
-The command refuses while a \`stacktape tunnel\` session serves the tunnel, unless you pass \`--force\`. It asks for confirmation; with \`--json\` or outside a terminal, pass \`--yes\`.`,
+The command refuses while a \`stacktape tunnel\` session serves the tunnel, or when it cannot tell, unless you pass \`--force\`. It asks for confirmation; with \`--json\` or outside a terminal, pass \`--yes\`.`,
     args: {
       ...universalArgs,
       region: awsRegion.optional(),

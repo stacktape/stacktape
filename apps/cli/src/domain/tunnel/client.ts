@@ -7,6 +7,7 @@ import {
   type SQSClient
 } from '@aws-sdk/client-sqs';
 import { Agent, request as httpRequest, type IncomingMessage } from 'node:http';
+import { pipeline } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createGzip, gunzipSync, constants as zlibConstants } from 'node:zlib';
 import { createLeaseStore, type LeaseIdentity } from './lease';
@@ -21,6 +22,7 @@ import {
   RequestAssembler,
   RESPONSE_CHUNK_BYTES,
   RESPONSE_FLUSH_MS,
+  RESPONSE_TIME_LIMIT_MS,
   RESPONSE_TTL_SECONDS,
   responseItemKey,
   shouldCompressResponse,
@@ -66,6 +68,9 @@ export type TunnelClientOptions = {
   /** Long polls kept open while idle, and at most under load. */
   minPollers?: number;
   maxPollers?: number;
+  /** For tests: how often the lease is renewed, and how long after it was queued a response is cut off. */
+  leaseRenewMs?: number;
+  responseTimeLimitMs?: number;
 };
 
 export type TunnelClient = {
@@ -234,8 +239,9 @@ class ResponseWriter {
  * - Two long polls stay open while idle (about 6 SQS requests a minute); under load brief extra polls open, up to ten.
  * - Each request runs once: messages are deleted as soon as they arrive, and a request id already handled is skipped
  *   when SQS delivers it again.
- * - A request queued for another session means that session took the endpoint over: the message is handed back to
- *   the queue at once and this session ends, without releasing the other's lease.
+ * - A request queued for another session is never run. When that session holds the lease, it took the endpoint over:
+ *   the message is handed back to the queue at once and this session ends, without releasing the other's lease.
+ *   Otherwise the request was queued for an earlier session, and it is only removed.
  * - Only `port` on the loopback address is ever contacted. The request path goes into the request line, never into
  *   the connection's address, and redirects are passed to the visitor, not followed.
  */
@@ -362,9 +368,20 @@ export const startTunnelClient = async (
       })()
     });
     writer.start(status, toPublicResponseHeaders(response.rawHeaders, { compressed }));
-    const source: NodeJS.ReadableStream = compressed
-      ? response.pipe(createGzip({ level: 6, flush: zlibConstants.Z_SYNC_FLUSH }))
-      : response;
+    const gzip = compressed ? createGzip({ level: 6, flush: zlibConstants.Z_SYNC_FLUSH }) : undefined;
+    // `pipeline`, not `pipe`: a response the app cuts off must end the compressed stream too, with the error.
+    if (gzip) pipeline(response, gzip, () => {});
+    const source: NodeJS.ReadableStream = gzip ?? response;
+    // The ingress stops at its timeout, and the visitor's connection with it. A response still running then (an
+    // endless event stream) is ended here: the local connection is closed and the end item written.
+    const timeLimitMs = options.responseTimeLimitMs ?? RESPONSE_TIME_LIMIT_MS;
+    const deadline = setTimeout(
+      () =>
+        response.destroy(
+          new Error(`it reached the time limit of a tunnel response (${Math.round(timeLimitMs / 1000)} s)`)
+        ),
+      Math.max(0, request.queuedAt + timeLimitMs - now())
+    );
     try {
       for await (const chunk of source) {
         writer.write(chunk as Buffer);
@@ -378,6 +395,8 @@ export const startTunnelClient = async (
       // The visitor gets what was written so far; the end item stops the ingress from waiting for more.
       await writer.end().catch(() => {});
       log(status, `the response was cut off: ${(error as Error).message}`);
+    } finally {
+      clearTimeout(deadline);
     }
   };
 
@@ -417,8 +436,8 @@ export const startTunnelClient = async (
     const parsed = messages.map((message) => ({ message, body: parseRequestMessage(message.Body) }));
     const foreign = parsed.filter(({ body }) => body && body.s !== identity.session);
     if (foreign.length) {
-      // A request queued for another session: from a session before this one, which this one may serve, or from one
-      // that took the endpoint over.
+      // A request queued for another session: from a session before this one, or from one that took the endpoint
+      // over. Only in the second case does it go back to the queue.
       const holder = await leases.read().catch(() => undefined);
       if (isLeaseLive(holder, now()) && holder.session !== identity.session) {
         await handBack(messages);
@@ -436,7 +455,9 @@ export const startTunnelClient = async (
       .catch((error: Error) => warn(`Could not remove handled requests from the queue: ${error.message}`));
     const at = now();
     for (const { body } of parsed) {
-      if (!body || assembler.isDone(body.id)) continue;
+      // A request for an earlier session is never run: its visitor already got the offline page, and a request that
+      // reached the app twice (a POST, a webhook) would do its work twice.
+      if (!body || body.s !== identity.session || assembler.isDone(body.id)) continue;
       // The visitor got a 504 already, or will before this could answer.
       if (at - body.t > REQUEST_MAX_AGE_MS) {
         assembler.markDone(body.id);
@@ -493,7 +514,9 @@ export const startTunnelClient = async (
   };
 
   let renewFailures = 0;
-  const renewTimer = setInterval(async () => {
+  // The renewal in flight: `stop()` waits for it, or it could write the lease again after the release.
+  let renewing: Promise<void> | undefined;
+  const renew = async () => {
     try {
       const renewed = await leases.renew(identity, lease.since);
       renewFailures = 0;
@@ -506,7 +529,11 @@ export const startTunnelClient = async (
         );
       }
     }
-  }, LEASE_RENEW_MS);
+  };
+  const renewTimer = setInterval(() => {
+    if (stopping || renewing) return;
+    renewing = renew().finally(() => (renewing = undefined));
+  }, options.leaseRenewMs ?? LEASE_RENEW_MS);
 
   for (let index = 0; index < minPollers; index++) startPoller();
 
@@ -525,7 +552,9 @@ export const startTunnelClient = async (
       }),
       stop: async () => {
         finish({ reason: 'stopped' });
-        await Promise.allSettled([leases.release(identity), settleRequests()]);
+        const requestsSettled = settleRequests();
+        if (renewing) await Promise.race([renewing, delay(STOP_GRACE_MS)]);
+        await Promise.allSettled([leases.release(identity), requestsSettled]);
       },
       stats: () => ({ inFlight: inFlight.size, pollers })
     }

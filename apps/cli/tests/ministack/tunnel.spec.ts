@@ -31,6 +31,7 @@ let tableName: string;
 const hits = new Map<string, number>();
 const seenAuthorization: Array<string | undefined> = [];
 const logs: TunnelRequestLog[] = [];
+let endlessStreamClosed = false;
 
 const bigBinary = randomBytes(700 * 1024);
 const bigText = Array.from({ length: 30_000 }, (_, index) => `line ${index}: the quick brown fox\n`).join('');
@@ -92,6 +93,21 @@ const startApp = async () => {
         response.writeHead(304, { etag: '"x"' });
         response.end();
         return;
+      case '/endless-events':
+        response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+        response.on('close', () => (endlessStreamClosed = true));
+        while (!response.destroyed) {
+          response.write(`data: ${Date.now()}\n\n`);
+          await delay(200);
+        }
+        return;
+      case '/cut-off-text':
+        // Compressible text that the app stops sending halfway, as when it crashes.
+        response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+        response.write(bigText.slice(0, 64 * 1024));
+        await delay(200);
+        request.socket.destroy();
+        return;
       case '/slow':
         await delay(Number(url.searchParams.get('ms') ?? 100));
         response.writeHead(200, { 'content-type': 'text/plain' });
@@ -110,8 +126,9 @@ const startApp = async () => {
 const startClient = async ({
   password,
   takeOver = false,
-  label = 'Tester (laptop, ~/app)'
-}: { password?: string; takeOver?: boolean; label?: string } = {}) => {
+  label = 'Tester (laptop, ~/app)',
+  responseTimeLimitMs
+}: { password?: string; takeOver?: boolean; label?: string; responseTimeLimitMs?: number } = {}) => {
   const started = await startTunnelClient({
     sqs,
     dynamo,
@@ -121,6 +138,7 @@ const startClient = async ({
     identity: { session: randomUUID(), label },
     takeOver,
     now,
+    responseTimeLimitMs,
     onRequest: (log) => logs.push(log)
   });
   return started;
@@ -371,6 +389,35 @@ describe('a tunnel through the real ingress and client', () => {
       expect(hits.get(path)).toBe(1);
     });
 
+    test('a request queued for an earlier session is removed without running', async () => {
+      const id = randomUUID();
+      const path = `/echo-earlier-session-${id}`;
+      const [message] = ingress.encodeRequestMessages({
+        id,
+        session: randomUUID(),
+        queuedAt: now(),
+        meta: { m: 'POST', u: path, h: [], ip: '203.0.113.9', host: 'example.on.aws' },
+        body: Buffer.alloc(0)
+      });
+      await sqs.send(new SendMessageCommand({ QueueUrl: queueUrl, MessageBody: message }));
+      // The session takes it off the queue at once; the next request shows it still serves.
+      await delay(2000);
+      expect((await call('/echo')).status).toBe(200);
+      expect(hits.get(path)).toBeUndefined();
+      const head = await dynamo.send(
+        new GetItemCommand({ TableName: tableName, Key: { pk: { S: responseItemKey(id, 0) } }, ConsistentRead: true })
+      );
+      expect(head.Item).toBeUndefined();
+    });
+
+    test('a compressed response that the app cuts off ends instead of hanging', async () => {
+      logs.length = 0;
+      const response = await rawCall('/cut-off-text', { 'accept-encoding': 'gzip' });
+      expect(response.status).toBe(200);
+      expect(response.headers['content-encoding']).toBe('gzip');
+      expect(logs.find((log) => log.path === '/cut-off-text')?.error).toContain('the response was cut off');
+    }, 15_000);
+
     test('a second session is refused and told who holds the tunnel', async () => {
       const second = await startClient({ label: 'Other (desktop, ~/app)' });
       expect('holder' in second && second.holder.label).toBe('Tester (laptop, ~/app)');
@@ -406,6 +453,45 @@ describe('a tunnel through the real ingress and client', () => {
     const client = await mustStart();
     try {
       expect((await call('/echo')).status).toBe(200);
+    } finally {
+      await client.stop();
+    }
+  }, 30_000);
+
+  test('a request waiting for a session that was taken over gets the offline page at once', async () => {
+    const leases = createLeaseStore({ dynamo, tableName, now });
+    // A session that runs no client: its request waits for a response head nobody writes.
+    const replaced = { session: randomUUID(), label: 'Replaced (laptop, ~/app)' };
+    expect((await leases.acquire({ identity: replaced, takeOver: false })).acquired).toBe(true);
+    const startedAt = Date.now();
+    const waiting = call('/echo');
+    await delay(500);
+    const next = { session: randomUUID(), label: 'Next (desktop, ~/app)' };
+    expect((await leases.acquire({ identity: next, takeOver: true })).acquired).toBe(true);
+    try {
+      const response = await waiting;
+      expect(response.status).toBe(503);
+      expect(await response.text()).toContain('went offline');
+      expect(Date.now() - startedAt).toBeLessThan(5000);
+    } finally {
+      await leases.release(next);
+    }
+  }, 15_000);
+
+  test('a response that runs into the time limit ends, and the local connection closes', async () => {
+    const client = await mustStart({ responseTimeLimitMs: 3000 });
+    try {
+      logs.length = 0;
+      endlessStreamClosed = false;
+      // The limit counts from when the request was queued, so a first request that waited in the queue ends sooner.
+      const response = await call('/endless-events');
+      expect(response.status).toBe(200);
+      const headersAt = Date.now();
+      await response.text();
+      expect(Date.now() - headersAt).toBeLessThan(8000);
+      await delay(200);
+      expect(endlessStreamClosed).toBe(true);
+      expect(logs.find((log) => log.path === '/endless-events')?.error).toContain('time limit');
     } finally {
       await client.stop();
     }

@@ -65,6 +65,8 @@ export const createLeaseStore = ({
     read,
     /** Takes the lease when it is free or expired, or with `takeOver` from a live session. */
     acquire: async ({ identity, takeOver }: { identity: LeaseIdentity; takeOver: boolean }): Promise<AcquireResult> => {
+      // A first request, so that `trackAwsClock` knows AWS time before the conditional write compares with it.
+      await read();
       for (let attempt = 0; attempt < 3; attempt++) {
         const at = now();
         const lease: TunnelLease = { ...identity, since: at, expiresAt: at + LEASE_DURATION_MS };
@@ -156,10 +158,12 @@ export type LeaseStore = ReturnType<typeof createLeaseStore>;
 /**
  * AWS time, from the `Date` header of the client's responses: a laptop clock that is off by a minute would otherwise
  * write leases that the ingress sees as expired, or alive for a minute after a crash. The header has whole seconds, so
- * the offset is kept to the nearest second and only changes when it moves by more than one.
+ * the offset is kept to the nearest second. The first measurement sets it; later ones change it only when it moves by
+ * more than a second.
  */
 export const trackAwsClock = (client: { middlewareStack: DynamoDBClient['middlewareStack'] }) => {
   let offsetMs = 0;
+  let measuredOnce = false;
   client.middlewareStack.add(
     (next) => async (args) => {
       const sentAt = Date.now();
@@ -168,7 +172,8 @@ export const trackAwsClock = (client: { middlewareStack: DynamoDBClient['middlew
       const serverMs = date ? Date.parse(date) : Number.NaN;
       if (Number.isFinite(serverMs)) {
         const measured = serverMs + 500 - (sentAt + Date.now()) / 2;
-        if (Math.abs(measured - offsetMs) > 1000) offsetMs = Math.round(measured / 1000) * 1000;
+        if (!measuredOnce || Math.abs(measured - offsetMs) > 1000) offsetMs = Math.round(measured / 1000) * 1000;
+        measuredOnce = true;
       }
       return result;
     },
