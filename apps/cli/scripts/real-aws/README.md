@@ -399,6 +399,27 @@ export STP_AWS_BATCH_CANARY_STATE_FILE="$(pwd)/.stacktape-batch-canary-${STP_AWS
 pnpm test:aws --aws-scenario=batch-job-sqs-run
 ```
 
+## Tunnel canary
+
+`test:real-aws-tunnel-canary` (scenario `tunnel-public-endpoint`) runs `stacktape tunnel` from source without a
+Stacktape account (an empty home, credentials from the profile) against a local server. It measures the time to create
+the endpoint and to connect again, the latency of a trivial handler (p50, p95) and of the offline page, a 5 MB response
+(random and compressible), server-sent events that must arrive one by one, and 100 concurrent requests. It checks that a
+second session is refused, `--take-over` stops the first one, Ctrl+C takes the tunnel offline at once, a killed session
+goes offline when its lease ends, the password from `STACKTAPE_TUNNEL_PASSWORD` is required, and an endpoint with an
+older contract version and ingress is updated in place with the same URL. It reads the CloudWatch metrics of 1,000
+requests and prices them per million requests. Cleanup runs `stacktape tunnel delete` and verifies that the stack,
+function, log group, queue and table are gone. A run takes about 15 minutes and costs well under a cent.
+
+```sh
+export STP_AWS_TUNNEL_CANARY_DEPLOY=1
+export STP_AWS_TUNNEL_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_TUNNEL_CANARY_PROFILE='<profile>'
+export STP_AWS_TUNNEL_CANARY_OWNER="local-tunnel-$(date -u +%s)"
+export STP_AWS_TUNNEL_CANARY_STATE_FILE="$(pwd)/.stacktape-tunnel-canary-${STP_AWS_TUNNEL_CANARY_OWNER}.json"
+pnpm test:aws --aws-scenario=tunnel-public-endpoint
+```
+
 ## Durable workflow CLI canary
 
 `test:real-aws-durable-cli-canary` deploys `_test-stacks/durable-workflow-cli` on local AWS credentials, without the

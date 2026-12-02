@@ -1102,6 +1102,53 @@ export const lanes: readonly Lane[] = [
       "A batch job deploys on Amazon Linux 2023 compute environments that AWS Batch accepts, runs for a message of its SQS queue with the launch template's 100 GB root volume, a deploy that CloudFormation's pre-deployment validation rejects names the resource, property path and reason, and deletion leaves no compute environment, job queue or other resource."
   },
   {
+    id: 'tunnel',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'src/domain/tunnel/protocol.spec.ts',
+      'src/domain/tunnel/ingress.spec.ts',
+      'src/domain/tunnel/template.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'apps/cli/src/domain/tunnel/protocol.spec.ts',
+      'apps/cli/src/domain/tunnel/ingress.spec.ts',
+      'apps/cli/src/domain/tunnel/template.spec.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'A tunnel request and its response survive the trip through SQS and DynamoDB byte for byte: large bodies split into ordered parts, a request delivered twice runs once, hop-by-hop headers are removed and the app sees its own host and the visitor; only a live lease serves, a password is checked before the app, and the endpoint template keeps the logical ids and names its stable address depends on, with both function URL permissions.'
+  },
+  {
+    id: 'tunnel-ministack',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:tunnel:ministack'],
+    level: 'process',
+    tier: 'change',
+    tests: ['apps/cli/tests/ministack/tunnel.spec.ts'],
+    requires: ['docker'],
+    release: 'every-candidate',
+    proves:
+      'The deployed ingress source and the real tunnel client pass GET, POST, bodies larger than one message or chunk in both directions, server-sent events as they are written, cookies, redirects, HEAD, 204 and 304, and 100 concurrent requests through MiniStack SQS and DynamoDB to an app on the IPv6 loopback; duplicate delivery runs a request once, a stopped or crashed session gives the offline page, a new session serves within seconds, --take-over ends the first session, and the password and a stopped app give 401 and 502.'
+  },
+  {
+    id: 'tunnel-live',
+    command: ['pnpm', 'test:aws', '--aws-scenario=tunnel-public-endpoint'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/tunnel-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'The source CLI without a Stacktape account creates a tunnel endpoint, serves a local app through a real function URL with streamed server-sent events, a 5 MB response and 100 concurrent requests, refuses a second session, hands over with --take-over, goes offline on Ctrl+C and after a crash, keeps its URL across restarts and an in-place update of an older endpoint, reports the AWS requests of 1,000 requests, and deletes every resource.'
+  },
+  {
     id: 'stage-features',
     command: [
       'pnpm',
@@ -7559,6 +7606,27 @@ export const slices: readonly Slice[] = [
       'apps/cli/scripts/real-aws/stage-features-canary.ts'
     ],
     lanes: ['stage-features', 'stage-features-live', 'cli-test-helper-lambdas', 'synthesis-families']
+  },
+  {
+    id: 'tunnel',
+    promise:
+      "stacktape tunnel gives a local port a stable public HTTPS address on the developer's own AWS account that costs nothing while idle, passes HTTP requests and streamed responses unchanged, is served by one session at a time, and goes offline as soon as that session ends.",
+    status: 'active',
+    journeys: ['J4'],
+    paths: [
+      'apps/cli/src/commands/tunnel/**',
+      'apps/cli/src/domain/tunnel/**',
+      'apps/cli/tests/ministack/tunnel.spec.ts',
+      'apps/cli/scripts/real-aws/tunnel-canary.ts'
+    ],
+    tests: [
+      'apps/cli/src/domain/tunnel/protocol.spec.ts',
+      'apps/cli/src/domain/tunnel/ingress.spec.ts',
+      'apps/cli/src/domain/tunnel/template.spec.ts',
+      'apps/cli/tests/ministack/tunnel.spec.ts',
+      'apps/cli/scripts/real-aws/tunnel-canary.ts'
+    ],
+    lanes: ['tunnel', 'tunnel-ministack', 'tunnel-live']
   },
   {
     id: 'stage-sleep',

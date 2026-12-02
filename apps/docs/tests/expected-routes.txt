@@ -75,6 +75,7 @@
 /cli/stage-status
 /cli/stage-wake
 /cli/synth
+/cli/tunnel
 /cli/upgrade
 /cli/validate
 /cli/version

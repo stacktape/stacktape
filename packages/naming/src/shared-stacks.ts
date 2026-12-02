@@ -96,3 +96,18 @@ export const getSharedNetworkExportName = (
     | 'no-access-security-group-id'
     | 'nat'
 ) => (output === 'nat' ? `${getSharedNatStackName()}-id` : `${getSharedNetworkStackName()}-${output}`);
+
+/** The name every public tunnel endpoint's stack starts with: `stacktape tunnel list` finds them by it. */
+export const TUNNEL_STACK_NAME_PREFIX = 'stacktape-tunnel-';
+
+/**
+ * The stack of one public tunnel endpoint (`stacktape tunnel`): one per tunnel name in an account and region. The name
+ * is already sanitized (lowercase letters, digits and hyphens, at most 40 characters).
+ */
+export const getTunnelStackName = (tunnelName: string) => `${TUNNEL_STACK_NAME_PREFIX}${tunnelName}`;
+
+/**
+ * The ingress function of a tunnel endpoint. Its function URL is the tunnel's public address, which lasts as long as
+ * the function does: this name must never change for an existing endpoint.
+ */
+export const getTunnelFunctionName = (tunnelName: string) => `${TUNNEL_STACK_NAME_PREFIX}${tunnelName}`;

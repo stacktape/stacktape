@@ -18023,6 +18023,34 @@
       ]
     },
     {
+      "id": "page:/cli/tunnel",
+      "title": "tunnel",
+      "route": "/cli/tunnel",
+      "sourcePath": "apps/docs/content/cli/tunnel.mdx",
+      "outputPath": "pages/cli/tunnel.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "tunnel"
+      ],
+      "chunks": [
+        "page:/cli/tunnel#tunnel",
+        "page:/cli/tunnel#usage",
+        "page:/cli/tunnel#one-session-at-a-time",
+        "page:/cli/tunnel#listing-and-deleting-tunnels",
+        "page:/cli/tunnel#what-passes-through",
+        "page:/cli/tunnel#limits",
+        "page:/cli/tunnel#cost",
+        "page:/cli/tunnel#security",
+        "page:/cli/tunnel#flags-reference",
+        "page:/cli/tunnel#cli-options-stacktape-tunnel",
+        "page:/cli/tunnel#cli-options-stacktape-tunnel-list",
+        "page:/cli/tunnel#cli-options-stacktape-tunnel-delete",
+        "page:/cli/tunnel#related-commands"
+      ]
+    },
+    {
       "id": "page:/cli/upgrade",
       "title": "upgrade",
       "route": "/cli/upgrade",

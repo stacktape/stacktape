@@ -93,6 +93,7 @@ Use the concise index below to locate the canonical documentation page for a tas
 - [stage status](/cli/stage-status) - source: apps/docs/content/cli/stage-status.mdx
 - [stage wake](/cli/stage-wake) - source: apps/docs/content/cli/stage-wake.mdx
 - [synth](/cli/synth) - source: apps/docs/content/cli/synth.mdx
+- [tunnel](/cli/tunnel) - source: apps/docs/content/cli/tunnel.mdx
 - [upgrade](/cli/upgrade) - source: apps/docs/content/cli/upgrade.mdx
 - [validate](/cli/validate) - source: apps/docs/content/cli/validate.mdx
 - [version](/cli/version) - source: apps/docs/content/cli/version.mdx
