@@ -22,6 +22,7 @@ import { stackMetadataNames } from '@stacktape/naming/stack-metadata-names';
 import { CliError } from '@utils/errors';
 import { STACKTAPE_FEATURE_DEFINITIONS } from './definitions';
 import { exampleReconciler } from './example-reconciler';
+import { stagePowerReconciler } from './stage-power-reconciler';
 import { spendProtectionReconciler } from './spend-protection/reconciler';
 import { internalWorkflowResourceName, STAGE_CHECK_RESOURCE_NAME } from './names';
 
@@ -96,7 +97,11 @@ export const STAGE_STATE_RESET_ENV = 'STP_STAGE_STATE_RESET';
  * The reconcilers, in the order they run. Order matters when one feature's resources depend on another's: a feature
  * that must see the stage awake goes after the one that wakes it. To add one, write it and list it here.
  */
-export const STAGE_RECONCILERS: StageReconciler[] = [exampleReconciler, spendProtectionReconciler];
+export const STAGE_RECONCILERS: StageReconciler[] = [
+  exampleReconciler,
+  stagePowerReconciler,
+  spendProtectionReconciler
+];
 
 export type DeployedInternalWorkflow = {
   stpResourceName: string;
@@ -364,11 +369,17 @@ export const reconcileStage = async ({
     }
   }
 
-  // A removed feature leaves no state behind: turned on again later, it starts from scratch.
-  const removed = [...present].filter(
-    (feature): feature is StacktapeFeature =>
-      isStacktapeFeature(feature) && (operation === 'delete' || !featuresAfterOperation.includes(feature))
-  );
+  // A removed feature leaves no state behind: turned on again later, it starts from scratch. A delete keeps it: the
+  // record goes with the stack, right after CloudFormation accepted the delete (`removeStageRecordsBeforeStackDelete`).
+  // Until then a delete that does not finish leaves a stage whose features still know what they changed, so the stage
+  // can still be brought back.
+  const removed =
+    operation === 'delete'
+      ? []
+      : [...present].filter(
+          (feature): feature is StacktapeFeature =>
+            isStacktapeFeature(feature) && !featuresAfterOperation.includes(feature)
+        );
   if (removed.length) {
     const kept = <Value>(entries: Record<string, Value> | undefined) =>
       Object.fromEntries(

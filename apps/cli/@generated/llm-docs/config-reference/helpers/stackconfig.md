@@ -3,7 +3,7 @@
 ## TypeScript definition
 
 ```typescript
-import type { CloudformationTag, NatSettings, SpendProtection, StackOutput, TracingOptions, VpcSettings } from 'stacktape';
+import type { CloudformationTag, NatSettings, SpendProtection, StackOutput, StageSleep, TracingOptions, VpcSettings } from 'stacktape';
 
 type StackConfig = {
   /** Stop saving stack info to a local file after each deployment. */
@@ -12,6 +12,8 @@ type StackConfig = {
   nat?: StackConfigNat;
   /** Custom values to display and save after each deployment. */
   outputs?: Array<StackOutput>;
+  /** Stops this stage when nobody needs it, and starts it again. */
+  sleep?: StageSleep;
   /** Alerts when a resource of this stage spends far above its own normal, and can stop the cause when it can be
 stopped without losing work.
 
@@ -217,6 +219,85 @@ export default defineConfig(() => {
   return {
     stackConfig: {
       outputs: [{ name: 'ApiUrl', value: $ResourceParam('api', 'url') }]
+    },
+    resources: { api }
+  };
+});
+```
+
+## Property: `sleep`
+
+- Required: no
+- Type: `StageSleep`
+
+Stops this stage when nobody needs it, and starts it again.
+
+For stages that are not production: a staging or test stage usually runs all night and all weekend for nobody.
+With `awakeHours`, Stacktape stops the stage's containers, databases, NAT instances and bastion outside those
+hours and starts them again in time. Without `awakeHours`, the stage sleeps and wakes only when you say so:
+`stacktape stage sleep`, `stacktape stage wake`, or the buttons in the Stacktape Console.
+
+**What stops:**
+
+Containers on Fargate with rolling updates (`web-service`, `private-service`, `worker-service`,
+`multi-container-workload`): their tasks go to 0.
+Databases: an Aurora Serverless v2 database with `minCapacity: 0` (the default) pauses by itself once nothing
+is connected. Other Aurora clusters and RDS instances are stopped.
+The stage's own NAT instances (`nat: ec2` or `ha-ec2`) and its bastion.
+
+**What keeps running and keeps billing:** load balancers, NAT gateways, Redis, OpenSearch, containers on EC2
+or with `deployment` (blue/green), a database with read replicas, the storage and backups of a stopped database,
+and everything billed by use. A sleeping stage costs less, not nothing. `stacktape stage status` lists what
+still bills.
+
+**Functions keep working.** Functions, schedules and queue triggers are not stopped. A function that runs
+while the stage sleeps and needs a stopped database fails: list it in `keepAwake`.
+
+**Deploys.** A deploy, rollback or delete wakes the stage first and says so. After a wake by a deploy or by
+hand, the stage stays awake for 2 hours, then follows `awakeHours` again.
+
+Only allowed on a stage that is clearly not production: `stageType: non-production`, a stage created as
+non-production in the Console, or a stage name such as `staging`, `dev`, `test` or `pr-123`. A name that says
+nothing (for example `main`) counts as production.
+
+### Example 1 (yaml)
+
+```yaml
+stackConfig:
+  sleep:
+    awakeHours:
+      timezone: Europe/Prague
+      from: '08:00'
+      to: '19:00'
+resources:
+  api:
+    type: web-service
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: src/server.ts
+      resources:
+        cpu: 0.25
+        memory: 512
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { JsBundleImagePackaging, WebService, defineConfig } from 'stacktape';
+
+export default defineConfig(({ stage }) => {
+  const api = new WebService({
+    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
+    resources: { cpu: 0.25, memory: 512 }
+  });
+  return {
+    stackConfig: {
+      sleep:
+        stage === 'staging'
+          ? { awakeHours: { timezone: 'Europe/Prague', from: '08:00', to: '19:00' } }
+          : undefined
     },
     resources: { api }
   };

@@ -8498,6 +8498,198 @@ For a broader overview of how secrets fit into Stacktape configuration, see [Sec
 
 ---
 
+# stage sleep
+
+Source: `apps/docs/content/cli/stage-sleep.mdx`
+Route: `/cli/stage-sleep`
+
+The `stage sleep` command puts a stage that uses [`sleep`](/managing-costs/sleeping-stages) to sleep now and waits until it is asleep. It stops the stage's containers on Fargate, its databases, its NAT instances and its bastion. Functions keep running.
+
+The stage stays asleep until the next start of its `awakeHours`, until someone wakes it, or until a deploy. Without `awakeHours` it sleeps until someone wakes it.
+
+## Usage
+
+```bash
+stacktape stage sleep --stage <stage> --region <region>
+```
+
+The command prints what it stopped and what keeps billing, in the format of [`stage status`](/cli/stage-status). Stopping a database takes several minutes. If the stage is asleep already, the command returns at once.
+
+It is refused on a stage without `sleep` in its config, and on a production stage.
+
+## Flags reference
+
+
+## CLI Options: `stacktape stage sleep`
+
+| Option | Required | Type | Description | Values |
+| --- | --- | --- | --- | --- |
+| `-r, --region` | yes | `string` | AWS Region — The AWS region for the operation. For a list of available regions, see the [AWS documentation](https://docs.aws.amazon.com/general/latest/gr/rande.html). For commands such as `deploy`, this flag overrides the project's configured region. If you omit it, Stacktape checks the project's config, `AWS_DEFAULT_REGION`, the default saved with `defaults set`, then the AWS profile. | `us-east-2`, `us-east-1`, `us-west-1`, `us-west-2`, `ap-east-1`, `ap-south-1`, `ap-northeast-3`, `ap-northeast-2`, `ap-southeast-1`, `ap-southeast-2`, `ap-northeast-1`, `ca-central-1`, `eu-central-1`, `eu-west-1`, `eu-west-2`, `eu-west-3`, `eu-north-1`, `me-south-1`, `sa-east-1`, `af-south-1`, `eu-south-1` |
+| `-s, --stage` | yes | `string` | Stage — The stage for the operation (e.g., `production`, `staging`, `dev-john`). You can set a default stage using the `defaults set` command. Stage names use lowercase letters, numbers and dashes, with at least 2 characters. The project name, a dash and the stage form the CloudFormation stack name, which can have at most 128 characters. Stacktape shortens an AWS resource name that would be too long and adds a hash. | - |
+| `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
+| `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
+| `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
+| `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
+| `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
+| `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
+| `--project` | no | `string` | Project Name — The name of the Stacktape project for this operation. Commands that target a stack take it from `projectName` in the project's config when the flag is absent. | - |
+| `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
+
+
+## Examples
+
+```bash
+stacktape stage sleep --stage staging --region eu-west-1
+stacktape stage sleep --stage staging --region eu-west-1 --agent
+```
+
+With `--agent` the command prints the same JSON as `stage status`, with `tookSeconds` and `alreadyThere` added.
+
+---
+
+# stage status
+
+Source: `apps/docs/content/cli/stage-status.mdx`
+Route: `/cli/stage-status`
+
+The `stage status` command shows where a stage that uses [`sleep`](/managing-costs/sleeping-stages) is: awake, asleep, going to sleep or waking up. It also shows since when and why, what the sleep stopped, what keeps billing, and when the stage changes next. It changes nothing.
+
+## Usage
+
+```bash
+stacktape stage status --stage <stage> --region <region>
+```
+
+Example output:
+
+```
+Stage staging is asleep since Tue 1 Dec 19:02 (Europe/Prague).
+It is outside the awake hours (Monday to Friday, 08:00 to 19:00, Europe/Prague).
+Next: it wakes Wed 2 Dec 08:00 (Europe/Prague).
+
+Stopped: api (containers), mainDb (database).
+
+What keeps billing while it sleeps:
+  mainDb: It is stopped. Its storage and backups keep billing. (about $2.54 a month)
+  api.loadBalancer: AWS bills a load balancer by the hour, used or not. It cannot be stopped. (about $18 a month)
+  Everything else: Functions, schedules and queue triggers keep running. Storage, logs and everything billed by use bill as before.
+  Each amount is an estimate of the charge named, at AWS list prices of 28 Nov 2026. Charges by use come on top.
+
+Asleep 62.5 hours in the last 7 days. The last wake took 6 min 40 s.
+```
+
+On a stage without `sleep` the command says that the stage is always awake.
+
+### The amounts
+
+The amounts are estimates. Stacktape computes them on your machine from the configuration the stage was last deployed with and from AWS list prices, without your bill. An amount covers only the charge its line names:
+
+| Line | Amount |
+|---|---|
+| A resource that keeps running | Its whole fixed monthly price. |
+| A stopped database | Its storage, where storage has a fixed price. Aurora bills storage by use, so an Aurora database has no amount. |
+| A stopped NAT instance | Its public IP address. |
+| A load balancer of a sleeping service | Its hourly price. |
+
+A line has no amount when the charge is billed by use, when Stacktape cannot price the resource, or when the resource's size comes from a directive such as `$Secret()`. Public IP addresses of load balancers and discounts such as Savings Plans are not in any amount.
+
+## Flags reference
+
+
+## CLI Options: `stacktape stage status`
+
+| Option | Required | Type | Description | Values |
+| --- | --- | --- | --- | --- |
+| `-r, --region` | yes | `string` | AWS Region — The AWS region for the operation. For a list of available regions, see the [AWS documentation](https://docs.aws.amazon.com/general/latest/gr/rande.html). For commands such as `deploy`, this flag overrides the project's configured region. If you omit it, Stacktape checks the project's config, `AWS_DEFAULT_REGION`, the default saved with `defaults set`, then the AWS profile. | `us-east-2`, `us-east-1`, `us-west-1`, `us-west-2`, `ap-east-1`, `ap-south-1`, `ap-northeast-3`, `ap-northeast-2`, `ap-southeast-1`, `ap-southeast-2`, `ap-northeast-1`, `ca-central-1`, `eu-central-1`, `eu-west-1`, `eu-west-2`, `eu-west-3`, `eu-north-1`, `me-south-1`, `sa-east-1`, `af-south-1`, `eu-south-1` |
+| `-s, --stage` | yes | `string` | Stage — The stage for the operation (e.g., `production`, `staging`, `dev-john`). You can set a default stage using the `defaults set` command. Stage names use lowercase letters, numbers and dashes, with at least 2 characters. The project name, a dash and the stage form the CloudFormation stack name, which can have at most 128 characters. Stacktape shortens an AWS resource name that would be too long and adds a hash. | - |
+| `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
+| `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
+| `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
+| `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
+| `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
+| `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
+| `--project` | no | `string` | Project Name — The name of the Stacktape project for this operation. Commands that target a stack take it from `projectName` in the project's config when the flag is absent. | - |
+| `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
+
+
+## JSON output
+
+With `--agent` the command prints one JSON object:
+
+| Field | Meaning |
+|---|---|
+| `contractVersion` | `2`. It changes when a field is removed or renamed, or `state` gets a new value. |
+| `sleepConfigured` | `false` for a stage without `sleep`. |
+| `state` | `awake`, `going-to-sleep`, `asleep` or `waking`. `unknown` when the record of what the sleep stopped is missing or unreadable. |
+| `recordProblem` | `missing` or `unreadable` when `state` is `unknown`, otherwise `null`. `problem` then says how to get the record back. |
+| `since` | When the stage entered this state (ISO 8601), or `null`. |
+| `why` | `schedule`, `manual`, `deploy`, `queue` or `production`, or `null`. `whyText` says the same in a sentence. |
+| `nextChange` | `{ "at": "<time>", "to": "awake" \| "asleep" }`, or `null` when no change is planned. |
+| `heldAwakeUntil` | Set after a wake by hand or by a deploy: the stage stays awake until then. |
+| `stopped` | What the sleep stopped and nothing has started again: `resourceName` and `kind`. |
+| `stillBilling` | What keeps billing while the stage sleeps: `resourceName`, `reason` and `monthlyUsd`, an estimate of the fixed monthly charge the reason names (`null` when not known or billed by use). |
+| `pricesAsOf` | When the AWS list prices behind `monthlyUsd` were read (ISO 8601), or `null` when no amount could be estimated. |
+| `asleepHoursLast7Days`, `lastWakeSeconds` | Numbers, or `null`. |
+| `problem` | The reason the last sleep or wake failed, or `null`. Stacktape retries by itself. |
+
+## Examples
+
+```bash
+stacktape stage status --stage staging --region eu-west-1
+stacktape stage status --stage staging --region eu-west-1 --agent
+```
+
+---
+
+# stage wake
+
+Source: `apps/docs/content/cli/stage-wake.mdx`
+Route: `/cli/stage-wake`
+
+The `stage wake` command wakes a sleeping stage now and waits until its databases run and its containers are healthy. See [Sleeping stages](/managing-costs/sleeping-stages) for what a sleep stops.
+
+After a wake by hand the stage stays awake for 2 hours, whatever its `awakeHours` say. After that it follows the hours again. Run the command again to stay awake for another 2 hours.
+
+## Usage
+
+```bash
+stacktape stage wake --stage <stage> --region <region>
+```
+
+Containers take a minute or two. A stopped database takes several minutes. The command prints what it is waiting for, and at the end the stage's state in the format of [`stage status`](/cli/stage-status).
+
+A deploy wakes a sleeping stage by itself: you do not need `stage wake` before `stacktape deploy`.
+
+## Flags reference
+
+
+## CLI Options: `stacktape stage wake`
+
+| Option | Required | Type | Description | Values |
+| --- | --- | --- | --- | --- |
+| `-r, --region` | yes | `string` | AWS Region — The AWS region for the operation. For a list of available regions, see the [AWS documentation](https://docs.aws.amazon.com/general/latest/gr/rande.html). For commands such as `deploy`, this flag overrides the project's configured region. If you omit it, Stacktape checks the project's config, `AWS_DEFAULT_REGION`, the default saved with `defaults set`, then the AWS profile. | `us-east-2`, `us-east-1`, `us-west-1`, `us-west-2`, `ap-east-1`, `ap-south-1`, `ap-northeast-3`, `ap-northeast-2`, `ap-southeast-1`, `ap-southeast-2`, `ap-northeast-1`, `ca-central-1`, `eu-central-1`, `eu-west-1`, `eu-west-2`, `eu-west-3`, `eu-north-1`, `me-south-1`, `sa-east-1`, `af-south-1`, `eu-south-1` |
+| `-s, --stage` | yes | `string` | Stage — The stage for the operation (e.g., `production`, `staging`, `dev-john`). You can set a default stage using the `defaults set` command. Stage names use lowercase letters, numbers and dashes, with at least 2 characters. The project name, a dash and the stage form the CloudFormation stack name, which can have at most 128 characters. Stacktape shortens an AWS resource name that would be too long and adds a hash. | - |
+| `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
+| `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
+| `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
+| `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
+| `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
+| `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
+| `--project` | no | `string` | Project Name — The name of the Stacktape project for this operation. Commands that target a stack take it from `projectName` in the project's config when the flag is absent. | - |
+| `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
+
+
+## Examples
+
+```bash
+stacktape stage wake --stage staging --region eu-west-1
+stacktape stage wake --stage staging --region eu-west-1 --agent
+```
+
+With `--agent` the command prints the same JSON as `stage status`, with `tookSeconds` and `alreadyThere` added.
+
+---
+
 # synth
 
 Source: `apps/docs/content/cli/synth.mdx`
@@ -22167,6 +22359,10 @@ Right-size the `resources` block. For Fargate-backed container workloads, AWS pr
 | Best for traffic pattern | Bursty / low | Steady / high | Periodic tasks |
 
 
+## Stop non-production stages outside working hours
+
+A staging stage that runs around the clock runs most of its hours for nobody. [`sleep`](/managing-costs/sleeping-stages) stops a non-production stage's containers and databases outside the hours you set and starts them again in time. A sleeping stage still pays for its load balancers, NAT gateways and database storage.
+
 ## Use ARM/Graviton architecture
 
 AWS Graviton (`arm64`) instances are typically priced below comparable x86 (`x86_64`) instances across Lambda and Fargate. Where your application code supports it, choosing ARM reduces compute cost without changing behavior.
@@ -22442,7 +22638,7 @@ Managing costs involves four activities, each covered in a dedicated page:
 | **Estimating costs** | What will this cost, and what does this deploy change? | [Cost estimates](/managing-costs/cost-estimates) |
 | **Viewing costs** | What am I spending and where? | [Dashboards](/managing-costs/dashboards), [Per-resource breakdown](/managing-costs/per-resource-breakdown) |
 | **Controlling costs** | How do I prevent overspend? | [Budgets](/managing-costs/budgets), [Spend protection](/managing-costs/spend-protection) |
-| **Reducing costs** | How do I spend less? | [Optimization tips](/managing-costs/optimization-tips) |
+| **Reducing costs** | How do I spend less? | [Optimization tips](/managing-costs/optimization-tips), [Sleeping stages](/managing-costs/sleeping-stages) |
 
 
 > **Tip:** If you are new to cost management, start by checking the overview dashboard for your current month-to-date spend, then set up an organization-wide budget alert as a safety net. Those two steps cover most teams.
@@ -22613,6 +22809,205 @@ Relational databases (RDS, Aurora) run continuously and charge by the hour for t
 ### How does this differ from AWS Cost Explorer?
 
 AWS Cost Explorer shows all charges across your entire AWS account with flexible service-level and tag-based grouping. The Stacktape Console first groups attributed costs by stack (project, stage, region), then lets you open a resource-level table for that stack — so you see costs organized the way you think about your application, not the way AWS organizes services. The two complement each other: use the Console for stack-level attribution and Cost Explorer for account-wide trends.
+
+---
+
+# Sleeping Stages
+
+Source: `apps/docs/content/managing-costs/sleeping-stages.mdx`
+Route: `/managing-costs/sleeping-stages`
+
+A staging or test stage usually runs all night and all weekend for nobody. With `sleep`, Stacktape stops the stage outside the hours you set and starts it again in time. You can also put a stage to sleep and wake it by hand.
+
+A sleeping stage costs less, not nothing. Load balancers, NAT gateways, the storage of stopped databases and everything billed by use keep billing. [`stacktape stage status`](/cli/stage-status) lists what still bills for your stage.
+
+`sleep` is for stages that are not production. Stacktape refuses it on a production stage.
+
+## Turning it on
+
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, JsBundleImagePackaging, WebService } from 'stacktape';
+
+export default defineConfig(({ stage }) => {
+  const api = new WebService({
+    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
+    resources: { cpu: 0.25, memory: 512 }
+  });
+  return {
+    stackConfig: {
+      sleep:
+        stage === 'staging'
+          ? { awakeHours: { timezone: 'Europe/Prague', from: '08:00', to: '19:00' } }
+          : undefined
+    },
+    resources: { api }
+  };
+});
+```
+
+
+Example (YAML):
+
+```yaml
+stackConfig:
+  sleep:
+    awakeHours:
+      timezone: Europe/Prague
+      from: '08:00'
+      to: '19:00'
+resources:
+  api:
+    type: web-service
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: src/server.ts
+      resources:
+        cpu: 0.25
+        memory: 512
+```
+
+
+Deploy the stage. From then on Stacktape checks every 5 minutes whether the stage should be awake or asleep, so a change happens up to 5 minutes after the time you set.
+
+| Option | What it does |
+|---|---|
+| `awakeHours.timezone` | The time zone of `from` and `to`, as an IANA name such as `Europe/Prague`. |
+| `awakeHours.from`, `awakeHours.to` | When the stage wakes and when it goes to sleep, as `HH:MM` on a 24-hour clock. A `to` earlier than `from` is on the next day. `to: '24:00'` is the end of the day. The awake hours must last at least 15 minutes: a shorter window could pass between two checks. |
+| `awakeHours.days` | The days the awake hours start on. Monday to Friday when you leave it out, so the stage sleeps through the weekend. |
+| `keepAwake` | Names of resources that are never stopped. See [Work that runs at night](#work-that-runs-at-night). |
+
+Without `awakeHours`, nothing happens by itself: the stage sleeps and wakes only when you say so.
+
+### Which stages may sleep
+
+A stage may use `sleep` only when it is clearly not production:
+
+- its config says `stageType: non-production`, or
+- it was created as a non-production stage in the Stacktape Console, or
+- its name says so: `staging`, `dev`, `test`, `preview`, `pr-123` and similar.
+
+A name that says nothing, such as `main`, counts as production. For such a stage, set `stageType: non-production` in `stackConfig`. If the stage later becomes production, Stacktape refuses to deploy it until you remove `sleep`. The deploy that removes it wakes the stage.
+
+The same rule holds for a rollback: `stacktape rollback` to a release that used `sleep` is refused on a stage that counts as production now. If CloudFormation itself goes back to such a release (a failed deploy rolls back, or `stacktape cf:rollback`), Stacktape marks the stage and keeps it awake until the next deploy.
+
+### Daylight saving time
+
+The hours follow the clock people in the time zone see. On the day the clocks go forward, a time that does not exist takes effect that much later: `02:30` becomes `03:30`. On the day the clocks go back, a time that happens twice takes effect the first time.
+
+## What stops
+
+| Resource | What happens |
+|---|---|
+| Containers on Fargate with rolling updates (`web-service`, `private-service`, `worker-service`, `multi-container-workload`) | The number of tasks goes to 0. Scaling is suspended, so no scaling rule starts tasks during the sleep. On wake the earlier task count and scaling settings come back. A service whose scaling cannot be suspended keeps running. |
+| Aurora Serverless v2 with `minCapacity: 0` (the default) | Not stopped by Stacktape. It pauses by itself about 5 minutes after the last connection closed, and resumes on the next connection. |
+| Other Aurora databases, and RDS instances | Stopped. |
+| The stage's own NAT instances (`nat: ec2` or `ha-ec2`) | Stopped. |
+| A bastion | Stopped. |
+
+Stacktape stops the containers first, and the databases and NAT instances once the last container has stopped: a task that is stopping still finishes its requests. A task that is still stopping 10 minutes after the sleep began no longer holds it back. On wake the order is reversed: databases and NAT instances first, then the containers. A NAT instance counts as started once it forwards traffic, not when it boots.
+
+A service that keeps running keeps what it uses running too: the databases it connects to with `connectTo` and the NAT instances.
+
+## What keeps billing
+
+- **Load balancers and NAT gateways.** AWS bills them by the hour, used or not.
+- **Storage and backups of a stopped database.** Only the database's compute stops.
+- **The public IP address of a stopped NAT instance.**
+- **Redis, OpenSearch and Kafka.** Sleep does not stop them.
+- **Containers on EC2 instances (`instanceTypes`) and containers with gradual deployments (`deployment`).** Sleep leaves them running in this version, and with them the databases they connect to and the NAT instances.
+- **A database with read replicas.** AWS cannot stop it.
+- **Everything billed by use**: functions, buckets, queues, logs, CDN traffic. These cost what they are used.
+
+`stacktape stage status` shows this list for your stage, with an estimate of the monthly amount where the charge is fixed.
+
+AWS starts a stopped database again after 7 days. Stacktape notices at its next check and stops the database again. It changes nothing else then: a service you started by hand keeps running.
+
+AWS applies maintenance and takes automated backups only while a database runs. If the database's maintenance window falls into the hours the stage sleeps, move it into the awake hours with `preferredMaintenanceWindow` on the database (the window is in UTC).
+
+## Work that runs at night
+
+Functions, schedules and queue triggers are not stopped. AWS bills a function only for the time it runs, so stopping one saves nothing.
+
+But a function that runs while the stage sleeps finds its database stopped and fails. If a scheduled function or a queue consumer must work at night, list it in `keepAwake`:
+
+```yaml
+stackConfig:
+  sleep:
+    awakeHours:
+      timezone: Europe/Prague
+      from: '08:00'
+      to: '19:00'
+    keepAwake:
+      - nightlyReport
+```
+
+A resource in `keepAwake` is never stopped. Neither is anything it connects to with `connectTo`, nor the stage's NAT instances. In the example, the database that `nightlyReport` connects to stays up all night, and it bills all night.
+
+### Queues
+
+Messages that arrive in an SQS queue while the service that reads it sleeps wait in the queue until the stage wakes. SQS deletes a message once it is older than the queue's retention (`messageRetentionPeriodSeconds`, 4 days by default). Stacktape watches every queue that a sleeping service connects to with `connectTo`, and wakes the stage before its oldest message gets that old, also outside the awake hours and after a sleep by hand. When messages wait in a queue but CloudWatch has no age for them, which happens when nobody touched the queue for six hours, Stacktape wakes the stage too. The stage then stays awake for at least 30 minutes, and as long as old messages wait.
+
+Stacktape wakes the stage early enough to have it running before a message expires: twice the time the stage's last wake took, plus 15 minutes, plus 5 % of the retention. A queue that keeps messages for a shorter time than that wakes the stage as soon as a message waits.
+
+When a schedule keeps the stage asleep for longer than a queue keeps its messages, the deploy says so. Nothing is lost, but the stage then wakes outside its awake hours. To avoid that, raise the queue's retention or shorten the sleep.
+
+## Sleeping and waking by hand
+
+```bash
+stacktape stage sleep --stage staging --region eu-west-1
+stacktape stage wake --stage staging --region eu-west-1
+stacktape stage status --stage staging --region eu-west-1
+```
+
+- [`stage wake`](/cli/stage-wake) wakes the stage now and waits until it is up. The stage then stays awake for 2 hours, whatever the hours say, and follows `awakeHours` again after that.
+- [`stage sleep`](/cli/stage-sleep) puts the stage to sleep now. It stays asleep until the next start of the awake hours, a wake, or a deploy.
+- [`stage status`](/cli/stage-status) shows whether the stage is awake or asleep, since when and why, what keeps billing, and when it changes next. If the record of what the sleep stopped is missing, it says so, and the stage check reports it to the Stacktape Console once an hour.
+
+The newest of a sleep and a wake by hand wins. All three commands print JSON with `--agent`.
+
+## How long a wake takes
+
+Measured in `eu-west-1` on small test stages, from the command to the first answer of the service:
+
+| What wakes | Time |
+|---|---|
+| Containers only | 1 to 2 minutes |
+| Containers, a NAT instance and a stopped RDS PostgreSQL instance (`db.t4g.micro`) | 4.5 to 5.5 minutes |
+| Containers and a stopped Aurora cluster | 6 minutes or more. Starting the cluster alone took 5.5 minutes |
+| A paused Aurora Serverless v2 database | Resumes on the first connection, in about 15 seconds according to AWS |
+
+Going to sleep took 1.5 minutes with containers only and 5 to 8 minutes with a database. Set `from` early enough for the first person: with a stopped database, 15 minutes before they start.
+
+## Deploys, rollbacks and deletes
+
+A deploy, a rollback or a `dev` session on a sleeping stage wakes the stage first. The CLI says so and waits until the databases, the NAT instances and the bastion run and the services have their tasks and scaling back. It does not wait for the services to be healthy: a stage that went to sleep with a service that does not start stays deployable, and the deploy can be the fix. After every deploy the stage stays awake for 2 hours, counted from the start of the deploy, also when the stage was awake already.
+
+The one exception is the first deploy that turns `sleep` on: outside the awake hours, the stage goes to sleep within 5 minutes of it.
+
+`stacktape delete` on a sleeping stage works. AWS deletes an Aurora database only while it runs, so the CLI starts a stopped Aurora cluster first, which takes several minutes, and says so. Everything else stays asleep and stays on record until CloudFormation has the delete, so a delete that stops earlier can be run again. To bring the stage back instead, run `stacktape deploy`. `stage wake` works only after a delete that stopped by itself, for example on a failing hook. After a delete or another command that was killed, the wake cannot take over the killed command's lock and fails after 40 minutes.
+
+Removing `sleep` from the config wakes the stage and then removes the feature.
+
+
+> **Warning:** Everyone who works on the stage needs a Stacktape version that knows `sleep`. An older 4.x version refuses a config that contains `sleep`. With a config that does not contain it, its `deploy`, `rollback` and `delete` fail on their first write with an access-denied error, before anything changes. Its `dev` command and Stacktape 3 are not stopped this way: do not run them against a stage that uses `sleep`.
+
+
+## How it works
+
+A deploy with `sleep` adds two small functions to the stack: a check that runs every 5 minutes, and a workflow that stops or starts the stage's resources. They run in your AWS account, with a role that reaches only this stack's resources, and need neither the Stacktape Console nor your machine.
+
+Before it changes anything, the workflow writes down what was there: the number of tasks, the scaling settings, the size of each instance group. A wake puts back exactly that, and only where the value is still the one the sleep set. If you scaled a service by hand while the stage slept, your number stays.
+
+If a sleep or a wake fails half-way, the next check continues it. When AWS gives no clear answer to a change, the run stops, and the next one first looks at what is there. A stage connected to the Stacktape Console also gets an alert in the Console and its alert channels, and a second message when the problem is gone. So does a stage whose check keeps failing.
+
+The functions write two CloudWatch metrics to your account, in the namespace `Stacktape/Cost` with the dimension `Stack`: `AsleepSeconds` (time asleep) and `WakeSeconds` (how long each wake took). The stage's state, including the names of its resources, is in the stack's deployment bucket. Nothing else leaves the account.
+
+A stage with `sleep` cannot be deployed to `me-south-1`, where AWS does not offer the durable functions the workflow runs on.
 
 ---
 
@@ -37543,7 +37938,7 @@ A relational database adds operational weight — schema migrations, connection 
 - **Full-text search** — use [OpenSearch](/resources/databases/opensearch) for search-heavy workloads with facets and relevance scoring.
 - **MongoDB compatibility** — use [MongoDB Atlas](/resources/databases/mongodb-atlas) if your team already uses MongoDB or needs a document database.
 
-If your data model is genuinely relational but you need to minimize fixed cost, Aurora Serverless v2 with `minCapacity: 0.5` scales down to ~1 GB RAM and charges only for what you use.
+If your data model is genuinely relational but you need to minimize fixed cost, Aurora Serverless v2 with the default `minCapacity: 0` pauses when nothing is connected, and then bills for storage only.
 
 ## Basic example
 
@@ -37589,7 +37984,7 @@ Stacktape supports three database engine families, each backed by a different AW
 
 | Feature | RDS | Aurora | Aurora Serverless v2 |
 | --- | --- | --- | --- |
-| Scaling | Fixed instance | Fixed instances | Auto (0.5–128 ACUs) |
+| Scaling | Fixed instance | Fixed instances | Auto (0–128 ACUs, pauses at 0) |
 | High availability | Multi-AZ (doubles cost) | Built-in (3-AZ replication) | Built-in (3-AZ replication) |
 | Read replicas | yes | yes | yes |
 | Starting cost | ~$12/month | ~$35/month | Pay per ACU-hour |
@@ -37673,9 +38068,9 @@ The `instances` array defines the cluster topology. The first entry is the prima
 
 ### Aurora Serverless v2
 
-Aurora Serverless v2 scales compute automatically from 0.5 to 128 ACUs in 0.5-ACU increments (~1 ACU ≈ 2 GB RAM). You pay only for the capacity consumed. Available engine types: `aurora-postgresql-serverless-v2` and `aurora-mysql-serverless-v2`, with corresponding classes `AuroraServerlessV2EnginePostgresql` and `AuroraServerlessV2EngineMysql`.
+Aurora Serverless v2 scales compute automatically between `minCapacity` and `maxCapacity`, from 0 to 128 ACUs in 0.5-ACU increments (~1 ACU ≈ 2 GB RAM). You pay only for the capacity consumed. Available engine types: `aurora-postgresql-serverless-v2` and `aurora-mysql-serverless-v2`, with corresponding classes `AuroraServerlessV2EnginePostgresql` and `AuroraServerlessV2EngineMysql`.
 
-This is the **recommended engine for most new projects**. It handles traffic spikes without manual intervention and costs less than fixed instances during quiet periods. The tradeoff is less predictable monthly costs — billing depends on actual usage, which varies. For development and staging stages, set `minCapacity` to `0.5` to minimize cost. For production, size `maxCapacity` to handle your expected peak traffic with headroom.
+This is the **recommended engine for most new projects**. It handles traffic spikes without manual intervention and costs less than fixed instances during quiet periods. The tradeoff is less predictable monthly costs — billing depends on actual usage, which varies. For development and staging stages, keep the default `minCapacity` of `0`, so the database pauses when nothing uses it. For production, set `minCapacity` to `0.5` or more so the first query never waits for a resume, and size `maxCapacity` to handle your expected peak traffic with headroom.
 
 
 Example (TypeScript):
@@ -37704,7 +38099,7 @@ export default defineConfig(() => {
 ```
 
 
-The `minCapacity` (default `0.5`) controls how far down the database scales during idle periods. The `maxCapacity` (default `10`) caps both compute scaling and cost. A `maxCapacity` of `16` provides up to ~32 GB RAM — enough for most production workloads. You can add read replicas with `serverlessReadersCount` (default `0`, meaning writer only); each reader scales independently between the same min/max bounds.
+The `minCapacity` (default `0`) controls how far down the database scales during idle periods. With `0`, the database pauses about 5 minutes after the last connection closed and bills only for storage while paused; the first connection after a pause waits about 15 seconds for it to resume. With `0.5` or more it never pauses. Pausing needs Aurora PostgreSQL 13.15, 14.12, 15.7, 16.3 or newer, or Aurora MySQL 3.08 or newer; an older version needs `minCapacity: 0.5`. A database does not pause while something stays connected to it, for example an RDS Proxy or a client that keeps its connection pool open, or while it replicates to another database. The `maxCapacity` (default `10`) caps both compute scaling and cost. A `maxCapacity` of `16` provides up to ~32 GB RAM — enough for most production workloads. You can add read replicas with `serverlessReadersCount` (default `0`, meaning writer only); each reader scales independently between the same min/max bounds.
 
 
 > **Info:** Aurora Serverless v2 engines only support `vpc` or `scoping-workloads-in-vpc` accessibility modes. The global default is `internet`, which is not valid for Aurora Serverless v2 — you must set one of the VPC modes explicitly. Standard RDS and provisioned Aurora support all four modes including `internet`.
@@ -37712,7 +38107,7 @@ The `minCapacity` (default `0.5`) controls how far down the database scales duri
 
 ### Aurora Serverless v1 is retired
 
-AWS retired Aurora Serverless v1 on 31 March 2025, and Stacktape v4 no longer deploys it. The `aurora-postgresql-serverless` and `aurora-mysql-serverless` engine types fail validation with a migration error. Use the Serverless v2 engines above. Serverless v2 does not pause when idle; it scales down to `minCapacity` (0.5 ACU at the lowest). To move a deployed v1 database, follow [Upgrading from v3](/getting-started/upgrading-from-v3/#aurora-serverless-v1).
+AWS retired Aurora Serverless v1 on 31 March 2025, and Stacktape v4 no longer deploys it. The `aurora-postgresql-serverless` and `aurora-mysql-serverless` engine types fail validation with a migration error. Use the Serverless v2 engines above. Serverless v2 pauses when idle only with `minCapacity: 0`, which is the default; with a higher minimum it scales down to that. To move a deployed v1 database, follow [Upgrading from v3](/getting-started/upgrading-from-v3/#aurora-serverless-v1).
 
 ## Database name and port
 
@@ -37813,7 +38208,7 @@ How you achieve high availability depends on your engine type. Each approach has
 
 **Aurora** replicates data across three availability zones by default. Add read replicas by including more entries in the `instances` array. If the primary fails, a replica is promoted automatically. Unlike RDS multi-AZ, Aurora replicas serve read traffic — you pay for additional instances but get both failover and read scaling.
 
-**Aurora Serverless v2** also replicates across three AZs. Add read replicas with `serverlessReadersCount`. Each reader scales independently, which means idle readers cost very little (0.5 ACU minimum). This makes Aurora Serverless v2 replicas significantly cheaper than provisioned Aurora replicas at low utilization.
+**Aurora Serverless v2** also replicates across three AZs. Add read replicas with `serverlessReadersCount`. Each reader scales independently, which means idle readers cost very little. This makes Aurora Serverless v2 replicas significantly cheaper than provisioned Aurora replicas at low utilization.
 
 For **standard RDS**, you can also add `readReplicas` to offload read traffic. Each replica gets its own endpoint, and data is replicated asynchronously from the primary. Read replicas are separate instances that add cost proportional to their size.
 
@@ -98243,7 +98638,7 @@ Route: `/config-reference/helpers`
 ## TypeScript definition
 
 ```typescript
-import type { CloudformationTag, NatSettings, SpendProtection, StackOutput, TracingOptions, VpcSettings } from 'stacktape';
+import type { CloudformationTag, NatSettings, SpendProtection, StackOutput, StageSleep, TracingOptions, VpcSettings } from 'stacktape';
 
 type StackConfig = {
   /** Stop saving stack info to a local file after each deployment. */
@@ -98252,6 +98647,8 @@ type StackConfig = {
   nat?: StackConfigNat;
   /** Custom values to display and save after each deployment. */
   outputs?: Array<StackOutput>;
+  /** Stops this stage when nobody needs it, and starts it again. */
+  sleep?: StageSleep;
   /** Alerts when a resource of this stage spends far above its own normal, and can stop the cause when it can be
 stopped without losing work.
 
@@ -98457,6 +98854,85 @@ export default defineConfig(() => {
   return {
     stackConfig: {
       outputs: [{ name: 'ApiUrl', value: $ResourceParam('api', 'url') }]
+    },
+    resources: { api }
+  };
+});
+```
+
+## Property: `sleep`
+
+- Required: no
+- Type: `StageSleep`
+
+Stops this stage when nobody needs it, and starts it again.
+
+For stages that are not production: a staging or test stage usually runs all night and all weekend for nobody.
+With `awakeHours`, Stacktape stops the stage's containers, databases, NAT instances and bastion outside those
+hours and starts them again in time. Without `awakeHours`, the stage sleeps and wakes only when you say so:
+`stacktape stage sleep`, `stacktape stage wake`, or the buttons in the Stacktape Console.
+
+**What stops:**
+
+Containers on Fargate with rolling updates (`web-service`, `private-service`, `worker-service`,
+`multi-container-workload`): their tasks go to 0.
+Databases: an Aurora Serverless v2 database with `minCapacity: 0` (the default) pauses by itself once nothing
+is connected. Other Aurora clusters and RDS instances are stopped.
+The stage's own NAT instances (`nat: ec2` or `ha-ec2`) and its bastion.
+
+**What keeps running and keeps billing:** load balancers, NAT gateways, Redis, OpenSearch, containers on EC2
+or with `deployment` (blue/green), a database with read replicas, the storage and backups of a stopped database,
+and everything billed by use. A sleeping stage costs less, not nothing. `stacktape stage status` lists what
+still bills.
+
+**Functions keep working.** Functions, schedules and queue triggers are not stopped. A function that runs
+while the stage sleeps and needs a stopped database fails: list it in `keepAwake`.
+
+**Deploys.** A deploy, rollback or delete wakes the stage first and says so. After a wake by a deploy or by
+hand, the stage stays awake for 2 hours, then follows `awakeHours` again.
+
+Only allowed on a stage that is clearly not production: `stageType: non-production`, a stage created as
+non-production in the Console, or a stage name such as `staging`, `dev`, `test` or `pr-123`. A name that says
+nothing (for example `main`) counts as production.
+
+### Example 1 (yaml)
+
+```yaml
+stackConfig:
+  sleep:
+    awakeHours:
+      timezone: Europe/Prague
+      from: '08:00'
+      to: '19:00'
+resources:
+  api:
+    type: web-service
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: src/server.ts
+      resources:
+        cpu: 0.25
+        memory: 512
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { JsBundleImagePackaging, WebService, defineConfig } from 'stacktape';
+
+export default defineConfig(({ stage }) => {
+  const api = new WebService({
+    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
+    resources: { cpu: 0.25, memory: 512 }
+  });
+  return {
+    stackConfig: {
+      sleep:
+        stage === 'staging'
+          ? { awakeHours: { timezone: 'Europe/Prague', from: '08:00', to: '19:00' } }
+          : undefined
     },
     resources: { api }
   };
@@ -98864,6 +99340,124 @@ export default defineConfig(() => {
   };
 });
 ```
+
+---
+
+# StageSleep API Reference
+
+Source: `packages/config/src/shared.ts`
+Route: `/config-reference/helpers`
+
+## TypeScript definition
+
+```typescript
+import type { StageSleepAwakeHours } from 'stacktape';
+
+type StageSleep = {
+  /** The hours the stage is awake. Outside them it sleeps. */
+  awakeHours?: StageSleepAwakeHours;
+  /** Resources that are never stopped, by name. */
+  keepAwake?: Array<string>;
+};
+```
+
+## Property: `awakeHours`
+
+- Required: no
+- Type: `StageSleepAwakeHours`
+
+The hours the stage is awake. Outside them it sleeps.
+
+Stacktape checks every 5 minutes, so a change happens up to 5 minutes after the time you set. Without
+`awakeHours` nothing happens by itself: use `stacktape stage sleep` and `stacktape stage wake`.
+
+## Property: `keepAwake`
+
+- Required: no
+- Type: `Array<string>`
+
+Resources that are never stopped, by name.
+
+What a listed resource connects to (`connectTo`) keeps running as well, and so do the stage's NAT instances.
+Use it for a function or a worker that must run at night: list the function, and the database it connects to
+stays up.
+
+### Example 1 (yaml)
+
+```yaml
+stackConfig:
+  sleep:
+    awakeHours:
+      timezone: Europe/Prague
+      from: '08:00'
+      to: '19:00'
+    keepAwake:
+      - nightlyReport
+```
+
+---
+
+# StageSleepAwakeHours API Reference
+
+Source: `packages/config/src/shared.ts`
+Route: `/config-reference/helpers`
+
+## TypeScript definition
+
+```typescript
+type StageSleepAwakeHours = {
+  /** When the stage wakes up, as `HH:MM` on a 24-hour clock, for example `08:00`. */
+  from: string;
+  /** The time zone of `from` and `to`, as an IANA name such as `Europe/Prague` or `America/New_York`. */
+  timezone: string;
+  /** When the stage goes to sleep, as `HH:MM` on a 24-hour clock, for example `19:00`. */
+  to: string;
+  /** The days the stage is awake on. Monday to Friday when omitted. */
+  days?: Array<"friday" | "monday" | "saturday" | "sunday" | "thursday" | "tuesday" | "wednesday">;
+};
+```
+
+## Property: `from`
+
+- Required: yes
+- Type: `string`
+
+When the stage wakes up, as `HH:MM` on a 24-hour clock, for example `08:00`.
+
+The stage starts waking at this time. Containers take a minute or two; a stopped database takes several
+minutes. Set it early enough for the first person.
+
+## Property: `timezone`
+
+- Required: yes
+- Type: `string`
+
+The time zone of `from` and `to`, as an IANA name such as `Europe/Prague` or `America/New_York`.
+
+The hours follow the clock people in that zone see, daylight saving time included. On the day the clocks go
+forward, a time that does not exist takes effect that much later (`02:30` becomes `03:30`). On the day they go
+back, a time that happens twice takes effect the first time.
+
+## Property: `to`
+
+- Required: yes
+- Type: `string`
+
+When the stage goes to sleep, as `HH:MM` on a 24-hour clock, for example `19:00`.
+
+A time earlier than `from` is on the next day. Use `24:00` for the end of the day: `from: '00:00'` with
+`to: '24:00'` keeps the stage awake for the whole of each listed day.
+
+## Property: `days`
+
+- Required: no
+- Type: `Array<string: "friday" | "monday" | "saturday" | "sunday" | "thursday" | "tuesday" | "wednesday">`
+- Default: `["monday","tuesday","wednesday","thursday","friday"]`
+
+The days the stage is awake on. Monday to Friday when omitted.
+
+A day is the day the awake hours start on. With `from: '22:00'` and `to: '06:00'`, `friday` means Friday 22:00
+to Saturday 06:00.
 
 ---
 

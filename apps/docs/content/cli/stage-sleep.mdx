@@ -1,0 +1,35 @@
+---
+title: 'stage sleep'
+order: 203
+seoTitle: 'stage sleep CLI Command | Stacktape Docs'
+seoDescription: 'Put a non-production Stacktape stage to sleep from the CLI: its containers, databases, NAT instances and bastion stop until the next wake.'
+---
+
+# stage sleep
+
+The `stage sleep` command puts a stage that uses [`sleep`](/managing-costs/sleeping-stages) to sleep now and waits until it is asleep. It stops the stage's containers on Fargate, its databases, its NAT instances and its bastion. Functions keep running.
+
+The stage stays asleep until the next start of its `awakeHours`, until someone wakes it, or until a deploy. Without `awakeHours` it sleeps until someone wakes it.
+
+## Usage
+
+```bash
+stacktape stage sleep --stage <stage> --region <region>
+```
+
+The command prints what it stopped and what keeps billing, in the format of [`stage status`](/cli/stage-status). Stopping a database takes several minutes. If the stage is asleep already, the command returns at once.
+
+It is refused on a stage without `sleep` in its config, and on a production stage.
+
+## Flags reference
+
+<CliCommandsApiReference command="stage:sleep" />
+
+## Examples
+
+```bash
+stacktape stage sleep --stage staging --region eu-west-1
+stacktape stage sleep --stage staging --region eu-west-1 --agent
+```
+
+With `--agent` the command prints the same JSON as `stage status`, with `tookSeconds` and `alreadyThere` added.

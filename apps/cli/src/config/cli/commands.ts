@@ -1232,6 +1232,45 @@ Shows error message, type, function name, project/stage, occurrence count, and s
     },
     requiredArgs: ['issueId'] as const
   },
+  'stage:status': {
+    description: `Shows whether a stage that uses \`sleep\` is awake or asleep, since when and why, what keeps billing while it sleeps, and when it changes next.
+
+A sleeping stage costs less, not nothing: load balancers, NAT gateways, the storage of stopped databases and everything billed by use keep billing. The command lists them.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs
+    },
+    requiredArgs: ['stage', 'region'] as const
+  },
+  'stage:sleep': {
+    description: `Puts a stage that uses \`sleep\` to sleep now, and waits until it is asleep.
+
+Stops the stage's containers on Fargate, its databases, its NAT instances and its bastion. Functions keep running. The stage wakes at the next start of its \`awakeHours\`, on a deploy, or with \`stacktape stage wake\`. Only for stages that are not production.
+
+Example:
+  stacktape stage sleep --stage staging`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs
+    },
+    requiredArgs: ['stage', 'region'] as const
+  },
+  'stage:wake': {
+    description: `Wakes a sleeping stage now, and waits until its databases run and its containers are healthy.
+
+Containers take a minute or two, a stopped database several minutes. After a wake by hand the stage stays awake for 2 hours, then follows its \`awakeHours\` again.
+
+Example:
+  stacktape stage wake --stage staging`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs
+    },
+    requiredArgs: ['stage', 'region'] as const
+  },
   'database:resize': {
     description: `Changes a deployed relational database to the size in the config with a pause of seconds, without deploying anything else.
 

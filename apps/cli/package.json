@@ -112,6 +112,7 @@
     "test:real-aws-durable-workflows-canary": "bun scripts/real-aws/durable-workflows-canary.ts",
     "test:real-aws-fargate-spot-canary": "bun scripts/real-aws/fargate-spot-canary.ts",
     "test:real-aws-stage-features-canary": "bun scripts/real-aws/stage-features-canary.ts",
+    "test:real-aws-stage-sleep-canary": "bun scripts/real-aws/stage-sleep-canary.ts",
     "test:real-aws-spend-protection-canary": "bun scripts/real-aws/spend-protection-canary.ts",
     "test:real-aws-scalable-target-tag-canary": "bun scripts/real-aws/scalable-target-tag-canary.ts",
     "test:real-aws-v3-upgrade": "bun scripts/real-aws/v3-upgrade-canary.ts",

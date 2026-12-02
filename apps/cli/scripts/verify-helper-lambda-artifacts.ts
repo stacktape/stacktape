@@ -14,6 +14,7 @@ const requiredHelperLambdas = [
   'uptimeProber',
   'stp_stageCheck',
   'stp_example',
+  'stp_stagePower',
   'stp_spendStop'
 ] as const;
 

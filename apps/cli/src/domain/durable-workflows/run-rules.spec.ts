@@ -119,7 +119,7 @@ describe('a workflow Stacktape runs itself', () => {
       stacktapeWorkflowRefusal({ workflowName: 'stp_stagePower', stacktapeFeature: 'stage-power', command: 'start' })
     ).toEqual({
       message: '"stp_stagePower" is a workflow that Stacktape runs itself, so `workflow start` cannot be used on it.',
-      hint: 'Stacktape puts the stage to sleep and wakes it with this workflow. Change `sleep` in the config instead.'
+      hint: 'Stacktape puts the stage to sleep and wakes it with this workflow. Use `stacktape stage sleep`, `stacktape stage wake` and `stacktape stage status` instead.'
     });
     // A feature of a newer CLI is refused too: this version cannot know what its runs change.
     expect(

@@ -310,6 +310,7 @@ export const HELPER_LAMBDA_NAMES = [
   // artifacts are named like the functions (`names.ts`), which no user resource can be named.
   'stp_stageCheck',
   'stp_example',
+  'stp_stagePower',
   'stp_spendStop'
 ] as const;
 
@@ -377,6 +378,7 @@ export const HELPER_LAMBDAS = [
   'uptimeProber',
   'stp_stageCheck',
   'stp_example',
+  'stp_stagePower',
   'stp_spendStop'
 ] as const satisfies readonly HelperLambdaName[];
 

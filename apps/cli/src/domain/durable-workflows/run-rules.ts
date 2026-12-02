@@ -110,7 +110,7 @@ export const productionConfirmation = ({
 const STACKTAPE_WORKFLOW_HINTS: Record<StacktapeFeature, string> = {
   example: "It exists only for Stacktape's own tests.",
   'stage-power':
-    'Stacktape puts the stage to sleep and wakes it with this workflow. Change `sleep` in the config instead.',
+    'Stacktape puts the stage to sleep and wakes it with this workflow. Use `stacktape stage sleep`, `stacktape stage wake` and `stacktape stage status` instead.',
   'database-resize':
     'Stacktape resizes the database with this workflow. Change `autoResize` on the database in the config instead.',
   'spend-stop':
