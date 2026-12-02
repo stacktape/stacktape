@@ -5,6 +5,7 @@ import { getAtt, join, ref } from '@stacktape/cloudformation/intrinsics';
 import type { StacktapeResourceOutput } from '@domain-services/stack-info/types';
 import type { StpApplicationLoadBalancer } from '@domain-services/config-manager/resolved-types/application-load-balancers';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
+import { configManager } from '@domain-services/config-manager';
 import { domainManager } from '@domain-services/domain-manager';
 import { vpcManager } from '@domain-services/vpc-manager';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
@@ -210,7 +211,9 @@ export const transformIntegrationsForResourceOutput = ({
         '://',
         hosts?.[0] ||
           resource.customDomains?.[0]?.domainName ||
-          domainManager.getDefaultDomainForResource({ stpResourceName: resource.name }),
+          (configManager.consoleConnected
+            ? domainManager.getDefaultDomainForResource({ stpResourceName: resource.name })
+            : getAtt(cfLogicalNames.loadBalancer(resource.name), 'DNSName')),
         ':',
         listenerPort
       ]);
