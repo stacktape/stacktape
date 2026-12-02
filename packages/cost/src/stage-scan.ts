@@ -117,7 +117,10 @@ const KEYS_WITHOUT_PRICE_EFFECT = new Set([
   'routeRewrites',
   'healthCheck',
   'layers',
-  'notificationTargets'
+  'notificationTargets',
+  // A user pool's sender address and its Lambda triggers: Cognito bills monthly active users either way.
+  'emailConfiguration',
+  'hooks'
 ]);
 
 const containsPricedDirective = (value: unknown): boolean => {
@@ -144,6 +147,35 @@ export const findPricedDirectives = (config: StacktapeConfig): string[] => [
     .filter((key) => containsPricedDirective(config.stackConfig?.[key]))
     .map((key) => `stackConfig.${key}`)
 ];
+
+/** Directives whose value the scan knows without running the CLI: the stage, the region and the account. */
+const KNOWN_DIRECTIVES = ['Stage', 'Region', 'AwsAccountId'] as const;
+
+/**
+ * The config with every value that is exactly `$Stage()`, `$Region()` or `$AwsAccountId()` replaced by what the scan
+ * knows, so a size or count set from them is priced instead of left unknown. Other directives stay as written.
+ */
+export const resolveKnownDirectives = (
+  config: StacktapeConfig,
+  known: { stage: string; region: string; awsAccountId: string }
+): StacktapeConfig => {
+  const values: Record<(typeof KNOWN_DIRECTIVES)[number], string> = {
+    Stage: known.stage,
+    Region: known.region,
+    AwsAccountId: known.awsAccountId
+  };
+  const resolve = (value: unknown): unknown => {
+    if (typeof value === 'string') {
+      const name = KNOWN_DIRECTIVES.find((directive) => value === `$${directive}()`);
+      return name ? values[name] : value;
+    }
+    if (Array.isArray(value)) return value.map(resolve);
+    if (isPlainObject(value))
+      return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, resolve(child)]));
+    return value;
+  };
+  return resolve(config) as StacktapeConfig;
+};
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -523,6 +555,18 @@ export const scanStage = async <Summary extends PriceSummaryShape>({
     windowDays: SCAN_WINDOW_DAYS,
     stageType
   });
+  const config =
+    deployed.state === 'read'
+      ? resolveKnownDirectives(deployed.config, { stage: stack.stage, region, awsAccountId })
+      : null;
+  // A database whose config sets `autoResize` already moves between sizes on its own.
+  if (config) {
+    for (const database of facts.databases) {
+      const resource = config.resources[database.resourceName] as { properties?: { autoResize?: unknown } } | undefined;
+      const autoResize = resource?.properties?.autoResize;
+      database.autoResize = autoResize !== undefined && autoResize !== null;
+    }
+  }
   const requests = metricRequests(facts);
   const metrics = await readMetrics({
     send,
@@ -539,16 +583,20 @@ export const scanStage = async <Summary extends PriceSummaryShape>({
   let estimate: CostStageEstimate<Summary>;
   let basis: EstimateBasis | null = null;
   let drifted = new Map<string, string[]>();
-  if (deployed.state !== 'read') {
-    estimate = { basis: 'unavailable', reason: deployed.reason };
-  } else if (deployed.pricedDirectives.length) {
+  const pricedDirectives = config ? findPricedDirectives(config) : [];
+  if (deployed.state !== 'read' || !config) {
     estimate = {
       basis: 'unavailable',
-      reason: `the deployed config sets ${deployed.pricedDirectives.join(', ')} with directives that cannot be resolved again`
+      reason: deployed.state === 'read' ? 'the deployed config is empty' : deployed.reason
+    };
+  } else if (pricedDirectives.length) {
+    estimate = {
+      basis: 'unavailable',
+      reason: `the deployed config sets ${pricedDirectives.join(', ')} with directives that cannot be resolved again`
     };
   } else {
     try {
-      const priced = await estimator({ config: deployed.config, region, sharedNetwork });
+      const priced = await estimator({ config, region, sharedNetwork });
       basis = estimateBasis(priced.estimate);
       drifted = driftedResources(before.lines, basis);
       estimate = deployedConfigEstimate({

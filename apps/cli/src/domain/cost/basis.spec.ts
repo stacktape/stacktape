@@ -210,6 +210,7 @@ describe('one basis for the cost now and the savings (reviewer P1-2)', () => {
       httpApis: [],
       functions: [],
       logGroups: [],
+      bastions: [],
       notScanned: [],
       unreadable: []
     } satisfies StageFacts;

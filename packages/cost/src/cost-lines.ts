@@ -162,20 +162,18 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
 
   for (const database of snapshot.databases) {
     const name = database.resourceName;
+    const ioOptimized = database.auroraStorage === 'io-optimized';
     for (const instance of database.instances) {
       if (instance.instanceClass === 'db.serverless') continue;
-      if (database.auroraStorage === 'io-optimized') {
-        unknownUsage(`${instance.instanceClass} instance of ${name}: I/O-Optimized rates are not in the price list`);
-        missingPrices.add(`${products.databaseInstance(instance.instanceClass, database.engineType)} (I/O-Optimized)`);
-        continue;
-      }
       const standby = instance.multiAz ? ' with a standby in a second zone' : '';
       add(
         {
           id: databaseInstanceLineId(name, instance.identifier),
           resourceName: name,
-          label: `${instance.instanceClass} ${instance.role === 'replica' ? 'read replica' : 'instance'} of ${name}${standby}`,
-          productName: products.databaseInstance(instance.instanceClass, database.engineType, instance.multiAz),
+          label: `${instance.instanceClass} ${instance.role === 'replica' ? 'read replica' : instance.role === 'reader' ? 'reader' : 'instance'} of ${name}${standby}${ioOptimized ? ' (I/O-Optimized)' : ''}`,
+          productName: ioOptimized
+            ? products.databaseInstanceIoOptimized(instance.instanceClass, database.engineType)
+            : products.databaseInstance(instance.instanceClass, database.engineType, instance.multiAz),
           quantityPerMonth: HOURS_PER_MONTH,
           billsWithZeroTraffic: true
         },
@@ -201,26 +199,26 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
         }
       }
     }
-    if (database.kind !== 'rds') unknownUsage(`Aurora storage and I/O of ${name}, which depend on the data`);
+    if (database.kind !== 'rds')
+      unknownUsage(
+        `Aurora storage${ioOptimized ? '' : ' and I/O'} of ${name}, which depend${ioOptimized ? 's' : ''} on the data`
+      );
     if (database.serverlessV2) {
       const serverlessInstances = database.instances.filter((instance) => instance.instanceClass === 'db.serverless');
       if (database.serverlessV2.minAcu > 0 && serverlessInstances.length) {
-        if (database.auroraStorage === 'io-optimized') {
-          unknownUsage(`minimum capacity of ${name}: I/O-Optimized rates are not in the price list`);
-          missingPrices.add(`${products.serverlessV2Acu(database.engineType)} (I/O-Optimized)`);
-        } else {
-          add(
-            {
-              id: `${name}:minimum-acu`,
-              resourceName: name,
-              label: `minimum capacity of ${name} (${serverlessInstances.length} × ${database.serverlessV2.minAcu} ACU)`,
-              productName: products.serverlessV2Acu(database.engineType),
-              quantityPerMonth: database.serverlessV2.minAcu * serverlessInstances.length * HOURS_PER_MONTH,
-              billsWithZeroTraffic: true
-            },
-            `minimum capacity of ${name}`
-          );
-        }
+        add(
+          {
+            id: serverlessMinimumLineId(name),
+            resourceName: name,
+            label: `minimum capacity of ${name} (${serverlessInstances.length} × ${database.serverlessV2.minAcu} ACU)${ioOptimized ? ' (I/O-Optimized)' : ''}`,
+            productName: ioOptimized
+              ? products.serverlessV2AcuIoOptimized(database.engineType)
+              : products.serverlessV2Acu(database.engineType),
+            quantityPerMonth: database.serverlessV2.minAcu * serverlessInstances.length * HOURS_PER_MONTH,
+            billsWithZeroTraffic: true
+          },
+          `minimum capacity of ${name}`
+        );
       }
       unknownUsage(`Aurora capacity of ${name} above its minimum, which depends on use`);
     }
@@ -289,6 +287,34 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
       'public IPv4 address of the NAT instance'
     );
   });
+
+  for (const bastion of snapshot.bastions) {
+    const name = bastion.resourceName;
+    bastion.instanceTypes.forEach((instanceType, index) => {
+      add(
+        {
+          id: bastionInstanceLineId(name, index),
+          resourceName: name,
+          label: `${instanceType} instance of the bastion ${name}`,
+          productName: products.ec2Instance(instanceType),
+          quantityPerMonth: HOURS_PER_MONTH,
+          billsWithZeroTraffic: true
+        },
+        `${instanceType} instance of the bastion ${name}`
+      );
+      add(
+        {
+          id: `${bastionInstanceLineId(name, index)}:public-ip`,
+          resourceName: name,
+          label: `public IPv4 address of the bastion ${name}`,
+          productName: products.publicIpv4(),
+          quantityPerMonth: HOURS_PER_MONTH,
+          billsWithZeroTraffic: true
+        },
+        `public IPv4 address of the bastion ${name}`
+      );
+    });
+  }
 
   for (const loadBalancer of snapshot.loadBalancers) {
     const owner = loadBalancer.resourceName ? ` of ${loadBalancer.resourceName}` : '';
@@ -391,6 +417,8 @@ export const databaseInstanceLineId = (resourceName: string, identifier: string)
   `${resourceName}:instance:${identifier}`;
 export const databaseStorageLineId = (resourceName: string, identifier: string) =>
   `${resourceName}:storage:${identifier}`;
+export const serverlessMinimumLineId = (resourceName: string) => `${resourceName}:minimum-acu`;
+export const bastionInstanceLineId = (resourceName: string, index: number) => `${resourceName}:bastion:${index}`;
 export const natGatewayLineId = (natGatewayId: string) => `nat:${natGatewayId}`;
 export const natGatewayIpLineId = (natGatewayId: string) => `nat:${natGatewayId}:public-ip`;
 export const natGatewayDataLineId = (natGatewayId: string) => `nat:${natGatewayId}:data`;

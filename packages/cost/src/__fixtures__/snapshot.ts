@@ -39,7 +39,19 @@ export const PRICES: Record<string, ResolvedPrice> = {
   'RDS-gp3-storage-postgres': { unitPriceUsd: 0.127, unit: 'GB-Mo' },
   'RDS-gp3-storage-multi-az-postgres': { unitPriceUsd: 0.254, unit: 'GB-Mo' },
   'RDS-instance-db.r6g.large-aurora-postgresql': { unitPriceUsd: 0.32, unit: 'Hrs', vcpu: 2, memoryGib: 16 },
-  'RDS-serverless-V2-aurora-postgresql': { unitPriceUsd: 0.14, unit: 'ACU-Hr' }
+  'RDS-serverless-V2-aurora-postgresql': { unitPriceUsd: 0.14, unit: 'ACU-Hr' },
+  'RDS-instance-db.m6g.2xlarge-postgres': { unitPriceUsd: 0.704, unit: 'Hrs', vcpu: 8, memoryGib: 32 },
+  'RDS-instance-db.t4g.small-postgres': { unitPriceUsd: 0.035, unit: 'Hrs', vcpu: 2, memoryGib: 2 },
+  'RDS-instance-db.t4g.medium-postgres': { unitPriceUsd: 0.069, unit: 'Hrs', vcpu: 2, memoryGib: 4 },
+  'RDS-instance-io-optimized-db.r6g.large-aurora-postgresql': {
+    unitPriceUsd: 0.372,
+    unit: 'Hrs',
+    vcpu: 2,
+    memoryGib: 16
+  },
+  'EC2-instance-t3.micro-Linux': { unitPriceUsd: 0.0114, unit: 'Hrs', vcpu: 2, memoryGib: 1 },
+  'EC2-ebs-gp3-storage': { unitPriceUsd: 0.088, unit: 'GB-Mo' },
+  'CloudWatch-custom-metric': { unitPriceUsd: 0.3, unit: 'Metrics' }
 };
 
 export const series = (value: number | null | ((hour: number, at: Date) => number | null)): MetricSeries => ({
@@ -95,6 +107,7 @@ export const postgres = (overrides: Partial<DatabaseFacts> = {}, instanceClass =
       storage: { gib: 20, type: 'gp3' }
     }
   ],
+  autoResize: false,
   ...overrides
 });
 
@@ -115,6 +128,7 @@ export const snapshot = (overrides: Partial<StageSnapshot> = {}): StageSnapshot 
   entryPointGaps: [],
   natGateways: [],
   natInstances: [],
+  bastions: [],
   containerServices: [],
   databases: [],
   loadBalancers: [],

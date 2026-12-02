@@ -76,6 +76,18 @@ export type ContainerServiceFacts = {
   ec2?: { instances: Array<{ instanceType: string; count: number }> };
 };
 
+/** A smaller class of the same family a plain RDS instance could move to. */
+export type SmallerClassFacts = {
+  instanceClass: string;
+  /** AWS offers it for the instance's engine, version, license, storage type and Multi-AZ setting in the region. */
+  orderable: boolean;
+  /**
+   * The storage bandwidth the class sustains, from its EC2 equivalent's EBS-optimized baseline. Null when AWS lists no
+   * EC2 equivalent for it or the read failed: the class's storage limits are then unknown.
+   */
+  ebsBaseline: { throughputMBps: number; iops: number } | null;
+};
+
 export type DatabaseInstanceFacts = {
   identifier: string;
   /** `db.serverless` for Aurora Serverless v2 instances. */
@@ -90,6 +102,11 @@ export type DatabaseInstanceFacts = {
   classSince: string | null;
   /** RDS storage of this instance (replicas have their own); null for Aurora, whose storage grows with the data. */
   storage: { gib: number; type: string } | null;
+  /**
+   * Plain RDS without read replicas only: the next smaller classes of the same family, largest first, up to three.
+   * Absent when they were not read.
+   */
+  smallerClasses?: SmallerClassFacts[];
 };
 
 export type DatabaseFacts = {
@@ -103,6 +120,11 @@ export type DatabaseFacts = {
   /** Every instance, read replicas included. */
   instances: DatabaseInstanceFacts[];
   serverlessV2?: { minAcu: number; maxAcu: number };
+  /**
+   * The deployed config sets `autoResize`, so Stacktape already moves the database between sizes. Null when the
+   * deployed config was not read.
+   */
+  autoResize: boolean | null;
 };
 
 export type NatGatewayFacts = {
@@ -183,6 +205,8 @@ export type StageFacts = {
   natGateways: NatGatewayFacts[];
   /** NAT instances the stack owns (`stackConfig.nat: 'ec2' | 'ha-ec2'`). */
   natInstances: Array<{ instanceType: string }>;
+  /** Bastion hosts and the instances they run now, by type. Each instance has a public IPv4 address. */
+  bastions: Array<{ resourceName: string; instanceTypes: string[] }>;
   containerServices: ContainerServiceFacts[];
   databases: DatabaseFacts[];
   loadBalancers: LoadBalancerFacts[];
@@ -224,9 +248,16 @@ export type StageSnapshot = StageFacts & {
 /** What a series measures. */
 export type MetricName =
   | 'cpuMaxPercent'
+  /** The hourly average, for burstable classes, whose CPU credits follow the average. */
+  | 'cpuAvgPercent'
   | 'memoryMaxPercent'
   | 'freeableMemoryMinBytes'
   | 'connectionsMax'
+  /** The highest per-minute storage rates in each hour (AWS/RDS), bytes per second and operations per second. */
+  | 'readThroughputMaxBytes'
+  | 'writeThroughputMaxBytes'
+  | 'readIopsMax'
+  | 'writeIopsMax'
   | 'requests'
   | 'redirects'
   | 'fixedResponses'
@@ -358,6 +389,16 @@ export const metricRequests = (facts: StageFacts): MetricRequest[] => {
         dimensions,
         stat: 'Maximum'
       });
+      // What a smaller class must sustain: only where one could be offered.
+      if (!instance.smallerClasses?.length) continue;
+      add(subject, 'cpuAvgPercent', { namespace: 'AWS/RDS', name: 'CPUUtilization', dimensions, stat: 'Average' });
+      for (const [metric, name] of [
+        ['readThroughputMaxBytes', 'ReadThroughput'],
+        ['writeThroughputMaxBytes', 'WriteThroughput'],
+        ['readIopsMax', 'ReadIOPS'],
+        ['writeIopsMax', 'WriteIOPS']
+      ] as const)
+        add(subject, metric, { namespace: 'AWS/RDS', name, dimensions, stat: 'Maximum' });
     }
   }
 
@@ -514,6 +555,18 @@ export const smallerDatabaseClass = (instanceClass: string): string | null => {
   return `db.${family}.${RDS_SIZE_ORDER[index - 1]}`;
 };
 
+/** Smaller classes of the same family, largest first, up to `count`. Whether AWS offers each is read separately. */
+export const smallerDatabaseClasses = (instanceClass: string, count = 3): string[] => {
+  const classes: string[] = [];
+  for (
+    let next = smallerDatabaseClass(instanceClass);
+    next && classes.length < count;
+    next = smallerDatabaseClass(next)
+  )
+    classes.push(next);
+  return classes;
+};
+
 /** The engine name the price catalog uses: Serverless v2 engines share their Aurora engine's prices. */
 export const priceEngine = (engineType: string) =>
   engineType.startsWith('aurora-postgresql')
@@ -545,7 +598,13 @@ export const products = {
       : storageType === 'gp2' && !multiAz
         ? `RDS-gp2-storage-${priceEngine(engineType)}`
         : null,
+  /** Aurora I/O-Optimized clusters bill their own instance rates. */
+  databaseInstanceIoOptimized: (instanceClass: string, engineType: string) =>
+    `RDS-instance-io-optimized-${instanceClass}-${priceEngine(engineType)}`,
   serverlessV2Acu: (engineType: string) => `RDS-serverless-V2-${priceEngine(engineType)}`,
+  serverlessV2AcuIoOptimized: (engineType: string) => `RDS-serverless-V2-io-optimized-${priceEngine(engineType)}`,
+  ebsGp3Storage: () => 'EC2-ebs-gp3-storage',
+  customMetric: () => 'CloudWatch-custom-metric',
   loadBalancerHour: (kind: 'application' | 'network') => `EC2-load-balancer-${kind}`,
   lambdaCompute: (architecture: 'x86_64' | 'arm64') =>
     architecture === 'arm64' ? 'Lambda-execution-time-arm' : 'Lambda-execution-time',
@@ -570,10 +629,20 @@ export const priceProducts = (facts: StageFacts): string[] => {
     if (service.publicIp) names.add(products.publicIpv4());
   }
   for (const database of facts.databases) {
+    const ioOptimized = database.auroraStorage === 'io-optimized';
     // A provisioned Aurora cluster needs the capacity price too, for the Serverless v2 break-even.
-    if (database.kind !== 'rds') names.add(products.serverlessV2Acu(database.engineType));
+    if (database.kind !== 'rds')
+      names.add(
+        ioOptimized
+          ? products.serverlessV2AcuIoOptimized(database.engineType)
+          : products.serverlessV2Acu(database.engineType)
+      );
     for (const instance of database.instances) {
       if (instance.instanceClass === 'db.serverless') continue;
+      if (ioOptimized) {
+        names.add(products.databaseInstanceIoOptimized(instance.instanceClass, database.engineType));
+        continue;
+      }
       // Both deployment options, so a rule can price removing a standby.
       names.add(products.databaseInstance(instance.instanceClass, database.engineType, false));
       names.add(products.databaseInstance(instance.instanceClass, database.engineType, true));
@@ -582,18 +651,29 @@ export const priceProducts = (facts: StageFacts): string[] => {
           instance.storage && products.databaseStorage(instance.storage.type, database.engineType, multiAz);
         if (storage) names.add(storage);
       }
-      const smaller = smallerDatabaseClass(instance.instanceClass);
-      if (smaller) names.add(products.databaseInstance(smaller, database.engineType, instance.multiAz));
+      const smaller = instance.smallerClasses?.map((candidate) => candidate.instanceClass) ?? [
+        smallerDatabaseClass(instance.instanceClass)
+      ];
+      for (const instanceClass of smaller)
+        if (instanceClass) names.add(products.databaseInstance(instanceClass, database.engineType, instance.multiAz));
     }
   }
   if (facts.natGateways.length) {
     names.add(products.natGatewayHour());
     names.add(products.natGatewayData());
+    // A NAT instance in their place: the instance, its address and its root volume.
     names.add(products.ec2Instance(DEFAULT_NAT_INSTANCE_SIZE));
     names.add(products.publicIpv4());
+    names.add(products.ebsGp3Storage());
   }
   for (const instance of facts.natInstances) names.add(products.ec2Instance(instance.instanceType));
   if (facts.natInstances.length) names.add(products.publicIpv4());
+  for (const bastion of facts.bastions) {
+    bastion.instanceTypes.forEach((instanceType) => names.add(products.ec2Instance(instanceType)));
+    if (bastion.instanceTypes.length) names.add(products.publicIpv4());
+  }
+  // Sleep writes two custom metrics of its own.
+  names.add(products.customMetric());
   for (const loadBalancer of facts.loadBalancers) names.add(products.loadBalancerHour(loadBalancer.kind));
   // Functions, and the stage check that `sleep` adds, run on Lambda.
   names.add(products.lambdaCompute('x86_64'));

@@ -21,6 +21,9 @@ const RATES = {
   alb: { 'us-east-1': 0.0225, 'eu-west-1': 0.0252 },
   valkeyServerlessStorage: { 'us-east-1': 0.084, 'eu-west-1': 0.094 },
   publicIp: 0.005,
+  /** Cloud Map: one registered instance per task, per month; the stack's namespace is one Route 53 hosted zone. */
+  cloudMapPerTaskMonthly: 0.1,
+  hostedZoneMonthly: 0.5,
   alarm: 0.1,
   auroraServerlessV2: { 'eu-west-1': 0.14 },
   provisionedConcurrency: { 'eu-west-1': 0.000004646 },
@@ -73,7 +76,9 @@ describe('containers', () => {
     for (const region of ['eu-west-1', 'ap-south-1'] as const) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- one region per case
       const { result } = await estimate({ resources: { api: webService({}, { architecture: 'arm64' }) } }, region);
-      const task = (0.5 * RATES.fargateCpuArm[region] + 1 * RATES.fargateMemoryArm[region] + RATES.publicIp) * HOURS;
+      const task =
+        (0.5 * RATES.fargateCpuArm[region] + 1 * RATES.fargateMemoryArm[region] + RATES.publicIp) * HOURS +
+        RATES.cloudMapPerTaskMonthly;
       expect(result.resourcesBreakdown.api.priceInfo.totalMonthlyFlat).toBeCloseTo(task, 8);
     }
   });
@@ -110,7 +115,9 @@ describe('containers', () => {
     expect(fixedOf(summary, 'api')).toEqual({
       resourceName: 'api',
       monthlyUsd: 0,
-      upToMonthlyUsd: Math.round(4 * (0.5 * 0.04048 + 0.004445 + RATES.publicIp) * HOURS * 100) / 100
+      upToMonthlyUsd:
+        Math.round((4 * (0.5 * 0.04048 + 0.004445 + RATES.publicIp) * HOURS + 4 * RATES.cloudMapPerTaskMonthly) * 100) /
+        100
     });
   });
 
@@ -122,7 +129,7 @@ describe('containers', () => {
         region
       );
       expect(result.resourcesBreakdown.api.priceInfo.totalMonthlyFlat).toBeCloseTo(
-        (0.5 * RATES.fargateCpu[region] + RATES.fargateMemory[region]) * HOURS,
+        (0.5 * RATES.fargateCpu[region] + RATES.fargateMemory[region]) * HOURS + RATES.cloudMapPerTaskMonthly,
         8
       );
       expect(result.resourcesBreakdown['vpc nat'].priceInfo.totalMonthlyFlat).toBeCloseTo(
@@ -164,15 +171,35 @@ describe('containers', () => {
     );
   });
 
-  test('behind an HTTP API, the Cloud Map registration is named as not priced and the fixed total says "at least" (review P1-3)', async () => {
-    const { summary } = await estimate({ resources: { api: webService() } }, 'eu-west-1');
-    expect(summary.unpriced).toContainEqual({
-      resourceName: 'api',
-      reason: 'Cloud Map service discovery (a private namespace and one registration per running task)',
-      fixedCostUnknown: false,
-      alwaysBills: true
-    });
-    expect(summary.fixed.incomplete).toBe(true);
+  test('behind an HTTP API, each task’s Cloud Map registration and the stack’s namespace are priced; discovery calls are usage', async () => {
+    const { result, summary } = await estimate(
+      { resources: { api: webService({ scaling: { minInstances: 2, maxInstances: 3 } }), other: webService() } },
+      'eu-west-1'
+    );
+    const cloudMap = result.resourcesBreakdown.api.priceInfo.costBreakdown.find(
+      ({ name }) => name === 'CloudMap-registered-resource'
+    );
+    expect(cloudMap?.pricePerMonth).toBeCloseTo(2 * RATES.cloudMapPerTaskMonthly, 8);
+    expect(cloudMap?.pricePerMonthUpper).toBeCloseTo(3 * RATES.cloudMapPerTaskMonthly, 8);
+    // One namespace for the stack, however many workloads register in it.
+    expect(result.resourcesBreakdown['service discovery'].priceInfo.totalMonthlyFlat).toBe(RATES.hostedZoneMonthly);
+    expect(fixedOf(summary, 'service discovery')?.monthlyUsd).toBe(RATES.hostedZoneMonthly);
+    expect(summary.unpriced.filter(({ reason }) => reason.includes('Cloud Map'))).toEqual([]);
+    expect(summary.usage).toContainEqual(
+      expect.objectContaining({ resourceName: 'api', description: 'Cloud Map discovery calls', pricePerUnit: 0.000001 })
+    );
+    expect(summary.fixed.incomplete).toBe(false);
+  });
+
+  test('a load balancer needs no Cloud Map: no registration and no namespace', async () => {
+    const { result } = await estimate(
+      { resources: { api: webService({ loadBalancing: { type: 'application-load-balancer' } }) } },
+      'eu-west-1'
+    );
+    expect(result.resourcesBreakdown['service discovery']).toBeUndefined();
+    expect(result.resourcesBreakdown.api.priceInfo.costBreakdown.some(({ name }) => name.startsWith('CloudMap-'))).toBe(
+      false
+    );
   });
 
   test('an explicit HTTP API is priced exactly like the default one (re-check P1-3)', async () => {
@@ -182,7 +209,7 @@ describe('containers', () => {
       'eu-west-1'
     );
     expect(explicit.summary).toEqual(byDefault.summary);
-    expect(explicit.summary.fixed.incomplete).toBe(true);
+    expect(explicit.summary.fixed.incomplete).toBe(false);
   });
 
   test('Spot tasks are usage at most the on-demand rate, and the on-demand base stays fixed', async () => {
@@ -198,7 +225,7 @@ describe('containers', () => {
       'eu-west-1'
     );
     expect(base.result.resourcesBreakdown.api.priceInfo.totalMonthlyFlat).toBeCloseTo(
-      ((0.5 * 0.04048 + 0.004445) * 1 + 3 * RATES.publicIp) * HOURS,
+      ((0.5 * 0.04048 + 0.004445) * 1 + 3 * RATES.publicIp) * HOURS + 3 * RATES.cloudMapPerTaskMonthly,
       8
     );
     expect(base.summary.usage.some(({ description }) => description.includes('on Spot (2 tasks'))).toBe(true);

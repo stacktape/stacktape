@@ -207,3 +207,126 @@ describe('a finding’s text fits what the Console stores (review P1-4)', () => 
     }
   });
 });
+
+describe('what decides a smaller database class and a bastion (recorded in eu-west-1, 2 Dec 2026)', () => {
+  /** `DescribeOrderableDBInstanceOptions` for PostgreSQL 18.7 and `db.t4g.small`, the fields the scan reads. */
+  const ORDERABLE_T4G_SMALL = {
+    OrderableDBInstanceOptions: [
+      { StorageType: 'gp2', MultiAZCapable: true },
+      { StorageType: 'gp3', MultiAZCapable: true },
+      { StorageType: 'io1', MultiAZCapable: true },
+      { StorageType: 'io2', MultiAZCapable: true }
+    ]
+  };
+  /** `DescribeInstanceTypes`: the EBS-optimized baselines of the EC2 equivalents. */
+  const INSTANCE_TYPES: Record<string, unknown> = {
+    't4g.small': { BaselineThroughputInMBps: 21.75, BaselineIops: 1000 },
+    't4g.micro': { BaselineThroughputInMBps: 10.875, BaselineIops: 500 }
+  };
+  const stack: ScannedStack = {
+    ...stackWith([]),
+    stackInfo: {
+      metadata: { deploymentBucket: { showDuringPrint: false, value: 'stp-deployment-bucket-x' } },
+      customOutputs: {},
+      resources: {
+        db: {
+          resourceType: 'relational-database',
+          referencableParams: {},
+          links: {},
+          outputs: {},
+          cloudformationChildResources: { DbInstance: { cloudformationResourceType: 'AWS::RDS::DBInstance' } }
+        },
+        jump: {
+          resourceType: 'bastion',
+          referencableParams: {},
+          links: {},
+          outputs: {},
+          cloudformationChildResources: {
+            JumpAsg: { cloudformationResourceType: 'AWS::AutoScaling::AutoScalingGroup' }
+          }
+        }
+      }
+    } as unknown as ScannedStack['stackInfo']
+  };
+  const account = (overrides: Parameters<typeof sendOf>[0] = {}) =>
+    sendOf({
+      'cloudformation:ListStackResources': () => ({
+        StackResourceSummaries: [
+          { LogicalResourceId: 'DbInstance', PhysicalResourceId: 'shop-dev-db', ResourceType: 'AWS::RDS::DBInstance' },
+          {
+            LogicalResourceId: 'JumpAsg',
+            PhysicalResourceId: 'shop-dev-jump',
+            ResourceType: 'AWS::AutoScaling::AutoScalingGroup'
+          }
+        ]
+      }),
+      'rds:DescribeDBInstances': () => ({
+        DBInstances: [
+          {
+            DBInstanceIdentifier: 'shop-dev-db',
+            DBInstanceClass: 'db.t4g.medium',
+            Engine: 'postgres',
+            EngineVersion: '18.7',
+            LicenseModel: 'postgresql-license',
+            MultiAZ: false,
+            AllocatedStorage: 20,
+            StorageType: 'gp3',
+            InstanceCreateTime: new Date('2026-06-01T00:00:00.000Z')
+          }
+        ]
+      }),
+      'rds:DescribeEvents': () => ({ Events: [] }),
+      // db.t4g.small is offered; db.t4g.micro answers as AWS does for a class it does not offer.
+      'rds:DescribeOrderableDBInstanceOptions': (input) =>
+        input.DBInstanceClass === 'db.t4g.small' ? ORDERABLE_T4G_SMALL : { OrderableDBInstanceOptions: [] },
+      'ec2:DescribeInstanceTypes': (input) => {
+        const ebs = INSTANCE_TYPES[input.InstanceTypes[0]!];
+        if (!ebs) throw Object.assign(new Error('refused'), { name: 'InvalidInstanceType' });
+        return { InstanceTypes: [{ InstanceType: input.InstanceTypes[0], EbsInfo: { EbsOptimizedInfo: ebs } }] };
+      },
+      'autoscaling:DescribeAutoScalingGroups': () => ({
+        AutoScalingGroups: [{ Instances: [{ InstanceType: 't3.micro' }] }]
+      }),
+      ...overrides
+    });
+  const readStage = (send: CostScanSend) =>
+    readStageFacts({
+      send,
+      stack,
+      awsAccountId: '111111111111',
+      region: 'eu-west-1',
+      takenAt: new Date(TAKEN_AT),
+      windowDays: 14,
+      stageType: { type: 'non-production', source: 'name' }
+    });
+
+  test('each smaller class with whether AWS offers it for the engine version and storage, and its EBS baseline', async () => {
+    const { facts } = await readStage(account());
+    expect(facts.databases[0]?.instances[0]?.smallerClasses).toEqual([
+      { instanceClass: 'db.t4g.small', orderable: true, ebsBaseline: { throughputMBps: 21.75, iops: 1000 } },
+      { instanceClass: 'db.t4g.micro', orderable: false, ebsBaseline: { throughputMBps: 10.875, iops: 500 } }
+    ]);
+    expect(facts.databases[0]?.autoResize).toBeNull();
+    expect(facts.bastions).toEqual([{ resourceName: 'jump', instanceTypes: ['t3.micro'] }]);
+    expect(facts.notScanned).toEqual([]);
+  });
+
+  test('a caller that does not wire the class reads (the Console today) gets no smaller classes, and the database stays', async () => {
+    const { facts } = await readStage(
+      account({ 'rds:DescribeOrderableDBInstanceOptions': fail('CostScanReadNotWired') })
+    );
+    expect(facts.databases[0]?.instances[0]?.instanceClass).toBe('db.t4g.medium');
+    expect(facts.databases[0]?.instances[0]?.smallerClasses).toBeUndefined();
+  });
+
+  test('a storage type the class is not offered with makes it not orderable', async () => {
+    const { facts } = await readStage(
+      account({
+        'rds:DescribeOrderableDBInstanceOptions': () => ({
+          OrderableDBInstanceOptions: [{ StorageType: 'gp2', MultiAZCapable: true }]
+        })
+      })
+    );
+    expect(facts.databases[0]?.instances[0]?.smallerClasses?.every((candidate) => !candidate.orderable)).toBe(true);
+  });
+});

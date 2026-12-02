@@ -136,6 +136,10 @@ const productNameBuilders: {
           ? productsInfo.AmazonVPC.natGatewayData().name
           : undefined;
     }
+    // gp3 volumes in one zone, such as an instance's root volume.
+    if (productFamily === 'Storage' && /(^|-)EBS:VolumeUsage\.gp3$/.test(usageType)) {
+      return productsInfo.AmazonEC2.ebsGp3Storage().name;
+    }
     return (productFamily === 'Compute Instance' || productFamily === 'Compute Instance (bare metal)') &&
       priceDescription.includes('On Demand') &&
       !priceDescription.includes('with') &&
@@ -202,12 +206,26 @@ const productNameBuilders: {
       return;
     }
     if (dbEngine === 'ANY_AURORA') {
+      if (volumeType === 'IO Optimized-Aurora' && deploymentOption === 'Single-AZ') {
+        return productsInfo.AmazonRDS.auroraIoOptimizedStorage().name;
+      }
       return volumeType === 'General Purpose-Aurora' && deploymentOption === 'Single-AZ'
         ? [
             productsInfo.AmazonRDS.storage({ databaseEngine: 'aurora-mysql' }).name,
             productsInfo.AmazonRDS.storage({ databaseEngine: 'aurora-postgresql' }).name
           ]
         : undefined;
+    }
+    // Aurora I/O-Optimized clusters: their own instance and capacity rates.
+    if (
+      storage === 'Aurora IO Optimization Mode' &&
+      (dbEngine === 'aurora-mysql' || dbEngine === 'aurora-postgresql')
+    ) {
+      return productFamily === 'Database Instance' && deploymentOption === 'Single-AZ'
+        ? productsInfo.AmazonRDS.instanceIoOptimized({ instanceType, databaseEngine: dbEngine }).name
+        : productFamily === 'ServerlessV2'
+          ? productsInfo.AmazonRDS.serverlessV2IoOptimized({ databaseEngine: dbEngine }).name
+          : undefined;
     }
     if (productFamily === 'Database Instance' && deploymentOption === 'Multi-AZ' && storage === 'EBS Only') {
       return productsInfo.AmazonRDS.instanceMultiAz({ instanceType, databaseEngine: dbEngine }).name;
@@ -336,11 +354,13 @@ const productNameBuilders: {
     }
     return productFamily === 'Alarm' && /(^|-)CW:AlarmMonitorUsage$/.test(usageType)
       ? productsInfo.AmazonCloudWatch.alarm().name
-      : productFamily === 'Data Payload' && /(^|-)DataProcessing-Bytes$/.test(usageType)
-        ? productsInfo.AmazonCloudWatch.logsIngestion().name
-        : productFamily === 'Storage Snapshot' && /(^|-)TimedStorage-ByteHrs$/.test(usageType)
-          ? productsInfo.AmazonCloudWatch.logsStorage().name
-          : undefined;
+      : productFamily === 'Metric' && /(^|-)CW:MetricMonitorUsage$/.test(usageType)
+        ? productsInfo.AmazonCloudWatch.customMetric().name
+        : productFamily === 'Data Payload' && /(^|-)DataProcessing-Bytes$/.test(usageType)
+          ? productsInfo.AmazonCloudWatch.logsIngestion().name
+          : productFamily === 'Storage Snapshot' && /(^|-)TimedStorage-ByteHrs$/.test(usageType)
+            ? productsInfo.AmazonCloudWatch.logsStorage().name
+            : undefined;
   },
   // Per web ACL and rule per month, and the first request tier (up to 1,500 WCUs).
   awswaf: ({ usageType, locationType }) => {
@@ -500,6 +520,8 @@ const SERVICES_WITH_STATIC_PRICES: {
   AmazonCloudFront: PricingInfo;
   UpstashRedis: PricingInfo;
   AmazonCognito: PricingInfo;
+  AWSCloudMap: PricingInfo;
+  AmazonRoute53: PricingInfo;
   AmazonEC2: PricingInfo;
 } = {
   AtlasMongo: {
@@ -560,6 +582,20 @@ const SERVICES_WITH_STATIC_PRICES: {
   AmazonCognito: {
     [productsInfo.AmazonCognito.mau().name]: {
       [ALL_REGIONS_MACRO]: { currency: 'USD', unit: '1 mau', pricePerUnit: '0.0055' }
+    }
+  },
+  // Route 53 is global; Cloud Map's registered-instance rate is the same in every region (checked 2 Dec 2026).
+  AWSCloudMap: {
+    [productsInfo.AWSCloudMap.registeredResource().name]: {
+      [ALL_REGIONS_MACRO]: { currency: 'USD', unit: 'resource-month', pricePerUnit: '0.10' }
+    },
+    [productsInfo.AWSCloudMap.apiCalls().name]: {
+      [ALL_REGIONS_MACRO]: { currency: 'USD', unit: 'API call', pricePerUnit: '0.000001' }
+    }
+  },
+  AmazonRoute53: {
+    [productsInfo.AmazonRoute53.hostedZone().name]: {
+      [ALL_REGIONS_MACRO]: { currency: 'USD', unit: 'hosted zone-month', pricePerUnit: '0.50' }
     }
   },
   // AWS charges the same for a public IPv4 address in every region.

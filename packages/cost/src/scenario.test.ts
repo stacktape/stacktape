@@ -66,9 +66,10 @@ describe('stageScenario', () => {
     const saved = scenario.before.totalUsd - scenario.after.totalUsd;
     expect(saved).toBeLessThan(sleep.monthlySavingUsd! + resize.monthlySavingUsd!);
 
-    // Independently: vCPU 1 → 0.25, memory unchanged, awake 60 of 168 hours, plus the stage check.
-    const awake = 60 / 168;
-    const check = ((HOURS_PER_MONTH * 60) / 5) * 0.125 * 0.0000166667;
+    // Independently: vCPU 1 → 0.25, memory unchanged, awake 5 × (12 + 0.25 to start and stop) of 168 hours, plus the
+    // stage check and sleep's two custom metrics.
+    const awake = (5 * 12.25) / 168;
+    const check = ((HOURS_PER_MONTH * 60) / 5) * 0.125 * 0.0000166667 + 2 * 0.3;
     const serviceAfter = HOURS_PER_MONTH * awake * (0.25 * 0.04048 + 2 * 0.004445);
     expect(scenario.after.totalUsd).toBeCloseTo(serviceAfter + check + HOURS_PER_MONTH * 0.0252, 2);
     expect(scenario.skipped).toContainEqual({
@@ -147,15 +148,22 @@ describe('stage cost lines (P0-10, P1-2)', () => {
     expect(cost.notPriced).toContain('tasks of api above its minimum of 1, which depend on load');
   });
 
-  test('Aurora I/O-Optimized instances are unknown, not priced at standard rates', () => {
+  test('Aurora I/O-Optimized instances are priced at their own rates, never at standard ones', () => {
     const aurora = postgres(
       { kind: 'aurora', engineType: 'aurora-postgresql', auroraStorage: 'io-optimized' },
       'db.r6g.large'
     );
     aurora.instances[0]!.storage = null;
     const cost = stageCost(snapshot({ databases: [aurora] }));
-    expect(cost.complete).toBe(false);
-    expect(cost.lines.some((line) => line.resourceName === 'db')).toBe(false);
+    const line = cost.lines.find((candidate) => candidate.resourceName === 'db');
+    expect(line?.productName).toBe('RDS-instance-io-optimized-db.r6g.large-aurora-postgresql');
+    expect(line?.unitPriceUsd).toBe(0.372);
+    expect(cost.notPriced).toContain('Aurora storage of db, which depends on the data');
+    // Without the I/O-Optimized rate, the cost is unknown.
+    const { 'RDS-instance-io-optimized-db.r6g.large-aurora-postgresql': _, ...withoutRate } = PRICES;
+    const unknown = stageCost(snapshot({ databases: [aurora], prices: withoutRate }));
+    expect(unknown.complete).toBe(false);
+    expect(unknown.lines.some((candidate) => candidate.resourceName === 'db')).toBe(false);
   });
 });
 

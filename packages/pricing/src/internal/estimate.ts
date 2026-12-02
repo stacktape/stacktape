@@ -127,10 +127,35 @@ const CLOUDFRONT_NOT_PRICED: NotPriced = {
   description: 'CloudFront requests and data transfer (the rates depend on where the viewers are)',
   fixed: false
 };
-const CLOUD_MAP_NOT_PRICED: NotPriced = {
-  description: 'Cloud Map service discovery (a private namespace and one registration per running task)',
-  fixed: true
-};
+/**
+ * Cloud Map service discovery: one registered instance per running task, billed per month, and discovery calls per use.
+ * The stack's private namespace is one Route 53 hosted zone, priced once for the stack (`SERVICE_DISCOVERY_KEY`).
+ */
+const cloudMapProducts = ({ minimum, maximum }: { minimum: number; maximum?: number }): PricedProduct[] => [
+  {
+    ...productsInfo.AWSCloudMap.registeredResource(),
+    multiplier: minimum,
+    upperThresholdMultiplier: maximum
+  },
+  productsInfo.AWSCloudMap.apiCalls()
+];
+
+const taskCountOf = (properties: { scaling?: { minInstances?: number; maxInstances?: number } } | undefined) => ({
+  minimum: properties?.scaling?.minInstances ?? 1,
+  maximum: properties?.scaling?.maxInstances
+});
+
+/** Container events that register the workload's tasks in Cloud Map: an HTTP API integration or Service Connect. */
+const registersInCloudMap = (containers: unknown) =>
+  Array.isArray(containers) &&
+  containers.some(
+    (container) =>
+      Array.isArray((container as { events?: unknown } | null)?.events) &&
+      ((container as { events: unknown[] }).events ?? []).some((event) => {
+        const type = (event as { type?: unknown } | null)?.type;
+        return type === 'http-api-gateway' || type === 'service-connect';
+      })
+  );
 
 /**
  * How many metrics each alarm type watches, from the alarm definitions the CLI synthesizes
@@ -660,8 +685,13 @@ const getResourcePlan = (resource: StacktapeResourceDefinition): ResourcePricing
     case 'multi-container-workload':
     case 'worker-service':
       return {
-        products: containerWorkloadProducts(resource.properties as ContainerWorkloadProperties),
-        notPriced: resource.type === 'multi-container-workload' ? [CLOUD_MAP_NOT_PRICED] : [],
+        products: [
+          ...containerWorkloadProducts(resource.properties as ContainerWorkloadProperties),
+          ...(resource.type === 'multi-container-workload' &&
+          registersInCloudMap((resource.properties as { containers?: unknown }).containers)
+            ? cloudMapProducts(taskCountOf(resource.properties as ContainerWorkloadProperties))
+            : [])
+        ],
         relatedAwsPricingDocs: {
           'AWS ECS Fargate pricing': 'https://aws.amazon.com/fargate/pricing/',
           'AWS EC2 instances pricing': 'https://aws.amazon.com/ec2/pricing/on-demand/'
@@ -678,10 +708,8 @@ const getResourcePlan = (resource: StacktapeResourceDefinition): ResourcePricing
           ...containerWorkloadProducts(resource.properties as ContainerWorkloadProperties),
           ...(resource.properties.loadBalancing?.type === 'application-load-balancer'
             ? loadBalancerProducts({ type: 'application', internal: true })
-            : [])
+            : cloudMapProducts(taskCountOf(resource.properties as ContainerWorkloadProperties)))
         ],
-        notPriced:
-          resource.properties.loadBalancing?.type === 'application-load-balancer' ? [] : [CLOUD_MAP_NOT_PRICED],
         relatedAwsPricingDocs: {
           'AWS ECS Fargate pricing': 'https://aws.amazon.com/fargate/pricing/',
           'AWS EC2 instances pricing': 'https://aws.amazon.com/ec2/pricing/on-demand/',
@@ -701,15 +729,14 @@ const getResourcePlan = (resource: StacktapeResourceDefinition): ResourcePricing
             ? loadBalancerProducts({ type: 'application', internal: false })
             : loadBalancing === 'network-load-balancer'
               ? loadBalancerProducts({ type: 'network', internal: false })
-              : [productsInfo.AmazonApiGateway.httpApiRequests()]),
+              : [
+                  productsInfo.AmazonApiGateway.httpApiRequests(),
+                  // Behind an HTTP API, the integration reaches the tasks through Cloud Map.
+                  ...cloudMapProducts(taskCountOf(resource.properties as ContainerWorkloadProperties))
+                ]),
           ...alarmsPlan.products
         ],
-        // Behind an HTTP API, the integration reaches the tasks through Cloud Map.
-        notPriced: [
-          ...(loadBalancing === 'http-api-gateway' ? [CLOUD_MAP_NOT_PRICED] : []),
-          ...cdnNotPriced(resource.properties),
-          ...alarmsPlan.notPriced
-        ],
+        notPriced: [...cdnNotPriced(resource.properties), ...alarmsPlan.notPriced],
         relatedAwsPricingDocs: {
           'AWS ECS Fargate pricing': 'https://aws.amazon.com/fargate/pricing/',
           'AWS EC2 instances pricing': 'https://aws.amazon.com/ec2/pricing/on-demand/',
@@ -914,6 +941,8 @@ const getResourcePricingPlan = (resource: StacktapeResourceDefinition): Resource
 export const NAT_BREAKDOWN_KEY = 'vpc nat';
 /** The breakdown key for raw CloudFormation resources in the configuration. */
 export const CLOUDFORMATION_RESOURCES_KEY = 'cloudformation resources';
+/** The breakdown key of the stack's service discovery namespace, which workloads registered in Cloud Map share. */
+export const SERVICE_DISCOVERY_KEY = 'service discovery';
 
 /**
  * NAT is a stack-level cost that exists when a container workload uses the private subnets or when `vpc.nat` is set
@@ -1039,6 +1068,21 @@ export const estimateStackPrice = async ({
     if (natPlan) plans[NAT_BREAKDOWN_KEY] = natPlan;
   } catch {
     unpricedReasons[NAT_BREAKDOWN_KEY] = 'The NAT configuration could not be read for pricing.';
+  }
+  // Workloads registered in Cloud Map share the stack's private namespace: one Route 53 hosted zone.
+  if (
+    Object.values(plans).some(({ products }) =>
+      products.some(({ name }) => name === productsInfo.AWSCloudMap.registeredResource().name)
+    )
+  ) {
+    plans[SERVICE_DISCOVERY_KEY] = {
+      products: [productsInfo.AmazonRoute53.hostedZone()],
+      customComment: 'The private namespace the stack’s workloads find each other in: one Route 53 hosted zone.',
+      relatedAwsPricingDocs: {
+        'AWS Cloud Map pricing': 'https://aws.amazon.com/cloud-map/pricing/',
+        'Route 53 pricing': 'https://aws.amazon.com/route53/pricing/'
+      }
+    };
   }
   const rawCloudformationResources = (stackConfig as { cloudformationResources?: unknown }).cloudformationResources;
   const cloudformationResourceCount =

@@ -215,7 +215,8 @@ describe('non-production-container-on-demand (P1-3)', () => {
 
 /** A config that accepts `sleep` only as `{ whenIdle: true }`. */
 const whenIdleOnly = (probe: { path: Array<string | number>; value: unknown }) =>
-  probe.path[0] !== 'sleep' || JSON.stringify(probe.value) === JSON.stringify({ whenIdle: true });
+  probe.path[1] !== 'sleep' || JSON.stringify(probe.value) === JSON.stringify({ whenIdle: true });
+const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'];
 
 describe('non-production-always-on (P0-4, P1-3)', () => {
   const lb = {
@@ -250,15 +251,19 @@ describe('non-production-always-on (P0-4, P1-3)', () => {
 
   test('with every entry point measured and nothing working in the background, it prices awake hours', () => {
     const sleep = change(sleepOf(run(stage()))[0]);
+    expect(sleep.edits[0]).toMatchObject({ path: ['stackConfig', 'sleep'], expect: [{ state: 'absent' }] });
     expect(sleep.edits[0]?.set).toEqual({
       state: 'present',
-      value: { awakeHours: { timezone: 'UTC', days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '07:00', to: '19:00' } }
+      value: { awakeHours: { timezone: 'UTC', days: WEEKDAYS, from: '07:00', to: '19:00' } }
     });
-    const awake = (5 * 12) / 168;
+    // 12 awake hours on 5 days, each with 15 minutes to start and stop.
+    const awake = (5 * 12.25) / 168;
     const stoppable = HOURS_PER_MONTH * (0.04048 + 2 * 0.004445);
     const runs = (HOURS_PER_MONTH * 60) / 5;
     const check = runs * 0.125 * 0.0000166667 + runs * 0.0000002;
-    expect(sleep.monthlySavingUsd).toBeCloseTo(stoppable * (1 - awake) - check, 2);
+    const metrics = 2 * 0.3;
+    expect(sleep.monthlySavingUsd).toBeCloseTo(stoppable * (1 - awake) - check - metrics, 2);
+    expect(sleep.warnings.join(' ')).toContain('costs less, not nothing');
   });
 
   test('an entry point discovery could have missed leaves it an investigation (reviewer: $31.52 with ALB discovery denied)', () => {
@@ -312,7 +317,7 @@ describe('non-production-always-on (P0-4, P1-3)', () => {
     const sleep = change(sleepOf(run(stage({ metrics: lbMetrics(busyNights) })))[0]);
     expect(sleep.edits[0]?.set).toEqual({
       state: 'present',
-      value: { awakeHours: { timezone: 'UTC', days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '00:00', to: '24:00' } }
+      value: { awakeHours: { timezone: 'UTC', days: WEEKDAYS, from: '00:00', to: '24:00' } }
     });
   });
 
@@ -331,7 +336,7 @@ describe('non-production-always-on (P0-4, P1-3)', () => {
   });
 
   test('a CLI whose config does not accept sleep offers no edit and no figure', () => {
-    const [finding] = sleepOf(run(stage(), { supportsEdit: (probe) => probe.path[0] !== 'sleep' }));
+    const [finding] = sleepOf(run(stage(), { supportsEdit: (probe) => probe.path[1] !== 'sleep' }));
     expectInvestigation(finding);
     expect(finding?.evidence.summary).toContain('cannot configure sleep');
   });
@@ -345,83 +350,265 @@ describe('non-production-always-on (P0-4, P1-3)', () => {
   test('a stage named main counts as production and gets nothing', () => {
     expect(sleepOf(run(stage(productionMain)))).toEqual([]);
   });
+
+  test('sleep also stops the database and the bastion; storage keeps billing', () => {
+    const findings = sleepOf(
+      run(
+        stage({
+          databases: [postgres({}, 'db.t4g.micro')],
+          bastions: [{ resourceName: 'jump', instanceTypes: ['t3.micro'] }]
+        })
+      )
+    );
+    const sleep = change(findings[0]);
+    const stopped = new Set(
+      sleep.effects.flatMap((effect) => (effect.kind === 'scale-quantity' ? [effect.lineId] : []))
+    );
+    expect([...stopped].toSorted()).toEqual([
+      'api:fargate-memory',
+      'api:fargate-vcpu',
+      'db:instance:shop-dev-db',
+      'jump:bastion:0',
+      'jump:bastion:0:public-ip'
+    ]);
+    expect(sleep.warnings.join(' ')).toContain('20 GB gp3 storage of db');
+  });
+
+  test('a service on EC2 keeps the databases it may connect to awake, so they are not in the figure', () => {
+    const ec2 = service({
+      resourceName: 'legacy',
+      serviceName: 'legacy',
+      capacity: 'ec2',
+      cpuVcpu: null,
+      memoryMiB: null
+    });
+    const sleep = change(sleepOf(run(stage({ containerServices: [service(), ec2], databases: [postgres()] })))[0]);
+    expect(sleep.effects.some((effect) => effect.kind === 'scale-quantity' && effect.lineId.startsWith('db:'))).toBe(
+      false
+    );
+  });
+
+  test('a stage that already sleeps, or a region without sleep, gets nothing', () => {
+    expect(sleepOf(run(stage({ sleepConfigured: true })))).toEqual([]);
+    expect(sleepOf(run(stage({ region: 'me-south-1' })))).toEqual([]);
+  });
 });
 
 describe('nat-gateway-low-traffic (P0-5, P0-6)', () => {
-  const managed = { natGatewayId: 'nat-1', createdAt: LONG_AGO, managedByStacktape: true };
+  const gateway = (natGatewayId: string, managedByStacktape = true) => ({
+    natGatewayId,
+    createdAt: LONG_AGO,
+    managedByStacktape
+  });
+  /** Byte counts of each gateway, and its peaks when given. */
+  const natStage = (
+    ids: string[],
+    { bytesPerHour = 0.1 * GIB, peakBytesPerSecond = 50_000, connections = 40 } = {},
+    withPeaks = true
+  ) => {
+    let metrics = {};
+    for (const id of ids) {
+      metrics = { ...metrics, ...natMetrics(id, bytesPerHour) };
+      if (!withPeaks) continue;
+      const subject = metricSubjects.natGateway(id);
+      metrics = withMetric(metrics, subject, 'peakBytesPerSecond', series(peakBytesPerSecond));
+      metrics = withMetric(metrics, subject, 'activeConnectionsMax', series(connections));
+    }
+    return { natGateways: ids.map((id) => gateway(id)), metrics };
+  };
+  const natOf = (findings: Finding[]) => only(findings, 'nat-gateway-low-traffic');
 
-  test('quiet Stacktape gateways are an investigation with the replacement’s list price in the evidence', () => {
-    const [finding] = only(
-      run({ natGateways: [managed], metrics: natMetrics('nat-1', 0.1 * GIB) }),
-      'nat-gateway-low-traffic'
-    );
-    expectInvestigation(finding);
-    expect(finding?.evidence.facts.gatewaysMonthlyUsd).toBeCloseTo(
-      HOURS_PER_MONTH * (0.048 + 0.005) + 0.1 * HOURS_PER_MONTH * 0.048,
-      1
-    );
-    expect(finding?.evidence.facts.instanceWithAddressMonthlyUsd).toBeCloseTo(HOURS_PER_MONTH * (0.0046 + 0.005), 2);
-    expect(finding?.warnings.join(' ')).toContain('no limit on its connections');
+  test('two quiet gateways whose peaks fit a t4g.nano are priced as ha-ec2, with disks and the failover check', () => {
+    const nat = change(natOf(run(natStage(['nat-1', 'nat-2'])))[0]);
+    expect(nat.edits).toEqual([
+      {
+        path: ['stackConfig', 'nat'],
+        expect: [
+          { state: 'absent' },
+          { state: 'present', value: 'gateway' },
+          { state: 'present', value: { type: 'gateway' } },
+          { state: 'present', value: { type: 'gateway', availabilityZones: 2 } }
+        ],
+        set: { state: 'present', value: 'ha-ec2' },
+        stageScoped: true
+      }
+    ]);
+    const gateways = 2 * (HOURS_PER_MONTH * (0.048 + 0.005) + 0.1 * HOURS_PER_MONTH * 0.048);
+    const instances = 2 * HOURS_PER_MONTH * (0.0046 + 0.005) + 2 * 8 * 0.088;
+    const probe = HOURS_PER_MONTH * 60 * (2 * 0.0000166667 + 0.0000002);
+    expect(nat.monthlySavingUsd).toBeCloseTo(gateways - instances - probe, 2);
+    expect(nat.evidence.facts).toMatchObject({ natGateways: 2, peakActiveConnections: 40, peakMbps: 0.4 });
+    expect(nat.warnings.join(' ')).toContain('new IP addresses');
   });
 
-  test('with its peak metrics unreadable the note does not claim full coverage (reviewer P2)', () => {
-    const [partial] = only(
-      run({ natGateways: [managed], metrics: natMetrics('nat-1', 0.1 * GIB) }),
-      'nat-gateway-low-traffic'
-    );
-    expect(partial?.evidence.coverage).toBe(0.5);
-    expect(partial?.evidence.summary).toContain('could not be read');
-    const subject = metricSubjects.natGateway('nat-1');
-    const complete = withMetric(
-      withMetric(natMetrics('nat-1', 0.1 * GIB), subject, 'peakBytesPerSecond', series(1000)),
-      subject,
-      'activeConnectionsMax',
-      series(5)
-    );
-    const [full] = only(run({ natGateways: [managed], metrics: complete }), 'nat-gateway-low-traffic');
-    expect(full?.evidence.coverage).toBe(1);
-    expect(full?.evidence.summary).not.toContain('could not be read');
+  test('three gateways become three NAT instances', () => {
+    const nat = change(natOf(run(natStage(['nat-1', 'nat-2', 'nat-3'])))[0]);
+    expect(nat.edits[0]?.set).toEqual({ state: 'present', value: { type: 'ha-ec2', availabilityZones: 3 } });
+    expect(nat.edits[0]?.expect).toEqual([{ state: 'present', value: { type: 'gateway', availabilityZones: 3 } }]);
+  });
+
+  test('without its peaks a gateway stays worth a look, with no figure and no claim of full coverage', () => {
+    const [finding] = natOf(run(natStage(['nat-1', 'nat-2'], {}, false)));
+    expectInvestigation(finding);
+    expect(finding?.evidence.coverage).toBe(0);
+    expect(finding?.evidence.summary).toContain('could not be read for every hour');
+  });
+
+  test('a busy hour above half the baseline of a t4g.nano leaves it worth a look', () => {
+    // 10 GB in an hour is about 24 Mbit/s on average, above 16 Mbit/s.
+    const [finding] = natOf(run(natStage(['nat-1', 'nat-2'], { bytesPerHour: 10 * GIB })));
+    expectInvestigation(finding);
+    expect(finding?.evidence.summary).toContain('more than half the 32 Mbit/s');
+  });
+
+  test('more connections than half the connection table of a t4g.nano leave it worth a look', () => {
+    const [finding] = natOf(run(natStage(['nat-1', 'nat-2'], { connections: 70_000 })));
+    expectInvestigation(finding);
+    expect(finding?.evidence.summary).toContain('65,536 connections');
   });
 
   test('a gateway declared by hand in the template is never proposed for replacement', () => {
-    const custom = { natGatewayId: 'nat-2', createdAt: LONG_AGO, managedByStacktape: false };
-    expect(only(run({ natGateways: [custom], metrics: natMetrics('nat-2', 0) }), 'nat-gateway-low-traffic')).toEqual(
-      []
-    );
+    expect(natOf(run({ natGateways: [gateway('nat-2', false)], metrics: natMetrics('nat-2', 0) }))).toEqual([]);
   });
 
   test('unread NAT metrics are unknown, not idle (reviewer: $31.68 from two empty series before)', () => {
-    expect(only(run({ natGateways: [managed] }), 'nat-gateway-low-traffic')).toEqual([]);
+    expect(natOf(run({ natGateways: [gateway('nat-1')] }))).toEqual([]);
   });
 });
 
 describe('databases (P0-8, P1-2, P1-8)', () => {
-  test('a database that fits the next smaller class is an investigation that names the unchecked I/O limits', () => {
-    const [finding] = only(
-      run({ ...productionMain, databases: [postgres()], metrics: dbMetrics(10, 12, 20) }),
-      'oversized-database'
-    );
+  /** What decides a smaller class: CPU averages, storage throughput (MB/s) and IOPS, read and write together. */
+  const storageMetrics = (
+    metrics: ReturnType<typeof dbMetrics>,
+    { cpuAvg = 5, throughputMBps = 2, iops = 100 } = {}
+  ) => {
+    const subject = metricSubjects.databaseInstance('shop-dev-db');
+    let result = withMetric(metrics, subject, 'cpuAvgPercent', series(cpuAvg));
+    result = withMetric(result, subject, 'readThroughputMaxBytes', series((throughputMBps / 2) * 1_000_000));
+    result = withMetric(result, subject, 'writeThroughputMaxBytes', series((throughputMBps / 2) * 1_000_000));
+    result = withMetric(result, subject, 'readIopsMax', series(iops / 2));
+    return withMetric(result, subject, 'writeIopsMax', series(iops / 2));
+  };
+  /** Recorded from DescribeInstanceTypes (eu-west-1, 2 Dec 2026): the EBS-optimized baseline of each EC2 equivalent. */
+  const EBS = {
+    'db.m6g.xlarge': { throughputMBps: 148.5, iops: 6000 },
+    'db.m6g.large': { throughputMBps: 78.75, iops: 3600 },
+    'db.t4g.small': { throughputMBps: 21.75, iops: 1000 },
+    'db.t4g.micro': { throughputMBps: 10.875, iops: 500 }
+  } as const;
+  const smaller = (instanceClass: keyof typeof EBS | 'db.m6g.medium', orderable = true) => ({
+    instanceClass,
+    orderable,
+    ebsBaseline: instanceClass === 'db.m6g.medium' ? null : EBS[instanceClass]
+  });
+  const withClasses = (instanceClass: string, classes: ReturnType<typeof smaller>[]) => {
+    const database = postgres({}, instanceClass);
+    database.instances[0]!.smallerClasses = classes;
+    return database;
+  };
+  const dbOf = (findings: Finding[]) => only(findings, 'oversized-database');
+
+  test('without its smaller classes read, a database that fits the next one is an investigation that names the unchecked I/O limits', () => {
+    const [finding] = dbOf(run({ ...productionMain, databases: [postgres()], metrics: dbMetrics(10, 12, 20) }));
     expectInvestigation(finding);
     expect(finding?.warnings[0]).toContain('storage throughput and IOPS');
     // No monthly difference anywhere: the smaller class may not sustain the I/O (reviewer P2).
     expect(Object.keys(finding?.evidence.facts ?? {}).join()).not.toContain('Usd');
     expect([finding?.title, finding?.evidence.summary, ...(finding?.warnings ?? [])].join(' ')).not.toMatch(/\$\d/);
-    // `autoResize` is not in this CLI's config, so it is not suggested.
-    expect(
-      only(
-        run(
-          { ...productionMain, databases: [postgres()], metrics: dbMetrics(10, 12, 20) },
-          { supportsEdit: () => false }
-        ),
-        'oversized-database'
-      )[0]?.warnings.join(' ')
-    ).not.toContain('autoResize');
+  });
+
+  test('a quiet db.m6g.2xlarge moves to the smallest class that keeps every limit, in production too', () => {
+    const database = withClasses('db.m6g.2xlarge', [
+      smaller('db.m6g.xlarge'),
+      smaller('db.m6g.large'),
+      smaller('db.m6g.medium', false)
+    ]);
+    const db = change(
+      dbOf(run({ ...productionMain, databases: [database], metrics: storageMetrics(dbMetrics(5, 28, 20)) }))[0]
+    );
+    expect(db.title).toBe('Move the database db from db.m6g.2xlarge to db.m6g.large.');
+    expect(db.edits).toEqual([
+      {
+        resourceName: 'db',
+        path: ['resources', 'db', 'properties', 'engine', 'properties', 'primaryInstance', 'instanceSize'],
+        expect: [{ state: 'present', value: 'db.m6g.2xlarge' }],
+        set: { state: 'present', value: 'db.m6g.large' },
+        stageScoped: true
+      }
+    ]);
+    expect(db.effects).toEqual([
+      {
+        kind: 'set-unit-price',
+        lineId: 'db:instance:shop-dev-db',
+        unitPriceUsd: 0.17,
+        productName: 'RDS-instance-db.m6g.large-postgres'
+      }
+    ]);
+    expect(db.monthlySavingUsd).toBeCloseTo((0.704 - 0.17) * HOURS_PER_MONTH, 2);
+    expect(db.risk).toBe('needs-approval');
+    expect(db.evidence.summary).toContain('A class smaller still does not fit: AWS does not offer db.m6g.medium');
+    // `stacktape cost` replaces this warning with what the database's own resize check says.
+    expect(db.warnings[0]).toStartWith('A plain resize restarts the database');
+    expect(db.warnings.join(' ')).toContain('pause of about 15 seconds');
+    expect(db.warnings.join(' ')).toContain('autoResize: { smallest: db.m6g.large, largest: db.m6g.2xlarge }');
+  });
+
+  test('storage throughput above 70% of the smaller class’s baseline keeps the class: nothing to show', () => {
+    // 60 MB/s is above 70% of the 78.75 MB/s of db.m6g.large.
+    const database = withClasses('db.m6g.xlarge', [smaller('db.m6g.large')]);
+    const metrics = storageMetrics(dbMetrics(10, 12, 20), { throughputMBps: 60 });
+    expect(dbOf(run({ databases: [database], metrics }))).toEqual([]);
+  });
+
+  test('IOPS above 70% of the smaller class’s baseline keeps the class', () => {
+    const database = withClasses('db.m6g.xlarge', [smaller('db.m6g.large')]);
+    const metrics = storageMetrics(dbMetrics(10, 12, 20), { iops: 3000 });
+    expect(dbOf(run({ databases: [database], metrics }))).toEqual([]);
+  });
+
+  test('a burstable class is proposed only when every hour’s CPU stays at its baseline', () => {
+    const database = withClasses('db.t4g.medium', [smaller('db.t4g.small'), smaller('db.t4g.micro')]);
+    // 15% on average at most: under the 20% of db.t4g.small, above the 10% of db.t4g.micro.
+    const metrics = storageMetrics(dbMetrics(30, 3.6, 10), { cpuAvg: 15, throughputMBps: 1, iops: 50 });
+    const db = change(dbOf(run({ databases: [database], metrics }))[0]);
+    expect(db.edits[0]?.set).toEqual({ state: 'present', value: 'db.t4g.small' });
+    expect(db.monthlySavingUsd).toBeCloseTo((0.069 - 0.035) * HOURS_PER_MONTH, 2);
+    expect(db.evidence.summary).toContain('at or under its 20% baseline');
+    expect(db.evidence.summary).toContain('above the 10% db.t4g.micro sustains');
+    const busier = storageMetrics(dbMetrics(30, 3.6, 10), { cpuAvg: 25, throughputMBps: 1, iops: 50 });
+    expect(dbOf(run({ databases: [database], metrics: busier }))).toEqual([]);
+  });
+
+  test('a class AWS does not offer for the engine version is never proposed', () => {
+    const database = withClasses('db.m6g.xlarge', [smaller('db.m6g.large', false)]);
+    expect(dbOf(run({ databases: [database], metrics: storageMetrics(dbMetrics(10, 12, 20)) }))).toEqual([]);
+  });
+
+  test('storage metrics that could not be read leave it an investigation', () => {
+    const database = withClasses('db.m6g.xlarge', [smaller('db.m6g.large')]);
+    const [finding] = dbOf(run({ databases: [database], metrics: dbMetrics(10, 12, 20) }));
+    expectInvestigation(finding);
+    expect(finding?.evidence.summary).toContain('storage throughput and IOPS of db.m6g.large could not be checked');
+  });
+
+  test('a database whose config sets autoResize is left to it', () => {
+    const database = { ...withClasses('db.m6g.xlarge', [smaller('db.m6g.large')]), autoResize: true };
+    expect(dbOf(run({ databases: [database], metrics: storageMetrics(dbMetrics(10, 12, 20)) }))).toEqual([]);
+  });
+
+  test('a CLI without autoResize gets the instanceSize edit alone', () => {
+    const database = withClasses('db.m6g.xlarge', [smaller('db.m6g.large')]);
+    const metrics = storageMetrics(dbMetrics(10, 12, 20));
+    const db = change(
+      dbOf(run({ databases: [database], metrics }, { supportsEdit: (probe) => probe.path.at(-1) !== 'autoResize' }))[0]
+    );
+    expect(db.warnings.join(' ')).not.toContain('autoResize');
   });
 
   test('RDS events that could not be read completely leave the class history unknown', () => {
     const database = postgres();
     database.instances[0]!.classSince = null;
-    expect(only(run({ databases: [database], metrics: dbMetrics(10, 12, 20) }), 'oversized-database')).toEqual([]);
+    expect(dbOf(run({ databases: [database], metrics: dbMetrics(10, 12, 20) }))).toEqual([]);
   });
 
   test('removing a standby is priced from the Multi-AZ and Single-AZ rates of instance and storage', () => {
