@@ -213,6 +213,7 @@ A service that keeps running keeps what it uses running too: the databases it co
 - **Redis, OpenSearch and Kafka.** Sleep does not stop them.
 - **Containers on EC2 instances (`instanceTypes`) and containers with gradual deployments (`deployment`).** Sleep leaves them running in this version, and with them the databases they connect to and the NAT instances.
 - **A database with read replicas.** AWS cannot stop it.
+- **A database that [automatic resizing](/resources/databases/relational-database#automatic-resizing) is moving to another size.** It keeps running until the move is done, then Stacktape stops it at its next check.
 - **Everything billed by use**: functions, buckets, queues, logs, CDN traffic. These cost what they are used.
 
 `stacktape stage status` shows this list for your stage, with an estimate of the monthly amount where the charge is fixed.
