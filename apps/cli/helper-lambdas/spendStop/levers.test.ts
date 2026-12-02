@@ -246,27 +246,43 @@ describe('a container service’s undo (P1-2)', () => {
   });
 });
 
+/**
+ * Application Auto Scaling and ECS as one service sees them. Registering a target moves a count outside the new range
+ * into it, but not within the call: on AWS (December 2026) the count moved half a second after the call returned, and
+ * the next read still showed the old one. Here the first read after a registration shows the old count.
+ */
+const scalingService = (live: { minCapacity: number; maxCapacity: number; desiredCount: number }) => {
+  let move: { to: number; staleReads: number } | undefined;
+  return fake({
+    DescribeScalableTargets: () => ({
+      ScalableTargets: [{ MinCapacity: live.minCapacity, MaxCapacity: live.maxCapacity }]
+    }),
+    RegisterScalableTarget: (input) => {
+      live.maxCapacity = input.MaxCapacity ?? live.maxCapacity;
+      const to = Math.min(Math.max(live.desiredCount, live.minCapacity), live.maxCapacity);
+      move = to === live.desiredCount ? undefined : { to, staleReads: 1 };
+      return {};
+    },
+    DescribeServices: () => {
+      if (move && move.staleReads-- <= 0) {
+        live.desiredCount = move.to;
+        move = undefined;
+      }
+      return { services: [{ desiredCount: live.desiredCount, deployments: [{ rolloutState: 'COMPLETED' }] }] };
+    },
+    UpdateService: (input) => {
+      live.desiredCount = input.desiredCount;
+      return {};
+    }
+  });
+};
+
 // PR "cross-feature interactions" P1 1, the reviewer's scenario: a service with eight desired tasks, minimum one and
 // maximum twelve is capped, then the stage's sleep saves the capped count and sets the desired count to 0.
 describe('undoing a cap on a service the stage’s sleep stopped', () => {
-  /** Application Auto Scaling and ECS as one service sees them: registering a target moves the count into range. */
   const sleepingService = ({ cappedAt }: { cappedAt: number }) => {
     const live = { minCapacity: 1, maxCapacity: cappedAt, desiredCount: 0 };
-    const aws = fake({
-      DescribeScalableTargets: () => ({
-        ScalableTargets: [{ MinCapacity: live.minCapacity, MaxCapacity: live.maxCapacity }]
-      }),
-      RegisterScalableTarget: (input) => {
-        live.maxCapacity = input.MaxCapacity ?? live.maxCapacity;
-        live.desiredCount = Math.min(Math.max(live.desiredCount, live.minCapacity), live.maxCapacity);
-        return {};
-      },
-      DescribeServices: () => ({ services: [{ desiredCount: live.desiredCount }] }),
-      UpdateService: (input) => {
-        live.desiredCount = input.desiredCount;
-        return {};
-      }
-    });
+    const aws = scalingService(live);
     let power: FeatureState = {
       phase: 'asleep',
       before: {
@@ -347,24 +363,7 @@ describe('approving a cap on a service the stage’s sleep stopped', () => {
   /** Desired zero, minimum one, maximum twelve; sleep saved eight. */
   const asleep = () => {
     const live = { minCapacity: 1, maxCapacity: 12, desiredCount: 0 };
-    const aws = fake({
-      DescribeScalableTargets: () => ({
-        ScalableTargets: [{ MinCapacity: live.minCapacity, MaxCapacity: live.maxCapacity }]
-      }),
-      // Application Auto Scaling moves the count into the registered range.
-      RegisterScalableTarget: (input) => {
-        live.maxCapacity = input.MaxCapacity ?? live.maxCapacity;
-        live.desiredCount = Math.min(Math.max(live.desiredCount, live.minCapacity), live.maxCapacity);
-        return {};
-      },
-      DescribeServices: () => ({
-        services: [{ desiredCount: live.desiredCount, deployments: [{ rolloutState: 'COMPLETED' }] }]
-      }),
-      UpdateService: (input) => {
-        live.desiredCount = input.desiredCount;
-        return {};
-      }
-    });
+    const aws = scalingService(live);
     let power: FeatureState = {
       phase: 'asleep',
       before: {

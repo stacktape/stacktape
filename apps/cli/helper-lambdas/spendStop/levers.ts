@@ -324,6 +324,26 @@ const desiredCountOf = async (before: CappedService, clients: LeverClients, guar
   return services[0]?.desiredCount;
 };
 
+const minimumOf = async (before: CappedService, clients: LeverClients, guard: ChangeGuard) => {
+  const { ScalableTargets = [] } = await clients.autoScaling.send(
+    new DescribeScalableTargetsCommand({
+      ServiceNamespace: 'ecs',
+      ResourceIds: [before.resourceId],
+      ScalableDimension: ecsServiceDimension
+    }),
+    { abortSignal: guard.signal?.() }
+  );
+  return ScalableTargets[0]?.MinCapacity;
+};
+
+/**
+ * How long a count below the minimum is watched after registering. Registering moves it up to the minimum, but not
+ * within the call: on AWS (December 2026) the count rose 0.5 to 0.75 seconds after the call returned, and a read right
+ * after the call still showed the old count every time.
+ */
+const RAISE_WAIT_MS = 10_000;
+const RAISE_POLL_MS = 250;
+
 /**
  * Registers the service's scaling target with a new maximum. Registering moves a desired count below the minimum up to
  * it, so a service the stage's sleep stopped at 0 would start tasks while its databases and NAT instances sleep. A new
@@ -343,6 +363,7 @@ const registerMaximum = async ({
   description: string;
 }) => {
   const countBefore = await desiredCountOf(before, clients, guard);
+  const minimum = await minimumOf(before, clients, guard);
   await change(
     clients.autoScaling,
     new RegisterScalableTargetCommand({
@@ -354,8 +375,15 @@ const registerMaximum = async ({
     guard,
     description
   );
-  const countAfter = await desiredCountOf(before, clients, guard);
-  if (countBefore !== undefined && countAfter !== undefined && countAfter > countBefore) {
+  // Only a count below the minimum goes up, and it does so a moment after the call: watch for it.
+  if (countBefore === undefined || minimum === undefined || countBefore >= minimum) return;
+  const deadline = Date.now() + RAISE_WAIT_MS;
+  let countAfter = await desiredCountOf(before, clients, guard);
+  while (countAfter !== undefined && countAfter <= countBefore && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, RAISE_POLL_MS));
+    countAfter = await desiredCountOf(before, clients, guard);
+  }
+  if (countAfter !== undefined && countAfter > countBefore) {
     await change(
       clients.ecs,
       new UpdateServiceCommand({ cluster: before.clusterArn, service: before.serviceArn, desiredCount: countBefore }),
