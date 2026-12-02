@@ -104,7 +104,8 @@ const reconcile = async ({
   failEnable = false,
   schedules = { 'spend-worker': JSON.stringify({ Uuid: 'uuid-1', Enabled: true }) } as Record<string, string>,
   operationInState,
-  concurrencyRefused = false
+  concurrencyRefused = false,
+  reservedConcurrency
 }: {
   stops: SpendStop[];
   events?: SpendEvent[];
@@ -117,6 +118,8 @@ const reconcile = async ({
   operationInState?: FeatureState['operation'];
   /** The function's reserved concurrency is 0, and AWS refuses to set it back to its old value. */
   concurrencyRefused?: boolean;
+  /** The function's reserved concurrency now. */
+  reservedConcurrency?: number;
 }) => {
   let state: FeatureState | undefined = stateWasReset
     ? undefined
@@ -127,7 +130,7 @@ const reconcile = async ({
       };
   const enabled: string[] = [];
   const stoppedRuns: string[] = [];
-  let concurrency: number | undefined = concurrencyRefused ? 0 : undefined;
+  let concurrency: number | undefined = concurrencyRefused ? 0 : reservedConcurrency;
   const sender = {
     send: async (command: { constructor: { name: string }; input: Record<string, any> }) => {
       const name = command.constructor.name.replace(/Command$/, '');
@@ -153,6 +156,10 @@ const reconcile = async ({
           name: 'InvalidParameterValueException',
           $metadata: { httpStatusCode: 400, attempts: 1 }
         });
+      }
+      if (name === 'PutFunctionConcurrency') {
+        concurrency = command.input.ReservedConcurrentExecutions;
+        return {};
       }
       if (name === 'DeleteFunctionConcurrency') {
         concurrency = undefined;
@@ -188,7 +195,16 @@ const reconcile = async ({
     () => undefined,
     (error: Error) => error
   );
-  return { outcome, state, data: state?.data as unknown as SpendData, enabled, stoppedRuns, schedules, info };
+  return {
+    outcome,
+    state,
+    data: state?.data as unknown as SpendData,
+    enabled,
+    stoppedRuns,
+    schedules,
+    info,
+    concurrency: () => concurrency
+  };
 };
 
 describe('before a deploy, a rollback or a dev update', () => {
@@ -299,10 +315,51 @@ describe('the final review’s P2s', () => {
   });
 });
 
+// PR "cross-feature interactions" P0 2: a delete can still stop before CloudFormation accepts it, for example on a
+// hook. A stop it ended must not leave a function without concurrency that nothing undoes or ends on time.
 describe('before a delete', () => {
-  test('nothing in AWS changes: the resources go with their stop', async () => {
-    const { enabled, data } = await reconcile({ stops: [stop()], operation: 'delete', removingFeature: true });
-    expect(enabled).toEqual([]);
+  test('a stop that holds a function at zero concurrency is restored, like before a deploy', async () => {
+    const zero = stop({
+      stopId: 'api.lambda.202612011100.zero-concurrency',
+      resourceName: 'api',
+      lever: 'zero-concurrency',
+      scheduleName: null,
+      before: { lever: 'zero-concurrency', functionName: 'shop-staging-api', reservedConcurrency: 40, restored: false }
+    });
+    const { outcome, data, concurrency, stoppedRuns, info } = await reconcile({
+      stops: [zero],
+      operation: 'delete',
+      removingFeature: true,
+      reservedConcurrency: 0
+    });
+    expect(outcome).toBeUndefined();
+    expect(concurrency()).toBe(40);
+    expect(stoppedRuns).toEqual(['arn:run-1']);
     expect(data.stops[0]).toMatchObject({ state: 'released', endedBy: 'feature-off' });
+    expect(data.stops[0]!.before).toMatchObject({ restored: true });
+    expect(info[0]).toContain('because the stage is being deleted');
+  });
+
+  test('a disabled queue trigger is turned back on and its end schedule removed', async () => {
+    const { enabled, data, schedules } = await reconcile({
+      stops: [stop()],
+      operation: 'delete',
+      removingFeature: true
+    });
+    expect(enabled).toEqual(['uuid-1']);
+    expect(schedules).toEqual({});
+    expect(data.stops[0]).toMatchObject({ state: 'released', endedBy: 'feature-off', scheduleName: null });
+  });
+
+  test('a stop that cannot be restored stays in effect, and the delete stops before it changes the stack', async () => {
+    const { outcome, data } = await reconcile({
+      stops: [stop()],
+      operation: 'delete',
+      removingFeature: true,
+      failEnable: true
+    });
+    expect((outcome as { code?: string } | undefined)?.code).toBe('SPEND_STOP_NOT_RESTORED');
+    // The Console can still undo it, and the expiry check still ends it on time.
+    expect(data.stops[0]!.state).toBe('active');
   });
 });

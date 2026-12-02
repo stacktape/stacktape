@@ -22,7 +22,7 @@ import type { StageReconciler, StageReconcilerContext } from '../reconcile';
 
 /**
  * Spend protection's reconciler. Before a deploy, a rollback, a `dev` update or a delete it ends everything the feature
- * has going, because every stop and proposal belongs to the release that is being replaced:
+ * has going, because every stop and proposal belongs to the release that is being replaced or deleted:
  *
  * - A proposed stop is void. Nothing is stopped for it, also when someone answers its callback later.
  * - A stop in effect ends, and exactly what was there is restored, item by item. Its end schedule is removed.
@@ -60,9 +60,11 @@ export const reasonToEndStop = ({
   operation: StageReconcilerContext['operation'];
   removingFeature: boolean;
 }): { reason: string; endedBy: NonNullable<SpendStop['endedBy']> } =>
-  removingFeature
-    ? { reason: 'spend protection is turned off for this stage', endedBy: 'feature-off' }
-    : { reason: `a ${operation} replaces the release it was taken under`, endedBy: 'deploy' };
+  operation === 'delete'
+    ? { reason: 'the stage is being deleted', endedBy: 'feature-off' }
+    : removingFeature
+      ? { reason: 'spend protection is turned off for this stage', endedBy: 'feature-off' }
+      : { reason: `a ${operation} replaces the release it was taken under`, endedBy: 'deploy' };
 
 export const reconcileSpendProtection = async (
   { operation, removingFeature, settings, state, updateState, info, signal, stateWasReset }: StageReconcilerContext,
@@ -132,17 +134,8 @@ export const reconcileSpendProtection = async (
     }
     const end = reasonToEndStop({ operation, removingFeature });
     if (stop.runArn) await stopRunOf(stop.runArn, `A ${operation} ends this stop.`);
-    // A delete removes the resources with their stop.
-    if (operation === 'delete') {
-      endings.push({
-        stopId: stop.stopId,
-        note: 'Ended by the delete.',
-        endedBy: end.endedBy,
-        before: stop.before,
-        done: true
-      });
-      continue;
-    }
+    // A delete restores too. It can still stop before CloudFormation accepts it, and a stop recorded as ended must not
+    // leave a function without concurrency or a queue without its trigger: nothing would undo it or end it on time.
     info(
       `Spend protection: ending the stop of ${stop.resourceName} and restoring what was there, because ${end.reason}.`
     );

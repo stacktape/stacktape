@@ -1445,11 +1445,13 @@ describe('deletion protection', () => {
     holdLock,
     removeStageRecords,
     prepareDatabaseResizes,
+    reconcileStage,
     failedDeletes = 0,
     calls = []
   }: {
     resources: EnrichedStackResourceInfo[];
     removeStageRecords?: () => Promise<void>;
+    reconcileStage?: () => Promise<void>;
     prepareDatabaseResizes?: Parameters<typeof executeDeleteOperation>[0]['prepareDatabaseResizes'];
     /** How many delete requests CloudFormation fails before one succeeds. */
     failedDeletes?: number;
@@ -1476,6 +1478,7 @@ describe('deletion protection', () => {
       ...(holdLock ? { holdLock } : {}),
       ...(removeStageRecords ? { removeStageRecords } : {}),
       ...(prepareDatabaseResizes ? { prepareDatabaseResizes } : {}),
+      ...(reconcileStage ? { reconcileStage } : {}),
       deployedTemplate: deployedTemplate as never,
       lifecycle: {
         registerHooks: async () => {
@@ -1738,6 +1741,56 @@ describe('deletion protection', () => {
         'resize:after-failed-delete',
         'stack:delete (may finish in background)',
         'resize:after-delete'
+      ]);
+    });
+
+    // PR "cross-feature interactions" P0 2, the reviewer's scenario: an approved stop holds a function at zero
+    // concurrency, and the deleting role may not list the backups a resize kept.
+    test('a failed listing of kept backups stops the delete before a spend stop ends or a workflow run stops', async () => {
+      const calls: string[] = [];
+      const { error } = await runDelete({
+        resources: [],
+        calls,
+        holdLock: async () => ({
+          confirm: async () => {},
+          detach: () => {}
+        }),
+        reconcileStage: async () => {
+          calls.push('stage:reconcile');
+        },
+        prepareDatabaseResizes: async () => {
+          calls.push('resize:prepare');
+          throw Object.assign(new Error('User is not authorized to perform: rds:DescribeDBInstanceAutomatedBackups'), {
+            name: 'AccessDenied'
+          });
+        }
+      });
+      expect(error?.message).toContain('rds:DescribeDBInstanceAutomatedBackups');
+      expect(calls).toEqual(['resize:prepare']);
+    });
+
+    test('the stage is reconciled after every check, and before the hooks and the delete', async () => {
+      const calls: string[] = [];
+      const { error } = await runDelete({
+        resources: [],
+        calls,
+        holdLock: async () => {
+          calls.push('lock:hold');
+          return { confirm: async () => {}, detach: () => {} };
+        },
+        reconcileStage: async () => {
+          calls.push('stage:reconcile');
+        },
+        prepareDatabaseResizes: resizes(calls)
+      });
+      expect(error).toBeUndefined();
+      expect(calls.slice(0, 6)).toEqual([
+        'lock:hold',
+        'resize:prepare',
+        'stage:reconcile',
+        'notify',
+        'hooks:register',
+        'hooks:run'
       ]);
     });
 
