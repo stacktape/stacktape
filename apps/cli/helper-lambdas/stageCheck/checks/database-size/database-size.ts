@@ -31,6 +31,7 @@ import {
   timingOf
 } from '../../../databaseResize/contract';
 import { createSizeReads, type SizeReads } from '../../../databaseResize/size-reads';
+import { placeInBounds } from '../../../databaseResize/sizes';
 import { STAGE_RUNTIME_ENV } from '../../../stage-runtime/contracts';
 import type { StageCheck, StageCheckContext } from '../../types';
 import { evaluateSize, monthlyChange, planOf, planProblem, scheduleMove, watchVerdict } from './decide';
@@ -200,7 +201,15 @@ export const runDatabaseSizeCheck = async (context: StageCheckContext, dependenc
           memoryGib: step?.memoryGib ?? null,
           engineType: database.engineType
         });
-        if (worse) {
+        if (worse && placeInBounds(track.watch.backTo, database) !== 'inside') {
+          // The move was down from above `largest`: autoResize may not move it back there.
+          track.lastEvaluation = {
+            at: iso(now),
+            outcome: 'cannot-move',
+            note: `Since the move to ${track.watch.movedTo}, ${worse}. It stays on ${track.watch.movedTo}: ${track.watch.backTo} is above the largest size autoResize allows (${database.largest}). Raise largest to let it move back.`
+          };
+          delete track.watch;
+        } else if (worse) {
           const proposal = moveBack({ database, track, worse });
           if (proposal) {
             data.proposals.unshift(proposal);

@@ -282,7 +282,11 @@ describe('the database-size check: what happens to a proposal', () => {
 });
 
 describe('the database-size check: after a move', () => {
-  const afterMoveDown = ({ approvedBy = 'approved' as ResizeProposal['approval'], worse = false } = {}) => {
+  const afterMoveDown = ({
+    approvedBy = 'approved' as ResizeProposal['approval'],
+    worse = false,
+    backTo = 'db.t4g.small'
+  } = {}) => {
     const down = {
       proposalId: 'down-1',
       resourceName: 'main',
@@ -313,7 +317,7 @@ describe('the database-size check: after a move', () => {
               proposalId: 'down-1',
               since: new Date(START).toISOString(),
               until: new Date(START + DAY).toISOString(),
-              backTo: 'db.t4g.small',
+              backTo,
               movedTo: 'db.t4g.micro'
             }
           }
@@ -334,6 +338,15 @@ describe('the database-size check: after a move', () => {
     });
     expect(runs).toEqual([{ runId: expect.stringMatching(/-1$/), action: 'resize', subjectId: back.proposalId }]);
     expect(s.data().databases.main?.watch).toBeUndefined();
+  });
+
+  test('after a move down from above `largest`, a worse database is not moved back above it', async () => {
+    const s = afterMoveDown({ worse: true, backTo: 'db.t4g.2xlarge' });
+    expect(await s.tick(30 * MINUTE)).toEqual([]);
+    expect(s.data().proposals.filter(({ direction }) => direction === 'back')).toEqual([]);
+    expect(s.data().databases.main?.watch).toBeUndefined();
+    expect(s.data().databases.main?.lastEvaluation).toMatchObject({ outcome: 'cannot-move' });
+    expect(s.data().databases.main?.lastEvaluation?.note).toContain('Raise largest to let it move back.');
   });
 
   test('a database that stays fine is not moved back, and the watch ends after 24 hours', async () => {

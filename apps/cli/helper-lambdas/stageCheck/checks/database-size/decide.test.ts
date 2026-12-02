@@ -140,6 +140,15 @@ describe('the daily look at a database’s size', () => {
     expect(evaluate([], 'db.r6g.large')).toMatchObject({ kind: 'none', outcome: 'cannot-move' });
   });
 
+  test('a busy database above the bounds is not proposed down: it stays until it is quieter', () => {
+    const busy = evaluate(
+      hours(14, (index) => ({ cpuPercent: index >= 14 * 24 - 6 ? 95 : 12 })),
+      'db.t4g.xlarge'
+    );
+    expect(busy).toMatchObject({ kind: 'none', outcome: 'cannot-move' });
+    expect(busy.kind === 'none' && busy.note).toContain('above the largest size autoResize allows (db.t4g.large)');
+  });
+
   test('without the sizes of the smaller class in the price list it never guesses', () => {
     const unknown = { ...DATABASE, ladder: DATABASE.ladder.map((step) => ({ ...step, memoryGib: null })) };
     expect(

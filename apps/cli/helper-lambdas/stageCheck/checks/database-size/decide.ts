@@ -40,6 +40,7 @@ export const WATCH_PERIODS_IN_A_ROW = 3;
 const GIB = 1024 ** 3;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 
 /**
  * The engines' default `max_connections`, which follows the instance's memory: PostgreSQL
@@ -177,6 +178,22 @@ export const evaluateSize = ({
       outcome: 'cannot-move',
       note: `It runs on ${currentClass}, which is not a size of the ${database.smallest} to ${database.largest} family. Stacktape moves a database only within one family.`
     };
+  }
+  if (place === 'above') {
+    // Moving a busy database down would slow it further: it stays until it is quieter or `largest` is raised. The
+    // workflow checks the same before the move.
+    const pressure = pressureOf({
+      samples: samples.filter(({ at }) => at >= now - Math.min(DAY, timing.windowMinutes * MINUTE)),
+      memoryGib: null,
+      engineType: database.engineType
+    });
+    if (pressure) {
+      return {
+        kind: 'none',
+        outcome: 'cannot-move',
+        note: `It runs on ${currentClass}, above the largest size autoResize allows (${database.largest}), but it is busy: ${pressure}. Moving it down now would slow it further, so it stays until it is quieter. Raise largest to keep it on ${currentClass}.`
+      };
+    }
   }
   if (place === 'below' || place === 'above') {
     const toClass = place === 'below' ? database.smallest : database.largest;
@@ -371,7 +388,8 @@ export const planProblem = ({
   if (!database) return 'autoResize is off for this database now';
   const { plan } = proposal;
   if (database.databaseId !== plan.databaseId) return 'the database was replaced';
-  if (!database.ladder.some(({ instanceClass }) => instanceClass === plan.toClass) && proposal.direction !== 'back') {
+  // A move back stays within the bounds too: after a move down from above `largest`, it never returns above it.
+  if (!database.ladder.some(({ instanceClass }) => instanceClass === plan.toClass)) {
     return `${plan.toClass} is no longer within the sizes autoResize allows`;
   }
   if (proposal.approval === 'not-needed' && needsApproval(database.approval, positivelyNonProduction)) {

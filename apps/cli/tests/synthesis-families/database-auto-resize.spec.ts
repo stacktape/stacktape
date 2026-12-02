@@ -147,6 +147,45 @@ describe('a stack with autoResize on a database', () => {
     ]);
   });
 
+  test("the stage's other databases carry the stack's tag too, so the role is denied every change to them", async () => {
+    const template = await synthesize({
+      main: database({ autoResize: { smallest: 'db.t4g.micro', largest: 'db.t4g.medium' } }),
+      reports: database(
+        {},
+        {
+          properties: {
+            version: '17',
+            primaryInstance: { instanceSize: 'db.t4g.small' },
+            readReplicas: [{ instanceSize: 'db.t4g.small' }]
+          }
+        }
+      )
+    });
+    const denies = statementsOf(template, 'StpDatabaseResizeFunction').filter(({ Effect }) => Effect === 'Deny');
+    const arn = (logicalId: string) => ({
+      'Fn::Sub': `arn:\${AWS::Partition}:rds:\${AWS::Region}:\${AWS::AccountId}:db:\${${logicalId}}`
+    });
+    expect(denies).toEqual([
+      { Effect: 'Deny', Action: ['rds:DeleteDBInstance'], Resource: [arn('MainDbInstance')] },
+      {
+        Effect: 'Deny',
+        Action: [
+          'rds:ModifyDBInstance',
+          'rds:DeleteDBInstance',
+          'rds:RebootDBInstance',
+          'rds:CreateBlueGreenDeployment',
+          'rds:CreateDBInstanceReadReplica',
+          'rds:PromoteReadReplica',
+          'rds:AddTagsToResource'
+        ],
+        Resource: [arn('ReportsDbInstance'), arn('ReportsReplica0DbInstance')]
+      }
+    ]);
+    // Each denied instance is in the template.
+    for (const logicalId of ['ReportsDbInstance', 'ReportsReplica0DbInstance'])
+      expect(template.Resources[logicalId]).toBeDefined();
+  });
+
   test('gives the stage check reads only', async () => {
     const template = await synthesize({
       main: database({ autoResize: { smallest: 'db.t4g.micro', largest: 'db.t4g.medium' } })

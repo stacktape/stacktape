@@ -291,11 +291,16 @@ export const runDatabaseAutoResizeCanary = async ({ cleanupOnly = false } = {}) 
         };
   const cli = (id: Ids, args: string[], allowFailure = false) =>
     runCli({ options, args, home, log: log(id), extraEnv: envOf(id), allowFailure });
-  const deploy = async (id: Ids, variantState: VariantState, engine: string) => {
+  const deploy = async (
+    id: Ids,
+    variantState: VariantState,
+    engine: string,
+    edit: (source: string) => string = (source) => source
+  ) => {
     await mkdir(variantState.projectDirectory, { recursive: true });
     await writeFile(
       join(variantState.projectDirectory, 'stacktape.yml'),
-      configSource({ owner: options.owner, password: variantState.password, ip, engine })
+      edit(configSource({ owner: options.owner, password: variantState.password, ip, engine }))
     );
     return cli(id, ['deploy', ...stackArgs(variantState), '--autoConfirmOperation']);
   };
@@ -456,8 +461,13 @@ export const runDatabaseAutoResizeCanary = async ({ cleanupOnly = false } = {}) 
       );
       await writeReport();
 
-      // 4. A deploy of the same config keeps the size autoResize chose.
-      const redeploy = await cli('a', ['deploy', ...stackArgs(a), '--autoConfirmOperation']);
+      // 4. A deploy that changes the database itself (its backup retention) keeps the size autoResize chose. The template
+      //    keeps the size it named, so CloudFormation updates the database without a size to change, and its rollback
+      //    would have none to undo.
+      const changed = deploy('a', a, ENGINE_A, (source) =>
+        source.replace('automatedBackupRetentionDays: 1', 'automatedBackupRetentionDays: 2')
+      );
+      const redeploy = await changed;
       const { TemplateBody } = await clients.cloudFormation.send(new GetTemplateCommand({ StackName: a.stackName }));
       // Stacktape deploys its templates as YAML.
       const template = (
@@ -465,16 +475,19 @@ export const runDatabaseAutoResizeCanary = async ({ cleanupOnly = false } = {}) 
       ) as {
         Resources: Record<string, { Properties?: { DBInstanceClass?: string } }>;
       };
+      const afterDeploy = await describeInstance(clients, instanceOf(a));
       report.deployInBetween = {
         seconds: redeploy.seconds,
-        classAfter: await classOf(a),
+        classAfter: afterDeploy?.DBInstanceClass,
+        backupRetentionAfter: afterDeploy?.BackupRetentionPeriod,
         templateClass: template.Resources[cfLogicalNames.dbInstance(DATABASE)]?.Properties?.DBInstanceClass,
-        saidSoInDeploy: redeploy.lines.some((line) => line.includes('which autoResize chose'))
+        saidSoInDeploy: redeploy.lines.some((line) => line.includes('a deploy keeps the size it runs on'))
       };
-      assert((await classOf(a)) === 'db.t4g.small', 'The deploy moved A back.');
+      assert(afterDeploy?.DBInstanceClass === 'db.t4g.small', 'The deploy moved A back.');
+      assert(afterDeploy?.BackupRetentionPeriod === 2, 'CloudFormation did not update the database itself.');
       assert(
-        template.Resources[cfLogicalNames.dbInstance(DATABASE)]?.Properties?.DBInstanceClass === 'db.t4g.small',
-        'The template does not hold the size A runs on.'
+        template.Resources[cfLogicalNames.dbInstance(DATABASE)]?.Properties?.DBInstanceClass === 'db.t4g.medium',
+        'The template changed the size it names.'
       );
       await writeReport();
 

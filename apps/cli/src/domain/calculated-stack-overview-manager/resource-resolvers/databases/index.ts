@@ -157,7 +157,7 @@ export const resolveDatabases = async () => {
                 stpResourceName: name,
                 resource: definition,
                 instanceNum: index,
-                // With `autoResize`, the size the instance runs on wins over the configured one.
+                // With `autoResize`, the size the deploy kept (`freezeAutoResizedSizes`) wins over the configured one.
                 instanceSize:
                   frozenInstanceClass(
                     awsResourceNames.auroraDbInstance(name, calculatedStackOverviewManager.context.stackName, index)
@@ -251,8 +251,8 @@ export const resolveDatabases = async () => {
 
       // non aurora rds
     } else {
-      // With `autoResize`, the size the instance runs on wins over the configured one, also for the parameter and option
-      // groups this size feeds.
+      // With `autoResize`, the size the deploy kept (`freezeAutoResizedSizes`) wins over the configured one, also for the
+      // parameter and option groups this size feeds.
       const instanceSize =
         frozenInstanceClass(awsResourceNames.dbInstance(name, calculatedStackOverviewManager.context.stackName)) ??
         (definition.engine as RdsEngine).properties.primaryInstance.instanceSize;

@@ -412,7 +412,7 @@ describe('the database-resize workflow: a move', () => {
               state: 'running',
               resizeRunArn: 'arn:other',
               heartbeatAt: new Date(now).toISOString(),
-              runGeneration: 7
+              heartbeatGeneration: 7
             }
           })
         ]
@@ -445,6 +445,36 @@ describe('the database-resize workflow: a move', () => {
     const result = await run(h, { event: resize(8), holderId: 'arn:run-after-deploy' });
     expect(result.outcome).toBe('moved');
     expect(h.fake.callNames().filter((name) => name === 'CreateBlueGreenDeployment')).toHaveLength(1);
+  });
+
+  test('after a deploy, the run the check starts for the new generation takes the move over at once', async () => {
+    const h = harness();
+    const original = h.fake.api.createBlueGreenDeployment;
+    h.fake.api.createBlueGreenDeployment = async (input) => {
+      const created = await original(input);
+      await updateStageState({
+        store: h.state.store,
+        update: ({ writer: _writer, ...current }) => ({ ...current, generation: current.generation + 1 })
+      });
+      return created;
+    };
+    expect(await run(h, { event: resize(7) })).toEqual({ outcome: 'superseded' });
+    // What the check's `startResize` writes when the generation moved: it must not make the stopped run look alive.
+    await updateFeatureState({
+      store: h.state.store,
+      feature: 'database-resize',
+      update: (state) => {
+        const data = readAutoResizeData(state?.data)!;
+        Object.assign(data.proposals[0]!, {
+          attempts: 2,
+          lastRunStartedAt: new Date(h.fake.now()).toISOString(),
+          runGeneration: 8
+        });
+        return { ...state!, data: data as unknown as Record<string, unknown> };
+      }
+    });
+    h.fake.advance(3 * MINUTE);
+    expect(await run(h, { event: resize(8), holderId: 'arn:run-after-deploy' })).toMatchObject({ outcome: 'moved' });
   });
 
   test('a call without a clear answer: the run records nothing, waits for its lease to end and continues', async () => {
@@ -511,6 +541,65 @@ describe('the database-resize workflow: a move', () => {
     expect(dataOf(h).proposals[0]).toMatchObject({ endedBy: 'void' });
   });
 
+  test('a move from above `largest` into the bounds is made; the size above the bounds need not be on the ladder', async () => {
+    const fake = createFakeRds();
+    fake.seedRdsInstance({
+      instanceId: DB,
+      instanceClass: 'db.t4g.large',
+      tags: [{ Key: 'stp:stack-name', Value: STACK }]
+    });
+    const h = harness({
+      fake,
+      data: (now) => ({
+        ...emptyAutoResizeData(),
+        proposals: [proposal({ now, fromClass: 'db.t4g.large', toClass: 'db.t4g.medium' })]
+      })
+    });
+    expect(await run(h, { event: resize() })).toMatchObject({ outcome: 'moved' });
+    expect(h.fake.instances.get(DB)!.DBInstanceClass).toBe('db.t4g.medium');
+  });
+
+  test('a busy database above `largest` is not moved down into the bounds', async () => {
+    const fake = createFakeRds();
+    fake.seedRdsInstance({
+      instanceId: DB,
+      instanceClass: 'db.t4g.large',
+      tags: [{ Key: 'stp:stack-name', Value: STACK }]
+    });
+    const h = harness({
+      fake,
+      data: (now) => ({
+        ...emptyAutoResizeData(),
+        proposals: [proposal({ now, fromClass: 'db.t4g.large', toClass: 'db.t4g.medium' })]
+      }),
+      samples: (now) => quiet(now).map((sample) => ({ ...sample, cpuPercent: 95 }))
+    });
+    expect(await run(h, { event: resize() })).toMatchObject({ outcome: 'refused' });
+    expect(dataOf(h).proposals[0]!.note).toContain('it got busier since the proposal');
+    expect(h.fake.calls).toEqual([]);
+  });
+
+  test('a move back never goes above `largest`', async () => {
+    const h = harness({
+      data: (now) => ({
+        ...emptyAutoResizeData(),
+        proposals: [
+          proposal({
+            now,
+            direction: 'back',
+            fromClass: 'db.t4g.small',
+            toClass: 'db.t4g.large',
+            approval: 'not-needed'
+          })
+        ]
+      }),
+      settings: settingsRecord({ nonProduction: true })
+    });
+    expect((await run(h, { event: resize() })).outcome).toBe('refused');
+    expect(dataOf(h).proposals[0]).toMatchObject({ state: 'ended', endedBy: 'void' });
+    expect(h.fake.calls).toEqual([]);
+  });
+
   test('a planned move within 3 days of the last one is void; a move back is not', async () => {
     const h = harness({
       data: (now) => ({
@@ -539,6 +628,21 @@ describe('the database-resize workflow: a move', () => {
     expect(state.failure?.message).toContain('stopped');
     expect(state.operation).toBeUndefined();
     expect(dataOf(h).proposals[0]).toMatchObject({ state: 'ended', endedBy: 'failed' });
+  });
+
+  test('a long answer from AWS is cut to what the Console reads, so the stage stays visible there', async () => {
+    const h = harness();
+    h.fake.behaviour.refuseOnce.set(
+      'CreateBlueGreenDeployment',
+      Object.assign(new Error(`User is not authorized: ${'x'.repeat(2000)}`), {
+        name: 'AccessDenied',
+        $metadata: { httpStatusCode: 403 }
+      })
+    );
+    expect((await run(h, { event: resize() })).outcome).toBe('failed');
+    const note = dataOf(h).proposals[0]!.note!;
+    expect(note.length).toBe(500);
+    expect(note.endsWith('…')).toBe(true);
   });
 });
 

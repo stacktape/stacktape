@@ -182,8 +182,13 @@ export type ResizeProposal = {
   /** How many resize runs the check started for it, and when it started the last one. */
   attempts?: number;
   lastRunStartedAt?: string | null;
-  /** The stack's generation the last resize run was started for. After a deploy the next run starts at once. */
+  /** The stack's generation the check started the last resize run for. After a deploy the next run starts at once. */
   runGeneration?: number;
+  /**
+   * The generation of the run that last showed it is alive, written by that run. A run of an earlier generation stopped
+   * at the deploy that moved it, so the next run takes the move over at once.
+   */
+  heartbeatGeneration?: number;
   startedAt: string | null;
   endedAt: string | null;
   endedBy: ProposalEnd | null;
@@ -259,9 +264,26 @@ export const isOpenProposal = (proposal: ResizeProposal) =>
   proposal.state === 'proposed' || proposal.state === 'running';
 
 /** Keeps the open proposals and the newest ended ones. */
+/** The Console reads a proposal's `reason` and `note` up to this length; a longer one would hide the stage's controls. */
+export const PROPOSAL_TEXT_MAX_LENGTH = 500;
+const bounded = <Text extends string | null>(text: Text): Text =>
+  typeof text === 'string' && text.length > PROPOSAL_TEXT_MAX_LENGTH
+    ? (`${text.slice(0, PROPOSAL_TEXT_MAX_LENGTH - 1)}…` as Text)
+    : text;
+
+/**
+ * The proposals every write keeps: the open ones and the newest ended ones, with texts the Console can read. A note
+ * can carry what AWS said, which has no length limit.
+ */
 export const prunedProposals = (proposals: ResizeProposal[]) => {
   let ended = 0;
-  return proposals.filter((proposal) => isOpenProposal(proposal) || ++ended <= KEPT_ENDED_PROPOSALS);
+  return proposals
+    .filter((proposal) => isOpenProposal(proposal) || ++ended <= KEPT_ENDED_PROPOSALS)
+    .map((proposal) => ({
+      ...proposal,
+      reason: bounded(proposal.reason),
+      note: bounded(proposal.note)
+    }));
 };
 
 const shortHash = (value: string, length = 12) => createHash('sha256').update(value).digest('hex').slice(0, length);

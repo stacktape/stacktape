@@ -2,9 +2,10 @@ import type { DatabaseResizeRecord } from '@domain-services/database-resize/type
 
 /**
  * While `autoResize` is on, the size a database runs on wins over `instanceSize` in the config, which is only the size it
- * is created with. A deploy reads the sizes from AWS before it builds the template (`freezeAutoResizedSizes`) and the
- * database resolver uses them wherever the size feeds the template. A move that is half-way counts with the size it
- * moves to: the deploy finishes it before CloudFormation runs.
+ * is created with. A deploy decides the size of each instance before it builds the template (`freezeAutoResizedSizes`):
+ * the size the deployed template names, so CloudFormation changes no size. A move that is half-way counts with the size
+ * it moves to: the deploy finishes it before CloudFormation runs. The database resolver uses these sizes wherever the
+ * size feeds the template.
  */
 const frozen = new Map<string, string>();
 

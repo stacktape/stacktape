@@ -26,6 +26,7 @@ import {
   timingOf
 } from './contract';
 import { ResizeOutcomeUnknownError, ResizeRecordConflictError } from './resize-io';
+import { placeInBounds } from './sizes';
 import type { SizeReads } from './size-reads';
 
 /**
@@ -364,7 +365,8 @@ export const runAutoResize = async ({
         // A run of the same generation that showed it is alive carries it. One of an earlier generation stopped at the
         // CLI operation that moved the generation.
         const heartbeat = Date.parse(proposal.heartbeatAt ?? '') || 0;
-        const alive = at - heartbeat < HEARTBEAT_STALE_MS && proposal.runGeneration === writer.generation;
+        // The check writes `runGeneration` when it starts a run; only the run's own `heartbeatGeneration` says alive.
+        const alive = at - heartbeat < HEARTBEAT_STALE_MS && proposal.heartbeatGeneration === writer.generation;
         if (proposal.resizeRunArn && proposal.resizeRunArn !== holderId && alive) {
           return { done: { outcome: 'refused', reason: 'Another run carries this move.' } };
         }
@@ -379,7 +381,7 @@ export const runAutoResize = async ({
             Object.assign(proposalOf(current)!, {
               resizeRunArn: holderId,
               heartbeatAt: iso(at),
-              runGeneration: writer.generation
+              heartbeatGeneration: writer.generation
             }),
           { started }
         );
@@ -412,7 +414,7 @@ export const runAutoResize = async ({
             startedAt: iso(at),
             resizeRunArn: holderId,
             heartbeatAt: iso(at),
-            runGeneration: writer.generation,
+            heartbeatGeneration: writer.generation,
             awaiting: null,
             ...(claimed.approval === 'pending' ? { approval: 'not-needed' } : {})
           });
@@ -474,7 +476,13 @@ export const runAutoResize = async ({
         return { reason: 'CloudWatch has no metrics of the database for the last day', end: 'refused' };
       const pressure = pressureOf({ samples, memoryGib: current?.memoryGib ?? null, engineType: database.engineType });
       if (pressure) return { reason: `it got busier since the proposal: ${pressure}`, end: 'refused' };
-      if (!current || !smaller || !fitsSmaller({ samples, current, smaller, engineType: database.engineType })) {
+      // A move from above `largest` into the bounds is what the config asks for: only a move between two sizes inside
+      // the bounds must also fit the smaller size. The size above the bounds is not on the ladder.
+      const intoBounds = placeInBounds(proposal.fromClass, database) === 'above';
+      if (
+        !intoBounds &&
+        (!current || !smaller || !fitsSmaller({ samples, current, smaller, engineType: database.engineType }))
+      ) {
         return { reason: `${proposal.toClass} would no longer fit the last day's peaks`, end: 'refused' };
       }
     }

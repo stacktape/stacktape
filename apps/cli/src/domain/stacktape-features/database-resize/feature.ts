@@ -252,6 +252,34 @@ const RDS_ARN = 'arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}';
  * - Tags: only the steps' own mark (`stp:database-resize`) on what carries the stack's tag, and the stack's tags on
  *   what the steps create.
  */
+/** Everything the workflow's role is allowed on a database instance tagged with the stack. */
+const SIBLING_DENIED_ACTIONS = [
+  'rds:ModifyDBInstance',
+  'rds:DeleteDBInstance',
+  'rds:RebootDBInstance',
+  'rds:CreateBlueGreenDeployment',
+  'rds:CreateDBInstanceReadReplica',
+  'rds:PromoteReadReplica',
+  'rds:AddTagsToResource'
+];
+
+/** The logical IDs of a database's instances, as the database resolver creates them. Serverless v1 has none. */
+const instanceLogicalIdsOf = ({ name, engine }: StpRelationalDatabase): string[] => {
+  if (AURORA_ENGINES.has(engine.type)) {
+    const { instances = [] } = engine.properties as { instances?: unknown[] };
+    return instances.map((_, index) => cfLogicalNames.auroraDbInstance(name, index));
+  }
+  if (engine.type === 'aurora-mysql-serverless-v2' || engine.type === 'aurora-postgresql-serverless-v2') {
+    const { serverlessReadersCount = 0 } = engine.properties as { serverlessReadersCount?: number };
+    return Array.from({ length: serverlessReadersCount + 1 }, (_, index) =>
+      cfLogicalNames.auroraDbInstance(name, index)
+    );
+  }
+  if (engine.type.startsWith('aurora')) return [];
+  const { readReplicas = [] } = engine.properties as RdsEngine['properties'];
+  return [cfLogicalNames.dbInstance(name), ...readReplicas.map((_, index) => cfLogicalNames.dbReplica(name, index))];
+};
+
 const workflowStatements = (context: FeatureContext): StpIamRoleStatement[] => {
   const settings = getAutoResizeSettings(context);
   if (!settings) return [];
@@ -282,6 +310,11 @@ const workflowStatements = (context: FeatureContext): StpIamRoleStatement[] => {
         ? [stackResource.arnFromTemplate(`${RDS_ARN}:og:\${${cfLogicalNames.dbOptionGroup(resourceName)}}`)]
         : [])
     ]);
+  const siblingInstanceArns = context.config.databases
+    .filter(({ name }) => !settings.databases.some(({ resourceName }) => resourceName === name))
+    .flatMap((database) =>
+      instanceLogicalIdsOf(database).map((logicalId) => stackResource.arnFromTemplate(`${RDS_ARN}:db:\${${logicalId}}`))
+    );
   const clusters = ownDatabases.filter(({ kind }) => kind === 'aurora');
   const clusterArns = clusters.map(({ resourceName }) =>
     stackResource.arnFromTemplate(`${RDS_ARN}:cluster:\${${cfLogicalNames.auroraDbCluster(resourceName)}}`)
@@ -343,6 +376,11 @@ const workflowStatements = (context: FeatureContext): StpIamRoleStatement[] => {
     }),
     // The stack's databases themselves are never deleted by a move, whatever tags they carry.
     denyOnStackResources({ actions: ['rds:DeleteDBInstance'], resources: instanceArns }),
+    // The stage's other databases carry the stack's tag too, so the allow by tag above would reach them: nothing of a
+    // move may change them.
+    ...(siblingInstanceArns.length
+      ? [denyOnStackResources({ actions: SIBLING_DENIED_ACTIONS, resources: siblingInstanceArns })]
+      : []),
     allowReadOnly({
       actions: [
         'rds:DescribeDBInstances',

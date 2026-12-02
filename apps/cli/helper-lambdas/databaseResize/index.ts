@@ -14,7 +14,7 @@ import {
   withOperationFinished,
   withOperationStarted
 } from '../stage-runtime/stage-state';
-import { type AutoResizeSettings, readAutoResizeData, timingOf } from './contract';
+import { type AutoResizeSettings, prunedProposals, readAutoResizeData, timingOf } from './contract';
 import { createWorkflowResizeIo } from './resize-io';
 import { type AutoResizeRunResult, type CallbackAnswer, runAutoResize } from './run';
 import { createSizeReads } from './size-reads';
@@ -93,7 +93,12 @@ export const databaseResizeWorkflow = async (event: unknown, context: DurableCon
             if (!data) return undefined;
             const next = update(structuredClone(data));
             // Only the data: what a restore needs (`operation`, `before`) is written under the lease alone.
-            return next && { ...(state ?? { phase: 'idle' }), data: next as unknown as Record<string, unknown> };
+            return (
+              next && {
+                ...(state ?? { phase: 'idle' }),
+                data: { ...next, proposals: prunedProposals(next.proposals) } as unknown as Record<string, unknown>
+              }
+            );
           }
         });
       },

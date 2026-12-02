@@ -454,15 +454,14 @@ An approval is for that one move: this database, these two sizes, until the prop
 
 ### Who decides the size
 
-While `autoResize` is on, the size the database runs on wins. `instanceSize` is only the size the database is created with: a deploy keeps the running size, also when you change `instanceSize`, and so does a rollback to an earlier release.
+While `autoResize` is on, the size the database runs on wins. `instanceSize` is only the size the database is created with: a deploy keeps the running size, also when you change `instanceSize`, and so does a rollback to an earlier release. A deploy never changes the size in the stack's CloudFormation template, so a deploy that fails and rolls back cannot resize the database either.
 
-To stop automatic resizing, remove `autoResize`. When the database runs on another size than its `instanceSize` at that moment, the deploy does not resize it back by itself. In a terminal it asks; a deploy that cannot ask stops before it changes anything. To keep the running size, set `instanceSize` to it. To go back to `instanceSize`, answer yes or deploy with `--resize-to-configured-size`. Proposed moves that have not started are dropped.
+To stop automatic resizing, remove `autoResize`. When the database runs on another size than its `instanceSize` at that moment, the deploy does not resize it back by itself. In a terminal it asks; a deploy that cannot ask stops before it changes anything. To keep the running size, set `instanceSize` to it. To go back to `instanceSize`, answer yes or deploy with `--resize-to-configured-size`. If the stack's template already names that `instanceSize`, CloudFormation would not resize the database: the deploy then stops and asks you to set `instanceSize` to the running size first, and change it in a second deploy. Proposed moves that have not started are dropped.
 
 ### If something stops a move
 
 - **A deploy while a move runs.** The deploy finishes the move when you pass `--database-resize short-pause` (in a terminal it asks). Otherwise it stops before CloudFormation changes anything, and Stacktape continues the move within minutes. A rollback or a stack delete waits until the move is finished.
 - **A move that cannot finish.** AWS refusing a step, or a step that keeps failing, ends the move with an alert in the Console. Every step reads from AWS what is already done, so `stacktape database resize --finish` finishes it with your credentials. The database serves throughout.
-- **The first deploy after a move** records the new size in the stack, without touching the database. If that deploy fails and CloudFormation rolls back, the rollback returns the database to the size the stack recorded before, with a plain resize (about 2 minutes without connections). Stacktape then proposes the move again on a later day.
 
 ### Limits
 
