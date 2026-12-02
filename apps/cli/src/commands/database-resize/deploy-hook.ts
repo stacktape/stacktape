@@ -505,12 +505,19 @@ export const prepareDatabaseResizesForDelete = async ({
     { Key: RESIZE_TAG_KEY, Value: RESIZE_TAG_PREVIOUS },
     { Key: tagNames.globallyUniqueStackHash(), Value: globalStateManager.targetStack.globallyUniqueStackHash }
   ];
-  const record = withUntrackedLeftovers({
-    record: bucketExists ? await base.record.read() : undefined,
-    instances: await base.rds.findInstancesTagged(stackTags),
-    backups: await base.rds.findRetainedBackupsTagged(stackTags),
-    now: Date.now()
-  });
+  const recorded = bucketExists ? await base.record.read() : undefined;
+  // Only a stack with RDS resources can have copies a resize kept: after an earlier delete removed its databases, the
+  // groups a kept copy still uses stay in the stack. Other stacks make no RDS call and need no RDS permissions.
+  const hasRdsResources = stackResources.some(({ ResourceType }) => ResourceType?.startsWith('AWS::RDS::'));
+  const record =
+    recorded || hasRdsResources
+      ? withUntrackedLeftovers({
+          record: recorded,
+          instances: await base.rds.findInstancesTagged(stackTags),
+          backups: await base.rds.findRetainedBackupsTagged(stackTags),
+          now: Date.now()
+        })
+      : undefined;
   if (!record || (!Object.keys(record.databases).length && !record.retainedBackups?.length)) return undefined;
   const stackInstances = stackResources
     .filter(({ ResourceType }) => ResourceType === 'AWS::RDS::DBInstance')
