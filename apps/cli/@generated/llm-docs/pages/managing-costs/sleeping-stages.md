@@ -206,6 +206,9 @@ A service that keeps running keeps what it uses running too: the databases it co
 
 `stacktape stage status` shows this list for your stage, with an estimate of the monthly amount where the charge is fixed.
 
+The cost estimate of a deploy and `stacktape cost` count what sleep stops only for the awake hours. See
+[a stage that sleeps](/managing-costs/cost-estimates#a-stage-that-sleeps).
+
 AWS starts a stopped database again after 7 days. Stacktape notices at its next check and stops the database again. It changes nothing else then: a service you started by hand keeps running.
 
 AWS applies maintenance and takes automated backups only while a database runs. If the database's maintenance window falls into the hours the stage sleeps, move it into the awake hours with `preferredMaintenanceWindow` on the database (the window is in UTC).

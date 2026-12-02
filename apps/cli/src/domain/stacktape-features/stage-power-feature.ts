@@ -231,8 +231,11 @@ const connectionsOf = (config: ConfigManager) => {
   };
 };
 
-/** What stops and what keeps running: the same plan `stacktape cost` prices. */
-const sleepPlanOf = (config: ConfigManager) => {
+/**
+ * What stops and what keeps running: the plan the deploy writes. A price estimate reads the same plan from the config
+ * alone (`planSleepOfConfig`), and a test keeps the two equal.
+ */
+export const sleepPlanOf = (config: ConfigManager) => {
   const resources = (config.config?.resources ?? {}) as Record<string, RawResource>;
   const connectsTo = connectionsOf(config);
   const usesNat = config.allResourcesRequiringPrivateSubnets.length > 0 && !config.reuseVpcConfig;

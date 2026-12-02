@@ -248,3 +248,207 @@ export const awakeHoursShare = (awakeHours: unknown): number | null => {
   const span = end > start ? end - start : end - start + 24;
   return Math.min(1, (dayCount * (span + SLEEP_TRANSITION_HOURS)) / (7 * 24));
 };
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sleep in a price estimate
+
+const CONTAINER_SERVICE_TYPES = new Set([
+  'multi-container-workload',
+  'web-service',
+  'private-service',
+  'worker-service'
+]);
+const PAUSING_ENGINE_TYPES = new Set(['aurora-postgresql-serverless-v2', 'aurora-mysql-serverless-v2']);
+/** The estimator's key for the stack's NAT (`@stacktape/pricing`). */
+const NAT_ESTIMATE_KEY = 'vpc nat';
+
+type RawResource = { type?: unknown; properties?: Record<string, unknown> | null } | null | undefined;
+type SleepConfig = { awakeHours?: unknown; whenIdle?: unknown; keepAwake?: unknown };
+
+const objectOrEmpty = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+const stringsOf = (value: unknown) =>
+  (Array.isArray(value) ? value : []).filter((item): item is string => typeof item === 'string');
+
+/** `stackConfig.sleep` of an authored config, or undefined when the stage does not sleep. */
+const sleepConfigOfConfig = (config: unknown): SleepConfig | undefined => {
+  const sleep = objectOrEmpty(objectOrEmpty(config).stackConfig).sleep;
+  return sleep && typeof sleep === 'object' && !Array.isArray(sleep) ? (sleep as SleepConfig) : undefined;
+};
+
+/**
+ * `planSleep` on an authored config: the plan a deploy of that config writes, read from the config alone. A deploy
+ * builds its plan from the resolved config (`stage-power-feature.ts`); this one serves a price estimate, which also
+ * prices a deployed config the CLI cannot resolve again. Undefined when the config has no `sleep`.
+ */
+export const planSleepOfConfig = (config: unknown): SleepPlan | undefined => {
+  const sleep = sleepConfigOfConfig(config);
+  if (!sleep) return undefined;
+  const stackConfig = objectOrEmpty(objectOrEmpty(config).stackConfig);
+  const resources = Object.entries(objectOrEmpty(objectOrEmpty(config).resources)) as Array<[string, RawResource]>;
+  const propertiesOf = (resource: RawResource) => objectOrEmpty(resource?.properties);
+  const ofType = (types: (type: string) => boolean) =>
+    resources.filter(([, resource]) => typeof resource?.type === 'string' && types(resource.type));
+  const rawNat = stackConfig.nat;
+  const natType = typeof rawNat === 'string' ? rawNat : objectOrEmpty(rawNat).type;
+  const whenIdle = sleep.whenIdle !== undefined && sleep.whenIdle !== false;
+  // Functions in the VPC reach the internet through the stack's NAT once `stackConfig.nat` is set.
+  const natFunctions = rawNat
+    ? resources
+        .filter(([, resource]) => {
+          const properties = propertiesOf(resource);
+          return properties.joinDefaultVpc === true || objectOrEmpty(properties.serverLambda).joinDefaultVpc === true;
+        })
+        .map(([name]) => name)
+    : [];
+  const usesNat =
+    !objectOrEmpty(stackConfig.vpc).reuseVpc &&
+    (natFunctions.length > 0 ||
+      resources.some(([, resource]) => propertiesOf(resource).usePrivateSubnetsWithNAT === true));
+  return planSleep({
+    connectTo: Object.fromEntries(
+      resources.map(([name, resource]) => [name, stringsOf(propertiesOf(resource).connectTo)])
+    ),
+    keepAwake: stringsOf(sleep.keepAwake),
+    services: ofType((type) => CONTAINER_SERVICE_TYPES.has(type)).map(([resourceName, resource]) => {
+      const properties = propertiesOf(resource);
+      return {
+        resourceName,
+        unstoppable: unstoppableServiceReason({
+          onEc2: Boolean(objectOrEmpty(properties.resources).instanceTypes),
+          gradual: Boolean(properties.deployment)
+        })
+      };
+    }),
+    databases: ofType((type) => type === 'relational-database').map(([resourceName, resource]) => {
+      const engine = objectOrEmpty(propertiesOf(resource).engine);
+      const engineType = typeof engine.type === 'string' ? engine.type : '';
+      const engineProperties = objectOrEmpty(engine.properties);
+      return {
+        resourceName,
+        aurora: engineType.startsWith('aurora-'),
+        pausing: PAUSING_ENGINE_TYPES.has(engineType) && !engineProperties.minCapacity,
+        readReplicas: Array.isArray(engineProperties.readReplicas) && engineProperties.readReplicas.length > 0
+      };
+    }),
+    bastions: ofType((type) => type === 'bastion').map(([name]) => name),
+    nat: !usesNat ? 'none' : natType === 'ec2' || natType === 'ha-ec2' ? 'instances' : 'gateways',
+    whenIdle,
+    natFunctions: whenIdle ? natFunctions : []
+  });
+};
+
+/**
+ * What a price estimate assumes about a stage's sleep. `schedule`: what sleep stops is priced for `awakeShare` of the
+ * month; `asleepHours` per day when the stage is awake every day, else per week; `atLeast` when `whenIdle` can add
+ * more sleep, which is not priced. `unscheduled`: the stage sleeps when unused or by hand, for hours nobody can tell, so
+ * nothing is scaled.
+ */
+type EstimateSleep =
+  | { kind: 'schedule'; awakeShare: number; asleepHours: number; per: 'day' | 'week'; atLeast: boolean }
+  | { kind: 'unscheduled' };
+
+/** The parts of `@stacktape/pricing`'s `StackPricingEstimate` that sleep changes. */
+export type SleepEstimateShape = {
+  flatMonthlyCost?: number;
+  resourcesBreakdown: Record<
+    string,
+    {
+      priceInfo: {
+        totalMonthlyFlat?: number;
+        costBreakdown: Array<{
+          priceModel: string;
+          unsupportedProduct?: boolean | undefined;
+          pricePerMonth?: number | false | undefined;
+          pricePerMonthUpper?: number | false | undefined;
+          stopsWithCompute?: boolean | undefined;
+        }>;
+      };
+    }
+  >;
+};
+
+/** A fixed charge with a price that ends while sleep stops its resource. */
+const stops = (product: SleepEstimateShape['resourcesBreakdown'][string]['priceInfo']['costBreakdown'][number]) =>
+  product.stopsWithCompute === true &&
+  !product.unsupportedProduct &&
+  product.priceModel === 'flat' &&
+  typeof product.pricePerMonth === 'number' &&
+  product.pricePerMonth > 0;
+
+/**
+ * A price estimate of `config` with its `sleep`: the one rule `stacktape deploy`, `diff` and `stacktape cost` use.
+ *
+ * Only what the sleep plan stops is scaled, and of it only the charges that end while it is stopped
+ * (`stopsWithCompute`: tasks, database instances, bastion and NAT instances). Storage, load balancers and addresses
+ * that stay allocated keep billing in full. With `awakeHours` those charges are priced for the awake share of the month;
+ * without them (sleep when unused or by hand) nothing is scaled, because how long the stage sleeps is not known.
+ *
+ * Undefined when the config has no `sleep`, or its sleep stops nothing the estimate prices.
+ */
+export const estimateWithSleep = <Estimate extends SleepEstimateShape>({
+  config,
+  estimate
+}: {
+  config: unknown;
+  estimate: Estimate;
+}): { estimate: Estimate; sleep: EstimateSleep } | undefined => {
+  const sleep = sleepConfigOfConfig(config);
+  const plan = planSleepOfConfig(config);
+  if (!sleep || !plan) return undefined;
+  const stopping = new Set([
+    ...plan.services,
+    ...plan.databases.map(({ resourceName }) => resourceName),
+    ...plan.bastions,
+    ...(plan.natInstancesStop ? [NAT_ESTIMATE_KEY] : [])
+  ]);
+  const stoppable = Object.entries(estimate.resourcesBreakdown).some(
+    ([key, resource]) => stopping.has(key) && resource.priceInfo.costBreakdown.some(stops)
+  );
+  if (!stoppable) return undefined;
+  const awakeShare = sleep.awakeHours === undefined ? null : awakeHoursShare(sleep.awakeHours);
+  if (awakeShare === null) return { estimate, sleep: { kind: 'unscheduled' } };
+  if (awakeShare >= 1) return undefined;
+  const scale = (amount: number | false | undefined) => (typeof amount === 'number' ? amount * awakeShare : amount);
+  let flatChange = 0;
+  const resourcesBreakdown = Object.fromEntries(
+    Object.entries(estimate.resourcesBreakdown).map(([key, resource]) => {
+      if (!stopping.has(key)) return [key, resource];
+      let change = 0;
+      const costBreakdown = resource.priceInfo.costBreakdown.map((product) => {
+        if (!stops(product)) return product;
+        change -= (product.pricePerMonth as number) * (1 - awakeShare);
+        return {
+          ...product,
+          pricePerMonth: scale(product.pricePerMonth),
+          pricePerMonthUpper: scale(product.pricePerMonthUpper)
+        };
+      });
+      flatChange += change;
+      const priceInfo = {
+        ...resource.priceInfo,
+        costBreakdown,
+        ...(resource.priceInfo.totalMonthlyFlat === undefined
+          ? {}
+          : { totalMonthlyFlat: resource.priceInfo.totalMonthlyFlat + change })
+      };
+      return [key, { ...resource, priceInfo }];
+    })
+  );
+  const everyDay =
+    new Set(stringsOf(objectOrEmpty(sleep.awakeHours).days).filter((day) => WEEKDAYS.has(day))).size === 7;
+  return {
+    estimate: {
+      ...estimate,
+      resourcesBreakdown,
+      ...(estimate.flatMonthlyCost === undefined ? {} : { flatMonthlyCost: estimate.flatMonthlyCost + flatChange })
+    },
+    sleep: {
+      kind: 'schedule',
+      awakeShare,
+      asleepHours: (everyDay ? 24 : 7 * 24) * (1 - awakeShare),
+      per: everyDay ? 'day' : 'week',
+      atLeast: sleep.whenIdle !== undefined && sleep.whenIdle !== false
+    }
+  };
+};

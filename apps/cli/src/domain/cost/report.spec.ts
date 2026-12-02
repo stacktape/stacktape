@@ -137,6 +137,27 @@ describe('cost report', () => {
     expect(text).toContain('Known monthly cost: $2,100.00 (fixed plus the use seen).');
   });
 
+  test('a stage that sleeps says what its fixed cost assumes', () => {
+    const withSleep = (sleep: PriceSummary['sleep']) => {
+      const base = stage();
+      if (base.estimate.basis !== 'deployed-config') throw new Error('fixture');
+      return stage({ estimate: { ...base.estimate, summary: { ...summary(63.2), sleep } } });
+    };
+    const scheduled = formatCostReport(
+      result([
+        withSleep({ kind: 'schedule', asleepHours: 6.25, per: 'day', atLeast: true, alwaysAwakeMonthlyUsd: 86.4 })
+      ]),
+      plain
+    ).join('\n');
+    expect(scheduled).toContain('Fixed: $63/mo (asleep at least 6 h 15 min a day; $86/mo if always awake)');
+    expect(scheduled).toContain('Known monthly cost: $2,100.00 (fixed plus the use seen).\n');
+    const unscheduled = formatCostReport(result([withSleep({ kind: 'unscheduled' })]), plain).join('\n');
+    expect(unscheduled).toContain('Fixed: $63/mo (less while asleep)');
+    expect(unscheduled).toContain(
+      'Known monthly cost: $2,100.00 (fixed plus the use seen). Less while the stage sleeps.'
+    );
+  });
+
   test('an investigation is listed without a figure and never counts towards a total', () => {
     const text = formatCostReport(result([stage()]), plain).join('\n');
     const investigation = text.slice(text.indexOf('Worth a look'));

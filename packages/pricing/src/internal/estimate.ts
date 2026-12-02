@@ -20,7 +20,12 @@ type PricedProduct = ProductInfo & {
   upperThresholdMultiplier?: number;
   /** For a usage price: what one use is and what `multiplier` stands for, as people read it. */
   usageBasis?: { per: string; amount: string };
+  /** See `ProductCostInformation.stopsWithCompute`. */
+  stopsWithCompute?: boolean;
 };
+
+/** A charge that ends while the resource's compute is stopped (see `ProductCostInformation.stopsWithCompute`). */
+const stopsWithCompute = (product: PricedProduct): PricedProduct => ({ ...product, stopsWithCompute: true });
 
 const megabytes = (value: number) => `${value.toLocaleString('en-US')} MB`;
 /** Lambda compute is billed per GB-second: the configured memory multiplies the price of every second. */
@@ -138,11 +143,11 @@ const CLOUDFRONT_NOT_PRICED: NotPriced = {
  * The stack's private namespace is one Route 53 hosted zone, priced once for the stack (`SERVICE_DISCOVERY_KEY`).
  */
 const cloudMapProducts = ({ minimum, maximum }: { minimum: number; maximum?: number }): PricedProduct[] => [
-  {
+  stopsWithCompute({
     ...productsInfo.AWSCloudMap.registeredResource(),
     multiplier: minimum,
     upperThresholdMultiplier: maximum
-  },
+  }),
   productsInfo.AWSCloudMap.apiCalls()
 ];
 
@@ -309,6 +314,7 @@ const containerWorkloadProducts = (properties: ContainerWorkloadProperties): Pri
       name: product.name,
       description: onSpot ? `${product.description} ${spotNote}` : product.description,
       priceModel: onSpot ? 'pay-per-use' : product.priceModel,
+      stopsWithCompute: true,
       multiplier: taskCount * unitsPerTask,
       upperThresholdMultiplier: upperTaskCount === undefined ? undefined : upperTaskCount * unitsPerTask,
       usageBasis: onSpot
@@ -323,7 +329,13 @@ const containerWorkloadProducts = (properties: ContainerWorkloadProperties): Pri
     ...(spotTasks ? fargate({ taskCount: spotTasks, onSpot: true }) : []),
     ...(usePrivateSubnetsWithNAT
       ? []
-      : [{ ...productsInfo.AmazonEC2.publicIp(), multiplier: minimum, upperThresholdMultiplier: maximum }]),
+      : [
+          stopsWithCompute({
+            ...productsInfo.AmazonEC2.publicIp(),
+            multiplier: minimum,
+            upperThresholdMultiplier: maximum
+          })
+        ]),
     ...logProducts()
   ];
 };
@@ -454,13 +466,13 @@ const relationalDatabasePlan = (
     const alarmsPlan = alarmPlan(alarms);
     return {
       products: [
-        {
+        stopsWithCompute({
           ...(ioOptimized
             ? productsInfo.AmazonRDS.serverlessV2IoOptimized({ databaseEngine })
             : productsInfo.AmazonRDS.serverlessV2({ databaseEngine })),
           multiplier: minCapacity,
           upperThresholdMultiplier: maxCapacity
-        },
+        }),
         ...auroraUsage,
         ...publicIp,
         ...alarmsPlan.products
@@ -479,9 +491,11 @@ const relationalDatabasePlan = (
       products: [
         ...instances.flatMap(({ instanceSize }) =>
           [
-            ioOptimized
-              ? productsInfo.AmazonRDS.instanceIoOptimized({ databaseEngine, instanceType: instanceSize })
-              : productsInfo.AmazonRDS.instance({ databaseEngine, instanceType: instanceSize })
+            stopsWithCompute(
+              ioOptimized
+                ? productsInfo.AmazonRDS.instanceIoOptimized({ databaseEngine, instanceType: instanceSize })
+                : productsInfo.AmazonRDS.instance({ databaseEngine, instanceType: instanceSize })
+            )
           ].concat(publicIp)
         ),
         ...auroraUsage,
@@ -492,9 +506,11 @@ const relationalDatabasePlan = (
   }
   const { primaryInstance, storage, readReplicas } = (engine as RdsEngine).properties;
   const instanceWithStorage = ({ instanceSize, multiAz }: { instanceSize: string; multiAz?: boolean }) => [
-    multiAz
-      ? productsInfo.AmazonRDS.instanceMultiAz({ databaseEngine, instanceType: instanceSize })
-      : productsInfo.AmazonRDS.instance({ databaseEngine, instanceType: instanceSize }),
+    stopsWithCompute(
+      multiAz
+        ? productsInfo.AmazonRDS.instanceMultiAz({ databaseEngine, instanceType: instanceSize })
+        : productsInfo.AmazonRDS.instance({ databaseEngine, instanceType: instanceSize })
+    ),
     ...publicIp,
     {
       ...productsInfo.AmazonRDS.gp3Storage({ databaseEngine, multiAz: Boolean(multiAz) }),
@@ -559,6 +575,7 @@ const getResourcePlan = (resource: StacktapeResourceDefinition, ioOptimized = fa
     }
     case 'bastion':
       return {
+        // Its instance runs in an Auto Scaling group: stopped, the group has no instance, address or volume.
         products: [
           productsInfo.AmazonEC2.publicIp(),
           productsInfo.AmazonEC2.instance({
@@ -570,7 +587,7 @@ const getResourcePlan = (resource: StacktapeResourceDefinition, ioOptimized = fa
             description: 'bastion root volume (gp3)',
             multiplier: ROOT_VOLUME_GB
           }
-        ],
+        ].map(stopsWithCompute),
         relatedAwsPricingDocs: { 'AWS EC2 pricing': 'https://aws.amazon.com/ec2/pricing/on-demand/' },
         underTheHoodLink: 'https://docs.stacktape.com/security-resources/bastions/#overview'
       };
@@ -1006,22 +1023,23 @@ const natInstanceProducts = ({
 }): PricedProduct[] => {
   const usage = natInstancesMonthlyUsage({ type, zones, hoursPerMonth: HOURS_PER_MONTH });
   const monthly = { period: 'month' as const, priceModel: 'flat' as const };
+  // Stopped, the instances' Auto Scaling groups have no instance or volume. The Elastic IP addresses stay allocated.
   return [
-    {
+    stopsWithCompute({
       ...productsInfo.AmazonEC2.instance({
         instanceType: instanceSize || DEFAULT_NAT_INSTANCE_SIZE,
         operatingSystem: 'Linux'
       }),
       ...monthly,
       multiplier: usage.instanceHours
-    },
+    }),
     { ...productsInfo.AmazonEC2.publicIp(), ...monthly, multiplier: usage.publicIpHours },
-    {
+    stopsWithCompute({
       ...productsInfo.AmazonEC2.ebsGp3Storage(),
       description: 'NAT instance root volumes (gp3)',
       ...monthly,
       multiplier: usage.rootVolumeGb
-    },
+    }),
     ...(usage.failoverCheck
       ? [
           {

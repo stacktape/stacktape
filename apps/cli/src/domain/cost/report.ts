@@ -252,6 +252,10 @@ const estimateLines = (stage: CostStageResult, prices: CostAgentResultV1['prices
           : `  Known monthly cost: at least ${money(estimate.knownMonthlyUsd)}, fixed plus the use seen. Not measured: ${shortList(estimate.notMeasured)}.`
         : `  Known monthly cost: ${money(estimate.knownMonthlyUsd)} (fixed plus the use seen).`
   );
+  // The fixed amount of a stage that sleeps only when unused or by hand is the price of one that never sleeps.
+  if (estimate.knownMonthlyUsd !== null && estimate.summary.sleep?.kind === 'unscheduled') {
+    lines[lines.length - 1] += ' Less while the stage sleeps.';
+  }
   return lines;
 };
 
