@@ -19,7 +19,7 @@ A relational database adds operational weight — schema migrations, connection 
 - **Full-text search** — use [OpenSearch](/resources/databases/opensearch) for search-heavy workloads with facets and relevance scoring.
 - **MongoDB compatibility** — use [MongoDB Atlas](/resources/databases/mongodb-atlas) if your team already uses MongoDB or needs a document database.
 
-If your data model is genuinely relational but you need to minimize fixed cost, Aurora Serverless v2 with `minCapacity: 0.5` scales down to ~1 GB RAM and charges only for what you use.
+If your data model is genuinely relational but you need to minimize fixed cost, Aurora Serverless v2 with the default `minCapacity: 0` pauses when nothing is connected, and then bills for storage only.
 
 ## Basic example
 
@@ -65,7 +65,7 @@ Stacktape supports three database engine families, each backed by a different AW
 
 | Feature | RDS | Aurora | Aurora Serverless v2 |
 | --- | --- | --- | --- |
-| Scaling | Fixed instance | Fixed instances | Auto (0.5–128 ACUs) |
+| Scaling | Fixed instance | Fixed instances | Auto (0–128 ACUs, pauses at 0) |
 | High availability | Multi-AZ (doubles cost) | Built-in (3-AZ replication) | Built-in (3-AZ replication) |
 | Read replicas | yes | yes | yes |
 | Starting cost | ~$12/month | ~$35/month | Pay per ACU-hour |
@@ -149,9 +149,9 @@ The `instances` array defines the cluster topology. The first entry is the prima
 
 ### Aurora Serverless v2
 
-Aurora Serverless v2 scales compute automatically from 0.5 to 128 ACUs in 0.5-ACU increments (~1 ACU ≈ 2 GB RAM). You pay only for the capacity consumed. Available engine types: `aurora-postgresql-serverless-v2` and `aurora-mysql-serverless-v2`, with corresponding classes `AuroraServerlessV2EnginePostgresql` and `AuroraServerlessV2EngineMysql`.
+Aurora Serverless v2 scales compute automatically between `minCapacity` and `maxCapacity`, from 0 to 128 ACUs in 0.5-ACU increments (~1 ACU ≈ 2 GB RAM). You pay only for the capacity consumed. Available engine types: `aurora-postgresql-serverless-v2` and `aurora-mysql-serverless-v2`, with corresponding classes `AuroraServerlessV2EnginePostgresql` and `AuroraServerlessV2EngineMysql`.
 
-This is the **recommended engine for most new projects**. It handles traffic spikes without manual intervention and costs less than fixed instances during quiet periods. The tradeoff is less predictable monthly costs — billing depends on actual usage, which varies. For development and staging stages, set `minCapacity` to `0.5` to minimize cost. For production, size `maxCapacity` to handle your expected peak traffic with headroom.
+This is the **recommended engine for most new projects**. It handles traffic spikes without manual intervention and costs less than fixed instances during quiet periods. The tradeoff is less predictable monthly costs — billing depends on actual usage, which varies. For development and staging stages, keep the default `minCapacity` of `0`, so the database pauses when nothing uses it. For production, set `minCapacity` to `0.5` or more so the first query never waits for a resume, and size `maxCapacity` to handle your expected peak traffic with headroom.
 
 
 Example (TypeScript):
@@ -180,7 +180,7 @@ export default defineConfig(() => {
 ```
 
 
-The `minCapacity` (default `0.5`) controls how far down the database scales during idle periods. The `maxCapacity` (default `10`) caps both compute scaling and cost. A `maxCapacity` of `16` provides up to ~32 GB RAM — enough for most production workloads. You can add read replicas with `serverlessReadersCount` (default `0`, meaning writer only); each reader scales independently between the same min/max bounds.
+The `minCapacity` (default `0`) controls how far down the database scales during idle periods. With `0`, the database pauses about 5 minutes after the last connection closed and bills only for storage while paused; the first connection after a pause waits about 15 seconds for it to resume. With `0.5` or more it never pauses. Pausing needs Aurora PostgreSQL 13.15, 14.12, 15.7, 16.3 or newer, or Aurora MySQL 3.08 or newer; an older version needs `minCapacity: 0.5`. A database does not pause while something stays connected to it, for example an RDS Proxy or a client that keeps its connection pool open, or while it replicates to another database. The `maxCapacity` (default `10`) caps both compute scaling and cost. A `maxCapacity` of `16` provides up to ~32 GB RAM — enough for most production workloads. You can add read replicas with `serverlessReadersCount` (default `0`, meaning writer only); each reader scales independently between the same min/max bounds.
 
 
 > **Info:** Aurora Serverless v2 engines only support `vpc` or `scoping-workloads-in-vpc` accessibility modes. The global default is `internet`, which is not valid for Aurora Serverless v2 — you must set one of the VPC modes explicitly. Standard RDS and provisioned Aurora support all four modes including `internet`.
@@ -188,7 +188,7 @@ The `minCapacity` (default `0.5`) controls how far down the database scales duri
 
 ### Aurora Serverless v1 is retired
 
-AWS retired Aurora Serverless v1 on 31 March 2025, and Stacktape v4 no longer deploys it. The `aurora-postgresql-serverless` and `aurora-mysql-serverless` engine types fail validation with a migration error. Use the Serverless v2 engines above. Serverless v2 does not pause when idle; it scales down to `minCapacity` (0.5 ACU at the lowest). To move a deployed v1 database, follow [Upgrading from v3](/getting-started/upgrading-from-v3/#aurora-serverless-v1).
+AWS retired Aurora Serverless v1 on 31 March 2025, and Stacktape v4 no longer deploys it. The `aurora-postgresql-serverless` and `aurora-mysql-serverless` engine types fail validation with a migration error. Use the Serverless v2 engines above. Serverless v2 pauses when idle only with `minCapacity: 0`, which is the default; with a higher minimum it scales down to that. To move a deployed v1 database, follow [Upgrading from v3](/getting-started/upgrading-from-v3/#aurora-serverless-v1).
 
 ## Database name and port
 
@@ -289,7 +289,7 @@ How you achieve high availability depends on your engine type. Each approach has
 
 **Aurora** replicates data across three availability zones by default. Add read replicas by including more entries in the `instances` array. If the primary fails, a replica is promoted automatically. Unlike RDS multi-AZ, Aurora replicas serve read traffic — you pay for additional instances but get both failover and read scaling.
 
-**Aurora Serverless v2** also replicates across three AZs. Add read replicas with `serverlessReadersCount`. Each reader scales independently, which means idle readers cost very little (0.5 ACU minimum). This makes Aurora Serverless v2 replicas significantly cheaper than provisioned Aurora replicas at low utilization.
+**Aurora Serverless v2** also replicates across three AZs. Add read replicas with `serverlessReadersCount`. Each reader scales independently, which means idle readers cost very little. This makes Aurora Serverless v2 replicas significantly cheaper than provisioned Aurora replicas at low utilization.
 
 For **standard RDS**, you can also add `readReplicas` to offload read traffic. Each replica gets its own endpoint, and data is replicated asynchronously from the primary. Read replicas are separate instances that add cost proportional to their size.
 

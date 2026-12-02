@@ -178,6 +178,7 @@ const getInitContext = ({
       uptimeProber: helperLambda,
       stp_stageCheck: helperLambda,
       stp_example: helperLambda,
+      stp_stagePower: helperLambda,
       stp_spendStop: helperLambda,
       stp_databaseResize: helperLambda
     },

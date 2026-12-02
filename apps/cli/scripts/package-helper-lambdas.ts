@@ -59,14 +59,21 @@ const helperLambdas: Record<HelperLambdaName, HelperLambdaBuild> = {
   },
   stp_stageCheck: {
     filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'stageCheck/index.ts'),
-    // The checks bundle their AWS clients: CloudWatch, Lambda, ECS, SQS and, for `autoResize`, RDS.
-    bundleSizeLimit: 5,
+    // The power, spend and database-size checks with their AWS clients (CloudWatch, Lambda, ECS, SQS, RDS).
+    bundleSizeLimit: 6,
     bundleAwsSdk: true,
     outputModuleFormat: 'esm'
   },
   stp_example: {
     filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'exampleInternalWorkflow/index.ts'),
     bundleSizeLimit: 3.35,
+    bundleAwsSdk: true,
+    outputModuleFormat: 'esm'
+  },
+  stp_stagePower: {
+    filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'stagePower/index.ts'),
+    // Seven AWS clients in one bundle: 3.4 MB unzipped today.
+    bundleSizeLimit: 6,
     bundleAwsSdk: true,
     outputModuleFormat: 'esm'
   },

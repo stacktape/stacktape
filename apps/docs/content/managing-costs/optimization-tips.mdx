@@ -41,6 +41,10 @@ Right-size the `resources` block. For Fargate-backed container workloads, AWS pr
   ]}
 />
 
+## Stop non-production stages outside working hours
+
+A staging stage that runs around the clock runs most of its hours for nobody. [`sleep`](/managing-costs/sleeping-stages) stops a non-production stage's containers and databases outside the hours you set and starts them again in time. A sleeping stage still pays for its load balancers, NAT gateways and database storage.
+
 ## Use ARM/Graviton architecture
 
 AWS Graviton (`arm64`) instances are typically priced below comparable x86 (`x86_64`) instances across Lambda and Fargate. Where your application code supports it, choosing ARM reduces compute cost without changing behavior.

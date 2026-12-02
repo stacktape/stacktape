@@ -550,12 +550,58 @@ backup retention, and once with a change that fails on a later resource and roll
 run on db.t4g.small and RDS must show no size change. The stack is deleted in `finally`, without a final snapshot or
 kept backups, and the deletion is checked. It takes about 45 minutes.
 
-```sh
+````sh
 STP_AWS_RDS_CLASS_PROBE_DEPLOY=1 STP_AWS_RDS_CLASS_PROBE_EXPECTED_ACCOUNT_ID='<12-digit account id>' \
 STP_AWS_RDS_CLASS_PROBE_PROFILE='<profile>' STP_AWS_RDS_CLASS_PROBE_OWNER="local-rds-probe-$(date -u +%s)" \
 STP_AWS_RDS_CLASS_PROBE_STATE_FILE="$(pwd)/.stacktape-rds-class-probe.json" \
 bun scripts/real-aws/rds-template-class-probe.ts
-```
+
+## Stage sleep canary
+
+`test:real-aws-stage-sleep-canary` checks stage sleep (`stackConfig.sleep`) on two throwaway stacks of one project, on
+local AWS credentials and without the Console. The script writes both configs itself: the services run a public
+`busybox` image, so nothing is built.
+
+- Stage `rd`: a web service in private subnets behind an HTTP API, an RDS PostgreSQL instance (`db.t4g.micro`), a NAT
+  instance and a bastion.
+- Stage `rda`: a web service behind an HTTP API with scaling, a bastion, and an Aurora Serverless v2 database.
+
+The first stack's name is the start of the second's on purpose: a role that reached resources by a name pattern would
+reach the other stack. Neither stack has a load balancer: one needs a domain of its own or the Console, and the scenario
+runs without the Console. Waiting for a load balancer's targets to be healthy is covered by unit tests only.
+
+It asserts that:
+
+- with awake hours that ended, two checks at the same moment start one sleep run;
+- a sleep run stopped half-way is finished by a second run that the next check starts: no tasks, scaling suspended, the
+  database stopped, the NAT instance and the bastion gone, and a list of what keeps billing;
+- the Aurora Serverless v2 database pauses by itself (capacity 0);
+- each stack's workflow, told to change the other stack's service, scaling target, database and instance group, is
+  refused by AWS on every call, and the other stack is unchanged;
+- `stage status` names the state, the reason, what keeps billing and the next wake-up;
+- with `STP_AWS_STAGE_SLEEP_CANARY_OLD_CLI_VERSION` set (for example `4.0.1`), that released CLI refuses a config with
+  `sleep`, and with a config without it is refused by the stack's bucket before it changes anything;
+- `stage wake` brings back the task count, the scaling flags, the instance groups and the database, and the URL answers;
+- a deploy of a sleeping stage wakes it first and leaves a two-hour hold, so the next check does not put it back to
+  sleep;
+- after the minimum capacity is raised to 0.5, a sleep stops the Aurora cluster, and `stacktape delete` of that sleeping
+  stage starts the cluster and then deletes the stack;
+- `stacktape delete` of the sleeping RDS stage works without starting the database;
+- the `AsleepSeconds` and `WakeSeconds` metrics exist, and nothing is left: stacks, databases, automated backups,
+  functions, roles, buckets.
+
+Cleanup starts a stopped Aurora cluster before it falls back to a direct stack delete. A run takes about 100 minutes,
+most of it waiting for databases, and costs well under a dollar. The project name starts with `stp-sl-`.
+
+```sh
+export STP_AWS_STAGE_SLEEP_CANARY_DEPLOY=1
+export STP_AWS_STAGE_SLEEP_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_STAGE_SLEEP_CANARY_PROFILE='<profile>'
+export STP_AWS_STAGE_SLEEP_CANARY_OWNER="local-stage-sleep-$(date -u +%s)"
+export STP_AWS_STAGE_SLEEP_CANARY_STATE_FILE="$(pwd)/.stacktape-stage-sleep-canary-${STP_AWS_STAGE_SLEEP_CANARY_OWNER}.json"
+export STP_AWS_STAGE_SLEEP_CANARY_OLD_CLI_VERSION=4.0.1 # optional
+pnpm --filter @stacktape/cli run test:real-aws-stage-sleep-canary
+````
 
 ## Spend protection canary
 

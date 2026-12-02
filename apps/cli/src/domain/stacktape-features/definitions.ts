@@ -5,6 +5,7 @@ import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource'
 import type { EnvironmentVar, StpIamRoleStatement } from '@stacktape/config/shared';
 import { autoResizeFeature } from './database-resize/feature';
 import { exampleFeature } from './example-feature';
+import { stagePowerFeature } from './stage-power-feature';
 import { spendProtectionFeature } from './spend-protection/feature';
 
 /** The config and the stack it is deployed as. A definition reads both and nothing else. */
@@ -83,6 +84,7 @@ export type StacktapeFeatureDefinition = {
 /** Every feature. To add one, write its definition and list it here. */
 export const STACKTAPE_FEATURE_DEFINITIONS: StacktapeFeatureDefinition[] = [
   exampleFeature,
+  stagePowerFeature,
   spendProtectionFeature,
   autoResizeFeature
 ];

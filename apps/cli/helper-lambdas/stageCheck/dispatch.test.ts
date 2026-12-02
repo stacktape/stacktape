@@ -179,6 +179,51 @@ describe('a stage check tick', () => {
     expect(started).toEqual([]);
   });
 
+  test('a lost or unreadable state record is reported once an hour, without a record to remember it in (PR #587 review, finding 11)', async () => {
+    const onTheHour = Date.parse('2026-12-01T11:00:30Z');
+    const { dependencies, state, alerts } = harness({ now: () => onTheHour });
+    state.set(undefined);
+    const result = await runTick({
+      event: event({ time: '2026-12-01T11:00:00Z' }),
+      environment,
+      checks: [exampleCheck],
+      dependencies
+    });
+    expect(result).toEqual({
+      status: 'dropped',
+      reason: 'no-state',
+      alerts: [{ feature: 'stage', action: 'raise', delivered: true }]
+    });
+    // Always the same event: the Console keeps one alert for it.
+    expect(alerts).toHaveLength(1);
+    expect(JSON.stringify(alerts[0])).toContain('paused:state-record-lost');
+    expect(JSON.stringify(alerts[0])).toContain('is missing');
+
+    // The other ticks of the hour say nothing more.
+    const later = harness({ now: () => onTheHour + 10 * 60_000 });
+    later.state.set(undefined);
+    await runTick({
+      event: event({ time: '2026-12-01T11:10:00Z' }),
+      environment,
+      checks: [exampleCheck],
+      dependencies: later.dependencies
+    });
+    expect(later.alerts).toEqual([]);
+
+    // A record that cannot be read is reported the same way.
+    const unreadable = harness({ now: () => onTheHour });
+    unreadable.state.set('{ not json');
+    expect(
+      await runTick({
+        event: event({ time: '2026-12-01T11:00:00Z' }),
+        environment,
+        checks: [exampleCheck],
+        dependencies: unreadable.dependencies
+      })
+    ).toMatchObject({ status: 'dropped', reason: 'no-state' });
+    expect(JSON.stringify(unreadable.alerts[0])).toContain('is unreadable');
+  });
+
   test('while a deploy holds the lock, nothing is started and nothing is decided', async () => {
     const { dependencies, lock, started, state } = harness();
     lock.lease = deployLease(false);

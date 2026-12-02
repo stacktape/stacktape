@@ -66,6 +66,21 @@ export const stackResource = {
       );
     }
     return built({ cfLogicalNames, arn: sub(template) });
+  },
+  /**
+   * Everything inside one resource of the template, for resources whose own IDs only AWS knows, such as the tasks of
+   * an ECS cluster: `arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/${ApiEcsCluster}/` gives
+   * `task/<the cluster's name>/*`.
+   *
+   * The text must end with a reference and a `/`. The reference resolves to the resource's whole name, and the `/`
+   * ends it, so the wildcard after it cannot reach a resource of a stack whose name starts with this stack's name.
+   */
+  childrenOf: (template: string): StackResourceArn => {
+    if (!/\$\{[^}!][^}]*\}\/$/u.test(template)) {
+      throw new Error(`"${template}" must end with a reference to a resource of the stack and a "/".`);
+    }
+    const parent = stackResource.arnFromTemplate(template);
+    return built({ cfLogicalNames: parent.cfLogicalNames, arn: sub(`${template}*`) });
   }
 };
 
@@ -144,9 +159,11 @@ export const allowOnStackResources = ({
 export const TAG_CONDITION_ACTIONS: readonly string[] = [
   // Proven by `scripts/real-aws/stage-features-canary.ts` (the example workflow's `loop-setting` call).
   'lambda:PutFunctionRecursionConfig',
-  // Proven by `scripts/real-aws/scalable-target-tag-canary.ts`: allowed on a target with this stack's tag, refused on
-  // one tagged with a name that starts with it. Spend protection's lever 2 (lowering a service's maximum tasks).
+  // Proven by `scripts/real-aws/stage-sleep-canary.ts` (each stack's workflow is refused on the other stack's scaling
+  // target, also where the other stack's name starts with its own) and by `scripts/real-aws/scalable-target-tag-canary.ts`.
   'application-autoscaling:RegisterScalableTarget',
+  // Proven by `scripts/real-aws/stage-sleep-canary.ts`: refused on the other stack's instance group.
+  'autoscaling:UpdateAutoScalingGroup',
   // Proven by `scripts/real-aws/database-auto-resize-canary.ts`: a Blue/Green resize of the stack's own database by the
   // workflow's role, and every one of these refused for the role of a stack whose name starts with the first one's.
   // AWS evaluates the copy it creates (`db:*`) by the source's tags, which it copies. `autoResize` (`database-resize`).
@@ -359,7 +376,7 @@ export const READ_ONLY_ACTIONS: readonly string[] = [
   'application-autoscaling:DescribeScalingPolicies',
   'application-autoscaling:DescribeScheduledActions',
   'autoscaling:DescribeAutoScalingGroups',
-  // Logical and physical IDs of the stack's own resources (spend protection).
+  // Logical IDs, physical IDs, types and statuses of the stack's own resources. No parameter values and no outputs.
   'cloudformation:ListStackResources',
   'cloudwatch:GetMetricData',
   'cloudwatch:GetMetricStatistics',

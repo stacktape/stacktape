@@ -30,6 +30,7 @@ import {
 } from '@domain-services/stacktape-features/stage-records';
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
 import { STAGE_CHECK_RESOURCE_NAME } from '@domain-services/stacktape-features/names';
+import { holdRestoredSleepAwakeOnProduction } from '@domain-services/stacktape-features/stage-power-reconciler';
 import { type StacktapeFeature, STAGE_RUNTIME_ENV } from '@helper-lambdas/stage-runtime/contracts';
 import type { RecordStore } from '@helper-lambdas/stage-runtime/record-store';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
@@ -186,7 +187,25 @@ export const settleStageAfterUpdate = async ({ rolledBack }: { rolledBack: boole
       `Could not record which release of this stage is in effect (${(error as Error)?.message ?? error}). Sleep, database resizing and spend protection may stay paused in this stage until its next deploy.`
     );
   }
+  if (rolledBack) await holdRestoredFeaturesOnProduction({ bucketName, settingsRevision: inEffect });
 };
+
+/** CloudFormation went back to an earlier release, which the command could not refuse: see the features' rules. */
+const holdRestoredFeaturesOnProduction = ({
+  bucketName,
+  settingsRevision
+}: {
+  bucketName: string;
+  settingsRevision: string | undefined;
+}) =>
+  holdRestoredSleepAwakeOnProduction({
+    bucketName,
+    settingsRevision,
+    stageName: globalStateManager.targetStack.stage,
+    explicitStageType: configManager.config?.stackConfig?.stageType,
+    consoleStageType: configManager.consoleStageType,
+    warn: (message) => tuiManager.warn(message)
+  });
 
 /** `dev` holds the lease for its stack update only. Releases it once the update has settled, also when it failed. */
 export const releaseStageLeaseAfterDevUpdate = async () => {
@@ -237,6 +256,7 @@ export const settleStageAfterCloudFormationRollback = async () => {
     if (left.kind === 'revision') {
       await activateStageSettings({ bucketName, settingsRevision: left.settingsRevision });
       await ensureStageWriteGate({ bucketName, region: globalStateManager.region });
+      await holdRestoredFeaturesOnProduction({ bucketName, settingsRevision: left.settingsRevision });
     } else {
       await activateStageSettings({ bucketName, settingsRevision: undefined });
       await removeStageWriteGate({ bucketName });
@@ -249,8 +269,9 @@ export const settleStageAfterCloudFormationRollback = async () => {
 };
 
 /**
- * Before a stack delete empties the deployment bucket. The reconcile has brought everything back, so the bucket may
- * again be written by anything, and the state record goes first: see `removeStageRecordsBeforeDelete`.
+ * Once CloudFormation has accepted a stack delete, before the rest of the deployment bucket is emptied. The records
+ * stay until then: a delete that stops earlier leaves a stage whose features still know what they changed (a sleeping
+ * stage is only partly woken before a delete). The state record goes first: see `removeStageRecordsBeforeDelete`.
  *
  * A marker is left before the records go. If this delete stops before the stack is gone, the next command finds a
  * stack with a feature and no record, and the marker tells it why.

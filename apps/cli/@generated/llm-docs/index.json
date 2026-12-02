@@ -8823,6 +8823,7 @@
         "disableStackInfoSaving",
         "nat",
         "outputs",
+        "sleep",
         "spendProtection",
         "stackInfoDirectory",
         "stageType",
@@ -8842,21 +8843,24 @@
         "config-reference:StackConfig#property-outputs",
         "config-reference:StackConfig#example-1-yaml-3",
         "config-reference:StackConfig#example-2-typescript-3",
-        "config-reference:StackConfig#property-spendprotection",
+        "config-reference:StackConfig#property-sleep",
         "config-reference:StackConfig#example-1-yaml-4",
         "config-reference:StackConfig#example-2-typescript-4",
-        "config-reference:StackConfig#property-stackinfodirectory",
+        "config-reference:StackConfig#property-spendprotection",
         "config-reference:StackConfig#example-1-yaml-5",
         "config-reference:StackConfig#example-2-typescript-5",
-        "config-reference:StackConfig#property-stagetype",
+        "config-reference:StackConfig#property-stackinfodirectory",
         "config-reference:StackConfig#example-1-yaml-6",
         "config-reference:StackConfig#example-2-typescript-6",
-        "config-reference:StackConfig#property-tags",
+        "config-reference:StackConfig#property-stagetype",
         "config-reference:StackConfig#example-1-yaml-7",
         "config-reference:StackConfig#example-2-typescript-7",
-        "config-reference:StackConfig#property-tracing",
+        "config-reference:StackConfig#property-tags",
         "config-reference:StackConfig#example-1-yaml-8",
         "config-reference:StackConfig#example-2-typescript-8",
+        "config-reference:StackConfig#property-tracing",
+        "config-reference:StackConfig#example-1-yaml-9",
+        "config-reference:StackConfig#example-2-typescript-9",
         "config-reference:StackConfig#property-vpc"
       ]
     },
@@ -8889,6 +8893,57 @@
         "config-reference:StackOutput#property-export",
         "config-reference:StackOutput#example-1-yaml-2",
         "config-reference:StackOutput#example-2-typescript-2"
+      ]
+    },
+    {
+      "id": "config-reference:StageSleep",
+      "title": "StageSleep API Reference",
+      "route": "/config-reference/helpers",
+      "sourcePath": "packages/config/src/shared.ts",
+      "outputPath": "config-reference/helpers/stagesleep.md",
+      "docKind": "config-reference",
+      "definitionNames": [
+        "StageSleep"
+      ],
+      "tags": [
+        "config-reference",
+        "StageSleep",
+        "awakeHours",
+        "keepAwake"
+      ],
+      "chunks": [
+        "config-reference:StageSleep#stagesleep-api-reference",
+        "config-reference:StageSleep#typescript-definition",
+        "config-reference:StageSleep#property-awakehours",
+        "config-reference:StageSleep#property-keepawake",
+        "config-reference:StageSleep#example-1-yaml"
+      ]
+    },
+    {
+      "id": "config-reference:StageSleepAwakeHours",
+      "title": "StageSleepAwakeHours API Reference",
+      "route": "/config-reference/helpers",
+      "sourcePath": "packages/config/src/shared.ts",
+      "outputPath": "config-reference/helpers/stagesleepawakehours.md",
+      "docKind": "config-reference",
+      "definitionNames": [
+        "StageSleepAwakeHours"
+      ],
+      "tags": [
+        "config-reference",
+        "StageSleepAwakeHours",
+        "from",
+        "timezone",
+        "to",
+        "days"
+      ],
+      "chunks": [
+        "config-reference:StageSleepAwakeHours#stagesleepawakehours-api-reference",
+        "config-reference:StageSleepAwakeHours#typescript-definition",
+        "config-reference:StageSleepAwakeHours#property-from",
+        "config-reference:StageSleepAwakeHours#property-timezone",
+        "config-reference:StageSleepAwakeHours#property-to",
+        "config-reference:StageSleepAwakeHours#property-days"
       ]
     },
     {
@@ -17850,6 +17905,68 @@
       ]
     },
     {
+      "id": "page:/cli/stage-sleep",
+      "title": "stage sleep",
+      "route": "/cli/stage-sleep",
+      "sourcePath": "apps/docs/content/cli/stage-sleep.mdx",
+      "outputPath": "pages/cli/stage-sleep.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "stage-sleep"
+      ],
+      "chunks": [
+        "page:/cli/stage-sleep#stage-sleep",
+        "page:/cli/stage-sleep#usage",
+        "page:/cli/stage-sleep#flags-reference",
+        "page:/cli/stage-sleep#cli-options-stacktape-stage-sleep",
+        "page:/cli/stage-sleep#examples"
+      ]
+    },
+    {
+      "id": "page:/cli/stage-status",
+      "title": "stage status",
+      "route": "/cli/stage-status",
+      "sourcePath": "apps/docs/content/cli/stage-status.mdx",
+      "outputPath": "pages/cli/stage-status.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "stage-status"
+      ],
+      "chunks": [
+        "page:/cli/stage-status#stage-status",
+        "page:/cli/stage-status#usage",
+        "page:/cli/stage-status#the-amounts",
+        "page:/cli/stage-status#flags-reference",
+        "page:/cli/stage-status#cli-options-stacktape-stage-status",
+        "page:/cli/stage-status#json-output",
+        "page:/cli/stage-status#examples"
+      ]
+    },
+    {
+      "id": "page:/cli/stage-wake",
+      "title": "stage wake",
+      "route": "/cli/stage-wake",
+      "sourcePath": "apps/docs/content/cli/stage-wake.mdx",
+      "outputPath": "pages/cli/stage-wake.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "stage-wake"
+      ],
+      "chunks": [
+        "page:/cli/stage-wake#stage-wake",
+        "page:/cli/stage-wake#usage",
+        "page:/cli/stage-wake#flags-reference",
+        "page:/cli/stage-wake#cli-options-stacktape-stage-wake",
+        "page:/cli/stage-wake#examples"
+      ]
+    },
+    {
       "id": "page:/cli/synth",
       "title": "synth",
       "route": "/cli/synth",
@@ -19811,6 +19928,7 @@
         "page:/managing-costs/optimization-tips#container-services-always-on-cost",
         "page:/managing-costs/optimization-tips#batch-jobs-pay-only-for-runtime",
         "page:/managing-costs/optimization-tips#feature-comparison",
+        "page:/managing-costs/optimization-tips#stop-non-production-stages-outside-working-hours",
         "page:/managing-costs/optimization-tips#use-arm-graviton-architecture",
         "page:/managing-costs/optimization-tips#use-spot-instances-for-batch-jobs",
         "page:/managing-costs/optimization-tips#pick-the-right-load-balancing",
@@ -19893,6 +20011,33 @@
         "page:/managing-costs/per-resource-breakdown#does-this-include-stacktape-s-subscription-fee",
         "page:/managing-costs/per-resource-breakdown#why-is-my-database-the-most-expensive-resource",
         "page:/managing-costs/per-resource-breakdown#how-does-this-differ-from-aws-cost-explorer"
+      ]
+    },
+    {
+      "id": "page:/managing-costs/sleeping-stages",
+      "title": "Sleeping Stages",
+      "route": "/managing-costs/sleeping-stages",
+      "sourcePath": "apps/docs/content/managing-costs/sleeping-stages.mdx",
+      "outputPath": "pages/managing-costs/sleeping-stages.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "managing-costs",
+        "sleeping-stages"
+      ],
+      "chunks": [
+        "page:/managing-costs/sleeping-stages#sleeping-stages",
+        "page:/managing-costs/sleeping-stages#turning-it-on",
+        "page:/managing-costs/sleeping-stages#which-stages-may-sleep",
+        "page:/managing-costs/sleeping-stages#daylight-saving-time",
+        "page:/managing-costs/sleeping-stages#what-stops",
+        "page:/managing-costs/sleeping-stages#what-keeps-billing",
+        "page:/managing-costs/sleeping-stages#work-that-runs-at-night",
+        "page:/managing-costs/sleeping-stages#queues",
+        "page:/managing-costs/sleeping-stages#sleeping-and-waking-by-hand",
+        "page:/managing-costs/sleeping-stages#how-long-a-wake-takes",
+        "page:/managing-costs/sleeping-stages#deploys-rollbacks-and-deletes",
+        "page:/managing-costs/sleeping-stages#how-it-works"
       ]
     },
     {

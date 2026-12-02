@@ -234,6 +234,9 @@ const commandPolicies: Record<StacktapeCommand, Omit<CliCommandPolicy, 'requires
   upgrade: { category: 'utility', safety: 'mutating' },
   'bucket:sync': { category: 'deployment', safety: 'mutating' },
 
+  'stage:status': { category: 'diagnostics', safety: 'readOnly' },
+  'stage:sleep': { category: 'deployment', safety: 'mutating' },
+  'stage:wake': { category: 'deployment', safety: 'mutating' },
   'database:resize': { category: 'deployment', safety: 'mutating' },
   'workflow:runs': { category: 'diagnostics', safety: 'readOnly', runData: true },
   'workflow:show': { category: 'diagnostics', safety: 'readOnly', runData: true },
