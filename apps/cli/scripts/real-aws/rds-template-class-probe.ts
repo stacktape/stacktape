@@ -64,10 +64,12 @@ const options = () => {
 const template = ({
   backupRetention,
   marker,
+  markerName,
   failAfterDatabase = false
 }: {
   backupRetention: number;
   marker: string;
+  markerName: string;
   failAfterDatabase?: boolean;
 }) =>
   JSON.stringify({
@@ -94,13 +96,15 @@ const template = ({
           DeletionProtection: false
         }
       },
-      Marker: { Type: 'AWS::SSM::Parameter', Properties: { Type: 'String', Value: marker } },
+      Marker: { Type: 'AWS::SSM::Parameter', Properties: { Type: 'String', Name: markerName, Value: marker } },
       ...(failAfterDatabase && {
-        // Created after the database was updated, and refused by SSM: the update rolls back.
+        // Created after the database was updated, and never signalled: it times out, and the update rolls back.
+        // CloudFormation's checks before an update cannot see this coming, unlike a conflicting name.
+        FailingHandle: { Type: 'AWS::CloudFormation::WaitConditionHandle' },
         Failing: {
-          Type: 'AWS::SSM::Parameter',
+          Type: 'AWS::CloudFormation::WaitCondition',
           DependsOn: 'Database',
-          Properties: { Type: 'String', Name: '/aws/not-allowed-for-customers', Value: 'x' }
+          Properties: { Handle: { Ref: 'FailingHandle' }, Timeout: '1' }
         }
       })
     }
@@ -146,15 +150,17 @@ const main = async () => {
           throw error;
         })
     ).DBInstances?.[0];
-  const waitForStack = async (wanted: string[], minutes: number) => {
+  /** Waits for one of `wanted`; with `after`, only a status of an update that started after it counts. */
+  const waitForStack = async (wanted: string[], minutes: number, after?: Date) => {
     const until = Date.now() + minutes * MINUTE;
     for (;;) {
-      const status = (await describeStack(cloudFormation, state.stackName))?.StackStatus ?? 'DELETE_COMPLETE';
-      if (wanted.includes(status)) return status;
-      assert(
-        !/(FAILED|ROLLBACK_COMPLETE)$/.test(status) || wanted.some((w) => w.includes('ROLLBACK')),
-        `Stack is ${status}.`
-      );
+      const stack = await describeStack(cloudFormation, state.stackName);
+      const status = stack?.StackStatus ?? 'DELETE_COMPLETE';
+      const current = !after || (stack?.LastUpdatedTime && stack.LastUpdatedTime >= after);
+      if (current) {
+        if (wanted.includes(status)) return status;
+        assert(status.endsWith('_IN_PROGRESS'), `The stack ended ${status}, not ${wanted.join(' or ')}.`);
+      }
       assert(Date.now() < until, `Waited ${minutes} minutes for ${wanted.join(' or ')}; the stack is ${status}.`);
       await sleep(20_000);
     }
@@ -197,6 +203,7 @@ const main = async () => {
     cloudFormation.send(
       new UpdateStackCommand({ StackName: state.stackName, TemplateBody: body, Parameters: parameters, Tags: tags })
     );
+  const markerName = `/${state.stackName}/marker`;
 
   const report: Record<string, unknown> = { run: state.run, region, startedAt: new Date().toISOString() };
   let failure: unknown;
@@ -205,7 +212,7 @@ const main = async () => {
       await cloudFormation.send(
         new CreateStackCommand({
           StackName: state.stackName,
-          TemplateBody: template({ backupRetention: 1, marker: 'v1' }),
+          TemplateBody: template({ backupRetention: 1, marker: 'v1', markerName }),
           Parameters: parameters,
           Tags: tags
         })
@@ -224,39 +231,50 @@ const main = async () => {
       await sleep(30_000);
       await waitForInstance((status, size) => status === 'available' && size === RUNNING_CLASS, 40);
 
-      const cases: { name: string; body: string; wanted: string; backupRetention: number }[] = [
-        {
-          name: 'A: nothing of the database changes',
-          body: template({ backupRetention: 1, marker: 'v2' }),
-          wanted: 'UPDATE_COMPLETE',
-          backupRetention: 1
-        },
-        {
-          name: 'B: another property of the database changes',
-          body: template({ backupRetention: 2, marker: 'v2' }),
-          wanted: 'UPDATE_COMPLETE',
-          backupRetention: 2
-        },
-        {
-          name: 'C: the update changes the database, fails later and rolls back',
-          body: template({ backupRetention: 3, marker: 'v3', failAfterDatabase: true }),
-          wanted: 'UPDATE_ROLLBACK_COMPLETE',
-          backupRetention: 2
-        }
-      ];
+      // `databaseUpdates`: how often CloudFormation must have updated the database, so each case tests what it says.
+      const cases: { name: string; body: string; wanted: string; backupRetention: number; databaseUpdates: number }[] =
+        [
+          {
+            name: 'A: nothing of the database changes',
+            body: template({ backupRetention: 1, marker: 'v2', markerName }),
+            wanted: 'UPDATE_COMPLETE',
+            backupRetention: 1,
+            databaseUpdates: 0
+          },
+          {
+            name: 'B: another property of the database changes',
+            body: template({ backupRetention: 2, marker: 'v3', markerName }),
+            wanted: 'UPDATE_COMPLETE',
+            backupRetention: 2,
+            databaseUpdates: 1
+          },
+          {
+            name: 'C: the update changes the database, fails later and rolls back',
+            body: template({ backupRetention: 3, marker: 'v4', markerName, failAfterDatabase: true }),
+            wanted: 'UPDATE_ROLLBACK_COMPLETE',
+            backupRetention: 2,
+            databaseUpdates: 2
+          }
+        ];
       const results: Record<string, unknown>[] = [];
       for (const probeCase of cases) {
         const since = new Date(Date.now() - 5_000);
         await update(probeCase.body);
-        const { status, seen } = await watchWhile(waitForStack([probeCase.wanted], 40));
+        const { status, seen } = await watchWhile(waitForStack([probeCase.wanted], 40, since));
         const instance = await waitForInstance((instanceStatus) => instanceStatus === 'available', 20);
         const events = await sizeEvents(since);
-        const stackEvents = (
-          (await cloudFormation.send(new DescribeStackEventsCommand({ StackName: state.stackName }))).StackEvents ?? []
-        )
-          .filter(
-            ({ Timestamp, LogicalResourceId }) => Timestamp && Timestamp >= since && LogicalResourceId === 'Database'
-          )
+        // Newest first: the database's events up to the start of this update, which is the stack's own event.
+        const allEvents =
+          (await cloudFormation.send(new DescribeStackEventsCommand({ StackName: state.stackName }))).StackEvents ?? [];
+        const start = allEvents.findIndex(
+          ({ LogicalResourceId, ResourceStatus, ResourceStatusReason }) =>
+            LogicalResourceId === state.stackName &&
+            ResourceStatus === 'UPDATE_IN_PROGRESS' &&
+            ResourceStatusReason === 'User Initiated'
+        );
+        const stackEvents = allEvents
+          .slice(0, start)
+          .filter(({ LogicalResourceId }) => LogicalResourceId === 'Database')
           .map(
             ({ ResourceStatus, ResourceStatusReason }) =>
               `${ResourceStatus}${ResourceStatusReason ? ` ${ResourceStatusReason}` : ''}`
@@ -278,6 +296,10 @@ const main = async () => {
           `${probeCase.name}: the instance runs on ${instance.DBInstanceClass}.`
         );
         assert(events.length === 0, `${probeCase.name}: RDS shows a size change: ${events.join(' | ')}`);
+        assert(
+          stackEvents.filter((event) => event === 'UPDATE_COMPLETE').length === probeCase.databaseUpdates,
+          `${probeCase.name}: CloudFormation updated the database ${stackEvents.filter((event) => event === 'UPDATE_COMPLETE').length} times, not ${probeCase.databaseUpdates}.`
+        );
         assert(
           instance.BackupRetentionPeriod === probeCase.backupRetention,
           `${probeCase.name}: backup retention is ${instance.BackupRetentionPeriod}, not ${probeCase.backupRetention}.`
@@ -303,22 +325,41 @@ const main = async () => {
       await waitForStack(['DELETE_COMPLETE'], 40);
     }
     const leftInstance = await describeInstance().catch(() => undefined);
-    const snapshots =
+    const instanceGone = !leftInstance;
+    const snapshotsLeft = async () =>
       (await rds.send(new DescribeDBSnapshotsCommand({ DBInstanceIdentifier: state.instanceId }))).DBSnapshots ?? [];
+    // AWS removes the automated snapshots of a deleted instance itself, a few minutes after it is gone.
+    let snapshots = await snapshotsLeft();
+    if (instanceGone) {
+      for (let wait = 0; wait < 20 && snapshots.length > 0; wait++) {
+        await sleep(30_000);
+        snapshots = await snapshotsLeft();
+      }
+    }
     const backups =
       (
         await rds
           .send(new DescribeDBInstanceAutomatedBackupsCommand({ DBInstanceIdentifier: state.instanceId }))
           .catch(() => ({ DBInstanceAutomatedBackups: [] }))
       ).DBInstanceAutomatedBackups ?? [];
-    report.cleanup = {
+    const cleanup = {
       stack: (await describeStack(cloudFormation, state.stackName)) ? 'present' : 'absent',
-      instance: leftInstance ? leftInstance.DBInstanceStatus : 'absent',
+      instance: leftInstance ? (leftInstance.DBInstanceStatus ?? 'present') : 'absent',
       snapshots: snapshots.map(({ DBSnapshotIdentifier }) => DBSnapshotIdentifier),
       retainedBackups: backups.map(({ Status }) => Status)
     };
+    const verified =
+      cleanup.stack === 'absent' &&
+      cleanup.instance === 'absent' &&
+      !cleanup.snapshots.length &&
+      !cleanup.retainedBackups.length;
+    report.cleanup = { ...cleanup, verified };
     console.info(JSON.stringify(report, null, 2));
     await writeFile(`${stateFile}.report.json`, `${JSON.stringify(report, null, 2)}\n`);
+    if (!verified) {
+      console.error('Cleanup is not complete. Run the cleanup command printed at the start again.');
+      process.exitCode = 1;
+    }
   }
   if (failure) process.exit(1);
 };
