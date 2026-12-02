@@ -8,9 +8,11 @@ import {
 } from '@helper-lambdas/spendStop/contract';
 import type { LeverClients } from '@helper-lambdas/spendStop/levers';
 import { decideSpend, markAlerted } from '@helper-lambdas/stageCheck/checks/spend/decide';
+import { spendCheck } from '@helper-lambdas/stageCheck/checks/spend/spend';
 import { testPrices } from '@helper-lambdas/stageCheck/checks/spend/spend.fixture';
 import { buildStageSettingsRecord } from '@helper-lambdas/stage-runtime/stage-settings';
 import type { FeatureState } from '@helper-lambdas/stage-runtime/stage-state';
+import { keptByStackDelete } from '../reconcile';
 import { reconcileSpendProtection } from './reconciler';
 
 const NOW = Date.parse('2026-12-01T12:00:00Z');
@@ -114,7 +116,8 @@ const reconcile = async ({
   concurrencyRefused = false,
   reservedConcurrency,
   sleep,
-  service
+  service,
+  deployedTemplate
 }: {
   stops: SpendStop[];
   events?: SpendEvent[];
@@ -133,6 +136,8 @@ const reconcile = async ({
   sleep?: FeatureState;
   /** A container service's scaling target and desired count, as AWS has them. */
   service?: { minCapacity: number; maxCapacity: number; desiredCount: number };
+  /** A delete: the deployed template, whose deletion policies say what CloudFormation keeps. */
+  deployedTemplate?: Parameters<typeof keptByStackDelete>[0];
 }) => {
   let sleepState = sleep;
   let state: FeatureState | undefined = stateWasReset
@@ -215,7 +220,8 @@ const reconcile = async ({
       info: (message) => info.push(message),
       signal: new AbortController().signal,
       deadline: NOW + 60_000,
-      stateWasReset
+      stateWasReset,
+      ...(deployedTemplate && { keptByStackDelete: keptByStackDelete(deployedTemplate) })
     },
     {
       clients: () =>
@@ -441,6 +447,138 @@ describe('before a delete', () => {
     expect(stoppedRuns).toEqual(['arn:run-1']);
     expect(data.stops[0]).toMatchObject({ state: 'active', awaiting: null });
     expect(data.stops[0]!.before).toMatchObject({ restored: false });
+  });
+
+  // Cross-feature review 2, P0 2: a Lambda that CloudFormation keeps outlives the stage check and the stop's record,
+  // so a stop left in effect would hold it at zero concurrency for good.
+  test("the review's case: a stop on a function CloudFormation keeps ends before the delete and restores it", async () => {
+    const zero = stop({
+      stopId: 'worker.lambda.202612011100.zero-concurrency',
+      lever: 'zero-concurrency',
+      automatic: false,
+      approvedAt: new Date(NOW - HOUR).toISOString(),
+      scheduleName: null,
+      before: {
+        lever: 'zero-concurrency',
+        functionName: 'shop-staging-worker',
+        reservedConcurrency: 40,
+        restored: false
+      }
+    });
+    const retained = {
+      Resources: {
+        WorkerFunction: { Type: 'AWS::Lambda::Function', DeletionPolicy: 'Retain' },
+        WorkerEventSourceMapping0: { Type: 'AWS::Lambda::EventSourceMapping' }
+      }
+    };
+    const { outcome, data, concurrency, stoppedRuns, info } = await reconcile({
+      stops: [structuredClone(zero)],
+      events: [event({ stopId: zero.stopId })],
+      operation: 'delete',
+      removingFeature: true,
+      reservedConcurrency: 0,
+      deployedTemplate: retained
+    });
+    expect(outcome).toBeUndefined();
+    expect(concurrency()).toBe(40);
+    expect(stoppedRuns).toEqual(['arn:run-1']);
+    expect(data.stops[0]).toMatchObject({ state: 'released', endedBy: 'feature-off', awaiting: null });
+    expect(data.stops[0]!.note).toBe(
+      'Ended before a delete because CloudFormation keeps worker when it deletes the stack, and nothing would end the stop after that.'
+    );
+    expect(info.join(' ')).toContain('restoring what was there');
+    // If the delete stops early, a runaway that goes on is a new event.
+    expect(data.events[0]!.endedAt).toBe(new Date(NOW).toISOString());
+
+    // The same stop on a function CloudFormation deletes stays in effect, as before.
+    const deleted = await reconcile({
+      stops: [structuredClone(zero)],
+      operation: 'delete',
+      removingFeature: true,
+      reservedConcurrency: 0,
+      deployedTemplate: { Resources: { ...retained.Resources, WorkerFunction: { Type: 'AWS::Lambda::Function' } } }
+    });
+    expect(deleted.concurrency()).toBe(0);
+    expect(deleted.data.stops[0]).toMatchObject({ state: 'active', awaiting: null });
+  });
+
+  // Cross-feature review 2, P0 2, the lost process: the delete ended the stop's run, then died in a start hook before
+  // CloudFormation had the delete. Its lease is abandoned, so the stage is paused and no run ends the stop.
+  test("the review's lost-process case: the paused stage check says the stop stays in effect past its end", async () => {
+    const zero = stop({
+      stopId: 'worker.lambda.202612011100.zero-concurrency',
+      lever: 'zero-concurrency',
+      scheduleName: null,
+      expiresAt: new Date(NOW + 2 * HOUR).toISOString(),
+      before: {
+        lever: 'zero-concurrency',
+        functionName: 'shop-staging-worker',
+        reservedConcurrency: 40,
+        restored: false
+      }
+    });
+    const { data, concurrency } = await reconcile({
+      stops: [zero],
+      operation: 'delete',
+      removingFeature: true,
+      reservedConcurrency: 0,
+      deployedTemplate: { Resources: { WorkerFunction: { Type: 'AWS::Lambda::Function' } } }
+    });
+    expect(concurrency()).toBe(0);
+    const whilePaused = (state: SpendData, at: number) =>
+      spendCheck.whilePaused!({
+        time: new Date(at),
+        settings: settings(),
+        featureSettings: settings().features['spend-stop'] as Record<string, unknown>,
+        state: { phase: 'stopped', data: state as unknown as Record<string, unknown> },
+        signal: new AbortController().signal,
+        deadline: at + 60_000,
+        clientConfig: {
+          region: 'eu-west-1',
+          maxAttempts: 1,
+          requestHandler: { requestTimeout: 1000, connectionTimeout: 1000 }
+        },
+        log: () => {}
+      });
+    // Said on the first paused tick, before the end time.
+    expect(await whilePaused(data, NOW + 5 * 60_000)).toBe(
+      "Spend protection's stops stay in effect (worker: its reserved concurrency is 0, so every invocation is throttled; it ends at 2026-12-01 14:00 UTC). While Stacktape is paused here, nothing ends them, also after their end time."
+    );
+    expect(await whilePaused(data, NOW + 3 * HOUR)).toContain('it was to end at 2026-12-01 14:00 UTC');
+    // A disabled trigger with an end schedule is turned back on by AWS itself: nothing to say.
+    const trigger = await reconcile({ stops: [stop()], operation: 'delete', removingFeature: true });
+    expect(trigger.data.stops[0]).toMatchObject({ state: 'active', scheduleName: 'spend-worker' });
+    expect(await whilePaused(trigger.data, NOW + 5 * 60_000)).toBeUndefined();
+  });
+
+  test('a disabled trigger CloudFormation keeps is turned back on; a kept function with a deleted trigger is not', async () => {
+    const kept = await reconcile({
+      stops: [stop()],
+      operation: 'delete',
+      removingFeature: true,
+      deployedTemplate: {
+        Resources: {
+          WorkerEventSourceMapping0: { Type: 'AWS::Lambda::EventSourceMapping', DeletionPolicy: 'RetainExceptOnCreate' }
+        }
+      }
+    });
+    expect(kept.enabled).toEqual(['uuid-1']);
+    expect(kept.data.stops[0]).toMatchObject({ state: 'released', endedBy: 'feature-off' });
+    const gone = await reconcile({
+      stops: [stop()],
+      operation: 'delete',
+      removingFeature: true,
+      deployedTemplate: { Resources: { WorkerFunction: { Type: 'AWS::Lambda::Function', DeletionPolicy: 'Retain' } } }
+    });
+    expect(gone.enabled).toEqual([]);
+    expect(gone.data.stops[0]).toMatchObject({ state: 'active' });
+  });
+
+  test('without the deployed template, every stop ends before the delete', () => {
+    expect(keptByStackDelete(undefined)('WorkerFunction')).toBe(true);
+    expect(keptByStackDelete({ Resources: { WorkerFunction: { DeletionPolicy: 'Delete' } } })('WorkerFunction')).toBe(
+      false
+    );
   });
 
   test('a proposal is void and its event closed, so a runaway that goes on is proposed and alerted again', async () => {

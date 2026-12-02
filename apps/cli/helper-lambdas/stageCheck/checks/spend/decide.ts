@@ -72,7 +72,7 @@ const keyOf = ({ resourceName, meter }: { resourceName: string; meter: SpendMete
 export const formatUsd = (value: number) =>
   value >= 0.1 || value === 0 ? `$${value.toFixed(2)}` : `$${Number(value.toPrecision(2))}`;
 
-const timeOfDay = (ms: number) => `${iso(ms).slice(0, 16).replace('T', ' ')} UTC`;
+export const timeOfDay = (ms: number) => `${iso(ms).slice(0, 16).replace('T', ' ')} UTC`;
 
 /**
  * The normal of a resource: the 99th percentile of its five-minute rates over the last 7 days, leaving out the windows
