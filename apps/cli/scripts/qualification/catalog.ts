@@ -35,6 +35,7 @@ export type AwsQualificationScenario = {
     | 'batch-job'
     | 'durable-workflows'
     | 'fargate-spot'
+    | 'tunnel'
     | 'v3-upgrade';
   fixture?: 'express-basic' | 'express-postgres-migration' | 'vite-static' | 'fastapi-basic';
   policy: 'routine' | 'periodic' | 'deep';
@@ -212,6 +213,15 @@ export const AWS_QUALIFICATION_SCENARIOS: readonly AwsQualificationScenario[] = 
     coverage: ['batch-job', 'compute-environment', 'sqs-trigger', 'pre-deployment-validation', 'cleanup'],
     reason:
       'Only AWS Batch shows which compute environment images it still accepts; it refused Amazon Linux 2 with no change on our side.'
+  },
+  {
+    id: 'tunnel-public-endpoint',
+    runner: 'tunnel',
+    policy: 'routine',
+    costClass: 'negligible',
+    coverage: ['tunnel', 'function-url-streaming', 'sqs', 'dynamodb', 'in-place-update', 'cleanup'],
+    reason:
+      'Only a real function URL shows that a streamed response reaches a visitor as it is written, and only real SQS and DynamoDB give the latency and the request counts the tunnel price rests on.'
   },
   {
     id: 'v3-upgrade-customer-shapes',

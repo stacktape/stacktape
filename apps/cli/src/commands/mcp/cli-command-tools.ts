@@ -155,6 +155,14 @@ const commandPolicies: Record<StacktapeCommand, Omit<CliCommandPolicy, 'requires
   },
   'dev:network': { category: 'dev', safety: 'readOnly' },
   'dev:network:delete': { category: 'dev', safety: 'destructive' },
+  tunnel: {
+    category: 'dev',
+    safety: 'interactive',
+    unsupportedReason:
+      'tunnel runs until it is stopped. Start `stacktape tunnel --port <port> --agent` as a background process; its first JSON line has the public URL.'
+  },
+  'tunnel:list': { category: 'dev', safety: 'readOnly' },
+  'tunnel:delete': { category: 'dev', safety: 'destructive' },
 
   'secret:set': { category: 'secrets', safety: 'mutating', sensitiveOutput: true },
   'secret:get': { category: 'secrets', safety: 'readOnly', sensitiveOutput: true },

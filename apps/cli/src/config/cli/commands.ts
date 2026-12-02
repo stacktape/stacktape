@@ -13,6 +13,9 @@ import {
   freshDb,
   takeOver,
   forceDevNetworkDelete,
+  tunnelName,
+  tunnelPassword,
+  tunnelPort,
   assumeRoleOfResource,
   autoConfirmOperation,
   awsRegion,
@@ -236,6 +239,53 @@ The command asks for confirmation. With \`--json\` or outside a terminal it cann
       ...stackArgs,
       autoConfirmOperation: autoConfirmOperation.optional(),
       force: forceDevNetworkDelete.optional()
+    },
+    requiredArgs: ['region'] as const
+  },
+
+  tunnel: {
+    description: `Gives a port on your machine a public HTTPS address, for example to receive webhooks or to open your local app on a phone.
+
+The first run of a name creates a small stack in your AWS account (about a minute). Later runs connect in a few seconds, and the address stays the same until \`stacktape tunnel delete\`. It costs nothing while idle. Requests reach \`localhost:<port>\` while the command runs; otherwise visitors see an offline page. One session serves a tunnel at a time: \`--take-over\` moves it from another terminal or machine.
+
+Example:
+  stacktape tunnel --port 3000 --region eu-west-1`,
+    args: {
+      ...universalArgs,
+      region: awsRegion.optional(),
+      currentWorkingDirectory: configDependentArgs.currentWorkingDirectory,
+      port: tunnelPort,
+      name: tunnelName.optional(),
+      password: tunnelPassword.optional(),
+      takeOver: takeOver.optional().describe(`#### Take Over
+---
+Moves the tunnel to this session when another \`stacktape tunnel\` session serves it, on another machine or in another terminal. That session stops by itself. Without this flag, the command refuses and names the session that serves the tunnel.`)
+    },
+    requiredArgs: ['region', 'port'] as const
+  },
+
+  'tunnel:list': {
+    description: `Lists the tunnels of an AWS account and region: their public addresses, and who serves each one now.`,
+    args: {
+      ...universalArgs,
+      region: awsRegion.optional()
+    },
+    requiredArgs: ['region'] as const
+  },
+
+  'tunnel:delete': {
+    description: `Deletes a tunnel and its public address. A new tunnel with the same name gets a new address.
+
+The command refuses while a \`stacktape tunnel\` session serves the tunnel, or when it cannot tell, unless you pass \`--force\`. It asks for confirmation; with \`--json\` or outside a terminal, pass \`--yes\`.`,
+    args: {
+      ...universalArgs,
+      region: awsRegion.optional(),
+      currentWorkingDirectory: configDependentArgs.currentWorkingDirectory,
+      name: tunnelName.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional(),
+      force: forceDevNetworkDelete.optional().describe(`#### Force
+---
+Deletes the tunnel even while a \`stacktape tunnel\` session serves it. That session stops with an error.`)
     },
     requiredArgs: ['region'] as const
   },
@@ -1530,6 +1580,7 @@ export const cliCommands = Object.keys(commandDefinitions) as StacktapeCommand[]
 // Commands that don't show announcements
 export const commandsWithDisabledAnnouncements: StacktapeCommand[] = [
   'dev',
+  'tunnel',
   'mcp',
   'mcp:add',
   'mcp:remove',

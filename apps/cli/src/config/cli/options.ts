@@ -326,6 +326,18 @@ export const forceDevNetworkDelete = z.boolean().describe(`#### Force
 ---
 Deletes the dev network even while \`stacktape dev\` sessions use it, or when the command cannot check for them. Those sessions lose their connection to deployed functions. Dev functions still in the network block the deletion even with this flag.`);
 
+export const tunnelPort = z.number().int().min(1).max(65535).describe(`#### Port
+---
+The port on this machine that the tunnel passes requests to: the port your app or dev server listens on, for example \`3000\`. Nothing else on your machine is reachable through the tunnel.`);
+
+export const tunnelName = z.string().describe(`#### Name
+---
+The tunnel's name. Each name has its own public address, which stays the same until you delete the tunnel with \`stacktape tunnel delete\`. Lowercase letters, digits and hyphens, at most 40 characters. Defaults to the name of the current directory.`);
+
+export const tunnelPassword = z.string().describe(`#### Password
+---
+Asks every visitor for this password. Browsers show a sign-in page and then keep a cookie; scripts and webhooks send it as HTTP Basic credentials with any user name. Your machine checks it before a request reaches your app, and your app sees neither. Setting the \`STACKTAPE_TUNNEL_PASSWORD\` environment variable instead keeps it out of your shell history and the process list.`);
+
 export const startTime = z.union([z.number(), z.string()]).describe(`#### Start Time
 ---
 The query start time: a relative duration such as \`30m\`, an ISO timestamp or a supported numeric date value. Relative durations count back from \`--until\` (now by default).`);
@@ -794,6 +806,9 @@ export const allCliArgsSchema = z.object({
   freshDb: freshDb.optional(),
   takeOver: takeOver.optional(),
   force: forceDevNetworkDelete.optional(),
+  port: tunnelPort.optional(),
+  name: tunnelName.optional(),
+  password: tunnelPassword.optional(),
   limit: limit.optional(),
   stackName: stackName.optional(),
   secretName: secretName.optional(),
