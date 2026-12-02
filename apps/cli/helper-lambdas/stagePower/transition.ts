@@ -26,7 +26,8 @@ import {
   type SwappedRoute,
   type SwappedRule,
   POWER_METRICS,
-  TASK_STOP_WAIT_MINUTES
+  TASK_STOP_WAIT_MINUTES,
+  withinTextLimits
 } from './contract';
 import { asleepHoursLast7Days, decidePower, isStillWanted, phaseOf, powerDataOf, withSleepInterval } from './decide';
 
@@ -271,9 +272,14 @@ const notWanted = (
       nowMs: now()
     }));
 
+/** Every write of the feature's data. What still bills is kept within the lengths the Console reads. */
 const withData = (state: FeatureState | undefined, data: Partial<PowerData>): FeatureState => ({
   ...(state ?? { phase: 'awake' }),
-  data: { ...powerDataOf(state), ...data }
+  data: {
+    ...powerDataOf(state),
+    ...data,
+    ...(data.stillBilling && { stillBilling: data.stillBilling.map(withinTextLimits) })
+  }
 });
 
 const withBefore = (state: FeatureState | undefined, before: PowerBefore): FeatureState => {

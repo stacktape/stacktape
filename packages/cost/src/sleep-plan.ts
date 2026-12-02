@@ -63,6 +63,9 @@ export const unstoppableServiceReason = ({ onEc2, gradual }: { onEc2: boolean; g
       : undefined;
 
 const quoted = (names: readonly string[]) => names.map((name) => `\`${name}\``).join(', ');
+/** Names users of a resource: all of up to three, else two and how many more, so a reason stays short. */
+const someOf = (names: readonly string[]) =>
+  names.length <= 3 ? quoted(names) : `${quoted(names.slice(0, 2))} and ${names.length - 2} more`;
 
 /** `whenIdle`: what something that keeps running connects to, with what connects to it. */
 const usersWhileAsleep = (input: SleepPlanInput) => {
@@ -108,7 +111,7 @@ const keptAwake = (input: SleepPlanInput) => {
       name,
       users.length === 1
         ? `\`${users[0]}\` connects to it and keeps running while the stage sleeps, so it keeps running too.`
-        : `${quoted(users)} connect to it and keep running while the stage sleeps, so it keeps running too.`
+        : `${someOf(users)} connect to it and keep running while the stage sleeps, so it keeps running too.`
     );
   }
   return { reason, byUse };
@@ -159,7 +162,7 @@ export const planSleep = (input: SleepPlanInput): SleepPlan => {
     else if (natFunctions.length) {
       billing(
         'NAT instance',
-        `${quoted(natFunctions)} reach${natFunctions.length === 1 ? 'es' : ''} the internet through it and keep${natFunctions.length === 1 ? 's' : ''} running while the stage sleeps, so it keeps running.`
+        `${someOf(natFunctions)} reach${natFunctions.length === 1 ? 'es' : ''} the internet through it and keep${natFunctions.length === 1 ? 's' : ''} running while the stage sleeps, so it keeps running.`
       );
     } else plan.natInstancesStop = true;
   } else if (input.nat === 'gateways') {

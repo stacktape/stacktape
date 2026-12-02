@@ -200,6 +200,28 @@ describe('going to sleep', () => {
     expect(powerDataOf(state()).tasksStillStopping).toBeUndefined();
   });
 
+  test('what still bills stays within the lengths the Console reads, so its record stays readable (review P1 5)', async () => {
+    const { stage, state, context, operation, advanceClock } = setUp();
+    const long = `${'`orderWebhookHandler`, '.repeat(16)}connect to it and keep running while the stage sleeps.`;
+    expect(long.length).toBeGreaterThan(300);
+    const settings = {
+      ...FAKE_STAGE_SETTINGS,
+      stillBilling: [{ resourceName: 'x'.repeat(250), reason: long, monthlyUsd: null }]
+    };
+    const op = operation('sleep', 'sleep-1');
+    let outcome: TransitionOutcome = { status: 'waiting', waitSeconds: 0, waitingFor: '' };
+    for (let round = 0; round < 20 && outcome.status === 'waiting'; round++) {
+      outcome = await advanceSleep({ ...context(op), settings });
+      stage.settle();
+      advanceClock(20_000);
+    }
+    expect(outcome).toEqual({ status: 'done', phase: 'asleep' });
+    const entry = powerDataOf(state()).stillBilling!.find(({ reason }) => reason.startsWith('`orderWebhookHandler`'));
+    expect(entry!.reason).toHaveLength(300);
+    expect(entry!.reason.endsWith('…')).toBe(true);
+    expect(entry!.resourceName).toHaveLength(200);
+  });
+
   test('with settings from before the cluster was named, it goes by the task counts and reads no tasks', async () => {
     const { stage, context, operation } = setUp();
     const op = operation('sleep', 'sleep-1');

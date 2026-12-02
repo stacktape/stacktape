@@ -79,6 +79,21 @@ export type WatchedQueue = {
 export type StillBilling = { resourceName: string; reason: string; monthlyUsd: number | null };
 
 /**
+ * The longest name and reason of a `StillBilling` entry the Console reads (`stage-controls.ts` in the Console). The
+ * sleep writes longer ones cut to these lengths, so a long reason never makes the Console refuse the stage's record,
+ * which also holds spend protection's Undo and the database approvals.
+ */
+export const STILL_BILLING_TEXT_LIMITS = { resourceName: 200, reason: 300 } as const;
+
+const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+export const withinTextLimits = ({ resourceName, reason, monthlyUsd }: StillBilling): StillBilling => ({
+  resourceName: cut(resourceName, STILL_BILLING_TEXT_LIMITS.resourceName),
+  reason: cut(reason, STILL_BILLING_TEXT_LIMITS.reason),
+  monthlyUsd
+});
+
+/**
  * A route or a load balancer rule that sends requests to a service the sleep stops, and the waker's counterpart that
  * the deploy created next to it. A sleep points the route at the waker before the service's tasks stop; a wake points
  * it back once the service is healthy. All names are CloudFormation logical IDs of this stack.
