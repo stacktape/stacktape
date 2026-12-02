@@ -344,11 +344,14 @@ const runPowerCheck = async (
 
   if (phase === 'asleep') await putMetric(context, data.keptRunning ?? []);
 
-  // What `stage status` and the Console show between changes. Written at most once an hour, and only when it moved.
+  // What `stage status` and the Console show between changes. Written at most once an hour, and only when it moved;
+  // a changed `whenIdle` at once, so the Console never says the stage sleeps at a time it would not.
   const hours = asleepHoursLast7Days(data.sleeps, nowMs);
+  const idleAfterMinutes = power.whenIdle?.afterMinutes ?? null;
   const stale = !data.statsAt || nowMs - Date.parse(data.statsAt) >= HOUR_MS;
   const moved = hours !== data.asleepHoursLast7Days || decision.nextChangeAt !== (data.nextChangeAt ?? null);
-  if (stale && moved && state) {
+  const idleChanged = idleAfterMinutes !== (data.idleAfterMinutes ?? null);
+  if (((stale && moved) || idleChanged) && state) {
     await updateState(
       (current) =>
         current && {
@@ -357,6 +360,7 @@ const runPowerCheck = async (
             ...powerDataOf(current),
             asleepHoursLast7Days: hours,
             nextChangeAt: decision.nextChangeAt,
+            idleAfterMinutes,
             statsAt: time.toISOString()
           }
         }
