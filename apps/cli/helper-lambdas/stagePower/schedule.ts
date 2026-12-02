@@ -43,6 +43,28 @@ export const isTimeZone = (timezone: unknown): timezone is string => {
 export const isAlwaysAwake = ({ days, from, to }: AwakeHours) =>
   new Set(days).size === WEEKDAYS.length && parseClock(from) === 0 && parseClock(to, { endOfDay: true }) === 1440;
 
+const DAY_NAMES: Record<Weekday, string> = {
+  monday: 'Monday',
+  tuesday: 'Tuesday',
+  wednesday: 'Wednesday',
+  thursday: 'Thursday',
+  friday: 'Friday',
+  saturday: 'Saturday',
+  sunday: 'Sunday'
+};
+const WORK_WEEK = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'];
+
+/** `Monday to Friday, 08:00 to 19:00, Europe/Prague`. */
+export const describeAwakeHours = ({ timezone, days, from, to }: AwakeHours) => {
+  const which =
+    days.length === 7
+      ? 'every day'
+      : days.join() === WORK_WEEK.join()
+        ? 'Monday to Friday'
+        : days.map((day) => DAY_NAMES[day]).join(', ');
+  return `${which}, ${from} to ${to}, ${timezone}`;
+};
+
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
 type WallClock = { year: number; month: number; day: number; hour: number; minute: number };

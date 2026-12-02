@@ -393,7 +393,8 @@ Two optional parts of a definition, both used by spend protection:
   stack's tag on resources CloudFormation does not tag, so `allowOnResourcesTaggedWithStack` can reach them. Never
   change a property that replaces a resource.
 - `deployNotice({ settings, context, template })` returns one line the deploy prints before the stack update, for
-  example what the feature itself costs.
+  example what the feature itself costs, or what a sleep stops and when. A feature that changes what runs, or when, says
+  so here: without the line, nothing in the deploy's output shows that the config turned it on.
 
 ### 2. The workflow artifact
 

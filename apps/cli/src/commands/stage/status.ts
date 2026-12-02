@@ -8,6 +8,7 @@ import type {
   StillBilling
 } from '@helper-lambdas/stagePower/contract';
 import { asleepHoursLast7Days, decidePower, phaseOf, powerDataOf } from '@helper-lambdas/stagePower/decide';
+import { describeAwakeHours } from '@helper-lambdas/stagePower/schedule';
 import {
   beforeOf,
   EVERYTHING_ELSE,
@@ -66,27 +67,6 @@ export type StageStatus = {
   spotShortage: { since: string; resourceNames: string[] } | null;
   /** The last sleep or wake failed. Stacktape tries again by itself. */
   problem: string | null;
-};
-
-const DAY_NAMES: Record<string, string> = {
-  monday: 'Monday',
-  tuesday: 'Tuesday',
-  wednesday: 'Wednesday',
-  thursday: 'Thursday',
-  friday: 'Friday',
-  saturday: 'Saturday',
-  sunday: 'Sunday'
-};
-const WORK_WEEK = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'];
-
-export const describeAwakeHours = ({ timezone, days, from, to }: AwakeHours) => {
-  const which =
-    days.length === 7
-      ? 'every day'
-      : days.join() === WORK_WEEK.join()
-        ? 'Monday to Friday'
-        : days.map((day) => DAY_NAMES[day]).join(', ');
-  return `${which}, ${from} to ${to}, ${timezone}`;
 };
 
 /** `Tue 1 Dec 19:00`, in the schedule's time zone, or in UTC without a schedule. */

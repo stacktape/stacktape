@@ -11,7 +11,8 @@ import { checkRollbackCapacity } from '../../src/commands/rollback';
 import type { StagePowerSettings } from '@helper-lambdas/stagePower/contract';
 import {
   assertRollbackMaySleep,
-  describeQueueRetentionRisks
+  describeQueueRetentionRisks,
+  describeSleepOnDeploy
 } from '@domain-services/stacktape-features/stage-power-feature';
 import type { CliError } from '@utils/errors';
 import { synthesizeFixture } from '../characterization/synthesis-fixture';
@@ -256,6 +257,52 @@ describe('a stage with sleep', () => {
     });
     expect(powerSettings().targets.filter(({ kind }) => kind === 'group')).toEqual([]);
     expect(powerSettings().stillBilling.map(({ resourceName }) => resourceName)).toContain('NAT instance');
+  });
+});
+
+describe('the line a deploy prints for sleep', () => {
+  const privateResources = {
+    web: {
+      type: 'web-service',
+      properties: {
+        packaging,
+        resources,
+        usePrivateSubnetsWithNAT: true,
+        loadBalancing: { type: 'application-load-balancer' },
+        connectTo: ['mainDb']
+      }
+    },
+    worker: { type: 'worker-service', properties: { packaging, resources, connectTo: ['jobs'] } },
+    jobs: { type: 'sqs-queue', properties: {} },
+    mainDb: stageResources.mainDb
+  };
+  const stackConfig = { nat: 'ec2', vpc: { shared: false } };
+
+  test('names what stops, when, what wakes it, and that some resources keep billing', async () => {
+    await synthesize({
+      sleep: { awakeHours: { ...awakeHours, days: ['monday', 'wednesday'] }, whenIdle: { afterMinutes: 10 } },
+      stackConfig,
+      resources: privateResources
+    });
+    expect(describeSleepOnDeploy(powerSettings())).toBe(
+      "Sleep: Stacktape stops `web`, `worker`, `mainDb` and the NAT instance outside the awake hours (Monday, Wednesday, 08:00 to 19:00, Europe/Prague), once nobody has used the stage for 10 minutes. Opening the stage's address or a message in a worker's queue wakes it. Some resources keep billing while it sleeps: `stacktape stage status` lists them."
+    );
+  });
+
+  test('says when the stage sleeps with only a schedule, only whenIdle, or neither', async () => {
+    const resources = { web: privateResources.web, mainDb: privateResources.mainDb };
+    await synthesize({ sleep: { awakeHours }, stackConfig, resources });
+    expect(describeSleepOnDeploy(powerSettings())).toStartWith(
+      'Sleep: Stacktape stops `web`, `mainDb` and the NAT instance outside the awake hours (Monday to Friday, 08:00 to 19:00, Europe/Prague). Some'
+    );
+    await synthesize({ sleep: { whenIdle: true }, stackConfig, resources });
+    expect(describeSleepOnDeploy(powerSettings())).toStartWith(
+      "Sleep: Stacktape stops `web`, `mainDb` and the NAT instance once nobody has used the stage for 30 minutes. Opening the stage's address wakes it. Some"
+    );
+    await synthesize({ sleep: {}, stackConfig, resources });
+    expect(describeSleepOnDeploy(powerSettings())).toStartWith(
+      'Sleep: Stacktape stops `web`, `mainDb` and the NAT instance only when someone puts the stage to sleep (`stacktape stage sleep` or the Console).'
+    );
   });
 });
 
