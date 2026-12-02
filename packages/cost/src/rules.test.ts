@@ -269,9 +269,10 @@ describe('non-production-always-on (P0-4, P1-3)', () => {
     const added = Object.fromEntries(
       sleep.effects.flatMap((effect) => (effect.kind === 'add-line' ? [[effect.line.id, effect.line]] : []))
     );
-    // Astra P0 10: 1,080 GB-seconds at 128 MB, and two metrics around the clock ($0.60), before.
+    // Astra P0 10: the check runs at 256 MB, and only WakeSeconds bills, in the hours it publishes.
     expect(added['sleep:stage-check']?.quantityPerMonth).toBeCloseTo(2160, 6);
-    expect(added['sleep:metrics']?.quantityPerMonth! * added['sleep:metrics']?.unitPriceUsd!).toBeCloseTo(0.0089, 4);
+    const metricLine = added['sleep:metrics'];
+    expect((metricLine?.quantityPerMonth ?? 0) * (metricLine?.unitPriceUsd ?? 0)).toBeCloseTo(0.0089, 4);
     expect(sleep.warnings.join(' ')).toContain('costs less, not nothing');
   });
 
@@ -473,12 +474,13 @@ describe('non-production-always-on (P0-4, P1-3)', () => {
   });
 });
 
+const gateway = (natGatewayId: string, managedByStacktape = true) => ({
+  natGatewayId,
+  createdAt: LONG_AGO,
+  managedByStacktape
+});
+
 describe('nat-gateway-low-traffic (P0-5, P0-6)', () => {
-  const gateway = (natGatewayId: string, managedByStacktape = true) => ({
-    natGatewayId,
-    createdAt: LONG_AGO,
-    managedByStacktape
-  });
   /** Byte counts of each gateway, and its peaks when given. */
   const natStage = (
     ids: string[],
@@ -487,7 +489,7 @@ describe('nat-gateway-low-traffic (P0-5, P0-6)', () => {
   ) => {
     let metrics = {};
     for (const id of ids) {
-      metrics = { ...metrics, ...natMetrics(id, bytesPerHour) };
+      metrics = Object.assign(metrics, natMetrics(id, bytesPerHour));
       if (!withPeaks) continue;
       const subject = metricSubjects.natGateway(id);
       metrics = withMetric(metrics, subject, 'peakBytesPerSecond', series(peakBytesPerSecond));
@@ -571,36 +573,34 @@ describe('nat-gateway-low-traffic (P0-5, P0-6)', () => {
   });
 });
 
+/** What decides a smaller class: CPU averages, storage throughput (MB/s) and IOPS, read and write together. */
+const storageMetrics = (metrics: ReturnType<typeof dbMetrics>, { cpuAvg = 5, throughputMBps = 2, iops = 100 } = {}) => {
+  const subject = metricSubjects.databaseInstance('shop-dev-db');
+  let result = withMetric(metrics, subject, 'cpuAvgPercent', series(cpuAvg));
+  result = withMetric(result, subject, 'readThroughputMaxBytes', series((throughputMBps / 2) * 1_000_000));
+  result = withMetric(result, subject, 'writeThroughputMaxBytes', series((throughputMBps / 2) * 1_000_000));
+  result = withMetric(result, subject, 'readIopsMax', series(iops / 2));
+  return withMetric(result, subject, 'writeIopsMax', series(iops / 2));
+};
+/** Recorded from DescribeInstanceTypes (eu-west-1, 2 Dec 2026): the EBS-optimized baseline of each EC2 equivalent. */
+const EBS = {
+  'db.m6g.xlarge': { throughputMBps: 148.5, iops: 6000 },
+  'db.m6g.large': { throughputMBps: 78.75, iops: 3600 },
+  'db.t4g.small': { throughputMBps: 21.75, iops: 1000 },
+  'db.t4g.micro': { throughputMBps: 10.875, iops: 500 }
+} as const;
+const smaller = (instanceClass: keyof typeof EBS | 'db.m6g.medium', orderable = true) => ({
+  instanceClass,
+  orderable,
+  ebsBaseline: instanceClass === 'db.m6g.medium' ? null : EBS[instanceClass]
+});
+const withClasses = (instanceClass: string, classes: ReturnType<typeof smaller>[]) => {
+  const database = postgres({}, instanceClass);
+  database.instances[0]!.smallerClasses = classes;
+  return database;
+};
+
 describe('databases (P0-8, P1-2, P1-8)', () => {
-  /** What decides a smaller class: CPU averages, storage throughput (MB/s) and IOPS, read and write together. */
-  const storageMetrics = (
-    metrics: ReturnType<typeof dbMetrics>,
-    { cpuAvg = 5, throughputMBps = 2, iops = 100 } = {}
-  ) => {
-    const subject = metricSubjects.databaseInstance('shop-dev-db');
-    let result = withMetric(metrics, subject, 'cpuAvgPercent', series(cpuAvg));
-    result = withMetric(result, subject, 'readThroughputMaxBytes', series((throughputMBps / 2) * 1_000_000));
-    result = withMetric(result, subject, 'writeThroughputMaxBytes', series((throughputMBps / 2) * 1_000_000));
-    result = withMetric(result, subject, 'readIopsMax', series(iops / 2));
-    return withMetric(result, subject, 'writeIopsMax', series(iops / 2));
-  };
-  /** Recorded from DescribeInstanceTypes (eu-west-1, 2 Dec 2026): the EBS-optimized baseline of each EC2 equivalent. */
-  const EBS = {
-    'db.m6g.xlarge': { throughputMBps: 148.5, iops: 6000 },
-    'db.m6g.large': { throughputMBps: 78.75, iops: 3600 },
-    'db.t4g.small': { throughputMBps: 21.75, iops: 1000 },
-    'db.t4g.micro': { throughputMBps: 10.875, iops: 500 }
-  } as const;
-  const smaller = (instanceClass: keyof typeof EBS | 'db.m6g.medium', orderable = true) => ({
-    instanceClass,
-    orderable,
-    ebsBaseline: instanceClass === 'db.m6g.medium' ? null : EBS[instanceClass]
-  });
-  const withClasses = (instanceClass: string, classes: ReturnType<typeof smaller>[]) => {
-    const database = postgres({}, instanceClass);
-    database.instances[0]!.smallerClasses = classes;
-    return database;
-  };
   const dbOf = (findings: Finding[]) => only(findings, 'oversized-database');
 
   test('without its smaller classes read, a database that fits the next one is an investigation that names the unchecked I/O limits', () => {

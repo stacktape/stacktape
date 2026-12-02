@@ -160,16 +160,14 @@ const taskCountOf = (properties: { scaling?: { minInstances?: number; maxInstanc
 type NamespaceUse = 'cloud-map' | 'service-connect' | null;
 
 const containerEventsNamespaceUse = (containers: unknown): NamespaceUse => {
-  const types = (Array.isArray(containers) ? containers : []).flatMap((container) =>
-    Array.isArray((container as { events?: unknown } | null)?.events)
-      ? (container as { events: unknown[] }).events.map((event) => (event as { type?: unknown } | null)?.type)
-      : []
+  const types = new Set(
+    (Array.isArray(containers) ? containers : []).flatMap((container) =>
+      Array.isArray((container as { events?: unknown } | null)?.events)
+        ? (container as { events: unknown[] }).events.map((event) => (event as { type?: unknown } | null)?.type)
+        : []
+    )
   );
-  return types.includes('http-api-gateway')
-    ? 'cloud-map'
-    : types.includes('service-connect')
-      ? 'service-connect'
-      : null;
+  return types.has('http-api-gateway') ? 'cloud-map' : types.has('service-connect') ? 'service-connect' : null;
 };
 
 const namespaceUseOf = (resource: StacktapeResourceDefinition): NamespaceUse => {
