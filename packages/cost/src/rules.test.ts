@@ -372,6 +372,9 @@ describe('non-production-always-on (P0-4, P1-3)', () => {
       'jump:bastion:0:public-ip'
     ]);
     expect(sleep.warnings.join(' ')).toContain('20 GB gp3 storage of db');
+    expect(sleep.warnings).toContain(
+      'AWS starts a stopped database again after 7 days. Sleep stops it again at its next check, within about 5 minutes.'
+    );
   });
 
   test('a service on EC2 keeps the databases it may connect to awake, so they are not in the figure', () => {
@@ -386,6 +389,7 @@ describe('non-production-always-on (P0-4, P1-3)', () => {
     expect(sleep.effects.some((effect) => effect.kind === 'scale-quantity' && effect.lineId.startsWith('db:'))).toBe(
       false
     );
+    expect(sleep.warnings.join(' ')).not.toContain('7 days');
   });
 
   test('a stage that already sleeps, or a region without sleep, gets nothing', () => {

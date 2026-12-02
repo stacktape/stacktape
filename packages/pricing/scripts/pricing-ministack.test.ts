@@ -148,14 +148,18 @@ describe('estimator', () => {
     const result = await estimate(pricedStack, 'us-east-1');
 
     const bastion = 0.005 * HOURS_PER_MONTH + 0.0104 * HOURS_PER_MONTH;
-    const webService = 0.04048 * HOURS_PER_MONTH * 0.25 + 0.004445 * HOURS_PER_MONTH * 0.5 + 0.005 * HOURS_PER_MONTH;
+    // Behind the HTTP API, the one task is registered in Cloud Map ($0.10 a month).
+    const webService =
+      0.04048 * HOURS_PER_MONTH * 0.25 + 0.004445 * HOURS_PER_MONTH * 0.5 + 0.005 * HOURS_PER_MONTH + 0.1;
+    // The stack's private namespace for Cloud Map: one Route 53 hosted zone.
+    const serviceDiscovery = 0.5;
     const fileSystem = 6 * 10;
     expect(result.incomplete).toBe(false);
     expect(result.unpricedResources).toEqual([]);
     expect(result.resourcesBreakdown.adminBastion.priceInfo.totalMonthlyFlat).toBeCloseTo(bastion, 10);
     expect(result.resourcesBreakdown.api.priceInfo.totalMonthlyFlat).toBeCloseTo(webService, 10);
     expect(result.resourcesBreakdown.sharedFiles.priceInfo.totalMonthlyFlat).toBeCloseTo(fileSystem, 10);
-    expect(result.flatMonthlyCost).toBeCloseTo(bastion + webService + fileSystem, 10);
+    expect(result.flatMonthlyCost).toBeCloseTo(bastion + webService + fileSystem + serviceDiscovery, 10);
     expect(result.resourcesBreakdown.elasticFiles.priceInfo.costBreakdown).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ name: 'EFS-storage', priceModel: 'pay-per-use', pricePerUnit: 0.3 }),
@@ -218,11 +222,10 @@ describe('estimator', () => {
       (0.0225 + 3 * 0.005) * HOURS_PER_MONTH,
       10
     );
-    for (const name of ['scaledApi', 'scaledWorker'])
-      expect(result.resourcesBreakdown[name].priceInfo.totalMonthlyFlat).toBeCloseTo(
-        3 * (0.04048 * 0.25 + 0.004445 * 0.5 + 0.005) * HOURS_PER_MONTH,
-        10
-      );
+    const threeTasks = 3 * (0.04048 * 0.25 + 0.004445 * 0.5 + 0.005) * HOURS_PER_MONTH;
+    expect(result.resourcesBreakdown.scaledWorker.priceInfo.totalMonthlyFlat).toBeCloseTo(threeTasks, 10);
+    // Behind the HTTP API, each of the three tasks is registered in Cloud Map ($0.10 a month each).
+    expect(result.resourcesBreakdown.scaledApi.priceInfo.totalMonthlyFlat).toBeCloseTo(threeTasks + 3 * 0.1, 10);
   });
 
   test('missing pay-per-use rates cannot turn a function into a complete zero-cost estimate', async () => {
@@ -282,8 +285,9 @@ describe('estimator', () => {
     ]);
     expect(api.priceInfo.incomplete).toBe(true);
     expect(sharedFiles.priceInfo.incomplete).toBe(true);
-    // The total holds only what could be priced: the public IPs, whose price applies in every region.
-    expect(result.flatMonthlyCost).toBeCloseTo(2 * 0.005 * HOURS_PER_MONTH, 10);
+    // The total holds only what could be priced: the public IPs and Cloud Map's registration and hosted zone, whose
+    // prices apply in every region.
+    expect(result.flatMonthlyCost).toBeCloseTo(2 * 0.005 * HOURS_PER_MONTH + 0.1 + 0.5, 10);
   });
 
   test('lists resources it cannot price and keeps the estimates it can', async () => {

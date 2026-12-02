@@ -728,6 +728,13 @@ export const nonProductionAlwaysOn: CostRule = {
       return investigate('this Stacktape version cannot configure sleep with awake hours yet');
     const dayWords = activeDays.length === 7 ? 'every day' : activeDays.map((day) => WEEKDAYS[day]).join(', ');
     const days = round(counts.length / 24, 1);
+    const stopsDatabase = snapshot.databases.some(
+      (database) =>
+        stoppable.has(serverlessMinimumLineId(database.resourceName)) ||
+        database.instances.some((instance) =>
+          stoppable.has(databaseInstanceLineId(database.resourceName, instance.identifier))
+        )
+    );
     const finding = pricedChange({
       rule: nonProductionAlwaysOn,
       snapshot,
@@ -749,6 +756,11 @@ export const nonProductionAlwaysOn: CostRule = {
       warnings: [
         'The hours are in UTC, read from when requests arrived. Set `timezone` and the hours to your team’s.',
         'While the stage sleeps, its URLs do not answer until someone wakes it or its awake hours start.',
+        ...(stopsDatabase
+          ? [
+              'AWS starts a stopped database again after 7 days. Sleep stops it again at its next check, within about 5 minutes.'
+            ]
+          : []),
         stillBillingWarning
       ],
       edits: [
