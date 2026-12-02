@@ -23260,7 +23260,7 @@ Limits while the stage sleeps:
 
 When a message arrives in a queue that a sleeping service connects to, the check wakes the stage within 5 minutes and the service picks the message up. A delayed message wakes the stage too, and so does a message that arrives while the stage is still going to sleep: the sleep stops.
 
-A message waits up to 5 minutes for the check, and the wake takes a few minutes more. So Stacktape refuses `whenIdle` when a queue that a sleeping service reads keeps messages for less than an hour (`messageRetentionPeriodSeconds` below 3600). List the service in `keepAwake`, or raise the queue's retention.
+A message waits up to 5 minutes for the check, and the wake takes a few minutes more. So Stacktape refuses any sleep, scheduled, idle or by hand, when a queue that a sleeping service reads keeps messages for less than an hour (`messageRetentionPeriodSeconds` below 3600). See [Queues](#queues).
 
 ### Fargate Spot
 
@@ -23292,6 +23292,7 @@ A service that keeps running keeps what it uses running too: the databases it co
 - **Redis, OpenSearch and Kafka.** Sleep does not stop them.
 - **Containers on EC2 instances (`instanceTypes`) and containers with gradual deployments (`deployment`).** Sleep leaves them running in this version, and with them the databases they connect to and the NAT instances.
 - **A database with read replicas.** AWS cannot stop it.
+- **A database that [automatic resizing](/resources/databases/relational-database#automatic-resizing) is moving to another size.** It keeps running until the move is done, then Stacktape stops it at its next check.
 - **Everything billed by use**: functions, buckets, queues, logs, CDN traffic. These cost what they are used.
 
 `stacktape stage status` shows this list for your stage, with an estimate of the monthly amount where the charge is fixed.
@@ -23326,6 +23327,8 @@ A resource in `keepAwake` is never stopped. Neither is anything it connects to w
 Messages that arrive in an SQS queue while the service that reads it sleeps wait in the queue until the stage wakes. SQS deletes a message once it is older than the queue's retention (`messageRetentionPeriodSeconds`, 4 days by default). Stacktape watches every queue that a sleeping service connects to with `connectTo`, and wakes the stage before its oldest message gets that old, also outside the awake hours and after a sleep by hand. When messages wait in a queue but CloudWatch has no age for them, which happens when nobody touched the queue for six hours, Stacktape wakes the stage too. The stage then stays awake for at least 30 minutes, and as long as old messages wait.
 
 Stacktape wakes the stage early enough to have it running before a message expires: twice the time the stage's last wake took, plus 15 minutes, plus 5 % of the retention. A queue that keeps messages for a shorter time than that wakes the stage as soon as a message waits.
+
+A message that arrives just after a check waits up to 5 minutes for the next one, and the wake takes a few minutes more. So the deploy refuses a sleep when a queue that a sleeping service reads keeps messages for less than an hour (`messageRetentionPeriodSeconds` below 3600). List the service in `keepAwake`, so it keeps running and reads every message at once, or raise the queue's retention to at least an hour.
 
 When a schedule keeps the stage asleep for longer than a queue keeps its messages, the deploy says so. Nothing is lost, but the stage then wakes outside its awake hours. To avoid that, raise the queue's retention or shorten the sleep.
 
@@ -23580,14 +23583,17 @@ Stops and proposals belong to the release they were made for. Before a deploy, a
 the CLI ends every stop in effect and restores exactly what was there, drops every proposed stop, and closes open
 alerts with a message. If the spending goes on with the new release, spend protection alerts again, and decides a stop
 after the 30 minutes that follow a deploy. A rollback never carries a stop into a release whose settings would not
-have allowed it. A delete removes the resources together with their stop.
+have allowed it. A delete removes the resources together with their stop. A resource that CloudFormation keeps when
+it deletes the stack (`DeletionPolicy: Retain`) is the exception: its stop ends and what was there is restored before
+the delete, because nothing would end it afterwards.
 
 A deploy, rollback or delete that was interrupted (a closed terminal, a killed CI job) keeps the stage locked until the
 next deploy, rollback or delete of that stage. Until then spend protection stops nothing new and may not alert about
 spending; the stage check sends one alert that nothing acts in the stage. A disabled queue trigger still ends at its end
 time, because its schedule runs in AWS. A stop that lowered a service's
-tasks or set a function's concurrency to 0, which a person approved, ends at the next deploy, rollback or delete. Run
-the deploy again soon.
+tasks or set a function's concurrency to 0, which a person approved, ends at the next deploy, rollback or delete. The
+stage check alerts about such a stop as soon as the stage is paused, with its end time and the command that ends the
+pause. Run the deploy again soon.
 
 ## What the monitoring costs
 
@@ -99369,6 +99375,9 @@ still bills.
 **Functions keep working.** Functions, schedules and queue triggers are not stopped. A function that runs
 while the stage sleeps and needs a stopped database fails: list it in `keepAwake`.
 
+**Queues.** A queue that a sleeping worker reads must keep messages for at least an hour, or the worker must be in
+`keepAwake`: a message waits up to 5 minutes for the check and a few more while the stage wakes.
+
 **Deploys.** A deploy, rollback or delete wakes the stage first and says so. After a wake by a deploy or by
 hand, the stage stays awake for 2 hours, then follows `awakeHours` again.
 
@@ -99916,9 +99925,6 @@ Every request counts as use, except the probes of the uptime checks in the confi
 dashboard that polls every 30 seconds keeps the stage awake. While the stage sleeps, known monitors and bots, `HEAD`
 requests and requests to a load balancer's IP address are answered without waking it, and so are requests to the
 AWS address (`*.elb.amazonaws.com`) of a public load balancer without custom domains or certificates.
-
-A queue that a sleeping worker reads must keep messages for at least an hour, or the worker must be in
-`keepAwake`: a message waits up to 5 minutes for the check and a few more while the stage wakes.
 
 Containers take about a minute to wake, a stage with a stopped database several minutes. Not for WebSockets: while
 the stage sleeps, a WebSocket connection cannot open. Behind a load balancer a request body larger than 1 MB is

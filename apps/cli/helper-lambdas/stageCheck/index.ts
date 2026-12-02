@@ -14,6 +14,7 @@ import { STACK_LOCK_S3_KEY, viewStackLock } from '@domain-services/stack-operati
 import { createRuntimeRecordStore } from '../stage-runtime/record-store';
 import { readStageSettings } from '../stage-runtime/stage-settings';
 import { runTick, type TickResult } from './dispatch';
+import { consoleStateReport, createReportGate } from './console-state';
 import { STAGE_CHECKS } from './registry';
 
 /**
@@ -38,6 +39,12 @@ const FAILED_RUN_WINDOW_MS = 15 * 60_000;
  * that, so the window covers the longest run an internal workflow may have. The check then looks at when each run ended.
  */
 const RUN_LOOKBACK_MS = 48 * 3_600_000;
+
+/** What this function instance last told the Console: an unchanged state is sent again only hourly. */
+const reportGate = createReportGate();
+
+/** `arn:aws:lambda:<region>:<account>:function:<name>:<alias>` → `<name>`. */
+const functionNameOfAlias = (aliasArn: string) => aliasArn.split(':')[6] ?? aliasArn;
 
 const requiredEnv = (name: string) => {
   const value = process.env[name];
@@ -130,6 +137,26 @@ const handler = async (event: unknown): Promise<TickResult | undefined> => {
           await client.init({ credentials: await defaultProvider()(), region, apiUrl: consoleApiEndpoint });
           // Synchronous: this returns once the Console has recorded the alert, or throws.
           await client.reportAlarmEvent.mutate(alert);
+        },
+        reportState: async ({ record, problem, settings }, { signal }) => {
+          const report = consoleStateReport({
+            stackName: settings.stack.name,
+            region,
+            readAt: new Date(),
+            workflows: Object.entries(workflowAliasArns).map(([feature, aliasArn]) => ({
+              feature: feature as StacktapeFeature,
+              functionName: functionNameOfAlias(aliasArn)
+            })),
+            record,
+            ...(problem && { recordProblem: problem })
+          });
+          if (!reportGate.shouldSend(report, Date.now())) return 'unchanged';
+          signal.throwIfAborted();
+          const client = new AwsIdentityProtectedClient();
+          await client.init({ credentials: await defaultProvider()(), region, apiUrl: consoleApiEndpoint });
+          await client.reportStageFeatureState.mutate(report);
+          reportGate.sent(report, Date.now());
+          return 'sent';
         }
       })
     }

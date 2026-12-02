@@ -225,13 +225,16 @@ export const readBefore = async ({
   plan,
   subject,
   clients,
-  foreignFunctionName
+  foreignFunctionName,
+  sleeping
 }: {
   plan: SpendPlan;
   subject: SpendSubject;
   clients: LeverClients;
   /** Test only: act on this function instead, to prove that the role is refused. */
   foreignFunctionName?: string;
+  /** The services the stage's sleep holds: for one of them, the count its wake brings back is the one capped. */
+  sleeping?: SleepingServices;
 }): Promise<SpendStopBefore> => {
   const { lever } = plan;
   if (lever === 'disable-trigger') {
@@ -297,7 +300,8 @@ export const readBefore = async ({
   // Never below the live minimum (which the stop does not touch), never 0: the service keeps running.
   const cappedAt = Math.max(1, liveMin, Math.min(Math.round(plan.capTo ?? liveMin), subject.scaling.maxInstances));
   if (cappedAt >= liveMax) throw new LeverRefusedError('Its maximum number of tasks is already at its normal.');
-  const desiredCount = service.desiredCount ?? 0;
+  // A service the stage's sleep stopped runs no task now. What it runs once the stage wakes is the count sleep saved.
+  const desiredCount = sleeping?.savedCount(serviceArn) ?? service.desiredCount ?? 0;
   return {
     lever,
     resourceId,
@@ -310,8 +314,97 @@ export const readBefore = async ({
   };
 };
 
-/** Makes the change. `before` must come from `readBefore` and be recorded first. */
-export const applyStop = async (before: SpendStopBefore, clients: LeverClients, guard: ChangeGuard) => {
+type CappedService = Extract<SpendStopBefore, { lever: 'cap-tasks' }>;
+
+const desiredCountOf = async (before: CappedService, clients: LeverClients, guard: ChangeGuard) => {
+  const { services = [] } = await clients.ecs.send(
+    new DescribeServicesCommand({ cluster: before.clusterArn, services: [before.serviceArn] }),
+    { abortSignal: guard.signal?.() }
+  );
+  return services[0]?.desiredCount;
+};
+
+const minimumOf = async (before: CappedService, clients: LeverClients, guard: ChangeGuard) => {
+  const { ScalableTargets = [] } = await clients.autoScaling.send(
+    new DescribeScalableTargetsCommand({
+      ServiceNamespace: 'ecs',
+      ResourceIds: [before.resourceId],
+      ScalableDimension: ecsServiceDimension
+    }),
+    { abortSignal: guard.signal?.() }
+  );
+  return ScalableTargets[0]?.MinCapacity;
+};
+
+/**
+ * How long a count below the minimum is watched after registering. Registering moves it up to the minimum, but not
+ * within the call: on AWS (December 2026) the count rose 0.5 to 0.75 seconds after the call returned, and a read right
+ * after the call still showed the old count every time.
+ */
+const RAISE_WAIT_MS = 10_000;
+const RAISE_POLL_MS = 250;
+
+/**
+ * Registers the service's scaling target with a new maximum. Registering moves a desired count below the minimum up to
+ * it, so a service the stage's sleep stopped at 0 would start tasks while its databases and NAT instances sleep. A new
+ * maximum never calls for more tasks: a count that went up goes back to what it was.
+ */
+const registerMaximum = async ({
+  before,
+  maxCapacity,
+  clients,
+  guard,
+  description
+}: {
+  before: CappedService;
+  maxCapacity: number;
+  clients: LeverClients;
+  guard: ChangeGuard;
+  description: string;
+}) => {
+  const countBefore = await desiredCountOf(before, clients, guard);
+  const minimum = await minimumOf(before, clients, guard);
+  await change(
+    clients.autoScaling,
+    new RegisterScalableTargetCommand({
+      ServiceNamespace: 'ecs',
+      ResourceId: before.resourceId,
+      ScalableDimension: ecsServiceDimension,
+      MaxCapacity: maxCapacity
+    }),
+    guard,
+    description
+  );
+  // Only a count below the minimum goes up, and it does so a moment after the call: watch for it.
+  if (countBefore === undefined || minimum === undefined || countBefore >= minimum) return;
+  const deadline = Date.now() + RAISE_WAIT_MS;
+  let countAfter = await desiredCountOf(before, clients, guard);
+  while (countAfter !== undefined && countAfter <= countBefore && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, RAISE_POLL_MS));
+    countAfter = await desiredCountOf(before, clients, guard);
+  }
+  if (countAfter !== undefined && countAfter > countBefore) {
+    await change(
+      clients.ecs,
+      new UpdateServiceCommand({ cluster: before.clusterArn, service: before.serviceArn, desiredCount: countBefore }),
+      guard,
+      `set the desired task count of ${before.resourceId} back to ${countBefore}`
+    );
+  }
+};
+
+/**
+ * Makes the change. `before` must come from `readBefore` and be recorded first.
+ *
+ * `sleeping`: a container service the stage's sleep stopped keeps running no task; the cap goes into the count its
+ * wake brings back.
+ */
+export const applyStop = async (
+  before: SpendStopBefore,
+  clients: LeverClients,
+  guard: ChangeGuard,
+  sleeping?: SleepingServices
+) => {
   if (before.lever === 'disable-trigger') {
     for (const { uuid } of before.mappings) {
       await change(
@@ -334,18 +427,19 @@ export const applyStop = async (before: SpendStopBefore, clients: LeverClients, 
   }
   // Only the maximum: the minimum and the suspension flags stay as they are. Lowering the maximum makes Application
   // Auto Scaling lower the desired count to it.
-  await change(
-    clients.autoScaling,
-    new RegisterScalableTargetCommand({
-      ServiceNamespace: 'ecs',
-      ResourceId: before.resourceId,
-      ScalableDimension: ecsServiceDimension,
-      MaxCapacity: before.cappedAt
-    }),
+  await registerMaximum({
+    before,
+    maxCapacity: before.cappedAt,
+    clients,
     guard,
-    `lower the maximum number of tasks of ${before.resourceId} to ${before.cappedAt}`
-  );
-  if (before.desiredCount > before.cappedAt) {
+    description: `lower the maximum number of tasks of ${before.resourceId} to ${before.cappedAt}`
+  });
+  if (before.desiredCount <= before.cappedAt) return;
+  const saved = sleeping?.savedCount(before.serviceArn);
+  if (saved !== undefined) {
+    // The stage sleeps: its wake starts the service with the count sleep saved, so the cap goes there.
+    if (saved > before.cappedAt) await sleeping!.setSavedCount(before.serviceArn, before.cappedAt);
+  } else {
     await change(
       clients.ecs,
       new UpdateServiceCommand({
@@ -544,13 +638,7 @@ export const restoreStop = async (
   );
   const target = ScalableTargets[0];
   if (!target) return { before: { ...before, restored: { maxCapacity: true, desiredCount: true } }, done: true };
-  const desiredCountNow = async () => {
-    const { services = [] } = await clients.ecs.send(
-      new DescribeServicesCommand({ cluster: before.clusterArn, services: [before.serviceArn] }),
-      options
-    );
-    return services[0]?.desiredCount;
-  };
+  const desiredCountNow = () => desiredCountOf(before, clients, guard);
   const setDesiredCount = (desiredCount: number, description: string) =>
     change(
       clients.ecs,
@@ -562,27 +650,14 @@ export const restoreStop = async (
     if (!restored.maxCapacity) {
       // Only if the maximum is still the one the stop set: a newer choice of an operator or a deploy stays.
       if (target.MaxCapacity === before.cappedAt) {
-        const countBefore = await desiredCountNow();
-        await change(
-          clients.autoScaling,
-          new RegisterScalableTargetCommand({
-            ServiceNamespace: 'ecs',
-            ResourceId: before.resourceId,
-            ScalableDimension: ecsServiceDimension,
-            MaxCapacity: before.maxCapacity
-          }),
+        // A count that registering raised goes back; the step below decides what it should be.
+        await registerMaximum({
+          before,
+          maxCapacity: before.maxCapacity,
+          clients,
           guard,
-          `restore the maximum number of tasks of ${before.resourceId} to ${before.maxCapacity}`
-        );
-        // Registering the target moves a desired count below the minimum up to it: a sleeping service at 0 would
-        // start tasks. The count goes back to what it was; the step below decides what it should be.
-        const countAfter = await desiredCountNow();
-        if (countBefore !== undefined && countAfter !== undefined && countAfter !== countBefore) {
-          await setDesiredCount(
-            countBefore,
-            `set the desired task count of ${before.resourceId} back to ${countBefore}`
-          );
-        }
+          description: `restore the maximum number of tasks of ${before.resourceId} to ${before.maxCapacity}`
+        });
       }
       restored.maxCapacity = true;
     }

@@ -114,6 +114,8 @@ export const stageTypeDecidedBy = (snapshot: Pick<StageSnapshot, 'stage' | 'stag
       return `from the stage name \`${snapshot.stage}\``;
     case 'unreadable':
       return `${snapshot.stageType.detail ?? 'its stage type could not be read'}, so it counts as production`;
+    case 'marked':
+      return 'recorded by the stage itself: a deploy or rollback said production, and only a deploy that says otherwise ends that';
     default:
       return `the stage name \`${snapshot.stage}\` says nothing either way, so it counts as production`;
   }

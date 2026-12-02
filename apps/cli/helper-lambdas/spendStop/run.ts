@@ -473,6 +473,7 @@ export const runSpendStop = async ({
           plan: stop.plan,
           subject,
           clients: dependencies.leverClients,
+          sleeping: sleepingOf(writer),
           ...(spend.testForeignTarget?.resourceName === stop.resourceName && stop.lever === 'zero-concurrency'
             ? { foreignFunctionName: spend.testForeignTarget.functionName }
             : {})
@@ -555,7 +556,7 @@ export const runSpendStop = async ({
             guard
           });
         }
-        await applyStop(begun.before, dependencies.leverClients, guard);
+        await applyStop(begun.before, dependencies.leverClients, guard, sleepingOf(writer));
       } catch (error) {
         // No clear answer: record nothing, read nothing. The run comes back with a fresh writer (below).
         if (isOutcomeUnknown(error)) return { unknown: true };

@@ -80,9 +80,6 @@ dashboard that polls every 30 seconds keeps the stage awake. While the stage sle
 requests and requests to a load balancer's IP address are answered without waking it, and so are requests to the
 AWS address (`*.elb.amazonaws.com`) of a public load balancer without custom domains or certificates.
 
-A queue that a sleeping worker reads must keep messages for at least an hour, or the worker must be in
-`keepAwake`: a message waits up to 5 minutes for the check and a few more while the stage wakes.
-
 Containers take about a minute to wake, a stage with a stopped database several minutes. Not for WebSockets: while
 the stage sleeps, a WebSocket connection cannot open. Behind a load balancer a request body larger than 1 MB is
 refused while the stage sleeps.

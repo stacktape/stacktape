@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { databasesBeingMoved } from '../databaseResize/contract';
 import type { FeatureState, StageOperation } from '../stage-runtime/stage-state';
 import { StaleGenerationError } from '../stage-runtime/stage-state';
 import type { PowerBefore } from './contract';
@@ -149,6 +150,7 @@ describe('going to sleep', () => {
       'api.loadBalancer',
       'Everything else'
     ]);
+    expect(data.keptRunning).toEqual([]);
     expect(data.nextChangeAt).toBe('2026-12-02T07:00:00.000Z');
   });
 
@@ -200,6 +202,28 @@ describe('going to sleep', () => {
     expect(powerDataOf(state()).tasksStillStopping).toBeUndefined();
   });
 
+  test('what still bills stays within the lengths the Console reads, so its record stays readable (review P1 5)', async () => {
+    const { stage, state, context, operation, advanceClock } = setUp();
+    const long = `${'`orderWebhookHandler`, '.repeat(16)}connect to it and keep running while the stage sleeps.`;
+    expect(long.length).toBeGreaterThan(300);
+    const settings = {
+      ...FAKE_STAGE_SETTINGS,
+      stillBilling: [{ resourceName: 'x'.repeat(250), reason: long, monthlyUsd: null }]
+    };
+    const op = operation('sleep', 'sleep-1');
+    let outcome: TransitionOutcome = { status: 'waiting', waitSeconds: 0, waitingFor: '' };
+    for (let round = 0; round < 20 && outcome.status === 'waiting'; round++) {
+      outcome = await advanceSleep({ ...context(op), settings });
+      stage.settle();
+      advanceClock(20_000);
+    }
+    expect(outcome).toEqual({ status: 'done', phase: 'asleep' });
+    const entry = powerDataOf(state()).stillBilling!.find(({ reason }) => reason.startsWith('`orderWebhookHandler`'));
+    expect(entry!.reason).toHaveLength(300);
+    expect(entry!.reason.endsWith('…')).toBe(true);
+    expect(entry!.resourceName).toHaveLength(200);
+  });
+
   test('with settings from before the cluster was named, it goes by the task counts and reads no tasks', async () => {
     const { stage, context, operation } = setUp();
     const op = operation('sleep', 'sleep-1');
@@ -225,6 +249,7 @@ describe('going to sleep', () => {
     expect(stage.services.get(SERVICE_ARN('worker'))!.desired).toBe(1);
     expect(beforeOf(state()).services.map(({ resourceName }) => resourceName)).toEqual(['api']);
     expect(powerDataOf(state()).stillBilling![0]).toMatchObject({ resourceName: 'worker' });
+    expect(powerDataOf(state()).keptRunning).toContain('worker');
   });
 
   test('leaves a database that AWS cannot stop running, and one that is already stopped alone', async () => {
@@ -239,6 +264,9 @@ describe('going to sleep', () => {
       reason: 'AWS cannot stop this database: it has read replicas. It keeps running.',
       monthlyUsd: null
     });
+    // Recorded as kept running, so the stage check reports its hours and a preview's receipt counts them as awake. The
+    // cluster someone else stopped does not run, so it is not on that list (review P1 7).
+    expect(powerDataOf(state()).keptRunning).toEqual(['mainDb']);
     // The cluster someone else stopped is not started by the wake either.
     await run('wake', 'wake-1');
     expect(stage.clusters.get('shop-staging-auroradb')!.status).toBe('stopped');
@@ -258,6 +286,59 @@ describe('going to sleep', () => {
     expect(beforeOf(state()).instances).toHaveLength(1);
     expect(powerDataOf(state()).stillBilling![0]).toMatchObject({ resourceName: 'mainDb' });
     expect(powerDataOf(state()).stillBilling![0]!.reason).toContain('still running');
+  });
+
+  // Cross-feature review 2, P1 3: an automatic resize claimed a move of mainDb, then gave the stage's lease back
+  // between its steps. A scheduled sleep took the lease in between.
+  test("the review's case: a database whose move a resize run claimed keeps running; the check stops it after the move", async () => {
+    const { stage, context, operation, state, advanceClock } = setUp();
+    const proposal = { proposalId: 'mainDb-down', resourceName: 'mainDb', state: 'running', resizeRunArn: 'arn:run-1' };
+    let record = {
+      features: {
+        'database-resize': {
+          phase: 'moving',
+          data: { formatVersion: 1, databases: {}, proposals: [proposal], history: [] }
+        }
+      }
+    };
+    const movingDatabases = () => databasesBeingMoved(record);
+    expect(movingDatabases()).toEqual(['mainDb']);
+    const advance = async (op: StageOperation, scope?: 'databases') => {
+      let outcome: TransitionOutcome = { status: 'waiting', waitSeconds: 0, waitingFor: '' };
+      for (let round = 0; round < 20 && outcome.status === 'waiting'; round++) {
+        outcome = await advanceSleep({ ...context(op), movingDatabases, ...(scope && { scope }) });
+        stage.settle();
+        advanceClock(20_000);
+      }
+      return outcome;
+    };
+    const mainDb = () => stage.instances.get('shop-staging-maindb')!.status;
+
+    // The sleep does not wait for the move: the stage is asleep, and the database runs and bills.
+    expect(await advance(operation('sleep', 'sleep-1'))).toEqual({ status: 'done', phase: 'asleep' });
+    expect(mainDb()).toBe('available');
+    expect(stage.changes).not.toContain('stopInstance shop-staging-maindb');
+    expect(beforeOf(state()).instances).toEqual([{ resourceName: 'mainDb', instanceId: 'shop-staging-maindb' }]);
+    const moving = powerDataOf(state()).stillBilling?.find(({ resourceName }) => resourceName === 'mainDb');
+    expect(moving?.reason).toBe(
+      'Stacktape is moving it to another size, so it is still running. Stacktape stops it once the move is done.'
+    );
+    // The stage check asks for a stop while the move still runs: it is left alone again.
+    expect(await advance(operation('sleep', 'restop-1'), 'databases')).toEqual({ status: 'done', phase: 'asleep' });
+    expect(mainDb()).toBe('available');
+
+    // The move is done: the next stop request stops it, and it no longer shows as running.
+    record = {
+      features: {
+        'database-resize': {
+          phase: 'idle',
+          data: { ...record.features['database-resize'].data, proposals: [{ ...proposal, state: 'done' }] }
+        }
+      }
+    };
+    expect(await advance(operation('sleep', 'restop-2'), 'databases')).toEqual({ status: 'done', phase: 'asleep' });
+    expect(mainDb()).toBe('stopped');
+    expect(powerDataOf(state()).stillBilling?.some(({ resourceName }) => resourceName === 'mainDb')).toBe(false);
   });
 
   test('a change AWS refuses does not keep the other resources awake, and is reported in plain words', async () => {

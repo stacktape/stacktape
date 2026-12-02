@@ -2,6 +2,7 @@ import type { ConfigManager } from '@domain-services/config-manager';
 import { longestSleepSeconds, isTimeZone, parseClock } from '@helper-lambdas/stagePower/schedule';
 import {
   type AwakeHours,
+  MIN_SLEEP_QUEUE_RETENTION_SECONDS,
   type PowerTarget,
   type StagePowerSettings,
   type StillBilling,
@@ -280,6 +281,32 @@ export const describeKeptAwakeWhileIdle = (config: ConfigManager): string | unde
 };
 
 /**
+ * Refuses a sleep that stops the reader of a queue keeping messages for less than an hour. A message that arrives just
+ * after a check waits up to 5 minutes for the next one and several more while the stage wakes, so it could expire
+ * unread. Scheduled, idle and manual sleep all wake on the same checks, so they share this rule.
+ */
+const assertQueueOutlastsWake = ({
+  queueName,
+  retentionSeconds,
+  consumers
+}: {
+  queueName: string;
+  retentionSeconds: number | undefined;
+  consumers: string[];
+}) => {
+  if (retentionSeconds === undefined || retentionSeconds >= MIN_SLEEP_QUEUE_RETENTION_SECONDS) return;
+  const reader = consumers[0]!;
+  throw configError(
+    'CONFIG_SLEEP_QUEUE_RETENTION_TOO_SHORT',
+    `\`sleep\` lets \`${reader}\` sleep, and it reads queue \`${queueName}\`, which keeps a message for ${retentionSeconds} seconds. A message can wait up to 5 minutes before Stacktape notices it and several more minutes while the stage wakes, so it could expire before \`${reader}\` reads it.`,
+    [
+      `List \`${reader}\` in \`sleep.keepAwake\`, so it keeps running and reads every message at once.`,
+      `Or raise \`messageRetentionPeriodSeconds\` of \`${queueName}\` to at least ${MIN_SLEEP_QUEUE_RETENTION_SECONDS} (1 hour).`
+    ]
+  );
+};
+
+/**
  * What a sleep stops and what it leaves running, as the config says it. The workflow checks every target against the
  * real resource again before it stops it.
  */
@@ -369,6 +396,11 @@ const resolveTargets = (
   const queues: WatchedQueue[] = config.sqsQueues.flatMap((queue) => {
     const consumers = stopped.filter(({ queues: read }) => read.includes(queue.name)).map(({ name }) => name);
     if (!consumers.length) return [];
+    assertQueueOutlastsWake({
+      queueName: queue.name,
+      retentionSeconds: queue.messageRetentionPeriodSeconds,
+      consumers
+    });
     const queueName = awsResourceNames.sqsQueue(queue.name, stack.stackName, Boolean(queue.fifoEnabled));
     return [
       {

@@ -1,5 +1,6 @@
 import { ROOT_VOLUME_GB } from '@stacktape/config/instance-footprint';
 import type { CostLine } from './findings';
+import { planSleep, unstoppableServiceReason } from './sleep-plan';
 import {
   COUNTED_METRICS,
   HOURS_PER_MONTH,
@@ -70,6 +71,65 @@ export const monthlyTotalOf = (series: MetricSeries | undefined, since?: string 
   if (!series || !values.length) return null;
   const total = values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
   return (total * HOURS_PER_MONTH) / values.length;
+};
+
+/**
+ * `planSleep` (the plan a deploy writes) on the stage's resources: what a sleep with these `connectTo` and `keepAwake`
+ * stops and what it keeps running. A service that is not on Fargate with rolling updates keeps running.
+ */
+export const planSleepOf = (
+  snapshot: StageSnapshot,
+  connections: NonNullable<StageSnapshot['connections']>,
+  whenIdle?: boolean
+) => {
+  const owners = [...new Set(snapshot.containerServices.map((service) => service.resourceName))];
+  const servicesOf = (name: string) => snapshot.containerServices.filter((service) => service.resourceName === name);
+  return planSleep({
+    connectTo: connections.connectTo,
+    keepAwake: connections.keepAwake,
+    services: owners.map((resourceName) => ({
+      resourceName,
+      unstoppable: unstoppableServiceReason({
+        onEc2: servicesOf(resourceName).some((service) => service.capacity === 'ec2' || service.daemon),
+        gradual: servicesOf(resourceName).some((service) => service.deploymentController !== 'ecs')
+      })
+    })),
+    databases: snapshot.databases.map((database) => ({
+      resourceName: database.resourceName,
+      aurora: database.kind !== 'rds',
+      pausing: database.kind === 'aurora-serverless-v2' && (database.serverlessV2?.minAcu ?? 0) === 0,
+      readReplicas: database.instances.some((instance) => instance.role === 'replica')
+    })),
+    bastions: snapshot.bastions.map((bastion) => bastion.resourceName),
+    nat: snapshot.natInstances.length ? 'instances' : snapshot.natGateways.length ? 'gateways' : 'none',
+    ...(whenIdle ? { whenIdle } : {})
+  });
+};
+
+/**
+ * The share of the month each database's instances run under the stage's own sleep, by resource name: 1 when the
+ * stage does not sleep or its sleep keeps the database running; the awake share of `awakeHours` when its sleep stops
+ * the database; null when the stage sleeps but how long the database runs cannot be told (sleep by hand or `whenIdle`
+ * only, or a deployed config the scan could not read). With `whenIdle` and `awakeHours`, the database runs at least
+ * the awake share, so a saving priced on it is never more than the real one. Storage bills all month either way.
+ */
+export const databaseAwakeShares = (snapshot: StageSnapshot): Map<string, number | null> => {
+  const shares = new Map<string, number | null>();
+  if (!snapshot.sleepConfigured) return shares;
+  const existing = snapshot.existingSleep;
+  if (!existing || !snapshot.connections) {
+    for (const database of snapshot.databases) shares.set(database.resourceName, null);
+    return shares;
+  }
+  const plan = planSleepOf(snapshot, snapshot.connections, existing.whenIdle);
+  const stopped = new Set(plan.databases.map(({ resourceName }) => resourceName));
+  for (const database of snapshot.databases) {
+    shares.set(
+      database.resourceName,
+      stopped.has(database.resourceName) && !database.cannotStop ? existing.awakeShare : 1
+    );
+  }
+  return shares;
 };
 
 /**
@@ -192,9 +252,15 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
     );
   }
 
+  const awakeShares = databaseAwakeShares(snapshot);
   for (const database of snapshot.databases) {
     const name = database.resourceName;
     const ioOptimized = database.auroraStorage === 'io-optimized';
+    // The stage's own sleep stops the instances outside its awake hours; their storage bills all month.
+    const awakeShare = awakeShares.get(name) ?? 1;
+    const awakeHours = HOURS_PER_MONTH * awakeShare;
+    const asleep =
+      awakeShare < 1 ? `, running about ${Math.round(awakeHours)} hours a month under the stage's sleep` : '';
     for (const instance of database.instances) {
       if (instance.instanceClass === 'db.serverless') continue;
       const standby = instance.multiAz ? ' with a standby in a second zone' : '';
@@ -202,12 +268,13 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
         {
           id: databaseInstanceLineId(name, instance.identifier),
           resourceName: name,
-          label: `${instance.instanceClass} ${instance.role === 'replica' ? 'read replica' : instance.role === 'reader' ? 'reader' : 'instance'} of ${name}${standby}${ioOptimized ? ' (I/O-Optimized)' : ''}`,
+          label: `${instance.instanceClass} ${instance.role === 'replica' ? 'read replica' : instance.role === 'reader' ? 'reader' : 'instance'} of ${name}${standby}${ioOptimized ? ' (I/O-Optimized)' : ''}${asleep}`,
           productName: ioOptimized
             ? products.databaseInstanceIoOptimized(instance.instanceClass, database.engineType)
             : products.databaseInstance(instance.instanceClass, database.engineType, instance.multiAz),
-          quantityPerMonth: HOURS_PER_MONTH,
-          billsWithZeroTraffic: true
+          quantityPerMonth: awakeHours,
+          billsWithZeroTraffic: true,
+          ...(awakeShare < 1 ? { sleepShare: awakeShare } : {})
         },
         `${instance.instanceClass} instance of ${name}`
       );
@@ -246,8 +313,9 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
             productName: ioOptimized
               ? products.serverlessV2AcuIoOptimized(database.engineType)
               : products.serverlessV2Acu(database.engineType),
-            quantityPerMonth: database.serverlessV2.minAcu * serverlessInstances.length * HOURS_PER_MONTH,
-            billsWithZeroTraffic: true
+            quantityPerMonth: database.serverlessV2.minAcu * serverlessInstances.length * awakeHours,
+            billsWithZeroTraffic: true,
+            ...(awakeShare < 1 ? { sleepShare: awakeShare } : {})
           },
           `minimum capacity of ${name}`
         );

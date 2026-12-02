@@ -15,6 +15,7 @@ import {
   withUntrackedLeftovers
 } from '@domain-services/database-resize/run';
 import { holdStackLock } from '@domain-services/stack-operation-lock';
+import { isStageMarkedProduction } from '@domain-services/stacktape-features/stage-records';
 import { parseStageType } from '@stacktape/console-api/stages';
 import { tagNames } from '@stacktape/naming/tag-names';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
@@ -55,12 +56,17 @@ const flagName = () => tuiManager.prettyOption('databaseResize');
 
 const describeUtc = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`;
 
-const knownNonProduction = () =>
+/**
+ * The config, the Console and the name decide, unless the stage's production mark says production: a failed promotion
+ * leaves the mark while the config may say non-production again, and the stage counts as production until a deploy
+ * that says otherwise succeeds.
+ */
+const knownNonProduction = async (bucketName: string) =>
   isKnownNonProductionStage({
     stageName: globalStateManager.targetStack.stage,
     explicitStageType: parseStageType(configManager.stackConfig?.stageType),
     consoleStageType: parseStageType(configManager.consoleStageType)
-  });
+  }) && !(await isStageMarkedProduction(bucketName));
 
 const runToEnd = async ({ plan, io }: { plan: ResizePlan; io: ResizeIo }) => {
   const outcome = await runResize({ plan, io, onProgress: createProgressPrinter(plan.resourceName) });
@@ -311,11 +317,12 @@ export const planDatabaseResizes = async ({
     const rollbackNote = rollsBackOnFailure
       ? ' If this deploy fails afterwards, CloudFormation rolls back and returns the database to its previous size the plain way.'
       : '';
+    const nonProduction = await knownNonProduction(bucketName);
     const mode = chooseResizeMode({
       flag: args.databaseResize,
       canAsk: canAskForConfirmation(),
       autoConfirm: !!args.autoConfirmOperation,
-      knownNonProduction: knownNonProduction()
+      knownNonProduction: nonProduction
     });
     let shortPause = mode === 'short-pause';
     if (mode === 'ask') {
@@ -329,7 +336,7 @@ export const planDatabaseResizes = async ({
       shortPause = await tuiManager.promptConfirm({
         message: `Resize ${name} with a short pause? "No" resizes it the plain way.`,
         // Only a stage that is known not to be production gets the short pause on Enter.
-        defaultValue: knownNonProduction()
+        defaultValue: nonProduction
       });
     }
     if (!shortPause) {

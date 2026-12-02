@@ -264,6 +264,15 @@ export const readAutoResizeData = (data: Record<string, unknown> | undefined): A
 export const isOpenProposal = (proposal: ResizeProposal) =>
   proposal.state === 'proposed' || proposal.state === 'running';
 
+/**
+ * The databases whose move a resize run has claimed (`running`). The run gives the stage's lease back between its
+ * steps, so another workflow can act in between; sleep leaves these databases running until the move is done.
+ */
+export const databasesBeingMoved = (record: Pick<StageStateRecord, 'features'> | undefined): string[] =>
+  (readAutoResizeData(record?.features[AUTO_RESIZE_FEATURE]?.data)?.proposals ?? [])
+    .filter(({ state }) => state === 'running')
+    .map(({ resourceName }) => resourceName);
+
 /** Keeps the open proposals and the newest ended ones. */
 /**
  * Whether the stage counts as production now, although the settings in effect may say it does not: the state record's

@@ -16,6 +16,7 @@ import {
 import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
 import { holdStackLock } from '@domain-services/stack-operation-lock';
 import { getDeployedSettingsRevision } from '@domain-services/stacktape-features/reconcile';
+import { isStageMarkedProduction } from '@domain-services/stacktape-features/stage-records';
 import { wakeStageBeforeDatabaseResize } from '@domain-services/stacktape-features/stage-power-reconciler';
 import { classifyStage, parseStageType } from '@stacktape/console-api/stages';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
@@ -77,7 +78,21 @@ export type DatabaseResizeResult = {
 
 const describeUtc = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`;
 
-const knownNonProduction = ({ stage, projectName }: { stage: string; projectName: string }) => {
+/**
+ * Whether the stage is known not to be production, so the command may act without asking. The stage's production mark
+ * outweighs everything else: a failed promotion leaves it while the restored config, the Console and the name may still
+ * say non-production, and sleep, spend protection and automatic resizing then treat the stage as production too.
+ */
+const knownNonProduction = async ({
+  stage,
+  projectName,
+  bucketName
+}: {
+  stage: string;
+  projectName: string;
+  bucketName: string;
+}) => {
+  if (await isStageMarkedProduction(bucketName)) return false;
   const project = globalStateManager.projects?.find(({ name }) => name === projectName);
   const stored = {
     explicitStageType:
@@ -166,7 +181,11 @@ export const commandDatabaseResize = async (): Promise<DatabaseResizeResult> => 
     });
 
   if (action === 'finish') {
-    const production = !knownNonProduction({ stage: stackContext.stage, projectName: stackContext.projectName });
+    const production = !(await knownNonProduction({
+      stage: stackContext.stage,
+      projectName: stackContext.projectName,
+      bucketName
+    }));
     // A resize that stopped before its end is continued to the sizes it was started for, which the record holds.
     const unfinished = Object.entries((await io.record.read())?.databases ?? {}).filter(
       ([name, entry]) => entry.phase === 'in-progress' && (!resourceName || name === resourceName)
@@ -313,7 +332,7 @@ export const commandDatabaseResize = async (): Promise<DatabaseResizeResult> => 
         ? `Continuing the resize of database ${name}.`
         : `Database ${name} changes size (${sizeChange}). ${eligibility.eligible ? describeShortPause(eligibility) : ''}`
     );
-    if (!knownNonProduction({ stage: stackContext.stage, projectName: stackContext.projectName })) {
+    if (!(await knownNonProduction({ stage: stackContext.stage, projectName: stackContext.projectName, bucketName }))) {
       await confirm({
         message: `${resuming ? 'Continue the resize of' : 'Resize'} ${name} on ${stackContext.stage} now? Writes pause for a few seconds.`,
         autoConfirm: !!autoConfirmOperation

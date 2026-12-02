@@ -36,7 +36,9 @@ import type { StageReconciler, StageReconcilerContext } from '../reconcile';
  * Before a delete, a stop in effect stays in effect: CloudFormation deletes the function, mapping or service together
  * with its stop, and the end schedules with the stack's schedule group. Only its run is stopped. A delete can still
  * stop before CloudFormation accepts it (a hook, Ctrl+C, a lost lock), and then the stage keeps the stop as it was:
- * it ends at its end time. A restored runaway would run on with nothing watching it.
+ * it ends at its end time. A restored runaway would run on with nothing watching it. The exception is a resource
+ * CloudFormation keeps when it deletes the stack (`DeletionPolicy: Retain`): it outlives the stage check and the stop's
+ * record, so nothing would ever end its stop. Its stop ends before the delete, as before a deploy.
  */
 
 const MAX_DEPLOYS_KEPT = 5;
@@ -70,6 +72,26 @@ export const reasonToEndStop = ({
     ? { reason: 'spend protection is turned off for this stage', endedBy: 'feature-off' }
     : { reason: `a ${operation} replaces the release it was taken under`, endedBy: 'deploy' };
 
+/**
+ * The resources of the stack that hold what a stop changed, by logical ID. `undefined` when the settings no longer
+ * name the resource.
+ */
+const stopLogicalIds = ({
+  resourceName,
+  before,
+  spend
+}: {
+  resourceName: string;
+  before: SpendStopBefore;
+  spend: SpendProtectionSettings | undefined;
+}): string[] | undefined => {
+  const subject = spend?.subjects.find((candidate) => candidate.resourceName === resourceName);
+  if (before.lever === 'disable-trigger') return before.mappings.map(({ logicalId }) => logicalId).filter(Boolean);
+  if (before.lever === 'zero-concurrency') return subject?.meter === 'lambda' ? [subject.functionLogicalId] : undefined;
+  if (subject?.meter !== 'fargate') return undefined;
+  return [subject.serviceLogicalId, ...(subject.scaling ? [subject.scaling.scalableTargetLogicalId] : [])];
+};
+
 export const reconcileSpendProtection = async (
   {
     operation,
@@ -80,7 +102,8 @@ export const reconcileSpendProtection = async (
     updateOtherState,
     info,
     signal,
-    stateWasReset
+    stateWasReset,
+    keptByStackDelete
   }: StageReconcilerContext,
   {
     clients = leverClients,
@@ -121,6 +144,12 @@ export const reconcileSpendProtection = async (
   const keptForDelete = new Set<string>();
   /** Stops whose end schedule is gone now. */
   const schedulesRemoved = new Set<string>();
+  /** Before a delete: whether what the stop changed outlives the stack. Unknown counts as outliving it. */
+  const outlivesStack = (resourceName: string, before: SpendStopBefore) => {
+    if (!keptByStackDelete) return false;
+    const logicalIds = stopLogicalIds({ resourceName, before, spend });
+    return !logicalIds || logicalIds.some(keptByStackDelete);
+  };
 
   if (stateWasReset && spend?.scheduleGroupName && operation !== 'delete') {
     await endStopsFoundOnSchedules({ spend, clients: clients(), guard, info });
@@ -162,12 +191,18 @@ export const reconcileSpendProtection = async (
       });
       continue;
     }
-    if (operation === 'delete') {
+    if (operation === 'delete' && !outlivesStack(stop.resourceName, stop.before)) {
       if (stop.runArn) await stopRunOf(stop.runArn, 'A delete removes this stop with the stack.');
       keptForDelete.add(stop.stopId);
       continue;
     }
-    const end = reasonToEndStop({ operation, removingFeature });
+    const end =
+      operation === 'delete'
+        ? {
+            reason: `CloudFormation keeps ${stop.resourceName} when it deletes the stack, and nothing would end the stop after that`,
+            endedBy: 'feature-off' as const
+          }
+        : reasonToEndStop({ operation, removingFeature });
     if (stop.runArn) await stopRunOf(stop.runArn, `A ${operation} ends this stop.`);
     info(
       `Spend protection: ending the stop of ${stop.resourceName} and restoring what was there, because ${end.reason}.`
@@ -225,11 +260,11 @@ export const reconcileSpendProtection = async (
       }
       next.deploys = [{ at, operation }, ...next.deploys].slice(0, MAX_DEPLOYS_KEPT);
     } else {
-      // An event whose proposal the delete made void would get no other stop. If the stage stays, a runaway that goes
-      // on is a new event, with a new alert and a new proposal.
-      const voided = new Set(endings.filter(({ endedBy }) => endedBy === 'void').map(({ stopId }) => stopId));
+      // An event whose stop the delete made void or ended would get no other stop. If the stage stays, a runaway that
+      // goes on is a new event, with a new alert and a new proposal.
+      const ended = new Set(endings.filter(({ done }) => done).map(({ stopId }) => stopId));
       for (const event of next.events) {
-        if (event.endedAt || !event.stopId || !voided.has(event.stopId)) continue;
+        if (event.endedAt || !event.stopId || !ended.has(event.stopId)) continue;
         event.endedAt = at;
         event.note = 'Closed by a delete: if the stage stays and the spending goes on, spend protection alerts again.';
       }

@@ -77,7 +77,25 @@ export type StageReconcilerContext = {
    * feature may have changed resources: bring back what can be seen on the resources themselves.
    */
   stateWasReset: boolean;
+  /**
+   * A delete only: whether CloudFormation keeps this resource of the deployed template when it deletes the stack
+   * (`DeletionPolicy: Retain`). What a feature changed on such a resource outlives the stage and its records, so the
+   * feature changes it back. Without it, every resource is deleted with the stack.
+   */
+  keptByStackDelete?: (logicalId: string) => boolean;
 };
+
+/**
+ * Whether CloudFormation keeps a resource of the deployed template when it deletes the stack. Without the template
+ * nothing is known to be deleted, so every resource counts as kept.
+ */
+export const keptByStackDelete =
+  (template: { Resources?: Record<string, { Type?: string; DeletionPolicy?: unknown }> } | undefined) =>
+  (logicalId: string): boolean => {
+    if (!template) return true;
+    const policy = template.Resources?.[logicalId]?.DeletionPolicy;
+    return policy !== undefined && policy !== 'Delete';
+  };
 
 export type StageReconciler = {
   feature: StacktapeFeature;
@@ -198,7 +216,8 @@ export const reconcileStage = async ({
   bucketName = 'the deployment bucket',
   resetLostState = process.env[STAGE_STATE_RESET_ENV] === stack.stackName,
   reconciledForDelete = async () => false,
-  forgetDeleteMarker = async () => {}
+  forgetDeleteMarker = async () => {},
+  keptByStackDelete
 }: {
   operation: StackOperationKind;
   /** The features the stack has once the operation is done. */
@@ -223,6 +242,8 @@ export const reconcileStage = async ({
   reconciledForDelete?: () => Promise<boolean>;
   /** Removes that marker, once a command other than a delete has made a new record. */
   forgetDeleteMarker?: () => Promise<void>;
+  /** A delete: see `StageReconcilerContext.keptByStackDelete`. */
+  keptByStackDelete?: (logicalId: string) => boolean;
 }): Promise<boolean> => {
   const settingsRevision = getDeployedSettingsRevision(deployedStackInfoMap);
   const deployedWorkflows = findDeployedInternalWorkflows(deployedStackInfoMap);
@@ -369,7 +390,8 @@ export const reconcileStage = async ({
           info,
           signal,
           deadline: Date.now() + timeoutMs,
-          stateWasReset
+          stateWasReset,
+          ...(operation === 'delete' && keptByStackDelete && { keptByStackDelete })
         }),
         new Promise<never>((_resolve, reject) => {
           signal.addEventListener('abort', () => reject(signal.reason), { once: true });

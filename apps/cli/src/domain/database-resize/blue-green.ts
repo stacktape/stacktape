@@ -712,8 +712,12 @@ export const advanceKeptInstanceCleanup = async ({
   const keptIds = new Set(entry.kept.instances.map(({ dbiResourceId }) => dbiResourceId));
   const current = entry.instanceId ? await io.rds.describeInstance(entry.instanceId) : undefined;
   if (!deleteBackups) {
-    // A stack delete removes the current instance as well; every other caller needs it healthy first.
-    if (!current || keptIds.has(current.DbiResourceId ?? '') || instanceHealth(current) !== 'available') {
+    // A stack delete removes the current instance as well; every other caller needs it healthy first. A stopped one
+    // counts: AWS stops only an available instance, and this one is the copy the switch made (its resource ID is not a
+    // kept one), so it was healthy after the switch. A sleeping stage keeps it stopped, and waking the stage only to
+    // delete the previous instance would start its services and keep that instance billing until then.
+    const healthy = current && (instanceHealth(current) === 'available' || current.DBInstanceStatus === 'stopped');
+    if (!current || keptIds.has(current.DbiResourceId ?? '') || !healthy) {
       return blocked(
         'current-instance-not-healthy',
         `${entry.instanceId} is ${current ? `"${current.DBInstanceStatus}"` : 'missing'}, so the previous instance of ${resourceName} stays.`,

@@ -76,11 +76,14 @@ const deployedStackId = () => stackManager.existingStackDetails?.StackId;
  */
 export const reconcileStageBeforeOperation = async ({
   operation,
-  featuresAfterOperation
+  featuresAfterOperation,
+  keptByStackDelete
 }: {
   operation: StackOperationKind;
   /** The features the stack has once the operation is done: none for a delete. */
   featuresAfterOperation: StacktapeFeature[];
+  /** A delete: the resources CloudFormation keeps (`StageReconcilerContext.keptByStackDelete`). */
+  keptByStackDelete?: (logicalId: string) => boolean;
 }) => {
   const { stackName } = globalStateManager.targetStack;
   const { region } = globalStateManager;
@@ -107,7 +110,8 @@ export const reconcileStageBeforeOperation = async ({
     bucketName: `the stack's deployment bucket (${bucketName})`,
     reconciledForDelete: () => wasStageReconciledForDelete({ bucketName, stackId: deployedStackId() }),
     forgetDeleteMarker: () => forgetStageDeleteMarker({ bucketName }),
-    info: (message) => tuiManager.info(message)
+    info: (message) => tuiManager.info(message),
+    keptByStackDelete
   });
   stageReconciled = true;
 };

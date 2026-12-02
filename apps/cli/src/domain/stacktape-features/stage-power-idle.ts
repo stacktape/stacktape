@@ -5,7 +5,6 @@ import {
   DEFAULT_IDLE_MINUTES,
   MAX_IDLE_MINUTES,
   MIN_IDLE_MINUTES,
-  MIN_WHEN_IDLE_QUEUE_RETENTION_SECONDS,
   type PowerTarget,
   type VisitSwap,
   type WhenIdleSettings
@@ -68,8 +67,8 @@ const awsNameIsAddress = (loadBalancer: {
 
 /**
  * The queues and swaps of the services a sleep stops. A service reached through a network load balancer cannot be
- * woken by a visit (a network load balancer has no function targets), so it is refused. So is a queue whose messages
- * could expire before a sleeping worker wakes for them.
+ * woken by a visit (a network load balancer has no function targets), so it is refused. A queue whose messages could
+ * expire before a sleeping worker wakes is refused for every sleep (`resolveTargets`).
  */
 export const resolveVisitEntries = (
   config: ConfigManager,
@@ -88,17 +87,6 @@ export const resolveVisitEntries = (
     for (const name of (workload as { connectTo?: unknown[] }).connectTo ?? []) {
       const queue = typeof name === 'string' ? sqsQueues.get(name) : undefined;
       if (!queue) continue;
-      const retention = queue.messageRetentionPeriodSeconds;
-      if (retention !== undefined && retention < MIN_WHEN_IDLE_QUEUE_RETENTION_SECONDS) {
-        throw configError(
-          'CONFIG_SLEEP_WHEN_IDLE_QUEUE_RETENTION_TOO_SHORT',
-          `\`sleep.whenIdle\` lets \`${resourceName}\` sleep, and it reads queue \`${queue.name}\`, which keeps a message for ${retention} seconds. A message can wait up to 5 minutes before Stacktape notices it and several more minutes while the stage wakes, so it could expire before \`${resourceName}\` reads it.`,
-          [
-            `List \`${resourceName}\` in \`sleep.keepAwake\`, so it keeps running and reads every message at once.`,
-            `Or raise \`messageRetentionPeriodSeconds\` of \`${queue.name}\` to at least ${MIN_WHEN_IDLE_QUEUE_RETENTION_SECONDS} (1 hour).`
-          ]
-        );
-      }
       queues.set(queue.name, { resourceName: queue.name, logicalId: cfLogicalNames.sqsQueue(queue.name) });
     }
     for (const container of workload.containers) {

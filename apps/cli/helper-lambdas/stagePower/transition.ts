@@ -26,7 +26,8 @@ import {
   type SwappedRoute,
   type SwappedRule,
   POWER_METRICS,
-  TASK_STOP_WAIT_MINUTES
+  TASK_STOP_WAIT_MINUTES,
+  withinTextLimits
 } from './contract';
 import { asleepHoursLast7Days, decidePower, isStillWanted, phaseOf, powerDataOf, withSleepInterval } from './decide';
 
@@ -147,6 +148,11 @@ export type TransitionContext = {
    * request says, the call stops without changing anything. The CLI's wake before a command serves no request.
    */
   requestId?: string;
+  /**
+   * The databases whose automatic resize a run has claimed (`databasesBeingMoved`). A sleep leaves them running, as it
+   * does a busy database, and the stage check stops them once the move is done. Without it, none.
+   */
+  movingDatabases?: () => string[];
   now: () => number;
 };
 
@@ -271,9 +277,14 @@ const notWanted = (
       nowMs: now()
     }));
 
+/** Every write of the feature's data. What still bills is kept within the lengths the Console reads. */
 const withData = (state: FeatureState | undefined, data: Partial<PowerData>): FeatureState => ({
   ...(state ?? { phase: 'awake' }),
-  data: { ...powerDataOf(state), ...data }
+  data: {
+    ...powerDataOf(state),
+    ...data,
+    ...(data.stillBilling && { stillBilling: data.stillBilling.map(withinTextLimits) })
+  }
 });
 
 const withBefore = (state: FeatureState | undefined, before: PowerBefore): FeatureState => {
@@ -341,6 +352,11 @@ const needsOf = (settings: StagePowerSettings, serviceName: string): Set<string>
       .map(({ resourceName }) => resourceName)
   );
 };
+
+/** `keptRunning` with more names, each once. */
+const withKeptRunning = (current: FeatureState | undefined, names: string[]) => [
+  ...new Set([...(powerDataOf(current).keptRunning ?? []), ...names])
+];
 
 const KEPT_FOR_SERVICE = (serviceName: string) =>
   `\`${serviceName}\` keeps running and uses it, so it keeps running too.`;
@@ -549,6 +565,8 @@ export const EVERYTHING_ELSE: StillBilling = {
 export const STOPPED_NAT_REASON = 'Its instance is gone while the stage sleeps. Its public IP address keeps billing.';
 const BUSY_DATABASE_REASON =
   'It was busy with a backup or maintenance, so it is still running. Stacktape stops it once AWS allows.';
+const MOVING_DATABASE_REASON =
+  'Stacktape is moving it to another size, so it is still running. Stacktape stops it once the move is done.';
 const UNSUSPENDABLE_SCALING_REASON =
   'Its scaling cannot be paused, so a scaling rule could start tasks while the stage sleeps. It keeps running.';
 /** `whenIdle`: a route or rule of the service leads somewhere the deploy did not set, so a visit could not wake it. */
@@ -747,7 +765,8 @@ const keepServiceRunning = async ({ access, settings }: TransitionContext, servi
       stillBilling: [
         ...added,
         ...(powerDataOf(current).stillBilling ?? []).filter(({ resourceName }) => !names.has(resourceName))
-      ]
+      ],
+      keptRunning: withKeptRunning(current, [...names])
     });
   });
 };
@@ -784,6 +803,14 @@ export const advanceSleep = async (
             ...(!alreadyAsleep && { since: iso(now()) }),
             spotShortage: undefined,
             stillBilling: stillBillingFor(settings, captured, notStopped),
+            // The targets this sleep leaves running, from scratch: a new sleep may stop what the last one could not.
+            keptRunning: [
+              ...new Set(
+                notStopped
+                  .map(({ resourceName }) => resourceName)
+                  .filter((name) => settings.targets.some(({ resourceName }) => resourceName === name))
+              )
+            ],
             tasksStillStopping: undefined
           }
         )
@@ -871,7 +898,7 @@ export const advanceSleep = async (
         return waiting(context, `the requests of ${round.pending.join(', ')} to reach it again`);
     }
     // Only now: tasks that are shutting down may still need the database and the way out to the internet.
-    const busy = await stopDatabases(context, left, round);
+    const { busy, moving } = await stopDatabases(context, left, round);
     for (const { resourceName, groupName } of left.groups) {
       const live = await aws.describeGroup(groupName);
       if (!live) continue;
@@ -899,7 +926,7 @@ export const advanceSleep = async (
         ...data,
         why: data.request?.target === 'asleep' ? data.request.source : data.why,
         sleeps,
-        stillBilling: withBusy(data.stillBilling, busy),
+        stillBilling: withBusy(data.stillBilling, busy, moving),
         heartbeatAt: iso(at),
         asleepHoursLast7Days: asleepHoursLast7Days(sleeps, at),
         statsAt: iso(at)
@@ -919,18 +946,35 @@ const readsTasksOf = (settings: StagePowerSettings, resourceName: string) =>
     (target) => target.kind === 'service' && target.resourceName === resourceName && target.clusterLogicalId
   );
 
-const withBusy = (stillBilling: StillBilling[] | undefined, busy: string[]): StillBilling[] => [
+/** What keeps billing, with the databases left running now. One that was left running before and is stopped now leaves. */
+const withBusy = (stillBilling: StillBilling[] | undefined, busy: string[], moving: string[]): StillBilling[] => [
   ...busy.map((resourceName) => ({ resourceName, reason: BUSY_DATABASE_REASON, monthlyUsd: null })),
-  ...(stillBilling ?? []).filter(({ resourceName }) => !busy.includes(resourceName))
+  ...moving.map((resourceName) => ({ resourceName, reason: MOVING_DATABASE_REASON, monthlyUsd: null })),
+  ...(stillBilling ?? []).filter(
+    ({ resourceName, reason }) =>
+      reason !== BUSY_DATABASE_REASON &&
+      reason !== MOVING_DATABASE_REASON &&
+      !busy.includes(resourceName) &&
+      !moving.includes(resourceName)
+  )
 ];
 
 /**
  * Stops the databases listed in `before` that run. Returns the ones that are busy (a backup, maintenance): AWS stops
  * only an `available` database. A database that is gone leaves `before`; one that AWS can no longer stop (someone
  * added a read replica) leaves it too, and the list of what keeps billing says why.
+ *
+ * Also returns the ones an automatic resize is moving (`movingDatabases`). Stopping one would end a move a person may
+ * have approved. It stays in `before`, so the stage check stops it once the move is done; the sleep does not wait.
  */
-const stopDatabases = async ({ aws, access }: TransitionContext, before: PowerBefore, round: Round) => {
+const stopDatabases = async (
+  { aws, access, movingDatabases }: TransitionContext,
+  before: PowerBefore,
+  round: Round
+): Promise<{ busy: string[]; moving: string[] }> => {
   const busy: string[] = [];
+  const moving: string[] = [];
+  const claimed = new Set(movingDatabases?.() ?? []);
   const databases = [
     ...before.clusters.map(({ resourceName, clusterId }) => ({
       kind: 'clusters' as const,
@@ -962,12 +1006,15 @@ const stopDatabases = async ({ aws, access }: TransitionContext, before: PowerBe
               monthlyUsd: null
             },
             ...(powerDataOf(current).stillBilling ?? []).filter((entry) => entry.resourceName !== resourceName)
-          ]
+          ],
+          keptRunning: withKeptRunning(current, [resourceName])
         })
       );
       continue;
     }
-    if (live.status === 'available') {
+    if (claimed.has(resourceName)) {
+      moving.push(resourceName);
+    } else if (live.status === 'available') {
       await change(access, round, { resourceName, what: `stop the database ${resourceName}` }, stop);
     } else {
       // `stopping`, or a backup, an upgrade or maintenance in progress: AWS stops only a database that is `available`.
@@ -975,7 +1022,7 @@ const stopDatabases = async ({ aws, access }: TransitionContext, before: PowerBe
       round.pending.push(resourceName);
     }
   }
-  return busy;
+  return { busy, moving };
 };
 
 /**
@@ -988,7 +1035,7 @@ const restopDatabases = (context: TransitionContext): Promise<TransitionOutcome>
     const { access, operation, now } = context;
     const state = await recordOperation(context, context.access.state(), 'asleep');
     const round: Round = { pending: [], refused: [] };
-    const busy = await stopDatabases(context, beforeOf(state), round);
+    const { busy, moving } = await stopDatabases(context, beforeOf(state), round);
     if (round.refused.length) return fail(context, 'asleep', round.refused.join(' '));
     const timeIsUp = now() >= Date.parse(operation.dueBy);
     if (round.pending.length && !(timeIsUp && round.pending.every((name) => busy.includes(name)))) {
@@ -999,7 +1046,7 @@ const restopDatabases = (context: TransitionContext): Promise<TransitionOutcome>
     await access.update((current) =>
       withData(withOperationFinished(current, { phase: 'asleep', at: iso(at) }), {
         heartbeatAt: iso(at),
-        stillBilling: withBusy(powerDataOf(current).stillBilling, busy)
+        stillBilling: withBusy(powerDataOf(current).stillBilling, busy, moving)
       })
     );
     return { status: 'done', phase: 'asleep' };

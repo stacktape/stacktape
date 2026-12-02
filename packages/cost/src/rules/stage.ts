@@ -12,12 +12,13 @@ import {
   natGatewayIpLineId,
   natGatewayLineId,
   natInstanceLineId,
+  planSleepOf,
   round,
   serverlessMinimumLineId,
   seriesOf,
   valuesSince
 } from '../cost-lines';
-import { cannotStopReason, planSleep, unstoppableServiceReason } from '../sleep-plan';
+import { cannotStopReason, SLEEP_TRANSITION_HOURS } from '../sleep-plan';
 import type { ConfigValue, ConfigValueState, CostEffect, Finding } from '../findings';
 import { HOURS_PER_MONTH, metricSubjects, products, type StageSnapshot } from '../snapshot';
 import {
@@ -500,11 +501,7 @@ const STAGE_CHECK_GB_SECONDS_PER_MONTH = STAGE_CHECK_RUNS_PER_MONTH * 1 * STAGE_
  * few more hours.
  */
 const sleepMetricMonths = (awakeDaysPerWeek: number) => (awakeDaysPerWeek * (30 / 7)) / HOURS_PER_MONTH;
-/**
- * Billed hours each awake period adds beyond its awake hours: the check runs every 5 minutes, and a database takes
- * minutes to start before `from` is useful and to stop after `to`.
- */
-const TRANSITION_HOURS = 0.25;
+const TRANSITION_HOURS = SLEEP_TRANSITION_HOURS;
 /** Regions where sleep cannot run: they have no durable functions. */
 const REGIONS_WITHOUT_SLEEP = new Set(['me-south-1']);
 
@@ -517,27 +514,8 @@ const REGIONS_WITHOUT_SLEEP = new Set(['me-south-1']);
  */
 const sleepTargets = (snapshot: StageSnapshot, priced: { missingLineIds: string[] }) => {
   if (!snapshot.connections) return null;
-  const owners = [...new Set(snapshot.containerServices.map((service) => service.resourceName))];
+  const plan = planSleepOf(snapshot, snapshot.connections);
   const servicesOf = (name: string) => snapshot.containerServices.filter((service) => service.resourceName === name);
-  const plan = planSleep({
-    connectTo: snapshot.connections.connectTo,
-    keepAwake: snapshot.connections.keepAwake,
-    services: owners.map((resourceName) => ({
-      resourceName,
-      unstoppable: unstoppableServiceReason({
-        onEc2: servicesOf(resourceName).some((service) => service.capacity === 'ec2' || service.daemon),
-        gradual: servicesOf(resourceName).some((service) => service.deploymentController !== 'ecs')
-      })
-    })),
-    databases: snapshot.databases.map((database) => ({
-      resourceName: database.resourceName,
-      aurora: database.kind !== 'rds',
-      pausing: database.kind === 'aurora-serverless-v2' && (database.serverlessV2?.minAcu ?? 0) === 0,
-      readReplicas: database.instances.some((instance) => instance.role === 'replica')
-    })),
-    bastions: snapshot.bastions.map((bastion) => bastion.resourceName),
-    nat: snapshot.natInstances.length ? 'instances' : snapshot.natGateways.length ? 'gateways' : 'none'
-  });
   const keptRunning = [...plan.stillBilling];
   const unknown: string[] = [];
   const ids: string[] = [];

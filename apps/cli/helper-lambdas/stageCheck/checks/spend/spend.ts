@@ -5,6 +5,7 @@ import {
   SPEND_FEATURE,
   type SpendBaseline,
   type SpendData,
+  type SpendLever,
   type SpendProtectionSettings
 } from '../../../spendStop/contract';
 import {
@@ -16,7 +17,7 @@ import {
   stopStatus
 } from '../../../spendStop/levers';
 import type { ReportAlarmEventParams } from '@stacktape/console-api/aws-identity';
-import type { StageCheck, StageCheckContext } from '../../types';
+import type { PausedCheckContext, StageCheck, StageCheckContext } from '../../types';
 import {
   BASELINE_DAYS,
   BASELINE_MAX_AGE_MINUTES,
@@ -28,7 +29,8 @@ import {
   markAlerted,
   type SpendAlert,
   type SpendDecision,
-  type SubjectRates
+  type SubjectRates,
+  timeOfDay
 } from './decide';
 import {
   hourlyRate,
@@ -465,8 +467,36 @@ export const buildSpendAlertReport = ({
   };
 };
 
+/** What a stop that stays in effect does, in a few words. */
+const IN_EFFECT: Record<SpendLever, string> = {
+  'disable-trigger': 'its queue trigger is off, so messages wait in the queue',
+  'cap-tasks': 'its maximum number of tasks is held at its normal',
+  'zero-concurrency': 'its reserved concurrency is 0, so every invocation is throttled'
+};
+
+/**
+ * While the stage is paused no run starts, so nothing ends a stop at its end time. A delete that ended the stops' runs
+ * and then stopped before CloudFormation had it (`spend-protection/reconciler.ts`) leaves exactly that. A disabled
+ * queue trigger with an end schedule is the exception: AWS turns it back on by itself. Said as soon as the pause starts,
+ * with each stop's end time, so that someone can end the pause before it matters.
+ */
+export const warnAboutStopsWhilePaused = async (context: PausedCheckContext): Promise<string | undefined> => {
+  const now = context.time.getTime();
+  const lines = (readSpendData(context.state?.data)?.stops ?? []).flatMap(
+    ({ state, before, scheduleName, ...stop }) => {
+      if (!before || state === 'released' || (before.lever === 'disable-trigger' && scheduleName)) return [];
+      const endsAt = Date.parse(stop.expiresAt ?? '');
+      const end = Number.isNaN(endsAt) ? '' : `; it ${endsAt <= now ? 'was to end' : 'ends'} at ${timeOfDay(endsAt)}`;
+      return [`${stop.resourceName}: ${IN_EFFECT[before.lever]}${end}`];
+    }
+  );
+  if (!lines.length) return undefined;
+  return `Spend protection's stops stay in effect (${lines.join('. ')}). While Stacktape is paused here, nothing ends them, also after their end time.`;
+};
+
 export const spendCheck: StageCheck = {
   feature: SPEND_FEATURE,
   name: 'spend',
-  run: (context) => runSpendCheck(context, createSpendCheckDependencies(context))
+  run: (context) => runSpendCheck(context, createSpendCheckDependencies(context)),
+  whilePaused: warnAboutStopsWhilePaused
 };

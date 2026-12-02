@@ -616,6 +616,26 @@ export const lanes: readonly Lane[] = [
       'A deploy that changes a database size asks or follows --database-resize, never starts the short pause on --yes alone where the stage may be production, resizes before CloudFormation only after its last confirmation, stops on an unfinished resize, says which size a database has after a failed deploy, and deletes a stack without RDS resources without any RDS call.'
   },
   {
+    // Its own process, like the deploy hook's spec: module mocks of the CLI's singletons stay for later files.
+    id: 'database-resize-command',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'src/commands/database-resize/index.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: ['apps/cli/src/commands/database-resize/index.spec.ts'],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      "`stacktape database resize` asks before resizing a stage the runtime marked production, even when the restored config says non-production, and refuses without --yes when the stage's record cannot be read."
+  },
+  {
     id: 'deployment-rules',
     command: [
       'pnpm',
@@ -1187,6 +1207,7 @@ export const lanes: readonly Lane[] = [
       'helper-lambdas/stage-runtime/stage-settings.test.ts',
       'helper-lambdas/stage-runtime/stage-state.test.ts',
       'helper-lambdas/stageCheck/dispatch.test.ts',
+      'helper-lambdas/stageCheck/console-state.test.ts',
       'tests/synthesis-families/stacktape-features.spec.ts'
     ],
     level: 'focused',
@@ -1203,6 +1224,7 @@ export const lanes: readonly Lane[] = [
       'apps/cli/helper-lambdas/stage-runtime/stage-settings.test.ts',
       'apps/cli/helper-lambdas/stage-runtime/stage-state.test.ts',
       'apps/cli/helper-lambdas/stageCheck/dispatch.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/console-state.test.ts',
       'apps/cli/tests/synthesis-families/stacktape-features.spec.ts'
     ],
     requires: [],
@@ -2458,7 +2480,7 @@ export const lanes: readonly Lane[] = [
     requires: ['console', 'docker', 'network'],
     release: 'every-candidate',
     proves:
-      'The daily cost analysis queue, the findings lifecycle and its dismissals, applied changes with their before and after, the three numbers and the weekly report through HTTP/PostgreSQL, scoped per member.',
+      'The daily cost analysis queue, the findings lifecycle and its dismissals, applied changes with their before and after, the three numbers, the weekly report, and the stage state the stage check reports (stored, newest wins, silent stages not shown, read with no AWS call) through HTTP/PostgreSQL, scoped per member.',
     selections: ['console-database-costs']
   },
   {
@@ -2894,6 +2916,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/e2e/isolated-organization-pages.test.ts',
       'apps/console/ui/e2e/isolated-integrations.test.ts',
       'apps/console/ui/e2e/isolated-money-pages.test.ts',
+      'apps/console/ui/e2e/isolated-savings.test.ts',
       'apps/console/ui/e2e/isolated-budgets.test.ts',
       'apps/console/ui/e2e/isolated-free-plan.test.ts',
       'apps/console/ui/e2e/isolated-existing-stacks.test.ts',
@@ -3494,6 +3517,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/e2e/isolated-organization-pages.test.ts',
       'apps/console/ui/e2e/isolated-integrations.test.ts',
       'apps/console/ui/e2e/isolated-money-pages.test.ts',
+      'apps/console/ui/e2e/isolated-savings.test.ts',
       'apps/console/ui/e2e/isolated-free-plan.test.ts',
       'apps/console/ui/e2e/isolated-existing-stacks.test.ts',
       'apps/console/ui/e2e/isolated-domains.test.ts',
@@ -4542,6 +4566,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/api/src/costs/applied-edits.test.ts',
       'apps/console/api/src/costs/applied-deploy.test.ts',
       'apps/console/api/src/costs/stage-controls.test.ts',
+      'apps/console/api/src/costs/feature-decisions.test.ts',
       'apps/console/api/src/costs/sleep-cli-version.test.ts',
       'apps/console/api/src/costs/weekly-report.test.ts',
       'apps/console/api/src/costs/measurement/measure.test.ts',
@@ -5227,12 +5252,14 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/database-resize/eligibility.spec.ts',
       'apps/cli/src/commands/database-resize/plan.spec.ts',
       'apps/cli/src/commands/database-resize/deploy-hook.spec.ts',
+      'apps/cli/src/commands/database-resize/index.spec.ts',
       'apps/cli/src/domain/database-resize/recorded.spec.ts',
       'apps/cli/scripts/real-aws/database-resize-canary.ts'
     ],
     lanes: [
       'deployment-rules',
       'database-resize-deploy-hook',
+      'database-resize-command',
       'synthesis',
       'synthesis-2',
       'data-safety',
@@ -7653,6 +7680,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/helper-lambdas/stage-runtime/stage-settings.test.ts',
       'apps/cli/helper-lambdas/stage-runtime/stage-state.test.ts',
       'apps/cli/helper-lambdas/stageCheck/dispatch.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/console-state.test.ts',
       'apps/cli/tests/synthesis-families/stacktape-features.spec.ts',
       'apps/cli/scripts/real-aws/stage-features-canary.ts'
     ],
@@ -7881,12 +7909,14 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/costs/applied-edits.test.ts',
       'apps/console/api/src/costs/applied-deploy.test.ts',
       'apps/console/api/src/costs/stage-controls.test.ts',
+      'apps/console/api/src/costs/feature-decisions.test.ts',
       'apps/console/api/src/costs/sleep-cli-version.test.ts',
       'apps/console/api/src/costs/weekly-report.test.ts',
       'apps/console/api/src/costs/measurement/measure.test.ts',
       'apps/console/api/src/costs/measurement/load.test.ts',
       'apps/console/api/scripts/cost-measurement-database.test.ts',
-      'apps/console/ui/src/pages/SavingsPage/savings-model.test.ts'
+      'apps/console/ui/src/pages/SavingsPage/savings-model.test.ts',
+      'apps/console/ui/e2e/isolated-savings.test.ts'
     ],
     lanes: [
       'console-fast-rules',
@@ -7894,7 +7924,8 @@ export const slices: readonly Slice[] = [
       'console-ui',
       'console-database-costs',
       'console-database-cost-measurement',
-      'console-database-billing'
+      'console-database-billing',
+      'console-browser-isolated'
     ]
   },
   {

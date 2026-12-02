@@ -5,7 +5,11 @@ import { deploymentArtifactManager } from '@domain-services/deployment-artifact-
 import { productionConfirmation } from '@domain-services/durable-workflows/run-rules';
 import { buildRunHistory, pendingCallbacks } from '@domain-services/durable-workflows/run-history';
 import { getDeployedSettingsRevision } from '@domain-services/stacktape-features/reconcile';
-import { readStageSettingsRecord, stageStateStore } from '@domain-services/stacktape-features/stage-records';
+import {
+  isStageMarkedProduction,
+  readStageSettingsRecord,
+  stageStateStore
+} from '@domain-services/stacktape-features/stage-records';
 import {
   AUTO_RESIZE_CALLBACK,
   type AutoResizeCallbackResult,
@@ -66,7 +70,7 @@ const loadStage = async () => {
     }
     return data;
   };
-  return { args: args as ProposalArgs, stage, region, settings, autoResize, readData };
+  return { args: args as ProposalArgs, stage, region, bucketName, settings, autoResize, readData };
 };
 
 const time = (value: string | null | undefined) => (value ? `${value.slice(0, 16).replace('T', ' ')} UTC` : '');
@@ -138,7 +142,7 @@ export const commandDatabaseProposals = async () => {
  * answer names the plan the person saw, so it cannot approve another proposal, or one proposed again since.
  */
 const answerProposal = async ({ answer }: { answer: 'approve' | 'reject' }) => {
-  const { args, stage, region, settings, readData } = await loadStage();
+  const { args, stage, region, bucketName, settings, readData } = await loadStage();
   const proposalId = args.proposalId;
   if (!proposalId) {
     throw new CliError({
@@ -167,7 +171,8 @@ const answerProposal = async ({ answer }: { answer: 'approve' | 'reject' }) => {
   }
   if (answer === 'approve') {
     const confirmation = productionConfirmation({
-      production: !settings.stageType.positivelyNonProduction,
+      // The production mark outweighs settings a rollback restored.
+      production: !settings.stageType.positivelyNonProduction || (await isStageMarkedProduction(bucketName)),
       autoConfirmOperation: args.autoConfirmOperation,
       canAsk: canAskForConfirmation()
     });

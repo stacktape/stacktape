@@ -246,27 +246,43 @@ describe('a container service’s undo (P1-2)', () => {
   });
 });
 
+/**
+ * Application Auto Scaling and ECS as one service sees them. Registering a target moves a count outside the new range
+ * into it, but not within the call: on AWS (December 2026) the count moved half a second after the call returned, and
+ * the next read still showed the old one. Here the first read after a registration shows the old count.
+ */
+const scalingService = (live: { minCapacity: number; maxCapacity: number; desiredCount: number }) => {
+  let move: { to: number; staleReads: number } | undefined;
+  return fake({
+    DescribeScalableTargets: () => ({
+      ScalableTargets: [{ MinCapacity: live.minCapacity, MaxCapacity: live.maxCapacity }]
+    }),
+    RegisterScalableTarget: (input) => {
+      live.maxCapacity = input.MaxCapacity ?? live.maxCapacity;
+      const to = Math.min(Math.max(live.desiredCount, live.minCapacity), live.maxCapacity);
+      move = to === live.desiredCount ? undefined : { to, staleReads: 1 };
+      return {};
+    },
+    DescribeServices: () => {
+      if (move && move.staleReads-- <= 0) {
+        live.desiredCount = move.to;
+        move = undefined;
+      }
+      return { services: [{ desiredCount: live.desiredCount, deployments: [{ rolloutState: 'COMPLETED' }] }] };
+    },
+    UpdateService: (input) => {
+      live.desiredCount = input.desiredCount;
+      return {};
+    }
+  });
+};
+
 // PR "cross-feature interactions" P1 1, the reviewer's scenario: a service with eight desired tasks, minimum one and
 // maximum twelve is capped, then the stage's sleep saves the capped count and sets the desired count to 0.
 describe('undoing a cap on a service the stage’s sleep stopped', () => {
-  /** Application Auto Scaling and ECS as one service sees them: registering a target moves the count into range. */
   const sleepingService = ({ cappedAt }: { cappedAt: number }) => {
     const live = { minCapacity: 1, maxCapacity: cappedAt, desiredCount: 0 };
-    const aws = fake({
-      DescribeScalableTargets: () => ({
-        ScalableTargets: [{ MinCapacity: live.minCapacity, MaxCapacity: live.maxCapacity }]
-      }),
-      RegisterScalableTarget: (input) => {
-        live.maxCapacity = input.MaxCapacity ?? live.maxCapacity;
-        live.desiredCount = Math.min(Math.max(live.desiredCount, live.minCapacity), live.maxCapacity);
-        return {};
-      },
-      DescribeServices: () => ({ services: [{ desiredCount: live.desiredCount }] }),
-      UpdateService: (input) => {
-        live.desiredCount = input.desiredCount;
-        return {};
-      }
-    });
+    const aws = scalingService(live);
     let power: FeatureState = {
       phase: 'asleep',
       before: {
@@ -314,6 +330,85 @@ describe('undoing a cap on a service the stage’s sleep stopped', () => {
     const { done } = await restoreStop(before, aws.clients, aws.guard, awake);
     expect(done).toBe(true);
     expect(live.desiredCount).toBe(8);
+  });
+});
+
+// Cross-feature review 2, P1 2, the reviewer's scenario: a scaling service proposes a cap while awake, the stage goes
+// to sleep, and a person approves the cap before the next spend check closes the proposal.
+describe('approving a cap on a service the stage’s sleep stopped', () => {
+  const subject: SpendSubject = {
+    meter: 'fargate',
+    resourceName: 'web',
+    clusterLogicalId: 'WebCluster',
+    serviceLogicalId: 'WebService',
+    scaling: { scalableTargetLogicalId: 'WebTarget', minInstances: 1, maxInstances: 12 },
+    vcpu: 1,
+    memoryGb: 2,
+    arm: false
+  };
+  const plan: SpendPlan = {
+    planId: 'p',
+    settingsRevision: 'r',
+    generation: 1,
+    lever: 'cap-tasks',
+    targets: [
+      { logicalId: 'WebTarget', physicalId: 'service/c/web|ecs:service:DesiredCount|ecs' },
+      { logicalId: 'WebService', physicalId: 'arn:s' },
+      { logicalId: 'WebCluster', physicalId: 'arn:c' }
+    ],
+    positivelyNonProduction: true,
+    automatic: false,
+    capTo: 2
+  };
+  /** Desired zero, minimum one, maximum twelve; sleep saved eight. */
+  const asleep = () => {
+    const live = { minCapacity: 1, maxCapacity: 12, desiredCount: 0 };
+    const aws = scalingService(live);
+    let power: FeatureState = {
+      phase: 'asleep',
+      before: {
+        services: [{ resourceName: 'web', cluster: 'c', service: 'arn:s', desiredCount: 8 }],
+        clusters: [],
+        instances: [],
+        groups: []
+      }
+    };
+    const sleeping = sleepingServices({
+      read: () => ({ features: { 'stage-power': power } }),
+      write: async (update) => {
+        power = update(power) ?? power;
+      }
+    });
+    const saved = () => (power.before as { services: { desiredCount: number }[] }).services[0]!.desiredCount;
+    return { live, aws, sleeping, saved };
+  };
+
+  test('starts no task: the cap goes into what the wake brings back, and undo puts the eight back there', async () => {
+    const { live, aws, sleeping, saved } = asleep();
+    const before = await readBefore({ plan, subject, clients: aws.clients, sleeping });
+    expect(before).toMatchObject({ desiredCount: 8, cappedAt: 2, maxCapacity: 12 });
+    await applyStop(before, aws.clients, aws.guard, sleeping);
+    expect(live).toEqual({ minCapacity: 1, maxCapacity: 2, desiredCount: 0 });
+    expect(saved()).toBe(2);
+    expect(aws.mutations).toEqual([
+      'lower the maximum number of tasks of service/c/web to 2',
+      'set the desired task count of service/c/web back to 0'
+    ]);
+
+    // Undone while the stage still sleeps: nothing starts, and the wake brings back all eight.
+    const { done } = await restoreStop(before, aws.clients, aws.guard, sleeping);
+    expect(done).toBe(true);
+    expect(live).toEqual({ minCapacity: 1, maxCapacity: 12, desiredCount: 0 });
+    expect(saved()).toBe(8);
+  });
+
+  test('an awake service is capped as before', async () => {
+    const { live, aws } = asleep();
+    live.desiredCount = 8;
+    const awake = sleepingServices({ read: () => ({ features: {} }), write: async () => {} });
+    const before = await readBefore({ plan, subject, clients: aws.clients, sleeping: awake });
+    await applyStop(before, aws.clients, aws.guard, awake);
+    expect(live).toEqual({ minCapacity: 1, maxCapacity: 2, desiredCount: 2 });
   });
 });
 
