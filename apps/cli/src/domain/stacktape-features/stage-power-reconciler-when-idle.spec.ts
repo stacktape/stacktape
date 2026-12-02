@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import type { FeatureState } from '@helper-lambdas/stage-runtime/stage-state';
 import type { StagePowerSettings } from '@helper-lambdas/stagePower/contract';
+import { powerDataOf } from '@helper-lambdas/stagePower/decide';
+import type { StageSettingsRecord } from '@helper-lambdas/stage-runtime/stage-settings';
 import { createFakeStage, FAKE_STAGE_SETTINGS, FAKE_WHEN_IDLE } from '@helper-lambdas/stagePower/fake-aws.fixture';
 import { advanceSleep, beforeOf, isEmptyBefore, mutateDirectly } from '@helper-lambdas/stagePower/transition';
-import { wakeStageLocally } from './stage-power-reconciler';
+import { stagePowerReconciler, wakeStageLocally } from './stage-power-reconciler';
 
 /**
  * `sleep.whenIdle` and the CLI: a deploy, rollback or `dev` update of a sleeping stage puts its routes back before
@@ -139,5 +141,54 @@ describe('a deploy of a sleeping whenIdle stage', () => {
     });
     expect(stage.changes).toEqual(['route route-api integrations/int-api', 'rule rule-api tg-api:1']);
     expect(state()!.before).toBeUndefined();
+  });
+});
+
+describe('the hold after a deploy of a whenIdle stage', () => {
+  const unlimited = { signal: new AbortController().signal, deadline: Number.MAX_SAFE_INTEGER, stateWasReset: false };
+  const settings = (whenIdle: StagePowerSettings['whenIdle']): StageSettingsRecord => ({
+    formatVersion: 1,
+    revision: 'r1',
+    stack: { name: 'shop-pr-12', projectName: 'shop', stage: 'pr-12', region: 'eu-west-1' },
+    stageType: { type: 'non-production', source: 'name', positivelyNonProduction: true },
+    alertChannels: [],
+    features: { 'stage-power': { ...FAKE_STAGE_SETTINGS, ...(whenIdle && { whenIdle }) } }
+  });
+  const deploy = async (state: FeatureState | undefined, whenIdle: StagePowerSettings['whenIdle']) => {
+    let current = state;
+    await stagePowerReconciler.reconcile({
+      operation: 'deploy',
+      removingFeature: false,
+      stack: { stackName: 'shop-pr-12', region: 'eu-west-1', accountId: '111111111111' },
+      settings: settings(whenIdle),
+      state: current,
+      updateState: async (update) => {
+        current = update(current) ?? current;
+      },
+      updateOtherState: async () => undefined,
+      info: () => {},
+      ...unlimited
+    });
+    return powerDataOf(current);
+  };
+  const minutesHeld = (data: ReturnType<typeof powerDataOf>) =>
+    (Date.parse(data.heldAwakeUntil!) - Date.now()) / 60_000;
+
+  test('lasts afterMinutes, so a preview sleeps soon after a push instead of two hours later', async () => {
+    const data = await deploy({ phase: 'awake', data: {} }, { ...FAKE_WHEN_IDLE, afterMinutes: 10 });
+    expect(data.request).toMatchObject({ target: 'awake', source: 'deploy' });
+    expect(minutesHeld(data)).toBeGreaterThan(9.9);
+    expect(minutesHeld(data)).toBeLessThanOrEqual(10);
+  });
+
+  test('never cuts short a longer hold that someone asked for by waking the stage', async () => {
+    const heldAwakeUntil = new Date(Date.now() + 90 * 60_000).toISOString();
+    const data = await deploy({ phase: 'awake', data: { heldAwakeUntil } }, { ...FAKE_WHEN_IDLE, afterMinutes: 10 });
+    expect(data.heldAwakeUntil).toBe(heldAwakeUntil);
+  });
+
+  test('stays two hours without whenIdle', async () => {
+    const data = await deploy({ phase: 'awake', data: {} }, undefined);
+    expect(minutesHeld(data)).toBeGreaterThan(119);
   });
 });

@@ -120,6 +120,7 @@ import {
   redisSection,
   documentId,
   deployRunner,
+  preview,
   onlyWorkloads,
   workflowCallbackResult,
   workflowPayload,
@@ -157,6 +158,7 @@ If the stack doesn't exist, it creates a new one. If it already exists, it updat
       skipReleaseCommand: skipReleaseCommand.optional(),
       databaseResize: databaseResize.optional(),
       resizeToConfiguredSize: resizeToConfiguredSize.optional(),
+      preview: preview.optional(),
       runner: deployRunner.optional(),
       disableLayerOptimization: disableLayerOptimization.optional()
     },
@@ -523,7 +525,8 @@ This is useful for inspecting the packaged artifacts before deploying.`,
       ...universalArgs,
       ...stackArgs,
       ...configDependentArgs,
-      preserveTempFiles: preserveTempFiles.optional()
+      preserveTempFiles: preserveTempFiles.optional(),
+      preview: preview.optional()
     },
     requiredArgs: ['stage', 'region'] as const
   },

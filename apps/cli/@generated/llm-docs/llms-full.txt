@@ -1366,6 +1366,30 @@ npx stacktape delete --stage "pr-${CI_MERGE_REQUEST_IID}" --region eu-west-1 --y
 
 For GitHub Actions, you can run this workflow on GitHub-hosted compute or enable Stacktape's [self-hosted EC2 runner](/ci-cd-and-gitops/self-hosted-github-actions-runners).
 
+### Sleep and Spot for previews
+
+A deploy marked as a preview gets two cost defaults, wherever the config leaves them out:
+
+- `stackConfig.sleep.whenIdle`: the stage sleeps after 30 minutes without use and wakes when someone opens its address or work arrives in a worker's queue. See [When nobody uses it](/managing-costs/sleeping-stages#when-nobody-uses-it).
+- `resources.useSpotInstances: true` on web services, worker services, private services and multi-container workloads: they run on [Fargate Spot](/resources/compute/web-service#spot-instances).
+
+Git deployments in the Console mark their pull request deploys as previews. In custom CI/CD, pass `--preview` to `deploy`, or set `STACKTAPE_PREVIEW=true`:
+
+```bash
+npx stacktape deploy --stage "pr-${{ github.event.pull_request.number }}" --region eu-west-1 --preview
+```
+
+The stage name alone never makes a deploy a preview: `stacktape deploy --stage pr-42` without the flag deploys the config as it is. A later deploy of the stage without the flag removes the defaults again. `stacktape diff --preview` shows what a preview deploy would change.
+
+The deploy says in one line what it turned on and what it left out. The config wins: `sleep: false` keeps the stage awake, `useSpotInstances: false` keeps a service on normal capacity, and a `whenIdle` of its own keeps its own wait. A stage that counts as production gets neither default, even with the flag. The rule is the same as for [which stages may sleep](/managing-costs/sleeping-stages#which-stages-may-sleep): `pr-42` counts as non-production, a name like `main` does not. Stacktape also leaves out:
+
+- sleep, when nothing in the stage stops while it sleeps, when a visit cannot wake a service (one behind a network load balancer), or in `me-south-1`;
+- Spot, for a service on EC2 instances (`instanceTypes`) or with gradual deployments (`deployment`).
+
+A sleeping service has no running containers. A container that keeps data only on its own disk, such as a database run as a container without a volume, loses that data each time the preview sleeps. A worker that runs its own schedule (a cron inside the container) misses the runs that fall while the preview sleeps. To keep such a service running, list it in [`sleep.keepAwake`](/managing-costs/sleeping-stages#work-that-runs-at-night), or set `sleep: false` to keep the whole preview awake.
+
+A preview whose services run on Spot can wake slowly while AWS has no Spot capacity in the region: see [Fargate Spot](/managing-costs/sleeping-stages#fargate-spot). `--preview` does not work together with `--runner ec2`.
+
 ### Auto-delete on PR close
 
 Turn on **Delete the preview when the pull request closes** in the Git deployment, or add a delete step to your custom CI pipeline, so preview stages don't keep running databases, load balancers or containers after the pull request closes.
@@ -1441,6 +1465,8 @@ Deploying to a stage runs a Stacktape deploy operation for the selected project,
 ### Strategies to control costs
 
 **Right-size preview resources.** Use [stage-specific configuration](/configuration/stages-and-environments) to give preview stages smaller database instances, lower container counts, or fewer replicas than production.
+
+**Let previews sleep and run on Spot.** Mark preview deploys as previews (Git deployments in the Console do it) so they [sleep when nobody uses them and run on Spot](#sleep-and-spot-for-previews).
 
 **Auto-delete PR previews.** Turn on **Delete the preview when the pull request closes** in the preview Git deployment, or add a deletion step in your custom CI pipeline. Stale previews running unused databases or containers are the most common source of unexpected bills.
 
@@ -3562,6 +3588,14 @@ After you remove [`autoResize`](/resources/databases/relational-database#automat
 stacktape deploy --stage production --region eu-west-1 --resize-to-configured-size
 ```
 
+### `--preview`
+
+Marks the deploy as a preview of a pull request. Wherever the config leaves them out, the stage sleeps when nobody uses it (`stackConfig.sleep.whenIdle`) and its container services run on Spot (`resources.useSpotInstances`). A stage that counts as production gets neither, and what the config sets wins. The deploy says in one line what it turned on. `STACKTAPE_PREVIEW=true` does the same as the flag, and Git deployments in the Stacktape Console set it for their pull request deploys. A deploy without the flag removes the defaults again. See [Sleep and Spot for previews](/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews).
+
+```bash
+stacktape deploy --stage pr-42 --region eu-west-1 --preview
+```
+
 ### `--runner`
 
 `--runner ec2` runs the build and deployment on the project's [EC2 runner](/ci-cd-and-gitops/build-runners) in your AWS account instead of your machine. It deploys the current Git commit, so uncommitted changes are left out. The runner currently ignores `--skip-release-command`, `--no-cache`, `--no-remote-cache` and `--no-layer-optimization`. It needs a Stacktape Console sign-in and does not accept `--auto-rollback`; set `deploymentConfig.autoRollback` in the config instead.
@@ -3601,10 +3635,11 @@ Includes secret values, such as database passwords and connection strings with c
 | `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
 | `--no-cache` | no | `boolean` | No Cache — If `true`, disables the use of cached artifacts and forces a fresh build of compute resources. | - |
 | `--keep-temp-files` | no | `boolean` | Preserve Temporary Files — If `true`, preserves the temporary files generated by the operation, such as the CloudFormation template and packaged resources. These files are saved to `.stacktape/[invocation-id]`. | - |
+| `--preview` | no | `boolean` | Preview — Deploys the stage as a short-lived preview, such as the stage of a pull request. Unless the config sets them itself, the stage gets `stackConfig.sleep.whenIdle: true` (it sleeps after 30 minutes without use and wakes when someone opens it) and its container services run on Spot (`resources.useSpotInstances: true`). A value in the config always wins, also `sleep: false` and `useSpotInstances: false`. Only a stage that is clearly not production gets these defaults: `stackConfig.stageType: non-production`, a non-production type chosen in the Stacktape Console, or a name such as `pr-12` or `preview`. A stage that counts as production deploys without them. The stage name alone never makes a deploy a preview: pass this flag, or set the environment variable `STACKTAPE_PREVIEW=true`, in every deploy of the preview. The Stacktape Console does this for its pull-request deploys. A deploy without it removes the defaults again. | - |
 | `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
 | `--project` | no | `string` | Project Name — The name of the Stacktape project for this operation. Commands that target a stack take it from `projectName` in the project's config when the flag is absent. | - |
 | `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
-| `--resize-to-configured-size` | no | `boolean` | Resize To Configured Size — After `autoResize` is removed from a database that runs on another size than its `instanceSize`, resizes it to the `instanceSize`. Without this flag, a deploy in a terminal asks, and a deploy that cannot ask (CI, `--agent`) stops and changes nothing. To keep the size it runs on instead, set `instanceSize` to that size. | - |
+| `--resize-to-configured-size` | no | `boolean` | Resize To Configured Size — After `autoResize` is removed from a database that runs on another size than its `instanceSize`, resizes it to the `instanceSize`. Without this flag, a deploy in a terminal asks, and a deploy that cannot ask (in CI or from a coding agent) stops and changes nothing. To keep the size it runs on instead, set `instanceSize` to that size. | - |
 | `--runner` | no | `string` | Deploy Runner — Controls where deployment build and packaging work runs. • `local`: Run deployment locally. • `ec2`: Run deployment on a configured EC2 runner in your AWS account. | `local`, `ec2` |
 | `--show-secrets` | no | `boolean` | Show Secrets — If `true`, the command includes secret values in its output: database passwords, connection strings with credentials and other stack parameters Stacktape stores as sensitive, and the value a `secret get` reads. Without it, each of them is `<<OMITTED>>` in the terminal, in JSON output and in the stack-info file. Use it only where the output stays private, never in shared CI logs. | - |
 | `--skip-release-command` | no | `boolean` | Skip Release Command — If `true`, this deploy does not run the `releaseCommand` of any service. Use it when you already ran the command yourself, or to deploy a fix for the command. The next deploy without this flag runs it. | - |
@@ -4250,6 +4285,8 @@ For resources that will be replaced, the output distinguishes between **will rep
 
 **`--agent`** — selects agent-oriented output (implies `--json`). Each resource change prints a primary line (symbol, name, type, action label) plus optional sub-lines for highlights, will-replace, and may-replace properties.
 
+**`--preview`** — shows the changes of a [preview deploy](/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews), with its sleep and Spot defaults. `STACKTAPE_PREVIEW=true` does the same.
+
 **`--profile`** — the AWS profile to use. Manage profiles with [`aws-profile create`](/cli/aws-profile-create) and set a default with [`defaults set`](/cli/defaults-configure).
 
 ## Examples
@@ -4329,6 +4366,7 @@ Meaningful Stacktape resource changes
 | `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
 | `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
 | `--keep-temp-files` | no | `boolean` | Preserve Temporary Files — If `true`, preserves the temporary files generated by the operation, such as the CloudFormation template and packaged resources. These files are saved to `.stacktape/[invocation-id]`. | - |
+| `--preview` | no | `boolean` | Preview — Deploys the stage as a short-lived preview, such as the stage of a pull request. Unless the config sets them itself, the stage gets `stackConfig.sleep.whenIdle: true` (it sleeps after 30 minutes without use and wakes when someone opens it) and its container services run on Spot (`resources.useSpotInstances: true`). A value in the config always wins, also `sleep: false` and `useSpotInstances: false`. Only a stage that is clearly not production gets these defaults: `stackConfig.stageType: non-production`, a non-production type chosen in the Stacktape Console, or a name such as `pr-12` or `preview`. A stage that counts as production deploys without them. The stage name alone never makes a deploy a preview: pass this flag, or set the environment variable `STACKTAPE_PREVIEW=true`, in every deploy of the preview. The Stacktape Console does this for its pull-request deploys. A deploy without it removes the defaults again. | - |
 | `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
 | `--project` | no | `string` | Project Name — The name of the Stacktape project for this operation. Commands that target a stack take it from `projectName` in the project's config when the flag is absent. | - |
 | `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
@@ -23149,6 +23187,8 @@ stackConfig:
 
 `whenIdle: true` waits 30 minutes. The shortest wait is 10 minutes.
 
+A preview deploy turns `whenIdle` on by itself when the config leaves it out: see [Sleep and Spot for previews](/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews).
+
 ### What counts as use
 
 Stacktape's check looks every 5 minutes. The stage counts as unused when, for the whole of `afterMinutes`:
@@ -23324,13 +23364,13 @@ With `whenIdle`, from opening the address to the application's first answer:
 | Containers behind a load balancer, and a stopped RDS PostgreSQL instance (`db.t4g.micro`) | 4.5 to 6 minutes (277 to 340 seconds in 6 wakes) |
 | A message in a sleeping worker's queue | Up to 5 minutes until the next check, then 1.5 minutes until the worker processed it |
 
-With `afterMinutes: 10`, a stage that nobody used went to sleep 15 minutes after the deploy that created it: the 10 minutes, the 2 minutes CloudWatch needs to publish request counts, and up to 5 minutes until the next check. After a later deploy it first stays awake for the 2 hours of the deploy's hold.
+With `afterMinutes: 10`, a stage that nobody used went to sleep 15 minutes after the deploy that created it: the 10 minutes, the 2 minutes CloudWatch needs to publish request counts, and up to 5 minutes until the next check. After a later deploy, the deploy holds it awake for the same 10 minutes, counted from the start of the deploy.
 
 Going to sleep took 1.5 minutes with containers only and 5 to 8 minutes with a database. Set `from` early enough for the first person: with a stopped database, 15 minutes before they start.
 
 ## Deploys, rollbacks and deletes
 
-A deploy, a rollback or a `dev` session on a sleeping stage wakes the stage first. The CLI says so and waits until the databases, the NAT instances and the bastion run and the services have their tasks and scaling back. It does not wait for the services to be healthy: a stage that went to sleep with a service that does not start stays deployable, and the deploy can be the fix. After every deploy the stage stays awake for 2 hours, counted from the start of the deploy, also when the stage was awake already.
+A deploy, a rollback or a `dev` session on a sleeping stage wakes the stage first. The CLI says so and waits until the databases, the NAT instances and the bastion run and the services have their tasks and scaling back. It does not wait for the services to be healthy: a stage that went to sleep with a service that does not start stays deployable, and the deploy can be the fix. After every deploy the stage stays awake for 2 hours, counted from the start of the deploy, also when the stage was awake already. With `whenIdle`, it stays awake for `afterMinutes` instead (30 minutes by default), or longer when something held it awake longer already.
 
 The one exception is the first deploy that turns `sleep` on: outside the awake hours, the stage goes to sleep within 5 minutes of it.
 
@@ -35342,6 +35382,9 @@ place.
 
 Spot works with Fargate only. Stacktape refuses it together with `instanceTypes` (EC2) and with `deployment` (gradual
 traffic shifting). The same option exists on worker services, private services and multi-container workloads.
+
+A [preview deploy](/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews) sets
+`useSpotInstances: true` on every service whose config leaves it out.
 
 ## Scaling
 
@@ -99081,7 +99124,7 @@ type StackConfig = {
   /** Custom values to display and save after each deployment. */
   outputs?: Array<StackOutput>;
   /** Stops this stage when nobody needs it, and starts it again. */
-  sleep?: StageSleep;
+  sleep?: StackConfigSleep;
   /** Alerts when a resource of this stage spends far above its own normal, and can stop the cause when it can be
 stopped without losing work.
 
@@ -99130,6 +99173,10 @@ to return different values for different stages. */
 /** Union choices used by the properties above. */
 type StackConfigNat =
   | NatSettings
+  | "option-2";
+
+type StackConfigSleep =
+  | StageSleep
   | "option-2";
 ```
 
@@ -99296,7 +99343,7 @@ export default defineConfig(() => {
 ## Property: `sleep`
 
 - Required: no
-- Type: `StageSleep`
+- Type: `StageSleep | option-2`
 
 Stops this stage when nobody needs it, and starts it again.
 
@@ -99328,6 +99375,14 @@ hand, the stage stays awake for 2 hours, then follows `awakeHours` again.
 Only allowed on a stage that is clearly not production: `stageType: non-production`, a stage created as
 non-production in the Console, or a stage name such as `staging`, `dev`, `test` or `pr-123`. A name that says
 nothing (for example `main`) counts as production.
+
+**Previews.** A preview deploy (`stacktape deploy --preview`, and every pull-request deploy of the Stacktape
+Console) gets `whenIdle: true` unless the config sets `whenIdle` itself. `sleep: false` turns sleep off, also for
+previews.
+
+Choices:
+- `StageSleep` (`StageSleep`). Properties: `awakeHours?: StageSleepAwakeHours`, `whenIdle?: StageSleepWhenIdle | option-2`, `keepAwake?: Array<string>`.
+- `option-2`
 
 ### Example 1 (yaml)
 
@@ -108145,6 +108200,9 @@ Allowed on every stage. The number must be at least 1 and not more than `scaling
 Works with Fargate only: not with `instanceTypes`, and not with `deployment` (gradual traffic shifting). Turning
 it on or off keeps the same service. ECS replaces the instances with a rolling deployment and tries to keep
 healthy instances running, but a Spot instance can still be taken back during the switch.
+
+A preview deploy (`stacktape deploy --preview`, and every pull-request deploy of the Stacktape Console) uses
+`true` when the config does not set this option. Set `false` to keep a preview on normal capacity.
 
 Choices:
 - `ContainerWorkloadSpotInstances` (`ContainerWorkloadSpotInstances`). Properties: `onDemandInstances: number`.

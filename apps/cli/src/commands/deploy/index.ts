@@ -99,6 +99,11 @@ import {
 } from '../database-resize/deploy-hook';
 import { freezeAutoResizedSizes } from '../database-resize/auto-resize';
 import { printStackPrice, startStackPriceEstimate } from '@domain-services/price-estimate/stack-price';
+import {
+  describePreviewDefaults,
+  PREVIEW_ENV,
+  readPreviewContext
+} from '@domain-services/config-manager/utils/preview-defaults';
 
 type DeployOperation = Awaited<ReturnType<typeof initializeDeployOperation>>;
 
@@ -145,6 +150,21 @@ export const commandDeploy = async () => {
       code: 'INIT_DEPLOY_RUNNER_UNSUPPORTED',
       message: 'The init wizard can deploy only with the local runner.',
       hints: 'Run the remote-runner deploy manually after reviewing its target and implications.'
+    });
+  }
+  if (
+    runner === 'ec2' &&
+    readPreviewContext({ command: 'deploy', flag: globalStateManager.args.preview, env: process.env[PREVIEW_ENV] })
+  ) {
+    // The runner runs its own deploy, which this CLI cannot mark as a preview.
+    throw new CliError({
+      category: 'CLI',
+      code: 'CLI_PREVIEW_WITH_EC2_RUNNER',
+      message: `A preview deploy (\`--preview\` or \`${PREVIEW_ENV}\`) cannot run on the EC2 runner (\`--runner ec2\`).`,
+      hints: [
+        'Deploy the preview without `--runner ec2`.',
+        'Or let the Stacktape Console deploy your pull requests: its preview deploys get the preview defaults.'
+      ]
     });
   }
   if (runner === 'ec2') return deployWithEc2Runner();
@@ -277,6 +297,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
 
   const issueDetectionPolicy = config.issueDetectionPolicy;
   tui.info(`Error tracking: ${issueDetectionPolicy.enabled ? 'on' : 'off'} (${issueDetectionPolicy.reason}).`);
+  if (config.previewDefaults) tui.info(describePreviewDefaults(config.previewDefaults));
 
   // Where the stage's networked resources run. In the shared network, its stacks are created or upgraded while the
   // workloads build; the template is built only once they are ready.

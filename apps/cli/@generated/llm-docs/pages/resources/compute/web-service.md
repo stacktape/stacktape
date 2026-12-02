@@ -260,6 +260,9 @@ place.
 Spot works with Fargate only. Stacktape refuses it together with `instanceTypes` (EC2) and with `deployment` (gradual
 traffic shifting). The same option exists on worker services, private services and multi-container workloads.
 
+A [preview deploy](/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews) sets
+`useSpotInstances: true` on every service whose config leaves it out.
+
 ## Scaling
 
 A Stacktape web service scales horizontally by running more container instances and distributing traffic across healthy instances. The `scaling` property uses the `ContainerWorkloadScaling` configuration shared by all Stacktape container workloads. Use scaling when request volume changes enough that one fixed instance count is either too expensive during quiet periods or too small during peaks.

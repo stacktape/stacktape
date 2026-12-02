@@ -13,7 +13,7 @@ type StackConfig = {
   /** Custom values to display and save after each deployment. */
   outputs?: Array<StackOutput>;
   /** Stops this stage when nobody needs it, and starts it again. */
-  sleep?: StageSleep;
+  sleep?: StackConfigSleep;
   /** Alerts when a resource of this stage spends far above its own normal, and can stop the cause when it can be
 stopped without losing work.
 
@@ -62,6 +62,10 @@ to return different values for different stages. */
 /** Union choices used by the properties above. */
 type StackConfigNat =
   | NatSettings
+  | "option-2";
+
+type StackConfigSleep =
+  | StageSleep
   | "option-2";
 ```
 
@@ -228,7 +232,7 @@ export default defineConfig(() => {
 ## Property: `sleep`
 
 - Required: no
-- Type: `StageSleep`
+- Type: `StageSleep | option-2`
 
 Stops this stage when nobody needs it, and starts it again.
 
@@ -260,6 +264,14 @@ hand, the stage stays awake for 2 hours, then follows `awakeHours` again.
 Only allowed on a stage that is clearly not production: `stageType: non-production`, a stage created as
 non-production in the Console, or a stage name such as `staging`, `dev`, `test` or `pr-123`. A name that says
 nothing (for example `main`) counts as production.
+
+**Previews.** A preview deploy (`stacktape deploy --preview`, and every pull-request deploy of the Stacktape
+Console) gets `whenIdle: true` unless the config sets `whenIdle` itself. `sleep: false` turns sleep off, also for
+previews.
+
+Choices:
+- `StageSleep` (`StageSleep`). Properties: `awakeHours?: StageSleepAwakeHours`, `whenIdle?: StageSleepWhenIdle | option-2`, `keepAwake?: Array<string>`.
+- `option-2`
 
 ### Example 1 (yaml)
 

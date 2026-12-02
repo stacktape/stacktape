@@ -1,3 +1,5 @@
+import type { PreviewContext } from '@domain-services/config-manager/utils/preview-defaults';
+import type { StageType } from '@stacktape/console-api/stages';
 import { packagingManager } from '@domain-services/packaging-manager';
 import { resetDomainServiceInitialization } from '@utils/decorators';
 import { resolveAllResources } from '@domain-services/calculated-stack-overview-manager/synthesize';
@@ -85,6 +87,8 @@ export const synthesizeFixture = async ({
   devPublicEndpoints,
   sharedNetwork,
   consoleConnected = true,
+  preview,
+  consoleStageType,
   existingStackResources = deployedTemplate && existingResourcesOf(deployedTemplate)
 }: {
   /** An already compiled TypeScript-style config. Mutually exclusive with `configPath`. */
@@ -113,6 +117,10 @@ export const synthesizeFixture = async ({
   sharedNetwork?: { network: SharedNetwork; usesNat: boolean };
   /** False synthesizes the account-free stack, which also runs the validation of Console-only features. */
   consoleConnected?: boolean;
+  /** A preview deploy, as `--preview` or `STACKTAPE_PREVIEW` marks one. */
+  preview?: PreviewContext;
+  /** The stage type chosen in the Stacktape Console. */
+  consoleStageType?: StageType;
 }) => {
   if (!compiledConfig === !configPath) {
     throw new Error('synthesizeFixture needs exactly one of compiledConfig or configPath.');
@@ -209,7 +217,12 @@ export const synthesizeFixture = async ({
     // Fixtures synthesize what a deploy with the Console builds by default; `consoleConnected: false` is the account-free stack.
     await configManager.init({
       configRequired: true,
-      context: { ...getConfigManagerContext(stackContext), consoleConnected }
+      context: {
+        ...getConfigManagerContext(stackContext),
+        consoleConnected,
+        ...(preview && { preview }),
+        ...(consoleStageType && { consoleStageType: () => consoleStageType })
+      }
     });
     configManager.setDevNetworkPlacement(devNetwork);
     configManager.setDevSkippedFunctions(devSkippedFunctions ?? []);
