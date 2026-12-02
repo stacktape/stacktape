@@ -650,6 +650,9 @@ export type StageFactsRead = {
   sharedNetwork: boolean;
 };
 
+/** The workflows of Stacktape's own features are named `stp_…`. */
+const isStacktapeOwn = (resourceName: string) => resourceName.startsWith('stp_');
+
 /**
  * Reads one stage's facts. A read that fails is named in `facts.unreadable` (by the error's name) and the scan goes
  * on; what it would have shown is missing, never zero. The stage type is decided by the caller, which knows where it
@@ -718,6 +721,12 @@ export const readStageFacts = async ({
     for (const logicalId of childLogicalIds.get(resourceName) ?? [])
       owners.set(logicalId, { resourceName, resourceType: resource.resourceType });
   }
+  // Stacktape's helper functions sit under `SHARED_GLOBAL`.
+  const stacktapeOwnLogicalIds = new Set(
+    stacktapeResources
+      .filter(([resourceName, resource]) => resource.resourceType === 'SHARED_GLOBAL' || isStacktapeOwn(resourceName))
+      .flatMap(([resourceName]) => childLogicalIds.get(resourceName) ?? [])
+  );
   const childrenOf = (resourceName: string, type: string) =>
     (childLogicalIds.get(resourceName) ?? [])
       .map((logicalId) => byLogicalId.get(logicalId))
@@ -915,7 +924,8 @@ export const readStageFacts = async ({
               resourceType: resource.resourceType,
               functionName: fn.physicalId,
               memoryMiB: configuration.MemorySize ?? 128,
-              architecture: configuration.Architectures?.[0] === 'arm64' ? 'arm64' : 'x86_64'
+              architecture: configuration.Architectures?.[0] === 'arm64' ? 'arm64' : 'x86_64',
+              ...(isStacktapeOwn(resourceName) ? { stacktapeOwn: true as const } : {})
             };
           },
           null
@@ -945,6 +955,7 @@ export const readStageFacts = async ({
             return {
               logGroupName: group.logGroupName,
               ...(owner ? { resourceName: owner.resourceName } : {}),
+              ...(stacktapeOwnLogicalIds.has(resource.logicalId) ? { stacktapeOwn: true as const } : {}),
               ...(configurable
                 ? { retentionConfigPath: ['resources', owner.resourceName, 'properties', 'logging', 'retentionDays'] }
                 : {}),

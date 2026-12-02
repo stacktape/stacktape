@@ -60,27 +60,82 @@ const functionNameOf = (arn: string) => (arn.startsWith('arn:') ? (arn.split(':'
 /** A queue's name, the last part of its URL. */
 const queueNameOf = (url: string) => url.slice(url.lastIndexOf('/') + 1);
 
-const METRICS = {
-  'http-api': { namespace: 'AWS/ApiGateway', names: ['Count'], dimension: 'ApiId', layer: 'origin' },
+type MetricSpec = {
+  namespace: string;
+  /** The metrics read per minute, with the statistic of each. */
+  metrics: readonly { name: string; stat: 'Sum' | 'Average' }[];
+  dimension: string;
+  layer: ActivityLayer;
+  /**
+   * What counts as use in one minute, from that minute's values by metric name (0 where CloudWatch has none): requests
+   * the app answered with a status other than 4xx, or messages a queue received or deleted.
+   */
+  use: (value: (name: string) => number) => number;
+};
+
+/** Requests minus those answered with a 4xx, never below 0. */
+const withoutClientErrors = (total: number, clientErrors: number) => Math.max(0, total - clientErrors);
+
+export const METRICS = {
+  // HTTP APIs publish no 2xx count: every request minus the 4xx ones, including the 404 of a route that does not exist.
+  'http-api': {
+    namespace: 'AWS/ApiGateway',
+    metrics: [
+      { name: 'Count', stat: 'Sum' },
+      { name: '4xx', stat: 'Sum' }
+    ],
+    dimension: 'ApiId',
+    layer: 'origin',
+    use: (value) => withoutClientErrors(value('Count'), value('4xx'))
+  },
+  // What the targets answered. Requests the load balancer answers itself (no rule matched, a redirect to HTTPS, no
+  // healthy target) are not counted.
   'load-balancer': {
     namespace: 'AWS/ApplicationELB',
-    names: ['RequestCount'],
+    metrics: [
+      { name: 'HTTPCode_Target_2XX_Count', stat: 'Sum' },
+      { name: 'HTTPCode_Target_3XX_Count', stat: 'Sum' },
+      { name: 'HTTPCode_Target_5XX_Count', stat: 'Sum' }
+    ],
     dimension: 'LoadBalancer',
-    layer: 'origin'
+    layer: 'origin',
+    use: (value) =>
+      value('HTTPCode_Target_2XX_Count') + value('HTTPCode_Target_3XX_Count') + value('HTTPCode_Target_5XX_Count')
   },
-  'function-url': { namespace: 'AWS/Lambda', names: ['UrlRequestCount'], dimension: 'FunctionName', layer: 'origin' },
-  // In `us-east-1`, with the dimension `Region: Global`, whatever the stack's region.
-  cdn: { namespace: 'AWS/CloudFront', names: ['Requests'], dimension: 'DistributionId', layer: 'edge' },
+  'function-url': {
+    namespace: 'AWS/Lambda',
+    metrics: [
+      { name: 'UrlRequestCount', stat: 'Sum' },
+      { name: 'Url4xxCount', stat: 'Sum' }
+    ],
+    dimension: 'FunctionName',
+    layer: 'origin',
+    use: (value) => withoutClientErrors(value('UrlRequestCount'), value('Url4xxCount'))
+  },
+  // In `us-east-1`, with the dimension `Region: Global`, whatever the stack's region. CloudFront publishes the share of
+  // 4xx answers, not their count.
+  cdn: {
+    namespace: 'AWS/CloudFront',
+    metrics: [
+      { name: 'Requests', stat: 'Sum' },
+      { name: '4xxErrorRate', stat: 'Average' }
+    ],
+    dimension: 'DistributionId',
+    layer: 'edge',
+    use: (value) =>
+      withoutClientErrors(value('Requests'), Math.round((value('Requests') * value('4xxErrorRate')) / 100))
+  },
   queue: {
     namespace: 'AWS/SQS',
-    names: ['NumberOfMessagesReceived', 'NumberOfMessagesDeleted'],
+    metrics: [
+      { name: 'NumberOfMessagesReceived', stat: 'Sum' },
+      { name: 'NumberOfMessagesDeleted', stat: 'Sum' }
+    ],
     dimension: 'QueueName',
-    layer: 'queue'
+    layer: 'queue',
+    use: (value) => value('NumberOfMessagesReceived') + value('NumberOfMessagesDeleted')
   }
-} as const satisfies Record<
-  string,
-  { namespace: string; names: readonly string[]; dimension: string; layer: ActivityLayer }
->;
+} as const satisfies Record<string, MetricSpec>;
 
 /**
  * Where requests reach the stack, found among its resources: every HTTP API, application load balancer (internal
@@ -106,47 +161,52 @@ let resourceCache: { key: string; resources: Promise<Map<string, StackResource>>
 
 export const createIdleReads = ({
   clientConfig,
-  signal
-}: Pick<StageCheckContext, 'clientConfig' | 'signal'>): IdleReads => {
+  signal,
+  cloudWatchIn = (region) => new CloudWatchClient({ ...clientConfig, region })
+}: Pick<StageCheckContext, 'clientConfig' | 'signal'> & {
+  /** The CloudWatch client of a region. Tests pass a fake. */
+  cloudWatchIn?: (region: string) => Pick<CloudWatchClient, 'send'>;
+}): IdleReads => {
   const options = { abortSignal: signal };
 
-  /** Sums per minute of each source's metrics, read in one region. */
+  /** What counts as use per minute for each source (`METRICS[kind].use`), read in one region. */
   const readCounts = async (
     sources: ActivitySource[],
     { fromMs, toMs }: { fromMs: number; toMs: number },
     region: string
   ): Promise<RequestCounts[]> => {
-    const cloudWatch = new CloudWatchClient({ ...clientConfig, region });
+    const cloudWatch = cloudWatchIn(region);
     const queries: MetricDataQuery[] = [];
-    /** The source of each query, by its index. */
-    const owners: number[] = [];
+    /** The source and metric of each query, by its index. */
+    const owners: { source: number; name: string }[] = [];
     sources.forEach(({ kind, dimension }, index) => {
-      const metric = METRICS[kind];
-      for (const name of metric.names) {
-        owners.push(index);
+      const spec: MetricSpec = METRICS[kind];
+      for (const { name, stat } of spec.metrics) {
+        owners.push({ source: index, name });
         queries.push({
           Id: `m${queries.length}`,
           ReturnData: true,
           MetricStat: {
             Metric: {
-              Namespace: metric.namespace,
+              Namespace: spec.namespace,
               MetricName: name,
               Dimensions: [
-                { Name: metric.dimension, Value: dimension },
+                { Name: spec.dimension, Value: dimension },
                 ...(kind === 'cdn' ? [{ Name: 'Region', Value: 'Global' }] : [])
               ]
             },
             Period: 60,
-            Stat: 'Sum'
+            Stat: stat
           }
         });
       }
     });
-    const results = sources.map(({ kind, resourceName }) => ({
+    const read = sources.map(({ kind, resourceName }) => ({
       resourceName,
-      layer: METRICS[kind].layer as ActivityLayer,
+      kind,
       complete: true,
-      perMinute: [] as { at: number; count: number }[]
+      /** Per minute, the value of each metric. */
+      minutes: new Map<number, Map<string, number>>()
     }));
     let NextToken: string | undefined;
     do {
@@ -161,16 +221,31 @@ export const createIdleReads = ({
         options
       );
       for (const { Id, StatusCode, Timestamps = [], Values = [] } of page.MetricDataResults ?? []) {
-        const result = results[owners[Number(Id?.slice(1))] ?? -1];
-        if (!result) continue;
+        const owner = owners[Number(Id?.slice(1))];
+        const result = owner && read[owner.source];
+        if (!owner || !result) continue;
         if (StatusCode !== 'Complete' && StatusCode !== 'PartialData') result.complete = false;
         // `PartialData` only means that more pages follow; the last page says `Complete`.
         if (StatusCode === 'PartialData' && !page.NextToken) result.complete = false;
-        Timestamps.forEach((at, index) => result.perMinute.push({ at: at.getTime(), count: Values[index] ?? 0 }));
+        Timestamps.forEach((at, index) => {
+          const minute = result.minutes.get(at.getTime()) ?? new Map<string, number>();
+          minute.set(owner.name, Values[index] ?? 0);
+          result.minutes.set(at.getTime(), minute);
+        });
       }
       NextToken = page.NextToken;
     } while (NextToken);
-    return results;
+    return read.map(({ resourceName, kind, complete, minutes }) => {
+      const spec: MetricSpec = METRICS[kind];
+      return {
+        resourceName,
+        layer: spec.layer,
+        complete,
+        perMinute: [...minutes]
+          .toSorted(([a], [b]) => a - b)
+          .map(([at, values]) => ({ at, count: spec.use((name) => values.get(name) ?? 0) }))
+      };
+    });
   };
 
   return {

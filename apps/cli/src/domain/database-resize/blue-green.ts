@@ -760,7 +760,12 @@ export const advanceKeptInstanceCleanup = async ({
       }
       // Noted before the instance goes, so a later stack delete finds the backups it has to remove.
       if (!deleteBackups && (live.BackupRetentionPeriod ?? 0) > 0) {
-        await noteRetainedBackup(io, { resourceName, instanceId: liveId, dbiResourceId: kept.dbiResourceId });
+        await noteRetainedBackup(io, {
+          resourceName,
+          instanceId: liveId,
+          dbiResourceId: kept.dbiResourceId,
+          retentionDays: live.BackupRetentionPeriod
+        });
         await io.confirmLock();
       }
       await io.rds.deleteInstance({
@@ -785,6 +790,65 @@ export const advanceKeptInstanceCleanup = async ({
         : `Deleting the previous instance ${liveId}. Its automated backups are kept.`
     };
   }
+  // Before the entry goes: a run stopped here finds no instance left and deletes the log groups next time.
+  const logs = await deleteRemovedInstanceLogGroups(io, { instanceId: entry.instanceId, kept: entry.kept });
   await writeEntry(io, resourceName, undefined);
-  return { status: 'done', message: `The previous instance of ${resourceName} is deleted.` };
+  return {
+    status: 'done',
+    message: `The previous instance of ${resourceName} is deleted.${
+      'failed' in logs
+        ? ` The log groups RDS created for it stay (${logs.failed}); delete the ones under ${RDS_INSTANCE_LOG_PREFIX}${entry.kept.instances[0]?.instanceId ?? ''}/ in the CloudWatch console.`
+        : logs.deleted.length
+          ? ` So ${logs.deleted.length === 1 ? 'is the log group' : `are the ${logs.deleted.length} log groups`} RDS created for it and for the copy the resize made.`
+          : ''
+    }`
+  };
+};
+
+/** Where RDS sends an instance's logs: `/aws/rds/instance/<instance>/<log type>`. */
+const RDS_INSTANCE_LOG_PREFIX = '/aws/rds/instance/';
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Deletes the log groups RDS created for the instances a resize removed. RDS makes one per instance name, and AWS gives
+ * the copy a name of its own until the switch (`<name>-green-<random>`) and the previous instance another after it
+ * (`<name>-old1`). The stack owns only the log group of the database's own name, so these would stay. A log group is
+ * deleted only when RDS no longer has an instance of its name.
+ */
+const deleteRemovedInstanceLogGroups = async (
+  io: ResizeIo,
+  entry: { instanceId?: string; kept: NonNullable<DatabaseResizeEntry['kept']> }
+): Promise<{ deleted: string[] } | { failed: string }> => {
+  const { logGroups } = io;
+  if (!logGroups) return { deleted: [] };
+  try {
+    const previous = entry.kept.instances.map(({ instanceId }) => instanceId);
+    // The names the applications use: the database's and its replicas'.
+    const current = new Set([
+      ...(entry.instanceId ? [entry.instanceId] : []),
+      ...previous.map((instanceId) => instanceId.replace(/-old\d+$/, ''))
+    ]);
+    const candidates = new Set<string>();
+    for (const instanceId of previous) {
+      for (const name of await logGroups.list(`${RDS_INSTANCE_LOG_PREFIX}${instanceId}/`)) candidates.add(name);
+    }
+    for (const name of current) {
+      const copy = new RegExp(`^${escapeRegExp(name)}-green-[a-z0-9]+$`);
+      for (const logGroup of await logGroups.list(`${RDS_INSTANCE_LOG_PREFIX}${name}-green-`)) {
+        if (copy.test(logGroup.slice(RDS_INSTANCE_LOG_PREFIX.length).split('/')[0] ?? '')) candidates.add(logGroup);
+      }
+    }
+    const deleted: string[] = [];
+    for (const logGroup of [...candidates].toSorted()) {
+      const instanceId = logGroup.slice(RDS_INSTANCE_LOG_PREFIX.length).split('/')[0] ?? '';
+      if (!instanceId || current.has(instanceId) || (await io.rds.describeInstance(instanceId))) continue;
+      await io.confirmLock();
+      await logGroups.delete(logGroup);
+      deleted.push(logGroup);
+    }
+    return { deleted };
+  } catch (error) {
+    return { failed: `${awsErrorName(error) || 'Error'}: ${(error as Error).message}` };
+  }
 };

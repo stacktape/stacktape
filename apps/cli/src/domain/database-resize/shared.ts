@@ -121,7 +121,7 @@ const RETAINED_BACKUP_NOTE_MS = 36 * 24 * 60 * 60 * 1000;
 
 export const noteRetainedBackup = async (
   io: ResizeIo,
-  backup: { resourceName: string; instanceId: string; dbiResourceId: string }
+  backup: { resourceName: string; instanceId: string; dbiResourceId: string; retentionDays?: number }
 ) => {
   await io.confirmLock();
   const record = (await io.record.read()) ?? emptyRecord();

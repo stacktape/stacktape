@@ -169,10 +169,14 @@ export type FunctionFacts = {
   functionName: string;
   memoryMiB: number;
   architecture: 'x86_64' | 'arm64';
+  /** One of Stacktape's own functions: a workflow of one of its features, not a function of the config. */
+  stacktapeOwn?: true;
 };
 
 export type LogGroupFacts = {
   logGroupName: string;
+  /** The logs of one of Stacktape's own functions (its helper functions and feature workflows). */
+  stacktapeOwn?: true;
   /** The resource whose logs these are, and where its retention is set in the config, when known. */
   resourceName?: string;
   retentionConfigPath?: Array<string | number>;

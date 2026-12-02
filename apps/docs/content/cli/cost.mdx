@@ -48,6 +48,7 @@ For each stage:
 1. **The monthly estimate** of the deployed config, as `stacktape deploy` shows it, plus what depends on use at the rate seen in the last 14 days (NAT data, function time and requests, incoming and stored logs). Other per-use charges, such as HTTP API requests, queue requests or S3 storage, are not measured or have no price: the output names them and the amount reads "at least". When a charge that bills whatever the traffic has no price, or a resource as deployed differs from its config (storage that grew, a size changed outside the config), the stage's cost is unknown, and the output says why instead of showing a lower number. All amounts use a 30-day month, as `stacktape deploy` does.
 2. **Changes** with an amount, largest first. Each has the evidence, the warnings and the config edit.
 3. **Worth a look**: findings only you can judge, with what was seen and no amount. They never count towards a total.
+4. **Not checked yet**: rules that need more days of metrics than the stage has, or than a resource has at its current size, with the days each needs and has.
 
 Then the **totals**. Findings on the same resource overlap, so the total is not their sum. The command applies the priced changes together and prices the stage once. A saving is computed on the same basis as the cost now and is never larger than what the change affects costs now; when that cannot be checked, the change is shown without an amount. When any stage's cost is unknown or only "at least", there is no total and no fee line: an amount that is too low could fall into another fee band.
 
@@ -94,11 +95,11 @@ A change is offered only when the installed Stacktape accepts its exact edit: th
 | Preview stage with no deploy for 14 days | Never. | Worth a look on a stage a trusted source marks as a preview. A name like `pr-12` is not enough. |
 | Protected database on a preview stage | Never. | Worth a look, on a trusted preview only. |
 
-A metric that could not be read is unknown, never zero. With too little data, a rule says nothing.
+A metric that could not be read is unknown, never zero. With too little data, a rule makes no finding; when the reason is too little history, the output says so under "Not checked yet".
 
 ## Agent mode
 
-With `--agent`, the command returns JSON with `schemaVersion: "stacktape.cost.v1"`. `moneyFields` explains every amount in it. A stage's `knownMonthlyUsd` is `null` when its cost is unknown (`unknownBecause`), and a lower bound when `lowerBound` is true (`notMeasured`). When `totals.nowUsd` is `null` (both cases above), `fee.kind` is `withheld`. With a total, `fee.kind` is `plan-estimate` when the Console estimated your fee on your plan (its amounts are named `estimatedFeeUsd` and `estimatedFeeAfterUsd`, and none of them is a charge), and `what-if` otherwise, with `fee.note` saying why your plan was not used. `fee.label` always says what the numbers are.
+With `--agent`, the command returns JSON with `schemaVersion: "stacktape.cost.v1"`. `moneyFields` explains every amount in it. A stage's `knownMonthlyUsd` is `null` when its cost is unknown (`unknownBecause`), and a lower bound when `lowerBound` is true (`notMeasured`). When `totals.nowUsd` is `null` (both cases above), `fee.kind` is `withheld`. With a total, `fee.kind` is `plan-estimate` when the Console estimated your fee on your plan (its amounts are named `estimatedFeeUsd` and `estimatedFeeAfterUsd`, and none of them is a charge), and `what-if` otherwise, with `fee.note` saying why your plan was not used. `fee.label` always says what the numbers are. A stage's `notCheckedYet` lists the rules that need more days of history (`minimumDays`) than the stage or a resource has (`observedDays`).
 
 Each finding has a stable `key`, its `evidence`, `warnings` and `risk`. A finding with `kind: "change"` has ordered `edits`. An edit names the config `path`, the values it `expect`s to find there and the value it `set`s. Apply a finding's edits all together, and only when every `expect` matches the current config. `stageScoped: true` means the change is for that stage only: use a stage condition in a TypeScript config. A finding with `kind: "investigate"` has no edits and no amount.
 

@@ -1,4 +1,5 @@
 import { FINDING_FORMAT_VERSION, type ConfigEdit, type ConfigValueState, type Finding } from '@stacktape/cost/findings';
+import type { HistorySkip } from '@stacktape/cost/rules';
 import type { CostStageEstimate } from '@stacktape/cost/stage-scan';
 import type { StageSnapshot } from '@stacktape/cost/snapshot';
 import type { PriceSummary } from '@stacktape/pricing/summary';
@@ -75,6 +76,8 @@ export type CostStageResult = {
   findings: Finding[];
   /** What could not be read, in plain words. Rules that needed it said nothing or only investigate. */
   unreadable: string[];
+  /** Rules that said nothing for lack of history: one entry per rule and resource (none for the stage itself). */
+  notCheckedYet: HistorySkip[];
 };
 
 export type CostFee = FeeWhatIf | FeeEstimateFromPlan | { kind: 'withheld'; reason: string };
@@ -197,17 +200,14 @@ const RISK_WORDS: Record<Finding['risk'], string> = {
 };
 
 const findingLines = (finding: Finding, index: number, style: Style) => {
-  const saving =
-    finding.kind === 'investigate'
-      ? null
-      : finding.monthlySavingUsd === null
-        ? 'saving not estimated'
-        : `saves ${money(finding.monthlySavingUsd)} a month`;
-  const lines = [
-    `  ${index}. ${style.bold(finding.title)}`,
-    `     ${saving ? `${style.color('green', saving)} · ` : ''}${RISK_WORDS[finding.risk]}`,
-    `     Seen: ${finding.evidence.summary}`
-  ];
+  const lines = [`  ${index}. ${style.bold(finding.title)}`];
+  // Worth a look has no amount and nothing to approve: whether it is safe is the question it asks.
+  if (finding.kind === 'change') {
+    const saving =
+      finding.monthlySavingUsd === null ? 'saving not estimated' : `saves ${money(finding.monthlySavingUsd)} a month`;
+    lines.push(`     ${style.color('green', saving)} · ${RISK_WORDS[finding.risk]}`);
+  }
+  lines.push(`     Seen: ${finding.evidence.summary}`);
   for (const warning of finding.warnings) lines.push(`     ${style.color('yellow', 'Note:')} ${warning}`);
   if (finding.kind === 'change') {
     finding.edits.forEach((edit, editIndex) =>
@@ -227,12 +227,20 @@ const estimateLines = (stage: CostStageResult, prices: CostAgentResultV1['prices
   }).map((line) => `  ${line}`);
   if (estimate.observedUsage.length) {
     const total = estimate.observedUsage.reduce((sum, usage) => sum + usage.monthlyUsd, 0);
+    // Stacktape's own functions are one item: their names mean nothing to the reader, and they are rarely a cent.
+    const own = estimate.observedUsage
+      .filter((usage) => usage.stacktapeOwn)
+      .reduce((sum, usage) => sum + usage.monthlyUsd, 0);
+    const items = [
+      ...estimate.observedUsage
+        .filter((usage) => !usage.stacktapeOwn)
+        .map((usage) => ({ label: usage.label, monthlyUsd: usage.monthlyUsd })),
+      ...(toCents(own) > 0 ? [{ label: "Stacktape's own functions", monthlyUsd: own }] : [])
+    ].toSorted((a, b) => b.monthlyUsd - a.monthlyUsd);
     lines.push(
-      `    At the use seen in the last 14 days: ${money(total)} a month (${shortList(
-        estimate.observedUsage
-          .toSorted((a, b) => b.monthlyUsd - a.monthlyUsd)
-          .map((usage) => `${usage.label} ${money(usage.monthlyUsd)}`)
-      )})`
+      `    At the use seen in the last 14 days: ${money(total)} a month${
+        items.length ? ` (${shortList(items.map((usage) => `${usage.label} ${money(usage.monthlyUsd)}`))})` : ''
+      }`
     );
   }
   lines.push(
@@ -244,6 +252,29 @@ const estimateLines = (stage: CostStageResult, prices: CostAgentResultV1['prices
           : `  Known monthly cost: at least ${money(estimate.knownMonthlyUsd)}, fixed plus the use seen. Not measured: ${shortList(estimate.notMeasured)}.`
         : `  Known monthly cost: ${money(estimate.knownMonthlyUsd)} (fixed plus the use seen).`
   );
+  return lines;
+};
+
+/** The rules that said nothing for lack of history, one line each: what they need and what the stage has. */
+export const notCheckedLines = (skips: HistorySkip[]) => {
+  const byRule = new Map<string, HistorySkip[]>();
+  for (const skip of skips) byRule.set(skip.ruleId, [...(byRule.get(skip.ruleId) ?? []), skip]);
+  if (!byRule.size) return [];
+  const lines = ['  Not checked yet, for lack of history:'];
+  for (const [, ruleSkips] of byRule) {
+    const { label, minimumDays } = ruleSkips[0]!;
+    const stage = ruleSkips.filter(({ resourceName }) => !resourceName);
+    const resources = new Map<string, number>();
+    for (const { resourceName, observedDays } of ruleSkips) {
+      if (resourceName)
+        resources.set(resourceName, Math.min(resources.get(resourceName) ?? observedDays, observedDays));
+    }
+    const has = [
+      ...(stage.length ? [`this stage has ${Math.min(...stage.map(({ observedDays }) => observedDays))}`] : []),
+      ...[...resources].map(([resourceName, days]) => `${resourceName} has ${days}`)
+    ];
+    lines.push(`    ${label}: needs ${minimumDays} days of metrics; ${has.join(', ')}.`);
+  }
   return lines;
 };
 
@@ -272,6 +303,7 @@ export const formatCostReport = (result: CostAgentResultV1, style: Style): strin
       );
     }
     if (stage.savingUsd !== null) lines.push(`  The priced changes together save ${money(stage.savingUsd)} a month.`);
+    lines.push(...notCheckedLines(stage.notCheckedYet));
     lines.push('');
   }
 

@@ -58,5 +58,9 @@ export const createCliResizeIo = ({
     // Newest first.
     return result?.Values?.[0];
   },
+  logGroups: {
+    list: (prefix) => awsSdkManager.observability.listLogGroupNames({ prefix }),
+    delete: (logGroupName) => awsSdkManager.observability.deleteLogGroup({ logGroupName })
+  },
   confirmLock
 });

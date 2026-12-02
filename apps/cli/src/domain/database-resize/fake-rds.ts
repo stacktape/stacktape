@@ -87,8 +87,12 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
     proxies: [] as { name: string; targets: string[] }[],
     proxyListingDenied: false,
     newInstanceLosesProtectionAndTags: false,
-    lagSeconds: undefined as number | undefined
+    lagSeconds: undefined as number | undefined,
+    /** The caller may not delete CloudWatch log groups. */
+    logGroupDeleteDenied: false
   };
+  /** CloudWatch log groups by name. RDS makes one per instance name it sends logs under; tests add them. */
+  const logGroups = new Set<string>();
   let changes = 0;
 
   /** While a scheduled transition runs: the time it was due, so what it schedules follows from that time. */
@@ -573,6 +577,18 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
       settle();
     },
     replicaLagSeconds: async () => behaviour.lagSeconds,
+    logGroups: {
+      list: async (prefix) => [...logGroups].filter((name) => name.startsWith(prefix)).toSorted(),
+      delete: async (logGroupName) => {
+        if (behaviour.logGroupDeleteDenied) {
+          throw Object.assign(new Error('not authorized to perform: logs:DeleteLogGroup'), {
+            name: 'AccessDeniedException'
+          });
+        }
+        logGroups.delete(logGroupName);
+        calls.push({ name: 'DeleteLogGroup', input: { logGroupName }, at: nowMs });
+      }
+    },
     confirmLock: async () => {
       if (behaviour.leaseLost) throw new Error('Another operation took over this stack.');
     }
@@ -588,6 +604,7 @@ export const createFakeRds = ({ durations = {} }: { durations?: Partial<FakeDura
     clusters,
     deployments,
     retainedBackups,
+    logGroups,
     seedAuroraCluster,
     seedRdsInstance,
     writerOf,

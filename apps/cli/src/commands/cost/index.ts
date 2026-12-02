@@ -2,7 +2,7 @@ import { globalStateManager } from '@application-services/global-state-manager';
 import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-api-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
-import type { RunCostRulesOptions } from '@stacktape/cost/rules';
+import type { HistorySkip, RunCostRulesOptions } from '@stacktape/cost/rules';
 import { SCAN_WINDOW_DAYS, metricReadCostUsd } from '@stacktape/cost/snapshot';
 import { errorName, type ScannedStack } from '@stacktape/cost/stage-reads';
 import { scanStage as scanStageWith } from '@stacktape/cost/stage-scan';
@@ -134,6 +134,7 @@ export const scanStage = async ({
 }) => {
   const send = costScanSend(clients);
   const deployed = await readDeployedConfig(send, stack);
+  const notCheckedYet: HistorySkip[] = [];
   const scanned = await scanStageWith({
     send,
     priceSource: createSnapshotPriceSource(prices.snapshot),
@@ -145,7 +146,15 @@ export const scanStage = async ({
     takenAt,
     stageType: await decideStageTypeWithMark({ send, stack, deployed, console: consoleStageTypes }),
     deployed,
-    rules
+    rules: {
+      ...rules,
+      onTooLittleHistory: (skip) => {
+        const known = notCheckedYet.some(
+          ({ ruleId, resourceName }) => ruleId === skip.ruleId && resourceName === skip.resourceName
+        );
+        if (!known) notCheckedYet.push(skip);
+      }
+    }
   });
   const { snapshot, scenario } = scanned;
   // Words only: whether each priced database move can happen with a short pause.
@@ -163,7 +172,8 @@ export const scanStage = async ({
     savingUsd: scanned.savingUsd,
     applied: scenario.applied,
     findings,
-    unreadable: snapshot.unreadable
+    unreadable: snapshot.unreadable,
+    notCheckedYet
   };
   return { stage, snapshot, findings, scenario, metricsRequested: scanned.metricsRequested };
 };

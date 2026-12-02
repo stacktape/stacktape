@@ -42,14 +42,14 @@ Shows which resize is in progress and which previous instance is kept until when
 
 ## `--finish`
 
-Continues a resize that stopped in the middle to the sizes it was started for, without reading the config. When the database of such a resize no longer exists in AWS, it removes the record of that resize instead. Then it deletes the instance an RDS database ran on before its resize. Its automated backups stay until their retention period ends, so a restore to a time before the resize remains possible. Before 24 hours have passed since the resize, the command asks first. Without `--finish`, the instance bills until the first deploy after the 24 hours deletes it.
+Continues a resize that stopped in the middle to the sizes it was started for, without reading the config. When the database of such a resize no longer exists in AWS, it removes the record of that resize instead. Then it deletes the instance an RDS database ran on before its resize, and the CloudWatch log groups RDS created for it and for the copy the resize made. AWS keeps the deleted instance's automated backups for its backup retention (`automatedBackupRetentionDays`), so a restore to a time before the resize remains possible until then. Deleting the stage deletes them too. Before 24 hours have passed since the resize, the command asks first. Without `--finish`, the instance bills until the first deploy after the 24 hours deletes it.
 
 ## Permissions
 
 With credentials from the Stacktape Console nothing needs to be set up. With your own restricted AWS credentials, the resize needs these RDS actions in addition to what a deploy needs:
 
 - Aurora: `rds:CreateDBInstance`, `rds:ModifyDBInstance`, `rds:ModifyDBCluster`, `rds:FailoverDBCluster`, `rds:DeleteDBInstance`, `rds:AddTagsToResource`.
-- RDS: `rds:CreateBlueGreenDeployment`, `rds:CreateDBInstanceReadReplica`, `rds:SwitchoverBlueGreenDeployment`, `rds:PromoteReadReplica`, `rds:DeleteBlueGreenDeployment`, `rds:ModifyDBInstance`, `rds:DeleteDBInstance`, `rds:AddTagsToResource`.
+- RDS: `rds:CreateBlueGreenDeployment`, `rds:CreateDBInstanceReadReplica`, `rds:SwitchoverBlueGreenDeployment`, `rds:PromoteReadReplica`, `rds:DeleteBlueGreenDeployment`, `rds:ModifyDBInstance`, `rds:DeleteDBInstance`, `rds:AddTagsToResource`, and `logs:DescribeLogGroups` and `logs:DeleteLogGroup` for the log groups of the deleted instance. Without the last two, those log groups stay and the command says so.
 - Both: the `rds:Describe*` actions, including `rds:DescribeDBProxies` and `rds:DescribeDBProxyTargets`, and `cloudwatch:GetMetricData`.
 
 When an action is refused, the command stops before it has created anything and names the action.

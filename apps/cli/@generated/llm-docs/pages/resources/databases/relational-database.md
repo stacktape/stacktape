@@ -350,7 +350,7 @@ The resize takes the new size from the template the deploy builds, after [overri
 ### What stays afterwards, and what it costs
 
 - **Aurora**: nothing stays. You pay for the temporary instance while the resize runs.
-- **RDS**: you pay for the copy while AWS builds it, and the previous instance is kept after the switch under the name `<database>-old1`. It bills at its normal price until it is deleted: by `stacktape database resize --finish` at any time, or by the first deploy after 24 hours. A stage you rarely deploy keeps paying for it until one of them runs. Its automated backups stay until their retention period ends, and AWS bills their storage until then.
+- **RDS**: you pay for the copy while AWS builds it, and the previous instance is kept after the switch under the name `<database>-old1`. It bills at its normal price until it is deleted: by `stacktape database resize --finish` at any time, or by the first deploy after 24 hours. A stage you rarely deploy keeps paying for it until one of them runs. The CloudWatch log groups RDS created for it and for the copy are deleted with it. Its automated backups stay for the database's `automatedBackupRetentionDays`, and AWS bills their storage until then.
 
 The previous instance is kept because the new one starts its own backup history when it is created. A restore to a point in time before the switch needs the previous instance or its backups. Deletion protection and tags are checked on the new instance and set again if the copy came without them.
 

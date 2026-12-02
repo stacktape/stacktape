@@ -185,6 +185,8 @@ export type RetainedBackup = {
   instanceId: string;
   dbiResourceId: string;
   deletedAt: string;
+  /** The instance's backup retention when it was deleted: AWS keeps the backups that many days. */
+  retentionDays?: number;
 };
 
 export const DATABASE_RESIZE_RECORD_S3_KEY = 'database-resize-state.json';
@@ -212,6 +214,16 @@ export type ResizeIo = {
   confirmLock: () => Promise<void>;
   /** How long a previous RDS instance is kept after the switch. */
   watchWindowMs?: number;
+  /**
+   * CloudWatch log groups, for the ones RDS created for the instances a resize removed. A caller without CloudWatch Logs
+   * access leaves it out, and those log groups stay.
+   */
+  logGroups?: {
+    /** Names of the log groups whose name starts with `prefix`. */
+    list: (prefix: string) => Promise<string[]>;
+    /** Deletes one. Nothing happens when it is gone already. */
+    delete: (name: string) => Promise<void>;
+  };
 };
 
 export const DEFAULT_WATCH_WINDOW_MS = 24 * 60 * 60 * 1000;

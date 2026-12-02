@@ -82,6 +82,8 @@ export type CostLine = {
    * already counts only those hours; the deploy estimate, which knows nothing of sleep, prices the whole month.
    */
   sleepShare?: number;
+  /** The line of one of Stacktape's own functions or their logs, not of a resource of the config. */
+  stacktapeOwn?: true;
 };
 
 /**
