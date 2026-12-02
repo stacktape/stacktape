@@ -233,7 +233,7 @@ describe('a preview deploy', () => {
     expect(powerSettings()).toBeUndefined();
     expect(configManager.previewDefaults?.sleep).toMatchObject({ kind: 'not-possible' });
     expect(describePreviewDefaults(configManager.previewDefaults!)).toContain(
-      'No sleep: `sleep.whenIdle` lets `worker` sleep, and it reads queue `jobs`, which keeps a message for 600 seconds.'
+      'No sleep: `sleep` lets `worker` sleep, and it reads queue `jobs`, which keeps a message for 600 seconds.'
     );
     expect(strategy(template, 'worker')).toEqual([{ CapacityProvider: 'FARGATE_SPOT', Weight: 1 }]);
   });

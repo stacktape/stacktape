@@ -1,6 +1,7 @@
 import { codeSwapBeginMutation, codeSwapOperation } from '@domain-services/code-swap/lifecycle-hooks';
 import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
 import { holdStackLock } from '@domain-services/stack-operation-lock';
+import { keptByStackDelete } from '@domain-services/stacktape-features/reconcile';
 import { prepareDatabaseResizesForDelete, refuseOverUnfinishedResize } from '../database-resize/deploy-hook';
 import { createDevNetworkAws, getDevNetworkName } from '@domain-services/dev-network';
 import { releaseStackLeases } from '@domain-services/dev-network/leases';
@@ -312,7 +313,11 @@ export const commandDelete = async () => {
     // A stage a feature changed at run time is brought to a state CloudFormation can delete: a stopped database must
     // run again before it can be deleted. Only then are the runs of Stacktape's own workflows ended.
     reconcileStage: async () => {
-      await reconcileStageBeforeOperation({ operation: 'delete', featuresAfterOperation: [] });
+      await reconcileStageBeforeOperation({
+        operation: 'delete',
+        featuresAfterOperation: [],
+        keptByStackDelete: keptByStackDelete(template.oldTemplate)
+      });
       await endInternalWorkflowRuns(internalWorkflowsEnded);
     },
     removeStageRecords: removeStageRecordsBeforeStackDelete,

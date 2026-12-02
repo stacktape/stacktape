@@ -862,10 +862,15 @@ describe('the database-resize workflow: approval', () => {
 });
 
 describe('the database-resize workflow: the kept previous instance', () => {
-  test('a cleanup run deletes it once its watch window passed, and keeps its automated backups', async () => {
+  test.each([
+    ['available', 'a cleanup run deletes it once its watch window passed, and keeps its automated backups'],
+    // Cross-feature review 2, P1 4: the stage slept past the deadline, so the current instance is stopped.
+    ['stopped', "the review's case: a cleanup run deletes it while sleep keeps the current instance stopped"]
+  ])('current instance %s: %s', async (status) => {
     const h = harness();
     await run(h, { event: resize() });
     h.fake.advance(25 * HOUR);
+    h.fake.instances.get(DB)!.DBInstanceStatus = status;
     const cleanupId = 'cleanup-main-1';
     await updateFeatureState({
       store: h.state.store,
