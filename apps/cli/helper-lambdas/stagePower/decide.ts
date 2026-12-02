@@ -316,19 +316,29 @@ export const queueWakeMarginSeconds = ({
   lastWakeSeconds: number | undefined;
 }) => Math.round(2 * (lastWakeSeconds ?? ASSUMED_WAKE_SECONDS) + 3 * CHECK_INTERVAL_SECONDS + 0.05 * retentionSeconds);
 
-/** The queues whose oldest message is within the margin of its retention. `ages` in seconds, by queue name. */
+/**
+ * The queues whose oldest message is within the margin of its retention. `ages` in seconds and `waiting` (messages
+ * visible or delayed), by queue name.
+ *
+ * Without an age, a queue in which messages wait counts as due: CloudWatch has no datapoint for a queue nobody touched
+ * for six hours, and the age of what waits there is unknown. Waking too early costs an hour of a stage; waking too late
+ * loses the messages.
+ */
 export const queuesNearRetention = ({
   queues,
   ages,
+  waiting = {},
   lastWakeSeconds
 }: {
   queues: WatchedQueue[];
   ages: Record<string, number>;
+  waiting?: Record<string, number>;
   lastWakeSeconds: number | undefined;
 }) =>
   queues.filter(({ queueName, retentionSeconds }) => {
+    const age = ages[queueName];
+    if (age === undefined) return (waiting[queueName] ?? 0) > 0;
     // An empty queue reports an age of 0 for a few hours after it was last used.
-    const age = ages[queueName] ?? 0;
     return age > 0 && age >= retentionSeconds - queueWakeMarginSeconds({ retentionSeconds, lastWakeSeconds });
   });
 

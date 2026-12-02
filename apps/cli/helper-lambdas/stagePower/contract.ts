@@ -64,6 +64,11 @@ export type WatchedQueue = {
   resourceName: string;
   /** The queue's name, the dimension of its CloudWatch metrics. */
   queueName: string;
+  /**
+   * For `GetQueueAttributes`: how many messages wait, also when CloudWatch has no datapoint (SQS stops publishing the
+   * metrics of a queue nobody touched for six hours). Absent in settings of earlier versions.
+   */
+  queueUrl?: string;
   /** `MessageRetentionPeriod`: how long SQS keeps a message. */
   retentionSeconds: number;
   /** The services that read from it. */

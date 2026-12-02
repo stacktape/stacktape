@@ -11,7 +11,7 @@ import {
   WEEKDAYS
 } from '@helper-lambdas/stagePower/contract';
 import { ASSUMED_WAKE_SECONDS, queueWakeMarginSeconds } from '@helper-lambdas/stagePower/decide';
-import { ref, sub } from '@stacktape/cloudformation/intrinsics';
+import { getAtt, ref, sub } from '@stacktape/cloudformation/intrinsics';
 import type { StpIamRoleStatement } from '@stacktape/config/shared';
 import { parseStageType, stageTypeForAutomaticActions } from '@stacktape/console-api/stages';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
@@ -183,11 +183,32 @@ const productionReason = (stageName: string, source: ReturnType<typeof stageClas
 /**
  * Refuses a rollback to a release with `sleep` on a stage that is not positively non-production now. The release was
  * deployed when the stage was non-production; its settings say so, and the stage check would trust them.
+ *
+ * `productionMark` is `data.production` of the state record: a failed deploy that made the stage production left it.
+ * Neither the stage's name nor the stage type stored with a release outweighs it, only the config on disk
+ * (`configStageType`) saying `non-production`.
  */
 export const assertRollbackMaySleep = ({
   targetVersion,
+  productionMark,
+  configStageType,
   ...classification
-}: Parameters<typeof stageClassificationForSleep>[0] & { targetVersion: string }) => {
+}: Parameters<typeof stageClassificationForSleep>[0] & {
+  targetVersion: string;
+  productionMark?: { since: string; why: string };
+  configStageType?: string;
+}) => {
+  if (productionMark && configStageType !== 'non-production') {
+    throw new CliError({
+      category: 'CONFIG_VALIDATION',
+      code: 'ROLLBACK_SLEEP_ON_PRODUCTION_STAGE',
+      message: `Release ${targetVersion} puts stage \`${classification.stageName}\` to sleep outside its awake hours, but Stacktape has kept the stage awake as production since ${productionMark.since}. The rollback stops before it changes anything.`,
+      hints: [
+        'If this stage is not production, set `stackConfig.stageType: non-production` in the config and run the rollback from the project directory.',
+        'Otherwise deploy the old code without `sleep` instead of rolling back.'
+      ]
+    });
+  }
   const stageType = stageClassificationForSleep(classification);
   if (stageType.type === 'non-production') return;
   throw new CliError({
@@ -345,10 +366,12 @@ const resolveTargets = (
   const queues: WatchedQueue[] = config.sqsQueues.flatMap((queue) => {
     const consumers = stopped.filter(({ queues: read }) => read.includes(queue.name)).map(({ name }) => name);
     if (!consumers.length) return [];
+    const queueName = awsResourceNames.sqsQueue(queue.name, stack.stackName, Boolean(queue.fifoEnabled));
     return [
       {
         resourceName: queue.name,
-        queueName: awsResourceNames.sqsQueue(queue.name, stack.stackName, Boolean(queue.fifoEnabled)),
+        queueName,
+        queueUrl: `https://sqs.${stack.region}.amazonaws.com/${stack.accountId}/${queueName}`,
         retentionSeconds: queue.messageRetentionPeriodSeconds ?? DEFAULT_RETENTION_SECONDS,
         consumers
       }
@@ -550,8 +573,17 @@ export const stagePowerFeature: StacktapeFeatureDefinition = {
     const settings = resolveStagePowerSettings(context);
     return [
       ...databaseReadStatements(settings?.targets ?? []),
-      // CloudWatch cannot limit a metric read to a resource in IAM.
-      ...(settings?.queues?.length ? [allowReadOnly({ actions: ['cloudwatch:GetMetricData'] })] : []),
+      ...(settings?.queues?.length
+        ? [
+            // CloudWatch cannot limit a metric read to a resource in IAM.
+            allowReadOnly({ actions: ['cloudwatch:GetMetricData'] }),
+            // How many messages wait, when CloudWatch has no age: the watched queues only.
+            allowReadOnly({
+              actions: ['sqs:GetQueueAttributes'],
+              resources: settings.queues.map(({ resourceName }) => getAtt(cfLogicalNames.sqsQueue(resourceName), 'Arn'))
+            })
+          ]
+        : []),
       allowCostMetrics()
     ];
   }

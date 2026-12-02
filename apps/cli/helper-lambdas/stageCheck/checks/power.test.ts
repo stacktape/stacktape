@@ -37,6 +37,7 @@ const harness = ({
   databaseRunning = false,
   featureSettings = power,
   ages = async () => ({}),
+  waiting = async () => ({}),
   beforeWrite,
   failStart = false
 }: {
@@ -45,6 +46,8 @@ const harness = ({
   databaseRunning?: boolean;
   featureSettings?: StagePowerSettings;
   ages?: () => Promise<Record<string, number>>;
+  /** Messages visible or delayed, by queue name, as `GetQueueAttributes` reports them. */
+  waiting?: () => Promise<Record<string, number>>;
   /** Runs between the check's read of the record and its write: someone else writing in between. */
   beforeWrite?: (store: ReturnType<typeof createMemoryRecordStore>) => void;
   /** AWS refuses to start the workflow. */
@@ -71,7 +74,8 @@ const harness = ({
     putMetric: async ({ time }) => {
       metrics.push(time.toISOString());
     },
-    oldestMessageAges: ages
+    oldestMessageAges: ages,
+    waitingMessages: waiting
   });
   let wroteInBetween = false;
   const stateStore = {
@@ -303,19 +307,52 @@ describe('the power check and the review of PR #587', () => {
     });
   });
 
+  test('a message that waits while CloudWatch has no age for its queue wakes the stage (Opus review, P1 1)', async () => {
+    // SQS stops publishing the metrics of a queue nobody touched for six hours. The message's age is unknown.
+    const waiting = harness({
+      state: asleep,
+      featureSettings: queues,
+      ages: async () => ({}),
+      waiting: async () => ({ 'shop-staging-jobs': 1 })
+    });
+    await waiting.tick('2026-12-02T01:30:00Z');
+    expect(waiting.started).toEqual([
+      { runId: 'wake-20261202T013000Z-1', action: 'wake', subjectId: 'awake-queue-20261202T013000Z' }
+    ]);
+    // An empty queue without a datapoint, and a queue whose young message CloudWatch already ages, wake nothing.
+    for (const [ages, count] of [
+      [{}, 0],
+      [{ 'shop-staging-jobs': 120 }, 1]
+    ] as const) {
+      const quiet = harness({
+        state: asleep,
+        featureSettings: queues,
+        ages: async () => ages,
+        waiting: async () => ({ 'shop-staging-jobs': count })
+      });
+      await quiet.tick('2026-12-02T01:30:00Z');
+      expect(quiet.started).toEqual([]);
+    }
+  });
+
   test('the queues are not read while the stage is awake and should stay awake', async () => {
     let reads = 0;
+    let counts = 0;
     const { tick } = harness({
       featureSettings: queues,
       ages: async () => {
         reads++;
         return {};
+      },
+      waiting: async () => {
+        counts++;
+        return {};
       }
     });
     await tick('2026-12-01T10:00:00Z');
-    expect(reads).toBe(0);
+    expect([reads, counts]).toEqual([0, 0]);
     await tick('2026-12-01T18:00:00Z');
-    expect(reads).toBe(1);
+    expect([reads, counts]).toEqual([1, 1]);
   });
 
   test('a wake by hand that comes in while the check decides is not overwritten, and no sleep starts (finding 5)', async () => {

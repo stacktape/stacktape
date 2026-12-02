@@ -391,4 +391,29 @@ describe('after CloudFormation went back to a release with sleep (PR #587 review
     });
     expect(powerDataOf(state).production).toBeUndefined();
   });
+
+  // The reviewer's scenario: a deploy that made `staging` production failed, and CloudFormation's rollback too, which
+  // marked the stage. `cf:rollback` or `stacktape rollback` then runs without the project's config (PR #587 final
+  // review, P1 2).
+  test('a rollback keeps the mark: without a config nothing it checks outweighs the failed deploy', async () => {
+    let state: FeatureState | undefined = {
+      phase: 'awake',
+      data: { production: { since: '2026-12-01T12:00:00.000Z', why: 'rolled back' } }
+    };
+    await stagePowerReconciler.reconcile({
+      operation: 'rollback',
+      removingFeature: false,
+      stack: { stackName: 'shop-staging', region: 'eu-west-1', accountId: '111111111111' },
+      settings: undefined,
+      state,
+      updateState: async (update) => {
+        state = update(state) ?? state;
+      },
+      info: () => {},
+      ...unlimited
+    });
+    expect(powerDataOf(state).production).toEqual({ since: '2026-12-01T12:00:00.000Z', why: 'rolled back' });
+    // The hold is still set, so the stage stays awake either way.
+    expect(powerDataOf(state).request).toMatchObject({ target: 'awake', source: 'deploy' });
+  });
 });

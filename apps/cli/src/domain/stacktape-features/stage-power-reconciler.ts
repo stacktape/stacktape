@@ -203,9 +203,12 @@ export const stagePowerReconciler: StageReconciler = {
     }
     if (!removingFeature) {
       // Someone is working on the stage: it stays awake for the hold, whatever the hours say. Without this, a stage
-      // woken at night would go back to sleep right after the deploy that followed the wake. A release that keeps
-      // sleep passed the production rule (`assertStageMaySleep`), so a mark a rollback left on a production stage
-      // goes.
+      // woken at night would go back to sleep right after the deploy that followed the wake.
+      //
+      // The production mark goes only with a deploy or a dev session: their config passed the production rule
+      // (`assertNotProduction`). A rollback and `cf:rollback` can run without a config, and then nothing they check
+      // outweighs the failed deploy that made the stage production (PR #587 final review, P1 2).
+      const configChecked = operation === 'deploy' || operation === 'dev';
       await updateState((current) => {
         const next = withRequest(current, {
           target: 'awake',
@@ -214,6 +217,7 @@ export const stagePowerReconciler: StageReconciler = {
           positivelyNonProduction,
           nowMs: Date.now()
         });
+        if (!configChecked) return next;
         const { production: _cleared, ...data } = powerDataOf(next);
         return { ...next, data };
       });

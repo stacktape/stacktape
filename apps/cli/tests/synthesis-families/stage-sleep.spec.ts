@@ -3,9 +3,11 @@
  * and which configs are refused.
  */
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { join } from 'node:path';
 import { configManager } from '@domain-services/config-manager';
+import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
+import { checkRollbackCapacity } from '../../src/commands/rollback';
 import type { StagePowerSettings } from '@helper-lambdas/stagePower/contract';
 import {
   assertRollbackMaySleep,
@@ -298,19 +300,25 @@ describe('queues that a sleeping service reads from', () => {
     mainDb: stageResources.mainDb
   };
 
-  test('are watched by the check, which may read their metrics', async () => {
+  test('are watched by the check, which may read their metrics and how many messages wait in them', async () => {
     const template = await synthesize({ sleep: { awakeHours }, resources: queued });
     expect(powerSettings().queues).toEqual([
       {
         resourceName: 'jobs',
         queueName: 'characterization-staging-jobs',
+        queueUrl: 'https://sqs.eu-west-1.amazonaws.com/123456789999/characterization-staging-jobs',
         retentionSeconds: 86_400,
         consumers: ['worker']
       }
     ]);
-    expect(statements(template, 'StpStageCheckRole').flatMap(({ Action }) => [Action].flat())).toContain(
-      'cloudwatch:GetMetricData'
-    );
+    const check = statements(template, 'StpStageCheckRole');
+    expect(check.flatMap(({ Action }) => [Action].flat())).toContain('cloudwatch:GetMetricData');
+    // Only the watched queue, by its ARN.
+    const queueReads = check.filter(({ Action }) => [Action].flat().includes('sqs:GetQueueAttributes'));
+    expect(queueReads).toEqual([
+      { Effect: 'Allow', Action: ['sqs:GetQueueAttributes'], Resource: [{ 'Fn::GetAtt': ['JobsQueue', 'Arn'] }] }
+    ]);
+    expect(template.Resources.JobsQueue?.Type).toBe('AWS::SQS::Queue');
   });
 
   test('a schedule that sleeps longer than a queue keeps a message is pointed out at deploy time', async () => {
@@ -348,6 +356,51 @@ describe('a rollback to a release with sleep', () => {
       assertRollbackMaySleep({ targetVersion: 'v4', stageName: 'staging', consoleStageType: 'production' })
     ).toThrow();
     expect(() => assertRollbackMaySleep({ targetVersion: 'v4', stageName: 'main' })).toThrow();
+  });
+
+  test('is refused while the state record marks the stage production, unless the config on disk says otherwise (final review, P1 2)', () => {
+    const productionMark = { since: '2026-12-01T12:00:00.000Z', why: 'rolled back' };
+    // Run without the project's config: `staging` says non-production by its name, and the release's stored stage type
+    // is the one from before the failed deploy. Neither outweighs the mark.
+    for (const explicitStageType of [undefined, 'non-production']) {
+      expect(() =>
+        assertRollbackMaySleep({ targetVersion: 'v000004', stageName: 'staging', explicitStageType, productionMark })
+      ).toThrow('Stacktape has kept the stage awake as production since 2026-12-01T12:00:00.000Z');
+    }
+    // The config on disk is the one word that counts.
+    expect(() =>
+      assertRollbackMaySleep({
+        targetVersion: 'v000004',
+        stageName: 'staging',
+        explicitStageType: 'non-production',
+        configStageType: 'non-production',
+        productionMark
+      })
+    ).not.toThrow();
+  });
+
+  test('`stacktape rollback` reads the mark from the state record', async () => {
+    const release = await synthesize({ sleep: { awakeHours } });
+    const getTemplate = spyOn(deploymentArtifactManager, 'getTemplate').mockImplementation(async () =>
+      structuredClone(release)
+    );
+    Object.defineProperty(deploymentArtifactManager, 'availablePreviousVersions', {
+      configurable: true,
+      get: () => ['v000004']
+    });
+    const rollBack = (mark?: { since: string; why: string }) =>
+      checkRollbackCapacity({ stageName: 'staging', deployedVersion: 'v000005', readProductionMark: async () => mark })(
+        'v000004'
+      );
+    try {
+      await expect(rollBack({ since: '2026-12-01T12:00:00.000Z', why: 'rolled back' })).rejects.toThrow(
+        'kept the stage awake as production'
+      );
+      await expect(rollBack()).resolves.toBeUndefined();
+    } finally {
+      getTemplate.mockRestore();
+      delete (deploymentArtifactManager as { availablePreviousVersions?: unknown }).availablePreviousVersions;
+    }
   });
 
   test('goes ahead on a stage that is non-production now', () => {

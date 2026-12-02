@@ -444,6 +444,20 @@ describe('queues that a sleeping service reads from (PR #587 review, finding 4)'
     expect(due(jobs.retentionSeconds - margin - 1, 300)).toBe(false);
     expect(due(jobs.retentionSeconds - margin, 300)).toBe(true);
     expect(due(undefined)).toBe(false);
+    // No datapoint while a message waits: CloudWatch stopped publishing for the queue, and the message may be old.
+    const waitingWithoutAge = (count: number) =>
+      queuesNearRetention({ queues: [jobs], ages: {}, waiting: { 'shop-staging-jobs': count }, lastWakeSeconds: 300 });
+    expect(waitingWithoutAge(1)).toEqual([jobs]);
+    expect(waitingWithoutAge(0)).toEqual([]);
+    // A known age decides, whatever the count.
+    expect(
+      queuesNearRetention({
+        queues: [jobs],
+        ages: { 'shop-staging-jobs': 60 },
+        waiting: { 'shop-staging-jobs': 5 },
+        lastWakeSeconds: 300
+      })
+    ).toEqual([]);
     // A queue that keeps a message for less than the margin wakes the stage as soon as a message waits.
     const short = { ...jobs, retentionSeconds: 600 };
     expect(queuesNearRetention({ queues: [short], ages: { 'shop-staging-jobs': 60 }, lastWakeSeconds: 300 })).toEqual([

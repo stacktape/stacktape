@@ -133,7 +133,7 @@ A resource in `keepAwake` is never stopped. Neither is anything it connects to w
 
 ### Queues
 
-Messages that arrive in an SQS queue while the service that reads it sleeps wait in the queue until the stage wakes. SQS deletes a message once it is older than the queue's retention (`messageRetentionPeriodSeconds`, 4 days by default). Stacktape watches every queue that a sleeping service connects to with `connectTo`, and wakes the stage before its oldest message gets that old, also outside the awake hours and after a sleep by hand. The stage then stays awake for at least 30 minutes, and as long as old messages wait.
+Messages that arrive in an SQS queue while the service that reads it sleeps wait in the queue until the stage wakes. SQS deletes a message once it is older than the queue's retention (`messageRetentionPeriodSeconds`, 4 days by default). Stacktape watches every queue that a sleeping service connects to with `connectTo`, and wakes the stage before its oldest message gets that old, also outside the awake hours and after a sleep by hand. When messages wait in a queue but CloudWatch has no age for them, which happens when nobody touched the queue for six hours, Stacktape wakes the stage too. The stage then stays awake for at least 30 minutes, and as long as old messages wait.
 
 Stacktape wakes the stage early enough to have it running before a message expires: twice the time the stage's last wake took, plus 15 minutes, plus 5 % of the retention. A queue that keeps messages for a shorter time than that wakes the stage as soon as a message waits.
 
@@ -172,12 +172,12 @@ A deploy, a rollback or a `dev` session on a sleeping stage wakes the stage firs
 
 The one exception is the first deploy that turns `sleep` on: outside the awake hours, the stage goes to sleep within 5 minutes of it.
 
-`stacktape delete` on a sleeping stage works. AWS deletes an Aurora database only while it runs, so the CLI starts a stopped Aurora cluster first, which takes several minutes, and says so. Everything else stays asleep and stays on record until CloudFormation has the delete: a delete that stops earlier can be run again, and a deploy or `stage wake` brings the stage back.
+`stacktape delete` on a sleeping stage works. AWS deletes an Aurora database only while it runs, so the CLI starts a stopped Aurora cluster first, which takes several minutes, and says so. Everything else stays asleep and stays on record until CloudFormation has the delete, so a delete that stops earlier can be run again. To bring the stage back instead, run `stacktape deploy`. `stage wake` works only after a delete that stopped by itself, for example on a failing hook. After a delete or another command that was killed, the wake cannot take over the killed command's lock and fails after 40 minutes.
 
 Removing `sleep` from the config wakes the stage and then removes the feature.
 
 
-> **Warning:** Everyone who deploys the stage needs a Stacktape version that knows `sleep`. An older 4.x version refuses a config that contains `sleep`, and with a config that does not contain it AWS refuses its first write with an access-denied error, before anything changes. Stacktape 3 is not stopped this way: do not run it against a stage that uses `sleep`.
+> **Warning:** Everyone who works on the stage needs a Stacktape version that knows `sleep`. An older 4.x version refuses a config that contains `sleep`. With a config that does not contain it, its `deploy`, `rollback` and `delete` fail on their first write with an access-denied error, before anything changes. Its `dev` command and Stacktape 3 are not stopped this way: do not run them against a stage that uses `sleep`.
 
 
 ## How it works

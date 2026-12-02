@@ -1,5 +1,6 @@
 import { CloudWatchClient, GetMetricDataCommand, PutMetricDataCommand } from '@aws-sdk/client-cloudwatch';
 import { DescribeDBClustersCommand, DescribeDBInstancesCommand, RDSClient } from '@aws-sdk/client-rds';
+import { GetQueueAttributesCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { STAGE_CHECK_INTERVAL_MINUTES } from '../../stage-runtime/contracts';
 import type { FeatureState } from '../../stage-runtime/stage-state';
 import {
@@ -37,7 +38,8 @@ import type { StageCheck, StageCheckContext } from '../types';
  * - The databases the sleep stopped. AWS starts a stopped database again after seven days; one that is running again
  *   gets a run that stops the databases again and nothing else.
  * - The queues that stopped services read from. When the oldest message of one gets close to the queue's retention,
- *   the stage is woken, also outside the awake hours: otherwise SQS deletes work that was accepted.
+ *   the stage is woken, also outside the awake hours: otherwise SQS deletes work that was accepted. A queue in which
+ *   messages wait while CloudWatch has no age for it counts as close.
  *
  * A check that fails three ticks in a row records a `failure`, which the foundation reports like a failed sleep.
  */
@@ -111,6 +113,36 @@ const readOldestMessageAges = async (
   return ages;
 };
 
+/**
+ * How many messages wait in each queue (visible or delayed), from SQS itself. A queue whose count cannot be read is
+ * left out, and then only its CloudWatch age counts. Reading a queue also keeps its CloudWatch metrics coming.
+ */
+const readWaitingMessages = async (
+  queues: WatchedQueue[],
+  { clientConfig, signal }: Pick<StageCheckContext, 'clientConfig' | 'signal'>
+): Promise<Record<string, number>> => {
+  const sqs = new SQSClient(clientConfig);
+  const counts: Record<string, number> = {};
+  await Promise.all(
+    queues.map(async ({ queueName, queueUrl }) => {
+      if (!queueUrl) return;
+      const { Attributes = {} } = await sqs
+        .send(
+          new GetQueueAttributesCommand({
+            QueueUrl: queueUrl,
+            AttributeNames: ['ApproximateNumberOfMessages', 'ApproximateNumberOfMessagesDelayed']
+          }),
+          { abortSignal: signal }
+        )
+        .catch(() => ({ Attributes: undefined }));
+      if (!Attributes.ApproximateNumberOfMessages) return;
+      counts[queueName] =
+        Number(Attributes.ApproximateNumberOfMessages) + Number(Attributes.ApproximateNumberOfMessagesDelayed ?? 0);
+    })
+  );
+  return counts;
+};
+
 /** One number per tick while the stage sleeps. Their sum over a week is the time the stage slept. */
 const putAsleepSeconds = async ({ settings, time, clientConfig, signal }: StageCheckContext) => {
   await new CloudWatchClient(clientConfig).send(
@@ -170,10 +202,12 @@ const withCheckWorking = (state: FeatureState | undefined): FeatureState | undef
 export const createPowerCheck = ({
   databaseRunning = isStoppedDatabaseRunning,
   oldestMessageAges = readOldestMessageAges,
+  waitingMessages = readWaitingMessages,
   putMetric = putAsleepSeconds
 }: {
   databaseRunning?: typeof isStoppedDatabaseRunning;
   oldestMessageAges?: typeof readOldestMessageAges;
+  waitingMessages?: typeof readWaitingMessages;
   putMetric?: typeof putAsleepSeconds;
 } = {}): StageCheck => ({
   feature: 'stage-power',
@@ -181,7 +215,7 @@ export const createPowerCheck = ({
   run: async (context) => {
     const { time, state, updateState, log } = context;
     try {
-      await runPowerCheck(context, { databaseRunning, oldestMessageAges, putMetric });
+      await runPowerCheck(context, { databaseRunning, oldestMessageAges, waitingMessages, putMetric });
     } catch (error) {
       // Recorded, so that a check that cannot work is seen in the Console and not only in its log.
       await updateState((current) =>
@@ -201,10 +235,12 @@ const runPowerCheck = async (
   {
     databaseRunning,
     oldestMessageAges,
+    waitingMessages,
     putMetric
   }: {
     databaseRunning: typeof isStoppedDatabaseRunning;
     oldestMessageAges: typeof readOldestMessageAges;
+    waitingMessages: typeof readWaitingMessages;
     putMetric: typeof putAsleepSeconds;
   }
 ) => {
@@ -221,11 +257,9 @@ const runPowerCheck = async (
   const workersAway = phase !== 'awake' || withoutQueues.desired === 'asleep';
   const due =
     queues.length && workersAway
-      ? queuesNearRetention({
-          queues,
-          ages: await oldestMessageAges(queues, context),
-          lastWakeSeconds: data.lastWakeSeconds
-        })
+      ? await Promise.all([oldestMessageAges(queues, context), waitingMessages(queues, context)]).then(
+          ([ages, waiting]) => queuesNearRetention({ queues, ages, waiting, lastWakeSeconds: data.lastWakeSeconds })
+        )
       : [];
   if (due.length)
     log('power: queue messages near their retention', { queues: due.map(({ queueName }) => queueName).join(', ') });
