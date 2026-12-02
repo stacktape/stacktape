@@ -506,6 +506,66 @@ describe('the kept previous instance', () => {
     expect(fake.record()?.databases.db).toBeUndefined();
   });
 
+  test('its log groups and those of the copy go with it; the database’s own and other databases’ stay', async () => {
+    const fake = await switched({ replicaClasses: ['db.t4g.micro'] });
+    // RDS sends logs under each name an instance had: the copy's before the switch, the previous instance's after it.
+    const own = [`/aws/rds/instance/${DB}/postgresql`, `/aws/rds/instance/${DB}-rep0/postgresql`];
+    const removed = [
+      `/aws/rds/instance/${DB}-green-x0/postgresql`,
+      `/aws/rds/instance/${DB}-green-x0/upgrade`,
+      `/aws/rds/instance/${DB}-rep0-green-x1/postgresql`,
+      `/aws/rds/instance/${OLD}/postgresql`,
+      `/aws/rds/instance/${DB}-rep0-old1/postgresql`
+    ];
+    const others = [
+      // Another database whose name starts like this one's, and one named like a copy that still exists.
+      `/aws/rds/instance/${DB}-green-x0-reports/postgresql`,
+      `/aws/rds/instance/${DB}-old10/postgresql`,
+      '/aws/rds/instance/other-db-old1/postgresql'
+    ];
+    for (const name of [...own, ...removed, ...others]) fake.logGroups.add(name);
+    fake.instances.set(`${DB}-green-x0-reports`, { DBInstanceIdentifier: `${DB}-green-x0-reports` });
+    fake.advance(DAY);
+    expect(await runKeptInstanceCleanup({ resourceName: 'db', io: fake.io })).toEqual({
+      status: 'done',
+      message:
+        'The previous instance of db is deleted. So are the 5 log groups RDS created for it and for the copy the resize made.'
+    });
+    expect(fake.calls.filter(({ name }) => name === 'DeleteLogGroup').map(({ input }) => input.logGroupName)).toEqual(
+      removed.toSorted()
+    );
+    // The instances went first: a log group of an instance that still runs would come back.
+    const lastInstanceDelete = fake.callNames().lastIndexOf('DeleteDBInstance');
+    expect(fake.callNames().indexOf('DeleteLogGroup')).toBeGreaterThan(lastInstanceDelete);
+    expect([...fake.logGroups].toSorted()).toEqual([...own, ...others].toSorted());
+  });
+
+  test('log groups that cannot be deleted stay, and the cleanup still finishes and says so', async () => {
+    const fake = await switched();
+    fake.logGroups.add(`/aws/rds/instance/${OLD}/postgresql`);
+    fake.behaviour.logGroupDeleteDenied = true;
+    fake.advance(DAY);
+    const outcome = await runKeptInstanceCleanup({ resourceName: 'db', io: fake.io });
+    expect(outcome).toEqual({
+      status: 'done',
+      message: `The previous instance of db is deleted. The log groups RDS created for it stay (AccessDeniedException: not authorized to perform: logs:DeleteLogGroup); delete the ones under /aws/rds/instance/${OLD}/ in the CloudWatch console.`
+    });
+    expect(fake.instances.has(OLD)).toBe(false);
+    expect(fake.record()?.databases.db).toBeUndefined();
+  });
+
+  test('a caller without CloudWatch Logs leaves the log groups', async () => {
+    const fake = await switched();
+    fake.logGroups.add(`/aws/rds/instance/${OLD}/postgresql`);
+    fake.advance(DAY);
+    const { logGroups: _logGroups, ...io } = fake.io;
+    expect(await runKeptInstanceCleanup({ resourceName: 'db', io })).toEqual({
+      status: 'done',
+      message: 'The previous instance of db is deleted.'
+    });
+    expect(fake.logGroups.size).toBe(1);
+  });
+
   test('the backups that stay are noted, and a stack delete removes them once CloudFormation has deleted the database', async () => {
     const fake = await switched({ engine: 'mysql', engineVersion: '8.4.3' });
     const previous = fake.record()!.databases.db.kept!.instances[0].dbiResourceId;
@@ -513,7 +573,7 @@ describe('the kept previous instance', () => {
     await runKeptInstanceCleanup({ resourceName: 'db', io: fake.io });
     expect([...fake.retainedBackups]).toEqual([previous]);
     expect(fake.record()!.retainedBackups).toMatchObject([
-      { resourceName: 'db', instanceId: OLD, dbiResourceId: previous }
+      { resourceName: 'db', instanceId: OLD, dbiResourceId: previous, retentionDays: 7 }
     ]);
     // Other entries of the record are written without losing the note.
     await runResize({ plan: { ...plan, targetClass: 'db.t4g.small' }, io: fake.io });
@@ -621,10 +681,12 @@ describe('the kept previous instance', () => {
 });
 
 describe('after a stack delete', () => {
-  test('a kept previous instance is deleted with its backups, whatever the watch window says', async () => {
+  test('a kept previous instance is deleted with its backups and log groups, whatever the watch window says', async () => {
     const fake = createFakeRds();
     fake.seedRdsInstance();
     await runResize({ plan, io: fake.io });
+    fake.logGroups.add(`/aws/rds/instance/${OLD}/postgresql`);
+    fake.logGroups.add(`/aws/rds/instance/${DB}-green-x0/postgresql`);
     const record = fake.record()!;
     const messages: string[] = [];
     expect(
@@ -634,11 +696,11 @@ describe('after a stack delete', () => {
         onProgress: (message) => messages.push(message)
       })
     ).toEqual([]);
-    expect(fake.calls.at(-1)).toMatchObject({
-      name: 'DeleteDBInstance',
+    expect(fake.calls.findLast(({ name }) => name === 'DeleteDBInstance')).toMatchObject({
       input: { instanceId: OLD, skipFinalSnapshot: true, deleteAutomatedBackups: true }
     });
     expect(fake.instances.has(OLD)).toBe(false);
+    expect(fake.logGroups.size).toBe(0);
     expect(messages.at(-1)).toBe('Deleting the previous instance app-prod-db-old1.');
     // The record it was given stays as it was: the deployment bucket that held it is gone.
     expect(record.databases.db.phase).toBe('watching');

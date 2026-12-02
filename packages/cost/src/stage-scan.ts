@@ -333,7 +333,8 @@ export type CostStageEstimate<Summary extends PriceSummaryShape = PriceSummarySh
   | {
       basis: 'deployed-config';
       summary: Summary;
-      observedUsage: Array<{ label: string; monthlyUsd: number }>;
+      /** `stacktapeOwn`: the use of Stacktape's own functions and their logs, not of a resource of the config. */
+      observedUsage: Array<{ label: string; monthlyUsd: number; stacktapeOwn?: true }>;
       knownMonthlyUsd: number | null;
       /** `knownMonthlyUsd` leaves out the charges in `notMeasured`: the cost is at least that much. */
       lowerBound: boolean;
@@ -417,7 +418,14 @@ export const deployedConfigEstimate = <Summary extends PriceSummaryShape>({
 }): CostStageEstimate<Summary> => {
   const observedUsage = before.lines
     .filter((line) => !line.billsWithZeroTraffic || line.productName.startsWith('CloudWatch-logs-'))
-    .map((line) => ({ label: line.label, monthlyUsd: line.quantityPerMonth * line.unitPriceUsd }));
+    .map((line) => {
+      const item: { label: string; monthlyUsd: number; stacktapeOwn?: true } = {
+        label: line.label,
+        monthlyUsd: line.quantityPerMonth * line.unitPriceUsd
+      };
+      if (line.stacktapeOwn) item.stacktapeOwn = true;
+      return item;
+    });
   const unknownBecause = [
     ...summary.unpriced
       .filter(({ alwaysBills, fixedCostUnknown }) => alwaysBills || fixedCostUnknown)

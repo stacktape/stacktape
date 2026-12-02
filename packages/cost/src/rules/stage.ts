@@ -109,6 +109,7 @@ const mbps = (bytesPerSecond: number) => round((bytesPerSecond * 8) / 1_000_000,
 
 export const natGatewayLowTraffic: CostRule = {
   id: 'nat-gateway-low-traffic',
+  label: 'NAT gateway with little traffic',
   version: 4,
   kind: 'change',
   reads:
@@ -130,7 +131,10 @@ export const natGatewayLowTraffic: CostRule = {
     if (!managed.length) return [];
     const youngest = managed.reduce((latest, gateway) => (gateway.createdAt > latest ? gateway.createdAt : latest), '');
     const days = observedDays(snapshot, youngest);
-    if (days < context.minimumDays) return [];
+    if (days < context.minimumDays) {
+      context.tooLittleHistory?.(days);
+      return [];
+    }
     const lineOf = (id: string) => context.priced.lines.find((candidate) => candidate.id === id);
     const gatewayLineIds = managed.flatMap((gateway) => [
       natGatewayLineId(gateway.natGatewayId),
@@ -319,6 +323,7 @@ export const natGatewayLowTraffic: CostRule = {
 
 export const loadBalancerNoRequests: CostRule = {
   id: 'load-balancer-no-requests',
+  label: 'load balancer with no requests',
   version: 3,
   kind: 'investigate',
   reads:
@@ -337,7 +342,11 @@ export const loadBalancerNoRequests: CostRule = {
     const findings: Finding[] = [];
     for (const loadBalancer of snapshot.loadBalancers) {
       if (loadBalancer.kind !== 'application') continue;
-      if (observedDays(snapshot, loadBalancer.createdAt) < Math.min(context.minimumDays, snapshot.windowDays)) continue;
+      const days = observedDays(snapshot, loadBalancer.createdAt);
+      if (days < Math.min(context.minimumDays, snapshot.windowDays)) {
+        context.tooLittleHistory?.(days, loadBalancer.resourceName);
+        continue;
+      }
       const subject = metricSubjects.loadBalancer(loadBalancer.metricDimension);
       const counts = LOAD_BALANCER_RESPONSES.map((metric) => monthlyTotalOf(seriesOf(snapshot, subject, metric)));
       if (counts.some((count) => count === null || count > 0)) continue;
@@ -386,6 +395,7 @@ const STALE_PREVIEW_DAYS = 14;
 
 export const previewStageStale: CostRule = {
   id: 'preview-stage-stale',
+  label: 'preview stage with no recent deploy',
   version: 2,
   kind: 'investigate',
   reads: 'the stack’s last CloudFormation update, on a stage a trusted source marks as a pull-request preview',
@@ -425,6 +435,7 @@ const SHORTER_RETENTION_DAYS = { 'non-production': 14, production: 90 } as const
 
 export const logRetentionLong: CostRule = {
   id: 'log-retention-long',
+  label: 'long log retention',
   version: 2,
   kind: 'investigate',
   reads: 'stored bytes and retention of each log group, and its incoming bytes per hour (AWS/Logs)',
@@ -625,6 +636,7 @@ const unpricedSleepReason = (context: RuleContext, activity: EntryPointActivity)
 
 export const nonProductionAlwaysOn: CostRule = {
   id: 'non-production-always-on',
+  label: 'non-production stage that runs all day',
   version: 4,
   kind: 'change',
   reads:
@@ -644,7 +656,11 @@ export const nonProductionAlwaysOn: CostRule = {
   run: (context) => {
     const { snapshot } = context;
     if (!isNonProduction(snapshot) || snapshot.sleepConfigured || REGIONS_WITHOUT_SLEEP.has(snapshot.region)) return [];
-    if (observedDays(snapshot, snapshot.stackCreatedAt) < context.minimumDays) return [];
+    const stageDays = observedDays(snapshot, snapshot.stackCreatedAt);
+    if (stageDays < context.minimumDays) {
+      context.tooLittleHistory?.(stageDays);
+      return [];
+    }
     const targets = sleepTargets(snapshot, context.priced);
     if (!targets) return [];
     const stoppable = targets.lineIds;

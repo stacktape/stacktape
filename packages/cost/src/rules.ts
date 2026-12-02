@@ -12,7 +12,7 @@ import {
   oversizedDatabase,
   previewDatabaseDeletionProtection
 } from './rules/databases';
-import type { ConfigEditProbe, CostRule, RuleDescription } from './rules/rule';
+import { type ConfigEditProbe, type CostRule, type RuleDescription, observedDays } from './rules/rule';
 import {
   loadBalancerNoRequests,
   logRetentionLong,
@@ -55,6 +55,24 @@ export type RunCostRulesOptions = {
    * every option counts as not accepted.
    */
   supportsEdit?: (probe: ConfigEditProbe) => boolean;
+  /**
+   * Called for each rule that stayed silent on the stage, or on one of its resources, because it has fewer days of
+   * history than the rule needs. Several calls for one rule and resource are possible.
+   */
+  onTooLittleHistory?: (skip: HistorySkip) => void;
+};
+
+/**
+ * A rule that said nothing for lack of history. `resourceName` is set when the resource (or its current size) is
+ * younger than the stage.
+ */
+export type HistorySkip = {
+  ruleId: string;
+  label: string;
+  minimumDays: number;
+  /** Whole days of history the stage or the resource has. */
+  observedDays: number;
+  resourceName?: string;
 };
 
 /**
@@ -63,14 +81,29 @@ export type RunCostRulesOptions = {
  */
 export const runCostRules = (snapshot: StageSnapshot, options: RunCostRulesOptions = {}): Finding[] => {
   const priced = stageCostLines(snapshot);
-  const findings = RULES.flatMap((rule) =>
-    rule.run({
+  const stageDays = Math.floor(observedDays(snapshot, snapshot.stackCreatedAt));
+  const { onTooLittleHistory } = options;
+  const findings = RULES.flatMap((rule) => {
+    const minimumDays = options.minimumDaysOverride ?? rule.minimumDays;
+    return rule.run({
       snapshot,
       priced,
-      minimumDays: options.minimumDaysOverride ?? rule.minimumDays,
-      supportsEdit: options.supportsEdit ?? (() => false)
-    })
-  );
+      minimumDays,
+      supportsEdit: options.supportsEdit ?? (() => false),
+      ...(onTooLittleHistory && {
+        tooLittleHistory: (days: number, resourceName?: string) => {
+          const wholeDays = Math.floor(days);
+          onTooLittleHistory({
+            ruleId: rule.id,
+            label: rule.label,
+            minimumDays: Math.min(minimumDays, snapshot.windowDays),
+            observedDays: wholeDays,
+            ...(resourceName && wholeDays < stageDays ? { resourceName } : {})
+          });
+        }
+      })
+    });
+  });
   return findings.toSorted(
     (a, b) =>
       (b.monthlySavingUsd ?? -1) - (a.monthlySavingUsd ?? -1) ||

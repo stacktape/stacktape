@@ -39,6 +39,7 @@ const linesCost = ({ priced }: RuleContext, ids: string[]) => {
 
 export const oversizedFargateService: CostRule = {
   id: 'oversized-fargate-service',
+  label: 'oversized Fargate service',
   version: 3,
   kind: 'change',
   reads:
@@ -63,7 +64,10 @@ export const oversizedFargateService: CostRule = {
       if (!service.sizeSince || service.containerCpuUnits === null) continue;
       const reservedVcpu = service.containerCpuUnits / 1024;
       const days = observedDays(snapshot, service.sizeSince);
-      if (days < context.minimumDays) continue;
+      if (days < context.minimumDays) {
+        context.tooLittleHistory?.(days, service.resourceName);
+        continue;
+      }
       const cpuSeries = seriesOf(snapshot, metricSubjects.service(service.resourceName), 'cpuMaxPercent');
       const coverage = coverageSince(cpuSeries, 'cpuMaxPercent', service.sizeSince);
       if (coverage < MINIMUM_COVERAGE) continue;
@@ -126,6 +130,7 @@ const EC2_PEAK_THRESHOLD_PERCENT = 40;
 
 export const oversizedEcsEc2Instance: CostRule = {
   id: 'oversized-ecs-ec2-instance',
+  label: 'EC2 instances of a container workload that may be too large',
   version: 2,
   kind: 'investigate',
   reads: 'hourly maximum CPU and memory utilization of the ECS cluster (AWS/ECS)',
@@ -140,7 +145,11 @@ export const oversizedEcsEc2Instance: CostRule = {
     const findings: Finding[] = [];
     for (const service of snapshot.containerServices) {
       if (service.capacity !== 'ec2' || !service.ec2?.instances.length) continue;
-      if (observedDays(snapshot, service.createdAt) < context.minimumDays) continue;
+      const days = observedDays(snapshot, service.createdAt);
+      if (days < context.minimumDays) {
+        context.tooLittleHistory?.(days, service.resourceName);
+        continue;
+      }
       const subject = metricSubjects.ec2Cluster(service.resourceName);
       const cpuSeries = seriesOf(snapshot, subject, 'cpuMaxPercent');
       const memorySeries = seriesOf(snapshot, subject, 'memoryMaxPercent');
@@ -190,6 +199,7 @@ export const oversizedEcsEc2Instance: CostRule = {
 
 export const nonProductionContainerOnDemand: CostRule = {
   id: 'non-production-container-on-demand',
+  label: 'non-production service not on Spot',
   version: 2,
   kind: 'change',
   reads: 'the service’s capacity, size, architecture and deployment type, and the stage type',
@@ -258,6 +268,7 @@ export const nonProductionContainerOnDemand: CostRule = {
 
 export const x86MayRunOnArm64: CostRule = {
   id: 'x86-may-run-on-arm64',
+  label: 'x86 that may run on arm64',
   version: 2,
   kind: 'investigate',
   reads: 'the architecture and cost of Fargate services and functions',

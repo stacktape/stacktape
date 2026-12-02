@@ -1,3 +1,4 @@
+import type { CloudWatchClient, GetMetricDataCommand } from '@aws-sdk/client-cloudwatch';
 import { describe, expect, test } from 'bun:test';
 import type { StageCheckEvent } from '../../stage-runtime/contracts';
 import { createMemoryRecordStore } from '../../stage-runtime/memory-record-store.fixture';
@@ -8,7 +9,7 @@ import { powerDataOf } from '../../stagePower/decide';
 import type { QueueDepth, RequestCounts } from '../../stagePower/idle';
 import { runTick } from '../dispatch';
 import { createPowerCheck } from './power';
-import { type ActivitySource, type IdleReads, type StackResource, entryPointsOf } from './power-idle';
+import { type ActivitySource, type IdleReads, type StackResource, createIdleReads, entryPointsOf } from './power-idle';
 
 /**
  * `sleep.whenIdle` through the real dispatcher: what the check reads, the request it writes, and the run it starts.
@@ -99,13 +100,16 @@ const harness = ({
   awakeHours = false,
   production = false,
   uptimeProbes = 0,
-  traffic = {}
+  traffic = {},
+  reads: givenReads
 }: {
   state?: FeatureState;
   awakeHours?: boolean;
   production?: boolean;
   uptimeProbes?: number;
   traffic?: Traffic;
+  /** Reads to use instead of the counts in `traffic`. */
+  reads?: IdleReads;
 }) => {
   const settings = settingsFor({ awakeHours, production, uptimeProbes });
   const state = createMemoryRecordStore({
@@ -135,7 +139,11 @@ const harness = ({
       return queues;
     }
   });
-  const check = createPowerCheck({ databaseRunning: async () => false, putMetric: async () => {}, idleReads });
+  const check = createPowerCheck({
+    databaseRunning: async () => false,
+    putMetric: async () => {},
+    idleReads: givenReads ? () => givenReads : idleReads
+  });
   const tick = (time: string) => {
     const event: StageCheckEvent = {
       stacktapeStageCheck: { stackId: 'stack-1', settingsRevision: settings.revision, time }
@@ -213,20 +221,31 @@ describe('whenIdle: an awake stage that nobody uses goes to sleep', () => {
   });
 
   const busy: [string, Traffic][] = [
-    ['a single request', { requests: [counts('ApiHttpApi', [{ at: at('2026-12-01T20:20:00Z'), count: 1 }])] }],
     [
       // The review's case: a dashboard that polls every 30 seconds makes 2 requests a minute.
       'a dashboard that polls every 30 seconds',
       { requests: [counts('ApiHttpApi', everyMinute('2026-12-01T20:03:00Z', 32, 2))] }
     ],
     [
-      // A request at 20:34 is in the window of the 20:35 check once published; before, the window ended at 20:33.
+      // A page load at 20:34 is in the window of the 20:35 check once published; before, the window ended at 20:33.
       'a page opened a minute before the check',
-      { requests: [counts('ApiHttpApi', [{ at: at('2026-12-01T20:34:00Z'), count: 1 }])] }
+      { requests: [counts('ApiHttpApi', [{ at: at('2026-12-01T20:34:00Z'), count: 4 }])] }
     ],
     [
-      'a request through a CDN only',
-      { requests: [counts('CdnDistribution', [{ at: at('2026-12-01T20:20:00Z'), count: 1 }], 'edge')] }
+      'a page load through a CDN only',
+      { requests: [counts('CdnDistribution', [{ at: at('2026-12-01T20:20:00Z'), count: 4 }], 'edge')] }
+    ],
+    [
+      'three answered requests spread over the window',
+      {
+        requests: [
+          counts('ApiHttpApi', [
+            { at: at('2026-12-01T20:05:00Z'), count: 1 },
+            { at: at('2026-12-01T20:17:00Z'), count: 1 },
+            { at: at('2026-12-01T20:30:00Z'), count: 1 }
+          ])
+        ]
+      }
     ],
     [
       // The review's case: the worker received a job at 20:30 and deleted it at 20:34. The queue is empty now.
@@ -259,7 +278,26 @@ describe('whenIdle: an awake stage that nobody uses goes to sleep', () => {
     expect(powerDataOf(power()).request?.source).toBe('visit');
   });
 
-  test("the config's uptime checks alone do not keep it awake, one request more does", async () => {
+  test('one or two stray answered requests in the window do not keep it awake', async () => {
+    // Internet scanners reach a public address alone or in pairs, every 10 to 20 minutes.
+    for (const requests of [
+      [{ at: at('2026-12-01T20:20:00Z'), count: 1 }],
+      [{ at: at('2026-12-01T20:11:00Z'), count: 2 }],
+      [
+        { at: at('2026-12-01T20:04:00Z'), count: 1 },
+        { at: at('2026-12-01T20:31:00Z'), count: 1 }
+      ]
+    ]) {
+      const { tick, started } = harness({
+        state: awakeSince('2026-12-01T20:00:00Z'),
+        traffic: { requests: [counts('ApiHttpApi', requests)] }
+      });
+      await tick('2026-12-01T20:35:00Z');
+      expect(started.map(({ action }) => action)).toEqual(['sleep']);
+    }
+  });
+
+  test("the config's uptime checks alone do not keep it awake, three requests more do", async () => {
     // One uptime check from three regions: three probes a minute, every minute.
     const probes = everyMinute('2026-12-01T20:03:00Z', 32, 3);
     const quiet = harness({
@@ -270,6 +308,22 @@ describe('whenIdle: an awake stage that nobody uses goes to sleep', () => {
     await quiet.tick('2026-12-01T20:35:00Z');
     expect(quiet.started.map(({ action }) => action)).toEqual(['sleep']);
 
+    // A probe that falls into the next minute leaves 4 in one minute and 2 in the other: not use.
+    const jittered = harness({
+      state: awakeSince('2026-12-01T20:00:00Z'),
+      uptimeProbes: 3,
+      traffic: {
+        requests: [
+          counts(
+            'ApiHttpApi',
+            probes.map((minute, index) => ({ ...minute, count: index === 9 ? 4 : index === 10 ? 2 : 3 }))
+          )
+        ]
+      }
+    });
+    await jittered.tick('2026-12-01T20:35:00Z');
+    expect(jittered.started.map(({ action }) => action)).toEqual(['sleep']);
+
     const used = harness({
       state: awakeSince('2026-12-01T20:00:00Z'),
       uptimeProbes: 3,
@@ -277,7 +331,7 @@ describe('whenIdle: an awake stage that nobody uses goes to sleep', () => {
         requests: [
           counts(
             'ApiHttpApi',
-            probes.map((minute, index) => ({ ...minute, count: index === 9 ? 4 : 3 }))
+            probes.map((minute, index) => ({ ...minute, count: index === 9 ? 6 : 3 }))
           )
         ]
       }
@@ -298,14 +352,13 @@ describe('whenIdle: an awake stage that nobody uses goes to sleep', () => {
   });
 
   test('two entry points count together', async () => {
-    const minute = at('2026-12-01T20:10:00Z');
+    // Two requests at the API and one at the load balancer: three in the window, though neither has three alone.
     const { tick, started } = harness({
       state: awakeSince('2026-12-01T20:00:00Z'),
-      uptimeProbes: 3,
       traffic: {
         requests: [
-          counts('ApiHttpApi', [{ at: minute, count: 2 }]),
-          counts('WebLoadBalancer', [{ at: minute, count: 2 }])
+          counts('ApiHttpApi', [{ at: at('2026-12-01T20:10:00Z'), count: 2 }]),
+          counts('WebLoadBalancer', [{ at: at('2026-12-01T20:25:00Z'), count: 1 }])
         ]
       }
     });
@@ -529,5 +582,188 @@ describe('whenIdle: what the Console reads', () => {
     await tick('2026-12-01T09:00:00Z');
     expect(started).toEqual([]);
     expect(powerDataOf(power())).toMatchObject({ idleAfterMinutes: 30, nextChangeAt: '2026-12-01T18:00:00.000Z' });
+  });
+});
+
+describe('whenIdle: what the check reads from CloudWatch counts as use', () => {
+  /**
+   * One request: where it arrived, when, and the status it got. `answeredBy: 'load-balancer'` is a response the load
+   * balancer gave itself (no rule matched, a redirect to HTTPS), which never reached the app.
+   */
+  type Request = {
+    at: string;
+    status: number;
+    via: 'api123' | 'app/shop-web/50dc6c495c0c9188' | 'E2QWRUHAPOMQZL';
+    answeredBy?: 'app' | 'load-balancer';
+  };
+
+  /** What CloudWatch publishes for these requests, per metric and minute, as AWS names and computes them. */
+  const fakeCloudWatch = (requests: Request[]) => {
+    const asked: string[] = [];
+    const valueOf = (name: string, inMinute: Request[]): number | undefined => {
+      const classOf = (status: number) => Math.floor(status / 100);
+      const byApp = inMinute.filter(({ answeredBy = 'app' }) => answeredBy === 'app');
+      const targetCode = /^HTTPCode_Target_(\d)XX_Count$/.exec(name);
+      if (targetCode) return byApp.filter(({ status }) => classOf(status) === Number(targetCode[1])).length;
+      if (name === 'RequestCount' || name === 'Count' || name === 'Requests') return inMinute.length;
+      if (name === '4xx') return inMinute.filter(({ status }) => classOf(status) === 4).length;
+      if (name === '4xxErrorRate') {
+        return (100 * inMinute.filter(({ status }) => classOf(status) === 4).length) / inMinute.length;
+      }
+      return undefined;
+    };
+    const send = async (command: unknown) => {
+      const input = (command as GetMetricDataCommand).input;
+      const MetricDataResults = (input.MetricDataQueries ?? []).map(({ Id, MetricStat }) => {
+        const name = MetricStat!.Metric!.MetricName!;
+        const dimension = MetricStat!.Metric!.Dimensions![0]!.Value;
+        asked.push(name);
+        const minutes = new Map<number, Request[]>();
+        for (const request of requests.filter(({ via }) => via === dimension)) {
+          const minute = Math.floor(at(request.at) / MINUTE) * MINUTE;
+          if (minute < input.StartTime!.getTime() || minute >= input.EndTime!.getTime()) continue;
+          minutes.set(minute, [...(minutes.get(minute) ?? []), request]);
+        }
+        // A minute without requests has no datapoint; a metric AWS does not publish has none at all.
+        const points = [...minutes].flatMap(([minute, inMinute]) => {
+          const value = valueOf(name, inMinute);
+          return value === undefined || value === 0 ? [] : [{ minute, value }];
+        });
+        return {
+          Id,
+          StatusCode: 'Complete' as const,
+          Timestamps: points.map(({ minute }) => new Date(minute)),
+          Values: points.map(({ value }) => value)
+        };
+      });
+      return { MetricDataResults };
+    };
+    return { asked, cloudWatchIn: () => ({ send }) as unknown as Pick<CloudWatchClient, 'send'> };
+  };
+
+  const resources = new Map<string, StackResource>([
+    ['ApiHttpApi', { physicalId: 'api123', type: 'AWS::ApiGatewayV2::Api' }],
+    [
+      'WebLoadBalancer',
+      {
+        physicalId: 'arn:aws:elasticloadbalancing:eu-west-1:111111111111:loadbalancer/app/shop-web/50dc6c495c0c9188',
+        type: 'AWS::ElasticLoadBalancingV2::LoadBalancer'
+      }
+    ],
+    ['WebCdn', { physicalId: 'E2QWRUHAPOMQZL', type: 'AWS::CloudFront::Distribution' }],
+    [
+      'JobsQueue',
+      { physicalId: 'https://sqs.eu-west-1.amazonaws.com/111111111111/shop-preview-jobs', type: 'AWS::SQS::Queue' }
+    ]
+  ]);
+
+  /** The stage, awake since 20:00, with these requests in CloudWatch, checked at 20:35. */
+  const checkWith = async (
+    requests: Request[],
+    { since = '2026-12-01T20:00:00Z', time = '2026-12-01T20:35:00Z' } = {}
+  ) => {
+    const cloudWatch = fakeCloudWatch(requests);
+    const real = createIdleReads({
+      clientConfig: {
+        region: 'eu-west-1',
+        maxAttempts: 1,
+        requestHandler: { requestTimeout: 1, connectionTimeout: 1 }
+      },
+      signal: new AbortController().signal,
+      cloudWatchIn: cloudWatch.cloudWatchIn
+    });
+    const reads: IdleReads = {
+      ...real,
+      resources: async () => resources,
+      queueDepths: async () => [{ resourceName: 'jobs', visible: 0, inFlight: 0, delayed: 0 }]
+    };
+    const { tick, started } = harness({ state: awakeSince(since), reads });
+    await tick(time);
+    return { slept: started.some(({ action }) => action === 'sleep'), asked: cloudWatch.asked };
+  };
+
+  const LOAD_BALANCER = 'app/shop-web/50dc6c495c0c9188' as const;
+
+  test('4 stray requests the app answered with a 404 over 30 minutes: the stage sleeps', async () => {
+    const { slept, asked } = await checkWith([
+      { at: '2026-12-01T20:05:10Z', status: 404, via: LOAD_BALANCER },
+      { at: '2026-12-01T20:14:40Z', status: 404, via: LOAD_BALANCER },
+      { at: '2026-12-01T20:22:05Z', status: 404, via: 'api123' },
+      { at: '2026-12-01T20:31:30Z', status: 404, via: LOAD_BALANCER }
+    ]);
+    expect(slept).toBe(true);
+    // The load balancer's total `RequestCount` would count the 404s; the per-target counts by status do not.
+    expect(asked).not.toContain('RequestCount');
+    expect(asked).toEqual(
+      expect.arrayContaining([
+        'HTTPCode_Target_2XX_Count',
+        'HTTPCode_Target_3XX_Count',
+        'HTTPCode_Target_5XX_Count',
+        'Count',
+        '4xx',
+        'Requests',
+        '4xxErrorRate'
+      ])
+    );
+  });
+
+  test("the rehearsal's preview: what reached its load balancer after the deploy lets it sleep", async () => {
+    // B10, 2 Dec 2026, `pr-10` (`afterMinutes: 30`), from CloudWatch per minute: the app answered 21:51 with a 200 and a
+    // 404, 22:12 with a 200, 22:26 with a 404; at 21:33 the load balancer itself answered a 4xx and a redirect. Counted
+    // by `RequestCount`, every check saw use and the preview never slept. Counted as answered, no window holds 3.
+    const recorded: Request[] = [
+      { at: '2026-12-02T21:33:20Z', status: 404, via: LOAD_BALANCER, answeredBy: 'load-balancer' },
+      { at: '2026-12-02T21:33:21Z', status: 301, via: LOAD_BALANCER, answeredBy: 'load-balancer' },
+      { at: '2026-12-02T21:51:10Z', status: 200, via: LOAD_BALANCER },
+      { at: '2026-12-02T21:51:11Z', status: 404, via: LOAD_BALANCER },
+      { at: '2026-12-02T22:12:40Z', status: 200, via: LOAD_BALANCER },
+      { at: '2026-12-02T22:26:05Z', status: 404, via: LOAD_BALANCER }
+    ];
+    for (const time of ['2026-12-02T21:53:00Z', '2026-12-02T22:23:00Z', '2026-12-02T22:28:00Z']) {
+      expect((await checkWith(recorded, { since: '2026-12-02T21:17:30Z', time })).slept).toBe(true);
+    }
+  });
+
+  test('a dashboard that polls every 30 seconds: the stage stays awake', async () => {
+    const polls = Array.from({ length: 64 }, (_, index) => ({
+      at: new Date(at('2026-12-01T20:03:00Z') + index * 30_000).toISOString(),
+      status: 200,
+      via: 'api123' as const
+    }));
+    expect((await checkWith(polls)).slept).toBe(false);
+  });
+
+  test('one page load, several 200s in a minute: the stage stays awake', async () => {
+    const pageLoad = ['20:20:01', '20:20:01', '20:20:02', '20:20:02', '20:20:03'].map((time) => ({
+      at: `2026-12-01T${time}Z`,
+      status: 200,
+      via: LOAD_BALANCER
+    }));
+    expect((await checkWith(pageLoad)).slept).toBe(false);
+  });
+
+  test('a page load through the CDN stays awake; 4xx answers at the CDN do not count', async () => {
+    const throughCdn = (status: number) =>
+      ['20:20:01', '20:20:01', '20:20:02', '20:20:02'].map((time) => ({
+        at: `2026-12-01T${time}Z`,
+        status,
+        via: 'E2QWRUHAPOMQZL' as const
+      }));
+    expect((await checkWith(throughCdn(200))).slept).toBe(false);
+    expect((await checkWith(throughCdn(403))).slept).toBe(true);
+  });
+
+  test("answers the load balancer gave itself do not count, an app's 5xx does", async () => {
+    const minute = (status: number, answeredBy: Request['answeredBy']) =>
+      ['20:20:01', '20:20:02', '20:20:03', '20:20:04'].map((time) => ({
+        at: `2026-12-01T${time}Z`,
+        status,
+        via: LOAD_BALANCER,
+        answeredBy
+      }));
+    // No rule matched, or a redirect to HTTPS: the app never saw these.
+    expect((await checkWith([...minute(404, 'load-balancer'), ...minute(301, 'load-balancer')])).slept).toBe(true);
+    // A page that fails is still someone using the stage.
+    expect((await checkWith(minute(500, 'app'))).slept).toBe(false);
   });
 });

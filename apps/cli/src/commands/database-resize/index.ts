@@ -28,6 +28,7 @@ import { createCliResizeIo } from './io';
 import {
   blockedResizeError,
   createProgressPrinter,
+  describeKeptBackups,
   describePlainResize,
   describeShortPause,
   describeSizeChange
@@ -242,7 +243,7 @@ export const commandDatabaseResize = async (): Promise<DatabaseResizeResult> => 
       if (outcome.status === 'blocked') throw blockedResizeError(entry.resourceName, outcome, { inDeploy: false });
       const message =
         outcome.status === 'done'
-          ? `${outcome.message} Its automated backups stay until their retention ends, so a restore to a time before the resize is still possible.`
+          ? `${outcome.message} ${describeKeptBackups(await io.record.read(), entry.resourceName)}`
           : outcome.message;
       result.databases.push({
         resourceName: entry.resourceName,

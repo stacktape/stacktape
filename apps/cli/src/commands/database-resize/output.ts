@@ -1,5 +1,6 @@
 import type { Eligibility } from '@domain-services/database-resize/eligibility';
 import type { ResizeOutcome, ResizeProgress } from '@domain-services/database-resize/run';
+import type { DatabaseResizeRecord } from '@domain-services/database-resize/types';
 import { MEASURED_RESIZE } from '@domain-services/database-resize/eligibility';
 import { tuiManager } from '@application-services/tui-manager';
 import { CliError } from '@utils/errors';
@@ -30,6 +31,22 @@ export const describeShortPause = (eligibility: Extract<Eligibility, { eligible:
   eligibility.path === 'aurora-temporary-instance'
     ? `A temporary instance serves while the original changes size. Writes pause twice for a few seconds, about ${eligibility.shortPauseSeconds} seconds in total when we measured it; it varies with load. It takes about ${eligibility.extraMinutes} minutes.`
     : `AWS builds a copy on the new size and switches to it. Writes pause for about ${eligibility.shortPauseSeconds} seconds when we measured it; it varies with load. It takes about ${eligibility.extraMinutes} minutes. The previous instance is kept, at its normal price, until \`stacktape database resize --finish\` or the first deploy after 24 hours deletes it; its backups are kept.`;
+
+/**
+ * What happens to the automated backups of a deleted previous instance: AWS keeps them for the retention the instance
+ * had. A stack delete removes them with the stage.
+ */
+export const describeKeptBackups = (record: DatabaseResizeRecord | undefined, resourceName: string) => {
+  const days = Math.max(
+    0,
+    ...(record?.retainedBackups ?? [])
+      .filter((backup) => backup.resourceName === resourceName)
+      .map(({ retentionDays }) => retentionDays ?? 0)
+  );
+  return days
+    ? `AWS keeps its automated backups for ${days} day${days === 1 ? '' : 's'}, the backup retention of ${resourceName}, so you can restore to a time before the resize until then. Deleting the stage deletes them too.`
+    : 'Its automated backups stay until their retention ends, so a restore to a time before the resize is still possible. Deleting the stage deletes them too.';
+};
 
 /**
  * Prints each step once when it happens, and a waiting step again every two minutes with how long it has waited. Plain

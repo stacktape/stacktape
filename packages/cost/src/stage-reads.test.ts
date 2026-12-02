@@ -396,3 +396,72 @@ describe('what decides a smaller database class and a bastion (recorded in eu-we
     expect(facts.databases[0]?.instances[0]?.smallerClasses?.[0]?.orderable).toBe(false);
   });
 });
+
+const resourceWith = (resourceType: string, children: Record<string, string>) => ({
+  resourceType,
+  referencableParams: {},
+  links: {},
+  outputs: {},
+  cloudformationChildResources: Object.fromEntries(
+    Object.entries(children).map(([logicalId, type]) => [logicalId, { cloudformationResourceType: type }])
+  )
+});
+
+describe("Stacktape's own functions", () => {
+  test('their functions and log groups are marked, the config’s are not', async () => {
+    const stack = stackWith([]);
+    stack.stackInfo = {
+      ...stack.stackInfo,
+      resources: {
+        SHARED_GLOBAL: resourceWith('SHARED_GLOBAL', { StacktapeServiceLambdaLogGroup: 'AWS::Logs::LogGroup' }),
+        stp_stagePower: resourceWith('durable-workflow', {
+          StpStagePowerFunction: 'AWS::Lambda::Function',
+          StpStagePowerLogGroup: 'AWS::Logs::LogGroup'
+        }),
+        api: resourceWith('function', { ApiFunction: 'AWS::Lambda::Function', ApiLogGroup: 'AWS::Logs::LogGroup' })
+      }
+    } as unknown as ScannedStack['stackInfo'];
+    const physical: Record<string, [string, string]> = {
+      StacktapeServiceLambdaLogGroup: ['/aws/lambda/shop-dev-stpService-CR', 'AWS::Logs::LogGroup'],
+      StpStagePowerFunction: ['shop-dev-stp_stagePower', 'AWS::Lambda::Function'],
+      StpStagePowerLogGroup: ['/aws/lambda/shop-dev-stp_stagePower', 'AWS::Logs::LogGroup'],
+      ApiFunction: ['shop-dev-api', 'AWS::Lambda::Function'],
+      ApiLogGroup: ['/aws/lambda/shop-dev-api', 'AWS::Logs::LogGroup']
+    };
+    const send = sendOf({
+      'cloudformation:ListStackResources': () => ({
+        StackResourceSummaries: Object.entries(physical).map(
+          ([LogicalResourceId, [PhysicalResourceId, ResourceType]]) => ({
+            LogicalResourceId,
+            PhysicalResourceId,
+            ResourceType
+          })
+        )
+      }),
+      'lambda:GetFunctionConfiguration': () => ({ MemorySize: 256, Architectures: ['arm64'] }),
+      'logs:DescribeLogGroups': (input) => ({
+        logGroups: [{ logGroupName: (input as { logGroupNamePrefix: string }).logGroupNamePrefix, storedBytes: 10 }]
+      })
+    });
+    const { facts } = await readStageFacts({
+      send,
+      stack,
+      awsAccountId: '111111111111',
+      region: 'eu-west-1',
+      takenAt: new Date(TAKEN_AT),
+      windowDays: 14,
+      stageType: { type: 'non-production', source: 'name' }
+    });
+    expect(facts.functions.map(({ resourceName, stacktapeOwn }) => ({ resourceName, stacktapeOwn }))).toEqual([
+      { resourceName: 'stp_stagePower', stacktapeOwn: true },
+      { resourceName: 'api', stacktapeOwn: undefined }
+    ]);
+    expect(
+      Object.fromEntries(facts.logGroups.map(({ logGroupName, stacktapeOwn }) => [logGroupName, !!stacktapeOwn]))
+    ).toEqual({
+      '/aws/lambda/shop-dev-stpService-CR': true,
+      '/aws/lambda/shop-dev-stp_stagePower': true,
+      '/aws/lambda/shop-dev-api': false
+    });
+  });
+});
