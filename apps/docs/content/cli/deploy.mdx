@@ -123,6 +123,14 @@ After you remove [`autoResize`](/resources/databases/relational-database#automat
 stacktape deploy --stage production --region eu-west-1 --resize-to-configured-size
 ```
 
+### `--preview`
+
+Marks the deploy as a preview of a pull request. Wherever the config leaves them out, the stage sleeps when nobody uses it (`stackConfig.sleep.whenIdle`) and its container services run on Spot (`resources.useSpotInstances`). A stage that counts as production gets neither, and what the config sets wins. The deploy says in one line what it turned on. `STACKTAPE_PREVIEW=true` does the same as the flag, and Git deployments in the Stacktape Console set it for their pull request deploys. A deploy without the flag removes the defaults again. See [Sleep and Spot for previews](/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews).
+
+```bash
+stacktape deploy --stage pr-42 --region eu-west-1 --preview
+```
+
 ### `--runner`
 
 `--runner ec2` runs the build and deployment on the project's [EC2 runner](/ci-cd-and-gitops/build-runners) in your AWS account instead of your machine. It deploys the current Git commit, so uncommitted changes are left out. The runner currently ignores `--skip-release-command`, `--no-cache`, `--no-remote-cache` and `--no-layer-optimization`. It needs a Stacktape Console sign-in and does not accept `--auto-rollback`; set `deploymentConfig.autoRollback` in the config instead.

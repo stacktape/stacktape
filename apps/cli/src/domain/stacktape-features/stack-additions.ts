@@ -26,15 +26,12 @@ import { PARENT_IDENTIFIER_SHARED_GLOBAL } from 'src/config/constants';
 import { transformIntoCloudformationSubstitutedString } from '@utils/cloudformation';
 import { CliError } from '@utils/errors';
 import { type FeatureContext, type StacktapeFeatureDefinition, STACKTAPE_FEATURE_DEFINITIONS } from './definitions';
-import { internalWorkflowResourceName, STAGE_CHECK_RESOURCE_NAME } from './names';
+import { internalWorkflowResourceName, REGIONS_WITHOUT_DURABLE_FUNCTIONS, STAGE_CHECK_RESOURCE_NAME } from './names';
 
 /**
  * What a stack gets for the features that act inside it: the stage's settings record, one function per feature
  * workflow, and the stage check. Everything here is empty for a stack that uses none of them.
  */
-
-/** Regions where AWS does not offer Lambda durable functions, which every internal workflow is. */
-const REGIONS_WITHOUT_DURABLE_FUNCTIONS = ['me-south-1'];
 
 const HISTORY_RETENTION_DAYS = 14;
 export const LOG_RETENTION_DAYS = 30;

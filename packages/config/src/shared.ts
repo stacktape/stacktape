@@ -3108,6 +3108,10 @@ export interface StackConfig {
    * non-production in the Console, or a stage name such as `staging`, `dev`, `test` or `pr-123`. A name that says
    * nothing (for example `main`) counts as production.
    *
+   * **Previews.** A preview deploy (`stacktape deploy --preview`, and every pull-request deploy of the Stacktape
+   * Console) gets `whenIdle: true` unless the config sets `whenIdle` itself. `sleep: false` turns sleep off, also for
+   * previews.
+   *
    * **Example (YAML):**
    *
    * ```yaml
@@ -3156,7 +3160,7 @@ export interface StackConfig {
    * });
    * ```
    */
-  sleep?: StageSleep;
+  sleep?: StageSleep | false;
   /**
    * Alerts when a resource of this stage spends far above its own normal, and can stop the cause when it can be
    * stopped without losing work.

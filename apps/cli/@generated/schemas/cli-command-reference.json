@@ -2813,6 +2813,15 @@
         "flag": "keep-temp-files"
       },
       {
+        "name": "preview",
+        "description": "#### Preview\n---\nDeploys the stage as a short-lived preview, such as the stage of a pull request. Unless the config sets them itself, the stage gets `stackConfig.sleep.whenIdle: true` (it sleeps after 30 minutes without use and wakes when someone opens it) and its container services run on Spot (`resources.useSpotInstances: true`). A value in the config always wins, also `sleep: false` and `useSpotInstances: false`.\nOnly a stage that is clearly not production gets these defaults: `stackConfig.stageType: non-production`, a non-production type chosen in the Stacktape Console, or a name such as `pr-12` or `preview`. A stage that counts as production deploys without them.\nThe stage name alone never makes a deploy a preview: pass this flag, or set the environment variable `STACKTAPE_PREVIEW=true`, in every deploy of the preview. The Stacktape Console does this for its pull-request deploys. A deploy without it removes the defaults again.",
+        "required": false,
+        "allowedTypes": [
+          "boolean"
+        ],
+        "flag": "preview"
+      },
+      {
         "name": "profile",
         "description": "#### AWS Profile\n---\nThe AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`.\n\nFor commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected.",
         "required": false,
@@ -2842,7 +2851,7 @@
       },
       {
         "name": "resizeToConfiguredSize",
-        "description": "#### Resize To Configured Size\n---\nAfter `autoResize` is removed from a database that runs on another size than its `instanceSize`, resizes it to the `instanceSize`. Without this flag, a deploy in a terminal asks, and a deploy that cannot ask (CI, `--agent`) stops and changes nothing. To keep the size it runs on instead, set `instanceSize` to that size.",
+        "description": "#### Resize To Configured Size\n---\nAfter `autoResize` is removed from a database that runs on another size than its `instanceSize`, resizes it to the `instanceSize`. Without this flag, a deploy in a terminal asks, and a deploy that cannot ask (in CI or from a coding agent) stops and changes nothing. To keep the size it runs on instead, set `instanceSize` to that size.",
         "required": false,
         "allowedTypes": [
           "boolean"
@@ -3730,6 +3739,15 @@
           "boolean"
         ],
         "flag": "keep-temp-files"
+      },
+      {
+        "name": "preview",
+        "description": "#### Preview\n---\nDeploys the stage as a short-lived preview, such as the stage of a pull request. Unless the config sets them itself, the stage gets `stackConfig.sleep.whenIdle: true` (it sleeps after 30 minutes without use and wakes when someone opens it) and its container services run on Spot (`resources.useSpotInstances: true`). A value in the config always wins, also `sleep: false` and `useSpotInstances: false`.\nOnly a stage that is clearly not production gets these defaults: `stackConfig.stageType: non-production`, a non-production type chosen in the Stacktape Console, or a name such as `pr-12` or `preview`. A stage that counts as production deploys without them.\nThe stage name alone never makes a deploy a preview: pass this flag, or set the environment variable `STACKTAPE_PREVIEW=true`, in every deploy of the preview. The Stacktape Console does this for its pull-request deploys. A deploy without it removes the defaults again.",
+        "required": false,
+        "allowedTypes": [
+          "boolean"
+        ],
+        "flag": "preview"
       },
       {
         "name": "profile",

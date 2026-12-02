@@ -205,6 +205,12 @@ export const fullDeploy = z.boolean().describe(`#### Full Deploy
 ---
 If \`true\`, deploys every change through CloudFormation. By default, when only the code of \`functions\` and container workloads changed, Stacktape updates them directly, which takes seconds instead of minutes. Changes to infrastructure always use CloudFormation.`);
 
+export const preview = z.boolean().describe(`#### Preview
+---
+Deploys the stage as a short-lived preview, such as the stage of a pull request. Unless the config sets them itself, the stage gets \`stackConfig.sleep.whenIdle: true\` (it sleeps after 30 minutes without use and wakes when someone opens it) and its container services run on Spot (\`resources.useSpotInstances: true\`). A value in the config always wins, also \`sleep: false\` and \`useSpotInstances: false\`.
+Only a stage that is clearly not production gets these defaults: \`stackConfig.stageType: non-production\`, a non-production type chosen in the Stacktape Console, or a name such as \`pr-12\` or \`preview\`. A stage that counts as production deploys without them.
+The stage name alone never makes a deploy a preview: pass this flag, or set the environment variable \`STACKTAPE_PREVIEW=true\`, in every deploy of the preview. The Stacktape Console does this for its pull-request deploys. A deploy without it removes the defaults again.`);
+
 export const databaseResize = z.enum(['short-pause', 'plain']).describe(`#### Database Resize
 ---
 How this deploy changes the size of a relational database, when it changes one.
@@ -214,7 +220,7 @@ Without this flag, a deploy in a terminal asks. A deploy that cannot ask (CI, \`
 
 export const resizeToConfiguredSize = z.boolean().describe(`#### Resize To Configured Size
 ---
-After \`autoResize\` is removed from a database that runs on another size than its \`instanceSize\`, resizes it to the \`instanceSize\`. Without this flag, a deploy in a terminal asks, and a deploy that cannot ask (CI, \`--agent\`) stops and changes nothing. To keep the size it runs on instead, set \`instanceSize\` to that size.`);
+After \`autoResize\` is removed from a database that runs on another size than its \`instanceSize\`, resizes it to the \`instanceSize\`. Without this flag, a deploy in a terminal asks, and a deploy that cannot ask (in CI or from a coding agent) stops and changes nothing. To keep the size it runs on instead, set \`instanceSize\` to that size.`);
 
 export const databaseResizeFinish = z.boolean().describe(`#### Finish
 ---
@@ -773,6 +779,7 @@ export const allCliArgsSchema = z.object({
   databaseResize: databaseResize.optional(),
   resizeToConfiguredSize: resizeToConfiguredSize.optional(),
   proposalId: autoResizeProposalId.optional(),
+  preview: preview.optional(),
   finish: databaseResizeFinish.optional(),
   showStatus: databaseResizeStatus.optional(),
   runner: deployRunner.optional(),

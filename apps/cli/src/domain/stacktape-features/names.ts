@@ -19,6 +19,9 @@ export const internalWorkflowResourceName = (feature: StacktapeFeature) =>
 
 export const STAGE_CHECK_RESOURCE_NAME = 'stp_stageCheck';
 
+/** Regions where AWS does not offer Lambda durable functions, which every internal workflow is. */
+export const REGIONS_WITHOUT_DURABLE_FUNCTIONS = ['me-south-1'];
+
 export const isInternalResourceName = (name: string) => name.startsWith(INTERNAL_RESOURCE_NAME_PREFIX);
 
 /**

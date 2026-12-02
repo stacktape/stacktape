@@ -88,11 +88,14 @@ export const usesEc2CapacityProvider = (template: CloudFormationTemplate | undef
 export const validateFargateCapacityTransitions = ({
   previousTemplate,
   candidateTemplate,
-  describeService = (serviceId) => `ECS service \`${serviceId}\``
+  describeService = (serviceId) => `ECS service \`${serviceId}\``,
+  spotFromPreviewDefaults = false
 }: {
   previousTemplate: CloudFormationTemplate | undefined;
   candidateTemplate: CloudFormationTemplate;
   describeService?: (serviceId: string) => string;
+  /** Whether a preview deploy put services on Spot because their config leaves `useSpotInstances` out. */
+  spotFromPreviewDefaults?: boolean;
 }) => {
   if (!previousTemplate) return;
   for (const [serviceId] of resourcesOf(previousTemplate)) {
@@ -127,7 +130,9 @@ export const validateFargateCapacityTransitions = ({
         category: 'CONFIG_VALIDATION',
         code: 'CONFIG_SPOT_SERVICE_FROM_EC2',
         message: `${subject} runs on EC2 instances now. It cannot move to Fargate and to Spot (\`resources.useSpotInstances\`) in the same deploy.`,
-        hints: 'Deploy it on Fargate without `resources.useSpotInstances` first, then turn Spot on in a second deploy.'
+        hints: spotFromPreviewDefaults
+          ? 'This preview deploy turns Spot on by itself because the config leaves `resources.useSpotInstances` out. Set `useSpotInstances: false` on the service for one deploy, then remove it to let the next preview deploy turn Spot on.'
+          : 'Deploy it on Fargate without `resources.useSpotInstances` first, then turn Spot on in a second deploy.'
       });
     }
   }

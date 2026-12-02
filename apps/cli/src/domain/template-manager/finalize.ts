@@ -330,7 +330,8 @@ export const finalizeTemplate = async () => {
     previousTemplate: templateManager.oldTemplate,
     candidateTemplate: templateManager.template,
     describeService: (cfLogicalName) =>
-      `Container service \`${calculatedStackOverviewManager.findStpParentNameOfCfResource({ cfLogicalName }) ?? cfLogicalName}\``
+      `Container service \`${calculatedStackOverviewManager.findStpParentNameOfCfResource({ cfLogicalName }) ?? cfLogicalName}\``,
+    spotFromPreviewDefaults: Boolean(configManager.previewDefaults?.spot.applied.length)
   });
   validateDurableConfigTransitions({
     previousTemplate: templateManager.oldTemplate,

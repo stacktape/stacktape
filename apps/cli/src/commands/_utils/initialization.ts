@@ -1,4 +1,5 @@
 import { consoleStageTypeOf } from '@domain-services/config-manager/utils/console-stage-type';
+import { PREVIEW_ENV, readPreviewContext } from '@domain-services/config-manager/utils/preview-defaults';
 import {
   recordStackOperationStart as reportStackOperationStart,
   recordStackOperationEnd,
@@ -158,7 +159,12 @@ export const getConfigManagerContext = (stackContext: StackContext): ConfigManag
     },
     resolver: getConfigResolverContext(stackContext),
     stack: stackContext,
-    consoleConnected: !globalStateManager.isAccountFree
+    consoleConnected: !globalStateManager.isAccountFree,
+    preview: readPreviewContext({
+      command: globalStateManager.command,
+      flag: globalStateManager.args.preview,
+      env: process.env[PREVIEW_ENV]
+    })
   };
 };
 

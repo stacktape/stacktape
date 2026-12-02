@@ -35,9 +35,12 @@ export type ResolvedVisitSwap = VisitSwap & {
   awsNameIsAddress?: boolean;
 };
 
+/** `stackConfig.sleep`, or `undefined` when the config leaves it out or turns it off with `false`. */
+export const sleepConfigOf = (config: Pick<ConfigManager, 'stackConfig'>) => config.stackConfig.sleep || undefined;
+
 /** `afterMinutes` of `sleep.whenIdle`, validated. `undefined` without `whenIdle`. */
 const resolveIdleMinutes = (config: ConfigManager): number | undefined => {
-  const raw = config.stackConfig.sleep?.whenIdle;
+  const raw = sleepConfigOf(config)?.whenIdle;
   if (!raw) return undefined;
   const minutes = raw === true ? DEFAULT_IDLE_MINUTES : (raw.afterMinutes ?? DEFAULT_IDLE_MINUTES);
   if (!Number.isInteger(minutes) || minutes < MIN_IDLE_MINUTES || minutes > MAX_IDLE_MINUTES) {

@@ -213,14 +213,19 @@ export const stagePowerReconciler: StageReconciler = {
     }
     if (!removingFeature) {
       // Someone is working on the stage: it stays awake for the hold, whatever the hours say. Without this, a stage
-      // woken at night would go back to sleep right after the deploy that followed the wake.
+      // woken at night would go back to sleep right after the deploy that followed the wake. With `whenIdle` the hold
+      // lasts `afterMinutes`, as long as the stage must go unused anyway.
       await updateState((current) =>
         withRequest(current, {
           target: 'awake',
           source: 'deploy',
           awakeHours: power?.awakeHours,
+          whenIdle: Boolean(power?.whenIdle),
           positivelyNonProduction,
-          nowMs: Date.now()
+          nowMs: Date.now(),
+          // With `whenIdle` the traffic decides: a preview that gets a push now and then sleeps once nobody looks at
+          // it, not two hours after every push.
+          ...(power?.whenIdle && { holdMinutes: power.whenIdle.afterMinutes })
         })
       );
     }

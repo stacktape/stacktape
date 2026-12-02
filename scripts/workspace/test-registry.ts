@@ -1277,6 +1277,36 @@ export const lanes: readonly Lane[] = [
       'A stage with sleep.whenIdle sleeps only after a whole window without requests beyond its own uptime probes at any HTTP API, load balancer, function URL or CDN, without queued or handled queue work and without a deploy or a wake, and never on missing data, in production, inside its awake hours or during a hold; a queue message wakes a sleeping stage at the next check, whenever it arrives, and stops a sleep in progress; a sleep points the routes at the waker before any task stops, keeps running a service whose route it could not swap, and a wake points them back only after the services are healthy and only where they still lead to the waker; a deploy finds the routes back; what functions connect to keeps running and the deploy says so; a worker queue with less than an hour of retention is refused; twenty visits at once record one request and start one run, and a visit after a failed wake starts the next attempt; the waker answers with a 503 that no cache keeps, serves the waking page to a GET without Accept, wakes for an internal load balancer and never for monitors, bots, HEAD or an IP address; a stack without whenIdle gets no waker.'
   },
   {
+    id: 'preview-defaults',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'tests/synthesis-families/preview-defaults.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: ['apps/cli/tests/synthesis-families/preview-defaults.spec.ts'],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'Only --preview or STACKTAPE_PREVIEW makes a deploy a preview, never the stage name; a preview gets sleep.whenIdle and Spot for its container services wherever the config leaves them out, and the stored configuration says so; the config wins with sleep: false, useSpotInstances: false or its own whenIdle; a stage that counts as production gets neither and its template is unchanged; a default that cannot work is left out with the reason in one line.'
+  },
+  {
+    id: 'preview-defaults-live',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-preview-defaults-canary'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/preview-defaults-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'On real AWS, deploy --preview of a pr- stage whose config says nothing about sleep or Spot runs its service on Fargate Spot and sleeps after 30 minutes without use; a whenIdle of the config wins, and the next deploy holds the stage awake for the deployed afterMinutes, not two hours; the stage falls asleep by itself and its sleep metric records it; a visit wakes it onto Spot again; the delete leaves nothing and the report carries the receipt inputs.'
+  },
+  {
     id: 'stage-sleep-idle-live',
     command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-stage-sleep-idle-canary'],
     level: 'live-aws',
@@ -6595,6 +6625,8 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/repository-option.test.tsx',
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/stage-order.test.ts',
       'apps/console/api/src/previews/receipt.test.ts',
+      'apps/console/api/src/previews/asleep-rate.test.ts',
+      'apps/console/api/src/previews/sleep-metric.test.ts',
       'apps/console/api/scripts/preview-lifecycle-database.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/git-deployments-summary.test.ts'
     ],
@@ -7697,6 +7729,22 @@ export const slices: readonly Slice[] = [
       'synthesis-families',
       'cost-package'
     ]
+  },
+  {
+    id: 'preview-defaults',
+    promise:
+      'A deploy its caller marks as a preview sleeps when unused and runs its container services on Spot unless the config says otherwise; the stage name alone never does it, and a production stage never gets it.',
+    status: 'active',
+    journeys: ['J2'],
+    paths: [
+      'apps/cli/src/domain/config-manager/utils/preview-defaults.ts',
+      'apps/cli/scripts/real-aws/preview-defaults-canary.ts'
+    ],
+    tests: [
+      'apps/cli/tests/synthesis-families/preview-defaults.spec.ts',
+      'apps/cli/scripts/real-aws/preview-defaults-canary.ts'
+    ],
+    lanes: ['preview-defaults', 'preview-defaults-live', 'synthesis-families']
   },
   {
     id: 'spend-protection',
