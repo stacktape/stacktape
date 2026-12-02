@@ -5,6 +5,7 @@ import type { StageStateRecord } from '@helper-lambdas/stage-runtime/stage-state
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import {
   ensureStageWriteGate,
+  keepStateOfReleaseInEffect,
   markStageReconciledForDelete,
   prepareStageRecords,
   removeStageRecordsBeforeDelete,
@@ -176,6 +177,54 @@ describe('the records a deploy prepares before the update', () => {
       prepareStageRecords({ bucketName: BUCKET, settingsRevision: 'rev-2', firstFeature: false })
     ).rejects.toThrow('no state record');
     expect(objects.has(STAGE_STATE_S3_KEY)).toBe(false);
+  });
+});
+
+describe('the state of a feature a deploy removes', () => {
+  const state = () => JSON.parse(objects.get(STAGE_STATE_S3_KEY)!.body) as StageStateRecord;
+  const settingsWith = (features: string[]) =>
+    buildStageSettingsRecord({
+      formatVersion: 1,
+      stack: { name: 'shop-prod', projectName: 'shop', stage: 'prod', region: 'eu-west-1' },
+      stageType: { type: 'production', source: 'explicit', positivelyNonProduction: false },
+      alertChannels: [],
+      features: Object.fromEntries(features.map((feature) => [feature, {}]))
+    });
+  // autoResize watches a database after a move down; the deploy removes `autoResize` from the stage.
+  const watching = {
+    phase: 'watching',
+    data: { formatVersion: 1, databases: { main: { watch: { proposalId: 'p0' } } }, proposals: [], history: [] }
+  };
+  const before = settingsWith(['database-resize', 'stage-power']);
+  const after = settingsWith(['stage-power']);
+  beforeEach(async () => {
+    const record = {
+      formatVersion: 1,
+      generation: 41,
+      settingsRevision: after.revision,
+      features: { 'database-resize': watching, 'stage-power': { phase: 'awake' } },
+      alerts: { 'database-resize': { failure: 'x' } }
+    };
+    put(STAGE_STATE_S3_KEY, JSON.stringify(record));
+    put(STAGE_STATE_BACKUP_S3_KEY, JSON.stringify(record));
+    await writeStageSettings({ bucketName: BUCKET, settings: before });
+    await writeStageSettings({ bucketName: BUCKET, settings: after });
+  });
+
+  test('stays when the deploy rolled back, so the watch and its approval are found as they were', async () => {
+    await keepStateOfReleaseInEffect({ bucketName: BUCKET, settingsRevision: before.revision });
+    expect(state().features['database-resize']).toEqual(watching);
+  });
+
+  test('goes once the deploy that removed the feature succeeded, with its alerts', async () => {
+    await keepStateOfReleaseInEffect({ bucketName: BUCKET, settingsRevision: after.revision });
+    expect(Object.keys(state().features)).toEqual(['stage-power']);
+    expect(state().alerts ?? {}).toEqual({});
+  });
+
+  test('stays when the settings of the release in effect cannot be read', async () => {
+    await keepStateOfReleaseInEffect({ bucketName: BUCKET, settingsRevision: 'rev-unknown' });
+    expect(state().features['database-resize']).toEqual(watching);
   });
 });
 

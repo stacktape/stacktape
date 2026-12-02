@@ -125,6 +125,64 @@ export interface RelationalDatabaseProps {
    */
   engine: RdsEngine | AuroraEngine | AuroraServerlessV2Engine;
   /**
+   * #### Let Stacktape keep the instance size right, within the sizes you allow.
+   *
+   * ---
+   *
+   * Once a day Stacktape looks at the last 14 days of CPU, free memory and connections. When the database would fit
+   * the next smaller size, or needs the next larger one, it plans the move for the quietest hour of the week (a move
+   * up: of the next day). A move pauses writes for seconds, not minutes. After a move down it watches the database for
+   * 24 hours and moves it back if it gets worse. It plans at most one move every 3 days, and never goes below
+   * `smallest` or above `largest`.
+   *
+   * While this is on, the size the database runs on wins: `instanceSize` is only the size it is created with.
+   *
+   * For RDS databases with PostgreSQL, MySQL or MariaDB. Not for Aurora, Oracle or SQL Server.
+   *
+   * **Example (YAML):**
+   *
+   * ```yaml
+   * resources:
+   *   mainDatabase:
+   *     type: relational-database
+   *     properties:
+   *       credentials:
+   *         masterUserPassword: $Secret('mainDatabase', 'password')
+   *       engine:
+   *         type: postgres
+   *         properties:
+   *           version: '17'
+   *           primaryInstance:
+   *             instanceSize: db.t4g.medium
+   *       # stp-focus
+   *       autoResize:
+   *         smallest: db.t4g.small
+   *         largest: db.t4g.xlarge
+   *       # stp-end-focus
+   * ```
+   *
+   * **Example (TypeScript):**
+   *
+   * ```ts
+   * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
+   *
+   * export default defineConfig(() => {
+   *   const mainDatabase = new RelationalDatabase({
+   *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
+   *     engine: {
+   *       type: 'postgres',
+   *       properties: { version: '17', primaryInstance: { instanceSize: 'db.t4g.medium' } }
+   *     },
+   *     // stp-focus
+   *     autoResize: { smallest: 'db.t4g.small', largest: 'db.t4g.xlarge' }
+   *     // stp-end-focus
+   *   });
+   *   return { resources: { mainDatabase } };
+   * });
+   * ```
+   */
+  autoResize?: DatabaseAutoResize;
+  /**
    * #### Who can connect to this database (network-level access control).
    *
    * ---
@@ -851,6 +909,44 @@ export interface RdsEnginePrimaryInstance {
   multiAz?: boolean;
 }
 
+
+export interface DatabaseAutoResize {
+  /**
+   * #### The smallest size Stacktape may move the database to, for example `db.t4g.small`.
+   *
+   * ---
+   *
+   * The same family as `largest` (`db.t4g`, `db.m7g`, `db.r7g`, …). The database's `instanceSize` must be between
+   * `smallest` and `largest`.
+   */
+  smallest: string;
+  /**
+   * #### The largest size Stacktape may move the database to, for example `db.t4g.xlarge`.
+   *
+   * ---
+   *
+   * The same family as `smallest`. A larger size costs more: Stacktape moves up only when the database needs it.
+   */
+  largest: string;
+  /**
+   * #### Whether a person approves each move before it happens.
+   *
+   * ---
+   *
+   * - `production`: a person approves each move on a stage that is not known to be non-production. On a stage marked
+   *   non-production (`stackConfig.stageType`, the Console, or a name such as `dev` or `staging`), moves need no
+   *   approval.
+   * - `always`: a person approves every move, on every stage.
+   * - `never`: no approval, also on production.
+   *
+   * Approve or refuse in the Stacktape Console or with `stacktape database approve`. An approval covers that one move
+   * and, after a move down, the move back if the database gets worse. A move nobody approves before its time does not
+   * happen; Stacktape proposes it again later.
+   *
+   * @default production
+   */
+  approval?: 'always' | 'production' | 'never';
+}
 
 export interface RelationalDatabaseCredentials {
   /**

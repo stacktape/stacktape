@@ -16,7 +16,8 @@ const requiredHelperLambdas = [
   'stp_example',
   'stp_stagePower',
   'stp_stageWaker',
-  'stp_spendStop'
+  'stp_spendStop',
+  'stp_databaseResize'
 ] as const;
 
 export const verifyHelperLambdaArtifacts = async ({

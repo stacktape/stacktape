@@ -504,6 +504,58 @@ export STP_AWS_COST_CANARY_STATE_FILE="$(pwd)/.stacktape-cost-canary-${STP_AWS_C
 pnpm --filter @stacktape/cli run test:real-aws-cost-canary
 ```
 
+## Database auto-resize canary
+
+`test:real-aws-database-auto-resize-canary` proves `autoResize` end to end with two disposable stacks, deployed through
+the source CLI without a Stacktape account, on stage `main` (which counts as production): A, one RDS PostgreSQL database
+on `db.t4g.medium` with `autoResize: { smallest: db.t4g.small, largest: db.t4g.medium }`, and B, whose stack name starts
+with A's and whose settings a test-only variable (`STP_INTERNAL_AUTO_RESIZE_TEST_FOREIGN_DATABASE`) points at A's
+database. A second test-only variable (`STP_INTERNAL_AUTO_RESIZE_TEST_TIMING`) makes the check look every 5 minutes at
+the last hour of 1-minute metrics and makes a proposal due 8 minutes after it is made. The canary ticks the stage checks
+itself as their schedule does. It:
+
+1. starts B's workflow on A's database as B's check would: AWS must refuse B's role and A must stay as it is; an IAM
+   simulation shows each changing action refused for B's role on A's database, and A's own role denied deleting it;
+2. waits for A's proposal to move to `db.t4g.small` and its approval run, checks that nothing moves at the due time
+   without an approval, then approves with `stacktape database approve`;
+3. waits for the move while `database-write-probe.ts` writes a row every 200 ms: no acknowledged write lost, the move in
+   the history, the previous instance kept for the watch, `ResizeEvents` in CloudWatch;
+4. deploys A again with another backup retention, so CloudFormation updates the database: it stays on `db.t4g.small`,
+   and the template keeps `db.t4g.medium`, so neither the deploy nor its rollback has a size to change;
+5. loads A's CPU until the watch moves it back to `db.t4g.medium`, covered by the first approval;
+6. deletes both stacks with the resize canary's verified cleanup: no stack, instance, snapshot, retained backup,
+   Blue/Green deployment, group, bucket or repository of the run is left.
+
+A run takes about 2½ hours and costs well under a dollar. Logs and the probe's records are in `<state file>.d/`.
+
+```sh
+export STP_AWS_AUTORESIZE_CANARY_DEPLOY=1
+export STP_AWS_AUTORESIZE_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_AUTORESIZE_CANARY_PROFILE='<profile>'
+export STP_AWS_AUTORESIZE_CANARY_OWNER="local-autoresize-$(date -u +%s)"
+export STP_AWS_AUTORESIZE_CANARY_STATE_FILE="$(pwd)/.stacktape-autoresize-canary-${STP_AWS_AUTORESIZE_CANARY_OWNER}.json"
+export STP_AWS_AUTORESIZE_CANARY_REPORT="$(pwd)/.stacktape-autoresize-canary-${STP_AWS_AUTORESIZE_CANARY_OWNER}.report.json"
+pnpm --filter @stacktape/cli run test:real-aws-database-auto-resize-canary
+```
+
+After an interruption, the printed cleanup command (`--cleanup-only`) deletes and verifies what the state file names.
+
+## RDS template size probe
+
+`rds-template-class-probe.ts` checks the fact `autoResize` relies on: CloudFormation changes no instance size when the
+template's size does not change, even though the instance runs on another size. It creates one db.t4g.micro PostgreSQL
+instance (single-AZ) in a plain CloudFormation stack, resizes it to db.t4g.small outside CloudFormation, and updates the
+stack three times with the template still naming db.t4g.micro: once without touching the database, once with another
+backup retention, and once with a change that fails on a later resource and rolls back. After each, the instance must
+run on db.t4g.small and RDS must show no size change. The stack is deleted in `finally`, without a final snapshot or
+kept backups, and the deletion is checked. It takes about 45 minutes.
+
+````sh
+STP_AWS_RDS_CLASS_PROBE_DEPLOY=1 STP_AWS_RDS_CLASS_PROBE_EXPECTED_ACCOUNT_ID='<12-digit account id>' \
+STP_AWS_RDS_CLASS_PROBE_PROFILE='<profile>' STP_AWS_RDS_CLASS_PROBE_OWNER="local-rds-probe-$(date -u +%s)" \
+STP_AWS_RDS_CLASS_PROBE_STATE_FILE="$(pwd)/.stacktape-rds-class-probe.json" \
+bun scripts/real-aws/rds-template-class-probe.ts
+
 ## Stage sleep canary
 
 `test:real-aws-stage-sleep-canary` checks stage sleep (`stackConfig.sleep`) on two throwaway stacks of one project, on
@@ -549,7 +601,7 @@ export STP_AWS_STAGE_SLEEP_CANARY_OWNER="local-stage-sleep-$(date -u +%s)"
 export STP_AWS_STAGE_SLEEP_CANARY_STATE_FILE="$(pwd)/.stacktape-stage-sleep-canary-${STP_AWS_STAGE_SLEEP_CANARY_OWNER}.json"
 export STP_AWS_STAGE_SLEEP_CANARY_OLD_CLI_VERSION=4.0.1 # optional
 pnpm --filter @stacktape/cli run test:real-aws-stage-sleep-canary
-```
+````
 
 ## Spend protection canary
 

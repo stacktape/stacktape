@@ -17,7 +17,7 @@ import type { FeatureState, StageAlert } from '../stage-runtime/stage-state';
 const FEATURE_TITLES: Record<StacktapeFeature, string> = {
   example: 'Stacktape example feature',
   'stage-power': 'Stage sleep and wake',
-  'database-resize': 'Database resize',
+  'database-resize': 'Automatic database resizing',
   'spend-stop': 'Spend protection'
 };
 /** For a problem that is not one feature's: nothing acts in the stage at all. */

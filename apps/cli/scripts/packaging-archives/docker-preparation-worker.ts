@@ -212,7 +212,8 @@ const main = async () => {
       stp_example: helperLambda,
       stp_stagePower: helperLambda,
       stp_stageWaker: helperLambda,
-      stp_spendStop: helperLambda
+      stp_spendStop: helperLambda,
+      stp_databaseResize: helperLambda
     };
   }
   globalStateManager.persistedState = { systemId: 'acceptance-system', cliArgsDefaults: {}, otherDefaults: {} };

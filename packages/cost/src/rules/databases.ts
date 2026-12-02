@@ -249,7 +249,9 @@ export const oversizedDatabase: CostRule = {
 
       const name = database.resourceName;
       const autoResizeExample = (smallest: string) => ({ smallest, largest: instance.instanceClass });
+      // `autoResize` moves RDS PostgreSQL, MySQL and MariaDB; Aurora is not supported by it yet.
       const autoResizeSupported = (smallest: string) =>
+        plainRds &&
         context.supportsEdit({
           resourceType: 'relational-database',
           path: resourcePath(name, 'autoResize'),

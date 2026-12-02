@@ -312,7 +312,8 @@ export const HELPER_LAMBDA_NAMES = [
   'stp_example',
   'stp_stagePower',
   'stp_stageWaker',
-  'stp_spendStop'
+  'stp_spendStop',
+  'stp_databaseResize'
 ] as const;
 
 export type HelperLambdaName = (typeof HELPER_LAMBDA_NAMES)[number];
@@ -381,7 +382,8 @@ export const HELPER_LAMBDAS = [
   'stp_example',
   'stp_stagePower',
   'stp_stageWaker',
-  'stp_spendStop'
+  'stp_spendStop',
+  'stp_databaseResize'
 ] as const satisfies readonly HelperLambdaName[];
 
 // The console API/table still use the legacy "StackOperation" name, but these

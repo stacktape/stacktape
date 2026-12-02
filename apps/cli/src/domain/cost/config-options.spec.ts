@@ -44,14 +44,24 @@ describe('createConfigEditSupport', () => {
       false
     );
     expect(
+      supports({ resourceType: 'web-service', path: resourcePath('api', 'resources', 'inventedOption'), value: true })
+    ).toBe(false);
+  });
+
+  test('`autoResize` is accepted with its bounds, and refused with a value it does not take', () => {
+    expect(
       supports({
         resourceType: 'relational-database',
         path: resourcePath('db', 'autoResize'),
         value: { smallest: 'db.t4g.micro', largest: 'db.t4g.large' }
       })
-    ).toBe(false);
+    ).toBe(true);
     expect(
-      supports({ resourceType: 'web-service', path: resourcePath('api', 'resources', 'inventedOption'), value: true })
+      supports({
+        resourceType: 'relational-database',
+        path: resourcePath('db', 'autoResize'),
+        value: { smallest: 'db.t4g.micro', largest: 'db.t4g.large', approval: 'sometimes' }
+      })
     ).toBe(false);
   });
 

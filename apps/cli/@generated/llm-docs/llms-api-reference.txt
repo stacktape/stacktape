@@ -61828,6 +61828,65 @@ return { resources: { mainDatabase } };
 
 ---
 
+# DatabaseAutoResize API Reference
+
+Source: `packages/config/src/relational-databases.ts`
+Route: `/config-reference/relational-database`
+
+Resource type: `relational-database`
+
+## TypeScript definition
+
+```typescript
+type DatabaseAutoResize = {
+  /** The largest size Stacktape may move the database to, for example `db.t4g.xlarge`. */
+  largest: string;
+  /** The smallest size Stacktape may move the database to, for example `db.t4g.small`. */
+  smallest: string;
+  /** Whether a person approves each move before it happens. */
+  approval?: "always" | "never" | "production";
+};
+```
+
+## Property: `largest`
+
+- Required: yes
+- Type: `string`
+
+The largest size Stacktape may move the database to, for example `db.t4g.xlarge`.
+
+The same family as `smallest`. A larger size costs more: Stacktape moves up only when the database needs it.
+
+## Property: `smallest`
+
+- Required: yes
+- Type: `string`
+
+The smallest size Stacktape may move the database to, for example `db.t4g.small`.
+
+The same family as `largest` (`db.t4g`, `db.m7g`, `db.r7g`, …). The database's `instanceSize` must be between
+`smallest` and `largest`.
+
+## Property: `approval`
+
+- Required: no
+- Type: `string: "always" | "never" | "production"`
+- Default: `production`
+
+Whether a person approves each move before it happens.
+
+`production`: a person approves each move on a stage that is not known to be non-production. On a stage marked
+non-production (`stackConfig.stageType`, the Console, or a name such as `dev` or `staging`), moves need no
+approval.
+`always`: a person approves every move, on every stage.
+`never`: no approval, also on production.
+
+Approve or refuse in the Stacktape Console or with `stacktape database approve`. An approval covers that one move
+and, after a move down, the move back if the database gets worse. A move nobody approves before its time does not
+happen; Stacktape proposes it again later.
+
+---
+
 # MysqlLoggingOptions API Reference
 
 Source: `packages/config/src/relational-databases.ts`
@@ -63625,7 +63684,7 @@ Resource type: `relational-database`
 ## TypeScript definition
 
 ```typescript
-import type { AuroraEngine, AuroraServerlessV2Engine, DatabaseAccessibility, DevModeConfig, RdsEngine, RelationalDatabaseAlarm, RelationalDatabaseCredentials, RelationalDatabaseLogging } from 'stacktape';
+import type { AuroraEngine, AuroraServerlessV2Engine, DatabaseAccessibility, DatabaseAutoResize, DevModeConfig, RdsEngine, RelationalDatabaseAlarm, RelationalDatabaseCredentials, RelationalDatabaseLogging } from 'stacktape';
 
 type RelationalDatabaseProps = {
   /** Master user credentials (username and password). */
@@ -63636,6 +63695,8 @@ type RelationalDatabaseProps = {
   accessibility?: DatabaseAccessibility;
   /** Alarms for this database (merged with global alarms from the Stacktape Console). */
   alarms?: Array<RelationalDatabaseAlarm>;
+  /** Let Stacktape keep the instance size right, within the sizes you allow. */
+  autoResize?: DatabaseAutoResize;
   /** Days to keep automated daily backups (0-35). Set to 0 to disable (RDS only). */
   automatedBackupRetentionDays?: number;
   /** Prevent accidental deletion of the database. Must be disabled before deleting. */
@@ -63880,6 +63941,61 @@ const mainDatabase = new RelationalDatabase({
   }
 });
 return { resources: { mainDatabase } };
+});
+```
+
+## Property: `autoResize`
+
+- Required: no
+- Type: `DatabaseAutoResize`
+
+Let Stacktape keep the instance size right, within the sizes you allow.
+
+Once a day Stacktape looks at the last 14 days of CPU, free memory and connections. When the database would fit
+the next smaller size, or needs the next larger one, it plans the move for the quietest hour of the week (a move
+up: of the next day). A move pauses writes for seconds, not minutes. After a move down it watches the database for
+24 hours and moves it back if it gets worse. It plans at most one move every 3 days, and never goes below
+`smallest` or above `largest`.
+
+While this is on, the size the database runs on wins: `instanceSize` is only the size it is created with.
+
+For RDS databases with PostgreSQL, MySQL or MariaDB. Not for Aurora, Oracle or SQL Server.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  mainDatabase:
+    type: relational-database
+    properties:
+      credentials:
+        masterUserPassword: $Secret('mainDatabase', 'password')
+      engine:
+        type: postgres
+        properties:
+          version: '17'
+          primaryInstance:
+            instanceSize: db.t4g.medium
+      autoResize:
+        smallest: db.t4g.small
+        largest: db.t4g.xlarge
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
+
+export default defineConfig(() => {
+  const mainDatabase = new RelationalDatabase({
+    credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
+    engine: {
+      type: 'postgres',
+      properties: { version: '17', primaryInstance: { instanceSize: 'db.t4g.medium' } }
+    },
+    autoResize: { smallest: 'db.t4g.small', largest: 'db.t4g.xlarge' }
+  });
+  return { resources: { mainDatabase } };
 });
 ```
 

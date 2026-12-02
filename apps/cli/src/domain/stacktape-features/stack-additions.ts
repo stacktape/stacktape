@@ -229,6 +229,38 @@ export const getInternalWorkflowFunctions = (
   });
 
 /**
+ * A feature's own records in the deployment bucket (`StacktapeFeatureDefinition.recordKeys`): read for the stage check,
+ * read and conditional writes for the feature's workflow.
+ */
+export const getFeatureRecordStatements = (
+  context: FeatureContext,
+  recordKeys: readonly string[],
+  { write }: { write: boolean }
+): StpIamRoleStatement[] => {
+  if (!recordKeys.length) return [];
+  const objects = recordKeys.map((key) => deploymentBucketObjectArn(context, key));
+  return [
+    { Effect: 'Allow', Action: ['s3:GetObject'], Resource: objects },
+    ...(write
+      ? ([
+          {
+            Effect: 'Allow',
+            Action: ['s3:PutObject'],
+            Resource: objects,
+            Condition: { Null: { 's3:if-match': 'false' } }
+          },
+          {
+            Effect: 'Allow',
+            Action: ['s3:PutObject'],
+            Resource: objects,
+            Condition: { Null: { 's3:if-none-match': 'false' } }
+          }
+        ] as StpIamRoleStatement[])
+      : [])
+  ];
+};
+
+/**
  * What every internal workflow may do besides what its feature asks for: read settings, keep state, hold the lease, and
  * read its own stack's CloudFormation status. A run changes nothing while CloudFormation is changing the stack.
  */

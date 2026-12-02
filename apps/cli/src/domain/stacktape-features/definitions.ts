@@ -3,6 +3,7 @@ import type { StackContext } from '@domain-services/stack-context';
 import type { StacktapeFeature } from '@helper-lambdas/stage-runtime/contracts';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import type { EnvironmentVar, StpIamRoleStatement } from '@stacktape/config/shared';
+import { autoResizeFeature } from './database-resize/feature';
 import { exampleFeature } from './example-feature';
 import { stagePowerFeature } from './stage-power-feature';
 import { spendProtectionFeature } from './spend-protection/feature';
@@ -64,6 +65,14 @@ export type StacktapeFeatureDefinition = {
    * property that replaces a resource.
    */
   templateOverride?: (context: FeatureContext, template: CloudFormationTemplate) => void;
+  /**
+   * Objects in the stack's deployment bucket that the feature keeps besides the state record, by key at the bucket's
+   * root (the database resize keeps `database-resize-state.json`, which the CLI's `database resize` shares). The
+   * workflow may read each, replace it only with `If-Match` and create it only with `If-None-Match`; the stage check may
+   * read it. Write them only under the lease, after `writer.confirm()`: a run that still runs while a stack delete
+   * empties the bucket then finds no state record and writes nothing.
+   */
+  recordKeys?: readonly string[];
   /** One line the deploy prints when the feature is on, before the stack is updated. */
   deployNotice?: (input: {
     settings: Record<string, unknown>;
@@ -76,5 +85,6 @@ export type StacktapeFeatureDefinition = {
 export const STACKTAPE_FEATURE_DEFINITIONS: StacktapeFeatureDefinition[] = [
   exampleFeature,
   stagePowerFeature,
-  spendProtectionFeature
+  spendProtectionFeature,
+  autoResizeFeature
 ];

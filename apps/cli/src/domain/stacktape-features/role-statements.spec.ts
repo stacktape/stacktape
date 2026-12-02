@@ -4,8 +4,11 @@ import {
   allowOnResourcesTaggedWithStack,
   allowOnStackResources,
   allowReadOnly,
+  allowTaggingOfResourcesTaggedWithStack,
+  allowTagsInheritedFromStackResources,
   allowUnscopedActions,
   assertStackScopedStatements,
+  denyOnStackResources,
   stackResource
 } from './role-statements';
 
@@ -115,7 +118,7 @@ describe('role statements of an internal workflow', () => {
     // Not on the list: nobody has shown on AWS that this action looks at the tag.
     expect(() =>
       allowOnResourcesTaggedWithStack({
-        actions: ['rds:DeleteDBInstance'],
+        actions: ['rds:RebootDBInstance'],
         resourceArnPatterns: patterns,
         stackName: 'shop-staging'
       })
@@ -126,6 +129,90 @@ describe('role statements of an internal workflow', () => {
         allowOnResourcesTaggedWithStack({ actions: [action], resourceArnPatterns: patterns, stackName: 'shop-staging' })
       ).toThrow('tag');
     }
+  });
+
+  test('tagging by the stack tag: only on what carries it, and the tags that say whose it is only with its own values', () => {
+    const patterns = ['arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:*'];
+    expect(
+      (
+        allowTaggingOfResourcesTaggedWithStack({
+          actions: ['rds:AddTagsToResource'],
+          resourceArnPatterns: patterns,
+          stackName: 'shop-staging',
+          globallyUniqueStackHash: 'abcd1234'
+        }) as { Condition?: unknown }
+      ).Condition
+    ).toEqual({
+      StringEquals: { 'aws:ResourceTag/stp:stack-name': 'shop-staging' },
+      StringEqualsIfExists: {
+        'aws:RequestTag/stp:stack-name': 'shop-staging',
+        'aws:RequestTag/stp:globally-unique-stack-hash': 'abcd1234'
+      }
+    });
+    expect(
+      (
+        allowTagsInheritedFromStackResources({
+          actions: ['rds:AddTagsToResource'],
+          resourceArnPatterns: patterns,
+          stackName: 'shop-staging'
+        }) as { Condition?: unknown }
+      ).Condition
+    ).toEqual({
+      Bool: { 'rds:TagsFromRequest': 'false' },
+      StringEquals: { 'aws:ResourceTag/stp:stack-name': 'shop-staging' }
+    });
+    for (const action of ['lambda:TagResource', 'ec2:CreateTags']) {
+      expect(() =>
+        allowTaggingOfResourcesTaggedWithStack({
+          actions: [action],
+          resourceArnPatterns: patterns,
+          stackName: 'shop-staging',
+          globallyUniqueStackHash: 'abcd1234'
+        })
+      ).toThrow('TAGGING_ACTIONS_BY_TAG_CONDITION');
+    }
+  });
+
+  test('a deny names exact resources of the stack and passes the check of a workflow role', () => {
+    const deny = denyOnStackResources({
+      actions: ['rds:DeleteDBInstance'],
+      resources: [
+        stackResource.arnFromTemplate('arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:${MainDbInstance}')
+      ]
+    });
+    expect((deny as { Effect: string }).Effect).toBe('Deny');
+    expect(() =>
+      assertStackScopedStatements({
+        owner: 'the test workflow',
+        statements: [deny],
+        template: { Resources: { MainDbInstance: { Type: 'AWS::RDS::DBInstance', Properties: {} } } as never }
+      })
+    ).not.toThrow();
+    expect(() =>
+      assertStackScopedStatements({
+        owner: 'the test workflow',
+        statements: [deny],
+        template: { Resources: {} }
+      })
+    ).toThrow('not a resource of this stack');
+  });
+
+  test('a deny may take a pattern from a resource of the stack, such as the copies a resize kept; an allow never', () => {
+    const kept = stackResource.denyPatternFromTemplate(
+      'arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:${ReportsDbInstance}-old*'
+    );
+    const deny = denyOnStackResources({ actions: ['rds:DeleteDBInstance'], resources: [kept] });
+    expect(() =>
+      assertStackScopedStatements({
+        owner: 'the test workflow',
+        statements: [deny],
+        template: { Resources: { ReportsDbInstance: { Type: 'AWS::RDS::DBInstance', Properties: {} } } as never }
+      })
+    ).not.toThrow();
+    expect(() => allowOnStackResources({ actions: ['rds:DeleteDBInstance'], resources: [kept] })).toThrow();
+    expect(() =>
+      stackResource.denyPatternFromTemplate('arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:*')
+    ).toThrow('does not name a resource of the stack');
   });
 
   test('a role that may tag a resource of the stack cannot touch the tags that say whose it is', () => {

@@ -150,7 +150,7 @@ describe('the reconcile before a stack operation', () => {
     });
   });
 
-  test('a feature that is gone after the operation is told so, and its state is removed', async () => {
+  test('a feature that is gone after the operation is told so; its state stays until the operation succeeded', async () => {
     const { state, calls, reconciler, run } = setUp({ example: { phase: 'idle' }, 'stage-power': { phase: 'awake' } });
     await run({
       featuresAfterOperation: ['stage-power'],
@@ -160,7 +160,9 @@ describe('the reconcile before a stack operation', () => {
       { feature: 'example', operation: 'deploy', removingFeature: true },
       { feature: 'stage-power', operation: 'deploy', removingFeature: false }
     ]);
-    expect(Object.keys(state.json<StageStateRecord>().features)).toEqual(['stage-power']);
+    // A deploy that fails and rolls back brings the feature back: it must find what it knew. The state goes when the
+    // command settles after a success (`keepStateOfReleaseInEffect`).
+    expect(Object.keys(state.json<StageStateRecord>().features)).toEqual(['example', 'stage-power']);
 
     const deleted = setUp({ example: { phase: 'idle' } });
     await deleted.run({
