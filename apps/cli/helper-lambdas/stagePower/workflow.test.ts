@@ -387,10 +387,8 @@ describe('a run of the stage-power workflow', () => {
   test('a sleep by hand from the Console is refused on a stage a rollback left marked as production', async () => {
     const { stage, state, run } = setUp();
     const record = state.json<StageStateRecord>();
-    record.features['stage-power'] = {
-      phase: 'awake',
-      data: { production: { since: '2026-12-01T12:00:00.000Z', why: 'rolled back' } }
-    };
+    record.features['stage-power'] = { phase: 'awake' };
+    record.production = { since: '2026-12-01T12:00:00.000Z', why: 'rolled back' };
     state.set(JSON.stringify(record));
     expect((await run({ action: 'sleep' })).result).toEqual({ outcome: 'refused', reason: 'production' });
     expect(stage.changes).toEqual([]);

@@ -196,9 +196,9 @@ describe('the answer', () => {
   });
 });
 
-const sleepingStage = (feature: FeatureState) => {
+const sleepingStage = (feature: FeatureState, record: Partial<StageStateRecord> = {}) => {
   const store = createMemoryRecordStore({
-    body: JSON.stringify({ ...emptyStageState(), generation: 41, features: { 'stage-power': feature } }),
+    body: JSON.stringify({ ...emptyStageState(), generation: 41, features: { 'stage-power': feature }, ...record }),
     runtime: true
   });
   const backup = createMemoryRecordStore({ runtime: true });
@@ -266,6 +266,26 @@ describe('recording a wake', () => {
       heldAsleepUntil: null
     });
     expect(runs).toEqual(['wake-20261201T210100Z-1']);
+  });
+
+  test('a stage the record marks as production gets no time to sleep again, whatever the restored settings say', async () => {
+    // Awake hours without `whenIdle`: the request says when the stage sleeps next.
+    const settings = { ...SETTINGS, power: { ...FAKE_STAGE_SETTINGS } };
+    const wakeAt = async (record: Partial<StageStateRecord>) => {
+      const { store, backup, feature } = sleepingStage(ASLEEP, record);
+      await recordWake({
+        store: store.store,
+        backupStore: backup.store,
+        settings,
+        nowMs: Date.parse('2026-12-01T23:00:00Z'),
+        startRun: async () => {}
+      });
+      return powerDataOf(feature()).nextChangeAt;
+    };
+    expect(await wakeAt({})).toBeTruthy();
+    expect(
+      await wakeAt({ production: { since: '2026-12-01T10:00:00.000Z', why: 'A deploy said the stage is production.' } })
+    ).toBeNull();
   });
 
   test('a stage that is fully awake gets no request and no run', async () => {

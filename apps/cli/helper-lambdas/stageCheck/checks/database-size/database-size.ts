@@ -59,8 +59,8 @@ export type DatabaseSizeDependencies = SizeReads & {
   /** Whether the short-pause steps can move this database now; a reason when they cannot. */
   shortPauseProblem: (plan: ResizePlan) => Promise<string | undefined>;
   /**
-   * Whether any feature recorded that the stage counts as production now (`productionMarkedIn`). True when the record
-   * cannot be read: the strictest signal wins.
+   * Whether the state record marks the stage as production (`productionMarkedIn`). True when the record cannot be
+   * read: the strictest signal wins.
    */
   productionMarked: () => Promise<boolean>;
 };

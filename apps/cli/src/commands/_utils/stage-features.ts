@@ -22,6 +22,7 @@ import {
   markStageReconciledForDelete,
   prepareStageRecords,
   readStageSettingsRecord,
+  recordStageTypeAfterUpdate,
   removeStageRecordsBeforeDelete,
   removeStageWriteGate,
   stageStateBackupStore,
@@ -31,9 +32,9 @@ import {
 } from '@domain-services/stacktape-features/stage-records';
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
 import { STAGE_CHECK_RESOURCE_NAME } from '@domain-services/stacktape-features/names';
-import { holdRestoredSleepAwakeOnProduction } from '@domain-services/stacktape-features/stage-power-reconciler';
 import { type StacktapeFeature, STAGE_RUNTIME_ENV } from '@helper-lambdas/stage-runtime/contracts';
 import type { RecordStore } from '@helper-lambdas/stage-runtime/record-store';
+import { parseStageType, stageTypeForAutomaticActions } from '@stacktape/console-api/stages';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { CliError } from '@utils/errors';
@@ -63,6 +64,8 @@ let after: { settingsRevision: string | undefined } | undefined;
 let heldForDevUpdate = false;
 /** When this command began to reconcile. It has held the stack's lease at least since then. */
 let reconcileBeganAt: number | undefined;
+/** What this command does to the stack, as it told the reconcile. */
+let operationKind: StackOperationKind | undefined;
 
 const bucket = () => deploymentArtifactManager.deploymentBucketName;
 const deployedStackId = () => stackManager.existingStackDetails?.StackId;
@@ -89,6 +92,7 @@ export const reconcileStageBeforeOperation = async ({
     hasFeature: Boolean(settingsRevision) || findDeployedInternalWorkflows(deployed).length > 0
   };
   const leased = leasedStores({ bucketName, operation });
+  operationKind = operation;
   reconcileBeganAt = performance.now();
   await reconcileStage({
     operation,
@@ -172,6 +176,7 @@ const printDeployNotices = () => {
  *   longer refuses older Stacktape versions.
  * - Rolled back: the release from before the command is in effect again. Without this, the functions of that release
  *   would find another release named in the state record and do nothing until the next deploy.
+ * - The stage's production mark, and the first entry of `sleep`: see `recordStageTypeAfterUpdate`.
  *
  * It never fails the command: a deploy that worked stays a deploy that worked. What it could not do, the next command
  * does when it reconciles.
@@ -180,6 +185,12 @@ export const settleStageAfterUpdate = async ({ rolledBack }: { rolledBack: boole
   if (!before || !after || (!before.hasFeature && !after.settingsRevision)) return;
   const bucketName = bucket();
   const inEffect = rolledBack ? before.settingsRevision : after.settingsRevision;
+  const deployed = !rolledBack && (operationKind === 'deploy' || operationKind === 'dev');
+  // The mark comes first. When a rollback cannot write it, the release it brought back is not named here, so after
+  // `stacktape rollback` the stage check pauses on the mismatch instead of acting on restored settings that may say
+  // the stage is not production. A failed deploy restores the release the record still names: there only the warning
+  // is left.
+  if (!(await recordStageType({ bucketName, settingsRevision: inEffect, deployed })) && !deployed) return;
   try {
     await activateStageSettings({ bucketName, settingsRevision: inEffect });
     // The state of a feature this command removed goes only now: a deploy that rolled back keeps it.
@@ -190,23 +201,30 @@ export const settleStageAfterUpdate = async ({ rolledBack }: { rolledBack: boole
       `Could not record which release of this stage is in effect (${(error as Error)?.message ?? error}). Sleep, database resizing and spend protection may stay paused in this stage until its next deploy.`
     );
   }
-  if (rolledBack) await holdRestoredFeaturesOnProduction({ bucketName, settingsRevision: inEffect });
 };
 
-/** CloudFormation went back to an earlier release, which the command could not refuse: see the features' rules. */
-const holdRestoredFeaturesOnProduction = ({
+/** The stage's production mark after an update (`recordStageTypeAfterUpdate`). Never throws; `false` if it failed. */
+const recordStageType = ({
   bucketName,
-  settingsRevision
+  settingsRevision,
+  deployed
 }: {
   bucketName: string;
   settingsRevision: string | undefined;
+  deployed: boolean;
 }) =>
-  holdRestoredSleepAwakeOnProduction({
+  recordStageTypeAfterUpdate({
     bucketName,
     settingsRevision,
+    deployed,
     stageName: globalStateManager.targetStack.stage,
-    explicitStageType: configManager.config?.stackConfig?.stageType,
-    consoleStageType: configManager.consoleStageType,
+    // By the config of this command, the Console and the stage's name.
+    countsAsProductionNow:
+      stageTypeForAutomaticActions({
+        stageName: globalStateManager.targetStack.stage,
+        explicitStageType: parseStageType(configManager.config?.stackConfig?.stageType),
+        consoleStageType: parseStageType(configManager.consoleStageType)
+      }).type !== 'non-production',
     warn: (message) => tuiManager.warn(message)
   });
 
@@ -257,10 +275,11 @@ export const settleStageAfterCloudFormationRollback = async () => {
   try {
     if (left.kind === 'unknown') throw new Error(`the deployed release could not be read: ${left.reason}`);
     if (left.kind === 'revision') {
+      // The mark first, as after an update: without it the release stays unnamed and the stage paused.
+      if (!(await recordStageType({ bucketName, settingsRevision: left.settingsRevision, deployed: false }))) return;
       await activateStageSettings({ bucketName, settingsRevision: left.settingsRevision });
       await keepStateOfReleaseInEffect({ bucketName, settingsRevision: left.settingsRevision });
       await ensureStageWriteGate({ bucketName, region: globalStateManager.region });
-      await holdRestoredFeaturesOnProduction({ bucketName, settingsRevision: left.settingsRevision });
     } else {
       await activateStageSettings({ bucketName, settingsRevision: undefined });
       await keepStateOfReleaseInEffect({ bucketName, settingsRevision: undefined });

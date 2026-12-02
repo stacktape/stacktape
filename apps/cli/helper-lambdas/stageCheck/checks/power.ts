@@ -22,7 +22,7 @@ import {
   queuesNearRetention,
   withAttempt
 } from '../../stagePower/decide';
-import type { StageCheck, StageCheckContext } from '../types';
+import type { PausedCheckContext, StageCheck, StageCheckContext } from '../types';
 import { type IdleReads, createIdleReads, observeIdle } from './power-idle';
 
 /**
@@ -200,6 +200,35 @@ const withCheckWorking = (state: FeatureState | undefined): FeatureState | undef
   return { ...others, ...(failure && failure.operationId !== 'stage-check' && { failure }), data: rest as PowerData };
 };
 
+const hoursOrDays = (seconds: number) =>
+  seconds >= 48 * 3600 ? `${Math.round(seconds / 86_400)} days` : `${Math.max(1, Math.round(seconds / 3600))} hours`;
+
+/**
+ * While the stage is paused, nothing wakes it for its queues. A sleeping stage whose stopped services have messages
+ * waiting gets a warning as soon as they wait, not when they are close to their retention: by then nobody may be
+ * there to end the pause.
+ */
+const warnAboutQueues = async (
+  context: PausedCheckContext,
+  {
+    oldestMessageAges,
+    waitingMessages
+  }: { oldestMessageAges: typeof readOldestMessageAges; waitingMessages: typeof readWaitingMessages }
+) => {
+  const queues = (context.featureSettings as StagePowerSettings).queues ?? [];
+  // An awake stage stays awake while nothing acts, and its services work the queues off.
+  if (!queues.length || phaseOf(context.state) === 'awake') return undefined;
+  const [ages, waiting] = await Promise.all([oldestMessageAges(queues, context), waitingMessages(queues, context)]);
+  const holding = queues.filter(({ queueName }) => (ages[queueName] ?? 0) > 0 || (waiting[queueName] ?? 0) > 0);
+  if (!holding.length) return undefined;
+  const lines = holding.map(({ queueName, retentionSeconds, consumers }) => {
+    const age = ages[queueName];
+    const waited = age ? `the oldest has waited ${hoursOrDays(age)}` : `${waiting[queueName]} wait`;
+    return `queue ${queueName} (read by ${consumers.join(', ')}): ${waited}, and SQS deletes a message after ${hoursOrDays(retentionSeconds)}`;
+  });
+  return `The stage sleeps while messages wait for its stopped services: ${lines.join('; ')}. While Stacktape is paused here, nothing wakes the stage for them. Once the pause ends, Stacktape wakes it before SQS deletes them.`;
+};
+
 export const createPowerCheck = ({
   databaseRunning = isStoppedDatabaseRunning,
   oldestMessageAges = readOldestMessageAges,
@@ -216,6 +245,7 @@ export const createPowerCheck = ({
 } = {}): StageCheck => ({
   feature: 'stage-power',
   name: 'power',
+  whilePaused: (context) => warnAboutQueues(context, { oldestMessageAges, waitingMessages }),
   run: async (context) => {
     const { time, state, updateState, log } = context;
     try {

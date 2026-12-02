@@ -111,10 +111,55 @@ export type StageStateRecord = {
    * or delete, and someone should know.
    */
   paused?: StagePause;
+  /**
+   * The stage counts as production, whatever the settings of the release in effect say. Every feature that acts without
+   * asking reads the stage type through `isPositivelyNonProduction` or `withStageTypeInEffect`, never from the settings
+   * alone: a rollback restores the settings of an earlier release, and they may still say non-production.
+   *
+   * The CLI writes it under the lease: after a deploy whose settings say production, and after a rollback (a failed
+   * deploy's, `cf:rollback`, `stacktape rollback`) on a stage that counts as production now. Only a later successful
+   * deploy whose settings say non-production removes it.
+   */
+  production?: StageProductionMark;
 };
 
+/** `since`: when it was first recorded. `why`: what recorded it, in plain words. */
+export type StageProductionMark = { since: string; why: string };
+
+/**
+ * Whether the stage counts as positively non-production now: the settings of the release in effect say so, and no
+ * deploy or rollback recorded the stage as production since. Sleep, spend protection and database resizing act without
+ * asking only when this is true. `record` may be `undefined` when there is none: the settings decide then.
+ */
+export const isPositivelyNonProduction = ({
+  settings,
+  record
+}: {
+  settings: { stageType: { positivelyNonProduction: boolean } };
+  record: Pick<StageStateRecord, 'production'> | undefined;
+}) => settings.stageType.positivelyNonProduction && !record?.production;
+
+/**
+ * The settings with the stage type in effect: `stageType.positivelyNonProduction` is false once the state record says
+ * the stage is production. The stage check and the CLI's reconcile hand features settings made by this, so a feature
+ * that reads `settings.stageType` gets the stage's real type.
+ */
+export const withStageTypeInEffect = <Settings extends { stageType: { positivelyNonProduction: boolean } }>(
+  settings: Settings,
+  record: Pick<StageStateRecord, 'production'> | undefined
+): Settings =>
+  isPositivelyNonProduction({ settings, record }) === settings.stageType.positivelyNonProduction
+    ? settings
+    : { ...settings, stageType: { ...settings.stageType, positivelyNonProduction: false } };
+
 /** `key` names the cause: the tenure of the lease that was left behind, or the release that is named. */
-export type StagePause = { key: string; since: string; alert?: { raisedAt: string; reported: boolean } };
+export type StagePause = {
+  key: string;
+  since: string;
+  alert?: { raisedAt: string; reported: boolean };
+  /** The warnings of features sent during this pause (`StageCheck.whilePaused`), once each. */
+  warnings?: { [feature in StacktapeFeature]?: { raisedAt: string } };
+};
 
 export type StageAlert = {
   operationId: string;

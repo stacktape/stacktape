@@ -191,6 +191,11 @@ previous writer finished (check `interrupted`), that another feature has nothing
 (`writer.record().features` shows every feature's `operation`), or that nobody outside Stacktape starts a CloudFormation
 update between the check and your call.
 
+**Two features on one resource.** Restoring a resource another feature has changed since can undo that feature's work.
+Spend protection's undo of a task cap on a service that sleep stopped is the case today: it writes the count into
+sleep's `before` (`SleepingServices` in `spendStop/levers.ts`, through `writer.updateOther` in a run and
+`updateOtherState` in a reconciler) instead of starting tasks, and the wake brings it back.
+
 **`confirm()` and `signal()`** are still there for code from before `mutate()`. `confirm()` does the checks, and
 `signal()` aborts 90 seconds after them. A writer whose signal fired lets its lease end. That is all this way protects
 against: it does not notice a call that failed without a clear answer for another reason. Do not use it in new code.
@@ -221,6 +226,10 @@ holds the stack's identity, the stage type, the alert channels, and one entry pe
   asking. In the CLI the same answer comes from `stageTypeForAutomaticActions` in `@stacktape/console-api/stages`
   (`.type === 'non-production'`). Do not use `classifyStage` for this: it treats an unknown name as non-production.
   `stageType.source` says what decided: `explicit` (the config), `console`, `name` or `unknown-name`.
+- A rollback restores the settings of an older release, and with them its stage type. The state record's `production`
+  mark outweighs them: read the stage type through `isPositivelyNonProduction` or `withStageTypeInEffect`
+  (`stage-state.ts`). The stage check context and the CLI reconcile already hand you settings made by
+  `withStageTypeInEffect`; a workflow reads `writer.record()`.
 
 **State record** (`stacktape-feature-state.json`, type `StageStateRecord` in
 `helper-lambdas/stage-runtime/stage-state.ts`). One per stack, created by the first deploy with a feature.
@@ -233,6 +242,7 @@ type StageStateRecord = {
   writer?: { tenureId; holderId; feature }; // the writer that opened the record last
   features: { [feature]?: FeatureState }; // yours
   alerts?: { [feature]?: { operationId; raisedAt; reason } }; // the stage check's
+  production?: { since; why }; // the stage is production, whatever restored settings say
 };
 type FeatureState = {
   phase: string; // yours: 'awake' | 'going-to-sleep' | ...
@@ -247,6 +257,9 @@ type FeatureState = {
 - Treat `generation` as a name, not as a count. A new record starts at a random place and adds one per CLI operation, so
   a record that is created again or restored never has a generation that an old run remembers. Pass it around as it is
   (`authorizedGenerationOf(event)`, `writer.generation`) and only compare it for equality.
+- `production` is the CLI's, written under the lease. A deploy that worked writes what its config says: the mark for
+  production, no mark for a stage that is positively not production. A failed deploy that rolled back,
+  `stacktape rollback` and `cf:rollback` only add it, when the stage counts as production now. Only a deploy removes it.
 - `finishedAt` is set by `withOperationFinished`. The stage check uses it as proof that something worked again.
 - `failure.message` is sent to alert channels. Write plain words. Never put a payload or an AWS response in it.
 - A run keeps the code version that started it. Keep the state readable by the previous version until its runs have
@@ -512,6 +525,12 @@ export const powerCheck: StageCheck = {
 - A tick is dropped when it is more than four minutes late, more than a minute early, for another stack or release, when
   the function's release is not the one in effect, and while a deploy, rollback or delete holds the stack's lock or left
   it behind. `startRun` looks at the lock once more right before it starts a run.
+- A stage whose lock was left behind, or that runs another release than the one named, is paused: nothing acts until
+  someone runs a CLI command that takes the lock. Give your check `whilePaused` when the pause can cost something that
+  cannot wait, such as queued messages a sleeping stage would wake for. It reads, starts and writes nothing, and returns
+  the cost in plain words; the dispatcher sends it to the alert channels once per pause, with the command that ends the
+  pause. A run never takes over a lock a CLI command left: that lock marks work only the CLI can finish (a half-done
+  code swap).
 
 ### 4. The reconciler (CLI)
 

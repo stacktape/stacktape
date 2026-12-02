@@ -428,7 +428,13 @@ export const executeDeleteOperation = async ({
     });
   }
 
-  // After the refusals above, which leave the stage untouched, and before the hooks and the delete.
+  // Every read and refusal comes before anything changes: an unfinished database resize refuses the delete, and the
+  // copies and backups a resize kept are listed now. Under the lease, so no resize starts after the check.
+  const lock = await holdLock?.();
+  const databaseResizes = await prepareDatabaseResizes?.();
+
+  // Only then the stage's features: spend stops end and are restored, a sleeping Aurora database starts, and the runs
+  // of Stacktape's own workflows stop. Before the hooks and the delete.
   await reconcileStage?.();
 
   await notification.sendDeploymentNotification({
@@ -439,8 +445,6 @@ export const executeDeleteOperation = async ({
     await lifecycle.registerHooks(config.hooks);
     await lifecycle.processHooks({ captureType: 'START' });
   }
-  const lock = await holdLock?.();
-  const databaseResizes = await prepareDatabaseResizes?.();
   // Its failure on the groups a kept instance holds is seen only when the delete waits for the end.
   const finishesInBackground = finishInBackground && !databaseResizes?.keepsInstances;
   codeSwapBeginMutation();

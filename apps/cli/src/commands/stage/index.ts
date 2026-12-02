@@ -17,6 +17,7 @@ import {
 import type { InternalRunInput } from '@helper-lambdas/stage-runtime/contracts';
 import {
   type FeatureState,
+  type StageProductionMark,
   readStageState,
   StageStateFormatError,
   updateFeatureState
@@ -94,14 +95,20 @@ const sleepNotConfigured = (stage: string) =>
       'Add `sleep` to `stackConfig` in the config and deploy. It is allowed only on a stage that is not production.'
   });
 
-/** The feature's entry, or why there is no readable record. A record without the entry means an awake stage. */
+/**
+ * The feature's entry, or why there is no readable record. A record without the entry means an awake stage.
+ * `production` is the record's production mark: the stage counts as production whatever the settings say.
+ */
 const readFeatureState = async (
   store: Awaited<ReturnType<typeof setUp>>['store']
-): Promise<{ state: FeatureState | undefined; recordProblem?: RecordProblem }> => {
+): Promise<{ state: FeatureState | undefined; production?: StageProductionMark; recordProblem?: RecordProblem }> => {
   try {
     const stored = await readStageState(store);
     if (!stored) return { state: undefined, recordProblem: 'missing' };
-    return { state: stored.record.features[STAGE_POWER_FEATURE] };
+    return {
+      state: stored.record.features[STAGE_POWER_FEATURE],
+      ...(stored.record.production && { production: stored.record.production })
+    };
   } catch (error) {
     if (error instanceof StageStateFormatError) return { state: undefined, recordProblem: 'unreadable' };
     throw error;
@@ -119,13 +126,13 @@ const recordLost = (stage: string, recordProblem: RecordProblem) =>
 
 const status = (
   context: Awaited<ReturnType<typeof setUp>>,
-  read: { state: FeatureState | undefined; recordProblem?: RecordProblem },
+  read: { state: FeatureState | undefined; production?: StageProductionMark; recordProblem?: RecordProblem },
   priced?: PricedStage
 ): StageStatus =>
   buildStageStatus({
     stage: context.stage,
     settings: context.power,
-    positivelyNonProduction: context.positivelyNonProduction,
+    positivelyNonProduction: context.positivelyNonProduction && !read.production,
     state: read.state,
     ...(read.recordProblem && { recordProblem: read.recordProblem }),
     priced,
@@ -146,11 +153,12 @@ export const commandStageStatus = async () => {
 /** Records the request, starts a run for it and waits until the stage is there. */
 const change = async (action: PowerAction) => {
   const context = await setUp();
-  const { stage, store, backupStore, workflow, power, positivelyNonProduction } = context;
+  const { stage, store, backupStore, workflow, power } = context;
   if (!workflow || !power) throw sleepNotConfigured(stage);
   const before = await readFeatureState(store);
   if (before.recordProblem) throw recordLost(stage, before.recordProblem);
-  if (action === 'sleep' && (!positivelyNonProduction || powerDataOf(before.state).production)) {
+  const positivelyNonProduction = context.positivelyNonProduction && !before.production;
+  if (action === 'sleep' && !positivelyNonProduction) {
     throw new CliError({
       category: 'INPUT',
       code: 'STAGE_SLEEP_NOT_ALLOWED_IN_PRODUCTION',

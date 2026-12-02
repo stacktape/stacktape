@@ -1,13 +1,18 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { STAGE_STATE_BACKUP_S3_KEY, STAGE_STATE_S3_KEY } from '@helper-lambdas/stage-runtime/contracts';
 import { buildStageSettingsRecord } from '@helper-lambdas/stage-runtime/stage-settings';
-import type { StageStateRecord } from '@helper-lambdas/stage-runtime/stage-state';
+import {
+  type StageStateRecord,
+  isPositivelyNonProduction,
+  withStageTypeInEffect
+} from '@helper-lambdas/stage-runtime/stage-state';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import {
   ensureStageWriteGate,
   keepStateOfReleaseInEffect,
   markStageReconciledForDelete,
   prepareStageRecords,
+  recordStageTypeAfterUpdate,
   removeStageRecordsBeforeDelete,
   removeStageWriteGate,
   STAGE_DELETE_RECONCILED_S3_KEY,
@@ -225,6 +230,153 @@ describe('the state of a feature a deploy removes', () => {
   test('stays when the settings of the release in effect cannot be read', async () => {
     await keepStateOfReleaseInEffect({ bucketName: BUCKET, settingsRevision: 'rev-unknown' });
     expect(state().features['database-resize']).toEqual(watching);
+  });
+});
+
+// PR "cross-feature interactions" P0 1: production is a fact of the stage, which every feature reads.
+describe("the stage's production mark", () => {
+  const state = () => JSON.parse(objects.get(STAGE_STATE_S3_KEY)!.body) as StageStateRecord;
+  // The release from before the promotion: sleep and spend protection on a stage that was not production then.
+  const before = buildStageSettingsRecord({
+    formatVersion: 1,
+    stack: { name: 'shop-staging', projectName: 'shop', stage: 'staging', region: 'eu-west-1' },
+    stageType: { type: 'non-production', source: 'explicit', positivelyNonProduction: true },
+    alertChannels: [],
+    features: { 'stage-power': { targets: [] }, 'spend-stop': { stop: undefined } }
+  });
+  const startWith = (record: Partial<StageStateRecord> = {}) => {
+    const body = JSON.stringify({
+      formatVersion: 1,
+      generation: 7,
+      settingsRevision: before.revision,
+      features: { 'stage-power': { phase: 'awake' }, 'spend-stop': { phase: 'watching' } },
+      ...record
+    });
+    put(STAGE_STATE_S3_KEY, body);
+    put(STAGE_STATE_BACKUP_S3_KEY, body);
+    put(`stage-settings-${before.revision}.json`, JSON.stringify(before));
+  };
+  /** What the last `settle` returned: `false` tells the settle not to name the release. */
+  let recorded: boolean | undefined;
+  const settle = async (
+    input: Pick<Parameters<typeof recordStageTypeAfterUpdate>[0], 'deployed' | 'countsAsProductionNow'>
+  ) => {
+    const warnings: string[] = [];
+    recorded = await recordStageTypeAfterUpdate({
+      bucketName: BUCKET,
+      settingsRevision: before.revision,
+      stageName: 'staging',
+      warn: (message) => warnings.push(message),
+      now: () => new Date('2026-12-02T10:00:00Z'),
+      ...input
+    });
+    return warnings;
+  };
+
+  // The reviewer's scenario: the promotion to production removed sleep, and CloudFormation rolled it back.
+  test('a failed promotion to production marks the stage, and the restored settings no longer count', async () => {
+    startWith();
+    const warnings = await settle({ deployed: false, countsAsProductionNow: true });
+    expect(state().production).toEqual({
+      since: '2026-12-02T10:00:00.000Z',
+      why: 'The stage counted as production when an earlier release came back.'
+    });
+    expect(warnings[0]).toContain('says stage `staging` is not production, but the stage counts as production now');
+    expect(objects.get(STAGE_STATE_BACKUP_S3_KEY)!.body).toBe(objects.get(STAGE_STATE_S3_KEY)!.body);
+    // Every feature gets its settings through these: the stage check, the workflows, the CLI's reconcile.
+    expect(isPositivelyNonProduction({ settings: before, record: state() })).toBe(false);
+    expect(withStageTypeInEffect(before, state()).stageType).toMatchObject({
+      type: 'non-production',
+      positivelyNonProduction: false
+    });
+  });
+
+  test('only a deploy that worked removes the mark; another rollback keeps it', async () => {
+    startWith({ production: { since: '2026-12-01T09:00:00.000Z', why: 'A deploy said the stage is production.' } });
+    // `stacktape rollback` or `cf:rollback` on a stage whose name or Console type says non-production now.
+    expect(await settle({ deployed: false, countsAsProductionNow: false })).toEqual([]);
+    expect(state().production?.since).toBe('2026-12-01T09:00:00.000Z');
+    // A rollback on a stage that is production now keeps the first date.
+    await settle({ deployed: false, countsAsProductionNow: true });
+    expect(state().production?.since).toBe('2026-12-01T09:00:00.000Z');
+    await settle({ deployed: true, countsAsProductionNow: false });
+    expect(state().production).toBeUndefined();
+    expect(isPositivelyNonProduction({ settings: before, record: state() })).toBe(true);
+  });
+
+  test('a deploy to production marks the stage, so a later rollback to older settings cannot unmark it', async () => {
+    startWith();
+    expect(await settle({ deployed: true, countsAsProductionNow: true })).toEqual([]);
+    expect(state().production).toEqual({
+      since: '2026-12-02T10:00:00.000Z',
+      why: 'A deploy said the stage is production.'
+    });
+  });
+
+  test('a record that cannot be written leaves a warning, and the command stands', async () => {
+    const warnings = await settle({ deployed: false, countsAsProductionNow: true });
+    expect(warnings[0]).toContain('Could not record whether stage `staging` counts as production');
+    // The review's P2: the settle then leaves the release it brought back unnamed, so the stage stays paused.
+    expect(recorded).toBe(false);
+    startWith();
+    await settle({ deployed: false, countsAsProductionNow: true });
+    expect(recorded).toBe(true);
+  });
+});
+
+// PR "cross-feature interactions" P1 6: the Costs page shows the Sleep row once the entry exists.
+describe('the first deploy with sleep', () => {
+  const state = () => JSON.parse(objects.get(STAGE_STATE_S3_KEY)!.body) as StageStateRecord;
+  const withSleep = buildStageSettingsRecord({
+    formatVersion: 1,
+    stack: { name: 'shop-staging', projectName: 'shop', stage: 'staging', region: 'eu-west-1' },
+    stageType: { type: 'non-production', source: 'explicit', positivelyNonProduction: true },
+    alertChannels: [],
+    features: { 'stage-power': { targets: [] }, 'spend-stop': {} }
+  });
+  const deployed = () =>
+    recordStageTypeAfterUpdate({
+      bucketName: BUCKET,
+      settingsRevision: withSleep.revision,
+      deployed: true,
+      countsAsProductionNow: false,
+      stageName: 'staging',
+      warn: (message) => {
+        throw new Error(message);
+      },
+      now: () => new Date('2026-12-02T10:00:00Z')
+    });
+
+  test('writes an awake entry beside what spend protection already wrote', async () => {
+    const body = JSON.stringify({
+      formatVersion: 1,
+      generation: 7,
+      settingsRevision: withSleep.revision,
+      features: { 'spend-stop': { phase: 'watching', data: { events: [] } } }
+    });
+    put(STAGE_STATE_S3_KEY, body);
+    put(`stage-settings-${withSleep.revision}.json`, JSON.stringify(withSleep));
+    await deployed();
+    expect(state().features).toEqual({
+      'spend-stop': { phase: 'watching', data: { events: [] } },
+      'stage-power': { phase: 'awake', data: { since: '2026-12-02T10:00:00.000Z' } }
+    });
+  });
+
+  test('leaves the entry of a stage that already sleeps as it is', async () => {
+    const asleep = { phase: 'asleep', data: { since: '2026-12-01T18:00:00.000Z' } };
+    put(
+      STAGE_STATE_S3_KEY,
+      JSON.stringify({
+        formatVersion: 1,
+        generation: 7,
+        settingsRevision: withSleep.revision,
+        features: { 'stage-power': asleep }
+      })
+    );
+    put(`stage-settings-${withSleep.revision}.json`, JSON.stringify(withSleep));
+    await deployed();
+    expect(state().features['stage-power']).toEqual(asleep);
   });
 });
 

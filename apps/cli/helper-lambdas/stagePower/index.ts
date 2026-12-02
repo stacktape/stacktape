@@ -16,10 +16,11 @@ import { isBackOffError, openRuntimeWriter, StaleSettingsError } from '../stage-
 import { readStageSettings } from '../stage-runtime/stage-settings';
 import {
   type StageOperation,
+  isPositivelyNonProduction,
   readStageState,
   StageStateMissingError,
   StaleGenerationError,
-  updateFeatureState
+  updateStageState
 } from '../stage-runtime/stage-state';
 import { type PowerAws, createPowerAws } from './aws';
 import {
@@ -186,15 +187,19 @@ export const runStagePower = async (
   const request = await context.step('request', async () => {
     let found: { id: string; scope?: 'databases' } | { superseded: true } | { production: true } | undefined;
     try {
-      await updateFeatureState({
+      await updateStageState({
         store: stores.stateStore,
         backupStore: stores.backupStore,
-        feature: STAGE_POWER_FEATURE,
         ...(authorizedGeneration !== undefined && { expectedGeneration: authorizedGeneration }),
-        update: (state) => {
+        update: (record) => {
+          const state = record.features[STAGE_POWER_FEATURE];
           const current = powerDataOf(state).request;
-          // A rollback brought sleep back to a stage that is production now: nothing sleeps there.
-          if (power === 'sleep' && powerDataOf(state).production) {
+          // The stage was recorded as production after these settings were deployed: nothing sleeps there.
+          const positivelyNonProduction = isPositivelyNonProduction({
+            settings: { stageType: { positivelyNonProduction: settings.positivelyNonProduction } },
+            record
+          });
+          if (power === 'sleep' && !positivelyNonProduction) {
             found = { production: true };
             return undefined;
           }
@@ -209,11 +214,11 @@ export const runStagePower = async (
             target: targetOf(power),
             source: 'manual',
             awakeHours: settings.power.awakeHours,
-            positivelyNonProduction: settings.positivelyNonProduction,
+            positivelyNonProduction,
             nowMs: now()
           });
           found = { id: powerDataOf(next).request!.id };
-          return next;
+          return { ...record, features: { ...record.features, [STAGE_POWER_FEATURE]: next } };
         }
       });
     } catch (error) {
@@ -269,7 +274,10 @@ export const runStagePower = async (
         const transition = {
           aws,
           settings: settings.power,
-          positivelyNonProduction: settings.positivelyNonProduction,
+          positivelyNonProduction: isPositivelyNonProduction({
+            settings: { stageType: { positivelyNonProduction: settings.positivelyNonProduction } },
+            record: writer.record()
+          }),
           access: { state: writer.state, mutate: writer.mutate, update: writer.update },
           operation,
           requestId: request.id,

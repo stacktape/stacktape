@@ -1,7 +1,7 @@
 import { authorizedGenerationOf } from '../stage-runtime/contracts';
 import { ChangeOutcomeUnknownError, type RuntimeWriter } from '../stage-runtime/runtime-writer';
 import type { StageSettingsRecord } from '../stage-runtime/stage-settings';
-import type { FeatureState, StageOperation } from '../stage-runtime/stage-state';
+import { type FeatureState, isPositivelyNonProduction, type StageOperation } from '../stage-runtime/stage-state';
 import { leverFor, planNoLongerHolds } from '../stageCheck/checks/spend/decide';
 import { leverTargets } from '../stageCheck/checks/spend/meters';
 import {
@@ -32,7 +32,8 @@ import {
   type PhysicalIds,
   readBefore,
   restoreStop,
-  retentionHeadroomHours
+  retentionHeadroomHours,
+  sleepingServices
 } from './levers';
 
 /**
@@ -97,6 +98,13 @@ const secondsUntil = (at: string | null, now: number) => Math.max(60, Math.ceil(
 /** Every change goes through the writer's `mutate`: it confirms the lease first and says what became of the call. */
 const guarded = (writer: RuntimeWriter): ChangeGuard => ({ mutate: writer.mutate });
 
+/** The services the stage's sleep holds: an undo puts their task counts there (`SleepingServices`). */
+const sleepingOf = (writer: RuntimeWriter) =>
+  sleepingServices({
+    read: () => writer.record(),
+    write: (update) => writer.updateOther('stage-power', update)
+  });
+
 /**
  * A change got no clear answer, here or in the writer (`ChangeOutcomeUnknownError`). The run records nothing more, lets
  * the lease end, and comes back after `UNKNOWN_WAIT_SECONDS` with a fresh writer, which reads the real resource first.
@@ -152,7 +160,6 @@ export const runSpendStop = async ({
   const { settings, openWriter, isBackOffError, states, now, holderId } = dependencies;
   const spend = settings?.features['spend-stop'] as SpendProtectionSettings | undefined;
   if (!settings || !spend) return { outcome: 'feature-off' };
-  const positivelyNonProduction = settings.stageType.positivelyNonProduction;
   const subjectOf = (stop: SpendStop) =>
     spend.subjects.find(({ resourceName, meter }) => resourceName === stop.resourceName && meter === stop.meter);
 
@@ -194,7 +201,8 @@ export const runSpendStop = async ({
     const stop = readSpendData(writer.state()?.data)?.stops.find((candidate) => candidate.stopId === interruptedId);
     let before = stop?.before ?? null;
     let done = true;
-    if (before) ({ before, done } = await restoreStop(before, dependencies.leverClients, guarded(writer)));
+    if (before)
+      ({ before, done } = await restoreStop(before, dependencies.leverClients, guarded(writer), sleepingOf(writer)));
     const scheduleRemoved = Boolean(done && stop?.scheduleName && spend.scheduleGroupName);
     if (scheduleRemoved) {
       await deleteExpirySchedule({
@@ -304,7 +312,7 @@ export const runSpendStop = async ({
     let before = stop.before!;
     let done: boolean;
     try {
-      ({ before, done } = await restoreStop(before, dependencies.leverClients, guarded(writer)));
+      ({ before, done } = await restoreStop(before, dependencies.leverClients, guarded(writer), sleepingOf(writer)));
     } catch (error) {
       // After an unknown outcome nothing is recorded: the next attempt reads every item again.
       if (isBackOffError(error) || isOutcomeUnknown(error)) return busyOf(error);
@@ -365,7 +373,7 @@ export const runSpendStop = async ({
       }
       if (Date.parse(stop.expiresAt ?? '') <= now())
         return { done: { outcome: 'refused', reason: 'This stop is no longer offered.' } };
-      const voided = await planProblem(stop);
+      const voided = await planProblem(writer, stop);
       if (voided) {
         await updateStop(writer, (current) => release(current, 'void', `Not carried out: ${voided}.`));
         return { done: { outcome: 'refused', reason: voided } };
@@ -450,7 +458,7 @@ export const runSpendStop = async ({
       if (!stop || stop.state !== 'proposed' || stop.runArn !== holderId) {
         return { done: { outcome: 'refused', reason: 'This stop is no longer waiting to be carried out.' } };
       }
-      const voided = await planProblem(stop);
+      const voided = await planProblem(writer, stop);
       if (voided) {
         await updateStop(writer, (current) => release(current, 'void', `Not carried out: ${voided}.`));
         return { done: { outcome: 'refused', reason: voided } };
@@ -556,7 +564,7 @@ export const runSpendStop = async ({
         // restored.
         let restored = { before: begun.before, done: false };
         try {
-          restored = await restoreStop(begun.before, dependencies.leverClients, guard);
+          restored = await restoreStop(begun.before, dependencies.leverClients, guard, sleepingOf(writer));
         } catch (restoreError) {
           if (isOutcomeUnknown(restoreError)) return { unknown: true };
           // Recorded below as still in effect, so its end restores it.
@@ -695,8 +703,13 @@ export const runSpendStop = async ({
     }
   }
 
-  async function planProblem(stop: SpendStop) {
+  /**
+   * Why the stop's plan no longer holds, or `null`. The stage type is the one in effect now: a rollback may have
+   * restored settings that say non-production on a stage that was recorded as production since.
+   */
+  async function planProblem(writer: RuntimeWriter, stop: SpendStop) {
     const subject: SpendSubject | undefined = subjectOf(stop);
+    const positivelyNonProduction = isPositivelyNonProduction({ settings: settings!, record: writer.record() });
     const physicalIds = await dependencies.listStackResources(settings!.stack.name);
     const fit = leverFor(subject, positivelyNonProduction);
     return planNoLongerHolds({

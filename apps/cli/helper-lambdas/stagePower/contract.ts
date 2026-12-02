@@ -180,10 +180,10 @@ export const QUEUE_WAKE_HOLD_MINUTES = 30;
  * Why the stage is, or should be, awake or asleep.
  *
  * - `schedule`: `awakeHours`.
- * - `manual`: `stacktape stage sleep|wake`, or the Console's button.
+ * - `manual`: `stacktape stage sleep|wake`, the Console's button, or `stacktape database resize` waking a stage first.
  * - `deploy`: a deploy, rollback or `dev` update woke the stage before it changed the stack.
- * - `production`: the stage counts as production, where nothing sleeps: its deployed settings say so, or a rollback
- *   brought sleep back to a stage that is production now (`data.production`).
+ * - `production`: the stage counts as production, where nothing sleeps: its deployed settings say so, or the state
+ *   record does (`StageStateRecord.production`, after a rollback brought sleep back to a stage that is production now).
  * - `queue`: the oldest message of a queue that a stopped service reads from is close to the queue's retention.
  * - `idle`: nobody used the stage for `whenIdle.afterMinutes`.
  * - `visit`: someone opened the stage's address while it slept.
@@ -301,12 +301,6 @@ export type PowerData = {
   sleeps?: SleepInterval[];
   /** What keeps billing in the current or the last sleep. Never empty: a sleeping stage is not free. */
   stillBilling?: StillBilling[];
-  /**
-   * The stage counts as production now, although the release in effect allows sleep: a rollback, or CloudFormation's
-   * own rollback after a failed deploy, brought back the settings of an earlier release. Nothing sleeps until a deploy
-   * that classifies the stage as non-production removes this.
-   */
-  production?: { since: string; why: string };
   /**
    * The stage check failed this many ticks in a row, since then. After three, the check records a `failure`, which
    * the foundation reports. Removed by the next tick that works.

@@ -10,7 +10,8 @@ import {
   newGeneration,
   parseStageState,
   updateFeatureState,
-  updateStageState
+  updateStageState,
+  withStageTypeInEffect
 } from '@helper-lambdas/stage-runtime/stage-state';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { stackMetadataNames } from '@stacktape/naming/stack-metadata-names';
@@ -45,12 +46,23 @@ export type StageReconcilerContext = {
    */
   removingFeature: boolean;
   stack: { stackName: string; region: string; accountId: string };
-  /** The settings the deployed functions use. `undefined` when the record is missing or from a newer version. */
+  /**
+   * The settings the deployed functions use, with the stage type in effect: not positively non-production once the
+   * state record says the stage is production. `undefined` when the record is missing or from a newer version.
+   */
   settings: StageSettingsRecord | undefined;
   /** The feature's state. `undefined` when it never wrote one. */
   state: FeatureState | undefined;
   /** Writes the feature's state. Return `undefined` to leave it as it is. */
   updateState: (update: (state: FeatureState | undefined) => FeatureState | undefined) => Promise<void>;
+  /**
+   * Reads and writes another feature's state as it is now, for a hand-over both features define: spend protection's
+   * undo puts a service's task count into what sleep brings back. Return `undefined` to only read. Returns the state.
+   */
+  updateOtherState: (
+    feature: StacktapeFeature,
+    update: (state: FeatureState | undefined) => FeatureState | undefined
+  ) => Promise<FeatureState | undefined>;
   /** One line for the user. Say what is changed back and why, in plain words, before a step that takes long. */
   info: (message: string) => void;
   /**
@@ -307,7 +319,7 @@ export const reconcileStage = async ({
 
   // From here on, a run that started before this operation stops at its next confirm, and the functions of the
   // deployed release are the ones in effect until the operation names another release.
-  const { generation, features: states } = await updateStageState({
+  const reconciled = await updateStageState({
     store: stateStore,
     backupStore,
     update: ({ writer: _writer, settingsRevision: _revision, ...current }) => ({
@@ -316,6 +328,9 @@ export const reconcileStage = async ({
       ...(settingsRevision ? { settingsRevision } : {})
     })
   });
+  const { generation, features: states } = reconciled;
+  // A rollback may have restored settings that say non-production on a stage the record knows is production.
+  const settingsInEffect = settings && withStageTypeInEffect(settings, reconciled);
 
   for (const { feature, reconcile, timeoutMs = DEFAULT_RECONCILE_TIMEOUT_MS } of reconcilers) {
     if (!present.has(feature)) continue;
@@ -327,7 +342,7 @@ export const reconcileStage = async ({
           operation,
           removingFeature,
           stack,
-          settings,
+          settings: settingsInEffect,
           state: stateWasReset ? undefined : states[feature],
           updateState: async (update) => {
             signal.throwIfAborted();
@@ -335,6 +350,17 @@ export const reconcileStage = async ({
               store: stateStore,
               backupStore,
               feature,
+              update,
+              expectedGeneration: generation,
+              signal
+            });
+          },
+          updateOtherState: (other, update) => {
+            signal.throwIfAborted();
+            return updateFeatureState({
+              store: stateStore,
+              backupStore,
+              feature: other,
               update,
               expectedGeneration: generation,
               signal

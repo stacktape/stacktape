@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { StackLockLostError } from '@domain-services/stack-operation-lock/lock';
-import type { FeatureState } from '@helper-lambdas/stage-runtime/stage-state';
+import { createMemoryRecordStore } from '@helper-lambdas/stage-runtime/memory-record-store.fixture';
+import { buildStageSettingsRecord } from '@helper-lambdas/stage-runtime/stage-settings';
+import { type FeatureState, type StageStateRecord, emptyStageState } from '@helper-lambdas/stage-runtime/stage-state';
 import { powerDataOf } from '@helper-lambdas/stagePower/decide';
 import { createFakeStage, FAKE_STAGE_SETTINGS, SERVICE_ARN } from '@helper-lambdas/stagePower/fake-aws.fixture';
 import { advanceSleep, beforeFromLiveState, mutateDirectly } from '@helper-lambdas/stagePower/transition';
-import { createMemoryRecordStore } from '@helper-lambdas/stage-runtime/memory-record-store.fixture';
-import { type StageStateRecord, emptyStageState } from '@helper-lambdas/stage-runtime/stage-state';
-import { holdRestoredSleepAwakeOnProduction, stagePowerReconciler, wakeStageLocally } from './stage-power-reconciler';
+import { stagePowerReconciler, wakeStageBeforeDatabaseResize, wakeStageLocally } from './stage-power-reconciler';
 
 /** A stage put to sleep by the workflow's own steps, and the state record it leaves. */
 const sleepingStage = async () => {
@@ -52,7 +52,12 @@ const sleepingStage = async () => {
 };
 
 /** A reconcile with all the time it wants and a state record that was not lost. */
-const unlimited = { signal: new AbortController().signal, deadline: Number.MAX_SAFE_INTEGER, stateWasReset: false };
+const unlimited = {
+  signal: new AbortController().signal,
+  deadline: Number.MAX_SAFE_INTEGER,
+  stateWasReset: false,
+  updateOtherState: async () => undefined
+};
 
 describe('waking a stage before a deploy or delete', () => {
   test('before a deploy: databases, NAT and bastion run and the services have their counts back; health is not awaited', async () => {
@@ -339,85 +344,68 @@ describe('waking a stage before a deploy or delete', () => {
   });
 });
 
-describe('after CloudFormation went back to a release with sleep (PR #587 review, finding 3)', () => {
-  const restore = async ({
-    explicitStageType,
-    stageName = 'staging'
-  }: {
-    explicitStageType?: string;
-    stageName?: string;
-  }) => {
-    const store = createMemoryRecordStore({ body: JSON.stringify(emptyStageState()) });
-    const warnings: string[] = [];
-    await holdRestoredSleepAwakeOnProduction({
-      bucketName: 'bucket',
-      settingsRevision: 'r1',
-      stageName,
-      ...(explicitStageType && { explicitStageType }),
-      warn: (message) => warnings.push(message),
-      now: () => Date.parse('2026-12-01T12:00:00Z'),
-      readSettings: async () => ({ features: { 'stage-power': FAKE_STAGE_SETTINGS } }),
-      stores: { store: store.store }
+// PR "cross-feature interactions" P1 5, the reviewer's scenario: a resize stopped after it made the temporary
+// instance, and the schedule then put the stage to sleep. The resize refuses a stopped database, so
+// `database resize --finish` wakes the stage first, the way a deploy does.
+describe('before a database resize', () => {
+  const settings = buildStageSettingsRecord({
+    formatVersion: 1,
+    stack: { name: 'shop-staging', projectName: 'shop', stage: 'staging', region: 'eu-west-1' },
+    stageType: { type: 'non-production', source: 'explicit', positivelyNonProduction: true },
+    alertChannels: [],
+    features: { 'stage-power': FAKE_STAGE_SETTINGS as unknown as Record<string, unknown> }
+  });
+  const resize = async (power: FeatureState | undefined, fake: Awaited<ReturnType<typeof sleepingStage>>) => {
+    const store = createMemoryRecordStore({
+      body: JSON.stringify({
+        ...emptyStageState(),
+        generation: 5,
+        settingsRevision: settings.revision,
+        features: power ? { 'stage-power': power } : {}
+      })
     });
-    return { power: store.json<StageStateRecord>().features['stage-power'], warnings };
+    const said: string[] = [];
+    await wakeStageBeforeDatabaseResize({
+      bucketName: 'bucket',
+      settingsRevision: settings.revision,
+      stackName: 'shop-staging',
+      info: (message) => said.push(message),
+      readSettings: async () => settings,
+      stores: { store: store.store },
+      aws: () => fake.stage.aws,
+      confirmLease: async () => {},
+      now: fake.now,
+      wait: async () => fake.passTime()
+    });
+    return { record: store.json<StageStateRecord>(), said };
   };
 
-  test('a stage that counts as production now is marked, so nothing puts it to sleep', async () => {
-    const { power, warnings } = await restore({ explicitStageType: 'production' });
-    expect(powerDataOf(power).production).toMatchObject({ since: '2026-12-01T12:00:00.000Z' });
-    expect(warnings[0]).toContain('counts as production now');
-    // A name that says nothing counts as production too.
-    expect(powerDataOf((await restore({ stageName: 'main' })).power).production).toBeDefined();
+  test('a sleeping stage wakes in infrastructure mode and stays awake for two hours', async () => {
+    const fake = await sleepingStage();
+    const startedAt = fake.now();
+    const { record, said } = await resize(fake.state(), fake);
+    expect(fake.stage.clusters.get('shop-staging-auroradb')!.status).toBe('available');
+    expect(fake.stage.instances.get('shop-staging-maindb')!.status).toBe('available');
+    expect([...fake.stage.services.values()].map(({ desired }) => desired)).toEqual([2, 1]);
+    const power = record.features['stage-power'];
+    expect(power).toMatchObject({ phase: 'awake' });
+    expect(power!.before).toBeUndefined();
+    const data = powerDataOf(power);
+    expect(data.request).toMatchObject({ target: 'awake', source: 'manual' });
+    expect(Date.parse(data.heldAwakeUntil!) - startedAt).toBe(2 * 60 * 60_000);
+    // The generation stays: runs of other features started before the command stop on the lease, not on a deploy.
+    expect(record.generation).toBe(5);
+    expect(said[0]).toContain('This stage is asleep. Waking it before the database resize');
+    expect(said.at(-1)).toMatch(/^The stage is awake \(\d+ s\)\.$/);
   });
 
-  test('a stage that is non-production now is left as it is', async () => {
-    const { power, warnings } = await restore({});
-    expect(power).toBeUndefined();
-    expect(warnings).toEqual([]);
-  });
-
-  test('the next deploy that keeps sleep removes the mark', async () => {
-    let state: FeatureState | undefined = {
-      phase: 'awake',
-      data: { production: { since: '2026-12-01T12:00:00.000Z', why: 'rolled back' } }
-    };
-    await stagePowerReconciler.reconcile({
-      operation: 'deploy',
-      removingFeature: false,
-      stack: { stackName: 'shop-staging', region: 'eu-west-1', accountId: '111111111111' },
-      settings: undefined,
-      state,
-      updateState: async (update) => {
-        state = update(state) ?? state;
-      },
-      info: () => {},
-      ...unlimited
-    });
-    expect(powerDataOf(state).production).toBeUndefined();
-  });
-
-  // The reviewer's scenario: a deploy that made `staging` production failed, and CloudFormation's rollback too, which
-  // marked the stage. `cf:rollback` or `stacktape rollback` then runs without the project's config (PR #587 final
-  // review, P1 2).
-  test('a rollback keeps the mark: without a config nothing it checks outweighs the failed deploy', async () => {
-    let state: FeatureState | undefined = {
-      phase: 'awake',
-      data: { production: { since: '2026-12-01T12:00:00.000Z', why: 'rolled back' } }
-    };
-    await stagePowerReconciler.reconcile({
-      operation: 'rollback',
-      removingFeature: false,
-      stack: { stackName: 'shop-staging', region: 'eu-west-1', accountId: '111111111111' },
-      settings: undefined,
-      state,
-      updateState: async (update) => {
-        state = update(state) ?? state;
-      },
-      info: () => {},
-      ...unlimited
-    });
-    expect(powerDataOf(state).production).toEqual({ since: '2026-12-01T12:00:00.000Z', why: 'rolled back' });
-    // The hold is still set, so the stage stays awake either way.
-    expect(powerDataOf(state).request).toMatchObject({ target: 'awake', source: 'deploy' });
+  test('an awake stage, and a stage without sleep, are left as they are', async () => {
+    const fake = await sleepingStage();
+    for (const power of [undefined, { phase: 'awake', data: { since: '2026-12-01T07:00:00.000Z' } }]) {
+      const { record, said } = await resize(power, fake);
+      expect(record.features['stage-power']).toEqual(power);
+      expect(said).toEqual([]);
+    }
+    expect(fake.stage.changes).toEqual([]);
   });
 });

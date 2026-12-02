@@ -399,13 +399,72 @@ describe('the power check and the review of PR #587', () => {
   });
 
   test('a stage marked as production by a rollback is woken, whatever the schedule says (finding 3)', async () => {
-    const { tick, started } = harness({
-      state: {
-        ...asleep,
-        data: { ...asleep.data, production: { since: '2026-12-01T19:00:00.000Z', why: 'rolled back' } }
-      }
-    });
+    // The dispatcher hands the check settings with the stage type in effect (`withStageTypeInEffect`): the record's
+    // production mark turns the restored "non-production" off.
+    const { tick, started } = harness({ state: asleep, production: true });
     await tick('2026-12-01T22:00:00Z');
     expect(started).toEqual([{ runId: 'wake-production-1', action: 'wake', subjectId: 'awake-production-production' }]);
+  });
+});
+
+// PR "cross-feature interactions" P0 3: while the stage is paused (a lost CLI command left the lease), nothing wakes
+// it for its queues. The check says so as soon as messages wait, with how long SQS keeps them.
+describe('the power check while the stage is paused', () => {
+  const featureSettings: StagePowerSettings = {
+    ...power,
+    queues: [
+      {
+        resourceName: 'jobs',
+        queueName: 'shop-staging-jobs',
+        queueUrl: 'https://sqs.eu-west-1.amazonaws.com/1/shop-staging-jobs',
+        retentionSeconds: 4 * 86_400,
+        consumers: ['worker']
+      }
+    ]
+  };
+  const warn = ({
+    state,
+    ages = {},
+    waiting = {}
+  }: {
+    state: FeatureState | undefined;
+    ages?: Record<string, number>;
+    waiting?: Record<string, number>;
+  }) =>
+    createPowerCheck({
+      oldestMessageAges: async () => ages,
+      waitingMessages: async () => waiting
+    }).whilePaused!({
+      time: new Date('2026-12-01T22:00:00Z'),
+      settings: settingsFor(),
+      featureSettings: featureSettings as unknown as Record<string, unknown>,
+      state,
+      signal: new AbortController().signal,
+      deadline: Number.MAX_SAFE_INTEGER,
+      clientConfig: {
+        region: 'eu-west-1',
+        maxAttempts: 1,
+        requestHandler: { requestTimeout: 1, connectionTimeout: 1 }
+      },
+      log: () => {}
+    });
+  const asleep: FeatureState = { phase: 'asleep', data: { since: '2026-12-01T18:02:00.000Z' } };
+
+  test('a sleeping stage with waiting messages gets a warning long before they expire', async () => {
+    expect(await warn({ state: asleep, ages: { 'shop-staging-jobs': 3 * 3600 } })).toBe(
+      'The stage sleeps while messages wait for its stopped services: queue shop-staging-jobs (read by worker): the oldest has waited 3 hours, and SQS deletes a message after 4 days. While Stacktape is paused here, nothing wakes the stage for them. Once the pause ends, Stacktape wakes it before SQS deletes them.'
+    );
+    // CloudWatch has no age for a queue nobody touched for hours: the count from SQS counts.
+    expect(await warn({ state: asleep, waiting: { 'shop-staging-jobs': 40 } })).toContain(
+      'queue shop-staging-jobs (read by worker): 40 wait'
+    );
+  });
+
+  test('an awake stage, and an empty queue, need no warning', async () => {
+    expect(await warn({ state: { phase: 'awake' }, ages: { 'shop-staging-jobs': 3 * 3600 } })).toBeUndefined();
+    expect(await warn({ state: undefined, waiting: { 'shop-staging-jobs': 40 } })).toBeUndefined();
+    expect(await warn({ state: asleep, ages: { 'shop-staging-jobs': 0 }, waiting: { 'shop-staging-jobs': 0 } })).toBe(
+      undefined
+    );
   });
 });

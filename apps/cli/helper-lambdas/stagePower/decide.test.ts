@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { FeatureState } from '../stage-runtime/stage-state';
+import { type FeatureState, isPositivelyNonProduction } from '../stage-runtime/stage-state';
 import { type AwakeHours, type PowerData, runIdFor } from './contract';
 import {
   asleepHoursLast7Days,
@@ -360,18 +360,28 @@ describe('the hours asleep', () => {
 
 describe('a stage that counts as production now (PR #587 review, finding 3)', () => {
   test('stays awake although the settings of the release in effect allow sleep', () => {
-    // A rollback, or CloudFormation's own rollback, restored a release with sleep on a stage that is production now.
-    const production = { since: '2026-12-01T12:00:00.000Z', why: 'rolled back' };
-    expect(decide('2026-12-01T20:00:00Z', { production })).toMatchObject({ desired: 'awake', source: 'production' });
+    // A rollback, or CloudFormation's own rollback, restored a release with sleep on a stage that is production now:
+    // the state record's production mark outweighs the settings.
+    const positivelyNonProduction = isPositivelyNonProduction({
+      settings: { stageType: { positivelyNonProduction: true } },
+      record: { production: { since: '2026-12-01T12:00:00.000Z', why: 'rolled back' } }
+    });
+    expect(positivelyNonProduction).toBe(false);
+    expect(decide('2026-12-01T20:00:00Z', {}, { production: true })).toMatchObject({
+      desired: 'awake',
+      source: 'production'
+    });
     // Nothing in the state record changes that: not a sleep by hand, not the schedule.
     const asked = request(undefined, 'asleep', '2026-12-01T20:00:00Z');
-    expect(decide('2026-12-01T20:05:00Z', { ...powerDataOf(asked), production })).toMatchObject({ desired: 'awake' });
+    expect(decide('2026-12-01T20:05:00Z', powerDataOf(asked), { production: true })).toMatchObject({
+      desired: 'awake'
+    });
     expect(
       isStillWanted({
         target: 'asleep',
         awakeHours,
-        positivelyNonProduction: true,
-        state: { phase: 'awake', data: { ...powerDataOf(asked), production } },
+        positivelyNonProduction,
+        state: { phase: 'awake', data: powerDataOf(asked) },
         nowMs: at('2026-12-01T20:05:00Z')
       })
     ).toBe(false);

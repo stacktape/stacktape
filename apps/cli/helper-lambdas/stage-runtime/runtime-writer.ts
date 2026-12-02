@@ -105,6 +105,15 @@ export type RuntimeWriter = {
   /** Writes the feature's state, fenced by the generation and by this writer's tenure. */
   update: (update: (state: FeatureState | undefined) => FeatureState) => Promise<FeatureState>;
   /**
+   * Writes another feature's state, fenced like `update`. Only for a hand-over both features define: spend
+   * protection's undo puts a service's task count into what sleep brings back (`SleepingServices`). Return `undefined`
+   * to leave it as it is.
+   */
+  updateOther: (
+    feature: StacktapeFeature,
+    update: (state: FeatureState | undefined) => FeatureState | undefined
+  ) => Promise<void>;
+  /**
    * Gives the lease back. With `keepLease`, the lease stays held for a later invocation of the same run, which must
    * open its writer with `resume: tenure` within the lease time (two minutes).
    *
@@ -465,6 +474,20 @@ export const openRuntimeWriter = async ({
         })
       });
       return record.features[feature] as FeatureState;
+    },
+    updateOther: async (other, update) => {
+      assertUsable();
+      if (!lease.isHeld()) throw new StackLockLostError();
+      record = await updateStageState({
+        store: stateStore,
+        backupStore,
+        expectedGeneration: generation,
+        expectedWriter: tenure,
+        update: (current) => {
+          const next = update(current.features[other]);
+          return next && { ...current, features: { ...current.features, [other]: next } };
+        }
+      });
     },
     close: async ({ keepLease = false } = {}) => {
       if (closed) return;

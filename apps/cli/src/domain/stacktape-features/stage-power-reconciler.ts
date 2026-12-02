@@ -10,10 +10,17 @@ import { RDSClient } from '@aws-sdk/client-rds';
 import { SSMClient } from '@aws-sdk/client-ssm';
 import { confirmHeldStackLock } from '@domain-services/stack-operation-lock';
 import { STACK_LOCK_RUNTIME_GUARD_MS } from '@domain-services/stack-operation-lock/lock';
-import { type FeatureState, updateFeatureState } from '@helper-lambdas/stage-runtime/stage-state';
+import type { RecordStore } from '@helper-lambdas/stage-runtime/record-store';
+import type { StageSettingsRecord } from '@helper-lambdas/stage-runtime/stage-settings';
+import {
+  type FeatureState,
+  isPositivelyNonProduction,
+  readStageState,
+  updateFeatureState
+} from '@helper-lambdas/stage-runtime/stage-state';
 import { type PowerAws, createPowerAws } from '@helper-lambdas/stagePower/aws';
 import { type StagePowerSettings, compactTime } from '@helper-lambdas/stagePower/contract';
-import { phaseOf, powerDataOf, withRequest } from '@helper-lambdas/stagePower/decide';
+import { phaseOf, withRequest } from '@helper-lambdas/stagePower/decide';
 import {
   type WakeMode,
   advanceWake,
@@ -25,7 +32,6 @@ import {
 } from '@helper-lambdas/stagePower/transition';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import type { StackOperationKind, StageReconciler } from './reconcile';
-import { stageClassificationForSleep } from './stage-power-feature';
 import { readStageSettingsRecord, stageStateBackupStore, stageStateStore } from './stage-records';
 
 /**
@@ -208,23 +214,15 @@ export const stagePowerReconciler: StageReconciler = {
     if (!removingFeature) {
       // Someone is working on the stage: it stays awake for the hold, whatever the hours say. Without this, a stage
       // woken at night would go back to sleep right after the deploy that followed the wake.
-      //
-      // The production mark goes only with a deploy or a dev session: their config passed the production rule
-      // (`assertNotProduction`). A rollback and `cf:rollback` can run without a config, and then nothing they check
-      // outweighs the failed deploy that made the stage production (PR #587 final review, P1 2).
-      const configChecked = operation === 'deploy' || operation === 'dev';
-      await updateState((current) => {
-        const next = withRequest(current, {
+      await updateState((current) =>
+        withRequest(current, {
           target: 'awake',
           source: 'deploy',
           awakeHours: power?.awakeHours,
           positivelyNonProduction,
           nowMs: Date.now()
-        });
-        if (!configChecked) return next;
-        const { production: _cleared, ...data } = powerDataOf(next);
-        return { ...next, data };
-      });
+        })
+      );
     }
     if (deleting) {
       // CloudFormation deletes a service with no tasks, a stopped RDS instance and an empty instance group as they
@@ -268,61 +266,62 @@ export const stagePowerReconciler: StageReconciler = {
 };
 
 /**
- * After CloudFormation went back to an earlier release (a failed deploy rolled back, `cf:rollback`): when that release
- * has `sleep` and the stage counts as production now, the state record says so (`data.production`). The release's
- * settings still say non-production, and the stage check would trust them; with the mark it keeps the stage awake and
- * wakes it if it sleeps. The next deploy that keeps `sleep` passed the production rule and removes the mark.
- *
- * An explicit `stacktape rollback` to such a release is refused before it starts (`assertRollbackMaySleep`). These two
- * paths cannot be refused: CloudFormation chose the release. Never throws: the command's result stands.
+ * Wakes a sleeping stage before `database resize` works on its databases, the way a deploy does (`infrastructure`):
+ * the resize refuses a stopped database. The command holds the stack's lease. The stage stays awake for two hours, as
+ * after a wake by hand, so its schedule does not put it back to sleep right after the command. Does nothing for a
+ * stage without `sleep`, or one that is awake.
  */
-export const holdRestoredSleepAwakeOnProduction = async ({
+export const wakeStageBeforeDatabaseResize = async ({
   bucketName,
   settingsRevision,
-  stageName,
-  explicitStageType,
-  consoleStageType,
-  warn,
-  now = Date.now,
+  stackName,
+  info,
   readSettings = (revision) => readStageSettingsRecord({ bucketName, revision }),
-  stores = { store: stageStateStore(bucketName), backupStore: stageStateBackupStore(bucketName) }
+  stores = { store: stageStateStore(bucketName), backupStore: stageStateBackupStore(bucketName) },
+  aws = () => createCliPowerAws({ stackName }),
+  ...wakeOptions
 }: {
   bucketName: string;
+  /** The deployed release's settings revision. `undefined` for a stack without a feature. */
   settingsRevision: string | undefined;
-  stageName: string;
-  explicitStageType?: string | null;
-  consoleStageType?: string | null;
-  warn: (message: string) => void;
-  now?: () => number;
-  readSettings?: (revision: string) => Promise<{ features: Record<string, unknown> } | undefined>;
-  stores?: Pick<Parameters<typeof updateFeatureState>[0], 'store' | 'backupStore'>;
-}) => {
+  stackName: string;
+  info: (message: string) => void;
+  readSettings?: (revision: string) => Promise<StageSettingsRecord | undefined>;
+  stores?: { store: RecordStore; backupStore?: RecordStore };
+  aws?: () => PowerAws;
+} & Pick<Parameters<typeof wakeStageLocally>[0], 'confirmLease' | 'now' | 'wait'>) => {
   if (!settingsRevision) return;
-  try {
-    const settings = await readSettings(settingsRevision);
-    if (!settings?.features['stage-power']) return;
-    const stageType = stageClassificationForSleep({ stageName, explicitStageType, consoleStageType });
-    if (stageType.type === 'non-production') return;
-    await updateFeatureState({
-      ...stores,
-      feature: 'stage-power',
-      update: (current) => ({
-        ...(current ?? { phase: 'awake' }),
-        data: {
-          ...powerDataOf(current),
-          production: {
-            since: new Date(now()).toISOString(),
-            why: 'The release in effect allows sleep, and the stage counts as production now.'
-          }
-        }
-      })
-    });
-    warn(
-      `The release in effect lets stage \`${stageName}\` sleep, but the stage counts as production now. Stacktape keeps it awake until a deploy says otherwise.`
-    );
-  } catch (error) {
-    warn(
-      `Could not record that stage \`${stageName}\` must stay awake (${(error as Error)?.message ?? error}). Deploy the stage without \`sleep\` to be sure it does not sleep.`
-    );
-  }
+  const settings = await readSettings(settingsRevision);
+  const power = settings?.features['stage-power'] as StagePowerSettings | undefined;
+  if (!settings || !power) return;
+  const stored = await readStageState(stores.store);
+  const state = stored?.record.features['stage-power'];
+  if (!stored || hasNothingToBringBack(state)) return;
+  const positivelyNonProduction = isPositivelyNonProduction({ settings, record: stored.record });
+  const updateState = async (update: (state: FeatureState | undefined) => FeatureState | undefined) => {
+    await updateFeatureState({ ...stores, feature: 'stage-power', update });
+  };
+  await updateState((current) =>
+    withRequest(current, {
+      target: 'awake',
+      source: 'manual',
+      awakeHours: power.awakeHours,
+      positivelyNonProduction,
+      nowMs: (wakeOptions.now ?? Date.now)()
+    })
+  );
+  info(
+    'This stage is asleep. Waking it before the database resize: databases, NAT instances and the bastion start, and the services get their tasks back. A stopped database takes several minutes.'
+  );
+  const { seconds } = await wakeStageLocally({
+    aws: aws(),
+    state: (await readStageState(stores.store))?.record.features['stage-power'],
+    updateState,
+    settings: power,
+    positivelyNonProduction,
+    mode: 'infrastructure',
+    info,
+    ...wakeOptions
+  });
+  info(`The stage is awake (${seconds} s).`);
 };

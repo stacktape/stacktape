@@ -12,17 +12,18 @@ import {
   deleteExpirySchedule,
   type LeverClients,
   restoreStop,
-  scheduledMapping
+  scheduledMapping,
+  sleepingServices
 } from '@helper-lambdas/spendStop/levers';
 import { CliError } from '@utils/errors';
-import { withOperationFinished } from '@helper-lambdas/stage-runtime/stage-state';
+import { type StageStateRecord, withOperationFinished } from '@helper-lambdas/stage-runtime/stage-state';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { createFetchHandler } from 'src/aws/fetch-handler';
 import type { StageReconciler, StageReconcilerContext } from '../reconcile';
 
 /**
- * Spend protection's reconciler. Before a deploy, a rollback, a `dev` update or a delete it ends everything the feature
- * has going, because every stop and proposal belongs to the release that is being replaced:
+ * Spend protection's reconciler. Before a deploy, a rollback or a `dev` update it ends everything the feature has
+ * going, because every stop and proposal belongs to the release that is being replaced:
  *
  * - A proposed stop is void. Nothing is stopped for it, also when someone answers its callback later.
  * - A stop in effect ends, and exactly what was there is restored, item by item. Its end schedule is removed.
@@ -31,6 +32,11 @@ import type { StageReconciler, StageReconcilerContext } from '../reconcile';
  *   after the deploy's grace period, with a new alert.
  *
  * It records the operation, so alerts can name it.
+ *
+ * Before a delete, a stop in effect stays in effect: CloudFormation deletes the function, mapping or service together
+ * with its stop, and the end schedules with the stack's schedule group. Only its run is stopped. A delete can still
+ * stop before CloudFormation accepts it (a hook, Ctrl+C, a lost lock), and then the stage keeps the stop as it was:
+ * it ends at its end time. A restored runaway would run on with nothing watching it.
  */
 
 const MAX_DEPLOYS_KEPT = 5;
@@ -65,7 +71,17 @@ export const reasonToEndStop = ({
     : { reason: `a ${operation} replaces the release it was taken under`, endedBy: 'deploy' };
 
 export const reconcileSpendProtection = async (
-  { operation, removingFeature, settings, state, updateState, info, signal, stateWasReset }: StageReconcilerContext,
+  {
+    operation,
+    removingFeature,
+    settings,
+    state,
+    updateState,
+    updateOtherState,
+    info,
+    signal,
+    stateWasReset
+  }: StageReconcilerContext,
   {
     clients = leverClients,
     stopRunOf = stopRun,
@@ -81,6 +97,17 @@ export const reconcileSpendProtection = async (
   // The same three outcomes as a workflow's `writer.mutate`. An unknown one stops the command before it records
   // anything; the next command reads every item again.
   const guard: ChangeGuard = { mutate: directMutate(signal), signal: () => signal };
+  // The services of a sleeping stage stay asleep: an undone cap goes into what sleep brings back.
+  let sleepRecord: Pick<StageStateRecord, 'features'> | undefined;
+  const sleeping = sleepingServices({
+    read: () => sleepRecord,
+    write: async (update) => {
+      sleepRecord = { features: { 'stage-power': await updateOtherState('stage-power', update) } };
+    }
+  });
+  const readSleep = async () => {
+    sleepRecord = { features: { 'stage-power': await updateOtherState('stage-power', () => undefined) } };
+  };
   const at = new Date(now).toISOString();
   type Ending = {
     stopId: string;
@@ -90,6 +117,8 @@ export const reconcileSpendProtection = async (
     done: boolean;
   };
   const endings: Ending[] = [];
+  /** Before a delete: stops that stay in effect, whose run was stopped. */
+  const keptForDelete = new Set<string>();
   /** Stops whose end schedule is gone now. */
   const schedulesRemoved = new Set<string>();
 
@@ -117,38 +146,36 @@ export const reconcileSpendProtection = async (
       }
       continue;
     }
-    // A proposal whose run recorded what it was about to change counts as a stop: it is restored below.
+    // A proposal whose run recorded what it was about to change counts as a stop, below.
     if (!stop.before) {
       // A proposal: nothing was changed for it.
       if (stop.runArn) await stopRunOf(stop.runArn, `A ${operation} made this proposal void.`);
       endings.push({
         stopId: stop.stopId,
         endedBy: 'void',
-        note: `Not carried out: a ${operation} replaced the release it was proposed for.`,
+        note:
+          operation === 'delete'
+            ? 'Not carried out: the stage was being deleted.'
+            : `Not carried out: a ${operation} replaced the release it was proposed for.`,
         before: null,
         done: true
       });
       continue;
     }
-    const end = reasonToEndStop({ operation, removingFeature });
-    if (stop.runArn) await stopRunOf(stop.runArn, `A ${operation} ends this stop.`);
-    // A delete removes the resources with their stop.
     if (operation === 'delete') {
-      endings.push({
-        stopId: stop.stopId,
-        note: 'Ended by the delete.',
-        endedBy: end.endedBy,
-        before: stop.before,
-        done: true
-      });
+      if (stop.runArn) await stopRunOf(stop.runArn, 'A delete removes this stop with the stack.');
+      keptForDelete.add(stop.stopId);
       continue;
     }
+    const end = reasonToEndStop({ operation, removingFeature });
+    if (stop.runArn) await stopRunOf(stop.runArn, `A ${operation} ends this stop.`);
     info(
       `Spend protection: ending the stop of ${stop.resourceName} and restoring what was there, because ${end.reason}.`
     );
     let restored: { before: SpendStopBefore; done: boolean };
     try {
-      restored = await restoreStop(stop.before, clients(), guard);
+      if (stop.before.lever === 'cap-tasks') await readSleep();
+      restored = await restoreStop(stop.before, clients(), guard, sleeping);
     } catch (error) {
       const partial = (error as { before?: SpendStopBefore }).before;
       restored = { before: partial ?? stop.before, done: false };
@@ -175,7 +202,13 @@ export const reconcileSpendProtection = async (
   await updateState((current) => {
     const next = readSpendData(current?.data);
     if (!next) return undefined;
-    for (const stop of next.stops) if (schedulesRemoved.has(stop.stopId)) stop.scheduleName = null;
+    for (const stop of next.stops) {
+      if (schedulesRemoved.has(stop.stopId)) stop.scheduleName = null;
+      if (!keptForDelete.has(stop.stopId)) continue;
+      // Its run is gone, so nothing answers an undo. The stage check ends it at its end time.
+      stop.awaiting = null;
+      stop.note = 'A delete stopped its run. If the stage is not deleted, the stop ends at its end time.';
+    }
     for (const { stopId, note, endedBy, before, done } of endings) {
       const stop = next.stops.find((candidate) => candidate.stopId === stopId);
       if (!stop) continue;
@@ -191,6 +224,15 @@ export const reconcileSpendProtection = async (
         event.note = `Closed by a ${operation}: if the spending goes on, spend protection alerts again for the new release.`;
       }
       next.deploys = [{ at, operation }, ...next.deploys].slice(0, MAX_DEPLOYS_KEPT);
+    } else {
+      // An event whose proposal the delete made void would get no other stop. If the stage stays, a runaway that goes
+      // on is a new event, with a new alert and a new proposal.
+      const voided = new Set(endings.filter(({ endedBy }) => endedBy === 'void').map(({ stopId }) => stopId));
+      for (const event of next.events) {
+        if (event.endedAt || !event.stopId || !voided.has(event.stopId)) continue;
+        event.endedAt = at;
+        event.note = 'Closed by a delete: if the stage stays and the spending goes on, spend protection alerts again.';
+      }
     }
     const phase = next.stops.some(({ state: stopState }) => stopState === 'active') ? 'stopped' : 'watching';
     const base = { ...current, phase, data: next as unknown as Record<string, unknown> };
