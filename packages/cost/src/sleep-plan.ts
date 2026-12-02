@@ -207,3 +207,41 @@ export const instanceCannotStop = (instance: {
 /** What the workflow says about a database AWS cannot stop. */
 export const cannotStopReason = (cannotStop: string) =>
   `AWS cannot stop this database: ${cannotStop}. It keeps running.`;
+
+/**
+ * Billed hours each awake period adds beyond its awake hours: the check runs every 5 minutes, and a database takes
+ * minutes to start before `from` is useful and to stop after `to`.
+ */
+export const SLEEP_TRANSITION_HOURS = 0.25;
+
+const WEEKDAYS = new Set(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']);
+const DEFAULT_AWAKE_DAYS = 5;
+
+const hoursOf = (time: unknown) => {
+  const match = typeof time === 'string' ? /^(\d{2}):(\d{2})$/.exec(time) : null;
+  if (!match) return null;
+  const hours = Number(match[1]) + Number(match[2]) / 60;
+  return hours <= 24 ? hours : null;
+};
+
+/**
+ * The share of the month `sleep.awakeHours` keeps a stage awake: its days (Monday to Friday by default) times the hours
+ * from `from` to `to` (the next day when `to` is not later), each awake period with its waking and stopping. Null for
+ * a value that is not awake hours.
+ */
+export const awakeHoursShare = (awakeHours: unknown): number | null => {
+  if (!awakeHours || typeof awakeHours !== 'object') return null;
+  const { days, from, to } = awakeHours as { days?: unknown; from?: unknown; to?: unknown };
+  const start = hoursOf(from);
+  const end = hoursOf(to);
+  if (start === null || end === null) return null;
+  const dayCount =
+    days === undefined
+      ? DEFAULT_AWAKE_DAYS
+      : Array.isArray(days)
+        ? new Set(days.filter((day) => typeof day === 'string' && WEEKDAYS.has(day))).size
+        : null;
+  if (dayCount === null) return null;
+  const span = end > start ? end - start : end - start + 24;
+  return Math.min(1, (dayCount * (span + SLEEP_TRANSITION_HOURS)) / (7 * 24));
+};

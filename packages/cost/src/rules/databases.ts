@@ -1,5 +1,6 @@
 import {
   coverageSince,
+  databaseAwakeShares,
   databaseInstanceLineId,
   databaseStorageLineId,
   maxOf,
@@ -9,6 +10,7 @@ import {
 } from '../cost-lines';
 import type { CostEffect, Finding } from '../findings';
 import {
+  HOURS_PER_MONTH,
   metricSubjects,
   products,
   smallerDatabaseClass,
@@ -430,16 +432,23 @@ export const auroraServerlessV2Candidate: CostRule = {
   }
 };
 
+/** For a database the stage's sleep stops: the hours the saving counts. */
+const sleepHours = (awakeShare: number | null | undefined) =>
+  typeof awakeShare === 'number' && awakeShare < 1
+    ? ` The stage's sleep stops it outside its awake hours, so the saving counts the instance for about ${Math.round(HOURS_PER_MONTH * awakeShare)} hours a month; storage bills all month.`
+    : '';
+
 export const nonProductionMultiAzDatabase: CostRule = {
   id: 'non-production-multi-az-database',
-  version: 2,
+  version: 3,
   kind: 'change',
   reads: 'the instance’s Multi-AZ setting and storage, Single-AZ and Multi-AZ list prices, and the stage type',
   minimumDays: 0,
   minimumCoverage: 0,
   prices:
-    'A plain RDS instance with a standby on a stage that is positively non-production, when both the Multi-AZ and the Single-AZ rates of its instance and storage are in the price list.',
-  investigates: 'Never.',
+    'A plain RDS instance with a standby on a stage that is positively non-production, when both the Multi-AZ and the Single-AZ rates of its instance and storage are in the price list. On a stage that already sleeps, the instance is priced for the hours its awake hours keep it running; storage bills all month.',
+  investigates:
+    'A standby on a stage that already sleeps by hand or when unused, where the hours the instance runs cannot be told.',
   exclusions: [
     'Stages that are not positively non-production, or whose stage type could not be read.',
     'Aurora, where the standby is a separate reader.',
@@ -449,11 +458,37 @@ export const nonProductionMultiAzDatabase: CostRule = {
     const { snapshot } = context;
     if (!isNonProduction(snapshot)) return [];
     const findings: Finding[] = [];
+    const awakeShares = databaseAwakeShares(snapshot);
     for (const database of snapshot.databases) {
       if (database.kind !== 'rds') continue;
       const instance = database.instances.find((candidate) => candidate.role === 'standalone' && candidate.multiAz);
       if (!instance) continue;
       const name = database.resourceName;
+      const title = `Turn off the standby of the database ${name} on this non-production stage.`;
+      // The stage's sleep stops the instance for hours that only a person or idleness decides.
+      if (awakeShares.get(name) === null) {
+        findings.push(
+          investigation({
+            rule: nonProductionMultiAzDatabase,
+            snapshot,
+            resourceName: name,
+            resourceType: 'relational-database',
+            physicalResourceId: instance.identifier,
+            title,
+            evidence: {
+              windowDays: 0,
+              coverage: 0,
+              facts: { instanceClass: instance.instanceClass, multiAz: true },
+              summary: `${name} keeps a standby instance in a second zone, billed at the Multi-AZ rates of its instance and storage. No saving is estimated: the stage sleeps, and how many hours ${name} runs a month cannot be told from its awake hours. ${nonProductionNote(snapshot)}`
+            },
+            risk: 'non-production',
+            warnings: [
+              'Without a standby, the database is unavailable during a zone outage and while some maintenance runs.'
+            ]
+          })
+        );
+        continue;
+      }
       const singleProduct = products.databaseInstance(instance.instanceClass, database.engineType, false);
       const singlePrice = snapshot.prices[singleProduct];
       if (!singlePrice) continue;
@@ -488,12 +523,12 @@ export const nonProductionMultiAzDatabase: CostRule = {
         resourceType: 'relational-database',
         physicalResourceId: instance.identifier,
         schemaContext: [{ path: resourcePath(name, 'engine', 'type'), value: database.engineType }],
-        title: `Turn off the standby of the database ${name} on this non-production stage.`,
+        title,
         evidence: {
           windowDays: 0,
           coverage: 1,
           facts: { instanceClass: instance.instanceClass, multiAz: true },
-          summary: `${name} keeps a standby instance in a second zone, billed at the Multi-AZ rates of its instance and storage. ${nonProductionNote(snapshot)}`
+          summary: `${name} keeps a standby instance in a second zone, billed at the Multi-AZ rates of its instance and storage.${sleepHours(awakeShares.get(name))} ${nonProductionNote(snapshot)}`
         },
         risk: 'non-production',
         warnings: [

@@ -225,6 +225,13 @@ export type StageFacts = {
    * what an awake resource connects to. Null when the deployed config was not read.
    */
   connections: { connectTo: Record<string, string[]>; keepAwake: string[] } | null;
+  /**
+   * The stage's own `sleep`, from the deployed config, when it already sleeps (`sleepConfigured`). `awakeShare`: the
+   * share of the month its `awakeHours` keep it awake, waking and stopping included; null without `awakeHours`, when
+   * only a person or `whenIdle` puts it to sleep and how long it sleeps cannot be told. With `whenIdle` as well, the
+   * stage is awake at least that share. Absent when the stage does not sleep or its deployed config was not read.
+   */
+  existingSleep?: { awakeShare: number | null; whenIdle: boolean };
   containerServices: ContainerServiceFacts[];
   databases: DatabaseFacts[];
   loadBalancers: LoadBalancerFacts[];

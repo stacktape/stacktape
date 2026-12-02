@@ -14,6 +14,7 @@ import {
 import type { ChangeFinding, Finding } from './findings';
 import { COST_RULES, runCostRules, type RunCostRulesOptions } from './rules';
 import { metricSubjects, type StageSnapshot } from './snapshot';
+import { awakeHoursShare } from './sleep-plan';
 
 const HOURS_PER_MONTH = 720;
 const GIB = 1024 ** 3;
@@ -600,6 +601,18 @@ const withClasses = (instanceClass: string, classes: ReturnType<typeof smaller>[
   return database;
 };
 
+/** A Multi-AZ database on a stage that already sleeps (review P1 6). */
+const sleeping = (existingSleep: StageSnapshot['existingSleep'], keepAwake: string[] = []) => {
+  const database = postgres({}, 'db.t4g.micro');
+  database.instances[0]!.multiAz = true;
+  return {
+    databases: [database],
+    sleepConfigured: true,
+    ...(existingSleep ? { existingSleep } : {}),
+    connections: { connectTo: { db: [] }, keepAwake }
+  };
+};
+
 describe('databases (P0-8, P1-2, P1-8)', () => {
   const dbOf = (findings: Finding[]) => only(findings, 'oversized-database');
 
@@ -731,6 +744,54 @@ describe('databases (P0-8, P1-2, P1-8)', () => {
     database.instances[0]!.multiAz = true;
     const standby = change(only(run({ databases: [database] }), 'non-production-multi-az-database')[0]);
     expect(standby.monthlySavingUsd).toBeCloseTo((0.034 - 0.017) * HOURS_PER_MONTH + 20 * (0.254 - 0.127), 2);
+  });
+
+  describe('on a stage that already sleeps (review P1 6)', () => {
+    test('the instance saves only for the hours the awake hours run it; storage saves all month', () => {
+      // 120 billable hours a month: $2.04 of instance and $2.54 of storage, not $14.78.
+      const standby = change(
+        only(
+          run(sleeping({ awakeShare: 120 / HOURS_PER_MONTH, whenIdle: false })),
+          'non-production-multi-az-database'
+        )[0]
+      );
+      expect(standby.monthlySavingUsd).toBeCloseTo(4.58, 2);
+      expect(standby.evidence.summary).toContain('about 120 hours a month; storage bills all month');
+    });
+
+    test('a database the sleep keeps running saves all month', () => {
+      const standby = change(
+        only(
+          run(sleeping({ awakeShare: 120 / HOURS_PER_MONTH, whenIdle: false }, ['db'])),
+          'non-production-multi-az-database'
+        )[0]
+      );
+      expect(standby.monthlySavingUsd).toBeCloseTo(14.78, 2);
+    });
+
+    test('sleep by hand or when unused only: the hours are unknown, so there is no figure', () => {
+      for (const existingSleep of [{ awakeShare: null, whenIdle: true }, undefined]) {
+        const [finding] = only(run(sleeping(existingSleep)), 'non-production-multi-az-database');
+        expect(finding).toMatchObject({ kind: 'investigate', monthlySavingUsd: null });
+      }
+    });
+  });
+
+  test('awake hours become a share of the month, with waking and stopping', () => {
+    expect(awakeHoursShare({ timezone: 'UTC', from: '08:00', to: '19:00' })).toBeCloseTo((5 * 11.25) / 168, 6);
+    expect(
+      awakeHoursShare({
+        timezone: 'UTC',
+        days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'],
+        from: '22:00',
+        to: '06:00'
+      })
+    ).toBeCloseTo((7 * 8.25) / 168, 6);
+    expect(awakeHoursShare({ timezone: 'UTC', days: ['monday'], from: '00:00', to: '24:00' })).toBeCloseTo(
+      24.25 / 168,
+      6
+    );
+    expect(awakeHoursShare({ timezone: 'UTC', from: '8am', to: '19:00' })).toBeNull();
   });
 
   test('an Aurora I/O-Optimized cluster gets no break-even from standard rates', () => {

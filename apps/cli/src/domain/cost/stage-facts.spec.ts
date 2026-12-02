@@ -795,6 +795,58 @@ resources:
     expect(standby(marked.findings)).toEqual([]);
   });
 
+  test("on a stage that already sleeps, a standby removal saves the instance only for the sleep's awake hours", async () => {
+    const prices = await loadPriceSnapshotUncached({
+      url: 'off',
+      cacheFile: '/nonexistent/aws-prices.json.gz',
+      bundledPath: bundledSnapshotPath
+    });
+    // The deployed sleep workflow, and the config's awake hours: weekdays 08:00 to 19:00.
+    const sleepingStack: ScannedStack = {
+      ...stack,
+      stackInfo: {
+        ...stack.stackInfo!,
+        resources: {
+          ...stack.stackInfo!.resources,
+          stpStagePower: {
+            resourceType: 'durable-workflow',
+            referencableParams: {},
+            links: {},
+            outputs: { stacktapeFeature: 'stage-power' },
+            cloudformationChildResources: {}
+          }
+        }
+      } as unknown as ScannedStack['stackInfo']
+    };
+    const config = REALISTIC_CONFIG.replace(
+      'stackConfig:\n  stageType: non-production\n',
+      "stackConfig:\n  stageType: non-production\n  sleep:\n    awakeHours:\n      timezone: Europe/Prague\n      from: '08:00'\n      to: '19:00'\n"
+    );
+    const { snapshot, findings } = await scanStage({
+      clients: clients({
+        s3: s3With(config),
+        cloudWatch: fakeClient({ GetMetricDataCommand: () => ({ MetricDataResults: [] }) })
+      }),
+      prices,
+      stack: sleepingStack,
+      awsAccountId: '111111111111',
+      region: 'eu-west-1',
+      takenAt: new Date('2026-12-01T12:00:00Z'),
+      consoleStageTypes: NOT_SIGNED_IN,
+      rules: { supportsEdit: createConfigEditSupport() }
+    });
+    const awakeShare = (5 * 11.25) / 168;
+    expect(snapshot.existingSleep).toEqual({ awakeShare, whenIdle: false });
+    const standby = findings.find(({ ruleId }) => ruleId === 'non-production-multi-az-database');
+    const rate = (name: string) => snapshot.prices[name]!.unitPriceUsd;
+    const expected =
+      (rate('RDS-instance-multi-az-db.t4g.micro-postgres') - rate('RDS-instance-db.t4g.micro-postgres')) *
+        720 *
+        awakeShare +
+      20 * (rate('RDS-gp3-storage-multi-az-postgres') - rate('RDS-gp3-storage-postgres'));
+    expect(standby?.monthlySavingUsd).toBeCloseTo(expected, 2);
+  });
+
   test('what connects to what comes from the deployed config, so sleep is priced as the deploy would plan it', async () => {
     const prices = await loadPriceSnapshotUncached({
       url: 'off',
