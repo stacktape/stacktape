@@ -2094,18 +2094,48 @@ describe('account-free stacks', () => {
     expect(resourcesOfType(template, 'AWS::ElasticLoadBalancingV2::Listener')).toHaveLength(1);
   });
 
+  test('a private service and an internal HTTP load balancer deploy without the Console, on their AWS names', async () => {
+    const resources = {
+      internal: service('private-service', { loadBalancing: { type: 'application-load-balancer' } }),
+      ilb: {
+        type: 'application-load-balancer',
+        properties: { interface: 'internal', listeners: [{ port: 8080, protocol: 'HTTP' }] }
+      }
+    };
+    const template = await synthesizeAccountFree(resources);
+    expectReferencesResolve(template);
+    expect(Object.keys(template.Resources).filter((logicalId) => logicalId.includes('DefaultDomain'))).toEqual([]);
+    expect(json(template)).not.toContain('stacktape-app.com');
+    expect(
+      resourcesOfType(template, 'AWS::ElasticLoadBalancingV2::LoadBalancer').map(
+        ([, resource]) => resource.Properties?.Scheme
+      )
+    ).toEqual(['internal', 'internal']);
+    // With the Console, deployed stacks keep the default domains these load balancers already have.
+    const withConsole = await synthesizeFixture({
+      compiledConfig: { config: { resources } } as never,
+      workingDir: fixturesDir
+    });
+    expect(Object.keys(withConsole.Resources).filter((logicalId) => logicalId.includes('DefaultDomain'))).toEqual([
+      'IlbDefaultDomainCustomResource',
+      'InternalDefaultDomainCustomResource'
+    ]);
+  });
+
   test('a load balancer served on a default domain and a Convex without domains still need the Console', async () => {
     const webServiceRefusal = await refusal({
       web: service('web-service', { loadBalancing: { type: 'application-load-balancer' } })
     });
     expect(webServiceRefusal).toStartWith('CONFIG_NEEDS_CONSOLE');
     expect(webServiceRefusal).toContain('default domain of `web');
-    // Its default domain is created through the Console even when every listener is HTTP.
-    const privateServiceRefusal = await refusal({
-      internal: service('private-service', { loadBalancing: { type: 'application-load-balancer' } })
-    });
-    expect(privateServiceRefusal).toStartWith('CONFIG_NEEDS_CONSOLE');
-    expect(privateServiceRefusal).toContain('default domain of `internal');
+    // An internal load balancer needs the default domain's certificate for an HTTPS listener, its default listeners too.
+    for (const listeners of [[{ port: 443, protocol: 'HTTPS' }], undefined]) {
+      const internalRefusal = await refusal({
+        ilb: { type: 'application-load-balancer', properties: { interface: 'internal', listeners } }
+      });
+      expect(internalRefusal).toStartWith('CONFIG_NEEDS_CONSOLE');
+      expect(internalRefusal).toContain('default domain of `ilb');
+    }
     const convexRefusal = await refusal({
       backend: { type: 'convex', properties: { appDirectory: './convex', dashboard: { enabled: false } } }
     });
