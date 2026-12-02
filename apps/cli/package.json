@@ -113,6 +113,7 @@
     "test:real-aws-fargate-spot-canary": "bun scripts/real-aws/fargate-spot-canary.ts",
     "test:real-aws-stage-features-canary": "bun scripts/real-aws/stage-features-canary.ts",
     "test:real-aws-stage-sleep-canary": "bun scripts/real-aws/stage-sleep-canary.ts",
+    "test:real-aws-stage-sleep-idle-canary": "bun scripts/real-aws/stage-sleep-idle-canary.ts",
     "test:real-aws-spend-protection-canary": "bun scripts/real-aws/spend-protection-canary.ts",
     "test:real-aws-database-auto-resize-canary": "bun scripts/real-aws/database-auto-resize-canary.ts",
     "test:real-aws-scalable-target-tag-canary": "bun scripts/real-aws/scalable-target-tag-canary.ts",

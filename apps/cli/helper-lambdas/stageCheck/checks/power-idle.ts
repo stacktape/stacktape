@@ -1,0 +1,382 @@
+import { CloudFormationClient, ListStackResourcesCommand } from '@aws-sdk/client-cloudformation';
+import { CloudWatchClient, GetMetricDataCommand, type MetricDataQuery } from '@aws-sdk/client-cloudwatch';
+import { GetQueueAttributesCommand, SQSClient } from '@aws-sdk/client-sqs';
+import { STAGE_RUNTIME_ENV } from '../../stage-runtime/contracts';
+import type { FeatureState } from '../../stage-runtime/stage-state';
+import type { StagePowerSettings, WhenIdleSettings } from '../../stagePower/contract';
+import { decidePower, phaseOf, powerDataOf, withRequest } from '../../stagePower/decide';
+import {
+  type ActivityLayer,
+  type QueueDepth,
+  type RequestCounts,
+  idleWindow,
+  judgeIdle,
+  queuesWithWork
+} from '../../stagePower/idle';
+import { scheduleAt } from '../../stagePower/schedule';
+import type { StageCheckContext } from '../types';
+
+/**
+ * `sleep.whenIdle` in the `power` check. Before the check decides, it looks whether anyone uses the stage:
+ *
+ * - An awake stage outside its awake hours, and not held awake by a wake or a deploy, that nobody used for
+ *   `afterMinutes` gets an `idle` request to sleep (`stagePower/idle.ts` says what "used" means).
+ * - A sleeping stage, or one going to sleep, whose workers' queues have messages gets a `work` request to wake. Every
+ *   message wakes it, so no message waits until its queue's retention ends, and a sleep under way stops for it as it
+ *   stops for a visit.
+ *
+ * The decision then follows the request as it follows any other. The reads, per check while they are needed: one
+ * `ListStackResources`, one `GetMetricData` for the stack's entry points and queues (two when the stack has a CDN,
+ * whose metrics are in `us-east-1`), and one `GetQueueAttributes` per queue. Nothing is read in production, inside the
+ * awake hours or while a hold lasts.
+ */
+
+/** A resource of the stack: its physical ID and its CloudFormation type. */
+export type StackResource = { physicalId: string; type: string };
+
+/** Something whose requests or messages per minute say whether the stage is used. */
+export type ActivitySource = {
+  kind: keyof typeof METRICS;
+  /** The logical ID, for the log. */
+  resourceName: string;
+  /** The value of the metric's dimension. */
+  dimension: string;
+};
+
+export type IdleReads = {
+  /** The stack's resources, by logical ID. */
+  resources: () => Promise<Map<string, StackResource>>;
+  requestCounts: (sources: ActivitySource[], window: { fromMs: number; toMs: number }) => Promise<RequestCounts[]>;
+  queueDepths: (queues: { resourceName: string; url: string }[]) => Promise<QueueDepth[]>;
+};
+
+/** `app/<name>/<id>`: how CloudWatch names a load balancer, from its ARN. */
+export const loadBalancerDimension = (arn: string) =>
+  arn.slice(arn.indexOf(':loadbalancer/') + ':loadbalancer/'.length);
+
+/** The function's name in a function ARN, qualified or not. */
+const functionNameOf = (arn: string) => (arn.startsWith('arn:') ? (arn.split(':')[6] ?? arn) : arn);
+
+/** A queue's name, the last part of its URL. */
+const queueNameOf = (url: string) => url.slice(url.lastIndexOf('/') + 1);
+
+const METRICS = {
+  'http-api': { namespace: 'AWS/ApiGateway', names: ['Count'], dimension: 'ApiId', layer: 'origin' },
+  'load-balancer': {
+    namespace: 'AWS/ApplicationELB',
+    names: ['RequestCount'],
+    dimension: 'LoadBalancer',
+    layer: 'origin'
+  },
+  'function-url': { namespace: 'AWS/Lambda', names: ['UrlRequestCount'], dimension: 'FunctionName', layer: 'origin' },
+  // In `us-east-1`, with the dimension `Region: Global`, whatever the stack's region.
+  cdn: { namespace: 'AWS/CloudFront', names: ['Requests'], dimension: 'DistributionId', layer: 'edge' },
+  queue: {
+    namespace: 'AWS/SQS',
+    names: ['NumberOfMessagesReceived', 'NumberOfMessagesDeleted'],
+    dimension: 'QueueName',
+    layer: 'queue'
+  }
+} as const satisfies Record<
+  string,
+  { namespace: string; names: readonly string[]; dimension: string; layer: ActivityLayer }
+>;
+
+/**
+ * Where requests reach the stack, found among its resources: every HTTP API, application load balancer (internal
+ * ones too), function URL and CloudFront distribution, whatever they lead to. A request to any of them is use.
+ */
+export const entryPointsOf = (resources: Map<string, StackResource>): ActivitySource[] =>
+  [...resources].flatMap(([logicalId, { physicalId, type }]): ActivitySource[] => {
+    if (type === 'AWS::ApiGatewayV2::Api')
+      return [{ kind: 'http-api', resourceName: logicalId, dimension: physicalId }];
+    if (type === 'AWS::ElasticLoadBalancingV2::LoadBalancer' && physicalId.includes(':loadbalancer/app/')) {
+      return [{ kind: 'load-balancer', resourceName: logicalId, dimension: loadBalancerDimension(physicalId) }];
+    }
+    if (type === 'AWS::Lambda::Url') {
+      return [{ kind: 'function-url', resourceName: logicalId, dimension: functionNameOf(physicalId) }];
+    }
+    if (type === 'AWS::CloudFront::Distribution')
+      return [{ kind: 'cdn', resourceName: logicalId, dimension: physicalId }];
+    return [];
+  });
+
+/** One resource list per release: the stack's resources change only with a deploy, which replaces this function. */
+let resourceCache: { key: string; resources: Promise<Map<string, StackResource>> } | undefined;
+
+export const createIdleReads = ({
+  clientConfig,
+  signal
+}: Pick<StageCheckContext, 'clientConfig' | 'signal'>): IdleReads => {
+  const options = { abortSignal: signal };
+
+  /** Sums per minute of each source's metrics, read in one region. */
+  const readCounts = async (
+    sources: ActivitySource[],
+    { fromMs, toMs }: { fromMs: number; toMs: number },
+    region: string
+  ): Promise<RequestCounts[]> => {
+    const cloudWatch = new CloudWatchClient({ ...clientConfig, region });
+    const queries: MetricDataQuery[] = [];
+    /** The source of each query, by its index. */
+    const owners: number[] = [];
+    sources.forEach(({ kind, dimension }, index) => {
+      const metric = METRICS[kind];
+      for (const name of metric.names) {
+        owners.push(index);
+        queries.push({
+          Id: `m${queries.length}`,
+          ReturnData: true,
+          MetricStat: {
+            Metric: {
+              Namespace: metric.namespace,
+              MetricName: name,
+              Dimensions: [
+                { Name: metric.dimension, Value: dimension },
+                ...(kind === 'cdn' ? [{ Name: 'Region', Value: 'Global' }] : [])
+              ]
+            },
+            Period: 60,
+            Stat: 'Sum'
+          }
+        });
+      }
+    });
+    const results = sources.map(({ kind, resourceName }) => ({
+      resourceName,
+      layer: METRICS[kind].layer as ActivityLayer,
+      complete: true,
+      perMinute: [] as { at: number; count: number }[]
+    }));
+    let NextToken: string | undefined;
+    do {
+      const page = await cloudWatch.send(
+        new GetMetricDataCommand({
+          MetricDataQueries: queries,
+          StartTime: new Date(fromMs),
+          EndTime: new Date(toMs),
+          ScanBy: 'TimestampAscending',
+          NextToken
+        }),
+        options
+      );
+      for (const { Id, StatusCode, Timestamps = [], Values = [] } of page.MetricDataResults ?? []) {
+        const result = results[owners[Number(Id?.slice(1))] ?? -1];
+        if (!result) continue;
+        if (StatusCode !== 'Complete' && StatusCode !== 'PartialData') result.complete = false;
+        // `PartialData` only means that more pages follow; the last page says `Complete`.
+        if (StatusCode === 'PartialData' && !page.NextToken) result.complete = false;
+        Timestamps.forEach((at, index) => result.perMinute.push({ at: at.getTime(), count: Values[index] ?? 0 }));
+      }
+      NextToken = page.NextToken;
+    } while (NextToken);
+    return results;
+  };
+
+  return {
+    resources: () => {
+      const stackId = process.env[STAGE_RUNTIME_ENV.stackId] ?? '';
+      const key = `${stackId}:${process.env[STAGE_RUNTIME_ENV.settingsRevision] ?? ''}`;
+      if (resourceCache?.key !== key) {
+        const cloudFormation = new CloudFormationClient(clientConfig);
+        const resources = (async () => {
+          const found = new Map<string, StackResource>();
+          let NextToken: string | undefined;
+          do {
+            const page = await cloudFormation.send(
+              new ListStackResourcesCommand({ StackName: stackId, NextToken }),
+              options
+            );
+            for (const { LogicalResourceId, PhysicalResourceId, ResourceType } of page.StackResourceSummaries ?? []) {
+              if (LogicalResourceId && PhysicalResourceId) {
+                found.set(LogicalResourceId, { physicalId: PhysicalResourceId, type: ResourceType ?? '' });
+              }
+            }
+            NextToken = page.NextToken;
+          } while (NextToken);
+          return found;
+        })();
+        resourceCache = { key, resources };
+        resources.catch(() => {
+          resourceCache = undefined;
+        });
+      }
+      return resourceCache.resources;
+    },
+    requestCounts: async (sources, window) => {
+      const edge = sources.filter(({ kind }) => kind === 'cdn');
+      const regional = sources.filter(({ kind }) => kind !== 'cdn');
+      const counts = await Promise.all([
+        regional.length ? readCounts(regional, window, clientConfig.region) : [],
+        edge.length ? readCounts(edge, window, 'us-east-1') : []
+      ]);
+      return counts.flat();
+    },
+    queueDepths: async (queues) => {
+      if (!queues.length) return [];
+      const sqs = new SQSClient(clientConfig);
+      return Promise.all(
+        queues.map(async ({ resourceName, url }) => {
+          const { Attributes = {} } = await sqs.send(
+            new GetQueueAttributesCommand({
+              QueueUrl: url,
+              AttributeNames: [
+                'ApproximateNumberOfMessages',
+                'ApproximateNumberOfMessagesNotVisible',
+                'ApproximateNumberOfMessagesDelayed'
+              ]
+            }),
+            options
+          );
+          return {
+            resourceName,
+            visible: Number(Attributes.ApproximateNumberOfMessages ?? 0),
+            inFlight: Number(Attributes.ApproximateNumberOfMessagesNotVisible ?? 0),
+            delayed: Number(Attributes.ApproximateNumberOfMessagesDelayed ?? 0)
+          };
+        })
+      );
+    }
+  };
+};
+
+const timeOf = (value: string | null | undefined) => (value ? Date.parse(value) : Number.NaN);
+
+/**
+ * The stack's entry points and the settings' queues, with what the reads need. A queue the stack does not have makes
+ * the whole answer unknown.
+ */
+const sourcesOf = async (reads: IdleReads, whenIdle: Pick<WhenIdleSettings, 'queues'>) => {
+  const resources = await reads.resources();
+  const queues = whenIdle.queues.map(({ resourceName, logicalId }) => ({
+    resourceName,
+    url: resources.get(logicalId)?.physicalId
+  }));
+  const missing = queues.find(({ url }) => !url);
+  if (missing) return { missing: missing.resourceName };
+  const found = queues as { resourceName: string; url: string }[];
+  return {
+    entryPoints: entryPointsOf(resources),
+    queues: found,
+    queueActivity: found.map(({ resourceName, url }): ActivitySource => ({
+      kind: 'queue',
+      resourceName,
+      dimension: queueNameOf(url)
+    }))
+  };
+};
+
+/**
+ * Writes an `idle` or `work` request when the stage's use calls for one, and returns the state the decision should
+ * use. Leaves everything alone when `whenIdle` is off, in production, and while a wake runs.
+ */
+export const observeIdle = async (
+  context: Pick<StageCheckContext, 'time' | 'settings' | 'state' | 'updateState' | 'log'>,
+  power: StagePowerSettings,
+  reads: IdleReads
+): Promise<FeatureState | undefined> => {
+  const { time, settings, state, updateState, log } = context;
+  const whenIdle = power.whenIdle;
+  const positivelyNonProduction = settings.stageType.positivelyNonProduction;
+  if (!whenIdle || !positivelyNonProduction) return state;
+  const nowMs = time.getTime();
+  const data = powerDataOf(state);
+  const phase = phaseOf(state);
+  const decision = decidePower({
+    awakeHours: power.awakeHours,
+    whenIdle: true,
+    positivelyNonProduction,
+    data,
+    nowMs
+  });
+  const observedRequest = data.request?.id;
+  /** A sleep under way: queued work stops it, as a visit does. */
+  const sleeping = state?.operation?.kind === 'sleep';
+  if (state?.operation && !sleeping) return state;
+  /**
+   * Writes a request, unless someone wrote another one since this check read the state, or a run other than a sleep
+   * started meanwhile. A sleep's run sees the newer request at its next round and stops; the wake takes over.
+   */
+  const request = async (target: 'awake' | 'asleep', source: 'idle' | 'work') => {
+    let next: FeatureState | undefined = state;
+    await updateState((current) => {
+      if (powerDataOf(current).request?.id !== observedRequest) return undefined;
+      if (current?.operation && (source !== 'work' || current.operation.kind !== 'sleep')) return undefined;
+      next = withRequest(current, {
+        target,
+        source,
+        hold: false,
+        awakeHours: power.awakeHours,
+        whenIdle: true,
+        positivelyNonProduction,
+        nowMs
+      });
+      return next;
+    });
+    return next;
+  };
+
+  if (phase === 'awake' && decision.desired === 'awake' && !state?.operation) {
+    // A wake by hand or by a deploy holds the stage awake, and inside the awake hours it stays awake.
+    if (timeOf(data.heldAwakeUntil) > nowMs) return state;
+    if (power.awakeHours && scheduleAt(power.awakeHours, nowMs).awake) return state;
+    const window = idleWindow({ whenIdle, state, nowMs });
+    if ('why' in window) {
+      if (window.why === 'not-watching') {
+        let next = state;
+        await updateState((current) => {
+          if (powerDataOf(current).idleWatchSince) return undefined;
+          next = {
+            ...current,
+            phase: phaseOf(current),
+            data: { ...powerDataOf(current), idleWatchSince: time.toISOString() }
+          };
+          return next;
+        });
+        return next;
+      }
+      return state;
+    }
+    const sources = await sourcesOf(reads, whenIdle).catch(() => ({ missing: 'the stack' }));
+    if ('missing' in sources) {
+      log('power: whether the stage is used is unknown', { why: 'resource not found', resource: sources.missing });
+      return state;
+    }
+    const [requests, queues] = await Promise.all([
+      reads.requestCounts([...sources.entryPoints, ...sources.queueActivity], window).catch(() => 'unknown' as const),
+      reads.queueDepths(sources.queues).catch(() => 'unknown' as const)
+    ]);
+    const verdict = judgeIdle({ requests, queues }, whenIdle.backgroundRequestsPerMinute);
+    if ('why' in verdict) {
+      log('power: the stage is used', { why: verdict.why, detail: verdict.detail });
+      return state;
+    }
+    log('power: nobody used the stage', {
+      afterMinutes: whenIdle.afterMinutes,
+      entryPoints: sources.entryPoints.length,
+      queues: sources.queues.length
+    });
+    return request('asleep', 'idle');
+  }
+
+  const goingOrAsleep = phase === 'asleep' || sleeping;
+  if (goingOrAsleep && decision.desired === 'asleep' && whenIdle.queues.length) {
+    const sources = await sourcesOf(reads, whenIdle).catch(() => ({ missing: 'the stack' }));
+    if ('missing' in sources) {
+      log('power: the queues could not be read', { resource: sources.missing });
+      return state;
+    }
+    const queues = await reads.queueDepths(sources.queues).catch(() => undefined);
+    if (!queues) {
+      log('power: the queues could not be read', { resource: 'queues' });
+      return state;
+    }
+    const withWork = queuesWithWork(queues);
+    if (!withWork.length) return state;
+    log(sleeping ? 'power: work arrived while the stage goes to sleep' : 'power: work arrived while the stage sleeps', {
+      queues: withWork.join(', ')
+    });
+    return request('awake', 'work');
+  }
+  return state;
+};

@@ -58,6 +58,7 @@ import type { LambdaRuntime } from '@stacktape/config/primitives';
 import type { AuroraEngine, RdsEngine } from '@stacktape/config/relational-databases';
 import type { BastionScript, LocalScriptWithBastionTunneling } from '@stacktape/config/shared';
 import {
+  describeKeptAwakeWhileIdle,
   describeQueueRetentionRisks,
   resolveStagePowerSettings
 } from '@domain-services/stacktape-features/stage-power-feature';
@@ -980,6 +981,9 @@ export const runInitialValidations = ({
     // Nothing is lost (the stage check wakes the stage before a message expires), but the stage then wakes outside
     // the hours someone chose.
     describeQueueRetentionRisks(sleep).forEach((message) => tuiManager.warn(message));
+    // `whenIdle` keeps running what functions use; the deploy says so once, so nobody expects it to stop.
+    const keptAwake = sleep?.whenIdle ? describeKeptAwakeWhileIdle(configManager) : undefined;
+    if (keptAwake) tuiManager.info(keptAwake);
   }
   // Rejects `autoRollback: false` next to rollback alarms before anything is built.
   resolveAutoRollback({ deploymentConfig: configManager.config?.deploymentConfig });

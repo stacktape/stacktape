@@ -168,6 +168,7 @@ export const synthesizeFixture = async ({
       stp_stageCheck: helperLambda,
       stp_example: helperLambda,
       stp_stagePower: helperLambda,
+      stp_stageWaker: helperLambda,
       stp_spendStop: helperLambda,
       stp_databaseResize: helperLambda
     };
@@ -273,6 +274,12 @@ const protectedAwsEnvironment = [
   'AWS_EC2_METADATA_DISABLED'
 ] as const;
 
+/**
+ * The account synthesis sees. `sleep.whenIdle` reserves the waker's concurrency when the account has room: by default
+ * an account with the default quota. A test may change it and must put it back.
+ */
+export const synthesisAccount = { concurrency: { limit: 1000, unreserved: 1000 } };
+
 export const withCredentiallessSynthesisBoundary = async <Result>(
   operation: () => Promise<Result>,
   localAwsEndpoint?: string
@@ -297,6 +304,8 @@ export const withCredentiallessSynthesisBoundary = async <Result>(
   const originalGetStackResources = cloudFormation.getResources;
   const openSearch = awsSdkManager.openSearch;
   const originalGetInstanceTypeLimits = openSearch.getInstanceTypeLimits;
+  const lambda = awsSdkManager.lambda;
+  const originalGetAccountConcurrency = lambda.getAccountConcurrency;
 
   process.env.AWS_ACCESS_KEY_ID = 'characterization-forbidden';
   process.env.AWS_SECRET_ACCESS_KEY = 'characterization-forbidden';
@@ -341,6 +350,8 @@ export const withCredentiallessSynthesisBoundary = async <Result>(
     }
   });
 
+  lambda.getAccountConcurrency = async () => synthesisAccount.concurrency;
+
   try {
     return await operation();
   } finally {
@@ -352,6 +363,7 @@ export const withCredentiallessSynthesisBoundary = async <Result>(
     cloudFormation.getDetails = originalGetStackDetails;
     cloudFormation.getResources = originalGetStackResources;
     openSearch.getInstanceTypeLimits = originalGetInstanceTypeLimits;
+    lambda.getAccountConcurrency = originalGetAccountConcurrency;
     for (const name of protectedAwsEnvironment) {
       const value = originalEnvironment[name];
       if (value === undefined) {

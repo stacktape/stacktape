@@ -8587,6 +8587,16 @@ What keeps billing while it sleeps:
 Asleep 62.5 hours in the last 7 days. The last wake took 6 min 40 s.
 ```
 
+A stage with `whenIdle` that went to sleep because nobody used it says so:
+
+```
+Stage pr-42 is asleep since Tue 1 Dec 21:14 (UTC).
+Nobody used it for 30 minutes. Opening its address or a message in a worker's queue wakes it.
+It stays asleep until someone opens its address, a message arrives in a worker's queue, or someone wakes it: `stacktape stage wake`, the Console, or a deploy.
+```
+
+and after a wake it names what woke it: `The last wake (by a visit to its address, Tue 1 Dec 20:20 (UTC)) took 1 min 14 s.`
+
 On a stage without `sleep` the command says that the stage is always awake.
 
 ### The amounts
@@ -8632,13 +8642,16 @@ With `--agent` the command prints one JSON object:
 | `state` | `awake`, `going-to-sleep`, `asleep` or `waking`. `unknown` when the record of what the sleep stopped is missing or unreadable. |
 | `recordProblem` | `missing` or `unreadable` when `state` is `unknown`, otherwise `null`. `problem` then says how to get the record back. |
 | `since` | When the stage entered this state (ISO 8601), or `null`. |
-| `why` | `schedule`, `manual`, `deploy`, `queue` or `production`, or `null`. `whyText` says the same in a sentence. |
+| `why` | `schedule`, `manual`, `deploy`, `queue`, `production`, `idle` (nobody used it), `visit` (someone opened its address) or `work` (a message arrived in a worker's queue), or `null`. `whyText` says the same in a sentence. |
 | `nextChange` | `{ "at": "<time>", "to": "awake" \| "asleep" }`, or `null` when no change is planned. |
 | `heldAwakeUntil` | Set after a wake by hand or by a deploy: the stage stays awake until then. |
 | `stopped` | What the sleep stopped and nothing has started again: `resourceName` and `kind`. |
 | `stillBilling` | What keeps billing while the stage sleeps: `resourceName`, `reason` and `monthlyUsd`, an estimate of the fixed monthly charge the reason names (`null` when not known or billed by use). |
 | `pricesAsOf` | When the AWS list prices behind `monthlyUsd` were read (ISO 8601), or `null` when no amount could be estimated. |
 | `asleepHoursLast7Days`, `lastWakeSeconds` | Numbers, or `null`. |
+| `lastWake` | The last wake of the stage after a sleep: `by` (what asked for it, as in `why`), `at` and `seconds`. `null` before the first. |
+| `whenIdle` | `{ "afterMinutes": <minutes> }` for a stage with [`whenIdle`](/managing-costs/sleeping-stages#when-nobody-uses-it), otherwise `null`. |
+| `spotShortage` | While a wake waits for Fargate Spot capacity that AWS does not have: `since` and `resourceNames`. Otherwise `null`. |
 | `problem` | The reason the last sleep or wake failed, or `null`. Stacktape retries by itself. |
 
 ## Examples
@@ -22826,7 +22839,7 @@ AWS Cost Explorer shows all charges across your entire AWS account with flexible
 Source: `apps/docs/content/managing-costs/sleeping-stages.mdx`
 Route: `/managing-costs/sleeping-stages`
 
-A staging or test stage usually runs all night and all weekend for nobody. With `sleep`, Stacktape stops the stage outside the hours you set and starts it again in time. You can also put a stage to sleep and wake it by hand.
+A staging or test stage usually runs all night and all weekend for nobody. With `sleep`, Stacktape stops the stage outside the hours you set and starts it again in time, or [when nobody uses it](#when-nobody-uses-it) and again when someone opens it. You can also put a stage to sleep and wake it by hand.
 
 A sleeping stage costs less, not nothing. Load balancers, NAT gateways, the storage of stopped databases and everything billed by use keep billing. [`stacktape stage status`](/cli/stage-status) lists what still bills for your stage.
 
@@ -22888,9 +22901,10 @@ Deploy the stage. From then on Stacktape checks every 5 minutes whether the stag
 | `awakeHours.timezone` | The time zone of `from` and `to`, as an IANA name such as `Europe/Prague`. |
 | `awakeHours.from`, `awakeHours.to` | When the stage wakes and when it goes to sleep, as `HH:MM` on a 24-hour clock. A `to` earlier than `from` is on the next day. `to: '24:00'` is the end of the day. The awake hours must last at least 15 minutes: a shorter window could pass between two checks. |
 | `awakeHours.days` | The days the awake hours start on. Monday to Friday when you leave it out, so the stage sleeps through the weekend. |
+| `whenIdle` | Sleep when nobody uses the stage, and wake when someone opens it. See [When nobody uses it](#when-nobody-uses-it). |
 | `keepAwake` | Names of resources that are never stopped. See [Work that runs at night](#work-that-runs-at-night). |
 
-Without `awakeHours`, nothing happens by itself: the stage sleeps and wakes only when you say so.
+Without `awakeHours` or `whenIdle`, nothing happens by itself: the stage sleeps and wakes only when you say so.
 
 ### Which stages may sleep
 
@@ -22907,6 +22921,100 @@ The same rule holds for a rollback: `stacktape rollback` to a release that used 
 ### Daylight saving time
 
 The hours follow the clock people in the time zone see. On the day the clocks go forward, a time that does not exist takes effect that much later: `02:30` becomes `03:30`. On the day the clocks go back, a time that happens twice takes effect the first time.
+
+## When nobody uses it
+
+A preview or test stage is often used for an hour and then forgotten. With `whenIdle`, the stage goes to sleep after a while without use, and wakes when someone opens its address or work arrives in a worker's queue.
+
+```yaml
+stackConfig:
+  sleep:
+    whenIdle:
+      afterMinutes: 20
+```
+
+`whenIdle: true` waits 30 minutes. The shortest wait is 10 minutes.
+
+### What counts as use
+
+Stacktape's check looks every 5 minutes. The stage counts as unused when, for the whole of `afterMinutes`:
+
+- **no requests arrived** at any HTTP API, application load balancer (internal ones too), function URL or CDN of the stack, apart from the probes of the uptime checks in your config,
+- **no work waits** in the SQS queues its services connect to (`connectTo`), and none of them received or deleted a message: a worker that finished a job a minute ago was in use,
+- **nobody deployed or woke it.** A deploy and a wake start the count again. A deploy or a wake by hand also keeps the stage awake for 2 hours.
+
+The check counts requests up to the moment it looks, as soon as CloudWatch has published them, which takes a minute or two. A request in the last minute before the stage goes to sleep can be missed; the next one wakes the stage.
+
+If the check cannot read the request counts or the queues, for example because CloudWatch did not answer, the stage stays awake. A stage is put to sleep only on numbers that show it is unused.
+
+### Uptime monitors and bots
+
+- **While the stage is awake**, only the probes of the [uptime checks](/observability/uptime-checks) in your config count as no traffic. Every other request counts as use: a dashboard that polls the stage every 30 seconds keeps it awake, and so does an outside monitor or a bot. To watch a stage that should sleep, use an uptime check in its config.
+- **While the stage sleeps**, these requests get an answer but do not wake it: uptime monitors and bots (known names in the `User-Agent`, and any `User-Agent` with `bot`, `crawler`, `spider` or `monitor` in it), `HEAD` requests, and requests that name a load balancer by its IP address. Internet scanners use those addresses all the time.
+- **A load balancer's AWS address** (`*.elb.amazonaws.com`) wakes the stage when it is an address the stage gives out: for an internal load balancer, the only address it has, and for a load balancer with custom domains or certificates, the address in its `domain` parameter. For a load balancer with a Stacktape domain, people and functions use that domain, and a request to the AWS address does not wake the stage.
+
+A client this list does not know wakes the stage like a person. The stage then goes back to sleep after `afterMinutes`.
+
+### With awake hours
+
+You can use both. Inside the awake hours the stage stays awake whatever the traffic. Outside them it does not go to sleep at the minute the hours end: it sleeps once nobody has used it for `afterMinutes`, and a visit or a queue message wakes it again.
+
+```yaml
+stackConfig:
+  sleep:
+    awakeHours:
+      timezone: Europe/Prague
+      from: '08:00'
+      to: '19:00'
+    whenIdle: true
+```
+
+All the rules together, the first that applies decides:
+
+1. A production stage is always awake.
+2. A wake by hand or a deploy keeps the stage awake for 2 hours.
+3. A sleep by hand keeps it asleep until a visit, a queue message, a wake, a deploy, or the start of the awake hours.
+4. Inside the awake hours it is awake.
+5. With `whenIdle`, a visit or a queue message wakes it, and it sleeps once nobody uses it.
+6. Without `whenIdle`, it sleeps outside the awake hours.
+
+### Opening a sleeping stage
+
+While the stage sleeps, its HTTP API routes and load balancer rules lead to a small function, the waker, instead of to your services. The waker asks for a wake and answers right away:
+
+- **A page in a browser** gets a short page that says the stage is waking up and how long that takes. The page reloads every 10 seconds and shows your application as soon as it runs. Any `GET` whose `Accept` header allows HTML gets this page, and so does a `GET` without `Accept`, which is what arrives through a CDN that forwards only some headers.
+- **Every other request** gets `503 Service Unavailable` with `Retry-After`, the standard answer for "try again in a moment".
+
+Both answers carry `Cache-Control: no-store`. If the stage has a Stacktape CDN, Stacktape also tells the CDN not to keep a `503`, so nobody gets the waking page from the cache after the stage is awake.
+
+The waker does not pass anything on. A `POST` or any other write that arrives while the stage sleeps gets a `503` and is dropped; the client must send it again. The waker never redirects, and it logs neither the body nor the headers of a request. Authorizers on your HTTP API routes stay in front of the waker: a request they refuse does not wake the stage.
+
+However many requests arrive, the stage gets one wake. A request that arrives while the stage is still going to sleep stops the sleep and wakes it again. If a wake fails, the page says so, and the next page load starts another attempt.
+
+The waker answers at most 5 requests at once when the account has room to reserve that much Lambda concurrency, so a flood of requests to a sleeping stage cannot take concurrency from the account's other functions. A new AWS account often cannot reserve any; the waker then shares the account's concurrency like any function.
+
+When the services answer their health checks, the routes lead to them again. A deploy of a sleeping stage wakes it and puts the routes back before it changes anything.
+
+Limits while the stage sleeps:
+
+- A WebSocket connection cannot open. Clients that reconnect get through once the stage is awake.
+- Behind a load balancer, a request with a body larger than 1 MB is refused by the load balancer.
+- A service behind a network load balancer cannot be woken by a visit. Stacktape refuses `whenIdle` for it unless it is in `keepAwake`.
+- Function routes keep answering. Only the routes and rules that lead to a sleeping container service lead to the waker. If someone changed such a route or rule outside Stacktape, the service keeps running, because a visit could not wake it.
+
+### Work that arrives while it sleeps
+
+When a message arrives in a queue that a sleeping service connects to, the check wakes the stage within 5 minutes and the service picks the message up. A delayed message wakes the stage too, and so does a message that arrives while the stage is still going to sleep: the sleep stops.
+
+A message waits up to 5 minutes for the check, and the wake takes a few minutes more. So Stacktape refuses `whenIdle` when a queue that a sleeping service reads keeps messages for less than an hour (`messageRetentionPeriodSeconds` below 3600). List the service in `keepAwake`, or raise the queue's retention.
+
+### Fargate Spot
+
+A stage whose services run on [Fargate Spot](/resources/compute/web-service#spot-instances) (`useSpotInstances`) can fail to wake while AWS has no Spot capacity in the region. The waking page and `stacktape stage status` say so, and Stacktape keeps trying until AWS has capacity. Stacktape does not move the services to on-demand capacity by itself in this version.
+
+### What the check costs
+
+While the stage is awake, the check reads one CloudWatch request count per HTTP API, load balancer, function URL and CDN every 5 minutes, and two message counts per queue. At CloudWatch's list price that is about $0.09 a month for each count. Reading the queues' depths costs a fraction of a cent. The waker costs nothing while nobody opens a sleeping stage, and a few Lambda invocations when someone does.
 
 ## What stops
 
@@ -22942,7 +23050,9 @@ AWS applies maintenance and takes automated backups only while a database runs. 
 
 Functions, schedules and queue triggers are not stopped. AWS bills a function only for the time it runs, so stopping one saves nothing.
 
-But a function that runs while the stage sleeps finds its database stopped and fails. If a scheduled function or a queue consumer must work at night, list it in `keepAwake`:
+With `whenIdle`, functions, batch jobs and web apps on Lambda keep answering while the stage sleeps, and a request to them never wakes it. So everything they connect to with `connectTo` keeps running, and so do the stage's NAT instances when functions in the VPC reach the internet through them. The deploy says which resources that keeps running, and `stacktape stage status` lists them with the reason.
+
+With `awakeHours` alone, a function that runs while the stage sleeps finds its database stopped and fails. If a scheduled function or a queue consumer must work at night, list it in `keepAwake`:
 
 ```yaml
 stackConfig:
@@ -22965,6 +23075,8 @@ Stacktape wakes the stage early enough to have it running before a message expir
 
 When a schedule keeps the stage asleep for longer than a queue keeps its messages, the deploy says so. Nothing is lost, but the stage then wakes outside its awake hours. To avoid that, raise the queue's retention or shorten the sleep.
 
+With `whenIdle`, any message wakes the stage at the next check, not only an old one: see [Work that arrives while it sleeps](#work-that-arrives-while-it-sleeps).
+
 ## Sleeping and waking by hand
 
 ```bash
@@ -22975,7 +23087,7 @@ stacktape stage status --stage staging --region eu-west-1
 
 - [`stage wake`](/cli/stage-wake) wakes the stage now and waits until it is up. The stage then stays awake for 2 hours, whatever the hours say, and follows `awakeHours` again after that.
 - [`stage sleep`](/cli/stage-sleep) puts the stage to sleep now. It stays asleep until the next start of the awake hours, a wake, or a deploy.
-- [`stage status`](/cli/stage-status) shows whether the stage is awake or asleep, since when and why, what keeps billing, and when it changes next. If the record of what the sleep stopped is missing, it says so, and the stage check reports it to the Stacktape Console once an hour.
+- [`stage status`](/cli/stage-status) shows whether the stage is awake or asleep, since when and why (by the hours, by hand, or because nobody used it), what woke it last and how long that took, what keeps billing, and when it changes next. If the record of what the sleep stopped is missing, it says so, and the stage check reports it to the Stacktape Console once an hour.
 
 The newest of a sleep and a wake by hand wins. All three commands print JSON with `--agent`.
 
@@ -22989,6 +23101,16 @@ Measured in `eu-west-1` on small test stages, from the command to the first answ
 | Containers, a NAT instance and a stopped RDS PostgreSQL instance (`db.t4g.micro`) | 4.5 to 5.5 minutes |
 | Containers and a stopped Aurora cluster | 6 minutes or more. Starting the cluster alone took 5.5 minutes |
 | A paused Aurora Serverless v2 database | Resumes on the first connection, in about 15 seconds according to AWS |
+
+With `whenIdle`, from opening the address to the application's first answer:
+
+| What wakes | Time |
+|---|---|
+| Containers behind an HTTP API | 1.5 to 2 minutes (75 to 113 seconds in 6 wakes) |
+| Containers behind a load balancer, and a stopped RDS PostgreSQL instance (`db.t4g.micro`) | 4.5 to 6 minutes (277 to 340 seconds in 6 wakes) |
+| A message in a sleeping worker's queue | Up to 5 minutes until the next check, then 1.5 minutes until the worker processed it |
+
+With `afterMinutes: 10`, a stage that nobody used went to sleep 15 minutes after the deploy that created it: the 10 minutes, the 2 minutes CloudWatch needs to publish request counts, and up to 5 minutes until the next check. After a later deploy it first stays awake for the 2 hours of the deploy's hold.
 
 Going to sleep took 1.5 minutes with containers only and 5 to 8 minutes with a database. Set `from` early enough for the first person: with a stopped database, 15 minutes before they start.
 
@@ -23008,7 +23130,7 @@ Removing `sleep` from the config wakes the stage and then removes the feature.
 
 ## How it works
 
-A deploy with `sleep` adds two small functions to the stack: a check that runs every 5 minutes, and a workflow that stops or starts the stage's resources. They run in your AWS account, with a role that reaches only this stack's resources, and need neither the Stacktape Console nor your machine.
+A deploy with `sleep` adds two small functions to the stack: a check that runs every 5 minutes, and a workflow that stops or starts the stage's resources. With `whenIdle` and an HTTP API or a load balancer, a third one is added: the waker, which may only record a wake and start the workflow of its own stack. They run in your AWS account, with a role that reaches only this stack's resources, and need neither the Stacktape Console nor your machine.
 
 Before it changes anything, the workflow writes down what was there: the number of tasks, the scaling settings, the size of each instance group. A wake puts back exactly that, and only where the value is still the one the sleep set. If you scaled a service by hand while the stage slept, your number stays.
 
@@ -98964,7 +99086,8 @@ Stops this stage when nobody needs it, and starts it again.
 
 For stages that are not production: a staging or test stage usually runs all night and all weekend for nobody.
 With `awakeHours`, Stacktape stops the stage's containers, databases, NAT instances and bastion outside those
-hours and starts them again in time. Without `awakeHours`, the stage sleeps and wakes only when you say so:
+hours and starts them again in time. With `whenIdle`, it sleeps when nobody uses it and wakes when someone opens
+its address or work arrives in a worker's queue. Without either, the stage sleeps and wakes only when you say so:
 `stacktape stage sleep`, `stacktape stage wake`, or the buttons in the Stacktape Console.
 
 **What stops:**
@@ -99446,14 +99569,21 @@ Route: `/config-reference/helpers`
 ## TypeScript definition
 
 ```typescript
-import type { StageSleepAwakeHours } from 'stacktape';
+import type { StageSleepAwakeHours, StageSleepWhenIdle } from 'stacktape';
 
 type StageSleep = {
   /** The hours the stage is awake. Outside them it sleeps. */
   awakeHours?: StageSleepAwakeHours;
   /** Resources that are never stopped, by name. */
   keepAwake?: Array<string>;
+  /** Puts the stage to sleep when nobody uses it, and wakes it when someone opens it or work arrives. */
+  whenIdle?: StageSleepWhenIdleChoices;
 };
+
+/** Union choices used by the properties above. */
+type StageSleepWhenIdleChoices =
+  | StageSleepWhenIdle
+  | "option-2";
 ```
 
 ## Property: `awakeHours`
@@ -99488,6 +99618,55 @@ stackConfig:
       to: '19:00'
     keepAwake:
       - nightlyReport
+```
+
+## Property: `whenIdle`
+
+- Required: no
+- Type: `StageSleepWhenIdle | option-2`
+
+Puts the stage to sleep when nobody uses it, and wakes it when someone opens it or work arrives.
+
+The stage sleeps after `afterMinutes` (30 by default) without requests at its HTTP APIs, load balancers, function
+URLs and CDNs, without messages waiting in or taken from the queues its workers connect to, and without a deploy or a
+wake. When someone opens its address while
+it sleeps, they see a page that says the stage is waking up and how long that takes; it reloads by itself. Other
+requests get `503 Service Unavailable` with `Retry-After`. Nothing a sleeping stage receives is passed on later:
+a request that arrives while it sleeps is answered and dropped. A message that arrives in a worker's queue wakes the
+stage, and the worker picks it up once it runs.
+
+With `awakeHours` as well, the stage stays awake inside the awake hours whatever the traffic. Outside them it
+sleeps once nobody uses it, and a visit or a queue message wakes it.
+
+Functions keep running while the stage sleeps, so what they connect to (`connectTo`) keeps running too. The deploy
+says which resources that is.
+
+Every request counts as use, except the probes of the uptime checks in the config: an outside monitor or a
+dashboard that polls every 30 seconds keeps the stage awake. While the stage sleeps, known monitors and bots, `HEAD`
+requests and requests to a load balancer's IP address are answered without waking it, and so are requests to the
+AWS address (`*.elb.amazonaws.com`) of a public load balancer without custom domains or certificates.
+
+A queue that a sleeping worker reads must keep messages for at least an hour, or the worker must be in
+`keepAwake`: a message waits up to 5 minutes for the check and a few more while the stage wakes.
+
+Containers take about a minute to wake, a stage with a stopped database several minutes. Not for WebSockets: while
+the stage sleeps, a WebSocket connection cannot open. Behind a load balancer a request body larger than 1 MB is
+refused while the stage sleeps.
+
+Checking for traffic reads CloudWatch metrics every 5 minutes while the stage is awake: about $0.09 a month for
+each HTTP API, load balancer, function URL and CDN of the stage, and twice that for each queue.
+
+Choices:
+- `StageSleepWhenIdle` (`StageSleepWhenIdle`). Properties: `afterMinutes?: number`.
+- `option-2`
+
+### Example 1 (yaml)
+
+```yaml
+stackConfig:
+  sleep:
+    whenIdle:
+      afterMinutes: 20
 ```
 
 ---
@@ -99553,6 +99732,32 @@ The days the stage is awake on. Monday to Friday when omitted.
 
 A day is the day the awake hours start on. With `from: '22:00'` and `to: '06:00'`, `friday` means Friday 22:00
 to Saturday 06:00.
+
+---
+
+# StageSleepWhenIdle API Reference
+
+Source: `packages/config/src/shared.ts`
+Route: `/config-reference/helpers`
+
+## TypeScript definition
+
+```typescript
+type StageSleepWhenIdle = {
+  /** How long the stage must go unused before it sleeps, in minutes. At least 10. */
+  afterMinutes?: number;
+};
+```
+
+## Property: `afterMinutes`
+
+- Required: no
+- Type: `number`
+- Default: `30`
+
+How long the stage must go unused before it sleeps, in minutes. At least 10.
+
+A deploy and a wake start the count again. A short time saves more and makes the next visitor wait more often.
 
 ---
 

@@ -1,4 +1,5 @@
 import { type DurableContext, withDurableExecution } from '@aws/durable-execution-sdk-js';
+import { ApiGatewayV2Client } from '@aws-sdk/client-apigatewayv2';
 import { ApplicationAutoScalingClient } from '@aws-sdk/client-application-auto-scaling';
 import { AutoScalingClient } from '@aws-sdk/client-auto-scaling';
 import { CloudFormationClient } from '@aws-sdk/client-cloudformation';
@@ -80,6 +81,7 @@ const requestHandler = { requestTimeout: 8000, connectionTimeout: 2000 };
 const clientConfig = { maxAttempts: 3, requestHandler };
 const s3 = new S3Client(clientConfig);
 const clients = {
+  apiGateway: new ApiGatewayV2Client(clientConfig),
   cloudFormation: new CloudFormationClient(clientConfig),
   ecs: new ECSClient(clientConfig),
   scaling: new ApplicationAutoScalingClient(clientConfig),
@@ -94,6 +96,8 @@ const clients = {
 // and the next round asks again.
 const changeConfig = { maxAttempts: 1, requestHandler };
 const changeClients = {
+  apiGateway: new ApiGatewayV2Client(changeConfig),
+  loadBalancing: new ElasticLoadBalancingV2Client(changeConfig),
   ecs: new ECSClient(changeConfig),
   scaling: new ApplicationAutoScalingClient(changeConfig),
   rds: new RDSClient(changeConfig),

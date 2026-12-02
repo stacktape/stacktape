@@ -322,7 +322,9 @@ describe('waking a stage before a deploy or delete', () => {
       groups: [
         { resourceName: 'NAT instance 1', groupName: 'shop-staging-nat-0', use: 'nat', minSize: 1, desiredCapacity: 1 },
         { resourceName: 'bastion', groupName: 'shop-staging-bastion', use: 'bastion', minSize: 1, desiredCapacity: 1 }
-      ]
+      ],
+      routes: [],
+      rules: []
     });
     // An awake stage shows nothing to start.
     const awake = createFakeStage();
@@ -330,7 +332,9 @@ describe('waking a stage before a deploy or delete', () => {
       services: [],
       clusters: [],
       instances: [],
-      groups: []
+      groups: [],
+      routes: [],
+      rules: []
     });
   });
 });

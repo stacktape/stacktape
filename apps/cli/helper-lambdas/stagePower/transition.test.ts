@@ -122,7 +122,9 @@ describe('going to sleep', () => {
       groups: [
         { resourceName: 'NAT instance 1', groupName: 'shop-staging-nat-0', use: 'nat', minSize: 1, desiredCapacity: 1 },
         { resourceName: 'bastion', groupName: 'shop-staging-bastion', use: 'bastion', minSize: 1, desiredCapacity: 1 }
-      ]
+      ],
+      routes: [],
+      rules: []
     });
 
     stage.settle();

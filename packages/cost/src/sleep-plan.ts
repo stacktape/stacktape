@@ -28,6 +28,15 @@ export type SleepPlanInput = {
   bastions: string[];
   /** The stack's own NAT: instances sleep can stop, gateways it cannot, or none. */
   nat: 'instances' | 'gateways' | 'none';
+  /**
+   * `sleep.whenIdle`. Functions, batch jobs and web apps on Lambda keep answering while the stage sleeps, and a request
+   * to them never reaches the waker, so what they connect to keeps running: every resource in `connectTo` that is not a
+   * service, a database or a bastion counts as one of them. Without `whenIdle`, `awakeHours` stops what they use at
+   * the hours someone chose.
+   */
+  whenIdle?: boolean;
+  /** `whenIdle`: functions in the VPC that reach the internet through the stack's NAT instances. */
+  natFunctions?: readonly string[];
 };
 
 export type SleepPlan = {
@@ -38,6 +47,11 @@ export type SleepPlan = {
   natInstancesStop: boolean;
   /** What keeps running, in this order: services, databases, bastions, NAT. */
   stillBilling: Array<{ resourceName: string; reason: string }>;
+  /**
+   * `whenIdle`: the services and databases that keep running only because something that does not sleep connects to
+   * them, with what does. A deploy says so in one line.
+   */
+  usedWhileAsleep: Array<{ resourceName: string; users: string[] }>;
 };
 
 /** Services a sleep cannot stop, as the config says: on EC2 instances, or with gradual deployments. */
@@ -48,12 +62,34 @@ export const unstoppableServiceReason = ({ onEc2, gradual }: { onEc2: boolean; g
       ? 'It uses gradual deployments (`deployment`). Sleep does not stop such a service yet.'
       : undefined;
 
+const quoted = (names: readonly string[]) => names.map((name) => `\`${name}\``).join(', ');
+
+/** `whenIdle`: what something that keeps running connects to, with what connects to it. */
+const usersWhileAsleep = (input: SleepPlanInput) => {
+  const users = new Map<string, string[]>();
+  if (!input.whenIdle) return users;
+  const sleeps = new Set([
+    ...input.services.map(({ resourceName }) => resourceName),
+    ...input.databases.map(({ resourceName }) => resourceName),
+    ...input.bastions
+  ]);
+  for (const [name, targets] of Object.entries(input.connectTo)) {
+    if (sleeps.has(name)) continue;
+    for (const target of new Set(targets)) {
+      if (Object.hasOwn(input.connectTo, target)) users.set(target, [...(users.get(target) ?? []), name]);
+    }
+  }
+  return users;
+};
+
 /**
- * `keepAwake`, the services a sleep cannot stop, and everything those resources connect to, directly or through
- * another resource. A service that keeps running needs its database.
+ * `keepAwake`, the services a sleep cannot stop, with `whenIdle` what keeps running connects to, and everything those
+ * resources connect to, directly or through another resource. A service that keeps running needs its database.
+ * `byUse`: the resources kept only because something that keeps running connects to them.
  */
 const keptAwake = (input: SleepPlanInput) => {
   const reason = new Map<string, string>();
+  const byUse = new Map<string, string[]>();
   const visit = (name: string, why: string) => {
     if (reason.has(name)) return;
     reason.set(name, why);
@@ -65,12 +101,29 @@ const keptAwake = (input: SleepPlanInput) => {
   };
   for (const name of input.keepAwake) visit(name, 'It is listed in `keepAwake`, so it keeps running.');
   for (const { resourceName, unstoppable } of input.services) if (unstoppable) visit(resourceName, unstoppable);
-  return reason;
+  for (const [name, users] of usersWhileAsleep(input)) {
+    if (reason.has(name)) continue;
+    byUse.set(name, users);
+    visit(
+      name,
+      users.length === 1
+        ? `\`${users[0]}\` connects to it and keeps running while the stage sleeps, so it keeps running too.`
+        : `${quoted(users)} connect to it and keep running while the stage sleeps, so it keeps running too.`
+    );
+  }
+  return { reason, byUse };
 };
 
 export const planSleep = (input: SleepPlanInput): SleepPlan => {
-  const kept = keptAwake(input);
-  const plan: SleepPlan = { services: [], databases: [], bastions: [], natInstancesStop: false, stillBilling: [] };
+  const { reason: kept, byUse } = keptAwake(input);
+  const plan: SleepPlan = {
+    services: [],
+    databases: [],
+    bastions: [],
+    natInstancesStop: false,
+    stillBilling: [],
+    usedWhileAsleep: []
+  };
   const billing = (resourceName: string, reason: string) => plan.stillBilling.push({ resourceName, reason });
 
   for (const { resourceName } of input.services) {
@@ -90,9 +143,25 @@ export const planSleep = (input: SleepPlanInput): SleepPlan => {
     if (why) billing(name, why);
     else plan.bastions.push(name);
   }
+  // Only what the sleep would stop otherwise: a database that pauses by itself or has read replicas runs anyway.
+  const wouldStop = new Set([
+    ...input.services.filter(({ unstoppable }) => !unstoppable).map(({ resourceName }) => resourceName),
+    ...input.databases
+      .filter(({ pausing, readReplicas }) => !pausing && !readReplicas)
+      .map(({ resourceName }) => resourceName)
+  ]);
+  for (const [resourceName, users] of byUse) {
+    if (wouldStop.has(resourceName)) plan.usedWhileAsleep.push({ resourceName, users });
+  }
+  const natFunctions = input.whenIdle ? (input.natFunctions ?? []) : [];
   if (input.nat === 'instances') {
     if (kept.size) billing('NAT instance', NAT_KEPT_AWAKE_REASON);
-    else plan.natInstancesStop = true;
+    else if (natFunctions.length) {
+      billing(
+        'NAT instance',
+        `${quoted(natFunctions)} reach${natFunctions.length === 1 ? 'es' : ''} the internet through it and keep${natFunctions.length === 1 ? 's' : ''} running while the stage sleeps, so it keeps running.`
+      );
+    } else plan.natInstancesStop = true;
   } else if (input.nat === 'gateways') {
     billing('NAT gateway', 'AWS bills a NAT gateway by the hour, used or not. It cannot be stopped.');
   }

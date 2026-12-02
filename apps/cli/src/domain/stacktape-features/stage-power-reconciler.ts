@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import { ApiGatewayV2Client } from '@aws-sdk/client-apigatewayv2';
 import { ApplicationAutoScalingClient } from '@aws-sdk/client-application-auto-scaling';
 import { AutoScalingClient } from '@aws-sdk/client-auto-scaling';
 import { CloudFormationClient } from '@aws-sdk/client-cloudformation';
@@ -53,6 +54,7 @@ const POLL_SECONDS = 10;
 export const createCliPowerAws = ({ stackName, signal }: { stackName: string; signal?: AbortSignal }): PowerAws =>
   createPowerAws({
     clients: {
+      apiGateway: awsSdkManager.createClient(ApiGatewayV2Client),
       cloudFormation: awsSdkManager.createClient(CloudFormationClient),
       ecs: awsSdkManager.createClient(ECSClient),
       scaling: awsSdkManager.createClient(ApplicationAutoScalingClient),
@@ -67,7 +69,9 @@ export const createCliPowerAws = ({ stackName, signal }: { stackName: string; si
       ecs: awsSdkManager.createClient(ECSClient, { maxAttempts: 1 }),
       scaling: awsSdkManager.createClient(ApplicationAutoScalingClient, { maxAttempts: 1 }),
       rds: awsSdkManager.createClient(RDSClient, { maxAttempts: 1 }),
-      autoScaling: awsSdkManager.createClient(AutoScalingClient, { maxAttempts: 1 })
+      autoScaling: awsSdkManager.createClient(AutoScalingClient, { maxAttempts: 1 }),
+      apiGateway: awsSdkManager.createClient(ApiGatewayV2Client, { maxAttempts: 1 }),
+      loadBalancing: awsSdkManager.createClient(ElasticLoadBalancingV2Client, { maxAttempts: 1 })
     },
     stackId: stackName,
     stackName,

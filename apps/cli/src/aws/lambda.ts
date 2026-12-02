@@ -3,6 +3,7 @@ import type { ExecutionStatus, LambdaClient, Runtime } from '@aws-sdk/client-lam
 import {
   DeleteFunctionUrlConfigCommand,
   DeleteLayerVersionCommand,
+  GetAccountSettingsCommand,
   GetAliasCommand,
   GetFunctionCommand,
   GetLayerVersionByArnCommand,
@@ -53,6 +54,15 @@ export class AwsLambda {
     this.#createClient = createClient;
     this.#getErrorHandler = getErrorHandler;
   }
+
+  /** The account's concurrency in this region: its quota, and how much of it no function has reserved. */
+  getAccountConcurrency = async () => {
+    const { AccountLimit } = await this.#createClient().send(new GetAccountSettingsCommand({}));
+    return {
+      limit: AccountLimit?.ConcurrentExecutions ?? 0,
+      unreserved: AccountLimit?.UnreservedConcurrentExecutions ?? 0
+    };
+  };
 
   /** Whether the function URL still exists. A deleted function has no URL. */
   functionUrlExists = async ({ functionName, qualifier }: { functionName: string; qualifier?: string }) => {

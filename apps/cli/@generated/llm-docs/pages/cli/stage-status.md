@@ -26,6 +26,16 @@ What keeps billing while it sleeps:
 Asleep 62.5 hours in the last 7 days. The last wake took 6 min 40 s.
 ```
 
+A stage with `whenIdle` that went to sleep because nobody used it says so:
+
+```
+Stage pr-42 is asleep since Tue 1 Dec 21:14 (UTC).
+Nobody used it for 30 minutes. Opening its address or a message in a worker's queue wakes it.
+It stays asleep until someone opens its address, a message arrives in a worker's queue, or someone wakes it: `stacktape stage wake`, the Console, or a deploy.
+```
+
+and after a wake it names what woke it: `The last wake (by a visit to its address, Tue 1 Dec 20:20 (UTC)) took 1 min 14 s.`
+
 On a stage without `sleep` the command says that the stage is always awake.
 
 ### The amounts
@@ -71,13 +81,16 @@ With `--agent` the command prints one JSON object:
 | `state` | `awake`, `going-to-sleep`, `asleep` or `waking`. `unknown` when the record of what the sleep stopped is missing or unreadable. |
 | `recordProblem` | `missing` or `unreadable` when `state` is `unknown`, otherwise `null`. `problem` then says how to get the record back. |
 | `since` | When the stage entered this state (ISO 8601), or `null`. |
-| `why` | `schedule`, `manual`, `deploy`, `queue` or `production`, or `null`. `whyText` says the same in a sentence. |
+| `why` | `schedule`, `manual`, `deploy`, `queue`, `production`, `idle` (nobody used it), `visit` (someone opened its address) or `work` (a message arrived in a worker's queue), or `null`. `whyText` says the same in a sentence. |
 | `nextChange` | `{ "at": "<time>", "to": "awake" \| "asleep" }`, or `null` when no change is planned. |
 | `heldAwakeUntil` | Set after a wake by hand or by a deploy: the stage stays awake until then. |
 | `stopped` | What the sleep stopped and nothing has started again: `resourceName` and `kind`. |
 | `stillBilling` | What keeps billing while the stage sleeps: `resourceName`, `reason` and `monthlyUsd`, an estimate of the fixed monthly charge the reason names (`null` when not known or billed by use). |
 | `pricesAsOf` | When the AWS list prices behind `monthlyUsd` were read (ISO 8601), or `null` when no amount could be estimated. |
 | `asleepHoursLast7Days`, `lastWakeSeconds` | Numbers, or `null`. |
+| `lastWake` | The last wake of the stage after a sleep: `by` (what asked for it, as in `why`), `at` and `seconds`. `null` before the first. |
+| `whenIdle` | `{ "afterMinutes": <minutes> }` for a stage with [`whenIdle`](/managing-costs/sleeping-stages#when-nobody-uses-it), otherwise `null`. |
+| `spotShortage` | While a wake waits for Fargate Spot capacity that AWS does not have: `since` and `resourceNames`. Otherwise `null`. |
 | `problem` | The reason the last sleep or wake failed, or `null`. Stacktape retries by itself. |
 
 ## Examples

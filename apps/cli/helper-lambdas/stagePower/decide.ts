@@ -26,8 +26,15 @@ import { nextWindowStart, scheduleAt } from './schedule';
  * 3. A wake by hand, by a deploy or for a queue keeps the stage awake for a while (`heldAwakeUntil`).
  * 4. A sleep by hand keeps the stage asleep until the schedule's next wake-up, or until someone wakes it.
  *    The newer of 3 and 4 replaces the older.
- * 5. Otherwise `awakeHours` decides.
- * 6. Without `awakeHours` the stage stays where the last request put it.
+ * 5. Inside `awakeHours` the stage is awake.
+ * 6. With `whenIdle`, outside `awakeHours` or without them, the stage stays where the last request put it: a visit, a
+ *    queue message or a wake keeps it awake until the stage check finds it unused (an `idle` request), and a sleep
+ *    keeps it asleep until a visit, a message, a wake or the next awake hours.
+ * 7. Otherwise `awakeHours` decides: outside them the stage sleeps.
+ * 8. Without `awakeHours` the stage stays where the last request put it.
+ *
+ * A visit and a queue message under `whenIdle` are requests like a wake by hand, without its hold: the stage check
+ * measures from the end of the wake whether anyone uses the stage.
  */
 
 export type PowerDecision = {
@@ -51,12 +58,15 @@ export const phaseOf = (state: FeatureState | undefined): PowerPhase => (state?.
 
 export const decidePower = ({
   awakeHours,
+  whenIdle = false,
   positivelyNonProduction,
   data,
   nowMs,
   queueDue = false
 }: {
   awakeHours: AwakeHours | undefined;
+  /** Whether the stage uses `sleep.whenIdle`. */
+  whenIdle?: boolean;
   positivelyNonProduction: boolean;
   data: PowerData;
   nowMs: number;
@@ -94,6 +104,17 @@ export const decidePower = ({
   if (heldAsleepUntil > nowMs) {
     return { desired: 'asleep', source: 'manual', cycle: requestAt, nextChangeAt: iso(heldAsleepUntil) };
   }
+  if (whenIdle && !schedule?.awake) {
+    // The last request stands until the check finds the stage unused, or a visit, a message or the hours wake it.
+    const desired = data.request?.target ?? 'awake';
+    const wakesAt = desired === 'asleep' && awakeHours ? nextWindowStart(awakeHours, nowMs) : null;
+    return {
+      desired,
+      source: data.request?.source ?? 'manual',
+      cycle: requestAt,
+      nextChangeAt: wakesAt === null ? null : iso(wakesAt)
+    };
+  }
   if (!schedule) {
     // No schedule: the last request stands. A sleep by hand has no end then, and neither has a wake.
     return {
@@ -126,17 +147,25 @@ export const withRequest = (
     target,
     source,
     awakeHours,
+    whenIdle = false,
     positivelyNonProduction,
     nowMs,
-    id
+    id,
+    hold = true
   }: {
     target: PowerRequest['target'];
     source: Exclude<PowerSource, 'schedule' | 'production'>;
     awakeHours: AwakeHours | undefined;
+    whenIdle?: boolean;
     positivelyNonProduction: boolean;
     nowMs: number;
     /** Defaults to an ID built from the target and the time. */
     id?: string;
+    /**
+     * `false` for the requests of `whenIdle` (a visit, a queue message, an unused stage): they hold nothing, and they
+     * end any hold that is running. The stage check decides from the traffic how long the stage stays.
+     */
+    hold?: boolean;
   }
 ): FeatureState => {
   const data = powerDataOf(state);
@@ -147,8 +176,9 @@ export const withRequest = (
     at: iso(nowMs)
   };
   const holdMinutes = source === 'queue' ? QUEUE_WAKE_HOLD_MINUTES : WAKE_HOLD_MINUTES;
-  const holds: Pick<PowerData, 'heldAwakeUntil' | 'heldAsleepUntil'> =
-    target === 'awake'
+  const holds: Pick<PowerData, 'heldAwakeUntil' | 'heldAsleepUntil'> = !hold
+    ? { heldAwakeUntil: null, heldAsleepUntil: null }
+    : target === 'awake'
       ? { heldAwakeUntil: iso(nowMs + holdMinutes * MINUTE_MS), heldAsleepUntil: null }
       : {
           heldAwakeUntil: null,
@@ -161,7 +191,7 @@ export const withRequest = (
     phase: phaseOf(state),
     data: {
       ...next,
-      nextChangeAt: decidePower({ awakeHours, positivelyNonProduction, data: next, nowMs }).nextChangeAt
+      nextChangeAt: decidePower({ awakeHours, whenIdle, positivelyNonProduction, data: next, nowMs }).nextChangeAt
     }
   };
 };
@@ -203,7 +233,16 @@ export const planCheck = ({
   if (inPlace && !(phase === 'asleep' && databaseRunning)) return { do: 'nothing', why: 'in-place' };
 
   const working = state?.operation && nowMs - timeOf(data.heartbeatAt ?? state.operation.startedAt) < RUN_SILENCE_MS;
-  if (working) return { do: 'nothing', why: 'run-working' };
+  // `whenIdle`: queued work (or a visit whose waker could not start its run) during a sleep. Its wake starts now and
+  // takes the sleep over, as the waker's does: the sleep's run stops at its next round, and the wake puts back what it
+  // changed. Once, for the request's first attempt.
+  const overtakesSleep =
+    state?.operation?.kind === 'sleep' &&
+    decision.desired === 'awake' &&
+    (data.request?.source === 'work' || data.request?.source === 'visit') &&
+    data.request.target === 'awake' &&
+    !data.attempt;
+  if (working && !overtakesSleep) return { do: 'nothing', why: 'run-working' };
 
   const restop = inPlace;
   const id = `${decision.desired}-${decision.source}-${decision.cycle}`;
@@ -279,19 +318,22 @@ export const isCurrentRequest = (
 export const isStillWanted = ({
   target,
   awakeHours,
+  whenIdle = false,
   positivelyNonProduction,
   state,
   nowMs
 }: {
   target: PowerRequest['target'];
   awakeHours: AwakeHours | undefined;
+  /** Whether the stage uses `sleep.whenIdle`: a visit outside the awake hours is then still wanted. */
+  whenIdle?: boolean;
   positivelyNonProduction: boolean;
   state: FeatureState | undefined;
   nowMs: number;
 }) => {
   const data = powerDataOf(state);
   // A re-stop of databases is wanted while the stage is meant to be asleep.
-  return decidePower({ awakeHours, positivelyNonProduction, data, nowMs }).desired === target;
+  return decidePower({ awakeHours, whenIdle, positivelyNonProduction, data, nowMs }).desired === target;
 };
 
 /** The wake time assumed for a stage that has not woken yet. Long enough for a stopped database. */

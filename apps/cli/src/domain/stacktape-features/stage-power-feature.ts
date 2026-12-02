@@ -26,6 +26,7 @@ import {
   allowReadOnly,
   stackResource
 } from './role-statements';
+import { resolveWhenIdle } from './stage-power-idle';
 
 /**
  * Stage sleep (`stackConfig.sleep`): what a deploy writes for the `stage-power` workflow and the `power` check, and
@@ -220,28 +221,21 @@ const isPausingServerless = ({ engine }: ConfigManager['databases'][number]) =>
   !(engine.properties as { minCapacity?: number } | undefined)?.minCapacity;
 const isAurora = ({ engine }: ConfigManager['databases'][number]) => engine.type.startsWith('aurora-');
 
-/**
- * What a sleep stops and what it leaves running, as the config says it. The workflow checks every target against the
- * real resource again before it stops it.
- */
-const resolveTargets = (
-  config: ConfigManager,
-  stack: FeatureContext['stack']
-): Pick<StagePowerSettings, 'targets' | 'stillBilling' | 'queues'> => {
-  assertKeepAwakeKnown(config);
-  const targets: PowerTarget[] = [];
+const connectionsOf = (config: ConfigManager) => {
   const resources = (config.config?.resources ?? {}) as Record<string, RawResource>;
-  const connectsTo = (name: string) => {
+  return (name: string) => {
     const connectTo = resources[name]?.properties?.connectTo;
     return (Array.isArray(connectTo) ? connectTo : []).filter((target): target is string => typeof target === 'string');
   };
-  const { kind: natKind, type: natType, availabilityZones } = config.natSettings;
+};
+
+/** What stops and what keeps running: the same plan `stacktape cost` prices. */
+const sleepPlanOf = (config: ConfigManager) => {
+  const resources = (config.config?.resources ?? {}) as Record<string, RawResource>;
+  const connectsTo = connectionsOf(config);
   const usesNat = config.allResourcesRequiringPrivateSubnets.length > 0 && !config.reuseVpcConfig;
-  const natNames = Array.from({ length: Math.min(availabilityZones, MAX_NAT_ZONES) }, (_, azIndex) =>
-    natType === 'ec2' ? 'NAT instance' : `NAT instance ${azIndex + 1}`
-  );
-  // What stops and what keeps running: the same plan `stacktape cost` prices.
-  const plan = planSleep({
+  const whenIdle = Boolean(config.stackConfig.sleep?.whenIdle);
+  return planSleep({
     connectTo: Object.fromEntries(Object.keys(resources).map((name) => [name, connectsTo(name)])),
     keepAwake: config.stackConfig.sleep?.keepAwake ?? [],
     services: config.allContainerWorkloads.map((workload) => ({
@@ -260,8 +254,47 @@ const resolveTargets = (
       )
     })),
     bastions: config.bastions.map((bastion) => bastion.name),
-    nat: !usesNat ? 'none' : natKind === 'instance' ? 'instances' : 'gateways'
+    nat: !usesNat ? 'none' : config.natSettings.kind === 'instance' ? 'instances' : 'gateways',
+    whenIdle,
+    natFunctions: whenIdle
+      ? [...new Set(config.vpcLambdasUsingNat.map(({ name, nameChain }) => ownerName(nameChain, name)))]
+      : []
   });
+};
+
+/**
+ * `whenIdle`: one line for the deploy's output when what keeps running keeps a container service or a database awake
+ * that the sleep would stop otherwise. `undefined` when there is none.
+ */
+export const describeKeptAwakeWhileIdle = (config: ConfigManager): string | undefined => {
+  if (!config.stackConfig.sleep?.whenIdle) return undefined;
+  const kept = sleepPlanOf(config).usedWhileAsleep;
+  if (!kept.length) return undefined;
+  const quoted = (names: string[]) => names.map((name) => `\`${name}\``).join(', ');
+  return `\`sleep.whenIdle\` keeps ${kept
+    .map(({ resourceName, users }) => `\`${resourceName}\` (used by ${quoted(users)})`)
+    .join(
+      ', '
+    )} running while the stage sleeps: functions and other resources that do not sleep connect to ${kept.length === 1 ? 'it' : 'them'}.`;
+};
+
+/**
+ * What a sleep stops and what it leaves running, as the config says it. The workflow checks every target against the
+ * real resource again before it stops it.
+ */
+const resolveTargets = (
+  config: ConfigManager,
+  stack: FeatureContext['stack']
+): Pick<StagePowerSettings, 'targets' | 'stillBilling' | 'queues'> => {
+  assertKeepAwakeKnown(config);
+  const targets: PowerTarget[] = [];
+  const resources = (config.config?.resources ?? {}) as Record<string, RawResource>;
+  const connectsTo = connectionsOf(config);
+  const { type: natType, availabilityZones } = config.natSettings;
+  const natNames = Array.from({ length: Math.min(availabilityZones, MAX_NAT_ZONES) }, (_, azIndex) =>
+    natType === 'ec2' ? 'NAT instance' : `NAT instance ${azIndex + 1}`
+  );
+  const plan = sleepPlanOf(config);
   const stillBilling: StillBilling[] = plan.stillBilling.map(({ resourceName, reason }) =>
     billing(resourceName, reason)
   );
@@ -387,11 +420,73 @@ export const resolveStagePowerSettings = (context: FeatureContext): StagePowerSe
   assertNotProduction(context);
   const awakeHours = resolveAwakeHours(config);
   const foreign = foreignTargets();
+  const targets = resolveTargets(config, context.stack);
+  const whenIdle = resolveWhenIdle(config, targets.targets);
   return {
     ...(awakeHours && { awakeHours }),
-    ...resolveTargets(config, context.stack),
+    ...(whenIdle && { whenIdle }),
+    ...targets,
     ...(foreign && { foreignTargets: foreign })
   };
+};
+
+/**
+ * `whenIdle`: pointing a route at the waker and back, and a load balancer rule at the waker's target group and back.
+ * Each statement names the stack's own routes and rules.
+ */
+const visitSwapStatements = (settings: StagePowerSettings | undefined): StpIamRoleStatement[] => {
+  const swaps = settings?.whenIdle?.swaps ?? [];
+  const routes = swaps.flatMap((swap) => (swap.kind === 'http-api-route' ? [swap] : []));
+  const rules = swaps.flatMap((swap) => (swap.kind === 'listener-rule' ? [swap] : []));
+  return [
+    ...(routes.length
+      ? [
+          allowOnStackResources({
+            actions: ['apigateway:GET', 'apigateway:PATCH'],
+            resources: routes.map(({ apiLogicalId, routeLogicalId }) =>
+              stackResource.arnFromTemplate(
+                `arn:\${AWS::Partition}:apigateway:\${AWS::Region}::/apis/\${${apiLogicalId}}/routes/\${${routeLogicalId}}`
+              )
+            )
+          })
+        ]
+      : []),
+    ...(rules.length
+      ? [
+          allowReadOnly({ actions: ['elasticloadbalancing:DescribeRules'] }),
+          allowOnStackResources({
+            actions: ['elasticloadbalancing:ModifyRule'],
+            resources: rules.map(({ ruleLogicalId }) => stackResource.ref(ruleLogicalId))
+          })
+        ]
+      : [])
+  ];
+};
+
+/**
+ * `whenIdle`: what the check reads to tell whether anyone uses the stage. The stack's own resource list (to find its
+ * entry points and its queues), request and message counts in CloudWatch, and the message counts of the stage's own
+ * queues. `cloudwatch:GetMetricData` and `sqs:GetQueueAttributes` on a queue come once: the retention
+ * watch's statements already allow them for its queues.
+ */
+const idleCheckStatements = (settings: StagePowerSettings | undefined): StpIamRoleStatement[] => {
+  const whenIdle = settings?.whenIdle;
+  if (!whenIdle) return [];
+  const watched = new Set((settings.queues ?? []).map(({ resourceName }) => resourceName));
+  const queues = whenIdle.queues.filter(({ resourceName }) => !watched.has(resourceName));
+  return [
+    allowReadOnly({ actions: ['cloudformation:ListStackResources'], resources: [ref('AWS::StackId')] }),
+    // Request counts of every entry point of the stack, and how many messages its queues received.
+    ...(!watched.size ? [allowReadOnly({ actions: ['cloudwatch:GetMetricData'] })] : []),
+    ...(queues.length
+      ? [
+          allowReadOnly({
+            actions: ['sqs:GetQueueAttributes'],
+            resources: queues.map(({ logicalId }) => getAtt(logicalId, 'Arn'))
+          })
+        ]
+      : [])
+  ];
 };
 
 const rdsArn = (kind: 'cluster' | 'db', logicalId: string) =>
@@ -423,7 +518,7 @@ const databaseReadStatements = (targets: PowerTarget[]): StpIamRoleStatement[] =
 
 export const stagePowerFeature: StacktapeFeatureDefinition = {
   feature: 'stage-power',
-  settingsFields: ['awakeHours', 'targets', 'stillBilling', 'queues', 'foreignTargets'],
+  settingsFields: ['awakeHours', 'whenIdle', 'targets', 'stillBilling', 'queues', 'foreignTargets'],
   settings: (context) => resolveStagePowerSettings(context),
   workflow: {
     memory: 256,
@@ -432,7 +527,8 @@ export const stagePowerFeature: StacktapeFeatureDefinition = {
     // A run ends when the stage is asleep or awake. Stopping or starting a database takes the longest: minutes.
     runTimeout: 3600,
     iamRoleStatements: (context) => {
-      const { targets = [] } = resolveStagePowerSettings(context) ?? {};
+      const settings = resolveStagePowerSettings(context);
+      const { targets = [] } = settings ?? {};
       const { stackName } = context.stack;
       const of = (kind: PowerTarget['kind']) => targets.filter((target) => target.kind === kind);
       const services = of('service');
@@ -532,12 +628,13 @@ export const stagePowerFeature: StacktapeFeatureDefinition = {
                 )
               })
             ]
-          : [])
+          : []),
+        ...visitSwapStatements(settings)
       ];
     }
   },
   // The check looks whether a database the sleep stopped is running again, how old the oldest message of a watched
-  // queue is, and writes how long the stage slept.
+  // queue is, and writes how long the stage slept. With `whenIdle`, it also reads the stage's traffic and queues.
   checkIamRoleStatements: (context) => {
     const settings = resolveStagePowerSettings(context);
     return [
@@ -553,7 +650,8 @@ export const stagePowerFeature: StacktapeFeatureDefinition = {
             })
           ]
         : []),
-      allowCostMetrics()
+      allowCostMetrics(),
+      ...idleCheckStatements(settings)
     ];
   }
 };

@@ -1,5 +1,13 @@
-import type { LiveDatabase, LiveGroup, NatHeartbeat, PowerAws, ScalingSuspension, StackResource } from './aws';
-import type { StagePowerSettings } from './contract';
+import type {
+  LiveDatabase,
+  LiveGroup,
+  NatHeartbeat,
+  PowerAws,
+  RuleForward,
+  ScalingSuspension,
+  StackResource
+} from './aws';
+import type { StagePowerSettings, WhenIdleSettings } from './contract';
 
 /**
  * A stage's AWS resources in memory, for tests of sleep and wake: an API with two services (one scaled), an Aurora
@@ -13,6 +21,8 @@ type FakeService = {
   stoppable: boolean;
   targetGroupArns: string[];
   unhealthy: number;
+  /** AWS said at this time that Fargate Spot had no capacity for a task of the service. */
+  spotShortAt?: string;
   /** Tasks that left `running` but whose containers still run. `settle()` leaves them; a test ends them. */
   stopping?: number;
 };
@@ -54,8 +64,20 @@ export const createFakeStage = ({ clock = () => Date.now() }: { clock?: () => nu
     { logicalId: 'AuroraDbCluster', physicalId: 'shop-staging-auroradb', type: 'AWS::RDS::DBCluster' },
     { logicalId: 'MainDbInstance', physicalId: 'shop-staging-maindb', type: 'AWS::RDS::DBInstance' },
     { logicalId: 'NatAsg0', physicalId: 'shop-staging-nat-0', type: 'AWS::AutoScaling::AutoScalingGroup' },
-    { logicalId: 'BastionAsg', physicalId: 'shop-staging-bastion', type: 'AWS::AutoScaling::AutoScalingGroup' }
+    { logicalId: 'BastionAsg', physicalId: 'shop-staging-bastion', type: 'AWS::AutoScaling::AutoScalingGroup' },
+    // `whenIdle`: the API's HTTP API route and its load balancer rule, and the waker's counterparts.
+    { logicalId: 'ApiHttpApi', physicalId: 'api123', type: 'AWS::ApiGatewayV2::Api' },
+    { logicalId: 'ApiRoute', physicalId: 'route-api', type: 'AWS::ApiGatewayV2::Route' },
+    { logicalId: 'ApiIntegration', physicalId: 'int-api', type: 'AWS::ApiGatewayV2::Integration' },
+    { logicalId: 'WakerIntegration', physicalId: 'int-waker', type: 'AWS::ApiGatewayV2::Integration' },
+    { logicalId: 'ApiRule', physicalId: 'rule-api', type: 'AWS::ElasticLoadBalancingV2::ListenerRule' },
+    { logicalId: 'ApiTargetGroup', physicalId: 'tg-api', type: 'AWS::ElasticLoadBalancingV2::TargetGroup' },
+    { logicalId: 'WakerTargetGroup', physicalId: 'tg-waker', type: 'AWS::ElasticLoadBalancingV2::TargetGroup' }
   ];
+  const routes = new Map<string, string>([['route-api', 'integrations/int-api']]);
+  const rules = new Map<string, RuleForward | 'other'>([
+    ['rule-api', { groups: [{ targetGroupArn: 'tg-api', weight: 1 }], order: 1 }]
+  ]);
   /** Every call that changed something, in order. */
   const changes: string[] = [];
   const metrics: { name: string; value: number }[] = [];
@@ -112,7 +134,8 @@ export const createFakeStage = ({ clock = () => Date.now() }: { clock?: () => nu
           pendingCount: 0,
           stoppable: service.stoppable,
           steady: service.running === service.desired,
-          targetGroupArns: service.targetGroupArns
+          targetGroupArns: service.targetGroupArns,
+          ...(service.spotShortAt && { spotCapacityShortAt: service.spotShortAt })
         }
       );
     },
@@ -155,7 +178,23 @@ export const createFakeStage = ({ clock = () => Date.now() }: { clock?: () => nu
     putMetric: async ({ name, value }) => {
       metrics.push({ name, value });
     },
-    readNatHeartbeat: async (parameterName) => heartbeats.get(parameterName)
+    readNatHeartbeat: async (parameterName) => heartbeats.get(parameterName),
+    getRouteTarget: async (_apiId, routeId) => routes.get(routeId),
+    setRouteTarget: (_apiId, routeId, target) =>
+      changing(`route ${routeId} ${target}`, () => {
+        routes.set(routeId, target);
+      }),
+    getRuleForward: async (ruleArn) => {
+      const rule = rules.get(ruleArn);
+      return rule === 'other' || !rule ? rule : structuredClone(rule);
+    },
+    setRuleForward: (ruleArn, { groups, order }) =>
+      changing(
+        `rule ${ruleArn} ${groups.map(({ targetGroupArn, weight }) => `${targetGroupArn}:${weight}`).join(',')}`,
+        () => {
+          rules.set(ruleArn, { groups: structuredClone(groups), order: order ?? 1 });
+        }
+      )
   };
 
   return {
@@ -167,6 +206,8 @@ export const createFakeStage = ({ clock = () => Date.now() }: { clock?: () => nu
     groups,
     changes,
     metrics,
+    routes,
+    rules,
     refuse,
     noAnswer,
     heartbeats,
@@ -242,6 +283,30 @@ export const FAKE_STAGE_SETTINGS: StagePowerSettings = {
       resourceName: 'api.loadBalancer',
       reason: 'AWS bills a load balancer by the hour, used or not. It cannot be stopped.',
       monthlyUsd: null
+    }
+  ]
+};
+
+/** `whenIdle` for the fake stage: the API's route and load balancer rule swap to the waker. */
+export const FAKE_WHEN_IDLE: WhenIdleSettings = {
+  afterMinutes: 30,
+  backgroundRequestsPerMinute: 3,
+  queues: [{ resourceName: 'jobs', logicalId: 'JobsQueue' }],
+  swaps: [
+    {
+      kind: 'http-api-route',
+      resourceName: 'api',
+      apiLogicalId: 'ApiHttpApi',
+      routeLogicalId: 'ApiRoute',
+      integrationLogicalId: 'ApiIntegration',
+      wakerIntegrationLogicalId: 'WakerIntegration'
+    },
+    {
+      kind: 'listener-rule',
+      resourceName: 'api',
+      ruleLogicalId: 'ApiRule',
+      targetGroupLogicalId: 'ApiTargetGroup',
+      wakerTargetGroupLogicalId: 'WakerTargetGroup'
     }
   ]
 };

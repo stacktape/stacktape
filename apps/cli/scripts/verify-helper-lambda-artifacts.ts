@@ -15,6 +15,7 @@ const requiredHelperLambdas = [
   'stp_stageCheck',
   'stp_example',
   'stp_stagePower',
+  'stp_stageWaker',
   'stp_spendStop',
   'stp_databaseResize'
 ] as const;

@@ -18,6 +18,7 @@ import { transformIntoCloudformationSubstitutedString } from '@utils/cloudformat
 import { CliError } from '@utils/errors';
 import { resolveFunction } from '../functions';
 import { getEventBusRuleLambdaPermission } from '../functions/events/utils';
+import { resolveStageWaker } from './stage-waker';
 
 /** AWS's limit for a Lambda function name. */
 const MAX_FUNCTION_NAME_LENGTH = 64;
@@ -64,7 +65,8 @@ export const resolveStacktapeFeatures = () => {
   if (!features.length || !settings || !stageCheck) return;
 
   const workflows = configManager.internalWorkflowFunctions;
-  assertNamesAreFree([...workflows, stageCheck]);
+  const stageWaker = configManager.stageWakerFunction;
+  assertNamesAreFree([...workflows, stageCheck, ...(stageWaker ? [stageWaker] : [])]);
   const context = { config: configManager, stack: calculatedStackOverviewManager.context };
 
   // Before the role checks below: a feature's own resources, which its statements may name.
@@ -169,6 +171,9 @@ export const resolveStacktapeFeatures = () => {
       MaximumEventAgeInSeconds: 120
     })
   });
+  // `sleep.whenIdle`: the function a sleeping stage's routes lead to, and what a sleep swaps them to.
+  resolveStageWaker({ context, workflows });
+
   // The CLI reads this before a deploy, rollback or delete to find the settings the deployed functions use.
   calculatedStackOverviewManager.addStackMetadata({
     metaName: stackMetadataNames.stageSettingsRevision(),

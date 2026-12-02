@@ -58,6 +58,12 @@ export type StageStatus = {
   pricesAsOf: string | null;
   asleepHoursLast7Days: number | null;
   lastWakeSeconds: number | null;
+  /** `sleep.whenIdle`: how long the stage must go unused before it sleeps. `null` without `whenIdle`. */
+  whenIdle: { afterMinutes: number } | null;
+  /** The last wake of a stage that slept: what asked for it, when it ended, how long it took. */
+  lastWake: { by: PowerSource; at: string; seconds: number } | null;
+  /** A wake waits for Fargate Spot capacity that AWS does not have right now: since when, and for which services. */
+  spotShortage: { since: string; resourceNames: string[] } | null;
   /** The last sleep or wake failed. Stacktape tries again by itself. */
   problem: string | null;
 };
@@ -102,25 +108,36 @@ const whyTextOf = ({
   why,
   awakeHours,
   heldAwakeUntil,
-  timezone
+  timezone,
+  afterMinutes
 }: {
   state: PowerPhase;
   why: PowerSource | null;
   awakeHours: AwakeHours | null;
   heldAwakeUntil: string | null;
   timezone: string;
+  /** `whenIdle.afterMinutes`, when the stage uses `whenIdle`. */
+  afterMinutes?: number;
 }) => {
   if (state === 'going-to-sleep') return 'It is going to sleep right now.';
   if (state === 'waking') return 'It is waking up right now.';
   const hold = heldAwakeUntil ? ` It stays awake until at least ${formatTime(heldAwakeUntil, timezone)}.` : '';
+  const untilIdle =
+    afterMinutes === undefined ? '' : ` It goes to sleep once nobody has used it for ${afterMinutes} minutes.`;
   if (state === 'awake') {
     if (why === 'manual') return `Someone woke it by hand.${hold}`;
     if (why === 'deploy') return `A deploy woke it.${hold}`;
+    if (why === 'visit') return `Someone opened its address while it slept.${untilIdle}`;
+    if (why === 'work') return `A message arrived in a worker's queue while it slept.${untilIdle}`;
     if (why === 'production') return 'The stage counts as production, and production never sleeps.';
     if (why === 'queue') return `A queue has a message close to its retention, so the workers run.${hold}`;
-    return awakeHours ? `It is inside the awake hours (${describeAwakeHours(awakeHours)}).` : 'Nobody put it to sleep.';
+    if (awakeHours) return `It is inside the awake hours (${describeAwakeHours(awakeHours)}).`;
+    return afterMinutes === undefined ? 'Nobody put it to sleep.' : `It is in use.${untilIdle}`;
   }
   if (why === 'manual') return 'Someone put it to sleep by hand.';
+  if (why === 'idle') {
+    return `Nobody used it for ${afterMinutes ?? 'some'} minutes. Opening its address or a message in a worker's queue wakes it.`;
+  }
   return awakeHours ? `It is outside the awake hours (${describeAwakeHours(awakeHours)}).` : 'Someone put it to sleep.';
 };
 
@@ -164,6 +181,9 @@ export const buildStageStatus = ({
       pricesAsOf: null,
       asleepHoursLast7Days: null,
       lastWakeSeconds: null,
+      whenIdle: null,
+      lastWake: null,
+      spotShortage: null,
       problem: null
     };
   }
@@ -186,6 +206,9 @@ export const buildStageStatus = ({
       pricesAsOf: null,
       asleepHoursLast7Days: null,
       lastWakeSeconds: null,
+      whenIdle: settings.whenIdle ? { afterMinutes: settings.whenIdle.afterMinutes } : null,
+      lastWake: null,
+      spotShortage: null,
       problem:
         'Run `stacktape deploy` for this stage: it restores the record from its copy and wakes what the sleep stopped, or says what to do when the copy is gone too.'
     };
@@ -193,7 +216,13 @@ export const buildStageStatus = ({
   const data = powerDataOf(state);
   const phase = phaseOf(state);
   const awakeHours = settings.awakeHours ?? null;
-  const decision = decidePower({ awakeHours: settings.awakeHours, positivelyNonProduction, data, nowMs });
+  const decision = decidePower({
+    awakeHours: settings.awakeHours,
+    whenIdle: Boolean(settings.whenIdle),
+    positivelyNonProduction,
+    data,
+    nowMs
+  });
   const heldAwakeUntil = data.heldAwakeUntil && Date.parse(data.heldAwakeUntil) > nowMs ? data.heldAwakeUntil : null;
   const before = beforeOf(state);
   const stopped: StageStatus['stopped'] = [
@@ -235,7 +264,14 @@ export const buildStageStatus = ({
     recordProblem: null,
     since: data.since ?? null,
     why,
-    whyText: whyTextOf({ state: phase, why, awakeHours, heldAwakeUntil, timezone: awakeHours?.timezone ?? 'UTC' }),
+    whyText: whyTextOf({
+      state: phase,
+      why,
+      awakeHours,
+      heldAwakeUntil,
+      timezone: awakeHours?.timezone ?? 'UTC',
+      ...(settings.whenIdle && { afterMinutes: settings.whenIdle.afterMinutes })
+    }),
     awakeHours,
     nextChange: decision.nextChangeAt
       ? { at: decision.nextChangeAt, to: decision.desired === 'awake' ? 'asleep' : 'awake' }
@@ -248,8 +284,23 @@ export const buildStageStatus = ({
     pricesAsOf: stillBilling.some(({ monthlyUsd }) => monthlyUsd !== null) ? (priced?.pricesAsOf ?? null) : null,
     asleepHoursLast7Days: data.sleeps ? asleepHoursLast7Days(data.sleeps, nowMs) : null,
     lastWakeSeconds: data.lastWakeSeconds ?? null,
+    whenIdle: settings.whenIdle ? { afterMinutes: settings.whenIdle.afterMinutes } : null,
+    lastWake: data.lastWake ?? null,
+    spotShortage:
+      phase === 'waking' && data.spotShortage
+        ? { since: data.spotShortage.at, resourceNames: data.spotShortage.resourceNames }
+        : null,
     problem: state?.failure?.message ?? null
   };
+};
+
+const WOKEN_BY: Partial<Record<PowerSource, string>> = {
+  manual: 'by hand',
+  deploy: 'by a deploy',
+  schedule: 'by the awake hours',
+  queue: 'for a queue near its retention',
+  visit: 'by a visit to its address',
+  work: "by a message in a worker's queue"
 };
 
 const STATE_WORDS: Record<StageStatus['state'], string> = {
@@ -281,11 +332,25 @@ export const formatStageStatus = (status: StageStatus & { tookSeconds?: number; 
     status.whyText
   ];
   if (status.nextChange) {
+    const at = `${formatTime(status.nextChange.at, timezone)}${zone}`;
     lines.push(
-      `Next: it ${status.nextChange.to === 'awake' ? 'wakes' : 'goes to sleep'} ${formatTime(status.nextChange.at, timezone)}${zone}.`
+      status.nextChange.to === 'awake'
+        ? `Next: it wakes ${at}.`
+        : status.whenIdle
+          ? `Next: from ${at} it goes to sleep once nobody has used it for ${status.whenIdle.afterMinutes} minutes.`
+          : `Next: it goes to sleep ${at}.`
     );
   } else if (status.state === 'asleep') {
-    lines.push('It stays asleep until someone wakes it: `stacktape stage wake`, the Console, or a deploy.');
+    lines.push(
+      status.whenIdle
+        ? "It stays asleep until someone opens its address, a message arrives in a worker's queue, or someone wakes it: `stacktape stage wake`, the Console, or a deploy."
+        : 'It stays asleep until someone wakes it: `stacktape stage wake`, the Console, or a deploy.'
+    );
+  }
+  if (status.spotShortage) {
+    lines.push(
+      `AWS has had no Fargate Spot capacity for ${status.spotShortage.resourceNames.join(', ')} since ${formatTime(status.spotShortage.since, timezone)}${zone}. Stacktape keeps trying; the services start as soon as AWS has capacity.`
+    );
   }
   if (status.recordProblem) {
     lines.push(`What to do: ${status.problem}`);
@@ -310,9 +375,14 @@ export const formatStageStatus = (status: StageStatus & { tookSeconds?: number; 
       ? `  Each amount is an estimate of the charge named, at AWS list prices of ${formatDay(status.pricesAsOf)}. Charges by use come on top.`
       : '  Stacktape could not estimate monthly amounts for these.'
   );
+  const lastWake = status.lastWake
+    ? `The last wake (${WOKEN_BY[status.lastWake.by] ?? status.lastWake.by}, ${formatTime(status.lastWake.at, timezone)}${zone}) took ${formatDuration(status.lastWake.seconds)}.`
+    : status.lastWakeSeconds === null
+      ? ''
+      : `The last wake took ${formatDuration(status.lastWakeSeconds)}.`;
   const numbers = [
     status.asleepHoursLast7Days === null ? '' : `Asleep ${status.asleepHoursLast7Days} hours in the last 7 days.`,
-    status.lastWakeSeconds === null ? '' : `The last wake took ${formatDuration(status.lastWakeSeconds)}.`
+    lastWake
   ].filter(Boolean);
   if (numbers.length) lines.push('', numbers.join(' '));
   return lines.join('\n');

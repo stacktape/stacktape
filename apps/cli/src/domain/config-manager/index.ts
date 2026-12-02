@@ -29,6 +29,7 @@ import {
   getInternalWorkflowFunctions,
   getStageCheckFunction
 } from '@domain-services/stacktape-features/stack-additions';
+import { getStageWakerFunction } from '@domain-services/stacktape-features/stage-waker';
 import type { GuardrailDefinition } from '@domain-services/config-manager/resolved-types/guardrails';
 import type { StpHostingBucket } from '@domain-services/config-manager/resolved-types/hosting-buckets';
 import type { StpContainerWorkload } from '@domain-services/config-manager/resolved-types/multi-container-workloads';
@@ -2126,6 +2127,18 @@ export class ConfigManager {
     );
   }
 
+  /** `sleep.whenIdle`: the function a sleeping stage's routes lead to. Absent without `whenIdle`. */
+  get stageWakerFunction(): StpHelperLambdaFunction | undefined {
+    const features = this.stacktapeFeatures;
+    return getStageWakerFunction(
+      this.#featureContext,
+      features,
+      buildStageSettings(this.#featureContext, features)?.revision,
+      this.helperLambdaDetails,
+      this.internalWorkflowFunctions
+    );
+  }
+
   get helperLambdas(): StpHelperLambdaFunction[] {
     const res = [];
     res.push(this.stacktapeServiceLambdaProps);
@@ -2133,6 +2146,10 @@ export class ConfigManager {
     const stageCheck = this.stageCheckFunction;
     if (stageCheck) {
       res.push(stageCheck);
+    }
+    const stageWaker = this.stageWakerFunction;
+    if (stageWaker) {
+      res.push(stageWaker);
     }
     if (this.batchJobs.length) {
       res.push(this.batchJobs[0]._nestedResources.triggerFunction);
@@ -2893,6 +2910,7 @@ export class ConfigManager {
     return {
       stacktapeServiceLambda: this.stacktapeServiceLambdaProps,
       stageCheck: this.stageCheckFunction,
+      stageWaker: this.stageWakerFunction,
       cdnOriginRequestLambda: this.configNeedsStacktapeOriginRequestLambda
         ? this.stacktapeOriginRequestLambdaProps
         : undefined,

@@ -311,6 +311,7 @@ export const HELPER_LAMBDA_NAMES = [
   'stp_stageCheck',
   'stp_example',
   'stp_stagePower',
+  'stp_stageWaker',
   'stp_spendStop',
   'stp_databaseResize'
 ] as const;
@@ -380,6 +381,7 @@ export const HELPER_LAMBDAS = [
   'stp_stageCheck',
   'stp_example',
   'stp_stagePower',
+  'stp_stageWaker',
   'stp_spendStop',
   'stp_databaseResize'
 ] as const satisfies readonly HelperLambdaName[];

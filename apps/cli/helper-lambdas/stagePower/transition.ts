@@ -6,7 +6,14 @@ import {
   withOperationFinished,
   withOperationStarted
 } from '../stage-runtime/stage-state';
-import { type LiveGroup, type PowerAws, type ScalingSuspension, clusterOfServiceArn, scalingResourceId } from './aws';
+import {
+  type LiveGroup,
+  type LiveRuleForward,
+  type PowerAws,
+  type ScalingSuspension,
+  clusterOfServiceArn,
+  scalingResourceId
+} from './aws';
 import {
   type PowerBefore,
   type PowerData,
@@ -16,6 +23,8 @@ import {
   type SleptService,
   type StagePowerSettings,
   type StillBilling,
+  type SwappedRoute,
+  type SwappedRule,
   POWER_METRICS,
   TASK_STOP_WAIT_MINUTES
 } from './contract';
@@ -179,13 +188,13 @@ export const flagsToRestore = (original: ScalingSuspension, live: ScalingSuspens
 const WAIT_SECONDS = 20;
 /** How fresh a NAT instance's heartbeat must be. It writes one every 20 seconds while it forwards traffic. */
 const NAT_HEARTBEAT_MAX_AGE_MS = 90_000;
-const EMPTY_BEFORE: PowerBefore = { services: [], clusters: [], instances: [], groups: [] };
+const EMPTY_BEFORE: PowerBefore = { services: [], clusters: [], instances: [], groups: [], routes: [], rules: [] };
 export const beforeOf = (state: FeatureState | undefined): PowerBefore => ({
   ...EMPTY_BEFORE,
   ...(state?.before as Partial<PowerBefore> | undefined)
 });
-export const isEmptyBefore = ({ services, clusters, instances, groups }: PowerBefore) =>
-  !services.length && !clusters.length && !instances.length && !groups.length;
+export const isEmptyBefore = ({ services, clusters, instances, groups, routes, rules }: PowerBefore) =>
+  !services.length && !clusters.length && !instances.length && !groups.length && !routes.length && !rules.length;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const errorName = (error: unknown) => (error as { name?: string } | undefined)?.name ?? 'Error';
@@ -253,7 +262,14 @@ const notWanted = (
 ) =>
   requestId !== undefined &&
   (powerDataOf(state).request?.id !== requestId ||
-    !isStillWanted({ target, awakeHours: settings.awakeHours, positivelyNonProduction, state, nowMs: now() }));
+    !isStillWanted({
+      target,
+      awakeHours: settings.awakeHours,
+      whenIdle: Boolean(settings.whenIdle),
+      positivelyNonProduction,
+      state,
+      nowMs: now()
+    }));
 
 const withData = (state: FeatureState | undefined, data: Partial<PowerData>): FeatureState => ({
   ...(state ?? { phase: 'awake' }),
@@ -271,6 +287,45 @@ const withoutEntry = (state: FeatureState | undefined, kind: keyof PowerBefore, 
   return withBefore(state, {
     ...before,
     [kind]: (before[kind] as { resourceName: string }[]).filter((entry) => entry.resourceName !== resourceName)
+  });
+};
+
+/**
+ * A sleeping rule forwards to the service's target group with weight 0 and to the waker's with weight 1. Requests reach
+ * the waker only, and the load balancer keeps health-checking the service's targets: a target group that no rule uses
+ * is not checked, and its targets would never show as healthy to the wake.
+ */
+const toWaker = ({ targetGroupArn, wakerTargetGroupArn }: SwappedRule) => [
+  { targetGroupArn, weight: 0 },
+  { targetGroupArn: wakerTargetGroupArn, weight: 1 }
+];
+
+/**
+ * Where a rule leads: to the service as the template has it, to the waker as a sleep set it (or as a sleep of an
+ * earlier version set it: the waker alone), or somewhere else, which is someone else's.
+ */
+const ruleLeadsTo = (
+  { targetGroupArn, wakerTargetGroupArn }: SwappedRule,
+  live: LiveRuleForward | undefined
+): 'service' | 'waker' | 'elsewhere' => {
+  if (!live || live === 'other') return 'elsewhere';
+  const weightOf = (arn: string) => live.groups.find((group) => group.targetGroupArn === arn)?.weight;
+  const others = live.groups.filter(
+    (group) => group.targetGroupArn !== targetGroupArn && group.targetGroupArn !== wakerTargetGroupArn
+  );
+  if (others.length) return 'elsewhere';
+  if (live.groups.length === 1 && weightOf(targetGroupArn) !== undefined) return 'service';
+  if ((weightOf(wakerTargetGroupArn) ?? 0) > 0 && !weightOf(targetGroupArn)) return 'waker';
+  return 'elsewhere';
+};
+
+/** Removes one swapped route or rule from `before`: it points where the template says, or is no longer the sleep's. */
+const withoutSwap = (state: FeatureState | undefined, swapped: SwappedRoute | SwappedRule) => {
+  const before = beforeOf(state);
+  return withBefore(state, {
+    ...before,
+    routes: before.routes.filter((route) => !('routeId' in swapped) || route.routeId !== swapped.routeId),
+    rules: before.rules.filter((rule) => !('ruleArn' in swapped) || rule.ruleArn !== swapped.ruleArn)
   });
 };
 
@@ -373,7 +428,51 @@ const capture = async (
       });
     }
   }
+  captureSwaps(settings, resources, before);
   return { before, notStopped };
+};
+
+/**
+ * The routes and load balancer rules that lead to a service this sleep stops, with the targets to swap between. The
+ * value a wake puts back is the one in the stack's template, which is what CloudFormation expects to find. A service
+ * that keeps running keeps its routes.
+ */
+const captureSwaps = (
+  settings: StagePowerSettings,
+  resources: Map<string, { physicalId: string }>,
+  before: PowerBefore,
+  include: (resourceName: string) => boolean = (name) => before.services.some((s) => s.resourceName === name)
+) => {
+  const id = (logicalId: string) => resources.get(logicalId)?.physicalId;
+  for (const swap of settings.whenIdle?.swaps ?? []) {
+    if (!include(swap.resourceName)) continue;
+    if (swap.kind === 'http-api-route') {
+      const [apiId, routeId, integrationId, wakerId] = [
+        swap.apiLogicalId,
+        swap.routeLogicalId,
+        swap.integrationLogicalId,
+        swap.wakerIntegrationLogicalId
+      ].map(id);
+      if (!apiId || !routeId || !integrationId || !wakerId) continue;
+      if (before.routes.some((route) => route.routeId === routeId)) continue;
+      before.routes.push({
+        resourceName: swap.resourceName,
+        apiId,
+        routeId,
+        target: `integrations/${integrationId}`,
+        wakerTarget: `integrations/${wakerId}`
+      });
+    } else {
+      const [ruleArn, targetGroupArn, wakerTargetGroupArn] = [
+        swap.ruleLogicalId,
+        swap.targetGroupLogicalId,
+        swap.wakerTargetGroupLogicalId
+      ].map(id);
+      if (!ruleArn || !targetGroupArn || !wakerTargetGroupArn) continue;
+      if (before.rules.some((rule) => rule.ruleArn === ruleArn)) continue;
+      before.rules.push({ resourceName: swap.resourceName, ruleArn, targetGroupArn, wakerTargetGroupArn });
+    }
+  }
 };
 
 /**
@@ -426,6 +525,16 @@ export const beforeFromLiveState = async ({
       }
     }
   }
+  // Every route and rule of the template that points at the waker now, whether its service is stopped or not: the
+  // template's target goes back.
+  const swappable = structuredClone(EMPTY_BEFORE);
+  captureSwaps(settings, resources, swappable, () => true);
+  for (const route of swappable.routes) {
+    if ((await aws.getRouteTarget(route.apiId, route.routeId)) === route.wakerTarget) before.routes.push(route);
+  }
+  for (const rule of swappable.rules) {
+    if (ruleLeadsTo(rule, await aws.getRuleForward(rule.ruleArn)) === 'waker') before.rules.push(rule);
+  }
   return before;
 };
 
@@ -442,6 +551,9 @@ const BUSY_DATABASE_REASON =
   'It was busy with a backup or maintenance, so it is still running. Stacktape stops it once AWS allows.';
 const UNSUSPENDABLE_SCALING_REASON =
   'Its scaling cannot be paused, so a scaling rule could start tasks while the stage sleeps. It keeps running.';
+/** `whenIdle`: a route or rule of the service leads somewhere the deploy did not set, so a visit could not wake it. */
+const UNSWAPPABLE_ROUTE_REASON =
+  'A route or load balancer rule to it was changed outside Stacktape, so a visit could not wake it. It keeps running.';
 
 /** What keeps billing in this sleep: what AWS does not stop, what a stop leaves behind, and what the config listed. */
 const stillBillingFor = (settings: StagePowerSettings, before: PowerBefore, notStopped: StillBilling[]) => {
@@ -465,16 +577,114 @@ const stillBillingFor = (settings: StagePowerSettings, before: PowerBefore, notS
 };
 
 const nextChangeFor = ({ settings, positivelyNonProduction }: TransitionContext, data: PowerData, nowMs: number) =>
-  decidePower({ awakeHours: settings.awakeHours, positivelyNonProduction, data, nowMs }).nextChangeAt;
+  decidePower({
+    awakeHours: settings.awakeHours,
+    whenIdle: Boolean(settings.whenIdle),
+    positivelyNonProduction,
+    data,
+    nowMs
+  }).nextChangeAt;
 
 const fail = async ({ access, now }: TransitionContext, phase: PowerPhase, message: string) => {
   await access.update((state) => withOperationFailed(state, { phase, message, at: iso(now()) }));
   return { status: 'failed', message } as const;
 };
 
-const waiting = async ({ access, now }: TransitionContext, waitingFor: string): Promise<TransitionOutcome> => {
-  await access.update((state) => withData(state, { heartbeatAt: iso(now()) }));
+const waiting = async (
+  { access, now }: TransitionContext,
+  waitingFor: string,
+  data: Partial<PowerData> = {}
+): Promise<TransitionOutcome> => {
+  await access.update((state) => withData(state, { heartbeatAt: iso(now()), ...data }));
   return { status: 'waiting', waitSeconds: WAIT_SECONDS, waitingFor };
+};
+
+/**
+ * Points every swapped route and rule at the waker, unless it already does. A route that points somewhere else was
+ * changed by someone else: the sleep leaves it, and has nothing to put back.
+ */
+const swapToWaker = async (context: TransitionContext, before: PowerBefore, round: Round) => {
+  const { aws, access } = context;
+  // A service that keeps running keeps its routes: the restore further down puts back any it had already lost.
+  const serviceOf = (name: string) =>
+    beforeOf(access.state()).services.find(({ resourceName }) => resourceName === name);
+  /**
+   * A route or rule that leads somewhere else was changed by someone else: the sleep leaves it and has nothing to put
+   * back. Its service then keeps running, unless this sleep has already stopped it: a request to that route could not
+   * reach the waker, and nothing would wake the service.
+   */
+  const leftAlone = async (swapped: SwappedRoute | SwappedRule) => {
+    await access.update((current) => withoutSwap(current, swapped));
+    const service = serviceOf(swapped.resourceName);
+    const live = service && (await aws.describeService(service.cluster, service.service));
+    if (service && live && live.desiredCount > 0) await keepServiceRunning(context, service, UNSWAPPABLE_ROUTE_REASON);
+  };
+  for (const route of before.routes) {
+    if (!serviceOf(route.resourceName)) continue;
+    const live = await aws.getRouteTarget(route.apiId, route.routeId);
+    if (live === route.wakerTarget) continue;
+    if (live !== route.target) {
+      await leftAlone(route);
+      continue;
+    }
+    await change(
+      access,
+      round,
+      { resourceName: route.resourceName, what: `send the requests of ${route.resourceName} to the waking page` },
+      (signal) => aws.setRouteTarget(route.apiId, route.routeId, route.wakerTarget, signal)
+    );
+  }
+  for (const rule of before.rules) {
+    if (!serviceOf(rule.resourceName)) continue;
+    const live = await aws.getRuleForward(rule.ruleArn);
+    const leadsTo = ruleLeadsTo(rule, live);
+    if (leadsTo === 'waker') continue;
+    if (leadsTo !== 'service' || !live || live === 'other') {
+      await leftAlone(rule);
+      continue;
+    }
+    await change(
+      access,
+      round,
+      { resourceName: rule.resourceName, what: `send the requests of ${rule.resourceName} to the waking page` },
+      (signal) => aws.setRuleForward(rule.ruleArn, { groups: toWaker(rule), order: live.order }, signal)
+    );
+  }
+};
+
+/** Points every route and rule that still leads to the waker back where the template says. */
+const restoreFromWaker = async ({ aws, access }: TransitionContext, before: PowerBefore, round: Round) => {
+  for (const route of before.routes) {
+    // Only while it is still the waker the sleep put there. Anything else is someone else's and stays.
+    if ((await aws.getRouteTarget(route.apiId, route.routeId)) !== route.wakerTarget) {
+      await access.update((current) => withoutSwap(current, route));
+      continue;
+    }
+    await change(
+      access,
+      round,
+      { resourceName: route.resourceName, what: `send the requests of ${route.resourceName} back to it` },
+      (signal) => aws.setRouteTarget(route.apiId, route.routeId, route.target, signal)
+    );
+  }
+  for (const rule of before.rules) {
+    const live = await aws.getRuleForward(rule.ruleArn);
+    if (ruleLeadsTo(rule, live) !== 'waker' || !live || live === 'other') {
+      await access.update((current) => withoutSwap(current, rule));
+      continue;
+    }
+    await change(
+      access,
+      round,
+      { resourceName: rule.resourceName, what: `send the requests of ${rule.resourceName} back to it` },
+      (signal) =>
+        aws.setRuleForward(
+          rule.ruleArn,
+          { groups: [{ targetGroupArn: rule.targetGroupArn, weight: 1 }], order: live.order },
+          signal
+        )
+    );
+  }
 };
 
 /** Turns an error nobody planned for into a recorded failure. An error that means "stop, a deploy took over" passes. */
@@ -518,6 +728,7 @@ const keepServiceRunning = async ({ access, settings }: TransitionContext, servi
       .map(({ resourceName }) => resourceName)
       .filter((name) => needs.has(name));
     const next = withBefore(current, {
+      ...before,
       services: before.services.filter(({ resourceName }) => resourceName !== service.resourceName),
       clusters: before.clusters.filter(({ resourceName }) => !needs.has(resourceName)),
       instances: before.instances.filter(({ resourceName }) => !needs.has(resourceName)),
@@ -571,6 +782,7 @@ export const advanceSleep = async (
             heartbeatAt: iso(now()),
             // A sleep that only stops a database again keeps its start time.
             ...(!alreadyAsleep && { since: iso(now()) }),
+            spotShortage: undefined,
             stillBilling: stillBillingFor(settings, captured, notStopped),
             tasksStillStopping: undefined
           }
@@ -582,7 +794,13 @@ export const advanceSleep = async (
     /** Services with no task left in `runningCount` whose stopping tasks still run containers. */
     const stopping: string[] = [];
 
-    for (const entry of before.services) {
+    // First the routes, before any task stops: from now on a visit reaches the waker, which asks for a wake.
+    await swapToWaker(context, before, round);
+    if (round.refused.length) return fail(context, 'going-to-sleep', round.refused.join(' '));
+    if (round.pending.length) return waiting(context, `the requests of ${round.pending.join(', ')} to reach the waker`);
+
+    // Read again: a service whose route could not be swapped keeps running, and is out of `before` now.
+    for (const entry of beforeOf(access.state()).services) {
       const { resourceName, cluster, service, scaling } = entry;
       const live = await aws.describeService(cluster, service);
       if (!live) continue;
@@ -639,6 +857,19 @@ export const advanceSleep = async (
 
     // Read again: a service that keeps running took what it uses out of `before`.
     const left = beforeOf(access.state());
+    // Its routes were swapped before it turned out to keep running: they go back to it.
+    const running = (name: string) => !left.services.some(({ resourceName }) => resourceName === name);
+    const keptRoutes: PowerBefore = {
+      ...left,
+      routes: left.routes.filter(({ resourceName }) => running(resourceName)),
+      rules: left.rules.filter(({ resourceName }) => running(resourceName))
+    };
+    if (keptRoutes.routes.length || keptRoutes.rules.length) {
+      await restoreFromWaker(context, keptRoutes, round);
+      if (round.refused.length) return fail(context, 'going-to-sleep', round.refused.join(' '));
+      if (round.pending.length)
+        return waiting(context, `the requests of ${round.pending.join(', ')} to reach it again`);
+    }
     // Only now: tasks that are shutting down may still need the database and the way out to the internet.
     const busy = await stopDatabases(context, left, round);
     for (const { resourceName, groupName } of left.groups) {
@@ -962,6 +1193,7 @@ export const advanceWake = async (context: TransitionContext & { mode?: WakeMode
 
     // The databases run and the way out to the internet works: now the tasks can start and connect. Counts and
     // scaling come back at once; only the report that the stage is awake waits for the services to be healthy.
+    const spotShort: string[] = [];
     for (const entry of before.services as SleptService[]) {
       const { resourceName, cluster, service } = entry;
       const live = await aws.describeService(cluster, service);
@@ -977,6 +1209,12 @@ export const advanceWake = async (context: TransitionContext & { mode?: WakeMode
           (!current.targetGroupArns.length || (await aws.countUnhealthyTargets(current.targetGroupArns)) === 0);
         if (!healthy) {
           round.pending.push(resourceName);
+          if (
+            current.spotCapacityShortAt &&
+            Date.parse(current.spotCapacityShortAt) >= Date.parse(operation.startedAt)
+          ) {
+            spotShort.push(resourceName);
+          }
           continue;
         }
       }
@@ -984,8 +1222,31 @@ export const advanceWake = async (context: TransitionContext & { mode?: WakeMode
     }
     if (round.refused.length) return fail(context, 'waking', round.refused.join(' '));
     if (round.pending.length) {
-      if (overdue()) return fail(context, 'waking', `${round.pending.join(', ')} did not become healthy in time.`);
-      return waiting(context, `${round.pending.join(', ')} to be healthy`);
+      if (overdue()) {
+        return fail(
+          context,
+          'waking',
+          spotShort.length
+            ? `AWS had no Fargate Spot capacity for ${spotShort.join(', ')}, so it did not start in time. Stacktape keeps trying.`
+            : `${round.pending.join(', ')} did not become healthy in time.`
+        );
+      }
+      const shortage = powerDataOf(access.state()).spotShortage;
+      return waiting(context, `${round.pending.join(', ')} to be healthy`, {
+        spotShortage: spotShort.length ? { at: shortage?.at ?? iso(now()), resourceNames: spotShort } : undefined
+      });
+    }
+
+    // Last, the routes go back to the services. In a full wake once the services answer, and one round after the last
+    // one became healthy: a task that passed its checks a moment ago may not take requests yet. Before a deploy right
+    // away: CloudFormation compares the new template with its own, not with the live routes, and would leave a route
+    // that leads to the waker as it is.
+    if (before.routes.length || before.rules.length) {
+      if (mode === 'full' && before.services.length) return waiting(context, 'the services to settle');
+      await restoreFromWaker(context, before, round);
+      if (round.refused.length) return fail(context, 'waking', round.refused.join(' '));
+      if (round.pending.length)
+        return waiting(context, `the requests of ${round.pending.join(', ')} to reach it again`);
     }
 
     const at = now();
@@ -1002,6 +1263,15 @@ export const advanceWake = async (context: TransitionContext & { mode?: WakeMode
         // Only for a full wake of a stage that slept: how long until the stage could be used again.
         ...(slept &&
           mode === 'full' && { lastWakeSeconds: Math.max(0, Math.round((at - Date.parse(startedAt)) / 1000)) }),
+        ...(slept &&
+          mode === 'full' && {
+            lastWake: {
+              by: data.request?.target === 'awake' ? data.request.source : (data.why ?? 'manual'),
+              at: iso(at),
+              seconds: Math.max(0, Math.round((at - Date.parse(startedAt)) / 1000))
+            }
+          }),
+        spotShortage: undefined,
         asleepHoursLast7Days: asleepHoursLast7Days(sleeps, at),
         statsAt: iso(at),
         heartbeatAt: iso(at)

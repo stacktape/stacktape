@@ -70,6 +70,13 @@ const helperLambdas: Record<HelperLambdaName, HelperLambdaBuild> = {
     bundleAwsSdk: true,
     outputModuleFormat: 'esm'
   },
+  stp_stageWaker: {
+    filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'stageWaker/index.ts'),
+    bundleSizeLimit: 3.35,
+    // Starts a run under a durable execution name, which the Lambda runtime's own SDK may not know yet.
+    bundleAwsSdk: true,
+    outputModuleFormat: 'esm'
+  },
   stp_stagePower: {
     filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'stagePower/index.ts'),
     // Seven AWS clients in one bundle: 3.4 MB unzipped today.
