@@ -217,7 +217,8 @@ const main = async () => {
     stp_stageCheck: helperLambda,
     stp_example: helperLambda,
     stp_stagePower: helperLambda,
-    stp_spendStop: helperLambda
+    stp_spendStop: helperLambda,
+    stp_databaseResize: helperLambda
   };
   globalStateManager.localTargetAwsAccount = {
     id: 'acceptance-account',

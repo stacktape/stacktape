@@ -5,7 +5,7 @@ Resource type: `relational-database`
 ## TypeScript definition
 
 ```typescript
-import type { AuroraEngine, AuroraServerlessV2Engine, DatabaseAccessibility, DevModeConfig, RdsEngine, RelationalDatabaseAlarm, RelationalDatabaseCredentials, RelationalDatabaseLogging } from 'stacktape';
+import type { AuroraEngine, AuroraServerlessV2Engine, DatabaseAccessibility, DatabaseAutoResize, DevModeConfig, RdsEngine, RelationalDatabaseAlarm, RelationalDatabaseCredentials, RelationalDatabaseLogging } from 'stacktape';
 
 type RelationalDatabaseProps = {
   /** Master user credentials (username and password). */
@@ -16,6 +16,8 @@ type RelationalDatabaseProps = {
   accessibility?: DatabaseAccessibility;
   /** Alarms for this database (merged with global alarms from the Stacktape Console). */
   alarms?: Array<RelationalDatabaseAlarm>;
+  /** Let Stacktape keep the instance size right, within the sizes you allow. */
+  autoResize?: DatabaseAutoResize;
   /** Days to keep automated daily backups (0-35). Set to 0 to disable (RDS only). */
   automatedBackupRetentionDays?: number;
   /** Prevent accidental deletion of the database. Must be disabled before deleting. */
@@ -260,6 +262,61 @@ const mainDatabase = new RelationalDatabase({
   }
 });
 return { resources: { mainDatabase } };
+});
+```
+
+## Property: `autoResize`
+
+- Required: no
+- Type: `DatabaseAutoResize`
+
+Let Stacktape keep the instance size right, within the sizes you allow.
+
+Once a day Stacktape looks at the last 14 days of CPU, free memory and connections. When the database would fit
+the next smaller size, or needs the next larger one, it plans the move for the quietest hour of the week (a move
+up: of the next day). A move pauses writes for seconds, not minutes. After a move down it watches the database for
+24 hours and moves it back if it gets worse. It plans at most one move every 3 days, and never goes below
+`smallest` or above `largest`.
+
+While this is on, the size the database runs on wins: `instanceSize` is only the size it is created with.
+
+For RDS databases with PostgreSQL, MySQL or MariaDB. Not for Aurora, Oracle or SQL Server.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  mainDatabase:
+    type: relational-database
+    properties:
+      credentials:
+        masterUserPassword: $Secret('mainDatabase', 'password')
+      engine:
+        type: postgres
+        properties:
+          version: '17'
+          primaryInstance:
+            instanceSize: db.t4g.medium
+      autoResize:
+        smallest: db.t4g.small
+        largest: db.t4g.xlarge
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
+
+export default defineConfig(() => {
+  const mainDatabase = new RelationalDatabase({
+    credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
+    engine: {
+      type: 'postgres',
+      properties: { version: '17', primaryInstance: { instanceSize: 'db.t4g.medium' } }
+    },
+    autoResize: { smallest: 'db.t4g.small', largest: 'db.t4g.xlarge' }
+  });
+  return { resources: { mainDatabase } };
 });
 ```
 

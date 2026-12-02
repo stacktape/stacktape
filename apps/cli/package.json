@@ -114,6 +114,7 @@
     "test:real-aws-stage-features-canary": "bun scripts/real-aws/stage-features-canary.ts",
     "test:real-aws-stage-sleep-canary": "bun scripts/real-aws/stage-sleep-canary.ts",
     "test:real-aws-spend-protection-canary": "bun scripts/real-aws/spend-protection-canary.ts",
+    "test:real-aws-database-auto-resize-canary": "bun scripts/real-aws/database-auto-resize-canary.ts",
     "test:real-aws-scalable-target-tag-canary": "bun scripts/real-aws/scalable-target-tag-canary.ts",
     "test:real-aws-v3-upgrade": "bun scripts/real-aws/v3-upgrade-canary.ts",
     "test:source-cli:aws-readonly": "bun scripts/verify-source-cli-aws-readonly.ts",

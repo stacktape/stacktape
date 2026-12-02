@@ -34,8 +34,10 @@ import {
   follow,
   headersPreset,
   fullDeploy,
+  autoResizeProposalId,
   databaseResize,
   databaseResizeFinish,
+  resizeToConfiguredSize,
   databaseResizeStatus,
   skipReleaseCommand,
   headless,
@@ -149,6 +151,7 @@ If the stack doesn't exist, it creates a new one. If it already exists, it updat
       fullDeploy: fullDeploy.optional(),
       skipReleaseCommand: skipReleaseCommand.optional(),
       databaseResize: databaseResize.optional(),
+      resizeToConfiguredSize: resizeToConfiguredSize.optional(),
       runner: deployRunner.optional(),
       disableLayerOptimization: disableLayerOptimization.optional()
     },
@@ -1294,6 +1297,40 @@ Examples:
       autoConfirmOperation: autoConfirmOperation.optional()
     },
     requiredArgs: ['stage', 'region'] as const
+  },
+  'database:proposals': {
+    description: `Lists what \`autoResize\` proposes and did for the databases of a stage.
+
+For each database: its bounds, whether a move needs approval, and the last look at its size. For each proposal: the move, why, when it is due, until when it can be approved, and what it costs a month at list prices. Then the moves of the last weeks. Changes nothing.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs
+    },
+    requiredArgs: ['stage', 'region'] as const
+  },
+  'database:approve': {
+    description: `Approves a move that \`autoResize\` proposed and that waits for a person.
+
+The database moves at the proposal's due time, the quietest hour seen, with a pause of writes of seconds. After a move down, the approval also covers moving it back if it gets worse in the next 24 hours. On a stage that is not known to be non-production the command asks for confirmation; \`--yes\` confirms it.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      proposalId: autoResizeProposalId.optional(),
+      autoConfirmOperation: autoConfirmOperation.optional()
+    },
+    requiredArgs: ['stage', 'region', 'proposalId'] as const
+  },
+  'database:reject': {
+    description: `Refuses a move that \`autoResize\` proposed. Nothing changes; Stacktape may propose it again on a later day.`,
+    args: {
+      ...universalArgs,
+      ...stackArgs,
+      ...configDependentArgs,
+      proposalId: autoResizeProposalId.optional()
+    },
+    requiredArgs: ['stage', 'region', 'proposalId'] as const
   },
   'workflow:start': {
     description: `Starts a run of a deployed durable workflow.

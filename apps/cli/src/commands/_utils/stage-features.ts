@@ -18,6 +18,7 @@ import {
   activateStageSettings,
   ensureStageWriteGate,
   forgetStageDeleteMarker,
+  keepStateOfReleaseInEffect,
   markStageReconciledForDelete,
   prepareStageRecords,
   readStageSettingsRecord,
@@ -181,6 +182,8 @@ export const settleStageAfterUpdate = async ({ rolledBack }: { rolledBack: boole
   const inEffect = rolledBack ? before.settingsRevision : after.settingsRevision;
   try {
     await activateStageSettings({ bucketName, settingsRevision: inEffect });
+    // The state of a feature this command removed goes only now: a deploy that rolled back keeps it.
+    await keepStateOfReleaseInEffect({ bucketName, settingsRevision: inEffect });
     if (!inEffect) await removeStageWriteGate({ bucketName });
   } catch (error) {
     tuiManager.warn(
@@ -255,10 +258,12 @@ export const settleStageAfterCloudFormationRollback = async () => {
     if (left.kind === 'unknown') throw new Error(`the deployed release could not be read: ${left.reason}`);
     if (left.kind === 'revision') {
       await activateStageSettings({ bucketName, settingsRevision: left.settingsRevision });
+      await keepStateOfReleaseInEffect({ bucketName, settingsRevision: left.settingsRevision });
       await ensureStageWriteGate({ bucketName, region: globalStateManager.region });
       await holdRestoredFeaturesOnProduction({ bucketName, settingsRevision: left.settingsRevision });
     } else {
       await activateStageSettings({ bucketName, settingsRevision: undefined });
+      await keepStateOfReleaseInEffect({ bucketName, settingsRevision: undefined });
       await removeStageWriteGate({ bucketName });
     }
   } catch (error) {

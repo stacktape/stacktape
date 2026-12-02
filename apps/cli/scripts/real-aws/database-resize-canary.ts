@@ -72,8 +72,8 @@ import {
 
 const PREFIX = 'STP_AWS_DBRESIZE_CANARY_';
 /** A name that says nothing about the stage type, so the stage counts as production and only the flag approves. */
-const STAGE = 'main';
-const DATABASE = 'db';
+export const STAGE = 'main';
+export const DATABASE = 'db';
 const COMMAND_TIMEOUT_MS = 100 * 60_000;
 const AURORA_MAX_PAUSE_MS = 30_000;
 
@@ -107,7 +107,7 @@ type Phase = {
   kills: StepId[];
 };
 
-type Variant = {
+export type Variant = {
   id: VariantId;
   short: string;
   kind: 'aurora' | 'rds';
@@ -255,7 +255,7 @@ const VARIANTS: Variant[] = [
   }
 ];
 
-type Options = {
+export type Options = {
   expectedAccountId: string;
   profile: string;
   region: string;
@@ -272,7 +272,7 @@ type Options = {
   loseRecord: VariantId[];
 };
 
-type VariantState = {
+export type VariantState = {
   projectName: string;
   stackName: string;
   projectDirectory: string;
@@ -285,7 +285,7 @@ type VariantState = {
   restoredInstanceId?: string;
   cleanupVerifiedAt?: string;
 };
-type State = {
+export type State = {
   accountId: string;
   region: string;
   owner: string;
@@ -293,7 +293,13 @@ type State = {
   variants: Partial<Record<VariantId, VariantState>>;
 };
 
-type Clients = { cloudFormation: CloudFormationClient; rds: RDSClient; s3: S3Client; ecr: ECRClient; sts: STSClient };
+export type Clients = {
+  cloudFormation: CloudFormationClient;
+  rds: RDSClient;
+  s3: S3Client;
+  ecr: ECRClient;
+  sts: STSClient;
+};
 
 const resolveOptions = (env: Environment = process.env): Options => {
   assert(env[`${PREFIX}DEPLOY`] === '1', `Refusing to mutate AWS without explicit opt-in. Set ${PREFIX}DEPLOY=1.`);
@@ -343,7 +349,7 @@ const resolveOptions = (env: Environment = process.env): Options => {
   };
 };
 
-const createClients = ({ profile, region }: Options): Clients => {
+export const createClients = ({ profile, region }: Options): Clients => {
   const config = { credentials: fromIni({ profile }), region, maxAttempts: 8, ignoreConfiguredEndpointUrls: true };
   return {
     cloudFormation: new CloudFormationClient(config),
@@ -357,7 +363,7 @@ const createClients = ({ profile, region }: Options): Clients => {
 const writeState = (options: Options, state: State) =>
   writeFile(options.stateFile, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
 
-const configSource = ({
+export const configSource = ({
   owner,
   password,
   ip,
@@ -400,24 +406,31 @@ const stopChild = (child: ReturnType<typeof Bun.spawn>, signal: NodeJS.Signals) 
   }
 };
 let builtOnce = false;
+/** The canary built the CLI bundle: every later command reuses it. */
+export const markCliBuilt = () => {
+  builtOnce = true;
+};
 
 /**
  * One source-built CLI command in agent mode, with an empty home so it runs without a Stacktape account. With
  * `killAfter`, the process group is killed as soon as a line matching it appears.
  */
-const runCli = async ({
+export const runCli = async ({
   options,
   args,
   home,
   log,
   killAfter,
-  allowFailure = false
+  allowFailure = false,
+  extraEnv = {}
 }: {
-  options: Options;
+  options: Pick<Options, 'profile' | 'run'>;
   args: string[];
   home: string;
   log: string;
   killAfter?: RegExp;
+  /** Variables the command gets in addition, such as test-only settings. */
+  extraEnv?: Environment;
   /** The command is expected to fail: its result is returned instead of failing the canary. */
   allowFailure?: boolean;
 }) => {
@@ -437,7 +450,8 @@ const runCli = async ({
     STP_DISABLE_TELEMETRY: '1',
     STP_INVOCATION_ID: invocationId,
     // The canary builds the CLI once before its first command; every command reuses that bundle.
-    STP_DEV_REUSE_BUILD: builtOnce ? '1' : undefined
+    STP_DEV_REUSE_BUILD: builtOnce ? '1' : undefined,
+    ...extraEnv
   };
   for (const name of ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'STACKTAPE_API_KEY']) {
     delete env[name];
@@ -515,7 +529,7 @@ const runCli = async ({
 
 // ----- The write probe --------------------------------------------------------------------------------------------
 
-type Probe = { stop: () => Promise<ProbeSummary>; log: string };
+export type Probe = { stop: () => Promise<ProbeSummary>; log: string };
 type ProbeSummary = {
   acknowledgedWrites: number;
   failedAttempts: number;
@@ -549,7 +563,7 @@ const analyzeProbe = (log: string): ProbeSummary => {
   };
 };
 
-const startProbe = ({
+export const startProbe = ({
   engine,
   host,
   password,
@@ -581,7 +595,7 @@ const startProbe = ({
 
 // ----- AWS reads --------------------------------------------------------------------------------------------------
 
-const describeInstance = (clients: Clients, identifier: string) =>
+export const describeInstance = (clients: Clients, identifier: string) =>
   clients.rds.send(new DescribeDBInstancesCommand({ DBInstanceIdentifier: identifier })).then(
     ({ DBInstances }) => DBInstances?.[0],
     (error: unknown) => {
@@ -1219,7 +1233,7 @@ const describeDeleteOrder = async ({
 };
 
 /** Deletes one variant's stack with the CLI and proves with AWS that nothing of it is left. */
-const cleanupVariant = async ({
+export const cleanupVariant = async ({
   variant,
   options,
   clients,

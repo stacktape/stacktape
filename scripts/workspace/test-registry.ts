@@ -1237,6 +1237,48 @@ export const lanes: readonly Lane[] = [
       "Spend protection prices each meter with its own formula on complete windows only, needs a day of history from first sight before it compares with a normal, stops nothing in the grace period after a deploy finishes, stops without a person only the queue trigger of a function whose one way in is that queue, approves, refuses and undoes only through the run's own callbacks for the exact plan, voids a plan whose release, resource or policy changed, ends a disabled trigger by its own schedule before messages expire, changes resources only through mutate and stops after an unknown outcome, restores item by item, never prunes a live stop, and ends every stop and proposal before a deploy, rollback or delete."
   },
   {
+    id: 'database-auto-resize',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'helper-lambdas/stageCheck/checks/database-size/decide.test.ts',
+      'helper-lambdas/stageCheck/checks/database-size/database-size.test.ts',
+      'helper-lambdas/databaseResize/run.test.ts',
+      'src/domain/stacktape-features/database-resize/reconciler.spec.ts',
+      'src/commands/database-resize/auto-resize.spec.ts',
+      'tests/synthesis-families/database-auto-resize.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'apps/cli/helper-lambdas/stageCheck/checks/database-size/decide.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/database-size/database-size.test.ts',
+      'apps/cli/helper-lambdas/databaseResize/run.test.ts',
+      'apps/cli/src/domain/stacktape-features/database-resize/reconciler.spec.ts',
+      'apps/cli/src/commands/database-resize/auto-resize.spec.ts',
+      'apps/cli/tests/synthesis-families/database-auto-resize.spec.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      "autoResize proposes a move one size down only when the smaller size keeps CPU, memory and connections within limits at the peaks seen, one size up under pressure, never from missing data, never outside its bounds or its family, at most one planned move in 3 days, at the quietest hour; a move needs a person's answer that names the plan on production; a run moves the database with the short-pause steps only through mutate, continues after being killed before or after any call, stops after a deploy and is continued by the next run, re-checks the plan, the approval and the last day's metrics before it starts; after a move down it moves back when the database gets worse, covered by the approval; its role reaches only the stack's own databases and never deletes them; and while it is on, a deploy and a rollback keep the size the database runs on."
+  },
+  {
+    id: 'database-auto-resize-live',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-database-auto-resize-canary'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/database-auto-resize-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'On real AWS, an oversized RDS PostgreSQL database with autoResize on a production stage gets a proposal and an approval run from the scheduled check; the CLI approves it through the run callback; the workflow moves it with Blue/Green, records the move and writes ResizeEvents; a deploy in between keeps the new size; load trips the watch and the database moves back; the role of a stack whose name starts with the first one is refused on its database; and deletion leaves nothing.'
+  },
+  {
     id: 'spend-protection-live',
     command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-spend-protection-canary'],
     level: 'live-aws',
@@ -7529,6 +7571,31 @@ export const slices: readonly Slice[] = [
       'apps/cli/scripts/real-aws/spend-protection-canary.ts'
     ],
     lanes: ['spend-protection', 'spend-protection-live', 'stage-features', 'synthesis-families']
+  },
+  {
+    id: 'database-auto-resize',
+    promise:
+      'With autoResize, Stacktape keeps a database on the right size within its bounds, unattended: it proposes, waits for approval where the policy asks, moves with a pause of seconds at the quietest hour, and moves back when a move down made the database worse.',
+    status: 'active',
+    journeys: ['J2'],
+    paths: [
+      'apps/cli/helper-lambdas/databaseResize/**',
+      'apps/cli/helper-lambdas/stageCheck/checks/database-size/**',
+      'apps/cli/src/domain/stacktape-features/database-resize/**',
+      'apps/cli/src/commands/database-resize/auto-resize.ts',
+      'apps/cli/src/commands/database-resize/proposals.ts',
+      'apps/cli/scripts/real-aws/database-auto-resize-canary.ts'
+    ],
+    tests: [
+      'apps/cli/helper-lambdas/stageCheck/checks/database-size/decide.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/database-size/database-size.test.ts',
+      'apps/cli/helper-lambdas/databaseResize/run.test.ts',
+      'apps/cli/src/domain/stacktape-features/database-resize/reconciler.spec.ts',
+      'apps/cli/src/commands/database-resize/auto-resize.spec.ts',
+      'apps/cli/tests/synthesis-families/database-auto-resize.spec.ts',
+      'apps/cli/scripts/real-aws/database-auto-resize-canary.ts'
+    ],
+    lanes: ['database-auto-resize', 'database-auto-resize-live', 'stage-features', 'synthesis-families']
   },
   {
     id: 'durable-workflow-runs',
