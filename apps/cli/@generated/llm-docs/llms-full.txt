@@ -22994,7 +22994,7 @@ The one exception is the first deploy that turns `sleep` on: outside the awake h
 Removing `sleep` from the config wakes the stage and then removes the feature.
 
 
-> **Warning:** Everyone who works on the stage needs a Stacktape version that knows `sleep`. An older 4.x version refuses a config that contains `sleep`. With a config that does not contain it, its `deploy`, `rollback` and `delete` fail on their first write with an access-denied error, before anything changes. Its `dev` command and Stacktape 3 are not stopped this way: do not run them against a stage that uses `sleep`.
+> **Warning:** Everyone who works on the stage needs a Stacktape version that knows `sleep`. An older 4.x version refuses a config that contains `sleep`. With a config that does not contain it, its `deploy`, `rollback` and `delete` fail on their first write with an access-denied error, before anything changes. The Stacktape Console also refuses a `deploy`, `rollback` or `delete` of a sleeping stage from an older version signed in to it, Stacktape 3 included, and says which version to install. Nothing stops an older version's `dev` or `cf:rollback`: do not run them against a stage that uses `sleep`.
 
 
 ## How it works
