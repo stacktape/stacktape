@@ -48,8 +48,8 @@ const pageHtml = (title, text) => '<!doctype html><html><head><meta charset="utf
   '<meta name="viewport" content="width=device-width,initial-scale=1"><title>' + title + '</title><style>' + PAGE_STYLE +
   '</style></head><body><h1>' + title + '</h1><p>' + text + '</p></body></html>';
 const PAGES = {
-  offline: [503, 'This tunnel is offline', 'Nobody is running <code>stacktape tunnel</code> for this address right now. It works again as soon as its owner starts it.'],
-  ended: [503, 'This tunnel went offline', 'The <code>stacktape tunnel</code> session that served this address ended before it answered. Try again once its owner starts it again.'],
+  offline: [503, 'This address is offline', 'Nobody is serving this address right now. It works again as soon as its owner starts the session that serves it on their machine.'],
+  ended: [503, 'This address went offline', 'The session that served this address ended before it answered. Try again once its owner starts it again.'],
   timeout: [504, 'No answer from the local app', 'The request reached the developer\\'s machine, but the app there did not start answering within 60 seconds.'],
   websocket: [501, 'WebSockets are not supported', 'Stacktape tunnels pass HTTP requests only. WebSocket connections are not supported yet.'],
   tooLarge: [431, 'Request headers too large', 'The request headers do not fit into a tunnel message.'],

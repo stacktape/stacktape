@@ -6,7 +6,12 @@ import { gunzipSync } from 'node:zlib';
 import { CreateTableCommand, DynamoDBClient, GetItemCommand, waitUntilTableExists } from '@aws-sdk/client-dynamodb';
 import { CreateQueueCommand, SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { startMiniStack, type MiniStack } from '@stacktape/ministack/fixture';
-import { startTunnelClient, type TunnelClient, type TunnelRequestLog } from '../../src/domain/tunnel/client';
+import {
+  startTunnelClient,
+  type LocalTarget,
+  type TunnelClient,
+  type TunnelRequestLog
+} from '../../src/domain/tunnel/client';
 import { loadIngress, serveFunctionUrl, type IngressModule } from '../../src/domain/tunnel/ingress-harness';
 import { createLeaseStore, trackAwsClock } from '../../src/domain/tunnel/lease';
 import { MESSAGE_VISIBILITY_SECONDS, RESPONSE_CHUNK_BYTES, responseItemKey } from '../../src/domain/tunnel/protocol';
@@ -221,7 +226,10 @@ describe('a tunnel through the real ingress and client', () => {
     const response = await call('/echo');
     expect(response.status).toBe(503);
     expect(response.headers.get('x-stacktape-tunnel')).toBe('offline');
-    expect(await response.text()).toContain('offline');
+    const page = await response.text();
+    expect(page).toContain('Nobody is serving this address');
+    // The same endpoint serves `stacktape tunnel` and `stacktape dev --public`: the page names neither.
+    expect(page).not.toContain('stacktape tunnel');
     expect(Date.now() - started).toBeLessThan(2000);
   });
 
@@ -575,6 +583,51 @@ describe('a tunnel through the real ingress and client', () => {
       expect(await response.text()).toContain('Nothing answers on localhost:');
     } finally {
       await client.client.stop();
+    }
+  }, 30_000);
+
+  /** A `stacktape dev` session: where its app listens is asked for each request. */
+  const startDevClient = async (target: () => LocalTarget | undefined) => {
+    const started = await startTunnelClient({
+      sqs,
+      dynamo,
+      endpoint: { queueUrl, tableName },
+      port: target,
+      identity: { session: randomUUID(), label: 'Tester (laptop, ~/app)' },
+      takeOver: false,
+      now
+    });
+    if (!('client' in started)) throw new Error('refused');
+    return started.client;
+  };
+
+  test('while the app of a dev session does not run, a visitor gets a page that says so', async () => {
+    let target: LocalTarget | undefined;
+    const client = await startDevClient(() => target);
+    try {
+      const before = hits.get('/echo') ?? 0;
+      const response = await call('/echo');
+      expect(response.status).toBe(503);
+      expect(response.headers.get('x-stacktape-tunnel')).toBe('not-running');
+      expect(await response.text()).toContain('The app is not running');
+      expect(hits.get('/echo') ?? 0).toBe(before);
+      target = { port: appPort, host: '::1' };
+      expect((await call('/echo')).status).toBe(200);
+    } finally {
+      await client.stop();
+    }
+  }, 30_000);
+
+  test('a target with a host is reached on that address only', async () => {
+    // The app listens on ::1 only; another program could own 127.0.0.1 on the same port.
+    const client = await startDevClient(() => ({ port: appPort, host: '127.0.0.1' }));
+    try {
+      const before = hits.get('/echo') ?? 0;
+      const response = await call('/echo');
+      expect(response.status).toBe(502);
+      expect(hits.get('/echo') ?? 0).toBe(before);
+    } finally {
+      await client.stop();
     }
   }, 30_000);
 });

@@ -1,4 +1,5 @@
 import type { DeveloperTrustStatement } from 'src/aws/iam';
+import { isPublicEndpointResourceType } from '@domain-services/tunnel/dev-endpoints';
 import type { AnyCloudFormationResource } from '@stacktape/cloudformation/resource';
 import type { DevNetworkPlacement } from '@domain-services/dev-network/placement';
 import type { GlobalConfigResponse } from '@stacktape-api/api-key-protected';
@@ -453,6 +454,18 @@ export class ConfigManager {
   get devPublicEndpointNames(): ReadonlySet<string> {
     return this.#stackContext?.command === 'dev' ? this.#devPublicEndpointNames : new Set();
   }
+
+  /**
+   * Whether references from the dev stack to `name` mean its public endpoint: it has one, and it is still a resource
+   * that can have one. An endpoint stays until the stage is deleted, so a resource whose name another type took since
+   * (a bucket `files` that replaced a web service `files`) keeps its own references.
+   */
+  isDevPublicEndpoint = (name: string) => {
+    if (!this.devPublicEndpointNames.has(name)) return false;
+    const resourceType = (this.findResourceInConfig({ nameChain: name }).resource as { type?: string } | undefined)
+      ?.type;
+    return Boolean(resourceType && isPublicEndpointResourceType(resourceType));
+  };
 
   validateGuardrails = ({ hasConfig }: { hasConfig: boolean }) =>
     validateGuardrails({

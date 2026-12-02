@@ -20,9 +20,12 @@ export const createFrontendStatusReporter = (name: string) => {
     const status = formatDevServerStatus(state);
     const inRebuildPhase = devTuiManager.inRebuildPhase;
 
+    // The public URL leads to the dev server itself, at the address where dev mode verified that the server receives
+    // the connections, not to its named proxy. While the server starts, restarts or does not run, it leads nowhere:
+    // another program could take the port. A compile keeps it, since the server still listens.
+    if (state.status === 'ready') servePublicUrl(name, state.listener);
+    else if (state.status !== 'compiling') servePublicUrl(name, undefined);
     if (state.status === 'ready') {
-      // The public URL leads to the dev server itself, not to its named proxy address; a restart on another port moves it.
-      servePublicUrl(name, state.port);
       const sizeInfo = state.lastCompileTime ? `ready in ${state.lastCompileTime}` : undefined;
       // Only the request error changed: the server served all along, and what it printed is in the log already.
       const requestOnly =

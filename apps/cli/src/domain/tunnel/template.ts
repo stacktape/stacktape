@@ -8,7 +8,8 @@ import { INGRESS_TIMEOUT_SECONDS, MESSAGE_VISIBILITY_SECONDS } from './protocol'
  * Increment when the endpoint's template changes, the ingress source included: an endpoint created by an older CLI is
  * updated in place on its next use. An update never replaces the function or its URL, so the address stays.
  */
-export const TUNNEL_CONTRACT_VERSION = 1;
+// v2 words the offline pages for `stacktape dev --public` sessions too, not only `stacktape tunnel`.
+export const TUNNEL_CONTRACT_VERSION = 2;
 export const TUNNEL_KIND = 'tunnel';
 /** The repository's default Lambda runtime. Updating it later is an in-place update of the function. */
 export const TUNNEL_INGRESS_RUNTIME = 'nodejs24.x';

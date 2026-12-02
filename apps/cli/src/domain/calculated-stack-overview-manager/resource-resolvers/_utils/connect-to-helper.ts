@@ -17,7 +17,7 @@ export const getResolvedConnectToEnvironmentVariables = ({
     .map((stpResourceReference) => {
       // A local web service or frontend with a public endpoint in the dev stack: its public address. The dev stack may
       // hold the resource's role, but never its own address.
-      if (!localResolve && configManager.devPublicEndpointNames.has(stpResourceReference)) {
+      if (!localResolve && configManager.isDevPublicEndpoint(stpResourceReference)) {
         return getDevPublicEndpointEnvironmentVariables(stpResourceReference);
       }
       const resourceInfo = (

@@ -124,11 +124,11 @@ The start prints the public URLs, and the dashboard, `/status` and the startup e
 
 Each public resource gets an endpoint in the dev stack: a Lambda function URL, with an SQS queue and a DynamoDB table that carry the requests to your machine, as with [`stacktape tunnel`](/cli/tunnel). The first start with `--public` for a resource adds its endpoint, which updates the dev stack once. Later starts reuse it.
 
-The endpoint stays in the dev stack until you delete the stage, so the address never changes and a webhook you registered keeps working. A start without `--public` keeps the endpoints and does not update the dev stack for them, but nobody serves them: visitors and deployed functions that call a public URL get a page that says the tunnel is offline. Dev mode warns about such functions when it starts.
+The endpoint stays in the dev stack until you delete the stage, so the address never changes and a webhook you registered keeps working. A start without `--public` keeps the endpoints and does not update the dev stack for them, but nobody serves them: visitors and deployed functions that call a public URL get a page that says the address is offline. Dev mode warns about such functions when it starts.
 
-Dev mode passes the requests to the port the service or dev server listens on, on `localhost`. A rebuild that keeps the port keeps the URL serving; one that moves the server to another port moves the URL with it. Stopping dev mode, with Ctrl+C or `stacktape dev stop`, takes the URLs offline at once.
+Dev mode passes the requests to the address where the service or dev server listens on your machine, and to no other. While the service or dev server starts, restarts or has stopped, visitors get a page that says the app is not running: another program could take its port meanwhile. A rebuild that moves the server to another port moves the URL with it. Stopping dev mode, with Ctrl+C or `stacktape dev stop`, takes the URLs offline at once.
 
-One session serves a public URL at a time. When another session of the stage serves it, dev mode says who and since when, and `--take-over` moves it to your session.
+One session serves a public URL at a time. When another session serves it, the start fails and says who serves it and since when; `--take-over` moves it to your session, and the other session stops, because its workloads and deployed functions use an address that no longer leads to it. If dev mode on your machine ended without releasing a URL (a crash), the next start waits up to about a minute for that hold to expire.
 
 ### Limits
 

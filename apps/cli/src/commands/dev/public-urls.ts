@@ -1,16 +1,19 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { tuiManager } from '@application-services/tui-manager';
 import {
   getPublicAddressParamValues,
   isPublicEndpointResourceType,
   type DevPublicEndpoint
 } from '@domain-services/tunnel/dev-endpoints';
-import { startTunnelClient, type TunnelClient } from '@domain-services/tunnel/client';
+import { startTunnelClient, type LocalTarget, type TunnelClient } from '@domain-services/tunnel/client';
+import { LEASE_DURATION_MS } from '@domain-services/tunnel/protocol';
 import { CliError } from '@utils/errors';
 import { devTuiManager } from 'src/app/tui-manager/dev/manager';
 import { createDataClients, describeHolder, getSessionLabel, TUNNEL_PASSWORD_ENV } from '../tunnel';
 import { agentLog } from './agent-logger';
 import { createCleanupHook } from './cleanup-utils';
+import { endDevSession } from './dev-network-session';
 
 /**
  * Public URLs of `stacktape dev --public`: each public web service or frontend gets the address of its endpoint in the
@@ -105,6 +108,49 @@ export const resolvePublicResourceNames = ({
   return names;
 };
 
+/**
+ * A start that finds its stage's agent running reports that agent; when it asks for public URLs or a password the
+ * running session does not have, it fails instead: reporting the agent would leave a resource private, or its URL
+ * open, without a word.
+ */
+export const assertRunningAgentServesPublicUrls = ({
+  payload,
+  requested
+}: {
+  payload: { port: number; workloads?: { name: string; publicUrl?: string }[]; publicUrlsPasswordProtected?: boolean };
+  /** The resources of `--public`, and whether the start sets a password for them. */
+  requested: { names: ReadonlySet<string>; password: boolean };
+}) => {
+  if (!requested.names.size) return;
+  const publicNames = (payload.workloads ?? []).filter(({ publicUrl }) => publicUrl).map(({ name }) => name);
+  const missing = requested.names.has('all')
+    ? publicNames.length
+      ? []
+      : ['all']
+    : [...requested.names].filter((name) => !publicNames.includes(name));
+  const stop = `Stop it with \`stacktape dev stop --agent-port ${payload.port}\`, then start dev mode again with the options you need.`;
+  if (missing.length) {
+    throw new CliError({
+      category: 'CLI',
+      code: 'DEV_SESSION_PUBLIC_URLS_MISMATCH',
+      message: `Dev mode for this stage already runs (agent port ${payload.port}), and ${
+        missing[0] === 'all'
+          ? 'it serves no public URL'
+          : `it does not serve ${missing.map((name) => `\`${name}\``).join(', ')} at a public URL`
+      }${publicNames.length ? `; its public resources are ${publicNames.join(', ')}` : ''}.`,
+      hints: stop
+    });
+  }
+  if (requested.password && !payload.publicUrlsPasswordProtected) {
+    throw new CliError({
+      category: 'CLI',
+      code: 'DEV_SESSION_PUBLIC_URLS_MISMATCH',
+      message: `Dev mode for this stage already runs (agent port ${payload.port}), and its public URLs have no password: anyone who has an address reaches them.`,
+      hints: stop
+    });
+  }
+};
+
 /** The password of the public URLs: `--password`, or `STACKTAPE_TUNNEL_PASSWORD`. Only with `--public`. */
 export const resolvePublicUrlPassword = ({
   argPassword,
@@ -140,20 +186,16 @@ type PublicWorkload = {
   name: string;
   resourceType: string;
   endpoint: DevPublicEndpoint;
-  port?: number;
+  /** Where the workload listens now; `undefined` while it starts, restarts or does not run. */
+  target?: LocalTarget;
   client?: TunnelClient;
-  /** A start of the client in progress. */
-  starting?: Promise<void>;
-  /** Why the address does not reach this session, when it does not. */
-  problem?: string;
+  /** The port last reported to the developer, so a restart on the same port is not reported again. */
+  reportedPort?: number;
 };
 
 type PublicUrlSession = {
   workloads: Map<string, PublicWorkload>;
   password?: string;
-  takeOver: boolean;
-  identity: { session: string; label: string };
-  clients?: ReturnType<typeof createDataClients>;
   stopped: boolean;
 };
 
@@ -171,31 +213,143 @@ const report = (name: string, message: string, level: 'info' | 'warn' = 'info') 
   else tuiManager.info(`[${name}] ${message}`);
 };
 
-const setProblem = (workload: PublicWorkload, problem: string | undefined) => {
-  workload.problem = problem;
-  devTuiManager.setWorkloadPublicUrl(workload.name, { publicUrl: workload.endpoint.url, publicUrlProblem: problem });
+/** The longest a start waits for a lease that an earlier session of this developer on this machine left behind. */
+const OWN_STALE_LEASE_WAIT_MS = LEASE_DURATION_MS + 5_000;
+
+type PublicUrlDeps = {
+  startClient: typeof startTunnelClient;
+  createClients: () => Pick<ReturnType<typeof createDataClients>, 'sqs' | 'dynamo' | 'clock'>;
+  sleep: (ms: number) => Promise<unknown>;
+  label: () => string;
+  /** Ends the session once another session took one of its public URLs over. */
+  endSession: (args: { code: string; message: string; agentPort?: number }) => void;
+};
+
+const defaultDeps = (): PublicUrlDeps => ({
+  startClient: startTunnelClient,
+  createClients: createDataClients,
+  sleep: delay,
+  label: getSessionLabel,
+  endSession: endDevSession
+});
+
+/**
+ * Takes the lease of one public URL. Another session's lease fails the start, unless it is an earlier session of this
+ * developer on this machine that ended without releasing it (a crash): then the start waits until that lease expires.
+ */
+const takePublicUrl = async ({
+  workload,
+  identity,
+  password,
+  takeOver,
+  clients,
+  deps
+}: {
+  workload: PublicWorkload;
+  identity: { session: string; label: string };
+  password?: string;
+  takeOver: boolean;
+  clients: ReturnType<PublicUrlDeps['createClients']>;
+  deps: PublicUrlDeps;
+}): Promise<TunnelClient> => {
+  const waitUntil = clients.clock.now() + OWN_STALE_LEASE_WAIT_MS;
+  let waiting = false;
+  for (;;) {
+    const started = await deps.startClient({
+      sqs: clients.sqs,
+      dynamo: clients.dynamo,
+      endpoint: workload.endpoint,
+      port: () => workload.target,
+      password,
+      identity,
+      takeOver,
+      now: clients.clock.now,
+      onWarning: (message) => report(workload.name, message, 'warn')
+    });
+    if ('client' in started) return started.client;
+    const { holder } = started;
+    const now = clients.clock.now();
+    if (holder.label === identity.label && now < waitUntil) {
+      if (!waiting) {
+        waiting = true;
+        report(
+          workload.name,
+          `The public URL of ${workload.name} is still held by an earlier dev session of yours on this machine, which probably ended without releasing it. Waiting up to ${Math.ceil(
+            Math.max(holder.expiresAt - now, 0) / 1000
+          )} s for that hold to expire.`
+        );
+      }
+      await deps.sleep(Math.min(Math.max(holder.expiresAt - now + 500, 1_000), 10_000));
+      continue;
+    }
+    throw new CliError({
+      category: 'CLI',
+      code: 'DEV_PUBLIC_URL_IN_USE',
+      message: `The public URL of \`${workload.name}\` (${workload.endpoint.url}) is served by another dev session: ${describeHolder(holder, now)}.`,
+      hints: [
+        'A public URL leads to one machine at a time. Stop that session, or start dev mode with `--take-over` to move the URL here; the other session then stops by itself.',
+        `To run this session without the public URL, leave \`${workload.name}\` out of \`--public\`.`
+      ]
+    });
+  }
 };
 
 /**
- * Starts the session's public URLs: the endpoints of the public workloads, read from the dev stack. Nothing is served
- * until a workload's port is known (`servePublicUrl`).
+ * Starts the session's public URLs once the dev stack is deployed, before any workload runs: takes the lease of every
+ * public workload's endpoint, so another session's hold fails the start instead of sending this session's callers to
+ * another machine. Nothing is served until a workload's address is known (`servePublicUrl`); until then visitors get
+ * a page that says the app is not running. A failed start releases every lease it took.
  */
-export const startPublicUrlSession = ({
-  workloads,
-  password,
-  takeOver
-}: {
-  workloads: { name: string; resourceType: string; endpoint: DevPublicEndpoint }[];
-  password?: string;
-  takeOver: boolean;
-}) => {
-  session = {
-    workloads: new Map(workloads.map((workload) => [workload.name, { ...workload }])),
+export const startPublicUrlSession = async (
+  {
+    workloads,
     password,
     takeOver,
-    identity: { session: randomUUID(), label: getSessionLabel() },
+    agentPort
+  }: {
+    workloads: { name: string; resourceType: string; endpoint: DevPublicEndpoint }[];
+    password?: string;
+    takeOver: boolean;
+    /** The agent's port in `--agent` mode, where the reason of a self-ended session is recorded. */
+    agentPort?: number;
+  },
+  overrides: Partial<PublicUrlDeps> = {}
+) => {
+  const deps = { ...defaultDeps(), ...overrides };
+  const current: PublicUrlSession = {
+    workloads: new Map(workloads.map((workload) => [workload.name, { ...workload }])),
+    password,
     stopped: false
   };
+  session = current;
+  if (!workloads.length) return;
+  const identity = { session: randomUUID(), label: deps.label() };
+  const clients = deps.createClients();
+  const results = await Promise.allSettled(
+    [...current.workloads.values()].map(async (workload) => {
+      workload.client = await takePublicUrl({ workload, identity, password, takeOver, clients, deps });
+    })
+  );
+  const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+  if (failure) {
+    await stopPublicUrls();
+    throw failure.reason;
+  }
+  for (const workload of current.workloads.values()) {
+    void workload.client!.ended.then((end) => {
+      if (end.reason !== 'taken-over' || current.stopped) return;
+      workload.client = undefined;
+      const by = end.holder?.label ?? 'Another session';
+      deps.endSession({
+        code: 'DEV_PUBLIC_URL_TAKEN_OVER',
+        message:
+          `${by} took over the public URL of ${workload.name} (${workload.endpoint.url}), so its requests now reach that machine. ` +
+          'This session stopped: its workloads and deployed functions use that address, which no longer leads here. ' +
+          'To move it back, run `stacktape dev` again with --take-over.',
+        agentPort
+      });
+    });
+  }
 };
 
 /** The public URL of `name` in this session, when it is public. */
@@ -204,6 +358,9 @@ export const getPublicUrl = (name: string) => session?.workloads.get(name)?.endp
 /** The public URLs of this session, by workload. */
 export const getPublicUrls = (): Record<string, string> =>
   Object.fromEntries([...(session?.workloads.values() ?? [])].map(({ name, endpoint }) => [name, endpoint.url]));
+
+/** Whether visitors of this session's public URLs must give a password. Never the password itself. */
+export const arePublicUrlsPasswordProtected = () => session?.password !== undefined;
 
 /**
  * The parameters other local workloads get for a public workload instead of its loopback address: its URL and, where
@@ -217,66 +374,27 @@ export const getPublicAddressParams = (name: string): Record<string, string> | u
 };
 
 /**
- * Serves the public URL of `name` from `port` on loopback, once the workload listens there. The first call takes the
- * endpoint's lease; a later call with another port moves the URL to it without a new lease.
+ * Points the public URL of `name` at where the workload listens, once it serves there, or at nothing while it starts,
+ * restarts or does not run (`undefined`): another program could take a port the workload left. It never takes a lease;
+ * `startPublicUrlSession` did.
  */
-export const servePublicUrl = (name: string, port: number | undefined) => {
+export const servePublicUrl = (name: string, target: LocalTarget | undefined) => {
   const workload = session?.workloads.get(name);
-  if (!session || !workload || !port || session.stopped) return;
-  const previous = workload.port;
-  workload.port = port;
-  if (workload.client || workload.starting) {
-    if (previous !== port) report(name, `The public URL now leads to port ${port}.`);
-    return;
-  }
-  const current = session;
-  workload.starting = (async () => {
-    current.clients ??= createDataClients();
-    const { sqs, dynamo, clock } = current.clients;
-    try {
-      const started = await startTunnelClient({
-        sqs,
-        dynamo,
-        endpoint: workload.endpoint,
-        port: () => workload.port!,
-        password: current.password,
-        identity: current.identity,
-        takeOver: current.takeOver,
-        now: clock.now,
-        onWarning: (message) => report(name, message, 'warn')
-      });
-      if ('holder' in started) {
-        setProblem(
-          workload,
-          `Another session serves this public URL: ${describeHolder(started.holder)}. Requests to ${workload.endpoint.url} reach that session. Start dev mode with \`--take-over\` to move it here.`
-        );
-        report(name, workload.problem!, 'warn');
-        return;
-      }
-      const { client } = started;
-      if (current.stopped) {
-        await client.stop();
-        return;
-      }
-      workload.client = client;
-      setProblem(workload, undefined);
-      report(name, `Public URL ${workload.endpoint.url} serves port ${workload.port} on this machine.`);
-      void client.ended.then((end) => {
-        if (end.reason !== 'taken-over' || current.stopped) return;
-        workload.client = undefined;
-        setProblem(
-          workload,
-          `Another session took this public URL over${end.holder ? `: ${end.holder.label}` : ''}. Requests to ${workload.endpoint.url} reach that session now.`
-        );
-        report(name, workload.problem!, 'warn');
-      });
-    } catch (error) {
-      setProblem(workload, `The public URL does not reach this session: ${(error as Error).message}`);
-      report(name, workload.problem!, 'warn');
-    } finally {
-      workload.starting = undefined;
-    }
-  })();
+  if (!session || !workload || session.stopped) return;
+  workload.target = target;
+  devTuiManager.setWorkloadPublicUrl(name, {
+    publicUrl: workload.endpoint.url,
+    publicUrlProblem: target ? undefined : 'the app is not running; visitors get a page that says so'
+  });
+  if (!target || target.port === workload.reportedPort) return;
+  const moved = workload.reportedPort !== undefined;
+  workload.reportedPort = target.port;
+  report(
+    name,
+    moved
+      ? `The public URL now leads to port ${target.port}.`
+      : `Public URL ${workload.endpoint.url} serves port ${target.port} on this machine.`
+  );
 };
 
 /** Stops serving every public URL and releases the leases, so visitors get the offline page at once. */
@@ -284,7 +402,6 @@ export const stopPublicUrls = async () => {
   const current = session;
   if (!current || current.stopped) return;
   current.stopped = true;
-  await Promise.allSettled([...current.workloads.values()].map((workload) => workload.starting));
   await Promise.allSettled([...current.workloads.values()].map((workload) => workload.client?.stop()));
 };
 

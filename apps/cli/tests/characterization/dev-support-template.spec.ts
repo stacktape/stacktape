@@ -357,6 +357,43 @@ test('deployed functions reach a public local web service at its endpoint URL', 
   assertNoUnresolvedPlaceholders(template);
 });
 
+test('a retained endpoint whose name a bucket took since leaves the bucket its own references', async () => {
+  const compiledConfig = defineConfig(() => {
+    const files = new Bucket({});
+    const api = new LambdaFunction({
+      packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),
+      connectTo: [files],
+      environment: { FILES_NAME: $ResourceParam('files', 'name') }
+    });
+    return { resources: { files, api } };
+  })({
+    projectName: 'characterization',
+    stage: 'baseline',
+    region: 'eu-west-1',
+    command: 'dev',
+    awsProfile: '',
+    cliArgs: {}
+  });
+  // `files` was a public web service once: its endpoint stays in the dev stack until the stage is deleted.
+  const template = await synthesizeFixture({
+    compiledConfig,
+    command: 'dev',
+    devPublicEndpoints: ['files'],
+    workingDir: join(import.meta.dir, 'fixtures', 'dense-application')
+  });
+  const api = Object.values(template.Resources).find(
+    (resource) =>
+      resource.Type === 'AWS::Lambda::Function' &&
+      (resource.Properties as { FunctionName?: string }).FunctionName === 'characterization-baseline-api'
+  )?.Properties as { Environment: { Variables: Record<string, unknown> } };
+  const variables = JSON.stringify(api.Environment.Variables);
+  expect(variables).not.toContain('PublicEndpoint');
+  expect(api.Environment.Variables.FILES_NAME).toEqual({ Ref: 'FilesBucket' });
+  expect(api.Environment.Variables).toHaveProperty('STP_FILES_NAME');
+  expect(api.Environment.Variables).toHaveProperty('STP_FILES_ARN');
+  assertNoUnresolvedPlaceholders(template);
+});
+
 test('dev stacks leave out alarms, and their schedule rules do not wait for the function', async () => {
   const compile = (command: 'dev' | 'synth') =>
     defineConfig(() => {

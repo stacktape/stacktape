@@ -877,11 +877,20 @@ const startContainerWorkload = async (
     );
     return reason ? `:${reason.includes('\n') ? '\n' : ' '}${reason}` : '.';
   };
+  /**
+   * On the host network the container listens on the stable port itself: once it stops or fails, another program could
+   * take the port, so the public URL leads nowhere until a run serves again.
+   */
+  const clearPublicUrlOnHostNetwork = () => {
+    if (hostNetwork) servePublicUrl(resourceName, undefined);
+  };
   const reportUnexpectedExit = (run: ContainerRun) => {
+    if (run === current) clearPublicUrlOnHostNetwork();
     if (run !== current || run.stopping || applicationManager.isInterrupted) return;
     reportWorkloadError(`Container stopped unexpectedly${describeExit(run)}`);
   };
   const reportWorkloadError = (error: string, hints?: string[]) => {
+    clearPublicUrlOnHostNetwork();
     if (useDevTui) {
       devTuiManager.setWorkloadStatus(resourceName, 'error', { error, hints });
       devTuiManager.log(resourceName, withHintLines(error, hints), 'error');
@@ -892,6 +901,7 @@ const startContainerWorkload = async (
   };
   const stopRun = async (run: ContainerRun) => {
     run.stopping = true;
+    clearPublicUrlOnHostNetwork();
     if (!run.exited) await gracefullyStopContainer(run.name);
   };
 
@@ -1030,8 +1040,13 @@ const startContainerWorkload = async (
     CONTAINER_READY_TIMEOUT_MS / 1000
   } s. Make the app listen on the port in the PORT variable (${listenPort}). Dev mode keeps checking and marks it running once it serves.`;
   const showRunning = (message: string, extras: { size?: string } = {}) => {
-    // The stable host port leads to whichever run serves, so a rebuild leaves a public URL where it is.
-    servePublicUrl(resourceName, primaryHostPort);
+    // The stable host port leads to whichever run serves, so a rebuild leaves a public URL where it is. On its own
+    // network, this session's port switch holds that port on 127.0.0.1 and ::1 until the session ends, also while no
+    // run serves; on the host network the container itself listens there (see `clearPublicUrlOnHostNetwork`).
+    servePublicUrl(
+      resourceName,
+      primaryHostPort ? { port: primaryHostPort, ...(switched ? { host: '127.0.0.1' as const } : {}) } : undefined
+    );
     if (useDevTui) {
       devTuiManager.setWorkloadStatus(resourceName, 'running', {
         port: primaryHostPort,

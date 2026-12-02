@@ -189,6 +189,12 @@ export type AgentSessionIdentity = {
 
 /** What dev mode decided on its own while it started, such as deploying a table that a stream trigger reads. */
 let agentNotices: string[] = [];
+/** Whether visitors of the session's public URLs must give a password; never the password itself. */
+let publicUrlsPasswordProtected = false;
+
+export const setPublicUrlsPasswordProtected = (isProtected: boolean) => {
+  publicUrlsPasswordProtected = isProtected;
+};
 export const setAgentNotices = (notices: string[]) => {
   agentNotices = [...notices];
 };
@@ -509,7 +515,7 @@ addRoute('GET', '/status', async ({ query }) => {
     ...(agentState.restartRequired ? { restartRequired: agentState.restartRequired } : {}),
     ...(agentNotices.length ? { notices: agentNotices } : {}),
     workloads: workloadMap,
-    ...(Object.keys(publicUrls).length ? { publicUrls } : {}),
+    ...(Object.keys(publicUrls).length ? { publicUrls, publicUrlsPasswordProtected } : {}),
     ...(functionsNotInSession.length
       ? { functionsNotInSession: Object.fromEntries(functionsNotInSession.map(({ name, message }) => [name, message])) }
       : {}),

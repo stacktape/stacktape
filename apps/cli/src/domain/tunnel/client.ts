@@ -46,6 +46,9 @@ export type TunnelRequestLog = {
   error?: string;
 };
 
+/** Where the app of a `stacktape dev` session listens now. With `host`, only that loopback address is contacted. */
+export type LocalTarget = { port: number; host?: '127.0.0.1' | '::1' };
+
 export type TunnelSessionEnd =
   | { reason: 'stopped' }
   /** Another session took the endpoint over (`--take-over`). */
@@ -56,10 +59,11 @@ export type TunnelClientOptions = {
   dynamo: DynamoDBClient;
   endpoint: Pick<TunnelEndpoint, 'queueUrl' | 'tableName'>;
   /**
-   * The only local port the client ever connects to, on this machine's loopback address. A function is asked for each
-   * request, so a session whose app moved to another port (`stacktape dev`) follows it without a new lease.
+   * The only local port the client ever connects to, on this machine's loopback address (`stacktape tunnel`), or, for
+   * `stacktape dev`, a function asked for each request: the session's app moves to another port, or does not run
+   * (`undefined`), without a new lease. A request while it does not run gets a page that says so.
    */
-  port: number | (() => number);
+  port: number | (() => LocalTarget | undefined);
   /** HTTP Basic password every request must carry; checked here, before the request reaches the app. */
   password?: string;
   identity: LeaseIdentity;
@@ -101,6 +105,24 @@ const MAX_WRITES_IN_FLIGHT = 4;
 const STOP_GRACE_MS = 5_000;
 
 const LOOPBACK_ADDRESSES = ['127.0.0.1', '::1'] as const;
+
+/** The answer while the session's app does not run: it is starting, restarting or stopped on the developer's machine. */
+const notRunningResponse = () => ({
+  status: 503,
+  headers: [
+    ['content-type', 'text/html; charset=utf-8'],
+    ['cache-control', 'no-store'],
+    ['retry-after', '5'],
+    ['x-stacktape-tunnel', 'not-running']
+  ] as Array<[string, string]>,
+  body: Buffer.from(
+    '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<title>The app is not running</title><style>body{font-family:system-ui,sans-serif;max-width:36rem;margin:15vh auto;' +
+      'padding:0 1rem;color:#222}h1{font-size:1.4rem}p{line-height:1.5;color:#555}</style></head><body>' +
+      "<h1>The app is not running</h1><p>This address reaches a developer's machine, where the app is starting, " +
+      'restarting or stopped. Try again in a few seconds.</p></body></html>'
+  )
+});
 
 const plainResponse = (status: number, text: string, extraHeaders: Array<[string, string]> = []) => ({
   status,
@@ -252,7 +274,8 @@ export const startTunnelClient = async (
   options: TunnelClientOptions
 ): Promise<{ started: true; client: TunnelClient } | { started: false; holder: TunnelLease }> => {
   const { sqs, dynamo, endpoint, password, identity, now } = options;
-  const localPort = typeof options.port === 'function' ? options.port : () => options.port as number;
+  const localTarget: () => LocalTarget | undefined =
+    typeof options.port === 'function' ? options.port : () => ({ port: options.port as number });
   const minPollers = options.minPollers ?? MIN_POLLERS;
   const maxPollers = options.maxPollers ?? MAX_POLLERS;
   const warn = options.onWarning ?? (() => {});
@@ -300,8 +323,12 @@ export const startTunnelClient = async (
       local.end(body);
     });
 
-  /** Connects to the app on whichever loopback address it listens on: Vite, for example, may listen on `::1` only. */
-  const forward = async (request: TunnelRequest, body: Buffer, port: number) => {
+  /**
+   * Connects to the app on whichever loopback address it listens on: Vite, for example, may listen on `::1` only. A
+   * target with a host is reached there only: another program may listen on the other address of the same port.
+   */
+  const forward = async (request: TunnelRequest, body: Buffer, { port, host }: LocalTarget) => {
+    if (host) return sendLocal(request, body, host, port);
     const order = [preferredAddress, ...LOOPBACK_ADDRESSES.filter((address) => address !== preferredAddress)];
     let lastError: unknown;
     for (const address of order) {
@@ -349,9 +376,11 @@ export const startTunnelClient = async (
       if ('answer' in check) return answer(check.answer);
     }
     let response: IncomingMessage;
-    const port = localPort();
+    const target = localTarget();
+    if (!target) return answer(notRunningResponse(), 'the app does not run');
+    const { port } = target;
     try {
-      response = await forward(request, body, port);
+      response = await forward(request, body, target);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       const reason =

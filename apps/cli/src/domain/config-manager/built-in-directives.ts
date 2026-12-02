@@ -82,7 +82,7 @@ export type BuiltInDirectiveContext = Readonly<{
       typeof configManager,
       | 'findResourceInConfig'
       | 'deploymentContext'
-      | 'devPublicEndpointNames'
+      | 'isDevPublicEndpoint'
       | 'isSecretReportedMissing'
       | 'isSsmParamReportedMissing'
     >;
@@ -147,12 +147,10 @@ export const createBuiltInDirectives = (context: BuiltInDirectiveContext): Direc
     context.runtime;
   /** The address of a local resource with a public endpoint in the dev stack (`stacktape dev --public`). */
   const getDevPublicAddressIntrinsic = (resourceReference: string, property: string) => {
-    if (!configManager.devPublicEndpointNames.has(resourceReference)) return undefined;
+    if (!configManager.isDevPublicEndpoint(resourceReference)) return undefined;
     const { resource } = configManager.findResourceInConfig({ nameChain: resourceReference });
-    const resourceType = (resource as { type?: string } | undefined)?.type;
-    return resourceType
-      ? getDevPublicEndpointParamIntrinsic({ resourceName: resourceReference, resourceType, param: property })
-      : undefined;
+    const resourceType = (resource as { type: string }).type;
+    return getDevPublicEndpointParamIntrinsic({ resourceName: resourceReference, resourceType, param: property });
   };
   const directives: Directive[] = [
     {

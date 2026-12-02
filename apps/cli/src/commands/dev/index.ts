@@ -64,6 +64,7 @@ import {
   getAgentSessionId,
   registerAgentCleanupHook,
   setAgentNotices,
+  setPublicUrlsPasswordProtected,
   setFunctionsNotInSession,
   setImagesNotInSession,
   setRebuildFunctions,
@@ -109,6 +110,7 @@ import { registerCredentialCleanupHook } from './utils';
 import { setDevSessionOwner } from './cleanup-utils';
 import { registerNamedProxyCleanupHook } from './named-proxy/manager';
 import {
+  assertRunningAgentServesPublicUrls,
   getPublicUrl,
   registerPublicUrlCleanupHook,
   resolvePublicResourceNames,
@@ -382,7 +384,8 @@ let agentReadyHeartbeatStopper: (() => void) | null = null;
 type ReportedAgentStatus = {
   ready?: boolean;
   restartRequired?: string;
-  workloads?: { name: string; type: string; url?: string }[];
+  workloads?: { name: string; type: string; url?: string; publicUrl?: string }[];
+  publicUrlsPasswordProtected?: boolean;
   localResources?: { name: string; type: string; port?: number }[];
   failedWorkloads?: FailedWorkload[];
   notReadyReasons?: string[];
@@ -444,7 +447,8 @@ export const getRunningAgentReadyPayload = async (agent: AgentLockFile) => {
     ...(Array.isArray(status?.notReadyReasons) && status.notReadyReasons.length
       ? { notReadyReasons: status.notReadyReasons }
       : {}),
-    ...(status?.restartRequired ? { restartRequired: status.restartRequired } : {})
+    ...(status?.restartRequired ? { restartRequired: status.restartRequired } : {}),
+    publicUrlsPasswordProtected: status?.publicUrlsPasswordProtected === true
   };
 };
 
@@ -478,13 +482,26 @@ const sessionNotReadyError = ({
   });
 };
 
+/** What a start asks of public URLs: the resources of `--public`, and whether it sets a password for them. */
+export const getRequestedPublicUrls = (args: { public?: string | string[]; password?: string }) => {
+  const names = normalizeListArg(args.public);
+  return {
+    names,
+    password: resolvePublicUrlPassword({ argPassword: args.password, hasPublic: names.size > 0 }) !== undefined
+  };
+};
+
 /**
  * What `dev --agent` reports for the agent of this project and stage that already runs, exactly as a new start reports
  * it: clients such as the MCP tool take its port, token file, workload URLs and database ports from this result. A
  * session that is not ready ends the command with a non-OK code instead.
  */
-export const reportRunningAgent = async (agent: AgentLockFile) => {
+export const reportRunningAgent = async (
+  agent: AgentLockFile,
+  requestedPublicUrls: ReturnType<typeof getRequestedPublicUrls>
+) => {
   const readyPayload = await getRunningAgentReadyPayload(agent);
+  assertRunningAgentServesPublicUrls({ payload: readyPayload, requested: requestedPublicUrls });
   // A session that waits for a restart runs outdated configuration: reporting it as started would be a false green.
   if (readyPayload.restartRequired) {
     throw new CliError({
@@ -641,7 +658,7 @@ const stageRunningHereError = (session: AgentLockFile, projectName: string, stag
  * Starts the public URL session of `--public` with the endpoints the dev stack now has, and words what the developer
  * must know: who can reach the public resources, and which deployed resources call an address nobody serves.
  */
-const startPublicUrls = ({
+const startPublicUrls = async ({
   publicResourceNames,
   publicEndpointNames,
   devCompatibleResources,
@@ -674,7 +691,8 @@ const startPublicUrls = ({
         }
         return { name, resourceType: type, endpoint };
       });
-    startPublicUrlSession({ workloads, password, takeOver });
+    await startPublicUrlSession({ workloads, password, takeOver, agentPort: getAgentPort() ?? undefined });
+    setPublicUrlsPasswordProtected(password !== undefined);
     publicUrlsNotice = `Public URLs: ${workloads.map(({ name, endpoint }) => `${name} at ${endpoint.url}`).join(', ')}. ${
       password === undefined
         ? 'Anyone who has an address reaches that resource on your machine while dev mode runs.'
@@ -733,7 +751,7 @@ export const commandDev = async () => {
     }
     // Check if agent is already running
     const runningAgent = await findReusableAgent();
-    if (runningAgent) return reportRunningAgent(runningAgent);
+    if (runningAgent) return reportRunningAgent(runningAgent, getRequestedPublicUrls(initialArgs));
 
     // Find available port
     const defaultAgentPort = 7331;
@@ -929,7 +947,8 @@ export const commandDev = async () => {
   if (isAgentChild) {
     const running = await getRunningAgent(stackContext.projectName, stackContext.stage);
     const target = running && compareSessionTarget(running, ownSessionTarget());
-    if (running && target?.comparable && target.mismatch.length === 0) return reportRunningAgent(running);
+    if (running && target?.comparable && target.mismatch.length === 0)
+      return reportRunningAgent(running, getRequestedPublicUrls(args));
   }
   // Another session of this stage in this directory shares its lock file and containers: refused before anything else.
   await refuseStageRunningHere({ projectName: stackContext.projectName, stage: stackContext.stage });
@@ -1312,7 +1331,7 @@ export const commandDev = async () => {
   const imagesNotInSessionNotice = formatImagesNotInSessionNotice(imagesNotInSession);
   // A stream mapping this start created reads late, and with LATEST skips the first records (r2an Shop, r2ar).
   const streamStartNotice = formatStartingStreamMappingsNotice(startingStreamMappings);
-  const { publicUrlsNotice, offlinePublicUrlsNotice } = startPublicUrls({
+  const { publicUrlsNotice, offlinePublicUrlsNotice } = await startPublicUrls({
     publicResourceNames,
     publicEndpointNames,
     devCompatibleResources,
