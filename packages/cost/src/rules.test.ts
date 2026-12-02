@@ -765,6 +765,26 @@ describe('databases (P0-8, P1-2, P1-8)', () => {
     });
   });
 
+  test('Aurora MySQL connections are checked against AWS’s Aurora table, not the RDS MySQL formula', () => {
+    // 60 connections at the peak: half of the 341 RDS MySQL allows on a 4 GiB class, but two thirds of the 90 that
+    // Aurora MySQL allows on db.t4g.medium, so the class stays.
+    const database = postgres(
+      { kind: 'aurora', engineType: 'aurora-mysql', auroraStorage: 'standard' },
+      'db.t4g.large'
+    );
+    database.instances[0]!.storage = null;
+    const prices = {
+      ...PRICES,
+      'RDS-instance-db.t4g.large-aurora-mysql': { unitPriceUsd: 0.146, unit: 'Hrs', vcpu: 2, memoryGib: 8 },
+      'RDS-instance-db.t4g.medium-aurora-mysql': { unitPriceUsd: 0.073, unit: 'Hrs', vcpu: 2, memoryGib: 4 }
+    };
+    const metrics = (connections: number) =>
+      storageMetrics(dbMetrics(10, 6, connections), { cpuAvg: 4, throughputMBps: 1, iops: 20 });
+    expect(dbOf(run({ databases: [database], prices, metrics: metrics(60) }))).toEqual([]);
+    // With 30 connections the smaller class is worth a look.
+    expectInvestigation(dbOf(run({ databases: [database], prices, metrics: metrics(30) }))[0]);
+  });
+
   test('a class AWS does not offer for the engine version is never proposed', () => {
     const database = withClasses('db.m6g.xlarge', [smaller('db.m6g.large', false)]);
     expect(dbOf(run({ databases: [database], metrics: storageMetrics(dbMetrics(10, 12, 20)) }))).toEqual([]);
