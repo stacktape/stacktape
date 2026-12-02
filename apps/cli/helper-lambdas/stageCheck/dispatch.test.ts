@@ -15,7 +15,7 @@ import {
   TICK_TIME_MS
 } from './dispatch';
 import { type FailedRun, decideAlert } from './failure-alerts';
-import type { StageCheck } from './types';
+import type { PausedCheckContext, StageCheck } from './types';
 
 const NOW = Date.parse('2026-12-01T10:05:03Z');
 const settings = buildStageSettingsRecord({
@@ -331,6 +331,94 @@ describe('a stage check tick', () => {
     });
     expect(state.json<StageStateRecord>().paused).toBeUndefined();
     expect(started).toHaveLength(1);
+  });
+
+  // PR "cross-feature interactions" P0 3, the reviewer's scenario: a stage with an SQS worker sleeps, and the CLI that
+  // ran `database resize --finish` was lost before it gave the lease back. Runs never take over a CLI's lease, so
+  // nothing would wake the worker before SQS deletes the messages.
+  test('a pause that would let queued messages expire is reported in time, with the command that ends it', async () => {
+    const { dependencies, lock, started, alerts, state } = harness();
+    lock.lease = {
+      holder: {
+        invocationId: 'resize-1',
+        operation: 'database resize',
+        renewedAtMs: NOW - 10 * 60_000,
+        heldBy: 'jane@laptop',
+        tenureId: 'tenure-of-the-lost-resize'
+      },
+      ended: true
+    };
+    let waiting: string | undefined;
+    const seen: PausedCheckContext[] = [];
+    const watching: StageCheck = {
+      ...exampleCheck,
+      run: async () => {
+        throw new Error('a paused stage runs no check');
+      },
+      whilePaused: async (context) => {
+        seen.push(context);
+        return waiting;
+      }
+    };
+    const tick = () => runTick({ event: event(), environment, checks: [watching], dependencies });
+
+    // No message waits: only the pause itself is reported.
+    expect(await tick()).toMatchObject({ reason: 'operation-abandoned', alerts: [{ feature: 'stage' }] });
+    waiting = 'The stage sleeps while messages wait for its stopped services.';
+    expect(await tick()).toEqual({
+      status: 'dropped',
+      reason: 'operation-abandoned',
+      alerts: [{ feature: 'example', action: 'raise', delivered: true }]
+    });
+    expect(started).toEqual([]);
+    expect(seen[0]).toMatchObject({ settings: { stack: { stage: 'staging' } }, state: undefined });
+    expect(reportAlarmEventInputSchema.parse(alerts[1])).toMatchObject({
+      sourceEventId: 'stacktape:eu-west-1:shop-staging:paused:lease:tenure-of-the-lost-resize:example:alarm',
+      type: 'ALARM_TRIGGERED',
+      channels: [{ name: 'ops', type: 'console-channel' }]
+    });
+    expect(alerts[1]!.details?.description).toBe(
+      'A database resize of this stage stopped without finishing (run by jane@laptop). The stage sleeps while messages wait for its stopped services. Run `stacktape database resize --finish --stage staging --region eu-west-1` to end the pause.'
+    );
+    // Once per pause.
+    expect(await tick()).toEqual({ status: 'dropped', reason: 'operation-abandoned' });
+    expect(alerts).toHaveLength(2);
+
+    // `database resize --finish` took the lease over, finished and gave it back.
+    lock.lease = undefined;
+    await tick();
+    expect(alerts.slice(2).map(({ sourceEventId }) => sourceEventId)).toEqual([
+      'stacktape:eu-west-1:shop-staging:paused:lease:tenure-of-the-lost-resize:ok',
+      'stacktape:eu-west-1:shop-staging:paused:lease:tenure-of-the-lost-resize:example:ok'
+    ]);
+    expect(state.json<StageStateRecord>().paused).toBeUndefined();
+  });
+
+  test('a deploy killed after it named its release is ended by the next deploy', async () => {
+    let clock = NOW;
+    const { dependencies, state, alerts } = harness({ now: () => clock });
+    state.set(JSON.stringify({ ...state.json<StageStateRecord>(), settingsRevision: 'rev-of-the-killed-deploy' }));
+    const watching: StageCheck = { ...exampleCheck, whilePaused: async () => 'Messages wait.' };
+    const tick = () =>
+      runTick({
+        event: event({ time: new Date(clock - 3000).toISOString() }),
+        environment,
+        checks: [watching],
+        dependencies
+      });
+    // A deploy between two steps can look like this for a moment: no warning yet.
+    await tick();
+    expect(alerts).toEqual([]);
+    clock += RELEASE_MISMATCH_ALERT_AFTER_MS;
+    expect(await tick()).toMatchObject({
+      alerts: [
+        { feature: 'stage', action: 'raise' },
+        { feature: 'example', action: 'raise' }
+      ]
+    });
+    expect(alerts.map(({ details }) => details?.description).at(-1)).toContain(
+      'Messages wait. Run `stacktape deploy --stage staging --region eu-west-1` to end the pause.'
+    );
   });
 
   test('a function of a release that is not in effect does nothing, and says so when that lasts', async () => {

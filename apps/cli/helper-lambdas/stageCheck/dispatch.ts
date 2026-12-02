@@ -22,11 +22,12 @@ import {
   type PauseCause,
   buildAlertReport,
   buildPauseReport,
+  buildPauseWarningReport,
   decideAlert,
   decisionOfPendingAlert,
   pendingAlert
 } from './failure-alerts';
-import type { StageCheck, StageCheckContext, StartRunOutcome } from './types';
+import type { PausedCheckContext, StageCheck, StageCheckContext, StartRunOutcome } from './types';
 
 /**
  * One tick of the stage check: drops a delivery that is late, early or belongs to another release, does nothing while
@@ -205,16 +206,23 @@ export const runTick = async ({
   const lease = cliHolder(await readLease());
   const operationAtWork = lease && !lease.ended;
   const releaseMismatch = stored.record.settingsRevision !== settingsRevision;
+  // Any CLI operation takes over a lease that ended. These finish what was left half-done.
+  const target = `--stage ${settings.stack.stage} --region ${settings.stack.region}`;
   const cause: (PauseCause & { alertAfterMs: number }) | undefined = lease?.ended
     ? {
         key: `lease:${lease.holder.tenureId ?? lease.holder.invocationId}`,
         message: `A ${lease.holder.operation} of this stage stopped without finishing${lease.holder.heldBy ? ` (run by ${lease.holder.heldBy})` : ''}.`,
+        recovery:
+          lease.holder.operation === 'database resize'
+            ? `stacktape database resize --finish ${target}`
+            : `stacktape deploy ${target}`,
         alertAfterMs: 0
       }
     : releaseMismatch && !operationAtWork
       ? {
           key: `release:${stored.record.settingsRevision ?? 'none'}`,
           message: 'The last deploy of this stage did not finish, and the stage runs the release from before it.',
+          recovery: `stacktape deploy ${target}`,
           alertAfterMs: RELEASE_MISMATCH_ALERT_AFTER_MS
         }
       : undefined;
@@ -237,12 +245,49 @@ export const runTick = async ({
     log({ message: 'the pause of the stage could not be recorded or reported', error: errorName(caught) });
   }
   if (operationAtWork) return drop('operation-in-progress', pauseAlerts);
+  const checksEndAt = tickEndsAt - ALERT_RESERVE_MS;
+  const enabled = checks.filter(({ feature }) => settings.features[feature]);
+  if (cause) {
+    // Nothing acts until someone ends the pause. What it is about to cost (queued messages a sleeping stage would
+    // otherwise wake for) is said in time, with the command that ends it.
+    const budget = Math.max(MIN_CHECK_BUDGET_MS, Math.floor(checksEndAt - now()));
+    const signal = AbortSignal.timeout(budget);
+    try {
+      pauseAlerts.push(
+        ...(await warnWhilePaused({
+          cause,
+          checks: enabled,
+          context: (check) => ({
+            time: new Date(startedAtMs),
+            settings: settingsInEffect,
+            featureSettings: settings.features[check.feature] as Record<string, unknown>,
+            state: states[check.feature],
+            signal,
+            deadline: now() + budget,
+            clientConfig: {
+              region: environment.region,
+              maxAttempts: 2,
+              requestHandler: { requestTimeout: Math.min(8000, budget), connectionTimeout: 2000 }
+            },
+            log: (message, details) => log({ check: check.name, message, ...details })
+          }),
+          settings,
+          stateStore,
+          backupStore,
+          reportAlert,
+          now,
+          signal
+        }))
+      );
+    } catch (caught) {
+      pauseNotSent.push({ feature: 'stage', error: errorName(caught) });
+      log({ message: 'what the pause costs could not be checked or reported', error: errorName(caught) });
+    }
+  }
   if (lease?.ended) return drop('operation-abandoned', pauseAlerts);
   // A deploy is replacing this release, or went back to another one: this function is not the one in effect.
   if (releaseMismatch) return drop('not-active-release', pauseAlerts);
 
-  const checksEndAt = tickEndsAt - ALERT_RESERVE_MS;
-  const enabled = checks.filter(({ feature }) => settings.features[feature]);
   const results: CheckResult[] = [];
   const runsStarted: Extract<TickResult, { status: 'ran' }>['runsStarted'] = [];
 
@@ -400,6 +445,65 @@ export const runTick = async ({
   return { status: 'ran', checks: results, runsStarted, alerts, alertsNotSent };
 };
 
+/**
+ * Asks each check what the pause is about to cost (`StageCheck.whilePaused`) and reports each answer once per pause,
+ * with the command that ends it. A report that fails is tried again on the next tick, with a fresh answer.
+ */
+const warnWhilePaused = async ({
+  cause,
+  checks,
+  context,
+  settings,
+  stateStore,
+  backupStore,
+  reportAlert,
+  now,
+  signal
+}: {
+  cause: PauseCause & { alertAfterMs: number };
+  checks: StageCheck[];
+  context: (check: StageCheck) => PausedCheckContext;
+  settings: StageSettingsRecord;
+  stateStore: RecordStore;
+  backupStore: RecordStore | undefined;
+  reportAlert: TickDependencies['reportAlert'];
+  now: () => number;
+  signal: AbortSignal;
+}): Promise<Reported[]> => {
+  const reported: Reported[] = [];
+  for (const check of checks) {
+    if (!check.whilePaused) continue;
+    const record = (await readStageState(stateStore))?.record;
+    // Recorded by `trackPause` first; without it there is nothing to remember the warning in.
+    if (record?.paused?.key !== cause.key) break;
+    // A pause that may still end by itself (a deploy between two steps) is not worth a warning yet.
+    if (now() - Date.parse(record.paused.since) < cause.alertAfterMs) break;
+    if (record.paused.warnings?.[check.feature]) continue;
+    const warning = await check.whilePaused(context(check));
+    if (!warning) continue;
+    const at = new Date(now()).toISOString();
+    await reportAlert?.(
+      buildPauseWarningReport({ cause, feature: check.feature, warning, raised: true, settings, time: at }),
+      { signal }
+    );
+    await updateStageState({
+      store: stateStore,
+      backupStore,
+      expectedGeneration: record.generation,
+      signal,
+      update: (current) =>
+        current.paused?.key === cause.key
+          ? {
+              ...current,
+              paused: { ...current.paused, warnings: { ...current.paused.warnings, [check.feature]: { raisedAt: at } } }
+            }
+          : undefined
+    });
+    reported.push({ feature: check.feature, action: 'raise', delivered: Boolean(reportAlert) });
+  }
+  return reported;
+};
+
 const HOUR_MS = 3_600_000;
 
 /**
@@ -484,6 +588,19 @@ const trackPause = async ({
     if (paused.alert?.reported) {
       await reportAlert?.(
         buildPauseReport({ cause: { key: paused.key, message: '' }, raised: false, settings, time: at }),
+        { signal }
+      );
+    }
+    for (const feature of Object.keys(paused.warnings ?? {}).filter(isStacktapeFeature)) {
+      await reportAlert?.(
+        buildPauseWarningReport({
+          cause: { key: paused.key, message: '' },
+          feature,
+          warning: '',
+          raised: false,
+          settings,
+          time: at
+        }),
         { signal }
       );
     }

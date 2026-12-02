@@ -153,7 +153,13 @@ export const withStageTypeInEffect = <Settings extends { stageType: { positively
     : { ...settings, stageType: { ...settings.stageType, positivelyNonProduction: false } };
 
 /** `key` names the cause: the tenure of the lease that was left behind, or the release that is named. */
-export type StagePause = { key: string; since: string; alert?: { raisedAt: string; reported: boolean } };
+export type StagePause = {
+  key: string;
+  since: string;
+  alert?: { raisedAt: string; reported: boolean };
+  /** The warnings of features sent during this pause (`StageCheck.whilePaused`), once each. */
+  warnings?: { [feature in StacktapeFeature]?: { raisedAt: string } };
+};
 
 export type StageAlert = {
   operationId: string;

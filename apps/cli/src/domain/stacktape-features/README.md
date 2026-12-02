@@ -525,6 +525,12 @@ export const powerCheck: StageCheck = {
 - A tick is dropped when it is more than four minutes late, more than a minute early, for another stack or release, when
   the function's release is not the one in effect, and while a deploy, rollback or delete holds the stack's lock or left
   it behind. `startRun` looks at the lock once more right before it starts a run.
+- A stage whose lock was left behind, or that runs another release than the one named, is paused: nothing acts until
+  someone runs a CLI command that takes the lock. Give your check `whilePaused` when the pause can cost something that
+  cannot wait, such as queued messages a sleeping stage would wake for. It reads, starts and writes nothing, and returns
+  the cost in plain words; the dispatcher sends it to the alert channels once per pause, with the command that ends the
+  pause. A run never takes over a lock a CLI command left: that lock marks work only the CLI can finish (a half-done
+  code swap).
 
 ### 4. The reconciler (CLI)
 

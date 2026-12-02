@@ -67,10 +67,23 @@ export type StageCheckContext = {
   log: (message: string, details?: Record<string, string | number | boolean>) => void;
 };
 
+/** What a check may use while the stage is paused: it reads, and starts and writes nothing. */
+export type PausedCheckContext = Pick<
+  StageCheckContext,
+  'time' | 'settings' | 'featureSettings' | 'state' | 'signal' | 'deadline' | 'clientConfig' | 'log'
+>;
+
 export type StageCheck = {
   /** The check runs only when this feature has an entry in the deployed settings record. */
   feature: StacktapeFeature;
   /** Short, for logs. */
   name: string;
   run: (context: StageCheckContext) => Promise<void>;
+  /**
+   * Runs instead of `run` while the stage is paused: a CLI operation stopped without finishing, or the release in
+   * effect is not this function's. Nothing acts in the stage then until someone runs the command that ends the pause.
+   * Return, in plain words, what the pause is about to cost, such as queued messages that SQS will delete. The stage
+   * check sends it to the stage's alert channels once per pause, with that command.
+   */
+  whilePaused?: (context: PausedCheckContext) => Promise<string | undefined>;
 };

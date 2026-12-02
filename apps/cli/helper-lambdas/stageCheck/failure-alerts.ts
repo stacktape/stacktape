@@ -206,7 +206,12 @@ export const buildAlertReport = ({
 };
 
 /** What stops every run in the stage. `key` names the one occurrence, so it is reported once. */
-export type PauseCause = { key: string; message: string };
+export type PauseCause = {
+  key: string;
+  message: string;
+  /** The command that ends the pause: it takes the stack's lease, finishes or recovers, and gives it back. */
+  recovery?: string;
+};
 
 /**
  * The report for a stage in which nothing acts until someone runs a deploy, rollback or delete. Stacktape repairs
@@ -232,5 +237,36 @@ export const buildPauseReport = ({
     description: raised
       ? `Sleep, database resizing and spend protection are paused in this stage. ${cause.message} They start again after the next deploy, rollback or delete of the stage.`
       : 'Sleep, database resizing and spend protection run again in this stage.',
+    time
+  });
+
+/**
+ * A feature's warning while the stage is paused (`StageCheck.whilePaused`): what the pause is about to cost, and the
+ * command that ends it. Its own alert, beside the one that says the stage is paused, so that it is not lost in it.
+ */
+export const buildPauseWarningReport = ({
+  cause,
+  feature,
+  warning,
+  raised,
+  settings,
+  time
+}: {
+  cause: PauseCause;
+  feature: StacktapeFeature;
+  warning: string;
+  raised: boolean;
+  settings: StageSettingsRecord;
+  time: string;
+}): ReportAlarmEventParams =>
+  report({
+    settings,
+    title: FEATURE_TITLES[feature],
+    eventId: `paused:${cause.key}:${feature}`,
+    alarmArn: `${settings.stack.name}-stacktape-${feature}-paused`,
+    raised,
+    description: raised
+      ? `${cause.message} ${warning}${cause.recovery ? ` Run \`${cause.recovery}\` to end the pause.` : ''}`
+      : 'The pause in this stage has ended.',
     time
   });
