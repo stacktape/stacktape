@@ -118,6 +118,11 @@ const DEV_TOOL_ARGS_SCHEMA = z.looseObject({
   remoteResources: stringList
     .optional()
     .describe('start: databases to use from the deployed stage instead of running them locally'),
+  public: stringList
+    .optional()
+    .describe(
+      'start: local web services and frontends that get a public HTTPS URL, or "all". The URL stays the same for the stage, deployed functions reach the service at it, and anyone who has it reaches the service while the session runs. status.publicUrls lists them. Ask the user before making a service public'
+    ),
   watch: z.boolean().optional().describe('start: rebuild workloads when their source files change'),
   freshDb: z
     .boolean()

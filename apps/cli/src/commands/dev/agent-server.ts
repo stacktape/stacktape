@@ -101,6 +101,13 @@ export type WorkloadStatus = {
   type: string;
   status: 'pending' | 'starting' | 'running' | 'error' | 'stopped';
   url?: string;
+  /**
+   * The workload's public URL (`stacktape dev --public`): anyone who has it reaches the workload while this session
+   * runs. A person can open it on a phone, and webhooks can call it.
+   */
+  publicUrl?: string;
+  /** Why requests to `publicUrl` do not reach this session, such as another session serving it. */
+  publicUrlProblem?: string;
   port?: number;
   error?: string;
   /** How to fix `error`: a packaging failure's hint, for example. */
@@ -230,6 +237,8 @@ export const mirrorDevTuiState = (state: DevTuiState) => {
       type: workload.type,
       status: workload.status,
       url: workload.url,
+      ...(workload.publicUrl ? { publicUrl: workload.publicUrl } : {}),
+      ...(workload.publicUrlProblem ? { publicUrlProblem: workload.publicUrlProblem } : {}),
       port: workload.port,
       error: workload.error,
       ...(workload.status === 'error' && workload.hints?.length ? { hints: workload.hints } : {}),
@@ -484,6 +493,12 @@ addRoute('GET', '/status', async ({ query }) => {
     else if (w.status === 'error' && w.error) workloadMap[w.name] = `error: ${w.error}`;
     else workloadMap[w.name] = w.status;
   }
+  // The addresses to give a person or a webhook provider; a problem replaces one that does not reach this session.
+  const publicUrls = Object.fromEntries(
+    agentState.workloads
+      .filter((w) => w.publicUrl)
+      .map((w) => [w.name, w.publicUrlProblem ? `${w.publicUrl} (${w.publicUrlProblem})` : w.publicUrl!])
+  );
 
   return {
     phase: agentState.phase,
@@ -494,6 +509,7 @@ addRoute('GET', '/status', async ({ query }) => {
     ...(agentState.restartRequired ? { restartRequired: agentState.restartRequired } : {}),
     ...(agentNotices.length ? { notices: agentNotices } : {}),
     workloads: workloadMap,
+    ...(Object.keys(publicUrls).length ? { publicUrls } : {}),
     ...(functionsNotInSession.length
       ? { functionsNotInSession: Object.fromEntries(functionsNotInSession.map(({ name, message }) => [name, message])) }
       : {}),
@@ -2308,6 +2324,7 @@ const buildEndpointDocumentation = () => {
 type ResourceInfo = {
   name: string;
   type: string;
+  publicUrl?: string;
 };
 
 /** A PowerShell literal string: nothing inside single quotes is expanded, and a quote is doubled. */
@@ -2369,6 +2386,14 @@ export const buildStartupMessage = (params: {
   if (allResources.length > 0) {
     lines.push('Resources (from stacktape config):');
     lines.push(`  ${allResources.join(', ')}`);
+    lines.push('');
+  }
+
+  // Addresses a person can open on a phone or give a webhook provider; `/status` has them as `publicUrls`.
+  const publicWorkloads = workloads.filter((w) => w.publicUrl);
+  if (publicWorkloads.length > 0) {
+    lines.push('Public URLs (anyone who has an address reaches the app while dev mode runs):');
+    for (const w of publicWorkloads) lines.push(`  ${w.name}  ${w.publicUrl}`);
     lines.push('');
   }
 

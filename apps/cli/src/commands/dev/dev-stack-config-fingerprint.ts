@@ -1,6 +1,7 @@
 import type { DevNetworkPlacement } from '@domain-services/dev-network/placement';
 import { createHash } from 'node:crypto';
 import { LOCALLY_RUN_RESOURCE_TYPES } from '@domain-services/config-manager/dev-mode';
+import { getDevPublicEndpointsFingerprintInput } from '@domain-services/tunnel/dev-endpoints';
 
 // v2 removes VPC infrastructure required only by locally running/emulated resources.
 // v3 places functions in the shared dev network and deploys them with the relay addresses of local databases.
@@ -109,7 +110,10 @@ const FINGERPRINT_PARTS = [
   'localDatabases',
   'devTrust',
   'remoteResources',
-  'skippedFunctions'
+  'skippedFunctions',
+  // Last, and only in the fingerprint of a dev stack that has public endpoints: a stack without any keeps the fingerprint
+  // it had before endpoints existed, so this Stacktape version does not update it.
+  'publicEndpoints'
 ] as const;
 export type DevStackFingerprintPart = (typeof FINGERPRINT_PARTS)[number];
 
@@ -128,7 +132,8 @@ export const getDevStackConfigFingerprint = ({
   devNetwork,
   devTrustStatement,
   remoteResourceNames = [],
-  skippedFunctionNames = []
+  skippedFunctionNames = [],
+  publicEndpointNames = []
 }: {
   config: unknown;
   /** The dev network placement: its subnets, leases and local passwords end up in the template too. */
@@ -139,6 +144,8 @@ export const getDevStackConfigFingerprint = ({
   remoteResourceNames?: Iterable<string>;
   /** The functions left out of the session, which the dev stack keeps without their triggers. */
   skippedFunctionNames?: Iterable<string>;
+  /** The local resources with a public endpoint in the dev stack (`--public`). */
+  publicEndpointNames?: Iterable<string>;
 }): string => {
   const { localResources, ...network } = devNetwork ?? {};
   const parts: Record<DevStackFingerprintPart, unknown> = {
@@ -159,9 +166,11 @@ export const getDevStackConfigFingerprint = ({
     localDatabases: localResources,
     devTrust: devTrustStatement,
     remoteResources: [...remoteResourceNames].sort(),
-    skippedFunctions: [...skippedFunctionNames].sort()
+    skippedFunctions: [...skippedFunctionNames].sort(),
+    publicEndpoints: getDevPublicEndpointsFingerprintInput(publicEndpointNames)
   };
-  return `v${FINGERPRINT_VERSION}:${FINGERPRINT_PARTS.map((part) => digest(parts[part])).join('.')}`;
+  const included = FINGERPRINT_PARTS.filter((part) => part !== 'publicEndpoints' || parts.publicEndpoints);
+  return `v${FINGERPRINT_VERSION}:${included.map((part) => digest(parts[part])).join('.')}`;
 };
 
 /**
@@ -193,7 +202,8 @@ const PART_REASONS: Record<DevStackFingerprintPart, string> = {
   devTrust: 'local containers now use the roles with other AWS credentials',
   remoteResources: 'other resources run in AWS instead of locally',
   skippedFunctions:
-    'the session runs other functions than before, and the dev stack keeps those it leaves out on their deployed code, without triggers'
+    'the session runs other functions than before, and the dev stack keeps those it leaves out on their deployed code, without triggers',
+  publicEndpoints: 'local web services or frontends get a public address'
 };
 
 /**

@@ -42,6 +42,7 @@ import {
 } from '../_utils/stage-features';
 import { assertNoLocalCfSecretReferences, findLocalCfResourceReferences } from './dev-stack-references';
 import { findStartingStreamMappings, type StartingStreamMapping } from './stream-starting-position';
+import { buildDevPublicEndpoints } from '@domain-services/tunnel/dev-endpoints';
 
 /** The images AWS pulls for the dev stack: batch jobs, AgentCore runtimes and the containers of Convex's workloads. */
 const getRemoteImages = () => [
@@ -190,6 +191,23 @@ const addLocalCfResourceOutputs = () => {
 };
 
 /**
+ * The public endpoints of local web services and frontends (`--public`): every one the deployed stack has, and those
+ * this session adds. An endpoint is never left out of an update, so its address lasts until the stage is deleted.
+ */
+export const addDevPublicEndpoints = () => {
+  const { resources, outputs } = buildDevPublicEndpoints({
+    stackName: globalStateManager.targetStack.stackName,
+    resourceNames: configManager.devPublicEndpointNames
+  });
+  for (const [cfLogicalName, resource] of Object.entries(resources)) {
+    templateManager.addResource({ cfLogicalName, resource, initial: false });
+  }
+  for (const [cfOutputName, { Value }] of Object.entries(outputs)) {
+    templateManager.addStackOutput({ cfOutputName, value: Value });
+  }
+};
+
+/**
  * Deploy a stripped-down dev stack.
  * This is similar to the regular deploy but:
  * 1. Excludes locally emulated resources (databases, redis, dynamodb)
@@ -250,6 +268,7 @@ export const deployDevStack = async ({
   // Resolve resources (the config-manager should filter based on dev mode)
   await resolveAllResources();
   addLocalCfResourceOutputs();
+  addDevPublicEndpoints();
 
   if (obfuscatedNamesStateHolder.usingObfuscateNames) {
     tuiManager.warn(

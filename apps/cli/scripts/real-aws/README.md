@@ -420,6 +420,28 @@ export STP_AWS_TUNNEL_CANARY_STATE_FILE="$(pwd)/.stacktape-tunnel-canary-${STP_A
 pnpm test:aws --aws-scenario=tunnel-public-endpoint
 ```
 
+## Dev public URL canary
+
+`test:real-aws-dev-public-canary` (scenario `dev-public-urls`) runs `stacktape dev --public` from source without a
+Stacktape account (an empty home, credentials from the profile) on `_test-stacks/dev-public`: a container web service, a
+function behind an HTTP API that calls it at `$ResourceParam('api', 'url')`, and a hosting bucket whose dev server gets
+that URL injected. A start without `--public` must fail and name `--public api`. `--public api` creates the dev stack,
+and `--public all` adds the second endpoint; the canary reports how long that update took. A request to the public URL
+must reach the container, the deployed function must reach it too, and the frontend must get the public URL. After
+`dev stop` every URL answers with the offline page. A start without `--public` must keep the endpoints without a stack
+update and warn about the function, and the next `--public all` start must serve the same URLs. Cleanup runs
+`stacktape delete` and verifies that the functions, queues, tables, log groups, bucket and repositories are gone. It
+needs Docker; a run takes about 10 minutes and costs well under a cent.
+
+```sh
+export STP_AWS_DEV_PUBLIC_CANARY_DEPLOY=1
+export STP_AWS_DEV_PUBLIC_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_DEV_PUBLIC_CANARY_PROFILE='<profile>'
+export STP_AWS_DEV_PUBLIC_CANARY_OWNER="local-dev-public-$(date -u +%s)"
+export STP_AWS_DEV_PUBLIC_CANARY_STATE_FILE="$(pwd)/.stacktape-dev-public-canary-${STP_AWS_DEV_PUBLIC_CANARY_OWNER}.json"
+flock -w 3600 /tmp/stacktape-heavy-lane.lock pnpm test:aws --aws-scenario=dev-public-urls
+```
+
 ## Durable workflow CLI canary
 
 `test:real-aws-durable-cli-canary` deploys `_test-stacks/durable-workflow-cli` on local AWS credentials, without the

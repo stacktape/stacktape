@@ -82,6 +82,7 @@ export const synthesizeFixture = async ({
   localAws,
   devNetwork,
   devSkippedFunctions,
+  devPublicEndpoints,
   sharedNetwork,
   consoleConnected = true,
   existingStackResources = deployedTemplate && existingResourcesOf(deployedTemplate)
@@ -104,6 +105,8 @@ export const synthesizeFixture = async ({
   devNetwork?: DevNetworkPlacement;
   /** The functions a dev session leaves out; the dev stack keeps them without triggers. */
   devSkippedFunctions?: string[];
+  /** The local web services and frontends with a public endpoint in the dev stack (`stacktape dev --public`). */
+  devPublicEndpoints?: string[];
   /** The resources of the stack as deployed, for an update of an existing stack. Defaults to `deployedTemplate`'s. */
   existingStackResources?: EnrichedStackResourceInfo[];
   /** The shared non-production network the stage runs in, as `prepareStageNetwork` decides before synthesis. */
@@ -210,6 +213,7 @@ export const synthesizeFixture = async ({
     });
     configManager.setDevNetworkPlacement(devNetwork);
     configManager.setDevSkippedFunctions(devSkippedFunctions ?? []);
+    configManager.setDevPublicEndpoints(new Set(devPublicEndpoints ?? []));
     if (compiledConfig) {
       configManager.transforms = compiledConfig.transforms ?? {};
       configManager.finalTransform = compiledConfig.finalTransform;

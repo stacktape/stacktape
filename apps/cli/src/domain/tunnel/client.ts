@@ -55,8 +55,11 @@ export type TunnelClientOptions = {
   sqs: SQSClient;
   dynamo: DynamoDBClient;
   endpoint: Pick<TunnelEndpoint, 'queueUrl' | 'tableName'>;
-  /** The only local port the client ever connects to, on this machine's loopback address. */
-  port: number;
+  /**
+   * The only local port the client ever connects to, on this machine's loopback address. A function is asked for each
+   * request, so a session whose app moved to another port (`stacktape dev`) follows it without a new lease.
+   */
+  port: number | (() => number);
   /** HTTP Basic password every request must carry; checked here, before the request reaches the app. */
   password?: string;
   identity: LeaseIdentity;
@@ -248,7 +251,8 @@ class ResponseWriter {
 export const startTunnelClient = async (
   options: TunnelClientOptions
 ): Promise<{ started: true; client: TunnelClient } | { started: false; holder: TunnelLease }> => {
-  const { sqs, dynamo, endpoint, port, password, identity, now } = options;
+  const { sqs, dynamo, endpoint, password, identity, now } = options;
+  const localPort = typeof options.port === 'function' ? options.port : () => options.port as number;
   const minPollers = options.minPollers ?? MIN_POLLERS;
   const maxPollers = options.maxPollers ?? MAX_POLLERS;
   const warn = options.onWarning ?? (() => {});
@@ -267,7 +271,7 @@ export const startTunnelClient = async (
   let resolveEnded!: (end: TunnelSessionEnd) => void;
   const ended = new Promise<TunnelSessionEnd>((resolve) => (resolveEnded = resolve));
 
-  const sendLocal = (request: TunnelRequest, body: Buffer, address: string) =>
+  const sendLocal = (request: TunnelRequest, body: Buffer, address: string, port: number) =>
     new Promise<IncomingMessage>((resolve, reject) => {
       const local = httpRequest({
         host: address,
@@ -297,12 +301,12 @@ export const startTunnelClient = async (
     });
 
   /** Connects to the app on whichever loopback address it listens on: Vite, for example, may listen on `::1` only. */
-  const forward = async (request: TunnelRequest, body: Buffer) => {
+  const forward = async (request: TunnelRequest, body: Buffer, port: number) => {
     const order = [preferredAddress, ...LOOPBACK_ADDRESSES.filter((address) => address !== preferredAddress)];
     let lastError: unknown;
     for (const address of order) {
       try {
-        const response = await sendLocal(request, body, address);
+        const response = await sendLocal(request, body, address, port);
         preferredAddress = address;
         return response;
       } catch (error) {
@@ -345,8 +349,9 @@ export const startTunnelClient = async (
       if ('answer' in check) return answer(check.answer);
     }
     let response: IncomingMessage;
+    const port = localPort();
     try {
-      response = await forward(request, body);
+      response = await forward(request, body, port);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       const reason =

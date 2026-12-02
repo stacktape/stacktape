@@ -3,6 +3,7 @@ import type { DevServerState } from './dev-server';
 import { tuiManager } from '@application-services/tui-manager';
 import { devTuiManager } from 'src/app/tui-manager/dev/manager';
 import { formatDevServerStatus } from './dev-server';
+import { servePublicUrl } from './public-urls';
 
 /**
  * Reports a frontend dev server's state as its workload status and its output as the workload's log. The workload
@@ -20,6 +21,8 @@ export const createFrontendStatusReporter = (name: string) => {
     const inRebuildPhase = devTuiManager.inRebuildPhase;
 
     if (state.status === 'ready') {
+      // The public URL leads to the dev server itself, not to its named proxy address; a restart on another port moves it.
+      servePublicUrl(name, state.port);
       const sizeInfo = state.lastCompileTime ? `ready in ${state.lastCompileTime}` : undefined;
       // Only the request error changed: the server served all along, and what it printed is in the log already.
       const requestOnly =

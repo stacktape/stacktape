@@ -39,7 +39,7 @@ export const describeHolder = (holder: TunnelLease, now = Date.now()) =>
   `${holder.label}, since ${formatTimeWithZone(new Date(holder.since), new Date(now))} (${formatAge(now - holder.since)})`;
 
 /** This session as other sessions see it: the user, the machine and the directory. */
-const getSessionLabel = () => {
+export const getSessionLabel = () => {
   const user = globalStateManager.userData;
   const home = homedir();
   const directory = globalStateManager.workingDir;
@@ -47,7 +47,7 @@ const getSessionLabel = () => {
   return `${user?.name || user?.email || process.env.USER || process.env.USERNAME || 'another developer'} (${hostname()}, ${shownDirectory})`;
 };
 
-const createDataClients = () => {
+export const createDataClients = () => {
   const dynamo = awsSdkManager.createClient(DynamoDBClient);
   const clock = trackAwsClock(dynamo);
   // Long polls wait up to 20 s for a request.

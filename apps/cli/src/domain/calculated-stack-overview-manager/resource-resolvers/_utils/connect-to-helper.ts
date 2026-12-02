@@ -3,6 +3,8 @@ import { deployedStackOverviewManager } from '@domain-services/deployed-stack-ov
 import { injectedParameterEnvVarName } from '@stacktape/naming/injected-parameter-names';
 import { isIntrinsic } from '@stacktape/cloudformation/intrinsics';
 import type { DevNetworkPlacement } from '@domain-services/dev-network/placement';
+import { configManager } from '@domain-services/config-manager';
+import { getDevPublicEndpointParamIntrinsic, getPublicAddressParamNames } from '@domain-services/tunnel/dev-endpoints';
 
 export const getResolvedConnectToEnvironmentVariables = ({
   connectTo,
@@ -13,6 +15,11 @@ export const getResolvedConnectToEnvironmentVariables = ({
 }) => {
   return (connectTo || [])
     .map((stpResourceReference) => {
+      // A local web service or frontend with a public endpoint in the dev stack: its public address. The dev stack may
+      // hold the resource's role, but never its own address.
+      if (!localResolve && configManager.devPublicEndpointNames.has(stpResourceReference)) {
+        return getDevPublicEndpointEnvironmentVariables(stpResourceReference);
+      }
       const resourceInfo = (
         localResolve ? deployedStackOverviewManager : calculatedStackOverviewManager
       ).getStpResource({ nameChain: stpResourceReference });
@@ -29,6 +36,17 @@ export const getResolvedConnectToEnvironmentVariables = ({
     })
     .flat()
     .filter(Boolean);
+};
+
+/** The variables `connectTo` injects for a local resource with a public endpoint (`stacktape dev --public`). */
+const getDevPublicEndpointEnvironmentVariables = (resourceName: string) => {
+  const resourceType = (configManager.findResourceInConfig({ nameChain: resourceName }).resource as { type?: string })
+    ?.type;
+  if (!resourceType) return [];
+  return getPublicAddressParamNames(resourceType).map((param) => ({
+    Name: injectedParameterEnvVarName(resourceName, param),
+    Value: getDevPublicEndpointParamIntrinsic({ resourceName, resourceType, param }) as unknown as string
+  }));
 };
 
 export const mergeConnectToEnvironmentVariables = <

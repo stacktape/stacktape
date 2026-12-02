@@ -15,6 +15,8 @@ import {
   forceDevNetworkDelete,
   tunnelName,
   tunnelPassword,
+  devPublicPassword,
+  publicResources,
   tunnelPort,
   assumeRoleOfResource,
   autoConfirmOperation,
@@ -186,11 +188,15 @@ If the stack doesn't exist, it creates a new one. If it already exists, it updat
       remoteResources: remoteResources.optional(),
       resources: resources.optional(),
       skipResources: skipResources.optional(),
+      public: publicResources.optional(),
+      password: devPublicPassword.optional(),
       agent: devAgent.optional(),
       agentPort: devAgentPort.optional(),
       agentChild: agentChild.optional(),
       freshDb: freshDb.optional(),
-      takeOver: takeOver.optional(),
+      takeOver: takeOver.optional().describe(`#### Take Over
+---
+Moves a stage that another \`stacktape dev\` session runs, on another machine or in another terminal, to this session. Without this flag, \`stacktape dev\` refuses to start a stage that runs elsewhere. With it, deployed functions reach the databases on this machine, their open database connections to the other session are closed, and the other session stops itself. With \`--public\`, it also moves the public addresses that another session serves to this one.`),
       autoConfirmOperation: autoConfirmOperation.optional()
     },
     requiredArgs: ['region', 'stage'] as const

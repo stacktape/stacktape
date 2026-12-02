@@ -202,6 +202,7 @@ export class ConfigManager {
   #ssmParamsReportedMissing = new Set<string>();
   #devNetworkPlacement: DevNetworkPlacement | undefined;
   #devTrustStatement: DeveloperTrustStatement | undefined;
+  #devPublicEndpointNames: ReadonlySet<string> = new Set();
 
   private get stackContext(): StackContext {
     if (!this.#stackContext) {
@@ -376,6 +377,7 @@ export class ConfigManager {
     this.#ssmParamsReportedMissing = new Set();
     this.#devNetworkPlacement = undefined;
     this.#devTrustStatement = undefined;
+    this.#devPublicEndpointNames = new Set();
     this.#discoveredConfig = undefined;
   };
 
@@ -420,6 +422,19 @@ export class ConfigManager {
   setDevTrustStatement = (statement: DeveloperTrustStatement | undefined) => {
     this.#devTrustStatement = statement;
   };
+
+  /**
+   * Set by `stacktape dev` before it synthesizes the dev stack: the local resources that have a public endpoint in the
+   * dev stack, those the deployed stack has and those this session makes public. References from the dev stack to their
+   * public address resolve to the endpoint (see `getDevPublicEndpointParamIntrinsic`).
+   */
+  setDevPublicEndpoints = (names: Iterable<string>) => {
+    this.#devPublicEndpointNames = new Set(names);
+  };
+
+  get devPublicEndpointNames(): ReadonlySet<string> {
+    return this.#stackContext?.command === 'dev' ? this.#devPublicEndpointNames : new Set();
+  }
 
   validateGuardrails = ({ hasConfig }: { hasConfig: boolean }) =>
     validateGuardrails({

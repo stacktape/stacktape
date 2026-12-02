@@ -33,6 +33,7 @@ import { getDevNetworkDemand } from '../../src/commands/dev/dev-network-session'
 import { publishChangedDurableWorkflowCode } from '../../src/commands/dev/durable-workflow-code';
 import { prepareDevStackReferences } from '../../src/commands/dev/dev-stack-references';
 import { getDevStackConfigFingerprint } from '../../src/commands/dev/dev-stack-config-fingerprint';
+import { addDevPublicEndpoints } from '../../src/commands/dev/dev-stack-deployer';
 import { synthesizeFixture } from './synthesis-fixture';
 
 test('local API and UI synthesize support infrastructure without a second data plane', async () => {
@@ -300,6 +301,60 @@ test('a dev start that keeps the dev stack checks each workflow and publishes ch
     ['broken', { devMode: true, skipUnchangedCode: true }]
   ]);
   expect(published).toEqual(['onboarding']);
+});
+
+test('deployed functions reach a public local web service at its endpoint URL', async () => {
+  const compiledConfig = defineConfig(() => {
+    const web = new WebService({
+      packaging: new JsBundleImagePackaging({ entryfilePath: './src/web.ts' }),
+      resources: { cpu: 0.25, memory: 512 }
+    });
+    const api = new LambdaFunction({
+      packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),
+      connectTo: [web],
+      environment: { WEB_URL: $ResourceParam('web', 'url'), WEB_HOST: $ResourceParam('web', 'domain') }
+    });
+    return { resources: { web, api } };
+  })({
+    projectName: 'characterization',
+    stage: 'baseline',
+    region: 'eu-west-1',
+    command: 'dev',
+    awsProfile: '',
+    cliArgs: {}
+  });
+  const template = await synthesizeFixture({
+    compiledConfig,
+    command: 'dev',
+    devPublicEndpoints: ['web'],
+    beforeFinalize: addDevPublicEndpoints,
+    workingDir: join(import.meta.dir, 'fixtures', 'dense-application')
+  });
+  const host = { 'Fn::Select': [2, { 'Fn::Split': ['/', { 'Fn::GetAtt': ['webPublicEndpointUrl', 'FunctionUrl'] }] }] };
+  const url = { 'Fn::Join': ['', ['https://', host]] };
+  const api = Object.values(template.Resources).find(
+    (resource) =>
+      resource.Type === 'AWS::Lambda::Function' &&
+      (resource.Properties as { FunctionName?: string }).FunctionName === 'characterization-baseline-api'
+  )?.Properties as { Environment: { Variables: Record<string, unknown> } };
+  expect(api.Environment.Variables).toMatchObject({
+    WEB_URL: url,
+    WEB_HOST: host,
+    STP_WEB_URL: url,
+    STP_WEB_DOMAIN: host
+  });
+  expect(template.Resources.webPublicEndpointFunction?.Properties).toMatchObject({
+    FunctionName: 'characterization-baseline-web-public'
+  });
+  expect(Object.keys(template.Outputs ?? {})).toEqual(
+    expect.arrayContaining([
+      'webPublicEndpointUrl',
+      'webPublicEndpointQueueUrl',
+      'webPublicEndpointTableName',
+      'webPublicEndpointFunctionName'
+    ])
+  );
+  assertNoUnresolvedPlaceholders(template);
 });
 
 test('dev stacks leave out alarms, and their schedule rules do not wait for the function', async () => {

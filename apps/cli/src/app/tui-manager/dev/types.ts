@@ -19,6 +19,10 @@ export type Workload = {
   type: WorkloadType;
   status: ResourceStatus;
   url?: string;
+  /** The public URL of a workload this session made public (`stacktape dev --public`). */
+  publicUrl?: string;
+  /** Why requests to `publicUrl` do not reach this session, such as another session serving it. */
+  publicUrlProblem?: string;
   port?: number;
   statusMessage?: string;
   error?: string;

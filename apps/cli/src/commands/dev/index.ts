@@ -28,8 +28,12 @@ import { ensureMissingSecretsCreated } from '../_utils/secret-preflight';
 import {
   findLocalCfResourceReferences,
   findMissingLocalCfResourceOutputs,
-  prepareDevStackReferences
+  prepareDevStackReferences,
+  assertDevStackPublicReferencesResolve,
+  findPublicAddressReferences,
+  getDevStackReferenceResources
 } from './dev-stack-references';
+import { readDevPublicEndpoints } from '@domain-services/tunnel/dev-endpoints';
 import { ensureMissingSsmParamsCreated } from '../_utils/ssm-param-preflight';
 import {
   buildAgentReadyMessage,
@@ -104,6 +108,13 @@ import { getActiveTunnels, registerTunnelCleanupHook } from './tunnel-manager';
 import { registerCredentialCleanupHook } from './utils';
 import { setDevSessionOwner } from './cleanup-utils';
 import { registerNamedProxyCleanupHook } from './named-proxy/manager';
+import {
+  getPublicUrl,
+  registerPublicUrlCleanupHook,
+  resolvePublicResourceNames,
+  resolvePublicUrlPassword,
+  startPublicUrlSession
+} from './public-urls';
 import {
   reportDevStartup,
   reportDevStartupHeartbeat,
@@ -413,7 +424,12 @@ export const getRunningAgentReadyPayload = async (agent: AgentLockFile) => {
     stage: agent.stage,
     region: agent.region,
     workloads: Array.isArray(status?.workloads)
-      ? status.workloads.map(({ name, type, url }) => ({ name, type, url }))
+      ? status.workloads.map(({ name, type, url, publicUrl }) => ({
+          name,
+          type,
+          url,
+          ...(publicUrl ? { publicUrl } : {})
+        }))
       : agent.workloads.map((name) => ({ name, type: 'unknown' })),
     databases: Array.isArray(status?.localResources)
       ? status.localResources.map(({ name, type, port }) => ({ name, type, port }))
@@ -621,11 +637,83 @@ const stageRunningHereError = (session: AgentLockFile, projectName: string, stag
     hints: stageRunningHereHints(session, projectName, stage)
   });
 
+/**
+ * Starts the public URL session of `--public` with the endpoints the dev stack now has, and words what the developer
+ * must know: who can reach the public resources, and which deployed resources call an address nobody serves.
+ */
+const startPublicUrls = ({
+  publicResourceNames,
+  publicEndpointNames,
+  devCompatibleResources,
+  password,
+  takeOver,
+  skippedFunctionNames
+}: {
+  publicResourceNames: ReadonlySet<string>;
+  publicEndpointNames: ReadonlySet<string>;
+  devCompatibleResources: DevCompatibleResource[];
+  password: string | undefined;
+  takeOver: boolean;
+  skippedFunctionNames: ReadonlySet<string>;
+}) => {
+  let publicUrlsNotice: string | undefined;
+  if (publicResourceNames.size) {
+    const endpoints = readDevPublicEndpoints(stackManager.lastDeploymentStackOutput);
+    const workloads = devCompatibleResources
+      .filter(({ name }) => publicResourceNames.has(name))
+      .map(({ name, type }) => {
+        const endpoint = endpoints.get(name);
+        if (!endpoint) {
+          throw new CliError({
+            category: 'CLI',
+            code: 'CLI_DEV_PUBLIC_ENDPOINT_MISSING',
+            message: `The dev stack has no public endpoint for \`${name}\` after its deployment.`,
+            hints:
+              'Start dev mode again. If it happens again, delete the dev stack with `stacktape delete` and start again.'
+          });
+        }
+        return { name, resourceType: type, endpoint };
+      });
+    startPublicUrlSession({ workloads, password, takeOver });
+    publicUrlsNotice = `Public URLs: ${workloads.map(({ name, endpoint }) => `${name} at ${endpoint.url}`).join(', ')}. ${
+      password === undefined
+        ? 'Anyone who has an address reaches that resource on your machine while dev mode runs.'
+        : 'Anyone who has an address and the password reaches that resource on your machine while dev mode runs.'
+    } The addresses stay the same in every session of this stage.`;
+  }
+  // Deployed functions that call a public address that this session does not serve get the offline page.
+  const offline = findPublicAddressReferences({
+    ...getDevStackReferenceResources(skippedFunctionNames),
+    publicEndpointNames: new Set([...publicEndpointNames].filter((name) => !publicResourceNames.has(name)))
+  });
+  const offlinePublicUrlsNotice = offline.size
+    ? `${[...offline]
+        .map(
+          ([name, referencers]) => `${referencers.join(', ')} ${referencers.length === 1 ? 'calls' : 'call'} ${name}`
+        )
+        .join(
+          '; '
+        )} at ${offline.size === 1 ? 'its public URL' : 'their public URLs'}, which this session does not serve, so those calls get an offline page. Start dev mode with \`--public ${[
+        ...offline.keys()
+      ].join(',')}\` to serve ${offline.size === 1 ? 'it' : 'them'}.`
+    : undefined;
+  return { publicUrlsNotice, offlinePublicUrlsNotice };
+};
+
 export const commandDev = async () => {
   const initialArgs = captureCommandArgs();
   const agentPortArg = initialArgs.agentPort;
   const agentEnabled = Boolean(initialArgs.agent || agentPortArg !== undefined);
   const isAgentChild = Boolean(initialArgs.agentChild);
+  if (initialArgs.password !== undefined) {
+    resolvePublicUrlPassword({
+      argPassword: initialArgs.password,
+      hasPublic: normalizeListArg(initialArgs.public).size > 0
+    });
+    // The password was in the process list until now; the title is what `ps` shows from here on, and a background
+    // agent gets the password in its environment instead of its command line.
+    process.title = 'stacktape dev';
+  }
 
   // Handle --agent (without --agent-child): spawn daemon and exit
   // The daemon child will have --agent-child flag set
@@ -740,6 +828,7 @@ export const commandDev = async () => {
   registerDevServerCleanupHook();
   registerTunnelCleanupHook();
   registerNamedProxyCleanupHook();
+  registerPublicUrlCleanupHook();
 
   // Phase 1: Initialize credentials, config, packagingManager
   // This also prompts for stage if not provided
@@ -896,6 +985,19 @@ export const commandDev = async () => {
     tuiManager.info(`[~] Selected resources: ${allNames.join(', ')}`);
   }
 
+  // `--public`: the web services and frontends of this session that get a public URL.
+  const publicResourceNames = resolvePublicResourceNames({
+    requested: normalizeListArg(args.public),
+    running: devCompatibleResources,
+    configuredTypes: Object.fromEntries(
+      Object.entries(configManager.config.resources ?? {}).map(([name, resource]) => [name, resource.type])
+    )
+  });
+  const publicUrlPassword = resolvePublicUrlPassword({
+    argPassword: args.password,
+    hasPublic: publicResourceNames.size > 0
+  });
+
   // The dev stack's references to local resources are checked before any AWS work, so such a config error comes back in
   // seconds. Local DynamoDB tables that stream triggers read are deployed instead.
   const skippedFunctionNames = new Set(
@@ -1048,12 +1150,23 @@ export const commandDev = async () => {
     ? getDeveloperTrustStatement(globalStateManager.credentials.identity.arn)
     : undefined;
   configManager.setDevTrustStatement(devTrustStatement);
+  // A public endpoint stays in the dev stack once a session created it, so its address never changes. Sessions without
+  // `--public` keep it; only `--public` adds one.
+  const deployedPublicEndpointNames = new Set(readDevPublicEndpoints(stackManager.lastDeploymentStackOutput).keys());
+  const publicEndpointNames = new Set([...deployedPublicEndpointNames, ...publicResourceNames]);
+  configManager.setDevPublicEndpoints(publicEndpointNames);
+  assertDevStackPublicReferencesResolve({
+    noTunnel: Boolean(args.noTunnel),
+    skippedFunctionNames,
+    publicEndpointNames
+  });
   const desiredDevStackConfigFingerprint = getDevStackConfigFingerprint({
     config: configManager.config,
     devNetwork: devNetworkSession?.placement,
     devTrustStatement,
     remoteResourceNames,
-    skippedFunctionNames
+    skippedFunctionNames,
+    publicEndpointNames
   });
   const devStackUpdateCause = getDevStackUpdateCause({
     deployedFingerprint: deployedStackOverviewManager.getStackMetadata(stackMetadataNames.devStackConfigFingerprint()),
@@ -1199,17 +1312,37 @@ export const commandDev = async () => {
   const imagesNotInSessionNotice = formatImagesNotInSessionNotice(imagesNotInSession);
   // A stream mapping this start created reads late, and with LATEST skips the first records (r2an Shop, r2ar).
   const streamStartNotice = formatStartingStreamMappingsNotice(startingStreamMappings);
+  const { publicUrlsNotice, offlinePublicUrlsNotice } = startPublicUrls({
+    publicResourceNames,
+    publicEndpointNames,
+    devCompatibleResources,
+    password: publicUrlPassword,
+    takeOver: Boolean(args.takeOver),
+    skippedFunctionNames
+  });
   const sessionNotices = [
     ...devStackNotices,
     ...(functionsNotInSessionNotice ? [functionsNotInSessionNotice] : []),
     ...(imagesNotInSessionNotice ? [imagesNotInSessionNotice] : []),
-    ...(streamStartNotice ? [streamStartNotice] : [])
+    ...(streamStartNotice ? [streamStartNotice] : []),
+    ...(publicUrlsNotice ? [publicUrlsNotice] : []),
+    ...(offlinePublicUrlsNotice ? [offlinePublicUrlsNotice] : [])
   ];
-  if (functionsNotInSessionNotice || imagesNotInSessionNotice || streamStartNotice) setAgentNotices(sessionNotices);
+  if (
+    functionsNotInSessionNotice ||
+    imagesNotInSessionNotice ||
+    streamStartNotice ||
+    publicUrlsNotice ||
+    offlinePublicUrlsNotice
+  ) {
+    setAgentNotices(sessionNotices);
+  }
   for (const [key, notice] of [
     ['functions-not-in-session', functionsNotInSessionNotice],
     ['images-not-in-session', imagesNotInSessionNotice],
-    ['stream-mapping-start', streamStartNotice]
+    ['stream-mapping-start', streamStartNotice],
+    ['public-urls', publicUrlsNotice],
+    ['public-urls-offline', offlinePublicUrlsNotice]
   ] as const) {
     if (!notice) continue;
     if (agentEnabled) reportDevStartup({ step: 'DEV_SESSION', key, status: 'completed', message: notice });
@@ -1221,7 +1354,11 @@ export const commandDev = async () => {
   const stageName = stackContext.stage;
 
   // Prepare resource info for agent startup message
-  const workloadInfos = devCompatibleResources.map((r) => ({ name: r.name, type: r.category }));
+  const workloadInfos = devCompatibleResources.map((r) => ({
+    name: r.name,
+    type: r.category,
+    publicUrl: getPublicUrl(r.name)
+  }));
   const databaseInfos = emulateableResources.map((r) => ({ name: r.name, type: r.engineType }));
 
   // Start the Dev TUI
@@ -1257,7 +1394,8 @@ export const commandDev = async () => {
           const workloadsWithUrls = state.workloads.map((w) => ({
             name: w.name,
             type: w.type,
-            url: w.url
+            url: w.url,
+            ...(w.publicUrl ? { publicUrl: w.publicUrl } : {})
           }));
           const databasesWithPorts = state.localResources.map((r) => ({
             name: r.name,
@@ -1429,7 +1567,8 @@ export const commandDev = async () => {
     devTuiManager.addWorkload({
       name: resource.name,
       type: resource.category,
-      hostingContentType: resource.hostingContentType
+      hostingContentType: resource.hostingContentType,
+      publicUrl: getPublicUrl(resource.name)
     });
   }
 

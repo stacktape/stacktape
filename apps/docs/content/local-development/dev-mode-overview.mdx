@@ -24,7 +24,7 @@ Dev mode splits your stack between your local machine and AWS. Container workloa
 | [Hosting buckets](/resources/frontend/static-hosting) (with `dev` config) | Local machine | Custom dev command |
 | SSR frontends ([Next.js](/resources/frontend/nextjs), [Astro](/resources/frontend/astro), [Nuxt](/resources/frontend/nuxt), [SvelteKit](/resources/frontend/sveltekit), [SolidStart](/resources/frontend/solidstart), [TanStack Start](/resources/frontend/tanstack-start), [Remix](/resources/frontend/remix)) | Local machine | Framework dev server |
 
-Lambda functions deployed to AWS reach the databases emulated on your machine through the dev box, a small EC2 instance in your account's shared dev network; see [Connecting to local databases](/local-development/debugging-lambda-functions#connecting-to-local-databases). Local databases are published on `127.0.0.1` only, and nothing is exposed on the internet.
+Lambda functions deployed to AWS reach the databases emulated on your machine through the dev box, a small EC2 instance in your account's shared dev network; see [Connecting to local databases](/local-development/debugging-lambda-functions#connecting-to-local-databases). Local databases are published on `127.0.0.1` only, and nothing is exposed on the internet unless you give a web service or frontend a [public URL](#public-urls) with `--public`.
 
 ### Startup flow
 
@@ -103,6 +103,51 @@ Pass `--no-tunnel` to keep deployed Lambda functions away from your local databa
 ```bash
 stacktape dev --stage dev --region us-east-1 --no-tunnel
 ```
+
+## Public URLs
+
+`--public` gives local web services and frontends a public HTTPS address while dev mode runs. Use it when:
+
+- **Deployed functions call a local service.** A Lambda function in the dev stack cannot reach `localhost` on your machine. With `--public`, `$ResourceParam('api', 'url')` and the variables `connectTo` injects resolve to the public URL, so the function reaches the service that runs on your machine.
+- **A webhook needs to reach your machine.** Register the public URL with Stripe, GitHub or any other provider, and its requests reach the local service.
+- **You want to open the app on a phone or show it to someone.** The frontend and the services it calls all get public URLs, and the frontend calls the services at theirs.
+
+```bash
+stacktape dev --stage dev --region eu-west-1 --resources all --public all
+```
+
+`--public` takes `all` or comma-separated resource names, like `--resources`. `all` means every web service and frontend that runs in the session. [Web services](/resources/compute/web-service), SSR frontends ([Next.js](/resources/frontend/nextjs), [Astro](/resources/frontend/astro), [Nuxt](/resources/frontend/nuxt), [SvelteKit](/resources/frontend/sveltekit), [SolidStart](/resources/frontend/solidstart), [TanStack Start](/resources/frontend/tanstack-start), [Remix](/resources/frontend/remix)) and [hosting buckets](/resources/frontend/static-hosting) with a `dev` command can be public. A private service or worker service cannot: neither has a public address when deployed. A multi-container workload cannot either; deployed functions reach it at its load balancer or HTTP API as usual.
+
+The start prints the public URLs, and the dashboard, `/status` and the startup events show each one next to the local address. Other local workloads and frontends get the public URL in `STP_<NAME>_URL`, in `$ResourceParam(<name>, 'url')` and in `.env.local`, instead of `http://127.0.0.1:<port>`.
+
+### The address stays the same
+
+Each public resource gets an endpoint in the dev stack: a Lambda function URL, with an SQS queue and a DynamoDB table that carry the requests to your machine, as with [`stacktape tunnel`](/cli/tunnel). The first start with `--public` for a resource adds its endpoint, which updates the dev stack once. Later starts reuse it.
+
+The endpoint stays in the dev stack until you delete the stage, so the address never changes and a webhook you registered keeps working. A start without `--public` keeps the endpoints and does not update the dev stack for them, but nobody serves them: visitors and deployed functions that call a public URL get a page that says the tunnel is offline. Dev mode warns about such functions when it starts.
+
+Dev mode passes the requests to the port the service or dev server listens on, on `localhost`. A rebuild that keeps the port keeps the URL serving; one that moves the server to another port moves the URL with it. Stopping dev mode, with Ctrl+C or `stacktape dev stop`, takes the URLs offline at once.
+
+One session serves a public URL at a time. When another session of the stage serves it, dev mode says who and since when, and `--take-over` moves it to your session.
+
+### Limits
+
+Public URLs pass HTTP requests only, with the [limits of `stacktape tunnel`](/cli/tunnel#limits):
+
+- **No WebSockets**, so hot reload does not work over the public URL. Reload the page yourself after a change; hot reload on `localhost` works as usual.
+- **Request bodies up to 6 MB.**
+- **Added time per request:** about 150 ms.
+
+### Cost
+
+AWS bills the endpoints to your account, at the [prices of `stacktape tunnel`](/cli/tunnel#cost): about $3.70 per million requests and about $0.01 a day for each public URL while a session serves it. An endpoint that nobody serves costs nothing.
+
+### Security
+
+- **The address is not a password.** It is hard to guess, but anyone who has it reaches your service while dev mode runs.
+- **Requests arrive from your own machine.** Your app sees them coming from `127.0.0.1` or `::1`. An admin page or a debug endpoint that trusts local requests trusts every visitor too.
+- **`--password`** asks every visitor for a password, checked before a request reaches your app, as [`stacktape tunnel --password`](/cli/tunnel#security) does. It protects every public URL of the session. Set it in `STACKTAPE_TUNNEL_PASSWORD` instead of the flag, so it does not stay in your shell history. Deployed functions that call a password-protected URL need the password too.
+- **Only what you make public is reachable.** Dev mode never routes the agent server, a database or any other port to a public URL.
 
 ## Local database emulation
 
@@ -232,6 +277,8 @@ For the complete list of flags and options, see the [`stacktape dev`](/cli/dev) 
 | `--remote-resources` | Emulatable databases to connect to AWS instead of local emulation |
 | `--fresh-db` | Start local databases from a fresh state |
 | `--no-tunnel` | Skip the tunnels from deployed Lambda functions to local databases |
+| `--public` | Web services and frontends that get a [public URL](#public-urls) (`all` or comma-separated names) |
+| `--password` | Password that every visitor of the public URLs must give |
 | `--agent` | Run as a background daemon with HTTP server |
 | `--agent-port` | Port for the agent HTTP server (default: 7331) |
 
@@ -259,4 +306,4 @@ Dev mode (`stacktape dev`) runs workloads on your local machine with Docker and 
 
 ### Does dev mode cost anything on AWS?
 
-Dev mode creates a minimal dev stack in AWS, so AWS charges can come from the AWS resources in that dev stack, Lambda invocations, and any deployed resources you choose to use through `--remote-resources`. The dev box costs about $0.01 per hour while a dev session runs; it stops itself 30 minutes after the last session and then costs about $0.75 per month for its disk and the SSM parameter that holds its relay. Container workloads and locally emulated databases run on your machine and don't generate AWS charges. Small development workloads may fall within AWS Lambda free-tier usage, depending on account eligibility and invocation volume.
+Dev mode creates a minimal dev stack in AWS, so AWS charges can come from the AWS resources in that dev stack, Lambda invocations, and any deployed resources you choose to use through `--remote-resources`. The dev box costs about $0.01 per hour while a dev session runs; it stops itself 30 minutes after the last session and then costs about $0.75 per month for its disk and the SSM parameter that holds its relay. Container workloads and locally emulated databases run on your machine and don't generate AWS charges. Small development workloads may fall within AWS Lambda free-tier usage, depending on account eligibility and invocation volume. [Public URLs](#public-urls) cost about $3.70 per million requests and about $0.01 a day each while a session serves them.
