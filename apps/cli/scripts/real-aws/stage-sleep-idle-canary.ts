@@ -31,14 +31,15 @@
  *
  * - stage `irq`: a worker whose queue keeps messages for 2 minutes. The deploy is refused before anything is built.
  * - stage `ir`: one HTTP API with a route to a container (`app`) and a route to a function (`orders`) that connects to
- *   an RDS PostgreSQL instance; a private service (`ps`) behind its internal load balancer; and a function in the VPC
- *   (`caller`) that calls the private service at its `address` parameter, the load balancer's AWS address.
+ *   an RDS PostgreSQL instance; a container service (`back`) behind an internal load balancer (`lb`) with an imported
+ *   certificate; and a function in the VPC (`caller`) that calls `back` at the load balancer's `domain` parameter, its
+ *   AWS address.
  *
  *  1. Deploy `ir`: the deploy says the database keeps running; the settings stop the containers, not the database.
  *  2. A dashboard calls `/orders` every 30 seconds for longer than the idle window: the stage stays awake.
  *  3. The calls stop and the stage falls asleep. The database still runs, `/orders` still answers from it, and only
- *     the container route and the private service's rule lead to the waker.
- *  4. `caller` calls the private service: the waker answers, the stage wakes, and the private service answers.
+ *     the container route and the load balancer's rule lead to the waker.
+ *  4. `caller` calls `back`: the waker answers, the stage wakes, and `back` answers.
  *  5. `ir` is deleted; nothing is left.
  *
  *   STP_AWS_STAGE_SLEEP_IDLE_CANARY_DEPLOY=1 STP_AWS_STAGE_SLEEP_IDLE_CANARY_EXPECTED_ACCOUNT_ID=<12 digits>
@@ -259,15 +260,27 @@ export const handler = async () => ({
 });
 `;
 
-/** `caller`: one request to the private service at its `address` parameter, and what came back. */
-const CALLER_SOURCE = `export const handler = async () => {
-  try {
-    const response = await fetch(\`http://\${process.env.PS_ADDRESS}/\`, { signal: AbortSignal.timeout(8000) });
-    return { status: response.status, body: (await response.text()).slice(0, 2000) };
-  } catch (error) {
-    return { status: 0, body: String(error).slice(0, 500) };
-  }
-};
+/**
+ * `caller`: one request to the internal load balancer at its `domain` parameter, and what came back. The certificate is
+ * self-signed, so the request does not verify it.
+ */
+const CALLER_SOURCE = `import { request } from 'node:https';
+
+export const handler = () =>
+  new Promise<{ status: number; body: string }>((resolve) => {
+    const call = request(
+      { host: process.env.LB_DOMAIN, path: '/', method: 'GET', rejectUnauthorized: false, timeout: 8000 },
+      (response) => {
+        let body = '';
+        response.setEncoding('utf8');
+        response.on('data', (chunk: string) => (body += chunk));
+        response.on('end', () => resolve({ status: response.statusCode ?? 0, body: body.slice(0, 2000) }));
+      }
+    );
+    call.on('timeout', () => call.destroy(new Error('timed out')));
+    call.on('error', (error) => resolve({ status: 0, body: String(error).slice(0, 500) }));
+    call.end();
+  });
 `;
 
 const nodeServer = (release: string) => ({
@@ -287,7 +300,15 @@ const postgresInstance = (password: string) => ({
 });
 
 /** Stage `ir`: functions, a database they use, a container route next to a function route, an internal load balancer. */
-const reviewResources = ({ release, password }: { release: string; password: string }) => ({
+const reviewResources = ({
+  release,
+  password,
+  certificateArn
+}: {
+  release: string;
+  password: string;
+  certificateArn?: string;
+}) => ({
   gateway: { type: 'http-api-gateway', properties: {} },
   app: {
     type: 'multi-container-workload',
@@ -319,9 +340,31 @@ const reviewResources = ({ release, password }: { release: string; password: str
     }
   },
   db: postgresInstance(password),
-  ps: {
-    type: 'private-service',
-    properties: { ...nodeServer(release), resources: SMALL, loadBalancing: { type: 'application-load-balancer' } }
+  // Internal, with a certificate of its own: without the Console a load balancer needs one (no default domain).
+  lb: {
+    type: 'application-load-balancer',
+    properties: {
+      interface: 'internal',
+      listeners: [{ port: 443, protocol: 'HTTPS', customCertificateArns: [certificateArn] }]
+    }
+  },
+  back: {
+    type: 'multi-container-workload',
+    properties: {
+      resources: SMALL,
+      containers: [
+        {
+          name: 'back',
+          ...nodeServer(release),
+          events: [
+            {
+              type: 'application-load-balancer',
+              properties: { loadBalancerName: 'lb', listenerPort: 443, containerPort: 3000, priority: 1, paths: ['*'] }
+            }
+          ]
+        }
+      ]
+    }
   },
   caller: {
     type: 'function',
@@ -329,7 +372,7 @@ const reviewResources = ({ release, password }: { release: string; password: str
       packaging: { type: 'js-bundle', properties: { entryfilePath: './src/caller.ts' } },
       joinDefaultVpc: true,
       timeout: 15,
-      environment: [{ name: 'PS_ADDRESS', value: "$ResourceParam('ps', 'address')" }]
+      environment: [{ name: 'LB_DOMAIN', value: "$ResourceParam('lb', 'domain')" }]
     }
   }
 });
@@ -377,7 +420,7 @@ export const configFor = ({
   certificateArn?: string;
   domainName?: string;
 }) => {
-  if (stage === 'ir') return asConfig(owner, reviewResources({ release, password }));
+  if (stage === 'ir') return asConfig(owner, reviewResources({ release, password, certificateArn }));
   if (stage === 'irq') return asConfig(owner, shortRetentionResources(region));
   const web = {
     type: 'web-service',
@@ -527,7 +570,7 @@ type Deployed = {
   cdnUrl?: string;
   /** The `Host` people send: the stage's own domain, the one its certificate is for. */
   host?: string;
-  /** `ir`'s function that calls the private service. */
+  /** `ir`'s function that calls `back` through the internal load balancer. */
   callerFunction?: string;
   services: { cluster: string; service: string }[];
   queueUrl?: string;
@@ -1033,8 +1076,8 @@ const cleanup = async (clients: Clients, options: CanaryOptions, runner: Runner,
 type RunResult = Awaited<ReturnType<Runner['run']>>;
 type CliFailure = Error & { result?: { code?: unknown; message?: unknown; data?: { hints?: unknown } } };
 
-/** `caller`'s one request to the private service, through its internal load balancer. */
-const callPrivateService = async (clients: Clients, deployed: Deployed) => {
+/** `caller`'s one request to `back`, through the internal load balancer. */
+const callThroughInternalLoadBalancer = async (clients: Clients, deployed: Deployed) => {
   assert(deployed.callerFunction, `${deployed.stack.stackName} has no caller function.`);
   const response = await clients.lambda.send(new InvokeCommand({ FunctionName: deployed.callerFunction }));
   const payload = Buffer.from(response.Payload ?? []).toString();
@@ -1107,7 +1150,7 @@ const runReviewScenario = async ({
       assert(said, 'The deploy did not say that the database keeps running.');
       const targets = ir.settings.targets.map(({ kind, resourceName }) => `${kind}:${resourceName}`).sort();
       assert(
-        JSON.stringify(targets) === JSON.stringify(['service:app', 'service:ps']),
+        JSON.stringify(targets) === JSON.stringify(['service:app', 'service:back']),
         `The sleep stops ${targets.join(', ')}, not the two services alone.`
       );
       const keptDatabase = ir.settings.stillBilling.find(({ resourceName }) => resourceName === 'db');
@@ -1115,10 +1158,10 @@ const runReviewScenario = async ({
         keptDatabase?.reason.includes('`orders` connects to it'),
         `The database is not listed as kept running for orders: ${JSON.stringify(ir.settings.stillBilling)}`
       );
-      // The container's route and the private service's rule. Never the function's route.
+      // The container's route and the load balancer's rule. Never the function's route.
       const swaps = ir.settings.whenIdle?.swaps ?? [];
       assert(
-        swaps.length === 2 && swaps.every(({ resourceName }) => resourceName === 'app' || resourceName === 'ps'),
+        swaps.length === 2 && swaps.every(({ resourceName }) => resourceName === 'app' || resourceName === 'back'),
         `Swaps: ${JSON.stringify(swaps)}`
       );
       const { seconds: ordersSeconds } = await until(
@@ -1134,10 +1177,10 @@ const runReviewScenario = async ({
         5000
       );
       const { value: viaCaller, seconds: callerSeconds } = await until(
-        'the private service to answer the caller',
+        'back to answer the caller',
         10 * MINUTE,
         async () => {
-          const answer = await callPrivateService(clients, ir);
+          const answer = await callThroughInternalLoadBalancer(clients, ir);
           return answer.status === 200 && answer.body.startsWith('stage-sleep-idle-canary') ? answer : undefined;
         },
         10_000
@@ -1150,7 +1193,7 @@ const runReviewScenario = async ({
         swaps: swaps.map(({ kind, resourceName }) => `${kind}:${resourceName}`),
         ordersAnsweredAfterSeconds: ordersSeconds,
         appAnsweredAfterSeconds: appSeconds,
-        privateServiceAnsweredTheCallerAfterSeconds: callerSeconds,
+        backAnsweredTheCallerAfterSeconds: callerSeconds,
         callerSaw: viaCaller.body.trim()
       };
     }
@@ -1272,19 +1315,19 @@ const runReviewScenario = async ({
     };
   });
 
-  await step("5 ir: a function calls the private service's internal load balancer; the stage wakes", async () => {
+  await step('5 ir: a function calls the internal load balancer at its domain parameter; the stage wakes', async () => {
     const calledAt = Date.now();
-    const first = await callPrivateService(clients, ir);
+    const first = await callThroughInternalLoadBalancer(clients, ir);
     assert(
       first.status === 503,
       `The first call got ${first.status}, not the waker's 503: ${first.body.slice(0, 300)}`
     );
     const statuses = [first.status];
     const { seconds } = await until(
-      'the private service to answer the caller',
+      'back to answer the caller',
       25 * MINUTE,
       async () => {
-        const answer = await callPrivateService(clients, ir);
+        const answer = await callThroughInternalLoadBalancer(clients, ir);
         statuses.push(answer.status);
         return answer.status === 200 && answer.body.startsWith('stage-sleep-idle-canary');
       },
@@ -1303,7 +1346,7 @@ const runReviewScenario = async ({
     return {
       firstAnswer: { status: first.status, wakingPage: first.body.includes('<h1>Waking up</h1>') },
       statusesSeen: [...new Set(statuses)],
-      wakeSecondsUntilThePrivateServiceAnswered: Math.round((answeredAt - calledAt) / 1000),
+      wakeSecondsUntilBackAnswered: Math.round((answeredAt - calledAt) / 1000),
       pollSeconds: seconds,
       recordedWake: lastWake,
       wakeRuns: wakeRuns.map(({ DurableExecutionName }) => DurableExecutionName),
@@ -1384,10 +1427,8 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
     }
     const password = `Stp${randomBytes(12).toString('hex')}`;
     const domainName = `${options.projectName}.stage-sleep-idle.invalid`;
-    if (scenario === 'full') {
-      state.certificateArn = await importCertificate(clients, workDirectory, domainName, options.owner);
-      await writeState(options, state);
-    }
+    state.certificateArn = await importCertificate(clients, workDirectory, domainName, options.owner);
+    await writeState(options, state);
 
     const cli = (stage: StageName, command: string, extra: string[] = []) =>
       runner.run({
