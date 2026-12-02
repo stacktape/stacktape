@@ -91,7 +91,8 @@ export const recordWake = async ({
         hold: false,
         awakeHours: settings?.power.awakeHours,
         whenIdle: Boolean(settings?.power.whenIdle),
-        positivelyNonProduction: settings?.positivelyNonProduction ?? false,
+        // The release's settings, unless the record marks the stage as production since.
+        positivelyNonProduction: (settings?.positivelyNonProduction ?? false) && !current.production,
         nowMs
       });
       request = powerDataOf(asked).request!;
