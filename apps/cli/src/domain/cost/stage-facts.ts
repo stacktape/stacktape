@@ -34,8 +34,10 @@ import {
   listStacktapeStacks as listStacks,
   readDeployedConfigText,
   readMetrics as readMetricsWith,
+  readProductionMark,
   readStageFacts as readStageFactsWith,
   sendThrough,
+  withProductionMark,
   type CostScanHandlers,
   type CostScanSend,
   type ScannedStack
@@ -234,6 +236,26 @@ export const decideStageType = ({
   return stageTypeForAutomaticActions({ stageName: stage, consoleStageType });
 };
 
+/**
+ * `decideStageType`, then the stage's production mark: a stage its runtime records as production (or whose record
+ * cannot be read) is production for the scan too, so no change allowed only outside production is offered for it.
+ */
+export const decideStageTypeWithMark = async ({
+  send,
+  stack,
+  deployed,
+  console: consoleTypes
+}: {
+  send: CostScanSend;
+  stack: ScannedStack;
+  deployed: DeployedConfig;
+  console: ConsoleStageTypes;
+}): Promise<StageTypeDecision> =>
+  withProductionMark(
+    decideStageType({ stage: stack.stage, projectName: stack.projectName, deployed, console: consoleTypes }),
+    await readProductionMark(send, stack)
+  );
+
 /** The deployed config of a stack, read quietly and kept in memory for the estimate. */
 export const readDeployedConfig = async (send: CostScanSend, stack: ScannedStack): Promise<DeployedConfig> =>
   deployedConfigOf(await readDeployedConfigText(send, stack), parseYamlQuietly);
@@ -265,12 +287,7 @@ export const readStageFacts = async ({
 }): Promise<StageRead> => {
   const send = costScanSend(clients);
   const deployed = await readDeployedConfig(send, stack);
-  const stageType = decideStageType({
-    stage: stack.stage,
-    projectName: stack.projectName,
-    deployed,
-    console: consoleStageTypes
-  });
+  const stageType = await decideStageTypeWithMark({ send, stack, deployed, console: consoleStageTypes });
   const { facts, sharedNetwork } = await readStageFactsWith({
     send,
     stack,

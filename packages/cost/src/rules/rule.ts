@@ -187,6 +187,7 @@ export const stageTypeReason = (snapshot: StageSnapshot) => {
   if (source === 'console') return `the Stacktape Console marks it ${kind}`;
   if (source === 'name') return `its name \`${snapshot.stage}\` says ${kind}`;
   if (source === 'unreadable') return `${detail ?? 'its stage type could not be read'}, so it counts as production`;
+  if (source === 'marked') return `Stacktape records it as production since a deploy or rollback said so`;
   return `its name \`${snapshot.stage}\` does not say, so it counts as production`;
 };
 

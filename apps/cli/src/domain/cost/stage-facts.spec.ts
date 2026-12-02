@@ -8,12 +8,14 @@ import {
   type ConsoleStageTypes,
   type CostScanClients
 } from './stage-facts';
-import type { ScannedStack } from '@stacktape/cost/stage-reads';
+import { STAGE_STATE_KEY, type ScannedStack } from '@stacktape/cost/stage-reads';
+import { STAGE_STATE_S3_KEY } from '@helper-lambdas/stage-runtime/contracts';
 import { deployedConfigOf } from '@stacktape/cost/stage-scan';
 import { parseYamlQuietly } from '@utils/yaml';
 import bundledSnapshotPath from '@generated/aws-price/aws-prices.json.gz' with { type: 'file' };
 import { loadPriceSnapshotUncached } from '@domain-services/price-estimate/snapshot';
 import { scanStage } from '../../commands/cost';
+import { createConfigEditSupport } from '@domain-services/cost/config-options';
 
 /** Stand-ins for a secret and an environment value: neither may appear in what the scan returns. */
 const SECRET = 'placeholder-secret-value-0123';
@@ -103,13 +105,30 @@ const TASK_DEFINITION = 'arn:aws:ecs:eu-west-1:111111111111:task-definition/shop
 const deployedConfig = (stageType: string | null) =>
   `${stageType ? `stackConfig:\n  stageType: ${stageType}\n` : ''}resources:\n  api:\n    type: web-service\n    properties:\n      environment:\n        - name: DB\n          value: !Unknown ${ENV_VALUE}\n`;
 
-const s3With = (text: string) =>
+/** The stage's state record (`stacktape-feature-state.json`) is not there unless `stateRecord` gives its body. */
+const s3With = (text: string, stateRecord?: string) =>
   fakeClient({
     GetObjectCommand: (input) => {
+      if (input.Key === 'stacktape-feature-state.json') {
+        expect(input.Bucket).toBe('shop-dev-bucket');
+        if (stateRecord === undefined) throw Object.assign(new Error('not there'), { name: 'NoSuchKey' });
+        return { Body: { transformToString: async () => stateRecord } };
+      }
       expect(input).toEqual({ Bucket: 'shop-dev-bucket', Key: 'stp-template/v000012.yml' });
       return { Body: { transformToString: async () => text } };
     }
   });
+
+/** A state record whose production mark a failed promotion left. */
+const MARKED_STATE = JSON.stringify({
+  formatVersion: 1,
+  generation: 1,
+  features: {},
+  production: {
+    since: '2026-12-02T10:00:00.000Z',
+    why: 'The stage counted as production when an earlier release came back.'
+  }
+});
 
 const clients = (overrides: Partial<Record<keyof CostScanClients, ReturnType<typeof fakeClient>>> = {}) =>
   ({
@@ -328,6 +347,24 @@ describe('readStageFacts', () => {
   test('the stage type comes from stageType in the deployed config, and says so', async () => {
     const facts = await read();
     expect(facts.stageType).toEqual({ type: 'non-production', source: 'explicit' });
+  });
+
+  test("the stage's production mark outweighs a deployed config that says non-production", async () => {
+    const facts = await read(clients({ s3: s3With(deployedConfig('non-production'), MARKED_STATE) }));
+    expect(facts.stageType).toEqual({
+      type: 'production',
+      source: 'marked',
+      detail: 'The stage counted as production when an earlier release came back.'
+    });
+  });
+
+  test('the scan reads the state record where the runtime keeps it', () => {
+    expect(STAGE_STATE_KEY).toBe(STAGE_STATE_S3_KEY);
+  });
+
+  test('a state record that cannot be read makes the stage production', async () => {
+    const facts = await read(clients({ s3: s3With(deployedConfig('non-production'), '{not json') }));
+    expect(facts.stageType).toMatchObject({ type: 'production', source: 'unreadable' });
   });
 
   test('a read that fails is named, without its message, and the scan goes on', async () => {
@@ -726,6 +763,36 @@ resources:
     });
     expect(stage.estimate.basis).not.toBe('unavailable');
     expect(JSON.stringify(stage)).not.toContain('db-password');
+  });
+
+  test('a failed promotion: no standby removal is offered for a stage the runtime counts as production', async () => {
+    const prices = await loadPriceSnapshotUncached({
+      url: 'off',
+      cacheFile: '/nonexistent/aws-prices.json.gz',
+      bundledPath: bundledSnapshotPath
+    });
+    const scan = (stateRecord?: string) =>
+      scanStage({
+        clients: clients({
+          s3: s3With(REALISTIC_CONFIG, stateRecord),
+          cloudWatch: fakeClient({ GetMetricDataCommand: () => ({ MetricDataResults: [] }) })
+        }),
+        prices,
+        stack,
+        awsAccountId: '111111111111',
+        region: 'eu-west-1',
+        takenAt: new Date('2026-12-01T12:00:00Z'),
+        consoleStageTypes: NOT_SIGNED_IN,
+        rules: { supportsEdit: createConfigEditSupport() }
+      });
+    const standby = (findings: { ruleId: string }[]) =>
+      findings.filter(({ ruleId }) => ruleId === 'non-production-multi-az-database');
+    // The restored config says non-production: without a mark the standby removal is offered.
+    const plain = await scan();
+    expect(standby(plain.findings)).toHaveLength(1);
+    const marked = await scan(MARKED_STATE);
+    expect(marked.stage.stageType).toMatchObject({ type: 'production', source: 'marked' });
+    expect(standby(marked.findings)).toEqual([]);
   });
 
   test('what connects to what comes from the deployed config, so sleep is priced as the deploy would plan it', async () => {

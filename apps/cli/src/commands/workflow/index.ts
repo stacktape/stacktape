@@ -9,7 +9,9 @@ import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager, UserCancelledError } from '@application-services/tui-manager';
 import { configManager } from '@domain-services/config-manager';
 import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
+import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
 import { buildRunHistory, pendingCallbacks } from '@domain-services/durable-workflows/run-history';
+import { isStageMarkedProduction } from '@domain-services/stacktape-features/stage-records';
 import {
   formatRunDetail,
   parsePayload,
@@ -212,7 +214,8 @@ const commandHint = (command: string, workflow: DeployedWorkflow, ...rest: strin
  */
 const confirmProductionChange = async (workflow: DeployedWorkflow, args: WorkflowArgs, action: string) => {
   const confirmation = productionConfirmation({
-    production: workflow.production,
+    // The stage's production mark outweighs a config, Console type or name that says otherwise (a failed promotion).
+    production: workflow.production || (await isStageMarkedProduction(deploymentArtifactManager.deploymentBucketName)),
     autoConfirmOperation: args.autoConfirmOperation,
     canAsk: canAskForConfirmation()
   });

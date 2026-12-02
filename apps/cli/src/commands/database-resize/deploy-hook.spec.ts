@@ -27,6 +27,8 @@ const world = {
   canAsk: false,
   answer: true,
   action: 'update',
+  /** The body of the stage's state record, which may mark the stage as production. */
+  stateRecord: undefined as string | undefined,
   databases: [] as StpRelationalDatabase[],
   stackResources: [] as { LogicalResourceId: string; PhysicalResourceId: string }[],
   fake: undefined as unknown as FakeRds,
@@ -106,7 +108,10 @@ mock.module('@utils/aws-sdk-manager', () => ({
     rds: {
       getInstance: ({ identifier }: { identifier: string }) => world.fake.api.describeInstance(identifier)
     },
-    s3: { bucketExists: async () => true },
+    s3: {
+      bucketExists: async () => true,
+      getObjectIfExists: async () => world.stateRecord && { body: world.stateRecord, etag: '"1"' }
+    },
     cloudFormation: {
       getDetails: async () => (world.cloudFormation.status ? { StackStatus: world.cloudFormation.status } : undefined),
       getResources: async () => world.cloudFormation.resources
@@ -159,7 +164,8 @@ beforeEach(() => {
     stageType: undefined,
     canAsk: false,
     answer: true,
-    action: 'update'
+    action: 'update',
+    stateRecord: undefined
   });
   world.fake = createFakeRds();
   world.fake.seedRdsInstance();
@@ -270,6 +276,28 @@ describe('a deploy that changes only the size of a database', () => {
     world.args = { autoConfirmOperation: true };
     expect(await run()).toMatchObject([{ mode: 'plain' }]);
     expect(prompts).toEqual([]);
+  });
+
+  test('a stage marked production after a failed promotion asks, though the config and the name say non-production', async () => {
+    world.canAsk = true;
+    world.answer = false;
+    world.stage = 'dev';
+    world.stageType = 'non-production';
+    world.args = { autoConfirmOperation: true };
+    world.stateRecord = JSON.stringify({
+      formatVersion: 1,
+      generation: 1,
+      features: {},
+      production: {
+        since: '2026-12-02T10:00:00.000Z',
+        why: 'The stage counted as production when an earlier release came back.'
+      }
+    });
+    expect(await run()).toMatchObject([{ mode: 'plain' }]);
+    expect(prompts).toEqual([
+      { message: 'Resize db with a short pause? "No" resizes it the plain way.', defaultValue: false }
+    ]);
+    expect(world.fake.callNames()).toEqual([]);
   });
 
   test('says that a rollback would undo the resize the plain way when the deploy rolls back on failure', async () => {

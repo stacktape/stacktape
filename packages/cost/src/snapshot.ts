@@ -32,8 +32,9 @@ export const HOURS_PER_MONTH = 720;
  */
 export type StageTypeDecision = {
   type: 'production' | 'non-production';
-  source: 'explicit' | 'console' | 'name' | 'unknown-name' | 'unreadable';
-  /** For `unreadable`: what could not be read, in plain words. */
+  /** `marked`: the stage's runtime records it as production (`readProductionMark`), whatever the others say. */
+  source: 'explicit' | 'console' | 'name' | 'unknown-name' | 'unreadable' | 'marked';
+  /** For `unreadable`: what could not be read, in plain words. For `marked`: why it was marked. */
   detail?: string;
 };
 

@@ -9,6 +9,7 @@ import { type StageSettingsRecord, parseStageSettings } from '@helper-lambdas/st
 import {
   type StageStateRecord,
   emptyStageState,
+  readStageState,
   updateFeatureState,
   updateStageState
 } from '@helper-lambdas/stage-runtime/stage-state';
@@ -166,6 +167,19 @@ export const recordStageProduction = ({
       return rest;
     }
   });
+
+/**
+ * Whether the state record marks the stage as production (`StageStateRecord.production`), for a command that asks
+ * before it changes the stage. A record that cannot be read counts as a mark: it may hold one. A stage without a record
+ * has never had a feature, so nothing marked it; its config, the Console and its name decide.
+ */
+export const isStageMarkedProduction = async (bucketName: string): Promise<boolean> => {
+  try {
+    return !!(await readStageState(stageStateStore(bucketName)))?.record.production;
+  } catch {
+    return true;
+  }
+};
 
 /**
  * Production is a fact of the stage, kept in the state record (`StageStateRecord.production`). Every feature reads it

@@ -25,7 +25,7 @@ import {
   COST_SCAN_CLIENT_CLASSES,
   consoleStageTypesFor,
   costScanSend,
-  decideStageType,
+  decideStageTypeWithMark,
   listStacktapeStacks,
   readDeployedConfig,
   type ConsoleStageTypes,
@@ -143,12 +143,7 @@ export const scanStage = async ({
     awsAccountId,
     region,
     takenAt,
-    stageType: decideStageType({
-      stage: stack.stage,
-      projectName: stack.projectName,
-      deployed,
-      console: consoleStageTypes
-    }),
+    stageType: await decideStageTypeWithMark({ send, stack, deployed, console: consoleStageTypes }),
     deployed,
     rules
   });
