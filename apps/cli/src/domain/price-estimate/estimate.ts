@@ -38,10 +38,10 @@ export const estimateConfigPrice = async ({
   if (!asleep) return { estimate, summary: summarizeEstimate({ estimate, region, pricesAsOf }) };
   const summary = summarizeEstimate({ estimate: asleep.estimate, region, pricesAsOf });
   if (asleep.sleep.kind === 'unscheduled') return { estimate, summary: { ...summary, sleep: asleep.sleep } };
-  const { asleepHours, per, atLeast } = asleep.sleep;
+  const { asleepHours, per, minimum } = asleep.sleep;
   const alwaysAwakeMonthlyUsd = summarizeEstimate({ estimate, region, pricesAsOf }).fixed.monthlyUsd;
   return {
     estimate,
-    summary: { ...summary, sleep: { kind: 'schedule', asleepHours, per, atLeast, alwaysAwakeMonthlyUsd } }
+    summary: { ...summary, sleep: { kind: 'schedule', asleepHours, per, minimum, alwaysAwakeMonthlyUsd } }
   };
 };

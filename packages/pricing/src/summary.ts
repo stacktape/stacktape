@@ -52,7 +52,9 @@ export type PriceSummary = {
  * How the fixed amount counts the stage's `sleep`:
  *
  * - `schedule`: what sleep stops is priced for the awake hours only. `asleepHours` per day when the stage is awake on
- *   every day, else per week. `atLeast`: `whenIdle` can add more sleep, which is not priced.
+ *   every day, else per week. `minimum`: with `whenIdle` too, the stage can stay awake longer than its awake hours
+ *   (after them it sleeps only once unused, and a visit wakes it), so the amount is the lowest the bill can be and
+ *   `asleepHours` the most the stage can sleep.
  * - `unscheduled`: it sleeps only when unused or by hand, and nobody can tell for how long, so the amount is the price
  *   of a stage that never sleeps.
  */
@@ -61,7 +63,7 @@ export type SleepAssumption =
       kind: 'schedule';
       asleepHours: number;
       per: 'day' | 'week';
-      atLeast: boolean;
+      minimum: boolean;
       /** The fixed amount if the stage never slept. */
       alwaysAwakeMonthlyUsd: number;
     }
@@ -332,21 +334,28 @@ const formatAsleepHours = ({ asleepHours, per }: { asleepHours: number; per: 'da
   return `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ''} a day`;
 };
 
-/** `asleep 6 h 15 min a day; $86/mo if always awake`, `less while asleep`, or undefined when the stage does not sleep. */
+/**
+ * `asleep 6 h 15 min a day; $86/mo if always awake`, `asleep at most 5 h 45 min a day; …` when the amount is the
+ * lowest the bill can be, `less while asleep`, or undefined when the stage does not sleep.
+ */
 const describeSleepAssumption = (summary: Pick<PriceSummary, 'sleep'>) => {
   const { sleep } = summary;
   if (!sleep) return undefined;
   if (sleep.kind === 'unscheduled') return 'less while asleep';
-  return `asleep ${sleep.atLeast ? 'at least ' : ''}${formatAsleepHours(sleep)}; ${formatMonthlyUsd(sleep.alwaysAwakeMonthlyUsd)} if always awake`;
+  return `asleep ${sleep.minimum ? 'at most ' : ''}${formatAsleepHours(sleep)}; ${formatMonthlyUsd(sleep.alwaysAwakeMonthlyUsd)} if always awake`;
 };
 
+/** `$21/mo`; `at least $21/mo` when a charge that always bills is not priced; `from $21/mo` when sleep may cost more. */
+const formatFixedAmount = (summary: PriceSummary) =>
+  `${summary.fixed.incomplete ? 'at least ' : summary.sleep?.kind === 'schedule' && summary.sleep.minimum ? 'from ' : ''}${formatMonthlyUsd(summary.fixed.monthlyUsd)}`;
+
 /**
- * `$21/mo` or, when a charge that always bills is not priced, `at least $21/mo`. For a stage that sleeps, what the
- * amount assumes: `$63/mo (asleep 6 h 15 min a day; $86/mo if always awake)` or `$86/mo (less while asleep)`.
+ * The fixed amount and, for a stage that sleeps, what it assumes: `$63/mo (asleep 6 h 15 min a day; $86/mo if always
+ * awake)`, `from $63/mo (asleep at most 5 h 45 min a day; $86/mo if always awake)` or `$86/mo (less while asleep)`.
  */
 export const formatFixedTotal = (summary: PriceSummary) => {
   const sleep = describeSleepAssumption(summary);
-  return `${summary.fixed.incomplete ? 'at least ' : ''}${formatMonthlyUsd(summary.fixed.monthlyUsd)}${sleep ? ` (${sleep})` : ''}`;
+  return `${formatFixedAmount(summary)}${sleep ? ` (${sleep})` : ''}`;
 };
 
 /**
@@ -365,7 +374,7 @@ export const formatPullRequestCostLine = ({
     describeSleepAssumption(summary)
   ].filter(Boolean);
   const parts = [
-    `**Estimated cost:** ${formatFixedTotal({ ...summary, sleep: undefined })} fixed${notes.length ? ` (${notes.join('; ')})` : ''}`
+    `**Estimated cost:** ${formatFixedAmount(summary)} fixed${notes.length ? ` (${notes.join('; ')})` : ''}`
   ];
   const vendors = [...new Set(summary.thirdParty.map(({ vendor }) => vendor))];
   const unpricedNames = [...new Set(summary.unpriced.map(({ resourceName }) => displayResourceName(resourceName)))];

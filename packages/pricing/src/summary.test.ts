@@ -237,7 +237,7 @@ describe('what the fixed amount assumes about sleep', () => {
         kind: 'schedule' as const,
         asleepHours: 6.25,
         per: 'day' as const,
-        atLeast: false,
+        minimum: false,
         alwaysAwakeMonthlyUsd: 86.2
       }
     };
@@ -245,8 +245,11 @@ describe('what the fixed amount assumes about sleep', () => {
     expect(formatFixedTotal({ ...summary, sleep: { ...summary.sleep, per: 'week', asleepHours: 111.75 } })).toBe(
       '$63/mo (asleep 112 h a week; $86/mo if always awake)'
     );
-    expect(formatFixedTotal({ ...summary, sleep: { ...summary.sleep, atLeast: true } })).toBe(
-      '$63/mo (asleep at least 6 h 15 min a day; $86/mo if always awake)'
+    // With whenIdle the stage can stay awake longer: the amount is a floor and the hours asleep a ceiling.
+    const minimum = { ...summary, sleep: { ...summary.sleep, minimum: true, asleepHours: 5.75 } };
+    expect(formatFixedTotal(minimum)).toBe('from $63/mo (asleep at most 5 h 45 min a day; $86/mo if always awake)');
+    expect(formatPullRequestCostLine({ summary: minimum })).toBe(
+      '**Estimated cost:** from $63/mo fixed (asleep at most 5 h 45 min a day; $86/mo if always awake). AWS list prices in eu-west-1 as of 30 Nov 2026.'
     );
     expect(formatPullRequestCostLine({ summary })).toBe(
       '**Estimated cost:** $63/mo fixed (asleep 6 h 15 min a day; $86/mo if always awake). AWS list prices in eu-west-1 as of 30 Nov 2026.'

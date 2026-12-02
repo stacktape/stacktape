@@ -186,7 +186,7 @@ describe('a price estimate with sleep', () => {
       awakeShare: share,
       asleepHours: 24 * (1 - share),
       per: 'day',
-      atLeast: false
+      minimum: false
     });
     expect(result!.sleep.kind === 'schedule' && result!.sleep.asleepHours).toBeCloseTo(6.25, 6);
     const scaled = amounts(result);
@@ -217,17 +217,33 @@ describe('a price estimate with sleep', () => {
       awakeShare: weekdays,
       asleepHours: 168 * (1 - weekdays),
       per: 'week',
-      atLeast: false
+      minimum: false
     });
   });
 
-  test('awake hours with whenIdle: the schedule alone is priced, as a lower bound on sleep', () => {
-    const result = estimateWithSleep({
+  test('awake hours with whenIdle: the awake hours plus afterMinutes each, the lowest the bill can be', () => {
+    // After its awake hours the stage stays up at least `afterMinutes` before it can sleep, and a visit wakes it.
+    const tenMinutes = estimateWithSleep({
       config: config({ awakeHours: rehearsal, whenIdle: { afterMinutes: 10 } }),
       estimate: estimate()
     });
-    expect(result!.sleep).toMatchObject({ kind: 'schedule', awakeShare: share, atLeast: true });
-    expect(amounts(result).web![0]).toBeCloseTo(20 * share, 6);
+    const withTen = (7 * (17.75 + 10 / 60)) / 168;
+    expect(tenMinutes!.sleep).toEqual({
+      kind: 'schedule',
+      awakeShare: withTen,
+      asleepHours: 24 * (1 - withTen),
+      per: 'day',
+      minimum: true
+    });
+    expect(amounts(tenMinutes).web![0]).toBeCloseTo(20 * withTen, 6);
+    // `whenIdle: true`, as a preview gets it, waits 30 minutes.
+    const preview = estimateWithSleep({
+      config: config({ awakeHours: rehearsal, whenIdle: true }),
+      estimate: estimate()
+    });
+    const withThirty = (7 * 18.25) / 168;
+    expect(preview!.sleep).toMatchObject({ kind: 'schedule', awakeShare: withThirty, minimum: true });
+    expect(preview!.sleep.kind === 'schedule' && preview!.sleep.asleepHours).toBeCloseTo(5.75, 6);
   });
 
   test('whenIdle alone, and sleep by hand only: the full price, nothing guessed', () => {
@@ -274,7 +290,8 @@ describe('a price estimate with sleep', () => {
       estimate: estimate()
     });
     expect(amounts(result).db).toEqual([12, 2.3]);
-    expect(amounts(result).web![0]).toBeCloseTo(20 * share, 6);
+    // `whenIdle: true` adds its 30 minutes to each awake period.
+    expect(amounts(result).web![0]).toBeCloseTo((20 * 7 * 18.25) / 168, 6);
   });
 
   test('no sleep, sleep: false, or a sleep that stops nothing the estimate prices: no change', () => {

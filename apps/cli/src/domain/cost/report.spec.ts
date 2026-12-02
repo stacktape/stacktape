@@ -145,12 +145,14 @@ describe('cost report', () => {
     };
     const scheduled = formatCostReport(
       result([
-        withSleep({ kind: 'schedule', asleepHours: 6.25, per: 'day', atLeast: true, alwaysAwakeMonthlyUsd: 86.4 })
+        withSleep({ kind: 'schedule', asleepHours: 5.75, per: 'day', minimum: true, alwaysAwakeMonthlyUsd: 86.4 })
       ]),
       plain
     ).join('\n');
-    expect(scheduled).toContain('Fixed: $63/mo (asleep at least 6 h 15 min a day; $86/mo if always awake)');
-    expect(scheduled).toContain('Known monthly cost: $2,100.00 (fixed plus the use seen).\n');
+    expect(scheduled).toContain('Fixed: from $63/mo (asleep at most 5 h 45 min a day; $86/mo if always awake)');
+    expect(scheduled).toContain(
+      'Known monthly cost: $2,100.00 (fixed plus the use seen). More when the stage is used outside its awake hours.'
+    );
     const unscheduled = formatCostReport(result([withSleep({ kind: 'unscheduled' })]), plain).join('\n');
     expect(unscheduled).toContain('Fixed: $63/mo (less while asleep)');
     expect(unscheduled).toContain(

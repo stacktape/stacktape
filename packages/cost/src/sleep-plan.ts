@@ -229,10 +229,10 @@ const hoursOf = (time: unknown) => {
 
 /**
  * The share of the month `sleep.awakeHours` keeps a stage awake: its days (Monday to Friday by default) times the hours
- * from `from` to `to` (the next day when `to` is not later), each awake period with its waking and stopping. Null for
- * a value that is not awake hours.
+ * from `from` to `to` (the next day when `to` is not later), each awake period with its waking and stopping, and
+ * `extraHours` more. Null for a value that is not awake hours.
  */
-export const awakeHoursShare = (awakeHours: unknown): number | null => {
+export const awakeHoursShare = (awakeHours: unknown, extraHours = 0): number | null => {
   if (!awakeHours || typeof awakeHours !== 'object') return null;
   const { days, from, to } = awakeHours as { days?: unknown; from?: unknown; to?: unknown };
   const start = hoursOf(from);
@@ -246,7 +246,17 @@ export const awakeHoursShare = (awakeHours: unknown): number | null => {
         : null;
   if (dayCount === null) return null;
   const span = end > start ? end - start : end - start + 24;
-  return Math.min(1, (dayCount * (span + SLEEP_TRANSITION_HOURS)) / (7 * 24));
+  return Math.min(1, (dayCount * (span + SLEEP_TRANSITION_HOURS + extraHours)) / (7 * 24));
+};
+
+/** `whenIdle`'s minutes without use before the stage sleeps, as the deploy reads them (`stage-power-idle.ts`). */
+const DEFAULT_IDLE_MINUTES = 30;
+
+/** The minutes `sleep.whenIdle` waits before the stage sleeps, or null without `whenIdle`. */
+const idleMinutesOf = (whenIdle: unknown): number | null => {
+  if (whenIdle === undefined || whenIdle === null || whenIdle === false) return null;
+  const afterMinutes = objectOrEmpty(whenIdle).afterMinutes;
+  return typeof afterMinutes === 'number' ? afterMinutes : DEFAULT_IDLE_MINUTES;
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -340,12 +350,14 @@ export const planSleepOfConfig = (config: unknown): SleepPlan | undefined => {
 
 /**
  * What a price estimate assumes about a stage's sleep. `schedule`: what sleep stops is priced for `awakeShare` of the
- * month; `asleepHours` per day when the stage is awake every day, else per week; `atLeast` when `whenIdle` can add
- * more sleep, which is not priced. `unscheduled`: the stage sleeps when unused or by hand, for hours nobody can tell, so
- * nothing is scaled.
+ * month; `asleepHours` per day when the stage is awake every day, else per week. `minimum` with `whenIdle` too: the
+ * stage stays awake all its awake hours and, after them, at least `afterMinutes` more before it can sleep, and a visit
+ * wakes it again. The estimate counts the hours and those minutes, so it is the lowest the bill can be, and
+ * `asleepHours` the most the stage can sleep. `unscheduled`: the stage sleeps when unused or by hand, for hours nobody
+ * can tell, so nothing is scaled.
  */
 type EstimateSleep =
-  | { kind: 'schedule'; awakeShare: number; asleepHours: number; per: 'day' | 'week'; atLeast: boolean }
+  | { kind: 'schedule'; awakeShare: number; asleepHours: number; per: 'day' | 'week'; minimum: boolean }
   | { kind: 'unscheduled' };
 
 /** The parts of `@stacktape/pricing`'s `StackPricingEstimate` that sleep changes. */
@@ -406,7 +418,8 @@ export const estimateWithSleep = <Estimate extends SleepEstimateShape>({
     ([key, resource]) => stopping.has(key) && resource.priceInfo.costBreakdown.some(stops)
   );
   if (!stoppable) return undefined;
-  const awakeShare = sleep.awakeHours === undefined ? null : awakeHoursShare(sleep.awakeHours);
+  const idleMinutes = idleMinutesOf(sleep.whenIdle);
+  const awakeShare = sleep.awakeHours === undefined ? null : awakeHoursShare(sleep.awakeHours, (idleMinutes ?? 0) / 60);
   if (awakeShare === null) return { estimate, sleep: { kind: 'unscheduled' } };
   if (awakeShare >= 1) return undefined;
   const scale = (amount: number | false | undefined) => (typeof amount === 'number' ? amount * awakeShare : amount);
@@ -448,7 +461,7 @@ export const estimateWithSleep = <Estimate extends SleepEstimateShape>({
       awakeShare,
       asleepHours: (everyDay ? 24 : 7 * 24) * (1 - awakeShare),
       per: everyDay ? 'day' : 'week',
-      atLeast: sleep.whenIdle !== undefined && sleep.whenIdle !== false
+      minimum: idleMinutes !== null
     }
   };
 };

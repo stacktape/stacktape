@@ -71,7 +71,7 @@ describe('the price of a stage that sleeps', () => {
       kind: 'schedule',
       asleepHours: 24 * (1 - share),
       per: 'day',
-      atLeast: false,
+      minimum: false,
       alwaysAwakeMonthlyUsd: awake.fixed.monthlyUsd
     });
     expect(fixedLine(result)).toBe(
@@ -79,11 +79,15 @@ describe('the price of a stage that sleeps', () => {
     );
   });
 
-  test('awake hours and whenIdle: the schedule alone, as a lower bound on sleep', async () => {
-    const scheduled = (await price(config({ awakeHours }))).estimate!;
-    const result = await price(config({ awakeHours, whenIdle: { afterMinutes: 10 } }));
-    expect(result.estimate!.fixed.monthlyUsd).toBe(scheduled.fixed.monthlyUsd);
-    expect(fixedLine(result)).toContain('(asleep at least 6 h 15 min a day; ');
+  test('awake hours and whenIdle, as a preview with awake hours gets it: the lowest the bill can be', async () => {
+    const awake = (await price(config())).estimate!;
+    const result = await price(config({ awakeHours, whenIdle: true }));
+    // Each day: the awake hours, 15 minutes of waking and the 30 minutes `whenIdle` waits before the stage sleeps.
+    const withIdle = (7 * 18.25) / 168;
+    expect(result.estimate!.fixed.monthlyUsd).toBeCloseTo(awake.fixed.monthlyUsd - stopping() * (1 - withIdle), 1);
+    expect(fixedLine(result)).toBe(
+      `  Fixed: from $${Math.round(result.estimate!.fixed.monthlyUsd)}/mo (asleep at most 5 h 45 min a day; $${Math.round(awake.fixed.monthlyUsd)}/mo if always awake)`
+    );
   });
 
   test('whenIdle alone, as a preview gets it, and sleep by hand: the full price and "less while asleep"', async () => {
