@@ -165,6 +165,10 @@ describe('a stack with autoResize on a database', () => {
     const arn = (logicalId: string) => ({
       'Fn::Sub': `arn:\${AWS::Partition}:rds:\${AWS::Region}:\${AWS::AccountId}:db:\${${logicalId}}`
     });
+    // The previous instance a resize of the other database kept carries the stack's tag too.
+    const oldCopy = (logicalId: string) => ({
+      'Fn::Sub': `arn:\${AWS::Partition}:rds:\${AWS::Region}:\${AWS::AccountId}:db:\${${logicalId}}-old*`
+    });
     expect(denies).toEqual([
       { Effect: 'Deny', Action: ['rds:DeleteDBInstance'], Resource: [arn('MainDbInstance')] },
       {
@@ -178,7 +182,12 @@ describe('a stack with autoResize on a database', () => {
           'rds:PromoteReadReplica',
           'rds:AddTagsToResource'
         ],
-        Resource: [arn('ReportsDbInstance'), arn('ReportsReplica0DbInstance')]
+        Resource: [
+          arn('ReportsDbInstance'),
+          oldCopy('ReportsDbInstance'),
+          arn('ReportsReplica0DbInstance'),
+          oldCopy('ReportsReplica0DbInstance')
+        ]
       }
     ]);
     // Each denied instance is in the template.

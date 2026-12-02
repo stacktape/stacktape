@@ -174,7 +174,7 @@ const harness = ({
     clock
   });
   const metrics: unknown[] = [];
-  return { fake, state, lease, clock, settings, metrics, samples: samples ?? quiet };
+  return { fake, state, lease, clock, settings, metrics, samples: samples ?? quiet, productionMarked: false };
 };
 
 /** The fake's RDS calls that change something, through the writer's `mutate`, as the workflow's client sends them. */
@@ -276,8 +276,13 @@ const run = async (
               .map((instanceId) => [instanceId, h.fake.instances.get(instanceId)?.DBInstanceClass])
               .filter(([, instanceClass]) => instanceClass)
           ) as Record<string, string>,
-        readSamples: async () => h.samples(h.fake.now())
+        readSamples: async () => h.samples(h.fake.now()),
+        notRunning: async (database) => {
+          const status = h.fake.instances.get(database.databaseId)?.DBInstanceStatus;
+          return status && status !== 'available' ? `${database.databaseId} is ${status}` : undefined;
+        }
       },
+      productionMarked: async () => h.productionMarked,
       putResizeEvent: async (event) => {
         h.metrics.push(event);
       },
@@ -610,6 +615,84 @@ describe('the database-resize workflow: a move', () => {
     });
     expect((await run(h, { event: resize() })).outcome).toBe('refused');
     expect(dataOf(h).proposals[0]).toMatchObject({ endedBy: 'void' });
+  });
+
+  test('after a production promotion that rolled back, a production mark needs a person again', async () => {
+    // The settings in effect say non-production (the old release); sleep recorded that the stage counts as production.
+    const h = harness({
+      settings: settingsRecord({ nonProduction: true }),
+      data: (now) => ({ ...emptyAutoResizeData(), proposals: [proposal({ now, approval: 'not-needed' })] })
+    });
+    h.productionMarked = true;
+    expect((await run(h, { event: resize() })).outcome).toBe('refused');
+    expect(dataOf(h).proposals[0]).toMatchObject({ state: 'ended', endedBy: 'void' });
+    expect(dataOf(h).proposals[0]!.note).toContain('need a person’s approval');
+    expect(h.fake.calls).toEqual([]);
+  });
+
+  test('a due move waits while a resize someone started of the same database is recorded, and keeps its approval', async () => {
+    const h = harness();
+    h.fake.setRecord({
+      version: 1,
+      databases: {
+        main: {
+          kind: 'rds',
+          phase: 'in-progress',
+          startedAt: new Date(h.fake.now()).toISOString(),
+          updatedAt: new Date(h.fake.now()).toISOString(),
+          targets: { [DB]: 'db.t4g.medium' },
+          classesBefore: { [DB]: 'db.t4g.small' }
+        }
+      }
+    } as never);
+    expect((await run(h, { event: resize() })).outcome).toBe('refused');
+    expect(dataOf(h).proposals[0]).toMatchObject({ state: 'proposed', approval: 'approved' });
+    expect(h.fake.calls).toEqual([]);
+    expect(h.fake.record()?.databases.main?.targets).toEqual({ [DB]: 'db.t4g.medium' });
+  });
+
+  test('a move never changes the target of a resize someone else recorded', async () => {
+    const h = harness({
+      data: (now) => ({
+        ...emptyAutoResizeData(),
+        proposals: [
+          proposal({
+            now,
+            overrides: { state: 'running', resizeRunArn: 'arn:gone', heartbeatAt: new Date(now - HOUR).toISOString() }
+          })
+        ]
+      })
+    });
+    h.fake.setRecord({
+      version: 1,
+      databases: {
+        main: {
+          kind: 'rds',
+          phase: 'in-progress',
+          startedAt: new Date(h.fake.now()).toISOString(),
+          updatedAt: new Date(h.fake.now()).toISOString(),
+          targets: { [DB]: 'db.t4g.medium' },
+          classesBefore: { [DB]: 'db.t4g.small' }
+        }
+      }
+    } as never);
+    const result = await run(h, { event: resize() });
+    expect(result.outcome).toBe('refused');
+    expect(dataOf(h).proposals[0]).toMatchObject({ state: 'ended', endedBy: 'void' });
+    expect(h.fake.calls).toEqual([]);
+    expect(h.fake.record()?.databases.main?.targets).toEqual({ [DB]: 'db.t4g.medium' });
+    expect(stateOf(h).features['database-resize']!.operation).toBeUndefined();
+  });
+
+  test('a database stopped by sleep keeps the approved move waiting; after it wakes, the move runs', async () => {
+    const h = harness();
+    h.fake.instances.get(DB)!.DBInstanceStatus = 'stopped';
+    expect((await run(h, { event: resize() })).outcome).toBe('refused');
+    expect(dataOf(h).proposals[0]).toMatchObject({ state: 'proposed', approval: 'approved' });
+    expect(h.fake.calls).toEqual([]);
+    h.fake.instances.get(DB)!.DBInstanceStatus = 'available';
+    h.fake.advance(5 * MINUTE);
+    expect((await run(h, { event: resize(), holderId: 'arn:run-after-wake' })).outcome).toBe('moved');
   });
 
   test('AWS refusing a step ends the move with what AWS said, and leaves the database as it was', async () => {

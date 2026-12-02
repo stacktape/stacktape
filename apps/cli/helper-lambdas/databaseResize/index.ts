@@ -9,12 +9,13 @@ import { isBackOffError, openRuntimeWriter } from '../stage-runtime/runtime-writ
 import { readStageSettings, type StageSettingsRecord } from '../stage-runtime/stage-settings';
 import {
   type FeatureState,
+  readStageState,
   updateFeatureState,
   withOperationFailed,
   withOperationFinished,
   withOperationStarted
 } from '../stage-runtime/stage-state';
-import { type AutoResizeSettings, prunedProposals, readAutoResizeData, timingOf } from './contract';
+import { type AutoResizeSettings, productionMarkedIn, prunedProposals, readAutoResizeData, timingOf } from './contract';
 import { createWorkflowResizeIo } from './resize-io';
 import { type AutoResizeRunResult, type CallbackAnswer, runAutoResize } from './run';
 import { createSizeReads } from './size-reads';
@@ -114,6 +115,12 @@ export const databaseResizeWorkflow = async (event: unknown, context: DurableCon
           watchWindowMs: timing.watchMinutes * 60_000
         }),
       sizeReads: createSizeReads({ rds: createResizeRdsApi(rdsReads), cloudWatch }),
+      // A record that cannot be read counts as marked: production is the strict answer.
+      productionMarked: () =>
+        readStageState(stores().stateStore).then(
+          (stored) => productionMarkedIn(stored?.record),
+          () => true
+        ),
       putResizeEvent: async (resizeEvent) => {
         await cloudWatch.send(
           new PutMetricDataCommand({

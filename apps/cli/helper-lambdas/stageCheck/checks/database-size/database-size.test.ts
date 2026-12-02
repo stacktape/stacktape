@@ -54,7 +54,8 @@ const stage = ({
   samples = (now: number) => quietHours(now),
   watchSamples = (): Sample[] => [],
   record = undefined as DatabaseResizeRecord | undefined,
-  data = emptyAutoResizeData() as AutoResizeData
+  data = emptyAutoResizeData() as AutoResizeData,
+  productionMarked = false
 } = {}) => {
   const settings = buildStageSettingsRecord({
     formatVersion: 1,
@@ -76,13 +77,17 @@ const stage = ({
     liveClass,
     state: { phase: 'idle', data } as FeatureState,
     record,
+    productionMarked,
+    status: 'available',
     runs: [] as { runId: string; action: string; subjectId?: string }[]
   };
   const dependencies: DatabaseSizeDependencies = {
     liveClasses: async () => (world.liveClass ? { [DB]: world.liveClass } : undefined),
     readSamples: async ({ periodSeconds }) => (periodSeconds === 3600 ? samples(world.now) : watchSamples()),
     readResizeRecord: async () => world.record,
-    shortPauseProblem: async () => undefined
+    shortPauseProblem: async () => undefined,
+    notRunning: async () => (world.status === 'available' ? undefined : `${DB} is ${world.status}`),
+    productionMarked: async () => world.productionMarked
   };
   const tick = async (advanceMs = 0) => {
     world.now += advanceMs;
@@ -168,6 +173,59 @@ describe('the database-size check: proposals', () => {
     ]);
     // The run is on its way: no second one in the next ticks.
     expect(await s.tick(5 * MINUTE)).toEqual([]);
+  });
+
+  test('after a production promotion that rolled back, a production mark wins over the old non-production settings', async () => {
+    // The settings in effect are the old ones (non-production); sleep recorded that the stage counts as production now.
+    const s = stage({ nonProduction: true, productionMarked: true });
+    const runs = await s.tick();
+    const [proposal] = s.data().proposals;
+    expect(proposal!.approval).toBe('pending');
+    expect(runs.map(({ action }) => action)).toEqual(['approval']);
+    // A move proposed before the mark was recorded no longer runs without a person.
+    s.change((data) => {
+      data.proposals[0]!.approval = 'not-needed';
+    });
+    await s.tick(Date.parse(proposal!.dueAt) - s.world.now);
+    expect(s.data().proposals[0]).toMatchObject({ state: 'ended', endedBy: 'void' });
+  });
+
+  test('a due move waits while a resize someone started of the same database is recorded', async () => {
+    const s = stage({ nonProduction: true });
+    await s.tick();
+    const [proposal] = s.data().proposals;
+    s.world.record = {
+      version: 1,
+      databases: {
+        main: {
+          kind: 'rds',
+          phase: 'in-progress',
+          startedAt: '',
+          updatedAt: '',
+          targets: { [DB]: 'db.t4g.medium' },
+          classesBefore: { [DB]: 'db.t4g.small' }
+        }
+      }
+    };
+    expect(await s.tick(Date.parse(proposal!.dueAt) - s.world.now)).toEqual([]);
+    expect(s.data().proposals[0]).toMatchObject({ state: 'proposed', approval: 'not-needed' });
+    s.world.record = undefined;
+    expect((await s.tick(11 * MINUTE)).map(({ action }) => action)).toEqual(['resize']);
+  });
+
+  test('a due move of a stopped database (a sleeping stage) keeps its approval and starts after it wakes', async () => {
+    const s = stage();
+    await s.tick();
+    s.change((data) => {
+      Object.assign(data.proposals[0]!, { approval: 'approved', approvalRunArn: 'arn:approval', awaiting: null });
+    });
+    const proposal = s.data().proposals[0]!;
+    s.world.status = 'stopped';
+    expect(await s.tick(Date.parse(proposal.dueAt) - s.world.now)).toEqual([]);
+    expect(s.data().proposals[0]).toMatchObject({ state: 'proposed', approval: 'approved' });
+    // Woken within its start window: the move starts.
+    s.world.status = 'available';
+    expect((await s.tick(30 * MINUTE)).map(({ action }) => action)).toEqual(['resize']);
   });
 
   test('a database without metrics for most of the time gets no proposal', async () => {

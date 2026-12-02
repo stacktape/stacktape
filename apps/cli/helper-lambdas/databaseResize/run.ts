@@ -78,6 +78,12 @@ export type AutoResizeRunDependencies = {
   /** The resize steps' access to AWS for a writer that holds the lease. */
   resizeIo: (writer: RuntimeWriter) => ResizeIo;
   sizeReads: SizeReads;
+  /**
+   * Whether any feature recorded that the stage counts as production now, although the settings in effect may say
+   * otherwise: sleep marks it after CloudFormation or a rollback brought back an older release. True when it cannot be
+   * read. The strictest signal wins.
+   */
+  productionMarked: () => Promise<boolean>;
   /** Writes `ResizeEvents` to the `Stacktape/Cost` metrics. */
   putResizeEvent: (event: ResizeEvent) => Promise<void>;
   now: () => number;
@@ -154,7 +160,15 @@ export const runAutoResize = async ({
   const autoResize = settings?.features['database-resize'] as AutoResizeSettings | undefined;
   if (!settings || !autoResize) return { outcome: 'feature-off' };
   const timing = timingOf(autoResize);
-  const positivelyNonProduction = settings.stageType.positivelyNonProduction;
+  // The settings say what the stage was at its last deploy. A production mark recorded since then wins.
+  let nonProduction: Promise<boolean> | undefined;
+  const positivelyNonProductionNow = () =>
+    (nonProduction ??= settings.stageType.positivelyNonProduction
+      ? dependencies.productionMarked().then(
+          (marked) => !marked,
+          () => false
+        )
+      : Promise.resolve(false));
   const databaseOf = (resourceName: string) =>
     autoResize.databases.find((database) => database.resourceName === resourceName);
   const proposalOf = (data: AutoResizeData | undefined) =>
@@ -390,7 +404,10 @@ export const runAutoResize = async ({
       if (proposal.state !== 'proposed') {
         return { done: { outcome: 'refused', reason: 'This move is not waiting to be carried out.' } };
       }
-      const refusal = await whyNotNow({ proposal, data, database, at });
+      const resizeEntry = database
+        ? (await dependencies.resizeIo(writer).record.read())?.databases[database.resourceName]
+        : undefined;
+      const refusal = await whyNotNow({ proposal, data, database, at, resizeEntry });
       if (refusal) {
         if (refusal.end) {
           await writeData(writer, (current) =>
@@ -435,16 +452,26 @@ export const runAutoResize = async ({
     proposal,
     data,
     database,
-    at
+    at,
+    resizeEntry
   }: {
     proposal: ResizeProposal;
     data: AutoResizeData;
     database: AutoResizeDatabase | undefined;
     at: number;
+    /** The resize record's entry of the database: a resize someone started that is not finished yet. */
+    resizeEntry: { phase: string } | undefined;
   }): Promise<{ reason: string; end?: ResizeProposal['endedBy'] } | undefined> {
     if (!database) return { reason: 'autoResize is off for this database now', end: 'void' };
     if (at >= Date.parse(proposal.expiresAt)) return { reason: 'its time ended', end: 'expired' };
     if (at < Date.parse(proposal.dueAt) - MINUTE) return { reason: 'it is not due yet' };
+    // Not ended: the proposal keeps its approval and starts once the database can move, until it expires.
+    if (resizeEntry?.phase === 'in-progress') {
+      return { reason: 'a resize of this database that someone started is not finished; this move waits for it' };
+    }
+    const notRunning = await dependencies.sizeReads.notRunning(database);
+    if (notRunning) return { reason: `${notRunning}; the move waits until it runs again` };
+    const positivelyNonProduction = await positivelyNonProductionNow();
     const liveClasses = await dependencies.sizeReads.liveClasses(database);
     const problem = planProblem({ proposal, database, liveClasses, positivelyNonProduction });
     if (problem) return { reason: problem, end: 'void' };
@@ -523,6 +550,21 @@ export const runAutoResize = async ({
         !!liveClasses &&
         database.instanceIds.length > 0 &&
         database.instanceIds.every((instanceId) => liveClasses[instanceId] === proposal.toClass);
+      const otherTargets =
+        entry?.phase === 'in-progress'
+          ? Object.values(entry.targets).filter((target) => target !== proposal.toClass)
+          : [];
+      if (otherTargets.length) {
+        // A resize of another size is recorded: someone else's. It is never moved to this move's size.
+        const note = `A resize of ${database.resourceName} to ${[...new Set(otherTargets)].join(', ')} that someone else started is not finished. This move ended without changing it; finish that resize with \`stacktape database resize --finish\`.`;
+        await writeData(
+          writer,
+          (current) =>
+            Object.assign(proposalOf(current)!, { state: 'ended', endedAt: iso(now()), endedBy: 'void', note }),
+          { finished: { phase: 'idle' } }
+        );
+        return { result: { outcome: 'refused', reason: note } };
+      }
       let result: StepResult;
       if (atTarget && entry?.phase !== 'in-progress') {
         result = { status: 'done', message: `${database.resourceName} runs on ${proposal.toClass}.` };

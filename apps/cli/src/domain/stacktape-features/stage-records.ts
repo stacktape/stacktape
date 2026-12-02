@@ -104,6 +104,37 @@ export const activateStageSettings = async ({
 };
 
 /**
+ * After an operation: the state record keeps only the features of the release in effect. A feature a deploy removes
+ * keeps its state until that deploy succeeded, so a deploy that fails and rolls back finds it as it was (an
+ * `autoResize` watch after a move, an approval). When the settings of the release cannot be read, the state stays as
+ * it is: the next operation's settle tries again, and a feature without settings acts on nothing.
+ */
+export const keepStateOfReleaseInEffect = async ({
+  bucketName,
+  settingsRevision
+}: {
+  bucketName: string;
+  settingsRevision: string | undefined;
+}) => {
+  const settings = settingsRevision
+    ? await readStageSettingsRecord({ bucketName, revision: settingsRevision })
+    : undefined;
+  if (settingsRevision && !settings) return;
+  const inEffect = Object.keys(settings?.features ?? {});
+  await updateStageState({
+    store: stageStateStore(bucketName),
+    backupStore: stageStateBackupStore(bucketName),
+    update: (record) => {
+      const removed = Object.keys(record.features ?? {}).filter((feature) => !inEffect.includes(feature));
+      if (!removed.length) return undefined;
+      const kept = <Value>(entries: Record<string, Value> | undefined) =>
+        Object.fromEntries(Object.entries(entries ?? {}).filter(([feature]) => !removed.includes(feature)));
+      return { ...record, features: kept(record.features), alerts: kept(record.alerts) };
+    }
+  });
+};
+
+/**
  * Writes the settings record of a revision. The record of a revision never changes, so one that is already there is
  * left alone when it is intact. One whose content no longer matches its revision was changed by someone: the deploy
  * puts the right content back. The records of earlier revisions stay: a rollback goes back to the template that names

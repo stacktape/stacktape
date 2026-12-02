@@ -264,6 +264,16 @@ export const isOpenProposal = (proposal: ResizeProposal) =>
   proposal.state === 'proposed' || proposal.state === 'running';
 
 /** Keeps the open proposals and the newest ended ones. */
+/**
+ * Whether a feature recorded that the stage counts as production now, although the settings in effect may say it does
+ * not: sleep records `production` after CloudFormation or a rollback brought back a release in which it may sleep.
+ * autoResize takes the strictest signal: any such mark means production.
+ */
+export const productionMarkedIn = (record: { features?: Record<string, { data?: unknown } | undefined> } | undefined) =>
+  Object.values(record?.features ?? {}).some((feature) =>
+    Boolean((feature?.data as { production?: unknown } | undefined)?.production)
+  );
+
 /** The Console reads a proposal's `reason` and `note` up to this length; a longer one would hide the stage's controls. */
 export const PROPOSAL_TEXT_MAX_LENGTH = 500;
 const bounded = <Text extends string | null>(text: Text): Text =>

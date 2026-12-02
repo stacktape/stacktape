@@ -313,7 +313,11 @@ const workflowStatements = (context: FeatureContext): StpIamRoleStatement[] => {
   const siblingInstanceArns = context.config.databases
     .filter(({ name }) => !settings.databases.some(({ resourceName }) => resourceName === name))
     .flatMap((database) =>
-      instanceLogicalIdsOf(database).map((logicalId) => stackResource.arnFromTemplate(`${RDS_ARN}:db:\${${logicalId}}`))
+      instanceLogicalIdsOf(database).flatMap((logicalId) => [
+        stackResource.arnFromTemplate(`${RDS_ARN}:db:\${${logicalId}}`),
+        // The previous instance a resize of it kept (`<id>-old1`): it keeps the stack's tag too.
+        stackResource.denyPatternFromTemplate(`${RDS_ARN}:db:\${${logicalId}}-old*`)
+      ])
     );
   const clusters = ownDatabases.filter(({ kind }) => kind === 'aurora');
   const clusterArns = clusters.map(({ resourceName }) =>

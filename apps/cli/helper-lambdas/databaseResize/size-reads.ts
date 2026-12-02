@@ -17,6 +17,11 @@ export type Sample = {
 export type SizeReads = {
   /** The size of each of the database's instances now, or `undefined` when AWS does not have the database. */
   liveClasses: (database: AutoResizeDatabase) => Promise<Record<string, string> | undefined>;
+  /**
+   * Why the database cannot be moved now, for example "shop-db is stopped" while its stage sleeps, or `undefined`
+   * when all its instances are available. A move waits for it, and keeps its approval meanwhile.
+   */
+  notRunning: (database: AutoResizeDatabase) => Promise<string | undefined>;
   /** One sample per period from `start` to `end` that has data: the worst value over the instances. */
   readSamples: (input: {
     instanceIds: string[];
@@ -65,6 +70,20 @@ export const createSizeReads = ({
       classes[instanceId] = instance.DBInstanceClass ?? '';
     }
     return classes;
+  },
+  notRunning: async (database) => {
+    if (database.kind === 'aurora') {
+      const cluster = await rds.describeCluster(database.databaseId);
+      if (cluster && cluster.Status !== 'available')
+        return `${database.databaseId} is ${cluster.Status ?? 'not available'}`;
+    }
+    for (const instanceId of database.instanceIds) {
+      const instance = await rds.describeInstance(instanceId);
+      if (instance && instance.DBInstanceStatus !== 'available') {
+        return `${instanceId} is ${instance.DBInstanceStatus ?? 'not available'}`;
+      }
+    }
+    return undefined;
   },
   readSamples: async ({ instanceIds, start, end, periodSeconds }) => {
     const queries: MetricDataQuery[] = instanceIds.flatMap((instanceId, index) =>

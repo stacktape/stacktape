@@ -37,6 +37,12 @@ const built = (resource: StackResourceArn): StackResourceArn => {
   builtResources.add(resource);
   return resource;
 };
+/** Patterns `stackResource.denyPatternFromTemplate` made: only a deny takes them. */
+const denyPatterns = new WeakSet<object>();
+const logicalNamesIn = (template: string) =>
+  [...template.matchAll(SUB_REFERENCE)]
+    .map(([, reference]) => reference!.split('.')[0]!)
+    .filter((name) => !name.startsWith('AWS::'));
 
 export const stackResource = {
   /** `Fn::GetAtt` of a resource's ARN attribute: the exact ARN, whatever the resource is called. */
@@ -66,6 +72,19 @@ export const stackResource = {
       );
     }
     return built({ cfLogicalNames, arn: sub(template) });
+  },
+  /**
+   * For a deny only: a pattern from a resource of the template, such as `db:${MyDatabaseDbInstance}-old*` for the
+   * previous instance a resize kept. A pattern that also matches another stack's resource only takes rights away, so a
+   * deny may use one. No allow accepts it.
+   */
+  denyPatternFromTemplate: (template: string): StackResourceArn => {
+    if (!logicalNamesIn(template).length) {
+      throw new Error(`"${template}" does not name a resource of the stack. Refer to one as \${LogicalId}.`);
+    }
+    const resource = { cfLogicalNames: logicalNamesIn(template), arn: sub(template) };
+    denyPatterns.add(resource);
+    return resource;
   },
   /**
    * Everything inside one resource of the template, for resources whose own IDs only AWS knows, such as the tasks of
@@ -320,9 +339,9 @@ export const denyOnStackResources = ({
 }): StpIamRoleStatement => {
   assertSpecificActions(actions);
   if (!resources.length) throw new Error('Name at least one resource of the stack.');
-  if (resources.some((resource) => !builtResources.has(resource))) {
+  if (resources.some((resource) => !builtResources.has(resource) && !denyPatterns.has(resource))) {
     throw new Error(
-      'Name each resource with stackResource.arnAttribute, stackResource.ref or stackResource.arnFromTemplate.'
+      'Name each resource with stackResource.arnAttribute, stackResource.ref, stackResource.arnFromTemplate or stackResource.denyPatternFromTemplate.'
     );
   }
   const statement: ScopedStatement = {

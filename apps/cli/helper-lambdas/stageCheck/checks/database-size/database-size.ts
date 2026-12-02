@@ -24,6 +24,7 @@ import {
   isOpenProposal,
   MAX_RESIZE_ATTEMPTS,
   needsApproval,
+  productionMarkedIn,
   prunedProposals,
   readAutoResizeData,
   type ResizeProposal,
@@ -32,7 +33,7 @@ import {
 } from '../../../databaseResize/contract';
 import { createSizeReads, type SizeReads } from '../../../databaseResize/size-reads';
 import { placeInBounds } from '../../../databaseResize/sizes';
-import { STAGE_RUNTIME_ENV } from '../../../stage-runtime/contracts';
+import { STAGE_RUNTIME_ENV, STAGE_STATE_S3_KEY } from '../../../stage-runtime/contracts';
 import type { StageCheck, StageCheckContext } from '../../types';
 import { evaluateSize, monthlyChange, planOf, planProblem, scheduleMove, watchVerdict } from './decide';
 
@@ -57,6 +58,11 @@ export type DatabaseSizeDependencies = SizeReads & {
   readResizeRecord: () => Promise<DatabaseResizeRecord | undefined>;
   /** Whether the short-pause steps can move this database now; a reason when they cannot. */
   shortPauseProblem: (plan: ResizePlan) => Promise<string | undefined>;
+  /**
+   * Whether any feature recorded that the stage counts as production now (`productionMarkedIn`). True when the record
+   * cannot be read: the strictest signal wins.
+   */
+  productionMarked: () => Promise<boolean>;
 };
 
 type Run = { runId: string; action: 'approval' | 'resize' | 'cleanup'; subjectId: string };
@@ -94,7 +100,9 @@ export const runDatabaseSizeCheck = async (context: StageCheckContext, dependenc
   const now = time.getTime();
   const autoResize = featureSettings as AutoResizeSettings;
   const timing = timingOf(autoResize);
-  const positivelyNonProduction = settings.stageType.positivelyNonProduction;
+  // The settings say what the stage was at its last deploy. A production mark recorded since then wins.
+  const positivelyNonProduction =
+    settings.stageType.positivelyNonProduction && !(await dependencies.productionMarked().catch(() => true));
   const read = readAutoResizeData(state?.data);
   if (!read) {
     log('database-size: the state has a format this version does not know');
@@ -171,9 +179,16 @@ export const runDatabaseSizeCheck = async (context: StageCheckContext, dependenc
     const cleared = proposal.approval === 'approved' || proposal.approval === 'not-needed';
     const waitedOut = now - lastSign(proposal) > HEARTBEAT_STALE_MS;
     if (cleared && now >= Date.parse(proposal.dueAt) && (!moving || moving === proposal) && waitedOut) {
-      // One move at a time in a stage: the resize steps record one operation for the feature.
-      moving = proposal;
-      startResize(proposal);
+      // A resize someone started of this database, or a database that is not running (a sleeping stage), holds the
+      // move back. It keeps its approval and starts once it can, until it expires.
+      const heldBack =
+        record?.databases[proposal.resourceName]?.phase === 'in-progress' ||
+        Boolean(await dependencies.notRunning(database!));
+      if (!heldBack) {
+        // One move at a time in a stage: the resize steps record one operation for the feature.
+        moving = proposal;
+        startResize(proposal);
+      }
     }
   }
 
@@ -507,8 +522,15 @@ export const createDatabaseSizeDependencies = (context: StageCheckContext): Data
       throw new Error('The stage check changes nothing.');
     }
   };
+  const productionMarked = async () => {
+    const response = await s3.send(new GetObjectCommand({ Bucket: bucketName, Key: STAGE_STATE_S3_KEY }), {
+      abortSignal: signal
+    });
+    return productionMarkedIn(JSON.parse((await response.Body?.transformToString()) ?? '{}'));
+  };
   return {
     ...createSizeReads({ rds, cloudWatch, signal }),
+    productionMarked,
     readResizeRecord,
     shortPauseProblem: async (plan) => {
       const eligibility = await checkResizeEligibility({ plan, io: readOnlyIo });

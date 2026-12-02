@@ -61,20 +61,17 @@ describe('what a deploy, rollback or delete does with autoResize', () => {
     expect(messages.join('\n')).toContain('stacktape database approve p1');
   });
 
-  test('turning autoResize off ends the proposals and the watch', async () => {
-    const { data, messages } = await reconcile({
-      removingFeature: true,
-      data: {
-        ...emptyAutoResizeData(),
-        proposals: [proposal({})],
-        databases: {
-          main: { watch: { proposalId: 'p0', since: '', until: '', backTo: 'db.t4g.small', movedTo: 'db.t4g.micro' } }
-        }
+  test('turning autoResize off leaves the proposals and the watch: a deploy that rolls back must find them', async () => {
+    const before = {
+      ...emptyAutoResizeData(),
+      proposals: [proposal({})],
+      databases: {
+        main: { watch: { proposalId: 'p0', since: '', until: '', backTo: 'db.t4g.small', movedTo: 'db.t4g.micro' } }
       }
-    });
-    expect(data.proposals[0]).toMatchObject({ state: 'ended', endedBy: 'feature-off' });
-    expect(data.databases.main?.watch).toBeUndefined();
-    expect(messages.join('\n')).toContain('will not happen');
+    };
+    const { data, messages } = await reconcile({ removingFeature: true, data: before });
+    expect(data).toEqual(before);
+    expect(messages.join('\n')).toContain('will not happen once this deploy succeeds');
   });
 
   test('a move that is half-way is named; the deploy’s resize hook finishes or refuses it', async () => {

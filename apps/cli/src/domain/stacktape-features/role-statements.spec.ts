@@ -197,6 +197,24 @@ describe('role statements of an internal workflow', () => {
     ).toThrow('not a resource of this stack');
   });
 
+  test('a deny may take a pattern from a resource of the stack, such as the copies a resize kept; an allow never', () => {
+    const kept = stackResource.denyPatternFromTemplate(
+      'arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:${ReportsDbInstance}-old*'
+    );
+    const deny = denyOnStackResources({ actions: ['rds:DeleteDBInstance'], resources: [kept] });
+    expect(() =>
+      assertStackScopedStatements({
+        owner: 'the test workflow',
+        statements: [deny],
+        template: { Resources: { ReportsDbInstance: { Type: 'AWS::RDS::DBInstance', Properties: {} } } as never }
+      })
+    ).not.toThrow();
+    expect(() => allowOnStackResources({ actions: ['rds:DeleteDBInstance'], resources: [kept] })).toThrow();
+    expect(() =>
+      stackResource.denyPatternFromTemplate('arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:*')
+    ).toThrow('does not name a resource of the stack');
+  });
+
   test('a role that may tag a resource of the stack cannot touch the tags that say whose it is', () => {
     const statement = allowOnStackResources({
       actions: ['lambda:TagResource', 'lambda:UntagResource'],

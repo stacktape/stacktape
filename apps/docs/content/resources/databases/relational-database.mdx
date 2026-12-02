@@ -466,7 +466,7 @@ After a move down Stacktape watches the database for 24 hours. If CPU stays at 8
 
 `approval` decides when a person must agree before a move:
 
-- `production` (the default): on a stage that is not known to be non-production, every move needs approval. A stage is known to be non-production when `stackConfig.stageType` or the Console says so, or its name says so (`dev`, `staging`, `preview`, …). A name that says nothing, such as `main`, counts as production.
+- `production` (the default): on a stage that is not known to be non-production, every move needs approval. A stage is known to be non-production when `stackConfig.stageType` or the Console says so, or its name says so (`dev`, `staging`, `preview`, …). A name that says nothing, such as `main`, counts as production. When a stage became production and the deploy that said so failed and rolled back, it still counts as production.
 - `always`: every move needs approval, on every stage.
 - `never`: no approval, also on production.
 
@@ -496,6 +496,8 @@ To stop automatic resizing, remove `autoResize`. When the database runs on anoth
 
 - **A deploy while a move runs.** The deploy finishes the move when you pass `--database-resize short-pause` (in a terminal it asks). Otherwise it stops before CloudFormation changes anything, and Stacktape continues the move within minutes. A rollback or a stack delete waits until the move is finished.
 - **A move that cannot finish.** AWS refusing a step, or a step that keeps failing, ends the move with an alert in the Console. Every step reads from AWS what is already done, so `stacktape database resize --finish` finishes it with your credentials. The database serves throughout.
+- **A sleeping stage, or a resize you started.** While the database is stopped, or a resize someone started with `stacktape database resize` or a deploy is not finished, a due move waits. It keeps its approval and starts once it can, until its time ends. It never changes the size a resize you started moves to.
+- **A deploy that removes `autoResize` and fails.** Until a deploy that removes `autoResize` succeeds, the watch after a move and the approvals stay as they were.
 
 ### Limits
 

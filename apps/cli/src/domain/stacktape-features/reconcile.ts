@@ -1,11 +1,6 @@
 import type { StackInfoMap } from '@domain-services/stack-info/types';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
-import {
-  type StacktapeFeature,
-  isStacktapeFeature,
-  STAGE_RUNTIME_ENV,
-  STAGE_STATE_S3_KEY
-} from '@helper-lambdas/stage-runtime/contracts';
+import { type StacktapeFeature, STAGE_RUNTIME_ENV, STAGE_STATE_S3_KEY } from '@helper-lambdas/stage-runtime/contracts';
 import type { RecordStore } from '@helper-lambdas/stage-runtime/record-store';
 import type { StageSettingsRecord } from '@helper-lambdas/stage-runtime/stage-settings';
 import {
@@ -371,28 +366,10 @@ export const reconcileStage = async ({
     }
   }
 
-  // A removed feature leaves no state behind: turned on again later, it starts from scratch. A delete keeps it: the
-  // record goes with the stack, right after CloudFormation accepted the delete (`removeStageRecordsBeforeStackDelete`).
-  // Until then a delete that does not finish leaves a stage whose features still know what they changed, so the stage
-  // can still be brought back.
-  const removed =
-    operation === 'delete'
-      ? []
-      : [...present].filter(
-          (feature): feature is StacktapeFeature =>
-            isStacktapeFeature(feature) && !featuresAfterOperation.includes(feature)
-        );
-  if (removed.length) {
-    const kept = <Value>(entries: Record<string, Value> | undefined) =>
-      Object.fromEntries(
-        Object.entries(entries ?? {}).filter(([feature]) => !removed.includes(feature as StacktapeFeature))
-      );
-    await updateStageState({
-      store: stateStore,
-      backupStore,
-      expectedGeneration: generation,
-      update: (current) => ({ ...current, features: kept(current.features), alerts: kept(current.alerts) })
-    });
-  }
+  // A removed feature leaves no state behind: turned on again later, it starts from scratch. Its state goes once the
+  // operation succeeded (`keepStateOfReleaseInEffect` when the command settles), not here: a deploy that fails and
+  // rolls back brings the feature's settings back, and with them must find what the feature knew (an `autoResize` watch
+  // after a move, an approval). A delete keeps it too: the record goes with the stack, right after CloudFormation
+  // accepted the delete (`removeStageRecordsBeforeStackDelete`).
   return true;
 };
