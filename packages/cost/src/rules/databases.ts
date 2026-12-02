@@ -13,7 +13,9 @@ import {
   products,
   smallerDatabaseClass,
   type DatabaseFacts,
-  type DatabaseInstanceFacts
+  type DatabaseInstanceFacts,
+  type MetricName,
+  type SmallerClassFacts
 } from '../snapshot';
 import {
   investigation,
@@ -37,11 +39,18 @@ const CONNECTION_HEADROOM = 0.5;
 const GIB = 1024 ** 3;
 
 /**
- * The engines' default `max_connections`, which follows the instance's memory: PostgreSQL
+ * `DBInstanceClassMemory`: the class's memory less what RDS and the operating system keep, which AWS does not publish.
+ * Assumed on the low side, at least 512 MiB or 10% of the memory, so a default limit computed from it is never above
+ * AWS's: about 42 MySQL connections on a 1 GiB class, where AWS allows about 60.
+ */
+const dbInstanceClassMemoryBytes = (memoryGib: number) => memoryGib * GIB - Math.max(0.5 * GIB, 0.1 * memoryGib * GIB);
+
+/**
+ * The engines' default `max_connections`, which follows `DBInstanceClassMemory`: PostgreSQL
  * `LEAST(DBInstanceClassMemory/9531392, 5000)`, MySQL and MariaDB `DBInstanceClassMemory/12582880`.
  */
 const defaultMaxConnections = (engineType: string, memoryGib: number) => {
-  const bytes = memoryGib * GIB;
+  const bytes = dbInstanceClassMemoryBytes(memoryGib);
   if (engineType.includes('postgres')) return Math.min(Math.floor(bytes / 9_531_392), 5000);
   if (engineType.includes('mysql') || engineType === 'mariadb') return Math.floor(bytes / 12_582_880);
   return null;
@@ -57,20 +66,98 @@ const singleInstance = (database: DatabaseFacts): DatabaseInstanceFacts | null =
   return instance;
 };
 
+/**
+ * The CPU a burstable class sustains without paying for extra credits, as a share of each vCPU: `db.t3` and `db.t4g`
+ * by size. Above it, RDS bills surplus credits (unlimited mode).
+ */
+const BURSTABLE_BASELINE_PERCENT: Record<string, number> = {
+  micro: 10,
+  small: 20,
+  medium: 20,
+  large: 30,
+  xlarge: 40,
+  '2xlarge': 40
+};
+const isBurstable = (instanceClass: string) => /^db\.t\d/.test(instanceClass);
+const baselinePercentOf = (instanceClass: string) => BURSTABLE_BASELINE_PERCENT[instanceClass.split('.')[2] ?? ''];
+/** Share of a class's storage baseline (throughput and IOPS) the observed peaks may use. */
+const STORAGE_HEADROOM = 0.7;
+/** Engines a plain RDS move is offered for: the ones Blue/Green and the plain resize both cover. */
+const RESIZABLE_RDS_ENGINES = new Set(['postgres', 'mysql', 'mariadb']);
+
+type DatabasePeaks = {
+  peakCpu: number;
+  lowestFreeBytes: number;
+  peakConnections: number;
+  /** Null when the series was not read: a burstable or storage check that needs it cannot pass. */
+  busiestHourCpu: number | null;
+  peakThroughputBytes: number | null;
+  peakIops: number | null;
+};
+
+/** Why a smaller class may not hold the instance: `known` when it was checked and fails, not when it is unknown. */
+type Misfit = { known: boolean; reason: string };
+
+/** The first reason `target` does not hold what the instance did at its peaks, or null when it does. */
+const misfitOn = ({
+  peaks,
+  engineType,
+  current,
+  target,
+  smaller
+}: {
+  peaks: DatabasePeaks;
+  engineType: string;
+  current: { vcpu: number; memoryGib: number };
+  target: { vcpu: number; memoryGib: number };
+  smaller: SmallerClassFacts;
+}): Misfit | null => {
+  const scale = current.vcpu / target.vcpu;
+  if (peaks.peakCpu * scale > CPU_HEADROOM * 100)
+    return { known: true, reason: `its CPU would peak above 60% on ${smaller.instanceClass}` };
+  const usedGib = current.memoryGib - peaks.lowestFreeBytes / GIB;
+  if ((target.memoryGib - usedGib) / target.memoryGib < FREE_MEMORY_SHARE)
+    return { known: true, reason: `less than a quarter of the memory of ${smaller.instanceClass} would stay free` };
+  const maxConnections = defaultMaxConnections(engineType, target.memoryGib);
+  if (maxConnections === null || peaks.peakConnections > maxConnections * CONNECTION_HEADROOM)
+    return { known: true, reason: `its connections would pass half the default limit of ${smaller.instanceClass}` };
+  if (isBurstable(smaller.instanceClass)) {
+    const baseline = baselinePercentOf(smaller.instanceClass);
+    if (baseline === undefined || peaks.busiestHourCpu === null)
+      return { known: false, reason: `the CPU baseline of ${smaller.instanceClass} could not be checked` };
+    if (peaks.busiestHourCpu * scale > baseline)
+      return {
+        known: true,
+        reason: `an hour of its CPU would average above the ${baseline}% ${smaller.instanceClass} sustains without extra credits`
+      };
+  }
+  if (!smaller.ebsBaseline || peaks.peakThroughputBytes === null || peaks.peakIops === null)
+    return { known: false, reason: `the storage throughput and IOPS of ${smaller.instanceClass} could not be checked` };
+  if (peaks.peakThroughputBytes / 1_000_000 > STORAGE_HEADROOM * smaller.ebsBaseline.throughputMBps)
+    return { known: true, reason: `its storage throughput would pass 70% of what ${smaller.instanceClass} sustains` };
+  if (peaks.peakIops > STORAGE_HEADROOM * smaller.ebsBaseline.iops)
+    return { known: true, reason: `its IOPS would pass 70% of what ${smaller.instanceClass} sustains` };
+  return null;
+};
+
+const SUM_OF_MAXIMA = (a: number | null, b: number | null) => (a === null || b === null ? null : a + b);
+
 export const oversizedDatabase: CostRule = {
   id: 'oversized-database',
-  version: 3,
-  kind: 'investigate',
+  version: 4,
+  kind: 'change',
   reads:
-    'hourly maximum CPU, lowest freeable memory and most connections of the instance (AWS/RDS), and RDS events of the last 14 days',
+    'hourly maximum and average CPU, lowest freeable memory, most connections, and highest read and write throughput and IOPS of the instance (AWS/RDS); RDS events of the last 14 days; the classes AWS offers for its engine, version and storage, and their storage bandwidth',
   minimumDays: MINIMUM_DAYS,
   minimumCoverage: MINIMUM_COVERAGE,
-  prices: '',
+  prices:
+    'A plain PostgreSQL, MySQL or MariaDB instance without read replicas, when a smaller class of the same family that AWS offers for its engine, version, storage type and Multi-AZ setting would keep, at the peaks of at least 7 days at this class: CPU under 60%, a quarter of its memory free, connections under half its default limit, storage throughput and IOPS under 70% of the class’s baseline, and, for a burstable class, every hour’s average CPU at or under its baseline. The smallest class that keeps all of these is proposed.',
   investigates:
-    'The next smaller class of the same family would keep CPU under 60%, a quarter of its memory free and connections under half its default limit at the peaks seen. It never prices: whether the smaller class sustains the storage throughput and IOPS the database uses cannot be checked from the price list.',
+    'The next smaller class would keep CPU, memory and connections within those limits, but its storage limits, its CPU baseline or whether AWS offers it could not be checked. Aurora clusters too: their move is a temporary instance and two switches, not priced here.',
   exclusions: [
     'Databases with read replicas or Aurora readers, and Serverless v2.',
     'Oracle and SQL Server.',
+    'Databases whose config sets `autoResize`: Stacktape already moves them between sizes.',
     'Instances whose class changed in the last 7 days, or whose RDS events could not be read completely.',
     'The smallest size of a family.'
   ],
@@ -78,85 +165,200 @@ export const oversizedDatabase: CostRule = {
     const { snapshot } = context;
     const findings: Finding[] = [];
     for (const database of snapshot.databases) {
+      if (database.autoResize === true) continue;
       const instance = singleInstance(database);
       if (!instance?.classSince) continue;
       const since = instance.classSince;
       const days = observedDays(snapshot, since);
       if (days < context.minimumDays) continue;
       const subject = metricSubjects.databaseInstance(instance.identifier);
-      const cpu = seriesOf(snapshot, subject, 'cpuMaxPercent');
-      const freeable = seriesOf(snapshot, subject, 'freeableMemoryMinBytes');
-      const connections = seriesOf(snapshot, subject, 'connectionsMax');
+      const read = (metric: MetricName) => seriesOf(snapshot, subject, metric);
       const coverage = Math.min(
-        coverageSince(cpu, 'cpuMaxPercent', since),
-        coverageSince(freeable, 'freeableMemoryMinBytes', since),
-        coverageSince(connections, 'connectionsMax', since)
+        coverageSince(read('cpuMaxPercent'), 'cpuMaxPercent', since),
+        coverageSince(read('freeableMemoryMinBytes'), 'freeableMemoryMinBytes', since),
+        coverageSince(read('connectionsMax'), 'connectionsMax', since)
       );
       if (coverage < MINIMUM_COVERAGE) continue;
-      const peakCpu = maxOf(cpu, since);
-      const lowestFreeBytes = minOf(freeable, since);
-      const peakConnections = maxOf(connections, since);
-      const current =
-        snapshot.prices[products.databaseInstance(instance.instanceClass, database.engineType, instance.multiAz)];
-      const smaller = smallerDatabaseClass(instance.instanceClass);
-      const target = smaller
-        ? snapshot.prices[products.databaseInstance(smaller, database.engineType, instance.multiAz)]
-        : undefined;
+      const peakCpu = maxOf(read('cpuMaxPercent'), since);
+      const lowestFreeBytes = minOf(read('freeableMemoryMinBytes'), since);
+      const peakConnections = maxOf(read('connectionsMax'), since);
       if (peakCpu === null || lowestFreeBytes === null || peakConnections === null) continue;
-      if (!smaller || !current?.memoryGib || !current.vcpu || !target?.memoryGib || !target.vcpu) continue;
-      const usedGib = current.memoryGib - lowestFreeBytes / GIB;
-      const maxConnections = defaultMaxConnections(database.engineType, target.memoryGib);
-      const fits =
-        (peakCpu * current.vcpu) / target.vcpu <= CPU_HEADROOM * 100 &&
-        (target.memoryGib - usedGib) / target.memoryGib >= FREE_MEMORY_SHARE &&
-        maxConnections !== null &&
-        peakConnections <= maxConnections * CONNECTION_HEADROOM;
-      if (!fits) continue;
-      const autoResizeExample = { smallest: smaller, largest: instance.instanceClass };
-      const autoResize =
-        context.supportsEdit({
-          resourceType: 'relational-database',
-          path: resourcePath(database.resourceName, 'autoResize'),
-          value: autoResizeExample
-        }) ||
-        context.supportsEdit({
-          resourceType: 'relational-database',
-          path: resourcePath(database.resourceName, 'engine', 'properties', 'autoResize'),
-          value: autoResizeExample,
-          alongside: [{ path: resourcePath(database.resourceName, 'engine', 'type'), value: database.engineType }]
+      // A series below the coverage minimum counts as not read.
+      const covered = (metric: MetricName) =>
+        coverageSince(read(metric), metric, since) >= MINIMUM_COVERAGE ? maxOf(read(metric), since) : null;
+      const peaks: DatabasePeaks = {
+        peakCpu,
+        lowestFreeBytes,
+        peakConnections,
+        busiestHourCpu: covered('cpuAvgPercent'),
+        peakThroughputBytes: SUM_OF_MAXIMA(covered('readThroughputMaxBytes'), covered('writeThroughputMaxBytes')),
+        peakIops: SUM_OF_MAXIMA(covered('readIopsMax'), covered('writeIopsMax'))
+      };
+      const currentProduct = products.databaseInstance(instance.instanceClass, database.engineType, instance.multiAz);
+      const current = snapshot.prices[currentProduct];
+      if (!current?.memoryGib || !current.vcpu) continue;
+      const priceOfClass = (instanceClass: string) =>
+        snapshot.prices[products.databaseInstance(instanceClass, database.engineType, instance.multiAz)];
+
+      // Plain RDS with its smaller classes read: walk down while each class fits, and price the smallest that does.
+      const plainRds = database.kind === 'rds' && RESIZABLE_RDS_ENGINES.has(database.engineType);
+      const candidates: SmallerClassFacts[] =
+        plainRds && instance.smallerClasses
+          ? instance.smallerClasses
+          : [
+              {
+                instanceClass: smallerDatabaseClass(instance.instanceClass) ?? '',
+                orderable: false,
+                ebsBaseline: null
+              }
+            ];
+      let chosen: { smaller: SmallerClassFacts; price: NonNullable<ReturnType<typeof priceOfClass>> } | null = null;
+      let stop: Misfit | null = null;
+      const orderabilityKnown = plainRds && instance.smallerClasses !== undefined;
+      for (const smaller of candidates) {
+        if (orderabilityKnown && !smaller.orderable) {
+          stop = {
+            known: true,
+            reason: `AWS does not offer ${smaller.instanceClass} for this engine version, storage and Multi-AZ setting in ${snapshot.region}`
+          };
+          break;
+        }
+        const price = smaller.instanceClass ? priceOfClass(smaller.instanceClass) : undefined;
+        if (!price?.vcpu || !price.memoryGib) {
+          stop = {
+            known: false,
+            reason: `${smaller.instanceClass || 'a smaller class'} has no price in the price list`
+          };
+          break;
+        }
+        const target = { vcpu: price.vcpu, memoryGib: price.memoryGib };
+        const misfit = misfitOn({
+          peaks,
+          engineType: database.engineType,
+          current: { vcpu: current.vcpu, memoryGib: current.memoryGib },
+          target,
+          smaller
         });
-      findings.push(
-        investigation({
-          rule: oversizedDatabase,
-          snapshot,
-          resourceName: database.resourceName,
+        // Without the classes read, the next smaller one fails here: its storage bandwidth is unknown.
+        if (misfit) {
+          stop = misfit;
+          break;
+        }
+        chosen = { smaller, price };
+      }
+
+      const name = database.resourceName;
+      const autoResizeExample = (smallest: string) => ({ smallest, largest: instance.instanceClass });
+      const autoResizeSupported = (smallest: string) =>
+        context.supportsEdit({
           resourceType: 'relational-database',
-          physicalResourceId: instance.identifier,
-          title: `The database ${database.resourceName} may fit on ${smaller} instead of ${instance.instanceClass}.`,
-          evidence: {
-            windowDays: round(days, 1),
-            coverage,
-            facts: {
-              instanceClass: instance.instanceClass,
-              smallerInstanceClass: smaller,
-              peakCpuPercent: round(peakCpu, 1),
-              memoryGib: current.memoryGib,
-              smallerMemoryGib: target.memoryGib,
-              lowestFreeableMemoryGib: round(lowestFreeBytes / GIB, 2),
-              peakConnections: Math.round(peakConnections)
+          path: resourcePath(name, 'autoResize'),
+          value: autoResizeExample(smallest)
+        });
+      const facts = {
+        instanceClass: instance.instanceClass,
+        peakCpuPercent: round(peakCpu, 1),
+        memoryGib: current.memoryGib,
+        lowestFreeableMemoryGib: round(lowestFreeBytes / GIB, 2),
+        peakConnections: Math.round(peakConnections),
+        ...(peaks.peakThroughputBytes !== null
+          ? { peakStorageThroughputMBps: round(peaks.peakThroughputBytes / 1_000_000, 1) }
+          : {}),
+        ...(peaks.peakIops !== null ? { peakIops: Math.round(peaks.peakIops) } : {})
+      };
+      const seen = `In ${Math.round(days)} days at this class, ${name} peaked at ${percent(peakCpu)} CPU and ${Math.round(peakConnections)} connections${peaks.peakThroughputBytes !== null ? `, ${round(peaks.peakThroughputBytes / 1_000_000, 1)} MB/s and ${Math.round(peaks.peakIops ?? 0)} IOPS of storage` : ''}, and kept at least ${round(lowestFreeBytes / GIB, 1)} of its ${current.memoryGib} GB memory free.`;
+
+      if (!chosen) {
+        // Only an unknown stops at the next smaller class: something a person can check. A known misfit is silent.
+        const next = candidates[0];
+        if (!stop || stop.known || !next?.instanceClass) continue;
+        const nextPrice = priceOfClass(next.instanceClass);
+        findings.push(
+          investigation({
+            rule: oversizedDatabase,
+            snapshot,
+            resourceName: name,
+            resourceType: 'relational-database',
+            physicalResourceId: instance.identifier,
+            title: `The database ${name} may fit on ${next.instanceClass} instead of ${instance.instanceClass}.`,
+            evidence: {
+              windowDays: round(days, 1),
+              coverage,
+              facts: {
+                ...facts,
+                smallerInstanceClass: next.instanceClass,
+                ...(nextPrice?.memoryGib ? { smallerMemoryGib: nextPrice.memoryGib } : {})
+              },
+              summary: `${seen} CPU, memory and connections would fit ${next.instanceClass}, but no saving is shown: ${stop.reason}.`
             },
-            summary: `In ${Math.round(days)} days at this class, ${database.resourceName} peaked at ${percent(peakCpu)} CPU and ${Math.round(peakConnections)} connections, and kept at least ${round(lowestFreeBytes / GIB, 1)} of its ${current.memoryGib} GB memory free. ${smaller} has ${target.memoryGib} GB. Its storage throughput and IOPS limits were not checked, so no saving is shown.`
+            risk: 'needs-approval',
+            warnings: [
+              'Check that the smaller class sustains the database’s storage throughput and IOPS at its busiest; a class with half the memory often has a lower storage bandwidth too.',
+              database.kind === 'rds'
+                ? 'A plain resize restarts the database: about two minutes without connections. An eligible database can move with a pause of about 15 seconds instead.'
+                : 'A plain resize restarts the instance: about two and a half minutes without connections. Stacktape can move a cluster with a pause of about 20 seconds through a temporary instance.'
+            ]
+          })
+        );
+        continue;
+      }
+
+      const { smaller, price } = chosen;
+      const finding = pricedChange({
+        rule: oversizedDatabase,
+        snapshot,
+        context,
+        resourceName: name,
+        resourceType: 'relational-database',
+        physicalResourceId: instance.identifier,
+        schemaContext: [{ path: resourcePath(name, 'engine', 'type'), value: database.engineType }],
+        title: `Move the database ${name} from ${instance.instanceClass} to ${smaller.instanceClass}.`,
+        evidence: {
+          windowDays: round(days, 1),
+          coverage,
+          facts: {
+            ...facts,
+            smallerInstanceClass: smaller.instanceClass,
+            smallerMemoryGib: price.memoryGib!,
+            smallerVcpu: price.vcpu!,
+            ...(smaller.ebsBaseline
+              ? {
+                  smallerStorageThroughputMBps: smaller.ebsBaseline.throughputMBps,
+                  smallerIops: smaller.ebsBaseline.iops
+                }
+              : {})
           },
-          risk: 'needs-approval',
-          warnings: [
-            'Check that the smaller class sustains the database’s storage throughput and IOPS at its busiest; a class with half the memory often has a lower storage bandwidth too.',
-            'Changing the instance class restarts the database. A plain resize takes about two minutes without connections.',
-            ...(autoResize
-              ? ['With `autoResize: { smallest, largest }`, Stacktape keeps the size right within the bounds you set.']
-              : [])
-          ]
-        })
-      );
+          summary: `${seen} ${smaller.instanceClass} (${price.vcpu} vCPU, ${price.memoryGib} GB) keeps CPU under 60%, a quarter of its memory free, connections under half its default limit and storage under 70% of its ${smaller.ebsBaseline!.throughputMBps} MB/s and ${smaller.ebsBaseline!.iops} IOPS baseline${isBurstable(smaller.instanceClass) ? `, and every hour's CPU at or under its ${baselinePercentOf(smaller.instanceClass)}% baseline` : ''}.${stop ? ` A class smaller still does not fit: ${stop.reason}.` : ''}`
+        },
+        risk: 'needs-approval',
+        warnings: [
+          'A plain resize restarts the database: about two minutes without connections. An eligible database moves with a pause of about 15 seconds instead (AWS Blue/Green), and the previous instance bills until the first deploy after 24 hours.',
+          'Peaks of the last two weeks say nothing about a month-end job or a launch: check what the database does on its busiest days.',
+          ...(autoResizeSupported(smaller.instanceClass)
+            ? [
+                `With \`autoResize: { smallest: ${smaller.instanceClass}, largest: ${instance.instanceClass} }\` instead, Stacktape keeps the size right within those bounds.`
+              ]
+            : [])
+        ],
+        edits: [
+          {
+            resourceName: name,
+            path: resourcePath(name, 'engine', 'properties', 'primaryInstance', 'instanceSize'),
+            expect: [{ state: 'present', value: instance.instanceClass }],
+            set: { state: 'present', value: smaller.instanceClass },
+            stageScoped: true
+          }
+        ],
+        effects: [
+          {
+            kind: 'set-unit-price',
+            lineId: databaseInstanceLineId(name, instance.identifier),
+            unitPriceUsd: price.unitPriceUsd,
+            productName: products.databaseInstance(smaller.instanceClass, database.engineType, instance.multiAz)
+          }
+        ]
+      });
+      if (finding) findings.push(finding);
     }
     return findings;
   }

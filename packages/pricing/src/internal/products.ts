@@ -103,6 +103,12 @@ export const productsInfo = {
     })
   },
   AmazonEC2: {
+    /** gp3 EBS volumes, such as the root volume of an instance. */
+    ebsGp3Storage: (): ProductInfo => ({
+      name: 'EC2-ebs-gp3-storage',
+      description: 'EBS gp3 volume storage',
+      priceModel: 'flat'
+    }),
     publicIp: () => {
       return {
         name: 'EC2-public-ip',
@@ -182,6 +188,32 @@ export const productsInfo = {
       name: multiAz ? `RDS-gp3-storage-multi-az-${databaseEngine}` : `RDS-gp3-storage-${databaseEngine}`,
       description: multiAz ? 'Database storage (gp3, Multi-AZ)' : 'Database storage (gp3)',
       priceModel: 'flat'
+    }),
+    /** Aurora I/O-Optimized clusters bill other instance, capacity and storage rates, and no I/O requests. */
+    instanceIoOptimized: ({
+      instanceType,
+      databaseEngine
+    }: {
+      instanceType: string;
+      databaseEngine: NormalizedRelationalDatabaseEngine;
+    }): ProductInfo => ({
+      name: `RDS-instance-io-optimized-${instanceType}-${databaseEngine}`,
+      description: 'Database instance (Aurora I/O-Optimized)',
+      priceModel: 'flat'
+    }),
+    serverlessV2IoOptimized: ({
+      databaseEngine
+    }: {
+      databaseEngine: NormalizedRelationalDatabaseEngine;
+    }): ProductInfo => ({
+      name: `RDS-serverless-V2-io-optimized-${databaseEngine}`,
+      description: 'Aurora Serverless v2 capacity (I/O-Optimized)',
+      priceModel: 'flat'
+    }),
+    auroraIoOptimizedStorage: (): ProductInfo => ({
+      name: 'RDS-aurora-io-optimized-storage',
+      description: 'Aurora storage (I/O-Optimized)',
+      priceModel: 'pay-per-use'
     }),
     auroraIoRequests: (): ProductInfo => ({
       name: 'RDS-aurora-io-requests',
@@ -385,6 +417,36 @@ export const productsInfo = {
       name: 'CloudWatch-logs-storage',
       description: 'Log data stored in CloudWatch',
       priceModel: 'pay-per-use'
+    }),
+    /** A custom metric, billed per metric and month (the first price tier). */
+    customMetric: (): ProductInfo => ({
+      name: 'CloudWatch-custom-metric',
+      description: 'CloudWatch custom metrics',
+      priceModel: 'flat',
+      period: 'month'
+    })
+  },
+  AWSCloudMap: {
+    /** One registered service instance (a running task), billed per month. */
+    registeredResource: (): ProductInfo => ({
+      name: 'CloudMap-registered-resource',
+      description: 'Cloud Map registered instances (one per running task)',
+      priceModel: 'flat',
+      period: 'month'
+    }),
+    apiCalls: (): ProductInfo => ({
+      name: 'CloudMap-api-calls',
+      description: 'Cloud Map discovery calls',
+      priceModel: 'pay-per-use'
+    })
+  },
+  AmazonRoute53: {
+    /** A hosted zone, billed per month (the first 25 zones of an account). */
+    hostedZone: (): ProductInfo => ({
+      name: 'Route53-hosted-zone',
+      description: 'Route 53 hosted zone',
+      priceModel: 'flat',
+      period: 'month'
     })
   },
   AWSEvents: {

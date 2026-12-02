@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { StacktapeConfig } from '@stacktape/config';
-import { findPricedDirectives } from './stage-scan';
+import { findPricedDirectives, resolveKnownDirectives } from './stage-scan';
 
 const SECRET = "$Secret('value')";
 const PARAM = "$ResourceParam('db', 'connectionString')";
@@ -139,5 +139,60 @@ describe('findPricedDirectives', () => {
     expect(findPricedDirectives(configOf(realistic(), { vpc: { reuseVpc: { vpcId: PARAM } } }))).toEqual([
       'stackConfig.vpc'
     ]);
+  });
+});
+
+describe('directives the scan can resolve itself', () => {
+  test('`$Stage()`, `$Region()` and `$AwsAccountId()` are replaced, so a size set from them is priced', () => {
+    const config = configOf(
+      {
+        db: {
+          type: 'relational-database',
+          properties: {
+            engine: { type: 'postgres', properties: { primaryInstance: { instanceSize: '$Stage()' } } },
+            tagsFrom: ['$Region()', '$AwsAccountId()']
+          }
+        }
+      },
+      { nat: '$Stage()' }
+    );
+    expect(findPricedDirectives(config)).toEqual(['db', 'stackConfig.nat']);
+    const resolved = resolveKnownDirectives(config, {
+      stage: 'db.t4g.micro',
+      region: 'eu-west-1',
+      awsAccountId: '111111111111'
+    });
+    expect(findPricedDirectives(resolved)).toEqual([]);
+    expect(resolved.resources.db).toMatchObject({
+      properties: {
+        engine: { properties: { primaryInstance: { instanceSize: 'db.t4g.micro' } } },
+        tagsFrom: ['eu-west-1', '111111111111']
+      }
+    });
+  });
+
+  test('other directives, and a directive inside a longer value, stay as written', () => {
+    const config = configOf({
+      api: { type: 'web-service', properties: { resources: { cpu: ARGS }, name: 'api-$Stage()' } }
+    });
+    const resolved = resolveKnownDirectives(config, { stage: 'dev', region: 'eu-west-1', awsAccountId: '1' });
+    expect(findPricedDirectives(resolved)).toEqual(['api']);
+    expect(resolved.resources.api).toMatchObject({ properties: { name: 'api-$Stage()' } });
+  });
+
+  test('a user pool’s sender address and triggers never stop the comparison', () => {
+    expect(
+      findPricedDirectives(
+        configOf({
+          auth: {
+            type: 'user-auth-pool',
+            properties: {
+              emailConfiguration: { sesAddressArn: PARAM },
+              hooks: { postConfirmation: PARAM, customMessage: PARAM }
+            }
+          }
+        })
+      )
+    ).toEqual([]);
   });
 });

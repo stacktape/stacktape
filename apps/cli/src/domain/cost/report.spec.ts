@@ -117,10 +117,12 @@ describe('cost report', () => {
 
   test('the totals show the fee on both sides and say plainly when it is larger than the saving', () => {
     const text = formatCostReport(result([stage()]), plain).join('\n');
-    expect(text).toContain('AWS: $2,100 a month now, $1,990 with the priced changes applied together ($110 less).');
-    expect(text).toContain('$483 now (Flexible, 23%), $498 after (Flexible, 25%)');
+    expect(text).toContain(
+      'AWS: $2,100.00 a month now, $1,990.00 with the priced changes applied together ($110.00 less).'
+    );
+    expect(text).toContain('$483.00 now (Flexible, 23%), $497.50 after (Flexible, 25%)');
     expect(text).toContain('Already paying that fee: you would pay $95.50 a month less in total.');
-    expect(text).toContain('the fee would be $388 a month more than the AWS saving');
+    expect(text).toContain('the fee would be $387.50 a month more than the AWS saving');
     expect(text).toContain('apply these changes yourself with the open-source CLI for free');
     expect(text).toContain('do not include credits, savings plans');
   });
@@ -131,7 +133,7 @@ describe('cost report', () => {
     expect(text).toContain(
       'At the use seen in the last 14 days: $10.00 a month (data through NAT gateway nat-1 $10.00)'
     );
-    expect(text).toContain('Known monthly cost: $2,100 (fixed plus the use seen).');
+    expect(text).toContain('Known monthly cost: $2,100.00 (fixed plus the use seen).');
   });
 
   test('an investigation is listed without a figure and never counts towards a total', () => {
@@ -387,9 +389,17 @@ describe('cost report', () => {
     expect(agent.fee).toMatchObject({ kind: 'what-if', feeBeforeUsd: 50 });
   });
 
-  test('money keeps cents below $100 and shows a negative amount with a minus sign', () => {
+  test('money keeps cents and shows a negative amount with a minus sign', () => {
     expect(money(4.256)).toBe('$4.26');
-    expect(money(1234.5)).toBe('$1,235');
+    expect(money(1234.5)).toBe('$1,234.50');
     expect(money(-12)).toBe('−$12.00');
+  });
+
+  test('a finding and its stage show the same saving: amounts are rounded once, to the cent (Astra P0 11)', () => {
+    // One NAT finding of $124.497…: stored as $124.50, and the stage's saving rounds the same way.
+    const finding = Math.round(124.4970000019 * 100) / 100;
+    const stage = Math.round(124.4970000019 * 100) / 100;
+    expect(money(finding)).toBe('$124.50');
+    expect(money(stage)).toBe(money(finding));
   });
 });

@@ -9,6 +9,7 @@
     "./findings": "./src/findings.ts",
     "./rules": "./src/rules.ts",
     "./scenario": "./src/scenario.ts",
+    "./sleep-plan": "./src/sleep-plan.ts",
     "./snapshot": "./src/snapshot.ts",
     "./stage-reads": "./src/stage-reads.ts",
     "./stage-scan": "./src/stage-scan.ts",

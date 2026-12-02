@@ -201,6 +201,8 @@ describe('one basis for the cost now and the savings (reviewer P1-2)', () => {
           minCount: null,
           deploymentController: 'ecs',
           publicIp: false,
+          serviceDiscovery: null,
+          daemon: false,
           createdAt: '2026-06-01T00:00:00.000Z',
           sizeSince: '2026-06-01T00:00:00.000Z'
         }
@@ -210,6 +212,8 @@ describe('one basis for the cost now and the savings (reviewer P1-2)', () => {
       httpApis: [],
       functions: [],
       logGroups: [],
+      bastions: [],
+      connections: null,
       notScanned: [],
       unreadable: []
     } satisfies StageFacts;

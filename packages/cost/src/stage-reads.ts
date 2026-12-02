@@ -1,8 +1,10 @@
+import { clusterCannotStop, instanceCannotStop } from './sleep-plan';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { outputNames } from '@stacktape/naming/stack-output-names';
 import { tagNames } from '@stacktape/naming/tag-names';
 import type { StackInfoMap } from '@stacktape/stack-info/contracts';
 import {
+  smallerDatabaseClasses,
   toHourlySeries,
   windowStart,
   type ContainerServiceFacts,
@@ -13,6 +15,7 @@ import {
   type LogGroupFacts,
   type MetricRequest,
   type MetricSeries,
+  type SmallerClassFacts,
   type StageFacts,
   type StageTypeDecision
 } from './snapshot';
@@ -77,6 +80,9 @@ export type CostScanApi = {
         desiredCount?: number;
         deploymentController?: { type?: string };
         networkConfiguration?: { awsvpcConfiguration?: { assignPublicIp?: string } };
+        serviceRegistries?: Array<{ registryArn?: string }>;
+        deployments?: Array<{ status?: string; serviceConnectConfiguration?: { enabled?: boolean } }>;
+        schedulingStrategy?: string;
         createdAt?: Date;
       }>;
     };
@@ -154,8 +160,11 @@ export type CostScanApi = {
     output: {
       DBClusters?: Array<{
         Engine?: string;
+        EngineMode?: string;
         DeletionProtection?: boolean;
         StorageType?: string;
+        ReplicationSourceIdentifier?: string;
+        ReadReplicaIdentifiers?: string[];
         DBClusterMembers?: Array<{ DBInstanceIdentifier?: string; IsClusterWriter?: boolean }>;
         ServerlessV2ScalingConfiguration?: { MinCapacity?: number; MaxCapacity?: number };
       }>;
@@ -170,6 +179,33 @@ export type CostScanApi = {
       Marker?: string | undefined;
     };
     output: { Events?: Array<{ Date?: Date; Message?: string }>; Marker?: string };
+  };
+  'rds:DescribeOrderableDBInstanceOptions': {
+    input: {
+      Engine: string;
+      EngineVersion: string;
+      DBInstanceClass: string;
+      LicenseModel?: string | undefined;
+      Marker?: string | undefined;
+    };
+    output: {
+      OrderableDBInstanceOptions?: Array<{
+        StorageType?: string;
+        MultiAZCapable?: boolean;
+        MinStorageSize?: number;
+        MaxStorageSize?: number;
+      }>;
+      Marker?: string;
+    };
+  };
+  'ec2:DescribeInstanceTypes': {
+    input: { InstanceTypes: string[] };
+    output: {
+      InstanceTypes?: Array<{
+        InstanceType?: string;
+        EbsInfo?: { EbsOptimizedInfo?: { BaselineThroughputInMBps?: number; BaselineIops?: number } };
+      }>;
+    };
   };
   'cloudwatch:GetMetricData': {
     input: {
@@ -190,12 +226,17 @@ type RdsInstance = {
   DBInstanceIdentifier?: string;
   DBInstanceClass?: string;
   Engine?: string;
+  EngineVersion?: string;
+  LicenseModel?: string;
   MultiAZ?: boolean;
   AllocatedStorage?: number;
   StorageType?: string;
   DeletionProtection?: boolean;
   InstanceCreateTime?: Date;
   ReadReplicaSourceDBInstanceIdentifier?: string;
+  ReadReplicaDBInstanceIdentifiers?: string[];
+  ReadReplicaDBClusterIdentifiers?: string[];
+  DBClusterIdentifier?: string;
 };
 
 export type CostScanOperation = keyof CostScanApi;
@@ -278,6 +319,18 @@ export const COST_SCAN_OPERATIONS: Readonly<
   },
   'rds:DescribeDBClusters': { client: 'RDSClient', command: 'DescribeDBClusters', iamAction: 'rds:DescribeDBClusters' },
   'rds:DescribeEvents': { client: 'RDSClient', command: 'DescribeEvents', iamAction: 'rds:DescribeEvents' },
+  // Whether a smaller database class can be ordered for the engine version in this region.
+  'rds:DescribeOrderableDBInstanceOptions': {
+    client: 'RDSClient',
+    command: 'DescribeOrderableDBInstanceOptions',
+    iamAction: 'rds:DescribeOrderableDBInstanceOptions'
+  },
+  // The storage throughput and IOPS an instance size sustains (a database class has its EC2 size's limits).
+  'ec2:DescribeInstanceTypes': {
+    client: 'EC2Client',
+    command: 'DescribeInstanceTypes',
+    iamAction: 'ec2:DescribeInstanceTypes'
+  },
   'cloudwatch:GetMetricData': {
     client: 'CloudWatchClient',
     command: 'GetMetricData',
@@ -292,14 +345,22 @@ export type CostScanSend = <Operation extends CostScanOperation>(
 ) => Promise<CostScanApi[Operation]['output']>;
 
 /**
- * One handler per operation, so the type checker proves a caller wires every operation and that its SDK's request and
- * response fit the types above.
+ * Reads a caller may leave unwired. The scan treats them as unreadable: what they would show stays unknown, and the
+ * findings that need it stay without a figure.
+ */
+type OptionalOperation = 'rds:DescribeOrderableDBInstanceOptions' | 'ec2:DescribeInstanceTypes';
+
+type Handler<Operation extends CostScanOperation> = (
+  input: CostScanApi[Operation]['input']
+) => Promise<CostScanApi[Operation]['output']>;
+
+/**
+ * One handler per operation, so the type checker proves a caller wires every required operation and that its SDK's
+ * request and response fit the types above.
  */
 export type CostScanHandlers = {
-  [Operation in CostScanOperation]: (
-    input: CostScanApi[Operation]['input']
-  ) => Promise<CostScanApi[Operation]['output']>;
-};
+  [Operation in Exclude<CostScanOperation, OptionalOperation>]: Handler<Operation>;
+} & { [Operation in OptionalOperation]?: Handler<Operation> };
 
 /** A `send` over a caller's handlers. An operation without a handler is refused before anything is sent. */
 export const sendThrough =
@@ -308,7 +369,13 @@ export const sendThrough =
     if (!Object.hasOwn(COST_SCAN_OPERATIONS, operation)) {
       return Promise.reject(Object.assign(new Error('A cost scan only reads.'), { name: 'CostScanWriteRefused' }));
     }
-    return handlers[operation](input);
+    const handler = handlers[operation] as Handler<typeof operation> | undefined;
+    if (!handler) {
+      return Promise.reject(
+        Object.assign(new Error('This caller does not read it.'), { name: 'CostScanReadNotWired' })
+      );
+    }
+    return handler(input);
   };
 
 /** The AWS error's name only: messages can quote ARNs, account details or values. */
@@ -480,7 +547,8 @@ const SCANNED_TYPES = new Set([
   ...CONTAINER_TYPES,
   ...FUNCTION_TYPES,
   'relational-database',
-  'application-load-balancer'
+  'application-load-balancer',
+  'bastion'
 ]);
 const STRUCTURAL_TYPES = new Set(['SHARED_GLOBAL', 'CUSTOM_CLOUDFORMATION']);
 /** Resource types that work without a request reaching the stage. */
@@ -667,6 +735,27 @@ export const readStageFacts = async ({
         []
       )
     : [];
+
+  const bastions = await mapLimit(
+    stacktapeResources.filter(([, resource]) => resource.resourceType === 'bastion'),
+    4,
+    async ([resourceName]) => {
+      const groupName = childrenOf(resourceName, 'AWS::AutoScaling::AutoScalingGroup')[0]?.physicalId;
+      const instanceTypes = groupName
+        ? await attempt(
+            `bastion ${resourceName}`,
+            async () =>
+              (
+                await send('autoscaling:DescribeAutoScalingGroups', { AutoScalingGroupNames: [groupName] })
+              ).AutoScalingGroups?.[0]?.Instances?.flatMap((instance) =>
+                instance.InstanceType ? [instance.InstanceType] : []
+              ) ?? [],
+            []
+          )
+        : [];
+      return { resourceName, instanceTypes };
+    }
+  );
 
   const loadBalancerResources = cfResources.filter(
     (resource) => resource.type === 'AWS::ElasticLoadBalancingV2::LoadBalancer'
@@ -859,6 +948,8 @@ export const readStageFacts = async ({
       entryPointGaps,
       natGateways,
       natInstances,
+      bastions,
+      connections: null,
       containerServices,
       databases,
       loadBalancers,
@@ -987,6 +1078,12 @@ const readContainerService = async ({
           ? 'ecs'
           : 'other',
     publicIp: service.networkConfiguration?.awsvpcConfiguration?.assignPublicIp === 'ENABLED',
+    serviceDiscovery: service.serviceRegistries?.length
+      ? 'cloud-map'
+      : service.deployments?.some((deployment) => deployment.serviceConnectConfiguration?.enabled)
+        ? 'service-connect'
+        : null,
+    daemon: service.schedulingStrategy === 'DAEMON',
     createdAt: (service.createdAt ?? new Date()).toISOString(),
     sizeSince,
     ...(ec2 ? { ec2 } : {})
@@ -1089,6 +1186,68 @@ const readClassSince = async ({
   return changes.at(-1) ?? (instance.InstanceCreateTime ?? takenAt).toISOString();
 };
 
+/**
+ * Smaller classes of the same family a plain RDS instance could move to, with whether AWS offers each for its engine,
+ * version, license, storage type and Multi-AZ setting, and the storage bandwidth of each class's EC2 equivalent.
+ * Undefined when what decides a move could not be read: no class is then offered.
+ */
+const readSmallerClasses = async (
+  send: CostScanSend,
+  instance: RdsInstance
+): Promise<SmallerClassFacts[] | undefined> => {
+  const classes = smallerDatabaseClasses(instance.DBInstanceClass ?? '');
+  if (!classes.length || !instance.Engine || !instance.EngineVersion) return undefined;
+  try {
+    return await Promise.all(
+      classes.map(async (instanceClass): Promise<SmallerClassFacts> => {
+        const options: Array<{
+          StorageType?: string;
+          MultiAZCapable?: boolean;
+          MinStorageSize?: number;
+          MaxStorageSize?: number;
+        }> = [];
+        let marker: string | undefined;
+        do {
+          const page = await send('rds:DescribeOrderableDBInstanceOptions', {
+            Engine: instance.Engine!,
+            EngineVersion: instance.EngineVersion!,
+            DBInstanceClass: instanceClass,
+            LicenseModel: instance.LicenseModel,
+            Marker: marker
+          });
+          options.push(...(page.OrderableDBInstanceOptions ?? []));
+          marker = page.Marker;
+        } while (marker);
+        // The class must also take the storage already allocated: a smaller class can have a lower maximum (16 TiB on
+        // a db.t4g.small for PostgreSQL, 32 TiB on a db.t4g.medium), and AWS refuses the move.
+        const allocated = instance.AllocatedStorage;
+        const orderable = options.some(
+          (option) =>
+            (!instance.StorageType || option.StorageType === instance.StorageType) &&
+            (!instance.MultiAZ || option.MultiAZCapable === true) &&
+            allocated !== undefined &&
+            (option.MinStorageSize === undefined || allocated >= option.MinStorageSize) &&
+            (option.MaxStorageSize === undefined || allocated <= option.MaxStorageSize)
+        );
+        // AWS refuses the whole call for a type EC2 does not have, so each class is asked on its own.
+        const ebs = await send('ec2:DescribeInstanceTypes', { InstanceTypes: [instanceClass.replace(/^db\./, '')] })
+          .then((response) => response.InstanceTypes?.[0]?.EbsInfo?.EbsOptimizedInfo)
+          .catch(() => undefined);
+        return {
+          instanceClass,
+          orderable,
+          ebsBaseline:
+            ebs?.BaselineThroughputInMBps !== undefined && ebs.BaselineIops !== undefined
+              ? { throughputMBps: ebs.BaselineThroughputInMBps, iops: ebs.BaselineIops }
+              : null
+        };
+      })
+    );
+  } catch {
+    return undefined;
+  }
+};
+
 const readDatabase = async ({
   send,
   resourceName,
@@ -1140,6 +1299,7 @@ const readDatabase = async ({
       kind: serverless ? 'aurora-serverless-v2' : 'aurora',
       deletionProtection: cluster.DeletionProtection === true,
       auroraStorage: cluster.StorageType === 'aurora-iopt1' ? 'io-optimized' : 'standard',
+      cannotStop: clusterCannotStop(cluster) ?? null,
       instances: await Promise.all(
         members
           .filter((member) => member.DBInstanceIdentifier)
@@ -1147,7 +1307,8 @@ const readDatabase = async ({
       ),
       ...(serverless && scaling
         ? { serverlessV2: { minAcu: scaling.MinCapacity ?? 0, maxAcu: scaling.MaxCapacity ?? 0 } }
-        : {})
+        : {}),
+      autoResize: null
     };
   }
 
@@ -1161,16 +1322,22 @@ const readDatabase = async ({
   ).filter((instance): instance is RdsInstance => !!instance?.DBInstanceIdentifier);
   const primary = instances.find((instance) => !instance.ReadReplicaSourceDBInstanceIdentifier);
   if (!primary) return null;
+  const replicas = instances.filter((instance) => instance !== primary);
+  const [primaryFacts, ...replicaFacts] = await Promise.all([
+    instanceFacts(primary, 'standalone', false),
+    ...replicas.map((replica) => instanceFacts(replica, 'replica', false))
+  ]);
+  // A database with read replicas changes size with them; only one without replicas is offered a smaller class.
+  const smallerClasses = replicas.length ? undefined : await readSmallerClasses(send, primary);
   return {
     resourceName,
     engineType: awsEngineToStacktape(primary.Engine, false),
     kind: 'rds',
     deletionProtection: primary.DeletionProtection === true,
     auroraStorage: null,
-    instances: await Promise.all([
-      instanceFacts(primary, 'standalone', false),
-      ...instances.filter((instance) => instance !== primary).map((replica) => instanceFacts(replica, 'replica', false))
-    ])
+    cannotStop: instanceCannotStop(primary) ?? null,
+    instances: [{ ...primaryFacts!, ...(smallerClasses ? { smallerClasses } : {}) }, ...replicaFacts],
+    autoResize: null
   };
 };
 

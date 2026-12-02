@@ -120,6 +120,66 @@ const CHECKED_RATES: Record<string, { unit: string; 'us-east-1': number; 'eu-wes
   },
   // Static (the same in every region); compared with the VPC offer rows below.
   'EC2-public-ip': { unit: 'hr', 'us-east-1': 0.005, 'eu-west-1': 0.005, page: 'https://aws.amazon.com/vpc/pricing/' },
+  'EC2-ebs-gp3-storage': {
+    unit: 'GB-Mo',
+    'us-east-1': 0.08,
+    'eu-west-1': 0.088,
+    page: 'https://aws.amazon.com/ebs/pricing/'
+  },
+  'CloudWatch-custom-metric': {
+    unit: 'Metrics',
+    'us-east-1': 0.3,
+    'eu-west-1': 0.3,
+    page: 'https://aws.amazon.com/cloudwatch/pricing/'
+  },
+  'CloudMap-registered-resource': {
+    unit: 'resource-month',
+    'us-east-1': 0.1,
+    'eu-west-1': 0.1,
+    page: 'https://aws.amazon.com/cloud-map/pricing/'
+  },
+  'CloudMap-api-calls': {
+    unit: 'API call',
+    'us-east-1': 0.000001,
+    'eu-west-1': 0.000001,
+    page: 'https://aws.amazon.com/cloud-map/pricing/'
+  },
+  'Route53-hosted-zone': {
+    unit: 'hosted zone-month',
+    'us-east-1': 0.5,
+    'eu-west-1': 0.5,
+    page: 'https://aws.amazon.com/route53/pricing/'
+  },
+  'RDS-instance-io-optimized-db.r6g.large-aurora-postgresql': {
+    unit: 'Hrs',
+    'us-east-1': 0.338,
+    'eu-west-1': 0.372,
+    page: 'https://aws.amazon.com/rds/aurora/pricing/'
+  },
+  'RDS-instance-io-optimized-db.r6g.large-aurora-mysql': {
+    unit: 'Hrs',
+    'us-east-1': 0.338,
+    'eu-west-1': 0.372,
+    page: 'https://aws.amazon.com/rds/aurora/pricing/'
+  },
+  'RDS-serverless-V2-io-optimized-aurora-postgresql': {
+    unit: 'ACU-Hr',
+    'us-east-1': 0.16,
+    'eu-west-1': 0.19,
+    page: 'https://aws.amazon.com/rds/aurora/pricing/'
+  },
+  'RDS-serverless-V2-io-optimized-aurora-mysql': {
+    unit: 'ACU-Hr',
+    'us-east-1': 0.16,
+    'eu-west-1': 0.19,
+    page: 'https://aws.amazon.com/rds/aurora/pricing/'
+  },
+  'RDS-aurora-io-optimized-storage': {
+    unit: 'GB-Mo',
+    'us-east-1': 0.225,
+    'eu-west-1': 0.248,
+    page: 'https://aws.amazon.com/rds/aurora/pricing/'
+  },
   'ECS-cpu-AMD64-Linux': {
     unit: 'hours',
     'us-east-1': 0.04048,
@@ -558,6 +618,20 @@ const everyPricedResource = {
   }
 };
 
+/**
+ * Products only `@stacktape/cost`'s scan prices, for what Stacktape cannot configure (Aurora I/O-Optimized) or what a
+ * cost finding adds (a NAT instance's disk, the custom metrics of sleep). The estimator never asks for them.
+ */
+const SCAN_ONLY = new Set([
+  'EC2-ebs-gp3-storage',
+  'CloudWatch-custom-metric',
+  'RDS-instance-io-optimized-db.r6g.large-aurora-postgresql',
+  'RDS-instance-io-optimized-db.r6g.large-aurora-mysql',
+  'RDS-serverless-V2-io-optimized-aurora-postgresql',
+  'RDS-serverless-V2-io-optimized-aurora-mysql',
+  'RDS-aurora-io-optimized-storage'
+]);
+
 describe('the estimator asks only for checked products', () => {
   for (const region of REGIONS) {
     test(`every product a configuration can be priced with is in the checked table, and priced (${region})`, async () => {
@@ -574,7 +648,9 @@ describe('the estimator asks only for checked products', () => {
         priceSource: recording
       });
       expect([...requested].filter((productName) => !CHECKED_RATES[productName]).toSorted()).toEqual([]);
-      expect(Object.keys(CHECKED_RATES).filter((productName) => !requested.has(productName))).toEqual([]);
+      expect(
+        Object.keys(CHECKED_RATES).filter((productName) => !requested.has(productName) && !SCAN_ONLY.has(productName))
+      ).toEqual([]);
       expect(estimate.unpricedResources).toEqual([]);
       const unpricedProducts = Object.entries(estimate.resourcesBreakdown).flatMap(([resourceName, resource]) =>
         resource.priceInfo.costBreakdown

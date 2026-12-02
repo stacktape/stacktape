@@ -10,6 +10,8 @@ import { createSnapshotPriceSource } from '@stacktape/pricing/source';
 import { estimateConfigPrice } from '@domain-services/price-estimate/estimate';
 import { createConfigEditSupport } from '@domain-services/cost/config-options';
 import { readOnlyGuard } from '@domain-services/cost/read-only-guard';
+import { withResizePause } from '@domain-services/cost/resize-pause';
+import { createResizeRdsApi } from '@domain-services/database-resize/rds-api';
 import { feeFromPlan } from '@domain-services/cost/fee';
 import {
   buildCostResult,
@@ -135,8 +137,8 @@ export const scanStage = async ({
   const scanned = await scanStageWith({
     send,
     priceSource: createSnapshotPriceSource(prices.snapshot),
-    estimator: ({ config, region: estimateRegion, sharedNetwork }) =>
-      estimateConfigPrice({ config, region: estimateRegion, prices, sharedNetwork }),
+    estimator: ({ config, region: estimateRegion, sharedNetwork, ioOptimizedDatabases }) =>
+      estimateConfigPrice({ config, region: estimateRegion, prices, sharedNetwork, ioOptimizedDatabases }),
     stack,
     awsAccountId,
     region,
@@ -150,7 +152,9 @@ export const scanStage = async ({
     deployed,
     rules
   });
-  const { snapshot, findings, scenario } = scanned;
+  const { snapshot, scenario } = scanned;
+  // Words only: whether each priced database move can happen with a short pause.
+  const findings = await withResizePause(scanned.findings, createResizeRdsApi(clients.rds));
   const stage: CostStageResult = {
     stackName: snapshot.stackName,
     projectName: snapshot.projectName,
