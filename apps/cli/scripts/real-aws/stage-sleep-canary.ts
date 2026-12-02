@@ -1516,6 +1516,7 @@ export const runStageSleepCanary = async ({ cleanupOnly = false }: { cleanupOnly
           () => 'finished',
           (error: unknown) => `stopped: ${String(error).slice(0, 120)}`
         );
+        const hookStoppedDeleteSeconds = Math.round((Date.now() - hookStartedAt) / 1000);
         assert(secondOutcome.startsWith('stopped'), 'The delete with a failing hook went through.');
         assert(isRunning(await auCluster()), 'The delete with a failing hook did not start the cluster.');
         const afterHook = await stillRecoverable('After the delete stopped by its hook');
@@ -1544,7 +1545,7 @@ export const runStageSleepCanary = async ({ cleanupOnly = false }: { cleanupOnly
             groups: afterKill.groups.length,
             clusters: afterKill.clusters.length
           },
-          hookStoppedDeleteSeconds: Math.round((Date.now() - hookStartedAt) / 1000),
+          hookStoppedDeleteSeconds,
           keptAfterHook: {
             services: afterHook.services.length,
             groups: afterHook.groups.length,
