@@ -399,12 +399,9 @@ describe('the power check and the review of PR #587', () => {
   });
 
   test('a stage marked as production by a rollback is woken, whatever the schedule says (finding 3)', async () => {
-    const { tick, started } = harness({
-      state: {
-        ...asleep,
-        data: { ...asleep.data, production: { since: '2026-12-01T19:00:00.000Z', why: 'rolled back' } }
-      }
-    });
+    // The dispatcher hands the check settings with the stage type in effect (`withStageTypeInEffect`): the record's
+    // production mark turns the restored "non-production" off.
+    const { tick, started } = harness({ state: asleep, production: true });
     await tick('2026-12-01T22:00:00Z');
     expect(started).toEqual([{ runId: 'wake-production-1', action: 'wake', subjectId: 'awake-production-production' }]);
   });

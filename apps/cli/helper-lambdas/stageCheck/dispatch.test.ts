@@ -49,14 +49,22 @@ const deployLease = (ended: boolean): LeaseView => ({
 const harness = ({
   features = {},
   failedRuns = {},
-  now = () => NOW
+  now = () => NOW,
+  production
 }: {
   features?: StageStateRecord['features'];
   failedRuns?: { [feature in StacktapeFeature]?: FailedRun[] };
   now?: () => number;
+  production?: StageStateRecord['production'];
 } = {}) => {
   const state = createMemoryRecordStore({
-    body: JSON.stringify({ ...emptyStageState(), generation: 3, settingsRevision: settings.revision, features }),
+    body: JSON.stringify({
+      ...emptyStageState(),
+      generation: 3,
+      settingsRevision: settings.revision,
+      features,
+      ...(production && { production })
+    }),
     runtime: true
   });
   const started: { feature: StacktapeFeature; runId: string; action: string; generation: number }[] = [];
@@ -132,6 +140,23 @@ describe('a stage check tick', () => {
     expect(seen?.getTime()).toBe(NOW);
     await runTick({ event: event({ time: '2026-12-01T10:05:50Z' }), environment, checks: [watching], dependencies });
     expect(seen?.getTime()).toBe(NOW);
+  });
+
+  // PR "cross-feature interactions" P0 1: a failed promotion to production restored settings that say otherwise.
+  test("the checks get the stage type in effect: the record's production mark outweighs the restored settings", async () => {
+    const seen: boolean[] = [];
+    const watching: StageCheck = {
+      feature: 'example',
+      name: 'watching',
+      run: async (context) => {
+        seen.push(context.settings.stageType.positivelyNonProduction);
+      }
+    };
+    await runTick({ event: event(), environment, checks: [watching], dependencies: harness().dependencies });
+    const production = { since: '2026-12-01T09:00:00.000Z', why: 'A deploy said the stage is production.' };
+    const marked = harness({ production }).dependencies;
+    await runTick({ event: event(), environment, checks: [watching], dependencies: marked });
+    expect(seen).toEqual([true, false]);
   });
 
   test('a delivery that is late, early, for another stack or for another release is dropped before anything is read', async () => {

@@ -245,8 +245,14 @@ const fakeAws = ({
 const stage = ({
   stops = [proposed()],
   generation = 4,
-  settingsRevision = record().revision
-}: { stops?: SpendStop[]; generation?: number; settingsRevision?: string } = {}) => {
+  settingsRevision = record().revision,
+  production
+}: {
+  stops?: SpendStop[];
+  generation?: number;
+  settingsRevision?: string;
+  production?: StageStateRecord['production'];
+} = {}) => {
   const data: SpendData = { ...emptySpendData(), stops };
   // S3's clock, shared by the records: a lease left to end ends when the run's waits move it on.
   const clock = { now: 0 };
@@ -255,7 +261,8 @@ const stage = ({
       ...emptyStageState(),
       generation,
       settingsRevision,
-      features: { 'spend-stop': { phase: 'watching', data } }
+      features: { 'spend-stop': { phase: 'watching', data } },
+      ...(production && { production })
     } satisfies StageStateRecord),
     runtime: true,
     clock
@@ -510,6 +517,21 @@ describe('a proposal acts only on what it was made for (P0-2, rule 3)', () => {
     });
     expect(result.outcome).toBe('refused');
     expect(changes(aws.calls)).toEqual([]);
+    expect(data.stops[0]).toMatchObject({ state: 'released', endedBy: 'void' });
+  });
+
+  // PR "cross-feature interactions" P0 1, the reviewer's scenario: promoting the stage to production failed, and
+  // CloudFormation restored settings that say non-production. The queue consumer's only trigger stays on.
+  test('the production mark of a stage whose restored settings say otherwise makes an automatic proposal void', async () => {
+    const stop = proposed();
+    const production = { since: '2026-12-01T09:00:00.000Z', why: 'The stage counted as production.' };
+    const { result, aws, data } = await run({
+      event: checkStarts(stop),
+      stores: stage({ stops: [stop], production })
+    });
+    expect(result.outcome).toBe('refused');
+    expect(changes(aws.calls)).toEqual([]);
+    expect(aws.mappings['uuid-worker']).toBe('Enabled');
     expect(data.stops[0]).toMatchObject({ state: 'released', endedBy: 'void' });
   });
 

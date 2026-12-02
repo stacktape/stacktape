@@ -6,7 +6,13 @@ import {
 } from '@helper-lambdas/stage-runtime/contracts';
 import type { RecordStore } from '@helper-lambdas/stage-runtime/record-store';
 import { type StageSettingsRecord, parseStageSettings } from '@helper-lambdas/stage-runtime/stage-settings';
-import { emptyStageState, updateStageState } from '@helper-lambdas/stage-runtime/stage-state';
+import {
+  type StageStateRecord,
+  emptyStageState,
+  updateFeatureState,
+  updateStageState
+} from '@helper-lambdas/stage-runtime/stage-state';
+import { STAGE_POWER_FEATURE } from '@helper-lambdas/stagePower/contract';
 import { STACK_LOCK_S3_KEY } from '@domain-services/stack-operation-lock/lock';
 import { getAwsPartition } from '@domain-services/config-manager/utils/lambdas';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
@@ -131,6 +137,115 @@ export const keepStateOfReleaseInEffect = async ({
         Object.fromEntries(Object.entries(entries ?? {}).filter(([feature]) => !removed.includes(feature)));
       return { ...record, features: kept(record.features), alerts: kept(record.alerts) };
     }
+  });
+};
+
+/**
+ * Writes or removes the stage's production mark (`StageStateRecord.production`), which every feature reads before it
+ * acts without asking. The caller holds the stack's lease. A mark that is already there keeps its date. `undefined`
+ * removes it: only a successful deploy whose config says the stage is not production does that.
+ */
+export const recordStageProduction = ({
+  bucketName,
+  production
+}: {
+  bucketName: string;
+  production: { why: string; at: Date } | undefined;
+}): Promise<StageStateRecord> =>
+  updateStageState({
+    store: stageStateStore(bucketName),
+    backupStore: stageStateBackupStore(bucketName),
+    update: (record) => {
+      if (production) {
+        return record.production
+          ? undefined
+          : { ...record, production: { since: production.at.toISOString(), why: production.why } };
+      }
+      if (!record.production) return undefined;
+      const { production: _removed, ...rest } = record;
+      return rest;
+    }
+  });
+
+/**
+ * Production is a fact of the stage, kept in the state record (`StageStateRecord.production`). Every feature reads it
+ * before it acts without asking: sleep, spend protection's automatic stops and its approval rule, database resizing.
+ * Called after CloudFormation finished or rolled back, under the stack's lease. Never throws: the command's result
+ * stands.
+ *
+ * - A deploy (or `dev`) that worked (`deployed`) writes what its config says: the mark when the stage counts as
+ *   production, no mark when it is positively not production. Only this removes a mark.
+ * - Any other way a release came back (a failed deploy rolled back, `stacktape rollback`, `cf:rollback`) can only add
+ *   the mark, when the stage counts as production now. The settings that release restores were written for the stage
+ *   as it was then and may say it is not production. With the mark, no feature trusts them.
+ *
+ * A deploy that worked also writes the first entry of `sleep` (`startStagePowerAwake`).
+ */
+export const recordStageTypeAfterUpdate = async ({
+  bucketName,
+  settingsRevision,
+  deployed,
+  countsAsProductionNow,
+  stageName,
+  warn,
+  now = () => new Date()
+}: {
+  bucketName: string;
+  /** The release in effect now. */
+  settingsRevision: string | undefined;
+  deployed: boolean;
+  countsAsProductionNow: boolean;
+  stageName: string;
+  warn: (message: string) => void;
+  now?: () => Date;
+}) => {
+  try {
+    if (deployed) {
+      await recordStageProduction({
+        bucketName,
+        production: countsAsProductionNow ? { why: 'A deploy said the stage is production.', at: now() } : undefined
+      });
+      if (settingsRevision) await startStagePowerAwake({ bucketName, settingsRevision, now });
+      return;
+    }
+    if (!countsAsProductionNow || !settingsRevision) return;
+    await recordStageProduction({
+      bucketName,
+      production: { why: 'The stage counted as production when an earlier release came back.', at: now() }
+    });
+    const settings = await readStageSettingsRecord({ bucketName, revision: settingsRevision });
+    if (!settings?.stageType.positivelyNonProduction) return;
+    warn(
+      `The release in effect says stage \`${stageName}\` is not production, but the stage counts as production now. Until a deploy says otherwise, Stacktape treats it as production: it does not sleep, and spend protection applies its production rules.`
+    );
+  } catch (error) {
+    warn(
+      `Could not record whether stage \`${stageName}\` counts as production (${(error as Error)?.message ?? error}). Deploy the stage again so that sleep and spend protection know.`
+    );
+  }
+};
+
+/**
+ * The first deploy with `sleep` writes the feature's entry: an awake stage. Without it the Console shows no Sleep row
+ * and no Sleep button until the stage sleeps for the first time, which for a stage without awake hours never happens
+ * by itself. An entry that is already there stays as it is.
+ */
+const startStagePowerAwake = async ({
+  bucketName,
+  settingsRevision,
+  now
+}: {
+  bucketName: string;
+  settingsRevision: string;
+  now: () => Date;
+}) => {
+  const settings = await readStageSettingsRecord({ bucketName, revision: settingsRevision });
+  if (!settings?.features[STAGE_POWER_FEATURE]) return;
+  await updateFeatureState({
+    store: stageStateStore(bucketName),
+    backupStore: stageStateBackupStore(bucketName),
+    feature: STAGE_POWER_FEATURE,
+    update: (current) => (current ? undefined : { phase: 'awake', data: { since: now().toISOString() } })
   });
 };
 

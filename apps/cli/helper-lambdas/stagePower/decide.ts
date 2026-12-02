@@ -18,9 +18,10 @@ import { nextWindowStart, scheduleAt } from './schedule';
  *
  * Precedence, highest first:
  *
- * 1. A stage that is not positively non-production is awake. Nothing sleeps in production. That is the deployed
- *    settings' word, or `data.production`, which a rollback to an earlier release on a stage that is production now
- *    leaves behind. Nothing in the state record can make such a stage sleep.
+ * 1. A stage that is not positively non-production is awake. Nothing sleeps in production. Callers pass the stage type
+ *    in effect (`isPositivelyNonProduction`): the deployed settings' word, unless the state record says the stage is
+ *    production since (a rollback to an earlier release on a stage that is production now). Nothing in the feature's
+ *    own state can make such a stage sleep.
  * 2. A queue whose oldest message nears its retention keeps the stage awake (`queueDue`), also outside the awake hours
  *    and over a sleep by hand: otherwise SQS deletes work that was accepted.
  * 3. A wake by hand, by a deploy or for a queue keeps the stage awake for a while (`heldAwakeUntil`).
@@ -73,7 +74,7 @@ export const decidePower = ({
   /** A queue that a stopped service reads from has a message close to its retention (`queueNeedsWorkers`). */
   queueDue?: boolean;
 }): PowerDecision => {
-  if (!positivelyNonProduction || data.production) {
+  if (!positivelyNonProduction) {
     return { desired: 'awake', source: 'production', cycle: 'production', nextChangeAt: null };
   }
   if (queueDue) {

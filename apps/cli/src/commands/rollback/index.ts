@@ -34,8 +34,6 @@ import { featuresOfTemplate } from '@domain-services/stacktape-features/reconcil
 import { assertRollbackMaySleep } from '@domain-services/stacktape-features/stage-power-feature';
 import { stageStateStore } from '@domain-services/stacktape-features/stage-records';
 import { readStageState } from '@helper-lambdas/stage-runtime/stage-state';
-import { STAGE_POWER_FEATURE } from '@helper-lambdas/stagePower/contract';
-import { powerDataOf } from '@helper-lambdas/stagePower/decide';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { CliError } from '@utils/errors';
 
@@ -281,11 +279,11 @@ export const checkRollbackCapacity =
     });
   };
 
-/** `data.production` of the stage's state record: a failed deploy made the stage production. */
+/** The stage's production mark (`StageStateRecord.production`): a deploy or a rollback recorded it as production. */
 const readProductionMarkOfStage = async () => {
   try {
     const stored = await readStageState(stageStateStore(deploymentArtifactManager.deploymentBucketName));
-    return powerDataOf(stored?.record.features[STAGE_POWER_FEATURE]).production;
+    return stored?.record.production;
   } catch {
     // An unreadable record is the reconcile's to restore; the stage's classification still decides.
     return undefined;

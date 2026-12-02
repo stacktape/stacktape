@@ -221,6 +221,10 @@ holds the stack's identity, the stage type, the alert channels, and one entry pe
   asking. In the CLI the same answer comes from `stageTypeForAutomaticActions` in `@stacktape/console-api/stages`
   (`.type === 'non-production'`). Do not use `classifyStage` for this: it treats an unknown name as non-production.
   `stageType.source` says what decided: `explicit` (the config), `console`, `name` or `unknown-name`.
+- A rollback restores the settings of an older release, and with them its stage type. The state record's `production`
+  mark outweighs them: read the stage type through `isPositivelyNonProduction` or `withStageTypeInEffect`
+  (`stage-state.ts`). The stage check context and the CLI reconcile already hand you settings made by
+  `withStageTypeInEffect`; a workflow reads `writer.record()`.
 
 **State record** (`stacktape-feature-state.json`, type `StageStateRecord` in
 `helper-lambdas/stage-runtime/stage-state.ts`). One per stack, created by the first deploy with a feature.
@@ -233,6 +237,7 @@ type StageStateRecord = {
   writer?: { tenureId; holderId; feature }; // the writer that opened the record last
   features: { [feature]?: FeatureState }; // yours
   alerts?: { [feature]?: { operationId; raisedAt; reason } }; // the stage check's
+  production?: { since; why }; // the stage is production, whatever restored settings say
 };
 type FeatureState = {
   phase: string; // yours: 'awake' | 'going-to-sleep' | ...
@@ -247,6 +252,9 @@ type FeatureState = {
 - Treat `generation` as a name, not as a count. A new record starts at a random place and adds one per CLI operation, so
   a record that is created again or restored never has a generation that an old run remembers. Pass it around as it is
   (`authorizedGenerationOf(event)`, `writer.generation`) and only compare it for equality.
+- `production` is the CLI's, written under the lease. A deploy that worked writes what its config says: the mark for
+  production, no mark for a stage that is positively not production. A failed deploy that rolled back,
+  `stacktape rollback` and `cf:rollback` only add it, when the stage counts as production now. Only a deploy removes it.
 - `finishedAt` is set by `withOperationFinished`. The stage check uses it as proof that something worked again.
 - `failure.message` is sent to alert channels. Write plain words. Never put a payload or an AWS response in it.
 - A run keeps the code version that started it. Keep the state readable by the previous version until its runs have

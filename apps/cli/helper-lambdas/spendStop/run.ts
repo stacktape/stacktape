@@ -1,7 +1,7 @@
 import { authorizedGenerationOf } from '../stage-runtime/contracts';
 import { ChangeOutcomeUnknownError, type RuntimeWriter } from '../stage-runtime/runtime-writer';
 import type { StageSettingsRecord } from '../stage-runtime/stage-settings';
-import type { FeatureState, StageOperation } from '../stage-runtime/stage-state';
+import { type FeatureState, isPositivelyNonProduction, type StageOperation } from '../stage-runtime/stage-state';
 import { leverFor, planNoLongerHolds } from '../stageCheck/checks/spend/decide';
 import { leverTargets } from '../stageCheck/checks/spend/meters';
 import {
@@ -152,7 +152,6 @@ export const runSpendStop = async ({
   const { settings, openWriter, isBackOffError, states, now, holderId } = dependencies;
   const spend = settings?.features['spend-stop'] as SpendProtectionSettings | undefined;
   if (!settings || !spend) return { outcome: 'feature-off' };
-  const positivelyNonProduction = settings.stageType.positivelyNonProduction;
   const subjectOf = (stop: SpendStop) =>
     spend.subjects.find(({ resourceName, meter }) => resourceName === stop.resourceName && meter === stop.meter);
 
@@ -365,7 +364,7 @@ export const runSpendStop = async ({
       }
       if (Date.parse(stop.expiresAt ?? '') <= now())
         return { done: { outcome: 'refused', reason: 'This stop is no longer offered.' } };
-      const voided = await planProblem(stop);
+      const voided = await planProblem(writer, stop);
       if (voided) {
         await updateStop(writer, (current) => release(current, 'void', `Not carried out: ${voided}.`));
         return { done: { outcome: 'refused', reason: voided } };
@@ -450,7 +449,7 @@ export const runSpendStop = async ({
       if (!stop || stop.state !== 'proposed' || stop.runArn !== holderId) {
         return { done: { outcome: 'refused', reason: 'This stop is no longer waiting to be carried out.' } };
       }
-      const voided = await planProblem(stop);
+      const voided = await planProblem(writer, stop);
       if (voided) {
         await updateStop(writer, (current) => release(current, 'void', `Not carried out: ${voided}.`));
         return { done: { outcome: 'refused', reason: voided } };
@@ -695,8 +694,13 @@ export const runSpendStop = async ({
     }
   }
 
-  async function planProblem(stop: SpendStop) {
+  /**
+   * Why the stop's plan no longer holds, or `null`. The stage type is the one in effect now: a rollback may have
+   * restored settings that say non-production on a stage that was recorded as production since.
+   */
+  async function planProblem(writer: RuntimeWriter, stop: SpendStop) {
     const subject: SpendSubject | undefined = subjectOf(stop);
+    const positivelyNonProduction = isPositivelyNonProduction({ settings: settings!, record: writer.record() });
     const physicalIds = await dependencies.listStackResources(settings!.stack.name);
     const fit = leverFor(subject, positivelyNonProduction);
     return planNoLongerHolds({

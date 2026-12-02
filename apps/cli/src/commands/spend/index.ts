@@ -16,7 +16,7 @@ import {
 } from '@helper-lambdas/spendStop/contract';
 import { formatUsd, LEVER_DESCRIPTIONS } from '@helper-lambdas/stageCheck/checks/spend/decide';
 import { METER_TITLES } from '@helper-lambdas/stageCheck/checks/spend/meters';
-import { readStageState } from '@helper-lambdas/stage-runtime/stage-state';
+import { readStageState, withStageTypeInEffect } from '@helper-lambdas/stage-runtime/stage-state';
 import type { StacktapeCliArgs } from 'src/config/cli/types';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { CliError, confirmationRequiredError } from '@utils/errors';
@@ -51,9 +51,11 @@ const loadStage = async () => {
   const stackInfoMap = deployedStackOverviewManager.stackInfoMap;
   const bucketName = deploymentArtifactManager.deploymentBucketName;
   const revision = getDeployedSettingsRevision(stackInfoMap);
-  const settings = revision ? await readStageSettingsRecord({ bucketName, revision }) : undefined;
-  const spend = settings?.features['spend-stop'] as SpendProtectionSettings | undefined;
-  if (!settings || !spend) throw notOn(stage);
+  const deployed = revision ? await readStageSettingsRecord({ bucketName, revision }) : undefined;
+  const spend = deployed?.features['spend-stop'] as SpendProtectionSettings | undefined;
+  if (!deployed || !spend) throw notOn(stage);
+  // The stage's production mark outweighs settings a rollback restored.
+  const settings = withStageTypeInEffect(deployed, (await readStageState(stageStateStore(bucketName)))?.record);
   const readData = async (): Promise<SpendData> => {
     const stored = await readStageState(stageStateStore(bucketName));
     const data = readSpendData(stored?.record.features['spend-stop']?.data);
@@ -89,7 +91,7 @@ export const commandSpendList = async () => {
   const result = {
     stage,
     stopPolicy,
-    stageType: settings.stageType.type,
+    stageType: settings.stageType.positivelyNonProduction ? settings.stageType.type : 'production',
     alarm: spend.alarm,
     stackUsdPerHour: data.stackUsdPerHour,
     lastWindowEnd: data.lastWindowEnd,

@@ -249,7 +249,7 @@ export const buildStageStatus = ({
     EVERYTHING_ELSE
   ];
   const stillBilling = withAmounts(phase === 'awake' ? wouldStillBill : (data.stillBilling ?? wouldStillBill), priced);
-  const why = data.production
+  const why = !positivelyNonProduction
     ? 'production'
     : phase === 'awake' && !data.why
       ? heldAwakeUntil

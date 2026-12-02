@@ -153,7 +153,8 @@ const productionReason = (stageName: string, source: ReturnType<typeof stageClas
  * Refuses a rollback to a release with `sleep` on a stage that is not positively non-production now. The release was
  * deployed when the stage was non-production; its settings say so, and the stage check would trust them.
  *
- * `productionMark` is `data.production` of the state record: a failed deploy that made the stage production left it.
+ * `productionMark` is the stage's production mark (`StageStateRecord.production`): a deploy or a rollback recorded the
+ * stage as production.
  * Neither the stage's name nor the stage type stored with a release outweighs it, only the config on disk
  * (`configStageType`) saying `non-production`.
  */

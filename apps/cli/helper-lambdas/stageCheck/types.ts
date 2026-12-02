@@ -15,6 +15,11 @@ export type StageCheckContext = {
    * not the time in the event that started the tick: anyone who may invoke the function chooses that.
    */
   time: Date;
+  /**
+   * The deployed settings, with the stage type in effect (`withStageTypeInEffect`): `stageType.positivelyNonProduction`
+   * is false once the state record says the stage is production, also when a rollback restored settings that say
+   * otherwise. Decide everything that acts without asking by it.
+   */
   settings: StageSettingsRecord;
   /** The generation of the state record this tick read. A feature binds its decisions to it. */
   generation: number;

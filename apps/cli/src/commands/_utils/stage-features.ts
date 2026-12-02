@@ -22,6 +22,7 @@ import {
   markStageReconciledForDelete,
   prepareStageRecords,
   readStageSettingsRecord,
+  recordStageTypeAfterUpdate,
   removeStageRecordsBeforeDelete,
   removeStageWriteGate,
   stageStateBackupStore,
@@ -31,9 +32,9 @@ import {
 } from '@domain-services/stacktape-features/stage-records';
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
 import { STAGE_CHECK_RESOURCE_NAME } from '@domain-services/stacktape-features/names';
-import { holdRestoredSleepAwakeOnProduction } from '@domain-services/stacktape-features/stage-power-reconciler';
 import { type StacktapeFeature, STAGE_RUNTIME_ENV } from '@helper-lambdas/stage-runtime/contracts';
 import type { RecordStore } from '@helper-lambdas/stage-runtime/record-store';
+import { parseStageType, stageTypeForAutomaticActions } from '@stacktape/console-api/stages';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { CliError } from '@utils/errors';
@@ -63,6 +64,8 @@ let after: { settingsRevision: string | undefined } | undefined;
 let heldForDevUpdate = false;
 /** When this command began to reconcile. It has held the stack's lease at least since then. */
 let reconcileBeganAt: number | undefined;
+/** What this command does to the stack, as it told the reconcile. */
+let operationKind: StackOperationKind | undefined;
 
 const bucket = () => deploymentArtifactManager.deploymentBucketName;
 const deployedStackId = () => stackManager.existingStackDetails?.StackId;
@@ -89,6 +92,7 @@ export const reconcileStageBeforeOperation = async ({
     hasFeature: Boolean(settingsRevision) || findDeployedInternalWorkflows(deployed).length > 0
   };
   const leased = leasedStores({ bucketName, operation });
+  operationKind = operation;
   reconcileBeganAt = performance.now();
   await reconcileStage({
     operation,
@@ -172,6 +176,7 @@ const printDeployNotices = () => {
  *   longer refuses older Stacktape versions.
  * - Rolled back: the release from before the command is in effect again. Without this, the functions of that release
  *   would find another release named in the state record and do nothing until the next deploy.
+ * - The stage's production mark, and the first entry of `sleep`: see `recordStageTypeAfterUpdate`.
  *
  * It never fails the command: a deploy that worked stays a deploy that worked. What it could not do, the next command
  * does when it reconciles.
@@ -190,23 +195,35 @@ export const settleStageAfterUpdate = async ({ rolledBack }: { rolledBack: boole
       `Could not record which release of this stage is in effect (${(error as Error)?.message ?? error}). Sleep, database resizing and spend protection may stay paused in this stage until its next deploy.`
     );
   }
-  if (rolledBack) await holdRestoredFeaturesOnProduction({ bucketName, settingsRevision: inEffect });
+  await recordStageType({
+    bucketName,
+    settingsRevision: inEffect,
+    deployed: !rolledBack && (operationKind === 'deploy' || operationKind === 'dev')
+  });
 };
 
-/** CloudFormation went back to an earlier release, which the command could not refuse: see the features' rules. */
-const holdRestoredFeaturesOnProduction = ({
+/** The stage's production mark after an update: see `recordStageTypeAfterUpdate`. Never throws. */
+const recordStageType = ({
   bucketName,
-  settingsRevision
+  settingsRevision,
+  deployed
 }: {
   bucketName: string;
   settingsRevision: string | undefined;
+  deployed: boolean;
 }) =>
-  holdRestoredSleepAwakeOnProduction({
+  recordStageTypeAfterUpdate({
     bucketName,
     settingsRevision,
+    deployed,
     stageName: globalStateManager.targetStack.stage,
-    explicitStageType: configManager.config?.stackConfig?.stageType,
-    consoleStageType: configManager.consoleStageType,
+    // By the config of this command, the Console and the stage's name.
+    countsAsProductionNow:
+      stageTypeForAutomaticActions({
+        stageName: globalStateManager.targetStack.stage,
+        explicitStageType: parseStageType(configManager.config?.stackConfig?.stageType),
+        consoleStageType: parseStageType(configManager.consoleStageType)
+      }).type !== 'non-production',
     warn: (message) => tuiManager.warn(message)
   });
 
@@ -260,7 +277,7 @@ export const settleStageAfterCloudFormationRollback = async () => {
       await activateStageSettings({ bucketName, settingsRevision: left.settingsRevision });
       await keepStateOfReleaseInEffect({ bucketName, settingsRevision: left.settingsRevision });
       await ensureStageWriteGate({ bucketName, region: globalStateManager.region });
-      await holdRestoredFeaturesOnProduction({ bucketName, settingsRevision: left.settingsRevision });
+      await recordStageType({ bucketName, settingsRevision: left.settingsRevision, deployed: false });
     } else {
       await activateStageSettings({ bucketName, settingsRevision: undefined });
       await keepStateOfReleaseInEffect({ bucketName, settingsRevision: undefined });

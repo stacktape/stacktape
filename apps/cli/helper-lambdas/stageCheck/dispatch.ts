@@ -14,7 +14,8 @@ import {
   readStageState,
   StageStateFormatError,
   updateFeatureState,
-  updateStageState
+  updateStageState,
+  withStageTypeInEffect
 } from '../stage-runtime/stage-state';
 import {
   type FailedRun,
@@ -193,6 +194,9 @@ export const runTick = async ({
     return drop('no-state', await reportLostRecord({ problem: 'missing', settings, reportAlert, startedAtMs, log }));
   }
   const { generation, features: states } = stored.record;
+  // Every check sees the stage type in effect: a rollback restored these settings, and the stage may count as
+  // production since (`StageStateRecord.production`).
+  const settingsInEffect = withStageTypeInEffect(settings, stored.record);
   // A whole number: Node refuses a fraction as the delay of a signal.
   const alertsEnd = () => AbortSignal.timeout(Math.max(1000, Math.floor(tickEndsAt - now())));
 
@@ -255,7 +259,7 @@ export const runTick = async ({
     const context: StageCheckContext = {
       generation,
       time: new Date(startedAtMs),
-      settings,
+      settings: settingsInEffect,
       featureSettings: settings.features[check.feature] as Record<string, unknown>,
       state: states[check.feature],
       signal: timedOut,

@@ -10,7 +10,8 @@ import {
   newGeneration,
   parseStageState,
   updateFeatureState,
-  updateStageState
+  updateStageState,
+  withStageTypeInEffect
 } from '@helper-lambdas/stage-runtime/stage-state';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { stackMetadataNames } from '@stacktape/naming/stack-metadata-names';
@@ -45,7 +46,10 @@ export type StageReconcilerContext = {
    */
   removingFeature: boolean;
   stack: { stackName: string; region: string; accountId: string };
-  /** The settings the deployed functions use. `undefined` when the record is missing or from a newer version. */
+  /**
+   * The settings the deployed functions use, with the stage type in effect: not positively non-production once the
+   * state record says the stage is production. `undefined` when the record is missing or from a newer version.
+   */
   settings: StageSettingsRecord | undefined;
   /** The feature's state. `undefined` when it never wrote one. */
   state: FeatureState | undefined;
@@ -307,7 +311,7 @@ export const reconcileStage = async ({
 
   // From here on, a run that started before this operation stops at its next confirm, and the functions of the
   // deployed release are the ones in effect until the operation names another release.
-  const { generation, features: states } = await updateStageState({
+  const reconciled = await updateStageState({
     store: stateStore,
     backupStore,
     update: ({ writer: _writer, settingsRevision: _revision, ...current }) => ({
@@ -316,6 +320,9 @@ export const reconcileStage = async ({
       ...(settingsRevision ? { settingsRevision } : {})
     })
   });
+  const { generation, features: states } = reconciled;
+  // A rollback may have restored settings that say non-production on a stage the record knows is production.
+  const settingsInEffect = settings && withStageTypeInEffect(settings, reconciled);
 
   for (const { feature, reconcile, timeoutMs = DEFAULT_RECONCILE_TIMEOUT_MS } of reconcilers) {
     if (!present.has(feature)) continue;
@@ -327,7 +334,7 @@ export const reconcileStage = async ({
           operation,
           removingFeature,
           stack,
-          settings,
+          settings: settingsInEffect,
           state: stateWasReset ? undefined : states[feature],
           updateState: async (update) => {
             signal.throwIfAborted();
