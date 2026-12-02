@@ -2,7 +2,8 @@ import { getStpTemplateS3Key } from '@domain-services/deployment-artifact-manage
 import { readStoredConfig } from '@domain-services/price-estimate/deploy-price';
 import { estimateConfigPrice } from '@domain-services/price-estimate/estimate';
 import { loadPriceSnapshot } from '@domain-services/price-estimate/snapshot';
-import { type StillBilling, PAUSING_DATABASE_REASON } from '@helper-lambdas/stagePower/contract';
+import type { StillBilling } from '@helper-lambdas/stagePower/contract';
+import { PAUSING_DATABASE_REASON } from '@stacktape/cost/sleep-plan';
 import { EVERYTHING_ELSE, STOPPED_DATABASE_REASON, STOPPED_NAT_REASON } from '@helper-lambdas/stagePower/transition';
 import type { StacktapeConfig } from '@stacktape/config';
 import { findPricedDirectives } from '@stacktape/cost/stage-scan';

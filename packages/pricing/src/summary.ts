@@ -49,7 +49,8 @@ export type PriceSummary = {
 /** The estimator's key for the stack's NAT, shown to people as "NAT". */
 const NAT_KEY = 'vpc nat';
 
-export const displayResourceName = (resourceName: string) => (resourceName === NAT_KEY ? 'NAT' : resourceName);
+export const displayResourceName = (resourceName: string) =>
+  resourceName === NAT_KEY ? 'NAT' : resourceName === 'service discovery' ? 'Service discovery' : resourceName;
 
 const round = (value: number) => Math.round(value * 100) / 100;
 

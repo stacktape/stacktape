@@ -103,6 +103,27 @@ describe('a read that failed is known to the caller (review P1-1)', () => {
   });
 });
 
+describe('how other resources find a service’s tasks (Astra P0 5, P0 6)', () => {
+  const discoveryOf = async (fields: Record<string, unknown>) => {
+    const send = accountWith(['api'], {
+      'ecs:DescribeServices': () => ({
+        services: [
+          { taskDefinition: 'td:1', launchType: 'FARGATE', desiredCount: 1, createdAt: new Date(TAKEN_AT), ...fields }
+        ]
+      })
+    });
+    return (await read(send, ['api'])).facts.containerServices[0]?.serviceDiscovery;
+  };
+
+  test('a Cloud Map registry (behind an HTTP API), Service Connect, or neither', async () => {
+    expect(await discoveryOf({ serviceRegistries: [{ registryArn: 'arn:aws:servicediscovery:x' }] })).toBe('cloud-map');
+    expect(
+      await discoveryOf({ deployments: [{ status: 'PRIMARY', serviceConnectConfiguration: { enabled: true } }] })
+    ).toBe('service-connect');
+    expect(await discoveryOf({})).toBeNull();
+  });
+});
+
 const configOf = (stackConfig: unknown) =>
   deployedConfigOf({ state: 'read', text: JSON.stringify({ stackConfig, resources: {} }) }, JSON.parse);
 
@@ -205,5 +226,173 @@ describe('a finding’s text fits what the Console stores (review P1-4)', () => 
       expect(finding.evidence.summary.length).toBeLessThanOrEqual(FINDING_TEXT_LIMITS.summary);
       expect(finding.title.length).toBeLessThanOrEqual(FINDING_TEXT_LIMITS.title);
     }
+  });
+});
+
+describe('what decides a smaller database class and a bastion (recorded in eu-west-1, 2 Dec 2026)', () => {
+  /** `DescribeOrderableDBInstanceOptions` for PostgreSQL 18.7 and `db.t4g.small`, the fields the scan reads. */
+  const ORDERABLE_T4G_SMALL = {
+    OrderableDBInstanceOptions: [
+      { StorageType: 'gp2', MultiAZCapable: true, MinStorageSize: 20, MaxStorageSize: 16384 },
+      { StorageType: 'gp3', MultiAZCapable: true, MinStorageSize: 20, MaxStorageSize: 16384 },
+      { StorageType: 'io1', MultiAZCapable: true, MinStorageSize: 100, MaxStorageSize: 16384 },
+      { StorageType: 'io2', MultiAZCapable: true, MinStorageSize: 100, MaxStorageSize: 16384 }
+    ]
+  };
+  /** `DescribeInstanceTypes`: the EBS-optimized baselines of the EC2 equivalents. */
+  const INSTANCE_TYPES: Record<string, unknown> = {
+    't4g.small': { BaselineThroughputInMBps: 21.75, BaselineIops: 1000 },
+    't4g.micro': { BaselineThroughputInMBps: 10.875, BaselineIops: 500 }
+  };
+  const stack: ScannedStack = {
+    ...stackWith([]),
+    stackInfo: {
+      metadata: { deploymentBucket: { showDuringPrint: false, value: 'stp-deployment-bucket-x' } },
+      customOutputs: {},
+      resources: {
+        db: {
+          resourceType: 'relational-database',
+          referencableParams: {},
+          links: {},
+          outputs: {},
+          cloudformationChildResources: { DbInstance: { cloudformationResourceType: 'AWS::RDS::DBInstance' } }
+        },
+        jump: {
+          resourceType: 'bastion',
+          referencableParams: {},
+          links: {},
+          outputs: {},
+          cloudformationChildResources: {
+            JumpAsg: { cloudformationResourceType: 'AWS::AutoScaling::AutoScalingGroup' }
+          }
+        }
+      }
+    } as unknown as ScannedStack['stackInfo']
+  };
+  const account = (overrides: Parameters<typeof sendOf>[0] = {}, allocatedGib = 20) =>
+    sendOf({
+      'cloudformation:ListStackResources': () => ({
+        StackResourceSummaries: [
+          { LogicalResourceId: 'DbInstance', PhysicalResourceId: 'shop-dev-db', ResourceType: 'AWS::RDS::DBInstance' },
+          {
+            LogicalResourceId: 'JumpAsg',
+            PhysicalResourceId: 'shop-dev-jump',
+            ResourceType: 'AWS::AutoScaling::AutoScalingGroup'
+          }
+        ]
+      }),
+      'rds:DescribeDBInstances': () => ({
+        DBInstances: [
+          {
+            DBInstanceIdentifier: 'shop-dev-db',
+            DBInstanceClass: 'db.t4g.medium',
+            Engine: 'postgres',
+            EngineVersion: '18.7',
+            LicenseModel: 'postgresql-license',
+            MultiAZ: false,
+            AllocatedStorage: allocatedGib,
+            StorageType: 'gp3',
+            InstanceCreateTime: new Date('2026-06-01T00:00:00.000Z')
+          }
+        ]
+      }),
+      'rds:DescribeEvents': () => ({ Events: [] }),
+      // db.t4g.small is offered; db.t4g.micro answers as AWS does for a class it does not offer.
+      'rds:DescribeOrderableDBInstanceOptions': (input) =>
+        input.DBInstanceClass === 'db.t4g.small' ? ORDERABLE_T4G_SMALL : { OrderableDBInstanceOptions: [] },
+      'ec2:DescribeInstanceTypes': (input) => {
+        const ebs = INSTANCE_TYPES[input.InstanceTypes[0]!];
+        if (!ebs) throw Object.assign(new Error('refused'), { name: 'InvalidInstanceType' });
+        return { InstanceTypes: [{ InstanceType: input.InstanceTypes[0], EbsInfo: { EbsOptimizedInfo: ebs } }] };
+      },
+      'autoscaling:DescribeAutoScalingGroups': () => ({
+        AutoScalingGroups: [{ Instances: [{ InstanceType: 't3.micro' }] }]
+      }),
+      ...overrides
+    });
+  const readStage = (send: CostScanSend) =>
+    readStageFacts({
+      send,
+      stack,
+      awsAccountId: '111111111111',
+      region: 'eu-west-1',
+      takenAt: new Date(TAKEN_AT),
+      windowDays: 14,
+      stageType: { type: 'non-production', source: 'name' }
+    });
+
+  test('each smaller class with whether AWS offers it for the engine version and storage, and its EBS baseline', async () => {
+    const { facts } = await readStage(account());
+    expect(facts.databases[0]?.instances[0]?.smallerClasses).toEqual([
+      { instanceClass: 'db.t4g.small', orderable: true, ebsBaseline: { throughputMBps: 21.75, iops: 1000 } },
+      { instanceClass: 'db.t4g.micro', orderable: false, ebsBaseline: { throughputMBps: 10.875, iops: 500 } }
+    ]);
+    expect(facts.databases[0]?.autoResize).toBeNull();
+    expect(facts.bastions).toEqual([{ resourceName: 'jump', instanceTypes: ['t3.micro'] }]);
+    expect(facts.notScanned).toEqual([]);
+  });
+
+  test('a caller that does not wire the class reads (the Console today) gets no smaller classes, and the database stays', async () => {
+    const { facts } = await readStage(
+      account({ 'rds:DescribeOrderableDBInstanceOptions': fail('CostScanReadNotWired') })
+    );
+    expect(facts.databases[0]?.instances[0]?.instanceClass).toBe('db.t4g.medium');
+    expect(facts.databases[0]?.instances[0]?.smallerClasses).toBeUndefined();
+  });
+
+  test('a storage type the class is not offered with makes it not orderable', async () => {
+    const { facts } = await readStage(
+      account({
+        'rds:DescribeOrderableDBInstanceOptions': () => ({
+          OrderableDBInstanceOptions: [{ StorageType: 'gp2', MultiAZCapable: true }]
+        })
+      })
+    );
+    expect(facts.databases[0]?.instances[0]?.smallerClasses?.every((candidate) => !candidate.orderable)).toBe(true);
+  });
+
+  test('allocated storage above the class’s maximum makes it not orderable (Astra P0 3: 17 TiB on a db.t4g.small)', async () => {
+    const { facts } = await readStage(account({}, 17 * 1024));
+    expect(facts.databases[0]?.instances[0]?.smallerClasses?.[0]).toMatchObject({
+      instanceClass: 'db.t4g.small',
+      orderable: false
+    });
+    const atMaximum = await readStage(account({}, 16384));
+    expect(atMaximum.facts.databases[0]?.instances[0]?.smallerClasses?.[0]?.orderable).toBe(true);
+  });
+
+  test('a read replica in another stack is what AWS says, and the sleep workflow would skip the database (Astra P0 1)', async () => {
+    const { facts } = await readStage(
+      account({
+        'rds:DescribeDBInstances': () => ({
+          DBInstances: [
+            {
+              DBInstanceIdentifier: 'shop-dev-db',
+              DBInstanceClass: 'db.t4g.medium',
+              Engine: 'postgres',
+              EngineVersion: '18.7',
+              MultiAZ: false,
+              AllocatedStorage: 20,
+              StorageType: 'gp3',
+              InstanceCreateTime: new Date('2026-06-01T00:00:00.000Z'),
+              ReadReplicaDBInstanceIdentifiers: ['reporting-prod-replica']
+            }
+          ]
+        })
+      })
+    );
+    expect(facts.databases[0]?.cannotStop).toBe('it has read replicas');
+    expect((await readStage(account())).facts.databases[0]?.cannotStop).toBeNull();
+  });
+
+  test('allocated storage below the storage type’s minimum makes it not orderable', async () => {
+    const { facts } = await readStage(
+      account({
+        'rds:DescribeOrderableDBInstanceOptions': () => ({
+          OrderableDBInstanceOptions: [{ StorageType: 'gp3', MultiAZCapable: true, MinStorageSize: 100 }]
+        })
+      })
+    );
+    expect(facts.databases[0]?.instances[0]?.smallerClasses?.[0]?.orderable).toBe(false);
   });
 });

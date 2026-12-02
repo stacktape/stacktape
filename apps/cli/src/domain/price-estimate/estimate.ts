@@ -11,17 +11,20 @@ export const estimateConfigPrice = async ({
   config,
   region,
   prices,
-  sharedNetwork
+  sharedNetwork,
+  ioOptimizedDatabases
 }: {
   config: StacktapeConfig;
   region: string;
   prices: LoadedPriceSnapshot;
   sharedNetwork?: boolean;
+  ioOptimizedDatabases?: readonly string[];
 }): Promise<ConfigPriceEstimate> => {
   const estimate = await getCumulatedPriceInfoForStack({
     stackConfig: { ...config, resources: config.resources ?? {} },
     region,
     sharedNetwork,
+    ioOptimizedDatabases,
     priceSource: createSnapshotPriceSource(prices.snapshot)
   });
   return { estimate, summary: summarizeEstimate({ estimate, region, pricesAsOf: prices.snapshot.createdAt }) };

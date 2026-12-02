@@ -1309,7 +1309,7 @@ export const lanes: readonly Lane[] = [
     requires: ['aws', 'network'],
     release: 'affected-external-contract',
     proves:
-      'On real AWS, stacktape cost reads the stage type from the deployed config, estimates the stage as deploy does and names what it did not measure, proposes Spot with its edit and no saving, stays silent where a week of history is needed, never prints an environment value, and with history prices only the CPU resize while the NAT and sleep findings stay investigations without a figure.'
+      'On real AWS, stacktape cost reads the stage type from the deployed config, estimates the stage as deploy does and names what it did not measure, proposes Spot with its edit and no saving, stays silent where a week of history is needed, never prints an environment value, and with history prices the CPU resize, prices the NAT gateways as NAT instances only when their peaks were read for every hour, offers sleep only with an edit the schema accepts, and reprices overlapping changes together.'
   },
   {
     id: 'v3-upgrade-live',
@@ -2083,6 +2083,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/api/scripts/console-access-database.test.ts',
       'apps/console/api/scripts/error-contract-database.test.ts',
       'apps/console/api/scripts/v3-cli-database.test.ts',
+      'apps/console/api/scripts/old-cli-sleep-database.test.ts',
       'apps/console/api/scripts/console-tenancy-database.test.ts',
       'apps/console/api/scripts/auth-audit-database.test.ts',
       'apps/console/api/scripts/audit-coverage-database.test.ts',
@@ -3819,7 +3820,8 @@ export const lanes: readonly Lane[] = [
       'src/domain/cost/basis.spec.ts',
       'src/domain/cost/read-only-guard.spec.ts',
       'src/domain/cost/fee.spec.ts',
-      'src/domain/cost/report.spec.ts'
+      'src/domain/cost/report.spec.ts',
+      'src/domain/cost/resize-pause.spec.ts'
     ],
     level: 'focused',
     tier: 'pr',
@@ -3829,7 +3831,8 @@ export const lanes: readonly Lane[] = [
       'apps/cli/src/domain/cost/basis.spec.ts',
       'apps/cli/src/domain/cost/read-only-guard.spec.ts',
       'apps/cli/src/domain/cost/fee.spec.ts',
-      'apps/cli/src/domain/cost/report.spec.ts'
+      'apps/cli/src/domain/cost/report.spec.ts',
+      'apps/cli/src/domain/cost/resize-pause.spec.ts'
     ],
     requires: [],
     release: 'every-candidate',
@@ -4401,6 +4404,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/api/src/costs/applied-edits.test.ts',
       'apps/console/api/src/costs/applied-deploy.test.ts',
       'apps/console/api/src/costs/stage-controls.test.ts',
+      'apps/console/api/src/costs/sleep-cli-version.test.ts',
       'apps/console/api/src/costs/weekly-report.test.ts',
       'apps/console/api/src/costs/measurement/measure.test.ts',
       'apps/console/api/src/costs/measurement/load.test.ts',
@@ -6123,6 +6127,7 @@ export const slices: readonly Slice[] = [
       'apps/console/api/scripts/console-access-database.test.ts',
       'apps/console/api/scripts/error-contract-database.test.ts',
       'apps/console/api/scripts/v3-cli-database.test.ts',
+      'apps/console/api/scripts/old-cli-sleep-database.test.ts',
       'apps/console/api/scripts/sign-up-database.test.ts',
       'apps/console/api/src/lambdas/sign-up-user-name.test.ts',
       'apps/console/api/src/services/api-key-security.test.ts',
@@ -7553,9 +7558,11 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/stacktape-features/stage-power-idle.ts',
       'apps/cli/src/domain/stacktape-features/stage-waker.ts',
       'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/stacktape-features/stage-waker.ts',
-      'apps/cli/scripts/real-aws/stage-sleep-idle-canary.ts'
+      'apps/cli/scripts/real-aws/stage-sleep-idle-canary.ts',
+      'packages/cost/src/sleep-plan.ts'
     ],
     tests: [
+      'packages/cost/src/sleep-plan.test.ts',
       'apps/cli/helper-lambdas/stagePower/swap.test.ts',
       'apps/cli/helper-lambdas/stageCheck/checks/power-idle.test.ts',
       'apps/cli/helper-lambdas/stageWaker/waker.test.ts',
@@ -7564,7 +7571,13 @@ export const slices: readonly Slice[] = [
       'apps/cli/tests/synthesis-families/stage-sleep-idle.spec.ts',
       'apps/cli/scripts/real-aws/stage-sleep-idle-canary.ts'
     ],
-    lanes: ['stage-sleep-idle', 'stage-sleep-idle-live', 'cli-test-helper-lambdas', 'synthesis-families']
+    lanes: [
+      'stage-sleep-idle',
+      'stage-sleep-idle-live',
+      'cli-test-helper-lambdas',
+      'synthesis-families',
+      'cost-package'
+    ]
   },
   {
     id: 'spend-protection',
@@ -7657,6 +7670,7 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/costs/applied-edits.test.ts',
       'apps/console/api/src/costs/applied-deploy.test.ts',
       'apps/console/api/src/costs/stage-controls.test.ts',
+      'apps/console/api/src/costs/sleep-cli-version.test.ts',
       'apps/console/api/src/costs/weekly-report.test.ts',
       'apps/console/api/src/costs/measurement/measure.test.ts',
       'apps/console/api/src/costs/measurement/load.test.ts',
@@ -7698,6 +7712,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/cost/read-only-guard.spec.ts',
       'apps/cli/src/domain/cost/fee.spec.ts',
       'apps/cli/src/domain/cost/report.spec.ts',
+      'apps/cli/src/domain/cost/resize-pause.spec.ts',
       'apps/cli/tests/cli-process/cost-read-only.spec.ts',
       'apps/cli/scripts/real-aws/cost-command-canary.ts'
     ],
