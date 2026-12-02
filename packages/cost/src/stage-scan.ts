@@ -3,6 +3,7 @@ import { isDirectiveExpression } from '@stacktape/config-authoring/directive-exp
 import type { ChangeFinding, CostLine, Finding } from './findings';
 import { runCostRules, type RunCostRulesOptions } from './rules';
 import { stageCost, stageScenario, type StageCost, type StageScenario } from './scenario';
+import { awakeHoursShare } from './sleep-plan';
 import {
   SCAN_WINDOW_DAYS,
   buildSnapshot,
@@ -254,7 +255,9 @@ export const driftedResources = (lines: CostLine[], basis: EstimateBasis): Map<s
     if (!line.billsWithZeroTraffic || !SIZED_PRODUCT.test(line.productName)) continue;
     const key = estimateKeyOf(line);
     const products = deployed.get(key) ?? new Map<string, number>();
-    products.set(line.productName, (products.get(line.productName) ?? 0) + lineCostUsd(line));
+    // The deploy estimate prices a whole month; a line the stage's sleep stops part of the month is compared as one.
+    const fullMonth = lineCostUsd(line) / (line.sleepShare || 1);
+    products.set(line.productName, (products.get(line.productName) ?? 0) + fullMonth);
     deployed.set(key, products);
   }
   const drifted = new Map<string, string[]>();
@@ -575,11 +578,22 @@ export const scanStage = async <Summary extends PriceSummaryShape>({
         return [name, (Array.isArray(targets) ? targets : []).filter((target) => typeof target === 'string')];
       })
     );
-    const keepAwake = (config.stackConfig as { sleep?: { keepAwake?: unknown } } | undefined)?.sleep?.keepAwake;
+    const sleep = (config.stackConfig as { sleep?: unknown } | undefined)?.sleep as
+      | { keepAwake?: unknown; awakeHours?: unknown; whenIdle?: unknown }
+      | false
+      | undefined;
+    const keepAwake = sleep ? sleep.keepAwake : undefined;
     facts.connections = {
       connectTo,
       keepAwake: (Array.isArray(keepAwake) ? keepAwake : []).filter((name) => typeof name === 'string')
     };
+    // The hours the stage's own sleep keeps it awake, for what it already stops.
+    if (facts.sleepConfigured && sleep && typeof sleep === 'object') {
+      facts.existingSleep = {
+        awakeShare: sleep.awakeHours === undefined ? null : awakeHoursShare(sleep.awakeHours),
+        whenIdle: sleep.whenIdle !== undefined && sleep.whenIdle !== false
+      };
+    }
   }
   const requests = metricRequests(facts);
   const metrics = await readMetrics({

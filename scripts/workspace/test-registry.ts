@@ -616,6 +616,26 @@ export const lanes: readonly Lane[] = [
       'A deploy that changes a database size asks or follows --database-resize, never starts the short pause on --yes alone where the stage may be production, resizes before CloudFormation only after its last confirmation, stops on an unfinished resize, says which size a database has after a failed deploy, and deletes a stack without RDS resources without any RDS call.'
   },
   {
+    // Its own process, like the deploy hook's spec: module mocks of the CLI's singletons stay for later files.
+    id: 'database-resize-command',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'src/commands/database-resize/index.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: ['apps/cli/src/commands/database-resize/index.spec.ts'],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      "`stacktape database resize` asks before resizing a stage the runtime marked production, even when the restored config says non-production, and refuses without --yes when the stage's record cannot be read."
+  },
+  {
     id: 'deployment-rules',
     command: [
       'pnpm',
@@ -5214,12 +5234,14 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/database-resize/eligibility.spec.ts',
       'apps/cli/src/commands/database-resize/plan.spec.ts',
       'apps/cli/src/commands/database-resize/deploy-hook.spec.ts',
+      'apps/cli/src/commands/database-resize/index.spec.ts',
       'apps/cli/src/domain/database-resize/recorded.spec.ts',
       'apps/cli/scripts/real-aws/database-resize-canary.ts'
     ],
     lanes: [
       'deployment-rules',
       'database-resize-deploy-hook',
+      'database-resize-command',
       'synthesis',
       'synthesis-2',
       'data-safety',

@@ -63,6 +63,9 @@ export const unstoppableServiceReason = ({ onEc2, gradual }: { onEc2: boolean; g
       : undefined;
 
 const quoted = (names: readonly string[]) => names.map((name) => `\`${name}\``).join(', ');
+/** Names users of a resource: all of up to three, else two and how many more, so a reason stays short. */
+const someOf = (names: readonly string[]) =>
+  names.length <= 3 ? quoted(names) : `${quoted(names.slice(0, 2))} and ${names.length - 2} more`;
 
 /** `whenIdle`: what something that keeps running connects to, with what connects to it. */
 const usersWhileAsleep = (input: SleepPlanInput) => {
@@ -108,7 +111,7 @@ const keptAwake = (input: SleepPlanInput) => {
       name,
       users.length === 1
         ? `\`${users[0]}\` connects to it and keeps running while the stage sleeps, so it keeps running too.`
-        : `${quoted(users)} connect to it and keep running while the stage sleeps, so it keeps running too.`
+        : `${someOf(users)} connect to it and keep running while the stage sleeps, so it keeps running too.`
     );
   }
   return { reason, byUse };
@@ -159,7 +162,7 @@ export const planSleep = (input: SleepPlanInput): SleepPlan => {
     else if (natFunctions.length) {
       billing(
         'NAT instance',
-        `${quoted(natFunctions)} reach${natFunctions.length === 1 ? 'es' : ''} the internet through it and keep${natFunctions.length === 1 ? 's' : ''} running while the stage sleeps, so it keeps running.`
+        `${someOf(natFunctions)} reach${natFunctions.length === 1 ? 'es' : ''} the internet through it and keep${natFunctions.length === 1 ? 's' : ''} running while the stage sleeps, so it keeps running.`
       );
     } else plan.natInstancesStop = true;
   } else if (input.nat === 'gateways') {
@@ -207,3 +210,41 @@ export const instanceCannotStop = (instance: {
 /** What the workflow says about a database AWS cannot stop. */
 export const cannotStopReason = (cannotStop: string) =>
   `AWS cannot stop this database: ${cannotStop}. It keeps running.`;
+
+/**
+ * Billed hours each awake period adds beyond its awake hours: the check runs every 5 minutes, and a database takes
+ * minutes to start before `from` is useful and to stop after `to`.
+ */
+export const SLEEP_TRANSITION_HOURS = 0.25;
+
+const WEEKDAYS = new Set(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']);
+const DEFAULT_AWAKE_DAYS = 5;
+
+const hoursOf = (time: unknown) => {
+  const match = typeof time === 'string' ? /^(\d{2}):(\d{2})$/.exec(time) : null;
+  if (!match) return null;
+  const hours = Number(match[1]) + Number(match[2]) / 60;
+  return hours <= 24 ? hours : null;
+};
+
+/**
+ * The share of the month `sleep.awakeHours` keeps a stage awake: its days (Monday to Friday by default) times the hours
+ * from `from` to `to` (the next day when `to` is not later), each awake period with its waking and stopping. Null for
+ * a value that is not awake hours.
+ */
+export const awakeHoursShare = (awakeHours: unknown): number | null => {
+  if (!awakeHours || typeof awakeHours !== 'object') return null;
+  const { days, from, to } = awakeHours as { days?: unknown; from?: unknown; to?: unknown };
+  const start = hoursOf(from);
+  const end = hoursOf(to);
+  if (start === null || end === null) return null;
+  const dayCount =
+    days === undefined
+      ? DEFAULT_AWAKE_DAYS
+      : Array.isArray(days)
+        ? new Set(days.filter((day) => typeof day === 'string' && WEEKDAYS.has(day))).size
+        : null;
+  if (dayCount === null) return null;
+  const span = end > start ? end - start : end - start + 24;
+  return Math.min(1, (dayCount * (span + SLEEP_TRANSITION_HOURS)) / (7 * 24));
+};

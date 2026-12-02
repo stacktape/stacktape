@@ -79,6 +79,21 @@ export type WatchedQueue = {
 export type StillBilling = { resourceName: string; reason: string; monthlyUsd: number | null };
 
 /**
+ * The longest name and reason of a `StillBilling` entry the Console reads (`stage-controls.ts` in the Console). The
+ * sleep writes longer ones cut to these lengths, so a long reason never makes the Console refuse the stage's record,
+ * which also holds spend protection's Undo and the database approvals.
+ */
+export const STILL_BILLING_TEXT_LIMITS = { resourceName: 200, reason: 300 } as const;
+
+const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+export const withinTextLimits = ({ resourceName, reason, monthlyUsd }: StillBilling): StillBilling => ({
+  resourceName: cut(resourceName, STILL_BILLING_TEXT_LIMITS.resourceName),
+  reason: cut(reason, STILL_BILLING_TEXT_LIMITS.reason),
+  monthlyUsd
+});
+
+/**
  * A route or a load balancer rule that sends requests to a service the sleep stops, and the waker's counterpart that
  * the deploy created next to it. A sleep points the route at the waker before the service's tasks stop; a wake points
  * it back once the service is healthy. All names are CloudFormation logical IDs of this stack.
@@ -303,6 +318,12 @@ export type PowerData = {
   /** What keeps billing in the current or the last sleep. Never empty: a sleeping stage is not free. */
   stillBilling?: StillBilling[];
   /**
+   * The targets of the settings that the current or the last sleep left running, by resource name. `stillBilling`
+   * says why. While the stage sleeps, the stage check reports each of them in `KeptRunningSeconds`, so a preview's
+   * receipt counts their hours as awake.
+   */
+  keptRunning?: string[];
+  /**
    * The stage check failed this many ticks in a row, since then. After three, the check records a `failure`, which
    * the foundation reports. Removed by the next tick that works.
    */
@@ -343,6 +364,13 @@ export const runIdFor = (request: PowerRequest, attempt: number) => {
 export const targetOf = (action: PowerAction): PowerRequest['target'] => (action === 'sleep' ? 'asleep' : 'awake');
 export const actionFor = (target: PowerRequest['target']): PowerAction => (target === 'asleep' ? 'sleep' : 'wake');
 
-/** The CloudWatch metrics of this feature: namespace `Stacktape/Cost`, dimension `Stack` only. */
+/**
+ * The CloudWatch metrics of this feature, namespace `Stacktape/Cost`, dimension `Stack`. `KeptRunningSeconds` also has
+ * `Resource`: one series for each target a sleep left running, written only while the stage sleeps with it running.
+ */
 export const POWER_METRIC_NAMESPACE = 'Stacktape/Cost';
-export const POWER_METRICS = { asleepSeconds: 'AsleepSeconds', wakeSeconds: 'WakeSeconds' } as const;
+export const POWER_METRICS = {
+  asleepSeconds: 'AsleepSeconds',
+  wakeSeconds: 'WakeSeconds',
+  keptRunningSeconds: 'KeptRunningSeconds'
+} as const;

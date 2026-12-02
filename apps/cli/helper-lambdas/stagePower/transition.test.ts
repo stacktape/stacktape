@@ -150,6 +150,7 @@ describe('going to sleep', () => {
       'api.loadBalancer',
       'Everything else'
     ]);
+    expect(data.keptRunning).toEqual([]);
     expect(data.nextChangeAt).toBe('2026-12-02T07:00:00.000Z');
   });
 
@@ -201,6 +202,28 @@ describe('going to sleep', () => {
     expect(powerDataOf(state()).tasksStillStopping).toBeUndefined();
   });
 
+  test('what still bills stays within the lengths the Console reads, so its record stays readable (review P1 5)', async () => {
+    const { stage, state, context, operation, advanceClock } = setUp();
+    const long = `${'`orderWebhookHandler`, '.repeat(16)}connect to it and keep running while the stage sleeps.`;
+    expect(long.length).toBeGreaterThan(300);
+    const settings = {
+      ...FAKE_STAGE_SETTINGS,
+      stillBilling: [{ resourceName: 'x'.repeat(250), reason: long, monthlyUsd: null }]
+    };
+    const op = operation('sleep', 'sleep-1');
+    let outcome: TransitionOutcome = { status: 'waiting', waitSeconds: 0, waitingFor: '' };
+    for (let round = 0; round < 20 && outcome.status === 'waiting'; round++) {
+      outcome = await advanceSleep({ ...context(op), settings });
+      stage.settle();
+      advanceClock(20_000);
+    }
+    expect(outcome).toEqual({ status: 'done', phase: 'asleep' });
+    const entry = powerDataOf(state()).stillBilling!.find(({ reason }) => reason.startsWith('`orderWebhookHandler`'));
+    expect(entry!.reason).toHaveLength(300);
+    expect(entry!.reason.endsWith('…')).toBe(true);
+    expect(entry!.resourceName).toHaveLength(200);
+  });
+
   test('with settings from before the cluster was named, it goes by the task counts and reads no tasks', async () => {
     const { stage, context, operation } = setUp();
     const op = operation('sleep', 'sleep-1');
@@ -226,6 +249,7 @@ describe('going to sleep', () => {
     expect(stage.services.get(SERVICE_ARN('worker'))!.desired).toBe(1);
     expect(beforeOf(state()).services.map(({ resourceName }) => resourceName)).toEqual(['api']);
     expect(powerDataOf(state()).stillBilling![0]).toMatchObject({ resourceName: 'worker' });
+    expect(powerDataOf(state()).keptRunning).toContain('worker');
   });
 
   test('leaves a database that AWS cannot stop running, and one that is already stopped alone', async () => {
@@ -240,6 +264,9 @@ describe('going to sleep', () => {
       reason: 'AWS cannot stop this database: it has read replicas. It keeps running.',
       monthlyUsd: null
     });
+    // Recorded as kept running, so the stage check reports its hours and a preview's receipt counts them as awake. The
+    // cluster someone else stopped does not run, so it is not on that list (review P1 7).
+    expect(powerDataOf(state()).keptRunning).toEqual(['mainDb']);
     // The cluster someone else stopped is not started by the wake either.
     await run('wake', 'wake-1');
     expect(stage.clusters.get('shop-staging-auroradb')!.status).toBe('stopped');

@@ -472,6 +472,58 @@ export const readDeployedConfigText = async (send: CostScanSend, stack: ScannedS
 };
 
 /**
+ * The state record the stage's runtime keeps in the deployment bucket (`StageStateRecord` and `STAGE_STATE_S3_KEY` in
+ * the CLI's `helper-lambdas/stage-runtime`). The scan reads only its production mark.
+ */
+export const STAGE_STATE_KEY = 'stacktape-feature-state.json';
+
+/**
+ * Whether the stage's runtime counts it as production whatever its deployed config says: a deploy said production, or
+ * a release came back (a failed promotion) while the stage counted as production. Sleep, spend protection and database
+ * resizing then refuse to act without asking, so a change allowed only outside production must not be offered either.
+ * `none`: no record (no feature deployed) or no mark in it. `unreadable`: the record exists but could not be read or
+ * parsed; it may hold a mark.
+ */
+export type ProductionMarkRead =
+  | { state: 'marked'; why: string }
+  | { state: 'none' }
+  | { state: 'unreadable'; failedRead: string };
+
+export const readProductionMark = async (send: CostScanSend, stack: ScannedStack): Promise<ProductionMarkRead> => {
+  const bucket = stack.stackInfo?.metadata?.deploymentBucket?.value;
+  if (typeof bucket !== 'string') return { state: 'none' };
+  const read = await readStoredObject(send, bucket, STAGE_STATE_KEY);
+  if (read.state === 'absent') return { state: 'none' };
+  if (read.state === 'unreadable') return read;
+  let production: unknown;
+  try {
+    production = (JSON.parse(read.text) as { production?: unknown } | null)?.production;
+  } catch {
+    return { state: 'unreadable', failedRead: 'the stage state record is not valid JSON' };
+  }
+  if (production === undefined || production === null) return { state: 'none' };
+  const why = (production as { why?: unknown }).why;
+  return { state: 'marked', why: typeof why === 'string' ? why : 'A deploy or rollback recorded it as production.' };
+};
+
+/**
+ * The stage type with the runtime's production mark applied: a mark, or a record that could not be read, makes the
+ * stage production whatever the deployed config, the Console or the name say.
+ */
+export const withProductionMark = (decision: StageTypeDecision, mark: ProductionMarkRead): StageTypeDecision => {
+  if (decision.type === 'production') return decision;
+  if (mark.state === 'marked') return { type: 'production', source: 'marked', detail: mark.why };
+  if (mark.state === 'unreadable') {
+    return {
+      type: 'production',
+      source: 'unreadable',
+      detail: `the stage's record of whether it counts as production could not be read (${mark.failedRead})`
+    };
+  }
+  return decision;
+};
+
+/**
  * One object of a stack's deployment bucket: read, known not to be there, or unreadable. A missing object is a 404
  * (`NoSuchKey`) to a caller that may list the bucket and a 403 to one that may not, so a refusal is checked with a
  * listing of that one key: only an empty listing proves the object is not there.

@@ -77,6 +77,11 @@ export type CostLine = {
   unitPriceUsd: number;
   /** True for what bills with zero traffic (running capacity, storage), false for what depends on use. */
   billsWithZeroTraffic: boolean;
+  /**
+   * The share of the month the line bills because the stage's own sleep stops it the rest of the time. The quantity
+   * already counts only those hours; the deploy estimate, which knows nothing of sleep, prices the whole month.
+   */
+  sleepShare?: number;
 };
 
 /**

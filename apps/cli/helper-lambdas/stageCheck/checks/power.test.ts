@@ -65,14 +65,17 @@ const harness = ({
   });
   const started: { runId: string; action: string; subjectId?: string }[] = [];
   const metrics: string[] = [];
+  /** The targets each metric write reported as kept running. */
+  const keptRunningSeries: string[][] = [];
   const databaseChecks: (Partial<PowerBefore> | undefined)[] = [];
   const check = createPowerCheck({
     databaseRunning: async (before) => {
       databaseChecks.push(before);
       return databaseRunning;
     },
-    putMetric: async ({ time }) => {
+    putMetric: async ({ time }, keptRunning = []) => {
       metrics.push(time.toISOString());
+      keptRunningSeries.push([...keptRunning]);
     },
     oldestMessageAges: ages,
     waitingMessages: waiting
@@ -119,6 +122,7 @@ const harness = ({
     tick,
     started,
     metrics,
+    keptRunningSeries,
     databaseChecks,
     power: () => state.json<StageStateRecord>().features['stage-power']
   };
@@ -239,6 +243,13 @@ describe('the power check', () => {
     expect(quiet.started).toEqual([]);
     expect(quiet.metrics).toEqual(['2026-12-01T20:00:00.000Z']);
     expect(quiet.databaseChecks).toEqual([asleep.before as Partial<PowerBefore>]);
+
+    expect(quiet.keptRunningSeries).toEqual([[]]);
+
+    // The sleep left the database running (a read replica outside the stack): its hours count as awake (review P1 7).
+    const kept = harness({ state: { ...asleep, before: {}, data: { ...asleep.data, keptRunning: ['mainDb'] } } });
+    await kept.tick('2026-12-01T20:00:00Z');
+    expect(kept.keptRunningSeries).toEqual([['mainDb']]);
 
     const restarted = harness({ state: asleep, databaseRunning: true });
     await restarted.tick('2026-12-01T20:00:00Z');

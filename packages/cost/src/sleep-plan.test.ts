@@ -30,6 +30,29 @@ describe('whenIdle: what functions connect to keeps running', () => {
     expect(plan.usedWhileAsleep).toEqual([{ resourceName: 'db', users: ['orders'] }]);
   });
 
+  test('twelve functions on one database: the reason names two and counts the rest (review P1 5)', () => {
+    const functions = Array.from(
+      { length: 12 },
+      (_, index) => `orderWebhookHandler${String(index + 1).padStart(2, '0')}`
+    );
+    const plan = planSleep(
+      stage({
+        whenIdle: true,
+        connectTo: { app: [], db: [], ...Object.fromEntries(functions.map((name) => [name, ['db']])) }
+      })
+    );
+    expect(plan.services).toEqual(['app']);
+    const [db] = plan.stillBilling;
+    expect(db).toEqual({
+      resourceName: 'db',
+      reason:
+        '`orderWebhookHandler01`, `orderWebhookHandler02` and 10 more connect to it and keep running while the stage sleeps, so it keeps running too.'
+    });
+    // The Console reads at most 300 characters of a reason.
+    expect(db!.reason.length).toBeLessThanOrEqual(300);
+    expect(plan.usedWhileAsleep).toEqual([{ resourceName: 'db', users: functions }]);
+  });
+
   test('without whenIdle the awake hours stop it: someone chose them', () => {
     const plan = planSleep(stage());
     expect(plan.databases).toEqual([{ resourceName: 'db', kind: 'instance' }]);

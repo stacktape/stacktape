@@ -144,20 +144,31 @@ const readWaitingMessages = async (
   return counts;
 };
 
-/** One number per tick while the stage sleeps. Their sum over a week is the time the stage slept. */
-const putAsleepSeconds = async ({ settings, time, clientConfig, signal }: StageCheckContext) => {
+/** A PutMetricData call takes at most 1000 values; a sleep never leaves that many targets running. */
+const MAX_KEPT_RUNNING_SERIES = 50;
+
+/**
+ * One number per tick while the stage sleeps. Their sum over a week is the time the stage slept. Each target the sleep
+ * left running (`keptRunning`) gets the same number in its own `KeptRunningSeconds` series, so a preview's receipt
+ * counts its hours as awake. A stage whose sleep stopped everything writes no such series and pays for none.
+ */
+const putAsleepSeconds = async (
+  { settings, time, clientConfig, signal }: StageCheckContext,
+  keptRunning: readonly string[] = []
+) => {
+  const value = { Value: STAGE_CHECK_INTERVAL_MINUTES * 60, Unit: 'Seconds' as const, Timestamp: time };
+  const stack = { Name: 'Stack', Value: settings.stack.name };
   await new CloudWatchClient(clientConfig).send(
     new PutMetricDataCommand({
       Namespace: POWER_METRIC_NAMESPACE,
       MetricData: [
-        {
-          MetricName: POWER_METRICS.asleepSeconds,
-          // One dimension only: every further value would be another billed series.
-          Dimensions: [{ Name: 'Stack', Value: settings.stack.name }],
-          Value: STAGE_CHECK_INTERVAL_MINUTES * 60,
-          Unit: 'Seconds',
-          Timestamp: time
-        }
+        // One dimension only: every further value would be another billed series.
+        { MetricName: POWER_METRICS.asleepSeconds, Dimensions: [stack], ...value },
+        ...keptRunning.slice(0, MAX_KEPT_RUNNING_SERIES).map((resourceName) => ({
+          MetricName: POWER_METRICS.keptRunningSeconds,
+          Dimensions: [stack, { Name: 'Resource', Value: resourceName }],
+          ...value
+        }))
       ]
     }),
     { abortSignal: signal }
@@ -331,7 +342,7 @@ const runPowerCheck = async (
   }
   log('power: nothing to do', { phase, desired: decision.desired, why: plan.why });
 
-  if (phase === 'asleep') await putMetric(context);
+  if (phase === 'asleep') await putMetric(context, data.keptRunning ?? []);
 
   // What `stage status` and the Console show between changes. Written at most once an hour, and only when it moved.
   const hours = asleepHoursLast7Days(data.sleeps, nowMs);
