@@ -77,7 +77,13 @@ export const DATABASE = 'db';
 const COMMAND_TIMEOUT_MS = 100 * 60_000;
 const AURORA_MAX_PAUSE_MS = 30_000;
 
-type VariantId = 'aurora-postgres' | 'rds-postgres' | 'rds-postgres-multi-az' | 'rds-postgres-replica' | 'rds-mysql';
+type VariantId =
+  | 'aurora-postgres'
+  | 'aurora-mysql'
+  | 'rds-postgres'
+  | 'rds-postgres-multi-az'
+  | 'rds-postgres-replica'
+  | 'rds-mysql';
 
 /** A step's progress line. The CLI prints it right after the API call of that step was accepted. */
 const STEP_LINES = {
@@ -113,6 +119,8 @@ export type Variant = {
   kind: 'aurora' | 'rds';
   probeEngine: 'postgres' | 'mysql';
   initialEngine: string;
+  /** Aurora: how many instances the cluster has (default 1). The first is the writer before and after the resize. */
+  auroraInstances?: number;
   phases: Phase[];
   /** How the kept previous RDS instance goes: `database resize --finish`, or left for the stack delete to remove. */
   finish: 'command' | 'stack-delete';
@@ -134,6 +142,13 @@ const rdsEngine = (type: string, version: string, instanceSize: string, extra = 
           version: '${version}'
           primaryInstance:
             instanceSize: ${instanceSize}${extra}`;
+
+const auroraEngine = (type: string, version: string, sizes: string[]) =>
+  `engine:
+        type: ${type}
+        properties:
+          version: '${version}'
+          instances:${sizes.map((size) => `\n            - instanceSize: ${size}`).join('')}`;
 
 const VARIANTS: Variant[] = [
   {
@@ -169,6 +184,25 @@ const VARIANTS: Variant[] = [
             - instanceSize: db.t4g.medium`,
         targetClass: 'db.t4g.medium',
         kills: []
+      }
+    ],
+    finish: 'command'
+  },
+  {
+    // A writer and a reader, both moving to a larger size: each original changes while it is a reader, and the writer
+    // returns to the first instance.
+    id: 'aurora-mysql',
+    short: 'aum',
+    kind: 'aurora',
+    probeEngine: 'mysql',
+    auroraInstances: 2,
+    initialEngine: auroraEngine('aurora-mysql', '8.0.mysql_aurora.3.11.1', ['db.t4g.medium', 'db.t4g.medium']),
+    phases: [
+      {
+        label: 'medium-to-large',
+        engine: auroraEngine('aurora-mysql', '8.0.mysql_aurora.3.11.1', ['db.t4g.large', 'db.t4g.large']),
+        targetClass: 'db.t4g.large',
+        kills: ['create-temporary', 'fail-over', 'modify-original', 'fail-back', 'delete-temporary']
       }
     ],
     finish: 'command'
@@ -751,9 +785,16 @@ const runVariant = async ({
   const primaryId = variant.kind === 'aurora' ? `${stackName}-${DATABASE}-0` : `${stackName}-${DATABASE}`;
   const clusterId = `${stackName}-${DATABASE}`;
   const replicaId = `${stackName}-${DATABASE}-rep0`;
+  const auroraInstanceIds = Array.from(
+    { length: variant.auroraInstances ?? 1 },
+    (_, index) => `${stackName}-${DATABASE}-${index}`
+  );
   const databaseLogicalIds =
     variant.kind === 'aurora'
-      ? [cfLogicalNames.auroraDbCluster(DATABASE), cfLogicalNames.auroraDbInstance(DATABASE, 0)]
+      ? [
+          cfLogicalNames.auroraDbCluster(DATABASE),
+          ...auroraInstanceIds.map((_, index) => cfLogicalNames.auroraDbInstance(DATABASE, index))
+        ]
       : [
           cfLogicalNames.dbInstance(DATABASE),
           ...(variant.id === 'rds-postgres-replica' ? [cfLogicalNames.dbReplica(DATABASE, 0)] : [])
@@ -931,9 +972,16 @@ const runVariant = async ({
           `The writer of ${clusterId} is ${writers.map(({ DBInstanceIdentifier }) => DBInstanceIdentifier).join(', ')}, not ${primaryId}.`
         );
         assert(
-          cluster?.DBClusterMembers?.length === 1,
-          `${clusterId} has ${cluster?.DBClusterMembers?.length} instances, not 1.`
+          cluster?.DBClusterMembers?.length === auroraInstanceIds.length,
+          `${clusterId} has ${cluster?.DBClusterMembers?.length} instances, not ${auroraInstanceIds.length}.`
         );
+        for (const instanceId of auroraInstanceIds.slice(1)) {
+          const reader = await describeInstance(clients, instanceId);
+          assert(
+            reader?.DBInstanceStatus === 'available' && reader.DBInstanceClass === phase.targetClass,
+            `${instanceId} is ${reader?.DBInstanceStatus} on ${reader?.DBInstanceClass}, expected available on ${phase.targetClass}.`
+          );
+        }
         assert(
           !(await describeInstance(clients, temporaryInstanceId(clusterId))),
           'The temporary instance still exists.'
