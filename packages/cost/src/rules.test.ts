@@ -12,7 +12,7 @@ import {
   withMetric
 } from './__fixtures__/snapshot';
 import type { ChangeFinding, Finding } from './findings';
-import { COST_RULES, runCostRules, type RunCostRulesOptions } from './rules';
+import { COST_RULES, type HistorySkip, runCostRules, type RunCostRulesOptions } from './rules';
 import { metricSubjects, type StageSnapshot } from './snapshot';
 import { awakeHoursShare } from './sleep-plan';
 
@@ -60,6 +60,7 @@ describe('every rule', () => {
   test('states what it reads, its minimum history, when it prices, when it investigates and when it is silent', () => {
     for (const rule of COST_RULES) {
       expect(rule.id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+      expect(rule.label.length).toBeGreaterThan(5);
       expect(rule.reads.length).toBeGreaterThan(10);
       expect(rule.investigates.length).toBeGreaterThan(5);
       expect(rule.exclusions.length).toBeGreaterThan(0);
@@ -80,6 +81,63 @@ describe('every rule', () => {
     });
     for (const finding of findings.filter((candidate) => candidate.kind === 'investigate'))
       expectInvestigation(finding);
+  });
+});
+
+describe('rules with too little history', () => {
+  test('say which rule stayed silent, what it needs and what the stage or resource has', () => {
+    // A stage deployed two hours ago whose service changed size 3 days into a week-old stack would be the same; here
+    // the stage is new and its database is as old as the stage.
+    const fresh = '2026-12-01T10:00:00.000Z';
+    const skips: HistorySkip[] = [];
+    const findings = run(
+      {
+        stackCreatedAt: fresh,
+        containerServices: [service({ createdAt: fresh, sizeSince: fresh })],
+        databases: [
+          postgres({
+            instances: [{ ...postgres().instances[0]!, createdAt: fresh, classSince: fresh }]
+          })
+        ],
+        natGateways: [{ natGatewayId: 'nat-1', createdAt: fresh, managedByStacktape: true }]
+      },
+      { ...allOptions, onTooLittleHistory: (skip) => skips.push(skip) }
+    );
+    expect(findings.filter((finding) => finding.ruleId.startsWith('oversized'))).toEqual([]);
+    expect(skips).toEqual(
+      expect.arrayContaining([
+        { ruleId: 'oversized-database', label: 'oversized database', minimumDays: 7, observedDays: 0 },
+        { ruleId: 'oversized-fargate-service', label: 'oversized Fargate service', minimumDays: 7, observedDays: 0 },
+        {
+          ruleId: 'nat-gateway-low-traffic',
+          label: 'NAT gateway with little traffic',
+          minimumDays: 7,
+          observedDays: 0
+        },
+        {
+          ruleId: 'non-production-always-on',
+          label: 'non-production stage that runs all day',
+          minimumDays: 7,
+          observedDays: 0
+        }
+      ])
+    );
+  });
+
+  test('name the resource when it is younger than the stage, and nothing when the history is long enough', () => {
+    const skips: HistorySkip[] = [];
+    run(
+      {
+        databases: [postgres({ instances: [{ ...postgres().instances[0]!, classSince: '2026-11-28T12:00:00.000Z' }] })]
+      },
+      { ...allOptions, onTooLittleHistory: (skip) => skips.push(skip) }
+    );
+    expect(skips).toEqual([
+      { ruleId: 'oversized-database', label: 'oversized database', minimumDays: 7, observedDays: 3, resourceName: 'db' }
+    ]);
+    const none: HistorySkip[] = [];
+    run({ databases: [postgres()] }, { ...allOptions, onTooLittleHistory: (skip) => none.push(skip) });
+    expect(none).toEqual([]);
   });
 });
 

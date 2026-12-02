@@ -19,6 +19,8 @@ import type { StageSnapshot } from '../snapshot';
 /** What a rule states about itself. The docs page, the report and the agent output list it. */
 export type RuleDescription = {
   id: string;
+  /** What the rule looks for, in a few words, for example "oversized database". */
+  label: string;
   version: number;
   kind: 'change' | 'investigate';
   /** What the rule reads, for example "hourly maximum CPU of the service (AWS/ECS)". */
@@ -57,6 +59,11 @@ export type RuleContext = {
    * (a feature or a value not released yet) is not offered: no figure, no edit, not in a total.
    */
   supportsEdit: (probe: ConfigEditProbe) => boolean;
+  /**
+   * The rule stays silent on the stage, or on `resourceName`, because it has `observedDays` of history, fewer than the
+   * rule's `minimumDays`.
+   */
+  tooLittleHistory?: (observedDays: number, resourceName?: string) => void;
 };
 
 export type CostRule = RuleDescription & { run: (context: RuleContext) => Finding[] };

@@ -88,6 +88,7 @@ const stage = (overrides: Partial<CostStageResult> = {}): CostStageResult => ({
   applied: [resize.key],
   findings: [resize, nat],
   unreadable: [],
+  notCheckedYet: [],
   ...overrides
 });
 
@@ -142,6 +143,85 @@ describe('cost report', () => {
     expect(investigation).toContain('Check whether a NAT instance could replace the NAT gateway of dev.');
     expect(investigation.split('\n').slice(0, 4).join('\n')).not.toContain('$');
     expect(result([stage()]).totals.savingUsd).toBe(110);
+  });
+
+  test('worth a look never reads as a pending approval', () => {
+    const text = formatCostReport(result([stage({ findings: [{ ...nat, risk: 'needs-approval' }] })]), plain);
+    const investigation = text.slice(text.findIndex((line) => line.includes('Worth a look')));
+    expect(investigation.join('\n')).not.toContain('approval');
+    expect(investigation[1]).toContain('Check whether a NAT instance could replace the NAT gateway of dev.');
+    expect(investigation[2]).toStartWith('     Seen: ');
+  });
+
+  test('rules that need more history than the stage has are named, with what they need and what it has', () => {
+    const text = formatCostReport(
+      result([
+        stage({
+          findings: [],
+          savingUsd: null,
+          applied: [],
+          notCheckedYet: [
+            { ruleId: 'oversized-database', label: 'oversized database', minimumDays: 7, observedDays: 0 },
+            {
+              ruleId: 'oversized-fargate-service',
+              label: 'oversized Fargate service',
+              minimumDays: 7,
+              observedDays: 2,
+              resourceName: 'web'
+            },
+            {
+              ruleId: 'load-balancer-no-requests',
+              label: 'load balancer with no requests',
+              minimumDays: 14,
+              observedDays: 0
+            }
+          ]
+        })
+      ]),
+      plain
+    );
+    const start = text.indexOf('  Not checked yet, for lack of history:');
+    expect(text.slice(start, start + 4)).toEqual([
+      '  Not checked yet, for lack of history:',
+      '    oversized database: needs 7 days of metrics; this stage has 0.',
+      '    oversized Fargate service: needs 7 days of metrics; web has 2.',
+      '    load balancer with no requests: needs 14 days of metrics; this stage has 0.'
+    ]);
+    expect(formatCostReport(result([stage()]), plain).join('\n')).not.toContain('Not checked yet');
+  });
+
+  test("Stacktape's own functions are one item of the use seen, and only when they cost a cent", () => {
+    const usage = (observedUsage: Array<{ label: string; monthlyUsd: number; stacktapeOwn?: true }>) =>
+      formatCostReport(
+        result([
+          stage({
+            estimate: {
+              ...(stage().estimate as Extract<CostStageResult['estimate'], { basis: 'deployed-config' }>),
+              observedUsage
+            }
+          })
+        ]),
+        plain
+      ).find((line) => line.includes('At the use seen'));
+    const helperLogs = {
+      label: 'incoming logs of /aws/lambda/shop-dev-stpService-CR at the observed rate',
+      monthlyUsd: 0.001,
+      stacktapeOwn: true as const
+    };
+    const userLogs = { label: 'incoming logs of api at the observed rate', monthlyUsd: 0.5 };
+    expect(usage([userLogs, helperLogs])).toBe(
+      '    At the use seen in the last 14 days: $0.50 a month (incoming logs of api at the observed rate $0.50)'
+    );
+    expect(
+      usage([
+        userLogs,
+        helperLogs,
+        { label: 'compute time of stp_stagePower at the observed rate', monthlyUsd: 0.2, stacktapeOwn: true }
+      ])
+    ).toBe(
+      "    At the use seen in the last 14 days: $0.70 a month (incoming logs of api at the observed rate $0.50; Stacktape's own functions $0.20)"
+    );
+    expect(usage([helperLogs])).toBe('    At the use seen in the last 14 days: $0.00 a month');
   });
 
   test('an unpriced charge that bills whatever the traffic makes the total unknown and withholds the fee', () => {

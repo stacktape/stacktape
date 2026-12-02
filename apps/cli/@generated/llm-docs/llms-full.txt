@@ -3011,6 +3011,7 @@ For each stage:
 1. **The monthly estimate** of the deployed config, as `stacktape deploy` shows it, plus what depends on use at the rate seen in the last 14 days (NAT data, function time and requests, incoming and stored logs). Other per-use charges, such as HTTP API requests, queue requests or S3 storage, are not measured or have no price: the output names them and the amount reads "at least". When a charge that bills whatever the traffic has no price, or a resource as deployed differs from its config (storage that grew, a size changed outside the config), the stage's cost is unknown, and the output says why instead of showing a lower number. All amounts use a 30-day month, as `stacktape deploy` does.
 2. **Changes** with an amount, largest first. Each has the evidence, the warnings and the config edit.
 3. **Worth a look**: findings only you can judge, with what was seen and no amount. They never count towards a total.
+4. **Not checked yet**: rules that need more days of metrics than the stage has, or than a resource has at its current size, with the days each needs and has.
 
 Then the **totals**. Findings on the same resource overlap, so the total is not their sum. The command applies the priced changes together and prices the stage once. A saving is computed on the same basis as the cost now and is never larger than what the change affects costs now; when that cannot be checked, the change is shown without an amount. When any stage's cost is unknown or only "at least", there is no total and no fee line: an amount that is too low could fall into another fee band.
 
@@ -3057,11 +3058,11 @@ A change is offered only when the installed Stacktape accepts its exact edit: th
 | Preview stage with no deploy for 14 days | Never. | Worth a look on a stage a trusted source marks as a preview. A name like `pr-12` is not enough. |
 | Protected database on a preview stage | Never. | Worth a look, on a trusted preview only. |
 
-A metric that could not be read is unknown, never zero. With too little data, a rule says nothing.
+A metric that could not be read is unknown, never zero. With too little data, a rule makes no finding; when the reason is too little history, the output says so under "Not checked yet".
 
 ## Agent mode
 
-With `--agent`, the command returns JSON with `schemaVersion: "stacktape.cost.v1"`. `moneyFields` explains every amount in it. A stage's `knownMonthlyUsd` is `null` when its cost is unknown (`unknownBecause`), and a lower bound when `lowerBound` is true (`notMeasured`). When `totals.nowUsd` is `null` (both cases above), `fee.kind` is `withheld`. With a total, `fee.kind` is `plan-estimate` when the Console estimated your fee on your plan (its amounts are named `estimatedFeeUsd` and `estimatedFeeAfterUsd`, and none of them is a charge), and `what-if` otherwise, with `fee.note` saying why your plan was not used. `fee.label` always says what the numbers are.
+With `--agent`, the command returns JSON with `schemaVersion: "stacktape.cost.v1"`. `moneyFields` explains every amount in it. A stage's `knownMonthlyUsd` is `null` when its cost is unknown (`unknownBecause`), and a lower bound when `lowerBound` is true (`notMeasured`). When `totals.nowUsd` is `null` (both cases above), `fee.kind` is `withheld`. With a total, `fee.kind` is `plan-estimate` when the Console estimated your fee on your plan (its amounts are named `estimatedFeeUsd` and `estimatedFeeAfterUsd`, and none of them is a charge), and `what-if` otherwise, with `fee.note` saying why your plan was not used. `fee.label` always says what the numbers are. A stage's `notCheckedYet` lists the rules that need more days of history (`minimumDays`) than the stage or a resource has (`observedDays`).
 
 Each finding has a stable `key`, its `evidence`, `warnings` and `risk`. A finding with `kind: "change"` has ordered `edits`. An edit names the config `path`, the values it `expect`s to find there and the value it `set`s. Apply a finding's edits all together, and only when every `expect` matches the current config. `stageScoped: true` means the change is for that stage only: use a stage condition in a TypeScript config. A finding with `kind: "investigate"` has no edits and no amount.
 
@@ -3114,14 +3115,14 @@ Shows which resize is in progress and which previous instance is kept until when
 
 ## `--finish`
 
-Continues a resize that stopped in the middle to the sizes it was started for, without reading the config. When the database of such a resize no longer exists in AWS, it removes the record of that resize instead. Then it deletes the instance an RDS database ran on before its resize. Its automated backups stay until their retention period ends, so a restore to a time before the resize remains possible. Before 24 hours have passed since the resize, the command asks first. Without `--finish`, the instance bills until the first deploy after the 24 hours deletes it.
+Continues a resize that stopped in the middle to the sizes it was started for, without reading the config. When the database of such a resize no longer exists in AWS, it removes the record of that resize instead. Then it deletes the instance an RDS database ran on before its resize, and the CloudWatch log groups RDS created for it and for the copy the resize made. AWS keeps the deleted instance's automated backups for its backup retention (`automatedBackupRetentionDays`), so a restore to a time before the resize remains possible until then. Deleting the stage deletes them too. Before 24 hours have passed since the resize, the command asks first. Without `--finish`, the instance bills until the first deploy after the 24 hours deletes it.
 
 ## Permissions
 
 With credentials from the Stacktape Console nothing needs to be set up. With your own restricted AWS credentials, the resize needs these RDS actions in addition to what a deploy needs:
 
 - Aurora: `rds:CreateDBInstance`, `rds:ModifyDBInstance`, `rds:ModifyDBCluster`, `rds:FailoverDBCluster`, `rds:DeleteDBInstance`, `rds:AddTagsToResource`.
-- RDS: `rds:CreateBlueGreenDeployment`, `rds:CreateDBInstanceReadReplica`, `rds:SwitchoverBlueGreenDeployment`, `rds:PromoteReadReplica`, `rds:DeleteBlueGreenDeployment`, `rds:ModifyDBInstance`, `rds:DeleteDBInstance`, `rds:AddTagsToResource`.
+- RDS: `rds:CreateBlueGreenDeployment`, `rds:CreateDBInstanceReadReplica`, `rds:SwitchoverBlueGreenDeployment`, `rds:PromoteReadReplica`, `rds:DeleteBlueGreenDeployment`, `rds:ModifyDBInstance`, `rds:DeleteDBInstance`, `rds:AddTagsToResource`, and `logs:DescribeLogGroups` and `logs:DeleteLogGroup` for the log groups of the deleted instance. Without the last two, those log groups stay and the command says so.
 - Both: the `rds:Describe*` actions, including `rds:DescribeDBProxies` and `rds:DescribeDBProxyTargets`, and `cloudwatch:GetMetricData`.
 
 When an action is refused, the command stops before it has created anything and names the action.
@@ -23133,7 +23134,7 @@ A preview deploy turns `whenIdle` on by itself when the config leaves it out: se
 
 Stacktape's check looks every 5 minutes. The stage counts as unused when, for the whole of `afterMinutes`:
 
-- **no requests arrived** at any HTTP API, application load balancer (internal ones too), function URL or CDN of the stack, apart from the probes of the uptime checks in your config,
+- **fewer than 3 requests reached your app and got an answer other than a 4xx** (such as a 404) at its HTTP APIs, application load balancers (internal ones too), function URLs and CDNs, apart from the probes of the uptime checks in your config. So a page load or a dashboard keeps the stage awake, and the stray requests internet scanners send to every public address do not,
 - **no work waits** in the SQS queues its services connect to (`connectTo`), and none of them received or deleted a message: a worker that finished a job a minute ago was in use,
 - **nobody deployed or woke it.** A deploy and a wake start the count again. A deploy or a wake by hand also keeps the stage awake for 2 hours.
 
@@ -23143,7 +23144,7 @@ If the check cannot read the request counts or the queues, for example because C
 
 ### Uptime monitors and bots
 
-- **While the stage is awake**, only the probes of the [uptime checks](/observability/uptime-checks) in your config count as no traffic. Every other request counts as use: a dashboard that polls the stage every 30 seconds keeps it awake, and so does an outside monitor or a bot. To watch a stage that should sleep, use an uptime check in its config.
+- **While the stage is awake**, the probes of the [uptime checks](/observability/uptime-checks) in your config count as no traffic. Other requests your app answers count as use: a dashboard that polls the stage every 30 seconds keeps it awake, and so does an outside monitor or a bot that gets an answer. To watch a stage that should sleep, use an uptime check in its config.
 - **While the stage sleeps**, these requests get an answer but do not wake it: uptime monitors and bots (known names in the `User-Agent`, and any `User-Agent` with `bot`, `crawler`, `spider` or `monitor` in it), `HEAD` requests, and requests that name a load balancer by its IP address. Internet scanners use those addresses all the time.
 - **A load balancer's AWS address** (`*.elb.amazonaws.com`) wakes the stage when it is an address the stage gives out: for an internal load balancer, the only address it has, and for a load balancer with custom domains or certificates, the address in its `domain` parameter. For a load balancer with a Stacktape domain, people and functions use that domain, and a request to the AWS address does not wake the stage.
 
@@ -23208,7 +23209,7 @@ A stage whose services run on [Fargate Spot](/resources/compute/web-service#spot
 
 ### What the check costs
 
-While the stage is awake, the check reads one CloudWatch request count per HTTP API, load balancer, function URL and CDN every 5 minutes, and two message counts per queue. At CloudWatch's list price that is about $0.09 a month for each count. Reading the queues' depths costs a fraction of a cent. The waker costs nothing while nobody opens a sleeping stage, and a few Lambda invocations when someone does.
+While the stage is awake, the check reads CloudWatch request counts every 5 minutes: three per load balancer (answers with a 2xx, 3xx and 5xx status), two per HTTP API, function URL and CDN (all requests and those with a 4xx), and two message counts per queue. At CloudWatch's list price that is about $0.09 a month for each count. Reading the queues' depths costs a fraction of a cent. The waker costs nothing while nobody opens a sleeping stage, and a few Lambda invocations when someone does.
 
 ## What stops
 
@@ -38603,7 +38604,7 @@ The resize takes the new size from the template the deploy builds, after [overri
 ### What stays afterwards, and what it costs
 
 - **Aurora**: nothing stays. You pay for the temporary instance while the resize runs.
-- **RDS**: you pay for the copy while AWS builds it, and the previous instance is kept after the switch under the name `<database>-old1`. It bills at its normal price until it is deleted: by `stacktape database resize --finish` at any time, or by the first deploy after 24 hours. A stage you rarely deploy keeps paying for it until one of them runs. Its automated backups stay until their retention period ends, and AWS bills their storage until then.
+- **RDS**: you pay for the copy while AWS builds it, and the previous instance is kept after the switch under the name `<database>-old1`. It bills at its normal price until it is deleted: by `stacktape database resize --finish` at any time, or by the first deploy after 24 hours. A stage you rarely deploy keeps paying for it until one of them runs. The CloudWatch log groups RDS created for it and for the copy are deleted with it. Its automated backups stay for the database's `automatedBackupRetentionDays`, and AWS bills their storage until then.
 
 The previous instance is kept because the new one starts its own backup history when it is created. A restore to a point in time before the switch needs the previous instance or its backups. Deletion protection and tags are checked on the new instance and set again if the copy came without them.
 

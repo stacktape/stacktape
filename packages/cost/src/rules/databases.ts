@@ -146,6 +146,7 @@ const SUM_OF_MAXIMA = (a: number | null, b: number | null) => (a === null || b =
 
 export const oversizedDatabase: CostRule = {
   id: 'oversized-database',
+  label: 'oversized database',
   version: 4,
   kind: 'change',
   reads:
@@ -172,7 +173,10 @@ export const oversizedDatabase: CostRule = {
       if (!instance?.classSince) continue;
       const since = instance.classSince;
       const days = observedDays(snapshot, since);
-      if (days < context.minimumDays) continue;
+      if (days < context.minimumDays) {
+        context.tooLittleHistory?.(days, database.resourceName);
+        continue;
+      }
       const subject = metricSubjects.databaseInstance(instance.identifier);
       const read = (metric: MetricName) => seriesOf(snapshot, subject, metric);
       const coverage = Math.min(
@@ -373,6 +377,7 @@ const SERVERLESS_CANDIDATE_PEAK_CPU = 50;
 
 export const auroraServerlessV2Candidate: CostRule = {
   id: 'aurora-serverless-v2-candidate',
+  label: 'Aurora that may be cheaper on Serverless v2',
   version: 2,
   kind: 'investigate',
   reads:
@@ -387,12 +392,17 @@ export const auroraServerlessV2Candidate: CostRule = {
     'Instances whose CPU peaked at 50% or more.',
     'I/O-Optimized clusters, whose rates are not in the price list.'
   ],
-  run: ({ snapshot, minimumDays }) => {
+  run: ({ snapshot, minimumDays, tooLittleHistory }) => {
     const findings: Finding[] = [];
     for (const database of snapshot.databases) {
       if (database.kind !== 'aurora' || database.auroraStorage !== 'standard') continue;
       const instance = singleInstance(database);
-      if (!instance?.classSince || observedDays(snapshot, instance.classSince) < minimumDays) continue;
+      if (!instance?.classSince) continue;
+      const days = observedDays(snapshot, instance.classSince);
+      if (days < minimumDays) {
+        tooLittleHistory?.(days, database.resourceName);
+        continue;
+      }
       const cpu = seriesOf(snapshot, metricSubjects.databaseInstance(instance.identifier), 'cpuMaxPercent');
       const coverage = coverageSince(cpu, 'cpuMaxPercent', instance.classSince);
       const peakCpu = maxOf(cpu, instance.classSince);
@@ -440,6 +450,7 @@ const sleepHours = (awakeShare: number | null | undefined) =>
 
 export const nonProductionMultiAzDatabase: CostRule = {
   id: 'non-production-multi-az-database',
+  label: 'database standby on a non-production stage',
   version: 3,
   kind: 'change',
   reads: 'the instance’s Multi-AZ setting and storage, Single-AZ and Multi-AZ list prices, and the stage type',
@@ -554,6 +565,7 @@ export const nonProductionMultiAzDatabase: CostRule = {
 
 export const previewDatabaseDeletionProtection: CostRule = {
   id: 'preview-database-deletion-protection',
+  label: 'protected database on a preview stage',
   version: 2,
   kind: 'investigate',
   reads: 'the database’s deletion protection, on a stage a trusted source marks as a pull-request preview',

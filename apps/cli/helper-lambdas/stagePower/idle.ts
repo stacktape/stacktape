@@ -5,12 +5,15 @@ import { phaseOf, powerDataOf } from './decide';
 /**
  * `sleep.whenIdle`: when a stage counts as unused, as pure functions of what the stage check read.
  *
- * - **Requests.** The check reads the requests per minute of every entry point of the stack: HTTP APIs, application
- *   load balancers (internal ones too), function URLs and CloudFront distributions. A stage is unused when no minute
- *   of the window has more requests than the probes of the config's own uptime checks. Everything else counts as use,
- *   a dashboard that polls once a minute too. AWS publishes no datapoint for a minute without requests, so a minute
- *   without one counts as 0. A read that failed or came back incomplete is not 0: the answer is "unknown", and an
- *   unknown stage stays awake.
+ * - **Requests.** The check reads, per minute, the requests the app answered at every entry point of the stack: HTTP
+ *   APIs, application load balancers (internal ones too), function URLs and CloudFront distributions. A request the app
+ *   answered with a 4xx status does not count: internet scanners probe every public address every 10 to 20 minutes,
+ *   and the app answers most of them with a 404. Neither does a request the load balancer answered itself (no rule
+ *   matched, a redirect to HTTPS). The probes of the config's own uptime checks are taken off each minute. The stage is
+ *   used when at least `MINIMUM_REQUESTS` such requests are left in the window: one page load or a dashboard that
+ *   polls is, a scanner's stray request that the app answers with a 200 is not. AWS publishes no datapoint for a
+ *   minute without requests, so a minute without one counts as 0. A read that failed or came back incomplete is not 0:
+ *   the answer is "unknown", and an unknown stage stays awake.
  * - **Queues.** Every queue the stopped services connect to must be empty (no message visible, in flight or delayed),
  *   and none may have received or deleted a message in the window: a worker that finished a job a minute ago was busy.
  * - **Time.** The window is `afterMinutes` long, plus the last minutes, which CloudWatch publishes a minute or two
@@ -24,6 +27,11 @@ import { phaseOf, powerDataOf } from './decide';
 
 /** How long CloudWatch takes to publish a minute of request counts, with a margin. */
 export const METRIC_DELAY_MS = 2 * 60_000;
+/**
+ * Answered requests in the window, beyond the uptime probes, that make the stage used. Scanners send one or two at a
+ * time; a person opening a page sends several, a dashboard that polls sends one or more every minute.
+ */
+export const MINIMUM_REQUESTS = 3;
 const MINUTE_MS = 60_000;
 
 export type IdleWindow =
@@ -69,7 +77,10 @@ export const idleWindow = ({
  */
 export type ActivityLayer = 'edge' | 'origin' | 'queue';
 
-/** One entry point's requests (or one queue's messages) per minute. `complete: false` when CloudWatch said so. */
+/**
+ * One entry point's requests the app answered with a status other than 4xx (or one queue's messages received and
+ * deleted), per minute. `complete: false` when CloudWatch said so.
+ */
 export type RequestCounts = {
   resourceName: string;
   layer: ActivityLayer;
@@ -86,7 +97,7 @@ export type IdleObservation = {
 
 export type IdleVerdict =
   | { idle: true }
-  | { idle: false; why: 'requests' | 'queue' | 'unknown'; detail: string; busiestMinute?: number };
+  | { idle: false; why: 'requests' | 'queue' | 'unknown'; detail: string; answeredRequests?: number };
 
 /** Whether the stage was unused in the window. `backgroundPerMinute` is `WhenIdleSettings.backgroundRequestsPerMinute`. */
 export const judgeIdle = (observation: IdleObservation, backgroundPerMinute: number): IdleVerdict => {
@@ -99,17 +110,25 @@ export const judgeIdle = (observation: IdleObservation, backgroundPerMinute: num
   if (partial) return { idle: false, why: 'unknown', detail: `request counts of ${partial.resourceName} are partial` };
   const worked = requests.find(({ layer, perMinute }) => layer === 'queue' && perMinute.some(({ count }) => count > 0));
   if (worked) return { idle: false, why: 'queue', detail: `${worked.resourceName} received or deleted messages` };
-  // The entry points of one stage serve one set of people: their counts add up per minute, per layer.
-  let busiestMinute = 0;
+  // The entry points of one stage serve one set of people: their counts add up per minute, per layer. Each minute loses
+  // the uptime probes it may hold; what is left adds up over the window.
+  let answeredRequests = 0;
   for (const layer of ['edge', 'origin'] as const) {
     const perMinute = new Map<number, number>();
     for (const counts of requests.filter((each) => each.layer === layer)) {
       for (const { at, count } of counts.perMinute) perMinute.set(at, (perMinute.get(at) ?? 0) + count);
     }
-    busiestMinute = Math.max(busiestMinute, ...perMinute.values());
+    let beyondProbes = 0;
+    for (const count of perMinute.values()) beyondProbes += Math.max(0, count - backgroundPerMinute);
+    answeredRequests = Math.max(answeredRequests, beyondProbes);
   }
-  if (busiestMinute > backgroundPerMinute) {
-    return { idle: false, why: 'requests', detail: `${busiestMinute} requests in one minute`, busiestMinute };
+  if (answeredRequests >= MINIMUM_REQUESTS) {
+    return {
+      idle: false,
+      why: 'requests',
+      detail: `${answeredRequests} requests the app answered in the window`,
+      answeredRequests
+    };
   }
   return { idle: true };
 };

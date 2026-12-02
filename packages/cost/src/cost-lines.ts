@@ -466,6 +466,7 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
         {
           id: functionLineId(fn.resourceName),
           resourceName: fn.resourceName,
+          ...(fn.stacktapeOwn ? { stacktapeOwn: true as const } : {}),
           label: `compute time of ${fn.resourceName} at the observed rate`,
           productName: products.lambdaCompute(fn.architecture),
           quantityPerMonth: (durationMs / 1000) * (fn.memoryMiB / 1024),
@@ -479,6 +480,7 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
         {
           id: `${fn.resourceName}:lambda-requests`,
           resourceName: fn.resourceName,
+          ...(fn.stacktapeOwn ? { stacktapeOwn: true as const } : {}),
           label: `requests of ${fn.resourceName} at the observed rate`,
           productName: products.lambdaRequests(),
           quantityPerMonth: invocations,
@@ -500,6 +502,7 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
         {
           id: logStorageLineId(logGroup.logGroupName),
           ...(logGroup.resourceName ? { resourceName: logGroup.resourceName } : {}),
+          ...(logGroup.stacktapeOwn ? { stacktapeOwn: true as const } : {}),
           label: `stored logs of ${owner}`,
           productName: products.logsStorage(),
           quantityPerMonth: logGroup.storedBytes / GIB,
@@ -520,6 +523,7 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
         {
           id: `log:${logGroup.logGroupName}:ingestion`,
           ...(logGroup.resourceName ? { resourceName: logGroup.resourceName } : {}),
+          ...(logGroup.stacktapeOwn ? { stacktapeOwn: true as const } : {}),
           label: `incoming logs of ${owner} at the observed rate`,
           productName: products.logsIngestion(),
           quantityPerMonth: incoming / GIB,
