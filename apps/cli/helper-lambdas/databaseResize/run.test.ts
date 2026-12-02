@@ -20,6 +20,7 @@ import {
   type AutoResizeSettings,
   buildPlanId,
   emptyAutoResizeData,
+  productionMarkedIn,
   readAutoResizeData,
   type ResizeProposal
 } from './contract';
@@ -618,7 +619,7 @@ describe('the database-resize workflow: a move', () => {
   });
 
   test('after a production promotion that rolled back, a production mark needs a person again', async () => {
-    // The settings in effect say non-production (the old release); sleep recorded that the stage counts as production.
+    // The settings in effect say non-production (the old release); the record says the stage counts as production.
     const h = harness({
       settings: settingsRecord({ nonProduction: true }),
       data: (now) => ({ ...emptyAutoResizeData(), proposals: [proposal({ now, approval: 'not-needed' })] })
@@ -628,6 +629,13 @@ describe('the database-resize workflow: a move', () => {
     expect(dataOf(h).proposals[0]).toMatchObject({ state: 'ended', endedBy: 'void' });
     expect(dataOf(h).proposals[0]!.note).toContain('need a person’s approval');
     expect(h.fake.calls).toEqual([]);
+  });
+
+  test("the production mark autoResize reads is the stage's own, the one sleep and spend protection read", () => {
+    const marked = { production: { since: '2026-12-01T10:00:00.000Z', why: 'A deploy said the stage is production.' } };
+    expect(productionMarkedIn(marked)).toBe(true);
+    expect(productionMarkedIn({})).toBe(false);
+    expect(productionMarkedIn(undefined)).toBe(false);
   });
 
   test('a due move waits while a resize someone started of the same database is recorded, and keeps its approval', async () => {

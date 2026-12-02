@@ -46,6 +46,7 @@ const reconcile = async ({
       const next = update(structuredClone(state));
       if (next) state = next;
     },
+    updateOtherState: async () => undefined,
     info: (message) => messages.push(message),
     signal: new AbortController().signal,
     deadline: Date.now() + 60_000,
