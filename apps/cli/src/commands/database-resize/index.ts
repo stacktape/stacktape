@@ -13,7 +13,10 @@ import {
   runKeptInstanceCleanup,
   runResize
 } from '@domain-services/database-resize/run';
+import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
 import { holdStackLock } from '@domain-services/stack-operation-lock';
+import { getDeployedSettingsRevision } from '@domain-services/stacktape-features/reconcile';
+import { wakeStageBeforeDatabaseResize } from '@domain-services/stacktape-features/stage-power-reconciler';
 import { classifyStage, parseStageType } from '@stacktape/console-api/stages';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { CliError, confirmationRequiredError } from '@utils/errors';
@@ -152,6 +155,15 @@ export const commandDatabaseResize = async (): Promise<DatabaseResizeResult> => 
   const lock = await holdStackLock({ bucketName, operation: 'database resize' });
   const io = createCliResizeIo({ bucketName, confirmLock: lock.confirm });
   const result: DatabaseResizeResult = { contractVersion: 1, action, databases: [] };
+  // A sleeping stage's databases are stopped, and a resize refuses a stopped database: the stage wakes first, the way
+  // a deploy wakes it.
+  const wakeStage = () =>
+    wakeStageBeforeDatabaseResize({
+      bucketName,
+      settingsRevision: getDeployedSettingsRevision(deployedStackOverviewManager.stackInfoMap),
+      stackName: globalStateManager.targetStack.stackName,
+      info: (message) => tuiManager.info(message)
+    });
 
   if (action === 'finish') {
     const production = !knownNonProduction({ stage: stackContext.stage, projectName: stackContext.projectName });
@@ -159,6 +171,8 @@ export const commandDatabaseResize = async (): Promise<DatabaseResizeResult> => 
     const unfinished = Object.entries((await io.record.read())?.databases ?? {}).filter(
       ([name, entry]) => entry.phase === 'in-progress' && (!resourceName || name === resourceName)
     );
+    // Deleting a kept previous instance needs no running database; continuing a resize does.
+    if (unfinished.length) await wakeStage();
     for (const [name, entry] of unfinished) {
       // A database deleted outside Stacktape cannot be finished, and its record would block every operation.
       if (await dropResizeOfMissingDatabase({ resourceName: name, io })) {
@@ -240,6 +254,7 @@ export const commandDatabaseResize = async (): Promise<DatabaseResizeResult> => 
     });
   }
 
+  if (databases.length) await wakeStage();
   type Candidate = { plan: ResizePlan; eligibility: Eligibility; resuming: boolean };
   const candidates: Candidate[] = [];
   for (const database of databases) {

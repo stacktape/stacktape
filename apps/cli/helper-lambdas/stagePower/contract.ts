@@ -180,7 +180,7 @@ export const QUEUE_WAKE_HOLD_MINUTES = 30;
  * Why the stage is, or should be, awake or asleep.
  *
  * - `schedule`: `awakeHours`.
- * - `manual`: `stacktape stage sleep|wake`, or the Console's button.
+ * - `manual`: `stacktape stage sleep|wake`, the Console's button, or `stacktape database resize` waking a stage first.
  * - `deploy`: a deploy, rollback or `dev` update woke the stage before it changed the stack.
  * - `production`: the stage counts as production, where nothing sleeps: its deployed settings say so, or the state
  *   record does (`StageStateRecord.production`, after a rollback brought sleep back to a stage that is production now).

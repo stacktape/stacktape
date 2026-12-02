@@ -10,7 +10,14 @@ import { RDSClient } from '@aws-sdk/client-rds';
 import { SSMClient } from '@aws-sdk/client-ssm';
 import { confirmHeldStackLock } from '@domain-services/stack-operation-lock';
 import { STACK_LOCK_RUNTIME_GUARD_MS } from '@domain-services/stack-operation-lock/lock';
-import type { FeatureState } from '@helper-lambdas/stage-runtime/stage-state';
+import type { RecordStore } from '@helper-lambdas/stage-runtime/record-store';
+import type { StageSettingsRecord } from '@helper-lambdas/stage-runtime/stage-settings';
+import {
+  type FeatureState,
+  isPositivelyNonProduction,
+  readStageState,
+  updateFeatureState
+} from '@helper-lambdas/stage-runtime/stage-state';
 import { type PowerAws, createPowerAws } from '@helper-lambdas/stagePower/aws';
 import { type StagePowerSettings, compactTime } from '@helper-lambdas/stagePower/contract';
 import { phaseOf, withRequest } from '@helper-lambdas/stagePower/decide';
@@ -25,6 +32,7 @@ import {
 } from '@helper-lambdas/stagePower/transition';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import type { StackOperationKind, StageReconciler } from './reconcile';
+import { readStageSettingsRecord, stageStateBackupStore, stageStateStore } from './stage-records';
 
 /**
  * Brings a sleeping stage back before a deploy, rollback, `dev` update or delete touches it, with the user's
@@ -255,4 +263,65 @@ export const stagePowerReconciler: StageReconciler = {
     });
     info(`The stage is awake (${seconds} s).`);
   }
+};
+
+/**
+ * Wakes a sleeping stage before `database resize` works on its databases, the way a deploy does (`infrastructure`):
+ * the resize refuses a stopped database. The command holds the stack's lease. The stage stays awake for two hours, as
+ * after a wake by hand, so its schedule does not put it back to sleep right after the command. Does nothing for a
+ * stage without `sleep`, or one that is awake.
+ */
+export const wakeStageBeforeDatabaseResize = async ({
+  bucketName,
+  settingsRevision,
+  stackName,
+  info,
+  readSettings = (revision) => readStageSettingsRecord({ bucketName, revision }),
+  stores = { store: stageStateStore(bucketName), backupStore: stageStateBackupStore(bucketName) },
+  aws = () => createCliPowerAws({ stackName }),
+  ...wakeOptions
+}: {
+  bucketName: string;
+  /** The deployed release's settings revision. `undefined` for a stack without a feature. */
+  settingsRevision: string | undefined;
+  stackName: string;
+  info: (message: string) => void;
+  readSettings?: (revision: string) => Promise<StageSettingsRecord | undefined>;
+  stores?: { store: RecordStore; backupStore?: RecordStore };
+  aws?: () => PowerAws;
+} & Pick<Parameters<typeof wakeStageLocally>[0], 'confirmLease' | 'now' | 'wait'>) => {
+  if (!settingsRevision) return;
+  const settings = await readSettings(settingsRevision);
+  const power = settings?.features['stage-power'] as StagePowerSettings | undefined;
+  if (!settings || !power) return;
+  const stored = await readStageState(stores.store);
+  const state = stored?.record.features['stage-power'];
+  if (!stored || hasNothingToBringBack(state)) return;
+  const positivelyNonProduction = isPositivelyNonProduction({ settings, record: stored.record });
+  const updateState = async (update: (state: FeatureState | undefined) => FeatureState | undefined) => {
+    await updateFeatureState({ ...stores, feature: 'stage-power', update });
+  };
+  await updateState((current) =>
+    withRequest(current, {
+      target: 'awake',
+      source: 'manual',
+      awakeHours: power.awakeHours,
+      positivelyNonProduction,
+      nowMs: (wakeOptions.now ?? Date.now)()
+    })
+  );
+  info(
+    'This stage is asleep. Waking it before the database resize: databases, NAT instances and the bastion start, and the services get their tasks back. A stopped database takes several minutes.'
+  );
+  const { seconds } = await wakeStageLocally({
+    aws: aws(),
+    state: (await readStageState(stores.store))?.record.features['stage-power'],
+    updateState,
+    settings: power,
+    positivelyNonProduction,
+    mode: 'infrastructure',
+    info,
+    ...wakeOptions
+  });
+  info(`The stage is awake (${seconds} s).`);
 };
