@@ -181,7 +181,7 @@ Limits while the stage sleeps:
 
 When a message arrives in a queue that a sleeping service connects to, the check wakes the stage within 5 minutes and the service picks the message up. A delayed message wakes the stage too, and so does a message that arrives while the stage is still going to sleep: the sleep stops.
 
-A message waits up to 5 minutes for the check, and the wake takes a few minutes more. So Stacktape refuses `whenIdle` when a queue that a sleeping service reads keeps messages for less than an hour (`messageRetentionPeriodSeconds` below 3600). List the service in `keepAwake`, or raise the queue's retention.
+A message waits up to 5 minutes for the check, and the wake takes a few minutes more. So Stacktape refuses any sleep, scheduled, idle or by hand, when a queue that a sleeping service reads keeps messages for less than an hour (`messageRetentionPeriodSeconds` below 3600). See [Queues](#queues).
 
 ### Fargate Spot
 
@@ -247,6 +247,8 @@ A resource in `keepAwake` is never stopped. Neither is anything it connects to w
 Messages that arrive in an SQS queue while the service that reads it sleeps wait in the queue until the stage wakes. SQS deletes a message once it is older than the queue's retention (`messageRetentionPeriodSeconds`, 4 days by default). Stacktape watches every queue that a sleeping service connects to with `connectTo`, and wakes the stage before its oldest message gets that old, also outside the awake hours and after a sleep by hand. When messages wait in a queue but CloudWatch has no age for them, which happens when nobody touched the queue for six hours, Stacktape wakes the stage too. The stage then stays awake for at least 30 minutes, and as long as old messages wait.
 
 Stacktape wakes the stage early enough to have it running before a message expires: twice the time the stage's last wake took, plus 15 minutes, plus 5 % of the retention. A queue that keeps messages for a shorter time than that wakes the stage as soon as a message waits.
+
+A message that arrives just after a check waits up to 5 minutes for the next one, and the wake takes a few minutes more. So the deploy refuses a sleep when a queue that a sleeping service reads keeps messages for less than an hour (`messageRetentionPeriodSeconds` below 3600). List the service in `keepAwake`, so it keeps running and reads every message at once, or raise the queue's retention to at least an hour.
 
 When a schedule keeps the stage asleep for longer than a queue keeps its messages, the deploy says so. Nothing is lost, but the stage then wakes outside its awake hours. To avoid that, raise the queue's retention or shorten the sleep.
 

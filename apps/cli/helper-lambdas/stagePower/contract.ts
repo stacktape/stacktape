@@ -125,10 +125,11 @@ export const DEFAULT_IDLE_MINUTES = 30;
 export const MIN_IDLE_MINUTES = 10;
 export const MAX_IDLE_MINUTES = 24 * 60;
 /**
- * The shortest retention of a queue whose workers `whenIdle` lets sleep. A message that arrives just after a check waits
- * up to 5 minutes for the next one, and the slowest wake measured took about 6 minutes; an hour leaves a wide margin.
+ * The shortest retention of a queue whose workers a sleep stops, scheduled, idle or by hand. A message that arrives just
+ * after a check waits up to 5 minutes for the next one, and the slowest wake measured took about 6 minutes; an hour
+ * leaves a wide margin.
  */
-export const MIN_WHEN_IDLE_QUEUE_RETENTION_SECONDS = 3600;
+export const MIN_SLEEP_QUEUE_RETENTION_SECONDS = 3600;
 
 /**
  * The waker's environment. `awsNameTargetGroups`: comma-separated names of the waker's target groups in load balancers

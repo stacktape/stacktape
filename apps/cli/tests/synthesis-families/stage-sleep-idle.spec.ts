@@ -479,7 +479,7 @@ describe('a whenIdle that cannot work is refused before anything is built', () =
       jobs: { type: 'sqs-queue', properties: { messageRetentionPeriodSeconds: 120 } }
     };
     const error = await failure(() => synthesize({ sleep: { whenIdle: true }, resources: shortRetention }));
-    expect(error.code).toBe('CONFIG_SLEEP_WHEN_IDLE_QUEUE_RETENTION_TOO_SHORT');
+    expect(error.code).toBe('CONFIG_SLEEP_QUEUE_RETENTION_TOO_SHORT');
     expect(error.message).toContain('`jobs`');
     expect(error.message).toContain('120 seconds');
     expect(error.hints?.join(' ')).toContain('`sleep.keepAwake`');
