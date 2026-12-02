@@ -1194,6 +1194,7 @@ export const lanes: readonly Lane[] = [
       'helper-lambdas/stage-runtime/stage-settings.test.ts',
       'helper-lambdas/stage-runtime/stage-state.test.ts',
       'helper-lambdas/stageCheck/dispatch.test.ts',
+      'helper-lambdas/stageCheck/console-state.test.ts',
       'tests/synthesis-families/stacktape-features.spec.ts'
     ],
     level: 'focused',
@@ -1210,6 +1211,7 @@ export const lanes: readonly Lane[] = [
       'apps/cli/helper-lambdas/stage-runtime/stage-settings.test.ts',
       'apps/cli/helper-lambdas/stage-runtime/stage-state.test.ts',
       'apps/cli/helper-lambdas/stageCheck/dispatch.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/console-state.test.ts',
       'apps/cli/tests/synthesis-families/stacktape-features.spec.ts'
     ],
     requires: [],
@@ -2465,7 +2467,7 @@ export const lanes: readonly Lane[] = [
     requires: ['console', 'docker', 'network'],
     release: 'every-candidate',
     proves:
-      'The daily cost analysis queue, the findings lifecycle and its dismissals, applied changes with their before and after, the three numbers and the weekly report through HTTP/PostgreSQL, scoped per member.',
+      'The daily cost analysis queue, the findings lifecycle and its dismissals, applied changes with their before and after, the three numbers, the weekly report, and the stage state the stage check reports (stored, newest wins, silent stages not shown, read with no AWS call) through HTTP/PostgreSQL, scoped per member.',
     selections: ['console-database-costs']
   },
   {
@@ -2901,6 +2903,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/e2e/isolated-organization-pages.test.ts',
       'apps/console/ui/e2e/isolated-integrations.test.ts',
       'apps/console/ui/e2e/isolated-money-pages.test.ts',
+      'apps/console/ui/e2e/isolated-savings.test.ts',
       'apps/console/ui/e2e/isolated-budgets.test.ts',
       'apps/console/ui/e2e/isolated-free-plan.test.ts',
       'apps/console/ui/e2e/isolated-existing-stacks.test.ts',
@@ -3501,6 +3504,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/e2e/isolated-organization-pages.test.ts',
       'apps/console/ui/e2e/isolated-integrations.test.ts',
       'apps/console/ui/e2e/isolated-money-pages.test.ts',
+      'apps/console/ui/e2e/isolated-savings.test.ts',
       'apps/console/ui/e2e/isolated-free-plan.test.ts',
       'apps/console/ui/e2e/isolated-existing-stacks.test.ts',
       'apps/console/ui/e2e/isolated-domains.test.ts',
@@ -4549,6 +4553,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/api/src/costs/applied-edits.test.ts',
       'apps/console/api/src/costs/applied-deploy.test.ts',
       'apps/console/api/src/costs/stage-controls.test.ts',
+      'apps/console/api/src/costs/feature-decisions.test.ts',
       'apps/console/api/src/costs/sleep-cli-version.test.ts',
       'apps/console/api/src/costs/weekly-report.test.ts',
       'apps/console/api/src/costs/measurement/measure.test.ts',
@@ -7662,6 +7667,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/helper-lambdas/stage-runtime/stage-settings.test.ts',
       'apps/cli/helper-lambdas/stage-runtime/stage-state.test.ts',
       'apps/cli/helper-lambdas/stageCheck/dispatch.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/console-state.test.ts',
       'apps/cli/tests/synthesis-families/stacktape-features.spec.ts',
       'apps/cli/scripts/real-aws/stage-features-canary.ts'
     ],
@@ -7884,12 +7890,14 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/costs/applied-edits.test.ts',
       'apps/console/api/src/costs/applied-deploy.test.ts',
       'apps/console/api/src/costs/stage-controls.test.ts',
+      'apps/console/api/src/costs/feature-decisions.test.ts',
       'apps/console/api/src/costs/sleep-cli-version.test.ts',
       'apps/console/api/src/costs/weekly-report.test.ts',
       'apps/console/api/src/costs/measurement/measure.test.ts',
       'apps/console/api/src/costs/measurement/load.test.ts',
       'apps/console/api/scripts/cost-measurement-database.test.ts',
-      'apps/console/ui/src/pages/SavingsPage/savings-model.test.ts'
+      'apps/console/ui/src/pages/SavingsPage/savings-model.test.ts',
+      'apps/console/ui/e2e/isolated-savings.test.ts'
     ],
     lanes: [
       'console-fast-rules',
@@ -7897,7 +7905,8 @@ export const slices: readonly Slice[] = [
       'console-ui',
       'console-database-costs',
       'console-database-cost-measurement',
-      'console-database-billing'
+      'console-database-billing',
+      'console-browser-isolated'
     ]
   },
   {

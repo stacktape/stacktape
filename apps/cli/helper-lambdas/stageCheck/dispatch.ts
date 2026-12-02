@@ -96,6 +96,15 @@ export type TickDependencies = {
    * connected to the Console: the problem is then in the log and in the state record only.
    */
   reportAlert?: (alert: ReportAlarmEventParams, options: { signal: AbortSignal }) => Promise<void>;
+  /**
+   * Tells the Stacktape Console the stage's state record, or that it is missing or unreadable, so the Console shows the
+   * stage's sleep, resizes and spend stops without reading the account itself. Returns 'unchanged' when the Console
+   * already has the same state. Left out for a stack that is not connected to the Console.
+   */
+  reportState?: (
+    state: { record: StageStateRecord | undefined; problem?: 'missing' | 'unreadable'; settings: StageSettingsRecord },
+    options: { signal: AbortSignal }
+  ) => Promise<'sent' | 'unchanged'>;
   /** When the function was invoked, by its own clock. The tick's time counts from here. */
   startedAtMs?: number;
   now?: () => number;
@@ -137,6 +146,8 @@ export type TickResult =
       alerts: Reported[];
       /** The alerts this tick could not report, with the error's name. They stay recorded, and the next tick tries again. */
       alertsNotSent: { feature: StacktapeFeature | 'stage'; error: string }[];
+      /** Whether the Console got the state record: absent without the Console, an error name when it failed. */
+      stateReport?: 'sent' | 'unchanged' | { error: string };
     };
 
 /** Only the error's class: an AWS error message can quote a request. */
@@ -160,7 +171,8 @@ export const runTick = async ({
   checks: StageCheck[];
   dependencies: TickDependencies;
 }): Promise<TickResult> => {
-  const { readSettings, stateStore, backupStore, readLease, startRun, listFailedRuns, reportAlert } = dependencies;
+  const { readSettings, stateStore, backupStore, readLease, startRun, listFailedRuns, reportAlert, reportState } =
+    dependencies;
   const { now = Date.now } = dependencies;
   const log = dependencies.log ?? ((entry) => console.log(JSON.stringify(entry)));
   // The function's own clock. The time in the event is used for one thing only: to drop a delivery that is late or
@@ -189,9 +201,11 @@ export const runTick = async ({
     stored = await readStageState(stateStore);
   } catch (error) {
     if (!(error instanceof StageStateFormatError)) throw error;
+    await sendState({ reportState, state: { record: undefined, problem: 'unreadable', settings }, log });
     return drop('no-state', await reportLostRecord({ problem: 'unreadable', settings, reportAlert, startedAtMs, log }));
   }
   if (!stored) {
+    await sendState({ reportState, state: { record: undefined, problem: 'missing', settings }, log });
     return drop('no-state', await reportLostRecord({ problem: 'missing', settings, reportAlert, startedAtMs, log }));
   }
   const { generation, features: states } = stored.record;
@@ -432,6 +446,15 @@ export const runTick = async ({
     }
   }
 
+  // Last, with the record as it was read after the checks: the Console gets what they just wrote. The alerts above
+  // change only the record's alert bookkeeping, which is not reported.
+  const stateReport = await sendState({
+    reportState,
+    state: { record: afterChecks?.record, ...(!afterChecks && { problem: 'missing' as const }), settings },
+    log,
+    signal: alertsEnd()
+  });
+
   log({
     message: 'stage check ran',
     settingsRevision,
@@ -440,9 +463,34 @@ export const runTick = async ({
     checks: results,
     runsStarted,
     alerts,
-    alertsNotSent
+    alertsNotSent,
+    ...(stateReport && { stateReport })
   });
-  return { status: 'ran', checks: results, runsStarted, alerts, alertsNotSent };
+  return { status: 'ran', checks: results, runsStarted, alerts, alertsNotSent, ...(stateReport && { stateReport }) };
+};
+
+/**
+ * Sends the state to the Console. A failure is logged and never fails the tick: the next tick sends it again, and the
+ * Console shows a stage it has not heard from for hours as silent.
+ */
+const sendState = async ({
+  reportState,
+  state,
+  log,
+  signal = AbortSignal.timeout(10_000)
+}: {
+  reportState: TickDependencies['reportState'];
+  state: Parameters<NonNullable<TickDependencies['reportState']>>[0];
+  log: (entry: Record<string, unknown>) => void;
+  signal?: AbortSignal;
+}): Promise<'sent' | 'unchanged' | { error: string } | undefined> => {
+  if (!reportState) return undefined;
+  try {
+    return await reportState(state, { signal });
+  } catch (caught) {
+    log({ message: 'the state could not be reported to the Console', error: errorName(caught) });
+    return { error: errorName(caught) };
+  }
 };
 
 /**
