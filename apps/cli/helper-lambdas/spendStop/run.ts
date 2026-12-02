@@ -32,7 +32,8 @@ import {
   type PhysicalIds,
   readBefore,
   restoreStop,
-  retentionHeadroomHours
+  retentionHeadroomHours,
+  sleepingServices
 } from './levers';
 
 /**
@@ -96,6 +97,13 @@ const secondsUntil = (at: string | null, now: number) => Math.max(60, Math.ceil(
 
 /** Every change goes through the writer's `mutate`: it confirms the lease first and says what became of the call. */
 const guarded = (writer: RuntimeWriter): ChangeGuard => ({ mutate: writer.mutate });
+
+/** The services the stage's sleep holds: an undo puts their task counts there (`SleepingServices`). */
+const sleepingOf = (writer: RuntimeWriter) =>
+  sleepingServices({
+    read: () => writer.record(),
+    write: (update) => writer.updateOther('stage-power', update)
+  });
 
 /**
  * A change got no clear answer, here or in the writer (`ChangeOutcomeUnknownError`). The run records nothing more, lets
@@ -193,7 +201,8 @@ export const runSpendStop = async ({
     const stop = readSpendData(writer.state()?.data)?.stops.find((candidate) => candidate.stopId === interruptedId);
     let before = stop?.before ?? null;
     let done = true;
-    if (before) ({ before, done } = await restoreStop(before, dependencies.leverClients, guarded(writer)));
+    if (before)
+      ({ before, done } = await restoreStop(before, dependencies.leverClients, guarded(writer), sleepingOf(writer)));
     const scheduleRemoved = Boolean(done && stop?.scheduleName && spend.scheduleGroupName);
     if (scheduleRemoved) {
       await deleteExpirySchedule({
@@ -303,7 +312,7 @@ export const runSpendStop = async ({
     let before = stop.before!;
     let done: boolean;
     try {
-      ({ before, done } = await restoreStop(before, dependencies.leverClients, guarded(writer)));
+      ({ before, done } = await restoreStop(before, dependencies.leverClients, guarded(writer), sleepingOf(writer)));
     } catch (error) {
       // After an unknown outcome nothing is recorded: the next attempt reads every item again.
       if (isBackOffError(error) || isOutcomeUnknown(error)) return busyOf(error);
@@ -555,7 +564,7 @@ export const runSpendStop = async ({
         // restored.
         let restored = { before: begun.before, done: false };
         try {
-          restored = await restoreStop(begun.before, dependencies.leverClients, guard);
+          restored = await restoreStop(begun.before, dependencies.leverClients, guard, sleepingOf(writer));
         } catch (restoreError) {
           if (isOutcomeUnknown(restoreError)) return { unknown: true };
           // Recorded below as still in effect, so its end restores it.

@@ -13,8 +13,10 @@ import {
   readBefore,
   restoreStop,
   retentionHeadroomHours,
+  sleepingServices,
   stopStatus
 } from './levers';
+import type { FeatureState } from '../stage-runtime/stage-state';
 
 const NOW = Date.parse('2026-12-01T12:00:00Z');
 const HOUR = 3_600_000;
@@ -241,6 +243,77 @@ describe('a container service’s undo (P1-2)', () => {
       cappedAt: 4,
       maxCapacity: 10
     });
+  });
+});
+
+// PR "cross-feature interactions" P1 1, the reviewer's scenario: a service with eight desired tasks, minimum one and
+// maximum twelve is capped, then the stage's sleep saves the capped count and sets the desired count to 0.
+describe('undoing a cap on a service the stage’s sleep stopped', () => {
+  /** Application Auto Scaling and ECS as one service sees them: registering a target moves the count into range. */
+  const sleepingService = ({ cappedAt }: { cappedAt: number }) => {
+    const live = { minCapacity: 1, maxCapacity: cappedAt, desiredCount: 0 };
+    const aws = fake({
+      DescribeScalableTargets: () => ({
+        ScalableTargets: [{ MinCapacity: live.minCapacity, MaxCapacity: live.maxCapacity }]
+      }),
+      RegisterScalableTarget: (input) => {
+        live.maxCapacity = input.MaxCapacity ?? live.maxCapacity;
+        live.desiredCount = Math.min(Math.max(live.desiredCount, live.minCapacity), live.maxCapacity);
+        return {};
+      },
+      DescribeServices: () => ({ services: [{ desiredCount: live.desiredCount }] }),
+      UpdateService: (input) => {
+        live.desiredCount = input.desiredCount;
+        return {};
+      }
+    });
+    let power: FeatureState = {
+      phase: 'asleep',
+      before: {
+        services: [{ resourceName: 'web', cluster: 'c', service: 'arn:s', desiredCount: cappedAt }],
+        clusters: [],
+        instances: [],
+        groups: []
+      }
+    };
+    const sleeping = sleepingServices({
+      read: () => ({ features: { 'stage-power': power } }),
+      write: async (update) => {
+        power = update(power) ?? power;
+      }
+    });
+    const before = capped({ maxCapacity: 12, desiredCount: 8, cappedAt });
+    const saved = () => (power.before as { services: { desiredCount: number }[] }).services[0]!.desiredCount;
+    return { live, aws, sleeping, before, saved };
+  };
+
+  test.each([1, 2])('capped at %i: no task starts, and the wake brings back all eight', async (cappedAt) => {
+    const { live, aws, sleeping, before, saved } = sleepingService({ cappedAt });
+    const { done } = await restoreStop(before, aws.clients, aws.guard, sleeping);
+    expect(done).toBe(true);
+    expect(live).toEqual({ minCapacity: 1, maxCapacity: 12, desiredCount: 0 });
+    // Sleep's record holds what the wake sets: the count from before the cap, not the capped one.
+    expect(saved()).toBe(8);
+    expect(aws.mutations).toEqual([
+      'restore the maximum number of tasks of service/c/web to 12',
+      'set the desired task count of service/c/web back to 0'
+    ]);
+  });
+
+  test('a count that sleep saved and someone changed since the cap stays', async () => {
+    const { aws, sleeping, before, saved } = sleepingService({ cappedAt: 2 });
+    await sleeping.setSavedCount('arn:s', 5);
+    await restoreStop(before, aws.clients, aws.guard, sleeping);
+    expect(saved()).toBe(5);
+  });
+
+  test('an awake service gets its count back as before', async () => {
+    const { live, aws, before } = sleepingService({ cappedAt: 1 });
+    live.desiredCount = 1;
+    const awake = sleepingServices({ read: () => ({ features: {} }), write: async () => {} });
+    const { done } = await restoreStop(before, aws.clients, aws.guard, awake);
+    expect(done).toBe(true);
+    expect(live.desiredCount).toBe(8);
   });
 });
 

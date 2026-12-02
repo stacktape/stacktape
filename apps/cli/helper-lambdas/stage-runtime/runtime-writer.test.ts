@@ -258,6 +258,24 @@ describe('a run-time writer', () => {
     expect(state.json<StageStateRecord>().features.example).toBeUndefined();
   });
 
+  // PR "cross-feature interactions" P1 1: spend protection's undo puts a task count into sleep's record.
+  test("writes another feature's state under the same fences, and leaves it alone when asked to", async () => {
+    const { state, backup, stores } = stack({ generation: 3 });
+    const writer = await open(stores, 'run-1');
+    await writer.updateOther('stage-power', () => ({ phase: 'asleep', before: { services: [] } }));
+    await writer.updateOther('stage-power', () => undefined);
+    expect(state.json<StageStateRecord>().features['stage-power']).toEqual({
+      phase: 'asleep',
+      before: { services: [] }
+    });
+    expect(writer.record().features['stage-power']).toEqual({ phase: 'asleep', before: { services: [] } });
+    expect(backup.get()).toBe(state.get());
+    await cliOperation(state);
+    await expect(writer.updateOther('stage-power', () => ({ phase: 'late' }))).rejects.toBeInstanceOf(
+      StaleGenerationError
+    );
+  });
+
   test('starts no change when too little of the lease is left', async () => {
     const { stores } = stack();
     let monotonic = 0;

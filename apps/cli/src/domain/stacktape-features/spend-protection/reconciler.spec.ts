@@ -105,7 +105,9 @@ const reconcile = async ({
   schedules = { 'spend-worker': JSON.stringify({ Uuid: 'uuid-1', Enabled: true }) } as Record<string, string>,
   operationInState,
   concurrencyRefused = false,
-  reservedConcurrency
+  reservedConcurrency,
+  sleep,
+  service
 }: {
   stops: SpendStop[];
   events?: SpendEvent[];
@@ -120,7 +122,12 @@ const reconcile = async ({
   concurrencyRefused?: boolean;
   /** The function's reserved concurrency now. */
   reservedConcurrency?: number;
+  /** Sleep's state: the services it stopped. */
+  sleep?: FeatureState;
+  /** A container service's scaling target and desired count, as AWS has them. */
+  service?: { minCapacity: number; maxCapacity: number; desiredCount: number };
 }) => {
+  let sleepState = sleep;
   let state: FeatureState | undefined = stateWasReset
     ? undefined
     : {
@@ -148,6 +155,20 @@ const reconcile = async ({
       }
       if (name === 'DeleteSchedule') {
         delete schedules[command.input.Name];
+        return {};
+      }
+      if (name === 'DescribeScalableTargets' && service) {
+        return { ScalableTargets: [{ MinCapacity: service.minCapacity, MaxCapacity: service.maxCapacity }] };
+      }
+      if (name === 'RegisterScalableTarget' && service) {
+        // Application Auto Scaling moves the count into the new range.
+        service.maxCapacity = command.input.MaxCapacity;
+        service.desiredCount = Math.max(service.desiredCount, service.minCapacity);
+        return {};
+      }
+      if (name === 'DescribeServices' && service) return { services: [{ desiredCount: service.desiredCount }] };
+      if (name === 'UpdateService' && service) {
+        service.desiredCount = command.input.desiredCount;
         return {};
       }
       if (name === 'GetFunctionConcurrency') return { ReservedConcurrentExecutions: concurrency };
@@ -179,13 +200,19 @@ const reconcile = async ({
       updateState: async (update) => {
         state = update(state) ?? state;
       },
+      updateOtherState: async (feature, update) => {
+        if (feature !== 'stage-power') throw new Error(`no hand-over to ${feature}`);
+        sleepState = update(sleepState) ?? sleepState;
+        return sleepState;
+      },
       info: (message) => info.push(message),
       signal: new AbortController().signal,
       deadline: NOW + 60_000,
       stateWasReset
     },
     {
-      clients: () => ({ lambda: sender, scheduler: sender }) as unknown as LeverClients,
+      clients: () =>
+        ({ lambda: sender, scheduler: sender, autoScaling: sender, ecs: sender }) as unknown as LeverClients,
       stopRunOf: async (runArn) => {
         stoppedRuns.push(runArn);
       },
@@ -203,7 +230,8 @@ const reconcile = async ({
     stoppedRuns,
     schedules,
     info,
-    concurrency: () => concurrency
+    concurrency: () => concurrency,
+    sleep: () => sleepState
   };
 };
 
@@ -349,6 +377,47 @@ describe('before a delete', () => {
     expect(enabled).toEqual(['uuid-1']);
     expect(schedules).toEqual({});
     expect(data.stops[0]).toMatchObject({ state: 'released', endedBy: 'feature-off', scheduleName: null });
+  });
+
+  // P1 1: the delete wakes only Aurora databases, so the services of a sleeping stage stay asleep.
+  test('a capped service of a sleeping stage starts no task; its count goes into what sleep saved', async () => {
+    const service = { minCapacity: 1, maxCapacity: 1, desiredCount: 0 };
+    const cap = stop({
+      stopId: 'web.fargate.202612011100.cap-tasks',
+      resourceName: 'web',
+      meter: 'fargate',
+      lever: 'cap-tasks',
+      scheduleName: null,
+      before: {
+        lever: 'cap-tasks',
+        resourceId: 'service/shop-staging/web',
+        maxCapacity: 12,
+        desiredCount: 8,
+        serviceArn: 'arn:web',
+        clusterArn: 'arn:cluster',
+        cappedAt: 1,
+        restored: { maxCapacity: false, desiredCount: false }
+      }
+    });
+    const { outcome, data, sleep } = await reconcile({
+      stops: [cap],
+      operation: 'delete',
+      removingFeature: true,
+      service,
+      sleep: {
+        phase: 'asleep',
+        before: {
+          services: [{ resourceName: 'web', cluster: 'shop-staging', service: 'arn:web', desiredCount: 1 }],
+          clusters: [],
+          instances: [],
+          groups: []
+        }
+      }
+    });
+    expect(outcome).toBeUndefined();
+    expect(service).toEqual({ minCapacity: 1, maxCapacity: 12, desiredCount: 0 });
+    expect(sleep()?.before).toMatchObject({ services: [{ service: 'arn:web', desiredCount: 8 }] });
+    expect(data.stops[0]).toMatchObject({ state: 'released' });
   });
 
   test('a stop that cannot be restored stays in effect, and the delete stops before it changes the stack', async () => {

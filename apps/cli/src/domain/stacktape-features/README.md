@@ -191,6 +191,11 @@ previous writer finished (check `interrupted`), that another feature has nothing
 (`writer.record().features` shows every feature's `operation`), or that nobody outside Stacktape starts a CloudFormation
 update between the check and your call.
 
+**Two features on one resource.** Restoring a resource another feature has changed since can undo that feature's work.
+Spend protection's undo of a task cap on a service that sleep stopped is the case today: it writes the count into
+sleep's `before` (`SleepingServices` in `spendStop/levers.ts`, through `writer.updateOther` in a run and
+`updateOtherState` in a reconciler) instead of starting tasks, and the wake brings it back.
+
 **`confirm()` and `signal()`** are still there for code from before `mutate()`. `confirm()` does the checks, and
 `signal()` aborts 90 seconds after them. A writer whose signal fired lets its lease end. That is all this way protects
 against: it does not notice a call that failed without a clear answer for another reason. Do not use it in new code.

@@ -50,7 +50,12 @@ const sleepingStage = async () => {
 };
 
 /** A reconcile with all the time it wants and a state record that was not lost. */
-const unlimited = { signal: new AbortController().signal, deadline: Number.MAX_SAFE_INTEGER, stateWasReset: false };
+const unlimited = {
+  signal: new AbortController().signal,
+  deadline: Number.MAX_SAFE_INTEGER,
+  stateWasReset: false,
+  updateOtherState: async () => undefined
+};
 
 describe('waking a stage before a deploy or delete', () => {
   test('before a deploy: databases, NAT and bastion run and the services have their counts back; health is not awaited', async () => {
