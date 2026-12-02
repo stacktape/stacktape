@@ -317,6 +317,12 @@ export type PowerData = {
   /** What keeps billing in the current or the last sleep. Never empty: a sleeping stage is not free. */
   stillBilling?: StillBilling[];
   /**
+   * The targets of the settings that the current or the last sleep left running, by resource name. `stillBilling`
+   * says why. While the stage sleeps, the stage check reports each of them in `KeptRunningSeconds`, so a preview's
+   * receipt counts their hours as awake.
+   */
+  keptRunning?: string[];
+  /**
    * The stage check failed this many ticks in a row, since then. After three, the check records a `failure`, which
    * the foundation reports. Removed by the next tick that works.
    */
@@ -357,6 +363,13 @@ export const runIdFor = (request: PowerRequest, attempt: number) => {
 export const targetOf = (action: PowerAction): PowerRequest['target'] => (action === 'sleep' ? 'asleep' : 'awake');
 export const actionFor = (target: PowerRequest['target']): PowerAction => (target === 'asleep' ? 'sleep' : 'wake');
 
-/** The CloudWatch metrics of this feature: namespace `Stacktape/Cost`, dimension `Stack` only. */
+/**
+ * The CloudWatch metrics of this feature, namespace `Stacktape/Cost`, dimension `Stack`. `KeptRunningSeconds` also has
+ * `Resource`: one series for each target a sleep left running, written only while the stage sleeps with it running.
+ */
 export const POWER_METRIC_NAMESPACE = 'Stacktape/Cost';
-export const POWER_METRICS = { asleepSeconds: 'AsleepSeconds', wakeSeconds: 'WakeSeconds' } as const;
+export const POWER_METRICS = {
+  asleepSeconds: 'AsleepSeconds',
+  wakeSeconds: 'WakeSeconds',
+  keptRunningSeconds: 'KeptRunningSeconds'
+} as const;

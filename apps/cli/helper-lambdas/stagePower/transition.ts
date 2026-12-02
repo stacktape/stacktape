@@ -348,6 +348,11 @@ const needsOf = (settings: StagePowerSettings, serviceName: string): Set<string>
   );
 };
 
+/** `keptRunning` with more names, each once. */
+const withKeptRunning = (current: FeatureState | undefined, names: string[]) => [
+  ...new Set([...(powerDataOf(current).keptRunning ?? []), ...names])
+];
+
 const KEPT_FOR_SERVICE = (serviceName: string) =>
   `\`${serviceName}\` keeps running and uses it, so it keeps running too.`;
 
@@ -753,7 +758,8 @@ const keepServiceRunning = async ({ access, settings }: TransitionContext, servi
       stillBilling: [
         ...added,
         ...(powerDataOf(current).stillBilling ?? []).filter(({ resourceName }) => !names.has(resourceName))
-      ]
+      ],
+      keptRunning: withKeptRunning(current, [...names])
     });
   });
 };
@@ -790,6 +796,14 @@ export const advanceSleep = async (
             ...(!alreadyAsleep && { since: iso(now()) }),
             spotShortage: undefined,
             stillBilling: stillBillingFor(settings, captured, notStopped),
+            // The targets this sleep leaves running, from scratch: a new sleep may stop what the last one could not.
+            keptRunning: [
+              ...new Set(
+                notStopped
+                  .map(({ resourceName }) => resourceName)
+                  .filter((name) => settings.targets.some(({ resourceName }) => resourceName === name))
+              )
+            ],
             tasksStillStopping: undefined
           }
         )
@@ -968,7 +982,8 @@ const stopDatabases = async ({ aws, access }: TransitionContext, before: PowerBe
               monthlyUsd: null
             },
             ...(powerDataOf(current).stillBilling ?? []).filter((entry) => entry.resourceName !== resourceName)
-          ]
+          ],
+          keptRunning: withKeptRunning(current, [resourceName])
         })
       );
       continue;

@@ -149,6 +149,7 @@ describe('going to sleep', () => {
       'api.loadBalancer',
       'Everything else'
     ]);
+    expect(data.keptRunning).toEqual([]);
     expect(data.nextChangeAt).toBe('2026-12-02T07:00:00.000Z');
   });
 
@@ -247,6 +248,7 @@ describe('going to sleep', () => {
     expect(stage.services.get(SERVICE_ARN('worker'))!.desired).toBe(1);
     expect(beforeOf(state()).services.map(({ resourceName }) => resourceName)).toEqual(['api']);
     expect(powerDataOf(state()).stillBilling![0]).toMatchObject({ resourceName: 'worker' });
+    expect(powerDataOf(state()).keptRunning).toContain('worker');
   });
 
   test('leaves a database that AWS cannot stop running, and one that is already stopped alone', async () => {
@@ -261,6 +263,9 @@ describe('going to sleep', () => {
       reason: 'AWS cannot stop this database: it has read replicas. It keeps running.',
       monthlyUsd: null
     });
+    // Recorded as kept running, so the stage check reports its hours and a preview's receipt counts them as awake. The
+    // cluster someone else stopped does not run, so it is not on that list (review P1 7).
+    expect(powerDataOf(state()).keptRunning).toEqual(['mainDb']);
     // The cluster someone else stopped is not started by the wake either.
     await run('wake', 'wake-1');
     expect(stage.clusters.get('shop-staging-auroradb')!.status).toBe('stopped');
