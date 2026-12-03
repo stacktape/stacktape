@@ -3,7 +3,7 @@ import { isDirectiveExpression } from '@stacktape/config-authoring/directive-exp
 import type { ChangeFinding, CostLine, Finding } from './findings';
 import { runCostRules, type RunCostRulesOptions } from './rules';
 import { stageCost, stageScenario, type StageCost, type StageScenario } from './scenario';
-import { awakeHoursShare } from './sleep-plan';
+import { awakeHoursShare, estimateWithSleep } from './sleep-plan';
 import {
   SCAN_WINDOW_DAYS,
   buildSnapshot,
@@ -52,6 +52,9 @@ export type StackEstimateShape = {
           priceModel: string;
           unsupportedProduct?: boolean | undefined;
           pricePerMonth?: number | false | undefined;
+          pricePerMonthUpper?: number | false | undefined;
+          /** The charge ends while sleep stops the resource. */
+          stopsWithCompute?: boolean | undefined;
         }>;
       };
     }
@@ -61,11 +64,16 @@ export type StackEstimateShape = {
 /** The parts of `@stacktape/pricing`'s `PriceSummary` this module reads. */
 export type PriceSummaryShape = {
   fixed: { monthlyUsd: number };
+  /** Set when the summary counts the config's `sleep` (`./sleep-plan`'s `estimateWithSleep`). */
+  sleep?: unknown;
   usage: Array<{ resourceName: string; description: string }>;
   unpriced: Array<{ resourceName: string; reason: string; alwaysBills: boolean; fixedCostUnknown: boolean }>;
 };
 
-/** The deploy estimate of a config and its summary, as `stacktape deploy` shows them. */
+/**
+ * The deploy estimate of a config and its summary, as `stacktape deploy` shows them. `estimate` prices the config as if
+ * it never slept; `summary` counts its `sleep` (`./sleep-plan`'s `estimateWithSleep`).
+ */
 export type StageEstimator<Summary extends PriceSummaryShape> = (input: {
   config: StacktapeConfig;
   region: string;
@@ -244,6 +252,13 @@ const sum = (values: Iterable<number>) => [...values].reduce((total, value) => t
 /** The stage's fixed monthly amount from the deploy estimate, unrounded, so stages add up before one rounding. */
 export const exactFixedMonthlyUsd = (basis: EstimateBasis) =>
   sum([...basis.values()].map((products) => sum(products.values())));
+
+/**
+ * `exactFixedMonthlyUsd` of a config with its `sleep` (`estimateWithSleep`), as the deploy estimate's summary shows it.
+ * `estimate` prices the config as if it never slept.
+ */
+export const fixedMonthlyUsdWithSleep = ({ config, estimate }: { config: unknown; estimate: StackEstimateShape }) =>
+  exactFixedMonthlyUsd(estimateBasis(estimateWithSleep({ config, estimate })?.estimate ?? estimate));
 
 /**
  * Resources whose deployed size differs from what their config prices, with the products that differ: storage that
@@ -640,11 +655,15 @@ export const scanStage = async <Summary extends PriceSummaryShape>({
           .filter((database) => database.auroraStorage === 'io-optimized')
           .map((database) => database.resourceName)
       });
+      // Deployed resources are compared with the estimate as if the stage never slept. The stage's cost counts its
+      // sleep when the summary does, so the amount and the summary shown with it agree.
       basis = estimateBasis(priced.estimate);
       drifted = driftedResources(before.lines, basis);
       estimate = deployedConfigEstimate({
         summary: priced.summary,
-        exactFixedUsd: exactFixedMonthlyUsd(basis),
+        exactFixedUsd: priced.summary.sleep
+          ? fixedMonthlyUsdWithSleep({ config, estimate: priced.estimate })
+          : exactFixedMonthlyUsd(basis),
         drifted,
         snapshot,
         before

@@ -22,6 +22,11 @@ export type ProductCostInformation = {
    * `each second of run time` and `1,024 MB`. A comparison names a change of it.
    */
   usageBasis?: { per: string; amount: string };
+  /**
+   * The charge ends while the resource's compute is stopped: Fargate tasks and their addresses, a stopped database
+   * instance, instances of an Auto Scaling group at zero. Storage and addresses that stay allocated keep billing.
+   */
+  stopsWithCompute?: boolean;
   ADDITIONAL_METADATA?: {
     vCpu?: string;
     memory?: string;

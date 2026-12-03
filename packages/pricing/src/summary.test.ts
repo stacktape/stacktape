@@ -226,3 +226,47 @@ describe('comparison with the deployed version', () => {
     );
   });
 });
+
+describe('what the fixed amount assumes about sleep', () => {
+  const base = () => summaryOf(estimateOf({ web: resource([flat('ECS-cpu', 63.4)]) }));
+
+  test('awake hours: the amount under the schedule, the hours asleep and the price if always awake', () => {
+    const summary = {
+      ...base(),
+      sleep: {
+        kind: 'schedule' as const,
+        asleepHours: 6.25,
+        per: 'day' as const,
+        minimum: false,
+        alwaysAwakeMonthlyUsd: 86.2
+      }
+    };
+    expect(formatFixedTotal(summary)).toBe('$63/mo (asleep 6 h 15 min a day; $86/mo if always awake)');
+    expect(formatFixedTotal({ ...summary, sleep: { ...summary.sleep, per: 'week', asleepHours: 111.75 } })).toBe(
+      '$63/mo (asleep 112 h a week; $86/mo if always awake)'
+    );
+    // With whenIdle the stage can stay awake longer: the amount is a floor and the hours asleep a ceiling.
+    const minimum = { ...summary, sleep: { ...summary.sleep, minimum: true, asleepHours: 5.75 } };
+    expect(formatFixedTotal(minimum)).toBe('from $63/mo (asleep at most 5 h 45 min a day; $86/mo if always awake)');
+    expect(formatPullRequestCostLine({ summary: minimum })).toBe(
+      '**Estimated cost:** from $63/mo fixed (asleep at most 5 h 45 min a day; $86/mo if always awake). AWS list prices in eu-west-1 as of 30 Nov 2026.'
+    );
+    expect(formatPullRequestCostLine({ summary })).toBe(
+      '**Estimated cost:** $63/mo fixed (asleep 6 h 15 min a day; $86/mo if always awake). AWS list prices in eu-west-1 as of 30 Nov 2026.'
+    );
+  });
+
+  test('sleep when unused or by hand: the full price, and no number for the hours asleep', () => {
+    const summary = { ...base(), sleep: { kind: 'unscheduled' as const } };
+    expect(formatFixedTotal(summary)).toBe('$63/mo (less while asleep)');
+    expect(
+      formatPullRequestCostLine({ summary, comparison: comparePriceSummaries({ before: base(), after: summary }) })
+    ).toBe(
+      '**Estimated cost:** $63/mo fixed (no change from the previous deploy; less while asleep). AWS list prices in eu-west-1 as of 30 Nov 2026.'
+    );
+  });
+
+  test('a stage that does not sleep says nothing about it', () => {
+    expect(formatFixedTotal(base())).toBe('$63/mo');
+  });
+});
