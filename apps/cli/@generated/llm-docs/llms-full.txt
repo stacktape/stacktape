@@ -8643,7 +8643,7 @@ What keeps billing while it sleeps:
   Everything else: Functions, schedules and queue triggers keep running. Storage, logs and everything billed by use bill as before.
   Each amount is an estimate of the charge named, at AWS list prices of 28 Nov 2026. Charges by use come on top.
 
-Asleep 62.5 hours in the last 7 days. The last wake took 6 min 40 s.
+Asleep 62.5 hours in the last 7 days: about $1.83 not billed. That is an estimate: the hours times the price of what the sleep stops, at AWS list prices of 28 Nov 2026. The last wake took 6 min 40 s.
 ```
 
 A stage with `whenIdle` that went to sleep because nobody used it says so:
@@ -8670,6 +8670,8 @@ The amounts are estimates. Stacktape computes them on your machine from the conf
 | A load balancer of a sleeping service | Its hourly price. |
 
 A line has no amount when the charge is billed by use, when Stacktape cannot price the resource, or when the resource's size comes from a directive such as `$Secret()`. Public IP addresses of load balancers and discounts such as Savings Plans are not in any amount.
+
+The amount next to the hours asleep is what those hours did not bill: the hours times the hourly list price of what the sleep stops (container tasks, database instances, NAT and bastion instances). It is a projection, not a measurement from your bill. A database that was busy when the stage went to sleep, for example, kept running. Without prices, or when a stopped resource's size comes from a directive, the line shows the hours only.
 
 ## Flags reference
 
@@ -8706,8 +8708,9 @@ With `--agent` the command prints one JSON object:
 | `heldAwakeUntil` | Set after a wake by hand or by a deploy: the stage stays awake until then. |
 | `stopped` | What the sleep stopped and nothing has started again: `resourceName` and `kind`. |
 | `stillBilling` | What keeps billing while the stage sleeps: `resourceName`, `reason` and `monthlyUsd`, an estimate of the fixed monthly charge the reason names (`null` when not known or billed by use). |
-| `pricesAsOf` | When the AWS list prices behind `monthlyUsd` were read (ISO 8601), or `null` when no amount could be estimated. |
+| `pricesAsOf` | When the AWS list prices behind `monthlyUsd` and `notBilledLast7DaysUsd` were read (ISO 8601), or `null` when no amount could be estimated. |
 | `asleepHoursLast7Days`, `lastWakeSeconds` | Numbers, or `null`. |
+| `notBilledLast7DaysUsd` | What the hours asleep did not bill, projected from the AWS list prices of `pricesAsOf`, or `null` when the hours or the prices are not known. |
 | `lastWake` | The last wake of the stage after a sleep: `by` (what asked for it, as in `why`), `at` and `seconds`. `null` before the first. |
 | `whenIdle` | `{ "afterMinutes": <minutes> }` for a stage with [`whenIdle`](/managing-costs/sleeping-stages#when-nobody-uses-it), otherwise `null`. |
 | `spotShortage` | While a wake waits for Fargate Spot capacity that AWS does not have: `since` and `resourceNames`. Otherwise `null`. |
@@ -23127,7 +23130,7 @@ A staging or test stage usually runs all night and all weekend for nobody. With 
 
 A sleeping stage costs less, not nothing. Load balancers, NAT gateways, the storage of stopped databases and everything billed by use keep billing. [`stacktape stage status`](/cli/stage-status) lists what still bills for your stage.
 
-`sleep` is for stages that are not production. Stacktape refuses it on a production stage.
+`sleep` is for stages that are not production. A stage that counts as production ignores it and stays awake, so one config can deploy both your staging and your production stage.
 
 ## Turning it on
 
@@ -23178,6 +23181,8 @@ resources:
 ```
 
 
+The TypeScript example sets `sleep` for `staging` only. The YAML example sets it for every stage the config deploys, and the stages that count as production ignore it: see [Which stages may sleep](#which-stages-may-sleep).
+
 Deploy the stage. From then on Stacktape checks every 5 minutes whether the stage should be awake or asleep, so a change happens up to 5 minutes after the time you set.
 
 | Option | What it does |
@@ -23190,17 +23195,27 @@ Deploy the stage. From then on Stacktape checks every 5 minutes whether the stag
 
 Without `awakeHours` or `whenIdle`, nothing happens by itself: the stage sleeps and wakes only when you say so.
 
+A deploy of a non-production stage without `sleep` prints a tip under its cost estimate when sleeping outside 08:00–19:00 UTC on weekdays would save at least $10 a month. `sleep: false` hides it.
+
 ### Which stages may sleep
 
-A stage may use `sleep` only when it is clearly not production:
+A stage sleeps only when it is clearly not production:
 
 - its config says `stageType: non-production`, or
 - it was created as a non-production stage in the Stacktape Console, or
 - its name says so: `staging`, `dev`, `test`, `preview`, `pr-123` and similar.
 
-A name that says nothing, such as `main`, counts as production. For such a stage, set `stageType: non-production` in `stackConfig`. If the stage later becomes production, Stacktape refuses to deploy it until you remove `sleep`. The deploy that removes it wakes the stage.
+A name that says nothing, such as `main`, counts as production. For such a stage, set `stageType: non-production` in `stackConfig`.
 
-The same rule holds for a rollback: `stacktape rollback` to a release that used `sleep` is refused on a stage that counts as production now. If CloudFormation itself goes back to such a release (a failed deploy rolls back, or `stacktape cf:rollback`), Stacktape marks the stage and keeps it awake until the next deploy.
+On a stage that counts as production, the deploy leaves `sleep` out and says so:
+
+```text
+Sleep: off for stage `production`, which counts as production because of its name. Stacktape never puts production to sleep. If it isn't, set `stackConfig.stageType: non-production`.
+```
+
+The stage gets no sleep at all: no schedule, no waker, and `stacktape stage sleep` refuses it. If the stage slept before it became production, that deploy wakes it and removes its sleep.
+
+A rollback cannot leave anything out, because it restores a release as it was deployed. So `stacktape rollback` to a release that used `sleep` is refused on a stage that counts as production now. If CloudFormation itself goes back to such a release (a failed deploy rolls back, or `stacktape cf:rollback`), Stacktape marks the stage and keeps it awake until the next deploy.
 
 ### Daylight saving time
 
@@ -23235,7 +23250,7 @@ If the check cannot read the request counts or the queues, for example because C
 
 ### Uptime monitors and bots
 
-- **While the stage is awake**, the probes of the [uptime checks](/observability/uptime-checks) in your config count as no traffic. Other requests your app answers count as use: a dashboard that polls the stage every 30 seconds keeps it awake, and so does an outside monitor or a bot that gets an answer. To watch a stage that should sleep, use an uptime check in its config.
+- **While the stage is awake**, the probes of the [uptime checks](/observability/uptime-checks) in your config count as no traffic. Other requests your app answers count as use: a dashboard that polls the stage every 30 seconds keeps it awake, and so does an outside monitor or a bot that gets an answer. To watch a stage that should sleep, use an uptime check in its config: it does not fail while the stage sleeps (see [Alarms and uptime checks](#alarms-and-uptime-checks)).
 - **While the stage sleeps**, these requests get an answer but do not wake it: uptime monitors and bots (known names in the `User-Agent`, and any `User-Agent` with `bot`, `crawler`, `spider` or `monitor` in it), `HEAD` requests, and requests that name a load balancer by its IP address. Internet scanners use those addresses all the time.
 - **A load balancer's AWS address** (`*.elb.amazonaws.com`) wakes the stage when it is an address the stage gives out: for an internal load balancer, the only address it has, and for a load balancer with custom domains or certificates, the address in its `domain` parameter. For a load balancer with a Stacktape domain, people and functions use that domain, and a request to the AWS address does not wake the stage.
 
@@ -23429,6 +23444,19 @@ With `afterMinutes: 10`, a stage that nobody used went to sleep 15 minutes after
 
 Going to sleep took 1.5 minutes with containers only and 5 to 8 minutes with a database. Set `from` early enough for the first person: with a stopped database, 15 minutes before they start.
 
+## Alarms and uptime checks
+
+A sleeping stage looks broken from the outside: its databases send no metrics, and the waker answers requests with a `503`. Stacktape knows when the stage sleeps and keeps that out of your alerts.
+
+- **Alarms** of the stage are not sent while it goes to sleep, sleeps or wakes: not to the channels in its config, and not to the Stacktape Console. Without this, each database alarm would fire a few minutes after the sleep stops the database, and an error-rate alarm would fire whenever a request got the waker's `503`. When such an alarm recovers after the wake, the recovery is not sent either. The Console keeps a firing it received during sleep in the alarm history, marked as not sent.
+- **Uptime checks** in the config count a probe that gets the waker's answer, or that fails while the stage sleeps, neither as a failure nor as a success. The check keeps the status it had before the sleep, and the uptime charts show only the time the stage was awake.
+
+A sleep or a wake that failed, or that has been going on for more than 30 minutes, counts as awake: the stage may serve errors, so its alarms and failed probes are sent. Stacktape's own alerts, such as a failed wake or a spend alert, are always sent.
+
+An alarm that still fires when the stage wakes is sent only once it recovers and fires again. The alarm's state in CloudWatch shows it as firing all along.
+
+The Console learns that the stage sleeps from the stage check, which reports every change within 5 minutes. A stage whose stage check has not reported for 3 hours counts as awake, so its alarms and uptime checks are sent as usual.
+
 ## Deploys, rollbacks and deletes
 
 A deploy, a rollback or a `dev` session on a sleeping stage wakes the stage first. The CLI says so and waits until the databases, the NAT instances and the bastion run and the services have their tasks and scaling back. It does not wait for the services to be healthy: a stage that went to sleep with a service that does not start stays deployable, and the deploy can be the fix. After every deploy the stage stays awake for 2 hours, counted from the start of the deploy, also when the stage was awake already. With `whenIdle`, it stays awake for `afterMinutes` instead (30 minutes by default), or longer when something held it awake longer already.
@@ -23440,7 +23468,7 @@ The one exception is the first deploy that turns `sleep` on: outside the awake h
 Removing `sleep` from the config wakes the stage and then removes the feature.
 
 
-> **Warning:** Everyone who works on the stage needs a Stacktape version that knows `sleep`. An older 4.x version refuses a config that contains `sleep`. With a config that does not contain it, its `deploy`, `rollback` and `delete` fail on their first write with an access-denied error, before anything changes. The Stacktape Console also refuses a `deploy`, `rollback` or `delete` of a sleeping stage from an older version signed in to it, Stacktape 3 included, and says which version to install. Nothing stops an older version's `dev` or `cf:rollback`: do not run them against a stage that uses `sleep`.
+> **Warning:** Everyone who works on the stage needs Stacktape 4.1.0 or newer, which knows `sleep`; the deploy that turns `sleep` on says so once. Update with `stacktape upgrade`, and pin 4.1.0 or newer in CI that installs a fixed version. An older 4.x version refuses a config that contains `sleep`. With a config that does not contain it, its `deploy`, `rollback` and `delete` fail on their first write with an access-denied error, before anything changes. The Stacktape Console also refuses a `deploy`, `rollback` or `delete` of a sleeping stage from an older version signed in to it, Stacktape 3 included, and says which version to install. Nothing stops an older version's `dev` or `cf:rollback`: do not run them against a stage that uses `sleep`.
 
 
 ## How it works
@@ -24032,6 +24060,10 @@ AWS CloudWatch charges per alarm-metric per month. Stacktape alarms use standard
 ### Can I set different alarm thresholds for production vs development?
 
 Yes. Use [stage-based configuration](/configuration/stages-and-environments) in your TypeScript config to select thresholds or omit alarms for a stage, then deploy each affected stage.
+
+### Do alarms fire while a stage sleeps?
+
+Their state in CloudWatch changes, but nothing is sent: a stopped database sends no metrics, and the waker answers requests with a `503`, so these firings are not outages. See [Sleeping stages](/managing-costs/sleeping-stages#alarms-and-uptime-checks).
 
 ### How do I avoid false alarms from short traffic spikes?
 
@@ -26135,6 +26167,7 @@ Set `enabled: false` to pause a check without deleting its history.
 - Recovery follows the same rule symmetrically: `consecutiveSuccesses` consecutive successful evaluations.
 - Down and recovery events open and resolve incidents, deliver to your notification channels, and are retried on delivery failure.
 - If probing itself stops reporting (for example, the prober was deleted manually), the Console raises a monitoring-silent incident so a dead monitor never masquerades as a healthy endpoint.
+- While a [sleeping stage](/managing-costs/sleeping-stages#alarms-and-uptime-checks) sleeps, its probes count neither as failures nor as successes, so a stage that sleeps every night does not go down every night.
 
 Deleting the stack (or the check) removes the check's probing; the shared prober infrastructure stays idle in the account and costs nothing meaningful.
 
@@ -38791,7 +38824,7 @@ Once a day Stacktape reads the last 14 days of CloudWatch metrics of every insta
 
 - **One size down** when the next smaller size would have kept CPU under 60 %, a quarter of its memory free and connections under half of the engine's default limit for that size, at the highest points it saw.
 - **One size up** when CPU reached 80 % or more in 3 hours of the last 3 days, free memory fell under a tenth, or connections reached 80 % of the default limit.
-- **Hours without metrics never count as quiet.** A database that was stopped or paused for more than a tenth of the time gets no proposal.
+- **Hours without metrics never count as quiet.** A database that was stopped or paused for more than a tenth of the time gets no proposal. A database that [sleeps](/managing-costs/sleeping-stages) with its stage on weekday awake hours is asleep most of the week, so it is never resized; the deploy says so. Set its size with `instanceSize` instead, or list it in `sleep.keepAwake`.
 - At most one planned move every 3 days. Never below `smallest` or above `largest`, never to another family, and only to a size AWS offers for the engine version in the region.
 
 A move is proposed for the quietest hour of the week in the metrics (a move up: the quietest hour of the next day). When a person has to approve it, that hour is at least 12 hours away. The move may start until 2 hours after that hour; when it cannot start in time, nothing happens and Stacktape proposes it again on a later day if it still fits.
@@ -99442,9 +99475,10 @@ while the stage sleeps and needs a stopped database fails: list it in `keepAwake
 **Deploys.** A deploy, rollback or delete wakes the stage first and says so. After a wake by a deploy or by
 hand, the stage stays awake for 2 hours, then follows `awakeHours` again.
 
-Only allowed on a stage that is clearly not production: `stageType: non-production`, a stage created as
+Only a stage that is clearly not production sleeps: `stageType: non-production`, a stage created as
 non-production in the Console, or a stage name such as `staging`, `dev`, `test` or `pr-123`. A name that says
-nothing (for example `main`) counts as production.
+nothing (for example `main`) counts as production. A production stage ignores `sleep` and stays awake, so one
+config can deploy both staging and production.
 
 **Previews.** A preview deploy (`stacktape deploy --preview`, and every pull-request deploy of the Stacktape
 Console) gets `whenIdle: true` unless the config sets `whenIdle` itself. `sleep: false` turns sleep off, also for

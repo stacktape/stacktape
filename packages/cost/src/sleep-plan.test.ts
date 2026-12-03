@@ -2,9 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import {
   estimateWithSleep,
   NAT_KEPT_AWAKE_REASON,
+  notBilledWhileAsleepUsd,
   planSleep,
   planSleepOfConfig,
   sleepingDatabasesMonthlyUsd,
+  sleepStoppedMonthlyUsd,
+  stoppedMonthlyUsdOf,
   type SleepEstimateShape,
   type SleepPlanInput
 } from './sleep-plan';
@@ -335,5 +338,43 @@ describe('a price estimate with sleep', () => {
     });
     expect(plan!.databases).toEqual([{ resourceName: 'aurora', kind: 'cluster' }]);
     expect(plan!.stillBilling.map(({ resourceName }) => resourceName)).toEqual(['replicated', 'pausing']);
+  });
+});
+
+/** The Sleep row's projection: hours asleep times the hourly price of what the sleep stops. */
+describe('what a sleep did not bill', () => {
+  test('counts only the charges that end while stopped, of what the plan stops', () => {
+    // Containers (web, worker), the database instance, the bastion and the NAT instance with its disk. The load
+    // balancer, the database's storage and the NAT's Elastic IP keep billing.
+    const stopped = 20 + 4 + 10 + 12 + 7.5 + 3.6 + 3 + 0.7;
+    expect(sleepStoppedMonthlyUsd({ config: config({ awakeHours: rehearsal }), estimate: estimate() })).toBeCloseTo(
+      stopped,
+      6
+    );
+    // Whatever the schedule: sleep by hand stops the same resources.
+    expect(sleepStoppedMonthlyUsd({ config: config({}), estimate: estimate() })).toBeCloseTo(stopped, 6);
+  });
+
+  test('a resource kept awake is not counted', () => {
+    // Keeping `web` awake keeps the database it connects to and the NAT instance awake too.
+    expect(sleepStoppedMonthlyUsd({ config: config({ keepAwake: ['web'] }), estimate: estimate() })).toBeCloseTo(
+      10 + 7.5 + 3.6,
+      6
+    );
+  });
+
+  test('a config without sleep has no figure', () => {
+    expect(sleepStoppedMonthlyUsd({ config: config(undefined), estimate: estimate() })).toBeUndefined();
+    expect(sleepStoppedMonthlyUsd({ config: config(false), estimate: estimate() })).toBeUndefined();
+  });
+
+  test('by estimate key: unknown keys add nothing, a key named twice counts once', () => {
+    expect(stoppedMonthlyUsdOf({ estimate: estimate(), stopping: ['web', 'web', 'gone', 'hello'] })).toBe(24);
+  });
+
+  test('hours asleep times the hourly price, from a 720-hour month', () => {
+    expect(notBilledWhileAsleepUsd({ asleepHours: 72, stoppedMonthlyUsd: 144 })).toBeCloseTo(14.4, 6);
+    expect(notBilledWhileAsleepUsd({ asleepHours: 0, stoppedMonthlyUsd: 144 })).toBe(0);
+    expect(notBilledWhileAsleepUsd({ asleepHours: -3, stoppedMonthlyUsd: 144 })).toBe(0);
   });
 });

@@ -3,7 +3,7 @@ import { comparePriceSummaries, type PriceComparison, type PriceSummary } from '
 import { alarmTypeAppliesToResourceType } from '@domain-services/config-manager/utils/alarms';
 import { findPricedDirectives, storedConfigOf } from '@stacktape/cost/stage-scan';
 import { parseYamlQuietly } from '@utils/yaml';
-import { estimateConfigPrice } from './estimate';
+import { estimateConfigPrice, type SleepSuggestion } from './estimate';
 import { loadPriceSnapshot, type LoadedPriceSnapshot } from './snapshot';
 
 export const DEPLOY_PRICE_SCHEMA_VERSION = 1;
@@ -21,6 +21,11 @@ export type DeployPriceV1 = {
    * storage). The deploy's sleep line names it next to `sleep.keepAwake`. Absent when there are none.
    */
   sleepingDatabases?: { resourceName: string; monthlyUsd: number }[];
+  /**
+   * Only for a deploy of a non-production stage without `sleep`: what it would cost asleep outside
+   * `SUGGESTED_AWAKE_HOURS`, when that saves enough to mention. The deploy prints it as a tip under the estimate.
+   */
+  sleepSuggestion?: SleepSuggestion & { stage: string };
   prices?: {
     asOf: string;
     ageDays: number;
@@ -102,6 +107,7 @@ export const computeDeployPrice = async ({
   skipComparisonReason,
   globalAlarms = [],
   readDeployedConfig,
+  suggestSleepFor,
   loadPrices = loadPriceSnapshot
 }: {
   newConfig: StacktapeConfig;
@@ -118,6 +124,8 @@ export const computeDeployPrice = async ({
   globalAlarms?: GlobalAlarm[];
   /** The YAML stored with `deployedVersion`, or undefined when the artifact does not exist. */
   readDeployedConfig: (version: string) => Promise<string | undefined>;
+  /** The stage to suggest sleep to, when it may sleep and has no `sleep` (`sleepSuggestion`). */
+  suggestSleepFor?: string;
   loadPrices?: () => Promise<LoadedPriceSnapshot>;
 }): Promise<DeployPriceV1> => {
   const result: DeployPriceV1 = { schemaVersion: DEPLOY_PRICE_SCHEMA_VERSION };
@@ -143,10 +151,14 @@ export const computeDeployPrice = async ({
         config: withGlobalAlarms(newConfig, globalAlarms),
         region,
         prices,
-        sharedNetwork
+        sharedNetwork,
+        suggestSleep: suggestSleepFor !== undefined
       });
       result.estimate = priced.summary;
       if (priced.sleepingDatabases?.length) result.sleepingDatabases = priced.sleepingDatabases;
+      if (priced.sleepSuggestion && suggestSleepFor !== undefined) {
+        result.sleepSuggestion = { ...priced.sleepSuggestion, stage: suggestSleepFor };
+      }
     } catch (error) {
       return {
         schemaVersion: result.schemaVersion,

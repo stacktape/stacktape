@@ -1,21 +1,25 @@
 /**
  * `stackConfig.sleep`: what a deploy writes for the stage-power workflow, what the workflow and the check may touch,
- * and which configs are refused.
+ * which configs are refused, and that a production stage leaves `sleep` out.
  */
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { describe, expect, spyOn, test } from 'bun:test';
 import { join } from 'node:path';
 import { configManager } from '@domain-services/config-manager';
+import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
 import { checkRollbackCapacity } from '../../src/commands/rollback';
 import type { StagePowerSettings } from '@helper-lambdas/stagePower/contract';
+import type { StacktapeFeature } from '@helper-lambdas/stage-runtime/contracts';
 import {
   assertRollbackMaySleep,
+  deploySuggestsSleep,
   describeQueueRetentionRisks,
   describeSleepOnDeploy,
   sleepPlanOf
 } from '@domain-services/stacktape-features/stage-power-feature';
 import { planSleepOfConfig } from '@stacktape/cost/sleep-plan';
+import { describeSleepOffForProduction } from '@domain-services/config-manager/utils/production-sleep';
 import type { CliError } from '@utils/errors';
 import { synthesizeFixture } from '../characterization/synthesis-fixture';
 
@@ -321,6 +325,81 @@ describe('the line a deploy prints for sleep', () => {
   });
 });
 
+describe('what a deploy with sleep says about other Stacktape versions and autoResize', () => {
+  const autoResize = { smallest: 'db.t4g.micro', largest: 'db.t4g.medium' };
+  const resizing = (name: string) => {
+    const base = stageResources.mainDb as { type: string; properties: Record<string, unknown> };
+    return { [name]: { ...base, properties: { ...base.properties, autoResize } } };
+  };
+  const notices = (deployedFeatures: StacktapeFeature[] = []) => {
+    const features = configManager.stacktapeFeatures;
+    const featureSettings = Object.fromEntries(
+      features.map(({ definition, settings }) => [definition.feature, settings])
+    );
+    return features.flatMap(({ definition, settings }) =>
+      (
+        definition.deployNotice?.({
+          settings,
+          context: { config: configManager, stack: { stage: 'staging' } as never },
+          template: {} as never,
+          featureSettings,
+          deployedFeatures
+        }) ?? ''
+      )
+        .split('\n')
+        .filter(Boolean)
+    );
+  };
+  const versionLine =
+    'From now on, every deploy, rollback and delete of staging needs Stacktape 4.1.0 or newer. Teammates update with `stacktape upgrade`. CI that installs a fixed version must install 4.1.0 or newer.';
+
+  test('the deploy that turns sleep on says once that older Stacktape versions are refused from now on', async () => {
+    await synthesize({ sleep: { awakeHours }, resources: { api: stageResources.api, mainDb: stageResources.mainDb } });
+    expect(notices()).toContain(versionLine);
+    expect(notices(['database-resize'])).toContain(versionLine);
+    expect(notices(['stage-power'])).not.toContain(versionLine);
+  });
+
+  test('a database that sleeps on a schedule is never resized, and the deploy says so instead of promising sizes', async () => {
+    await synthesize({
+      sleep: { awakeHours, keepAwake: ['reportsDb'] },
+      resources: { ...resizing('mainDb'), ...resizing('reportsDb') }
+    });
+    const lines = notices(['stage-power']);
+    expect(lines).toContain(
+      'autoResize will not resize `mainDb`: it stops while the stage sleeps, and autoResize needs metrics for 90% of the time to judge a size. Remove `autoResize` and set the size with `instanceSize`, or list it in `sleep.keepAwake`.'
+    );
+    // A database kept awake is judged as before.
+    expect(lines).toContain(
+      'autoResize keeps the size of reportsDb within its bounds; moves are listed by `stacktape database proposals`.'
+    );
+  });
+
+  test('without awake hours the stage may sleep little, so autoResize may still resize the database', async () => {
+    await synthesize({ sleep: { whenIdle: true }, resources: { api: stageResources.api, ...resizing('mainDb') } });
+    expect(notices(['stage-power'])).toContain(
+      'autoResize resizes `mainDb` only while the stage sleeps less than 10% of the time: it stops while the stage sleeps, and autoResize needs metrics for 90% of the time to judge a size. Remove `autoResize` and set the size with `instanceSize`, or list it in `sleep.keepAwake`.'
+    );
+  });
+});
+
+describe('which deploys suggest sleep under the price estimate', () => {
+  const base = { sleep: undefined, preview: false, region: 'eu-west-1', stageName: 'staging' };
+  test.each([
+    ['a non-production stage without sleep', {}, true],
+    ['a stage that says nothing about production', { stageName: 'shop' }, false],
+    ['a production stage', { stageName: 'production' }, false],
+    ['a stage the config marks production', { explicitStageType: 'production' }, false],
+    ['a stage the config marks non-production', { stageName: 'shop', explicitStageType: 'non-production' }, true],
+    ['a stage with sleep: false', { sleep: false }, false],
+    ['a stage with its own sleep', { sleep: { whenIdle: true } }, false],
+    ['a preview', { preview: true }, false],
+    ['a region without durable functions', { region: 'me-south-1' }, false]
+  ])('%s: %p', (_name, input, expected) => {
+    expect(deploySuggestsSleep({ ...base, ...input })).toBe(expected as boolean);
+  });
+});
+
 describe('what keeps running with a service that a sleep does not stop', () => {
   test('a service with gradual deployments keeps its database and the NAT instance running', async () => {
     const template = {
@@ -502,24 +581,74 @@ describe('a rollback to a release with sleep', () => {
   });
 });
 
-describe('a config whose sleep cannot work is refused before anything is built', () => {
+describe('one config with sleep, deployed to a stage that counts as production', () => {
+  // Most teams deploy every stage from one config, and YAML cannot set `sleep` for some stages only. The production
+  // stage leaves `sleep` out and says so; it never sleeps.
   test.each([
-    ['main', undefined, 'its name `main` does not say whether it is production'],
-    ['production', undefined, 'its name `production` says production'],
-    ['staging', 'production', 'its config says `stageType: production`']
-  ])('on stage %s', async (stage, stageType, why) => {
-    const error = await failure(() =>
-      synthesize({ sleep: { awakeHours }, stage, stackConfig: stageType ? { stageType } : {} })
-    );
-    expect(error.code).toBe('CONFIG_SLEEP_NOT_ALLOWED_IN_PRODUCTION');
-    expect(error.message).toContain(why);
+    [
+      'production',
+      undefined,
+      "Sleep: off for stage `production`, which counts as production because of its name. Stacktape never puts production to sleep. If it isn't, set `stackConfig.stageType: non-production`."
+    ],
+    [
+      'main',
+      undefined,
+      "Sleep: off for stage `main`, which counts as production because its name does not say otherwise. Stacktape never puts production to sleep. If it isn't, set `stackConfig.stageType: non-production`."
+    ],
+    [
+      'staging',
+      'production',
+      'Sleep: off for stage `staging`, which counts as production because `stackConfig.stageType` says so. Stacktape never puts production to sleep.'
+    ]
+  ])('stage %s stays awake', async (stage, stageType, notice) => {
+    const sleep = { awakeHours, whenIdle: true, keepAwake: ['nightlyReport'] };
+    const template = await synthesize({ sleep, stage, stackConfig: stageType ? { stageType } : {} });
+    expect(template.Resources.StpStagePowerFunction).toBeUndefined();
+    expect(configManager.stageSettings?.features['stage-power']).toBeUndefined();
+    // Without the feature, the deploy wakes a stage that slept and removes its sleep (`featuresOfConfig`).
+    expect(configManager.stacktapeFeatures.map(({ definition }) => definition.feature)).not.toContain('stage-power');
+    // The stored config has no `sleep` either, so `stacktape cost` and the Console do not price the stage as sleeping.
+    expect(configManager.config.stackConfig?.sleep).toBeUndefined();
+    expect((configManager.rawConfig as any).stackConfig.sleep).toBeUndefined();
+    expect(planSleepOfConfig(configManager.rawConfig)).toBeUndefined();
+    expect(describeSleepOffForProduction(configManager.sleepOffForProduction!)).toBe(notice);
   });
 
-  test('a stage whose name says nothing is allowed once the config says it is not production', async () => {
+  test('a stage the Stacktape Console marks as production', () => {
+    expect(describeSleepOffForProduction({ stage: 'staging', source: 'console' })).toBe(
+      "Sleep: off for stage `staging`, which counts as production because the Stacktape Console marks it as production. Stacktape never puts production to sleep. If it isn't, set `stackConfig.stageType: non-production`."
+    );
+  });
+
+  test('the same config sleeps on staging', async () => {
+    await synthesize({ sleep: { awakeHours } });
+    expect(configManager.sleepOffForProduction).toBeUndefined();
+    expect(powerSettings().awakeHours).toBeDefined();
+  });
+
+  test('a stage whose name says nothing sleeps once the config says it is not production', async () => {
     await synthesize({ sleep: { awakeHours }, stage: 'main', stackConfig: { stageType: 'non-production' } });
+    expect(configManager.sleepOffForProduction).toBeUndefined();
     expect(powerSettings().targets.length).toBeGreaterThan(0);
   });
 
+  test('a sleep that cannot work fails where it would sleep, not on production', async () => {
+    // Production checks only the shape of `sleep` (the schema); hours and names are checked where the stage sleeps.
+    const broken = { ...awakeHours, timezone: 'Europe/Pragu' };
+    await synthesize({ sleep: { awakeHours: broken }, stage: 'production' });
+    expect(configManager.sleepOffForProduction?.stage).toBe('production');
+    expect((await failure(() => synthesize({ sleep: { awakeHours: broken } }))).code).toBe(
+      'CONFIG_SLEEP_TIMEZONE_INVALID'
+    );
+  });
+
+  test('`sleep: false` says nothing', async () => {
+    await synthesize({ stage: 'production', stackConfig: { sleep: false } });
+    expect(configManager.sleepOffForProduction).toBeUndefined();
+  });
+});
+
+describe('a config whose sleep cannot work is refused before anything is built', () => {
   test.each([
     [{ ...awakeHours, timezone: 'Europe/Pragu' }, 'CONFIG_SLEEP_TIMEZONE_INVALID'],
     [{ ...awakeHours, from: '8:00' }, 'CONFIG_SLEEP_HOURS_INVALID'],
@@ -538,6 +667,49 @@ describe('a config whose sleep cannot work is refused before anything is built',
     const error = await failure(() => synthesize({ sleep: { awakeHours, keepAwake: ['nightlyRepor'] } }));
     expect(error.code).toBe('CONFIG_SLEEP_KEEP_AWAKE_UNKNOWN');
     expect(error.message).toContain('`nightlyRepor`');
+  });
+});
+
+describe('alarms of a stage with sleep', () => {
+  const withDatabaseAlarm = {
+    ...stageResources,
+    mainDb: {
+      ...stageResources.mainDb,
+      properties: {
+        ...stageResources.mainDb.properties,
+        alarms: [{ trigger: { type: 'database-cpu-utilization', properties: { thresholdPercent: 80 } } }]
+      }
+    }
+  };
+  const serviceLambda = (template: Awaited<ReturnType<typeof synthesize>>) => ({
+    variables:
+      template.Resources[cfLogicalNames.lambda('stacktapeServiceLambda', true)]!.Properties!.Environment.Variables,
+    statements: statements(template, cfLogicalNames.lambdaRole('stacktapeServiceLambda'))
+  });
+  const readsStateRecord = (statement: { Action: string[]; Resource: unknown[] }) =>
+    JSON.stringify(statement.Resource).includes('stacktape-feature-state.json');
+
+  test('are sent only while the stage is awake: the service Lambda may read the state record, and nothing more of it', async () => {
+    const { variables, statements: granted } = serviceLambda(
+      await synthesize({ sleep: { awakeHours }, resources: withDatabaseAlarm })
+    );
+    expect(variables.STP_STAGE_SLEEPS).toBe('true');
+    const reads = granted.filter(readsStateRecord);
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toMatchObject({ Action: ['s3:GetObject'] });
+    expect(JSON.stringify(reads[0].Resource)).not.toContain('*');
+  });
+
+  test('keep breaching on missing data, so a database that stops reporting on an awake stage still alarms', async () => {
+    const template = await synthesize({ sleep: { awakeHours }, resources: withDatabaseAlarm });
+    const alarms = Object.values(template.Resources).filter(({ Type }) => Type === 'AWS::CloudWatch::Alarm');
+    expect(alarms.map(({ Properties }) => Properties!.TreatMissingData)).toEqual(['breaching']);
+  });
+
+  test('of a stage without sleep read nothing of the state record', async () => {
+    const { variables, statements: granted } = serviceLambda(await synthesize({ resources: withDatabaseAlarm }));
+    expect(variables.STP_STAGE_SLEEPS).toBeUndefined();
+    expect(granted.filter(readsStateRecord)).toEqual([]);
   });
 });
 
