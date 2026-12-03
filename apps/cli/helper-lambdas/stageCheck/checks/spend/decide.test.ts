@@ -285,8 +285,13 @@ describe('what spend protection stops without a person (P0-3, P1-1)', () => {
       nonProduction: true,
       overrides: { stop: 'automatic' }
     });
-    expect(data.stops[0]).toMatchObject({ lever: 'cap-tasks', automatic: false });
+    expect(data.stops[0]).toMatchObject({ lever: 'cap-tasks', automatic: false, plan: { capTo: 3 } });
     expect(alerts[0]!.message).toContain('approximate');
+    // Lowering the maximum below the running count makes ECS stop tasks: the alert says so, with the limit.
+    expect(alerts[0]!.message).toContain(
+      'limit it to 3 running tasks: its maximum number of tasks goes down to 3, ECS stops the tasks above that, and requests may slow down'
+    );
+    expect(alerts[0]!.facts.stop).toMatchObject({ lever: 'cap-tasks', capTo: 3 });
   });
 
   test('`stop: ask` and `stop: never` take nothing without a person', () => {
@@ -381,6 +386,69 @@ describe('the grace period after a deploy (P1-5)', () => {
     const data = withHistory(['worker:lambda']);
     data.firstSeen['worker:lambda'] = iso(NOW - 10 * MINUTE);
     expect(decide({ data, rates: [over('worker:lambda')], nonProduction: true }).data.stops).toEqual([]);
+  });
+});
+
+describe('a stop proposed after the first alert', () => {
+  const tickAt = (now: number, data: SpendData) =>
+    decideSpend({
+      now,
+      settings: settings(),
+      settingsRevision: 'rev-1',
+      generation: 3,
+      positivelyNonProduction: false,
+      stageName: 'staging',
+      data,
+      rates: [windowsAt(now, 'worker:lambda', 9, 12, 11, 12, 13, 12)],
+      targets: TARGETS,
+      deployFinishedAt: NOW - 10 * MINUTE
+    });
+
+  test('is announced once, with the proposal’s time, until the follow-up went out', () => {
+    // Caught in the grace period after a deploy: the first alert can offer no stop.
+    const data = withHistory(['worker:lambda']);
+    data.deploys = [{ at: iso(NOW - 40 * MINUTE), operation: 'deploy' }];
+    const during = tickAt(NOW, data);
+    expect(during.alerts.map(({ action }) => action)).toEqual(['raise']);
+    expect(during.alerts[0]!.facts).toMatchObject({ kind: 'raise', stop: null, usdPerHour: 12, normalUsdPerHour: 0.5 });
+    const alerted = markAlerted(during.data, during.alerts, iso(NOW));
+
+    const later = NOW + 25 * MINUTE;
+    const offered = tickAt(later, alerted);
+    const stop = offered.data.stops[0]!;
+    expect(stop).toMatchObject({ state: 'proposed', automatic: false });
+    expect(offered.alerts).toEqual([
+      expect.objectContaining({
+        action: 'offer',
+        time: iso(later),
+        facts: expect.objectContaining({
+          kind: 'offer',
+          stop: expect.objectContaining({
+            stopId: stop.stopId,
+            state: 'proposed',
+            expiresAt: stop.expiresAt,
+            approveCommand: `stacktape spend approve ${stop.stopId} --stage staging`
+          })
+        })
+      })
+    ]);
+    expect(offered.alerts[0]!.message).toBe(
+      `worker (function compute and requests) still spends about $12.00 an hour, since 2026-12-01 11:30 UTC. A stop now waits for a person: disable its only trigger, a queue of this stack, so new messages wait in the queue. Approve it with \`stacktape spend approve ${stop.stopId} --stage staging\` or refuse it with \`stacktape spend reject ${stop.stopId} --stage staging\`. It is offered until 2026-12-01 18:30 UTC. Nothing is stopped unless someone approves it.`
+    );
+
+    // Not delivered: the next tick sends the same report again, with the same time.
+    const retried = tickAt(later + 5 * MINUTE, offered.data);
+    expect(retried.alerts.map(({ action, time }) => [action, time])).toEqual([['offer', iso(later)]]);
+    const sent = markAlerted(retried.data, retried.alerts, iso(later + 5 * MINUTE));
+    expect(sent.stops[0]!.offerAlertedAt).toBe(iso(later + 5 * MINUTE));
+    expect(tickAt(later + 10 * MINUTE, sent).alerts).toEqual([]);
+  });
+
+  test('a stop the first alert already named gets no follow-up', () => {
+    const first = tickAt(NOW + 25 * MINUTE, withHistory(['worker:lambda']));
+    expect(first.alerts[0]!.facts.stop).toMatchObject({ state: 'proposed', automatic: false });
+    const alerted = markAlerted(first.data, first.alerts, iso(NOW + 25 * MINUTE));
+    expect(tickAt(NOW + 30 * MINUTE, alerted).alerts).toEqual([]);
   });
 });
 
