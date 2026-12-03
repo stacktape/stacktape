@@ -14,7 +14,7 @@ export const ACCOUNT_FREE_TELEMETRY_FIELDS = [
   'platform',
   'arch',
   'is_ci',
-  // The IANA time zone, such as `Europe/Prague`: roughly where users are, without an IP address.
+  // The IANA time zone, such as `Europe/Prague`.
   'timezone'
 ] as const;
 
@@ -56,4 +56,4 @@ export const getTimeZone = (
 
 /** What the first-run notice says; it is shown once, before anything is sent. */
 export const TELEMETRY_NOTICE =
-  'Stacktape sends anonymous usage data to improve the CLI: the command name, whether it succeeded, the error code, the CLI version, your OS and architecture, your time zone, whether it runs in CI, and a random install ID. It never sends names, IDs, paths, configuration or error messages, and Stacktape does not store your IP address. To turn it off, set STP_DISABLE_TELEMETRY=1 or DO_NOT_TRACK=1.';
+  'Stacktape sends anonymous usage data to improve the CLI: the command name, whether it succeeded, the error code, the CLI version, your OS and architecture, your time zone, whether it runs in CI, and a random install ID. It never sends names, IDs, paths, configuration or error messages. Your approximate location (country and city) is derived from your IP address, which is not stored. To turn it off, set STP_DISABLE_TELEMETRY=1 or DO_NOT_TRACK=1.';

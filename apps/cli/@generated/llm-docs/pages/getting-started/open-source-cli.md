@@ -123,7 +123,9 @@ It sends only these fields:
 - whether it runs in CI
 - a random installation ID
 
-It never sends project, stack, stage or AWS account names or IDs, file paths, configuration contents, or error messages. Stacktape does not store the IP address the data comes from: the time zone is the only sign of roughly where you are.
+It never sends project, stack, stage or AWS account names or IDs, file paths, configuration contents, or error messages.
+
+Our analytics service, [PostHog](https://posthog.com), adds an approximate location (country and city) that it derives from your IP address. The IP address itself is not stored.
 
 Telemetry is off when `STP_DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` is set, and always off in CI.
 
