@@ -7,6 +7,7 @@ import { runEcsExecCommand } from '@utils/ssm-session';
 import { containerErrors } from '../_utils/container-errors';
 import { isServiceTask, resolveDeployedEcsService } from '../_utils/deployed-ecs-service';
 import { initializeStackServicesForWorkingWithDeployedStack } from '../_utils/initialization';
+import { assertStageAwakeFor } from '../_utils/sleeping-stage';
 
 type ContainerExecArgs = StacktapeCliArgs & { taskArn?: string };
 
@@ -18,6 +19,7 @@ export const commandContainerExec = async () => {
   const args = capturedArgs as ContainerExecArgs;
 
   const { command, resourceName } = args;
+  await assertStageAwakeFor({ needs: [resourceName] });
 
   const { task, containerName, clusterArn } = await resolveTargetContainer({ args });
 
