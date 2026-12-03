@@ -491,8 +491,10 @@ describe('a whenIdle that cannot work is refused before anything is built', () =
     });
   });
 
-  test('production is refused as for any sleep', async () => {
-    const error = await failure(() => synthesize({ sleep: { whenIdle: true }, stage: 'production' }));
-    expect(error.code).toBe('CONFIG_SLEEP_NOT_ALLOWED_IN_PRODUCTION');
+  test('production leaves it out as any sleep: no waker, no route swaps', async () => {
+    const template = await synthesize({ sleep: { whenIdle: true }, stage: 'production' });
+    expect(template.Resources.StpStagePowerFunction).toBeUndefined();
+    expect(configManager.stageSettings?.features['stage-power']).toBeUndefined();
+    expect(configManager.sleepOffForProduction?.stage).toBe('production');
   });
 });

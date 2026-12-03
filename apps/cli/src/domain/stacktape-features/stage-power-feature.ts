@@ -194,7 +194,12 @@ export const assertRollbackMaySleep = ({
   });
 };
 
-/** Refuses `sleep` unless the stage is positively not production. A name that says nothing counts as production. */
+/**
+ * Refuses `sleep` unless the stage is positively not production. A name that says nothing counts as production.
+ *
+ * A loaded config never gets here with `sleep` on a production stage: the config manager turns it off for that stage
+ * first (`turnOffSleepOnProduction`). This guard keeps any other path from putting production to sleep.
+ */
 const assertNotProduction = ({ config, stack }: FeatureContext) => {
   const stageType = stageClassificationForSleep({
     stageName: stack.stage,
@@ -208,7 +213,7 @@ const assertNotProduction = ({ config, stack }: FeatureContext) => {
     `\`sleep\` stops a stage's containers and databases, so it is only allowed outside production. Stage \`${stack.stage}\` counts as production: ${why}.`,
     [
       'If this stage is not production, say so: `stackConfig: { stageType: non-production }`.',
-      'If it is production, leave `sleep` out for this stage. In a TypeScript config, set it only for the stages that should sleep.'
+      'If it is production, leave `sleep` out for this stage.'
     ]
   );
 };

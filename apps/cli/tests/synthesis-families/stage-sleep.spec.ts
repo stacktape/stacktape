@@ -1,6 +1,6 @@
 /**
  * `stackConfig.sleep`: what a deploy writes for the stage-power workflow, what the workflow and the check may touch,
- * and which configs are refused.
+ * which configs are refused, and that a production stage leaves `sleep` out.
  */
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { describe, expect, spyOn, test } from 'bun:test';
@@ -16,6 +16,7 @@ import {
   sleepPlanOf
 } from '@domain-services/stacktape-features/stage-power-feature';
 import { planSleepOfConfig } from '@stacktape/cost/sleep-plan';
+import { describeSleepOffForProduction } from '@domain-services/config-manager/utils/production-sleep';
 import type { CliError } from '@utils/errors';
 import { synthesizeFixture } from '../characterization/synthesis-fixture';
 
@@ -502,24 +503,74 @@ describe('a rollback to a release with sleep', () => {
   });
 });
 
-describe('a config whose sleep cannot work is refused before anything is built', () => {
+describe('one config with sleep, deployed to a stage that counts as production', () => {
+  // Most teams deploy every stage from one config, and YAML cannot set `sleep` for some stages only. The production
+  // stage leaves `sleep` out and says so; it never sleeps.
   test.each([
-    ['main', undefined, 'its name `main` does not say whether it is production'],
-    ['production', undefined, 'its name `production` says production'],
-    ['staging', 'production', 'its config says `stageType: production`']
-  ])('on stage %s', async (stage, stageType, why) => {
-    const error = await failure(() =>
-      synthesize({ sleep: { awakeHours }, stage, stackConfig: stageType ? { stageType } : {} })
-    );
-    expect(error.code).toBe('CONFIG_SLEEP_NOT_ALLOWED_IN_PRODUCTION');
-    expect(error.message).toContain(why);
+    [
+      'production',
+      undefined,
+      "Sleep: off for stage `production`, which counts as production because of its name. Stacktape never puts production to sleep. If it isn't, set `stackConfig.stageType: non-production`."
+    ],
+    [
+      'main',
+      undefined,
+      "Sleep: off for stage `main`, which counts as production because its name does not say otherwise. Stacktape never puts production to sleep. If it isn't, set `stackConfig.stageType: non-production`."
+    ],
+    [
+      'staging',
+      'production',
+      'Sleep: off for stage `staging`, which counts as production because `stackConfig.stageType` says so. Stacktape never puts production to sleep.'
+    ]
+  ])('stage %s stays awake', async (stage, stageType, notice) => {
+    const sleep = { awakeHours, whenIdle: true, keepAwake: ['nightlyReport'] };
+    const template = await synthesize({ sleep, stage, stackConfig: stageType ? { stageType } : {} });
+    expect(template.Resources.StpStagePowerFunction).toBeUndefined();
+    expect(configManager.stageSettings?.features['stage-power']).toBeUndefined();
+    // Without the feature, the deploy wakes a stage that slept and removes its sleep (`featuresOfConfig`).
+    expect(configManager.stacktapeFeatures.map(({ definition }) => definition.feature)).not.toContain('stage-power');
+    // The stored config has no `sleep` either, so `stacktape cost` and the Console do not price the stage as sleeping.
+    expect(configManager.config.stackConfig?.sleep).toBeUndefined();
+    expect((configManager.rawConfig as any).stackConfig.sleep).toBeUndefined();
+    expect(planSleepOfConfig(configManager.rawConfig)).toBeUndefined();
+    expect(describeSleepOffForProduction(configManager.sleepOffForProduction!)).toBe(notice);
   });
 
-  test('a stage whose name says nothing is allowed once the config says it is not production', async () => {
+  test('a stage the Stacktape Console marks as production', () => {
+    expect(describeSleepOffForProduction({ stage: 'staging', source: 'console' })).toBe(
+      "Sleep: off for stage `staging`, which counts as production because the Stacktape Console marks it as production. Stacktape never puts production to sleep. If it isn't, set `stackConfig.stageType: non-production`."
+    );
+  });
+
+  test('the same config sleeps on staging', async () => {
+    await synthesize({ sleep: { awakeHours } });
+    expect(configManager.sleepOffForProduction).toBeUndefined();
+    expect(powerSettings().awakeHours).toBeDefined();
+  });
+
+  test('a stage whose name says nothing sleeps once the config says it is not production', async () => {
     await synthesize({ sleep: { awakeHours }, stage: 'main', stackConfig: { stageType: 'non-production' } });
+    expect(configManager.sleepOffForProduction).toBeUndefined();
     expect(powerSettings().targets.length).toBeGreaterThan(0);
   });
 
+  test('a sleep that cannot work fails where it would sleep, not on production', async () => {
+    // Production checks only the shape of `sleep` (the schema); hours and names are checked where the stage sleeps.
+    const broken = { ...awakeHours, timezone: 'Europe/Pragu' };
+    await synthesize({ sleep: { awakeHours: broken }, stage: 'production' });
+    expect(configManager.sleepOffForProduction?.stage).toBe('production');
+    expect((await failure(() => synthesize({ sleep: { awakeHours: broken } }))).code).toBe(
+      'CONFIG_SLEEP_TIMEZONE_INVALID'
+    );
+  });
+
+  test('`sleep: false` says nothing', async () => {
+    await synthesize({ stage: 'production', stackConfig: { sleep: false } });
+    expect(configManager.sleepOffForProduction).toBeUndefined();
+  });
+});
+
+describe('a config whose sleep cannot work is refused before anything is built', () => {
   test.each([
     [{ ...awakeHours, timezone: 'Europe/Pragu' }, 'CONFIG_SLEEP_TIMEZONE_INVALID'],
     [{ ...awakeHours, from: '8:00' }, 'CONFIG_SLEEP_HOURS_INVALID'],
