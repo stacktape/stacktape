@@ -328,7 +328,7 @@ export const formatPricesDate = (isoTime: string) =>
   new Date(isoTime).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 /** `6 h 15 min a day` (to 5 minutes), `112 h a week`. */
-const formatAsleepHours = ({ asleepHours, per }: { asleepHours: number; per: 'day' | 'week' }) => {
+export const formatAsleepHours = ({ asleepHours, per }: { asleepHours: number; per: 'day' | 'week' }) => {
   if (per === 'week') return `${Math.round(asleepHours)} h a week`;
   const minutes = Math.round(asleepHours * 12) * 5;
   return `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ''} a day`;
