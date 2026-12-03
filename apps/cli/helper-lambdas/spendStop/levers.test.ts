@@ -402,13 +402,19 @@ describe('approving a cap on a service the stage’s sleep stopped', () => {
     expect(saved()).toBe(8);
   });
 
-  test('an awake service is capped as before', async () => {
+  // What the approval says ("ECS stops the tasks above that"): an awake service running more tasks than the cap goes
+  // down to the cap at once.
+  test('an awake service running more tasks than the cap goes down to the cap', async () => {
     const { live, aws } = asleep();
     live.desiredCount = 8;
     const awake = sleepingServices({ read: () => ({ features: {} }), write: async () => {} });
     const before = await readBefore({ plan, subject, clients: aws.clients, sleeping: awake });
     await applyStop(before, aws.clients, aws.guard, awake);
     expect(live).toEqual({ minCapacity: 1, maxCapacity: 2, desiredCount: 2 });
+    expect(aws.mutations).toEqual([
+      'lower the maximum number of tasks of service/c/web to 2',
+      'set the desired task count of service/c/web to 2'
+    ]);
   });
 });
 

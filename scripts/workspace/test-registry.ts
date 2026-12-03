@@ -2107,6 +2107,7 @@ export const lanes: readonly Lane[] = [
       '../../cli/scripts/network-guard-preload.ts',
       '--isolate',
       'src/messages/email-messages.test.ts',
+      'src/messages/spend-alert.test.ts',
       'src/model-helpers/index.test.ts',
       'src/services/alert-channel-test.test.ts',
       'src/services/slack-app/actions.test.ts',
@@ -2121,6 +2122,7 @@ export const lanes: readonly Lane[] = [
     tier: 'pr',
     tests: [
       'apps/console/api/src/messages/email-messages.test.ts',
+      'apps/console/api/src/messages/spend-alert.test.ts',
       'apps/console/api/src/model-helpers/index.test.ts',
       'apps/console/api/src/services/alert-channel-test.test.ts',
       'apps/console/api/src/services/slack-app/actions.test.ts',
@@ -7105,6 +7107,7 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/src/components/Monitoring/alert-source.test.ts',
       'apps/console/api/scripts/smoke-test-slack-secret-notifications.ts',
       'apps/console/api/src/messages/email-messages.test.ts',
+      'apps/console/api/src/messages/spend-alert.test.ts',
       'apps/console/api/src/model-helpers/index.test.ts',
       'apps/console/api/src/services/alert-channel-test.test.ts',
       'apps/console/api/src/services/alert-event-details.test.ts',

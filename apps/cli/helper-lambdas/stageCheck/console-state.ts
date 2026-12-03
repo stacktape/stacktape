@@ -9,7 +9,7 @@ import type { FeatureState, StageStateRecord } from '../stage-runtime/stage-stat
  * What leaves the account: the state record's phases, the operation in progress (its ID, kind and start), the last
  * failure's message, and each feature's `data` (sleep times and reasons, what keeps billing, resize proposals and
  * history, spend events and stops). What stays: what a sleep changed and must put back (`before`), what a stop must
- * restore, the plans behind proposals and stops beyond their IDs, and the spend baselines and resource identities
+ * restore, the plans behind proposals and stops beyond their IDs and the number of tasks a container stop limits to, and the spend baselines and resource identities
  * that only the workflows use.
  */
 
@@ -26,8 +26,11 @@ const consoleData = (feature: string, data: Record<string, unknown> | undefined)
     return {
       ...(omit(data, ['baselines', 'firstSeen', 'identities', 'stops']) as Record<string, unknown>),
       stops: stops.map((stop) => {
-        const { plan, ...rest } = omit(stop, ['before']) as { plan?: { planId?: unknown } };
-        return { ...rest, ...(plan && { plan: { planId: plan.planId } }) };
+        const { plan, ...rest } = omit(stop, ['before']) as { plan?: { planId?: unknown; capTo?: unknown } };
+        return {
+          ...rest,
+          ...(plan && { plan: { planId: plan.planId, ...(plan.capTo !== undefined && { capTo: plan.capTo }) } })
+        };
       })
     };
   }
