@@ -83,6 +83,12 @@ const WorkloadRow = (props: { workload: Workload }) => {
           {props.workload.url}
         </text>
       </Show>
+      <Show when={props.workload.publicUrl}>
+        <text flexShrink={0} wrapMode="none" fg={props.workload.publicUrlProblem ? theme.muted : theme.blue}>
+          {'  public '}
+          {props.workload.publicUrl}
+        </text>
+      </Show>
       <Show when={props.workload.status === 'starting' && props.workload.statusMessage}>
         <text fg={theme.muted}>
           {'  '}

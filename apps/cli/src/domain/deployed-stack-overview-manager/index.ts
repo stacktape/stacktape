@@ -136,20 +136,16 @@ class DeployedStackOverviewManager {
    *   IAM roles for container workloads even though they run locally. Defaults to true.
    */
   injectLocalWorkloadInfo = (
-    localWorkloads: { name: string; resourceType: string; url?: string; address?: string }[],
+    localWorkloads: { name: string; resourceType: string; params: Record<string, string> }[],
     { markAsLocallyInjected = true }: { markAsLocallyInjected?: boolean } = {}
   ) => {
     if (!this.stackInfoMap) {
       this.stackInfoMap = { resources: {}, metadata: {} } as StackInfoMap;
     }
     for (const workload of localWorkloads) {
-      const referencableParams: Record<string, { value: string }> = {};
-      if (workload.url) {
-        referencableParams.url = { value: workload.url };
-      }
-      if (workload.address) {
-        referencableParams.address = { value: workload.address };
-      }
+      const referencableParams = Object.fromEntries(
+        Object.entries(workload.params).map(([name, value]) => [name, { value }])
+      );
       this.stackInfoMap.resources[workload.name] = {
         resourceType: workload.resourceType,
         referencableParams

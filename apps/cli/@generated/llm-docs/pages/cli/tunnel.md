@@ -144,5 +144,5 @@ A thousand webhooks or a day of clicking through a demo cost a fraction of a cen
 
 ## Related commands
 
-- [`dev`](/cli/dev) — Run a whole stage locally against its deployed resources.
+- [`dev`](/cli/dev) — Run a whole stage locally against its deployed resources. [`dev --public`](/local-development/dev-mode-overview#public-urls) gives its web services and frontends public URLs the same way.
 - [`bastion tunnel`](/cli/bastion-tunnel) — Reach a database in your VPC from your machine, the opposite direction.

@@ -43,6 +43,7 @@ import {
   stopLoopbackRelays
 } from '../container/network';
 import { getFrontendEnvironment } from '../frontend-env';
+import { getPublicAddressParams, servePublicUrl } from '../public-urls';
 import { startHostingBucketDevServer } from '../hosting-bucket';
 import {
   categorizeConnectToResources,
@@ -267,6 +268,7 @@ export const runParallelWorkloads = async (
     stackInfoWorkloads
   } = await getLocalWorkloadInfo(
     filteredResources.filter((r) => r.category === 'container'),
+    filteredResources.filter((r) => r.category !== 'container' && r.category !== 'function'),
     allReferencedResources,
     containerPortBindings
   );
@@ -545,7 +547,7 @@ type LocalWorkloadInfoResult = {
   envVars: Record<string, string>;
   envVarsByWorkload: Record<string, Record<string, string>>;
   addresses: Record<string, string>;
-  stackInfoWorkloads: { name: string; resourceType: string; url?: string; address?: string }[];
+  stackInfoWorkloads: { name: string; resourceType: string; params: Record<string, string> }[];
 };
 
 /**
@@ -555,14 +557,29 @@ type LocalWorkloadInfoResult = {
  */
 const getLocalWorkloadInfo = async (
   containerResources: { name: string; type: string }[],
+  frontendResources: { name: string; type: string }[],
   allReferencedResources: Set<string>,
   containerPortBindings: Map<string, ContainerPortBinding>
 ): Promise<LocalWorkloadInfoResult> => {
   const envVars: Record<string, string> = {};
   const envVarsByWorkload: Record<string, Record<string, string>> = {};
   const addresses: Record<string, string> = {};
-  const stackInfoWorkloads: { name: string; resourceType: string; url?: string; address?: string }[] = [];
-  if (!containerResources.length) return { envVars, envVarsByWorkload, addresses, stackInfoWorkloads };
+  const stackInfoWorkloads: LocalWorkloadInfoResult['stackInfoWorkloads'] = [];
+  // Public frontends are referenced by their public URL; one that is not public has no address to reference.
+  for (const resource of frontendResources) {
+    const params = getPublicAddressParams(resource.name);
+    if (!params) continue;
+    if (allReferencedResources.has(resource.name)) {
+      envVarsByWorkload[resource.name] = Object.fromEntries(
+        Object.entries(params).map(([name, value]) => [injectedParameterEnvVarName(resource.name, name), value])
+      );
+    }
+    stackInfoWorkloads.push({ name: resource.name, resourceType: resource.type, params });
+  }
+  if (!containerResources.length) {
+    Object.assign(envVars, ...Object.values(envVarsByWorkload));
+    return { envVars, envVarsByWorkload, addresses, stackInfoWorkloads };
+  }
 
   for (const resource of containerResources) {
     const workload = configManager.allContainerWorkloads.find(
@@ -586,13 +603,20 @@ const getLocalWorkloadInfo = async (
     // The host-side address: containers get it translated to the Docker host alias (`getWorkloadEnvironmentVars`).
     const resourceType = workload.configParentResourceType;
     const { param, value } = getLocalWorkloadEndpoint({ resourceType, hostPort });
+    // A public workload (`--public`) is referenced by its public URL, which another device can reach too.
+    const params = getPublicAddressParams(resource.name) ?? { [param]: value };
     // Only workloads that something references get environment variables.
     if (allReferencedResources.has(resource.name)) {
-      envVarsByWorkload[resource.name] = { [injectedParameterEnvVarName(resource.name, param)]: value };
-      addresses[resource.name] = value;
+      envVarsByWorkload[resource.name] = Object.fromEntries(
+        Object.entries(params).map(([name, paramValue]) => [
+          injectedParameterEnvVarName(resource.name, name),
+          paramValue
+        ])
+      );
+      addresses[resource.name] = params[param] ?? value;
     }
     // Every workload resolves `$ResourceParam` directives.
-    stackInfoWorkloads.push({ name: resource.name, resourceType, [param]: value });
+    stackInfoWorkloads.push({ name: resource.name, resourceType, params });
   }
 
   Object.assign(envVars, ...Object.values(envVarsByWorkload));
@@ -853,11 +877,20 @@ const startContainerWorkload = async (
     );
     return reason ? `:${reason.includes('\n') ? '\n' : ' '}${reason}` : '.';
   };
+  /**
+   * On the host network the container listens on the stable port itself: once it stops or fails, another program could
+   * take the port, so the public URL leads nowhere until a run serves again.
+   */
+  const clearPublicUrlOnHostNetwork = () => {
+    if (hostNetwork) servePublicUrl(resourceName, undefined);
+  };
   const reportUnexpectedExit = (run: ContainerRun) => {
+    if (run === current) clearPublicUrlOnHostNetwork();
     if (run !== current || run.stopping || applicationManager.isInterrupted) return;
     reportWorkloadError(`Container stopped unexpectedly${describeExit(run)}`);
   };
   const reportWorkloadError = (error: string, hints?: string[]) => {
+    clearPublicUrlOnHostNetwork();
     if (useDevTui) {
       devTuiManager.setWorkloadStatus(resourceName, 'error', { error, hints });
       devTuiManager.log(resourceName, withHintLines(error, hints), 'error');
@@ -868,6 +901,7 @@ const startContainerWorkload = async (
   };
   const stopRun = async (run: ContainerRun) => {
     run.stopping = true;
+    clearPublicUrlOnHostNetwork();
     if (!run.exited) await gracefullyStopContainer(run.name);
   };
 
@@ -1006,6 +1040,13 @@ const startContainerWorkload = async (
     CONTAINER_READY_TIMEOUT_MS / 1000
   } s. Make the app listen on the port in the PORT variable (${listenPort}). Dev mode keeps checking and marks it running once it serves.`;
   const showRunning = (message: string, extras: { size?: string } = {}) => {
+    // The stable host port leads to whichever run serves, so a rebuild leaves a public URL where it is. On its own
+    // network, this session's port switch holds that port on 127.0.0.1 and ::1 until the session ends, also while no
+    // run serves; on the host network the container itself listens there (see `clearPublicUrlOnHostNetwork`).
+    servePublicUrl(
+      resourceName,
+      primaryHostPort ? { port: primaryHostPort, ...(switched ? { host: '127.0.0.1' as const } : {}) } : undefined
+    );
     if (useDevTui) {
       devTuiManager.setWorkloadStatus(resourceName, 'running', {
         port: primaryHostPort,

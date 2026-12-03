@@ -11,6 +11,11 @@ import { getReferenceableParamNames, isReferenceableParam } from '@stacktape/con
 import { getStackOutputName } from '@stacktape/naming/stack-output-names';
 import { isSecretCfAttribute } from '@utils/referenceable-types';
 import { CliError } from '@utils/errors';
+import {
+  getPublicAddressParamNames,
+  isPublicAddressParam,
+  isPublicEndpointResourceType
+} from '@domain-services/tunnel/dev-endpoints';
 import { LOCAL_SCRIPT_TYPES } from './dev-stack-config-fingerprint';
 import { getDevNetworkDemand } from './dev-network-session';
 import { getRelayedLocalResourceParamNames } from './local-resources';
@@ -126,13 +131,19 @@ export const findStreamTablesToDeploy = (input: DevStackReferenceInput): Map<str
  */
 export const assertDevStackReferencesResolve = ({
   relayedParamNames,
+  publicEndpointNames,
   ...input
 }: DevStackReferenceInput & {
   /** The parameters of each local resource that deployed functions reach through the dev box. */
   relayedParamNames: ReadonlyMap<string, readonly string[]>;
+  /**
+   * The local resources with a public endpoint in the dev stack, whose public address the dev stack can reference.
+   * `any` accepts every such reference, for the check before the deployed stack is known.
+   */
+  publicEndpointNames: ReadonlySet<string> | 'any';
 }) => {
   const { references, streamReferences } = getDevStackReferences(input);
-  const notDeployed: (DevStackReference & { canBeRemote: boolean })[] = [];
+  const notDeployed: (DevStackReference & { canBeRemote: boolean; canBePublic?: boolean })[] = [];
   for (const reference of [...references, ...streamReferences]) {
     const { resourceName, param } = reference;
     const target = input.resources[resourceName];
@@ -148,7 +159,9 @@ export const assertDevStackReferencesResolve = ({
     }
     const type = target.type as StpResourceType;
     if (isResourceTypeExcludedInDevMode(type)) {
-      notDeployed.push({ ...reference, canBeRemote: false });
+      const canBePublic = isPublicAddressParam(type, param);
+      if (canBePublic && (publicEndpointNames === 'any' || publicEndpointNames.has(resourceName))) continue;
+      notDeployed.push({ ...reference, canBeRemote: false, canBePublic });
     } else if (!shouldDeployResourceInDevMode(type, input.remoteResourceNames.has(resourceName))) {
       if (!relayedParamNames.get(resourceName)?.includes(param)) notDeployed.push({ ...reference, canBeRemote: true });
     }
@@ -157,7 +170,7 @@ export const assertDevStackReferencesResolve = ({
 };
 
 const localResourceReferencedError = (
-  references: (DevStackReference & { canBeRemote: boolean })[],
+  references: (DevStackReference & { canBeRemote: boolean; canBePublic?: boolean })[],
   resources: Record<string, ConfiguredResource>
 ) => {
   const lines = references.map(
@@ -168,6 +181,11 @@ const localResourceReferencedError = (
   ];
   const remotable = names(true);
   const onMachine = names(false);
+  // A resource whose every reference here is to its public address works with `--public`.
+  const publicCapable = onMachine.filter((name) =>
+    references.every((reference) => reference.resourceName !== name || reference.canBePublic)
+  );
+  const onMachineOnly = onMachine.filter((name) => !publicCapable.includes(name));
   const states = [
     ...remotable.map((name) =>
       isResourceTypeLocallyEmulatable(resources[name].type as StpResourceType)
@@ -189,11 +207,26 @@ const localResourceReferencedError = (
             'A local database gives the dev stack only its address and credentials, and only to deployed functions and batch jobs that reach it through the dev box (with the database in their environment or connectTo).'
           ]
         : []),
-      ...(onMachine.length
+      ...(publicCapable.length
         ? [
-            `Containers and frontends always run on your machine in dev mode, so deployed resources cannot reference ${onMachine.join(', ')}.`
+            `Start dev mode with \`--public ${publicCapable.join(',')}\` to give ${them(publicCapable)} a public address in the dev stack: the dev stack then gets that address here, and requests reach your machine while dev mode runs.`
           ]
-        : [])
+        : []),
+      ...(onMachineOnly.length
+        ? [
+            `Containers and frontends always run on your machine in dev mode, so deployed resources cannot reference ${onMachineOnly.join(', ')} here.`
+          ]
+        : []),
+      ...onMachineOnly
+        .filter((name) => isPublicEndpointResourceType(resources[name].type))
+        .map(
+          (name) =>
+            `With \`--public ${name}\`, the dev stack can reference the public address of ${name}: ${getPublicAddressParamNames(
+              resources[name].type
+            )
+              .map((param) => `$ResourceParam('${name}', '${param}')`)
+              .join(' or ')}.`
+        )
     ]
   });
 };
@@ -217,18 +250,11 @@ export const prepareDevStackReferences = ({
   });
   configManager.setDevSkippedFunctions(skippedFunctionNames);
   configManager.setDevAutoRemoteResources([...streamTables.keys()]);
-  const relayedParamNames = new Map<string, readonly string[]>();
-  // Deployed functions and batch jobs reach local databases through the dev box.
-  const { functions, batchJobs } = getDevNetworkDemand({ noTunnel });
-  for (const name of new Set([...Object.values(functions), ...Object.values(batchJobs ?? {})].flat())) {
-    const params = getRelayedLocalResourceParamNames(name);
-    if (params) relayedParamNames.set(name, params);
-  }
+  // Which public endpoints the deployed dev stack has is known only once it is read: references to the public address
+  // of a local web service or frontend are checked again then (`assertDevStackPublicReferencesResolve`).
   assertDevStackReferencesResolve({
-    resources,
-    remoteResourceNames: configManager.deploymentContext.remoteResourceNames,
-    skippedFunctionNames,
-    relayedParamNames
+    ...getReferenceCheckInput({ noTunnel, skippedFunctionNames }),
+    publicEndpointNames: 'any'
   });
   assertNoLocalCfSecretReferences({
     references: findLocalCfResourceReferences(configManager.config),
@@ -241,6 +267,80 @@ export const prepareDevStackReferences = ({
       `${table} is deployed in the dev stack because ${functions.join(', ')} ${functions.length === 1 ? 'reads' : 'read'} its stream; ` +
       'local containers and functions use the deployed table too.'
   );
+};
+
+/** What the dev stack's references are found in: the configuration and what this session deploys instead of running. */
+export const getDevStackReferenceResources = (skippedFunctionNames: ReadonlySet<string>) => ({
+  resources: configManager.config.resources as Record<string, ConfiguredResource>,
+  remoteResourceNames: configManager.deploymentContext.remoteResourceNames,
+  skippedFunctionNames
+});
+
+const getReferenceCheckInput = ({
+  noTunnel,
+  skippedFunctionNames
+}: {
+  noTunnel: boolean;
+  skippedFunctionNames: ReadonlySet<string>;
+}) => {
+  const relayedParamNames = new Map<string, readonly string[]>();
+  // Deployed functions and batch jobs reach local databases through the dev box.
+  const { functions, batchJobs } = getDevNetworkDemand({ noTunnel });
+  for (const name of new Set([...Object.values(functions), ...Object.values(batchJobs ?? {})].flat())) {
+    const params = getRelayedLocalResourceParamNames(name);
+    if (params) relayedParamNames.set(name, params);
+  }
+  return { ...getDevStackReferenceResources(skippedFunctionNames), relayedParamNames };
+};
+
+/**
+ * The check of `prepareDevStackReferences` once the public endpoints of the dev stack are known: a reference from the
+ * dev stack to the public address of a local web service or frontend needs its endpoint.
+ */
+export const assertDevStackPublicReferencesResolve = ({
+  noTunnel,
+  skippedFunctionNames,
+  publicEndpointNames
+}: {
+  noTunnel: boolean;
+  skippedFunctionNames: ReadonlySet<string>;
+  publicEndpointNames: ReadonlySet<string>;
+}) =>
+  assertDevStackReferencesResolve({
+    ...getReferenceCheckInput({ noTunnel, skippedFunctionNames }),
+    publicEndpointNames
+  });
+
+/**
+ * The deployed resources of the dev stack that reach a local resource at its public address, through `$ResourceParam`
+ * or `connectTo`, by the name of that resource. A session that does not serve the address leaves them with the
+ * offline page.
+ */
+export const findPublicAddressReferences = ({
+  resources,
+  remoteResourceNames,
+  skippedFunctionNames,
+  publicEndpointNames
+}: DevStackReferenceInput & { publicEndpointNames: ReadonlySet<string> }): Map<string, string[]> => {
+  const referencers = new Map<string, Set<string>>();
+  const add = (resourceName: string, referencer: string) => {
+    if (!publicEndpointNames.has(resourceName)) return;
+    referencers.set(resourceName, (referencers.get(resourceName) ?? new Set()).add(referencer));
+  };
+  const { references } = getDevStackReferences({ resources, remoteResourceNames, skippedFunctionNames });
+  for (const { resourceName, referencer, param } of references) {
+    const type = resources[resourceName]?.type;
+    if (type && isPublicAddressParam(type, param)) add(resourceName, referencer);
+  }
+  for (const [name, resource] of Object.entries(resources)) {
+    const type = resource.type as StpResourceType;
+    if (isResourceTypeExcludedInDevMode(type) || !shouldDeployResourceInDevMode(type, remoteResourceNames.has(name))) {
+      continue;
+    }
+    const connectTo = resource.properties?.connectTo;
+    if (Array.isArray(connectTo)) connectTo.forEach((target) => typeof target === 'string' && add(target, name));
+  }
+  return new Map([...referencers].map(([name, set]) => [name, [...set].sort()]));
 };
 
 const CF_RESOURCE_PARAM = /\$CfResourceParam\(\s*(['"])([^'"]+)\1\s*,\s*(['"])([^'"]+)\3\s*\)/g;

@@ -267,6 +267,14 @@ export const skipResources = z.array(z.string()).describe(`#### Skip Resources
 ---
 Exclude selectable functions, local containers, frontends and emulated databases from dev mode. Unselected functions remain deployed without their configured triggers. Selection limits session rebuild/watch. A dev-stack update does not build unselected functions: they keep the code they run, and status lists them with when that code was deployed. They are built when the dev stack has no code for them yet or their configuration changed, and then an unselected function that does not build fails the start. Batch jobs cannot be skipped with this flag. All other compatible resources will run. Useful when you want to run most resources but exclude a few. Examples: \`--skip-resources myHeavyDb\`, \`--skip-resources fn1,fn2\`.`);
 
+export const publicResources = z.array(z.string()).describe(`#### Public
+---
+Gives local web services and frontends a public HTTPS address for this session, so webhooks, sign-in callbacks, a phone or a deployed function can reach them. Name the resources, comma-separated, or use \`all\` for every web service and frontend that runs in this session. Each address is a Lambda function URL in the dev stack: it is created on first use (about a minute) and stays the same until the stage is deleted. Other workloads, frontends and deployed functions that reference a public resource get its public address. Anyone who has the address can send requests to your app while the session runs; between sessions visitors see an offline page. Without this flag nothing in dev mode is reachable from the internet. Examples: \`--public api\`, \`--public api,web\`, \`--public all\`.`);
+
+export const devPublicPassword = z.string().describe(`#### Password
+---
+Asks every visitor of the public addresses of \`--public\` for this password. Browsers show a sign-in page and then keep a cookie; scripts and webhooks send it as HTTP Basic credentials with any user name. Your machine checks it before a request reaches your app, and your app sees neither. Setting the \`STACKTAPE_TUNNEL_PASSWORD\` environment variable instead keeps it out of your shell history and the process list.`);
+
 export const outputFormat = z.enum(['jsonl', 'plain', 'tty']).describe(`#### Output Format
 ---
 Controls the CLI output format:
@@ -701,6 +709,7 @@ export const argAliases = {
   remoteResources: 'rr',
   resources: 'res',
   skipResources: 'sr',
+  public: 'pub',
   agent: 'ag',
   agentPort: 'ap',
   outputFormat: 'ofmt',
@@ -803,6 +812,7 @@ export const allCliArgsSchema = z.object({
   resourcesToSkip: resourcesToSkip.optional(),
   resources: resources.optional(),
   skipResources: skipResources.optional(),
+  public: publicResources.optional(),
   agent: agent.optional(),
   agentPort: agentPort.optional(),
   agentChild: agentChild.optional(),

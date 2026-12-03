@@ -36,6 +36,7 @@ export type AwsQualificationScenario = {
     | 'durable-workflows'
     | 'fargate-spot'
     | 'tunnel'
+    | 'dev-public'
     | 'v3-upgrade';
   fixture?: 'express-basic' | 'express-postgres-migration' | 'vite-static' | 'fastapi-basic';
   policy: 'routine' | 'periodic' | 'deep';
@@ -222,6 +223,15 @@ export const AWS_QUALIFICATION_SCENARIOS: readonly AwsQualificationScenario[] = 
     coverage: ['tunnel', 'function-url-streaming', 'sqs', 'dynamodb', 'in-place-update', 'cleanup'],
     reason:
       'Only a real function URL shows that a streamed response reaches a visitor as it is written, and only real SQS and DynamoDB give the latency and the request counts the tunnel price rests on.'
+  },
+  {
+    id: 'dev-public-urls',
+    runner: 'dev-public',
+    policy: 'routine',
+    costClass: 'negligible',
+    coverage: ['dev-mode', 'tunnel', 'function-url-streaming', 'web-service', 'hosting-bucket', 'cleanup'],
+    reason:
+      'Only a real dev stack shows that a deployed function reaches a container on the developer machine at its public URL, and that the address survives restarts with and without --public.'
   },
   {
     id: 'v3-upgrade-customer-shapes',
