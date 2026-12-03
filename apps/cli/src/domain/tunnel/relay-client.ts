@@ -152,7 +152,7 @@ const parseHolder = (body: string): TunnelLease | undefined => {
 const gatewayUnavailableError = (status: number, body: string) =>
   new Error(
     status === 403
-      ? 'the gateway refused the ticket of this session'
+      ? `the gateway refused the ticket of this session${body ? `: ${body.slice(0, 200)}` : ''}`
       : `the gateway answered ${status}${body ? `: ${body.slice(0, 200)}` : ''}`
   );
 
@@ -217,7 +217,11 @@ export const startRelayTunnelClient = async (
       };
       socket.onClose = (reason) => {
         clearTimeout(timer);
-        reject(new Error(reason));
+        reject(
+          new Error(
+            `the gateway connection closed before the gateway confirmed the session: ${reason || 'no reason given'}`
+          )
+        );
       };
     });
     return { socket, early } as const;

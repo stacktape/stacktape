@@ -466,6 +466,30 @@ export STP_AWS_DEV_PUBLIC_CANARY_STATE_FILE="$(pwd)/.stacktape-dev-public-canary
 flock -w 3600 /tmp/stacktape-heavy-lane.lock pnpm test:aws --aws-scenario=dev-public-urls
 ```
 
+With WebSockets, `test:real-aws-dev-public-websockets-canary` (scenario `dev-public-websockets`) runs
+`stacktape dev --public api,web --websockets` on the same project in a dev network of its own
+(`STACKTAPE_DEV_NETWORK_SUFFIX`), so it never touches a network other tests or developers use. It reports the first
+start (dev network, VPC origin and two distributions), later starts with the box running and stopped, HTTP latency
+through the address next to the local one, and the round trip of a WebSocket message. A WebSocket must reach the
+container both ways, the deployed function must reach it at its address, and the frontend's hot reload socket must
+connect. A crashed dev server must give the "not running" page. Starts with and without the flag, and after the canary
+stops the box, must keep the addresses without a stack update. A second session must be refused, and `--take-over` must
+stop the first. Without the password a WebSocket handshake gets 401. While another session serves `api`, a start from a
+second copy of the project with `--public api --websockets false` must fail with `DEV_PUBLIC_URL_IN_USE` and leave the
+endpoint as it is. `--websockets false` must fail with `CONFIRMATION_REQUIRED` without `--yes` and give `api` a function
+URL with it; `--websockets` then gives it a new distribution. Cleanup deletes the stage, then the dev network, and
+verifies the distributions, the VPC origin, the box and the gateway parameters are gone. It needs Docker; a run takes
+about 50 minutes and costs a few cents.
+
+```sh
+export STP_AWS_DEV_PUBLIC_WS_CANARY_DEPLOY=1
+export STP_AWS_DEV_PUBLIC_WS_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_DEV_PUBLIC_WS_CANARY_PROFILE='<profile>'
+export STP_AWS_DEV_PUBLIC_WS_CANARY_OWNER="local-dev-public-ws-$(date -u +%s)"
+export STP_AWS_DEV_PUBLIC_WS_CANARY_STATE_FILE="$(pwd)/.stacktape-dev-public-ws-canary-${STP_AWS_DEV_PUBLIC_WS_CANARY_OWNER}.json"
+flock -w 3600 /tmp/stacktape-heavy-lane.lock pnpm test:aws --aws-scenario=dev-public-websockets
+```
+
 ## Durable workflow CLI canary
 
 `test:real-aws-durable-cli-canary` deploys `_test-stacks/durable-workflow-cli` on local AWS credentials, without the

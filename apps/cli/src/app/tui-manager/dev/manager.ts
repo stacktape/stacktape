@@ -491,9 +491,13 @@ class DevTuiManager {
   /** The public URL of a workload (`--public`), and why it does not reach this session when it does not. */
   setWorkloadPublicUrl(
     name: string,
-    { publicUrl, publicUrlProblem }: { publicUrl: string; publicUrlProblem?: string }
+    {
+      publicUrl,
+      publicUrlProblem,
+      publicUrlWebSockets
+    }: { publicUrl: string; publicUrlProblem?: string; publicUrlWebSockets?: boolean }
   ) {
-    devTuiState.updateWorkload(name, { publicUrl, publicUrlProblem });
+    devTuiState.updateWorkload(name, { publicUrl, publicUrlProblem, publicUrlWebSockets });
   }
 
   /** ` (public at <url>)` for a workload with a public URL, for messages that name where it runs. */

@@ -74,7 +74,9 @@ export class WebSocketConnection {
     socket.setNoDelay(true);
     socket.on('data', (chunk: Buffer) => this.#receive(chunk));
     socket.on('close', () => this.#finish('the connection closed'));
-    socket.on('error', (error) => this.#finish(error.message));
+    socket.on('error', (error: NodeJS.ErrnoException) =>
+      this.#finish(error.message || `${error.name || 'Error'}${error.code ? ` (${error.code})` : ''} without a message`)
+    );
     if (head.length) this.#receive(head);
   }
 

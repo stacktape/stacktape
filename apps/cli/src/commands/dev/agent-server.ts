@@ -108,6 +108,8 @@ export type WorkloadStatus = {
   publicUrl?: string;
   /** Why requests to `publicUrl` do not reach this session, such as another session serving it. */
   publicUrlProblem?: string;
+  /** Whether `publicUrl` carries WebSockets (`stacktape dev --public … --websockets`). */
+  publicUrlWebSockets?: boolean;
   port?: number;
   error?: string;
   /** How to fix `error`: a packaging failure's hint, for example. */
@@ -195,6 +197,16 @@ let publicUrlsPasswordProtected = false;
 export const setPublicUrlsPasswordProtected = (isProtected: boolean) => {
   publicUrlsPasswordProtected = isProtected;
 };
+/** The workloads of this session that can have a public URL: what `--public all` selects. */
+let publicUrlCandidates: string[] = [];
+export const setPublicUrlCandidates = (names: string[]) => {
+  publicUrlCandidates = [...names];
+};
+/** Compares a password with the public URLs' password in constant time; never returns or logs either. */
+let publicUrlPasswordMatches: ((candidate: string) => boolean) | undefined;
+export const setPublicUrlPasswordMatcher = (matcher: ((candidate: string) => boolean) | undefined) => {
+  publicUrlPasswordMatches = matcher;
+};
 export const setAgentNotices = (notices: string[]) => {
   agentNotices = [...notices];
 };
@@ -245,6 +257,7 @@ export const mirrorDevTuiState = (state: DevTuiState) => {
       url: workload.url,
       ...(workload.publicUrl ? { publicUrl: workload.publicUrl } : {}),
       ...(workload.publicUrlProblem ? { publicUrlProblem: workload.publicUrlProblem } : {}),
+      ...(workload.publicUrl && workload.publicUrlWebSockets ? { publicUrlWebSockets: true } : {}),
       port: workload.port,
       error: workload.error,
       ...(workload.status === 'error' && workload.hints?.length ? { hints: workload.hints } : {}),
@@ -487,6 +500,9 @@ addRoute('GET', '/status', async ({ query }) => {
       ...(functionsNotInSession.length ? { functionsNotInSession } : {}),
       ...(imagesNotInSession.length ? { imagesNotInSession } : {}),
       ...getDevBoxStatus(),
+      // A repeated start compares what it asks of the public URLs with these (`reportRunningAgent`).
+      ...(agentState.workloads.some((w) => w.publicUrl) ? { publicUrlsPasswordProtected } : {}),
+      ...(publicUrlCandidates.length ? { publicUrlCandidates } : {}),
       logFile: getAgentLogFilePath(),
       ...agentSession,
       pid: process.pid
@@ -505,6 +521,10 @@ addRoute('GET', '/status', async ({ query }) => {
       .filter((w) => w.publicUrl)
       .map((w) => [w.name, w.publicUrlProblem ? `${w.publicUrl} (${w.publicUrlProblem})` : w.publicUrl!])
   );
+  // The other public URLs refuse WebSocket handshakes; an agent that tests a WebSocket needs to know which ones do not.
+  const publicUrlsWithWebSockets = agentState.workloads
+    .filter((w) => w.publicUrl && w.publicUrlWebSockets)
+    .map((w) => w.name);
 
   return {
     phase: agentState.phase,
@@ -516,6 +536,7 @@ addRoute('GET', '/status', async ({ query }) => {
     ...(agentNotices.length ? { notices: agentNotices } : {}),
     workloads: workloadMap,
     ...(Object.keys(publicUrls).length ? { publicUrls, publicUrlsPasswordProtected } : {}),
+    ...(publicUrlsWithWebSockets.length ? { publicUrlsWithWebSockets } : {}),
     ...(functionsNotInSession.length
       ? { functionsNotInSession: Object.fromEntries(functionsNotInSession.map(({ name, message }) => [name, message])) }
       : {}),
@@ -654,6 +675,16 @@ addRoute('POST', '/rebuild/:workload', async ({ pathParams }) => {
   const result = await rebuildWorkload(workloadName);
   if (!result) return { ok: false, error: `Workload "${workloadName}" not found` };
   return toRebuildResponse(result);
+});
+
+// A repeated `dev --agent --public … --password` start asks whether the session's public URLs have its password. The
+// answer is a boolean; neither password leaves the agent or reaches its log.
+addRoute('POST', '/public-urls/password-check', async ({ body }) => {
+  const candidate = (body as { password?: unknown } | undefined)?.password;
+  if (typeof candidate !== 'string') {
+    return { ok: false, code: 'VALIDATION_ERROR', error: 'password must be a string.' };
+  }
+  return { ok: true, matches: publicUrlPasswordMatches?.(candidate) ?? false };
 });
 
 addRoute('POST', '/stop', async () => {
@@ -2331,6 +2362,7 @@ type ResourceInfo = {
   name: string;
   type: string;
   publicUrl?: string;
+  publicUrlWebSockets?: boolean;
 };
 
 /** A PowerShell literal string: nothing inside single quotes is expanded, and a quote is doubled. */
@@ -2399,7 +2431,8 @@ export const buildStartupMessage = (params: {
   const publicWorkloads = workloads.filter((w) => w.publicUrl);
   if (publicWorkloads.length > 0) {
     lines.push('Public URLs (anyone who has an address reaches the app while dev mode runs):');
-    for (const w of publicWorkloads) lines.push(`  ${w.name}  ${w.publicUrl}`);
+    for (const w of publicWorkloads)
+      lines.push(`  ${w.name}  ${w.publicUrl}${w.publicUrlWebSockets ? '  (WebSockets included)' : ''}`);
     lines.push('');
   }
 
