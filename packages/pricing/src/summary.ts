@@ -44,7 +44,30 @@ export type PriceSummary = {
   unpriced: { resourceName: string; reason: string; fixedCostUnknown: boolean; alwaysBills: boolean }[];
   /** Context that is not a charge. */
   notes: { resourceName: string; note: string }[];
+  /** What `fixed` assumes about the stage's `sleep`. Absent when the stage does not sleep or sleep stops nothing priced. */
+  sleep?: SleepAssumption;
 };
+
+/**
+ * How the fixed amount counts the stage's `sleep`:
+ *
+ * - `schedule`: what sleep stops is priced for the awake hours only. `asleepHours` per day when the stage is awake on
+ *   every day, else per week. `minimum`: with `whenIdle` too, the stage can stay awake longer than its awake hours
+ *   (after them it sleeps only once unused, and a visit wakes it), so the amount is the lowest the bill can be and
+ *   `asleepHours` the most the stage can sleep.
+ * - `unscheduled`: it sleeps only when unused or by hand, and nobody can tell for how long, so the amount is the price
+ *   of a stage that never sleeps.
+ */
+export type SleepAssumption =
+  | {
+      kind: 'schedule';
+      asleepHours: number;
+      per: 'day' | 'week';
+      minimum: boolean;
+      /** The fixed amount if the stage never slept. */
+      alwaysAwakeMonthlyUsd: number;
+    }
+  | { kind: 'unscheduled' };
 
 /** The estimator's key for the stack's NAT, shown to people as "NAT". */
 const NAT_KEY = 'vpc nat';
@@ -304,9 +327,36 @@ export const formatMonthlyDeltaUsd = (delta: number) =>
 export const formatPricesDate = (isoTime: string) =>
   new Date(isoTime).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
-/** `$21/mo` or, when a charge that always bills is not priced, `at least $21/mo`. */
-export const formatFixedTotal = (summary: PriceSummary) =>
-  `${summary.fixed.incomplete ? 'at least ' : ''}${formatMonthlyUsd(summary.fixed.monthlyUsd)}`;
+/** `6 h 15 min a day` (to 5 minutes), `112 h a week`. */
+const formatAsleepHours = ({ asleepHours, per }: { asleepHours: number; per: 'day' | 'week' }) => {
+  if (per === 'week') return `${Math.round(asleepHours)} h a week`;
+  const minutes = Math.round(asleepHours * 12) * 5;
+  return `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ''} a day`;
+};
+
+/**
+ * `asleep 6 h 15 min a day; $86/mo if always awake`, `asleep at most 5 h 45 min a day; …` when the amount is the
+ * lowest the bill can be, `less while asleep`, or undefined when the stage does not sleep.
+ */
+const describeSleepAssumption = (summary: Pick<PriceSummary, 'sleep'>) => {
+  const { sleep } = summary;
+  if (!sleep) return undefined;
+  if (sleep.kind === 'unscheduled') return 'less while asleep';
+  return `asleep ${sleep.minimum ? 'at most ' : ''}${formatAsleepHours(sleep)}; ${formatMonthlyUsd(sleep.alwaysAwakeMonthlyUsd)} if always awake`;
+};
+
+/** `$21/mo`; `at least $21/mo` when a charge that always bills is not priced; `from $21/mo` when sleep may cost more. */
+const formatFixedAmount = (summary: PriceSummary) =>
+  `${summary.fixed.incomplete ? 'at least ' : summary.sleep?.kind === 'schedule' && summary.sleep.minimum ? 'from ' : ''}${formatMonthlyUsd(summary.fixed.monthlyUsd)}`;
+
+/**
+ * The fixed amount and, for a stage that sleeps, what it assumes: `$63/mo (asleep 6 h 15 min a day; $86/mo if always
+ * awake)`, `from $63/mo (asleep at most 5 h 45 min a day; $86/mo if always awake)` or `$86/mo (less while asleep)`.
+ */
+export const formatFixedTotal = (summary: PriceSummary) => {
+  const sleep = describeSleepAssumption(summary);
+  return `${formatFixedAmount(summary)}${sleep ? ` (${sleep})` : ''}`;
+};
 
 /**
  * The cost line of a preview's pull-request comment, in Markdown. One sentence that never states a bare total:
@@ -319,8 +369,13 @@ export const formatPullRequestCostLine = ({
   summary: PriceSummary;
   comparison?: PriceComparison;
 }) => {
-  const parts = [`**Estimated cost:** ${formatFixedTotal(summary)} fixed`];
-  if (comparison) parts[0] += ` (${formatMonthlyDeltaUsd(comparison.fixedDeltaUsd)} from the previous deploy)`;
+  const notes = [
+    comparison ? `${formatMonthlyDeltaUsd(comparison.fixedDeltaUsd)} from the previous deploy` : undefined,
+    describeSleepAssumption(summary)
+  ].filter(Boolean);
+  const parts = [
+    `**Estimated cost:** ${formatFixedAmount(summary)} fixed${notes.length ? ` (${notes.join('; ')})` : ''}`
+  ];
   const vendors = [...new Set(summary.thirdParty.map(({ vendor }) => vendor))];
   const unpricedNames = [...new Set(summary.unpriced.map(({ resourceName }) => displayResourceName(resourceName)))];
   const extras = [

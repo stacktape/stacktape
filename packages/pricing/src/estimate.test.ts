@@ -556,3 +556,71 @@ describe('resources Stacktape cannot price', () => {
     await expect(estimate({ resources: 'resources' }, 'eu-west-1')).rejects.toThrow('no readable `resources` map');
   });
 });
+
+/** Each product of a resource, with ` stops` when it ends while sleep stops the resource. */
+const stopping = (result: Awaited<ReturnType<typeof estimate>>['result'], resourceName: string) =>
+  result.resourcesBreakdown[resourceName]!.priceInfo.costBreakdown.map(
+    ({ name, stopsWithCompute }) => `${name}${stopsWithCompute ? ' stops' : ''}`
+  );
+
+describe('charges that end while compute is stopped (what sleep scales)', () => {
+  test('tasks and their addresses stop; load balancers, storage and Elastic IPs keep billing', async () => {
+    const { result } = await estimate(
+      {
+        stackConfig: { nat: 'ec2' },
+        resources: {
+          web: webService({ loadBalancing: { type: 'application-load-balancer' } }),
+          api: webService(),
+          private: webService({ usePrivateSubnetsWithNAT: true }),
+          db: {
+            type: 'relational-database',
+            properties: {
+              engine: { type: 'postgres', properties: { primaryInstance: { instanceSize: 'db.t4g.micro' } } }
+            }
+          },
+          jump: { type: 'bastion' }
+        }
+      },
+      'eu-west-1'
+    );
+    expect(stopping(result, 'web')).toEqual([
+      'ECS-cpu-AMD64-Linux stops',
+      'ECS-memory-AMD64-Linux stops',
+      'EC2-public-ip stops',
+      'CloudWatch-logs-ingestion',
+      'CloudWatch-logs-storage',
+      'EC2-load-balancer-application',
+      'EC2-load-balancer-lcu-application',
+      'EC2-public-ip'
+    ]);
+    expect(stopping(result, 'api')).toContain('CloudMap-registered-resource stops');
+    expect(stopping(result, 'api')).toContain('CloudMap-api-calls');
+    expect(stopping(result, 'db')).toEqual([
+      'RDS-instance-db.t4g.micro-postgres stops',
+      'EC2-public-ip',
+      'RDS-gp3-storage-postgres'
+    ]);
+    expect(stopping(result, 'jump')).toEqual([
+      'EC2-public-ip stops',
+      'EC2-instance-t3.micro-Linux stops',
+      'EC2-ebs-gp3-storage stops'
+    ]);
+    expect(stopping(result, 'vpc nat')).toEqual([
+      'EC2-instance-t4g.nano-Linux stops',
+      'EC2-public-ip',
+      'EC2-ebs-gp3-storage stops'
+    ]);
+  });
+
+  test('EC2 instances of a service and a NAT gateway are not marked', async () => {
+    const { result } = await estimate(
+      { resources: { web: webService({ usePrivateSubnetsWithNAT: true }, { instanceTypes: ['t3.small'] }) } },
+      'eu-west-1'
+    );
+    // Its tasks' Cloud Map registrations would end with the tasks; the instances of its cluster run on.
+    expect(stopping(result, 'web').filter((line) => line.endsWith('stops'))).toEqual([
+      'CloudMap-registered-resource stops'
+    ]);
+    expect(stopping(result, 'vpc nat').filter((line) => line.endsWith('stops'))).toEqual([]);
+  });
+});
