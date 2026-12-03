@@ -361,6 +361,10 @@ AWS CloudWatch charges per alarm-metric per month. Stacktape alarms use standard
 
 Yes. Use [stage-based configuration](/configuration/stages-and-environments) in your TypeScript config to select thresholds or omit alarms for a stage, then deploy each affected stage.
 
+### Do alarms fire while a stage sleeps?
+
+Their state in CloudWatch changes, but nothing is sent: a stopped database sends no metrics, and the waker answers requests with a `503`, so these firings are not outages. See [Sleeping stages](/managing-costs/sleeping-stages#alarms-and-uptime-checks).
+
 ### How do I avoid false alarms from short traffic spikes?
 
 Tune the `evaluation` property. Increase `evaluationPeriods` (how many periods to look at) and set `breachedPeriods` to require multiple periods in breach before firing. For example, `evaluationPeriods: 5` with `breachedPeriods: 3` means the threshold must be breached in at least 3 of the last 5 periods. Increasing `period` from 60 to 300 seconds also smooths out short spikes by aggregating metric data over a wider window.

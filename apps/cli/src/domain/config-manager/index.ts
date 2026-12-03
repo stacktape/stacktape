@@ -2303,6 +2303,14 @@ export class ConfigManager {
     );
   }
 
+  /**
+   * The stack sleeps and has alarms: its service Lambda reads the state record before it sends an alarm, and sends
+   * nothing while the stage sleeps (`alarm-notifications/stage-sleep.ts`).
+   */
+  get alarmsQuietWhileAsleep() {
+    return Boolean(this.stackConfig.sleep) && this.deploymentContext.command !== 'dev' && this.allAlarms.length > 0;
+  }
+
   get hasInlineAlarmNotificationChannels() {
     return this.allAlarmNotificationChannels.some(({ type }) => type !== 'console-channel' && type !== 'slack-app');
   }
@@ -2851,7 +2859,8 @@ export class ConfigManager {
       globallyUniqueStackHash: this.globallyUniqueStackHash,
       stackName: this.stackContext.stackName,
       stage: this.stackContext.stage,
-      consoleConnected: this.#consoleConnected
+      consoleConnected: this.#consoleConnected,
+      alarmsQuietWhileAsleep: this.alarmsQuietWhileAsleep
     });
   }
 

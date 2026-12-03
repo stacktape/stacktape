@@ -134,7 +134,7 @@ If the check cannot read the request counts or the queues, for example because C
 
 ### Uptime monitors and bots
 
-- **While the stage is awake**, the probes of the [uptime checks](/observability/uptime-checks) in your config count as no traffic. Other requests your app answers count as use: a dashboard that polls the stage every 30 seconds keeps it awake, and so does an outside monitor or a bot that gets an answer. To watch a stage that should sleep, use an uptime check in its config.
+- **While the stage is awake**, the probes of the [uptime checks](/observability/uptime-checks) in your config count as no traffic. Other requests your app answers count as use: a dashboard that polls the stage every 30 seconds keeps it awake, and so does an outside monitor or a bot that gets an answer. To watch a stage that should sleep, use an uptime check in its config: it does not fail while the stage sleeps (see [Alarms and uptime checks](#alarms-and-uptime-checks)).
 - **While the stage sleeps**, these requests get an answer but do not wake it: uptime monitors and bots (known names in the `User-Agent`, and any `User-Agent` with `bot`, `crawler`, `spider` or `monitor` in it), `HEAD` requests, and requests that name a load balancer by its IP address. Internet scanners use those addresses all the time.
 - **A load balancer's AWS address** (`*.elb.amazonaws.com`) wakes the stage when it is an address the stage gives out: for an internal load balancer, the only address it has, and for a load balancer with custom domains or certificates, the address in its `domain` parameter. For a load balancer with a Stacktape domain, people and functions use that domain, and a request to the AWS address does not wake the stage.
 
@@ -327,6 +327,19 @@ With `whenIdle`, from opening the address to the application's first answer:
 With `afterMinutes: 10`, a stage that nobody used went to sleep 15 minutes after the deploy that created it: the 10 minutes, the 2 minutes CloudWatch needs to publish request counts, and up to 5 minutes until the next check. After a later deploy, the deploy holds it awake for the same 10 minutes, counted from the start of the deploy.
 
 Going to sleep took 1.5 minutes with containers only and 5 to 8 minutes with a database. Set `from` early enough for the first person: with a stopped database, 15 minutes before they start.
+
+## Alarms and uptime checks
+
+A sleeping stage looks broken from the outside: its databases send no metrics, and the waker answers requests with a `503`. Stacktape knows when the stage sleeps and keeps that out of your alerts.
+
+- **Alarms** of the stage are not sent while it goes to sleep, sleeps or wakes: not to the channels in its config, and not to the Stacktape Console. Without this, each database alarm would fire a few minutes after the sleep stops the database, and an error-rate alarm would fire whenever a request got the waker's `503`. When such an alarm recovers after the wake, the recovery is not sent either. The Console keeps a firing it received during sleep in the alarm history, marked as not sent.
+- **Uptime checks** in the config count a probe that gets the waker's answer, or that fails while the stage sleeps, neither as a failure nor as a success. The check keeps the status it had before the sleep, and the uptime charts show only the time the stage was awake.
+
+A sleep or a wake that failed, or that has been going on for more than 30 minutes, counts as awake: the stage may serve errors, so its alarms and failed probes are sent. Stacktape's own alerts, such as a failed wake or a spend alert, are always sent.
+
+An alarm that still fires when the stage wakes is sent only once it recovers and fires again. The alarm's state in CloudWatch shows it as firing all along.
+
+The Console learns that the stage sleeps from the stage check, which reports every change within 5 minutes. A stage whose stage check has not reported for 3 hours counts as awake, so its alarms and uptime checks are sent as usual.
 
 ## Deploys, rollbacks and deletes
 

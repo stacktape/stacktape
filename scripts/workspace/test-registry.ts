@@ -2151,6 +2151,7 @@ export const lanes: readonly Lane[] = [
       '--isolate',
       'helper-lambdas/stacktapeServiceLambda/alarm-notifications/index.test.ts',
       'helper-lambdas/uptimeProber/manifest.spec.ts',
+      'helper-lambdas/uptimeProber/probe.test.ts',
       'src/domain/config-manager/utils/uptime-checks.spec.ts'
     ],
     level: 'focused',
@@ -2158,6 +2159,7 @@ export const lanes: readonly Lane[] = [
     tests: [
       'apps/cli/helper-lambdas/stacktapeServiceLambda/alarm-notifications/index.test.ts',
       'apps/cli/helper-lambdas/uptimeProber/manifest.spec.ts',
+      'apps/cli/helper-lambdas/uptimeProber/probe.test.ts',
       'apps/cli/src/domain/config-manager/utils/uptime-checks.spec.ts'
     ],
     requires: [],
@@ -7240,6 +7242,7 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/services/uptime-access.test.ts',
       'apps/cli/helper-lambdas/stacktapeServiceLambda/alarm-notifications/index.test.ts',
       'apps/cli/helper-lambdas/uptimeProber/manifest.spec.ts',
+      'apps/cli/helper-lambdas/uptimeProber/probe.test.ts',
       'apps/cli/src/domain/config-manager/utils/uptime-checks.spec.ts',
       'apps/console/api/src/services/alarm-event-counts.test.ts',
       'apps/console/ui/src/pages/AlarmsPage/cloudwatch-alarms.test.ts',
