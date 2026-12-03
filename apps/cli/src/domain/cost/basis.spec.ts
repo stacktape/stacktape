@@ -8,7 +8,13 @@ import { createSnapshotPriceSource } from '@stacktape/pricing/source';
 import type { StackPricingEstimate } from '@stacktape/pricing/estimator';
 import { estimateConfigPrice } from '../price-estimate/estimate';
 import { loadPriceSnapshotUncached } from '../price-estimate/snapshot';
-import { alignFindings, driftedResources, estimateBasis, exactFixedMonthlyUsd } from '@stacktape/cost/stage-scan';
+import {
+  alignFindings,
+  driftedResources,
+  estimateBasis,
+  exactFixedMonthlyUsd,
+  fixedMonthlyUsdWithSleep
+} from '@stacktape/cost/stage-scan';
 import { deployedConfigEstimate } from '@stacktape/cost/stage-scan';
 
 const HOURS = 720;
@@ -249,5 +255,46 @@ describe('one basis for the cost now and the savings (reviewer P1-2)', () => {
         : candidate
     );
     expect([...driftedResources(bigger, estimateBasis(estimate)).keys()]).toEqual(['api']);
+  });
+
+  test('stacktape cost counts sleep as the deploy does: the known cost under awake hours, the full one without', async () => {
+    const prices = await loadPriceSnapshotUncached({
+      network: false,
+      cacheFile: join(tmpdir(), 'stacktape-no-cache.json.gz')
+    });
+    const configWith = (sleep: object) =>
+      ({
+        stackConfig: { stageType: 'non-production', sleep },
+        resources: {
+          api: {
+            type: 'worker-service',
+            properties: {
+              packaging: { type: 'prebuilt-image', properties: { image: 'busybox' } },
+              resources: { cpu: 1, memory: 2048 }
+            }
+          }
+        }
+      }) as never;
+    const knownOf = async (sleep: object) => {
+      const config = configWith(sleep);
+      const { estimate, summary } = await estimateConfigPrice({ config, region: 'eu-west-1', prices });
+      const fixed = fixedMonthlyUsdWithSleep({ config, estimate });
+      const stage = deployedConfigEstimate({
+        summary,
+        exactFixedUsd: fixed,
+        snapshot: { functions: [], logGroups: [], natGateways: [], metrics: {} },
+        before: { lines: [], missingPrices: [] }
+      });
+      return { awake: exactFixedMonthlyUsd(estimateBasis(estimate)), fixed, summary, stage };
+    };
+    // Monday to Friday, 08:00 to 19:00: everything the worker bills by the hour stops outside them.
+    const weekdays = await knownOf({ awakeHours: { timezone: 'UTC', from: '08:00', to: '19:00' } });
+    expect(weekdays.fixed).toBeCloseTo((weekdays.awake * 5 * 11.25) / 168, 6);
+    expect(weekdays.summary.fixed.monthlyUsd).toBe(Math.round(weekdays.fixed * 100) / 100);
+    expect(weekdays.stage.basis === 'deployed-config' && weekdays.stage.knownMonthlyUsd).toBeCloseTo(weekdays.fixed, 6);
+    // When unused only: the full price.
+    const idle = await knownOf({ whenIdle: true });
+    expect(idle.fixed).toBe(idle.awake);
+    expect(idle.summary.sleep).toEqual({ kind: 'unscheduled' });
   });
 });

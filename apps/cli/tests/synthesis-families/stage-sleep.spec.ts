@@ -12,8 +12,10 @@ import type { StagePowerSettings } from '@helper-lambdas/stagePower/contract';
 import {
   assertRollbackMaySleep,
   describeQueueRetentionRisks,
-  describeSleepOnDeploy
+  describeSleepOnDeploy,
+  sleepPlanOf
 } from '@domain-services/stacktape-features/stage-power-feature';
+import { planSleepOfConfig } from '@stacktape/cost/sleep-plan';
 import type { CliError } from '@utils/errors';
 import { synthesizeFixture } from '../characterization/synthesis-fixture';
 
@@ -532,4 +534,61 @@ describe('a stage without sleep', () => {
     expect(Object.keys(template.Resources).filter((logicalId) => /^StpStage(Power|Check)/.test(logicalId))).toEqual([]);
     expect(configManager.stageSettings).toBeUndefined();
   });
+});
+
+describe('the price estimate reads the plan the deploy writes', () => {
+  // The deploy and `stacktape cost` price a sleeping stage from the config alone (`planSleepOfConfig`); the deploy
+  // writes its plan from the resolved config. They must stop the same things.
+  const function_ = (properties: Record<string, unknown>) => ({
+    type: 'function',
+    properties: { packaging: { type: 'js-bundle', properties: { entryfilePath: './src/handler.ts' } }, ...properties }
+  });
+  const cases: Array<{ name: string; sleep: unknown; stackConfig?: Record<string, unknown>; resources?: object }> = [
+    { name: 'every kind of resource, with keepAwake', sleep: { awakeHours, keepAwake: ['nightlyReport'] } },
+    { name: 'sleep by hand only', sleep: {} },
+    {
+      name: 'a gradual service and NAT instances',
+      sleep: { awakeHours },
+      stackConfig: { nat: 'ec2', vpc: { shared: false } },
+      resources: {
+        gradual: {
+          type: 'web-service',
+          properties: {
+            packaging,
+            resources,
+            loadBalancing: { type: 'application-load-balancer' },
+            deployment: { strategy: 'AllAtOnce' },
+            usePrivateSubnetsWithNAT: true
+          }
+        },
+        onFargate: { type: 'worker-service', properties: { packaging, resources, usePrivateSubnetsWithNAT: true } },
+        mainDb: stageResources.mainDb
+      }
+    },
+    {
+      name: 'whenIdle with a function in the VPC and one that uses the database',
+      sleep: { awakeHours, whenIdle: true },
+      stackConfig: { nat: 'ec2', vpc: { shared: false } },
+      resources: {
+        web: {
+          type: 'web-service',
+          properties: {
+            packaging,
+            resources,
+            loadBalancing: { type: 'application-load-balancer' },
+            connectTo: ['mainDb']
+          }
+        },
+        fetcher: function_({ joinDefaultVpc: true }),
+        orders: function_({ connectTo: ['mainDb'] }),
+        mainDb: stageResources.mainDb
+      }
+    }
+  ];
+  for (const { name, sleep, stackConfig, resources: configResources } of cases) {
+    test(name, async () => {
+      await synthesize({ sleep, stackConfig, ...(configResources ? { resources: configResources as never } : {}) });
+      expect(planSleepOfConfig(configManager.config)).toEqual(sleepPlanOf(configManager));
+    });
+  }
 });
