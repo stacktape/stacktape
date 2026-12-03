@@ -85,7 +85,7 @@ describe('a stack with autoResize on a database', () => {
       main: database({ autoResize: { smallest: 'db.t4g.micro', largest: 'db.t4g.medium' } })
     });
     const statements = statementsOf(template, 'StpDatabaseResizeFunction');
-    const deny = statements.find(({ Effect }) => Effect === 'Deny');
+    const deny = statements.find(({ Effect, Action }) => Effect === 'Deny' && Action.includes('rds:DeleteDBInstance'));
     expect(deny).toEqual({
       Effect: 'Deny',
       Action: ['rds:DeleteDBInstance'],
@@ -138,6 +138,22 @@ describe('a stack with autoResize on a database', () => {
       'rds:PromoteReadReplica',
       'rds:SwitchoverBlueGreenDeployment'
     ]);
+    // The log groups RDS created for the copy and the previous instance, never the database's own.
+    const logGroup = (pattern: string) => ({
+      'Fn::Sub': `arn:\${AWS::Partition}:logs:\${AWS::Region}:\${AWS::AccountId}:log-group:/aws/rds/instance/${pattern}`
+    });
+    expect(statements.filter(({ Action }) => Action.includes('logs:DeleteLogGroup'))).toEqual([
+      {
+        Effect: 'Allow',
+        Action: ['logs:DeleteLogGroup'],
+        Resource: [logGroup('${MainDbInstance}-old*'), logGroup('${MainDbInstance}-green-*')]
+      },
+      { Effect: 'Deny', Action: ['logs:DeleteLogGroup'], Resource: [logGroup('${MainDbInstance}/*')] }
+    ]);
+    // Finding them: AWS has no resource type for DescribeLogGroups, so it is the account's.
+    expect(
+      statements.find(({ Action, Resource }) => Action.includes('logs:DescribeLogGroups') && Resource[0] === '*')
+    ).toBeDefined();
     // The resize record, besides the foundation's records: read, and written only conditionally.
     const record = statements.filter(({ Resource }) => JSON.stringify(Resource).includes('database-resize-state.json'));
     expect(record.map(({ Action, Condition }) => [Action, Condition])).toEqual([
@@ -188,6 +204,14 @@ describe('a stack with autoResize on a database', () => {
           arn('ReportsReplica0DbInstance'),
           oldCopy('ReportsReplica0DbInstance')
         ]
+      },
+      // Nor may it delete their log groups, whatever the pattern of its own allow matches.
+      {
+        Effect: 'Deny',
+        Action: ['logs:DeleteLogGroup'],
+        Resource: ['MainDbInstance', 'ReportsDbInstance', 'ReportsReplica0DbInstance'].map((logicalId) => ({
+          'Fn::Sub': `arn:\${AWS::Partition}:logs:\${AWS::Region}:\${AWS::AccountId}:log-group:/aws/rds/instance/\${${logicalId}}/*`
+        }))
       }
     ]);
     // Each denied instance is in the template.

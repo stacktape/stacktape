@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   allowCostMetrics,
+  allowDeletingLogGroupsOfRemovedRdsInstances,
   allowOnResourcesTaggedWithStack,
   allowOnStackResources,
   allowReadOnly,
@@ -8,6 +9,7 @@ import {
   allowTagsInheritedFromStackResources,
   allowUnscopedActions,
   assertStackScopedStatements,
+  denyLogGroupsOfStackInstances,
   denyOnStackResources,
   stackResource
 } from './role-statements';
@@ -213,6 +215,66 @@ describe('role statements of an internal workflow', () => {
     expect(() =>
       stackResource.denyPatternFromTemplate('arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:*')
     ).toThrow('does not name a resource of the stack');
+  });
+
+  describe('deleting the log groups RDS created for the instances a resize removed', () => {
+    /** The statement's ARNs as IAM sees them for an instance `app-main` in account 1 of eu-west-1. */
+    const resolved = (statement: object) =>
+      ((statement as { Resource: { 'Fn::Sub': string }[] }).Resource ?? []).map(({ 'Fn::Sub': text }) =>
+        text
+          .replace('${AWS::Partition}', 'aws')
+          .replace('${AWS::Region}', 'eu-west-1')
+          .replace('${AWS::AccountId}', '111111111111')
+          .replace('${MainDbInstance}', 'app-main')
+      );
+    /** IAM's ARN matching: `*` is any run of characters, `?` one. */
+    const matches = (pattern: string, arn: string) =>
+      new RegExp(
+        `^${pattern
+          .split('')
+          .map((char) => (char === '*' ? '.*' : char === '?' ? '.' : char.replace(/[.+^${}()|[\]\\]/g, '\\$&')))
+          .join('')}$`
+      ).test(arn);
+    const arnOf = (logGroup: string) => `arn:aws:logs:eu-west-1:111111111111:log-group:${logGroup}`;
+    const allow = allowDeletingLogGroupsOfRemovedRdsInstances({ instanceLogicalIds: ['MainDbInstance'] });
+    const deny = denyLogGroupsOfStackInstances({ instanceLogicalIds: ['MainDbInstance'] });
+
+    test.each([
+      // AWS's names, with and without the suffixes IAM may evaluate a log group's ARN with.
+      ['/aws/rds/instance/app-main-old1/postgresql', true],
+      ['/aws/rds/instance/app-main-old1/postgresql:*', true],
+      ['/aws/rds/instance/app-main-green-ihecmr/postgresql', true],
+      ['/aws/rds/instance/app-main-green-ihecmr/upgrade:log-stream:', true],
+      // The database's own log groups, another database of the stack, and another stack's.
+      ['/aws/rds/instance/app-main/postgresql', false],
+      ['/aws/rds/instance/app-main/postgresql:*', false],
+      ['/aws/rds/instance/app-main2-old1/postgresql', false],
+      ['/aws/rds/instance/app-mainx-green-abcdef/postgresql', false],
+      ['/aws/rds/instance/other-app-main-old1/postgresql', false],
+      ['/aws/rds/cluster/app-main/postgresql', false],
+      ['/aws/lambda/app-main-old1', false]
+    ])('%s: may delete %p', (logGroup, allowed) => {
+      const allowedByAllow = resolved(allow).some((pattern) => matches(pattern, arnOf(logGroup)));
+      const deniedByDeny = resolved(deny).some((pattern) => matches(pattern, arnOf(logGroup)));
+      expect(allowedByAllow && !deniedByDeny).toBe(allowed);
+    });
+
+    test("the deny covers the database's own log groups, and the template must have the instance", () => {
+      expect(resolved(deny).some((pattern) => matches(pattern, arnOf('/aws/rds/instance/app-main/postgresql')))).toBe(
+        true
+      );
+      expect(() =>
+        assertStackScopedStatements({ owner: 'the test workflow', statements: [allow, deny], template })
+      ).not.toThrow();
+      expect(() =>
+        assertStackScopedStatements({ owner: 'the test workflow', statements: [allow], template: { Resources: {} } })
+      ).toThrow('not a resource of this stack');
+      // The stage check may only read.
+      expect(() =>
+        assertStackScopedStatements({ owner: 'the stage check', statements: [allow], template, readOnly: true })
+      ).toThrow('may only read');
+      expect(() => allowDeletingLogGroupsOfRemovedRdsInstances({ instanceLogicalIds: [] })).toThrow();
+    });
   });
 
   test('a role that may tag a resource of the stack cannot touch the tags that say whose it is', () => {

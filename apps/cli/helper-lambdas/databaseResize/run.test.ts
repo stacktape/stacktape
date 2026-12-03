@@ -1,3 +1,10 @@
+import {
+  AccessDeniedException,
+  type CloudWatchLogsClient,
+  DeleteLogGroupCommand,
+  DescribeLogGroupsCommand,
+  ResourceNotFoundException
+} from '@aws-sdk/client-cloudwatch-logs';
 import { describe, expect, test } from 'bun:test';
 import { createFakeRds, type FakeRds, Killed } from '@domain-services/database-resize/fake-rds';
 import type { ResizeIo, ResizeRdsApi } from '@domain-services/database-resize/types';
@@ -24,7 +31,7 @@ import {
   readAutoResizeData,
   type ResizeProposal
 } from './contract';
-import { ResizeOutcomeUnknownError } from './resize-io';
+import { createWorkflowLogGroups, createWorkflowResizeIo, ResizeOutcomeUnknownError } from './resize-io';
 import { type AutoResizeRunResult, type CallbackAnswer, runAutoResize } from './run';
 
 const DB = 'shop-prod-main';
@@ -217,6 +224,37 @@ const guardedApi = (fake: FakeRds, writer: RuntimeWriter, killed: { value: boole
   };
 };
 
+/**
+ * CloudWatch Logs as the workflow's clients see it, over the fake's log groups: two names a page, and the errors AWS
+ * gives for a missing log group and for a role without `logs:DeleteLogGroup`.
+ */
+const fakeLogs = (fake: FakeRds): Pick<CloudWatchLogsClient, 'send'> => ({
+  send: (async (command: unknown) => {
+    const $metadata = { httpStatusCode: 400, attempts: 1 };
+    if (command instanceof DescribeLogGroupsCommand) {
+      const { logGroupNamePrefix = '', nextToken } = command.input;
+      const names = [...fake.logGroups].filter((name) => name.startsWith(logGroupNamePrefix)).toSorted();
+      const start = Number(nextToken ?? 0);
+      return {
+        logGroups: names.slice(start, start + 2).map((logGroupName) => ({ logGroupName })),
+        nextToken: start + 2 < names.length ? String(start + 2) : undefined
+      };
+    }
+    if (command instanceof DeleteLogGroupCommand) {
+      const { logGroupName = '' } = command.input;
+      if (fake.behaviour.logGroupDeleteDenied) {
+        throw new AccessDeniedException({ message: 'not authorized to perform: logs:DeleteLogGroup', $metadata });
+      }
+      if (!fake.logGroups.delete(logGroupName)) {
+        throw new ResourceNotFoundException({ message: 'The specified log group does not exist.', $metadata });
+      }
+      fake.calls.push({ name: 'DeleteLogGroup', input: { logGroupName }, at: fake.now() });
+      return {};
+    }
+    throw new Error(`The fake CloudWatch Logs has no ${String(command)}.`);
+  }) as never
+});
+
 const run = async (
   h: Harness,
   {
@@ -265,6 +303,7 @@ const run = async (
       resizeIo: (writer): ResizeIo => ({
         ...h.fake.io,
         rds: guardedApi(h.fake, writer, killed),
+        logGroups: createWorkflowLogGroups({ writer, logsReads: fakeLogs(h.fake), logsChanges: fakeLogs(h.fake) }),
         confirmLock: async () => {
           await writer.confirm();
         },
@@ -862,15 +901,8 @@ describe('the database-resize workflow: approval', () => {
 });
 
 describe('the database-resize workflow: the kept previous instance', () => {
-  test.each([
-    ['available', 'a cleanup run deletes it once its watch window passed, and keeps its automated backups'],
-    // Cross-feature review 2, P1 4: the stage slept past the deadline, so the current instance is stopped.
-    ['stopped', "the review's case: a cleanup run deletes it while sleep keeps the current instance stopped"]
-  ])('current instance %s: %s', async (status) => {
-    const h = harness();
-    await run(h, { event: resize() });
-    h.fake.advance(25 * HOUR);
-    h.fake.instances.get(DB)!.DBInstanceStatus = status;
+  /** A cleanup run once the watch window has passed, as the stage check starts it. */
+  const cleanUp = async (h: Harness) => {
     const cleanupId = 'cleanup-main-1';
     await updateFeatureState({
       store: h.state.store,
@@ -889,10 +921,100 @@ describe('the database-resize workflow: the kept previous instance', () => {
       holderId: 'arn:cleanup'
     });
     expect(result).toEqual({ outcome: 'cleaned-up', subjectId: cleanupId });
+  };
+
+  test.each([
+    ['available', 'a cleanup run deletes it once its watch window passed, and keeps its automated backups'],
+    // Cross-feature review 2, P1 4: the stage slept past the deadline, so the current instance is stopped.
+    ['stopped', "the review's case: a cleanup run deletes it while sleep keeps the current instance stopped"]
+  ])('current instance %s: %s', async (status) => {
+    const h = harness();
+    await run(h, { event: resize() });
+    h.fake.advance(25 * HOUR);
+    h.fake.instances.get(DB)!.DBInstanceStatus = status;
+    await cleanUp(h);
     expect(h.fake.instances.has(`${DB}-old1`)).toBe(false);
     expect(h.fake.record()?.databases.main).toBeUndefined();
     expect(h.fake.instances.get(DB)!.DBInstanceClass).toBe('db.t4g.micro');
     expect(dataOf(h).databases.main?.cleanup).toBeUndefined();
     expect(stateOf(h).features['database-resize']!.operation).toBeUndefined();
+  });
+
+  // PR 612 review, finding 4: `--finish` deleted these, an unattended cleanup left them.
+  test('a cleanup run deletes the log groups RDS created for the previous instance and the copy, and no others', async () => {
+    const h = harness();
+    await run(h, { event: resize() });
+    const removed = [
+      `/aws/rds/instance/${DB}-old1/postgresql`,
+      `/aws/rds/instance/${DB}-old1/upgrade`,
+      `/aws/rds/instance/${DB}-green-ihecmr/postgresql`,
+      `/aws/rds/instance/${DB}-green-ihecmr/upgrade`
+    ];
+    const kept = [
+      `/aws/rds/instance/${DB}/postgresql`,
+      `/aws/rds/instance/${DB}/upgrade`,
+      `/aws/rds/instance/${DB}-old10/postgresql`,
+      `/aws/rds/instance/${DB}-green-not-a-copy/postgresql`,
+      `/aws/rds/instance/${DB}2-green-abcdef/postgresql`
+    ];
+    for (const name of [...removed, ...kept]) h.fake.logGroups.add(name);
+    h.fake.advance(25 * HOUR);
+    await cleanUp(h);
+    expect(h.fake.instances.has(`${DB}-old1`)).toBe(false);
+    expect(h.fake.calls.filter(({ name }) => name === 'DeleteLogGroup').map(({ input }) => input.logGroupName)).toEqual(
+      removed.toSorted()
+    );
+    // After the instance itself is gone.
+    expect(h.fake.callNames().indexOf('DeleteLogGroup')).toBeGreaterThan(
+      h.fake.callNames().indexOf('DeleteDBInstance')
+    );
+    expect([...h.fake.logGroups].toSorted()).toEqual(kept.toSorted());
+  });
+
+  test('a role without logs:DeleteLogGroup still finishes the cleanup, and the log groups stay', async () => {
+    const h = harness();
+    await run(h, { event: resize() });
+    h.fake.logGroups.add(`/aws/rds/instance/${DB}-old1/postgresql`);
+    h.fake.behaviour.logGroupDeleteDenied = true;
+    h.fake.advance(25 * HOUR);
+    await cleanUp(h);
+    expect(h.fake.instances.has(`${DB}-old1`)).toBe(false);
+    expect(h.fake.record()?.databases.main).toBeUndefined();
+    expect(dataOf(h).databases.main?.cleanup).toBeUndefined();
+    expect([...h.fake.logGroups]).toEqual([`/aws/rds/instance/${DB}-old1/postgresql`]);
+  });
+
+  test("the workflow's IO lists every page, counts a log group already gone as deleted, and stops on an unclear delete", async () => {
+    const answered = (outcome: 'succeeded' | 'unknown') =>
+      ({
+        mutate: async <T>(_description: string, call: (signal: AbortSignal) => Promise<T> | T) => {
+          if (outcome === 'unknown') return { outcome, error: new Error('timed out') };
+          try {
+            return { outcome: 'succeeded', value: await call(new AbortController().signal) };
+          } catch (error) {
+            return { outcome: 'refused', code: (error as Error).name, error };
+          }
+        },
+        confirm: async () => undefined
+      }) as unknown as RuntimeWriter;
+    const fake = createFakeRds();
+    const names = ['a', 'b', 'c'].map((type) => `/aws/rds/instance/${DB}-old1/${type}`);
+    for (const name of names) fake.logGroups.add(name);
+    const ioOf = (writer: RuntimeWriter) =>
+      createWorkflowResizeIo({
+        writer,
+        rdsReads: { send: async () => ({}) },
+        rdsChanges: { send: async () => ({}) },
+        cloudWatch: { send: async () => ({}) },
+        logsReads: fakeLogs(fake),
+        logsChanges: fakeLogs(fake),
+        s3: { send: async () => ({}) },
+        bucketName: 'bucket',
+        stackTags: [],
+        watchWindowMs: 24 * HOUR
+      }).logGroups!;
+    expect(await ioOf(answered('succeeded')).list(`/aws/rds/instance/${DB}-old1/`)).toEqual(names);
+    await ioOf(answered('succeeded')).delete(`/aws/rds/instance/${DB}-green-gone00/postgresql`);
+    await expect(ioOf(answered('unknown')).delete(names[0]!)).rejects.toBeInstanceOf(ResizeOutcomeUnknownError);
   });
 });

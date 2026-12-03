@@ -1,5 +1,6 @@
 import { type DurableContext, withDurableExecution } from '@aws/durable-execution-sdk-js';
 import { CloudWatchClient, PutMetricDataCommand } from '@aws-sdk/client-cloudwatch';
+import { CloudWatchLogsClient } from '@aws-sdk/client-cloudwatch-logs';
 import { RDSClient } from '@aws-sdk/client-rds';
 import { S3Client } from '@aws-sdk/client-s3';
 import { createResizeRdsApi } from '@domain-services/database-resize/rds-api';
@@ -36,6 +37,8 @@ const cloudWatch = new CloudWatchClient({ maxAttempts: 3, requestHandler });
 // Reads may retry. A change is sent through `writer.mutate` on a client with one attempt, so a throttle is a refusal.
 const rdsReads = new RDSClient({ maxAttempts: 4, requestHandler });
 const rdsChanges = new RDSClient({ maxAttempts: 1, requestHandler });
+const logsReads = new CloudWatchLogsClient({ maxAttempts: 3, requestHandler });
+const logsChanges = new CloudWatchLogsClient({ maxAttempts: 1, requestHandler });
 
 const requiredEnv = (name: string) => {
   const value = process.env[name];
@@ -109,6 +112,8 @@ export const databaseResizeWorkflow = async (event: unknown, context: DurableCon
           rdsReads,
           rdsChanges,
           cloudWatch,
+          logsReads,
+          logsChanges,
           s3,
           bucketName,
           stackTags: [{ Key: 'stp:stack-name', Value: stackName }],
