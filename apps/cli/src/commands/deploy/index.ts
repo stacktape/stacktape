@@ -99,6 +99,7 @@ import {
 } from '../database-resize/deploy-hook';
 import { freezeAutoResizedSizes } from '../database-resize/auto-resize';
 import { printStackPrice, startStackPriceEstimate } from '@domain-services/price-estimate/stack-price';
+import { deploySuggestsSleep } from '@domain-services/stacktape-features/stage-power-feature';
 import {
   describePreviewDefaults,
   PREVIEW_ENV,
@@ -316,6 +317,18 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     deployedSharedNetwork: deployedTemplateUsesSharedNetwork(),
     deployedTemplate: template.oldTemplate,
     globalAlarms: config.globalConfigAlarms,
+    suggestSleepFor: deploySuggestsSleep({
+      sleep: config.config.stackConfig?.sleep,
+      preview: Boolean(
+        readPreviewContext({ command: 'deploy', flag: globalStateManager.args.preview, env: process.env[PREVIEW_ENV] })
+      ),
+      region: stackContext.region,
+      stageName: stackContext.stage,
+      explicitStageType: config.stackConfig.stageType,
+      consoleStageType: config.consoleStageType
+    })
+      ? stackContext.stage
+      : undefined,
     bucketName: deploymentArtifacts.deploymentBucketName,
     deployedVersion: stack.stackActionType === 'create' ? undefined : stack.lastVersion,
     skipComparisonReason: stack.continuesFailedStack

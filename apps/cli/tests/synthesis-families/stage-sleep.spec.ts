@@ -9,8 +9,10 @@ import { configManager } from '@domain-services/config-manager';
 import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
 import { checkRollbackCapacity } from '../../src/commands/rollback';
 import type { StagePowerSettings } from '@helper-lambdas/stagePower/contract';
+import type { StacktapeFeature } from '@helper-lambdas/stage-runtime/contracts';
 import {
   assertRollbackMaySleep,
+  deploySuggestsSleep,
   describeQueueRetentionRisks,
   describeSleepOnDeploy,
   sleepPlanOf
@@ -318,6 +320,81 @@ describe('the line a deploy prints for sleep', () => {
     expect(describeSleepOnDeploy(powerSettings())).toStartWith(
       'Sleep: Stacktape stops `web`, `mainDb` and the NAT instance only when someone puts the stage to sleep (`stacktape stage sleep` or the Console).'
     );
+  });
+});
+
+describe('what a deploy with sleep says about other Stacktape versions and autoResize', () => {
+  const autoResize = { smallest: 'db.t4g.micro', largest: 'db.t4g.medium' };
+  const resizing = (name: string) => {
+    const base = stageResources.mainDb as { type: string; properties: Record<string, unknown> };
+    return { [name]: { ...base, properties: { ...base.properties, autoResize } } };
+  };
+  const notices = (deployedFeatures: StacktapeFeature[] = []) => {
+    const features = configManager.stacktapeFeatures;
+    const featureSettings = Object.fromEntries(
+      features.map(({ definition, settings }) => [definition.feature, settings])
+    );
+    return features.flatMap(({ definition, settings }) =>
+      (
+        definition.deployNotice?.({
+          settings,
+          context: { config: configManager, stack: { stage: 'staging' } as never },
+          template: {} as never,
+          featureSettings,
+          deployedFeatures
+        }) ?? ''
+      )
+        .split('\n')
+        .filter(Boolean)
+    );
+  };
+  const versionLine =
+    'From now on, every deploy, rollback and delete of staging needs Stacktape 4.1.0 or newer. Teammates update with `stacktape upgrade`. CI that installs a fixed version must install 4.1.0 or newer.';
+
+  test('the deploy that turns sleep on says once that older Stacktape versions are refused from now on', async () => {
+    await synthesize({ sleep: { awakeHours }, resources: { api: stageResources.api, mainDb: stageResources.mainDb } });
+    expect(notices()).toContain(versionLine);
+    expect(notices(['database-resize'])).toContain(versionLine);
+    expect(notices(['stage-power'])).not.toContain(versionLine);
+  });
+
+  test('a database that sleeps on a schedule is never resized, and the deploy says so instead of promising sizes', async () => {
+    await synthesize({
+      sleep: { awakeHours, keepAwake: ['reportsDb'] },
+      resources: { ...resizing('mainDb'), ...resizing('reportsDb') }
+    });
+    const lines = notices(['stage-power']);
+    expect(lines).toContain(
+      'autoResize will not resize `mainDb`: it stops while the stage sleeps, and autoResize needs metrics for 90% of the time to judge a size. Remove `autoResize` and set the size with `instanceSize`, or list it in `sleep.keepAwake`.'
+    );
+    // A database kept awake is judged as before.
+    expect(lines).toContain(
+      'autoResize keeps the size of reportsDb within its bounds; moves are listed by `stacktape database proposals`.'
+    );
+  });
+
+  test('without awake hours the stage may sleep little, so autoResize may still resize the database', async () => {
+    await synthesize({ sleep: { whenIdle: true }, resources: { api: stageResources.api, ...resizing('mainDb') } });
+    expect(notices(['stage-power'])).toContain(
+      'autoResize resizes `mainDb` only while the stage sleeps less than 10% of the time: it stops while the stage sleeps, and autoResize needs metrics for 90% of the time to judge a size. Remove `autoResize` and set the size with `instanceSize`, or list it in `sleep.keepAwake`.'
+    );
+  });
+});
+
+describe('which deploys suggest sleep under the price estimate', () => {
+  const base = { sleep: undefined, preview: false, region: 'eu-west-1', stageName: 'staging' };
+  test.each([
+    ['a non-production stage without sleep', {}, true],
+    ['a stage that says nothing about production', { stageName: 'shop' }, false],
+    ['a production stage', { stageName: 'production' }, false],
+    ['a stage the config marks production', { explicitStageType: 'production' }, false],
+    ['a stage the config marks non-production', { stageName: 'shop', explicitStageType: 'non-production' }, true],
+    ['a stage with sleep: false', { sleep: false }, false],
+    ['a stage with its own sleep', { sleep: { whenIdle: true } }, false],
+    ['a preview', { preview: true }, false],
+    ['a region without durable functions', { region: 'me-south-1' }, false]
+  ])('%s: %p', (_name, input, expected) => {
+    expect(deploySuggestsSleep({ ...base, ...input })).toBe(expected as boolean);
   });
 });
 

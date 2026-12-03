@@ -74,13 +74,17 @@ export type StacktapeFeatureDefinition = {
    * empties the bucket then finds no state record and writes nothing.
    */
   recordKeys?: readonly string[];
-  /** One line the deploy prints when the feature is on, before the stack is updated. */
+  /** What the deploy prints when the feature is on, before the stack is updated: a line or a few. */
   deployNotice?: (input: {
     settings: Record<string, unknown>;
     context: FeatureContext;
     template: CloudFormationTemplate;
     /** The deploy's price estimate; absent when it failed or took too long. */
     price?: DeployPriceV1;
+    /** The settings of every feature this deploy turns on, by feature. */
+    featureSettings: Partial<Record<StacktapeFeature, Record<string, unknown>>>;
+    /** The features the stack had before this deploy: none for a new stack. */
+    deployedFeatures: readonly StacktapeFeature[];
   }) => string | undefined;
 };
 
