@@ -195,20 +195,20 @@ describe('the state of a feature a deploy removes', () => {
       alertChannels: [],
       features: Object.fromEntries(features.map((feature) => [feature, {}]))
     });
-  // autoResize watches a database after a move down; the deploy removes `autoResize` from the stage.
-  const watching = {
-    phase: 'watching',
-    data: { formatVersion: 1, databases: { main: { watch: { proposalId: 'p0' } } }, proposals: [], history: [] }
+  // Spend protection holds a stop that waits for an approval; the deploy removes `spendProtection` from the stage.
+  const stopped = {
+    phase: 'stopped',
+    data: { formatVersion: 1, events: [], stops: [{ stopId: 's-1', approval: 'pending' }] }
   };
-  const before = settingsWith(['database-resize', 'stage-power']);
+  const before = settingsWith(['spend-stop', 'stage-power']);
   const after = settingsWith(['stage-power']);
   beforeEach(async () => {
     const record = {
       formatVersion: 1,
       generation: 41,
       settingsRevision: after.revision,
-      features: { 'database-resize': watching, 'stage-power': { phase: 'awake' } },
-      alerts: { 'database-resize': { failure: 'x' } }
+      features: { 'spend-stop': stopped, 'stage-power': { phase: 'awake' } },
+      alerts: { 'spend-stop': { failure: 'x' } }
     };
     put(STAGE_STATE_S3_KEY, JSON.stringify(record));
     put(STAGE_STATE_BACKUP_S3_KEY, JSON.stringify(record));
@@ -216,9 +216,9 @@ describe('the state of a feature a deploy removes', () => {
     await writeStageSettings({ bucketName: BUCKET, settings: after });
   });
 
-  test('stays when the deploy rolled back, so the watch and its approval are found as they were', async () => {
+  test('stays when the deploy rolled back, so the stop and its approval are found as they were', async () => {
     await keepStateOfReleaseInEffect({ bucketName: BUCKET, settingsRevision: before.revision });
-    expect(state().features['database-resize']).toEqual(watching);
+    expect(state().features['spend-stop']).toEqual(stopped);
   });
 
   test('goes once the deploy that removed the feature succeeded, with its alerts', async () => {
@@ -229,7 +229,7 @@ describe('the state of a feature a deploy removes', () => {
 
   test('stays when the settings of the release in effect cannot be read', async () => {
     await keepStateOfReleaseInEffect({ bucketName: BUCKET, settingsRevision: 'rev-unknown' });
-    expect(state().features['database-resize']).toEqual(watching);
+    expect(state().features['spend-stop']).toEqual(stopped);
   });
 });
 

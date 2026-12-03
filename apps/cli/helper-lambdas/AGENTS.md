@@ -6,15 +6,12 @@ Stacktape deploys these CLI-owned artifacts into every customer account that nee
 - `batchJobTriggerLambda`;
 - `cdnOriginRequestLambda` and `cdnOriginResponseLambda` at the CloudFront edge.
 
-Two more are deployed only into a stack whose config uses a feature that acts inside it (sleep, database auto-resize,
-spend protection):
+Two more are deployed only into a stack whose config uses a feature that acts inside it (sleep, spend protection):
 
 - `stp_stageCheck` (folder `stageCheck`), the function a rule invokes every five minutes;
 - one durable workflow per feature. `stp_example` (folder `exampleInternalWorkflow`) is the model and is used only by
   tests. `stp_stagePower` (folder `stagePower`) puts a stage to sleep and wakes it (`stackConfig.sleep`).
   `stp_spendStop` (folder `spendStop`) stops and undoes for spend protection; its check is `stageCheck/checks/spend`.
-  `stp_databaseResize` (folder `databaseResize`) moves a database with `autoResize` to its proposed size with the steps
-  of `src/domain/database-resize`; its check is `stageCheck/checks/database-size`.
 
 Their shared code is in `stage-runtime`. They must never be added to a stack that does not use such a feature, and their
 code must stay out of `stacktapeServiceLambda`, whose digest is in every stack's template. They are built as ES modules

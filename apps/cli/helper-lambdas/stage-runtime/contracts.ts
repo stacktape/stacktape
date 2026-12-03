@@ -11,7 +11,7 @@
  * (`outputs.stacktapeFeature`), and its state and settings are stored under it. `example` exists for tests and the
  * foundation's real-AWS scenario only: no real stack gets it.
  */
-export const STACKTAPE_FEATURES = ['example', 'stage-power', 'database-resize', 'spend-stop'] as const;
+export const STACKTAPE_FEATURES = ['example', 'stage-power', 'spend-stop'] as const;
 export type StacktapeFeature = (typeof STACKTAPE_FEATURES)[number];
 
 export const isStacktapeFeature = (value: unknown): value is StacktapeFeature =>

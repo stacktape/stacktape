@@ -112,8 +112,8 @@ export const activateStageSettings = async ({
 
 /**
  * After an operation: the state record keeps only the features of the release in effect. A feature a deploy removes
- * keeps its state until that deploy succeeded, so a deploy that fails and rolls back finds it as it was (an
- * `autoResize` watch after a move, an approval). When the settings of the release cannot be read, the state stays as
+ * keeps its state until that deploy succeeded, so a deploy that fails and rolls back finds it as it was (a spend
+ * stop and its approval). When the settings of the release cannot be read, the state stays as
  * it is: the next operation's settle tries again, and a feature without settings acts on nothing.
  */
 export const keepStateOfReleaseInEffect = async ({
@@ -183,7 +183,8 @@ export const isStageMarkedProduction = async (bucketName: string): Promise<boole
 
 /**
  * Production is a fact of the stage, kept in the state record (`StageStateRecord.production`). Every feature reads it
- * before it acts without asking: sleep, spend protection's automatic stops and its approval rule, database resizing.
+ * before it acts without asking: sleep, spend protection's automatic stops and its approval rule, and `stacktape
+ * database resize`.
  * Called after CloudFormation finished or rolled back, under the stack's lease, before the release is named. Never
  * throws: the command's result stands. Returns `false` when the mark could not be written.
  *

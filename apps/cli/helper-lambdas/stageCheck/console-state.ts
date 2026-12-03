@@ -1,5 +1,5 @@
 import type { ReportStageFeatureStateParams } from '@stacktape/console-api/aws-identity';
-import type { StacktapeFeature } from '../stage-runtime/contracts';
+import { isStacktapeFeature, type StacktapeFeature } from '../stage-runtime/contracts';
 import type { FeatureState, StageStateRecord } from '../stage-runtime/stage-state';
 
 /**
@@ -7,8 +7,8 @@ import type { FeatureState, StageStateRecord } from '../stage-runtime/stage-stat
  * Savings page and its count read a stored copy instead of reading every stage's AWS account whenever someone opens it.
  *
  * What leaves the account: the state record's phases, the operation in progress (its ID, kind and start), the last
- * failure's message, and each feature's `data` (sleep times and reasons, what keeps billing, resize proposals and
- * history, spend events and stops). What stays: what a sleep changed and must put back (`before`), what a stop must
+ * failure's message, and each feature's `data` (sleep times and reasons, what keeps billing, spend events and
+ * stops). What stays: what a sleep changed and must put back (`before`), what a stop must
  * restore, the plans behind proposals and stops beyond their IDs and the number of tasks a container stop limits to, and the spend baselines and resource identities
  * that only the workflows use.
  */
@@ -32,13 +32,6 @@ const consoleData = (feature: string, data: Record<string, unknown> | undefined)
           ...(plan && { plan: { planId: plan.planId, ...(plan.capTo !== undefined && { capTo: plan.capTo }) } })
         };
       })
-    };
-  }
-  if (feature === 'database-resize') {
-    const proposals = Array.isArray(data.proposals) ? data.proposals : [];
-    return {
-      ...(omit(data, ['databases', 'proposals']) as Record<string, unknown>),
-      proposals: proposals.map((proposal) => omit(proposal, ['plan', 'facts']))
     };
   }
   return data;
@@ -78,7 +71,10 @@ export const consoleStateReport = ({
     ? {
         formatVersion: record.formatVersion,
         features: Object.fromEntries(
-          Object.entries(record.features).map(([feature, state]) => [feature, consoleEntry(feature, state)])
+          // A feature this version no longer has (an earlier build's entry) is not reported: its data was never meant to leave.
+          Object.entries(record.features)
+            .filter(([feature]) => isStacktapeFeature(feature))
+            .map(([feature, state]) => [feature, consoleEntry(feature, state)])
         )
       }
     : null,

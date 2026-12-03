@@ -3041,14 +3041,14 @@ A name that says nothing, such as `main` or `acme`, counts as production. So doe
 
 ## Findings
 
-A change is offered only when the installed Stacktape accepts its exact edit: the option and the value. An option a later release adds, such as `autoResize` for databases, turns its finding into worth a look until you upgrade.
+A change is offered only when the installed Stacktape accepts its exact edit: the option and the value. An option a later release adds turns its finding into worth a look until you upgrade.
 
 | Finding | Amount and edit when | Otherwise |
 |---|---|---|
 | A non-production stage runs all day | Every entry point was found and its requests read for 7 days, nothing in the stage works without a request, and Stacktape accepts the `sleep` edit. A CloudFront distribution, REST, WebSocket or AppSync API, function URL or network load balancer counts as an entry point the scan cannot read. The amount is what sleep stops outside the proposed awake hours (Fargate services, databases without read replicas, NAT instances, bastions), with each awake period lengthened by the wake that starts before it and the time it takes to go to sleep (10 minutes, or 19 with a database), minus what sleep itself adds (its stage check and its custom metric). Something sleep keeps running (`keepAwake`, what those resources connect to, services on EC2 instances) keeps billing, and a stage with nothing to stop gets no amount. Storage, load balancers, NAT gateways and Aurora storage keep billing. Edit: `stackConfig.sleep.awakeHours`, in UTC. | Worth a look, with the reason. Nothing on a production stage, a stage whose type is unknown, or a stage that already sleeps. |
 | Oversized Fargate service | One task without scaling, 7 days at its current size with CPU data for 90% of hours, and a smaller CPU that allows the same memory, holds the CPU its containers reserve and keeps the peak under 70%. Edit: `cpu` only. | Nothing. Memory is never resized: ECS does not record its peak. |
 | EC2 instances of a container workload may be too large | Never. | Worth a look when cluster CPU and memory stayed under 40%. |
-| Oversized database | A PostgreSQL, MySQL or MariaDB instance without read replicas, 7 days at its class, and a smaller class of the same family that AWS offers for its engine version and storage keeps CPU under 60%, a quarter of its memory free, connections under half the default limit, storage throughput and IOPS under 70% of the class's baseline and, for `db.t` classes, every hour's average CPU at its baseline. The smallest such class is proposed. The output says whether the move can happen with a pause of about 15 seconds or needs a plain resize of about two minutes. Edit: `instanceSize`. | Worth a look when CPU, memory and connections fit the next smaller class but the rest could not be checked, and for Aurora. Nothing when `autoResize` is set. |
+| Oversized database | A PostgreSQL, MySQL or MariaDB instance without read replicas, 7 days at its class, and a smaller class of the same family that AWS offers for its engine version and storage keeps CPU under 60%, a quarter of its memory free, connections under half the default limit, storage throughput and IOPS under 70% of the class's baseline and, for `db.t` classes, every hour's average CPU at its baseline. The smallest such class is proposed. The output says whether the move can happen with a pause of about 15 seconds or needs a plain resize of about two minutes. Edit: `instanceSize`, then [`stacktape database resize`](/cli/database-resize) applies it. | Worth a look when CPU, memory and connections fit the next smaller class but the rest could not be checked, and for Aurora. |
 | Provisioned Aurora that may be cheaper on Serverless v2 | Never. | Worth a look, with the break-even capacity. |
 | Non-production service not on Spot | Never an estimate: AWS publishes no Fargate Spot prices, so the output shows only AWS's stated maximum, "up to about 70% less". Edit: `useSpotInstances` on a rolling x86 Fargate service. | Nothing. |
 | NAT gateway with little traffic | Stacktape's own gateways, 7 days old, whose peaks were read for every hour: under the 5 Gbit/s a `t4g.nano` bursts to, no hour above half the 32 Mbit/s it sustains, and at most 65,536 connections at once. The peaks come from CloudWatch periods, so a burst shorter than a period does not show. The amount includes each instance's address, its disk and an estimate of the failover check. Edit: `stackConfig.nat: ha-ec2`. | Worth a look, with the peak throughput and connections. |
@@ -3088,7 +3088,7 @@ There is no automatic fix: a coding agent or you apply the edits.
 Source: `apps/docs/content/cli/database-resize.mdx`
 Route: `/cli/database-resize`
 
-The `database resize` command moves a deployed relational database to the `instanceSize` in your config with a pause of seconds, without deploying anything else. It also continues a resize that a deploy or an earlier run left unfinished. [Changing the instance size](/resources/databases/relational-database#changing-the-instance-size) explains both ways a size can change, the measured pauses and what is kept afterwards. It also finishes a move by [automatic resizing](/resources/databases/relational-database#automatic-resizing) that stopped half-way; `stacktape database proposals`, `approve` and `reject` list and answer the moves automatic resizing proposes.
+The `database resize` command moves a deployed relational database to the `instanceSize` in your config with a pause of seconds, without deploying anything else. It also continues a resize that a deploy or an earlier run left unfinished. [Changing the instance size](/resources/databases/relational-database#changing-the-instance-size) explains both ways a size can change, the measured pauses and what is kept afterwards.
 
 ## Usage
 
@@ -3589,14 +3589,6 @@ Decides how a deploy that changes the size of a relational database applies the 
 stacktape deploy --stage production --region eu-west-1 --database-resize short-pause
 ```
 
-### `--resize-to-configured-size`
-
-After you remove [`autoResize`](/resources/databases/relational-database#automatic-resizing) from a database that runs on another size than its `instanceSize`, this flag resizes it to `instanceSize`. Without it a deploy in a terminal asks, and a deploy that cannot ask (CI, `--agent`) stops before it changes anything. To keep the size the database runs on instead, set `instanceSize` to that size.
-
-```bash
-stacktape deploy --stage production --region eu-west-1 --resize-to-configured-size
-```
-
 ### `--preview`
 
 Marks the deploy as a preview of a pull request. Wherever the config leaves them out, the stage sleeps when nobody uses it (`stackConfig.sleep.whenIdle`) and its container services run on Spot (`resources.useSpotInstances`). A stage that counts as production gets neither, and what the config sets wins. The deploy says in one line what it turned on. `STACKTAPE_PREVIEW=true` does the same as the flag, and Git deployments in the Stacktape Console set it for their pull request deploys. A deploy without the flag removes the defaults again. See [Sleep and Spot for previews](/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews).
@@ -3648,7 +3640,6 @@ Includes secret values, such as database passwords and connection strings with c
 | `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
 | `--project` | no | `string` | Project Name — The name of the Stacktape project for this operation. Commands that target a stack take it from `projectName` in the project's config when the flag is absent. | - |
 | `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
-| `--resize-to-configured-size` | no | `boolean` | Resize To Configured Size — After `autoResize` is removed from a database that runs on another size than its `instanceSize`, resizes it to the `instanceSize`. Without this flag, a deploy in a terminal asks, and a deploy that cannot ask (in CI or from a coding agent) stops and changes nothing. To keep the size it runs on instead, set `instanceSize` to that size. | - |
 | `--runner` | no | `string` | Deploy Runner — Controls where deployment build and packaging work runs. • `local`: Run deployment locally. • `ec2`: Run deployment on a configured EC2 runner in your AWS account. | `local`, `ec2` |
 | `--show-secrets` | no | `boolean` | Show Secrets — If `true`, the command includes secret values in its output: database passwords, connection strings with credentials and other stack parameters Stacktape stores as sensitive, and the value a `secret get` reads. Without it, each of them is `<<OMITTED>>` in the terminal, in JSON output and in the stack-info file. Use it only where the output stays private, never in shared CI logs. | - |
 | `--skip-release-command` | no | `boolean` | Skip Release Command — If `true`, this deploy does not run the `releaseCommand` of any service. Use it when you already ran the command yourself, or to deploy a fix for the command. The next deploy without this flag runs it. | - |
@@ -3702,15 +3693,13 @@ stacktape diff --stage production --region us-east-1
 
 Stacktape does not currently check CloudFormation resource drift before deploying. Manual changes to stack resources can affect an update; review the proposed changes with [`diff`](/cli/diff).
 
-## When sleep, spend protection or autoResize stops a deploy
+## When sleep or spend protection stops a deploy
 
-Before a deploy, rollback or delete, the CLI brings back what [sleep](/managing-costs/sleeping-stages),
-[spend protection](/managing-costs/spend-protection) and
-[automatic resizing](/resources/databases/relational-database#automatic-resizing) changed in the stage. When sleep
-cannot wake the stage, the command stops before it changes the stack: CloudFormation fails on a stopped database it
-has to change.
+Before a deploy, rollback or delete, the CLI brings back what [sleep](/managing-costs/sleeping-stages) and
+[spend protection](/managing-costs/spend-protection) changed in the stage. When sleep cannot wake the stage, the
+command stops before it changes the stack: CloudFormation fails on a stopped database it has to change.
 
-Spend protection and automatic resizing do not stop a deploy, rollback or `dev` update. When the CLI cannot restore a
+Spend protection does not stop a deploy, rollback or `dev` update. When the CLI cannot restore a
 stop or update a record in time, it prints a warning and goes on, and the stage check finishes the work within minutes
 after the command. A delete, or a deploy that turns the feature off, still stops, because nothing would finish the work
 afterwards. So does a deploy that sets spend protection's `stop: never`, or after which it no longer stops that resource
@@ -3735,8 +3724,7 @@ stages. It covers these errors:
 | `STAGE_FEATURE_NEEDS_NEWER_STACKTAPE` | A newer version of Stacktape turned on a feature this version does not know. | What that feature changed stays as it is. Prefer the newer version. |
 | `STAGE_RUNS_NOT_STOPPED` | Runs of a feature's workflow could not be stopped before the deploy removes the workflow. | The runs change nothing more and fail once the workflow is gone. |
 
-`STP_STAGE_FORCE` never goes past another command that took the stack over, and it does not let a deploy start while
-automatic resizing moves a database.
+`STP_STAGE_FORCE` never goes past another command that took the stack over.
 
 ## Free plan cost limit
 
@@ -23421,7 +23409,6 @@ A service that keeps running keeps what it uses running too: the databases it co
 - **Redis, OpenSearch and Kafka.** Sleep does not stop them.
 - **Containers on EC2 instances (`instanceTypes`) and containers with gradual deployments (`deployment`).** Sleep leaves them running in this version, and with them the databases they connect to and the NAT instances.
 - **A database with read replicas.** AWS cannot stop it.
-- **A database that [automatic resizing](/resources/databases/relational-database#automatic-resizing) is moving to another size.** It keeps running until the move is done, then Stacktape stops it at its next check.
 - **Everything billed by use**: functions, buckets, queues, logs, CDN traffic. These cost what they are used.
 
 `stacktape stage status` shows this list for your stage, with an estimate of the monthly amount where the charge is fixed.
@@ -23528,7 +23515,7 @@ The Console learns that the stage sleeps from the stage check, which reports eve
 
 ## Deploys, rollbacks and deletes
 
-A deploy, a rollback or a `dev` session on a sleeping stage wakes the stage first. The CLI says so and waits until the databases, the NAT instances and the bastion run and the services have their tasks and scaling back. It does not wait for the services to be healthy: a stage that went to sleep with a service that does not start stays deployable, and the deploy can be the fix. If the wake fails, the command stops before it changes the stack, because CloudFormation fails on a stopped database it has to change. Run it again: it continues the wake. To go on anyway, see [`STP_STAGE_FORCE`](/cli/deploy#when-sleep-spend-protection-or-autoresize-stops-a-deploy). After every deploy the stage stays awake for 2 hours, counted from the start of the deploy, also when the stage was awake already. With `whenIdle`, it stays awake for `afterMinutes` instead (30 minutes by default), or longer when something held it awake longer already.
+A deploy, a rollback or a `dev` session on a sleeping stage wakes the stage first. The CLI says so and waits until the databases, the NAT instances and the bastion run and the services have their tasks and scaling back. It does not wait for the services to be healthy: a stage that went to sleep with a service that does not start stays deployable, and the deploy can be the fix. If the wake fails, the command stops before it changes the stack, because CloudFormation fails on a stopped database it has to change. Run it again: it continues the wake. To go on anyway, see [`STP_STAGE_FORCE`](/cli/deploy#when-sleep-or-spend-protection-stops-a-deploy). After every deploy the stage stays awake for 2 hours, counted from the start of the deploy, also when the stage was awake already. With `whenIdle`, it stays awake for `afterMinutes` instead (30 minutes by default), or longer when something held it awake longer already.
 
 The one exception is the first deploy that turns `sleep` on: outside the awake hours, the stage goes to sleep within 5 minutes of it.
 
@@ -23753,7 +23740,7 @@ and goes on. The stop stays recorded as in effect, and the stage check restores 
 command. The CLI stops instead before a delete, before a deploy that turns spend protection off or sets `stop: never`,
 and before a deploy after which spend protection no longer stops that resource the same way. In those cases the stage
 check could not restore it afterwards. To go on anyway in an urgent fix, see
-[`STP_STAGE_FORCE`](/cli/deploy#when-sleep-spend-protection-or-autoresize-stops-a-deploy).
+[`STP_STAGE_FORCE`](/cli/deploy#when-sleep-or-spend-protection-stops-a-deploy).
 
 A deploy, rollback or delete that was interrupted (a closed terminal, a killed CI job) keeps the stage locked until the
 next deploy, rollback or delete of that stage. Until then spend protection still reads the spending and alerts, but
@@ -38872,92 +38859,6 @@ Deleting the stack deletes a kept previous instance and the kept backups of earl
 - With MySQL and MariaDB, AWS copies changes row by row. Tables without a primary key slow the copy down.
 - If the deploy uses [automatic rollback](/cli/deploy#--auto-rollback) and fails after the resize, CloudFormation rolls back and returns the database to its previous size the plain way.
 
-## Automatic resizing
-
-With `autoResize`, Stacktape keeps the database on the right size within the sizes you allow, without you watching it. It moves the database one size at a time, with the short pause described above, at the quietest hour it has seen.
-
-```yaml
-resources:
-  mainDatabase:
-    type: relational-database
-    properties:
-      credentials:
-        masterUserPassword: $Secret('mainDatabase', 'password')
-      engine:
-        type: postgres
-        properties:
-          version: '17'
-          primaryInstance:
-            instanceSize: db.t4g.medium
-      autoResize:
-        smallest: db.t4g.small
-        largest: db.t4g.xlarge
-        approval: production
-```
-
-`autoResize` works with RDS for PostgreSQL, MySQL and MariaDB. `smallest` and `largest` are sizes of one family (`db.t4g`, `db.m7g`, `db.r7g`, …), and `instanceSize` must be between them. A primary and its read replicas move together and must start on the same size. Aurora, Oracle and SQL Server are not supported: resize those by changing `instanceSize`. A busy Aurora database fills most of its memory with its cache, so its free memory does not show whether another size fits: when we measured it, an Aurora PostgreSQL `db.t4g.medium` that read more data than its memory kept 6–10 % of its memory free, against 60 % idle.
-
-### When it moves
-
-Once a day Stacktape reads the last 14 days of CloudWatch metrics of every instance: the highest CPU of each hour, the lowest free memory and the most connections. Only the time since the last move counts, and it needs at least 7 days of it.
-
-- **One size down** when the next smaller size would have kept CPU under 60 %, a quarter of its memory free and connections under half of the engine's default limit for that size, at the highest points it saw.
-- **One size up** when CPU reached 80 % or more in 3 hours of the last 3 days, free memory fell under a tenth, or connections reached 80 % of the default limit.
-- **Hours without metrics never count as quiet.** A database that was stopped or paused for more than a tenth of the time gets no proposal. A database that [sleeps](/managing-costs/sleeping-stages) with its stage on weekday awake hours is asleep most of the week, so it is never resized; the deploy says so. Set its size with `instanceSize` instead, or list it in `sleep.keepAwake`.
-- At most one planned move every 3 days. Never below `smallest` or above `largest`, never to another family, and only to a size AWS offers for the engine version in the region.
-
-A move is proposed for the quietest hour of the week in the metrics (a move up: the quietest hour of the next day). When a person has to approve it, that hour is at least 12 hours away. The move may start until 2 hours after that hour; when it cannot start in time, nothing happens and Stacktape proposes it again on a later day if it still fits.
-
-Right before it starts, the move is checked again: the database still runs on the size it was proposed for, the bounds and the approval rule still allow it, and for a move down the metrics of the last day still fit the smaller size. Then the database moves like a resize with a short pause: writes paused for 13 to 16 seconds when we measured it, and open connections are closed at the switch.
-
-### Moving back
-
-After a move down Stacktape watches the database for 24 hours. If CPU stays at 80 % or more for 15 minutes, free memory stays under a tenth for 15 minutes, or connections reach 80 % of the default limit, it moves the database back to the size it had, at once. A move back does not wait for the quiet hour or the 3 days, and it is covered by the approval of the move down.
-
-### Approval
-
-`approval` decides when a person must agree before a move:
-
-- `production` (the default): on a stage that is not known to be non-production, every move needs approval. A stage is known to be non-production when `stackConfig.stageType` or the Console says so, or its name says so (`dev`, `staging`, `preview`, …). A name that says nothing, such as `main`, counts as production. When a stage became production and the deploy that said so failed and rolled back, it still counts as production.
-- `always`: every move needs approval, on every stage.
-- `never`: no approval, also on production.
-
-Approve or refuse in the Stacktape Console, or with the CLI:
-
-```bash
-stacktape database proposals --stage production --region eu-west-1
-stacktape database approve <proposal-id> --stage production --region eu-west-1
-stacktape database reject <proposal-id> --stage production --region eu-west-1
-```
-
-An approval is for that one move: this database, these two sizes, until the proposal's time ends. A move down's approval also covers moving it back in the following 24 hours, and the question says so. A move nobody approves before its time does not happen. When a deploy changes the stage to production, moves that did not need approval before need it from that deploy on.
-
-### What it costs
-
-- The move itself: `stacktape database proposals` and the Console show what the new size costs a month more or less, at list prices.
-- While a move runs, AWS bills the copy of the database. After the switch, the previous instance is kept for the 24 hours of the watch, at its old size, and then deleted, with the CloudWatch log groups RDS created for it and for the copy. Its automated backups stay until their retention ends and bill their storage until then.
-- The checks and the move run as Lambda functions in your AWS account, and read a few CloudWatch metrics a day: cents a month.
-
-### Who decides the size
-
-While `autoResize` is on, the size the database runs on wins. `instanceSize` is only the size the database is created with: a deploy keeps the running size, also when you change `instanceSize`, and so does a rollback to an earlier release. A deploy never changes the size in the stack's CloudFormation template, so a deploy that fails and rolls back cannot resize the database either.
-
-To stop automatic resizing, remove `autoResize`. When the database runs on another size than its `instanceSize` at that moment, the deploy does not resize it back by itself. In a terminal it asks; a deploy that cannot ask stops before it changes anything. To keep the running size, set `instanceSize` to it. To go back to `instanceSize`, answer yes or deploy with `--resize-to-configured-size`. If the stack's template already names that `instanceSize`, CloudFormation would not resize the database: the deploy then stops and asks you to set `instanceSize` to the running size first, and change it in a second deploy. Proposed moves that have not started are dropped.
-
-### If something stops a move
-
-- **A deploy while a move runs.** The deploy finishes the move when you pass `--database-resize short-pause` (in a terminal it asks). Otherwise it stops before CloudFormation changes anything, and Stacktape continues the move within minutes. A rollback or a stack delete waits until the move is finished.
-- **A move that cannot finish.** AWS refusing a step, or a step that keeps failing, ends the move with an alert in the Console. Every step reads from AWS what is already done, so `stacktape database resize --finish` finishes it with your credentials. The database serves throughout.
-- **A sleeping stage, or a resize you started.** While the database is stopped, or a resize someone started with `stacktape database resize` or a deploy is not finished, a due move waits. It keeps its approval and starts once it can, until its time ends. It never changes the size a resize you started moves to.
-- **A deploy that removes `autoResize` and fails.** Until a deploy that removes `autoResize` succeeds, the watch after a move and the approvals stay as they were.
-- **A record the CLI cannot update.** Before a deploy, rollback or `dev` update, the CLI clears a move that is over from autoResize's record. When that fails, it warns and goes on; the next command clears it. Until then the stage check may report the move as stuck.
-
-### Limits
-
-- Storage throughput and IOPS are not checked: a smaller size can have less storage bandwidth than the database uses at its busiest.
-- Everything in [When the plain resize is used instead](#when-the-plain-resize-is-used-instead) also stops an automatic move: Stacktape does not propose a move the short pause cannot make.
-- Every deploy, rollback and delete of a stage with `autoResize` needs the Stacktape version that added it, or a newer one. After a deploy that was killed, no move starts until the next deploy, rollback or delete; the Console says so.
-
 ## Connecting from workloads
 
 Use [`connectTo`](/configuration/connecting-resources) to give your compute resources access to a database. Stacktape opens network access (security group rules) and injects environment variables with connection details.
@@ -39211,7 +39112,6 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `engine` | yes | `AuroraEngine \| AuroraServerlessV2Engine \| RdsEngine` | - |
 | `accessibility` | no | `DatabaseAccessibility` | - |
 | `alarms` | no | `Array<RelationalDatabaseAlarm>` | - |
-| `autoResize` | no | `DatabaseAutoResize` | - |
 | `automatedBackupRetentionDays` | no | `number` | `1` |
 | `deletionProtection` | no | `boolean \| string: false \| "production" \| true` | `false` |
 | `dev` | no | `DevModeConfig` | - |
@@ -117079,65 +116979,6 @@ return { resources: { mainDatabase } };
 
 ---
 
-# DatabaseAutoResize API Reference
-
-Source: `packages/config/src/relational-databases.ts`
-Route: `/config-reference/relational-database`
-
-Resource type: `relational-database`
-
-## TypeScript definition
-
-```typescript
-type DatabaseAutoResize = {
-  /** The largest size Stacktape may move the database to, for example `db.t4g.xlarge`. */
-  largest: string;
-  /** The smallest size Stacktape may move the database to, for example `db.t4g.small`. */
-  smallest: string;
-  /** Whether a person approves each move before it happens. */
-  approval?: "always" | "never" | "production";
-};
-```
-
-## Property: `largest`
-
-- Required: yes
-- Type: `string`
-
-The largest size Stacktape may move the database to, for example `db.t4g.xlarge`.
-
-The same family as `smallest`. A larger size costs more: Stacktape moves up only when the database needs it.
-
-## Property: `smallest`
-
-- Required: yes
-- Type: `string`
-
-The smallest size Stacktape may move the database to, for example `db.t4g.small`.
-
-The same family as `largest` (`db.t4g`, `db.m7g`, `db.r7g`, …). The database's `instanceSize` must be between
-`smallest` and `largest`.
-
-## Property: `approval`
-
-- Required: no
-- Type: `string: "always" | "never" | "production"`
-- Default: `production`
-
-Whether a person approves each move before it happens.
-
-`production`: a person approves each move on a stage that is not known to be non-production. On a stage marked
-non-production (`stackConfig.stageType`, the Console, or a name such as `dev` or `staging`), moves need no
-approval.
-`always`: a person approves every move, on every stage.
-`never`: no approval, also on production.
-
-Approve or refuse in the Stacktape Console or with `stacktape database approve`. An approval covers that one move
-and, after a move down, the move back if the database gets worse. A move nobody approves before its time does not
-happen; Stacktape proposes it again later.
-
----
-
 # MysqlLoggingOptions API Reference
 
 Source: `packages/config/src/relational-databases.ts`
@@ -118935,7 +118776,7 @@ Resource type: `relational-database`
 ## TypeScript definition
 
 ```typescript
-import type { AuroraEngine, AuroraServerlessV2Engine, DatabaseAccessibility, DatabaseAutoResize, DevModeConfig, RdsEngine, RelationalDatabaseAlarm, RelationalDatabaseCredentials, RelationalDatabaseLogging } from 'stacktape';
+import type { AuroraEngine, AuroraServerlessV2Engine, DatabaseAccessibility, DevModeConfig, RdsEngine, RelationalDatabaseAlarm, RelationalDatabaseCredentials, RelationalDatabaseLogging } from 'stacktape';
 
 type RelationalDatabaseProps = {
   /** Master user credentials (username and password). */
@@ -118946,8 +118787,6 @@ type RelationalDatabaseProps = {
   accessibility?: DatabaseAccessibility;
   /** Alarms for this database (merged with global alarms from the Stacktape Console). */
   alarms?: Array<RelationalDatabaseAlarm>;
-  /** Let Stacktape keep the instance size right, within the sizes you allow. */
-  autoResize?: DatabaseAutoResize;
   /** Days to keep automated daily backups (0-35). Set to 0 to disable (RDS only). */
   automatedBackupRetentionDays?: number;
   /** Prevent accidental deletion of the database. Must be disabled before deleting. */
@@ -119192,61 +119031,6 @@ const mainDatabase = new RelationalDatabase({
   }
 });
 return { resources: { mainDatabase } };
-});
-```
-
-## Property: `autoResize`
-
-- Required: no
-- Type: `DatabaseAutoResize`
-
-Let Stacktape keep the instance size right, within the sizes you allow.
-
-Once a day Stacktape looks at the last 14 days of CPU, free memory and connections. When the database would fit
-the next smaller size, or needs the next larger one, it plans the move for the quietest hour of the week (a move
-up: of the next day). A move pauses writes for seconds, not minutes. After a move down it watches the database for
-24 hours and moves it back if it gets worse. It plans at most one move every 3 days, and never goes below
-`smallest` or above `largest`.
-
-While this is on, the size the database runs on wins: `instanceSize` is only the size it is created with.
-
-For RDS databases with PostgreSQL, MySQL or MariaDB. Not for Aurora, Oracle or SQL Server.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  mainDatabase:
-    type: relational-database
-    properties:
-      credentials:
-        masterUserPassword: $Secret('mainDatabase', 'password')
-      engine:
-        type: postgres
-        properties:
-          version: '17'
-          primaryInstance:
-            instanceSize: db.t4g.medium
-      autoResize:
-        smallest: db.t4g.small
-        largest: db.t4g.xlarge
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-  const mainDatabase = new RelationalDatabase({
-    credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-    engine: {
-      type: 'postgres',
-      properties: { version: '17', primaryInstance: { instanceSize: 'db.t4g.medium' } }
-    },
-    autoResize: { smallest: 'db.t4g.small', largest: 'db.t4g.xlarge' }
-  });
-  return { resources: { mainDatabase } };
 });
 ```
 

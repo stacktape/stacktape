@@ -108,14 +108,6 @@ Decides how a deploy that changes the size of a relational database applies the 
 stacktape deploy --stage production --region eu-west-1 --database-resize short-pause
 ```
 
-### `--resize-to-configured-size`
-
-After you remove [`autoResize`](/resources/databases/relational-database#automatic-resizing) from a database that runs on another size than its `instanceSize`, this flag resizes it to `instanceSize`. Without it a deploy in a terminal asks, and a deploy that cannot ask (CI, `--agent`) stops before it changes anything. To keep the size the database runs on instead, set `instanceSize` to that size.
-
-```bash
-stacktape deploy --stage production --region eu-west-1 --resize-to-configured-size
-```
-
 ### `--preview`
 
 Marks the deploy as a preview of a pull request. Wherever the config leaves them out, the stage sleeps when nobody uses it (`stackConfig.sleep.whenIdle`) and its container services run on Spot (`resources.useSpotInstances`). A stage that counts as production gets neither, and what the config sets wins. The deploy says in one line what it turned on. `STACKTAPE_PREVIEW=true` does the same as the flag, and Git deployments in the Stacktape Console set it for their pull request deploys. A deploy without the flag removes the defaults again. See [Sleep and Spot for previews](/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews).
@@ -167,7 +159,6 @@ Includes secret values, such as database passwords and connection strings with c
 | `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
 | `--project` | no | `string` | Project Name — The name of the Stacktape project for this operation. Commands that target a stack take it from `projectName` in the project's config when the flag is absent. | - |
 | `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
-| `--resize-to-configured-size` | no | `boolean` | Resize To Configured Size — After `autoResize` is removed from a database that runs on another size than its `instanceSize`, resizes it to the `instanceSize`. Without this flag, a deploy in a terminal asks, and a deploy that cannot ask (in CI or from a coding agent) stops and changes nothing. To keep the size it runs on instead, set `instanceSize` to that size. | - |
 | `--runner` | no | `string` | Deploy Runner — Controls where deployment build and packaging work runs. • `local`: Run deployment locally. • `ec2`: Run deployment on a configured EC2 runner in your AWS account. | `local`, `ec2` |
 | `--show-secrets` | no | `boolean` | Show Secrets — If `true`, the command includes secret values in its output: database passwords, connection strings with credentials and other stack parameters Stacktape stores as sensitive, and the value a `secret get` reads. Without it, each of them is `<<OMITTED>>` in the terminal, in JSON output and in the stack-info file. Use it only where the output stays private, never in shared CI logs. | - |
 | `--skip-release-command` | no | `boolean` | Skip Release Command — If `true`, this deploy does not run the `releaseCommand` of any service. Use it when you already ran the command yourself, or to deploy a fix for the command. The next deploy without this flag runs it. | - |
@@ -221,15 +212,13 @@ stacktape diff --stage production --region us-east-1
 
 Stacktape does not currently check CloudFormation resource drift before deploying. Manual changes to stack resources can affect an update; review the proposed changes with [`diff`](/cli/diff).
 
-## When sleep, spend protection or autoResize stops a deploy
+## When sleep or spend protection stops a deploy
 
-Before a deploy, rollback or delete, the CLI brings back what [sleep](/managing-costs/sleeping-stages),
-[spend protection](/managing-costs/spend-protection) and
-[automatic resizing](/resources/databases/relational-database#automatic-resizing) changed in the stage. When sleep
-cannot wake the stage, the command stops before it changes the stack: CloudFormation fails on a stopped database it
-has to change.
+Before a deploy, rollback or delete, the CLI brings back what [sleep](/managing-costs/sleeping-stages) and
+[spend protection](/managing-costs/spend-protection) changed in the stage. When sleep cannot wake the stage, the
+command stops before it changes the stack: CloudFormation fails on a stopped database it has to change.
 
-Spend protection and automatic resizing do not stop a deploy, rollback or `dev` update. When the CLI cannot restore a
+Spend protection does not stop a deploy, rollback or `dev` update. When the CLI cannot restore a
 stop or update a record in time, it prints a warning and goes on, and the stage check finishes the work within minutes
 after the command. A delete, or a deploy that turns the feature off, still stops, because nothing would finish the work
 afterwards. So does a deploy that sets spend protection's `stop: never`, or after which it no longer stops that resource
@@ -254,8 +243,7 @@ stages. It covers these errors:
 | `STAGE_FEATURE_NEEDS_NEWER_STACKTAPE` | A newer version of Stacktape turned on a feature this version does not know. | What that feature changed stays as it is. Prefer the newer version. |
 | `STAGE_RUNS_NOT_STOPPED` | Runs of a feature's workflow could not be stopped before the deploy removes the workflow. | The runs change nothing more and fail once the workflow is gone. |
 
-`STP_STAGE_FORCE` never goes past another command that took the stack over, and it does not let a deploy start while
-automatic resizing moves a database.
+`STP_STAGE_FORCE` never goes past another command that took the stack over.
 
 ## Free plan cost limit
 

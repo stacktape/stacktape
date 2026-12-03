@@ -4,7 +4,6 @@ import { calculatedStackOverviewManager } from '@domain-services/calculated-stac
 import { configManager } from '@domain-services/config-manager';
 import type { StpHelperLambdaFunction } from '@domain-services/config-manager/resolved-types/functions';
 import {
-  getFeatureRecordStatements,
   getInternalWorkflowBaseStatements,
   getStageCheckBaseStatements
 } from '@domain-services/stacktape-features/stack-additions';
@@ -82,11 +81,7 @@ export const resolveStacktapeFeatures = () => {
     resolveFunction({
       lambdaProps: {
         ...workflow,
-        iamRoleStatements: [
-          ...getInternalWorkflowBaseStatements(context),
-          ...getFeatureRecordStatements(context, definition.recordKeys ?? [], { write: true }),
-          ...featureStatements
-        ]
+        iamRoleStatements: [...getInternalWorkflowBaseStatements(context), ...featureStatements]
       }
     });
     // Against the finished template: a statement may name a resource that a later resolver adds.
@@ -109,15 +104,7 @@ export const resolveStacktapeFeatures = () => {
   resolveFunction({
     lambdaProps: {
       ...stageCheck,
-      iamRoleStatements: [
-        ...getStageCheckBaseStatements(context, workflows),
-        ...getFeatureRecordStatements(
-          context,
-          features.flatMap(({ definition }) => definition.recordKeys ?? []),
-          { write: false }
-        ),
-        ...checkStatements
-      ]
+      iamRoleStatements: [...getStageCheckBaseStatements(context, workflows), ...checkStatements]
     }
   });
 

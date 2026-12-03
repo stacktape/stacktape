@@ -1,7 +1,7 @@
 # Features that act inside a customer's stack
 
-Sleep, database auto-resize and spend protection change a customer's AWS resources while nobody runs the CLI. They share
-one foundation, described here. Read this before you add or change such a feature.
+Sleep and spend protection change a customer's AWS resources while nobody runs the CLI. They share one foundation,
+described here. Read this before you add or change such a feature.
 
 The `example` feature is a complete, working feature that only tags a function. Every piece below has an example file
 next to it. Copy from those.
@@ -27,9 +27,9 @@ a customer's stage.
 
 1. **A run's input is never trusted.** Anyone with access to the stage can start a run with any JSON. The input is
    `{ "action", "subjectId"?, "authorizedBy"? }`. The action comes from a fixed list. `subjectId` may name something the
-   state record already holds (a resize proposal, a stop): the workflow looks it up there and refuses an ID it does not
-   find. It is never a resource name. `authorizedBy.generation` can only make a run stop. Which resources to act on
-   comes from the settings record and the state record.
+   state record already holds (a stop): the workflow looks it up there and refuses an ID it does not find. It is never a
+   resource name. `authorizedBy.generation` can only make a run stop. Which resources to act on comes from the settings
+   record and the state record.
 2. **Take the lease before changing a resource.** A deploy, rollback and delete hold the stack's lease for their whole
    run. When the lease is taken, back off and let a later tick try again.
 3. **Act only for the stack you decided on.** The check starts a run for one generation of the stack. A run that gets

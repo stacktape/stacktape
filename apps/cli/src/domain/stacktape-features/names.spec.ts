@@ -13,13 +13,7 @@ const internalNames = [...STACKTAPE_FEATURES.map(internalWorkflowResourceName), 
 
 describe('names of what Stacktape adds for a feature', () => {
   test('are in a namespace no user resource name can be in', () => {
-    expect(internalNames).toEqual([
-      'stp_example',
-      'stp_stagePower',
-      'stp_databaseResize',
-      'stp_spendStop',
-      'stp_stageCheck'
-    ]);
+    expect(internalNames).toEqual(['stp_example', 'stp_stagePower', 'stp_spendStop', 'stp_stageCheck']);
     for (const name of internalNames) {
       // A user's resource name must be alphanumeric (`validateResourceNames`).
       expect(/^[a-z0-9]+$/i.test(name)).toBe(false);

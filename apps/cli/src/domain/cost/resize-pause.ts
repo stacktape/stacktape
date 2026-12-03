@@ -8,7 +8,7 @@ const GENERAL_RESIZE_WARNING = 'A plain resize restarts the database';
 
 const pauseWarning = (eligibility: Eligibility) =>
   eligibility.eligible === true
-    ? `This database can move with a pause of about ${eligibility.shortPauseSeconds} seconds instead of about ${eligibility.plainPauseSeconds}: deploy with \`--database-resize short-pause\` (about ${eligibility.extraMinutes} minutes longer). The previous instance bills until the first deploy after 24 hours.`
+    ? `This database can move with a pause of about ${eligibility.shortPauseSeconds} seconds instead of about ${eligibility.plainPauseSeconds}: change \`instanceSize\`, then run \`stacktape database resize\`, or deploy with \`--database-resize short-pause\` (about ${eligibility.extraMinutes} minutes longer). The previous instance bills until the first deploy after 24 hours.`
     : `This database needs a plain resize, about two minutes without connections: ${eligibility.reason.replace(/\.$/, '')}.`;
 
 /**

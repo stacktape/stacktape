@@ -718,7 +718,8 @@ describe('databases (P0-8, P1-2, P1-8)', () => {
     // `stacktape cost` replaces this warning with what the database's own resize check says.
     expect(db.warnings[0]).toStartWith('A plain resize restarts the database');
     expect(db.warnings.join(' ')).toContain('pause of about 15 seconds');
-    expect(db.warnings.join(' ')).toContain('autoResize: { smallest: db.m6g.large, largest: db.m6g.2xlarge }');
+    expect(db.warnings.join(' ')).toContain('change `instanceSize`, then run `stacktape database resize`');
+    expect(db.warnings.join(' ')).not.toContain('autoResize');
   });
 
   test('storage throughput above 70% of the smaller class’s baseline keeps the class: nothing to show', () => {
@@ -797,20 +798,6 @@ describe('databases (P0-8, P1-2, P1-8)', () => {
     const [finding] = dbOf(run({ databases: [database], metrics: dbMetrics(10, 12, 20) }));
     expectInvestigation(finding);
     expect(finding?.evidence.summary).toContain('storage throughput and IOPS of db.m6g.large could not be checked');
-  });
-
-  test('a database whose config sets autoResize is left to it', () => {
-    const database = { ...withClasses('db.m6g.xlarge', [smaller('db.m6g.large')]), autoResize: true };
-    expect(dbOf(run({ databases: [database], metrics: storageMetrics(dbMetrics(10, 12, 20)) }))).toEqual([]);
-  });
-
-  test('a CLI without autoResize gets the instanceSize edit alone', () => {
-    const database = withClasses('db.m6g.xlarge', [smaller('db.m6g.large')]);
-    const metrics = storageMetrics(dbMetrics(10, 12, 20));
-    const db = change(
-      dbOf(run({ databases: [database], metrics }, { supportsEdit: (probe) => probe.path.at(-1) !== 'autoResize' }))[0]
-    );
-    expect(db.warnings.join(' ')).not.toContain('autoResize');
   });
 
   test('RDS events that could not be read completely leave the class history unknown', () => {

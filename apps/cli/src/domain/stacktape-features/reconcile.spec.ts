@@ -412,12 +412,11 @@ describe('the reconcile before a stack operation', () => {
 });
 
 describe('what a failure of a reconciler does to the command', () => {
-  test('sleep stops the command; spend protection and autoResize warn', () => {
+  test('sleep stops the command; spend protection warns', () => {
     expect(Object.fromEntries(STAGE_RECONCILERS.map(({ feature, onFailure }) => [feature, onFailure.action]))).toEqual({
       example: 'stop',
       'stage-power': 'stop',
-      'spend-stop': 'warn',
-      'database-resize': 'warn'
+      'spend-stop': 'warn'
     });
   });
 

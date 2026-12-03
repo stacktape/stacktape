@@ -1,9 +1,8 @@
 /**
  * Database resize with a pause of seconds.
  *
- * This folder is a step library over the RDS API. The CLI runs it during a deploy and from `stacktape database resize`;
- * a Stacktape workflow in Lambda runs the same steps unattended. It therefore imports nothing from the CLI: only the
- * AWS SDK, Node built-ins and its own files (`imports.spec.ts` checks this).
+ * This folder is a step library over the RDS API. The CLI runs it during a deploy and from `stacktape database resize`.
+ * It imports nothing from the rest of the CLI: only the AWS SDK, Node built-ins and its own files.
  *
  * Every step reads the real state first and decides from it, so a run that was killed after any API call continues
  * from what AWS shows. The state record only adds what AWS cannot show: which instance was the writer at the start,

@@ -13,8 +13,8 @@ import type {
   StepResult
 } from './types';
 
-/** One step of a resize. Call it until it returns `done` or `blocked`; a workflow calls it once per durable step. */
-export const advanceResize = ({
+/** One step of a resize. Call it until it returns `done` or `blocked`. */
+const advanceResize = ({
   plan,
   io,
   retryInSeconds
@@ -71,7 +71,7 @@ const untilSettled = async ({
  * Runs a resize to its end in one process, sleeping between steps. Safe to kill at any moment and to run again.
  *
  * A person runs it, so it starts with fresh attempts: a switch or fail-back that gave up after its last tries is tried
- * again once the cause is fixed. A workflow that runs the resize unattended calls `advanceResize` and keeps the counts.
+ * again once the cause is fixed.
  */
 export const runResize = async ({
   plan,
@@ -122,7 +122,7 @@ export const planFromEntry = (resourceName: string, entry: DatabaseResizeEntry):
  * Whether the database of a started resize still exists in AWS. Also while a Blue/Green switch renames it: the instances
  * recorded before the switch and the deployment itself count.
  */
-export const resizedDatabaseExists = async (entry: DatabaseResizeEntry, io: ResizeIo) => {
+const resizedDatabaseExists = async (entry: DatabaseResizeEntry, io: ResizeIo) => {
   if (entry.kind === 'aurora') return !!entry.clusterId && !!(await io.rds.describeCluster(entry.clusterId));
   if (!entry.instanceId) return false;
   if (await io.rds.describeInstance(entry.instanceId)) return true;
@@ -166,7 +166,7 @@ export type PendingResize = {
   cleanupDue: boolean;
 };
 
-/** What the record says is unfinished in this stack, for a status view or a workflow that looks for work. */
+/** What the record says is unfinished in this stack, for a status view. */
 export const listPendingResizes = (record: DatabaseResizeRecord | undefined, now: number): PendingResize[] =>
   Object.entries(record?.databases ?? {}).map(([resourceName, entry]) => ({
     resourceName,

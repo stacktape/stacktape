@@ -1,10 +1,11 @@
 /**
  * Does CloudFormation's RDS handler change an instance's size when the template names another size than the instance
- * runs on, and the template's size itself does not change? `autoResize` relies on "no": while it is on, a deploy keeps
- * the size the deployed template names, also after the database moved.
+ * runs on, and the template's size itself does not change? A resize outside CloudFormation relies on "no": after
+ * `stacktape database resize`, or a deploy with `--database-resize short-pause` that fails and rolls back, the template
+ * names another size than the database runs on.
  *
  * One db.t4g.micro PostgreSQL instance (single-AZ) in a plain CloudFormation stack, resized outside CloudFormation to
- * db.t4g.small as `autoResize` would. Then three stack updates, the template still naming db.t4g.micro:
+ * db.t4g.small as `stacktape database resize` would. Then three stack updates, the template still naming db.t4g.micro:
  *
  * A. an update that changes nothing of the database (an SSM parameter);
  * B. an update that changes another property of the database (its backup retention);
@@ -220,7 +221,7 @@ const main = async () => {
       await waitForStack(['CREATE_COMPLETE'], 40);
       await waitForInstance((status, size) => status === 'available' && size === TEMPLATE_CLASS, 20);
 
-      // What autoResize does: the size changes outside CloudFormation.
+      // What `stacktape database resize` does: the size changes outside CloudFormation.
       await rds.send(
         new ModifyDBInstanceCommand({
           DBInstanceIdentifier: state.instanceId,

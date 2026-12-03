@@ -1373,8 +1373,7 @@ const readDatabase = async ({
       ),
       ...(serverless && scaling
         ? { serverlessV2: { minAcu: scaling.MinCapacity ?? 0, maxAcu: scaling.MaxCapacity ?? 0 } }
-        : {}),
-      autoResize: null
+        : {})
     };
   }
 
@@ -1402,8 +1401,7 @@ const readDatabase = async ({
     deletionProtection: primary.DeletionProtection === true,
     auroraStorage: null,
     cannotStop: instanceCannotStop(primary) ?? null,
-    instances: [{ ...primaryFacts!, ...(smallerClasses ? { smallerClasses } : {}) }, ...replicaFacts],
-    autoResize: null
+    instances: [{ ...primaryFacts!, ...(smallerClasses ? { smallerClasses } : {}) }, ...replicaFacts]
   };
 };
 

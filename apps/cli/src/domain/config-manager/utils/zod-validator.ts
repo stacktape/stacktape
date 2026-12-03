@@ -283,10 +283,16 @@ const formatUnionMemberIssue = ({
   return { message: `Invalid configuration at ${inlineCode(formatZodIssuePath(errorPath))}` };
 };
 
-/** The v3 renames among unknown properties, one sentence each. */
+/** Properties that a v4 preview had and no release has, with what to do instead. */
+const REMOVED_PROPERTIES: Record<string, string> = {
+  autoResize:
+    '`autoResize` was removed: Stacktape does not resize databases by itself. Delete it. To change the size, set `instanceSize` and run `stacktape database resize`.'
+};
+
+/** The v3 renames and removed properties among unknown properties, one sentence each. */
 const joinV3PropertyHints = (keys: string[]) =>
   keys
-    .map(v3PropertyHint)
+    .map((key) => REMOVED_PROPERTIES[key] ?? v3PropertyHint(key))
     .filter((hint): hint is string => Boolean(hint))
     .join(' ') || undefined;
 

@@ -334,12 +334,7 @@ describe('the line a deploy prints for sleep', () => {
   });
 });
 
-describe('what a deploy with sleep says about other Stacktape versions and autoResize', () => {
-  const autoResize = { smallest: 'db.t4g.micro', largest: 'db.t4g.medium' };
-  const resizing = (name: string) => {
-    const base = stageResources.mainDb as { type: string; properties: Record<string, unknown> };
-    return { [name]: { ...base, properties: { ...base.properties, autoResize } } };
-  };
+describe('what a deploy with sleep says about other Stacktape versions', () => {
   const notices = (deployedFeatures: StacktapeFeature[] = []) => {
     const features = configManager.stacktapeFeatures;
     const featureSettings = Object.fromEntries(
@@ -365,30 +360,8 @@ describe('what a deploy with sleep says about other Stacktape versions and autoR
   test('the deploy that turns sleep on says once that older Stacktape versions are refused from now on', async () => {
     await synthesize({ sleep: { awakeHours }, resources: { api: stageResources.api, mainDb: stageResources.mainDb } });
     expect(notices()).toContain(versionLine);
-    expect(notices(['database-resize'])).toContain(versionLine);
+    expect(notices(['spend-stop'])).toContain(versionLine);
     expect(notices(['stage-power'])).not.toContain(versionLine);
-  });
-
-  test('a database that sleeps on a schedule is never resized, and the deploy says so instead of promising sizes', async () => {
-    await synthesize({
-      sleep: { awakeHours, keepAwake: ['reportsDb'] },
-      resources: { ...resizing('mainDb'), ...resizing('reportsDb') }
-    });
-    const lines = notices(['stage-power']);
-    expect(lines).toContain(
-      'autoResize will not resize `mainDb`: it stops while the stage sleeps, and autoResize needs metrics for 90% of the time to judge a size. Remove `autoResize` and set the size with `instanceSize`, or list it in `sleep.keepAwake`.'
-    );
-    // A database kept awake is judged as before.
-    expect(lines).toContain(
-      'autoResize keeps the size of reportsDb within its bounds; moves are listed by `stacktape database proposals`.'
-    );
-  });
-
-  test('without awake hours the stage may sleep little, so autoResize may still resize the database', async () => {
-    await synthesize({ sleep: { whenIdle: true }, resources: { api: stageResources.api, ...resizing('mainDb') } });
-    expect(notices(['stage-power'])).toContain(
-      'autoResize resizes `mainDb` only while the stage sleeps less than 10% of the time: it stops while the stage sleeps, and autoResize needs metrics for 90% of the time to judge a size. Remove `autoResize` and set the size with `instanceSize`, or list it in `sleep.keepAwake`.'
-    );
   });
 });
 

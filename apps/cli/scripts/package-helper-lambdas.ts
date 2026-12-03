@@ -89,13 +89,6 @@ const helperLambdas: Record<HelperLambdaName, HelperLambdaBuild> = {
     bundleSizeLimit: 3.35,
     bundleAwsSdk: true,
     outputModuleFormat: 'esm'
-  },
-  stp_databaseResize: {
-    filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'databaseResize/index.ts'),
-    // The durable SDK with its Lambda client, and the RDS, CloudWatch and S3 clients.
-    bundleSizeLimit: 5,
-    bundleAwsSdk: true,
-    outputModuleFormat: 'esm'
   }
 };
 

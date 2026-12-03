@@ -2066,6 +2066,34 @@ describe('Redis family', () => {
     expect(message).toContain('https://docs.stacktape.com/getting-started/upgrading-from-v3/');
   });
 
+  test('a database that still sets the removed `autoResize` fails validation and points to `database resize`', async () => {
+    const message = await validateConfigStructure({
+      configPath: 'stacktape.yml',
+      config: {
+        resources: {
+          mainDb: {
+            type: 'relational-database',
+            properties: {
+              credentials: { masterUserPassword: 'password-from-a-test' },
+              engine: {
+                type: 'postgres',
+                properties: { version: '17', primaryInstance: { instanceSize: 'db.t4g.medium' } }
+              },
+              autoResize: { smallest: 'db.t4g.small', largest: 'db.t4g.medium' }
+            }
+          }
+        }
+      } as never
+    }).then(
+      () => '',
+      (error: Error) => error.message
+    );
+    expect(message).toContain('`autoResize`');
+    expect(message).toContain('`autoResize` was removed');
+    expect(message).toContain('stacktape database resize');
+    expect(message).not.toContain('upgrading-from-v3');
+  });
+
   test('a serverless cache keeps the deployed subnet order when the subnets are the same', async () => {
     const deployed = await synthesizeCache('redis-serverless-subnets', { type: 'valkey-serverless' });
     const deployedCache = onlyResourceOfType(deployed, 'AWS::ElastiCache::ServerlessCache');

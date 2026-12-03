@@ -10,7 +10,6 @@ import { ElasticLoadBalancingV2Client } from '@aws-sdk/client-elastic-load-balan
 import { RDSClient } from '@aws-sdk/client-rds';
 import { S3Client } from '@aws-sdk/client-s3';
 import { SSMClient } from '@aws-sdk/client-ssm';
-import { databasesBeingMoved } from '../databaseResize/contract';
 import { authorizedGenerationOf, STAGE_RUNTIME_ENV } from '../stage-runtime/contracts';
 import { createRuntimeStores } from '../stage-runtime/record-store';
 import { isBackOffError, openRuntimeWriter, StaleSettingsError } from '../stage-runtime/runtime-writer';
@@ -281,7 +280,6 @@ export const runStagePower = async (
             record: writer.record()
           }),
           access: { state: writer.state, mutate: writer.mutate, update: writer.update },
-          movingDatabases: () => databasesBeingMoved(writer.record()),
           operation,
           requestId: request.id,
           now

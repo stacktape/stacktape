@@ -248,7 +248,6 @@ A service that keeps running keeps what it uses running too: the databases it co
 - **Redis, OpenSearch and Kafka.** Sleep does not stop them.
 - **Containers on EC2 instances (`instanceTypes`) and containers with gradual deployments (`deployment`).** Sleep leaves them running in this version, and with them the databases they connect to and the NAT instances.
 - **A database with read replicas.** AWS cannot stop it.
-- **A database that [automatic resizing](/resources/databases/relational-database#automatic-resizing) is moving to another size.** It keeps running until the move is done, then Stacktape stops it at its next check.
 - **Everything billed by use**: functions, buckets, queues, logs, CDN traffic. These cost what they are used.
 
 `stacktape stage status` shows this list for your stage, with an estimate of the monthly amount where the charge is fixed.
@@ -355,7 +354,7 @@ The Console learns that the stage sleeps from the stage check, which reports eve
 
 ## Deploys, rollbacks and deletes
 
-A deploy, a rollback or a `dev` session on a sleeping stage wakes the stage first. The CLI says so and waits until the databases, the NAT instances and the bastion run and the services have their tasks and scaling back. It does not wait for the services to be healthy: a stage that went to sleep with a service that does not start stays deployable, and the deploy can be the fix. If the wake fails, the command stops before it changes the stack, because CloudFormation fails on a stopped database it has to change. Run it again: it continues the wake. To go on anyway, see [`STP_STAGE_FORCE`](/cli/deploy#when-sleep-spend-protection-or-autoresize-stops-a-deploy). After every deploy the stage stays awake for 2 hours, counted from the start of the deploy, also when the stage was awake already. With `whenIdle`, it stays awake for `afterMinutes` instead (30 minutes by default), or longer when something held it awake longer already.
+A deploy, a rollback or a `dev` session on a sleeping stage wakes the stage first. The CLI says so and waits until the databases, the NAT instances and the bastion run and the services have their tasks and scaling back. It does not wait for the services to be healthy: a stage that went to sleep with a service that does not start stays deployable, and the deploy can be the fix. If the wake fails, the command stops before it changes the stack, because CloudFormation fails on a stopped database it has to change. Run it again: it continues the wake. To go on anyway, see [`STP_STAGE_FORCE`](/cli/deploy#when-sleep-or-spend-protection-stops-a-deploy). After every deploy the stage stays awake for 2 hours, counted from the start of the deploy, also when the stage was awake already. With `whenIdle`, it stays awake for `afterMinutes` instead (30 minutes by default), or longer when something held it awake longer already.
 
 The one exception is the first deploy that turns `sleep` on: outside the awake hours, the stage goes to sleep within 5 minutes of it.
 

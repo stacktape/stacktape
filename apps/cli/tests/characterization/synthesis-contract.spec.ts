@@ -2662,12 +2662,12 @@ test('the dev agent role reads only its own stack, in its own region', async () 
 });
 
 describe('a feature that acts inside the stack', () => {
-  // The example feature stands in for sleep, database auto-resize and spend protection.
+  // The example feature stands in for sleep and spend protection.
   const EXAMPLE_FEATURE_ENV = 'STP_INTERNAL_EXAMPLE_FEATURE';
 
   test('without one, the dense application has nothing of them', () => {
     const traces = Object.keys(synthesizedTemplate.Resources).filter((logicalId) =>
-      /^Stp(Example|StageCheck|StagePower|DatabaseResize|SpendStop)/.test(logicalId)
+      /^Stp(Example|StageCheck|StagePower|SpendStop)/.test(logicalId)
     );
     expect(traces).toEqual([]);
     expect(JSON.stringify(synthesizedTemplate)).not.toContain('STP_STAGE_SETTINGS_REVISION');

@@ -45,8 +45,8 @@ import { CliError } from '@utils/errors';
 import { globalStateManager } from '@application-services/global-state-manager';
 
 /**
- * What deploy, rollback, `cf:rollback`, `dev` and delete do for the features that act inside a stack (sleep, database
- * auto-resize, spend protection). All of it does nothing, and calls nothing, for a stack without such a feature.
+ * What deploy, rollback, `cf:rollback`, `dev` and delete do for the features that act inside a stack (sleep and spend
+ * protection). All of it does nothing, and calls nothing, for a stack without such a feature.
  *
  * The order inside an operation:
  *
