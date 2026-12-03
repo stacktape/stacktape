@@ -462,6 +462,58 @@ describe('what a failure of a reconciler does to the command', () => {
     expect(calls.map(({ feature }) => feature)).toEqual(['example']);
   });
 
+  test('a feature that the release after the operation cannot finish stops the command, and says why', async () => {
+    const { warnings, reconciler, warning, run } = setUp({ example: { phase: 'stopped' } });
+    const failure = await run({
+      reconcilers: [
+        warning('example', async ({ cannotFinishLater }) => {
+          cannotFinishLater('the example may not change resources after this deploy');
+          throw new Error('Rate exceeded');
+        }),
+        reconciler('stage-power')
+      ]
+    }).catch((error: unknown) => error);
+    expect((failure as CliError).code).toBe('STAGE_RECONCILE_FAILED');
+    expect((failure as CliError).message).toBe(
+      'Stacktape could not bring back what example changed in this stage: Rate exceeded. The deploy stopped before it changed the stack: nothing would finish this afterwards, because the example may not change resources after this deploy.'
+    );
+    expect((failure as CliError).hints?.at(-1)).toBe(
+      'To go on anyway (an urgent fix), run the command again with STP_STAGE_FORCE=shop-staging. A stop may stay in effect. Nothing finishes it afterwards: the example may not change resources after this deploy.'
+    );
+    expect(warnings).toEqual([]);
+  });
+
+  test('a reconciler sees the settings of the release after the operation; not known, they are undefined', async () => {
+    const { reconciler, run } = setUp();
+    const seen: unknown[] = [];
+    const watching = [
+      reconciler('example', async ({ settingsAfterOperation }) => {
+        seen.push(settingsAfterOperation);
+      }),
+      reconciler('stage-power')
+    ];
+    await run({ readSettingsAfterOperation: async () => settings, reconcilers: watching });
+    await run({
+      readSettingsAfterOperation: async () => {
+        throw new Error('Access denied');
+      },
+      reconcilers: watching
+    });
+    await run({ reconcilers: watching });
+    let read = false;
+    await run({
+      operation: 'delete',
+      readSettingsAfterOperation: async () => {
+        read = true;
+        return settings;
+      },
+      reconcilers: watching
+    });
+    expect(seen).toEqual([settings, undefined, undefined, undefined]);
+    // A delete leaves no release behind.
+    expect(read).toBe(false);
+  });
+
   test.each([
     ['a delete', { operation: 'delete' as const }],
     ['a deploy that turns the feature off', { featuresAfterOperation: ['stage-power' as const] }]

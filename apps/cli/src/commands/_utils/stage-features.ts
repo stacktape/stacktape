@@ -81,11 +81,17 @@ const deployedStackId = () => stackManager.existingStackDetails?.StackId;
 export const reconcileStageBeforeOperation = async ({
   operation,
   featuresAfterOperation,
+  releaseAfterOperation,
   keptByStackDelete
 }: {
   operation: StackOperationKind;
   /** The features the stack has once the operation is done: none for a delete. */
   featuresAfterOperation: StacktapeFeature[];
+  /**
+   * The release in effect once the operation is done: `config` for the config a deploy or `dev` update puts in place,
+   * or the template a rollback restores. Without it, a feature cannot leave a failure for that release to finish.
+   */
+  releaseAfterOperation?: 'config' | Pick<CloudFormationTemplate, 'Resources'>;
   /** A delete: the resources CloudFormation keeps (`StageReconcilerContext.keptByStackDelete`). */
   keptByStackDelete?: (logicalId: string) => boolean;
 }) => {
@@ -110,6 +116,11 @@ export const reconcileStageBeforeOperation = async ({
     stateStore: leased(stageStateStore(bucketName)),
     backupStore: leased(stageStateBackupStore(bucketName)),
     readSettings: (revision) => readStageSettingsRecord({ bucketName, revision }),
+    readSettingsAfterOperation: async () => {
+      if (releaseAfterOperation === 'config') return configManager.stageSettings;
+      const revision = releaseAfterOperation && settingsRevisionOfTemplate(releaseAfterOperation);
+      return revision ? readStageSettingsRecord({ bucketName, revision }) : undefined;
+    },
     bucketExists: () => awsSdkManager.s3.bucketExists({ bucketName }),
     bucketName: `the stack's deployment bucket (${bucketName})`,
     reconciledForDelete: () => wasStageReconciledForDelete({ bucketName, stackId: deployedStackId() }),

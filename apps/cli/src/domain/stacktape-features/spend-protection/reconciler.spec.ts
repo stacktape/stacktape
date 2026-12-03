@@ -73,7 +73,8 @@ const event = (overrides: Partial<SpendEvent> = {}): SpendEvent => ({
   ...overrides
 });
 
-const settings = () =>
+/** The deployed settings, or with `spend` changed: the settings of the release a deploy puts in place. */
+const settings = (spend: Partial<SpendProtectionSettings> = {}) =>
   buildStageSettingsRecord({
     formatVersion: 1,
     stack: { name: 'shop-staging', projectName: 'shop', stage: 'staging', region: 'eu-west-1' },
@@ -98,7 +99,8 @@ const settings = () =>
         ],
         discover: [],
         prices: testPrices,
-        scheduleGroupName: 'shop-staging-spend'
+        scheduleGroupName: 'shop-staging-spend',
+        ...spend
       }
     }
   });
@@ -119,7 +121,8 @@ const reconcile = async ({
   reservedConcurrency,
   sleep,
   service,
-  deployedTemplate
+  deployedTemplate,
+  settingsAfter = settings()
 }: {
   stops: SpendStop[];
   events?: SpendEvent[];
@@ -144,6 +147,8 @@ const reconcile = async ({
   service?: { minCapacity: number; maxCapacity: number; desiredCount: number };
   /** A delete: the deployed template, whose deletion policies say what CloudFormation keeps. */
   deployedTemplate?: Parameters<typeof keptByStackDelete>[0];
+  /** The settings of the release after the operation. `null`: not known. By default the same as now. */
+  settingsAfter?: ReturnType<typeof settings> | null;
 }) => {
   let sleepState = sleep;
   let state: FeatureState | undefined = stateWasReset
@@ -211,6 +216,8 @@ const reconcile = async ({
   const info: string[] = [];
   /** Whether the reconciler said the stage check can finish what a failure leaves (`canFinishLater`). */
   let finishableLater = false;
+  /** Why the stage check could not finish it (`cannotFinishLater`). */
+  let notFinishableLater: string | undefined;
   let writes = 0;
   const outcome = await reconcileSpendProtection(
     {
@@ -232,6 +239,10 @@ const reconcile = async ({
       canFinishLater: () => {
         finishableLater = true;
       },
+      cannotFinishLater: (reason) => {
+        notFinishableLater = reason;
+      },
+      settingsAfterOperation: settingsAfter ?? undefined,
       signal: new AbortController().signal,
       deadline: NOW + 60_000,
       stateWasReset,
@@ -258,6 +269,7 @@ const reconcile = async ({
     schedules,
     info,
     finishableLater,
+    notFinishableLater,
     concurrency: () => concurrency,
     sleep: () => sleepState
   };
@@ -380,6 +392,68 @@ describe('before a deploy, a rollback or a dev update', () => {
     const late = new Date(NOW - 20 * 60_000).toISOString();
     const { data } = await reconcile({ stops: [stop({ expiresAt: late })], failEnable: true });
     expect(data.stops[0]).toMatchObject({ state: 'active', awaiting: null, expiresAt: late });
+  });
+
+  // PR #628 review, P1: the deploy that turns stops off, or no longer covers the resource, cannot leave a stop for the
+  // stage check: the next release's workflow has no right to restore it.
+  test.each([
+    [
+      'with `stop: never` after the deploy',
+      settings({ stop: 'never' }),
+      'spend protection may not change resources after this deploy (`stop: never`)'
+    ],
+    [
+      'for a resource the release after the deploy no longer covers',
+      settings({ subjects: [] }),
+      'after this deploy, spend protection no longer stops worker the way it did'
+    ],
+    [
+      'when the release after the operation is not known',
+      null,
+      'Stacktape does not know what spend protection may change after this deploy'
+    ]
+  ])('a restore that fails %s stops the command, and says why', async (_, settingsAfter, reason) => {
+    const { outcome, finishableLater, notFinishableLater, data } = await reconcile({
+      stops: [stop()],
+      failEnable: true,
+      settingsAfter
+    });
+    expect(outcome).toMatchObject({ code: 'SPEND_STOP_NOT_RESTORED' });
+    expect(finishableLater).toBe(false);
+    expect(notFinishableLater).toBe(reason);
+    // The record still says what is left, for the next command.
+    expect(data.stops[0]).toMatchObject({ state: 'active', awaiting: null });
+  });
+
+  test('a zero-concurrency stop is finished later only where the next release may throttle the function', async () => {
+    const zero = stop({
+      lever: 'zero-concurrency',
+      scheduleName: null,
+      before: {
+        lever: 'zero-concurrency',
+        functionName: 'shop-staging-worker',
+        reservedConcurrency: 40,
+        restored: false
+      }
+    });
+    // The worker's only way in is its queue, so lever 1 fits it, not lever 3: that release's role cannot set its
+    // concurrency.
+    const queueOnly = await reconcile({ stops: [zero], reservedConcurrency: 0, concurrencyRefused: true });
+    expect(queueOnly.finishableLater).toBe(false);
+    expect(queueOnly.notFinishableLater).toBe(
+      'after this deploy, spend protection no longer stops worker the way it did'
+    );
+    // With an HTTP route too, lever 3 fits on a non-production stage.
+    const withRoute = settings({
+      subjects: [
+        {
+          ...(settings().features['spend-stop'] as SpendProtectionSettings).subjects[0]!,
+          publicIngress: true
+        } as SpendProtectionSettings['subjects'][number]
+      ]
+    });
+    const routed = await reconcile({ stops: [zero], reservedConcurrency: 0, settingsAfter: withRoute });
+    expect(routed.finishableLater).toBe(true);
   });
 
   test('a record that cannot be written stops the command before anything changes', async () => {

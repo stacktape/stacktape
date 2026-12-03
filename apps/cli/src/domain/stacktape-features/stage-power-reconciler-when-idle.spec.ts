@@ -149,7 +149,9 @@ describe('the hold after a deploy of a whenIdle stage', () => {
     signal: new AbortController().signal,
     deadline: Number.MAX_SAFE_INTEGER,
     stateWasReset: false,
-    canFinishLater: () => {}
+    canFinishLater: () => {},
+    cannotFinishLater: () => {},
+    settingsAfterOperation: undefined
   };
   const settings = (whenIdle: StagePowerSettings['whenIdle']): StageSettingsRecord => ({
     formatVersion: 1,

@@ -189,8 +189,9 @@ the delete, because nothing would end it afterwards.
 A deploy never waits on spend protection. When AWS does not let the CLI restore an item in time, for example a
 throttled API or a queue trigger that is still changing its state, the deploy, rollback or `dev` update prints a warning
 and goes on. The stop stays recorded as in effect, and the stage check restores what is left within minutes after the
-command. Before a delete, or a deploy that turns spend protection off, the CLI stops instead, because nothing would
-restore it afterwards. To go on anyway in an urgent fix, see
+command. The CLI stops instead before a delete, before a deploy that turns spend protection off or sets `stop: never`,
+and before a deploy after which spend protection no longer stops that resource the same way. In those cases the stage
+check could not restore it afterwards. To go on anyway in an urgent fix, see
 [`STP_STAGE_FORCE`](/cli/deploy#when-sleep-spend-protection-or-autoresize-stops-a-deploy).
 
 A deploy, rollback or delete that was interrupted (a closed terminal, a killed CI job) keeps the stage locked until the

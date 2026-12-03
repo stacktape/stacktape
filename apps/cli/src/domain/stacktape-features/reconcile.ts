@@ -53,6 +53,12 @@ export type StageReconcilerContext = {
    * state record says the stage is production. `undefined` when the record is missing or from a newer version.
    */
   settings: StageSettingsRecord | undefined;
+  /**
+   * The settings of the release in effect after the operation: the config a deploy or `dev` update puts in place, the
+   * release a rollback restores. `undefined` for a release without a feature, and when this command does not know them
+   * (`cf:rollback`, or a settings record it could not read).
+   */
+  settingsAfterOperation: StageSettingsRecord | undefined;
   /** The feature's state. `undefined` when it never wrote one. */
   state: FeatureState | undefined;
   /** Writes the feature's state. Return `undefined` to leave it as it is. */
@@ -69,9 +75,15 @@ export type StageReconcilerContext = {
   info: (message: string) => void;
   /**
    * For a reconciler whose failures warn (`onFailure.action: 'warn'`): call it once the state says what is left to do,
-   * so that the feature can finish it after the command. A failure before that stops the command, as `stop` does.
+   * and the release after the operation can do it (`settingsAfterOperation`). A failure before that stops the command,
+   * as `stop` does.
    */
   canFinishLater: () => void;
+  /**
+   * The opposite of `canFinishLater`: the release after the operation could not finish what a failure leaves, for the
+   * reason given in words that follow "Nothing finishes it afterwards:". A failure then stops the command and says so.
+   */
+  cannotFinishLater: (reason: string) => void;
   /**
    * Aborts when the reconciler's time is up (`StageReconciler.timeoutMs`). Pass it to every AWS call and waiter. The
    * command stops then, and gives the stack's lease back: a reconciler that never returns cannot block the stack.
@@ -125,8 +137,9 @@ export type StageReconciler = {
    *   fails on a stopped database.
    * - `warn`: it prints a warning and goes on. Only for a feature that keeps what is left in its state, whose leftovers
    *   the operation does not break on, and that finishes them by itself afterwards (`finishedBy`). It warns only after
-   *   the reconciler called `canFinishLater`. It still stops when the feature goes away with the operation (a delete,
-   *   or a release without the feature): nothing would be left to finish them.
+   *   the reconciler called `canFinishLater`: its state says what is left, and the release after the operation can do
+   *   it. It still stops when the feature goes away with the operation (a delete, or a release without the feature):
+   *   nothing would be left to finish them.
    *
    * `leftBehind` says in plain words what a failure can leave as it is. The warning quotes it, and so does the error,
    * as what the user risks by going on with `STAGE_FORCE_ENV`.
@@ -256,6 +269,7 @@ export const reconcileStage = async ({
   stateStore,
   backupStore,
   readSettings,
+  readSettingsAfterOperation = async () => undefined,
   info,
   warn,
   reconcilers = STAGE_RECONCILERS,
@@ -275,6 +289,8 @@ export const reconcileStage = async ({
   /** The copy of the state record. A lost record is restored from it. */
   backupStore?: RecordStore;
   readSettings: (revision: string) => Promise<StageSettingsRecord | undefined>;
+  /** See `StageReconcilerContext.settingsAfterOperation`. Without it, they are not known. */
+  readSettingsAfterOperation?: () => Promise<StageSettingsRecord | undefined>;
   info: (message: string) => void;
   /** For what the command goes on despite: a reconciler that may fail without stopping it, or `force`. */
   warn: (message: string) => void;
@@ -425,12 +441,16 @@ export const reconcileStage = async ({
   const { generation, features: states } = reconciled;
   // A rollback may have restored settings that say non-production on a stage the record knows is production.
   const settingsInEffect = settings && withStageTypeInEffect(settings, reconciled);
+  // Not knowing them only means that no failure counts as one the next release finishes.
+  const settingsAfterOperation =
+    operation === 'delete' ? undefined : await readSettingsAfterOperation().catch(() => undefined);
 
   for (const { feature, title, reconcile, timeoutMs = DEFAULT_RECONCILE_TIMEOUT_MS, onFailure } of reconcilers) {
     if (!present.has(feature)) continue;
     const removingFeature = operation === 'delete' || !featuresAfterOperation.includes(feature);
     const signal = AbortSignal.timeout(timeoutMs);
     let finishableLater = false;
+    let notFinishableLater: string | undefined;
     try {
       await Promise.race([
         reconcile({
@@ -438,6 +458,7 @@ export const reconcileStage = async ({
           removingFeature,
           stack,
           settings: settingsInEffect,
+          settingsAfterOperation,
           state: stateWasReset ? undefined : states[feature],
           updateState: async (update) => {
             signal.throwIfAborted();
@@ -464,6 +485,11 @@ export const reconcileStage = async ({
           info,
           canFinishLater: () => {
             finishableLater = true;
+            notFinishableLater = undefined;
+          },
+          cannotFinishLater: (reason) => {
+            finishableLater = false;
+            notFinishableLater = reason;
           },
           signal,
           deadline: Date.now() + timeoutMs,
@@ -488,10 +514,15 @@ export const reconcileStage = async ({
         warn(`${failure} The ${operation} goes on. ${onFailure.leftBehind} ${onFailure.finishedBy}`);
         continue;
       }
-      const risk =
-        onFailure.action === 'warn' && removingFeature
-          ? `${onFailure.leftBehind} Nothing finishes it afterwards: ${title} goes away with this ${operation}.`
-          : onFailure.leftBehind;
+      const nothingFinishesIt =
+        onFailure.action !== 'warn'
+          ? undefined
+          : removingFeature
+            ? `${title} goes away with this ${operation}`
+            : notFinishableLater;
+      const risk = nothingFinishesIt
+        ? `${onFailure.leftBehind} Nothing finishes it afterwards: ${nothingFinishesIt.replace(/\.$/u, '')}.`
+        : onFailure.leftBehind;
       if (!anotherOperation && force) {
         forced(`${failure} ${risk}`);
         continue;
@@ -499,7 +530,8 @@ export const reconcileStage = async ({
       throw new CliError({
         category: 'STACK',
         code: signal.aborted ? 'STAGE_RECONCILE_TIMED_OUT' : 'STAGE_RECONCILE_FAILED',
-        message: `${failure} The ${operation} stopped before it changed the stack.`,
+        // Why it does not go on, when the feature would otherwise finish this by itself.
+        message: `${failure} The ${operation} stopped before it changed the stack${notFinishableLater && !removingFeature ? `: nothing would finish this afterwards, because ${notFinishableLater.replace(/\.$/u, '')}` : ''}.`,
         hints: [
           'Run the command again. It continues from what is already brought back.',
           ...(anotherOperation ? [] : [stageForceHint({ stackName: stack.stackName, risk })])

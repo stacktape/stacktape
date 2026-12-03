@@ -581,9 +581,11 @@ export const stagePowerReconciler: StageReconciler = {
     a stopped database).
   - `warn`: it warns and goes on. Use it only when the operation does not break on what is left and your feature
     finishes it by itself afterwards (`finishedBy`), as spend protection's stage check ends a stop the deploy could not
-    restore. A failure warns only after you called `canFinishLater()`: call it once the state says what is left, so a
-    failure to write that state still stops the command. A delete, or an operation that removes the feature, still
-    stops: nothing would finish the work afterwards.
+    restore. A failure warns only after you called `canFinishLater()`: call it once the state says what is left and the
+    release after the operation can finish it (`settingsAfterOperation`), so a failure to write that state still stops
+    the command. When that release cannot (spend protection with `stop: never`, or a resource it no longer stops the
+    same way, has no right to restore it), call `cannotFinishLater(reason)` instead: the error then says why. A delete,
+    or an operation that removes the feature, still stops: nothing would finish the work afterwards.
   - `leftBehind` says in plain words what a failure leaves as it is. The warning quotes it, and the error quotes it as
     what `STP_STAGE_FORCE` risks.
 - `removingFeature` is true when the feature is gone after the operation: the stack is deleted, the new config does not

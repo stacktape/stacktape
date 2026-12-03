@@ -20,6 +20,7 @@ import { type StageStateRecord, withOperationFinished } from '@helper-lambdas/st
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { createFetchHandler } from 'src/aws/fetch-handler';
 import type { StageReconciler, StageReconcilerContext } from '../reconcile';
+import { releaseCanRestore } from './feature';
 
 /**
  * Spend protection's reconciler. Before a deploy, a rollback or a `dev` update it ends everything the feature has
@@ -109,6 +110,8 @@ export const reconcileSpendProtection = async (
     updateOtherState,
     info,
     canFinishLater,
+    cannotFinishLater,
+    settingsAfterOperation,
     signal,
     stateWasReset,
     keptByStackDelete
@@ -199,7 +202,10 @@ export const reconcileSpendProtection = async (
       return { ...current, data: next as unknown as Record<string, unknown> };
     });
   }
-  canFinishLater();
+  // What a failure below leaves, the stage check of the release after the operation restores, if its workflow may.
+  const whyNotLater = whyNotRestoredLater({ ending, operation, settingsAfterOperation });
+  if (whyNotLater) cannotFinishLater(whyNotLater);
+  else canFinishLater();
 
   for (const stop of data.stops) {
     if (stop.state === 'released') {
@@ -319,6 +325,39 @@ export const reconcileSpendProtection = async (
       hints: 'Run the command again in a minute: a queue trigger may still be changing its state.'
     });
   }
+};
+
+/**
+ * Why the release after the operation could not restore these stops, or `undefined` when it can: with `stop: never`,
+ * or for a resource it no longer stops the same way, its workflow's role lacks the lever.
+ */
+const whyNotRestoredLater = ({
+  ending,
+  operation,
+  settingsAfterOperation
+}: {
+  ending: SpendStop[];
+  operation: StageReconcilerContext['operation'];
+  settingsAfterOperation: StageReconcilerContext['settingsAfterOperation'];
+}) => {
+  if (!ending.length) return undefined;
+  const after = settingsAfterOperation?.features['spend-stop'] as SpendProtectionSettings | undefined;
+  if (!settingsAfterOperation || !after) {
+    return `Stacktape does not know what spend protection may change after this ${operation}`;
+  }
+  if (after.stop === 'never')
+    return `spend protection may not change resources after this ${operation} (\`stop: never\`)`;
+  const { positivelyNonProduction } = settingsAfterOperation.stageType;
+  const names = [
+    ...new Set(
+      ending
+        .filter((stop) => !releaseCanRestore({ settings: after, positivelyNonProduction, stop }))
+        .map(({ resourceName }) => resourceName)
+    )
+  ];
+  return names.length
+    ? `after this ${operation}, spend protection no longer stops ${names.join(', ')} the way it did`
+    : undefined;
 };
 
 /**

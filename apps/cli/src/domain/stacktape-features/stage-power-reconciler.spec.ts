@@ -57,7 +57,9 @@ const unlimited = {
   deadline: Number.MAX_SAFE_INTEGER,
   stateWasReset: false,
   updateOtherState: async () => undefined,
-  canFinishLater: () => {}
+  canFinishLater: () => {},
+  cannotFinishLater: () => {},
+  settingsAfterOperation: undefined
 };
 
 describe('waking a stage before a deploy or delete', () => {

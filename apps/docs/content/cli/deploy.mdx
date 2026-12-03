@@ -210,7 +210,8 @@ has to change.
 Spend protection and automatic resizing do not stop a deploy, rollback or `dev` update. When the CLI cannot restore a
 stop or update a record in time, it prints a warning and goes on, and the stage check finishes the work within minutes
 after the command. A delete, or a deploy that turns the feature off, still stops, because nothing would finish the work
-afterwards.
+afterwards. So does a deploy that sets spend protection's `stop: never`, or after which it no longer stops that resource
+the same way: the stage check would not be allowed to restore it.
 
 Run a command that stopped again: it continues from what is already brought back. For an urgent fix that cannot wait,
 set `STP_STAGE_FORCE` to the stack's name (`<project>-<stage>`):

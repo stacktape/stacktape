@@ -317,7 +317,8 @@ const confirmWorkflowRunsBeforeRollback = async (targetVersion: string) => {
   // rollback changes anything. The release it restores may be from before a feature was turned on.
   await reconcileStageBeforeOperation({
     operation: 'rollback',
-    featuresAfterOperation: featuresOfRelease(newTemplate)
+    featuresAfterOperation: featuresOfRelease(newTemplate),
+    releaseAfterOperation: newTemplate
   });
   await endInternalWorkflowRuns(confirmation.internalWorkflowsEnded);
   return confirmation;

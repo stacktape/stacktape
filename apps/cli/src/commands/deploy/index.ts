@@ -284,7 +284,11 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
       continuable: config.databases.map(({ name }) => name)
     });
   }
-  await reconcileStageBeforeOperation({ operation: 'deploy', featuresAfterOperation: featuresOfConfig() });
+  await reconcileStageBeforeOperation({
+    operation: 'deploy',
+    featuresAfterOperation: featuresOfConfig(),
+    releaseAfterOperation: 'config'
+  });
   await lifecycle.processHooks({ captureType: 'START' });
 
   await codeSwapOperation('deploy');
