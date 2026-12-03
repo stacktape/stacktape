@@ -100,6 +100,12 @@ A change is offered only when the installed Stacktape accepts its exact edit: th
 | Preview stage with no deploy for 14 days | Never. | Worth a look on a stage a trusted source marks as a preview. A name like `pr-12` is not enough. |
 | Protected database on a preview stage | Never. | Worth a look, on a trusted preview only. |
 
+On a stage that already sleeps, the scan prices what its sleep stops (container tasks with their addresses, database
+instances, NAT instances and bastions) only for the hours `awakeHours` keep it awake. With `whenIdle` as well, it adds
+`afterMinutes` to each awake period, so an amount is never more than the real saving. With only `whenIdle`, or sleep by
+hand, nobody can tell how long the stage sleeps: the whole month is counted, and a database standby gets no amount. A
+scan that runs while the stage is asleep prices the task count and instance types the deployed config runs when awake.
+
 A metric that could not be read is unknown, never zero. With too little data, a rule makes no finding; when the reason is too little history, the output says so under "Not checked yet".
 
 ## Agent mode
