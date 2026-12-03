@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import type { DevPublicEndpoint } from '@domain-services/tunnel/dev-endpoints';
 import type { LocalTarget } from '@domain-services/tunnel/local-app';
 import type {
   startTunnelClient,
@@ -16,11 +17,13 @@ import {
   arePublicUrlsPasswordProtected,
   assertRunningAgentServesPublicUrls,
   assertWebSocketsWithPublic,
+  claimReplacedPublicUrls,
   confirmPublicUrlTransportChanges,
   getPublicAddressParams,
   getPublicUrl,
   getPublicUrls,
   isPublicUrlWithWebSockets,
+  planDevPublicEndpoints,
   resetPublicUrlSession,
   resolvePublicEndpointTransports,
   resolvePublicResourceNames,
@@ -494,6 +497,53 @@ describe('the public URL session', () => {
     expect(ended[0]).toMatchObject({ code: 'DEV_PUBLIC_URL_TAKEN_OVER' });
   });
 
+  // A start that changes a URL's transport replaces its address. Another session that serves the old address must
+  // refuse that, or with --take-over stop, as at any start.
+  test('a changed transport takes the lease of the address it replaces, as a start does, until the deployment', async () => {
+    const holder = { session: 'other', label: 'Joe (desktop, ~/shop)', since: 900_000, expiresAt: 1_040_000 };
+    const relayHolder = { ...holder, expiresAt: Infinity };
+
+    const refused = fakeClients({ 'table-api': holder });
+    const error = (await claimReplacedPublicUrls(
+      { endpoints: [endpoint('api')], takeOver: false, relay: async () => relay },
+      refused.deps
+    ).catch((caught: unknown) => caught)) as CliError;
+    expect(error.code).toBe('DEV_PUBLIC_URL_IN_USE');
+    expect(error.message).toContain('Joe (desktop, ~/shop)');
+    expect(refused.taken).toEqual([]);
+
+    const taking = fakeClients({ 'table-api': holder, 'web.cloudfront.net': relayHolder });
+    const gatewayUrls: string[][] = [];
+    const release = await claimReplacedPublicUrls(
+      {
+        endpoints: [endpoint('api'), relayEndpoint('web')],
+        takeOver: true,
+        relay: async (urls) => {
+          gatewayUrls.push(urls);
+          return relay;
+        }
+      },
+      taking.deps
+    );
+    expect(gatewayUrls).toEqual([['https://web.cloudfront.net']]);
+    expect(taking.taken).toMatchObject([{ table: 'table-api', takeOver: true }]);
+    expect(taking.relayed).toMatchObject([{ url: 'https://web.cloudfront.net', takeOver: true }]);
+    // Held until the deployment removed the old endpoints: the other session notices at its next renewal.
+    expect(taking.stopped).toEqual([]);
+    await release();
+    expect(taking.stopped.sort()).toEqual(['table-api', 'web.cloudfront.net']);
+
+    // With the dev box stopped, no session can hold an address with WebSockets.
+    const boxStopped = fakeClients({ 'web.cloudfront.net': relayHolder });
+    await (
+      await claimReplacedPublicUrls(
+        { endpoints: [relayEndpoint('web')], takeOver: false, relay: async () => undefined },
+        boxStopped.deps
+      )
+    )();
+    expect(boxStopped.relayed).toEqual([]);
+  });
+
   test('serves nothing without a session or for a workload that is not public', () => {
     servePublicUrl('api', { port: 3000 });
     expect(getPublicUrl('api')).toBeUndefined();
@@ -603,6 +653,52 @@ describe('--websockets', () => {
     expect(
       resolvePublicEndpointTransports({ publicNames: new Set(['api', 'web']), websockets: false, deployed }).changes
     ).toEqual([{ name: 'web', from: 'relay', to: 'serverless', url: 'https://web.cloudfront.net' }]);
+  });
+
+  // A start reads the deployed endpoints before the dev network, which can take minutes; another session of the stage
+  // may deploy its endpoint meanwhile. The plan made from the reading taken right before the template keeps it.
+  test('the plan keeps an endpoint another session deployed after this one first read the stack', () => {
+    const origin = {
+      networkName: 'net',
+      vpcOriginId: 'vo-1',
+      originDomain: 'origin.example',
+      offlinePageDomain: 'offline.example'
+    };
+    const served = new Map([['api', 'relay' as const]]);
+    const firstReading = new Map<string, DevPublicEndpoint>();
+    const freshReading = new Map<string, DevPublicEndpoint>([
+      [
+        'web',
+        {
+          transport: 'relay',
+          resourceName: 'web',
+          url: 'https://web.cloudfront.net',
+          distributionId: 'E1',
+          origin
+        }
+      ],
+      [
+        'docs',
+        {
+          transport: 'serverless',
+          resourceName: 'docs',
+          url: 'https://docs.lambda-url.on.aws',
+          queueUrl: 'https://sqs.eu-west-1.amazonaws.com/1/q',
+          tableName: 'table',
+          functionName: 'shop-dev-docs-public'
+        }
+      ]
+    ]);
+    expect([...planDevPublicEndpoints({ served, deployed: firstReading, relayOrigin: origin }).keys()]).toEqual([
+      'api'
+    ]);
+    const plan = planDevPublicEndpoints({ served, deployed: freshReading, relayOrigin: undefined });
+    expect(Object.fromEntries(plan)).toEqual({
+      web: { transport: 'relay', origin },
+      docs: { transport: 'serverless' },
+      // Without a relay this session prepared, a served relay endpoint without a deployed origin cannot lead anywhere.
+      api: { transport: 'serverless' }
+    });
   });
 
   test('needs --public', () => {

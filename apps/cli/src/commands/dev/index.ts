@@ -124,6 +124,8 @@ import {
   preparePublicUrlRelay,
   publicUrlPasswordMatches,
   registerPublicUrlCleanupHook,
+  planDevPublicEndpoints,
+  claimReplacedPublicUrls,
   resolvePublicEndpointTransports,
   resolvePublicResourceNames,
   resolvePublicUrlPassword,
@@ -1283,7 +1285,7 @@ export const commandDev = async () => {
   // A public endpoint stays in the dev stack once a session created it, so its address never changes. Sessions without
   // `--public` keep it; only `--public` adds one, and only a confirmed `--websockets` changes its transport.
   const deployedPublicEndpoints = readDevPublicEndpoints(stackManager.lastDeploymentStackOutput);
-  const { transports: publicEndpointTransports } = resolvePublicTransports();
+  const { transports: publicEndpointTransports, changes: publicTransportChanges } = resolvePublicTransports();
   const newRelayNames = [...publicResourceNames].filter(
     (name) => publicEndpointTransports.get(name) === 'relay' && deployedPublicEndpoints.get(name)?.transport !== 'relay'
   );
@@ -1326,29 +1328,58 @@ export const commandDev = async () => {
       `Creating the public URL with WebSockets of ${newRelayNames.join(', ')} in the dev stack: a CloudFront distribution. This takes about 4 minutes and happens once; the address then stays the same.`
     );
   }
-  const publicEndpoints = new Map<string, DevPublicEndpointSpec>();
-  for (const [name, transport] of publicEndpointTransports) {
-    const deployed = deployedPublicEndpoints.get(name);
-    // An endpoint this session does not serve keeps leading where it was deployed to lead.
-    const origin = publicUrlRelay?.origin ?? (deployed?.transport === 'relay' ? deployed.origin : undefined);
-    if (transport === 'relay' && origin) publicEndpoints.set(name, { transport, origin });
-    else publicEndpoints.set(name, { transport: 'serverless' });
-  }
-  const publicEndpointNames = new Set(publicEndpoints.keys());
-  configManager.setDevPublicEndpoints(publicEndpoints);
-  assertDevStackPublicReferencesResolve({
-    noTunnel: Boolean(args.noTunnel),
-    skippedFunctionNames,
-    publicEndpointNames
+  // A changed transport replaces an address that another session may serve. Its lease is taken first, as at a start,
+  // and held until the deployment removed the old endpoint.
+  const releaseReplacedPublicUrls = await claimReplacedPublicUrls({
+    endpoints: publicTransportChanges.flatMap(({ name }) => deployedPublicEndpoints.get(name) ?? []),
+    takeOver: Boolean(args.takeOver),
+    relay: async (urls) => {
+      const prepared = publicUrlRelay ?? (await preparePublicUrlRelay({ info: reportPublicUrlStep }));
+      const box = await prepared.aws.network.describeBox(prepared.network.boxInstanceId);
+      if (box?.state !== 'running') return undefined;
+      return waitForPublicUrlRelay({ prepared, stackName: stackContext.stackName, urls, info: reportPublicUrlStep });
+    }
   });
-  const desiredDevStackConfigFingerprint = getDevStackConfigFingerprint({
-    config: configManager.config,
-    devNetwork: devNetworkSession?.placement,
-    devTrustStatement,
-    remoteResourceNames,
-    skippedFunctionNames,
-    publicEndpoints
-  });
+  // A start that fails before the deployment releases them too.
+  applicationManager.registerCleanUpHook(releaseReplacedPublicUrls);
+  // The transports this session decided for the endpoints it serves; other endpoints keep their deployed ones.
+  const servedPublicTransports = new Map(
+    [...publicResourceNames].map((name) => [name, publicEndpointTransports.get(name) ?? 'serverless'] as const)
+  );
+  const planPublicEndpoints = (deployed: typeof deployedPublicEndpoints) => {
+    const endpoints = planDevPublicEndpoints({
+      served: servedPublicTransports,
+      deployed,
+      relayOrigin: publicUrlRelay?.origin
+    });
+    configManager.setDevPublicEndpoints(endpoints);
+    assertDevStackPublicReferencesResolve({
+      noTunnel: Boolean(args.noTunnel),
+      skippedFunctionNames,
+      publicEndpointNames: new Set(endpoints.keys())
+    });
+    return endpoints;
+  };
+  const getFingerprint = (endpoints: ReadonlyMap<string, DevPublicEndpointSpec>) =>
+    getDevStackConfigFingerprint({
+      config: configManager.config,
+      devNetwork: devNetworkSession?.placement,
+      devTrustStatement,
+      remoteResourceNames,
+      skippedFunctionNames,
+      publicEndpoints: endpoints
+    });
+  let publicEndpoints = planPublicEndpoints(deployedPublicEndpoints);
+  const desiredDevStackConfigFingerprint = getFingerprint(publicEndpoints);
+  // The reading above can be minutes old (a new dev network takes longer than 10), and another session of this stage
+  // may have added a public endpoint meanwhile. The deployment reads the stack again right before it builds the
+  // template, so it keeps that endpoint.
+  const planWithFreshEndpoints = async () => {
+    if (!stackManager.existingStackDetails) return desiredDevStackConfigFingerprint;
+    const fresh = await awsSdkManager.cloudFormation.getDetails(stackContext.stackName);
+    publicEndpoints = planPublicEndpoints(readDevPublicEndpoints(fresh?.stackOutput ?? {}));
+    return getFingerprint(publicEndpoints);
+  };
   const devStackUpdateCause = getDevStackUpdateCause({
     deployedFingerprint: deployedStackOverviewManager.getStackMetadata(stackMetadataNames.devStackConfigFingerprint()),
     desiredFingerprint: desiredDevStackConfigFingerprint
@@ -1431,7 +1462,8 @@ export const commandDev = async () => {
         operationReporter.setSilentMode(false);
         try {
           ({ startingStreamMappings } = await deployDevStack({
-            configFingerprint: desiredDevStackConfigFingerprint
+            configFingerprint: desiredDevStackConfigFingerprint,
+            planBeforeTemplate: planWithFreshEndpoints
           }));
           reportDevStartup({ step: 'DEV_STACK', status: 'completed', message: 'Dev stack deployed' });
         } catch (err) {
@@ -1459,7 +1491,8 @@ export const commandDev = async () => {
         tuiManager.start();
         try {
           ({ startingStreamMappings } = await deployDevStack({
-            configFingerprint: desiredDevStackConfigFingerprint
+            configFingerprint: desiredDevStackConfigFingerprint,
+            planBeforeTemplate: planWithFreshEndpoints
           }));
         } finally {
           await tuiManager.stop();
@@ -1470,6 +1503,8 @@ export const commandDev = async () => {
       // A dev stack deployed into a network that is still being created fails when the network does; the network's
       // error explains the dev stack's.
       throw devNetworkSession?.readyState().error ?? error;
+    } finally {
+      await releaseReplacedPublicUrls();
     }
 
     // Refresh stack details after deployment
@@ -1479,6 +1514,7 @@ export const commandDev = async () => {
       stackResources: stackManager.existingStackResources
     });
   }
+  await releaseReplacedPublicUrls();
   // A stack update deploys the workflows' current code; otherwise a changed workflow is published directly.
   if (!updatesDevStack && configManager.durableWorkflows.length) await publishChangedDurableWorkflowCode();
   if (devNetworkSession) await waitForDevNetwork(devNetworkSession);

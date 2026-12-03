@@ -215,9 +215,15 @@ export const addDevPublicEndpoints = () => {
  * 3. Marks the stack as a dev stack in metadata
  */
 export const deployDevStack = async ({
-  configFingerprint
+  configFingerprint,
+  planBeforeTemplate
 }: {
   configFingerprint: string;
+  /**
+   * Runs right before the template is built, after packaging: plans what depends on the deployed stack again from a
+   * fresh reading of it, and returns the fingerprint of that plan.
+   */
+  planBeforeTemplate?: () => Promise<string>;
 }): Promise<{ startingStreamMappings: StartingStreamMapping[] }> => {
   tuiManager.info('Deploying dev stack...');
 
@@ -227,11 +233,6 @@ export const deployDevStack = async ({
   calculatedStackOverviewManager.addStackMetadata({
     metaName: stackMetadataNames.isDevStack(),
     metaValue: true,
-    showDuringPrint: false
-  });
-  calculatedStackOverviewManager.addStackMetadata({
-    metaName: stackMetadataNames.devStackConfigFingerprint(),
-    metaValue: configFingerprint,
     showDuringPrint: false
   });
 
@@ -265,6 +266,11 @@ export const deployDevStack = async ({
     excludeWorkloads: [...keptFunctionCode.keys(), ...getKeptImageWorkloads()]
   });
 
+  calculatedStackOverviewManager.addStackMetadata({
+    metaName: stackMetadataNames.devStackConfigFingerprint(),
+    metaValue: (await planBeforeTemplate?.()) ?? configFingerprint,
+    showDuringPrint: false
+  });
   // Resolve resources (the config-manager should filter based on dev mode)
   await resolveAllResources();
   addLocalCfResourceOutputs();

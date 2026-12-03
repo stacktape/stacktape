@@ -4,6 +4,7 @@ import { tuiManager, UserCancelledError } from '@application-services/tui-manage
 import { wakeDevBox } from '@domain-services/dev-network';
 import {
   type DevPublicEndpoint,
+  type DevPublicEndpointSpec,
   type DevPublicEndpointTransport,
   getDevRelayEndpointName,
   getPublicAddressParamValues,
@@ -278,6 +279,34 @@ export const resolvePublicEndpointTransports = ({
   return { transports, changes };
 };
 
+/**
+ * The public endpoints the dev stack gets: each deployed one keeps its transport, and the ones this session serves get
+ * the transports it decided (`served`). Built from a reading of the deployed stack taken right before its template is
+ * built, so an endpoint another session added meanwhile stays. A relay endpoint leads to `relayOrigin` when this
+ * session prepared the relay, else where it was deployed to lead.
+ */
+export const planDevPublicEndpoints = ({
+  served,
+  deployed,
+  relayOrigin
+}: {
+  served: ReadonlyMap<string, DevPublicEndpointTransport>;
+  deployed: ReadonlyMap<string, DevPublicEndpoint>;
+  relayOrigin: Extract<DevPublicEndpointSpec, { transport: 'relay' }>['origin'] | undefined;
+}) => {
+  const transports = new Map<string, DevPublicEndpointTransport>(
+    [...deployed].map(([name, { transport }]) => [name, transport])
+  );
+  for (const [name, transport] of served) transports.set(name, transport);
+  const endpoints = new Map<string, DevPublicEndpointSpec>();
+  for (const [name, transport] of transports) {
+    const deployedEndpoint = deployed.get(name);
+    const origin = relayOrigin ?? (deployedEndpoint?.transport === 'relay' ? deployedEndpoint.origin : undefined);
+    endpoints.set(name, transport === 'relay' && origin ? { transport, origin } : { transport: 'serverless' });
+  }
+  return endpoints;
+};
+
 const describeTransportChange = ({ name, to, url }: PublicUrlTransportChange) =>
   to === 'relay'
     ? `The public URL of ${name}, ${url}, carries no WebSockets. With --websockets, a new address replaces it: webhooks, callbacks and links that use ${url} stop working. The new address costs about $0.01 per hour while dev mode serves it.`
@@ -489,7 +518,8 @@ const takePublicUrl = async ({
   takeOver,
   clients,
   relay,
-  deps
+  deps,
+  quiet = false
 }: {
   workload: PublicWorkload;
   identity: { session: string; label: string };
@@ -498,7 +528,12 @@ const takePublicUrl = async ({
   clients: () => ReturnType<PublicUrlDeps['createClients']>;
   relay?: PublicUrlRelay;
   deps: PublicUrlDeps;
+  /** Reports nothing about the connection: the endpoint is about to be removed (`claimReplacedPublicUrls`). */
+  quiet?: boolean;
 }): Promise<PublicUrlClient> => {
+  const warn = (message: string) => {
+    if (!quiet) report(workload.name, message, 'warn');
+  };
   const now = () => (workload.endpoint.transport === 'relay' ? deps.now() : clients().clock.now());
   const waitUntil = now() + OWN_STALE_LEASE_WAIT_MS;
   let waiting = false;
@@ -515,9 +550,11 @@ const takePublicUrl = async ({
         identity,
         takeOver,
         signTicket: relay.signTicket,
-        onWarning: (message) => report(workload.name, message, 'warn'),
-        onReconnected: () => report(workload.name, 'The public URL is connected to the tunnel gateway again.'),
-        onReconnectFailed: relay.onReconnectFailed
+        onWarning: warn,
+        onReconnected: () => {
+          if (!quiet) report(workload.name, 'The public URL is connected to the tunnel gateway again.');
+        },
+        onReconnectFailed: quiet ? async () => {} : relay.onReconnectFailed
       });
     }
     const { sqs, dynamo, clock } = clients();
@@ -530,7 +567,7 @@ const takePublicUrl = async ({
       identity,
       takeOver,
       now: clock.now,
-      onWarning: (message) => report(workload.name, message, 'warn'),
+      onWarning: warn,
       onWebSocketRefused: () => {
         if (workload.webSocketHinted) return;
         workload.webSocketHinted = true;
@@ -634,6 +671,54 @@ export const startPublicUrlSession = async (
       });
     });
   }
+};
+
+/**
+ * Takes the leases of the public URLs whose address a changed transport replaces, under the rules of a start: another
+ * session's lease refuses the change with `DEV_PUBLIC_URL_IN_USE`, and with `takeOver` that session stops as one whose
+ * URL was taken over. The leases must stay until the deployment removed the old endpoints (the returned release):
+ * a session whose lease was taken notices at its next renewal, and a released lease would let it renew. A `relay`
+ * endpoint can be held only through the gateway on a running dev box; `relay` returns `undefined` when the box is
+ * stopped, and nobody holds such an endpoint then.
+ */
+export const claimReplacedPublicUrls = async (
+  {
+    endpoints,
+    takeOver,
+    relay
+  }: {
+    endpoints: readonly DevPublicEndpoint[];
+    takeOver: boolean;
+    /** Connects to the gateway for the `relay` endpoints at `urls`. */
+    relay: (urls: string[]) => Promise<PublicUrlRelay | undefined>;
+  },
+  overrides: Partial<PublicUrlDeps> = {}
+): Promise<() => Promise<void>> => {
+  if (!endpoints.length) return async () => {};
+  const deps = { ...defaultDeps(), ...overrides };
+  const identity = { session: randomUUID(), label: deps.label() };
+  let created: ReturnType<PublicUrlDeps['createClients']> | undefined;
+  const clients = () => (created ??= deps.createClients());
+  const relayUrls = endpoints.flatMap((endpoint) => (endpoint.transport === 'relay' ? [endpoint.url] : []));
+  const gateway = relayUrls.length ? await relay(relayUrls) : undefined;
+  const taken: PublicUrlClient[] = [];
+  const release = async () => {
+    await Promise.allSettled(taken.splice(0).map((client) => client.stop()));
+  };
+  const results = await Promise.allSettled(
+    endpoints
+      .filter((endpoint) => endpoint.transport === 'serverless' || gateway)
+      .map(async (endpoint) => {
+        const workload = { name: endpoint.resourceName, resourceType: '', endpoint };
+        taken.push(await takePublicUrl({ workload, identity, takeOver, clients, relay: gateway, deps, quiet: true }));
+      })
+  );
+  const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+  if (failure) {
+    await release();
+    throw failure.reason;
+  }
+  return release;
 };
 
 /** The public URL of `name` in this session, when it is public. */
