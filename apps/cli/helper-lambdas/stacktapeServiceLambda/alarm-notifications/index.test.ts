@@ -450,10 +450,14 @@ test('a rate-limited Slack call fails at once and gives up its claim, so the ret
 });
 
 const STATE_RECORD = 'stp-deployment-bucket-abc123/stacktape-feature-state.json';
-const sleepPhase = (phase: string) =>
+const sleepPhase = (phase: string, power: Record<string, unknown> = {}) =>
   markers.set(
     STATE_RECORD,
-    JSON.stringify({ formatVersion: 1, generation: 7, features: { 'stage-power': { phase } } })
+    JSON.stringify({
+      formatVersion: 1,
+      generation: 7,
+      features: { 'stage-power': { phase, data: { since: new Date(Date.now() - 60_000).toISOString() }, ...power } }
+    })
   );
 const sentAnything = () => providerRequests.length + consoleReports.length;
 
@@ -505,5 +509,41 @@ test('a state record that cannot be read never keeps an alarm quiet', async () =
   // A record in a format this Lambda does not know.
   markers.set(STATE_RECORD, JSON.stringify({ formatVersion: 2, features: { 'stage-power': { phase: 'asleep' } } }));
   await handle(event({ sourceEventId: 'unknown-format', time: '2026-10-13T00:01:00.000Z' }));
+  expect(consoleReports).toHaveLength(2);
+});
+
+test('a failed or stuck sleep or wake never keeps an alarm quiet, and the Console is told the Lambda checked', async () => {
+  const { default: handle } = await import('./index');
+  process.env.STP_STAGE_SLEEPS = 'true';
+  const failure = { operationId: 'wake-1', kind: 'wake', at: new Date().toISOString(), message: 'did not start' };
+  const longAgo = new Date(Date.now() - 31 * 60_000).toISOString();
+  const cases: Array<[string, Record<string, unknown>]> = [
+    // The wake failed: the services may serve errors while the phase still says waking.
+    ['waking', { failure }],
+    ['asleep', { failure }],
+    // The operation ran past its deadline.
+    ['going-to-sleep', { operation: { id: 'op-1', kind: 'sleep', startedAt: longAgo, dueBy: longAgo } }],
+    // Waking for longer than any wake takes.
+    ['waking', { data: { since: longAgo } }]
+  ];
+  for (const [index, [phase, power]] of cases.entries()) {
+    sleepPhase(phase, power);
+    await handle(event({ sourceEventId: `stuck-${index}`, time: `2026-12-04T09:0${index}:00.000Z` }));
+  }
+  expect(requestsTo(WEBHOOK_PATH)).toHaveLength(cases.length);
+  expect(consoleReports).toHaveLength(cases.length);
+  expect(consoleReports.every(({ sleepChecked }) => sleepChecked === true)).toBe(true);
+});
+
+test("Stacktape's own alerts are sent while the stage sleeps", async () => {
+  const { default: handle } = await import('./index');
+  process.env.STP_STAGE_SLEEPS = 'true';
+  sleepPhase('asleep');
+  for (const type of ['stacktape-spend-protection', 'stacktape-operation-failed']) {
+    const input = event({ sourceEventId: `own-${type}` });
+    (input.alarmConfig as { trigger: { type: string } }).trigger = { type };
+    await handle(input);
+  }
+  expect(requestsTo(WEBHOOK_PATH)).toHaveLength(2);
   expect(consoleReports).toHaveLength(2);
 });

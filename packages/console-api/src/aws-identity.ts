@@ -41,7 +41,12 @@ export const reportAlarmEventInputSchema = z.object({
       properties: z.unknown()
     })
   ),
-  details: z.record(z.string(), z.unknown()).optional()
+  details: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * The alarm Lambda read the stage's live state record and sends only what fired while the stage was awake (CLI 4.1
+   * and later). The Console then applies no sleep check of its own, because its copy of that state can be minutes old.
+   */
+  sleepChecked: z.boolean().optional()
 });
 
 /** The most occurrences one aggregated report may carry; the detector caps at this so a larger storm still counts. */

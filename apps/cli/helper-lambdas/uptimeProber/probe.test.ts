@@ -11,20 +11,22 @@ import type { UptimeCheckManifestEntry } from './manifest';
 let server: ReturnType<typeof Bun.serve>;
 
 beforeAll(() => {
-  const wakerAnswer = respond(
-    readVisit({
-      requestContext: { http: { method: 'GET' } },
-      headers: { 'user-agent': 'stacktape-uptime-prober/1', accept: '*/*' }
-    }),
-    { waking: false, expectedSeconds: 90, stoppedDatabase: true, spotShortage: false, failed: false }
-  );
+  const wakerAnswer = (waking: boolean) =>
+    respond(
+      readVisit({
+        requestContext: { http: { method: 'GET' } },
+        headers: { 'user-agent': 'stacktape-uptime-prober/1', accept: '*/*' }
+      }),
+      { waking, expectedSeconds: 90, stoppedDatabase: true, spotShortage: false, failed: false }
+    );
   server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
     fetch(request) {
       const path = new URL(request.url).pathname;
-      if (path === '/asleep') {
-        return new Response(wakerAnswer.body, { status: wakerAnswer.statusCode, headers: wakerAnswer.headers });
+      if (path === '/asleep' || path === '/waking') {
+        const answer = wakerAnswer(path === '/waking');
+        return new Response(answer.body, { status: answer.statusCode, headers: answer.headers });
       }
       if (path === '/broken') return new Response('upstream failed', { status: 503 });
       return new Response('ok');
@@ -58,6 +60,7 @@ const probeOnce = (path: string) =>
 
 test("the waker's answer is reported as asleep, so the Console counts it neither as down nor as up", async () => {
   expect(await probeOnce('/asleep')).toMatchObject({ status: 'down', httpStatus: 503, stageAsleep: true });
+  expect(await probeOnce('/waking')).toMatchObject({ status: 'down', httpStatus: 503, stageAsleep: true });
 });
 
 test('any other 503 is a failure, and an answer is up, without the mark', async () => {

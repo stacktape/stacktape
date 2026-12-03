@@ -23435,6 +23435,8 @@ A sleeping stage looks broken from the outside: its databases send no metrics, a
 - **Alarms** of the stage are not sent while it goes to sleep, sleeps or wakes: not to the channels in its config, and not to the Stacktape Console. Without this, each database alarm would fire a few minutes after the sleep stops the database, and an error-rate alarm would fire whenever a request got the waker's `503`. When such an alarm recovers after the wake, the recovery is not sent either. The Console keeps a firing it received during sleep in the alarm history, marked as not sent.
 - **Uptime checks** in the config count a probe that gets the waker's answer, or that fails while the stage sleeps, neither as a failure nor as a success. The check keeps the status it had before the sleep, and the uptime charts show only the time the stage was awake.
 
+A sleep or a wake that failed, or that has been going on for more than 30 minutes, counts as awake: the stage may serve errors, so its alarms and failed probes are sent. Stacktape's own alerts, such as a failed wake or a spend alert, are always sent.
+
 An alarm that still fires when the stage wakes is sent only once it recovers and fires again. The alarm's state in CloudWatch shows it as firing all along.
 
 The Console learns that the stage sleeps from the stage check, which reports every change within 5 minutes. A stage whose stage check has not reported for 3 hours counts as awake, so its alarms and uptime checks are sent as usual.

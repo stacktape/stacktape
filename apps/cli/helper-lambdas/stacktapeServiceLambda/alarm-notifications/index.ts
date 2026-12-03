@@ -76,6 +76,9 @@ const reportToConsoleApi = async (event: AlarmNotificationEventRuleInput) => {
     region,
     title: getAlarmTitle(event),
     channels: getConsoleChannelReferences(event),
+    // This Lambda already left out what a sleeping stage fires (`stage-sleep.ts`), from the live state record. The
+    // Console's copy of that state can be minutes old, so it does not check again.
+    sleepChecked: true,
     details
   });
 };

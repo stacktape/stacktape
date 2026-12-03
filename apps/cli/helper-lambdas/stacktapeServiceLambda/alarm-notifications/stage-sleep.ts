@@ -3,7 +3,7 @@ import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { ALARM_DELIVERY_MARKER_PREFIX, ALARM_STAGE_SLEEPS_ENV } from 'src/config/constants';
 import { STAGE_STATE_S3_KEY } from '../../stage-runtime/contracts';
-import { parseStageState } from '../../stage-runtime/stage-state';
+import { parseStageState, type StageStateRecord } from '../../stage-runtime/stage-state';
 
 /**
  * A sleeping stage fires its own alarms. A stopped database sends no metrics, and its alarms treat missing data as
@@ -11,7 +11,8 @@ import { parseStageState } from '../../stage-runtime/stage-state';
  * puts an error-rate alarm at 100%. Neither is an outage, so neither is sent.
  *
  * The stage is asleep while the sleep feature's phase in the state record is anything but `awake` (`going-to-sleep`,
- * `asleep`, `waking`). An alarm that fired while the stage was asleep is remembered, so that its recovery after the
+ * `asleep`, `waking`), unless the sleep or wake failed, ran past its deadline, or has been going to sleep or waking for
+ * more than 30 minutes. An alarm that fired while the stage was asleep is remembered, so that its recovery after the
  * wake is not announced either. Anything that cannot be read counts as awake: a notification too many is better than a
  * lost one.
  *
@@ -34,11 +35,27 @@ const readJson = async (key: string): Promise<unknown> => {
   return JSON.parse(await response.Body!.transformToString());
 };
 
-/** The sleep feature's phase, or `undefined` when the record is missing, unreadable or has no sleep in it. */
-const readPowerPhase = async (): Promise<string | undefined> => {
+/**
+ * A sleep or wake that failed, or that runs far longer than it should, leaves its phase behind. The stage may then serve
+ * errors, so its alarms are sent: a stuck phase never keeps them quiet.
+ */
+export const MAX_TRANSITION_MS = 30 * 60 * 1000;
+
+/** Whether the state record says the stage sleeps now, and the phase it is in. Anything unclear counts as awake. */
+export const sleepPhaseOf = (record: StageStateRecord, now = Date.now()): string | undefined => {
+  const power = record.features[STAGE_POWER];
+  if (!power || power.phase === 'awake' || power.failure) return undefined;
+  if (power.operation && now >= Date.parse(power.operation.dueBy)) return undefined;
+  const since = typeof power.data?.since === 'string' ? Date.parse(power.data.since) : Number.NaN;
+  if (power.phase !== 'asleep' && !(now - since <= MAX_TRANSITION_MS)) return undefined;
+  return power.phase;
+};
+
+/** The phase while the stage sleeps, or `undefined` when it is awake, stuck, or the record cannot be read. */
+const readSleepPhase = async (): Promise<string | undefined> => {
   try {
     const response = await s3Client.send(new GetObjectCommand({ Bucket: bucketName(), Key: STAGE_STATE_S3_KEY }));
-    return parseStageState(await response.Body!.transformToString()).features[STAGE_POWER]?.phase;
+    return sleepPhaseOf(parseStageState(await response.Body!.transformToString()));
   } catch (error) {
     console.warn(`Could not read whether the stage sleeps (${(error as Error)?.name}); the alarm is sent.`);
     return undefined;
@@ -76,9 +93,12 @@ const writeMarker = async (alarmAwsResourceName: string, marker: SleepMarker) =>
  */
 export const isQuietBecauseAsleep = async (event: AlarmNotificationEventRuleInput): Promise<boolean> => {
   if (process.env[ALARM_STAGE_SLEEPS_ENV] !== 'true') return false;
+  // Only the alarms of the config. Stacktape's own alerts (failed operations, spend protection) are reported by the
+  // stage check straight to the Console and never come here; should one ever do, it is sent whatever the stage does.
+  if (String(event.alarmConfig?.trigger?.type ?? '').startsWith('stacktape-')) return false;
   if (event.stateValue === 'ALARM') {
-    const phase = await readPowerPhase();
-    const asleep = phase !== undefined && phase !== 'awake';
+    const phase = await readSleepPhase();
+    const asleep = phase !== undefined;
     await writeMarker(event.alarmAwsResourceName, { asleep, sourceEventId: event.sourceEventId, time: event.time });
     if (asleep) console.info(`Alarm "${event.alarmAwsResourceName}" fired while the stage is ${phase}: not sent.`);
     return asleep;
