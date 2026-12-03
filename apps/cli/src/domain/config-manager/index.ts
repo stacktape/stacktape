@@ -1,4 +1,5 @@
 import type { DeveloperTrustStatement } from 'src/aws/iam';
+import { isPublicEndpointResourceType } from '@domain-services/tunnel/dev-endpoints';
 import type { AnyCloudFormationResource } from '@stacktape/cloudformation/resource';
 import type { DevNetworkPlacement } from '@domain-services/dev-network/placement';
 import type { GlobalConfigResponse } from '@stacktape-api/api-key-protected';
@@ -204,6 +205,7 @@ export class ConfigManager {
   #ssmParamsReportedMissing = new Set<string>();
   #devNetworkPlacement: DevNetworkPlacement | undefined;
   #devTrustStatement: DeveloperTrustStatement | undefined;
+  #devPublicEndpointNames: ReadonlySet<string> = new Set();
 
   private get stackContext(): StackContext {
     if (!this.#stackContext) {
@@ -394,6 +396,7 @@ export class ConfigManager {
     this.#ssmParamsReportedMissing = new Set();
     this.#devNetworkPlacement = undefined;
     this.#devTrustStatement = undefined;
+    this.#devPublicEndpointNames = new Set();
     this.#discoveredConfig = undefined;
   };
 
@@ -437,6 +440,31 @@ export class ConfigManager {
    */
   setDevTrustStatement = (statement: DeveloperTrustStatement | undefined) => {
     this.#devTrustStatement = statement;
+  };
+
+  /**
+   * Set by `stacktape dev` before it synthesizes the dev stack: the local resources that have a public endpoint in the
+   * dev stack, those the deployed stack has and those this session makes public. References from the dev stack to their
+   * public address resolve to the endpoint (see `getDevPublicEndpointParamIntrinsic`).
+   */
+  setDevPublicEndpoints = (names: Iterable<string>) => {
+    this.#devPublicEndpointNames = new Set(names);
+  };
+
+  get devPublicEndpointNames(): ReadonlySet<string> {
+    return this.#stackContext?.command === 'dev' ? this.#devPublicEndpointNames : new Set();
+  }
+
+  /**
+   * Whether references from the dev stack to `name` mean its public endpoint: it has one, and it is still a resource
+   * that can have one. An endpoint stays until the stage is deleted, so a resource whose name another type took since
+   * (a bucket `files` that replaced a web service `files`) keeps its own references.
+   */
+  isDevPublicEndpoint = (name: string) => {
+    if (!this.devPublicEndpointNames.has(name)) return false;
+    const resourceType = (this.findResourceInConfig({ nameChain: name }).resource as { type?: string } | undefined)
+      ?.type;
+    return Boolean(resourceType && isPublicEndpointResourceType(resourceType));
   };
 
   validateGuardrails = ({ hasConfig }: { hasConfig: boolean }) =>

@@ -116,3 +116,27 @@ test('the fingerprint follows the remote resources and the skipped functions, in
     'the session runs other functions than before, and the dev stack keeps those it leaves out on their deployed code, without triggers'
   );
 });
+
+// Public endpoints (`--public`) live in the dev stack: the first one updates it, a start that keeps them does not, and
+// a stack that never had one keeps the fingerprint it had before endpoints existed.
+test('public endpoints change the fingerprint only when a stack has them', () => {
+  const config = { stage: 'dev', resources: { api: { type: 'web-service' } } };
+  const without = getDevStackConfigFingerprint({ config });
+  expect(getDevStackConfigFingerprint({ config, publicEndpointNames: [] })).toBe(without);
+  expect(without.split(':')[1]!.split('.')).toHaveLength(7);
+  const withApi = getDevStackConfigFingerprint({ config, publicEndpointNames: ['api'] });
+  expect(getDevStackUpdateCause({ deployedFingerprint: without, desiredFingerprint: withApi })).toEqual({
+    kind: 'parts',
+    parts: ['publicEndpoints']
+  });
+  expect(getDevStackConfigFingerprint({ config, publicEndpointNames: new Set(['api']) })).toBe(withApi);
+  const withBoth = getDevStackConfigFingerprint({ config, publicEndpointNames: ['web', 'api'] });
+  expect(getDevStackConfigFingerprint({ config, publicEndpointNames: ['api', 'web'] })).toBe(withBoth);
+  expect(getDevStackUpdateCause({ deployedFingerprint: withApi, desiredFingerprint: withBoth })).toEqual({
+    kind: 'parts',
+    parts: ['publicEndpoints']
+  });
+  expect(describeDevStackUpdateCause({ kind: 'parts', parts: ['publicEndpoints'] })).toBe(
+    'local web services or frontends get a public address'
+  );
+});

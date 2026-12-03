@@ -145,6 +145,8 @@ curl -H "$AUTH" $AGENT/status
 
 `sessionId`, `projectDirectory`, `projectName`, `stage` and `region` identify the session; `dev stop` and the MCP server use them to find the agent of a project.
 
+A session started with [`--public`](/local-development/dev-mode-overview#public-urls) also has `publicUrls`, a map of workload names to their public URLs, for example `{"api": "https://abc….lambda-url.eu-west-1.on.aws"}`, and `publicUrlsPasswordProtected`, whether visitors must give the session's `--password`. When a public URL does not lead to the app, for example while it restarts, the reason follows the URL in parentheses. A `stacktape dev --agent` start that finds the stage's session running fails with `DEV_SESSION_PUBLIC_URLS_MISMATCH` when it asks for a public resource or a password that session does not have.
+
 The `phase` value is one of `starting`, `ready`, `rebuilding`, `stopping`, or `stopped`. Phase becomes `ready` once dev mode has started every selected workload and local resource, and `/stop` moves it to `stopping`. The `ready` field is `true` only when the phase is `ready`, every workload is `running`, and the configuration file still matches the one the session started with. A container workload with a port is `running` once that port accepts connections, after a start and after a rebuild; one that does not within 120 seconds gets the status `error`. A workload that failed, crashed or failed to rebuild makes `ready` false and appears in `failedWorkloads` with its error, so an assistant waiting for `ready` never tests against a workload that is down or runs outdated code. When the configuration file changed, `ready` is false and `restartRequired` explains that dev mode has to restart (see [Rebuild](#rebuild)). A frontend whose running dev server printed an error, such as a request that failed in the app's code with its cause, stays `running` and keeps the session ready, because its server still serves: the error is in `requestErrors` (and the workload's `requestError` in verbose mode) until the next successful request, compile or code update.
 
 If a workload fails while `stacktape dev --agent` is starting, the command stops the session, prints each failed workload with its error and the log file path, and exits with a non-zero code.
@@ -155,7 +157,7 @@ For detailed information including uptime, per-workload type/port/error data, lo
 curl -H "$AUTH" "$AGENT/status?verbose=true"
 ```
 
-The verbose response replaces the workload string map with an array of objects containing `name`, `type`, `status`, `url`, `port`, and `error` fields, plus a `localResources` array, `uptime` in seconds, and the `logFile` path. Workload `status` is one of `pending`, `starting`, `running`, `error`, or `stopped`. Local resource status uses the same values.
+The verbose response replaces the workload string map with an array of objects containing `name`, `type`, `status`, `url`, `port`, and `error` fields, `publicUrl` and `publicUrlProblem` for a workload with a public URL, plus a `localResources` array, `uptime` in seconds, and the `logFile` path. Workload `status` is one of `pending`, `starting`, `running`, `error`, or `stopped`. Local resource status uses the same values.
 
 ### Logs
 

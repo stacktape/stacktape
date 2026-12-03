@@ -309,44 +309,28 @@ const COST_EXPLANATION = [
 ];
 
 /**
- * Ends this session once another session took its stage over (or holds it after this machine slept through a
- * take-over): staying up, it could redeploy functions over the new holder's. In agent mode the reason goes to the agent
- * log and to `devAgentStopReasonFile`, where a client finds it after the agent has exited; in a terminal it is printed
- * after the dev screen is gone.
+ * Ends this session for a reason another session caused. In agent mode the reason goes to the agent log and to
+ * `devAgentStopReasonFile`, where a client finds it after the agent has exited; in a terminal it is printed after the
+ * dev screen is gone.
  */
-export const endSessionForLostStage = ({
-  stackName,
-  label,
+export const endDevSession = ({
+  code,
+  message,
   agentPort,
-  refused = false,
   stop = () => process.emit('SIGINT')
 }: {
-  stackName: string;
-  label: string;
+  code: string;
+  message: string;
   agentPort: number | undefined;
-  /** The stage was held by another session that started at the same time, and this session never got it. */
-  refused?: boolean;
   stop?: () => void;
 }) => {
-  const message = refused
-    ? `Dev mode for ${stackName} already runs in another session: ${label}. This session stopped so that it cannot ` +
-      'redeploy functions over theirs. Stop that session, or run `stacktape dev` again with --take-over to move the stage here.'
-    : `${label} took over dev mode for ${stackName}, so deployed functions now reach the databases there. This session ` +
-      'stopped so that it cannot redeploy functions over theirs. To move the stage back, run `stacktape dev` again with --take-over.';
   if (agentPort) {
     agentLog('dev', message, 'error');
     const file = localStatePaths.devAgentStopReasonFile({ port: agentPort });
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-    writeFileSync(
-      file,
-      JSON.stringify({
-        code: refused ? 'DEV_STAGE_RUNNING_ELSEWHERE' : 'DEV_STAGE_TAKEN_OVER',
-        message,
-        pid: process.pid,
-        at: new Date().toISOString()
-      }),
-      { mode: 0o600 }
-    );
+    writeFileSync(file, JSON.stringify({ code, message, pid: process.pid, at: new Date().toISOString() }), {
+      mode: 0o600
+    });
   } else {
     process.once('exit', () => process.stderr.write(`\n${message}\n`));
   }
@@ -354,6 +338,35 @@ export const endSessionForLostStage = ({
   stop();
   return message;
 };
+
+/**
+ * Ends this session once another session took its stage over (or holds it after this machine slept through a
+ * take-over): staying up, it could redeploy functions over the new holder's.
+ */
+export const endSessionForLostStage = ({
+  stackName,
+  label,
+  agentPort,
+  refused = false,
+  stop
+}: {
+  stackName: string;
+  label: string;
+  agentPort: number | undefined;
+  /** The stage was held by another session that started at the same time, and this session never got it. */
+  refused?: boolean;
+  stop?: () => void;
+}) =>
+  endDevSession({
+    code: refused ? 'DEV_STAGE_RUNNING_ELSEWHERE' : 'DEV_STAGE_TAKEN_OVER',
+    message: refused
+      ? `Dev mode for ${stackName} already runs in another session: ${label}. This session stopped so that it cannot ` +
+        'redeploy functions over theirs. Stop that session, or run `stacktape dev` again with --take-over to move the stage here.'
+      : `${label} took over dev mode for ${stackName}, so deployed functions now reach the databases there. This session ` +
+        'stopped so that it cannot redeploy functions over theirs. To move the stage back, run `stacktape dev` again with --take-over.',
+    agentPort,
+    stop
+  });
 
 const registerSessionCleanupHook = createCleanupHook('dev-network', async () => {
   await Promise.all([session?.releaseStage().catch(() => {}), session?.connection.stop()]);

@@ -1133,6 +1133,7 @@ export const lanes: readonly Lane[] = [
       'src/domain/tunnel/protocol.spec.ts',
       'src/domain/tunnel/ingress.spec.ts',
       'src/domain/tunnel/template.spec.ts',
+      'src/domain/tunnel/dev-endpoints.spec.ts',
       'src/domain/tunnel/client.spec.ts',
       'src/commands/tunnel/index.spec.ts',
       'src/aws/client-instrumentation.spec.ts'
@@ -1143,6 +1144,7 @@ export const lanes: readonly Lane[] = [
       'apps/cli/src/domain/tunnel/protocol.spec.ts',
       'apps/cli/src/domain/tunnel/ingress.spec.ts',
       'apps/cli/src/domain/tunnel/template.spec.ts',
+      'apps/cli/src/domain/tunnel/dev-endpoints.spec.ts',
       'apps/cli/src/domain/tunnel/client.spec.ts',
       'apps/cli/src/commands/tunnel/index.spec.ts',
       'apps/cli/src/aws/client-instrumentation.spec.ts'
@@ -1150,7 +1152,7 @@ export const lanes: readonly Lane[] = [
     requires: [],
     release: 'every-candidate',
     proves:
-      'A tunnel request and its response survive the trip through SQS and DynamoDB byte for byte: large bodies split into ordered parts, a request delivered twice runs once, hop-by-hop headers are removed and the app sees its own host and the visitor; only a live lease serves, a password is checked before the app, and the endpoint template keeps the logical ids and names its stable address depends on, with both function URL permissions; the lease uses AWS time from the first write, stop() never lets a renewal rewrite a released lease, delete refuses when it cannot read the lease, and debug logs name the AWS requests of a tunnel without their inputs.'
+      'A tunnel request and its response survive the trip through SQS and DynamoDB byte for byte: large bodies split into ordered parts, a request delivered twice runs once, hop-by-hop headers are removed and the app sees its own host and the visitor; only a live lease serves, a password is checked before the app, and the endpoint template keeps the logical ids and names its stable address depends on, with both function URL permissions; the lease uses AWS time from the first write, stop() never lets a renewal rewrite a released lease, delete refuses when it cannot read the lease, and debug logs name the AWS requests of a tunnel without their inputs. A dev stack keeps one endpoint per public local web service or frontend under logical ids and function names that never change, reads them back from its outputs, and resolves their URL and host for deployed resources.'
   },
   {
     id: 'tunnel-ministack',
@@ -1173,6 +1175,17 @@ export const lanes: readonly Lane[] = [
     release: 'affected-external-contract',
     proves:
       'The source CLI without a Stacktape account creates a tunnel endpoint, serves a local app through a real function URL with streamed server-sent events, a 5 MB response and 100 concurrent requests, refuses a second session, hands over with --take-over, goes offline on Ctrl+C and after a crash, keeps its URL across restarts and an in-place update of an older endpoint, reports the AWS requests of 1,000 requests, and deletes every resource.'
+  },
+  {
+    id: 'dev-public-live',
+    command: ['pnpm', 'test:aws', '--aws-scenario=dev-public-urls'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/dev-public-canary.ts'],
+    requires: ['aws', 'network', 'docker'],
+    release: 'affected-external-contract',
+    proves:
+      'Through the real `stacktape dev` without a Stacktape account, a reference of the dev stack to a local web service fails and names --public; --public creates an endpoint per public resource, a request to its URL reaches the local container, a deployed function reaches the container at the URL, and a frontend gets the URL injected; dev stop takes the URLs offline at once; a start without --public keeps the endpoints without a stack update and warns about the functions that call them; the next --public start serves the same URLs, and deleting the stage removes every resource.'
   },
   {
     id: 'stage-features',
@@ -7684,19 +7697,25 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/commands/tunnel/**',
       'apps/cli/src/domain/tunnel/**',
       'apps/cli/tests/ministack/tunnel.spec.ts',
-      'apps/cli/scripts/real-aws/tunnel-canary.ts'
+      'apps/cli/scripts/real-aws/tunnel-canary.ts',
+      'apps/cli/src/commands/dev/public-urls.ts',
+      'apps/cli/scripts/real-aws/dev-public-canary.ts',
+      'apps/cli/_test-stacks/dev-public/**'
     ],
     tests: [
       'apps/cli/src/domain/tunnel/protocol.spec.ts',
       'apps/cli/src/domain/tunnel/ingress.spec.ts',
       'apps/cli/src/domain/tunnel/template.spec.ts',
+      'apps/cli/src/domain/tunnel/dev-endpoints.spec.ts',
       'apps/cli/src/domain/tunnel/client.spec.ts',
       'apps/cli/src/commands/tunnel/index.spec.ts',
       'apps/cli/src/aws/client-instrumentation.spec.ts',
+      'apps/cli/src/commands/dev/public-urls.spec.ts',
       'apps/cli/tests/ministack/tunnel.spec.ts',
-      'apps/cli/scripts/real-aws/tunnel-canary.ts'
+      'apps/cli/scripts/real-aws/tunnel-canary.ts',
+      'apps/cli/scripts/real-aws/dev-public-canary.ts'
     ],
-    lanes: ['tunnel', 'tunnel-ministack', 'tunnel-live']
+    lanes: ['tunnel', 'tunnel-ministack', 'tunnel-live', 'dev-public-live', 'cli']
   },
   {
     id: 'stage-sleep',
