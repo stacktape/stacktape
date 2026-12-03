@@ -63,7 +63,7 @@ const power: StagePowerSettings = {
 const settings = buildStageSettingsRecord({
   formatVersion: 1,
   stack: { name: 'shop-staging', projectName: 'shop', stage: 'staging', region: 'eu-west-1' },
-  stageType: { type: 'non-production', source: 'config', positivelyNonProduction: true },
+  stageType: { type: 'non-production', source: 'explicit', positivelyNonProduction: true },
   alertChannels: [],
   features: { 'stage-power': power }
 });
