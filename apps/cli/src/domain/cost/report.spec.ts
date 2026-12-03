@@ -205,27 +205,109 @@ describe('cost report', () => {
     expect(text).toContain('Known monthly cost: $2,100.00 (fixed plus the use seen).');
   });
 
-  test('a stage that sleeps says what its fixed cost assumes', () => {
-    const withSleep = (sleep: PriceSummary['sleep']) => {
-      const base = stage();
-      if (base.estimate.basis !== 'deployed-config') throw new Error('fixture');
-      return stage({ estimate: { ...base.estimate, summary: { ...summary(63.2), sleep } } });
-    };
-    const scheduled = formatCostReport(
-      result([
-        withSleep({ kind: 'schedule', asleepHours: 5.75, per: 'day', minimum: true, alwaysAwakeMonthlyUsd: 86.4 })
-      ]),
+  const withSleep = (sleep: PriceSummary['sleep'], overrides: Partial<CostStageResult> = {}) => {
+    const base = stage();
+    if (base.estimate.basis !== 'deployed-config') throw new Error('fixture');
+    return stage({ ...overrides, estimate: { ...base.estimate, summary: { ...summary(63.2), sleep } } });
+  };
+  const schedule = (minimum: boolean): PriceSummary['sleep'] => ({
+    kind: 'schedule',
+    asleepHours: 5.75,
+    per: 'day',
+    minimum,
+    alwaysAwakeMonthlyUsd: 86.4
+  });
+
+  test('a stage that sleeps says what its amounts assume, in the deploy estimate’s terms', () => {
+    const scheduled = formatCostReport(result([withSleep(schedule(false))]), plain);
+    expect(scheduled[1]).toStartWith('  Now $2,100.00 a month, asleep 5 h 45 min a day · ');
+    expect(scheduled).toContain(
+      '  Known monthly cost: $2,100.00, fixed plus the use seen, asleep 5 h 45 min a day by its schedule.'
+    );
+    expect(scheduled).toContain('  Sleep: shop-dev is counted asleep 5 h 45 min a day, from its schedule.');
+
+    const fromSchedule = formatCostReport(result([withSleep(schedule(true))]), plain);
+    const fromText = fromSchedule.join('\n');
+    expect(fromText).toContain('Fixed: from $63/mo (asleep at most 5 h 45 min a day; $86/mo if always awake)');
+    expect(fromSchedule[1]).toStartWith('  Now from $2,100.00 a month · ');
+    expect(fromText).toContain(
+      'Known monthly cost: from $2,100.00, fixed plus the use seen, asleep at most 5 h 45 min a day. Time awake outside its awake hours adds to it.'
+    );
+    expect(fromText).toContain('AWS: from $2,100.00 a month now, $1,990.00 with the priced changes');
+
+    const idle = formatCostReport(result([withSleep({ kind: 'unscheduled' })]), plain);
+    const idleText = idle.join('\n');
+    expect(idleText).toContain('Fixed: $63/mo (less while asleep)');
+    expect(idle[1]).toStartWith('  $2,100.00 a month if always awake · ');
+    expect(idleText).toContain(
+      'Known monthly cost if always awake: $2,100.00 (fixed plus the use seen). Sleep lowers compute hours.'
+    );
+    expect(idleText).toContain('AWS: $2,100.00 a month now');
+    expect(idleText).toContain('  Sleep: shop-dev is counted always awake (sleep lowers compute hours).');
+    expect(idleText).not.toContain('Less while');
+  });
+
+  test('idle-only sleep with unmeasured per-use charges reads as the always-awake cost, not a minimum that shrinks', () => {
+    const base = withSleep({ kind: 'unscheduled' });
+    if (base.estimate.basis !== 'deployed-config') throw new Error('fixture');
+    const idle = stage({
+      estimate: {
+        ...base.estimate,
+        lowerBound: true,
+        notMeasured: ['HTTP API requests (api)', 'jobs: SQS requests']
+      }
+    });
+    const agent = result([idle]);
+    const lines = formatCostReport(agent, plain);
+    expect(lines[1]).toStartWith('  At least $2,100.00 a month if always awake · ');
+    expect(lines).toContain(
+      '  Known monthly cost if always awake: at least $2,100.00, fixed plus the use seen. Sleep lowers compute hours. Not measured: HTTP API requests (api); jobs: SQS requests.'
+    );
+    const text = lines.join('\n');
+    expect(text).not.toContain('Less while');
+    expect(text).toContain('No total: per-use charges were not measured (shop-dev: HTTP API requests (api)');
+    // The priced saving stays, with what it assumes.
+    expect(text).toContain('The priced changes together save $110.00 a month.');
+    expect(text).toContain('  Sleep: shop-dev is counted always awake (sleep lowers compute hours).');
+    expect(agent.stages[0]?.assumes).toEqual({
+      sleep: 'if-always-awake',
+      text: 'counted always awake (sleep lowers compute hours)'
+    });
+    expect(agent.totals).toMatchObject({
+      nowUsd: null,
+      sleep: 'all',
+      assumes: ['shop-dev: counted always awake (sleep lowers compute hours)']
+    });
+  });
+
+  test('a total of stages that sleep and stages that do not says how each is counted', () => {
+    const agent = result([
+      stage({ stackName: 'shop-prod', stage: 'prod' }),
+      withSleep({ kind: 'unscheduled' }, { stackName: 'shop-preview', stage: 'preview' }),
+      withSleep(schedule(false), { stackName: 'shop-staging', stage: 'staging' })
+    ]);
+    expect(agent.totals).toMatchObject({
+      nowUsd: 6300,
+      sleep: 'some',
+      assumes: [
+        'shop-preview: counted always awake (sleep lowers compute hours)',
+        'shop-staging: counted asleep 5 h 45 min a day, from its schedule'
+      ]
+    });
+    const lines = formatCostReport(agent, plain);
+    const totals = lines.indexOf('Totals');
+    expect(lines.slice(totals + 1, totals + 3)).toEqual([
+      '  AWS: $6,300.00 a month now, $5,970.00 with the priced changes applied together ($330.00 less).',
+      '  Sleep: shop-preview is counted always awake (sleep lowers compute hours); shop-staging is counted asleep 5 h 45 min a day, from its schedule. 1 other stage does not sleep.'
+    ]);
+    // A lowest-possible stage next to an always-awake one gives no "from": the total is neither bound.
+    const mixed = formatCostReport(
+      result([withSleep({ kind: 'unscheduled' }), withSleep(schedule(true), { stackName: 'shop-demo' })]),
       plain
     ).join('\n');
-    expect(scheduled).toContain('Fixed: from $63/mo (asleep at most 5 h 45 min a day; $86/mo if always awake)');
-    expect(scheduled).toContain(
-      'Known monthly cost: $2,100.00 (fixed plus the use seen). More when the stage is used outside its awake hours.'
-    );
-    const unscheduled = formatCostReport(result([withSleep({ kind: 'unscheduled' })]), plain).join('\n');
-    expect(unscheduled).toContain('Fixed: $63/mo (less while asleep)');
-    expect(unscheduled).toContain(
-      'Known monthly cost: $2,100.00 (fixed plus the use seen). Less while the stage sleeps.'
-    );
+    expect(mixed).toContain('AWS: $4,200.00 a month now');
+    expect(result([stage()]).totals.sleep).toBe('none');
+    expect(formatCostReport(result([stage()]), plain).join('\n')).not.toContain('Sleep:');
   });
 
   test('an investigation is listed without a figure and never counts towards a total', () => {
@@ -386,7 +468,16 @@ describe('cost report', () => {
     const agent = result([stage()]);
     expect(agent.schemaVersion).toBe('stacktape.cost.v1');
     expect(agent.findingFormatVersion).toBe(1);
-    expect(agent.totals).toEqual({ nowUsd: 2100, afterUsd: 1990, savingUsd: 110, unknownBecause: [], notMeasured: [] });
+    expect(agent.totals).toEqual({
+      nowUsd: 2100,
+      afterUsd: 1990,
+      savingUsd: 110,
+      unknownBecause: [],
+      notMeasured: [],
+      sleep: 'none',
+      assumes: []
+    });
+    expect(agent.stages[0]?.assumes).toEqual({ sleep: 'none', text: null });
     expect(agent.fee.kind === 'what-if' && agent.fee.label).toBe(FEE_WHAT_IF_LABEL);
     expect(agent.stages[0]?.findings).toEqual([resize, nat]);
   });

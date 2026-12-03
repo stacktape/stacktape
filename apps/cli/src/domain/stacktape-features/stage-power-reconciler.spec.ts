@@ -56,7 +56,10 @@ const unlimited = {
   signal: new AbortController().signal,
   deadline: Number.MAX_SAFE_INTEGER,
   stateWasReset: false,
-  updateOtherState: async () => undefined
+  updateOtherState: async () => undefined,
+  canFinishLater: () => {},
+  cannotFinishLater: () => {},
+  settingsAfterOperation: undefined
 };
 
 describe('waking a stage before a deploy or delete', () => {

@@ -9,7 +9,7 @@ import type { HistorySkip } from '@stacktape/cost/rules';
 import { stageConditionLine } from '@stacktape/cost/stage-condition';
 import type { CostStageEstimate } from '@stacktape/cost/stage-scan';
 import type { StageSnapshot } from '@stacktape/cost/snapshot';
-import type { PriceSummary } from '@stacktape/pricing/summary';
+import { formatAsleepHours, type PriceSummary } from '@stacktape/pricing/summary';
 import { formatDeployPrice } from '../price-estimate/format';
 import type { DeployPriceV1 } from '../price-estimate/deploy-price';
 import { feeWhatIf, toCents, type FeeEstimateFromPlan, type FeeWhatIf, type PlanFeeOutcome } from './fee';
@@ -35,9 +35,11 @@ export const COST_MONEY_FIELDS: Record<string, string> = {
   'stages[].estimate.observedUsage[].monthlyUsd':
     'What the deployed config cannot price, from the last 14 days: NAT data, function time and requests, incoming and stored logs, projected over a 30-day month at list price.',
   'stages[].estimate.knownMonthlyUsd':
-    'Fixed cost plus the use the scan measured, per 30-day month, unrounded. A lower bound when `lowerBound` is true (`notMeasured` lists what it leaves out). Null when a charge that bills whatever the traffic has no price, a price is missing or what is deployed differs from its config (`unknownBecause`): the cost is then unknown, not lower.',
+    'Fixed cost plus the use the scan measured, per 30-day month, unrounded. A lower bound when `lowerBound` is true (`notMeasured` lists what it leaves out). Null when a charge that bills whatever the traffic has no price, a price is missing or what is deployed differs from its config (`unknownBecause`): the cost is then unknown, not lower. For a stage that sleeps, `assumes` says how its sleep is counted.',
   'stages[].savingUsd':
     "The stage's priced changes applied together and priced once, per month, on the same basis as `knownMonthlyUsd`. Null when no change is priced.",
+  'stages[].assumes':
+    "Not an amount: how `knownMonthlyUsd` and `savingUsd` count the stage's sleep. `sleep` is `none` (no sleep), `schedule` (asleep the hours its schedule gives), `from-schedule` (awakeHours with whenIdle: the lowest the bill can be, since time awake outside the awake hours adds to it) or `if-always-awake` (whenIdle only or sleep by hand: the cost of a stage that never sleeps; sleep lowers compute hours). `text` says the same in words, null for `none`.",
   'stages[].findings[].monthlySavingUsd':
     'One change applied alone, per month at list price, never more than what it changes costs now. Never add these up. Null when it cannot be priced on the same basis as the cost now; always null for an investigation.',
   'stages[].findings[].savingUpTo.monthlyUsd':
@@ -50,7 +52,9 @@ export const COST_MONEY_FIELDS: Record<string, string> = {
   'stages[].findings[].evidence.facts.*':
     'Facts with `Usd` in their name are list prices of what is deployed now, per month; they are never savings and never add up to a total.',
   'totals.nowUsd':
-    'Sum of the stages’ `knownMonthlyUsd`, rounded once. Null when any stage is unknown (`unknownBecause`) or only a lower bound (`notMeasured`).',
+    'Sum of the stages’ `knownMonthlyUsd`, rounded once, each counting sleep as its `assumes` says (`totals.assumes`). Null when any stage is unknown (`unknownBecause`) or only a lower bound (`notMeasured`).',
+  'totals.sleep':
+    'Not an amount: `none` when no stage sleeps, `all` when every stage with an estimate does, `some` when the totals mix stages that sleep with stages that do not.',
   'totals.afterUsd': '`nowUsd` minus `savingUsd`. Null when `nowUsd` is.',
   'totals.savingUsd': 'Sum of the stages’ `savingUsd`: priced changes only.',
   fee: 'A what-if (`kind: "what-if"`) on `totals.nowUsd` and `totals.afterUsd`; signed in, with the scanned AWS account connected to your organization, an estimate on your plan (`kind: "plan-estimate"`), never a charge; or withheld (`kind: "withheld"`) when there is no total. See `fee.label`, and `fee.note` for why your plan was not used.',
@@ -91,6 +95,14 @@ export type CostStageResult = {
   notCheckedYet: HistorySkip[];
 };
 
+/** How a stage's monthly amounts count its sleep: see `stages[].assumes` in `COST_MONEY_FIELDS`. */
+export type SleepBasis = 'none' | 'schedule' | 'from-schedule' | 'if-always-awake';
+
+export type CostAssumption = { sleep: SleepBasis; text: string | null };
+
+/** A stage as the agent result returns it: the scan's result and what its amounts assume. */
+export type CostStageReportV1 = CostStageResult & { assumes: CostAssumption };
+
 export type CostFee = FeeWhatIf | FeeEstimateFromPlan | { kind: 'withheld'; reason: string };
 
 export type CostAgentResultV1 = {
@@ -102,7 +114,7 @@ export type CostAgentResultV1 = {
   /** The price snapshot every amount comes from, as `stacktape deploy` shows it. */
   prices: NonNullable<DeployPriceV1['prices']>;
   metricReads: { metrics: number; estimatedCostUsd: number };
-  stages: CostStageResult[];
+  stages: CostStageReportV1[];
   totals: {
     nowUsd: number | null;
     afterUsd: number | null;
@@ -110,6 +122,10 @@ export type CostAgentResultV1 = {
     unknownBecause: string[];
     /** Per-use charges no stage total includes, by stage. */
     notMeasured: string[];
+    /** Whether the stages in the totals sleep: none, all, or some of them. */
+    sleep: 'none' | 'some' | 'all';
+    /** How each stage that sleeps is counted, by stage. */
+    assumes: string[];
   };
   fee: CostFee;
   /** The meaning of every money field above. */
@@ -133,6 +149,35 @@ export const stageTypeDecidedBy = (snapshot: Pick<StageSnapshot, 'stage' | 'stag
     default:
       return `the stage name \`${snapshot.stage}\` says nothing either way, so it counts as production`;
   }
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+// What the amounts assume about sleep
+
+type Sleep = NonNullable<PriceSummary['sleep']>;
+
+const sleepOf = (estimate: CostStageResult['estimate']): Sleep | undefined =>
+  estimate.basis === 'deployed-config' ? estimate.summary.sleep : undefined;
+
+const basisOf = (sleep: Sleep | undefined): SleepBasis =>
+  !sleep ? 'none' : sleep.kind === 'unscheduled' ? 'if-always-awake' : sleep.minimum ? 'from-schedule' : 'schedule';
+
+/**
+ * How a stage's monthly amounts count its sleep, worded as the deploy estimate words it: a schedule is priced from
+ * its hours; with whenIdle as well the amount is the lowest the bill can be; with whenIdle only (or sleep by hand)
+ * nobody can tell how long it sleeps, so the amount is the price of a stage that never sleeps.
+ */
+export const costAssumption = (estimate: CostStageResult['estimate']): CostAssumption => {
+  const sleep = sleepOf(estimate);
+  const basis = basisOf(sleep);
+  if (!sleep || basis === 'none') return { sleep: basis, text: null };
+  if (sleep.kind === 'unscheduled') return { sleep: basis, text: 'counted always awake (sleep lowers compute hours)' };
+  return {
+    sleep: basis,
+    text: sleep.minimum
+      ? `counted asleep at most ${formatAsleepHours(sleep)}, so its amount is the lowest it can be`
+      : `counted asleep ${formatAsleepHours(sleep)}, from its schedule`
+  };
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -162,13 +207,20 @@ export const buildTotals = (stages: CostStageResult[]) => {
             sum + (stage.estimate.basis === 'deployed-config' ? (stage.estimate.knownMonthlyUsd ?? 0) : 0),
           0
         );
+  const estimated = stages.filter((stage) => stage.estimate.basis === 'deployed-config');
+  const sleeping = estimated.flatMap((stage) => {
+    const { text } = costAssumption(stage.estimate);
+    return text ? [`${stage.stackName}: ${text}`] : [];
+  });
   return {
     nowUsd: nowUsd === null ? null : toCents(nowUsd),
     afterUsd: nowUsd === null ? null : toCents(nowUsd - savingUsd),
     savingUsd: toCents(savingUsd),
     unknownBecause,
-    notMeasured
-  };
+    notMeasured,
+    sleep: !sleeping.length ? 'none' : sleeping.length === estimated.length ? 'all' : 'some',
+    assumes: sleeping
+  } satisfies CostAgentResultV1['totals'];
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -249,6 +301,32 @@ const findingLines = (finding: Finding, index: number, style: Style) => {
   return lines;
 };
 
+/**
+ * The stage's known monthly cost and what it assumes. Sleep and unmeasured charges can both apply: "at least" and
+ * "from" are lower bounds, while a stage that sleeps only when idle is priced as if always awake, so it says that
+ * instead of "less".
+ */
+const knownCostText = (estimate: Extract<CostStageResult['estimate'], { basis: 'deployed-config' }>) => {
+  if (estimate.knownMonthlyUsd === null) return `Known monthly cost: unknown (${estimate.unknownBecause.join('; ')}).`;
+  const notMeasured = estimate.lowerBound ? ` Not measured: ${shortList(estimate.notMeasured)}.` : '';
+  if (estimate.lowerBound && toCents(estimate.knownMonthlyUsd) === 0)
+    return `Known monthly cost: unknown; nothing bills whatever the traffic, and these are not measured: ${shortList(estimate.notMeasured)}.`;
+  const amount = money(estimate.knownMonthlyUsd);
+  const sleep = estimate.summary.sleep;
+  switch (basisOf(sleep)) {
+    case 'if-always-awake':
+      return `Known monthly cost if always awake: ${estimate.lowerBound ? `at least ${amount}, fixed plus the use seen.` : `${amount} (fixed plus the use seen).`} Sleep lowers compute hours.${notMeasured}`;
+    case 'from-schedule':
+      return `Known monthly cost: from ${amount}, fixed plus the use seen, asleep at most ${formatAsleepHours(sleep as Extract<Sleep, { kind: 'schedule' }>)}. Time awake outside its awake hours adds to it.${notMeasured}`;
+    case 'schedule':
+      return `Known monthly cost: ${estimate.lowerBound ? 'at least ' : ''}${amount}, fixed plus the use seen, asleep ${formatAsleepHours(sleep as Extract<Sleep, { kind: 'schedule' }>)} by its schedule.${notMeasured}`;
+    default:
+      return estimate.lowerBound
+        ? `Known monthly cost: at least ${amount}, fixed plus the use seen.${notMeasured}`
+        : `Known monthly cost: ${amount} (fixed plus the use seen).`;
+  }
+};
+
 const estimateLines = (stage: CostStageResult, prices: CostAgentResultV1['prices']) => {
   const { estimate } = stage;
   if (estimate.basis === 'unavailable') return [`  No monthly estimate: ${estimate.reason}.`];
@@ -275,23 +353,7 @@ const estimateLines = (stage: CostStageResult, prices: CostAgentResultV1['prices
       }`
     );
   }
-  lines.push(
-    estimate.knownMonthlyUsd === null
-      ? `  Known monthly cost: unknown (${estimate.unknownBecause.join('; ')}).`
-      : estimate.lowerBound
-        ? toCents(estimate.knownMonthlyUsd) === 0
-          ? `  Known monthly cost: unknown; nothing bills whatever the traffic, and these are not measured: ${shortList(estimate.notMeasured)}.`
-          : `  Known monthly cost: at least ${money(estimate.knownMonthlyUsd)}, fixed plus the use seen. Not measured: ${shortList(estimate.notMeasured)}.`
-        : `  Known monthly cost: ${money(estimate.knownMonthlyUsd)} (fixed plus the use seen).`
-  );
-  // The fixed amount of a stage that sleeps only when unused or by hand is the price of one that never sleeps; with
-  // whenIdle and awake hours it is the lowest the bill can be.
-  const sleep = estimate.summary.sleep;
-  if (estimate.knownMonthlyUsd !== null && sleep?.kind === 'unscheduled') {
-    lines[lines.length - 1] += ' Less while the stage sleeps.';
-  } else if (estimate.knownMonthlyUsd !== null && sleep?.kind === 'schedule' && sleep.minimum) {
-    lines[lines.length - 1] += ' More when the stage is used outside its awake hours.';
-  }
+  lines.push(`  ${knownCostText(estimate)}`);
   return lines;
 };
 
@@ -324,10 +386,20 @@ const plural = (count: number, word: string) => `${count} ${word}${count === 1 ?
 const costNowText = (estimate: CostStageResult['estimate']) => {
   if (estimate.basis === 'unavailable') return 'No monthly estimate';
   if (estimate.knownMonthlyUsd === null) return 'Monthly cost unknown';
-  if (!estimate.lowerBound) return `Now ${money(estimate.knownMonthlyUsd)} a month`;
-  return toCents(estimate.knownMonthlyUsd) === 0
-    ? 'Monthly cost not measured'
-    : `Now at least ${money(estimate.knownMonthlyUsd)} a month`;
+  if (estimate.lowerBound && toCents(estimate.knownMonthlyUsd) === 0) return 'Monthly cost not measured';
+  const amount = money(estimate.knownMonthlyUsd);
+  const atLeast = estimate.lowerBound ? 'at least ' : '';
+  const sleep = estimate.summary.sleep;
+  switch (basisOf(sleep)) {
+    case 'if-always-awake':
+      return `${estimate.lowerBound ? 'At least ' : ''}${amount} a month if always awake`;
+    case 'from-schedule':
+      return `Now from ${amount} a month`;
+    case 'schedule':
+      return `Now ${atLeast}${amount} a month, asleep ${formatAsleepHours(sleep as Extract<Sleep, { kind: 'schedule' }>)}`;
+    default:
+      return `Now ${atLeast}${amount} a month`;
+  }
 };
 
 /**
@@ -395,6 +467,9 @@ export const formatCostReport = (result: CostAgentResultV1, style: Style): strin
   }
 
   const { totals, fee } = result;
+  // The total is the lowest the bill can be only when every stage's amount is a minimum or exact.
+  const assumptions = result.stages.map((stage) => stage.assumes.sleep);
+  const from = assumptions.includes('from-schedule') && !assumptions.includes('if-always-awake') ? 'from ' : '';
   lines.push(style.bold('Totals'));
   if (totals.nowUsd === null) {
     lines.push(
@@ -405,9 +480,10 @@ export const formatCostReport = (result: CostAgentResultV1, style: Style): strin
     if (totals.savingUsd > 0) lines.push(`  The priced changes together save ${money(totals.savingUsd)} a month.`);
   } else {
     lines.push(
-      `  AWS: ${money(totals.nowUsd)} a month now, ${money(totals.afterUsd!)} with the priced changes applied together (${money(totals.savingUsd)} less).`
+      `  AWS: ${from}${money(totals.nowUsd)} a month now, ${money(totals.afterUsd!)} with the priced changes applied together (${money(totals.savingUsd)} less).`
     );
   }
+  lines.push(...sleepTotalLines(result));
   if (fee.kind === 'withheld') {
     lines.push(`  Stacktape fee: not shown, because ${fee.reason}.`);
   } else if (fee.kind === 'plan-estimate') {
@@ -445,6 +521,19 @@ export const formatCostReport = (result: CostAgentResultV1, style: Style): strin
 };
 
 /**
+ * What the totals assume about sleep, on one line: how each stage that sleeps is counted, and how many do not sleep,
+ * so a total that mixes them says so.
+ */
+const sleepTotalLines = ({ stages, totals }: CostAgentResultV1) => {
+  if (totals.sleep === 'none') return [];
+  const sleeping = stages.filter((stage) => stage.assumes.text);
+  const awake = stages.filter((stage) => stage.estimate.basis === 'deployed-config' && !stage.assumes.text).length;
+  const each = sleeping.map((stage) => `${stage.stackName} is ${stage.assumes.text}`).join('; ');
+  const others = awake ? ` ${plural(awake, 'other stage')} ${awake === 1 ? 'does' : 'do'} not sleep.` : '';
+  return [`  Sleep: ${each}.${others}`];
+};
+
+/**
  * The fee what-if, only on a total that is known and complete: a total that is unknown or only a lower bound could sit
  * in another fee band, so then there is no fee line at all.
  */
@@ -473,7 +562,11 @@ export const buildCostResult = ({
   metricReads,
   stages,
   planFee = null
-}: Omit<CostAgentResultV1, 'schemaVersion' | 'findingFormatVersion' | 'totals' | 'limits' | 'moneyFields' | 'fee'> & {
+}: Omit<
+  CostAgentResultV1,
+  'schemaVersion' | 'findingFormatVersion' | 'totals' | 'limits' | 'moneyFields' | 'fee' | 'stages'
+> & {
+  stages: CostStageResult[];
   /** What the organization's plan says about the fee, when signed in; without it the fee is a what-if or withheld. */
   planFee?: PlanFeeOutcome | null;
 }): CostAgentResultV1 => {
@@ -485,7 +578,7 @@ export const buildCostResult = ({
     takenAt,
     prices,
     metricReads,
-    stages,
+    stages: stages.map((stage) => ({ ...stage, assumes: costAssumption(stage.estimate) })),
     totals,
     fee: withPlan(costFee(totals), planFee),
     moneyFields: COST_MONEY_FIELDS,

@@ -371,6 +371,19 @@ const droppedTick = async (clients: Clients, deployed: Deployed, reason: string)
   return result;
 };
 
+/**
+ * A tick while the stage is paused, for the reason given: the checks that work while paused run (`whilePaused`), and
+ * nothing is started.
+ */
+const pausedTick = async (clients: Clients, deployed: Deployed, paused: string) => {
+  const result = await invokeCheck(clients, deployed);
+  assert(
+    result.status === 'ran' && result.paused === paused && !(result.runsStarted as unknown[]).length,
+    `The stage check did not run paused as "${paused}" without starting a run: ${JSON.stringify(result)}`
+  );
+  return result;
+};
+
 /** Starts a run of the example workflow directly, as anyone who may invoke the function can. */
 const startRunDirectly = async (clients: Clients, deployed: Deployed, runId: string) => {
   const generation = (await readStageState(clients, deployed.stack.deploymentBucket))!.generation;
@@ -1238,15 +1251,16 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       );
 
       // The lease of the killed deploy ends. Nothing in the stack takes it over, and the next tick says once that the
-      // stage is paused. Without the Console the alert stays in the state record.
+      // stage is paused. It runs the checks that work while paused, and starts nothing. Without the Console the alert
+      // stays in the state record.
       await until("the killed deploy's lease to end", 4 * 60_000, async () => Date.now() - killedAt > 125_000);
-      const abandoned = await droppedTick(clients, a, 'operation-abandoned');
+      const abandoned = await pausedTick(clients, a, 'operation-abandoned');
       const paused = (await readStageState(clients, bucket))!.paused;
       assert(
         paused?.key === `lease:${killed.tenureId}` && paused.alert?.reported === true,
         `The killed deploy was not recorded as the reason for a pause: ${JSON.stringify({ paused, abandoned })}`
       );
-      const again = await droppedTick(clients, a, 'operation-abandoned');
+      const again = await pausedTick(clients, a, 'operation-abandoned');
       assert(!(again.alerts as unknown[] | undefined)?.length, 'The killed deploy was reported twice.');
       const stillKilled = JSON.parse((await readObject(clients, bucket, STACK_LOCK_S3_KEY))!.body) as Json;
       assert(stillKilled.invocationId === `canary-${run}-killed`, 'Something took over the lock of the killed deploy.');

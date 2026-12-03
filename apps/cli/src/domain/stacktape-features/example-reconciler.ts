@@ -12,6 +12,9 @@ import type { StageReconciler } from './reconcile';
  */
 export const exampleReconciler: StageReconciler = {
   feature: 'example',
+  title: 'the example feature',
+  // A real feature says what a failure can leave, and whether the operation can go on with it.
+  onFailure: { action: 'stop', leftBehind: 'The example tag may stay on its function.' },
   reconcile: async ({ operation, removingFeature, settings, state, updateState, info }) => {
     if (state?.operation) {
       info(`Example feature: cancelled the "${state.operation.kind}" operation that a run had started.`);
