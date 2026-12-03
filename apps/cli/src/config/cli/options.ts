@@ -273,7 +273,7 @@ Gives local web services and frontends a public HTTPS address for this session, 
 
 export const devPublicWebsockets = z.boolean().describe(`#### WebSockets
 ---
-Gives the resources of \`--public\` addresses that carry WebSockets too, for example for a chat, live updates or a dev server's hot reload. Each such address is a CloudFront distribution in the dev stack that reaches your machine through the dev box of your account's dev network. It costs about $0.01 per hour while dev mode runs and nothing while it does not. The first start creates the dev network (about 15 minutes) and the distribution (about 4 minutes); both happen once. Later starts take a few seconds more, or about 20 seconds when the dev box was stopped.
+Gives the resources of \`--public\` addresses that carry WebSockets too, for example for a chat, live updates or a dev server's hot reload. Each such address is a CloudFront distribution in the dev stack that reaches your machine through the dev box of your account's dev network. It costs about $0.01 per hour while dev mode runs and nothing while it does not. The first start in an account and region creates the dev network and connects CloudFront to it (about 13 minutes, once); each new address takes about 4 minutes more. Later starts take a few seconds more, or about 25 seconds in total when the dev box was stopped.
 
 An address keeps its kind: later starts serve it with WebSockets with or without this flag. Adding \`--websockets\` to a resource that has an address without WebSockets, or \`--websockets false\` to one with them, replaces its address. \`stacktape dev\` asks first; in agent mode or outside a terminal, add \`--yes\`.`);
 

@@ -6,6 +6,7 @@ import {
   getPublicAddressParamValues,
   isPublicAddressParam,
   isPublicEndpointResourceType,
+  parseDevRelayDistributionComment,
   readDevPublicEndpoints
 } from './dev-endpoints';
 import { RELAY_TUNNEL_CONTRACT_VERSION } from './gateway-template';
@@ -169,6 +170,9 @@ describe('public endpoints of a dev stack', () => {
       VpcOriginConfig: { VpcOriginId: origin.vpcOriginId }
     });
     expect(config.Origins[1].DomainName).toBe(origin.offlinePageDomain);
+    // `dev network delete` names the stage and resource that keep the network's VPC origin in use.
+    expect(parseDevRelayDistributionComment(config.Comment)).toEqual({ resourceName: 'web', stackName: 'shop-dev' });
+    expect(parseDevRelayDistributionComment('Stacktape tunnel shop-ws')).toBeUndefined();
     expect(
       Object.keys(outputs)
         .filter((key) => key.startsWith('webPublicEndpoint'))

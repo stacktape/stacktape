@@ -150,9 +150,9 @@ stacktape dev --stage dev --region eu-west-1 --resources all --public api,web --
 
 Each resource of `--public` then gets a CloudFront distribution in the dev stack instead of a function URL. It reaches your machine through the dev box of your account's [dev network](/cli/dev-network), as [`stacktape tunnel --websockets`](/cli/tunnel#websockets) does. The flag applies to every resource the start names in `--public`.
 
-- **Setup.** The first start in an account and region creates the dev network, if no dev session created it yet, and connects CloudFront to the dev box. That takes up to about 20 minutes and happens once; dev mode says so before it starts. Each new address then takes about 4 minutes. Later starts take a few seconds more, or about 20 seconds when the dev box was stopped: dev mode starts it and keeps it running while the session serves the addresses.
+- **Setup.** The first start in an account and region creates the dev network, if no dev session created it yet, and connects CloudFront to the dev box. That takes up to about 20 minutes and happens once; dev mode says so before it starts. Each new address then takes about 4 minutes. Later starts take a few seconds more, or about 25 seconds in total when the dev box was stopped: dev mode starts it and keeps it running while the session serves the addresses.
 - **Cost.** About $0.01 per hour for the dev box while dev mode runs, the same box that connects deployed functions to local databases, plus CloudFront's request and data prices. Nothing while dev mode does not run.
-- **Limits:** those of [`stacktape tunnel --websockets`](/cli/tunnel#websockets): no request size limit, and about 40 to 80 ms added per request.
+- **Limits:** those of [`stacktape tunnel --websockets`](/cli/tunnel#websockets): no request size limit, about 80 ms added per request (115 ms for the slowest 5%), and about 80 ms for a WebSocket message's round trip, measured from Central Europe to eu-west-1.
 - **Deleting the dev network** (`stacktape dev network delete`) refuses while a dev stage has such addresses. Delete the stage first, or start it once with `--websockets false`.
 
 Everything else works as without the flag: the address stays the same, one session serves it at a time, and `--password` also guards WebSocket handshakes.

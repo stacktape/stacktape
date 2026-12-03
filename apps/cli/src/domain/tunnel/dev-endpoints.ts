@@ -119,6 +119,23 @@ export const readDevPublicEndpoints = (outputs: Record<string, string | undefine
   return endpoints;
 };
 
+const RELAY_DISTRIBUTION_COMMENT = /^Stacktape dev: public URL of (\S+) in (\S+)$/;
+
+/** The comment of a dev stack's relay distribution, which `dev network delete` reads back to name what uses the network. */
+export const getDevRelayDistributionComment = ({
+  stackName,
+  resourceName
+}: {
+  stackName: string;
+  resourceName: string;
+}) => `Stacktape dev: public URL of ${resourceName} in ${stackName}`;
+
+/** The dev stack and resource of a relay distribution's comment, or `undefined` for any other distribution. */
+export const parseDevRelayDistributionComment = (comment: string) => {
+  const match = RELAY_DISTRIBUTION_COMMENT.exec(comment);
+  return match ? { resourceName: match[1]!, stackName: match[2]! } : undefined;
+};
+
 /** The resources and outputs of the public endpoints, to add to the dev stack's template. */
 export const buildDevPublicEndpoints = ({
   stackName,
@@ -138,7 +155,7 @@ export const buildDevPublicEndpoints = ({
       const distributionId = getRelayDistributionLogicalId(resourceName);
       const { origin } = spec;
       resources[distributionId] = buildRelayDistribution({
-        comment: `Stacktape dev: public URL of ${resourceName} in ${stackName}`,
+        comment: getDevRelayDistributionComment({ stackName, resourceName }),
         tags: [{ Key: 'stacktape:dev-network', Value: origin.networkName }],
         vpcOriginId: origin.vpcOriginId,
         originDomain: origin.originDomain,

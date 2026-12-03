@@ -18,6 +18,7 @@ import {
   listNetworkRelayTunnels,
   output
 } from '@domain-services/tunnel/relay-transport';
+import { parseDevRelayDistributionComment } from '@domain-services/tunnel/dev-endpoints';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { getDevNetworkGatewayStackName, getDevNetworkLeaseParameterPrefix } from '@stacktape/naming/shared-stacks';
 import { CliError, confirmationRequiredError } from '@utils/errors';
@@ -254,9 +255,10 @@ export const commandDevNetworkDelete = async () => {
   // So does every `stacktape dev --public --websockets` address of a dev stage.
   const vpcOriginId = output(hasGateway, 'VpcOriginId');
   const publicUrls = vpcOriginId
-    ? (await awsSdkManager.cloudFront.findDistributionsForVpcOrigin({ vpcOriginId })).map(
-        ({ id, comment }) => /^Stacktape dev: public URL of (.+)$/.exec(comment)?.[1] ?? `distribution ${id}`
-      )
+    ? (await awsSdkManager.cloudFront.findDistributionsForVpcOrigin({ vpcOriginId })).map(({ id, comment }) => {
+        const endpoint = parseDevRelayDistributionComment(comment);
+        return endpoint ? `${endpoint.resourceName} in ${endpoint.stackName}` : `distribution ${id}`;
+      })
     : [];
   if (publicUrls.length) {
     throw new CliError({
