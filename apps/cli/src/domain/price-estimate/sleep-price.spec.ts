@@ -100,6 +100,18 @@ describe('the price of a stage that sleeps', () => {
     }
   });
 
+  test('what keeping the database awake costs: its instance for a whole month, for the sleep line', async () => {
+    const instance = rate('RDS-instance-db.t4g.micro-postgres') * HOURS;
+    for (const sleep of [{ whenIdle: true }, { awakeHours }]) {
+      const [database, ...others] = (await price(config(sleep))).sleepingDatabases ?? [];
+      expect(others).toEqual([]);
+      expect(database?.resourceName).toBe('db');
+      expect(database?.monthlyUsd).toBeCloseTo(instance, 6);
+    }
+    expect((await price(config({ whenIdle: true, keepAwake: ['db'] }))).sleepingDatabases).toBeUndefined();
+    expect((await price(config())).sleepingDatabases).toBeUndefined();
+  });
+
   test('adding awake hours shows the saving against the deployed version', async () => {
     const result = await price(config({ awakeHours }), config());
     expect(result.comparison!.change.fixedDeltaUsd).toBeCloseTo(-stopping() * (1 - share), 0);

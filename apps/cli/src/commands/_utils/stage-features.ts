@@ -4,6 +4,7 @@ import { calculatedStackOverviewManager } from '@domain-services/calculated-stac
 import { configManager } from '@domain-services/config-manager';
 import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
 import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
+import type { DeployPriceV1 } from '@domain-services/price-estimate/deploy-price';
 import { holdStackLock, releaseHeldStackLock } from '@domain-services/stack-operation-lock';
 import { templateManager } from '@domain-services/template-manager';
 import {
@@ -151,8 +152,13 @@ export const featuresOfRelease = (template: Pick<CloudFormationTemplate, 'Resour
  * `rollbackTo` is the template a rollback restores. Without it, the release is the config being deployed.
  */
 export const nameStageReleaseBeforeUpdate = async ({
-  rollbackTo
-}: { rollbackTo?: Pick<CloudFormationTemplate, 'Resources'> } = {}) => {
+  rollbackTo,
+  price
+}: {
+  rollbackTo?: Pick<CloudFormationTemplate, 'Resources'>;
+  /** The deploy's price estimate, for the notices that name a price. */
+  price?: DeployPriceV1;
+} = {}) => {
   const settings = rollbackTo ? undefined : configManager.stageSettings;
   const settingsRevision = rollbackTo ? settingsRevisionOfTemplate(rollbackTo) : settings?.revision;
   after = { settingsRevision };
@@ -161,14 +167,14 @@ export const nameStageReleaseBeforeUpdate = async ({
   if (settings) await writeStageSettings({ bucketName, settings });
   await prepareStageRecords({ bucketName, settingsRevision, firstFeature: !before?.hasFeature });
   await ensureStageWriteGate({ bucketName, region: globalStateManager.region });
-  if (settings) printDeployNotices();
+  if (settings) printDeployNotices(price);
 };
 
 /** One line per feature that has something to say on a deploy, for example what spend protection itself costs. */
-const printDeployNotices = () => {
+const printDeployNotices = (price: DeployPriceV1 | undefined) => {
   const context = { config: configManager, stack: calculatedStackOverviewManager.context };
   for (const { definition, settings } of configManager.stacktapeFeatures) {
-    const notice = definition.deployNotice?.({ settings, context, template: templateManager.getTemplate() });
+    const notice = definition.deployNotice?.({ settings, context, template: templateManager.getTemplate(), price });
     if (notice) tuiManager.info(notice);
   }
 };

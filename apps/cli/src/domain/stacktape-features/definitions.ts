@@ -1,4 +1,5 @@
 import type { ConfigManager } from '@domain-services/config-manager';
+import type { DeployPriceV1 } from '@domain-services/price-estimate/deploy-price';
 import type { StackContext } from '@domain-services/stack-context';
 import type { StacktapeFeature } from '@helper-lambdas/stage-runtime/contracts';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
@@ -78,6 +79,8 @@ export type StacktapeFeatureDefinition = {
     settings: Record<string, unknown>;
     context: FeatureContext;
     template: CloudFormationTemplate;
+    /** The deploy's price estimate; absent when it failed or took too long. */
+    price?: DeployPriceV1;
   }) => string | undefined;
 };
 
