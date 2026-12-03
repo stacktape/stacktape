@@ -82,7 +82,7 @@ A name that says nothing, such as `main`, counts as production. For such a stage
 On a stage that counts as production, the deploy leaves `sleep` out and says so:
 
 ```text
-Sleep: off for stage `production`, because it counts as production: its name `production` says production. Stacktape never puts production to sleep. If this stage is not production, set `stackConfig.stageType: non-production`.
+Sleep: off for stage `production`, which counts as production because of its name. Stacktape never puts production to sleep. If it isn't, set `stackConfig.stageType: non-production`.
 ```
 
 The stage gets no sleep at all: no schedule, no waker, and `stacktape stage sleep` refuses it. If the stage slept before it became production, that deploy wakes it and removes its sleep.

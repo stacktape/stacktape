@@ -1,6 +1,6 @@
 import type { StacktapeConfig } from '@stacktape/config';
 import type { StageType } from '@stacktape/console-api/stages';
-import { productionReason, stageClassificationForSleep } from '@domain-services/stacktape-features/stage-power-feature';
+import { stageClassificationForSleep } from '@domain-services/stacktape-features/stage-power-feature';
 import type { StackContext } from '@domain-services/stack-context';
 import type { ConfigManager } from '..';
 
@@ -18,10 +18,8 @@ import type { ConfigManager } from '..';
  */
 export type SleepOffForProduction = Readonly<{
   stage: string;
-  /** Why the stage counts as production (`productionReason`). */
-  why: string;
-  /** The config's own `stageType: production` decided it; asking for `non-production` would contradict it. */
-  stageTypeInConfig: boolean;
+  /** What made the stage count as production. */
+  source: ReturnType<typeof stageClassificationForSleep>['source'];
 }>;
 
 export const turnOffSleepOnProduction = ({
@@ -47,15 +45,19 @@ export const turnOffSleepOnProduction = ({
   delete stackConfig.sleep;
   const authored = rawConfig?.stackConfig as Record<string, unknown> | undefined;
   if (authored && typeof authored === 'object') delete authored.sleep;
-  return {
-    stage: stack.stage,
-    why: productionReason(stack.stage, stageType.source),
-    stageTypeInConfig: stageType.source === 'explicit'
-  };
+  return { stage: stack.stage, source: stageType.source };
+};
+
+const BECAUSE: Record<SleepOffForProduction['source'], string> = {
+  explicit: '`stackConfig.stageType` says so',
+  console: 'the Stacktape Console marks it as production',
+  name: 'of its name',
+  'unknown-name': 'its name does not say otherwise'
 };
 
 /** The deploy's one line about a `sleep` that this production stage leaves out. */
-export const describeSleepOffForProduction = ({ stage, why, stageTypeInConfig }: SleepOffForProduction) =>
-  `Sleep: off for stage \`${stage}\`, because it counts as production: ${why}. Stacktape never puts production to sleep.${
-    stageTypeInConfig ? '' : ' If this stage is not production, set `stackConfig.stageType: non-production`.'
+export const describeSleepOffForProduction = ({ stage, source }: SleepOffForProduction) =>
+  `Sleep: off for stage \`${stage}\`, which counts as production because ${BECAUSE[source]}. Stacktape never puts production to sleep.${
+    // The config's own `stageType: production` decided it; asking for `non-production` would contradict it.
+    source === 'explicit' ? '' : " If it isn't, set `stackConfig.stageType: non-production`."
   }`;

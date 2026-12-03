@@ -497,17 +497,17 @@ describe('one config with sleep, deployed to a stage that counts as production',
     [
       'production',
       undefined,
-      'Sleep: off for stage `production`, because it counts as production: its name `production` says production. Stacktape never puts production to sleep. If this stage is not production, set `stackConfig.stageType: non-production`.'
+      "Sleep: off for stage `production`, which counts as production because of its name. Stacktape never puts production to sleep. If it isn't, set `stackConfig.stageType: non-production`."
     ],
     [
       'main',
       undefined,
-      'Sleep: off for stage `main`, because it counts as production: its name `main` does not say whether it is production, and then Stacktape takes it for production. Stacktape never puts production to sleep. If this stage is not production, set `stackConfig.stageType: non-production`.'
+      "Sleep: off for stage `main`, which counts as production because its name does not say otherwise. Stacktape never puts production to sleep. If it isn't, set `stackConfig.stageType: non-production`."
     ],
     [
       'staging',
       'production',
-      'Sleep: off for stage `staging`, because it counts as production: its config says `stageType: production`. Stacktape never puts production to sleep.'
+      'Sleep: off for stage `staging`, which counts as production because `stackConfig.stageType` says so. Stacktape never puts production to sleep.'
     ]
   ])('stage %s stays awake', async (stage, stageType, notice) => {
     const sleep = { awakeHours, whenIdle: true, keepAwake: ['nightlyReport'] };
@@ -521,6 +521,12 @@ describe('one config with sleep, deployed to a stage that counts as production',
     expect((configManager.rawConfig as any).stackConfig.sleep).toBeUndefined();
     expect(planSleepOfConfig(configManager.rawConfig)).toBeUndefined();
     expect(describeSleepOffForProduction(configManager.sleepOffForProduction!)).toBe(notice);
+  });
+
+  test('a stage the Stacktape Console marks as production', () => {
+    expect(describeSleepOffForProduction({ stage: 'staging', source: 'console' })).toBe(
+      "Sleep: off for stage `staging`, which counts as production because the Stacktape Console marks it as production. Stacktape never puts production to sleep. If it isn't, set `stackConfig.stageType: non-production`."
+    );
   });
 
   test('the same config sleeps on staging', async () => {
