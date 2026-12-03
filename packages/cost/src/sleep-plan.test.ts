@@ -4,6 +4,7 @@ import {
   NAT_KEPT_AWAKE_REASON,
   planSleep,
   planSleepOfConfig,
+  sleepingDatabasesMonthlyUsd,
   type SleepEstimateShape,
   type SleepPlanInput
 } from './sleep-plan';
@@ -244,6 +245,14 @@ describe('a price estimate with sleep', () => {
     const withThirty = (7 * 18.25) / 168;
     expect(preview!.sleep).toMatchObject({ kind: 'schedule', awakeShare: withThirty, minimum: true });
     expect(preview!.sleep.kind === 'schedule' && preview!.sleep.asleepHours).toBeCloseTo(5.75, 6);
+  });
+
+  test('what keeping a sleeping database awake costs: its instance for a whole month, not its storage', () => {
+    // The deploy names this price next to `sleep.keepAwake`, whatever the schedule.
+    expect(sleepingDatabasesMonthlyUsd({ config: config({ whenIdle: true }), estimate: estimate() })).toEqual([
+      { resourceName: 'db', monthlyUsd: 12 }
+    ]);
+    expect(sleepingDatabasesMonthlyUsd({ config: config({ keepAwake: ['db'] }), estimate: estimate() })).toEqual([]);
   });
 
   test('whenIdle alone, and sleep by hand only: the full price, nothing guessed', () => {

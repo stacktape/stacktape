@@ -287,7 +287,12 @@ describe('the power check', () => {
     await tick('2026-12-01T18:30:00Z');
     expect(powerDataOf(state()).asleepHoursLast7Days).toBe(0);
     await tick('2026-12-01T19:05:00Z');
-    expect(powerDataOf(state())).toMatchObject({ asleepHoursLast7Days: 1.1, statsAt: '2026-12-01T19:05:00.000Z' });
+    // With them, when the awake hours next start: the Console's Sleep dialog says until when a sleep lasts.
+    expect(powerDataOf(state())).toMatchObject({
+      asleepHoursLast7Days: 1.1,
+      statsAt: '2026-12-01T19:05:00.000Z',
+      nextAwakeHoursAt: '2026-12-02T07:00:00.000Z'
+    });
   });
 
   test('a deploy that turned whenIdle off clears its minutes at the next check, not an hour later', async () => {
