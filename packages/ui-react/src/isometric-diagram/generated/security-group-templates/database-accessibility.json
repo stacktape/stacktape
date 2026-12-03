@@ -724,6 +724,7 @@
       "Properties": {
         "DBInstanceClass": "db.t4g.micro",
         "DBInstanceIdentifier": "security-fixture-publicdb",
+        "MultiAZ": false,
         "AutoMinorVersionUpgrade": true,
         "DBName": "defdb",
         "Engine": "postgres",
@@ -821,6 +822,7 @@
       "Properties": {
         "DBInstanceClass": "db.t4g.micro",
         "DBInstanceIdentifier": "security-fixture-vpcdb",
+        "MultiAZ": false,
         "AutoMinorVersionUpgrade": true,
         "DBName": "defdb",
         "Engine": "postgres",
@@ -926,6 +928,7 @@
       "Properties": {
         "DBInstanceClass": "db.t4g.micro",
         "DBInstanceIdentifier": "security-fixture-scopeddb",
+        "MultiAZ": false,
         "AutoMinorVersionUpgrade": true,
         "DBName": "defdb",
         "Engine": "postgres",

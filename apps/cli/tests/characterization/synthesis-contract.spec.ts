@@ -820,6 +820,14 @@ describe('full synthesis contract', () => {
     }
   });
 
+  test('writes MultiAZ false for a database that does not set multiAz', () => {
+    // CloudFormation leaves a property as it is when it disappears from the template. A database whose config drops
+    // `multiAz: true` stayed Multi-AZ (the production Console deploy of 3 Dec 2026) while the estimate counted it off.
+    expect(synthesizedTemplate.Resources[cfLogicalNames.dbInstance('database')]?.Properties).toMatchObject({
+      MultiAZ: false
+    });
+  });
+
   test('synthesizes Infrequent Access on a managed log group and omits subscription-filter features', async () => {
     const template = await synthesizeDenseFixture({ infrequentAccessWorkerLogs: true });
     const workerLogGroupLogicalId = cfLogicalNames.lambdaLogGroup('worker');

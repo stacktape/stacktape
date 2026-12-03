@@ -900,6 +900,8 @@ The first deployment of a stack with v4 is an ordinary CloudFormation update, bu
 
 Databases, buckets, DynamoDB tables, Redis caches, EFS file systems, user pools, Kinesis streams and SQS queues keep their CloudFormation logical IDs and physical names, so they are neither replaced nor deleted. Default domains keep their names as well. This holds as long as the configuration keeps the project name, stage and resource names, and no replacement-sensitive setting changed. Stacktape checks it before every deployment: the change plan printed by `stacktape deploy` lists every resource it would replace or delete, and it stops for confirmation when a Stacktape resource that holds data would be replaced or deleted. Resources you define in `cloudformationResources` are not part of this check, so review them in the change plan yourself.
 
+v4 also writes `MultiAZ: false` into the template of an RDS database whose configuration does not set `multiAz`; v3 left the property out. The change plan lists it as an in-place update. A single-AZ database stays as it is. A database switched to Multi-AZ outside Stacktape, for example in the AWS console, becomes single-AZ, as the configuration says. Set `multiAz: true` to keep the standby.
+
 ### Lambda functions
 
 - **Every function and layer is rebuilt and uploaded once.** v4 packages functions differently, so the first build cannot use the v3 cache, and each function publishes a new version.

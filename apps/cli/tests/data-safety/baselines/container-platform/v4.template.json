@@ -899,6 +899,7 @@
       "Properties": {
         "DBInstanceClass": "db.t4g.micro",
         "DBInstanceIdentifier": "j2-v3-baseline-j2base-postgres",
+        "MultiAZ": false,
         "AutoMinorVersionUpgrade": true,
         "DBName": "defdb",
         "Engine": "postgres",
