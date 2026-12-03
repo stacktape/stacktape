@@ -2,7 +2,6 @@ import { codeSwapRollbackComplete } from '@domain-services/code-swap/runtime';
 import { codeSwapBeginMutation, codeSwapOperation } from '@domain-services/code-swap/lifecycle-hooks';
 import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
 import { holdStackLock } from '@domain-services/stack-operation-lock';
-import { keepAutoResizedSizesForRollback } from '../database-resize/auto-resize';
 import { refuseOverUnfinishedResize } from '../database-resize/deploy-hook';
 import { stpErrors } from '@errors';
 import { configManager } from '@domain-services/config-manager';
@@ -383,15 +382,7 @@ export const executeRollbackOperation = async ({
   // Prepare rollback template: download old template, patch version output, re-upload
   progress.setPhase('DEPLOY');
   const newVersion = stack.nextVersion;
-  const { templateUrl, template } = await deploymentArtifacts.prepareRollbackTemplate(
-    targetVersion,
-    newVersion,
-    (restored) =>
-      keepAutoResizedSizesForRollback({
-        template: restored,
-        bucketName: deploymentArtifactManager.deploymentBucketName
-      })
-  );
+  const { templateUrl, template } = await deploymentArtifacts.prepareRollbackTemplate(targetVersion, newVersion);
   // The restored code keeps its digests, so the maps stored with the release still describe it.
   const sourceMapManifest = await recordSourceMapsBeforeSwitch(template);
 

@@ -112,8 +112,6 @@ export const commandPositionals: Readonly<Record<string, readonly string[]>> = {
   'workflow:rerun': ['resourceName', 'runId'],
   'workflow:approve': ['resourceName', 'runId'],
   'workflow:reject': ['resourceName', 'runId'],
-  'database:approve': ['proposalId'],
-  'database:reject': ['proposalId'],
   'spend:approve': ['stopId'],
   'spend:reject': ['stopId'],
   'spend:undo': ['stopId']

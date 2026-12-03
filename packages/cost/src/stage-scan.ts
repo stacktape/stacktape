@@ -637,13 +637,7 @@ export const scanStage = async <Summary extends PriceSummaryShape>({
     deployed.state === 'read'
       ? resolveKnownDirectives(deployed.config, { stage: stack.stage, region, awsAccountId })
       : null;
-  // A database whose config sets `autoResize` already moves between sizes on its own.
   if (config) {
-    for (const database of facts.databases) {
-      const resource = config.resources[database.resourceName] as { properties?: { autoResize?: unknown } } | undefined;
-      const autoResize = resource?.properties?.autoResize;
-      database.autoResize = autoResize !== undefined && autoResize !== null;
-    }
     // What a sleep would keep awake because an awake resource connects to it.
     const connectTo = Object.fromEntries(
       Object.entries(config.resources ?? {}).map(([name, resource]) => {

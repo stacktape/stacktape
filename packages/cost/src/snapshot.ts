@@ -133,11 +133,6 @@ export type DatabaseFacts = {
   /** Every instance, read replicas included. */
   instances: DatabaseInstanceFacts[];
   serverlessV2?: { minAcu: number; maxAcu: number };
-  /**
-   * The deployed config sets `autoResize`, so Stacktape already moves the database between sizes. Null when the
-   * deployed config was not read.
-   */
-  autoResize: boolean | null;
 };
 
 export type NatGatewayFacts = {

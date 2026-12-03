@@ -32,15 +32,13 @@ const record: StageStateRecord = {
         identities: { api: 'arn-and-shape' }
       }
     },
-    'database-resize': {
-      phase: 'idle',
-      data: {
-        formatVersion: 1,
-        databases: { db: { watch: {} } },
-        proposals: [{ proposalId: 'm-1', planId: 'p-2', plan: { fromClasses: {} }, facts: { cpu: 9 } }],
-        history: [{ proposalId: 'm-0' }]
+    // Written by an earlier build that had automatic database resizing; this version has no such feature.
+    ...({
+      'database-resize': {
+        phase: 'idle',
+        data: { formatVersion: 1, proposals: [{ proposalId: 'm-1', plan: { fromClasses: {} }, facts: { cpu: 9 } }] }
       }
-    }
+    } as StageStateRecord['features'])
   }
 };
 const report = () =>
@@ -85,10 +83,9 @@ describe('what the stage check tells the Console', () => {
       { stopId: 's-1', plan: { planId: 'p-1' } },
       { stopId: 's-2', plan: { planId: 'p-3' } }
     ]);
-    expect(features['database-resize']!.data).toMatchObject({
-      proposals: [{ proposalId: 'm-1', planId: 'p-2' }],
-      history: [{ proposalId: 'm-0' }]
-    });
+  });
+  test('an entry of a feature this version does not have is not sent', () => {
+    expect(Object.keys(report().record!.features)).toEqual(['stage-power', 'spend-stop']);
   });
   test('a missing record is said as missing, with no record', () => {
     const sent = consoleStateReport({

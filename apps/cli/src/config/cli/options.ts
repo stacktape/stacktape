@@ -103,10 +103,6 @@ export const spendStopId = z.string().describe(`#### Stop ID
 ---
 The ID of a stop by spend protection, as \`spend list\` lists it and the alert names it.`);
 
-export const autoResizeProposalId = z.string().describe(`#### Proposal ID
----
-The ID of a move \`autoResize\` proposed, as \`database proposals\` lists it.`);
-
 export const workflowStartRunId = z.string().describe(`#### Run ID
 ---
 The ID of the new run: 1–64 letters, digits, \`-\` or \`_\`. Starting the same ID with the same payload again returns the existing run instead of starting a second one. AWS keeps the ID of a finished run until its history retention ends. Without it, a random ID is used.`);
@@ -217,10 +213,6 @@ How this deploy changes the size of a relational database, when it changes one.
 - \`short-pause\`: The database is resized before CloudFormation, with a pause of seconds, where that is possible: Aurora, and RDS for PostgreSQL, MySQL and MariaDB. The deploy takes 20 to 40 minutes longer, and on RDS the previous instance is kept, and billed, until \`stacktape database resize --finish\` or the first deploy after 24 hours deletes it. Where it is not possible, the deploy stops before it changes anything and says why; pass \`plain\` to resize such a database the plain way.
 - \`plain\`: AWS restarts the database on the new size: about 2 minutes without connections.
 Without this flag, a deploy in a terminal asks. A deploy that cannot ask (CI, \`--agent\`) resizes the plain way.`);
-
-export const resizeToConfiguredSize = z.boolean().describe(`#### Resize To Configured Size
----
-After \`autoResize\` is removed from a database that runs on another size than its \`instanceSize\`, resizes it to the \`instanceSize\`. Without this flag, a deploy in a terminal asks, and a deploy that cannot ask (in CI or from a coding agent) stops and changes nothing. To keep the size it runs on instead, set \`instanceSize\` to that size.`);
 
 export const databaseResizeFinish = z.boolean().describe(`#### Finish
 ---
@@ -796,8 +788,6 @@ export const allCliArgsSchema = z.object({
   fullDeploy: fullDeploy.optional(),
   skipReleaseCommand: skipReleaseCommand.optional(),
   databaseResize: databaseResize.optional(),
-  resizeToConfiguredSize: resizeToConfiguredSize.optional(),
-  proposalId: autoResizeProposalId.optional(),
   preview: preview.optional(),
   finish: databaseResizeFinish.optional(),
   showStatus: databaseResizeStatus.optional(),

@@ -48,19 +48,12 @@ describe('createConfigEditSupport', () => {
     ).toBe(false);
   });
 
-  test('`autoResize` is accepted with its bounds, and refused with a value it does not take', () => {
+  test('the removed `autoResize` is not accepted, so no finding offers it as an edit', () => {
     expect(
       supports({
         resourceType: 'relational-database',
         path: resourcePath('db', 'autoResize'),
         value: { smallest: 'db.t4g.micro', largest: 'db.t4g.large' }
-      })
-    ).toBe(true);
-    expect(
-      supports({
-        resourceType: 'relational-database',
-        path: resourcePath('db', 'autoResize'),
-        value: { smallest: 'db.t4g.micro', largest: 'db.t4g.large', approval: 'sometimes' }
       })
     ).toBe(false);
   });

@@ -5,7 +5,7 @@ import { withResizePause } from './resize-pause';
 
 const DB = 'app-prod-db';
 const GENERAL =
-  'A plain resize restarts the database: about two minutes without connections. An eligible database moves with a pause of about 15 seconds instead (AWS Blue/Green), and the previous instance bills until the first deploy after 24 hours.';
+  'A plain resize restarts the database: about two minutes without connections. An eligible database moves with a pause of about 15 seconds instead (AWS Blue/Green): change `instanceSize`, then run `stacktape database resize`. The previous instance bills until the first deploy after 24 hours.';
 
 const move = (overrides: Partial<ChangeFinding> = {}): Finding =>
   ({
@@ -33,7 +33,7 @@ describe('whether a priced database move takes a short pause', () => {
     fake.seedRdsInstance({});
     const [finding] = await withResizePause([move()], fake.io.rds);
     expect(finding?.warnings).toEqual([
-      'This database can move with a pause of about 15 seconds instead of about 120: deploy with `--database-resize short-pause` (about 25 minutes longer). The previous instance bills until the first deploy after 24 hours.',
+      'This database can move with a pause of about 15 seconds instead of about 120: change `instanceSize`, then run `stacktape database resize`, or deploy with `--database-resize short-pause` (about 25 minutes longer). The previous instance bills until the first deploy after 24 hours.',
       'Peaks of the last two weeks say nothing about a month-end job.'
     ]);
     expect(fake.callNames()).toEqual([]);

@@ -1,5 +1,4 @@
 import { resolveCloudwatchLogExports } from '@domain-services/config-manager/database-engine';
-import { frozenInstanceClass } from '@domain-services/stacktape-features/database-resize/deployed-sizes';
 import { resolveDatabasePort } from '@domain-services/config-manager/database-engine';
 import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import { getAtt, join, ref } from '@stacktape/cloudformation/intrinsics';
@@ -157,11 +156,7 @@ export const resolveDatabases = async () => {
                 stpResourceName: name,
                 resource: definition,
                 instanceNum: index,
-                // With `autoResize`, the size the deploy kept (`freezeAutoResizedSizes`) wins over the configured one.
-                instanceSize:
-                  frozenInstanceClass(
-                    awsResourceNames.auroraDbInstance(name, calculatedStackOverviewManager.context.stackName, index)
-                  ) ?? instanceSize
+                instanceSize
               }),
               nameChain
             });
@@ -251,11 +246,7 @@ export const resolveDatabases = async () => {
 
       // non aurora rds
     } else {
-      // With `autoResize`, the size the deploy kept (`freezeAutoResizedSizes`) wins over the configured one, also for the
-      // parameter and option groups this size feeds.
-      const instanceSize =
-        frozenInstanceClass(awsResourceNames.dbInstance(name, calculatedStackOverviewManager.context.stackName)) ??
-        (definition.engine as RdsEngine).properties.primaryInstance.instanceSize;
+      const instanceSize = (definition.engine as RdsEngine).properties.primaryInstance.instanceSize;
       calculatedStackOverviewManager.addCfChildResource({
         cfLogicalName: cfLogicalNames.dbInstance(name),
         resource: getBasicRdsInstance({
@@ -362,10 +353,7 @@ export const resolveDatabases = async () => {
                 resource: definition,
                 replicaNum: index,
                 multiAz,
-                instanceSize:
-                  frozenInstanceClass(
-                    awsResourceNames.dbReplicaInstance(name, calculatedStackOverviewManager.context.stackName, index)
-                  ) ?? replicaInstanceSize
+                instanceSize: replicaInstanceSize
               }),
               nameChain
             });

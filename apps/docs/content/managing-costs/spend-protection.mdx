@@ -201,7 +201,7 @@ and goes on. The stop stays recorded as in effect, and the stage check restores 
 command. The CLI stops instead before a delete, before a deploy that turns spend protection off or sets `stop: never`,
 and before a deploy after which spend protection no longer stops that resource the same way. In those cases the stage
 check could not restore it afterwards. To go on anyway in an urgent fix, see
-[`STP_STAGE_FORCE`](/cli/deploy#when-sleep-spend-protection-or-autoresize-stops-a-deploy).
+[`STP_STAGE_FORCE`](/cli/deploy#when-sleep-or-spend-protection-stops-a-deploy).
 
 A deploy, rollback or delete that was interrupted (a closed terminal, a killed CI job) keeps the stage locked until the
 next deploy, rollback or delete of that stage. Until then spend protection still reads the spending and alerts, but

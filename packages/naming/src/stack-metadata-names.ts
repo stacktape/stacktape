@@ -70,7 +70,7 @@ export const stackMetadataNames = {
   },
   /**
    * The revision of the stage settings record the deployed template uses. Present only on a stack with a feature that
-   * acts inside it (sleep, database auto-resize, spend protection).
+   * acts inside it (sleep and spend protection).
    */
   stageSettingsRevision() {
     return 'stageSettingsRevision';

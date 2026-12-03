@@ -112,7 +112,6 @@ export const postgres = (overrides: Partial<DatabaseFacts> = {}, instanceClass =
       storage: { gib: 20, type: 'gp3' }
     }
   ],
-  autoResize: false,
   ...overrides
 });
 

@@ -170,7 +170,6 @@ export const oversizedDatabase: CostRule = {
   exclusions: [
     'Databases with read replicas or Aurora readers, and Serverless v2.',
     'Oracle and SQL Server.',
-    'Databases whose config sets `autoResize`: Stacktape already moves them between sizes.',
     'Instances whose class changed in the last 7 days, or whose RDS events could not be read completely.',
     'The smallest size of a family.'
   ],
@@ -178,7 +177,6 @@ export const oversizedDatabase: CostRule = {
     const { snapshot } = context;
     const findings: Finding[] = [];
     for (const database of snapshot.databases) {
-      if (database.autoResize === true) continue;
       const instance = singleInstance(database);
       if (!instance?.classSince) continue;
       const since = instance.classSince;
@@ -264,15 +262,6 @@ export const oversizedDatabase: CostRule = {
       }
 
       const name = database.resourceName;
-      const autoResizeExample = (smallest: string) => ({ smallest, largest: instance.instanceClass });
-      // `autoResize` moves RDS PostgreSQL, MySQL and MariaDB; Aurora is not supported by it yet.
-      const autoResizeSupported = (smallest: string) =>
-        plainRds &&
-        context.supportsEdit({
-          resourceType: 'relational-database',
-          path: resourcePath(name, 'autoResize'),
-          value: autoResizeExample(smallest)
-        });
       const facts = {
         instanceClass: instance.instanceClass,
         peakCpuPercent: round(peakCpu, 1),
@@ -350,13 +339,8 @@ export const oversizedDatabase: CostRule = {
         },
         risk: 'needs-approval',
         warnings: [
-          'A plain resize restarts the database: about two minutes without connections. An eligible database moves with a pause of about 15 seconds instead (AWS Blue/Green), and the previous instance bills until the first deploy after 24 hours.',
-          'Peaks of the last two weeks say nothing about a month-end job or a launch: check what the database does on its busiest days.',
-          ...(autoResizeSupported(smaller.instanceClass)
-            ? [
-                `With \`autoResize: { smallest: ${smaller.instanceClass}, largest: ${instance.instanceClass} }\` instead, Stacktape keeps the size right within those bounds.`
-              ]
-            : [])
+          'A plain resize restarts the database: about two minutes without connections. An eligible database moves with a pause of about 15 seconds instead (AWS Blue/Green): change `instanceSize`, then run `stacktape database resize`. The previous instance bills until the first deploy after 24 hours.',
+          'Peaks of the last two weeks say nothing about a month-end job or a launch: check what the database does on its busiest days.'
         ],
         edits: [
           {

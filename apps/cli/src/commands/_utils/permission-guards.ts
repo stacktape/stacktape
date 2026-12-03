@@ -91,18 +91,6 @@ export const assertCommandPermissions = ({
     return;
   }
 
-  if (command === 'database:approve' || command === 'database:reject') {
-    // The Console's Approve and Refuse of a proposed database move, which need `resources:manage`.
-    assertPermission({
-      permission: 'resources:manage',
-      reason: 'answering a database move that autoResize proposed is not allowed for your role.',
-      role,
-      permissions
-    });
-    assertScopedProjectAccess({ role, projectName, projects });
-    return;
-  }
-
   if (command.startsWith('spend:')) {
     // Approving, refusing and undoing a stop are the Console's stop actions, which need `resources:manage`.
     if (command !== 'spend:list') {

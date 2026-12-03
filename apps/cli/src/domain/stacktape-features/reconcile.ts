@@ -19,7 +19,6 @@ import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { stackMetadataNames } from '@stacktape/naming/stack-metadata-names';
 import { CliError } from '@utils/errors';
 import { STACKTAPE_FEATURE_DEFINITIONS } from './definitions';
-import { autoResizeReconciler } from './database-resize/reconciler';
 import { exampleReconciler } from './example-reconciler';
 import { stagePowerReconciler } from './stage-power-reconciler';
 import { spendProtectionReconciler } from './spend-protection/reconciler';
@@ -28,10 +27,10 @@ import { internalWorkflowResourceName, STAGE_CHECK_RESOURCE_NAME } from './names
 /**
  * The CLI side of the rules for changing a customer's resources at run time.
  *
- * Sleep, resize and spend stops change resources that CloudFormation also manages. Before a deploy, a rollback, a
- * `dev` update or a delete touches the stack, the CLI brings those resources to a state the operation can start from:
- * sleep wakes the stage, a resize finishes or reports, a spend stop is shown and kept or released. CloudFormation never
- * sees a stopped database, a swapped route or a half-done resize.
+ * Sleep and spend stops change resources that CloudFormation also manages. Before a deploy, a rollback, a `dev`
+ * update or a delete touches the stack, the CLI brings those resources to a state the operation can start from: sleep
+ * wakes the stage, a spend stop is shown and kept or released. CloudFormation never sees a stopped database or a
+ * swapped route.
  *
  * The CLI holds the stack's lease for the whole operation, so nothing in the stack starts a change meanwhile. The
  * reconcile adds one to the state record's generation first, so a run that started earlier stops at its next
@@ -158,6 +157,14 @@ export const isStageForced = (stackName: string) => process.env[STAGE_FORCE_ENV]
 export const stageForceHint = ({ stackName, risk }: { stackName: string; risk: string }) =>
   `To go on anyway (an urgent fix), run the command again with ${STAGE_FORCE_ENV}=${stackName}. ${risk}`;
 
+/**
+ * Features that development builds could turn on and no release has, by the name the config used. A stage such a build
+ * deployed still names them in its record, and this version cannot bring back what they changed.
+ */
+const REMOVED_FEATURES: Record<string, string> = {
+  'database-resize': 'automatic database resizing (`autoResize`)'
+};
+
 /** An error that says another operation took the stack over. Neither a warning nor the override goes past it. */
 const isAnotherOperation = (error: unknown): boolean => {
   for (let current = error, depth = 0; current && depth < 5; depth++) {
@@ -174,8 +181,7 @@ const isAnotherOperation = (error: unknown): boolean => {
 export const STAGE_RECONCILERS: StageReconciler[] = [
   exampleReconciler,
   stagePowerReconciler,
-  spendProtectionReconciler,
-  autoResizeReconciler
+  spendProtectionReconciler
 ];
 
 export type DeployedInternalWorkflow = {
@@ -318,7 +324,19 @@ export const reconcileStage = async ({
       (feature) => !reconcilers.some((reconciler) => reconciler.feature === feature) && !warnedUnknown.has(feature)
     );
     if (!unknown.length) return;
-    const message = `This stage uses ${unknown.join(' and ')}, which a newer version of Stacktape turned on. This version does not know how to bring back what ${unknown.length === 1 ? 'it' : 'they'} changed in the stage.`;
+    const removed = unknown.filter((feature) => REMOVED_FEATURES[feature]);
+    const newer = unknown.filter((feature) => !REMOVED_FEATURES[feature]);
+    const message = [
+      ...(removed.length
+        ? [
+            `This stage uses ${removed.map((feature) => REMOVED_FEATURES[feature]).join(' and ')}, which a development build of Stacktape turned on and no release has.`
+          ]
+        : []),
+      ...(newer.length
+        ? [`This stage uses ${newer.join(' and ')}, which a newer version of Stacktape turned on.`]
+        : []),
+      `This version does not know how to bring back what ${unknown.length === 1 ? 'it' : 'they'} changed in the stage.`
+    ].join(' ');
     const risk = `What ${unknown.length === 1 ? 'it' : 'they'} changed stays as it is: a stopped resource stays stopped, and a deploy of a config without ${unknown.length === 1 ? 'it' : 'them'} removes what would bring it back.`;
     if (force) {
       forced(`${message} ${risk}`);
@@ -329,7 +347,14 @@ export const reconcileStage = async ({
       code: 'STAGE_FEATURE_NEEDS_NEWER_STACKTAPE',
       message: `${message} The ${operation} stopped before it changed anything.`,
       hints: [
-        'Run the command with the Stacktape version that last deployed this stage, or a newer one.',
+        ...(newer.length
+          ? ['Run the command with the Stacktape version that last deployed this stage, or a newer one.']
+          : []),
+        ...(removed.length
+          ? [
+              `The stage's record keeps naming ${removed.length === 1 ? 'it' : 'them'}, so every command on this stage stops here. Delete the stage with ${STAGE_FORCE_ENV}=${stack.stackName} set, or set it for each command.`
+            ]
+          : []),
         forceHint(risk)
       ]
     });
@@ -375,7 +400,7 @@ export const reconcileStage = async ({
         message: `The record of what Stacktape changed in this stage is ${stored ? 'unreadable' : 'missing'}, and so is its copy. Without it Stacktape cannot bring those changes back, so the ${operation} stopped before it changed anything.`,
         hints: [
           `The record is the object ${STAGE_STATE_S3_KEY} in ${bucketName}. If the bucket keeps object versions, restore its last version and run the command again.`,
-          'Otherwise look at the stage yourself: start a database or a service that Stacktape stopped, and undo a resize or a stop that is half done.',
+          'Otherwise look at the stage yourself: start a database or a service that Stacktape stopped, and undo a stop that is half done.',
           forceHint(
             'Stacktape then starts from an empty record and assumes nothing is left to bring back: what you did not bring back yourself stays as it is.'
           )
@@ -524,8 +549,8 @@ export const reconcileStage = async ({
 
   // A removed feature leaves no state behind: turned on again later, it starts from scratch. Its state goes once the
   // operation succeeded (`keepStateOfReleaseInEffect` when the command settles), not here: a deploy that fails and
-  // rolls back brings the feature's settings back, and with them must find what the feature knew (an `autoResize` watch
-  // after a move, an approval). A delete keeps it too: the record goes with the stack, right after CloudFormation
+  // rolls back brings the feature's settings back, and with them must find what the feature knew (a spend stop, an
+  // approval). A delete keeps it too: the record goes with the stack, right after CloudFormation
   // accepted the delete (`removeStageRecordsBeforeStackDelete`).
   return true;
 };

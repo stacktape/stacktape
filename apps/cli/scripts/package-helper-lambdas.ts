@@ -59,7 +59,7 @@ const helperLambdas: Record<HelperLambdaName, HelperLambdaBuild> = {
   },
   stp_stageCheck: {
     filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'stageCheck/index.ts'),
-    // The power, spend and database-size checks with their AWS clients (CloudWatch, Lambda, ECS, SQS, RDS).
+    // The power and spend checks with their AWS clients (CloudWatch, Lambda, ECS, SQS, RDS).
     bundleSizeLimit: 6,
     bundleAwsSdk: true,
     outputModuleFormat: 'esm'
@@ -87,13 +87,6 @@ const helperLambdas: Record<HelperLambdaName, HelperLambdaBuild> = {
   stp_spendStop: {
     filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'spendStop/index.ts'),
     bundleSizeLimit: 3.35,
-    bundleAwsSdk: true,
-    outputModuleFormat: 'esm'
-  },
-  stp_databaseResize: {
-    filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'databaseResize/index.ts'),
-    // The durable SDK with its Lambda client, and the RDS, CloudWatch and S3 clients.
-    bundleSizeLimit: 5,
     bundleAwsSdk: true,
     outputModuleFormat: 'esm'
   }

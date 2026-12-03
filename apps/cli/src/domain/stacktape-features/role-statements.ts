@@ -37,12 +37,6 @@ const built = (resource: StackResourceArn): StackResourceArn => {
   builtResources.add(resource);
   return resource;
 };
-/** Patterns `stackResource.denyPatternFromTemplate` made: only a deny takes them. */
-const denyPatterns = new WeakSet<object>();
-const logicalNamesIn = (template: string) =>
-  [...template.matchAll(SUB_REFERENCE)]
-    .map(([, reference]) => reference!.split('.')[0]!)
-    .filter((name) => !name.startsWith('AWS::'));
 
 export const stackResource = {
   /** `Fn::GetAtt` of a resource's ARN attribute: the exact ARN, whatever the resource is called. */
@@ -74,19 +68,6 @@ export const stackResource = {
     return built({ cfLogicalNames, arn: sub(template) });
   },
   /**
-   * For a deny only: a pattern from a resource of the template, such as `db:${MyDatabaseDbInstance}-old*` for the
-   * previous instance a resize kept. A pattern that also matches another stack's resource only takes rights away, so a
-   * deny may use one. No allow accepts it.
-   */
-  denyPatternFromTemplate: (template: string): StackResourceArn => {
-    if (!logicalNamesIn(template).length) {
-      throw new Error(`"${template}" does not name a resource of the stack. Refer to one as \${LogicalId}.`);
-    }
-    const resource = { cfLogicalNames: logicalNamesIn(template), arn: sub(template) };
-    denyPatterns.add(resource);
-    return resource;
-  },
-  /**
    * Everything inside one resource of the template, for resources whose own IDs only AWS knows, such as the tasks of
    * an ECS cluster: `arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/${ApiEcsCluster}/` gives
    * `task/<the cluster's name>/*`.
@@ -108,10 +89,7 @@ type ScopedStatement = StpIamRoleStatement & { Condition?: Record<string, Record
 /** What each statement built here refers to. Kept beside the statement, so the statement itself stays plain IAM. */
 const builtStatements = new WeakMap<
   object,
-  {
-    kind: 'stack-resources' | 'tagged' | 'tagging-tagged' | 'deny' | 'unscoped' | 'read-only' | 'metrics';
-    cfLogicalNames: string[];
-  }
+  { kind: 'stack-resources' | 'tagged' | 'unscoped' | 'read-only' | 'metrics'; cfLogicalNames: string[] }
 >();
 
 const assertSpecificActions = (actions: string[]) => {
@@ -167,56 +145,6 @@ export const allowOnStackResources = ({
   return statement;
 };
 
-const LOG_GROUP_ARN = 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:';
-/** Where RDS sends an instance's logs: `/aws/rds/instance/<instance identifier>/<log type>`. */
-export const RDS_INSTANCE_LOG_GROUP_PREFIX = '/aws/rds/instance/';
-
-/**
- * Deleting the log groups RDS created for the instances a database resize removed: AWS names the Blue/Green copy
- * `<instance>-green-<random>` and the previous instance `<instance>-oldN`, so their log groups are
- * `/aws/rds/instance/<instance>-green-…/…` and `/aws/rds/instance/<instance>-old…/…`. AWS chooses those names and
- * RDS creates the log groups without tags, so neither an exact ARN nor a tag condition can name them: this is the one
- * allow that takes a pattern.
- *
- * Each pattern starts with the whole identifier of one of the stack's instances, from the template, and continues with
- * `-old` or `-green-`. It never matches that instance's own log groups (`<instance>/…`). It reaches another stack's
- * log group only when that stack's instance is named exactly this instance plus `-old…` or `-green-…` (stack `app-db`
- * with a database `old1`, next to stack `app` with a database `db`). The workflow deletes a log group only when RDS
- * has no instance of its name (`deleteRemovedInstanceLogGroups` in `src/domain/database-resize/blue-green.ts`), and
- * `denyLogGroupsOfStackInstances` keeps the stack's other databases out of reach.
- */
-export const allowDeletingLogGroupsOfRemovedRdsInstances = ({
-  instanceLogicalIds
-}: {
-  instanceLogicalIds: string[];
-}): StpIamRoleStatement => {
-  if (!instanceLogicalIds.length) throw new Error('Name at least one RDS instance of the stack.');
-  const statement: ScopedStatement = {
-    Effect: 'Allow',
-    Action: ['logs:DeleteLogGroup'],
-    Resource: instanceLogicalIds.flatMap((logicalId) =>
-      ['-old*', '-green-*'].map((suffix) =>
-        sub(`${LOG_GROUP_ARN}${RDS_INSTANCE_LOG_GROUP_PREFIX}\${${logicalId}}${suffix}`)
-      )
-    ) as unknown as string[]
-  };
-  builtStatements.set(statement, { kind: 'stack-resources', cfLogicalNames: instanceLogicalIds });
-  return statement;
-};
-
-/** The log groups of the stack's RDS instances, for a deny: `/aws/rds/instance/<instance>/…`. */
-export const denyLogGroupsOfStackInstances = ({
-  instanceLogicalIds
-}: {
-  instanceLogicalIds: string[];
-}): StpIamRoleStatement =>
-  denyOnStackResources({
-    actions: ['logs:DeleteLogGroup'],
-    resources: instanceLogicalIds.map((logicalId) =>
-      stackResource.denyPatternFromTemplate(`${LOG_GROUP_ARN}${RDS_INSTANCE_LOG_GROUP_PREFIX}\${${logicalId}}/*`)
-    )
-  });
-
 /**
  * The actions that were shown, on real AWS, to honour the `aws:ResourceTag` condition key: allowed on a resource with
  * this stack's tag, refused on the same kind of resource of a stack whose name starts with this stack's name.
@@ -232,19 +160,7 @@ export const TAG_CONDITION_ACTIONS: readonly string[] = [
   // target, also where the other stack's name starts with its own).
   'application-autoscaling:RegisterScalableTarget',
   // Proven by `scripts/real-aws/stage-sleep-canary.ts`: refused on the other stack's instance group.
-  'autoscaling:UpdateAutoScalingGroup',
-  // Proven by `scripts/real-aws/database-auto-resize-canary.ts`: a Blue/Green resize of the stack's own database by the
-  // workflow's role, and every one of these refused for the role of a stack whose name starts with the first one's.
-  // AWS evaluates the copy it creates (`db:*`) by the source's tags, which it copies. `autoResize` (`database-resize`).
-  'rds:CreateBlueGreenDeployment',
-  'rds:CreateDBInstanceReadReplica',
-  'rds:PromoteReadReplica',
-  'rds:SwitchoverBlueGreenDeployment',
-  'rds:DeleteBlueGreenDeployment',
-  'rds:ModifyDBInstance',
-  'rds:DeleteDBInstance',
-  'rds:CreateDBInstance',
-  'rds:FailoverDBCluster'
+  'autoscaling:UpdateAutoScalingGroup'
 ];
 
 export const allowOnResourcesTaggedWithStack = ({
@@ -286,123 +202,6 @@ export const allowOnResourcesTaggedWithStack = ({
     Condition: { StringEquals: { [`aws:ResourceTag/${tagNames.stackName()}`]: stackName } }
   };
   builtStatements.set(statement, { kind: 'tagged', cfLogicalNames: [] });
-  return statement;
-};
-
-/**
- * Tagging actions that were shown on real AWS to honour the tag conditions below (both halves: allowed on this stack's
- * resources, refused with another stack's name). `scripts/real-aws/database-auto-resize-canary.ts` (`autoResize`).
- */
-export const TAGGING_ACTIONS_BY_TAG_CONDITION: readonly string[] = ['rds:AddTagsToResource'];
-
-const OWNERSHIP_TAG_KEYS = [tagNames.stackName(), tagNames.globallyUniqueStackHash()];
-
-const assertTaggingByTag = (actions: string[], resourceArnPatterns: string[]) => {
-  assertSpecificActions(actions);
-  const unproven = actions.find((action) => !TAGGING_ACTIONS_BY_TAG_CONDITION.includes(action));
-  if (unproven) throw new Error(`"${unproven}" is not in TAGGING_ACTIONS_BY_TAG_CONDITION.`);
-  const unbound = resourceArnPatterns.find(
-    (pattern) => !pattern.includes('${AWS::AccountId}') || !pattern.includes('${AWS::Region}')
-  );
-  if (unbound || !resourceArnPatterns.length) {
-    throw new Error(
-      `"${unbound ?? ''}" must name this account and region with \${AWS::AccountId} and \${AWS::Region}.`
-    );
-  }
-};
-
-/**
- * A tagging action on resources that carry exactly this stack's `stp:stack-name` tag. The tags that say whose a
- * resource is (`stp:stack-name`, `stp:globally-unique-stack-hash`) may be set only to this stack's own values, so the
- * role can neither move a resource to another stack nor take one away from this one. `aws:` tags cannot be set at all.
- *
- * At creation AWS takes the tags of the request as the new resource's tags, so this also lets a call create a resource
- * (a Blue/Green deployment) tagged with this stack's name, and nothing else. For the database resize, which marks what
- * it created or retired with `stp:database-resize`.
- */
-export const allowTaggingOfResourcesTaggedWithStack = ({
-  actions,
-  resourceArnPatterns,
-  stackName,
-  globallyUniqueStackHash
-}: {
-  actions: string[];
-  resourceArnPatterns: string[];
-  stackName: string;
-  globallyUniqueStackHash: string;
-}): StpIamRoleStatement => {
-  assertTaggingByTag(actions, resourceArnPatterns);
-  const statement: ScopedStatement = {
-    Effect: 'Allow',
-    Action: actions,
-    Resource: resourceArnPatterns.map((pattern) => sub(pattern)) as unknown as string[],
-    Condition: {
-      StringEquals: { [`aws:ResourceTag/${tagNames.stackName()}`]: stackName },
-      StringEqualsIfExists: {
-        [`aws:RequestTag/${OWNERSHIP_TAG_KEYS[0]}`]: stackName,
-        [`aws:RequestTag/${OWNERSHIP_TAG_KEYS[1]}`]: globallyUniqueStackHash
-      }
-    }
-  };
-  builtStatements.set(statement, { kind: 'tagging-tagged', cfLogicalNames: [] });
-  return statement;
-};
-
-/**
- * The tags a copy inherits from its source when AWS creates it (`rds:TagsFromRequest` false), on copies of resources
- * that carry this stack's tag. AWS copies a database's tags to the instances of a Blue/Green deployment; the role may
- * not pass any tag of its own this way.
- */
-export const allowTagsInheritedFromStackResources = ({
-  actions,
-  resourceArnPatterns,
-  stackName
-}: {
-  actions: string[];
-  resourceArnPatterns: string[];
-  stackName: string;
-}): StpIamRoleStatement => {
-  assertTaggingByTag(actions, resourceArnPatterns);
-  const statement: ScopedStatement = {
-    Effect: 'Allow',
-    Action: actions,
-    Resource: resourceArnPatterns.map((pattern) => sub(pattern)) as unknown as string[],
-    Condition: {
-      Bool: { 'rds:TagsFromRequest': 'false' },
-      StringEquals: { [`aws:ResourceTag/${tagNames.stackName()}`]: stackName }
-    }
-  };
-  builtStatements.set(statement, { kind: 'tagging-tagged', cfLogicalNames: [] });
-  return statement;
-};
-
-/**
- * An explicit deny on resources of this stack's template. A deny wins over every allow, also one by tag: the database
- * resize may delete what carries the stack's tag, and never the stack's databases themselves.
- */
-export const denyOnStackResources = ({
-  actions,
-  resources
-}: {
-  actions: string[];
-  resources: StackResourceArn[];
-}): StpIamRoleStatement => {
-  assertSpecificActions(actions);
-  if (!resources.length) throw new Error('Name at least one resource of the stack.');
-  if (resources.some((resource) => !builtResources.has(resource) && !denyPatterns.has(resource))) {
-    throw new Error(
-      'Name each resource with stackResource.arnAttribute, stackResource.ref, stackResource.arnFromTemplate or stackResource.denyPatternFromTemplate.'
-    );
-  }
-  const statement: ScopedStatement = {
-    Effect: 'Deny',
-    Action: actions,
-    Resource: resources.map(({ arn }) => arn) as unknown as string[]
-  };
-  builtStatements.set(statement, {
-    kind: 'deny',
-    cfLogicalNames: resources.flatMap(({ cfLogicalNames }) => cfLogicalNames)
-  });
   return statement;
 };
 
@@ -465,16 +264,8 @@ export const READ_ONLY_ACTIONS: readonly string[] = [
   'lambda:GetEventSourceMapping',
   'lambda:GetFunctionConcurrency',
   'lambda:ListEventSourceMappings',
-  // Names, retention and sizes of log groups; no log events. AWS has no resource type for it, so it is `*`. The
-  // database resize finds the log groups of the instances it removed with it.
-  'logs:DescribeLogGroups',
-  // A Blue/Green deployment's status and members (the database resize).
-  'rds:DescribeBlueGreenDeployments',
   'rds:DescribeDBClusters',
   'rds:DescribeDBInstances',
-  // Which proxies an instance is a target of; the proxy's secret ARN, never the secret (the database resize).
-  'rds:DescribeDBProxies',
-  'rds:DescribeDBProxyTargets',
   'rds:DescribeOrderableDBInstanceOptions',
   'rds:DescribePendingMaintenanceActions',
   // Retention, message counts and the queue's settings; no message bodies (spend protection).

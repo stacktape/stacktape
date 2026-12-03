@@ -2152,7 +2152,7 @@ export class ConfigManager {
   }
 
   /**
-   * The features that act inside this stack (sleep, database auto-resize, spend protection) with their settings.
+   * The features that act inside this stack (sleep and spend protection) with their settings.
    * Empty for a stack that uses none: such a stack gets nothing from the getters below.
    */
   get stacktapeFeatures() {

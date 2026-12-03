@@ -1,8 +1,8 @@
 /**
  * The features that act inside a customer's stack: what synthesis adds for one, and that it adds nothing without one.
  *
- * The `example` feature stands in for sleep, database auto-resize and spend protection. Its switch is an environment
- * variable that only tests set.
+ * The `example` feature stands in for sleep and spend protection. Its switch is an environment variable that only
+ * tests set.
  */
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { afterEach, describe, expect, test } from 'bun:test';

@@ -328,7 +328,6 @@ describe('what decides a smaller database class and a bastion (recorded in eu-we
       { instanceClass: 'db.t4g.small', orderable: true, ebsBaseline: { throughputMBps: 21.75, iops: 1000 } },
       { instanceClass: 'db.t4g.micro', orderable: false, ebsBaseline: { throughputMBps: 10.875, iops: 500 } }
     ]);
-    expect(facts.databases[0]?.autoResize).toBeNull();
     expect(facts.bastions).toEqual([{ resourceName: 'jump', instanceTypes: ['t3.micro'] }]);
     expect(facts.notScanned).toEqual([]);
   });

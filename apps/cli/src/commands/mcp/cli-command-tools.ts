@@ -255,9 +255,6 @@ const commandPolicies: Record<StacktapeCommand, Omit<CliCommandPolicy, 'requires
   'workflow:approve': { category: 'deployment', safety: 'mutating', runData: true },
   'workflow:reject': { category: 'deployment', safety: 'mutating', runData: true },
 
-  'database:proposals': { category: 'diagnostics', safety: 'readOnly' },
-  'database:approve': { category: 'deployment', safety: 'mutating' },
-  'database:reject': { category: 'deployment', safety: 'mutating' },
   'spend:list': { category: 'diagnostics', safety: 'readOnly' },
   'spend:approve': { category: 'deployment', safety: 'mutating' },
   'spend:reject': { category: 'deployment', safety: 'mutating' },

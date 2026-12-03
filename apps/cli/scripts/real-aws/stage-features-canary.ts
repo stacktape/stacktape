@@ -1,6 +1,6 @@
 /**
- * Real-AWS check of the foundation for the features that act inside a stack (sleep, database auto-resize, spend
- * protection): the internal workflow type, the stage check, the settings and state records, the lease those share
+ * Real-AWS check of the foundation for the features that act inside a stack (sleep, spend protection): the internal
+ * workflow type, the stage check, the settings and state records, the lease those share
  * with the CLI, and the reconcile before a deploy or delete.
  *
  * It uses the `example` feature, which a test-only variable turns on, on `_test-stacks/stage-features` (one function),

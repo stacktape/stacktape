@@ -1,6 +1,6 @@
 /**
  * How a provisioned Aurora cluster behaves when its instances change size, and whether CloudFormation keeps a size
- * that changed outside it. `stacktape database resize` and `autoResize` rely on the answers.
+ * that changed outside it. `stacktape database resize` relies on the answers.
  *
  * One plain CloudFormation stack: a cluster with a writer and a reader, both db.t4g.medium in the template, in its own
  * VPC and reachable only from this machine's address. A probe writes a row every 200 ms through the cluster endpoint.
@@ -23,8 +23,8 @@
  *
  * With `STP_AWS_AURORA_PROBE_MODE=cache` the same stack measures free memory with a full cache instead: idle first, then
  * with about 5 GB of data in a table, more than the writer's 4 GB of memory, read again and again. Aurora keeps most of
- * an instance's memory for its cache, so a busy database can report far less free memory than an idle one, and
- * `autoResize` decides on free memory.
+ * an instance's memory for its cache, so a busy database can report far less free memory than an idle one, and a
+ * size decided on free memory would be wrong.
  *
  * The stack is deleted in `finally`, and the deletion is verified. Opt-in, like every live AWS script:
  *
