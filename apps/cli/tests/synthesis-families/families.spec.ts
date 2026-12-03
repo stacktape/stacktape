@@ -2094,6 +2094,22 @@ describe('Redis family', () => {
     expect(message).not.toContain('upgrading-from-v3');
   });
 
+  test('`autoResize` on a resource that never had it gets the plain unknown-property error', async () => {
+    const message = await validateConfigStructure({
+      configPath: 'stacktape.yml',
+      config: {
+        resources: {
+          uploads: { type: 'bucket', properties: { autoResize: true } }
+        }
+      } as never
+    }).then(
+      () => '',
+      (error: Error) => error.message
+    );
+    expect(message).toContain('`autoResize`');
+    expect(message).not.toContain('was removed');
+  });
+
   test('a serverless cache keeps the deployed subnet order when the subnets are the same', async () => {
     const deployed = await synthesizeCache('redis-serverless-subnets', { type: 'valkey-serverless' });
     const deployedCache = onlyResourceOfType(deployed, 'AWS::ElastiCache::ServerlessCache');

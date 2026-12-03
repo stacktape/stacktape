@@ -165,6 +165,14 @@ export const isStageForced = (stackName: string) => process.env[STAGE_FORCE_ENV]
 export const stageForceHint = ({ stackName, risk }: { stackName: string; risk: string }) =>
   `To go on anyway (an urgent fix), run the command again with ${STAGE_FORCE_ENV}=${stackName}. ${risk}`;
 
+/**
+ * Features that development builds could turn on and no release has, by the name the config used. A stage such a build
+ * deployed still names them in its record, and this version cannot bring back what they changed.
+ */
+const REMOVED_FEATURES: Record<string, string> = {
+  'database-resize': 'automatic database resizing (`autoResize`)'
+};
+
 /** An error that says another operation took the stack over. Neither a warning nor the override goes past it. */
 const isAnotherOperation = (error: unknown): boolean => {
   for (let current = error, depth = 0; current && depth < 5; depth++) {
@@ -324,7 +332,19 @@ export const reconcileStage = async ({
       (feature) => !reconcilers.some((reconciler) => reconciler.feature === feature) && !warnedUnknown.has(feature)
     );
     if (!unknown.length) return;
-    const message = `This stage uses ${unknown.join(' and ')}, which a newer version of Stacktape turned on. This version does not know how to bring back what ${unknown.length === 1 ? 'it' : 'they'} changed in the stage.`;
+    const removed = unknown.filter((feature) => REMOVED_FEATURES[feature]);
+    const newer = unknown.filter((feature) => !REMOVED_FEATURES[feature]);
+    const message = [
+      ...(removed.length
+        ? [
+            `This stage uses ${removed.map((feature) => REMOVED_FEATURES[feature]).join(' and ')}, which a development build of Stacktape turned on and no release has.`
+          ]
+        : []),
+      ...(newer.length
+        ? [`This stage uses ${newer.join(' and ')}, which a newer version of Stacktape turned on.`]
+        : []),
+      `This version does not know how to bring back what ${unknown.length === 1 ? 'it' : 'they'} changed in the stage.`
+    ].join(' ');
     const risk = `What ${unknown.length === 1 ? 'it' : 'they'} changed stays as it is: a stopped resource stays stopped, and a deploy of a config without ${unknown.length === 1 ? 'it' : 'them'} removes what would bring it back.`;
     if (force) {
       forced(`${message} ${risk}`);
@@ -335,7 +355,14 @@ export const reconcileStage = async ({
       code: 'STAGE_FEATURE_NEEDS_NEWER_STACKTAPE',
       message: `${message} The ${operation} stopped before it changed anything.`,
       hints: [
-        'Run the command with the Stacktape version that last deployed this stage, or a newer one.',
+        ...(newer.length
+          ? ['Run the command with the Stacktape version that last deployed this stage, or a newer one.']
+          : []),
+        ...(removed.length
+          ? [
+              `The stage's record keeps naming ${removed.length === 1 ? 'it' : 'them'}, so every command on this stage stops here. Delete the stage with ${STAGE_FORCE_ENV}=${stack.stackName} set, or set it for each command.`
+            ]
+          : []),
         forceHint(risk)
       ]
     });

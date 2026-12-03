@@ -262,6 +262,28 @@ describe('the reconcile before a stack operation', () => {
     expect(state.get()).toBe(before);
   });
 
+  test('a feature only a development build had says it was removed and how to go on', async () => {
+    // A build from main turned on autoResize, which no release has. Its entry stays in the record.
+    const { state, calls, reconciler, run } = setUp({
+      example: { phase: 'idle' },
+      ...({ 'database-resize': { phase: 'idle' } } as StageStateRecord['features'])
+    });
+    const before = state.get();
+    const refused = (await run({ reconcilers: [reconciler('example'), reconciler('stage-power')] }).catch(
+      (error: unknown) => error
+    )) as CliError;
+    expect(refused.code).toBe('STAGE_FEATURE_NEEDS_NEWER_STACKTAPE');
+    expect(refused.message).toStartWith(
+      'This stage uses automatic database resizing (`autoResize`), which a development build of Stacktape turned on and no release has.'
+    );
+    expect(refused.message).not.toContain('newer version');
+    expect(refused.hints).toHaveLength(2);
+    expect(refused.hints?.[0]).toContain('Delete the stage with STP_STAGE_FORCE=shop-staging set');
+    expect(refused.hints?.at(-1)).toContain('STP_STAGE_FORCE=shop-staging');
+    expect(calls).toEqual([]);
+    expect(state.get()).toBe(before);
+  });
+
   test('a lost state record stops the command, and is not replaced by an empty one', async () => {
     // Someone deleted the object while the stage was asleep. Its copy is gone too.
     const { state, backup, calls, reconciler, run } = setUp({ 'stage-power': { phase: 'asleep' } });
