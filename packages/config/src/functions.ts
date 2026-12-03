@@ -1549,6 +1549,9 @@ export interface LambdaUrlCorsConfig {
   /**
    * #### Allowed HTTP methods (e.g., `GET`, `POST`).
    *
+   * Function URLs answer CORS preflight (`OPTIONS`) requests themselves, so you don't need to list `OPTIONS`.
+   * AWS doesn't accept it here, and Stacktape leaves it out if you list it.
+   *
    * ---
    *
    * **Example (YAML):**
@@ -1572,7 +1575,6 @@ export interface LambdaUrlCorsConfig {
    *           allowedMethods:
    *             - GET
    *             - POST
-   *             - OPTIONS
    *           # stp-end-focus
    * ```
    *
@@ -1590,7 +1592,7 @@ export interface LambdaUrlCorsConfig {
    *         enabled: true,
    *         allowedOrigins: ['https://app.example.com'],
    *         // stp-focus
-   *         allowedMethods: ['GET', 'POST', 'OPTIONS']
+   *         allowedMethods: ['GET', 'POST']
    *         // stp-end-focus
    *       }
    *     }

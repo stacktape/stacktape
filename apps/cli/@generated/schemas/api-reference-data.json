@@ -42862,7 +42862,7 @@
       {
         "name": "allowedMethods",
         "required": false,
-        "shortDescription": "<p> Allowed HTTP methods (e.g., <code>GET</code>, <code>POST</code>).</p>",
+        "shortDescription": "<p> Allowed HTTP methods (e.g., <code>GET</code>, <code>POST</code>).</p>\n<p>Function URLs answer CORS preflight (<code>OPTIONS</code>) requests themselves, so you don&#39;t need to list <code>OPTIONS</code>.\nAWS doesn&#39;t accept it here, and Stacktape leaves it out if you list it.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "array",
@@ -42886,11 +42886,11 @@
         "examples": [
           {
             "lang": "yaml",
-            "code": "resources:\n  apiFunction:\n    type: function\n    properties:\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: src/api.ts\n      url:\n        enabled: true\n        cors:\n          enabled: true\n          allowedOrigins:\n            - https://app.example.com\n          # [!code focus-start]\n          allowedMethods:\n            - GET\n            - POST\n            - OPTIONS\n          # [!code focus-end]"
+            "code": "resources:\n  apiFunction:\n    type: function\n    properties:\n      packaging:\n        type: js-bundle\n        properties:\n          entryfilePath: src/api.ts\n      url:\n        enabled: true\n        cors:\n          enabled: true\n          allowedOrigins:\n            - https://app.example.com\n          # [!code focus-start]\n          allowedMethods:\n            - GET\n            - POST\n          # [!code focus-end]"
           },
           {
             "lang": "typescript",
-            "code": "import { LambdaFunction, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const apiFunction = new LambdaFunction({\n    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/api.ts' } },\n    url: {\n      enabled: true,\n      cors: {\n        enabled: true,\n        allowedOrigins: ['https://app.example.com'],\n        // [!code focus-start]\n        allowedMethods: ['GET', 'POST', 'OPTIONS']\n        // [!code focus-end]\n      }\n    }\n  });\n  return { resources: { apiFunction } };\n});"
+            "code": "import { LambdaFunction, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const apiFunction = new LambdaFunction({\n    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/api.ts' } },\n    url: {\n      enabled: true,\n      cors: {\n        enabled: true,\n        allowedOrigins: ['https://app.example.com'],\n        // [!code focus-start]\n        allowedMethods: ['GET', 'POST']\n        // [!code focus-end]\n      }\n    }\n  });\n  return { resources: { apiFunction } };\n});"
           }
         ]
       },
@@ -42972,7 +42972,7 @@
       "requiredCount": 1,
       "optionalCount": 6
     },
-    "typeDeclaration": "// [!code focus-start]\ntype LambdaUrlCorsConfig = {\n  /** Enable CORS. When `true` with no other settings, uses permissive defaults (`*` for origins and methods). */\n  enabled: boolean;\n  /** Allow cookies and credentials in cross-origin requests. */\n  allowCredentials?: boolean;\n  /** Allowed request headers (e.g., `Content-Type`, `Authorization`). */\n  allowedHeaders?: Array<string>;\n  /** Allowed HTTP methods (e.g., `GET`, `POST`). */\n  allowedMethods?: Array<\"*\" | \"DELETE\" | \"GET\" | \"HEAD\" | \"OPTIONS\" | \"PATCH\" | \"POST\" | \"PUT\">;\n  /** Allowed origins (e.g., `https://example.com`). Use `*` for any origin. */\n  allowedOrigins?: Array<string>;\n  /** Response headers accessible to browser JavaScript. */\n  exposedResponseHeaders?: Array<string>;\n  /** How long (seconds) browsers can cache preflight responses. */\n  maxAge?: number;\n};\n// [!code focus-end]"
+    "typeDeclaration": "// [!code focus-start]\ntype LambdaUrlCorsConfig = {\n  /** Enable CORS. When `true` with no other settings, uses permissive defaults (`*` for origins and methods). */\n  enabled: boolean;\n  /** Allow cookies and credentials in cross-origin requests. */\n  allowCredentials?: boolean;\n  /** Allowed request headers (e.g., `Content-Type`, `Authorization`). */\n  allowedHeaders?: Array<string>;\n  /** Allowed HTTP methods (e.g., `GET`, `POST`).\n\nFunction URLs answer CORS preflight (`OPTIONS`) requests themselves, so you don't need to list `OPTIONS`.\nAWS doesn't accept it here, and Stacktape leaves it out if you list it. */\n  allowedMethods?: Array<\"*\" | \"DELETE\" | \"GET\" | \"HEAD\" | \"OPTIONS\" | \"PATCH\" | \"POST\" | \"PUT\">;\n  /** Allowed origins (e.g., `https://example.com`). Use `*` for any origin. */\n  allowedOrigins?: Array<string>;\n  /** Response headers accessible to browser JavaScript. */\n  exposedResponseHeaders?: Array<string>;\n  /** How long (seconds) browsers can cache preflight responses. */\n  maxAge?: number;\n};\n// [!code focus-end]"
   },
   "LbHeaderCondition": {
     "definitionName": "LbHeaderCondition",
