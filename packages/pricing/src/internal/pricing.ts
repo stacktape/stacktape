@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import { get } from 'node:https';
-import { Writable, type Readable } from 'node:stream';
+import { PassThrough, Writable, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { parse } from '@fast-csv/parse';
 import { camelCase } from 'change-case';
@@ -9,6 +9,7 @@ import type { NormalizedRelationalDatabaseEngine } from '@stacktape/config/relat
 import type { AwsServiceCsvOfferCode, PricingInfo } from '../catalog';
 import { loadProductPricesIntoDynamoTable } from './dynamodb';
 import { ALL_REGIONS_MACRO, productsInfo } from './products';
+import { skipReservedRows } from './reserved-rows';
 
 type CsvRow = {
   sku: string;
@@ -453,8 +454,20 @@ const getAdditionalMetadataAboutProductFromRow = (
   return undefined;
 };
 
-/** Parses an AWS price file row by row, so memory use does not grow with the file (EC2's is about 6 GB). */
-const parsePricingCsv = async (source: Readable): Promise<PricingInfo> => {
+/**
+ * Offers whose products all come from on-demand rows: their builders reject every other TermType. Their Reserved rows
+ * are removed before CSV parsing, which saves most of the EC2 file's parsing time.
+ */
+const OFFERS_PRICED_ON_DEMAND_ONLY = new Set<AwsServiceCsvOfferCode>(['AmazonEC2']);
+
+/**
+ * Parses an AWS price file row by row, so memory use does not grow with the file (EC2's is about 6 GB).
+ * `skipReserved` removes the Reserved rows before parsing; use it only for offers whose builder ignores them.
+ */
+const parsePricingCsv = async (
+  source: Readable,
+  { skipReserved = false }: { skipReserved?: boolean } = {}
+): Promise<PricingInfo> => {
   const result: PricingInfo = {};
 
   const processRow = (row: CsvRow) => {
@@ -481,6 +494,7 @@ const parsePricingCsv = async (source: Readable): Promise<PricingInfo> => {
 
   await pipeline(
     source,
+    skipReserved ? skipReservedRows() : new PassThrough(),
     parse({ headers: (headers) => headers.map((header) => camelCase(header ?? '')), skipLines: 5 }),
     new Writable({
       objectMode: true,
@@ -497,7 +511,8 @@ const parsePricingCsv = async (source: Readable): Promise<PricingInfo> => {
   return result;
 };
 
-export const parsePricingCsvFile = (path: string) => parsePricingCsv(createReadStream(path));
+export const parsePricingCsvFile = (path: string, options?: { skipReserved?: boolean }) =>
+  parsePricingCsv(createReadStream(path), options);
 
 /** A download that receives nothing for this long fails, instead of holding the loader until its Lambda timeout. */
 const DOWNLOAD_STALL_TIMEOUT_MS = 60_000;
@@ -528,7 +543,10 @@ export const downloadSimplePricingInfo = async ({
   awsServiceOfferCode
 }: {
   awsServiceOfferCode: AwsServiceCsvOfferCode;
-}): Promise<PricingInfo> => parsePricingCsv(await openPriceFile(awsServiceOfferCode));
+}): Promise<PricingInfo> =>
+  parsePricingCsv(await openPriceFile(awsServiceOfferCode), {
+    skipReserved: OFFERS_PRICED_ON_DEMAND_ONLY.has(awsServiceOfferCode)
+  });
 
 // WAF and EventBridge come from their offer files (regional) since Dec 2026. CloudFront, Cognito, MongoDB Atlas and
 // Upstash stay for the Console's legacy estimates; the estimator no longer prices them (rates depend on viewer location,

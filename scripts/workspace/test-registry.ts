@@ -6250,6 +6250,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/price-estimate/stack-price.spec.ts',
       'apps/cli/src/init/pricing.spec.ts',
       'packages/pricing/src/dynamodb.test.ts',
+      'packages/pricing/src/reserved-rows.test.ts',
       'packages/pricing/src/estimate.test.ts',
       'packages/pricing/src/pricing.test.ts',
       'packages/pricing/src/products.test.ts',
