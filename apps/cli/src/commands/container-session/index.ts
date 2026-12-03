@@ -6,6 +6,7 @@ import { CliError } from '@utils/errors';
 import { containerErrors } from '../_utils/container-errors';
 import { isServiceTask, resolveDeployedEcsService } from '../_utils/deployed-ecs-service';
 import { initializeStackServicesForWorkingWithDeployedStack } from '../_utils/initialization';
+import { assertStageAwakeFor } from '../_utils/sleeping-stage';
 
 export const commandContainerSession = async () => {
   const { args, stackContext } = await initializeStackServicesForWorkingWithDeployedStack({
@@ -14,6 +15,7 @@ export const commandContainerSession = async () => {
   });
 
   const { command, container, resourceName } = args;
+  await assertStageAwakeFor({ needs: [resourceName] });
   const { task, containerName } = await resolveTargetContainer({ container, resourceName });
 
   await runEcsExecSsmShellSession({
