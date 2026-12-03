@@ -38,6 +38,7 @@ export type AwsQualificationScenario = {
     | 'tunnel'
     | 'tunnel-websockets'
     | 'dev-public'
+    | 'dev-public-websockets'
     | 'v3-upgrade';
   fixture?: 'express-basic' | 'express-postgres-migration' | 'vite-static' | 'fastapi-basic';
   policy: 'routine' | 'periodic' | 'deep';
@@ -242,6 +243,15 @@ export const AWS_QUALIFICATION_SCENARIOS: readonly AwsQualificationScenario[] = 
     coverage: ['dev-mode', 'tunnel', 'function-url-streaming', 'web-service', 'hosting-bucket', 'cleanup'],
     reason:
       'Only a real dev stack shows that a deployed function reaches a container on the developer machine at its public URL, and that the address survives restarts with and without --public.'
+  },
+  {
+    id: 'dev-public-websockets',
+    runner: 'dev-public-websockets',
+    policy: 'routine',
+    costClass: 'low',
+    coverage: ['dev-mode', 'tunnel', 'cloudfront', 'vpc-origin', 'websockets', 'dev-network', 'web-service', 'cleanup'],
+    reason:
+      'Only a real CloudFront distribution in a dev stack shows that WebSockets reach a container on the developer machine, that the address survives restarts and a stopped box, and that changing its kind replaces it only after confirmation.'
   },
   {
     id: 'v3-upgrade-customer-shapes',

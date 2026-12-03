@@ -5,6 +5,14 @@ import {
   getDevStackUpdateCause
 } from './dev-stack-config-fingerprint';
 
+const serverless = (...names: string[]) => new Map(names.map((name) => [name, { transport: 'serverless' as const }]));
+const relayOrigin = {
+  networkName: 'stp-dev-network-eu-west-1',
+  vpcOriginId: 'vo_1',
+  originDomain: 'ip-10-0-0-1.eu-west-1.compute.internal',
+  offlinePageDomain: 'abc.lambda-url.eu-west-1.on.aws'
+};
+
 // The fingerprint decides whether `dev` redeploys the support stack. An unstable one redeploys on every start; a
 // stack deployed before fingerprints existed carries no metadata and must be refreshed once.
 test('the fingerprint ignores key order, changes with the configuration and refreshes unfingerprinted stacks', () => {
@@ -122,16 +130,16 @@ test('the fingerprint follows the remote resources and the skipped functions, in
 test('public endpoints change the fingerprint only when a stack has them', () => {
   const config = { stage: 'dev', resources: { api: { type: 'web-service' } } };
   const without = getDevStackConfigFingerprint({ config });
-  expect(getDevStackConfigFingerprint({ config, publicEndpointNames: [] })).toBe(without);
+  expect(getDevStackConfigFingerprint({ config, publicEndpoints: serverless() })).toBe(without);
   expect(without.split(':')[1]!.split('.')).toHaveLength(7);
-  const withApi = getDevStackConfigFingerprint({ config, publicEndpointNames: ['api'] });
+  const withApi = getDevStackConfigFingerprint({ config, publicEndpoints: serverless('api') });
   expect(getDevStackUpdateCause({ deployedFingerprint: without, desiredFingerprint: withApi })).toEqual({
     kind: 'parts',
     parts: ['publicEndpoints']
   });
-  expect(getDevStackConfigFingerprint({ config, publicEndpointNames: new Set(['api']) })).toBe(withApi);
-  const withBoth = getDevStackConfigFingerprint({ config, publicEndpointNames: ['web', 'api'] });
-  expect(getDevStackConfigFingerprint({ config, publicEndpointNames: ['api', 'web'] })).toBe(withBoth);
+  expect(getDevStackConfigFingerprint({ config, publicEndpoints: serverless('api') })).toBe(withApi);
+  const withBoth = getDevStackConfigFingerprint({ config, publicEndpoints: serverless('web', 'api') });
+  expect(getDevStackConfigFingerprint({ config, publicEndpoints: serverless('api', 'web') })).toBe(withBoth);
   expect(getDevStackUpdateCause({ deployedFingerprint: withApi, desiredFingerprint: withBoth })).toEqual({
     kind: 'parts',
     parts: ['publicEndpoints']
@@ -139,4 +147,24 @@ test('public endpoints change the fingerprint only when a stack has them', () =>
   expect(describeDevStackUpdateCause({ kind: 'parts', parts: ['publicEndpoints'] })).toBe(
     'local web services or frontends get a public address'
   );
+});
+
+// A WebSocket endpoint (`--public … --websockets`) is a CloudFront distribution in front of the dev box: changing an
+// endpoint's transport, or the box it leads to, updates the stack; starting again with the same ones does not.
+test('the transport and the origin of a public endpoint are in the fingerprint', () => {
+  const config = { stage: 'dev', resources: { api: { type: 'web-service' } } };
+  const withServerless = getDevStackConfigFingerprint({ config, publicEndpoints: serverless('api') });
+  const relay = (origin = relayOrigin) => new Map([['api', { transport: 'relay' as const, origin }]]);
+  const withRelay = getDevStackConfigFingerprint({ config, publicEndpoints: relay() });
+  expect(withRelay).not.toBe(withServerless);
+  expect(getDevStackConfigFingerprint({ config, publicEndpoints: relay({ ...relayOrigin }) })).toBe(withRelay);
+  expect(getDevStackUpdateCause({ deployedFingerprint: withServerless, desiredFingerprint: withRelay })).toEqual({
+    kind: 'parts',
+    parts: ['publicEndpoints']
+  });
+  const movedBox = getDevStackConfigFingerprint({
+    config,
+    publicEndpoints: relay({ ...relayOrigin, originDomain: 'ip-10-0-0-2.eu-west-1.compute.internal' })
+  });
+  expect(movedBox).not.toBe(withRelay);
 });

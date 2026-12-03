@@ -38,7 +38,7 @@ const RATES = {
 let products: PricingInfo;
 
 beforeAll(async () => {
-  products = await collectAllPrices({ downloadDirectory: 'unused', downloadPricing: async () => ({}) });
+  products = await collectAllPrices({ downloadPricing: async () => ({}) });
   const directory = join(import.meta.dir, 'fixtures', 'regional');
   for (const file of readdirSync(directory)) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- a handful of small fixture files

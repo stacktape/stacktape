@@ -121,7 +121,13 @@ const DEV_TOOL_ARGS_SCHEMA = z.looseObject({
   public: stringList
     .optional()
     .describe(
-      'start: local web services and frontends that get a public HTTPS URL, or "all". The URL stays the same for the stage, deployed functions reach the service at it, and anyone who has it reaches the service while the session runs. status.publicUrls lists them. A URL another session serves fails the start with DEV_PUBLIC_URL_IN_USE; args.takeOver=true moves it here and stops that session, and a session whose URL was taken over stops with DEV_PUBLIC_URL_TAKEN_OVER. Ask the user before making a service public'
+      'start: local web services and frontends that get a public HTTPS URL, or "all". The URL stays the same for the stage, deployed functions reach the service at it, and anyone who has it reaches the service while the session runs. status.publicUrls lists them. A URL another session serves fails the start with DEV_PUBLIC_URL_IN_USE; args.takeOver=true moves it here and stops that session, and a session whose URL was taken over stops with DEV_PUBLIC_URL_TAKEN_OVER. These URLs carry no WebSockets; see args.websockets. Ask the user before making a service public'
+    ),
+  websockets: z
+    .boolean()
+    .optional()
+    .describe(
+      'start, with args.public: true gives the public URLs addresses that carry WebSockets too (a CloudFront distribution through the dev network: about $0.01 per hour while dev mode runs; the first start can take up to about 20 minutes, once). An address keeps its kind in later starts without this arg. Changing the kind of an existing address (true for one without WebSockets, false for one with them) replaces the address: the start fails with CONFIRMATION_REQUIRED naming the old address, and args.confirm=true after the user approves replaces it. status.publicUrlsWithWebSockets lists the URLs that carry WebSockets. Ask the user before choosing it'
     ),
   watch: z.boolean().optional().describe('start: rebuild workloads when their source files change'),
   freshDb: z
@@ -167,7 +173,7 @@ const DEV_TOOL_ARGS_SCHEMA = z.looseObject({
     .boolean()
     .optional()
     .describe(
-      'query: set true for a statement that can delete or change data in bulk (DROP, TRUNCATE, ALTER, FLUSHALL, UPDATE/DELETE without WHERE) or that Stacktape cannot classify. Reads that call no application function, INSERT ... VALUES, CREATE TABLE or INDEX, and UPDATE/DELETE whose WHERE refers to a column need none. reset_db, invoke: required. start: set true only after a start failed with CONFIRMATION_REQUIRED and the user approved what it named (creating a project that does not exist yet)'
+      'query: set true for a statement that can delete or change data in bulk (DROP, TRUNCATE, ALTER, FLUSHALL, UPDATE/DELETE without WHERE) or that Stacktape cannot classify. Reads that call no application function, INSERT ... VALUES, CREATE TABLE or INDEX, and UPDATE/DELETE whose WHERE refers to a column need none. reset_db, invoke: required. start: set true only after a start failed with CONFIRMATION_REQUIRED and the user approved what it named (creating a project that does not exist yet, or replacing a public URL whose WebSockets setting changes)'
     ),
   pk: z
     .record(z.string(), z.unknown())

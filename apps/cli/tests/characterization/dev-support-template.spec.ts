@@ -357,6 +357,53 @@ test('deployed functions reach a public local web service at its endpoint URL', 
   assertNoUnresolvedPlaceholders(template);
 });
 
+test('deployed functions reach a public local web service with WebSockets at its distribution', async () => {
+  const compiledConfig = defineConfig(() => {
+    const web = new WebService({
+      packaging: new JsBundleImagePackaging({ entryfilePath: './src/web.ts' }),
+      resources: { cpu: 0.25, memory: 512 }
+    });
+    const api = new LambdaFunction({
+      packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),
+      connectTo: [web],
+      environment: { WEB_URL: $ResourceParam('web', 'url') }
+    });
+    return { resources: { web, api } };
+  })({
+    projectName: 'characterization',
+    stage: 'baseline',
+    region: 'eu-west-1',
+    command: 'dev',
+    awsProfile: '',
+    cliArgs: {}
+  });
+  const origin = {
+    networkName: 'stp-dev-network-eu-west-1',
+    vpcOriginId: 'vo_0123456789abcdef',
+    originDomain: 'ip-10-77-1-10.eu-west-1.compute.internal',
+    offlinePageDomain: 'offline123.lambda-url.eu-west-1.on.aws'
+  };
+  const template = await synthesizeFixture({
+    compiledConfig,
+    command: 'dev',
+    devPublicEndpoints: { web: { transport: 'relay', origin } },
+    beforeFinalize: addDevPublicEndpoints,
+    workingDir: join(import.meta.dir, 'fixtures', 'dense-application')
+  });
+  const host = { 'Fn::GetAtt': ['webPublicEndpointDistribution', 'DomainName'] };
+  const url = { 'Fn::Join': ['', ['https://', host]] };
+  const api = Object.values(template.Resources).find(
+    (resource) =>
+      resource.Type === 'AWS::Lambda::Function' &&
+      (resource.Properties as { FunctionName?: string }).FunctionName === 'characterization-baseline-api'
+  )?.Properties as { Environment: { Variables: Record<string, unknown> } };
+  expect(api.Environment.Variables).toMatchObject({ WEB_URL: url, STP_WEB_URL: url, STP_WEB_DOMAIN: host });
+  expect(template.Resources.webPublicEndpointDistribution?.Type).toBe('AWS::CloudFront::Distribution');
+  expect(template.Resources.webPublicEndpointFunction).toBeUndefined();
+  expect(template.Outputs?.webPublicEndpointOriginDomain).toMatchObject({ Value: origin.originDomain });
+  assertNoUnresolvedPlaceholders(template);
+});
+
 test('a retained endpoint whose name a bucket took since leaves the bucket its own references', async () => {
   const compiledConfig = defineConfig(() => {
     const files = new Bucket({});

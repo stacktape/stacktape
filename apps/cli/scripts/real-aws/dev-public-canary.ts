@@ -19,11 +19,23 @@
  * 8. `stacktape delete` removes the dev stack, and AWS confirms that its functions, queues, tables, log groups,
  *    bucket and repositories are gone.
  *
+ * With `--websockets` (scenario `dev-public-websockets`), it runs `dev --public api,web --websockets` in a dev network
+ * of its own (`STACKTAPE_DEV_NETWORK_SUFFIX`) and measures the first start (dev network, CloudFront VPC origin,
+ * distributions), later starts with the box running and stopped, HTTP latency and a WebSocket's round trip. It checks
+ * that a WebSocket reaches the container both ways, `caller` reaches `api` at its address, the frontend's hot reload
+ * socket connects, restarts with and without the flag keep the addresses without an update, a second session is
+ * refused and `--take-over` stops the first, the password guards WebSocket handshakes, a crashed dev server gives the
+ * "not running" page, `dev stop` takes the addresses offline, changing the kind of an address another session serves
+ * is refused, and changing the kind of `api` asks for confirmation and gives it a new address both ways. Cleanup deletes the dev stack and the dev network and verifies the distributions,
+ * the VPC origin, the box and the parameters are gone.
+ *
  * Usage (see README.md):
  *   STP_AWS_DEV_PUBLIC_CANARY_DEPLOY=1 STP_AWS_DEV_PUBLIC_CANARY_EXPECTED_ACCOUNT_ID=<12 digits>
  *   STP_AWS_DEV_PUBLIC_CANARY_PROFILE=<name> STP_AWS_DEV_PUBLIC_CANARY_OWNER=<run id>
  *   STP_AWS_DEV_PUBLIC_CANARY_STATE_FILE=<absolute path> [STP_AWS_DEV_PUBLIC_CANARY_REPORT=<absolute path>]
  *   pnpm --filter @stacktape/cli run test:real-aws-dev-public-canary [-- --cleanup-only]
+ * With `--websockets`, the variables start with STP_AWS_DEV_PUBLIC_WS_CANARY_ instead:
+ *   pnpm --filter @stacktape/cli run test:real-aws-dev-public-websockets-canary [-- --cleanup-only]
  */
 import {
   CloudFormationClient,
@@ -39,15 +51,31 @@ import {
 } from '@aws-sdk/client-cloudwatch-logs';
 import { DescribeTableCommand, DynamoDBClient, GetItemCommand } from '@aws-sdk/client-dynamodb';
 import { DescribeRepositoriesCommand, ECRClient } from '@aws-sdk/client-ecr';
+import { CloudFrontClient, GetDistributionCommand, GetVpcOriginCommand } from '@aws-sdk/client-cloudfront';
+import {
+  DescribeInstancesCommand,
+  EC2Client,
+  StopInstancesCommand,
+  waitUntilInstanceStopped
+} from '@aws-sdk/client-ec2';
+import { GetParameterCommand, GetParametersByPathCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { GetFunctionCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
 import { GetQueueUrlCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { fromIni } from '@aws-sdk/credential-providers';
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { request as httpsRequest } from 'node:https';
 import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import {
+  getDevNetworkGatewayKeyParameterName,
+  getDevNetworkGatewayParameterName,
+  getDevNetworkGatewayStackName,
+  getDevNetworkStackName
+} from '@stacktape/naming/shared-stacks';
 import { readDevPublicEndpoints } from '../../src/domain/tunnel/dev-endpoints';
 import { LEASE_KEY } from '../../src/domain/tunnel/protocol';
 import {
@@ -63,13 +91,16 @@ import {
   sleep
 } from './source-cli-canary';
 
-const PREFIX = 'STP_AWS_DEV_PUBLIC_CANARY_';
-const SCRIPT = 'test:real-aws-dev-public-canary';
+/** `--websockets` runs the journey of public URLs with WebSockets, in a dev network of its own. */
+const WEBSOCKETS = process.argv.includes('--websockets');
+const PREFIX = WEBSOCKETS ? 'STP_AWS_DEV_PUBLIC_WS_CANARY_' : 'STP_AWS_DEV_PUBLIC_CANARY_';
+const SCRIPT = WEBSOCKETS ? 'test:real-aws-dev-public-websockets-canary' : 'test:real-aws-dev-public-canary';
+const PROJECT_PREFIX = WEBSOCKETS ? 'stp-dpws-' : 'stp-dpub-';
 /** Never create anything here: the account also hosts production. */
 const FORBIDDEN_ACCOUNT = '977946299200';
 const STAGE = 'dev';
 const FIXTURE = join(CLI_DIRECTORY, '_test-stacks', 'dev-public');
-const COMMAND_TIMEOUT_MS = 20 * 60 * 1000;
+const COMMAND_TIMEOUT_MS = 30 * 60 * 1000;
 
 type State = {
   accountId: string;
@@ -83,15 +114,23 @@ type State = {
   stackId?: string;
   /** What the dev stack owned, recorded before its deletion so that the cleanup can prove each one gone. */
   ownedResources?: { type: string; physicalId: string }[];
+  /** `--websockets`: the run's own dev network, and what it created there, for the cleanup's proof. */
+  networkSuffix?: string;
+  distributionIds?: string[];
+  vpcOriginId?: string;
+  boxInstanceId?: string;
   cleanupVerifiedAt?: string;
 };
 
-const resolveOptions = () => resolveCanaryOptions(process.env, { prefix: PREFIX, projectPrefix: 'stp-dpub-' });
+const resolveOptions = () => resolveCanaryOptions(process.env, { prefix: PREFIX, projectPrefix: PROJECT_PREFIX });
 
 const createClients = ({ profile, region }: CanaryOptions) => {
   const config = { credentials: fromIni({ profile }), region, maxAttempts: 6, ignoreConfiguredEndpointUrls: true };
   return {
     cloudFormation: new CloudFormationClient(config),
+    cloudFront: new CloudFrontClient({ ...config, region: 'us-east-1' }),
+    ec2: new EC2Client(config),
+    ssm: new SSMClient(config),
     logs: new CloudWatchLogsClient(config),
     dynamo: new DynamoDBClient(config),
     ecr: new ECRClient(config),
@@ -146,7 +185,7 @@ const projectOf = (state: State) => join(state.workDirectory, 'project');
 /** A copy of the project: a session there is another developer's session of the same stage. */
 const secondProjectOf = (state: State) => join(state.workDirectory, 'project2');
 
-const cliEnvironment = (options: CanaryOptions, state: State) => {
+const cliEnvironment = (options: CanaryOptions, state: State, extraEnv: Record<string, string> = {}) => {
   const developerHome = process.env.HOME ?? homedir();
   const env: Record<string, string | undefined> = {
     ...process.env,
@@ -163,7 +202,9 @@ const cliEnvironment = (options: CanaryOptions, state: State) => {
     SKIP_LOADING_ENV: '1',
     // The first command builds the CLI from this checkout; the others reuse that build, so start times leave the build
     // out. A build left from another checkout would run other code.
-    ...(cliBuilt ? { STP_DEV_REUSE_BUILD: '1' } : {})
+    ...(cliBuilt ? { STP_DEV_REUSE_BUILD: '1' } : {}),
+    ...(state.networkSuffix ? { STACKTAPE_DEV_NETWORK_SUFFIX: state.networkSuffix } : {}),
+    ...extraEnv
   };
   for (const name of ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'STACKTAPE_API_KEY']) {
     delete env[name];
@@ -190,12 +231,12 @@ const activeChildren = new Set<ReturnType<typeof Bun.spawn>>();
 let cliBuilt = false;
 
 /** One source-built CLI command in agent mode, with every JSON line and when it arrived. */
-const runCli = async (options: CanaryOptions, state: State, args: string[]) => {
+const runCli = async (options: CanaryOptions, state: State, args: string[], extraEnv: Record<string, string> = {}) => {
   const startedAt = Date.now();
   const child = Bun.spawn({
     cmd: ['bun', join(CLI_DIRECTORY, 'scripts', 'dev.ts'), ...args, '--agent'],
     cwd: CLI_DIRECTORY,
-    env: cliEnvironment(options, state),
+    env: cliEnvironment(options, state, extraEnv),
     stdout: 'pipe',
     stderr: 'pipe'
   });
@@ -258,21 +299,32 @@ const freePort = () =>
     });
   });
 
-type ReadyWorkload = { name: string; type: string; url?: string; publicUrl?: string };
+type ReadyWorkload = { name: string; type: string; url?: string; publicUrl?: string; publicUrlWebSockets?: boolean };
 type Ready = { port: number; tokenFile?: string; logFile?: string; workloads: ReadyWorkload[]; notices?: string[] };
 
-const startDev = async (options: CanaryOptions, state: State, extraArgs: string[], project = projectOf(state)) => {
+const startDev = async (
+  options: CanaryOptions,
+  state: State,
+  extraArgs: string[],
+  project = projectOf(state),
+  { confirm = true, env = {} }: { confirm?: boolean; env?: Record<string, string> } = {}
+) => {
   const agentPort = await freePort();
-  const run = await runCli(options, state, [
-    'dev',
-    ...stackArgs(options, state, project),
-    '--resources',
-    'all',
-    '--agentPort',
-    String(agentPort),
-    '--autoConfirmOperation',
-    ...extraArgs
-  ]);
+  const run = await runCli(
+    options,
+    state,
+    [
+      'dev',
+      ...stackArgs(options, state, project),
+      '--resources',
+      'all',
+      '--agentPort',
+      String(agentPort),
+      ...(confirm ? ['--autoConfirmOperation'] : []),
+      ...extraArgs
+    ],
+    env
+  );
   const ready = (run.result?.ok === true && isRecord(run.result.data) && run.result.data.result) as Ready | undefined;
   return { run, ready: ready || undefined, agentPort };
 };
@@ -313,13 +365,15 @@ const leaseHolders = async (clients: Clients, state: State) => {
   const endpoints = readDevPublicEndpoints(await stackOutputs(clients, state));
   return Object.fromEntries(
     await Promise.all(
-      [...endpoints.values()].map(async ({ resourceName, tableName }) => {
-        const { Item } = await clients.dynamo.send(
-          new GetItemCommand({ TableName: tableName, Key: { pk: { S: LEASE_KEY } }, ConsistentRead: true })
-        );
-        const live = Item && Number(Item.exp?.N) > Date.now();
-        return [resourceName, live ? Item.label?.S : undefined] as const;
-      })
+      [...endpoints.values()]
+        .flatMap((endpoint) => (endpoint.transport === 'serverless' ? [endpoint] : []))
+        .map(async ({ resourceName, tableName }) => {
+          const { Item } = await clients.dynamo.send(
+            new GetItemCommand({ TableName: tableName, Key: { pk: { S: LEASE_KEY } }, ConsistentRead: true })
+          );
+          const live = Item && Number(Item.exp?.N) > Date.now();
+          return [resourceName, live ? Item.label?.S : undefined] as const;
+        })
     )
   );
 };
@@ -335,12 +389,14 @@ const readLeases = async (clients: Clients, state: State) => {
   const endpoints = readDevPublicEndpoints(await stackOutputs(clients, state));
   return Object.fromEntries(
     await Promise.all(
-      [...endpoints.values()].map(async ({ resourceName, tableName }) => {
-        const { Item } = await clients.dynamo.send(
-          new GetItemCommand({ TableName: tableName, Key: { pk: { S: LEASE_KEY } }, ConsistentRead: true })
-        );
-        return [resourceName, Item ? `held, expires in ${Number(Item.exp?.N) - Date.now()} ms` : 'released'] as const;
-      })
+      [...endpoints.values()]
+        .flatMap((endpoint) => (endpoint.transport === 'serverless' ? [endpoint] : []))
+        .map(async ({ resourceName, tableName }) => {
+          const { Item } = await clients.dynamo.send(
+            new GetItemCommand({ TableName: tableName, Key: { pk: { S: LEASE_KEY } }, ConsistentRead: true })
+          );
+          return [resourceName, Item ? `held, expires in ${Number(Item.exp?.N) - Date.now()} ms` : 'released'] as const;
+        })
     )
   );
 };
@@ -644,6 +700,441 @@ const runJourney = async ({
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
+// The journey with WebSockets (`--websockets`)
+// ---------------------------------------------------------------------------------------------------------------------
+
+const percentile = (values: number[], fraction: number) => {
+  const sorted = [...values].sort((left, right) => left - right);
+  return Math.round(sorted[Math.min(sorted.length - 1, Math.floor(fraction * sorted.length))]!);
+};
+
+/** p50 and p95 of `count` sequential GETs, after a few that warm the connection up. */
+const latency = async (url: string, count: number, headers: Record<string, string> = {}) => {
+  const samples: number[] = [];
+  for (let index = 0; index < count + 5; index++) {
+    const startedAt = performance.now();
+    const response = await fetch(url, { headers, signal: AbortSignal.timeout(30_000) });
+    await response.arrayBuffer();
+    assert(response.status === 200, `${url} answered ${response.status}.`);
+    if (index >= 5) samples.push(performance.now() - startedAt);
+  }
+  return { p50: percentile(samples, 0.5), p95: percentile(samples, 0.95) };
+};
+
+/** A WebSocket to `api` through its public URL: the greeting, text and binary echoes, round trips, and the close. */
+const exerciseWebSocket = (url: string) =>
+  new Promise<{ greeting: string; roundTripP50: number; roundTripP95: number; closeCode: number; connectMs: number }>(
+    (resolve, reject) => {
+      const socket = new WebSocket(`${url.replace(/^https/, 'wss')}/ws`);
+      socket.binaryType = 'arraybuffer';
+      const openedAt = performance.now();
+      const received: Array<string | Buffer> = [];
+      let waiting: ((message: string | Buffer) => void) | undefined;
+      const next = () =>
+        new Promise<string | Buffer>((done) => {
+          const queued = received.shift();
+          if (queued !== undefined) done(queued);
+          else waiting = done;
+        });
+      const timer = setTimeout(() => reject(new Error('The WebSocket test took longer than 60 s.')), 60_000);
+      socket.addEventListener('error', () => reject(new Error(`The WebSocket to ${url}/ws failed.`)));
+      socket.addEventListener('message', ({ data }) => {
+        const message = typeof data === 'string' ? data : Buffer.from(data as ArrayBuffer);
+        const resolveWaiting = waiting;
+        waiting = undefined;
+        if (resolveWaiting) resolveWaiting(message);
+        else received.push(message);
+      });
+      socket.addEventListener('open', async () => {
+        try {
+          const connectMs = Math.round(performance.now() - openedAt);
+          const greeting = String(await next());
+          const binary = randomBytes(30_000);
+          socket.send(binary);
+          const binaryEcho = (await next()) as Buffer;
+          assert(Buffer.compare(binaryEcho, binary) === 0, 'The binary message came back changed.');
+          const roundTrips: number[] = [];
+          for (let index = 0; index < 30; index++) {
+            const sentAt = performance.now();
+            socket.send(`ping ${index}`);
+            const echo = await next();
+            assert(echo === `echo ping ${index}`, `The WebSocket answered ${String(echo)} to ping ${index}.`);
+            roundTrips.push(performance.now() - sentAt);
+          }
+          socket.addEventListener('close', ({ code }) => {
+            clearTimeout(timer);
+            resolve({
+              greeting,
+              connectMs,
+              roundTripP50: percentile(roundTrips, 0.5),
+              roundTripP95: percentile(roundTrips, 0.95),
+              closeCode: code
+            });
+          });
+          socket.close(4001, 'bye');
+        } catch (error) {
+          reject(error);
+        }
+      });
+    }
+  );
+
+/** The first message of the frontend's hot reload socket, through its public URL. */
+const hotReloadGreeting = (url: string) =>
+  new Promise<string>((resolve, reject) => {
+    const socket = new WebSocket(`${url.replace(/^https/, 'wss')}/__hmr`);
+    const timer = setTimeout(() => reject(new Error('The hot reload socket did not greet within 30 s.')), 30_000);
+    socket.addEventListener('error', () => reject(new Error(`The hot reload socket of ${url} failed.`)));
+    socket.addEventListener('message', ({ data }) => {
+      clearTimeout(timer);
+      socket.close();
+      resolve(String(data));
+    });
+  });
+
+/** The status a WebSocket handshake gets, without following it: for the password and the serverless refusal. */
+const handshakeStatus = (url: string, headers: Record<string, string> = {}) =>
+  new Promise<number>((resolve, reject) => {
+    const target = new URL(`${url}/ws`);
+    const request = httpsRequest({
+      hostname: target.hostname,
+      path: target.pathname,
+      headers: {
+        ...headers,
+        connection: 'Upgrade',
+        upgrade: 'websocket',
+        'sec-websocket-version': '13',
+        'sec-websocket-key': randomBytes(16).toString('base64')
+      }
+    });
+    request.on('upgrade', (response, socket) => {
+      socket.destroy();
+      resolve(response.statusCode ?? 0);
+    });
+    request.on('response', (response) => {
+      response.resume();
+      resolve(response.statusCode ?? 0);
+    });
+    request.on('error', reject);
+    request.end();
+  });
+
+/** How long the start spent preparing the dev network for public URLs with WebSockets. */
+const relayPreparationMs = (run: CliRun) => {
+  const events = run.records.filter(
+    ({ type, eventType, message }) =>
+      type === 'event' &&
+      eventType === 'DEV_SESSION' &&
+      /dev network for public URLs with WebSockets/.test(String(message))
+  );
+  const started = events.find(({ status }) => status === 'started');
+  const completed = events.find(({ status }) => status === 'completed');
+  return started && completed ? completed.receivedAt - started.receivedAt : undefined;
+};
+
+/** Records the run's distributions, VPC origin and box, so the cleanup can prove them gone. */
+const recordRelayResources = async (clients: Clients, options: CanaryOptions, state: State) => {
+  const outputs = await stackOutputs(clients, state);
+  const ids = Object.entries(outputs)
+    .filter(([key, value]) => key.endsWith('PublicEndpointDistributionId') && value)
+    .map(([, value]) => value!);
+  state.distributionIds = [...new Set([...(state.distributionIds ?? []), ...ids])];
+  const networkName = getDevNetworkStackName(state.networkSuffix);
+  const network = await describeStack(clients.cloudFormation, networkName);
+  state.boxInstanceId ??= network?.Outputs?.find(({ OutputKey }) => OutputKey === 'BoxInstanceId')?.OutputValue;
+  const gateway = await describeStack(clients.cloudFormation, getDevNetworkGatewayStackName(networkName));
+  state.vpcOriginId ??= gateway?.Outputs?.find(({ OutputKey }) => OutputKey === 'VpcOriginId')?.OutputValue;
+  await writeState(options, state);
+};
+
+const basic = (password: string) => ({ authorization: `Basic ${Buffer.from(`any:${password}`).toString('base64')}` });
+
+const runWebSocketJourney = async ({
+  options,
+  clients,
+  state,
+  steps
+}: {
+  options: CanaryOptions;
+  clients: Clients;
+  state: State;
+  steps: Step[];
+}) => {
+  const step = async <Result>(name: string, run: () => Promise<Result>) => {
+    const startedAt = Date.now();
+    try {
+      const detail = await run();
+      steps.push({ step: name, ok: true, ms: Date.now() - startedAt, detail });
+      console.info(`✓ ${name} (${Date.now() - startedAt} ms)${detail ? ` ${JSON.stringify(detail)}` : ''}`);
+      return detail;
+    } catch (error) {
+      steps.push({ step: name, ok: false, ms: Date.now() - startedAt, error: String(error) });
+      console.error(`✗ ${name}: ${String(error)}`);
+      throw error;
+    }
+  };
+  let agentPort: number | undefined;
+  let current: Ready | undefined;
+  const stopRunning = async () => {
+    if (agentPort === undefined) return;
+    const port = agentPort;
+    agentPort = undefined;
+    await stopDev(options, state, port);
+  };
+  const publicArgs = ['--public', 'api,web'];
+  const urlsOf = (ready: Ready | undefined) => {
+    const byName = Object.fromEntries((ready?.workloads ?? []).map((workload) => [workload.name, workload]));
+    return { api: byName.api?.publicUrl, web: byName.web?.publicUrl, byName };
+  };
+
+  try {
+    const first = await step('dev --public api,web --websockets: the first start in a new dev network', async () => {
+      const started = await startDev(options, state, [...publicArgs, '--websockets']);
+      expectOk(started.run, 'dev --public api,web --websockets');
+      agentPort = started.agentPort;
+      current = started.ready;
+      const stack = await describeStack(clients.cloudFormation, state.stackName);
+      state.stackId = stack?.StackId;
+      await recordRelayResources(clients, options, state);
+      const { api, web, byName } = urlsOf(started.ready);
+      assert(api?.endsWith('.cloudfront.net') && web?.endsWith('.cloudfront.net'), `URLs: ${api}, ${web}`);
+      assert(
+        byName.api?.publicUrlWebSockets && byName.web?.publicUrlWebSockets,
+        `The ready result does not mark WebSockets: ${JSON.stringify(started.ready?.workloads)}`
+      );
+      const status = await agentRequest(started.ready!, '/status');
+      assert(
+        JSON.stringify(status.data?.publicUrlsWithWebSockets) === JSON.stringify(['api', 'web']),
+        `/status publicUrlsWithWebSockets: ${JSON.stringify(status.data?.publicUrlsWithWebSockets)}`
+      );
+      const notice = (started.ready?.notices ?? []).find((text) => text.startsWith('Public URLs:'));
+      assert(notice?.includes('(WebSockets included)'), `The start line: ${notice}`);
+      return {
+        startMs: started.run.durationMs,
+        relayPreparationMs: relayPreparationMs(started.run),
+        devStackDeployMs: devStackDeployMs(started.run),
+        api,
+        web
+      };
+    });
+    const urls = { api: first.api!, web: first.web! };
+
+    await step('a WebSocket through the public URL of api reaches the container both ways', async () => {
+      await fetchUntil(`${urls.api}/ping`, 200);
+      const localUrl = current?.workloads.find(({ name }) => name === 'api')?.url;
+      const local = localUrl
+        ? await latency(`${localUrl.replace(/\/+$/, '')}/ping`, 30).catch(() => undefined)
+        : undefined;
+      const http = await latency(`${urls.api}/ping`, 50);
+      const socket = await exerciseWebSocket(urls.api);
+      assert(socket.greeting === 'hello from api', `The container greeted with ${socket.greeting}.`);
+      assert(socket.closeCode === 4001, `The close code was ${socket.closeCode}, not 4001.`);
+      return { httpP50: http.p50, httpP95: http.p95, localHttpP50: local?.p50, ...socket };
+    });
+
+    await step('the deployed caller reaches api at its address with WebSockets', async () => {
+      const reply = await callThroughLambda(clients, state, 200);
+      assert(reply.apiUrl === urls.api, `caller got API_URL ${reply.apiUrl}.`);
+      assert(reply.body.includes('/from-lambda'), reply.body);
+      return { apiUrl: reply.apiUrl };
+    });
+
+    await step("the frontend's hot reload socket connects through its address", async () => {
+      const { body } = await fetchUntil(`${urls.web}/config`, 200);
+      assert((JSON.parse(body) as { apiUrl: string }).apiUrl === urls.api, `web /config: ${body}`);
+      const greeting = await hotReloadGreeting(urls.web);
+      assert(greeting === 'connected', `The hot reload socket said ${greeting}.`);
+      return undefined;
+    });
+
+    await step('a crashed dev server gives the "not running" page until it runs again', async () => {
+      await fetch(`${urls.web}/crash`).catch(() => undefined);
+      const startedAt = Date.now();
+      let answer: Response | undefined;
+      while (Date.now() - startedAt < 60_000) {
+        answer = await fetch(urls.web, { signal: AbortSignal.timeout(30_000) }).catch(() => undefined);
+        if (answer?.status === 503 && answer.headers.get('x-stacktape-tunnel') === 'not-running') break;
+        await sleep(1_000);
+      }
+      assert(
+        answer?.headers.get('x-stacktape-tunnel') === 'not-running',
+        `web answered ${answer?.status} ${answer?.headers.get('x-stacktape-tunnel')}.`
+      );
+      const notRunningAfterMs = Date.now() - startedAt;
+      const token = (await readFile(current!.tokenFile!, 'utf8')).trim();
+      await fetch(`http://127.0.0.1:${current!.port}/rebuild/web`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: '{}'
+      });
+      await fetchUntil(`${urls.web}/config`, 200, 120_000);
+      return { notRunningAfterMs };
+    });
+
+    await step('dev stop takes the addresses offline', async () => {
+      await stopRunning();
+      const api = await fetchUntil(`${urls.api}/ping`, 503, 60_000);
+      assert(api.body.includes('offline'), 'api does not answer with the offline page.');
+      return { offlineAfterStopMs: api.ms };
+    });
+
+    await step('a start without --websockets keeps the addresses and updates nothing (box running)', async () => {
+      const started = await startDev(options, state, publicArgs);
+      expectOk(started.run, 'dev --public api,web');
+      agentPort = started.agentPort;
+      assert(devStackDeployMs(started.run) === undefined, 'The start updated the dev stack.');
+      const { api, web, byName } = urlsOf(started.ready);
+      assert(api === urls.api && web === urls.web, `The addresses changed: ${api}, ${web}`);
+      assert(byName.api?.publicUrlWebSockets, 'api lost its WebSockets.');
+      const socket = await exerciseWebSocket(urls.api);
+      return { startMs: started.run.durationMs, roundTripP50: socket.roundTripP50 };
+    });
+
+    await step('a second session of the stage is refused and holds nothing', async () => {
+      await cp(projectOf(state), secondProjectOf(state), {
+        recursive: true,
+        filter: (source) => !source.split(/[\\/]/).includes('.stacktape')
+      });
+      const second = await startDev(options, state, [...publicArgs, '--websockets'], secondProjectOf(state));
+      assert(second.run.result?.ok !== true, 'The second session started.');
+      const code = String(second.run.result?.code);
+      assert(code === 'DEV_PUBLIC_URL_IN_USE', `The second session failed with ${code}: ${second.run.result?.message}`);
+      assert(
+        String(second.run.result?.message).includes(`${projectOf(state)})`),
+        `The refusal does not name the first session: ${second.run.result?.message}`
+      );
+      assert(!(await agentResponds(second.agentPort)), 'The refused session left its agent running.');
+      await fetchUntil(`${urls.api}/ping`, 200, 30_000);
+      await exerciseWebSocket(urls.api);
+      return { refusedAfterMs: second.run.durationMs, code };
+    });
+
+    await step('--take-over moves the addresses, and the first session stops', async () => {
+      const firstAgentPort = agentPort!;
+      const second = await startDev(options, state, [...publicArgs, '--take-over'], secondProjectOf(state));
+      expectOk(second.run, 'dev --public api,web --take-over');
+      agentPort = second.agentPort;
+      const startedAt = Date.now();
+      while ((await agentResponds(firstAgentPort)) && Date.now() - startedAt < 90_000) await sleep(1_000);
+      assert(!(await agentResponds(firstAgentPort)), 'The first session still runs 90 s after the take-over.');
+      await exerciseWebSocket(urls.api);
+      await callThroughLambda(clients, state, 200);
+      return { takeOverStartMs: second.run.durationMs, firstStoppedAfterMs: Date.now() - startedAt };
+    });
+    await stopRunning();
+
+    await step(
+      'a start with --websockets and a password after the box stopped starts it and updates nothing',
+      async () => {
+        await recordRelayResources(clients, options, state);
+        await clients.ec2.send(new StopInstancesCommand({ InstanceIds: [state.boxInstanceId!] }));
+        await waitUntilInstanceStopped(
+          { client: clients.ec2, maxWaitTime: 600 },
+          { InstanceIds: [state.boxInstanceId!] }
+        );
+        const password = randomBytes(12).toString('hex');
+        const started = await startDev(options, state, [...publicArgs, '--websockets'], projectOf(state), {
+          env: { STACKTAPE_TUNNEL_PASSWORD: password }
+        });
+        expectOk(started.run, 'dev --public api,web --websockets (box stopped)');
+        agentPort = started.agentPort;
+        assert(devStackDeployMs(started.run) === undefined, 'The start updated the dev stack.');
+        const { api, web } = urlsOf(started.ready);
+        assert(api === urls.api && web === urls.web, `The addresses changed: ${api}, ${web}`);
+        const without = await handshakeStatus(urls.api);
+        const withPassword = await handshakeStatus(urls.api, basic(password));
+        assert(without === 401, `A WebSocket handshake without the password got ${without}.`);
+        assert(withPassword === 101, `A WebSocket handshake with the password got ${withPassword}.`);
+        return { startMs: started.run.durationMs, handshakeWithout: without, handshakeWith: withPassword };
+      }
+    );
+    await stopRunning();
+
+    await step('changing the kind of an address another session serves is refused and changes nothing', async () => {
+      const first = await startDev(options, state, publicArgs);
+      expectOk(first.run, 'dev --public api,web');
+      agentPort = first.agentPort;
+      const refused = await startDev(
+        options,
+        state,
+        ['--public', 'api', '--websockets', 'false'],
+        secondProjectOf(state)
+      );
+      assert(refused.run.result?.ok !== true, 'The kind changed under another session.');
+      const code = String(refused.run.result?.code);
+      assert(
+        code === 'DEV_PUBLIC_URL_IN_USE',
+        `The kind change failed with ${code}: ${refused.run.result?.message}\n${JSON.stringify(refused.run.result).slice(0, 3000)}\n${refused.run.stderr.trim().slice(-3000)}`
+      );
+      assert(!(await agentResponds(refused.agentPort)), 'The refused start left its agent running.');
+      assert(
+        readDevPublicEndpoints(await stackOutputs(clients, state)).get('api')?.url === urls.api,
+        'The refused start changed the endpoint.'
+      );
+      await exerciseWebSocket(urls.api);
+      return { refusedAfterMs: refused.run.durationMs, code };
+    });
+    await stopRunning();
+
+    await step('going back to the serverless kind asks first, then gives api a new address', async () => {
+      const refused = await startDev(options, state, ['--public', 'api', '--websockets', 'false'], projectOf(state), {
+        confirm: false
+      });
+      assert(refused.run.result?.ok !== true, 'The kind changed without confirmation.');
+      assert(
+        String(refused.run.result?.code) === 'CONFIRMATION_REQUIRED',
+        `The unconfirmed start failed with ${String(refused.run.result?.code)}: ${String(refused.run.result?.message)}`
+      );
+      assert(String(refused.run.result?.message).includes(urls.api), 'The question does not name the old address.');
+      assert(!(await agentResponds(refused.agentPort)), 'The refused start left its agent running.');
+      assert(
+        readDevPublicEndpoints(await stackOutputs(clients, state)).get('api')?.url === urls.api,
+        'The refused start changed the endpoint.'
+      );
+      const started = await startDev(options, state, ['--public', 'api', '--websockets', 'false']);
+      expectOk(started.run, 'dev --public api --websockets false --yes');
+      agentPort = started.agentPort;
+      const { api, byName } = urlsOf(started.ready);
+      assert(api && api !== urls.api && api.includes('.lambda-url.'), `api got ${api}.`);
+      assert(!byName.api?.publicUrlWebSockets, 'api still reports WebSockets.');
+      await fetchUntil(`${api}/ping`, 200);
+      const reply = await callThroughLambda(clients, state, 200);
+      assert(reply.apiUrl === api, `caller got API_URL ${reply.apiUrl}, not ${api}.`);
+      const refusedHandshake = await handshakeStatus(api);
+      await sleep(3_000);
+      const log = started.ready?.logFile ? await readFile(started.ready.logFile, 'utf8').catch(() => '') : '';
+      assert(log.includes('--public api --websockets'), 'The session did not say how to get WebSockets.');
+      return {
+        startMs: started.run.durationMs,
+        devStackDeployMs: devStackDeployMs(started.run),
+        serverlessUrl: api,
+        refusedHandshake
+      };
+    });
+    await stopRunning();
+
+    await step('--websockets with an existing dev network gives api a new address with WebSockets', async () => {
+      const started = await startDev(options, state, ['--public', 'api', '--websockets']);
+      expectOk(started.run, 'dev --public api --websockets --yes');
+      agentPort = started.agentPort;
+      await recordRelayResources(clients, options, state);
+      const { api } = urlsOf(started.ready);
+      assert(api && api !== urls.api && api.endsWith('.cloudfront.net'), `api got ${api}.`);
+      await exerciseWebSocket(api);
+      const reply = await callThroughLambda(clients, state, 200);
+      assert(reply.apiUrl === api, `caller got API_URL ${reply.apiUrl}, not ${api}.`);
+      return {
+        startMs: started.run.durationMs,
+        relayPreparationMs: relayPreparationMs(started.run),
+        devStackDeployMs: devStackDeployMs(started.run)
+      };
+    });
+  } finally {
+    await stopRunning().catch((error: unknown) => console.error(`dev stop failed: ${String(error)}`));
+  }
+};
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Cleanup
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -664,7 +1155,8 @@ const VERIFIED_TYPES = new Set([
   'AWS::DynamoDB::Table',
   'AWS::Logs::LogGroup',
   'AWS::S3::Bucket',
-  'AWS::ECR::Repository'
+  'AWS::ECR::Repository',
+  'AWS::CloudFront::Distribution'
 ]);
 
 const verifyGone = async (clients: Clients, resource: { type: string; physicalId: string }) => {
@@ -699,6 +1191,9 @@ const isGone = async (clients: Clients, { type, physicalId }: { type: string; ph
       () => clients.ecr.send(new DescribeRepositoriesCommand({ repositoryNames: [physicalId] })),
       ['RepositoryNotFoundException']
     );
+  }
+  if (type === 'AWS::CloudFront::Distribution') {
+    return gone(() => clients.cloudFront.send(new GetDistributionCommand({ Id: physicalId })), ['NoSuchDistribution']);
   }
   if (type === 'AWS::Logs::LogGroup') {
     const groups = await clients.logs.send(new DescribeLogGroupsCommand({ logGroupNamePrefix: physicalId }));
@@ -752,9 +1247,93 @@ const cleanup = async (clients: Clients, options: CanaryOptions) => {
   const counts = new Map<string, number>();
   for (const { type } of toVerify) counts.set(type, (counts.get(type) ?? 0) + 1);
   verification.verifiedGone = [...counts].map(([type, count]) => `${count} ${type}`);
+  // Distributions an earlier kind change replaced.
+  for (const id of state.distributionIds ?? []) {
+    await verifyGone(clients, { type: 'AWS::CloudFront::Distribution', physicalId: id });
+  }
+  if (state.networkSuffix) verification.devNetwork = await cleanupDevNetwork(clients, options, state);
+  // The dev agents' output and session logs explain a failed start; they live in the work directory deleted next.
+  if (options.reportFile) {
+    const logs = await readdir(state.workDirectory, { recursive: true }).catch(() => [] as string[]);
+    for (const file of logs.filter((path) => path.endsWith('.log') && !path.includes('node_modules'))) {
+      await cp(join(state.workDirectory, file), join(`${options.reportFile}.logs`, file)).catch(() => {});
+    }
+  }
   await rm(state.workDirectory, { recursive: true, force: true });
   await writeState(options, { ...state, cleanupVerifiedAt: new Date().toISOString() });
   return verification;
+};
+
+/** `--websockets`: deletes the run's own dev network after the dev stack, whose distributions use its VPC origin. */
+const cleanupDevNetwork = async (clients: Clients, options: CanaryOptions, state: State) => {
+  const networkName = getDevNetworkStackName(state.networkSuffix);
+  const network = await describeStack(clients.cloudFormation, networkName);
+  if (network) {
+    assert(
+      network.Tags?.find(({ Key }) => Key === 'stacktape:shared-resource-ownership-key')?.Value === networkName,
+      `Refusing to delete ${networkName}: it is not this run's network.`
+    );
+  }
+  const gatewayName = getDevNetworkGatewayStackName(networkName);
+  const gateway = await describeStack(clients.cloudFormation, gatewayName);
+  state.vpcOriginId ??= gateway?.Outputs?.find(({ OutputKey }) => OutputKey === 'VpcOriginId')?.OutputValue;
+  state.boxInstanceId ??= network?.Outputs?.find(({ OutputKey }) => OutputKey === 'BoxInstanceId')?.OutputValue;
+  await writeState(options, state);
+  let deletedBy = 'nothing to delete';
+  if (network || gateway) {
+    const run = await runCli(options, state, [
+      'dev:network:delete',
+      '--region',
+      options.region,
+      '--profile',
+      options.profile,
+      '--autoConfirmOperation',
+      '--force'
+    ]);
+    deletedBy = 'stacktape dev network delete';
+    if (run.exitCode !== 0 || run.result?.ok !== true) {
+      deletedBy = `CloudFormation DeleteStack after: ${String(run.result?.code)}: ${String(run.result?.message)}`.slice(
+        0,
+        600
+      );
+      for (const name of [gatewayName, networkName]) {
+        const stack = await describeStack(clients.cloudFormation, name);
+        if (!stack) continue;
+        await clients.cloudFormation.send(new DeleteStackCommand({ StackName: stack.StackId }));
+        await waitUntilStackDeleteComplete(
+          { client: clients.cloudFormation, maxWaitTime: 40 * 60, minDelay: 10, maxDelay: 30 },
+          { StackName: stack.StackId! }
+        );
+      }
+    }
+  }
+  const parameterGone = (name: string) =>
+    gone(() => clients.ssm.send(new GetParameterCommand({ Name: name })), ['ParameterNotFound']);
+  const verification: Record<string, boolean> = {
+    gatewayStack: !(await describeStack(clients.cloudFormation, gatewayName)),
+    networkStack: !(await describeStack(clients.cloudFormation, networkName)),
+    gatewayKey: await parameterGone(getDevNetworkGatewayKeyParameterName(networkName)),
+    gatewayParameters: !(
+      await clients.ssm.send(
+        new GetParametersByPathCommand({ Path: getDevNetworkGatewayParameterName(networkName), Recursive: true })
+      )
+    ).Parameters?.length,
+    vpcOrigin: state.vpcOriginId
+      ? await gone(
+          () => clients.cloudFront.send(new GetVpcOriginCommand({ Id: state.vpcOriginId })),
+          ['EntityNotFound', 'NoSuchVpcOrigin']
+        )
+      : true,
+    box: state.boxInstanceId
+      ? await clients.ec2.send(new DescribeInstancesCommand({ InstanceIds: [state.boxInstanceId] })).then(
+          ({ Reservations }) => Reservations?.[0]?.Instances?.[0]?.State?.Name === 'terminated',
+          (error: Error) => error.name === 'InvalidInstanceID.NotFound'
+        )
+      : true
+  };
+  const left = Object.entries(verification).filter(([, isGone]) => !isGone);
+  assert(!left.length, `The dev network cleanup left: ${left.map(([name]) => name).join(', ')}`);
+  return { deletedBy, verifiedGone: Object.keys(verification) };
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -800,8 +1379,21 @@ export const runDevPublicCanary = async ({ cleanupOnly = false }: { cleanupOnly?
       stage: STAGE,
       stackName,
       workDirectory,
-      startedAt: new Date().toISOString()
+      startedAt: new Date().toISOString(),
+      // A dev network of this run alone: up to 16 lowercase letters and digits.
+      ...(WEBSOCKETS
+        ? {
+            networkSuffix: `dpws${options.projectName.slice(PROJECT_PREFIX.length).replace(/[^a-z0-9]/g, '')}`.slice(
+              0,
+              16
+            )
+          }
+        : {})
     };
+    if (state.networkSuffix) {
+      const networkName = getDevNetworkStackName(state.networkSuffix);
+      assert(!(await describeStack(clients.cloudFormation, networkName)), `${networkName} exists already.`);
+    }
     // Recovery state before anything is created.
     await writeState(options, state);
     created = true;
@@ -810,7 +1402,7 @@ export const runDevPublicCanary = async ({ cleanupOnly = false }: { cleanupOnly?
     const configPath = join(projectOf(state), 'stacktape.yml');
     const config = await readFile(configPath, 'utf8');
     await writeFile(configPath, config.replace(/value: local$/m, `value: ${options.owner}`));
-    await runJourney({ options, clients, state, steps });
+    await (WEBSOCKETS ? runWebSocketJourney : runJourney)({ options, clients, state, steps });
   } catch (error) {
     bodyError = error;
   } finally {

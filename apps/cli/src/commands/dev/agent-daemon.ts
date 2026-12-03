@@ -101,7 +101,7 @@ export const readDevAgentToken = (port: number): string | undefined => {
 export const requestDevAgent = (
   agent: { port: number },
   path: string,
-  { method = 'GET', timeoutMs }: { method?: 'GET' | 'POST'; timeoutMs: number }
+  { method = 'GET', timeoutMs, body = {} }: { method?: 'GET' | 'POST'; timeoutMs: number; body?: unknown }
 ): Promise<Response> => {
   const token = readDevAgentToken(agent.port);
   return fetch(`http://127.0.0.1:${agent.port}${path}`, {
@@ -110,7 +110,7 @@ export const requestDevAgent = (
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...(method === 'POST' ? { 'content-type': 'application/json' } : {})
     },
-    ...(method === 'POST' ? { body: '{}' } : {}),
+    ...(method === 'POST' ? { body: JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(timeoutMs)
   });
 };
@@ -623,7 +623,7 @@ type AgentReadyPayload = {
   projectName: string;
   stage?: string;
   region?: string;
-  workloads?: { name: string; type: string; url?: string; publicUrl?: string }[];
+  workloads?: { name: string; type: string; url?: string; publicUrl?: string; publicUrlWebSockets?: boolean }[];
   databases?: { name: string; type: string; port?: number }[];
   logFile?: string;
   tokenFile?: string;
@@ -1092,7 +1092,7 @@ export const buildAgentReadyPayload = (data: {
   projectName: string;
   stage: string;
   region: string;
-  workloads: { name: string; type: string; url?: string; publicUrl?: string }[];
+  workloads: { name: string; type: string; url?: string; publicUrl?: string; publicUrlWebSockets?: boolean }[];
   databases: { name: string; type: string; port?: number }[];
   logFile: string;
   sessionId?: string;
@@ -1107,7 +1107,8 @@ export const buildAgentReadyPayload = (data: {
     name: w.name,
     type: w.type,
     url: w.url,
-    ...(w.publicUrl ? { publicUrl: w.publicUrl } : {})
+    ...(w.publicUrl ? { publicUrl: w.publicUrl } : {}),
+    ...(w.publicUrl && w.publicUrlWebSockets ? { publicUrlWebSockets: true } : {})
   })),
   databases: data.databases.map((d) => ({ name: d.name, type: d.type, port: d.port })),
   logFile: data.logFile,

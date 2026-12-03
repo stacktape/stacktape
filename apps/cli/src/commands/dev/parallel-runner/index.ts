@@ -39,6 +39,7 @@ import {
   findSpareLoopbackPort,
   getLocalWorkloadEndpoint,
   resolveDevContainerNetwork,
+  createRunRoute,
   startPortSwitch,
   stopLoopbackRelays
 } from '../container/network';
@@ -851,7 +852,7 @@ const startContainerWorkload = async (
   };
 
   // `docker run` stays attached while the container runs, so its exit is the container's. Only an exit of the run that
-  // serves the workload (`current`) that dev mode did not cause (a rebuild or the shutdown) is a crash. Without this, a
+  // serves the workload (`route.current`) that dev mode did not cause (a rebuild or the shutdown) is a crash. Without this, a
   // container that crashed stayed "running" in the dashboard and agent.
   type ContainerRun = {
     name: string;
@@ -860,6 +861,8 @@ const startContainerWorkload = async (
     publishedPorts: number[];
     exited: boolean;
     served: boolean;
+    /** On the host network, the loopback address on which the container accepted when it became ready. */
+    listenHost?: '127.0.0.1' | '::1';
     /** Dev mode stops it: its exit is no crash. */
     stopping: boolean;
     stderr: () => string;
@@ -868,7 +871,12 @@ const startContainerWorkload = async (
     /** The copy of the build's bundle the run mounts (see `snapshotRunBundle`). */
     bundle?: string;
   };
-  let current: ContainerRun | undefined;
+  const route = createRunRoute<ContainerRun>({
+    portSwitches,
+    publicPort: primaryHostPort || undefined,
+    switched,
+    servePublicUrl: (target) => servePublicUrl(resourceName, target)
+  });
   /** Why `run` exited, with the secret values it received masked: the summary reaches the status, MCP and the log. */
   const describeExit = (run: ContainerRun) => {
     const reason = describeMaskedContainerExit(
@@ -877,20 +885,13 @@ const startContainerWorkload = async (
     );
     return reason ? `:${reason.includes('\n') ? '\n' : ' '}${reason}` : '.';
   };
-  /**
-   * On the host network the container listens on the stable port itself: once it stops or fails, another program could
-   * take the port, so the public URL leads nowhere until a run serves again.
-   */
-  const clearPublicUrlOnHostNetwork = () => {
-    if (hostNetwork) servePublicUrl(resourceName, undefined);
-  };
+  // The run's port is free once it exits: the stable ports and the public URL lead nowhere until a run serves again.
   const reportUnexpectedExit = (run: ContainerRun) => {
-    if (run === current) clearPublicUrlOnHostNetwork();
-    if (run !== current || run.stopping || applicationManager.isInterrupted) return;
+    route.ends(run);
+    if (run !== route.current || run.stopping || applicationManager.isInterrupted) return;
     reportWorkloadError(`Container stopped unexpectedly${describeExit(run)}`);
   };
   const reportWorkloadError = (error: string, hints?: string[]) => {
-    clearPublicUrlOnHostNetwork();
     if (useDevTui) {
       devTuiManager.setWorkloadStatus(resourceName, 'error', { error, hints });
       devTuiManager.log(resourceName, withHintLines(error, hints), 'error');
@@ -901,7 +902,7 @@ const startContainerWorkload = async (
   };
   const stopRun = async (run: ContainerRun) => {
     run.stopping = true;
-    clearPublicUrlOnHostNetwork();
+    route.ends(run);
     if (!run.exited) await gracefullyStopContainer(run.name);
   };
 
@@ -948,7 +949,7 @@ const startContainerWorkload = async (
     const mountedBundle =
       bundle ??
       (image.distFolderPath
-        ? await snapshotRunBundle({ distFolderPath: image.distFolderPath, keep: current?.bundle })
+        ? await snapshotRunBundle({ distFolderPath: image.distFolderPath, keep: route.current?.bundle })
         : undefined);
     const output = captureContainerOutput();
     const publishedPorts = switched ? await Promise.all(ports.map(() => findSpareLoopbackPort())) : hostPorts;
@@ -1013,11 +1014,10 @@ const startContainerWorkload = async (
     // Other dev containers reach the stable ports through `host.docker.internal`.
     await ensureLoopbackRelays(network, hostPorts);
   };
-  /** Makes `run` the one the stable ports lead to; on the host network it listens on them itself. */
+  /** Makes `run` the one the stable ports and, once it serves, the public URL lead to (see `createRunRoute`). */
   const routeTo = async (run: ContainerRun) => {
     await openPortSwitches();
-    current = run;
-    portSwitches.forEach((portSwitch, index) => portSwitch.setTarget(run.publishedPorts[index]!));
+    route.routeTo(run);
   };
 
   /** Waits until `run` serves (see `waitUntilRunServes`); a rebuilt run must also confirm it (`confirm`). */
@@ -1030,9 +1030,12 @@ const startContainerWorkload = async (
       servesHttp,
       confirm,
       timeoutMs,
-      shouldStop: () => run.exited || run.stopping || applicationManager.isInterrupted
+      shouldStop: () => run.exited || run.stopping || applicationManager.isInterrupted,
+      onAccepted: (host) => {
+        if (!switched) run.listenHost = host;
+      }
     });
-    if (result === 'ready') run.served = true;
+    if (result === 'ready') route.serves(run);
     return result;
   };
 
@@ -1040,13 +1043,7 @@ const startContainerWorkload = async (
     CONTAINER_READY_TIMEOUT_MS / 1000
   } s. Make the app listen on the port in the PORT variable (${listenPort}). Dev mode keeps checking and marks it running once it serves.`;
   const showRunning = (message: string, extras: { size?: string } = {}) => {
-    // The stable host port leads to whichever run serves, so a rebuild leaves a public URL where it is. On its own
-    // network, this session's port switch holds that port on 127.0.0.1 and ::1 until the session ends, also while no
-    // run serves; on the host network the container itself listens there (see `clearPublicUrlOnHostNetwork`).
-    servePublicUrl(
-      resourceName,
-      primaryHostPort ? { port: primaryHostPort, ...(switched ? { host: '127.0.0.1' as const } : {}) } : undefined
-    );
+    // The public URL already leads to the run (`waitUntilServing`).
     if (useDevTui) {
       devTuiManager.setWorkloadStatus(resourceName, 'running', {
         port: primaryHostPort,
@@ -1068,7 +1065,7 @@ const startContainerWorkload = async (
   // An app that needs longer than the timeout to listen is reported as an error, then becomes running once it serves.
   const watchForLateServing = (run: ContainerRun) =>
     void waitUntilServing(run, { timeoutMs: Number.POSITIVE_INFINITY }).then((result) => {
-      if (result === 'ready' && run === current) {
+      if (result === 'ready' && run === route.current) {
         showRunning(`Container now accepts connections on port ${primaryHostPort}`);
       }
     });
@@ -1188,7 +1185,7 @@ const startContainerWorkload = async (
    */
   const replaceBesideCurrent = async (image: PrepareImageResult, containerEnvironment: Record<string, any>) => {
     await openPortSwitches();
-    const previous = current && !current.exited ? current : undefined;
+    const previous = route.current && !route.current.exited ? route.current : undefined;
     const previousImageId = previous && (await inspectDockerContainer(previous.name)).Image;
     const name = previous?.name === localContainerName ? nextContainerName : localContainerName;
     await gracefullyStopContainer(name);
@@ -1232,7 +1229,7 @@ const startContainerWorkload = async (
    * before it serves, or right after, the previous image starts again.
    */
   const replaceInPlace = async (image: PrepareImageResult, containerEnvironment: Record<string, any>) => {
-    const previous = current && !current.exited ? current : undefined;
+    const previous = route.current && !route.current.exited ? route.current : undefined;
     const previousImageId = previous && (await inspectDockerContainer(previous.name)).Image;
     if (previous) await stopRun(previous);
     const run = await launchContainer(image, containerEnvironment, localContainerName);
@@ -1280,6 +1277,7 @@ const startContainerWorkload = async (
     else await replaceInPlace(newImage, rebuiltEnvironment);
     // A run that exited during the rebuild fails it, even when it had served: the status set after a successful
     // rebuild would otherwise hide the crash. Nothing runs between this check and that status.
+    const current = route.current;
     if (current?.exited && !applicationManager.isInterrupted) {
       throw new ExpectedError(
         'DOCKER',

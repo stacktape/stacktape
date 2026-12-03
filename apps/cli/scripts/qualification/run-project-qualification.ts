@@ -692,6 +692,7 @@ const runGlobalLanes = async (options: ParsedOptions): Promise<QualificationStep
       tunnel: 'test:real-aws-tunnel-canary',
       'tunnel-websockets': 'test:real-aws-tunnel-websockets-canary',
       'dev-public': 'test:real-aws-dev-public-canary',
+      'dev-public-websockets': 'test:real-aws-dev-public-websockets-canary',
       'v3-upgrade': 'test:real-aws-v3-upgrade'
     }[scenario.runner];
     const inheritedFixture = process.env.STP_INIT_CANARY_FIXTURE;

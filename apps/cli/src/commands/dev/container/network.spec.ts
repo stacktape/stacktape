@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import { connect, createServer, type AddressInfo, type Server } from 'node:net';
 import {
+  createRunRoute,
   ensureLoopbackRelays,
   findSpareLoopbackPort,
   isInIpv4Subnet,
@@ -99,4 +100,61 @@ test('a port switch passes connections to the current run and switches to the ne
   expect(await read('127.0.0.1', stablePort)).toBe('');
   // Loopback only: not on another address of this machine.
   expect(await read('127.0.0.2', stablePort)).toBe('');
+});
+
+// A crashed run's published port is free, and another program can take it: the stable port and the public URL must
+// lead nowhere until the replacement serves, on its own network as on the host network.
+test('the stable port and the public URL lead nowhere after the routed run exits, until its replacement serves', async () => {
+  const crashed = await loopbackServer('crashed build');
+  const replacement = await loopbackServer('replacement build');
+  const stablePort = await findSpareLoopbackPort();
+  const portSwitch = await startPortSwitch({ port: stablePort });
+  servers.push(portSwitch);
+  const publicTargets: unknown[] = [];
+  type Run = { publishedPorts: number[]; served: boolean; exited: boolean; listenHost?: '127.0.0.1' | '::1' };
+  const route = createRunRoute<Run>({
+    portSwitches: [portSwitch],
+    publicPort: stablePort,
+    switched: true,
+    servePublicUrl: (target) => publicTargets.push(target)
+  });
+  const first: Run = { publishedPorts: [crashed], served: false, exited: false };
+  route.routeTo(first);
+  route.serves(first);
+  expect(await read('127.0.0.1', stablePort)).toBe('crashed build');
+  expect(publicTargets.at(-1)).toEqual({ port: stablePort, host: '127.0.0.1' });
+
+  first.exited = true;
+  route.ends(first);
+  // Another program now listens on the port the crashed run published.
+  expect(await read('127.0.0.1', stablePort)).toBe('');
+  expect(publicTargets.at(-1)).toBeUndefined();
+
+  const second: Run = { publishedPorts: [replacement], served: false, exited: false };
+  route.routeTo(second);
+  expect(publicTargets.at(-1)).toBeUndefined();
+  route.serves(second);
+  expect(await read('127.0.0.1', stablePort)).toBe('replacement build');
+  expect(publicTargets.at(-1)).toEqual({ port: stablePort, host: '127.0.0.1' });
+
+  // A run that is not routed to (the previous build once the next one took over) changes nothing when it stops.
+  route.ends(first);
+  expect(publicTargets.at(-1)).toEqual({ port: stablePort, host: '127.0.0.1' });
+});
+
+test('on the host network the public URL leads to the loopback address on which the container accepted', () => {
+  const publicTargets: unknown[] = [];
+  type Run = { publishedPorts: number[]; served: boolean; exited: boolean; listenHost?: '127.0.0.1' | '::1' };
+  const route = createRunRoute<Run>({
+    portSwitches: [],
+    publicPort: 3000,
+    switched: false,
+    servePublicUrl: (target) => publicTargets.push(target)
+  });
+  const run: Run = { publishedPorts: [3000], served: false, exited: false, listenHost: '::1' };
+  route.routeTo(run);
+  route.serves(run);
+  expect(publicTargets.at(-1)).toEqual({ port: 3000, host: '::1' });
+  route.ends(run);
+  expect(publicTargets.at(-1)).toBeUndefined();
 });

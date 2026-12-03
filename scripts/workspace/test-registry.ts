@@ -1207,6 +1207,17 @@ export const lanes: readonly Lane[] = [
       'Through the real `stacktape dev` without a Stacktape account, a reference of the dev stack to a local web service fails and names --public; --public creates an endpoint per public resource, a request to its URL reaches the local container, a deployed function reaches the container at the URL, and a frontend gets the URL injected; dev stop takes the URLs offline at once; a start without --public keeps the endpoints without a stack update and warns about the functions that call them; the next --public start serves the same URLs, and deleting the stage removes every resource.'
   },
   {
+    id: 'dev-public-websockets-live',
+    command: ['pnpm', 'test:aws', '--aws-scenario=dev-public-websockets'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/dev-public-canary.ts'],
+    requires: ['aws', 'network', 'docker'],
+    release: 'affected-external-contract',
+    proves:
+      'In its own dev network, `stacktape dev --public --websockets` without a Stacktape account creates CloudFront distributions in the dev stack and measures the setup; a WebSocket reaches the local container both ways, a deployed function reaches it at its address, and the frontend hot reload socket connects; a crashed dev server gives the not-running page; restarts with and without the flag and after a stopped box keep the addresses without a stack update; a second session is refused and --take-over stops the first; the password guards WebSocket handshakes; changing the kind asks for confirmation and gives a new address both ways; and the stage and network delete cleanly.'
+  },
+  {
     id: 'stage-features',
     command: [
       'pnpm',
@@ -6280,6 +6291,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/price-estimate/snapshot.spec.ts',
       'apps/cli/src/domain/price-estimate/stack-price.spec.ts',
       'apps/cli/src/init/pricing.spec.ts',
+      'packages/pricing/src/dynamodb.test.ts',
       'packages/pricing/src/estimate.test.ts',
       'packages/pricing/src/pricing.test.ts',
       'packages/pricing/src/products.test.ts',
@@ -7738,7 +7750,15 @@ export const slices: readonly Slice[] = [
       'apps/cli/scripts/real-aws/tunnel-websockets-canary.ts',
       'apps/cli/scripts/real-aws/dev-public-canary.ts'
     ],
-    lanes: ['tunnel', 'tunnel-ministack', 'tunnel-live', 'tunnel-websockets-live', 'dev-public-live', 'cli']
+    lanes: [
+      'tunnel',
+      'tunnel-ministack',
+      'tunnel-live',
+      'tunnel-websockets-live',
+      'dev-public-live',
+      'dev-public-websockets-live',
+      'cli'
+    ]
   },
   {
     id: 'stage-sleep',

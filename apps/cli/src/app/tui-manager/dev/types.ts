@@ -23,6 +23,8 @@ export type Workload = {
   publicUrl?: string;
   /** Why requests to `publicUrl` do not reach this session, such as another session serving it. */
   publicUrlProblem?: string;
+  /** Whether `publicUrl` carries WebSockets (`--websockets`). */
+  publicUrlWebSockets?: boolean;
   port?: number;
   statusMessage?: string;
   error?: string;
