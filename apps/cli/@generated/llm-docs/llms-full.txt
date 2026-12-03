@@ -3006,12 +3006,13 @@ Only sizes, counts, dates and identifiers leave the AWS calls. Environment varia
 
 ## What the output shows
 
-For each stage:
+For each stage, the answer comes first:
 
-1. **The monthly estimate** of the deployed config, as `stacktape deploy` shows it, plus what depends on use at the rate seen in the last 14 days (NAT data, function time and requests, incoming and stored logs). Other per-use charges, such as HTTP API requests, queue requests or S3 storage, are not measured or have no price: the output names them and the amount reads "at least". When a charge that bills whatever the traffic has no price, or a resource as deployed differs from its config (storage that grew, a size changed outside the config), the stage's cost is unknown, and the output says why instead of showing a lower number. All amounts use a 30-day month, as `stacktape deploy` does.
-2. **Changes** with an amount, largest first. Each has the evidence, the warnings and the config edit.
+1. **A summary line**: what the stage costs now, how many changes there are and what the priced ones save together, and how many findings are worth a look.
+2. **Changes** with an amount, largest first, then those without one. Each has the evidence, the warnings and the config edit. A change meant for its stage only (`stageScoped`) also shows the TypeScript that applies it to that stage and keeps other stages as they are, for example `multiAz: stage === 'staging' ? false : true`. A YAML config applies to every stage that deploys it, so deploy that stage from a config file of its own instead.
 3. **Worth a look**: findings only you can judge, with what was seen and no amount. They never count towards a total.
 4. **Not checked yet**: rules that need more days of metrics than the stage has, or than a resource has at its current size, with the days each needs and has.
+5. **The monthly estimate** of the deployed config, as `stacktape deploy` shows it, plus what depends on use at the rate seen in the last 14 days (NAT data, function time and requests, incoming and stored logs). Other per-use charges, such as HTTP API requests, queue requests or S3 storage, are not measured or have no price: the output names them and the amount reads "at least". When a charge that bills whatever the traffic has no price, or a resource as deployed differs from its config (storage that grew, a size changed outside the config), the stage's cost is unknown, and the output says why instead of showing a lower number. All amounts use a 30-day month, as `stacktape deploy` does.
 
 Then the **totals**. Findings on the same resource overlap, so the total is not their sum. The command applies the priced changes together and prices the stage once. A saving is computed on the same basis as the cost now and is never larger than what the change affects costs now; when that cannot be checked, the change is shown without an amount. When any stage's cost is unknown or only "at least", there is no total and no fee line: an amount that is too low could fall into another fee band.
 
