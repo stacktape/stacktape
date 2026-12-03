@@ -445,14 +445,9 @@ test('account-free telemetry shows its notice first, sends only allowlisted fiel
       'timezone'
     ].toSorted()
   );
-  expect(properties).toMatchObject({
-    command: 'version',
-    outcome: 'success',
-    is_ci: false,
-    timezone: 'Europe/Prague',
-    // PostHog derives no location from the sender's IP address.
-    $geoip_disable: true
-  });
+  expect(properties).toMatchObject({ command: 'version', outcome: 'success', is_ci: false, timezone: 'Europe/Prague' });
+  // PostHog derives the country and city from the sender's IP address before it discards the address.
+  expect(properties).not.toHaveProperty('$geoip_disable');
 
   // Shown once per machine.
   const second = await runCli({ ...versionArgs, environment: telemetry, output: ['--outputFormat', 'plain'] });

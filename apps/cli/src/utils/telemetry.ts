@@ -61,6 +61,9 @@ const posthogOptions: ConstructorParameters<typeof PostHog>[1] = {
   flushAt: 1,
   flushInterval: 0,
   requestTimeout: 1500,
+  // posthog-node turns GeoIP off by default. The project derives the country and city from the IP address and then
+  // discards the address.
+  disableGeoip: false,
   before_send: (event) =>
     event
       ? ({
@@ -259,9 +262,8 @@ const accountFreeCompletionMessage = ({
       is_ci: isCiEnvironment(),
       timezone: getTimeZone()
     }),
-    $process_person_profile: false,
-    // No location derived from the sender's IP address.
-    $geoip_disable: true
+    // PostHog adds the country and city it derives from the sender's IP address, then discards the address.
+    $process_person_profile: false
   }
 });
 
