@@ -7,6 +7,7 @@ import { defaultProvider } from '@aws-sdk/credential-provider-node';
 import type { ReportUptimeResultsParams } from '@stacktape/console-api/aws-identity';
 import { helperLambdaAwsResourceNames } from '@stacktape/naming/helper-lambda-resource-names';
 import { AwsIdentityProtectedClient } from '@stacktape-api/aws-identity-protected';
+import { STAGE_ASLEEP_HEADER } from '../stage-runtime/contracts';
 import type { UptimeCheckManifestEntry } from './manifest';
 
 const MANIFEST_CACHE_TTL_MS = 2 * 60 * 1000;
@@ -151,7 +152,8 @@ const probeAll = async ({
   return results;
 };
 
-const probe = async ({
+/** One probe of one check. Exported for its test. */
+export const probe = async ({
   entry,
   scheduledTick,
   probeOrdinal,
@@ -193,7 +195,9 @@ const probe = async ({
       latencyMs,
       timings: response.timings,
       ...(failureReason ? { failureReason } : {}),
-      ...(response.certExpiresAt ? { certExpiresAt: response.certExpiresAt } : {})
+      ...(response.certExpiresAt ? { certExpiresAt: response.certExpiresAt } : {}),
+      // The waker of a sleeping stage answered: the Console counts it neither as a failure nor as a success.
+      ...(response.stageAsleep ? { stageAsleep: true } : {})
     };
   } catch (err) {
     const message = String(err instanceof Error ? err.message : err);
@@ -236,6 +240,7 @@ const evaluateAssertions = ({
 
 type ProbeResponse = {
   statusCode: number;
+  stageAsleep?: boolean;
   body?: string;
   certExpiresAt?: string;
   timings: { dnsMs?: number; connectMs?: number; tlsMs?: number; ttfbMs?: number };
@@ -294,6 +299,7 @@ const request = ({
       (res: IncomingMessage) => {
         marks.firstByte = Date.now();
         const statusCode = res.statusCode || 0;
+        const asleep = res.headers[STAGE_ASLEEP_HEADER.name] === STAGE_ASLEEP_HEADER.value ? { stageAsleep: true } : {};
         if (followRedirects && statusCode >= 300 && statusCode < 400 && res.headers.location && redirectsLeft === 0) {
           res.resume();
           clearTimeout(timer);
@@ -326,7 +332,7 @@ const request = ({
           res.destroy();
           clearTimeout(timer);
           settled = true;
-          resolve({ statusCode, timings: buildTimings(), ...(certExpiresAt ? { certExpiresAt } : {}) });
+          resolve({ statusCode, ...asleep, timings: buildTimings(), ...(certExpiresAt ? { certExpiresAt } : {}) });
           return;
         }
         let bodyBytes = 0;
@@ -337,6 +343,7 @@ const request = ({
           settled = true;
           resolve({
             statusCode,
+            ...asleep,
             body: Buffer.concat(chunks).toString('utf8'),
             timings: buildTimings(),
             ...(certExpiresAt ? { certExpiresAt } : {})

@@ -96,6 +96,11 @@ export const reportUptimeResultsInputSchema = z.object({
         /** 0 for the on-the-minute probe, 1 for the +30s probe of 30-second checks. */
         probeOrdinal: z.number().int().min(0).max(1),
         status: z.enum(['up', 'down']),
+        /**
+         * The answer came from the waker of a sleeping stage (`x-stacktape-stage: asleep`). The Console counts it
+         * neither as a failure nor as a success. A Console from before this field drops it and counts the `status`.
+         */
+        stageAsleep: z.boolean().optional(),
         httpStatus: z.number().int().optional(),
         latencyMs: z.number().min(0).optional(),
         timings: z

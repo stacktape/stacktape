@@ -45,6 +45,7 @@ let server: ReturnType<typeof Bun.serve>;
 let providerRequests: ProviderRequest[] = [];
 let consoleReports: Array<Record<string, unknown>> = [];
 let markers = new Map<string, string>();
+let s3Reads: string[] = [];
 let markerEtags = new Map<string, string>();
 let etagCounter = 0;
 let refuseConsole = false;
@@ -99,6 +100,7 @@ beforeAll(async () => {
           markerEtags.set(key, etag);
           return new Response(null, { status: 200, headers: { ETag: etag } });
         }
+        s3Reads.push(key);
         if (!markers.has(key)) {
           return new Response('<?xml version="1.0"?><Error><Code>NoSuchKey</Code><Message>none</Message></Error>', {
             status: 404,
@@ -171,6 +173,8 @@ beforeEach(() => {
   consoleReports = [];
   markers = new Map();
   markerEtags = new Map();
+  s3Reads = [];
+  delete process.env.STP_STAGE_SLEEPS;
   refuseConsole = false;
   failTeamsTimes = 0;
   failWebhookTimes = 0;
@@ -443,4 +447,63 @@ test('a rate-limited Slack call fails at once and gives up its claim, so the ret
   expect(
     JSON.parse(markers.get('stp-deployment-bucket-abc123/alarm-notification-deliveries/eventbridge-event-1/0')!)
   ).toMatchObject({ status: 'sent' });
+});
+
+const STATE_RECORD = 'stp-deployment-bucket-abc123/stacktape-feature-state.json';
+const sleepPhase = (phase: string) =>
+  markers.set(
+    STATE_RECORD,
+    JSON.stringify({ formatVersion: 1, generation: 7, features: { 'stage-power': { phase } } })
+  );
+const sentAnything = () => providerRequests.length + consoleReports.length;
+
+test('a stack without sleep never reads the state record', async () => {
+  const { default: handle } = await import('./index');
+  sleepPhase('asleep');
+  await handle(event());
+  expect(s3Reads).not.toContain(STATE_RECORD);
+  expect(consoleReports).toHaveLength(1);
+});
+
+test('while the stage sleeps, an alarm and its recovery after the wake go nowhere; an awake stage alarms as usual', async () => {
+  const { default: handle } = await import('./index');
+  process.env.STP_STAGE_SLEEPS = 'true';
+
+  // The database stopped and its alarm fired: no channel and no Console hear of it.
+  sleepPhase('asleep');
+  await handle(event({ sourceEventId: 'asleep-firing', time: '2026-12-03T19:05:00.000Z' }));
+  expect(sentAnything()).toBe(0);
+  // The stage woke and the database sends metrics again: the alarm's recovery is not announced either.
+  sleepPhase('awake');
+  await handle(event({ stateValue: 'OK', sourceEventId: 'wake-recovery', time: '2026-12-04T08:03:00.000Z' }));
+  expect(sentAnything()).toBe(0);
+
+  // Going to sleep and waking count as asleep: the waker answers every request with 503.
+  for (const phase of ['going-to-sleep', 'waking']) {
+    sleepPhase(phase);
+    await handle(event({ sourceEventId: `firing-${phase}`, time: '2026-12-04T08:10:00.000Z' }));
+  }
+  expect(sentAnything()).toBe(0);
+
+  // Awake, a firing and its recovery are sent as always.
+  sleepPhase('awake');
+  await handle(event({ sourceEventId: 'awake-firing', time: '2026-12-04T10:00:00.000Z' }));
+  expect(requestsTo(WEBHOOK_PATH)).toHaveLength(1);
+  expect(consoleReports.map(({ type }) => type)).toEqual(['ALARM_TRIGGERED']);
+  await handle(event({ stateValue: 'OK', sourceEventId: 'awake-recovery', time: '2026-12-04T10:05:00.000Z' }));
+  expect(requestsTo(WEBHOOK_PATH)).toHaveLength(2);
+  expect(consoleReports.map(({ type }) => type)).toEqual(['ALARM_TRIGGERED', 'ALARM_RESOLVED']);
+});
+
+test('a state record that cannot be read never keeps an alarm quiet', async () => {
+  const { default: handle } = await import('./index');
+  process.env.STP_STAGE_SLEEPS = 'true';
+  // No record at all.
+  await handle(event({ sourceEventId: 'no-record' }));
+  expect(s3Reads).toContain(STATE_RECORD);
+  expect(consoleReports).toHaveLength(1);
+  // A record in a format this Lambda does not know.
+  markers.set(STATE_RECORD, JSON.stringify({ formatVersion: 2, features: { 'stage-power': { phase: 'asleep' } } }));
+  await handle(event({ sourceEventId: 'unknown-format', time: '2026-10-13T00:01:00.000Z' }));
+  expect(consoleReports).toHaveLength(2);
 });

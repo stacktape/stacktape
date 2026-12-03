@@ -28,6 +28,11 @@ export const CF_ESCAPED_DYNAMIC_REFERENCE_END = '#!stp-sec#';
  * invocation does not send them again. Deploys delete markers older than a day.
  */
 export const ALARM_DELIVERY_MARKER_PREFIX = 'alarm-notification-deliveries/';
+/**
+ * Set to `true` on the service Lambda of a stack with sleep (`stackConfig.sleep`): the Lambda then reads the state
+ * record before it sends an alarm, and sends nothing while the stage sleeps.
+ */
+export const ALARM_STAGE_SLEEPS_ENV = 'STP_STAGE_SLEEPS';
 
 /**
  * Where a stack's service Lambda counts the durable workflow runs that ended as FAILED or TIMED_OUT, from Lambda's

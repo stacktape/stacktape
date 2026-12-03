@@ -2,7 +2,8 @@
  * What the waker does with one request while the stage sleeps: whether it asks for a wake, and what it answers. Pure
  * functions, so the rules can be tested without AWS.
  *
- * - Every answer is `503 Service Unavailable` with `Retry-After` and `Cache-Control: no-store`. A page load gets a
+ * - Every answer is `503 Service Unavailable` with `Retry-After`, `Cache-Control: no-store` and `x-stacktape-stage: asleep`
+ *   (`STAGE_ASLEEP_HEADER`), which tells Stacktape's uptime prober that the stage sleeps. A page load gets a
  *   small HTML page that says the stage is waking up and reloads by itself; anything else gets one line of text. A
  *   `503` is what a cache, a crawler and an HTTP client all read as "try again later": no CDN in front keeps it, no
  *   search engine indexes it, and no client takes it for the application's answer.
@@ -17,6 +18,8 @@
  *   balancer has no other address, and a load balancer with custom domains or certificates gives it to the stack's
  *   functions as its `domain` parameter: there it wakes the stage (`STAGE_WAKER_ENV.awsNameTargetGroups`).
  */
+
+import { STAGE_ASLEEP_HEADER } from '../stage-runtime/contracts';
 
 export type Visit = {
   method: string;
@@ -227,7 +230,8 @@ export const respond = (visit: Visit, view: WakingView): WakerResponse => {
     headers: {
       'content-type': page ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8',
       'cache-control': 'no-store',
-      'retry-after': String(retryAfter)
+      'retry-after': String(retryAfter),
+      [STAGE_ASLEEP_HEADER.name]: STAGE_ASLEEP_HEADER.value
     },
     body: page ? wakingPage(view) : `${wakingSentences(view).join(' ')}\n`,
     isBase64Encoded: false

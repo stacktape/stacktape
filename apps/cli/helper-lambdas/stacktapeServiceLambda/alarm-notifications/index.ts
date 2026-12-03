@@ -3,6 +3,7 @@ import type { ReportAlarmEventParams } from '@stacktape/console-api/aws-identity
 import { defaultProvider } from '@aws-sdk/credential-provider-node';
 import { AwsIdentityProtectedClient } from '@stacktape-api/aws-identity-protected';
 import { deliverInlineChannels, getAlarmDetails, getAlarmTitle } from './inline-channels';
+import { isQuietBecauseAsleep } from './stage-sleep';
 
 /**
  * Handles one alarm state change. Inline channels (Slack, Microsoft Teams, Discord, email, webhooks) are delivered from
@@ -14,6 +15,8 @@ import { deliverInlineChannels, getAlarmDetails, getAlarmTitle } from './inline-
  * EventBridge event ID as the event's identity.
  */
 export default async (event: AlarmNotificationEventRuleInput) => {
+  // A sleeping stage's alarms are not outages: neither its channels nor the Console hear about them (`stage-sleep.ts`).
+  if (await isQuietBecauseAsleep(event)) return;
   const results = await Promise.allSettled([
     deliverInlineChannels(event),
     event.alarmConfig?.includeInHistory === false ? Promise.resolve() : reportToConsoleApi(event)

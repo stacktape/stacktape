@@ -6,6 +6,7 @@ import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource'
 import { describe, expect, spyOn, test } from 'bun:test';
 import { join } from 'node:path';
 import { configManager } from '@domain-services/config-manager';
+import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
 import { checkRollbackCapacity } from '../../src/commands/rollback';
 import type { StagePowerSettings } from '@helper-lambdas/stagePower/contract';
@@ -525,6 +526,49 @@ describe('a config whose sleep cannot work is refused before anything is built',
     const error = await failure(() => synthesize({ sleep: { awakeHours, keepAwake: ['nightlyRepor'] } }));
     expect(error.code).toBe('CONFIG_SLEEP_KEEP_AWAKE_UNKNOWN');
     expect(error.message).toContain('`nightlyRepor`');
+  });
+});
+
+describe('alarms of a stage with sleep', () => {
+  const withDatabaseAlarm = {
+    ...stageResources,
+    mainDb: {
+      ...stageResources.mainDb,
+      properties: {
+        ...stageResources.mainDb.properties,
+        alarms: [{ trigger: { type: 'database-cpu-utilization', properties: { thresholdPercent: 80 } } }]
+      }
+    }
+  };
+  const serviceLambda = (template: Awaited<ReturnType<typeof synthesize>>) => ({
+    variables:
+      template.Resources[cfLogicalNames.lambda('stacktapeServiceLambda', true)]!.Properties!.Environment.Variables,
+    statements: statements(template, cfLogicalNames.lambdaRole('stacktapeServiceLambda'))
+  });
+  const readsStateRecord = (statement: { Action: string[]; Resource: unknown[] }) =>
+    JSON.stringify(statement.Resource).includes('stacktape-feature-state.json');
+
+  test('are sent only while the stage is awake: the service Lambda may read the state record, and nothing more of it', async () => {
+    const { variables, statements: granted } = serviceLambda(
+      await synthesize({ sleep: { awakeHours }, resources: withDatabaseAlarm })
+    );
+    expect(variables.STP_STAGE_SLEEPS).toBe('true');
+    const reads = granted.filter(readsStateRecord);
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toMatchObject({ Action: ['s3:GetObject'] });
+    expect(JSON.stringify(reads[0].Resource)).not.toContain('*');
+  });
+
+  test('keep breaching on missing data, so a database that stops reporting on an awake stage still alarms', async () => {
+    const template = await synthesize({ sleep: { awakeHours }, resources: withDatabaseAlarm });
+    const alarms = Object.values(template.Resources).filter(({ Type }) => Type === 'AWS::CloudWatch::Alarm');
+    expect(alarms.map(({ Properties }) => Properties!.TreatMissingData)).toEqual(['breaching']);
+  });
+
+  test('of a stage without sleep read nothing of the state record', async () => {
+    const { variables, statements: granted } = serviceLambda(await synthesize({ resources: withDatabaseAlarm }));
+    expect(variables.STP_STAGE_SLEEPS).toBeUndefined();
+    expect(granted.filter(readsStateRecord)).toEqual([]);
   });
 });
 

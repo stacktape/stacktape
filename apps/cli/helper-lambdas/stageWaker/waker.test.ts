@@ -137,7 +137,9 @@ describe('the answer', () => {
     expect(answer.headers).toEqual({
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
-      'retry-after': '10'
+      'retry-after': '10',
+      // Stacktape's uptime prober reports this answer as asleep, not as down.
+      'x-stacktape-stage': 'asleep'
     });
     expect(answer.body).toContain('<meta http-equiv="refresh" content="10">');
     expect(answer.body).toContain('This stage is waking up. That takes about 2 minutes.');
