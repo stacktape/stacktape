@@ -97,7 +97,7 @@ export const reportUptimeResultsInputSchema = z.object({
         probeOrdinal: z.number().int().min(0).max(1),
         status: z.enum(['up', 'down']),
         /**
-         * The answer came from the waker of a sleeping stage (`x-stacktape-stage: asleep`). The Console counts it
+         * The answer came from the waker of a sleeping or waking stage (`x-stacktape-stage`). The Console counts it
          * neither as a failure nor as a success. A Console from before this field drops it and counts the `status`.
          */
         stageAsleep: z.boolean().optional(),

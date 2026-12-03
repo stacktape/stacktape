@@ -7,7 +7,7 @@ import { defaultProvider } from '@aws-sdk/credential-provider-node';
 import type { ReportUptimeResultsParams } from '@stacktape/console-api/aws-identity';
 import { helperLambdaAwsResourceNames } from '@stacktape/naming/helper-lambda-resource-names';
 import { AwsIdentityProtectedClient } from '@stacktape-api/aws-identity-protected';
-import { STAGE_ASLEEP_HEADER } from '../stage-runtime/contracts';
+import { STAGE_POWER_HEADER } from '../stage-runtime/contracts';
 import type { UptimeCheckManifestEntry } from './manifest';
 
 const MANIFEST_CACHE_TTL_MS = 2 * 60 * 1000;
@@ -299,7 +299,9 @@ const request = ({
       (res: IncomingMessage) => {
         marks.firstByte = Date.now();
         const statusCode = res.statusCode || 0;
-        const asleep = res.headers[STAGE_ASLEEP_HEADER.name] === STAGE_ASLEEP_HEADER.value ? { stageAsleep: true } : {};
+        // The waker's answer: the stage sleeps or is waking.
+        const powerHeader = res.headers[STAGE_POWER_HEADER];
+        const asleep = powerHeader === 'asleep' || powerHeader === 'waking' ? { stageAsleep: true } : {};
         if (followRedirects && statusCode >= 300 && statusCode < 400 && res.headers.location && redirectsLeft === 0) {
           res.resume();
           clearTimeout(timer);

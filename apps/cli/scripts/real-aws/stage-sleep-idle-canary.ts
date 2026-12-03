@@ -1657,7 +1657,12 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
           ),
           request(`${ia.url}/${marker}`, {
             method: 'POST',
-            headers: { 'user-agent': 'stage-sleep-idle-canary/1', 'content-type': 'application/json' },
+            headers: {
+              'user-agent': 'stage-sleep-idle-canary/1',
+              'content-type': 'application/json',
+              // A frontend on another origin: it must be able to read the answer (CORS).
+              origin: 'https://app.example.com'
+            },
             body: JSON.stringify({ marker })
           })
         ]);
@@ -1670,6 +1675,12 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
         assert(
           post.status === 503 && post.headers['retry-after'] === '30',
           `The POST got ${post.status}, retry-after ${post.headers['retry-after']}.`
+        );
+        assert(
+          post.headers['x-stacktape-stage'] === 'waking' &&
+            post.headers['access-control-allow-origin'] === 'https://app.example.com' &&
+            (JSON.parse(post.body) as { stage?: string }).stage === 'waking',
+          `The POST's answer is not readable by a frontend: ${JSON.stringify(post.headers)} ${post.body.slice(0, 200)}`
         );
         const { seconds } = await until(
           'the application to answer',

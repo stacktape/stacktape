@@ -2,11 +2,16 @@
  * What the waker does with one request while the stage sleeps: whether it asks for a wake, and what it answers. Pure
  * functions, so the rules can be tested without AWS.
  *
- * - Every answer is `503 Service Unavailable` with `Retry-After`, `Cache-Control: no-store` and `x-stacktape-stage: asleep`
- *   (`STAGE_ASLEEP_HEADER`), which tells Stacktape's uptime prober that the stage sleeps. A page load gets a
- *   small HTML page that says the stage is waking up and reloads by itself; anything else gets one line of text. A
- *   `503` is what a cache, a crawler and an HTTP client all read as "try again later": no CDN in front keeps it, no
- *   search engine indexes it, and no client takes it for the application's answer.
+ * - Every answer is `503 Service Unavailable` with `Retry-After`, `Cache-Control: no-store` and
+ *   `X-Stacktape-Stage: waking` (or `asleep`). A page load gets a small HTML page that says the stage is waking up and
+ *   reloads by itself; anything else gets a JSON body a program can act on. A `503` is what a cache, a crawler and an
+ *   HTTP client all read as "try again later": no CDN in front keeps it, no search engine indexes it, and no client
+ *   takes it for the application's answer.
+ * - A web page on another origin can read every answer (CORS), so a frontend whose API sleeps can say that the API is
+ *   waking up instead of failing with a CORS error. A preflight (`OPTIONS`) gets `204` and allows what it asks for.
+ *   The answer holds nothing about the request or the application, so any origin may read it, with or without
+ *   credentials. An HTTP API with Stacktape's `cors` setting answers preflights itself and replaces these headers with
+ *   its own (API Gateway ignores an integration's CORS headers then), so no header is sent twice.
  * - Nothing is passed on. A write (`POST`, `PUT`, ...) gets the same `503` and is dropped: the client must send it
  *   again once the stage is awake. The waker never redirects.
  * - Nothing of a request is kept or logged: not its body, not its headers, not its path.
@@ -19,14 +24,19 @@
  *   functions as its `domain` parameter: there it wakes the stage (`STAGE_WAKER_ENV.awsNameTargetGroups`).
  */
 
-import { STAGE_ASLEEP_HEADER } from '../stage-runtime/contracts';
-
 export type Visit = {
   method: string;
   /** Lower-case header values the waker looks at. Nothing else of the request is read. */
   userAgent: string;
   accept: string;
   host: string;
+  /** `Sec-Fetch-Mode`: `navigate` for a page load in a browser, `cors` or `same-origin` for a `fetch`. */
+  fetchMode: string;
+  /** `Origin`, for CORS: a web page on that origin sent the request. */
+  origin: string;
+  /** `Access-Control-Request-Method` and `-Headers` of a preflight. */
+  preflightMethod: string;
+  preflightHeaders: string;
   /** Which kind of entry point sent the request: the answer's format differs. */
   via: 'http-api' | 'load-balancer';
   /** The load balancer's AWS address is one that people and the stack's functions use. */
@@ -62,6 +72,10 @@ export const readVisit = (event: unknown, awsNameTargetGroups: ReadonlySet<strin
     userAgent: header(all, 'user-agent'),
     accept: header(all, 'accept'),
     host: header(all, 'host'),
+    fetchMode: header(all, 'sec-fetch-mode'),
+    origin: header(all, 'origin'),
+    preflightMethod: header(all, 'access-control-request-method'),
+    preflightHeaders: header(all, 'access-control-request-headers'),
     via: fromLoadBalancer ? 'load-balancer' : 'http-api',
     awsNameIsAddress:
       fromLoadBalancer && awsNameTargetGroups.has(targetGroupNameOf(requestContext?.elb?.targetGroupArn))
@@ -131,8 +145,13 @@ export const acceptsHtml = (accept: string) => {
   return ranges.some(({ type, q }) => (type === 'text/*' || type === '*/*') && q > 0);
 };
 
-/** A browser, or something that cannot be told from one, that asks for a page: it gets the waking page. */
-export const isPageLoad = ({ method, accept }: Visit) => method === 'GET' && acceptsHtml(accept);
+/**
+ * A browser, or something that cannot be told from one, that asks for a page: it gets the waking page. A browser says
+ * with `Sec-Fetch-Mode` whether it loads a page or runs a `fetch`, whose `Accept` is `*\/*`. Without that header
+ * (an older client, or a CDN that drops it) `Accept` decides.
+ */
+export const isPageLoad = ({ method, accept, fetchMode }: Visit) =>
+  method === 'GET' && (fetchMode ? fetchMode === 'navigate' : acceptsHtml(accept));
 
 /** What the page says. Built from the state record and the settings, never from the request. */
 export type WakingView = {
@@ -211,29 +230,87 @@ ${wakingSentences(view)
 `;
 
 export type WakerResponse = {
-  statusCode: 503;
+  statusCode: 503 | 204;
   statusDescription?: string;
   headers: Record<string, string>;
   body: string;
   isBase64Encoded: false;
 };
 
+/** A serialized origin (`https://app.example.com:8443`), or `null`, the origin of a sandboxed page or a file. */
+const ORIGIN = /^(null|[a-z][a-z0-9+.-]*:\/\/[a-z0-9.\-[\]:]+)$/;
+/** A method name, or a list of header names: tokens, so they can go back in a header as they came. */
+const TOKEN = /^[a-z0-9!#$%&'*+.^_`|~-]+$/;
+const TOKEN_LIST = /^[a-z0-9!#$%&'*+.^_`|~-]+(\s*,\s*[a-z0-9!#$%&'*+.^_`|~-]+)*$/;
+
+/**
+ * Lets a page on any origin read the answer. A request with credentials (cookies) is only readable when the answer
+ * names its origin and allows credentials: `*` would leave it with a CORS error. The answer is the same for everyone,
+ * so naming the origin shows nothing more.
+ */
+const corsHeaders = ({ origin }: Visit): Record<string, string> =>
+  ORIGIN.test(origin)
+    ? { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true', vary: 'origin' }
+    : { 'access-control-allow-origin': '*' };
+
+/** A preflight asks what it needs; the waker allows it, so the request itself arrives and gets the `503`. */
+const preflightHeaders = ({ preflightMethod, preflightHeaders: asked }: Visit): Record<string, string> => ({
+  'access-control-allow-methods': TOKEN.test(preflightMethod) ? preflightMethod.toUpperCase() : '*',
+  'access-control-allow-headers': TOKEN_LIST.test(asked) ? asked : '*'
+});
+
+/** What a program gets: the state of the stage and when to try again. */
+export type WakerJson = {
+  stage: 'waking' | 'asleep';
+  message: string;
+  retryAfterSeconds: number;
+  /** How long a wake takes: the stage's last wake, or the usual time for its kind of stage. */
+  expectedSeconds: number;
+  /** Seconds since the wake was asked for, when known. */
+  elapsedSeconds?: number;
+};
+
 /** The answer to one request. */
 export const respond = (visit: Visit, view: WakingView): WakerResponse => {
+  const stage = view.waking ? 'waking' : 'asleep';
+  const common = {
+    // The load balancer wants it, the HTTP API ignores it.
+    ...(visit.via === 'load-balancer' && { statusDescription: '503 Service Unavailable' }),
+    isBase64Encoded: false as const
+  };
+  const headers = {
+    'cache-control': 'no-store',
+    'x-stacktape-stage': stage,
+    ...corsHeaders(visit),
+    'access-control-expose-headers': 'retry-after, x-stacktape-stage'
+  };
+  if (visit.method === 'OPTIONS') {
+    return {
+      ...common,
+      ...(visit.via === 'load-balancer' && { statusDescription: '204 No Content' }),
+      statusCode: 204,
+      headers: { ...headers, ...preflightHeaders(visit) },
+      body: ''
+    };
+  }
   const page = isPageLoad(visit);
   // A browser reloads with the page. A program is told to come back later: half a minute while the stage wakes.
   const retryAfter = page ? RELOAD_SECONDS : view.waking ? 30 : 60;
+  const json: WakerJson = {
+    stage,
+    message: wakingSentences(view).join(' '),
+    retryAfterSeconds: retryAfter,
+    expectedSeconds: view.expectedSeconds,
+    ...(view.elapsedSeconds !== undefined && { elapsedSeconds: view.elapsedSeconds })
+  };
   return {
+    ...common,
     statusCode: 503,
-    // The load balancer wants it, the HTTP API ignores it.
-    ...(visit.via === 'load-balancer' && { statusDescription: '503 Service Unavailable' }),
     headers: {
-      'content-type': page ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8',
-      'cache-control': 'no-store',
-      'retry-after': String(retryAfter),
-      [STAGE_ASLEEP_HEADER.name]: STAGE_ASLEEP_HEADER.value
+      'content-type': page ? 'text/html; charset=utf-8' : 'application/json; charset=utf-8',
+      ...headers,
+      'retry-after': String(retryAfter)
     },
-    body: page ? wakingPage(view) : `${wakingSentences(view).join(' ')}\n`,
-    isBase64Encoded: false
+    body: page ? wakingPage(view) : `${JSON.stringify(json)}\n`
   };
 };

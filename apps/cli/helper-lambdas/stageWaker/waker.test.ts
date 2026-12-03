@@ -40,6 +40,10 @@ describe('what the waker reads of a request', () => {
       userAgent: BROWSER.toLowerCase(),
       accept: 'text/html,*/*',
       host: 'shop.example.com',
+      fetchMode: '',
+      origin: '',
+      preflightMethod: '',
+      preflightHeaders: '',
       via: 'http-api',
       awsNameIsAddress: false
     });
@@ -63,6 +67,10 @@ describe('which requests wake the stage', () => {
     userAgent: BROWSER.toLowerCase(),
     accept: 'text/html',
     host: 'shop.example.com',
+    fetchMode: '',
+    origin: '',
+    preflightMethod: '',
+    preflightHeaders: '',
     via: 'http-api',
     awsNameIsAddress: false,
     ...overrides
@@ -137,9 +145,10 @@ describe('the answer', () => {
     expect(answer.headers).toEqual({
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
-      'retry-after': '10',
-      // Stacktape's uptime prober reports this answer as asleep, not as down.
-      'x-stacktape-stage': 'asleep'
+      'x-stacktape-stage': 'waking',
+      'access-control-allow-origin': '*',
+      'access-control-expose-headers': 'retry-after, x-stacktape-stage',
+      'retry-after': '10'
     });
     expect(answer.body).toContain('<meta http-equiv="refresh" content="10">');
     expect(answer.body).toContain('This stage is waking up. That takes about 2 minutes.');
@@ -147,15 +156,94 @@ describe('the answer', () => {
     expect(answer.statusDescription).toBeUndefined();
   });
 
-  test('anything else gets one line of text and Retry-After; a load balancer also gets the status text', () => {
+  test('anything else gets JSON and Retry-After; a load balancer also gets the status text', () => {
     const answer = respond(readVisit(loadBalancerEvent('POST', { accept: 'application/json' })), view);
     expect(answer).toMatchObject({
       statusCode: 503,
       statusDescription: '503 Service Unavailable',
       isBase64Encoded: false
     });
-    expect(answer.headers).toMatchObject({ 'cache-control': 'no-store', 'retry-after': '30' });
-    expect(answer.body).toBe('This stage is waking up. That takes about 2 minutes.\n');
+    expect(answer.headers).toMatchObject({
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'retry-after': '30',
+      'x-stacktape-stage': 'waking'
+    });
+    expect(JSON.parse(answer.body)).toEqual({
+      stage: 'waking',
+      message: 'This stage is waking up. That takes about 2 minutes.',
+      retryAfterSeconds: 30,
+      expectedSeconds: 90
+    });
+  });
+
+  test('the JSON of a stage with a database: its last wake time and how long ago the wake started', () => {
+    const visit = readVisit(httpApiEvent('GET', { accept: 'application/json' }));
+    const body = JSON.parse(
+      respond(visit, { ...view, expectedSeconds: 330, stoppedDatabase: true, elapsedSeconds: 40 }).body
+    );
+    expect(body).toMatchObject({ stage: 'waking', retryAfterSeconds: 30, expectedSeconds: 330, elapsedSeconds: 40 });
+    const asleep = respond(visit, { ...view, waking: false });
+    expect(asleep.headers['x-stacktape-stage']).toBe('asleep');
+    expect(JSON.parse(asleep.body)).toMatchObject({ stage: 'asleep', retryAfterSeconds: 60, expectedSeconds: 90 });
+  });
+
+  test("a frontend's fetch gets JSON though its Accept allows HTML; a page load in the browser gets the page", () => {
+    const fetchCall = { 'user-agent': BROWSER, accept: '*/*', 'sec-fetch-mode': 'cors' };
+    expect(respond(readVisit(httpApiEvent('GET', fetchCall)), view).headers['content-type']).toStartWith(
+      'application/json'
+    );
+    const pageLoad = { 'user-agent': BROWSER, accept: 'text/html,*/*', 'sec-fetch-mode': 'navigate' };
+    expect(respond(readVisit(httpApiEvent('GET', pageLoad)), view).headers['content-type']).toStartWith('text/html');
+  });
+
+  test('a page on another origin can read the answer: `*` without an Origin, the origin with credentials', () => {
+    const anonymous = respond(readVisit(loadBalancerEvent('GET', { accept: 'application/json' })), view);
+    expect(anonymous.headers['access-control-allow-origin']).toBe('*');
+    expect(anonymous.headers['access-control-allow-credentials']).toBeUndefined();
+    expect(anonymous.headers['access-control-expose-headers']).toBe('retry-after, x-stacktape-stage');
+
+    // `*` is not enough for a fetch with cookies: the browser wants its origin and `Allow-Credentials`.
+    const fromApp = readVisit(
+      loadBalancerEvent('GET', { origin: 'https://app.example.com', 'sec-fetch-mode': 'cors' })
+    );
+    expect(respond(fromApp, view).headers).toMatchObject({
+      'access-control-allow-origin': 'https://app.example.com',
+      'access-control-allow-credentials': 'true',
+      vary: 'origin',
+      'access-control-expose-headers': 'retry-after, x-stacktape-stage'
+    });
+    // A sandboxed page sends `null`; anything that is not an origin is not sent back.
+    expect(
+      respond(readVisit(httpApiEvent('GET', { origin: 'null' })), view).headers['access-control-allow-origin']
+    ).toBe('null');
+    const odd = respond(readVisit(httpApiEvent('GET', { origin: 'https://a.example.com\r\nx: y' })), view);
+    expect(odd.headers['access-control-allow-origin']).toBe('*');
+  });
+
+  test('a preflight gets 204 and allows the method and headers it asks for', () => {
+    const preflight = {
+      origin: 'http://localhost:5173',
+      'access-control-request-method': 'PUT',
+      'access-control-request-headers': 'authorization, content-type'
+    };
+    const answer = respond(readVisit(loadBalancerEvent('OPTIONS', preflight)), view);
+    expect(answer).toMatchObject({ statusCode: 204, statusDescription: '204 No Content', body: '' });
+    expect(answer.headers).toEqual({
+      'cache-control': 'no-store',
+      'x-stacktape-stage': 'waking',
+      'access-control-allow-origin': 'http://localhost:5173',
+      'access-control-allow-credentials': 'true',
+      vary: 'origin',
+      'access-control-expose-headers': 'retry-after, x-stacktape-stage',
+      'access-control-allow-methods': 'PUT',
+      'access-control-allow-headers': 'authorization, content-type'
+    });
+    // Nothing asked, or nothing a header can carry: everything.
+    const bare = respond(readVisit(httpApiEvent('OPTIONS', { 'access-control-request-headers': 'a b' })), view);
+    expect(bare.statusCode).toBe(204);
+    expect(bare.headers).toMatchObject({ 'access-control-allow-methods': '*', 'access-control-allow-headers': '*' });
+    expect(bare.statusDescription).toBeUndefined();
   });
 
   test('a stage with a database it stops says minutes, and why', () => {
@@ -182,19 +270,19 @@ describe('the answer', () => {
     expect(answer.body).toContain('<meta http-equiv="refresh" content="10">');
   });
 
-  const accepts: [string, string, 'page' | 'text'][] = [
+  const accepts: [string, string, 'page' | 'json'][] = [
     ['no Accept', '', 'page'],
     ['a browser', 'text/html,application/xhtml+xml,*/*;q=0.8', 'page'],
     ['anything', '*/*', 'page'],
     ['any text', 'text/*', 'page'],
-    ['JSON only', 'application/json', 'text'],
-    ['JSON or plain text', 'application/json, text/plain', 'text'],
-    ['anything but HTML', 'text/html;q=0, */*', 'text'],
-    ['nothing at all', '*/*;q=0', 'text']
+    ['JSON only', 'application/json', 'json'],
+    ['JSON or plain text', 'application/json, text/plain', 'json'],
+    ['anything but HTML', 'text/html;q=0, */*', 'json'],
+    ['nothing at all', '*/*;q=0', 'json']
   ];
   test.each(accepts)('a GET with %s gets the %s', (_name, accept, answer) => {
     const type = respond(readVisit(httpApiEvent('GET', accept ? { accept } : {})), view).headers['content-type'];
-    expect(type.startsWith(answer === 'page' ? 'text/html' : 'text/plain')).toBe(true);
+    expect(type.startsWith(answer === 'page' ? 'text/html' : 'application/json')).toBe(true);
   });
 });
 
