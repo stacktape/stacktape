@@ -18,7 +18,7 @@ import {
   seriesOf,
   valuesSince
 } from '../cost-lines';
-import { cannotStopReason, SLEEP_TRANSITION_HOURS } from '../sleep-plan';
+import { awakePeriodExtraHours, cannotStopReason } from '../sleep-plan';
 import type { ConfigValue, ConfigValueState, CostEffect, Finding } from '../findings';
 import { HOURS_PER_MONTH, metricSubjects, products, type StageSnapshot } from '../snapshot';
 import {
@@ -512,7 +512,6 @@ const STAGE_CHECK_GB_SECONDS_PER_MONTH = STAGE_CHECK_RUNS_PER_MONTH * 1 * STAGE_
  * few more hours.
  */
 const sleepMetricMonths = (awakeDaysPerWeek: number) => (awakeDaysPerWeek * (30 / 7)) / HOURS_PER_MONTH;
-const TRANSITION_HOURS = SLEEP_TRANSITION_HOURS;
 /** Regions where sleep cannot run: they have no durable functions. */
 const REGIONS_WITHOUT_SLEEP = new Set(['me-south-1']);
 
@@ -543,12 +542,14 @@ const sleepTargets = (snapshot: StageSnapshot, priced: { missingLineIds: string[
     ids.push(`${name}:fargate-vcpu`, `${name}:fargate-memory`, `${name}:public-ip`, `${name}:cloud-map`);
   }
   const stoppedDatabases = new Set(plan.databases.map(({ resourceName }) => resourceName));
+  let stopsDatabase = false;
   for (const database of snapshot.databases) {
     if (!stoppedDatabases.has(database.resourceName)) continue;
     if (database.cannotStop) {
       keptRunning.push({ resourceName: database.resourceName, reason: cannotStopReason(database.cannotStop) });
       continue;
     }
+    stopsDatabase = true;
     for (const instance of database.instances)
       ids.push(databaseInstanceLineId(database.resourceName, instance.identifier));
     ids.push(serverlessMinimumLineId(database.resourceName));
@@ -568,7 +569,7 @@ const sleepTargets = (snapshot: StageSnapshot, priced: { missingLineIds: string[
   const lineIds = new Set(ids);
   for (const id of priced.missingLineIds)
     if (lineIds.has(id)) unknown.push(`a price of ${id} is not in the price list`);
-  return { lineIds, keptRunning, unknown };
+  return { lineIds, keptRunning, unknown, stopsDatabase };
 };
 
 const hourLabel = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
@@ -644,7 +645,7 @@ export const nonProductionAlwaysOn: CostRule = {
   minimumDays: 7,
   minimumCoverage: 1,
   prices:
-    'Every entry point’s requests were read completely for at least 7 days since the youngest was created, nothing in the stage works without a request (workers, queue, stream or scheduled triggers, batch jobs, state machines), at least 80% of requests fall in the proposed awake hours, and the installed Stacktape accepts `sleep` with awake hours. Quiet hours carry at most the quietest hour’s requests plus 10% (at least 2). The figure counts 15 more minutes for each awake period (sleep checks every 5 minutes, and a database takes minutes to start and stop) and adds what sleep itself costs: its stage check (an estimate) and two custom metrics. Storage, load balancers, NAT gateways, a NAT instance’s address and Aurora storage keep billing and are not in the saving.',
+    'Every entry point’s requests were read completely for at least 7 days since the youngest was created, nothing in the stage works without a request (workers, queue, stream or scheduled triggers, batch jobs, state machines), at least 80% of requests fall in the proposed awake hours, and the installed Stacktape accepts `sleep` with awake hours. Quiet hours carry at most the quietest hour’s requests plus 10% (at least 2). For each awake period the figure counts the wake that starts before it, so the stage is up when the hours start (8 minutes, or 12 with a stopped database), and going to sleep after it (2 minutes, or 7 with a database) and adds what sleep itself costs: its stage check (an estimate) and two custom metrics. Storage, load balancers, NAT gateways, a NAT instance’s address and Aurora storage keep billing and are not in the saving.',
   investigates:
     'A positively non-production stage runs capacity sleep could stop around the clock, but one of the conditions for a figure is not met.',
   exclusions: [
@@ -720,7 +721,10 @@ export const nonProductionAlwaysOn: CostRule = {
     const from = Math.max(0, Math.min(...active.map((count) => count.at.getUTCHours())) - 1);
     const to = Math.min(24, Math.max(...active.map((count) => count.at.getUTCHours())) + 2);
     if (to - from >= 22 && activeDays.length === 7) return [];
-    const awakeShare = Math.min(1, (activeDays.length * (to - from + TRANSITION_HOURS)) / (7 * 24));
+    const awakeShare = Math.min(
+      1,
+      (activeDays.length * (to - from + awakePeriodExtraHours({ stopsDatabase: targets.stopsDatabase }))) / (7 * 24)
+    );
     const lambdaRate = snapshot.prices[products.lambdaCompute('x86_64')];
     const requestRate = snapshot.prices[products.lambdaRequests()];
     const metricRate = snapshot.prices[products.customMetric()];

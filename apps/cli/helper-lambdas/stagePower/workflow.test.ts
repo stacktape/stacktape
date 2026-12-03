@@ -107,9 +107,10 @@ describe('a run of the stage-power workflow', () => {
     expect(data).toMatchObject({
       request: { target: 'asleep', source: 'manual' },
       why: 'manual',
-      // A sleep by hand lasts until the schedule's next wake-up.
-      heldAsleepUntil: '2026-12-02T07:00:00.000Z',
-      nextChangeAt: '2026-12-02T07:00:00.000Z'
+      // A sleep by hand lasts until the schedule's next wake-up, which starts 12 minutes before 08:00 because the
+      // sleep stops databases.
+      heldAsleepUntil: '2026-12-02T06:48:00.000Z',
+      nextChangeAt: '2026-12-02T06:48:00.000Z'
     });
     // The lease is given back: a deploy can start at once.
     expect(lease.json<{ released?: boolean }>().released).toBe(true);
@@ -135,6 +136,7 @@ describe('a run of the stage-power workflow', () => {
       target: 'awake',
       source: 'manual',
       awakeHours: FAKE_STAGE_SETTINGS.awakeHours,
+      stopsDatabase: false,
       positivelyNonProduction: true,
       nowMs: Date.parse('2026-12-01T18:00:30Z')
     });
@@ -157,6 +159,7 @@ describe('a run of the stage-power workflow', () => {
         target: 'awake',
         source: 'manual',
         awakeHours: FAKE_STAGE_SETTINGS.awakeHours,
+        stopsDatabase: false,
         positivelyNonProduction: true,
         nowMs: Date.parse('2026-12-01T18:00:20Z')
       });

@@ -655,7 +655,7 @@ local AWS credentials and without the Console. The script writes both configs it
 `busybox` image, so nothing is built.
 
 - Stage `rd`: a web service in private subnets behind an HTTP API, an RDS PostgreSQL instance (`db.t4g.micro`), a NAT
-  instance and a bastion.
+  instance, a bastion and an SQS queue the service reads, which keeps messages for an hour.
 - Stage `rda`: a web service behind an HTTP API with scaling, a bastion, and an Aurora Serverless v2 database.
 
 The first stack's name is the start of the second's on purpose: a role that reached resources by a name pattern would
@@ -678,12 +678,15 @@ It asserts that:
   sleep;
 - after the minimum capacity is raised to 0.5, a sleep stops the Aurora cluster, and `stacktape delete` of that sleeping
   stage starts the cluster and then deletes the stack;
+- a queue message that grows older than the wake margin wakes `rd` outside its awake hours;
+- with awake hours that start 40 minutes later and a sleep by hand, the scheduled check alone starts the wake the last
+  wake plus 6 minutes before `from`, and the stage is up by `from`;
 - `stacktape delete` of the sleeping RDS stage works without starting the database;
 - the `AsleepSeconds` and `WakeSeconds` metrics exist, and nothing is left: stacks, databases, automated backups,
   functions, roles, buckets.
 
-Cleanup starts a stopped Aurora cluster before it falls back to a direct stack delete. A run takes about 100 minutes,
-most of it waiting for databases, and costs well under a dollar. The project name starts with `stp-sl-`.
+Cleanup starts a stopped Aurora cluster before it falls back to a direct stack delete. A run takes about 3 hours 15
+minutes, most of it waiting for databases, and costs well under a dollar. The project name starts with `stp-sl-`.
 
 ```sh
 export STP_AWS_STAGE_SLEEP_CANARY_DEPLOY=1

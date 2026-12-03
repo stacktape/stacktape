@@ -151,7 +151,8 @@ describe('going to sleep', () => {
       'Everything else'
     ]);
     expect(data.keptRunning).toEqual([]);
-    expect(data.nextChangeAt).toBe('2026-12-02T07:00:00.000Z');
+    // The wake starts 12 minutes before the awake hours, because a database has to start.
+    expect(data.nextChangeAt).toBe('2026-12-02T06:48:00.000Z');
   });
 
   test('waits until the containers of stopping tasks have stopped before it stops databases and NAT (B3b live run 9)', async () => {
@@ -431,6 +432,7 @@ describe('going to sleep', () => {
         target: 'awake',
         source: 'manual',
         awakeHours: FAKE_STAGE_SETTINGS.awakeHours,
+        stopsDatabase: false,
         positivelyNonProduction: true,
         nowMs: at('2026-12-01T18:00:00Z')
       })

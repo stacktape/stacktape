@@ -212,10 +212,52 @@ export const cannotStopReason = (cannotStop: string) =>
   `AWS cannot stop this database: ${cannotStop}. It keeps running.`;
 
 /**
- * Billed hours each awake period adds beyond its awake hours: the check runs every 5 minutes, and a database takes
- * minutes to start before `from` is useful and to stop after `to`.
+ * How long a wake takes, measured on AWS (eu-west-1, December 2026), for a stage that has not woken before: containers
+ * behind an HTTP API (96 s from the visit to the application's first answer), and a stage with a stopped RDS
+ * PostgreSQL `db.t4g.micro` behind a load balancer (299 and 340 s). The stage's own last wake replaces these once there
+ * is one.
  */
-export const SLEEP_TRANSITION_HOURS = 0.25;
+export const EXPECTED_WAKE_SECONDS = { containers: 100, database: 320 } as const;
+
+/** How often the stage check runs (`STAGE_CHECK_INTERVAL_MINUTES` in the CLI's stage runtime). */
+const STAGE_CHECK_MINUTES = 5;
+/** A wake longer than this is an outlier (AWS had no Fargate Spot capacity, a retry) and does not move the next one. */
+const LONGEST_LEAD_WAKE_SECONDS = 20 * 60;
+
+/**
+ * How many minutes before `from` the stage check starts a wake by the awake hours, so the stage is up at `from`: the
+ * wake's length, one check interval (the check that starts it runs up to 5 minutes after the planned start) and a
+ * minute in reserve. The wake's length is the stage's last wake, or the usual one when the last was quicker (a stage
+ * that had not finished going to sleep wakes in seconds) or there was none yet: 8 minutes with containers only and 12
+ * with a stopped database.
+ */
+export const scheduledWakeLeadMinutes = ({
+  stopsDatabase,
+  lastWakeSeconds
+}: {
+  /** The sleep stops a database: starting it takes most of a wake. */
+  stopsDatabase: boolean;
+  lastWakeSeconds?: number | undefined;
+}) => {
+  const usual = EXPECTED_WAKE_SECONDS[stopsDatabase ? 'database' : 'containers'];
+  const wakeSeconds = Math.min(Math.max(lastWakeSeconds ?? 0, usual), LONGEST_LEAD_WAKE_SECONDS);
+  return Math.ceil((wakeSeconds + 60) / 60) + STAGE_CHECK_MINUTES;
+};
+
+/**
+ * Minutes a sleep bills after the check started it, measured on AWS: 1.5 minutes with containers only, 5 to 8 with a
+ * database.
+ */
+const GOING_TO_SLEEP_MINUTES = { containers: 2, database: 7 } as const;
+
+/**
+ * Billed hours each awake period adds beyond its awake hours: the wake that starts before `from`
+ * (`scheduledWakeLeadMinutes`) and going to sleep after `to`. The check runs up to 5 minutes after either time, which
+ * shortens the first by as much as it lengthens the second.
+ */
+export const awakePeriodExtraHours = ({ stopsDatabase }: { stopsDatabase: boolean }) =>
+  (scheduledWakeLeadMinutes({ stopsDatabase }) + GOING_TO_SLEEP_MINUTES[stopsDatabase ? 'database' : 'containers']) /
+  60;
 
 const WEEKDAYS = new Set(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']);
 const DEFAULT_AWAKE_DAYS = 5;
@@ -229,10 +271,13 @@ const hoursOf = (time: unknown) => {
 
 /**
  * The share of the month `sleep.awakeHours` keeps a stage awake: its days (Monday to Friday by default) times the hours
- * from `from` to `to` (the next day when `to` is not later), each awake period with its waking and stopping, and
- * `extraHours` more. Null for a value that is not awake hours.
+ * from `from` to `to` (the next day when `to` is not later), each awake period with its waking and going to sleep
+ * (`awakePeriodExtraHours`), and `extraHours` more. Null for a value that is not awake hours.
  */
-export const awakeHoursShare = (awakeHours: unknown, extraHours = 0): number | null => {
+export const awakeHoursShare = (
+  awakeHours: unknown,
+  { stopsDatabase, extraHours = 0 }: { stopsDatabase: boolean; extraHours?: number }
+): number | null => {
   if (!awakeHours || typeof awakeHours !== 'object') return null;
   const { days, from, to } = awakeHours as { days?: unknown; from?: unknown; to?: unknown };
   const start = hoursOf(from);
@@ -246,7 +291,7 @@ export const awakeHoursShare = (awakeHours: unknown, extraHours = 0): number | n
         : null;
   if (dayCount === null) return null;
   const span = end > start ? end - start : end - start + 24;
-  return Math.min(1, (dayCount * (span + SLEEP_TRANSITION_HOURS + extraHours)) / (7 * 24));
+  return Math.min(1, (dayCount * (span + awakePeriodExtraHours({ stopsDatabase }) + extraHours)) / (7 * 24));
 };
 
 /** `whenIdle`'s minutes without use before the stage sleeps, as the deploy reads them (`stage-power-idle.ts`). */
@@ -263,11 +308,15 @@ const idleMinutesOf = (whenIdle: unknown): number | null => {
  * The share of the month what `sleep` stops runs, as a price estimate counts it: `awakeHours` with each awake period's
  * waking and stopping, and with `whenIdle` too the `afterMinutes` each awake period waits before the stage can sleep, so
  * the share is the least the stage can be awake. Null without awake hours (sleep when unused or by hand only), or with
- * awake hours that cannot be read: how long the stage sleeps cannot be told.
+ * awake hours that cannot be read: how long the stage sleeps cannot be told. `stopsDatabase`: the sleep stops a
+ * database, which makes its wake start earlier and its sleep take longer.
  */
-export const sleepAwakeShare = (sleep: { awakeHours?: unknown; whenIdle?: unknown }): number | null => {
+export const sleepAwakeShare = (
+  sleep: { awakeHours?: unknown; whenIdle?: unknown },
+  { stopsDatabase }: { stopsDatabase: boolean }
+): number | null => {
   if (sleep.awakeHours === undefined) return null;
-  return awakeHoursShare(sleep.awakeHours, (idleMinutesOf(sleep.whenIdle) ?? 0) / 60);
+  return awakeHoursShare(sleep.awakeHours, { stopsDatabase, extraHours: (idleMinutesOf(sleep.whenIdle) ?? 0) / 60 });
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -442,7 +491,7 @@ export const estimateWithSleep = <Estimate extends SleepEstimateShape>({
     ([key, resource]) => stopping.has(key) && resource.priceInfo.costBreakdown.some(stops)
   );
   if (!stoppable) return undefined;
-  const awakeShare = sleepAwakeShare(sleep);
+  const awakeShare = sleepAwakeShare(sleep, { stopsDatabase: plan.databases.length > 0 });
   if (awakeShare === null) return { estimate, sleep: { kind: 'unscheduled' } };
   if (awakeShare >= 1) return undefined;
   const scale = (amount: number | false | undefined) => (typeof amount === 'number' ? amount * awakeShare : amount);

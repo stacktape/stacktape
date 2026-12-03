@@ -20,7 +20,7 @@ import {
 } from '@helper-lambdas/stage-runtime/stage-state';
 import { type PowerAws, createPowerAws } from '@helper-lambdas/stagePower/aws';
 import { type StagePowerSettings, compactTime } from '@helper-lambdas/stagePower/contract';
-import { phaseOf, withRequest } from '@helper-lambdas/stagePower/decide';
+import { phaseOf, sleepStopsDatabase, withRequest } from '@helper-lambdas/stagePower/decide';
 import {
   type WakeMode,
   advanceWake,
@@ -228,6 +228,7 @@ export const stagePowerReconciler: StageReconciler = {
           source: 'deploy',
           awakeHours: power?.awakeHours,
           whenIdle: Boolean(power?.whenIdle),
+          stopsDatabase: power ? sleepStopsDatabase(power) : false,
           positivelyNonProduction,
           nowMs: Date.now(),
           // With `whenIdle` the traffic decides: a preview that gets a push now and then sleeps once nobody looks at
@@ -318,6 +319,7 @@ export const wakeStageBeforeDatabaseResize = async ({
       target: 'awake',
       source: 'manual',
       awakeHours: power.awakeHours,
+      stopsDatabase: sleepStopsDatabase(power),
       positivelyNonProduction,
       nowMs: (wakeOptions.now ?? Date.now)()
     })

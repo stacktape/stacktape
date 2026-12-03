@@ -835,7 +835,9 @@ resources:
       consoleStageTypes: NOT_SIGNED_IN,
       rules: { supportsEdit: createConfigEditSupport() }
     });
-    const awakeShare = (5 * 11.25) / 168;
+    // 11 hours on weekdays, with the wake that starts 12 minutes before 08:00 (a database has to start) and 7 minutes of
+    // going to sleep.
+    const awakeShare = (5 * (11 + 19 / 60)) / 168;
     expect(snapshot.existingSleep).toEqual({ awakeShare, whenIdle: false });
     const standby = findings.find(({ ruleId }) => ruleId === 'non-production-multi-az-database');
     const rate = (name: string) => snapshot.prices[name]!.unitPriceUsd;
@@ -906,7 +908,9 @@ resources:
         consoleStageTypes: NOT_SIGNED_IN,
         rules: {}
       });
-    const awakeShare = (5 * 11.25) / 168;
+    // 11 hours on weekdays, with the wake that starts 12 minutes before 08:00 (a database has to start) and 7 minutes of
+    // going to sleep.
+    const awakeShare = (5 * (11 + 19 / 60)) / 168;
     const awake = await scan(1);
     const asleep = await scan(0);
     const taskLines = (result: Awaited<ReturnType<typeof scan>>) =>

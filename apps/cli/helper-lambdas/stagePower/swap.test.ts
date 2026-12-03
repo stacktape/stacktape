@@ -235,6 +235,7 @@ describe('a wake with whenIdle', () => {
         source: 'visit',
         hold: false,
         awakeHours: undefined,
+        stopsDatabase: false,
         whenIdle: true,
         positivelyNonProduction: true,
         nowMs: at('2026-12-01T21:30:00Z')
@@ -253,6 +254,7 @@ describe('a wake with whenIdle', () => {
         source: 'idle',
         hold: false,
         awakeHours: undefined,
+        stopsDatabase: false,
         whenIdle: true,
         positivelyNonProduction: true,
         nowMs: at('2026-12-01T20:35:00Z'),
@@ -271,6 +273,7 @@ describe('a wake with whenIdle', () => {
         source: 'visit',
         hold: false,
         awakeHours: undefined,
+        stopsDatabase: false,
         whenIdle: true,
         positivelyNonProduction: true,
         nowMs: at('2026-12-01T20:36:00Z'),

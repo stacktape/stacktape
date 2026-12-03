@@ -57,15 +57,16 @@ gateways, database storage, the public IPv4 address of a NAT instance and everyt
 for the whole month. The fixed line says what it assumes:
 
 ```text
-  Fixed: $63/mo (asleep 6 h 15 min a day; $86/mo if always awake)
+  Fixed: $63/mo (asleep 6 h 10 min a day; $86/mo if always awake)
 ```
 
-- With `awakeHours`, the estimate uses the hours outside them, plus 15 minutes a day for waking up. A stage that sleeps
-  on some days only shows the hours asleep a week.
+- With `awakeHours`, the estimate uses the hours outside them, less the wake that starts before them, so the stage is
+  up at `from`, and the time it takes to go to sleep after them: 10 minutes a day with containers only, 19 with a
+  stopped database. A stage that sleeps on some days only shows the hours asleep a week.
 - With `awakeHours` and `whenIdle`, the stage stays awake through its awake hours. After them it sleeps only once
   nobody has used it for `afterMinutes` (30 by default), and a visit wakes it again. The estimate adds `afterMinutes` to
   each awake period, so it shows the lowest the bill can be and the most the stage can sleep:
-  `from $63/mo (asleep at most 5 h 45 min a day; $86/mo if always awake)`. A preview deploy gets `whenIdle`, so a
+  `from $63/mo (asleep at most 5 h 40 min a day; $86/mo if always awake)`. A preview deploy gets `whenIdle`, so a
   preview with `awakeHours` shows this.
 - With only `whenIdle`, or no schedule at all (sleep by hand), nobody can tell how long the stage sleeps. The estimate
   shows the price of a stage that never sleeps and says "less while asleep". A preview deploy gets `whenIdle`, so it

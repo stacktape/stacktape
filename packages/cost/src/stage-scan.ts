@@ -662,10 +662,9 @@ export const scanStage = async <Summary extends PriceSummaryShape>({
     };
     // The hours the stage's own sleep keeps it awake, for what it already stops.
     if (facts.sleepConfigured && sleep && typeof sleep === 'object') {
-      facts.existingSleep = {
-        awakeShare: sleepAwakeShare(sleep),
-        whenIdle: sleep.whenIdle !== undefined && sleep.whenIdle !== false
-      };
+      const whenIdle = sleep.whenIdle !== undefined && sleep.whenIdle !== false;
+      const stopsDatabase = planSleepOf(facts, facts.connections, whenIdle).databases.length > 0;
+      facts.existingSleep = { awakeShare: sleepAwakeShare(sleep, { stopsDatabase }), whenIdle };
       sizeWhatSleepStopped(facts, config);
     }
   }

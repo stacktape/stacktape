@@ -444,7 +444,7 @@ export const describeAutoResizeOnDeploy = ({
   const one = asleep.length === 1;
   // Awake hours that keep the stage asleep longer than the check allows mean the database is never resized. Without
   // awake hours, how long the stage sleeps is not known.
-  const share = sleep?.awakeHours ? awakeHoursShare(sleep.awakeHours) : null;
+  const share = sleep?.awakeHours ? awakeHoursShare(sleep.awakeHours, { stopsDatabase: sleeping.size > 0 }) : null;
   const never = share !== null && share < MINIMUM_COVERAGE;
   return [
     ...(awake.length

@@ -8,7 +8,7 @@
  * the other stack.
  *
  * - stage `rd`: a web service in private subnets behind an HTTP API, an RDS PostgreSQL instance, a NAT instance, a
- *   bastion, and an SQS queue the service reads (retention 30 minutes).
+ *   bastion, and an SQS queue the service reads (retention 1 hour).
  * - stage `rda`: a web service behind an HTTP API with scaling, a bastion, and an Aurora Serverless v2 database that
  *   pauses by itself (minimum capacity 0). A later deploy raises the minimum to 0.5, so the next sleep stops the
  *   cluster.
@@ -29,6 +29,9 @@
  *  8. `stage sleep` on `rd`, told to probe `rda`'s resources: refused. The two metrics exist.
  *  8b. A message in `rd`'s queue grows older than the wake margin: the stage check wakes the stage, outside its awake
  *     hours. The queue is emptied and the stage put back to sleep.
+ *  8c. `rd` deployed with awake hours that start in 40 minutes, then `stage sleep`: the sleep lasts until the wake of
+ *     those hours. The scheduled check, not ticked, starts that wake the last wake plus 6 minutes before `from`, and
+ *     the stage is up by `from`. Then it sleeps again.
  *  9. `stage sleep` on `rda` stops the cluster. `stacktape delete` is killed while it starts the cluster; a second
  *     delete, whose start hook fails, finishes starting it and stops before CloudFormation. After each the stack is
  *     there and the record still lists what the sleep stopped, and `stage status` says asleep. A third delete deletes
@@ -36,7 +39,7 @@
  * 10. `stacktape delete` of the sleeping `rd`: no start needed for an RDS instance.
  * 11. Nothing is left: stacks, databases, functions, roles, buckets.
  *
- * A run takes about two hours, most of it waiting for databases, and costs well under a dollar.
+ * A run takes about 3 hours 15 minutes, most of it waiting for databases and the queue, and costs well under a dollar.
  *
  *   STP_AWS_STAGE_SLEEP_CANARY_DEPLOY=1 STP_AWS_STAGE_SLEEP_CANARY_EXPECTED_ACCOUNT_ID=<12 digits>
  *   STP_AWS_STAGE_SLEEP_CANARY_PROFILE=<name> STP_AWS_STAGE_SLEEP_CANARY_OWNER=<run id>
@@ -98,6 +101,7 @@ import {
 import type { FeatureState, StageStateRecord } from '@helper-lambdas/stage-runtime/stage-state';
 import { clusterOfServiceArn, scalingResourceId } from '@helper-lambdas/stagePower/aws';
 import type { PowerBefore, PowerData, StagePowerSettings } from '@helper-lambdas/stagePower/contract';
+import { scheduledWakeLeadMinutes } from '@stacktape/cost/sleep-plan';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
 import { randomBytes } from 'node:crypto';
@@ -200,11 +204,12 @@ const stackStateOf = (options: CanaryOptions, stage: StageName): StackState => {
 const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 
 /** The retention of `rd`'s queue. */
-const QUEUE_RETENTION_SECONDS = 1800;
+const QUEUE_RETENTION_SECONDS = 3600;
 
 /**
  * The fixture, written per deploy. The awake hours are an hour that ended a minute ago, in UTC, on every day: the
- * schedule says "asleep" from the first check on, and the next wake-up is almost a day away.
+ * schedule says "asleep" from the first check on, and the next wake-up is almost a day away. With `awakeFrom`, they are
+ * the hour from then instead.
  */
 export const configFor = ({
   stage,
@@ -212,6 +217,7 @@ export const configFor = ({
   release,
   password,
   auroraMinCapacity = 0,
+  awakeFrom,
   now = Date.now()
 }: {
   stage: StageName;
@@ -219,6 +225,7 @@ export const configFor = ({
   release: string;
   password: string;
   auroraMinCapacity?: number;
+  awakeFrom?: number;
   now?: number;
 }) => {
   const container = `packaging:
@@ -274,8 +281,8 @@ ${extra}`;
 `)}  jump:
     type: bastion
     properties: {}
-  # The service reads this queue: a message that waits too long wakes the stage. Half an hour, so the scenario sees
-  # it happen.
+  # The service reads this queue: a message that waits too long wakes the stage. An hour, the shortest retention a
+  # queue whose reader sleeps may have, so the scenario sees it happen.
   jobs:
     type: sqs-queue
     properties:
@@ -295,8 +302,8 @@ ${stage === 'rd' ? '  nat:\n    type: ec2\n    instanceSize: t4g.small\n' : ''} 
     awakeHours:
       timezone: UTC
       days: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
-      from: '${hhmm(now - 61 * MINUTE)}'
-      to: '${hhmm(now - MINUTE)}'
+      from: '${hhmm(awakeFrom ?? now - 61 * MINUTE)}'
+      to: '${hhmm(awakeFrom === undefined ? now - MINUTE : awakeFrom + 60 * MINUTE)}'
 resources:
 ${resources}`;
 };
@@ -1430,7 +1437,7 @@ export const runStageSleepCanary = async ({ cleanupOnly = false }: { cleanupOnly
       // The check runs every five minutes on its own. Ticking it too keeps the scenario from waiting for the schedule.
       const { value: woken } = await until(
         'the check to wake the stage for the queue',
-        25 * MINUTE,
+        45 * MINUTE,
         async () => {
           await tick(clients, rd).catch(() => undefined);
           const current = await powerState(clients, rd.stack);
@@ -1462,6 +1469,67 @@ export const runStageSleepCanary = async ({ cleanupOnly = false }: { cleanupOnly
         ageAtWakeSeconds,
         wakeSeconds,
         nextChangeBefore: dataOf(before).nextChangeAt ?? null
+      };
+    });
+
+    await step('8c rd: up when its awake hours start, with a wake that starts before them', async () => {
+      // Awake hours from a whole minute 40 minutes ahead. The deploy wakes the stage and holds it awake; a sleep by
+      // hand then lasts until the wake of those hours.
+      const from = Math.ceil((Date.now() + 40 * MINUTE) / MINUTE) * MINUTE;
+      const { deployed } = await deploy('rd', {
+        stage: 'rd',
+        owner: options.owner,
+        release: 'r2',
+        password,
+        awakeFrom: from
+      });
+      rd = deployed;
+      await cli('rd', 'stage:sleep');
+      assert((await rdDatabase()) === 'stopped', 'The database is not stopped.');
+      const asleep = dataOf(await powerState(clients, rd.stack));
+      const leadMinutes = scheduledWakeLeadMinutes({ stopsDatabase: true, lastWakeSeconds: asleep.lastWakeSeconds });
+      const wakeAt = from - leadMinutes * MINUTE;
+      assert(
+        asleep.heldAsleepUntil && Date.parse(asleep.heldAsleepUntil) === wakeAt,
+        `The sleep by hand lasts until ${asleep.heldAsleepUntil}, not ${new Date(wakeAt).toISOString()}.`
+      );
+      assert(Date.now() < wakeAt, `The sleep ended after the wake was due (${new Date(wakeAt).toISOString()}).`);
+      const status = await statusOf('rd');
+      // Only the scheduled check, every five minutes: this step does not tick it.
+      const { value: awake } = await until(
+        'the stage to be up by its awake hours',
+        from + 3 * MINUTE - Date.now(),
+        async () => {
+          const current = await powerState(clients, rd.stack);
+          return current?.phase === 'awake' && !current.operation ? current : undefined;
+        },
+        15_000
+      );
+      const upAt = Date.parse(dataOf(awake).since ?? '');
+      const run = await newestRun(rd, 'wake-');
+      const runStartedAt = run?.StartTimestamp?.getTime() ?? 0;
+      assert(
+        runStartedAt >= wakeAt,
+        `The wake started at ${new Date(runStartedAt).toISOString()}, before ${new Date(wakeAt).toISOString()}.`
+      );
+      assert(
+        upAt <= from,
+        `The stage was up at ${dataOf(awake).since}, after its awake hours started at ${new Date(from).toISOString()}.`
+      );
+      await until('the URL to answer', 5 * MINUTE, () => answers(rd.url), 3000);
+      // Asleep again for the delete in step 10.
+      await cli('rd', 'stage:sleep');
+      assert((await rdDatabase()) === 'stopped', 'The database is not stopped again.');
+      return {
+        from: new Date(from).toISOString(),
+        lastWakeSeconds: asleep.lastWakeSeconds ?? null,
+        leadMinutes,
+        heldAsleepUntil: asleep.heldAsleepUntil,
+        statusNext: status.nextChange ?? null,
+        wakeRun: run?.DurableExecutionName ?? null,
+        wakeStartedSecondsBeforeFrom: Math.round((from - runStartedAt) / 1000),
+        upSecondsBeforeFrom: Math.round((from - upAt) / 1000),
+        wakeSeconds: dataOf(awake).lastWakeSeconds ?? null
       };
     });
 

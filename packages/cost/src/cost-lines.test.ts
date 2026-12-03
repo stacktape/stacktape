@@ -10,9 +10,12 @@ import { sleepAwakeShare } from './sleep-plan';
 import { sizeWhatSleepStopped } from './stage-scan';
 
 const HOURS_PER_MONTH = 720;
-/** Weekdays 08:00 to 19:00: 11 hours and the 15 minutes of waking and stopping, five days a week. */
+/**
+ * Weekdays 08:00 to 19:00 for a stage without a database: 11 hours, the wake that starts 8 minutes before 08:00 and the
+ * 2 minutes it takes to go to sleep, five days a week.
+ */
 const OFFICE_HOURS = { timezone: 'Europe/Prague', from: '08:00', to: '19:00' };
-const OFFICE_SHARE = (5 * 11.25) / 168;
+const OFFICE_SHARE = (5 * (11 + 10 / 60)) / 168;
 
 /** One task of 1 vCPU and 2 GB with a public address and a Cloud Map registration, quiet at 10% CPU. */
 const api = (overrides: Parameters<typeof service>[0] = {}) =>
@@ -53,13 +56,13 @@ describe("a Fargate service under the stage's own sleep", () => {
     });
     const vcpu = lineOf(snap, 'api:fargate-vcpu')!;
     expect(vcpu.sleepShare).toBeCloseTo(OFFICE_SHARE, 6);
-    expect(vcpu.label).toBe("vCPU of api (1 × 1 vCPU), running about 241 hours a month under the stage's sleep");
+    expect(vcpu.label).toBe("vCPU of api (1 × 1 vCPU), running about 239 hours a month under the stage's sleep");
   });
 
   test('weekday office hours: a resize saves only for the awake hours, and says so', () => {
     const finding = resize(stage(officeHours));
     expect(finding?.monthlySavingUsd).toBeCloseTo(FULL_RESIZE_SAVING * OFFICE_SHARE, 2);
-    expect(finding?.evidence.summary).toContain('figures count its tasks for about 241 hours a month');
+    expect(finding?.evidence.summary).toContain('figures count its tasks for about 239 hours a month');
   });
 
   test('scanned while asleep: the deployed task count is priced, not the 0 AWS shows', () => {
@@ -106,15 +109,18 @@ describe("a Fargate service under the stage's own sleep", () => {
   });
 
   test('awake hours with `whenIdle`: the floor, with `afterMinutes` after each awake period', () => {
-    const share = sleepAwakeShare({ awakeHours: OFFICE_HOURS, whenIdle: { afterMinutes: 30 } })!;
-    expect(share).toBeCloseTo((5 * 11.75) / 168, 6);
+    const share = sleepAwakeShare(
+      { awakeHours: OFFICE_HOURS, whenIdle: { afterMinutes: 30 } },
+      { stopsDatabase: true }
+    )!;
+    expect(share).toBeCloseTo((5 * (11.5 + 19 / 60)) / 168, 6);
     const snap = stage({ awakeShare: share, whenIdle: true });
     expect(quantities(snap)['api:fargate-vcpu']).toBeCloseTo(HOURS_PER_MONTH * share, 6);
     expect(resize(snap)?.monthlySavingUsd).toBeCloseTo(FULL_RESIZE_SAVING * share, 2);
   });
 
   test('`whenIdle` only: how long it sleeps is unknown, so the whole month is priced', () => {
-    expect(sleepAwakeShare({ whenIdle: true })).toBeNull();
+    expect(sleepAwakeShare({ whenIdle: true }, { stopsDatabase: true })).toBeNull();
     const snap = stage({ awakeShare: null, whenIdle: true });
     expect(quantities(snap)['api:fargate-vcpu']).toBe(HOURS_PER_MONTH);
     expect(lineOf(snap, 'api:fargate-vcpu')!.sleepShare).toBeUndefined();

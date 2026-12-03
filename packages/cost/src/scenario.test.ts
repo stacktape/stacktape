@@ -66,9 +66,10 @@ describe('stageScenario', () => {
     const saved = scenario.before.totalUsd - scenario.after.totalUsd;
     expect(saved).toBeLessThan(sleep.monthlySavingUsd! + resize.monthlySavingUsd!);
 
-    // Independently: vCPU 1 → 0.25, memory unchanged, awake 5 × (12 + 0.25 to start and stop) of 168 hours, plus the
-    // stage check at 256 MB and the hours in which sleep's one custom metric publishes.
-    const awake = (5 * 12.25) / 168;
+    // Independently: vCPU 1 → 0.25, memory unchanged, awake 5 × (12 hours + 8 minutes of waking before them + 2 of going
+    // to sleep after them) of 168 hours, plus the stage check at 256 MB and the hours in which sleep's one custom metric
+    // publishes.
+    const awake = (5 * (12 + 10 / 60)) / 168;
     const check = ((HOURS_PER_MONTH * 60) / 5) * 0.25 * 0.0000166667 + (0.3 * (5 * 30)) / 7 / HOURS_PER_MONTH;
     const serviceAfter = HOURS_PER_MONTH * awake * (0.25 * 0.04048 + 2 * 0.004445);
     expect(scenario.after.totalUsd).toBeCloseTo(serviceAfter + check + HOURS_PER_MONTH * 0.0252, 2);

@@ -289,7 +289,8 @@ describe('one basis for the cost now and the savings (reviewer P1-2)', () => {
     };
     // Monday to Friday, 08:00 to 19:00: everything the worker bills by the hour stops outside them.
     const weekdays = await knownOf({ awakeHours: { timezone: 'UTC', from: '08:00', to: '19:00' } });
-    expect(weekdays.fixed).toBeCloseTo((weekdays.awake * 5 * 11.25) / 168, 6);
+    // Each awake period also has the 8 minutes of waking before 08:00 and 2 of going to sleep after 19:00.
+    expect(weekdays.fixed).toBeCloseTo((weekdays.awake * 5 * (11 + 10 / 60)) / 168, 6);
     expect(weekdays.summary.fixed.monthlyUsd).toBe(Math.round(weekdays.fixed * 100) / 100);
     expect(weekdays.stage.basis === 'deployed-config' && weekdays.stage.knownMonthlyUsd).toBeCloseTo(weekdays.fixed, 6);
     // When unused only: the full price.

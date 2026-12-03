@@ -1,8 +1,13 @@
 import type { ConfigManager } from '@domain-services/config-manager';
-import { describeAwakeHours, isTimeZone, longestSleepSeconds, parseClock } from '@helper-lambdas/stagePower/schedule';
+import {
+  describeAwakeHours,
+  isAlwaysAwake,
+  isTimeZone,
+  longestSleepSeconds,
+  parseClock
+} from '@helper-lambdas/stagePower/schedule';
 import {
   type AwakeHours,
-  EXPECTED_WAKE_SECONDS,
   MIN_SLEEP_QUEUE_RETENTION_SECONDS,
   type PowerTarget,
   type StagePowerSettings,
@@ -13,7 +18,12 @@ import {
 } from '@helper-lambdas/stagePower/contract';
 import { ASSUMED_WAKE_SECONDS, queueWakeMarginSeconds } from '@helper-lambdas/stagePower/decide';
 import { getAtt, ref, sub } from '@stacktape/cloudformation/intrinsics';
-import { planSleep, unstoppableServiceReason } from '@stacktape/cost/sleep-plan';
+import {
+  EXPECTED_WAKE_SECONDS,
+  planSleep,
+  scheduledWakeLeadMinutes,
+  unstoppableServiceReason
+} from '@stacktape/cost/sleep-plan';
 import type { StpIamRoleStatement } from '@stacktape/config/shared';
 import { parseStageType, stageTypeForAutomaticActions } from '@stacktape/console-api/stages';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
@@ -507,7 +517,8 @@ const keepAwakeMonthlyUsd = (
 };
 
 /**
- * The line a deploy prints for `sleep`: what a sleep stops, when, and what wakes it. With `whenIdle` a visit wakes the
+ * The line a deploy prints for `sleep`: what a sleep stops, when, and what wakes it. The awake hours start their wake
+ * early enough to have the stage up at `from`. With `whenIdle` a visit wakes the
  * stage, and the line says how long that takes and how to keep a slow database running. With only awake hours a visit
  * does not wake it. Some resources keep billing while the stage sleeps (a load balancer, storage, an Elastic IP);
  * `stacktape stage status` lists them with their prices. `sleepingDatabases` comes from the deploy's price estimate.
@@ -530,13 +541,17 @@ export const describeSleepOnDeploy = (
   const idle = whenIdle && `once nobody has used the stage for ${whenIdle.afterMinutes} minutes`;
   const when = hours && idle ? `${hours}, ${idle}` : (hours ?? idle);
   const databases = sleepingDatabasesOf(targets);
+  const early =
+    awakeHours && !isAlwaysAwake(awakeHours)
+      ? ` The wake starts about ${scheduledWakeLeadMinutes({ stopsDatabase: databases.length > 0 })} minutes before ${awakeHours.from}, so the stage is up at ${awakeHours.from}.`
+      : '';
   const wakes = whenIdle
     ? ` ${describeVisitWake({ databases, queues: whenIdle.queues.length > 0, monthlyUsd: keepAwakeMonthlyUsd(databases, sleepingDatabases) })}`
     : hours
       ? ' Outside those hours, opening its address does not wake it: use `stacktape stage wake` or the Console.'
       : '';
   return when
-    ? `Sleep: Stacktape stops ${stops} ${when}.${wakes} Some resources keep billing while it sleeps: \`stacktape stage status\` lists them.`
+    ? `Sleep: Stacktape stops ${stops} ${when}.${early}${wakes} Some resources keep billing while it sleeps: \`stacktape stage status\` lists them.`
     : `Sleep: Stacktape stops ${stops} only when someone puts the stage to sleep (\`stacktape stage sleep\` or the Console). Some resources keep billing while it sleeps: \`stacktape stage status\` lists them.`;
 };
 

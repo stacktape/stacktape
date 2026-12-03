@@ -417,6 +417,23 @@ describe('whenIdle: an awake stage that nobody uses goes to sleep', () => {
     expect(started).toEqual([]);
   });
 
+  test('unused shortly before the awake hours, it stays awake for them', async () => {
+    // Woken at 05:00 UTC on Wednesday and unused since. The awake hours start at 07:00 UTC and their wake, of
+    // containers only, at 06:52.
+    const { tick, started } = harness({ state: awakeSince('2026-12-02T05:00:00Z'), awakeHours: true });
+    // More than 30 minutes before that wake, an unused stage goes to sleep.
+    await tick('2026-12-02T06:20:00Z');
+    expect(started).toEqual([
+      { runId: 'sleep-20261202T062000Z-1', action: 'sleep', subjectId: 'asleep-idle-20261202T062000Z' }
+    ]);
+    // Within 30 minutes of it, the check reads nothing and asks for no sleep: it would end before it saved anything.
+    const later = harness({ state: awakeSince('2026-12-02T05:00:00Z'), awakeHours: true });
+    await later.tick('2026-12-02T06:25:00Z');
+    expect(later.reads).toEqual([]);
+    expect(later.started).toEqual([]);
+    expect(powerDataOf(later.power()).request?.source).toBe('visit');
+  });
+
   test('never in production', async () => {
     const { tick, started, reads } = harness({ state: awakeSince('2026-12-01T20:00:00Z'), production: true });
     await tick('2026-12-01T20:35:00Z');

@@ -1,13 +1,8 @@
 import type { RecordStore } from '../stage-runtime/record-store';
 import { type FeatureState, updateStageState } from '../stage-runtime/stage-state';
-import {
-  EXPECTED_WAKE_SECONDS,
-  type PowerRequest,
-  runIdFor,
-  STAGE_POWER_FEATURE,
-  type StagePowerSettings
-} from '../stagePower/contract';
-import { phaseOf, powerDataOf, withAttempt, withRequest } from '../stagePower/decide';
+import { EXPECTED_WAKE_SECONDS } from '@stacktape/cost/sleep-plan';
+import { type PowerRequest, runIdFor, STAGE_POWER_FEATURE, type StagePowerSettings } from '../stagePower/contract';
+import { phaseOf, powerDataOf, sleepStopsDatabase, withAttempt, withRequest } from '../stagePower/decide';
 import type { WakingView } from './visit';
 
 /**
@@ -91,6 +86,7 @@ export const recordWake = async ({
         hold: false,
         awakeHours: settings?.power.awakeHours,
         whenIdle: Boolean(settings?.power.whenIdle),
+        stopsDatabase: settings ? sleepStopsDatabase(settings.power) : false,
         // The release's settings, unless the record marks the stage as production since.
         positivelyNonProduction: (settings?.positivelyNonProduction ?? false) && !current.production,
         nowMs
@@ -123,7 +119,7 @@ export const wakingView = ({
   nowMs: number;
 }): WakingView => {
   const data = powerDataOf(state);
-  const stoppedDatabase = (settings?.power.targets ?? []).some(({ kind }) => kind === 'cluster' || kind === 'instance');
+  const stoppedDatabase = settings ? sleepStopsDatabase(settings.power) : false;
   const waking = woke || wakeAsked(state);
   const askedAt = data.request?.target === 'awake' ? Date.parse(data.request.at) : Number.NaN;
   const usual = stoppedDatabase ? EXPECTED_WAKE_SECONDS.database : EXPECTED_WAKE_SECONDS.containers;

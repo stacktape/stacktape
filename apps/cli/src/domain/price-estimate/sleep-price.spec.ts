@@ -43,9 +43,12 @@ const config = (sleep?: object) =>
   }) as unknown as StacktapeConfig;
 
 const everyDay = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
-/** The B10 rehearsal's hours: awake 06:00 to 23:30 UTC every day, priced with 15 minutes of waking a day. */
+/**
+ * The B10 rehearsal's hours: awake 06:00 to 23:30 UTC every day. Each day also has the wake that starts 12 minutes
+ * before 06:00, because `db` has to start, and 7 minutes of going to sleep.
+ */
 const awakeHours = { timezone: 'UTC', days: everyDay, from: '06:00', to: '23:30' };
-const share = (7 * 17.75) / 168;
+const share = (7 * (17.5 + 19 / 60)) / 168;
 
 const price = (newConfig: StacktapeConfig, deployed?: StacktapeConfig) =>
   computeDeployPrice({
@@ -75,18 +78,19 @@ describe('the price of a stage that sleeps', () => {
       alwaysAwakeMonthlyUsd: awake.fixed.monthlyUsd
     });
     expect(fixedLine(result)).toBe(
-      `  Fixed: $${Math.round(result.estimate!.fixed.monthlyUsd)}/mo (asleep 6 h 15 min a day; $${Math.round(awake.fixed.monthlyUsd)}/mo if always awake)`
+      `  Fixed: $${Math.round(result.estimate!.fixed.monthlyUsd)}/mo (asleep 6 h 10 min a day; $${Math.round(awake.fixed.monthlyUsd)}/mo if always awake)`
     );
   });
 
   test('awake hours and whenIdle, as a preview with awake hours gets it: the lowest the bill can be', async () => {
     const awake = (await price(config())).estimate!;
     const result = await price(config({ awakeHours, whenIdle: true }));
-    // Each day: the awake hours, 15 minutes of waking and the 30 minutes `whenIdle` waits before the stage sleeps.
-    const withIdle = (7 * 18.25) / 168;
+    // Each day: the awake hours, 19 minutes of waking and going to sleep, and the 30 minutes `whenIdle` waits before the
+    // stage sleeps.
+    const withIdle = (7 * (18 + 19 / 60)) / 168;
     expect(result.estimate!.fixed.monthlyUsd).toBeCloseTo(awake.fixed.monthlyUsd - stopping() * (1 - withIdle), 1);
     expect(fixedLine(result)).toBe(
-      `  Fixed: from $${Math.round(result.estimate!.fixed.monthlyUsd)}/mo (asleep at most 5 h 45 min a day; $${Math.round(awake.fixed.monthlyUsd)}/mo if always awake)`
+      `  Fixed: from $${Math.round(result.estimate!.fixed.monthlyUsd)}/mo (asleep at most 5 h 40 min a day; $${Math.round(awake.fixed.monthlyUsd)}/mo if always awake)`
     );
   });
 

@@ -29,7 +29,15 @@ import {
   TASK_STOP_WAIT_MINUTES,
   withinTextLimits
 } from './contract';
-import { asleepHoursLast7Days, decidePower, isStillWanted, phaseOf, powerDataOf, withSleepInterval } from './decide';
+import {
+  asleepHoursLast7Days,
+  decidePower,
+  isStillWanted,
+  phaseOf,
+  powerDataOf,
+  sleepStopsDatabase,
+  withSleepInterval
+} from './decide';
 
 /**
  * Putting a stage to sleep and waking it, as steps that can stop anywhere and be continued by anyone.
@@ -272,6 +280,7 @@ const notWanted = (
       target,
       awakeHours: settings.awakeHours,
       whenIdle: Boolean(settings.whenIdle),
+      stopsDatabase: sleepStopsDatabase(settings),
       positivelyNonProduction,
       state,
       nowMs: now()
@@ -594,11 +603,16 @@ const stillBillingFor = (settings: StagePowerSettings, before: PowerBefore, notS
   return result;
 };
 
-const nextChangeFor = ({ settings, positivelyNonProduction }: TransitionContext, data: PowerData, nowMs: number) =>
+const nextChangeFor = (
+  { settings, positivelyNonProduction }: TransitionContext,
+  { phase, data, nowMs }: { phase: PowerPhase; data: PowerData; nowMs: number }
+) =>
   decidePower({
     awakeHours: settings.awakeHours,
     whenIdle: Boolean(settings.whenIdle),
+    stopsDatabase: sleepStopsDatabase(settings),
     positivelyNonProduction,
+    phase,
     data,
     nowMs
   }).nextChangeAt;
@@ -933,7 +947,7 @@ export const advanceSleep = async (
       };
       return withData(withOperationFinished(current, { phase: 'asleep', at: iso(at) }), {
         ...next,
-        nextChangeAt: nextChangeFor(context, next, at)
+        nextChangeAt: nextChangeFor(context, { phase: 'asleep', data: next, nowMs: at })
       });
     });
     return { status: 'done', phase: 'asleep' };
@@ -1325,7 +1339,7 @@ export const advanceWake = async (context: TransitionContext & { mode?: WakeMode
       };
       return withData(withBefore(withOperationFinished(current, { phase: 'awake', at: iso(at) }), EMPTY_BEFORE), {
         ...next,
-        nextChangeAt: nextChangeFor(context, next, at)
+        nextChangeAt: nextChangeFor(context, { phase: 'awake', data: next, nowMs: at })
       });
     });
     const { lastWakeSeconds, sleeps } = powerDataOf(finished);

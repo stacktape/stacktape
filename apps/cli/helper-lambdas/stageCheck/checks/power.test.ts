@@ -193,11 +193,14 @@ describe('the power check', () => {
     ]);
   });
 
-  test('wakes the stage in the morning', async () => {
+  test('wakes the stage in the morning, early enough to have it up at the start of the awake hours', async () => {
     const { tick, started } = harness({ state: { phase: 'asleep', data: { since: '2026-12-01T18:02:00.000Z' } } });
-    await tick('2026-12-02T07:00:00Z');
+    // 08:00 in Prague is 07:00 UTC. A wake of containers only starts 8 minutes before.
+    await tick('2026-12-02T06:51:00Z');
+    expect(started).toEqual([]);
+    await tick('2026-12-02T06:52:00Z');
     expect(started).toEqual([
-      { runId: 'wake-20261202T070000Z-1', action: 'wake', subjectId: 'awake-schedule-20261202T070000Z' }
+      { runId: 'wake-20261202T065200Z-1', action: 'wake', subjectId: 'awake-schedule-20261202T065200Z' }
     ]);
   });
 
@@ -208,6 +211,7 @@ describe('the power check', () => {
         target: 'awake',
         source: 'manual',
         awakeHours: power.awakeHours,
+        stopsDatabase: false,
         positivelyNonProduction: true,
         nowMs: Date.parse('2026-12-01T21:00:00Z')
       }
@@ -400,6 +404,7 @@ describe('the power check and the review of PR #587', () => {
           target: 'awake',
           source: 'manual',
           awakeHours: power.awakeHours,
+          stopsDatabase: false,
           positivelyNonProduction: true,
           nowMs: Date.parse('2026-12-01T18:00:01Z')
         });
