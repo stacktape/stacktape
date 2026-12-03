@@ -25,8 +25,8 @@
  * that a WebSocket reaches the container both ways, `caller` reaches `api` at its address, the frontend's hot reload
  * socket connects, restarts with and without the flag keep the addresses without an update, a second session is
  * refused and `--take-over` stops the first, the password guards WebSocket handshakes, a crashed dev server gives the
- * "not running" page, `dev stop` takes the addresses offline, and changing the kind of `api` asks for confirmation and
- * gives it a new address both ways. Cleanup deletes the dev stack and the dev network and verifies the distributions,
+ * "not running" page, `dev stop` takes the addresses offline, changing the kind of an address another session serves
+ * is refused, and changing the kind of `api` asks for confirmation and gives it a new address both ways. Cleanup deletes the dev stack and the dev network and verifies the distributions,
  * the VPC origin, the box and the parameters are gone.
  *
  * Usage (see README.md):
@@ -1048,6 +1048,29 @@ const runWebSocketJourney = async ({
         return { startMs: started.run.durationMs, handshakeWithout: without, handshakeWith: withPassword };
       }
     );
+    await stopRunning();
+
+    await step('changing the kind of an address another session serves is refused and changes nothing', async () => {
+      const first = await startDev(options, state, publicArgs);
+      expectOk(first.run, 'dev --public api,web');
+      agentPort = first.agentPort;
+      const refused = await startDev(
+        options,
+        state,
+        ['--public', 'api', '--websockets', 'false'],
+        secondProjectOf(state)
+      );
+      assert(refused.run.result?.ok !== true, 'The kind changed under another session.');
+      const code = String(refused.run.result?.code);
+      assert(code === 'DEV_PUBLIC_URL_IN_USE', `The kind change failed with ${code}: ${refused.run.result?.message}`);
+      assert(!(await agentResponds(refused.agentPort)), 'The refused start left its agent running.');
+      assert(
+        readDevPublicEndpoints(await stackOutputs(clients, state)).get('api')?.url === urls.api,
+        'The refused start changed the endpoint.'
+      );
+      await exerciseWebSocket(urls.api);
+      return { refusedAfterMs: refused.run.durationMs, code };
+    });
     await stopRunning();
 
     await step('going back to the serverless kind asks first, then gives api a new address', async () => {

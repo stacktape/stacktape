@@ -474,10 +474,12 @@ through the address next to the local one, and the round trip of a WebSocket mes
 container both ways, the deployed function must reach it at its address, and the frontend's hot reload socket must
 connect. A crashed dev server must give the "not running" page. Starts with and without the flag, and after the canary
 stops the box, must keep the addresses without a stack update. A second session must be refused, and `--take-over` must
-stop the first. Without the password a WebSocket handshake gets 401. `--websockets false` must fail with
-`CONFIRMATION_REQUIRED` without `--yes` and give `api` a function URL with it; `--websockets` then gives it a new
-distribution. Cleanup deletes the stage, then the dev network, and verifies the distributions, the VPC origin, the box
-and the gateway parameters are gone. It needs Docker; a run takes about 50 minutes and costs a few cents.
+stop the first. Without the password a WebSocket handshake gets 401. While another session serves `api`, a start from a
+second copy of the project with `--public api --websockets false` must fail with `DEV_PUBLIC_URL_IN_USE` and leave the
+endpoint as it is. `--websockets false` must fail with `CONFIRMATION_REQUIRED` without `--yes` and give `api` a function
+URL with it; `--websockets` then gives it a new distribution. Cleanup deletes the stage, then the dev network, and
+verifies the distributions, the VPC origin, the box and the gateway parameters are gone. It needs Docker; a run takes
+about 50 minutes and costs a few cents.
 
 ```sh
 export STP_AWS_DEV_PUBLIC_WS_CANARY_DEPLOY=1
