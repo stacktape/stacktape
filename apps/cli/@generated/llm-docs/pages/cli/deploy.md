@@ -221,6 +221,41 @@ stacktape diff --stage production --region us-east-1
 
 Stacktape does not currently check CloudFormation resource drift before deploying. Manual changes to stack resources can affect an update; review the proposed changes with [`diff`](/cli/diff).
 
+## When sleep, spend protection or autoResize stops a deploy
+
+Before a deploy, rollback or delete, the CLI brings back what [sleep](/managing-costs/sleeping-stages),
+[spend protection](/managing-costs/spend-protection) and
+[automatic resizing](/resources/databases/relational-database#automatic-resizing) changed in the stage. When sleep
+cannot wake the stage, the command stops before it changes the stack: CloudFormation fails on a stopped database it
+has to change.
+
+Spend protection and automatic resizing do not stop a deploy, rollback or `dev` update. When the CLI cannot restore a
+stop or update a record in time, it prints a warning and goes on, and the stage check finishes the work within minutes
+after the command. A delete, or a deploy that turns the feature off, still stops, because nothing would finish the work
+afterwards.
+
+Run a command that stopped again: it continues from what is already brought back. For an urgent fix that cannot wait,
+set `STP_STAGE_FORCE` to the stack's name (`<project>-<stage>`):
+
+```bash
+STP_STAGE_FORCE=shop-production stacktape deploy --stage production --region eu-west-1
+```
+
+The command then goes on with a warning that says what it leaves as it is. Each error says the same before you set the
+variable. The variable works only for the stack it names, so a value left in a CI environment does not change other
+stages. It covers these errors:
+
+| Error | What it means | What going on leaves |
+|---|---|---|
+| `STAGE_RECONCILE_FAILED`, `STAGE_RECONCILE_TIMED_OUT` | A feature could not bring back what it changed, or took too long. | What the feature changed stays as it is. A stopped database that CloudFormation has to change makes the deploy fail. |
+| `STAGE_STATE_LOST` | The record of what the features changed in the stage is unreadable, and so is its copy. | The CLI starts from an empty record and brings back only what it sees on the resources. Look at the stage first. |
+| `STAGE_SETTINGS_UNREADABLE` | The settings of the deployed release are missing, or a newer Stacktape wrote them. | The same as above. |
+| `STAGE_FEATURE_NEEDS_NEWER_STACKTAPE` | A newer version of Stacktape turned on a feature this version does not know. | What that feature changed stays as it is. Prefer the newer version. |
+| `STAGE_RUNS_NOT_STOPPED` | Runs of a feature's workflow could not be stopped before the deploy removes the workflow. | The runs change nothing more and fail once the workflow is gone. |
+
+`STP_STAGE_FORCE` never goes past another command that took the stack over, and it does not let a deploy start while
+automatic resizing moves a database.
+
 ## Free plan cost limit
 
 Deploys pause when a Free organization’s managed AWS costs for the current calendar month (UTC) are above $200

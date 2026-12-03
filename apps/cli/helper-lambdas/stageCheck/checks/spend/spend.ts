@@ -47,6 +47,9 @@ import {
  * it with the resource's own normal, raises an alert for one that spends far above it, and asks the `spend-stop`
  * workflow to stop a cause that can be stopped without losing work. It never changes a resource itself.
  *
+ * While the stage is paused (a deploy that was killed left its lock), it goes on alerting: reading metrics and sending
+ * an alert need no run. It proposes no stop and starts no run then, and says which stops stay in effect.
+ *
  * What it costs: CloudWatch bills each metric a `GetMetricData` call requests, not each data point. Each tick reads the
  * last six windows of every metric in one batched request, which also picks up data that arrived late; the normal is
  * read once an hour. It writes one metric for the stack, plus one for each resource that is over its alert level, and
@@ -78,14 +81,22 @@ export type SpendCheckDependencies = {
   sendAlert: (alert: SpendAlert, settings: StageCheckContext['settings']) => Promise<void>;
 };
 
-export const runSpendCheck = async (context: StageCheckContext, dependencies: SpendCheckDependencies) => {
-  const { time, settings, featureSettings, state, startRun, updateState, log } = context;
+/**
+ * One tick of the check. In its paused form (`PausedCheckContext`) it returns what the pause is about to cost: the
+ * stops that stay in effect.
+ */
+export const runSpendCheck = async (
+  context: StageCheckContext | PausedCheckContext,
+  dependencies: SpendCheckDependencies
+): Promise<string | undefined> => {
+  const { time, settings, featureSettings, state, updateState, log } = context;
+  const pause = 'pause' in context ? context.pause : undefined;
   const spendSettings = featureSettings as SpendProtectionSettings;
-  if (!spendSettings.alarm) return;
+  if (!spendSettings.alarm) return undefined;
   const stored = readSpendData(state?.data);
   if (!stored) {
     log('the spend data in the state record is from a newer version; nothing is decided');
-    return;
+    return undefined;
   }
   const now = time.getTime();
   const physicalIds = await dependencies.listStackResources(settings.stack.name);
@@ -169,11 +180,14 @@ export const runSpendCheck = async (context: StageCheckContext, dependencies: Sp
       deployFinishedAt,
       baselineUpdates,
       liveStops,
-      operationInFlight: Boolean(current?.operation)
+      operationInFlight: Boolean(current?.operation),
+      ...(pause && {
+        paused: `nothing acts in this stage until someone runs ${pause.recovery ? `\`${pause.recovery}\`` : 'a deploy, rollback or delete of it'}`
+      })
     });
     return withSpendData(current, decision.data);
   });
-  if (!decision) return;
+  if (!decision) return undefined;
 
   const sent: SpendAlert[] = [];
   for (const alert of decision.alerts) {
@@ -195,9 +209,12 @@ export const runSpendCheck = async (context: StageCheckContext, dependencies: Sp
     });
   }
 
-  for (const run of decision.runs) {
-    const outcome = await startRun(run);
-    log('spend run', { runId: run.runId, action: run.action, outcome });
+  // A paused decision has no runs, and the paused context cannot start one.
+  if ('startRun' in context) {
+    for (const run of decision.runs) {
+      const outcome = await context.startRun(run);
+      log('spend run', { runId: run.runId, action: run.action, outcome });
+    }
   }
 
   const { stackUsdPerHour, overThreshold } = decision.metrics;
@@ -218,8 +235,10 @@ export const runSpendCheck = async (context: StageCheckContext, dependencies: Sp
     baselinesRead: stale.length,
     alerts: sent.length,
     runs: decision.runs.length,
-    stackUsdPerHour: stackUsdPerHour ?? -1
+    stackUsdPerHour: stackUsdPerHour ?? -1,
+    paused: Boolean(pause)
   });
+  return pause ? warnAboutStopsWhilePaused(context) : undefined;
 };
 
 const errorName = (error: unknown) => (error as { name?: string } | undefined)?.name ?? 'Error';
@@ -319,7 +338,7 @@ export const batchMetricQueries = (queries: MetricQuery[], start: number, end: n
   return batches;
 };
 
-export const createSpendCheckDependencies = (context: StageCheckContext): SpendCheckDependencies => {
+export const createSpendCheckDependencies = (context: Omit<StageCheckContext, 'startRun'>): SpendCheckDependencies => {
   const { clientConfig, signal, settings } = context;
   const cloudWatch = new CloudWatchClient(clientConfig);
   const cloudWatchUsEast1 = new CloudWatchClient({ ...clientConfig, region: 'us-east-1' });
@@ -484,7 +503,7 @@ const IN_EFFECT: Record<SpendLever, string> = {
  * queue trigger with an end schedule is the exception: AWS turns it back on by itself. Said as soon as the pause starts,
  * with each stop's end time, so that someone can end the pause before it matters.
  */
-export const warnAboutStopsWhilePaused = async (context: PausedCheckContext): Promise<string | undefined> => {
+export const warnAboutStopsWhilePaused = (context: Pick<PausedCheckContext, 'time' | 'state'>): string | undefined => {
   const now = context.time.getTime();
   const lines = (readSpendData(context.state?.data)?.stops ?? []).flatMap(
     ({ state, before, scheduleName, ...stop }) => {
@@ -501,6 +520,8 @@ export const warnAboutStopsWhilePaused = async (context: PausedCheckContext): Pr
 export const spendCheck: StageCheck = {
   feature: SPEND_FEATURE,
   name: 'spend',
-  run: (context) => runSpendCheck(context, createSpendCheckDependencies(context)),
-  whilePaused: warnAboutStopsWhilePaused
+  run: async (context) => {
+    await runSpendCheck(context, createSpendCheckDependencies(context));
+  },
+  whilePaused: (context) => runSpendCheck(context, createSpendCheckDependencies(context))
 };

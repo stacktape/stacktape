@@ -67,11 +67,19 @@ export type StageCheckContext = {
   log: (message: string, details?: Record<string, string | number | boolean>) => void;
 };
 
-/** What a check may use while the stage is paused: it reads, and starts and writes nothing. */
-export type PausedCheckContext = Pick<
-  StageCheckContext,
-  'time' | 'settings' | 'featureSettings' | 'state' | 'signal' | 'deadline' | 'clientConfig' | 'log'
->;
+/** Why nothing may act in the stage, and the command that ends it. */
+export type StagePause = {
+  /** One sentence: what stopped without finishing, or which release is not in effect. */
+  message: string;
+  /** The command that ends the pause: it takes the stack's lease, finishes or recovers, and gives it back. */
+  recovery?: string;
+};
+
+/**
+ * What a check may use while the stage is paused. It cannot start a run: nothing may act in the stage. It may read,
+ * write its own `phase` and `data`, and report its own alerts.
+ */
+export type PausedCheckContext = Omit<StageCheckContext, 'startRun'> & { pause: StagePause };
 
 export type StageCheck = {
   /** The check runs only when this feature has an entry in the deployed settings record. */
@@ -80,10 +88,14 @@ export type StageCheck = {
   name: string;
   run: (context: StageCheckContext) => Promise<void>;
   /**
-   * Runs instead of `run` while the stage is paused: a CLI operation stopped without finishing, or the release in
-   * effect is not this function's. Nothing acts in the stage then until someone runs the command that ends the pause.
-   * Return, in plain words, what the pause is about to cost, such as queued messages that SQS will delete. The stage
-   * check sends it to the stage's alert channels once per pause, with that command.
+   * Runs instead of `run`, on every tick, while the stage is paused: a CLI operation stopped without finishing and left
+   * the stack's lock, or the release in effect is not this function's. Nothing acts in the stage until someone runs
+   * the command that ends the pause, so the context cannot start a run. Without it, the check does not run while the
+   * stage is paused.
+   *
+   * Do here what needs no run: spend protection still reads its metrics and alerts. Return, in plain words, what the
+   * pause is about to cost, such as queued messages that SQS will delete. The stage check sends it to the stage's alert
+   * channels once per pause, with the command that ends the pause.
    */
   whilePaused?: (context: PausedCheckContext) => Promise<string | undefined>;
 };

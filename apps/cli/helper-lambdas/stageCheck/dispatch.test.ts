@@ -7,6 +7,7 @@ import { type FeatureState, type StageStateRecord, emptyStageState } from '../st
 import { exampleCheck } from './checks/example';
 import {
   type LeaseView,
+  type TickResult,
   ALERT_RESERVE_MS,
   MAX_DELIVERY_AGE_MS,
   MAX_DELIVERY_EARLY_MS,
@@ -259,6 +260,11 @@ describe('a stage check tick', () => {
       name: 'any',
       run: async () => {
         ran = true;
+      },
+      // The paused form is for a lock a CLI operation left behind, not for one at work: it changes the state now.
+      whilePaused: async () => {
+        ran = true;
+        return undefined;
       }
     };
     expect(await runTick({ event: event(), environment, checks: [check, exampleCheck], dependencies })).toEqual({
@@ -300,10 +306,14 @@ describe('a stage check tick', () => {
     lock.lease = deployLease(true);
     const tick = () => runTick({ event: event(), environment, checks: [exampleCheck], dependencies });
 
+    // The example check needs a run to do anything, so it has no paused form and does not run.
     expect(await tick()).toEqual({
-      status: 'dropped',
-      reason: 'operation-abandoned',
-      alerts: [{ feature: 'stage', action: 'raise', delivered: true }]
+      status: 'ran',
+      paused: 'operation-abandoned',
+      checks: [],
+      runsStarted: [],
+      alerts: [{ feature: 'stage', action: 'raise', delivered: true }],
+      alertsNotSent: []
     });
     expect(started).toEqual([]);
     expect(reportAlarmEventInputSchema.parse(alerts[0])).toMatchObject({
@@ -312,14 +322,14 @@ describe('a stage check tick', () => {
       alarmName: 'Stacktape automatic actions'
     });
     expect(alerts[0]!.details?.description).toBe(
-      'Sleep, database resizing and spend protection are paused in this stage. A deploy of this stage stopped without finishing (run by jane@laptop). They start again after the next deploy, rollback or delete of the stage.'
+      "Sleep, database resizing and spend protection's stops are paused in this stage. A deploy of this stage stopped without finishing (run by jane@laptop). They start again after the next deploy, rollback or delete of the stage."
     );
     expect(state.json<StageStateRecord>().paused).toMatchObject({
       key: 'lease:tenure-of-the-killed-deploy',
       alert: { reported: true }
     });
     // The same killed deploy is not reported again.
-    expect(await tick()).toEqual({ status: 'dropped', reason: 'operation-abandoned' });
+    expect(await tick()).toMatchObject({ status: 'ran', paused: 'operation-abandoned', alerts: [] });
     expect(alerts).toHaveLength(1);
 
     // The next deploy took the lock over, finished and gave it back.
@@ -363,15 +373,29 @@ describe('a stage check tick', () => {
     const tick = () => runTick({ event: event(), environment, checks: [watching], dependencies });
 
     // No message waits: only the pause itself is reported.
-    expect(await tick()).toMatchObject({ reason: 'operation-abandoned', alerts: [{ feature: 'stage' }] });
+    expect(await tick()).toMatchObject({
+      paused: 'operation-abandoned',
+      checks: [{ check: 'example', outcome: 'ok' }],
+      alerts: [{ feature: 'stage' }]
+    });
     waiting = 'The stage sleeps while messages wait for its stopped services.';
-    expect(await tick()).toEqual({
-      status: 'dropped',
-      reason: 'operation-abandoned',
+    expect(await tick()).toMatchObject({
+      status: 'ran',
+      paused: 'operation-abandoned',
+      runsStarted: [],
       alerts: [{ feature: 'example', action: 'raise', delivered: true }]
     });
     expect(started).toEqual([]);
-    expect(seen[0]).toMatchObject({ settings: { stack: { stage: 'staging' } }, state: undefined });
+    // The paused form runs on every tick. It can write its own state and send its own alerts, and cannot start a run.
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toMatchObject({
+      settings: { stack: { stage: 'staging' } },
+      state: undefined,
+      generation: 3,
+      pause: { recovery: 'stacktape database resize --finish --stage staging --region eu-west-1' }
+    });
+    expect(typeof seen[0]!.updateState).toBe('function');
+    expect('startRun' in seen[0]!).toBe(false);
     expect(reportAlarmEventInputSchema.parse(alerts[1])).toMatchObject({
       sourceEventId: 'stacktape:eu-west-1:shop-staging:paused:lease:tenure-of-the-lost-resize:example:alarm',
       type: 'ALARM_TRIGGERED',
@@ -381,7 +405,7 @@ describe('a stage check tick', () => {
       'A database resize of this stage stopped without finishing (run by jane@laptop). The stage sleeps while messages wait for its stopped services. Run `stacktape database resize --finish --stage staging --region eu-west-1` to end the pause.'
     );
     // Once per pause.
-    expect(await tick()).toEqual({ status: 'dropped', reason: 'operation-abandoned' });
+    expect(await tick()).toMatchObject({ paused: 'operation-abandoned', alerts: [] });
     expect(alerts).toHaveLength(2);
 
     // `database resize --finish` took the lease over, finished and gave it back.
@@ -433,7 +457,15 @@ describe('a stage check tick', () => {
       });
     // A deploy named the next release and died while CloudFormation rolled back: this function is the old release.
     state.set(JSON.stringify({ ...state.json<StageStateRecord>(), settingsRevision: 'the-next-release' }));
-    expect(await tick()).toEqual({ status: 'dropped', reason: 'not-active-release' });
+    const paused = (alerts: Extract<TickResult, { status: 'ran' }>['alerts']): TickResult => ({
+      status: 'ran',
+      paused: 'not-active-release',
+      checks: [],
+      runsStarted: [],
+      alerts,
+      alertsNotSent: []
+    });
+    expect(await tick()).toEqual(paused([]));
     expect(started).toEqual([]);
     expect(alerts).toEqual([]);
     expect(state.json<StageStateRecord>().paused).toEqual({
@@ -442,14 +474,10 @@ describe('a stage check tick', () => {
     });
     // An update that was only interrupted would have finished by now.
     clock = NOW + RELEASE_MISMATCH_ALERT_AFTER_MS + 1000;
-    expect(await tick()).toEqual({
-      status: 'dropped',
-      reason: 'not-active-release',
-      alerts: [{ feature: 'stage', action: 'raise', delivered: true }]
-    });
+    expect(await tick()).toEqual(paused([{ feature: 'stage', action: 'raise', delivered: true }]));
     expect(alerts[0]!.details?.description).toContain('The last deploy of this stage did not finish');
     clock += 5 * 60_000;
-    expect(await tick()).toEqual({ status: 'dropped', reason: 'not-active-release' });
+    expect(await tick()).toEqual(paused([]));
     expect(alerts).toHaveLength(1);
     // While a deploy is at work, another release being named is what is expected. It is not counted as a pause.
     const fresh = harness();
