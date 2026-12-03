@@ -63,9 +63,15 @@ export const stageConditionValue = (
   return `\n${pad}${condition}\n${pad}  ? ${stateValue(edit.set, branch)}\n${pad}  : ${stateValue(current, branch)}`;
 };
 
-/** The last part of an edit's path and its stage condition, as a line of a TypeScript config. */
+/**
+ * The comment after a stage condition. Its value for other stages is what the finding's stage has now, which differs
+ * when the config already sets the option per stage: then other stages must keep what the config gives them.
+ */
+export const OTHER_STAGES_NOTE = 'other stages: keep the value your config gives them now';
+
+/** The last part of an edit's path and its stage condition, as a line of a TypeScript config, with its comment. */
 export const stageConditionLine = (edit: Pick<ConfigEdit, 'expect' | 'set' | 'path'>, stage: string) =>
-  `${keyOf(String(edit.path.at(-1)))}: ${stageConditionValue(edit, stage)}`;
+  `${keyOf(String(edit.path.at(-1)))}: ${stageConditionValue(edit, stage)} // ${OTHER_STAGES_NOTE}`;
 
 /** Where `stage` comes from, as a comment line above a snippet that uses it. */
 export const STAGE_PARAMETER_NOTE = '`stage` is the parameter of defineConfig(({ stage }) => …)';

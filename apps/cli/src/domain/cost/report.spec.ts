@@ -139,7 +139,7 @@ describe('cost report', () => {
     const change = lines.findIndex((line) => line.includes('Change:'));
     expect(lines.slice(change, change + 3)).toEqual([
       '     Change: resources.web.properties.resources.useSpotInstances: (not set) or false → true (staging only)',
-      "       TypeScript, in defineConfig(({ stage }) => …): useSpotInstances: stage === 'staging' ? true : false",
+      "       TypeScript, in defineConfig(({ stage }) => …): useSpotInstances: stage === 'staging' ? true : false // other stages: keep the value your config gives them now",
       '       A YAML config changes every stage that deploys it: deploy staging from a config file of its own (`--config`).'
     ]);
     // An edit for every stage keeps its one line.

@@ -12,7 +12,7 @@ describe('stage condition', () => {
         },
         'staging'
       )
-    ).toBe("multiAz: stage === 'staging' ? false : true");
+    ).toBe("multiAz: stage === 'staging' ? false : true // other stages: keep the value your config gives them now");
   });
 
   test('other stages keep the written value a rule expects, and an option only ever left out stays out', () => {
