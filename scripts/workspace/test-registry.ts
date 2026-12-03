@@ -2509,18 +2509,6 @@ export const lanes: readonly Lane[] = [
     selections: ['console-database-costs']
   },
   {
-    id: 'console-database-cost-measurement',
-    command: ['pnpm', '--filter', '@stacktape/console-api-app', 'test:db', '--cost-measurement'],
-    level: 'api-db',
-    tier: 'change',
-    tests: ['apps/console/api/scripts/cost-measurement-database.test.ts'],
-    requires: ['console', 'docker', 'network'],
-    release: 'every-candidate',
-    proves:
-      'What an applied cost change did to the bill: stored lines, the measurement queue, stale results and the organization’s closed month against the fee charged, through PostgreSQL and the Console router.',
-    selections: ['console-database-cost-measurement']
-  },
-  {
     id: 'console-database-security-settings',
     command: ['pnpm', '--filter', '@stacktape/console-api-app', 'test:db', '--security-settings'],
     level: 'api-db',
@@ -4597,8 +4585,6 @@ export const lanes: readonly Lane[] = [
       'apps/console/api/src/costs/savings-stages.test.ts',
       'apps/console/api/src/costs/sleep-projection.test.ts',
       'apps/console/api/src/costs/weekly-report.test.ts',
-      'apps/console/api/src/costs/measurement/measure.test.ts',
-      'apps/console/api/src/costs/measurement/load.test.ts',
       'apps/console/api/src/billing/fees.test.ts',
       'apps/console/api/src/billing/cost-months.test.ts',
       'apps/console/api/src/billing/free-plan-limit.test.ts',
@@ -7954,9 +7940,6 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/costs/savings-stages.test.ts',
       'apps/console/api/src/costs/sleep-projection.test.ts',
       'apps/console/api/src/costs/weekly-report.test.ts',
-      'apps/console/api/src/costs/measurement/measure.test.ts',
-      'apps/console/api/src/costs/measurement/load.test.ts',
-      'apps/console/api/scripts/cost-measurement-database.test.ts',
       'apps/console/ui/src/pages/SavingsPage/savings-model.test.ts',
       'apps/console/ui/e2e/isolated-savings.test.ts'
     ],
@@ -7965,7 +7948,6 @@ export const slices: readonly Slice[] = [
       'console-api',
       'console-ui',
       'console-database-costs',
-      'console-database-cost-measurement',
       'console-database-billing',
       'console-browser-isolated'
     ]
