@@ -15,7 +15,8 @@ import {
   STOPPED_DATABASE_REASON,
   STOPPED_NAT_REASON
 } from '@helper-lambdas/stagePower/transition';
-import { type PricedStage, withAmounts } from './amounts';
+import { notBilledWhileAsleepUsd } from '@stacktape/cost/sleep-plan';
+import { type PricedStage, stoppedMonthlyAmount, withAmounts } from './amounts';
 
 /**
  * What `stacktape stage status` prints, and returns as JSON in agent mode. `stage sleep` and `stage wake` return the
@@ -55,9 +56,17 @@ export type StageStatus = {
    * from the deployed configuration. It is `null` for a charge by use and for whatever could not be priced.
    */
   stillBilling: StillBilling[];
-  /** When the prices behind `monthlyUsd` were read from AWS (ISO). `null` when no amount could be estimated. */
+  /**
+   * When the prices behind `monthlyUsd` and `notBilledLast7DaysUsd` were read from AWS (ISO). `null` when no amount
+   * could be estimated.
+   */
   pricesAsOf: string | null;
   asleepHoursLast7Days: number | null;
+  /**
+   * What those hours did not bill: the hours times the hourly price of what the sleep stops, at the AWS list prices of
+   * `pricesAsOf`. A projection, not a measurement. `null` when the hours or the price are unknown.
+   */
+  notBilledLast7DaysUsd: number | null;
   lastWakeSeconds: number | null;
   /** `sleep.whenIdle`: how long the stage must go unused before it sleeps. `null` without `whenIdle`. */
   whenIdle: { afterMinutes: number } | null;
@@ -160,6 +169,7 @@ export const buildStageStatus = ({
       stillBilling: [],
       pricesAsOf: null,
       asleepHoursLast7Days: null,
+      notBilledLast7DaysUsd: null,
       lastWakeSeconds: null,
       whenIdle: null,
       lastWake: null,
@@ -185,6 +195,7 @@ export const buildStageStatus = ({
       stillBilling: [],
       pricesAsOf: null,
       asleepHoursLast7Days: null,
+      notBilledLast7DaysUsd: null,
       lastWakeSeconds: null,
       whenIdle: settings.whenIdle ? { afterMinutes: settings.whenIdle.afterMinutes } : null,
       lastWake: null,
@@ -229,6 +240,12 @@ export const buildStageStatus = ({
     EVERYTHING_ELSE
   ];
   const stillBilling = withAmounts(phase === 'awake' ? wouldStillBill : (data.stillBilling ?? wouldStillBill), priced);
+  const asleepHours = data.sleeps ? asleepHoursLast7Days(data.sleeps, nowMs) : null;
+  const stoppedMonthlyUsd = priced && stoppedMonthlyAmount({ ...priced, targets: settings.targets });
+  const notBilledLast7DaysUsd =
+    asleepHours && stoppedMonthlyUsd
+      ? Math.round(notBilledWhileAsleepUsd({ asleepHours, stoppedMonthlyUsd }) * 100) / 100
+      : null;
   const why = !positivelyNonProduction
     ? 'production'
     : phase === 'awake' && !data.why
@@ -261,8 +278,12 @@ export const buildStageStatus = ({
     notThereYet:
       phase === 'going-to-sleep' || phase === 'waking' ? stopped.map(({ resourceName }) => resourceName) : [],
     stillBilling,
-    pricesAsOf: stillBilling.some(({ monthlyUsd }) => monthlyUsd !== null) ? (priced?.pricesAsOf ?? null) : null,
-    asleepHoursLast7Days: data.sleeps ? asleepHoursLast7Days(data.sleeps, nowMs) : null,
+    pricesAsOf:
+      notBilledLast7DaysUsd !== null || stillBilling.some(({ monthlyUsd }) => monthlyUsd !== null)
+        ? (priced?.pricesAsOf ?? null)
+        : null,
+    asleepHoursLast7Days: asleepHours,
+    notBilledLast7DaysUsd,
     lastWakeSeconds: data.lastWakeSeconds ?? null,
     whenIdle: settings.whenIdle ? { afterMinutes: settings.whenIdle.afterMinutes } : null,
     lastWake: data.lastWake ?? null,
@@ -298,6 +319,10 @@ const formatDay = (iso: string) =>
   new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(
     new Date(iso)
   );
+
+/** `$14`, `$4.20`, `under $0.01`. */
+const roughUsd = (amount: number) =>
+  amount >= 10 ? `$${Math.round(amount)}` : amount >= 0.01 ? `$${amount.toFixed(2)}` : 'under $0.01';
 
 const formatUsd = (amount: number) => `about $${amount < 10 ? amount.toFixed(2) : Math.round(amount)} a month`;
 
@@ -351,7 +376,7 @@ export const formatStageStatus = (status: StageStatus & { tookSeconds?: number; 
     lines.push(`  ${resourceName}: ${reason}${monthlyUsd === null ? '' : ` (${formatUsd(monthlyUsd)})`}`);
   }
   lines.push(
-    status.pricesAsOf
+    status.pricesAsOf && status.stillBilling.some(({ monthlyUsd }) => monthlyUsd !== null)
       ? `  Each amount is an estimate of the charge named, at AWS list prices of ${formatDay(status.pricesAsOf)}. Charges by use come on top.`
       : '  Stacktape could not estimate monthly amounts for these.'
   );
@@ -361,7 +386,11 @@ export const formatStageStatus = (status: StageStatus & { tookSeconds?: number; 
       ? ''
       : `The last wake took ${formatDuration(status.lastWakeSeconds)}.`;
   const numbers = [
-    status.asleepHoursLast7Days === null ? '' : `Asleep ${status.asleepHoursLast7Days} hours in the last 7 days.`,
+    status.asleepHoursLast7Days === null
+      ? ''
+      : status.notBilledLast7DaysUsd !== null && status.pricesAsOf
+        ? `Asleep ${status.asleepHoursLast7Days} hours in the last 7 days: about ${roughUsd(status.notBilledLast7DaysUsd)} not billed. That is an estimate: the hours times the price of what the sleep stops, at AWS list prices of ${formatDay(status.pricesAsOf)}.`
+        : `Asleep ${status.asleepHoursLast7Days} hours in the last 7 days.`,
     lastWake
   ].filter(Boolean);
   if (numbers.length) lines.push('', numbers.join(' '));

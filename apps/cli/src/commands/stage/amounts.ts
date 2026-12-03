@@ -2,8 +2,8 @@ import { getStpTemplateS3Key } from '@domain-services/deployment-artifact-manage
 import { readStoredConfig } from '@domain-services/price-estimate/deploy-price';
 import { estimateConfigPrice } from '@domain-services/price-estimate/estimate';
 import { loadPriceSnapshot } from '@domain-services/price-estimate/snapshot';
-import type { StillBilling } from '@helper-lambdas/stagePower/contract';
-import { PAUSING_DATABASE_REASON } from '@stacktape/cost/sleep-plan';
+import type { PowerTarget, StillBilling } from '@helper-lambdas/stagePower/contract';
+import { PAUSING_DATABASE_REASON, stoppedMonthlyUsdOf } from '@stacktape/cost/sleep-plan';
 import { EVERYTHING_ELSE, STOPPED_DATABASE_REASON, STOPPED_NAT_REASON } from '@helper-lambdas/stagePower/transition';
 import type { StacktapeConfig } from '@stacktape/config';
 import { findPricedDirectives } from '@stacktape/cost/stage-scan';
@@ -91,6 +91,26 @@ export const stillBillingAmounts = ({
     if (rounded > 0) amounts.set(resourceName, rounded);
   }
   return amounts;
+};
+
+/**
+ * What the deployed sleep's targets bill a month while they run, at list prices: the charges that end while they are
+ * stopped (`@stacktape/cost`'s `stoppedMonthlyUsdOf`). Undefined when a target's price is incomplete or comes from a
+ * directive, or when the targets bill nothing the estimate prices.
+ */
+export const stoppedMonthlyAmount = ({
+  estimate,
+  unreliable,
+  targets
+}: Pick<PricedStage, 'estimate' | 'unreliable'> & { targets: PowerTarget[] }): number | undefined => {
+  const keys = targets.map((target) =>
+    target.kind === 'group' && target.use === 'nat' ? NAT_KEY : target.resourceName
+  );
+  const natUnreliable = unreliable.some((name) => name.startsWith('stackConfig.'));
+  if (keys.some((key) => (key === NAT_KEY ? natUnreliable : unreliable.includes(key)))) return undefined;
+  if (keys.some((key) => estimate.resourcesBreakdown[key]?.priceInfo.incomplete)) return undefined;
+  const amount = stoppedMonthlyUsdOf({ estimate, stopping: keys });
+  return amount > 0 ? amount : undefined;
 };
 
 /** The entries with the amounts that are known. */

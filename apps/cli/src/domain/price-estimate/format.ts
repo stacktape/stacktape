@@ -9,6 +9,7 @@ import {
   type PriceSummary
 } from '@stacktape/pricing/summary';
 import type { DeployPriceV1 } from './deploy-price';
+import { SUGGESTED_AWAKE_HOURS } from './estimate';
 
 const UNIT_NAMES: Record<string, string> = {
   'gb-mo': 'GB-month',
@@ -101,6 +102,16 @@ const changeLines = (change: PriceComparison) => [
   ...(change.notCompared.length ? [`    Not compared (no fixed price): ${names(change.notCompared)}`] : [])
 ];
 
+export const SLEEPING_STAGES_DOCS_URL = 'https://docs.stacktape.com/managing-costs/sleeping-stages/';
+
+/** The tip under a deploy's estimate for a non-production stage that runs all day. */
+export const formatSleepSuggestion = ({
+  stage,
+  alwaysAwakeMonthlyUsd,
+  asleepMonthlyUsd
+}: NonNullable<DeployPriceV1['sleepSuggestion']>) =>
+  `Tip: ${stage} runs all day. If it slept outside Mon–Fri ${SUGGESTED_AWAKE_HOURS.from}–${SUGGESTED_AWAKE_HOURS.to} ${SUGGESTED_AWAKE_HOURS.timezone}, its fixed cost would be about ${formatMonthlyUsd(asleepMonthlyUsd)} instead of ${formatMonthlyUsd(alwaysAwakeMonthlyUsd)}. See ${SLEEPING_STAGES_DOCS_URL}. To hide this tip, set \`stackConfig.sleep: false\`.`;
+
 /** The lines a deploy or `diff` prints. Four parts, never one bare total, and the age of the prices. */
 export const formatDeployPrice = (price: DeployPriceV1): string[] => {
   if (!price.estimate || !price.prices) {
@@ -151,5 +162,6 @@ export const formatDeployPrice = (price: DeployPriceV1): string[] => {
       ...estimate.notes.map(({ resourceName, note }) => `    ${displayResourceName(resourceName)}: ${note}`)
     );
   }
+  if (price.sleepSuggestion) lines.push(formatSleepSuggestion(price.sleepSuggestion));
   return lines;
 };

@@ -30,7 +30,7 @@ What keeps billing while it sleeps:
   Everything else: Functions, schedules and queue triggers keep running. Storage, logs and everything billed by use bill as before.
   Each amount is an estimate of the charge named, at AWS list prices of 28 Nov 2026. Charges by use come on top.
 
-Asleep 62.5 hours in the last 7 days. The last wake took 6 min 40 s.
+Asleep 62.5 hours in the last 7 days: about $1.83 not billed. That is an estimate: the hours times the price of what the sleep stops, at AWS list prices of 28 Nov 2026. The last wake took 6 min 40 s.
 ```
 
 A stage with `whenIdle` that went to sleep because nobody used it says so:
@@ -58,6 +58,8 @@ The amounts are estimates. Stacktape computes them on your machine from the conf
 
 A line has no amount when the charge is billed by use, when Stacktape cannot price the resource, or when the resource's size comes from a directive such as `$Secret()`. Public IP addresses of load balancers and discounts such as Savings Plans are not in any amount.
 
+The amount next to the hours asleep is what those hours did not bill: the hours times the hourly list price of what the sleep stops (container tasks, database instances, NAT and bastion instances). It is a projection, not a measurement from your bill. A database that was busy when the stage went to sleep, for example, kept running. Without prices, or when a stopped resource's size comes from a directive, the line shows the hours only.
+
 ## Flags reference
 
 <CliCommandsApiReference command="stage:status" />
@@ -78,8 +80,9 @@ With `--agent` the command prints one JSON object:
 | `heldAwakeUntil` | Set after a wake by hand or by a deploy: the stage stays awake until then. |
 | `stopped` | What the sleep stopped and nothing has started again: `resourceName` and `kind`. |
 | `stillBilling` | What keeps billing while the stage sleeps: `resourceName`, `reason` and `monthlyUsd`, an estimate of the fixed monthly charge the reason names (`null` when not known or billed by use). |
-| `pricesAsOf` | When the AWS list prices behind `monthlyUsd` were read (ISO 8601), or `null` when no amount could be estimated. |
+| `pricesAsOf` | When the AWS list prices behind `monthlyUsd` and `notBilledLast7DaysUsd` were read (ISO 8601), or `null` when no amount could be estimated. |
 | `asleepHoursLast7Days`, `lastWakeSeconds` | Numbers, or `null`. |
+| `notBilledLast7DaysUsd` | What the hours asleep did not bill, projected from the AWS list prices of `pricesAsOf`, or `null` when the hours or the prices are not known. |
 | `lastWake` | The last wake of the stage after a sleep: `by` (what asked for it, as in `why`), `at` and `seconds`. `null` before the first. |
 | `whenIdle` | `{ "afterMinutes": <minutes> }` for a stage with [`whenIdle`](/managing-costs/sleeping-stages#when-nobody-uses-it), otherwise `null`. |
 | `spotShortage` | While a wake waits for Fargate Spot capacity that AWS does not have: `since` and `resourceNames`. Otherwise `null`. |

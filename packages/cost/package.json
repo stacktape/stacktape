@@ -12,6 +12,7 @@
     "./sleep-plan": "./src/sleep-plan.ts",
     "./snapshot": "./src/snapshot.ts",
     "./stage-reads": "./src/stage-reads.ts",
+    "./stage-condition": "./src/stage-condition.ts",
     "./stage-scan": "./src/stage-scan.ts",
     "./edit-support": "./src/edit-support.ts"
   },

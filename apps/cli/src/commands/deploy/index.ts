@@ -99,11 +99,13 @@ import {
 } from '../database-resize/deploy-hook';
 import { freezeAutoResizedSizes } from '../database-resize/auto-resize';
 import { printStackPrice, startStackPriceEstimate } from '@domain-services/price-estimate/stack-price';
+import { deploySuggestsSleep } from '@domain-services/stacktape-features/stage-power-feature';
 import {
   describePreviewDefaults,
   PREVIEW_ENV,
   readPreviewContext
 } from '@domain-services/config-manager/utils/preview-defaults';
+import { describeSleepOffForProduction } from '@domain-services/config-manager/utils/production-sleep';
 
 type DeployOperation = Awaited<ReturnType<typeof initializeDeployOperation>>;
 
@@ -298,6 +300,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   const issueDetectionPolicy = config.issueDetectionPolicy;
   tui.info(`Error tracking: ${issueDetectionPolicy.enabled ? 'on' : 'off'} (${issueDetectionPolicy.reason}).`);
   if (config.previewDefaults) tui.info(describePreviewDefaults(config.previewDefaults));
+  if (config.sleepOffForProduction) tui.info(describeSleepOffForProduction(config.sleepOffForProduction));
 
   // Where the stage's networked resources run. In the shared network, its stacks are created or upgraded while the
   // workloads build; the template is built only once they are ready.
@@ -316,6 +319,18 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     deployedSharedNetwork: deployedTemplateUsesSharedNetwork(),
     deployedTemplate: template.oldTemplate,
     globalAlarms: config.globalConfigAlarms,
+    suggestSleepFor: deploySuggestsSleep({
+      sleep: config.config.stackConfig?.sleep,
+      preview: Boolean(
+        readPreviewContext({ command: 'deploy', flag: globalStateManager.args.preview, env: process.env[PREVIEW_ENV] })
+      ),
+      region: stackContext.region,
+      stageName: stackContext.stage,
+      explicitStageType: config.stackConfig.stageType,
+      consoleStageType: config.consoleStageType
+    })
+      ? stackContext.stage
+      : undefined,
     bucketName: deploymentArtifacts.deploymentBucketName,
     deployedVersion: stack.stackActionType === 'create' ? undefined : stack.lastVersion,
     skipComparisonReason: stack.continuesFailedStack

@@ -14,7 +14,7 @@ import {
   type SpendProtectionSettings,
   type SpendStop
 } from '@helper-lambdas/spendStop/contract';
-import { formatUsd, LEVER_DESCRIPTIONS } from '@helper-lambdas/stageCheck/checks/spend/decide';
+import { formatUsd, leverDescription } from '@helper-lambdas/stageCheck/checks/spend/decide';
 import { METER_TITLES } from '@helper-lambdas/stageCheck/checks/spend/meters';
 import { readStageState, withStageTypeInEffect } from '@helper-lambdas/stage-runtime/stage-state';
 import type { StacktapeCliArgs } from 'src/config/cli/types';
@@ -81,7 +81,7 @@ const describeStop = (stop: SpendStop) => {
       : stop.state === 'active'
         ? `in effect since ${time(stop.startedAt)}, ends by itself at ${time(stop.expiresAt)}`
         : `ended ${time(stop.endedAt)} (${stop.endedBy ?? 'ended'})`;
-  return `${stop.stopId}: ${stop.resourceName}: ${LEVER_DESCRIPTIONS[stop.lever]}. ${state}.${stop.heldBack?.messagesWaiting != null ? ` ${stop.heldBack.messagesWaiting} messages wait.` : ''}${stop.projectedUsdNotSpent != null ? ` Projection of what was not spent: ${formatUsd(stop.projectedUsdNotSpent)}.` : ''}${stop.note ? ` ${stop.note}` : ''}`;
+  return `${stop.stopId}: ${stop.resourceName}: ${leverDescription(stop)}. ${state}.${stop.heldBack?.messagesWaiting != null ? ` ${stop.heldBack.messagesWaiting} messages wait.` : ''}${stop.projectedUsdNotSpent != null ? ` Projection of what was not spent: ${formatUsd(stop.projectedUsdNotSpent)}.` : ''}${stop.note ? ` ${stop.note}` : ''}`;
 };
 
 export const commandSpendList = async () => {
@@ -180,7 +180,7 @@ const answerStop = async ({
     }
     if (confirmation === 'ask') {
       const proceed = await tuiManager.promptConfirm({
-        message: `${verb} the stop of ${stop.resourceName} in stage ${stage}? It will ${LEVER_DESCRIPTIONS[stop.lever]}.`
+        message: `${verb} the stop of ${stop.resourceName} in stage ${stage}? It will ${leverDescription(stop)}.`
       });
       if (!proceed) throw new UserCancelledError();
     }

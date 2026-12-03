@@ -94,3 +94,10 @@ export const isStageCheckEvent = (event: unknown): event is StageCheckEvent => {
 
 /** How often the stage check runs. */
 export const STAGE_CHECK_INTERVAL_MINUTES = 5;
+
+/**
+ * On every answer of the waker, the function that answers a sleeping stage's requests: `asleep`, or `waking` while a
+ * wake runs. Stacktape's uptime prober reports an answer with it as asleep, and the Console then counts the probe
+ * neither as a failure nor as a success.
+ */
+export const STAGE_POWER_HEADER = 'x-stacktape-stage';

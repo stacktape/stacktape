@@ -89,6 +89,7 @@ Set `enabled: false` to pause a check without deleting its history.
 - Recovery follows the same rule symmetrically: `consecutiveSuccesses` consecutive successful evaluations.
 - Down and recovery events open and resolve incidents, deliver to your notification channels, and are retried on delivery failure.
 - If probing itself stops reporting (for example, the prober was deleted manually), the Console raises a monitoring-silent incident so a dead monitor never masquerades as a healthy endpoint.
+- While a [sleeping stage](/managing-costs/sleeping-stages#alarms-and-uptime-checks) sleeps, its probes count neither as failures nor as successes, so a stage that sleeps every night does not go down every night.
 
 Deleting the stack (or the check) removes the check's probing; the shared prober infrastructure stays idle in the account and costs nothing meaningful.
 

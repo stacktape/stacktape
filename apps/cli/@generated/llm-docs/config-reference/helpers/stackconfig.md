@@ -264,9 +264,10 @@ while the stage sleeps and needs a stopped database fails: list it in `keepAwake
 **Deploys.** A deploy, rollback or delete wakes the stage first and says so. After a wake by a deploy or by
 hand, the stage stays awake for 2 hours, then follows `awakeHours` again.
 
-Only allowed on a stage that is clearly not production: `stageType: non-production`, a stage created as
+Only a stage that is clearly not production sleeps: `stageType: non-production`, a stage created as
 non-production in the Console, or a stage name such as `staging`, `dev`, `test` or `pr-123`. A name that says
-nothing (for example `main`) counts as production.
+nothing (for example `main`) counts as production. A production stage ignores `sleep` and stays awake, so one
+config can deploy both staging and production.
 
 **Previews.** A preview deploy (`stacktape deploy --preview`, and every pull-request deploy of the Stacktape
 Console) gets `whenIdle: true` unless the config sets `whenIdle` itself. `sleep: false` turns sleep off, also for

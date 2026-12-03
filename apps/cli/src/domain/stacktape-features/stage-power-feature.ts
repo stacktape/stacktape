@@ -28,6 +28,7 @@ import {
   allowReadOnly,
   stackResource
 } from './role-statements';
+import { REGIONS_WITHOUT_DURABLE_FUNCTIONS } from './names';
 import { resolveWhenIdle, sleepConfigOf } from './stage-power-idle';
 
 /**
@@ -143,6 +144,33 @@ export const stageClassificationForSleep = ({
 export const stageMaySleep = (input: Parameters<typeof stageClassificationForSleep>[0]) =>
   stageClassificationForSleep(input).type === 'non-production';
 
+/**
+ * Whether a deploy suggests sleep under its price estimate: the stage is positively not production, its config has no
+ * `sleep` (`sleep: false` hides the suggestion), sleep is available in its region, and it is not a preview, whose
+ * defaults already decide about sleep.
+ */
+export const deploySuggestsSleep = ({
+  sleep,
+  preview,
+  region,
+  ...classification
+}: Parameters<typeof stageClassificationForSleep>[0] & { sleep: unknown; preview: boolean; region: string }) =>
+  sleep === undefined &&
+  !preview &&
+  !REGIONS_WITHOUT_DURABLE_FUNCTIONS.includes(region) &&
+  stageMaySleep(classification);
+
+/**
+ * The first Stacktape release with sleep. Every deploy, rollback and delete of a stage that uses sleep needs it: the
+ * Console refuses older versions (`FIRST_STACKTAPE_VERSION_WITH_SLEEP` in the Console's `sleep-cli-version.ts`, which
+ * must name the same release).
+ */
+export const FIRST_STACKTAPE_VERSION_WITH_SLEEP = '4.1.0';
+
+/** What the deploy that turns on sleep in a stage says once: from now on, older Stacktape versions are refused. */
+export const describeSleepVersionRequirement = (stage: string) =>
+  `From now on, every deploy, rollback and delete of ${stage} needs Stacktape ${FIRST_STACKTAPE_VERSION_WITH_SLEEP} or newer. Teammates update with \`stacktape upgrade\`. CI that installs a fixed version must install ${FIRST_STACKTAPE_VERSION_WITH_SLEEP} or newer.`;
+
 export const productionReason = (stageName: string, source: ReturnType<typeof stageClassificationForSleep>['source']) =>
   ({
     explicit: 'its config says `stageType: production`',
@@ -194,7 +222,12 @@ export const assertRollbackMaySleep = ({
   });
 };
 
-/** Refuses `sleep` unless the stage is positively not production. A name that says nothing counts as production. */
+/**
+ * Refuses `sleep` unless the stage is positively not production. A name that says nothing counts as production.
+ *
+ * A loaded config never gets here with `sleep` on a production stage: the config manager turns it off for that stage
+ * first (`turnOffSleepOnProduction`). This guard keeps any other path from putting production to sleep.
+ */
 const assertNotProduction = ({ config, stack }: FeatureContext) => {
   const stageType = stageClassificationForSleep({
     stageName: stack.stage,
@@ -208,7 +241,7 @@ const assertNotProduction = ({ config, stack }: FeatureContext) => {
     `\`sleep\` stops a stage's containers and databases, so it is only allowed outside production. Stage \`${stack.stage}\` counts as production: ${why}.`,
     [
       'If this stage is not production, say so: `stackConfig: { stageType: non-production }`.',
-      'If it is production, leave `sleep` out for this stage. In a TypeScript config, set it only for the stages that should sleep.'
+      'If it is production, leave `sleep` out for this stage.'
     ]
   );
 };
@@ -645,8 +678,11 @@ export const stagePowerFeature: StacktapeFeatureDefinition = {
   feature: 'stage-power',
   settingsFields: ['awakeHours', 'whenIdle', 'targets', 'stillBilling', 'queues', 'foreignTargets'],
   settings: (context) => resolveStagePowerSettings(context),
-  deployNotice: ({ settings, price }) =>
-    describeSleepOnDeploy(settings as StagePowerSettings, price?.sleepingDatabases),
+  deployNotice: ({ settings, price, context, deployedFeatures }) =>
+    [
+      describeSleepOnDeploy(settings as StagePowerSettings, price?.sleepingDatabases),
+      ...(deployedFeatures.includes('stage-power') ? [] : [describeSleepVersionRequirement(context.stack.stage)])
+    ].join('\n'),
   workflow: {
     memory: 256,
     // One round of a run: a few reads and changes, each with its own short deadline.

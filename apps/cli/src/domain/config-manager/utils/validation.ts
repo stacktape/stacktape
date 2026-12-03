@@ -974,7 +974,7 @@ export const runInitialValidations = ({
   validateReuseVpcConfig({ configManager });
   validateNatConfig({ configManager });
   validateStackTags({ configManager });
-  // `sleep` with hours or names it cannot work with, or on a production stage, before anything is built. Only for
+  // `sleep` with hours or names it cannot work with, before anything is built (a production stage has none left). Only for
   // commands that build the template: logs, info and delete keep working on a stage that was reclassified.
   if (['deploy', 'package', 'synth', 'diff', 'validate'].includes(configManager.deploymentContext.command)) {
     const sleep = resolveStagePowerSettings({ config: configManager, stack: stackContext });

@@ -39,6 +39,7 @@ export const startStackPriceEstimate = ({
   skipComparisonReason,
   deployedTemplate,
   globalAlarms,
+  suggestSleepFor,
   readDeployedConfig,
   loadPrices,
   readTimeoutMs = DEPLOYED_CONFIG_READ_TIMEOUT_MS,
@@ -59,6 +60,8 @@ export const startStackPriceEstimate = ({
   deployedTemplate?: { Metadata?: Record<string, unknown> };
   /** The Console's global alarms for this stage. */
   globalAlarms?: GlobalAlarm[];
+  /** The stage to suggest sleep to, when it may sleep and has no `sleep`. */
+  suggestSleepFor?: string;
   /** Tests replace the S3 read and the price loading. */
   readDeployedConfig?: (input: { version: string; abortSignal: AbortSignal }) => Promise<string | undefined>;
   loadPrices?: () => Promise<LoadedPriceSnapshot>;
@@ -89,6 +92,7 @@ export const startStackPriceEstimate = ({
             ? `The rollback that created ${deployedVersion} could not store its configuration, so the deployed configuration is not known.`
             : undefined),
         globalAlarms,
+        suggestSleepFor,
         ...(loadPrices ? { loadPrices } : {}),
         readDeployedConfig: (version) => {
           return withTimeout(

@@ -320,7 +320,7 @@ export const getLambdaUrl = ({ lambdaProps }: { lambdaProps: StpLambdaFunction |
     Cors: url?.cors?.enabled
       ? {
           AllowOrigins: url.cors.allowedOrigins || defaultCors.AllowOrigins,
-          AllowHeaders: url.cors.allowedMethods || defaultCors.AllowHeaders,
+          AllowHeaders: url.cors.allowedHeaders || defaultCors.AllowHeaders,
           AllowCredentials: url.cors.allowCredentials,
           AllowMethods: url.cors.allowedMethods || defaultCors.AllowMethods,
           MaxAge: url.cors.maxAge,

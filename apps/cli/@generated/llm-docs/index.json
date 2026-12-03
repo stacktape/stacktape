@@ -20105,6 +20105,7 @@
         "page:/managing-costs/sleeping-stages#queues",
         "page:/managing-costs/sleeping-stages#sleeping-and-waking-by-hand",
         "page:/managing-costs/sleeping-stages#how-long-a-wake-takes",
+        "page:/managing-costs/sleeping-stages#alarms-and-uptime-checks",
         "page:/managing-costs/sleeping-stages#deploys-rollbacks-and-deletes",
         "page:/managing-costs/sleeping-stages#how-it-works"
       ]
@@ -20179,6 +20180,7 @@
         "page:/observability/alarms#faq",
         "page:/observability/alarms#how-much-do-cloudwatch-alarms-cost",
         "page:/observability/alarms#can-i-set-different-alarm-thresholds-for-production-vs-development",
+        "page:/observability/alarms#do-alarms-fire-while-a-stage-sleeps",
         "page:/observability/alarms#how-do-i-avoid-false-alarms-from-short-traffic-spikes",
         "page:/observability/alarms#where-do-i-change-an-alarm-rule",
         "page:/observability/alarms#can-i-alarm-on-custom-cloudwatch-metrics-from-my-application",

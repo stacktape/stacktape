@@ -41,7 +41,12 @@ export const reportAlarmEventInputSchema = z.object({
       properties: z.unknown()
     })
   ),
-  details: z.record(z.string(), z.unknown()).optional()
+  details: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * The alarm Lambda read the stage's live state record and sends only what fired while the stage was awake (CLI 4.1
+   * and later). The Console then applies no sleep check of its own, because its copy of that state can be minutes old.
+   */
+  sleepChecked: z.boolean().optional()
 });
 
 /** The most occurrences one aggregated report may carry; the detector caps at this so a larger storm still counts. */
@@ -96,6 +101,11 @@ export const reportUptimeResultsInputSchema = z.object({
         /** 0 for the on-the-minute probe, 1 for the +30s probe of 30-second checks. */
         probeOrdinal: z.number().int().min(0).max(1),
         status: z.enum(['up', 'down']),
+        /**
+         * The answer came from the waker of a sleeping or waking stage (`x-stacktape-stage`). The Console counts it
+         * neither as a failure nor as a success. A Console from before this field drops it and counts the `status`.
+         */
+        stageAsleep: z.boolean().optional(),
         httpStatus: z.number().int().optional(),
         latencyMs: z.number().min(0).optional(),
         timings: z

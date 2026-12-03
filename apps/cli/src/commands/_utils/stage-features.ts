@@ -173,8 +173,22 @@ export const nameStageReleaseBeforeUpdate = async ({
 /** One line per feature that has something to say on a deploy, for example what spend protection itself costs. */
 const printDeployNotices = (price: DeployPriceV1 | undefined) => {
   const context = { config: configManager, stack: calculatedStackOverviewManager.context };
-  for (const { definition, settings } of configManager.stacktapeFeatures) {
-    const notice = definition.deployNotice?.({ settings, context, template: templateManager.getTemplate(), price });
+  const features = configManager.stacktapeFeatures;
+  const featureSettings = Object.fromEntries(
+    features.map(({ definition, settings }) => [definition.feature, settings])
+  ) as Partial<Record<StacktapeFeature, Record<string, unknown>>>;
+  const deployedFeatures = findDeployedInternalWorkflows(deployedStackOverviewManager.stackInfoMap).map(
+    ({ feature }) => feature as StacktapeFeature
+  );
+  for (const { definition, settings } of features) {
+    const notice = definition.deployNotice?.({
+      settings,
+      context,
+      template: templateManager.getTemplate(),
+      price,
+      featureSettings,
+      deployedFeatures
+    });
     if (notice) tuiManager.info(notice);
   }
 };

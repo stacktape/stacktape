@@ -1,5 +1,6 @@
 import { FINDING_FORMAT_VERSION, type ConfigEdit, type ConfigValueState, type Finding } from '@stacktape/cost/findings';
 import type { HistorySkip } from '@stacktape/cost/rules';
+import { stageConditionLine } from '@stacktape/cost/stage-condition';
 import type { CostStageEstimate } from '@stacktape/cost/stage-scan';
 import type { StageSnapshot } from '@stacktape/cost/snapshot';
 import type { PriceSummary } from '@stacktape/pricing/summary';
@@ -181,9 +182,28 @@ const describeValue = (state: ConfigValueState) =>
 export const formatPath = (path: Array<string | number>) =>
   path.map((part, index) => (typeof part === 'number' ? `[${part}]` : index === 0 ? part : `.${part}`)).join('');
 
-export const formatEdit = (edit: ConfigEdit) => {
+export const formatEdit = (edit: ConfigEdit, stage?: string) => {
   const from = edit.expect.map(describeValue).join(' or ');
-  return `${formatPath(edit.path)}: ${from} → ${describeValue(edit.set)}${edit.stageScoped ? ' (this stage only)' : ''}`;
+  return `${formatPath(edit.path)}: ${from} → ${describeValue(edit.set)}${edit.stageScoped ? ` (${stage ?? 'this stage'} only)` : ''}`;
+};
+
+/**
+ * The lines that say how to make a finding's edits: the path and values, and for an edit meant for its stage only the
+ * TypeScript that keeps other stages as they are. A YAML config has no stage condition, so pasting the plain value
+ * there would change every stage that deploys the file.
+ */
+export const changeLines = (finding: Pick<Finding, 'stage'> & { edits: ConfigEdit[] }) => {
+  const lines: string[] = [];
+  finding.edits.forEach((edit, index) => {
+    lines.push(`${index === 0 ? 'Change:' : '       '} ${formatEdit(edit, finding.stage)}`);
+    if (edit.stageScoped)
+      lines.push(`  TypeScript, in defineConfig(({ stage }) => …): ${stageConditionLine(edit, finding.stage)}`);
+  });
+  if (finding.edits.some((edit) => edit.stageScoped))
+    lines.push(
+      `  A YAML config changes every stage that deploys it: deploy ${finding.stage} from a config file of its own (\`--config\`).`
+    );
+  return lines;
 };
 
 /** The first few items of a long list, and how many more the agent output lists. */
@@ -209,11 +229,7 @@ const findingLines = (finding: Finding, index: number, style: Style) => {
   }
   lines.push(`     Seen: ${finding.evidence.summary}`);
   for (const warning of finding.warnings) lines.push(`     ${style.color('yellow', 'Note:')} ${warning}`);
-  if (finding.kind === 'change') {
-    finding.edits.forEach((edit, editIndex) =>
-      lines.push(`     ${editIndex === 0 ? 'Change:' : '       '} ${formatEdit(edit)}`)
-    );
-  }
+  if (finding.kind === 'change') for (const line of changeLines(finding)) lines.push(`     ${line}`);
   return lines;
 };
 
@@ -286,6 +302,48 @@ export const notCheckedLines = (skips: HistorySkip[]) => {
   return lines;
 };
 
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+/** What the stage costs now, in a few words, from the same estimate the detail below it shows. */
+const costNowText = (estimate: CostStageResult['estimate']) => {
+  if (estimate.basis === 'unavailable') return 'No monthly estimate';
+  if (estimate.knownMonthlyUsd === null) return 'Monthly cost unknown';
+  if (!estimate.lowerBound) return `Now ${money(estimate.knownMonthlyUsd)} a month`;
+  return toCents(estimate.knownMonthlyUsd) === 0
+    ? 'Monthly cost not measured'
+    : `Now at least ${money(estimate.knownMonthlyUsd)} a month`;
+};
+
+/**
+ * The stage's answer in one line, before any detail: what it costs now, how many changes there are and what they save
+ * together, and how many findings are worth a look. `savingUsd` counts priced changes only, so a stage with unpriced
+ * changes says so.
+ */
+export const stageSummary = (stage: CostStageResult) => {
+  const changes = stage.findings.filter((finding) => finding.kind === 'change');
+  const investigations = stage.findings.length - changes.length;
+  const priced = changes.filter((finding) => finding.monthlySavingUsd !== null).length;
+  const parts = [costNowText(stage.estimate)];
+  if (!stage.findings.length) {
+    parts.push(stage.unreadable.length ? 'nothing to change in what could be read' : 'nothing to change');
+  } else if (changes.length) {
+    const count = plural(changes.length, 'change');
+    parts.push(
+      stage.savingUsd === null || priced === 0
+        ? `${count}, saving not estimated`
+        : priced === changes.length
+          ? `${count} ${changes.length === 1 ? 'saves' : 'save'} ${money(stage.savingUsd)} a month${changes.length === 1 ? '' : ' together'}`
+          : `${count}, the priced ${priced === 1 ? 'one saves' : 'ones save'} ${money(stage.savingUsd)} a month`
+    );
+  }
+  if (investigations) parts.push(`${investigations} worth a look`);
+  return parts.join(' · ');
+};
+
+/** Changes with the largest saving first, unpriced ones after them in the order the rules gave. */
+const bySaving = (findings: Finding[]) =>
+  findings.toSorted((a, b) => (b.monthlySavingUsd ?? -1) - (a.monthlySavingUsd ?? -1));
+
 export const formatCostReport = (result: CostAgentResultV1, style: Style): string[] => {
   const lines: string[] = [];
   if (!result.stages.length) {
@@ -297,12 +355,11 @@ export const formatCostReport = (result: CostAgentResultV1, style: Style): strin
       style.bold(`${stage.stackName} · ${stage.stageType.type}`) +
         style.color('gray', ` (${stage.stageType.decidedBy})`)
     );
-    lines.push(...estimateLines(stage, result.prices));
+    // The answer first: the summary and the findings, then the estimate they were priced from.
+    lines.push(`  ${stageSummary(stage)}`);
     if (stage.unreadable.length) lines.push(style.color('yellow', `  Could not read: ${shortList(stage.unreadable)}.`));
-    const changes = stage.findings.filter((finding) => finding.kind === 'change');
+    const changes = bySaving(stage.findings.filter((finding) => finding.kind === 'change'));
     const investigations = stage.findings.filter((finding) => finding.kind === 'investigate');
-    if (!stage.findings.length)
-      lines.push(stage.unreadable.length ? '  Nothing to change in what could be read.' : '  Nothing to change.');
     changes.forEach((finding, index) => lines.push(...findingLines(finding, index + 1, style)));
     if (investigations.length) {
       lines.push(`  ${style.bold('Worth a look')} (no figure: only you can tell whether these are safe):`);
@@ -310,8 +367,8 @@ export const formatCostReport = (result: CostAgentResultV1, style: Style): strin
         lines.push(...findingLines(finding, changes.length + index + 1, style))
       );
     }
-    if (stage.savingUsd !== null) lines.push(`  The priced changes together save ${money(stage.savingUsd)} a month.`);
     lines.push(...notCheckedLines(stage.notCheckedYet));
+    lines.push(...estimateLines(stage, result.prices));
     lines.push('');
   }
 
