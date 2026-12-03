@@ -38,11 +38,12 @@ const status = (
     nowMs: Date.parse(now)
   });
 
-const product = (name: string, pricePerMonth: number) => ({
+const product = (name: string, pricePerMonth: number, stopsWithCompute = false) => ({
   name,
   description: name,
   priceModel: 'flat',
-  pricePerMonth
+  pricePerMonth,
+  ...(stopsWithCompute && { stopsWithCompute })
 });
 /** The price estimate of the deployed configuration, as the local estimator names its products. */
 const priced: PricedStage = {
@@ -58,7 +59,7 @@ const priced: PricedStage = {
           totalMonthlyFlat: 14.54,
           incomplete: false,
           costBreakdown: [
-            product('RDS-instance-db.t4g.micro-postgres', 12.24),
+            product('RDS-instance-db.t4g.micro-postgres', 12.24, true),
             product('RDS-gp3-storage-postgres', 2.3)
           ]
         }
@@ -67,7 +68,7 @@ const priced: PricedStage = {
         priceInfo: {
           totalMonthlyFlat: 25.43,
           incomplete: false,
-          costBreakdown: [product('ECS-cpu-AMD64-Linux', 7.29), product('EC2-load-balancer-application', 18.14)]
+          costBreakdown: [product('ECS-cpu-AMD64-Linux', 7.29, true), product('EC2-load-balancer-application', 18.14)]
         }
       }
     }
@@ -118,6 +119,8 @@ describe('stage status', () => {
       ],
       pricesAsOf: '2026-11-28T04:00:00.000Z',
       asleepHoursLast7Days: 15,
+      // 15 hours of api's tasks and mainDb's instance, $19.53 a month together: 15 × 19.53 / 720.
+      notBilledLast7DaysUsd: 0.41,
       lastWakeSeconds: 400,
       problem: null
     });
@@ -134,9 +137,20 @@ describe('stage status', () => {
         '  api.loadBalancer: AWS bills a load balancer by the hour, used or not. It cannot be stopped. (about $18 a month)',
         '  Each amount is an estimate of the charge named, at AWS list prices of 28 Nov 2026. Charges by use come on top.',
         '',
-        'Asleep 15 hours in the last 7 days. The last wake took 6 min 40 s.'
+        'Asleep 15 hours in the last 7 days: about $0.41 not billed. That is an estimate: the hours times the price of what the sleep stops, at AWS list prices of 28 Nov 2026. The last wake took 6 min 40 s.'
       ].join('\n')
     );
+  });
+
+  test('without prices, or with a target sized by a directive, the hours asleep have no amount', () => {
+    for (const result of [
+      status(asleep, '2026-12-01T20:02:10Z'),
+      status(asleep, '2026-12-01T20:02:10Z', { priced: { ...priced, unreliable: ['mainDb'] } })
+    ]) {
+      expect(result.asleepHoursLast7Days).toBe(15);
+      expect(result.notBilledLast7DaysUsd).toBeNull();
+      expect(formatStageStatus(result)).toContain('Asleep 15 hours in the last 7 days. The last wake took 6 min 40 s.');
+    }
   });
 
   test('an awake stage shows what would keep billing, and when it goes to sleep', () => {
