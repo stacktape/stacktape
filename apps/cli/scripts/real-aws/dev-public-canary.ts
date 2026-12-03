@@ -65,7 +65,7 @@ import { GetQueueUrlCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { fromIni } from '@aws-sdk/credential-providers';
 import { randomBytes } from 'node:crypto';
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { request as httpsRequest } from 'node:https';
 import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
@@ -100,7 +100,7 @@ const PROJECT_PREFIX = WEBSOCKETS ? 'stp-dpws-' : 'stp-dpub-';
 const FORBIDDEN_ACCOUNT = '977946299200';
 const STAGE = 'dev';
 const FIXTURE = join(CLI_DIRECTORY, '_test-stacks', 'dev-public');
-const COMMAND_TIMEOUT_MS = 20 * 60 * 1000;
+const COMMAND_TIMEOUT_MS = 30 * 60 * 1000;
 
 type State = {
   accountId: string;
@@ -1062,7 +1062,10 @@ const runWebSocketJourney = async ({
       );
       assert(refused.run.result?.ok !== true, 'The kind changed under another session.');
       const code = String(refused.run.result?.code);
-      assert(code === 'DEV_PUBLIC_URL_IN_USE', `The kind change failed with ${code}: ${refused.run.result?.message}`);
+      assert(
+        code === 'DEV_PUBLIC_URL_IN_USE',
+        `The kind change failed with ${code}: ${refused.run.result?.message}\n${JSON.stringify(refused.run.result).slice(0, 3000)}\n${refused.run.stderr.trim().slice(-3000)}`
+      );
       assert(!(await agentResponds(refused.agentPort)), 'The refused start left its agent running.');
       assert(
         readDevPublicEndpoints(await stackOutputs(clients, state)).get('api')?.url === urls.api,
@@ -1249,6 +1252,13 @@ const cleanup = async (clients: Clients, options: CanaryOptions) => {
     await verifyGone(clients, { type: 'AWS::CloudFront::Distribution', physicalId: id });
   }
   if (state.networkSuffix) verification.devNetwork = await cleanupDevNetwork(clients, options, state);
+  // The dev agents' output and session logs explain a failed start; they live in the work directory deleted next.
+  if (options.reportFile) {
+    const logs = await readdir(state.workDirectory, { recursive: true }).catch(() => [] as string[]);
+    for (const file of logs.filter((path) => path.endsWith('.log') && !path.includes('node_modules'))) {
+      await cp(join(state.workDirectory, file), join(`${options.reportFile}.logs`, file)).catch(() => {});
+    }
+  }
   await rm(state.workDirectory, { recursive: true, force: true });
   await writeState(options, { ...state, cleanupVerifiedAt: new Date().toISOString() });
   return verification;
