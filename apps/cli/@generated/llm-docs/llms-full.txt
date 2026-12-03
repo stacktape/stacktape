@@ -23492,7 +23492,10 @@ stackConfig:
 Every deploy prints how many resources spend protection watches and what the monitoring costs a month.
 
 The alert goes to the Stacktape Console (alarm history and incidents) and to the Console channels of your
-organization-wide alarms, like other alarm notifications. A stack that is not connected to the Console gets no message;
+organization-wide alarms, like other alarm notifications. It says what the resource spends an hour, how that compares
+with its normal and what it would cost a day, and links to the stage's Costs tab, where a waiting stop can be approved.
+When a stop that waits for a person is proposed after the first alert, for example once the 30 minutes after a deploy
+are over, one follow-up goes to the same places. A stack that is not connected to the Console gets no message;
 `stacktape spend list` still shows everything.
 
 ## How it decides
