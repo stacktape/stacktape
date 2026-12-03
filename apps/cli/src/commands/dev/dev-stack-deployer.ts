@@ -197,7 +197,7 @@ const addLocalCfResourceOutputs = () => {
 export const addDevPublicEndpoints = () => {
   const { resources, outputs } = buildDevPublicEndpoints({
     stackName: globalStateManager.targetStack.stackName,
-    resourceNames: configManager.devPublicEndpointNames
+    endpoints: configManager.devPublicEndpoints
   });
   for (const [cfLogicalName, resource] of Object.entries(resources)) {
     templateManager.addResource({ cfLogicalName, resource, initial: false });

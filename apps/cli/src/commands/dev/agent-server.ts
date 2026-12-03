@@ -108,6 +108,8 @@ export type WorkloadStatus = {
   publicUrl?: string;
   /** Why requests to `publicUrl` do not reach this session, such as another session serving it. */
   publicUrlProblem?: string;
+  /** Whether `publicUrl` carries WebSockets (`stacktape dev --public … --websockets`). */
+  publicUrlWebSockets?: boolean;
   port?: number;
   error?: string;
   /** How to fix `error`: a packaging failure's hint, for example. */
@@ -245,6 +247,7 @@ export const mirrorDevTuiState = (state: DevTuiState) => {
       url: workload.url,
       ...(workload.publicUrl ? { publicUrl: workload.publicUrl } : {}),
       ...(workload.publicUrlProblem ? { publicUrlProblem: workload.publicUrlProblem } : {}),
+      ...(workload.publicUrl && workload.publicUrlWebSockets ? { publicUrlWebSockets: true } : {}),
       port: workload.port,
       error: workload.error,
       ...(workload.status === 'error' && workload.hints?.length ? { hints: workload.hints } : {}),
@@ -505,6 +508,10 @@ addRoute('GET', '/status', async ({ query }) => {
       .filter((w) => w.publicUrl)
       .map((w) => [w.name, w.publicUrlProblem ? `${w.publicUrl} (${w.publicUrlProblem})` : w.publicUrl!])
   );
+  // The other public URLs refuse WebSocket handshakes; an agent that tests a WebSocket needs to know which ones do not.
+  const publicUrlsWithWebSockets = agentState.workloads
+    .filter((w) => w.publicUrl && w.publicUrlWebSockets)
+    .map((w) => w.name);
 
   return {
     phase: agentState.phase,
@@ -516,6 +523,7 @@ addRoute('GET', '/status', async ({ query }) => {
     ...(agentNotices.length ? { notices: agentNotices } : {}),
     workloads: workloadMap,
     ...(Object.keys(publicUrls).length ? { publicUrls, publicUrlsPasswordProtected } : {}),
+    ...(publicUrlsWithWebSockets.length ? { publicUrlsWithWebSockets } : {}),
     ...(functionsNotInSession.length
       ? { functionsNotInSession: Object.fromEntries(functionsNotInSession.map(({ name, message }) => [name, message])) }
       : {}),
@@ -2331,6 +2339,7 @@ type ResourceInfo = {
   name: string;
   type: string;
   publicUrl?: string;
+  publicUrlWebSockets?: boolean;
 };
 
 /** A PowerShell literal string: nothing inside single quotes is expanded, and a quote is doubled. */
@@ -2399,7 +2408,8 @@ export const buildStartupMessage = (params: {
   const publicWorkloads = workloads.filter((w) => w.publicUrl);
   if (publicWorkloads.length > 0) {
     lines.push('Public URLs (anyone who has an address reaches the app while dev mode runs):');
-    for (const w of publicWorkloads) lines.push(`  ${w.name}  ${w.publicUrl}`);
+    for (const w of publicWorkloads)
+      lines.push(`  ${w.name}  ${w.publicUrl}${w.publicUrlWebSockets ? '  (WebSockets included)' : ''}`);
     lines.push('');
   }
 

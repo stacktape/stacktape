@@ -127,13 +127,34 @@ One session serves a public URL at a time. When another session serves it, the s
 
 Public URLs pass HTTP requests only, with the [limits of `stacktape tunnel`](/cli/tunnel#limits):
 
-- **No WebSockets**, so hot reload does not work over the public URL. Reload the page yourself after a change; hot reload on `localhost` works as usual.
+- **No WebSockets**, so hot reload does not work over the public URL. Reload the page yourself after a change; hot reload on `localhost` works as usual. For WebSockets, add [`--websockets`](#websockets).
 - **Request bodies up to 6 MB.**
 - **Added time per request:** about 150 ms.
 
+When a visitor tries to open a WebSocket, dev mode says once how to get WebSockets.
+
+### WebSockets
+
+Add `--websockets` when the app needs WebSockets over its public URL: a chat, live updates, or a dev server's hot reload on a phone.
+
+```bash
+stacktape dev --stage dev --region eu-west-1 --resources all --public api,web --websockets
+```
+
+Each resource of `--public` then gets a CloudFront distribution in the dev stack instead of a function URL. It reaches your machine through the dev box of your account's [dev network](/cli/dev-network), as [`stacktape tunnel --websockets`](/cli/tunnel#websockets) does. The flag applies to every resource the start names in `--public`.
+
+- **Setup.** The first start in an account and region creates the dev network, if no dev session created it yet, and connects CloudFront to the dev box. That takes up to about 20 minutes and happens once; dev mode says so before it starts. Each new address then takes about 4 minutes. Later starts take a few seconds more, or about 20 seconds when the dev box was stopped: dev mode starts it and keeps it running while the session serves the addresses.
+- **Cost.** About $0.01 per hour for the dev box while dev mode runs, the same box that connects deployed functions to local databases, plus CloudFront's request and data prices. Nothing while dev mode does not run.
+- **Limits:** those of [`stacktape tunnel --websockets`](/cli/tunnel#websockets): no request size limit, and about 40 to 80 ms added per request.
+- **Deleting the dev network** (`stacktape dev network delete`) refuses while a dev stage has such addresses. Delete the stage first, or start it once with `--websockets false`.
+
+Everything else works as without the flag: the address stays the same, one session serves it at a time, and `--password` also guards WebSocket handshakes.
+
+**An address keeps its kind.** Later starts serve it with WebSockets with or without `--websockets`, and so does a start without `--public`. Adding `--websockets` to a resource whose address has no WebSockets, or `--websockets false` to one whose address has them, replaces its address: a webhook you registered at the old one stops reaching your machine. Dev mode shows the old address and asks first. In agent mode or outside a terminal, add `--yes`.
+
 ### Cost
 
-AWS bills the endpoints to your account, at the [prices of `stacktape tunnel`](/cli/tunnel#cost): about $3.70 per million requests and about $0.01 a day for each public URL while a session serves it. An endpoint that nobody serves costs nothing.
+AWS bills the endpoints to your account, at the [prices of `stacktape tunnel`](/cli/tunnel#cost): about $3.70 per million requests and about $0.01 a day for each public URL while a session serves it. An endpoint that nobody serves costs nothing. Addresses with [WebSockets](#websockets) cost about $0.01 per hour for the dev box while dev mode runs.
 
 ### Security
 
@@ -271,6 +292,7 @@ For the complete list of flags and options, see the [`stacktape dev`](/cli/dev) 
 | `--fresh-db` | Start local databases from a fresh state |
 | `--no-tunnel` | Skip the tunnels from deployed Lambda functions to local databases |
 | `--public` | Web services and frontends that get a [public URL](#public-urls) (`all` or comma-separated names) |
+| `--websockets` | Gives the public URLs [WebSockets](#websockets) (`false` goes back to function URLs) |
 | `--password` | Password that every visitor of the public URLs must give |
 | `--agent` | Run as a background daemon with HTTP server |
 | `--agent-port` | Port for the agent HTTP server (default: 7331) |

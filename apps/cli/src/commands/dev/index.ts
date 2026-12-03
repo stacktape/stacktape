@@ -33,7 +33,7 @@ import {
   findPublicAddressReferences,
   getDevStackReferenceResources
 } from './dev-stack-references';
-import { readDevPublicEndpoints } from '@domain-services/tunnel/dev-endpoints';
+import { type DevPublicEndpointSpec, readDevPublicEndpoints } from '@domain-services/tunnel/dev-endpoints';
 import { ensureMissingSsmParamsCreated } from '../_utils/ssm-param-preflight';
 import {
   buildAgentReadyMessage,
@@ -111,11 +111,17 @@ import { setDevSessionOwner } from './cleanup-utils';
 import { registerNamedProxyCleanupHook } from './named-proxy/manager';
 import {
   assertRunningAgentServesPublicUrls,
+  assertWebSocketsWithPublic,
+  confirmPublicUrlTransportChanges,
   getPublicUrl,
+  isPublicUrlWithWebSockets,
+  preparePublicUrlRelay,
   registerPublicUrlCleanupHook,
+  resolvePublicEndpointTransports,
   resolvePublicResourceNames,
   resolvePublicUrlPassword,
-  startPublicUrlSession
+  startPublicUrlSession,
+  waitForPublicUrlRelay
 } from './public-urls';
 import {
   reportDevStartup,
@@ -384,7 +390,7 @@ let agentReadyHeartbeatStopper: (() => void) | null = null;
 type ReportedAgentStatus = {
   ready?: boolean;
   restartRequired?: string;
-  workloads?: { name: string; type: string; url?: string; publicUrl?: string }[];
+  workloads?: { name: string; type: string; url?: string; publicUrl?: string; publicUrlWebSockets?: boolean }[];
   publicUrlsPasswordProtected?: boolean;
   localResources?: { name: string; type: string; port?: number }[];
   failedWorkloads?: FailedWorkload[];
@@ -427,11 +433,12 @@ export const getRunningAgentReadyPayload = async (agent: AgentLockFile) => {
     stage: agent.stage,
     region: agent.region,
     workloads: Array.isArray(status?.workloads)
-      ? status.workloads.map(({ name, type, url, publicUrl }) => ({
+      ? status.workloads.map(({ name, type, url, publicUrl, publicUrlWebSockets }) => ({
           name,
           type,
           url,
-          ...(publicUrl ? { publicUrl } : {})
+          ...(publicUrl ? { publicUrl } : {}),
+          ...(publicUrl && publicUrlWebSockets ? { publicUrlWebSockets: true } : {})
         }))
       : agent.workloads.map((name) => ({ name, type: 'unknown' })),
     databases: Array.isArray(status?.localResources)
@@ -482,12 +489,20 @@ const sessionNotReadyError = ({
   });
 };
 
-/** What a start asks of public URLs: the resources of `--public`, and whether it sets a password for them. */
-export const getRequestedPublicUrls = (args: { public?: string | string[]; password?: string }) => {
+/**
+ * What a start asks of public URLs: the resources of `--public`, whether it sets a password for them, and its
+ * `--websockets`.
+ */
+export const getRequestedPublicUrls = (args: {
+  public?: string | string[];
+  password?: string;
+  websockets?: boolean;
+}): { names: Set<string>; password: boolean; websockets?: boolean } => {
   const names = normalizeListArg(args.public);
   return {
     names,
-    password: resolvePublicUrlPassword({ argPassword: args.password, hasPublic: names.size > 0 }) !== undefined
+    password: resolvePublicUrlPassword({ argPassword: args.password, hasPublic: names.size > 0 }) !== undefined,
+    ...(args.websockets !== undefined ? { websockets: args.websockets } : {})
   };
 };
 
@@ -660,18 +675,25 @@ const stageRunningHereError = (session: AgentLockFile, projectName: string, stag
  */
 const startPublicUrls = async ({
   publicResourceNames,
-  publicEndpointNames,
+  publicEndpoints,
   devCompatibleResources,
   password,
   takeOver,
-  skippedFunctionNames
+  skippedFunctionNames,
+  relay,
+  stackName,
+  info
 }: {
   publicResourceNames: ReadonlySet<string>;
-  publicEndpointNames: ReadonlySet<string>;
+  publicEndpoints: ReadonlyMap<string, DevPublicEndpointSpec>;
   devCompatibleResources: DevCompatibleResource[];
   password: string | undefined;
   takeOver: boolean;
   skippedFunctionNames: ReadonlySet<string>;
+  /** What `preparePublicUrlRelay` prepared, when a public resource of this session has WebSockets. */
+  relay?: Awaited<ReturnType<typeof preparePublicUrlRelay>>;
+  stackName: string;
+  info: (message: string) => void;
 }) => {
   let publicUrlsNotice: string | undefined;
   if (publicResourceNames.size) {
@@ -680,7 +702,7 @@ const startPublicUrls = async ({
       .filter(({ name }) => publicResourceNames.has(name))
       .map(({ name, type }) => {
         const endpoint = endpoints.get(name);
-        if (!endpoint) {
+        if (!endpoint || endpoint.transport !== publicEndpoints.get(name)?.transport) {
           throw new CliError({
             category: 'CLI',
             code: 'CLI_DEV_PUBLIC_ENDPOINT_MISSING',
@@ -691,9 +713,25 @@ const startPublicUrls = async ({
         }
         return { name, resourceType: type, endpoint };
       });
-    await startPublicUrlSession({ workloads, password, takeOver, agentPort: getAgentPort() ?? undefined });
+    const relayUrls = workloads.flatMap(({ endpoint }) => (endpoint.transport === 'relay' ? [endpoint.url] : []));
+    const publicUrlRelay =
+      relay && relayUrls.length
+        ? await waitForPublicUrlRelay({ prepared: relay, stackName, urls: relayUrls, info })
+        : undefined;
+    await startPublicUrlSession({
+      workloads,
+      password,
+      takeOver,
+      agentPort: getAgentPort() ?? undefined,
+      relay: publicUrlRelay
+    });
     setPublicUrlsPasswordProtected(password !== undefined);
-    publicUrlsNotice = `Public URLs: ${workloads.map(({ name, endpoint }) => `${name} at ${endpoint.url}`).join(', ')}. ${
+    publicUrlsNotice = `Public URLs: ${workloads
+      .map(
+        ({ name, endpoint }) =>
+          `${name} at ${endpoint.url}${endpoint.transport === 'relay' ? ' (WebSockets included)' : ''}`
+      )
+      .join(', ')}. ${
       password === undefined
         ? 'Anyone who has an address reaches that resource on your machine while dev mode runs.'
         : 'Anyone who has an address and the password reaches that resource on your machine while dev mode runs.'
@@ -702,7 +740,7 @@ const startPublicUrls = async ({
   // Deployed functions that call a public address that this session does not serve get the offline page.
   const offline = findPublicAddressReferences({
     ...getDevStackReferenceResources(skippedFunctionNames),
-    publicEndpointNames: new Set([...publicEndpointNames].filter((name) => !publicResourceNames.has(name)))
+    publicEndpointNames: new Set([...publicEndpoints.keys()].filter((name) => !publicResourceNames.has(name)))
   });
   const offlinePublicUrlsNotice = offline.size
     ? `${[...offline]
@@ -723,6 +761,10 @@ export const commandDev = async () => {
   const agentPortArg = initialArgs.agentPort;
   const agentEnabled = Boolean(initialArgs.agent || agentPortArg !== undefined);
   const isAgentChild = Boolean(initialArgs.agentChild);
+  assertWebSocketsWithPublic({
+    websockets: initialArgs.websockets,
+    hasPublic: normalizeListArg(initialArgs.public).size > 0
+  });
   if (initialArgs.password !== undefined) {
     resolvePublicUrlPassword({
       argPassword: initialArgs.password,
@@ -1016,6 +1058,19 @@ export const commandDev = async () => {
     argPassword: args.password,
     hasPublic: publicResourceNames.size > 0
   });
+  assertWebSocketsWithPublic({ websockets: args.websockets, hasPublic: publicResourceNames.size > 0 });
+  // What the public URL steps tell the developer: in agent mode as startup progress, in a terminal as lines.
+  const reportPublicUrlStep = (message: string) => {
+    if (agentEnabled) reportDevStartup({ step: 'DEV_SESSION', key: 'public-urls', status: 'running', message });
+    else tuiManager.info(message);
+  };
+  // The transport of each public endpoint: the deployed one keeps its own unless `--websockets` changes it.
+  const resolvePublicTransports = () =>
+    resolvePublicEndpointTransports({
+      publicNames: publicResourceNames,
+      websockets: args.websockets,
+      deployed: readDevPublicEndpoints(stackManager.lastDeploymentStackOutput)
+    });
 
   // The dev stack's references to local resources are checked before any AWS work, so such a config error comes back in
   // seconds. Local DynamoDB tables that stream triggers read are deployed instead.
@@ -1106,6 +1161,15 @@ export const commandDev = async () => {
   });
   // A stack that cannot be read must not cost a dev network creation first.
   if (metadataState.error) throw metadataState.error;
+  // A start that would give a public URL a new address asks first, before the dev network and the dev stack do any work.
+  if (args.websockets !== undefined && publicResourceNames.size) {
+    await metadata;
+    await confirmPublicUrlTransportChanges({
+      changes: resolvePublicTransports().changes,
+      autoConfirm: Boolean(args.autoConfirmOperation),
+      info: reportPublicUrlStep
+    });
+  }
 
   // VPC functions and functions that use a local database run in the account's shared dev network. Preparing it
   // starts the dev box in the background, and decides where the dev stack's functions run and which relay address
@@ -1170,10 +1234,61 @@ export const commandDev = async () => {
     : undefined;
   configManager.setDevTrustStatement(devTrustStatement);
   // A public endpoint stays in the dev stack once a session created it, so its address never changes. Sessions without
-  // `--public` keep it; only `--public` adds one.
-  const deployedPublicEndpointNames = new Set(readDevPublicEndpoints(stackManager.lastDeploymentStackOutput).keys());
-  const publicEndpointNames = new Set([...deployedPublicEndpointNames, ...publicResourceNames]);
-  configManager.setDevPublicEndpoints(publicEndpointNames);
+  // `--public` keep it; only `--public` adds one, and only a confirmed `--websockets` changes its transport.
+  const deployedPublicEndpoints = readDevPublicEndpoints(stackManager.lastDeploymentStackOutput);
+  const { transports: publicEndpointTransports } = resolvePublicTransports();
+  const newRelayNames = [...publicResourceNames].filter(
+    (name) => publicEndpointTransports.get(name) === 'relay' && deployedPublicEndpoints.get(name)?.transport !== 'relay'
+  );
+  // A public URL with WebSockets leads through the dev network's CloudFront VPC origin to the dev box.
+  let publicUrlRelay: Awaited<ReturnType<typeof preparePublicUrlRelay>> | undefined;
+  if ([...publicResourceNames].some((name) => publicEndpointTransports.get(name) === 'relay')) {
+    const relaySpinner = createSpinner(
+      'Preparing the dev network for public URLs with WebSockets',
+      tuiManager.colorize.bind(tuiManager)
+    );
+    reportDevStartup({
+      step: 'DEV_SESSION',
+      key: 'public-urls',
+      status: 'started',
+      message: 'Preparing the dev network for public URLs with WebSockets'
+    });
+    try {
+      publicUrlRelay = await preparePublicUrlRelay({ info: reportPublicUrlStep });
+    } catch (error) {
+      relaySpinner.error();
+      reportDevStartup({
+        step: 'DEV_SESSION',
+        key: 'public-urls',
+        status: 'completed',
+        level: 'error',
+        message: `Preparing the dev network for public URLs with WebSockets failed: ${(error as Error).message}`
+      });
+      throw error;
+    }
+    relaySpinner.success();
+    reportDevStartup({
+      step: 'DEV_SESSION',
+      key: 'public-urls',
+      status: 'completed',
+      message: 'Prepared the dev network for public URLs with WebSockets'
+    });
+  }
+  if (newRelayNames.length) {
+    reportPublicUrlStep(
+      `Creating the public URL with WebSockets of ${newRelayNames.join(', ')} in the dev stack: a CloudFront distribution. This takes about 4 minutes and happens once; the address then stays the same.`
+    );
+  }
+  const publicEndpoints = new Map<string, DevPublicEndpointSpec>();
+  for (const [name, transport] of publicEndpointTransports) {
+    const deployed = deployedPublicEndpoints.get(name);
+    // An endpoint this session does not serve keeps leading where it was deployed to lead.
+    const origin = publicUrlRelay?.origin ?? (deployed?.transport === 'relay' ? deployed.origin : undefined);
+    if (transport === 'relay' && origin) publicEndpoints.set(name, { transport, origin });
+    else publicEndpoints.set(name, { transport: 'serverless' });
+  }
+  const publicEndpointNames = new Set(publicEndpoints.keys());
+  configManager.setDevPublicEndpoints(publicEndpoints);
   assertDevStackPublicReferencesResolve({
     noTunnel: Boolean(args.noTunnel),
     skippedFunctionNames,
@@ -1185,7 +1300,7 @@ export const commandDev = async () => {
     devTrustStatement,
     remoteResourceNames,
     skippedFunctionNames,
-    publicEndpointNames
+    publicEndpoints
   });
   const devStackUpdateCause = getDevStackUpdateCause({
     deployedFingerprint: deployedStackOverviewManager.getStackMetadata(stackMetadataNames.devStackConfigFingerprint()),
@@ -1333,11 +1448,14 @@ export const commandDev = async () => {
   const streamStartNotice = formatStartingStreamMappingsNotice(startingStreamMappings);
   const { publicUrlsNotice, offlinePublicUrlsNotice } = await startPublicUrls({
     publicResourceNames,
-    publicEndpointNames,
+    publicEndpoints,
     devCompatibleResources,
     password: publicUrlPassword,
     takeOver: Boolean(args.takeOver),
-    skippedFunctionNames
+    skippedFunctionNames,
+    relay: publicUrlRelay,
+    stackName: stackContext.stackName,
+    info: reportPublicUrlStep
   });
   const sessionNotices = [
     ...devStackNotices,
@@ -1376,7 +1494,8 @@ export const commandDev = async () => {
   const workloadInfos = devCompatibleResources.map((r) => ({
     name: r.name,
     type: r.category,
-    publicUrl: getPublicUrl(r.name)
+    publicUrl: getPublicUrl(r.name),
+    ...(isPublicUrlWithWebSockets(r.name) ? { publicUrlWebSockets: true } : {})
   }));
   const databaseInfos = emulateableResources.map((r) => ({ name: r.name, type: r.engineType }));
 
@@ -1414,7 +1533,8 @@ export const commandDev = async () => {
             name: w.name,
             type: w.type,
             url: w.url,
-            ...(w.publicUrl ? { publicUrl: w.publicUrl } : {})
+            ...(w.publicUrl ? { publicUrl: w.publicUrl } : {}),
+            ...(w.publicUrl && w.publicUrlWebSockets ? { publicUrlWebSockets: true } : {})
           }));
           const databasesWithPorts = state.localResources.map((r) => ({
             name: r.name,

@@ -126,7 +126,7 @@ export const createRelayTransportAws = (): RelayTransportAws => {
   };
 };
 
-const output = (stack: SharedStackDetails | undefined, key: string) =>
+export const output = (stack: SharedStackDetails | undefined, key: string) =>
   stack?.Outputs?.find(({ OutputKey }) => OutputKey === key)?.OutputValue;
 
 /** Which transport a tunnel's stack carries. Stacks of CLIs before `--websockets` have no `Transport` output. */
@@ -531,32 +531,30 @@ export const readRelayTunnelStatus = async ({
   }
 };
 
+/** What a `--websockets` distribution points at: the dev network's VPC origin, the box, and the offline page. */
+export type RelayOrigin = {
+  networkName: string;
+  vpcOriginId: string;
+  /** The dev box's private DNS name. */
+  originDomain: string;
+  offlinePageDomain: string;
+};
+
 /**
- * Everything a `--websockets` tunnel needs before its client connects: the dev network, the network's gateway stack and
- * key, the tunnel's distribution, and a running box whose gateway answers.
+ * What every `--websockets` address of a network needs before its distribution can be created: the dev network, the
+ * network's gateway stack and key. `admitted` settles once CloudFront's VPC origin may reach the gateway's port; a new
+ * distribution can be created meanwhile.
  */
-export const prepareRelayTunnel = async ({
+export const prepareRelayGateway = async ({
   aws,
-  name,
   onNetworkCreate,
   onGatewayCreate,
-  onGatewayUpgrade,
-  onTunnelCreate,
-  onBoxStart,
-  onBoxReboot,
-  onInstall,
-  onWaiting
+  onGatewayUpgrade
 }: {
   aws: RelayTransportAws;
-  name: string;
   onNetworkCreate?: () => void;
   onGatewayCreate?: () => void;
   onGatewayUpgrade?: () => void;
-  onTunnelCreate?: () => void;
-  onBoxStart?: () => void;
-  onBoxReboot?: () => void;
-  onInstall?: (reason: 'missing' | { version: number }) => void;
-  onWaiting?: (input: { elapsedMs: number; detail: string }) => void;
 }) => {
   const {
     network,
@@ -585,20 +583,69 @@ export const prepareRelayTunnel = async ({
     onUpgrade: onGatewayUpgrade
   });
   const key = await ensureGatewayKey({ aws, networkName: network.stackName });
+  const origin: RelayOrigin = {
+    networkName: network.stackName,
+    vpcOriginId: gateway.vpcOriginId,
+    originDomain: box.privateDnsName,
+    offlinePageDomain: gateway.offlinePageDomain
+  };
+  return {
+    network,
+    networkAction,
+    origin,
+    admitted: gateway.admitted,
+    key,
+    signTicket: createTicketSigner({ key, now: aws.now })
+  };
+};
+
+/**
+ * Everything a `--websockets` tunnel needs before its client connects: the dev network, the network's gateway stack and
+ * key, the tunnel's distribution, and a running box whose gateway answers.
+ */
+export const prepareRelayTunnel = async ({
+  aws,
+  name,
+  onNetworkCreate,
+  onGatewayCreate,
+  onGatewayUpgrade,
+  onTunnelCreate,
+  onBoxStart,
+  onBoxReboot,
+  onInstall,
+  onWaiting
+}: {
+  aws: RelayTransportAws;
+  name: string;
+  onNetworkCreate?: () => void;
+  onGatewayCreate?: () => void;
+  onGatewayUpgrade?: () => void;
+  onTunnelCreate?: () => void;
+  onBoxStart?: () => void;
+  onBoxReboot?: () => void;
+  onInstall?: (reason: 'missing' | { version: number }) => void;
+  onWaiting?: (input: { elapsedMs: number; detail: string }) => void;
+}) => {
+  const { network, networkAction, origin, admitted, key, signTicket } = await prepareRelayGateway({
+    aws,
+    onNetworkCreate,
+    onGatewayCreate,
+    onGatewayUpgrade
+  });
   const [{ endpoint, action }] = await Promise.all([
     ensureRelayTunnelStack({
       aws,
       name,
       networkName: network.stackName,
-      vpcOriginId: gateway.vpcOriginId,
-      originDomain: box.privateDnsName,
-      offlinePageDomain: gateway.offlinePageDomain,
+      vpcOriginId: origin.vpcOriginId,
+      originDomain: origin.originDomain,
+      offlinePageDomain: origin.offlinePageDomain,
       onCreate: onTunnelCreate
     }),
-    gateway.admitted
+    admitted
   ]);
   await waitForGateway({ aws, network, url: endpoint.url, onBoxStart, onBoxReboot, onInstall, onWaiting });
-  return { network, networkAction, endpoint, action, key, signTicket: createTicketSigner({ key, now: aws.now }) };
+  return { network, networkAction, endpoint, action, key, signTicket };
 };
 
 /** The `--websockets` tunnels of the network `networkName`, by their stacks. */

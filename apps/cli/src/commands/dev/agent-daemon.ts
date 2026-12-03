@@ -623,7 +623,7 @@ type AgentReadyPayload = {
   projectName: string;
   stage?: string;
   region?: string;
-  workloads?: { name: string; type: string; url?: string; publicUrl?: string }[];
+  workloads?: { name: string; type: string; url?: string; publicUrl?: string; publicUrlWebSockets?: boolean }[];
   databases?: { name: string; type: string; port?: number }[];
   logFile?: string;
   tokenFile?: string;
@@ -1092,7 +1092,7 @@ export const buildAgentReadyPayload = (data: {
   projectName: string;
   stage: string;
   region: string;
-  workloads: { name: string; type: string; url?: string; publicUrl?: string }[];
+  workloads: { name: string; type: string; url?: string; publicUrl?: string; publicUrlWebSockets?: boolean }[];
   databases: { name: string; type: string; port?: number }[];
   logFile: string;
   sessionId?: string;
@@ -1107,7 +1107,8 @@ export const buildAgentReadyPayload = (data: {
     name: w.name,
     type: w.type,
     url: w.url,
-    ...(w.publicUrl ? { publicUrl: w.publicUrl } : {})
+    ...(w.publicUrl ? { publicUrl: w.publicUrl } : {}),
+    ...(w.publicUrl && w.publicUrlWebSockets ? { publicUrlWebSockets: true } : {})
   })),
   databases: data.databases.map((d) => ({ name: d.name, type: d.type, port: d.port })),
   logFile: data.logFile,

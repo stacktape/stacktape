@@ -269,7 +269,13 @@ Exclude selectable functions, local containers, frontends and emulated databases
 
 export const publicResources = z.array(z.string()).describe(`#### Public
 ---
-Gives local web services and frontends a public HTTPS address for this session, so webhooks, sign-in callbacks, a phone or a deployed function can reach them. Name the resources, comma-separated, or use \`all\` for every web service and frontend that runs in this session. Each address is a Lambda function URL in the dev stack: it is created on first use (about a minute) and stays the same until the stage is deleted. Other workloads, frontends and deployed functions that reference a public resource get its public address. Anyone who has the address can send requests to your app while the session runs; between sessions visitors see an offline page. Without this flag nothing in dev mode is reachable from the internet. Examples: \`--public api\`, \`--public api,web\`, \`--public all\`.`);
+Gives local web services and frontends a public HTTPS address for this session, so webhooks, sign-in callbacks, a phone or a deployed function can reach them. Name the resources, comma-separated, or use \`all\` for every web service and frontend that runs in this session. Each address is a Lambda function URL in the dev stack: it is created on first use (about a minute) and stays the same until the stage is deleted. Other workloads, frontends and deployed functions that reference a public resource get its public address. Anyone who has the address can send requests to your app while the session runs; between sessions visitors see an offline page. Without this flag nothing in dev mode is reachable from the internet. These addresses do not carry WebSockets; add \`--websockets\` for that. Examples: \`--public api\`, \`--public api,web\`, \`--public all\`.`);
+
+export const devPublicWebsockets = z.boolean().describe(`#### WebSockets
+---
+Gives the resources of \`--public\` addresses that carry WebSockets too, for example for a chat, live updates or a dev server's hot reload. Each such address is a CloudFront distribution in the dev stack that reaches your machine through the dev box of your account's dev network. It costs about $0.01 per hour while dev mode runs and nothing while it does not. The first start creates the dev network (about 15 minutes) and the distribution (about 4 minutes); both happen once. Later starts take a few seconds more, or about 20 seconds when the dev box was stopped.
+
+An address keeps its kind: later starts serve it with WebSockets with or without this flag. Adding \`--websockets\` to a resource that has an address without WebSockets, or \`--websockets false\` to one with them, replaces its address. \`stacktape dev\` asks first; in agent mode or outside a terminal, add \`--yes\`.`);
 
 export const devPublicPassword = z.string().describe(`#### Password
 ---
