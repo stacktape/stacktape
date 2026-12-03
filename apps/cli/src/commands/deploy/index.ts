@@ -593,7 +593,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     throw error;
   }
   // The new template names a settings revision; its record is in place before CloudFormation applies the template.
-  if (!fastDeployPlan) await nameStageReleaseBeforeUpdate();
+  if (!fastDeployPlan) await nameStageReleaseBeforeUpdate({ price });
   const sourceMapManifest = await recordSourceMapsBeforeSwitch(template.getTemplate());
 
   // The dependency inventory (lockfiles plus the packages inside every image this deployment rebuilt) is read while

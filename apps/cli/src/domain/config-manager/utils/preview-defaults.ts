@@ -2,8 +2,10 @@ import type { StacktapeConfig } from '@stacktape/config';
 import type { StageType } from '@stacktape/console-api/stages';
 import { REGIONS_WITHOUT_DURABLE_FUNCTIONS } from '@domain-services/stacktape-features/names';
 import {
+  describeVisitWake,
   productionReason,
   resolveStagePowerSettings,
+  sleepingDatabasesOf,
   stageClassificationForSleep
 } from '@domain-services/stacktape-features/stage-power-feature';
 import type { StackContext } from '@domain-services/stack-context';
@@ -65,7 +67,12 @@ export type PreviewDefaults = Readonly<{
   /** Why the stage gets no default: it counts as production. */
   production?: string;
   sleep:
-    | { kind: 'applied'; afterMinutes: number }
+    | {
+        kind: 'applied';
+        afterMinutes: number;
+        /** The databases the sleep stops: a visit waits for them to start. Absent in defaults of earlier versions. */
+        databases?: string[];
+      }
     | { kind: 'config' }
     | { kind: 'not-possible'; reason: string }
     | { kind: 'production' };
@@ -158,11 +165,14 @@ const applySleepDefault = ({
     if (authored === undefined) delete stackConfig.sleep;
     else stackConfig.sleep = authored;
   };
+  let databases: string[];
   try {
-    if (!stopsSomething(resolveStagePowerSettings({ config: configManager, stack }))) {
+    const settings = resolveStagePowerSettings({ config: configManager, stack });
+    if (!stopsSomething(settings)) {
       undo();
       return { kind: 'not-possible', reason: 'nothing in this stage stops while it sleeps' };
     }
+    databases = sleepingDatabasesOf(settings!.targets);
   } catch (error) {
     undo();
     if (!(error instanceof CliError)) throw error;
@@ -171,7 +181,7 @@ const applySleepDefault = ({
   }
   if (authored === undefined) setAuthored(rawConfig, ['stackConfig', 'sleep'], { whenIdle: true });
   else setAuthored(rawConfig, ['stackConfig', 'sleep', 'whenIdle'], true);
-  return { kind: 'applied', afterMinutes: DEFAULT_IDLE_MINUTES };
+  return { kind: 'applied', afterMinutes: DEFAULT_IDLE_MINUTES, databases };
 };
 
 /**
@@ -247,6 +257,11 @@ export const describePreviewDefaults = (defaults: PreviewDefaults): string => {
     did.length
       ? `Preview deploy: Stacktape ${did.join(' and ')}.`
       : 'Preview deploy: no default applies to this stage.',
+    // How long a reviewer who opens the link waits. The deploy's sleep line, printed later with the price estimate,
+    // says how to keep a database running and what that costs.
+    ...(sleep.kind === 'applied' && sleep.databases
+      ? [describeVisitWake({ databases: sleep.databases, keepAwake: false })]
+      : []),
     ...(fromConfig.length ? [`The config sets ${fromConfig.join(' and ')} itself, and the config wins.`] : []),
     ...(notPossible.length ? [`${capitalize(notPossible.join('; '))}.`] : [])
   ];

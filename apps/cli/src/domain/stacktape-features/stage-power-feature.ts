@@ -2,6 +2,7 @@ import type { ConfigManager } from '@domain-services/config-manager';
 import { describeAwakeHours, isTimeZone, longestSleepSeconds, parseClock } from '@helper-lambdas/stagePower/schedule';
 import {
   type AwakeHours,
+  EXPECTED_WAKE_SECONDS,
   MIN_SLEEP_QUEUE_RETENTION_SECONDS,
   type PowerTarget,
   type StagePowerSettings,
@@ -423,11 +424,70 @@ const resolveTargets = (
   return { targets, stillBilling, ...(queues.length && { queues }) };
 };
 
+const formatList = (items: string[]) => new Intl.ListFormat('en-GB', { type: 'conjunction' }).format(items);
+
 /**
- * The line a deploy prints for `sleep`: what a sleep stops, when, and what wakes it. Some resources keep billing while
- * the stage sleeps (a load balancer, storage, an Elastic IP); `stacktape stage status` lists them with their prices.
+ * How long a visit waits for the stage, in minutes: a stopped database takes longest to start. Measured on AWS
+ * (`EXPECTED_WAKE_SECONDS`), so the deploy can say it before the stage has ever woken.
  */
-export const describeSleepOnDeploy = ({ awakeHours, whenIdle, targets }: StagePowerSettings): string => {
+export const expectedWakeMinutes = (withDatabase: boolean) =>
+  Math.round(EXPECTED_WAKE_SECONDS[withDatabase ? 'database' : 'containers'] / 60);
+
+/** The databases a sleep stops, by resource name. */
+export const sleepingDatabasesOf = (targets: PowerTarget[]) => [
+  ...new Set(
+    targets.filter(({ kind }) => kind === 'instance' || kind === 'cluster').map(({ resourceName }) => resourceName)
+  )
+];
+
+/**
+ * "Opening the stage's address wakes it in about 5 minutes, because `db` has to start. To keep `db` running (about
+ * $13/mo), list it in `sleep.keepAwake`." The price is the databases' instances for a whole month, when the estimate
+ * has all of them. `keepAwake: false` leaves out the second sentence.
+ */
+export const describeVisitWake = ({
+  databases,
+  queues = false,
+  monthlyUsd,
+  keepAwake = true
+}: {
+  databases: string[];
+  queues?: boolean;
+  monthlyUsd?: number;
+  keepAwake?: boolean;
+}) => {
+  const what = `Opening the stage's address${queues ? " or a message in a worker's queue" : ''}`;
+  const minutes = expectedWakeMinutes(databases.length > 0);
+  if (!databases.length) return `${what} wakes it in about ${minutes} minutes.`;
+  const names = formatList(databases.map((name) => `\`${name}\``));
+  const one = databases.length === 1;
+  const price = monthlyUsd !== undefined && monthlyUsd >= 1 ? ` (about $${Math.round(monthlyUsd)}/mo)` : '';
+  const waits = `${what} wakes it in about ${minutes} minutes, because ${names} ${one ? 'has' : 'have'} to start.`;
+  if (!keepAwake) return waits;
+  return `${waits} To keep ${one ? names : 'them'} running${price}, list ${one ? 'it' : 'them'} in \`sleep.keepAwake\`.`;
+};
+
+/** What keeping these databases awake costs a month, when the estimate prices every one of them. */
+const keepAwakeMonthlyUsd = (
+  databases: string[],
+  priced: { resourceName: string; monthlyUsd: number }[] | undefined
+) => {
+  const amounts = databases.map((name) => priced?.find(({ resourceName }) => resourceName === name)?.monthlyUsd);
+  return amounts.every((amount) => amount !== undefined)
+    ? amounts.reduce<number>((sum, amount) => sum + amount!, 0)
+    : undefined;
+};
+
+/**
+ * The line a deploy prints for `sleep`: what a sleep stops, when, and what wakes it. With `whenIdle` a visit wakes the
+ * stage, and the line says how long that takes and how to keep a slow database running. With only awake hours a visit
+ * does not wake it. Some resources keep billing while the stage sleeps (a load balancer, storage, an Elastic IP);
+ * `stacktape stage status` lists them with their prices. `sleepingDatabases` comes from the deploy's price estimate.
+ */
+export const describeSleepOnDeploy = (
+  { awakeHours, whenIdle, targets }: StagePowerSettings,
+  sleepingDatabases?: { resourceName: string; monthlyUsd: number }[]
+): string => {
   if (!targets.length) {
     return 'Sleep: nothing in this stage can be stopped, so a sleep changes nothing. `stacktape stage status` lists what keeps billing.';
   }
@@ -437,13 +497,16 @@ export const describeSleepOnDeploy = ({ awakeHours, whenIdle, targets }: StagePo
     ...new Set(targets.filter((target) => !isNat(target)).map(({ resourceName }) => `\`${resourceName}\``)),
     ...(nats ? [nats === 1 ? 'the NAT instance' : 'the NAT instances'] : [])
   ];
-  const stops = new Intl.ListFormat('en-GB', { type: 'conjunction' }).format(names);
+  const stops = formatList(names);
   const hours = awakeHours && `outside the awake hours (${describeAwakeHours(awakeHours)})`;
   const idle = whenIdle && `once nobody has used the stage for ${whenIdle.afterMinutes} minutes`;
   const when = hours && idle ? `${hours}, ${idle}` : (hours ?? idle);
+  const databases = sleepingDatabasesOf(targets);
   const wakes = whenIdle
-    ? ` Opening the stage's address${whenIdle.queues.length ? " or a message in a worker's queue" : ''} wakes it.`
-    : '';
+    ? ` ${describeVisitWake({ databases, queues: whenIdle.queues.length > 0, monthlyUsd: keepAwakeMonthlyUsd(databases, sleepingDatabases) })}`
+    : hours
+      ? ' Outside those hours, opening its address does not wake it: use `stacktape stage wake` or the Console.'
+      : '';
   return when
     ? `Sleep: Stacktape stops ${stops} ${when}.${wakes} Some resources keep billing while it sleeps: \`stacktape stage status\` lists them.`
     : `Sleep: Stacktape stops ${stops} only when someone puts the stage to sleep (\`stacktape stage sleep\` or the Console). Some resources keep billing while it sleeps: \`stacktape stage status\` lists them.`;
@@ -587,7 +650,8 @@ export const stagePowerFeature: StacktapeFeatureDefinition = {
   feature: 'stage-power',
   settingsFields: ['awakeHours', 'whenIdle', 'targets', 'stillBilling', 'queues', 'foreignTargets'],
   settings: (context) => resolveStagePowerSettings(context),
-  deployNotice: ({ settings }) => describeSleepOnDeploy(settings as StagePowerSettings),
+  deployNotice: ({ settings, price }) =>
+    describeSleepOnDeploy(settings as StagePowerSettings, price?.sleepingDatabases),
   workflow: {
     memory: 256,
     // One round of a run: a few reads and changes, each with its own short deadline.

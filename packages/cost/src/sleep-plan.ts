@@ -400,6 +400,24 @@ const stops = (product: SleepEstimateShape['resourcesBreakdown'][string]['priceI
   product.pricePerMonth > 0;
 
 /**
+ * What each database the config's sleep stops costs a month while it runs, at the price of a whole month awake: the
+ * charges that end while it is stopped, without its storage. Listing one in `sleep.keepAwake` adds at most this.
+ * `estimate` is the estimate of the config as if it never slept. A database the estimate does not price is left out.
+ */
+export const sleepingDatabasesMonthlyUsd = ({
+  config,
+  estimate
+}: {
+  config: unknown;
+  estimate: SleepEstimateShape;
+}): { resourceName: string; monthlyUsd: number }[] =>
+  (planSleepOfConfig(config)?.databases ?? []).flatMap(({ resourceName }) => {
+    const products = estimate.resourcesBreakdown[resourceName]?.priceInfo.costBreakdown.filter(stops) ?? [];
+    const monthlyUsd = products.reduce((sum, product) => sum + (product.pricePerMonth as number), 0);
+    return monthlyUsd > 0 ? [{ resourceName, monthlyUsd }] : [];
+  });
+
+/**
  * A price estimate of `config` with its `sleep`: the one rule `stacktape deploy`, `diff` and `stacktape cost` use.
  *
  * Only what the sleep plan stops is scaled, and of it only the charges that end while it is stopped

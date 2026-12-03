@@ -23277,10 +23277,33 @@ All the rules together, the first that applies decides:
 
 While the stage sleeps, its HTTP API routes and load balancer rules lead to a small function, the waker, instead of to your services. The waker asks for a wake and answers right away:
 
-- **A page in a browser** gets a short page that says the stage is waking up and how long that takes. The page reloads every 10 seconds and shows your application as soon as it runs. Any `GET` whose `Accept` header allows HTML gets this page, and so does a `GET` without `Accept`, which is what arrives through a CDN that forwards only some headers.
-- **Every other request** gets `503 Service Unavailable` with `Retry-After`, the standard answer for "try again in a moment".
+- **A page in a browser** gets a short page that says the stage is waking up and how long that takes. The page reloads every 10 seconds and shows your application as soon as it runs. A browser says whether it loads a page or runs a `fetch` (`Sec-Fetch-Mode`). Where that header is missing, any `GET` whose `Accept` header allows HTML gets this page, and so does a `GET` without `Accept`, which is what arrives through a CDN that forwards only some headers.
+- **Every other request** gets `503 Service Unavailable` with `Retry-After`, the standard answer for "try again in a moment", and a JSON body:
 
-Both answers carry `Cache-Control: no-store`. If the stage has a Stacktape CDN, Stacktape also tells the CDN not to keep a `503`, so nobody gets the waking page from the cache after the stage is awake.
+  ```json
+  { "stage": "waking", "message": "This stage is waking up. That takes about 6 minutes, because its database has to start.", "retryAfterSeconds": 30, "expectedSeconds": 330 }
+  ```
+
+  `expectedSeconds` is how long the stage's last wake took, or the usual time for its kind of stage. `stage` is `asleep` when the request did not wake the stage, for example a request from an uptime monitor.
+
+Both answers carry `Cache-Control: no-store` and `X-Stacktape-Stage: waking` (or `asleep`).
+
+A frontend on another origin can read the answer: it allows any origin, with or without credentials, and exposes `Retry-After` and `X-Stacktape-Stage`. A preflight (`OPTIONS`) gets `204`. So a frontend whose API sleeps can say that the API is waking up instead of failing with a CORS error:
+
+```js
+// Calls the API. While the stage wakes, shows how long it takes and tries again.
+async function callApi(url, init) {
+  const response = await fetch(url, init);
+  if (response.status !== 503) return response;
+  const waking = await response.clone().json().catch(() => null);
+  if (!waking?.stage) return response;
+  showNotice(`Waking up, about ${Math.ceil(waking.expectedSeconds / 60)} minutes`);
+  await new Promise((resolve) => setTimeout(resolve, waking.retryAfterSeconds * 1000));
+  return callApi(url, init);
+}
+```
+
+The example reads the body, not the `X-Stacktape-Stage` header: an HTTP API with the [`cors`](/resources/networking/http-api-gateway#cors) setting answers CORS itself and exposes only the headers in its `exposedResponseHeaders`. If the stage has a Stacktape CDN, Stacktape also tells the CDN not to keep a `503`, so nobody gets the waking page from the cache after the stage is awake.
 
 The waker does not pass anything on. A `POST` or any other write that arrives while the stage sleeps gets a `503` and is dropped; the client must send it again. The waker never redirects, and it logs neither the body nor the headers of a request. Authorizers on your HTTP API routes stay in front of the waker: a request they refuse does not wake the stage.
 

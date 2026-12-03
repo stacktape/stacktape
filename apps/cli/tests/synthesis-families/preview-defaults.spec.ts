@@ -83,14 +83,31 @@ describe('a preview deploy', () => {
     }
     expect(configManager.previewDefaults).toEqual({
       source: 'flag',
-      sleep: { kind: 'applied', afterMinutes: 30 },
+      sleep: { kind: 'applied', afterMinutes: 30, databases: [] },
       spot: { applied: ['api', 'worker'], config: [], notPossible: [] }
     });
     // The stored configuration and the price see what the template got.
     expect((configManager.rawConfig as any).stackConfig.sleep).toEqual({ whenIdle: true });
     expect((configManager.rawConfig as any).resources.api.properties.resources.useSpotInstances).toBe(true);
     expect(describePreviewDefaults(configManager.previewDefaults!)).toBe(
-      'Preview deploy: Stacktape puts this stage to sleep after 30 minutes without use and runs `api` and `worker` on Spot.'
+      "Preview deploy: Stacktape puts this stage to sleep after 30 minutes without use and runs `api` and `worker` on Spot. Opening the stage's address wakes it in about 2 minutes."
+    );
+  });
+
+  test('says that a visit waits for a database the sleep stopped', async () => {
+    const resources = {
+      ...previewResources(),
+      db: {
+        type: 'relational-database',
+        properties: {
+          credentials: { masterUserPassword: 'not-a-real-password' },
+          engine: { type: 'postgres', properties: { version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } } }
+        }
+      }
+    };
+    await synthesize({ resources });
+    expect(describePreviewDefaults(configManager.previewDefaults!)).toContain(
+      "Opening the stage's address wakes it in about 5 minutes, because `db` has to start."
     );
   });
 
