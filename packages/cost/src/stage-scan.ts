@@ -1,9 +1,11 @@
 import type { StacktapeConfig } from '@stacktape/config';
+import { DEFAULT_NAT_INSTANCE_SIZE } from '@stacktape/config/nat';
 import { isDirectiveExpression } from '@stacktape/config-authoring/directive-expressions';
 import type { ChangeFinding, CostLine, Finding } from './findings';
 import { runCostRules, type RunCostRulesOptions } from './rules';
+import { NAT_INSTANCES_SLEEP_KEY, planSleepOf } from './cost-lines';
 import { stageCost, stageScenario, type StageCost, type StageScenario } from './scenario';
-import { awakeHoursShare, estimateWithSleep } from './sleep-plan';
+import { estimateWithSleep, sleepAwakeShare } from './sleep-plan';
 import {
   SCAN_WINDOW_DAYS,
   buildSnapshot,
@@ -505,6 +507,54 @@ export type DeployedConfig =
   /** A config exists, or may exist, but could not be read or used: the stage counts as production. */
   | { state: 'unreadable'; reason: string };
 
+/** The `minInstances` and `instanceSize` defaults of the deploy and the estimate (`@stacktape/pricing`). */
+const DEFAULT_TASK_COUNT = 1;
+const DEFAULT_BASTION_INSTANCE_SIZE = 't3.micro';
+
+/**
+ * A stage scanned while its sleep has stopped it: AWS shows services without tasks and bastion and NAT groups without
+ * instances. What the sleep plan stops is sized as the deployed config runs it awake (`scaling.minInstances`,
+ * `instanceSize`), so its cost lines price the awake hours instead of nothing. A service that scales keeps its
+ * scaling minimum through the sleep and needs nothing here. Something at 0 that the sleep does not stop stays at 0.
+ */
+export const sizeWhatSleepStopped = (facts: StageFacts, config: StacktapeConfig) => {
+  if (!facts.connections) return;
+  const propertiesOf = (name: string) =>
+    (
+      config.resources?.[name] as
+        | { properties?: { scaling?: { minInstances?: unknown }; instanceSize?: unknown } }
+        | undefined
+    )?.properties ?? {};
+  const asleep: string[] = [];
+  // The plan stops NAT instances only when it sees them, so the stopped ones come first.
+  const nat = (config.stackConfig as { nat?: unknown } | undefined)?.nat;
+  const natSize = nat && typeof nat === 'object' ? (nat as { instanceSize?: unknown }).instanceSize : undefined;
+  const natInstances = facts.natInstances;
+  if (!natInstances.length && facts.emptyNatInstanceGroups) {
+    const instanceType = typeof natSize === 'string' ? natSize : DEFAULT_NAT_INSTANCE_SIZE;
+    facts.natInstances = Array.from({ length: facts.emptyNatInstanceGroups }, () => ({ instanceType }));
+  }
+  const plan = planSleepOf(facts, facts.connections, facts.existingSleep?.whenIdle);
+  if (facts.natInstances !== natInstances) {
+    if (plan.natInstancesStop) asleep.push(NAT_INSTANCES_SLEEP_KEY);
+    else facts.natInstances = natInstances;
+  }
+  for (const service of facts.containerServices) {
+    if (!plan.services.includes(service.resourceName)) continue;
+    if (service.capacity === 'ec2' || service.autoscaling || service.desiredCount !== 0) continue;
+    const minInstances = propertiesOf(service.resourceName).scaling?.minInstances;
+    service.desiredCount = typeof minInstances === 'number' ? minInstances : DEFAULT_TASK_COUNT;
+    asleep.push(service.resourceName);
+  }
+  for (const bastion of facts.bastions) {
+    if (!plan.bastions.includes(bastion.resourceName) || bastion.instanceTypes.length) continue;
+    const instanceSize = propertiesOf(bastion.resourceName).instanceSize;
+    bastion.instanceTypes = [typeof instanceSize === 'string' ? instanceSize : DEFAULT_BASTION_INSTANCE_SIZE];
+    asleep.push(bastion.resourceName);
+  }
+  if (asleep.length) facts.asleepAtScan = asleep;
+};
+
 /**
  * The deployed config from what `readDeployedConfigText` returned. `parse` is the caller's YAML parser; it must print
  * nothing and throw an error that quotes nothing, because the stored config can hold environment values.
@@ -613,9 +663,10 @@ export const scanStage = async <Summary extends PriceSummaryShape>({
     // The hours the stage's own sleep keeps it awake, for what it already stops.
     if (facts.sleepConfigured && sleep && typeof sleep === 'object') {
       facts.existingSleep = {
-        awakeShare: sleep.awakeHours === undefined ? null : awakeHoursShare(sleep.awakeHours),
+        awakeShare: sleepAwakeShare(sleep),
         whenIdle: sleep.whenIdle !== undefined && sleep.whenIdle !== false
       };
+      sizeWhatSleepStopped(facts, config);
     }
   }
   const requests = metricRequests(facts);

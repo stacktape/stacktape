@@ -7944,6 +7944,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/_test-stacks/cost-command/**'
     ],
     tests: [
+      'packages/cost/src/cost-lines.test.ts',
       'packages/cost/src/findings.test.ts',
       'packages/cost/src/rules.test.ts',
       'packages/cost/src/scenario.test.ts',

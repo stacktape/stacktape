@@ -847,6 +847,80 @@ resources:
     expect(standby?.monthlySavingUsd).toBeCloseTo(expected, 2);
   });
 
+  test("a sleeping stage's service is priced for its awake hours, also when the scan finds it asleep", async () => {
+    const prices = await loadPriceSnapshotUncached({
+      url: 'off',
+      cacheFile: '/nonexistent/aws-prices.json.gz',
+      bundledPath: bundledSnapshotPath
+    });
+    const sleepingStack: ScannedStack = {
+      ...stack,
+      stackInfo: {
+        ...stack.stackInfo!,
+        resources: {
+          ...stack.stackInfo!.resources,
+          stpStagePower: {
+            resourceType: 'durable-workflow',
+            referencableParams: {},
+            links: {},
+            outputs: { stacktapeFeature: 'stage-power' },
+            cloudformationChildResources: {}
+          }
+        }
+      } as unknown as ScannedStack['stackInfo']
+    };
+    const config = REALISTIC_CONFIG.replace(
+      'stackConfig:\n  stageType: non-production\n',
+      "stackConfig:\n  stageType: non-production\n  sleep:\n    awakeHours:\n      timezone: Europe/Prague\n      from: '08:00'\n      to: '19:00'\n"
+    );
+    const base = clients();
+    // While asleep, the sleep has set the service's task count to 0.
+    const ecsWithCount = (desiredCount: number) =>
+      fakeClient({
+        DescribeServicesCommand: async (input) => {
+          const { services } = (await base.ecs.send({
+            constructor: { name: 'DescribeServicesCommand' },
+            input
+          } as never)) as unknown as { services: Array<Record<string, unknown>> };
+          return { services: services.map((service) => ({ ...service, desiredCount })) };
+        },
+        DescribeTaskDefinitionCommand: (input) =>
+          base.ecs.send({ constructor: { name: 'DescribeTaskDefinitionCommand' }, input } as never),
+        ListServiceDeploymentsCommand: (input) =>
+          base.ecs.send({ constructor: { name: 'ListServiceDeploymentsCommand' }, input } as never),
+        DescribeServiceRevisionsCommand: (input) =>
+          base.ecs.send({ constructor: { name: 'DescribeServiceRevisionsCommand' }, input } as never)
+      });
+    const scan = (desiredCount: number) =>
+      scanStage({
+        clients: clients({
+          s3: s3With(config),
+          ecs: ecsWithCount(desiredCount),
+          cloudWatch: fakeClient({ GetMetricDataCommand: () => ({ MetricDataResults: [] }) })
+        }),
+        prices,
+        stack: sleepingStack,
+        awsAccountId: '111111111111',
+        region: 'eu-west-1',
+        takenAt: new Date('2026-12-01T12:00:00Z'),
+        consoleStageTypes: NOT_SIGNED_IN,
+        rules: {}
+      });
+    const awakeShare = (5 * 11.25) / 168;
+    const awake = await scan(1);
+    const asleep = await scan(0);
+    const taskLines = (result: Awaited<ReturnType<typeof scan>>) =>
+      result.scenario.before.lines.filter((line) => line.resourceName === 'api');
+    expect(awake.snapshot.asleepAtScan).toBeUndefined();
+    expect(asleep.snapshot.asleepAtScan).toEqual(['api']);
+    const vcpu = taskLines(awake).find((line) => line.id === 'api:fargate-vcpu');
+    expect(vcpu?.quantityPerMonth).toBeCloseTo(720 * awakeShare, 6);
+    expect(vcpu?.sleepShare).toBeCloseTo(awakeShare, 6);
+    expect(taskLines(asleep)).toEqual(taskLines(awake));
+    // The scaled lines do not read as a task count different from the config.
+    expect(asleep.stage.estimate).toMatchObject({ basis: 'deployed-config' });
+  });
+
   test('what connects to what comes from the deployed config, so sleep is priced as the deploy would plan it', async () => {
     const prices = await loadPriceSnapshotUncached({
       url: 'off',

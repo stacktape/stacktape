@@ -222,6 +222,11 @@ export type StageFacts = {
   natGateways: NatGatewayFacts[];
   /** NAT instances the stack owns (`stackConfig.nat: 'ec2' | 'ha-ec2'`). */
   natInstances: Array<{ instanceType: string }>;
+  /**
+   * The stack's NAT instance groups that run no instance, as a sleep leaves them. Their instance type is not in AWS
+   * then; a scan of a sleeping stage takes it from the deployed config (`asleepAtScan`).
+   */
+  emptyNatInstanceGroups?: number;
   /** Bastion hosts and the instances they run now, by type. Each instance has a public IPv4 address. */
   bastions: Array<{ resourceName: string; instanceTypes: string[] }>;
   /**
@@ -231,11 +236,18 @@ export type StageFacts = {
   connections: { connectTo: Record<string, string[]>; keepAwake: string[] } | null;
   /**
    * The stage's own `sleep`, from the deployed config, when it already sleeps (`sleepConfigured`). `awakeShare`: the
-   * share of the month its `awakeHours` keep it awake, waking and stopping included; null without `awakeHours`, when
-   * only a person or `whenIdle` puts it to sleep and how long it sleeps cannot be told. With `whenIdle` as well, the
-   * stage is awake at least that share. Absent when the stage does not sleep or its deployed config was not read.
+   * share of the month its `awakeHours` keep it awake, waking and stopping included (`sleepAwakeShare`); null without
+   * `awakeHours`, when only a person or `whenIdle` puts it to sleep and how long it sleeps cannot be told. With
+   * `whenIdle` as well, the share counts `afterMinutes` after each awake period, and the stage is awake at least that
+   * share. Absent when the stage does not sleep or its deployed config was not read.
    */
   existingSleep?: { awakeShare: number | null; whenIdle: boolean };
+  /**
+   * What the stage's sleep had stopped when the scan read AWS: services with no task, bastions and NAT instances with
+   * no instance (`'NAT instance'`). Their task count and instance types are the ones the deployed config runs awake,
+   * not the 0 AWS showed. Absent when nothing was asleep.
+   */
+  asleepAtScan?: string[];
   containerServices: ContainerServiceFacts[];
   databases: DatabaseFacts[];
   loadBalancers: LoadBalancerFacts[];
