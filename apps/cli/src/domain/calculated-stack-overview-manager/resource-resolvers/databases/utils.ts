@@ -512,7 +512,7 @@ export const getBasicRdsInstance = ({
   resource: StpRelationalDatabase;
   replicaNum?: number;
   instanceSize: string;
-  multiAz: boolean;
+  multiAz: boolean | undefined;
 }) => {
   const logExports = resolveCloudwatchLogExports({ resource });
   const instance = cfnResource('AWS::RDS::DBInstance', {
@@ -525,7 +525,9 @@ export const getBasicRdsInstance = ({
             calculatedStackOverviewManager.context.stackName,
             replicaNum
           ),
-    MultiAZ: multiAz,
+    // Explicit even when off: CloudFormation leaves a property as it is when it disappears from the template, so
+    // removing `multiAz: true` would keep the standby and its cost.
+    MultiAZ: multiAz ?? false,
     AutoMinorVersionUpgrade: !resource.engine.properties.disableAutoMinorVersionUpgrade,
     DBName: replicaNum === undefined ? getDatabaseName({ resource }) : undefined,
     Engine: replicaNum === undefined ? resource.engine.type : undefined,
