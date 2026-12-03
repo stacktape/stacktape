@@ -437,12 +437,7 @@ export const estimateWithSleep = <Estimate extends SleepEstimateShape>({
   const sleep = sleepConfigOfConfig(config);
   const plan = planSleepOfConfig(config);
   if (!sleep || !plan) return undefined;
-  const stopping = new Set([
-    ...plan.services,
-    ...plan.databases.map(({ resourceName }) => resourceName),
-    ...plan.bastions,
-    ...(plan.natInstancesStop ? [NAT_ESTIMATE_KEY] : [])
-  ]);
+  const stopping = stoppingKeysOf(plan);
   const stoppable = Object.entries(estimate.resourcesBreakdown).some(
     ([key, resource]) => stopping.has(key) && resource.priceInfo.costBreakdown.some(stops)
   );
@@ -493,3 +488,57 @@ export const estimateWithSleep = <Estimate extends SleepEstimateShape>({
     }
   };
 };
+
+/** The estimate's keys of what the plan stops: services, databases, bastions and the stack's NAT instances. */
+const stoppingKeysOf = (plan: SleepPlan) =>
+  new Set([
+    ...plan.services,
+    ...plan.databases.map(({ resourceName }) => resourceName),
+    ...plan.bastions,
+    ...(plan.natInstancesStop ? [NAT_ESTIMATE_KEY] : [])
+  ]);
+
+/**
+ * What the resources under these estimate keys bill a month while they run, of the charges that end while sleep stops
+ * them (`stopsWithCompute`). Storage, load balancers and addresses that stay allocated are not in it. `estimate` prices
+ * the config as if it never slept.
+ */
+export const stoppedMonthlyUsdOf = ({
+  estimate,
+  stopping
+}: {
+  estimate: SleepEstimateShape;
+  stopping: Iterable<string>;
+}): number => {
+  let total = 0;
+  for (const key of new Set(stopping)) {
+    for (const product of estimate.resourcesBreakdown[key]?.priceInfo.costBreakdown ?? []) {
+      if (stops(product)) total += product.pricePerMonth as number;
+    }
+  }
+  return total;
+};
+
+/**
+ * What the config's sleep stops costs a month while it runs: `stoppedMonthlyUsdOf` for the resources its sleep plan
+ * stops. Undefined when the config has no `sleep`.
+ */
+export const sleepStoppedMonthlyUsd = ({ config, estimate }: { config: unknown; estimate: SleepEstimateShape }) => {
+  const plan = planSleepOfConfig(config);
+  return plan ? stoppedMonthlyUsdOf({ estimate, stopping: stoppingKeysOf(plan) }) : undefined;
+};
+
+/** Hours in the month of `@stacktape/pricing`'s monthly prices. */
+const PRICED_HOURS_PER_MONTH = 720;
+
+/**
+ * What a stage did not bill while it slept, projected from list prices: the hours asleep times the hourly price of what
+ * its sleep stops. An estimate, not a measurement: what a sleep stops can stay up when it is busy.
+ */
+export const notBilledWhileAsleepUsd = ({
+  asleepHours,
+  stoppedMonthlyUsd
+}: {
+  asleepHours: number;
+  stoppedMonthlyUsd: number;
+}) => (Math.max(0, asleepHours) * Math.max(0, stoppedMonthlyUsd)) / PRICED_HOURS_PER_MONTH;

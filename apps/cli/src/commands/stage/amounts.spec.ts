@@ -2,12 +2,12 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import { estimateConfigPrice } from '@domain-services/price-estimate/estimate';
 import { type LoadedPriceSnapshot, loadPriceSnapshotUncached } from '@domain-services/price-estimate/snapshot';
 import bundledSnapshotPath from '@generated/aws-price/aws-prices.json.gz' with { type: 'file' };
-import type { StillBilling } from '@helper-lambdas/stagePower/contract';
+import type { PowerTarget, StillBilling } from '@helper-lambdas/stagePower/contract';
 import { PAUSING_DATABASE_REASON } from '@stacktape/cost/sleep-plan';
 import { EVERYTHING_ELSE, STOPPED_DATABASE_REASON, STOPPED_NAT_REASON } from '@helper-lambdas/stagePower/transition';
 import type { StacktapeConfig } from '@stacktape/config';
 import type { StackPricingEstimate } from '@stacktape/pricing/estimator';
-import { stillBillingAmounts, unreliableResources, withAmounts } from './amounts';
+import { stillBillingAmounts, stoppedMonthlyAmount, unreliableResources, withAmounts } from './amounts';
 
 /**
  * The amounts are read from the real estimate of a real configuration, with the prices bundled with the CLI. So a
@@ -173,5 +173,35 @@ describe('the monthly amounts of what keeps billing while a stage sleeps', () =>
     expect([...stillBillingAmounts({ estimate: incomplete, unreliable: [], entries }).keys()]).toEqual([
       'NAT instance'
     ]);
+  });
+});
+
+describe('what the deployed sleep stops a month', () => {
+  const targets: PowerTarget[] = [
+    { kind: 'service', resourceName: 'api', logicalId: 'ApiService' },
+    { kind: 'instance', resourceName: 'mainDb', logicalId: 'MainDbDbInstance' },
+    { kind: 'group', resourceName: 'NAT instance (eu-west-1a)', logicalId: 'NatGroupA', use: 'nat' }
+  ];
+  const tasks = () => priceOf('api', /^ECS-(cpu|memory)-/);
+  const instance = () => priceOf('mainDb', /^RDS-instance-/);
+
+  test("the tasks, the database's instance and the NAT instance with its disk; not storage, load balancers or addresses", () => {
+    const natInstance = priceOf('vpc nat', /^EC2-(instance-|ebs-)/);
+    expect(tasks()).toBeGreaterThan(0);
+    expect(instance()).toBeGreaterThan(0);
+    expect(natInstance).toBeGreaterThan(0);
+    expect(stoppedMonthlyAmount({ estimate, unreliable: [], targets })).toBeCloseTo(
+      tasks() + instance() + natInstance,
+      6
+    );
+  });
+
+  test('no amount when a target is sized by a directive', () => {
+    expect(stoppedMonthlyAmount({ estimate, unreliable: ['mainDb'], targets })).toBeUndefined();
+    expect(stoppedMonthlyAmount({ estimate, unreliable: ['stackConfig.nat'], targets })).toBeUndefined();
+    // The NAT's directive does not matter when the sleep does not stop the NAT instance.
+    expect(
+      stoppedMonthlyAmount({ estimate, unreliable: ['stackConfig.nat'], targets: targets.slice(0, 2) })
+    ).toBeCloseTo(tasks() + instance(), 6);
   });
 });
