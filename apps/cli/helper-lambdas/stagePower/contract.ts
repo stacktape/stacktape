@@ -279,8 +279,8 @@ export type PowerBefore = {
 export type SleepInterval = { from: string; to?: string };
 
 /**
- * The state record's `data` for this feature. The Console shows `since`, `nextChangeAt`, `heldAwakeUntil`,
- * `idleAfterMinutes`, `asleepHoursLast7Days`, `lastWakeSeconds` and `stillBilling`.
+ * The state record's `data` for this feature. The Console shows `since`, `nextChangeAt`, `nextAwakeHoursAt`,
+ * `heldAwakeUntil`, `idleAfterMinutes`, `asleepHoursLast7Days`, `lastWakeSeconds` and `stillBilling`.
  */
 export type PowerData = {
   /** When the stage entered its current phase. */
@@ -297,6 +297,11 @@ export type PowerData = {
   heldAsleepUntil?: string | null;
   /** The next change the schedule or a hold will make. `null` when none is planned. */
   nextChangeAt?: string | null;
+  /**
+   * When the awake hours next start, `null` without awake hours (or when they never end). Written by the stage check
+   * with the numbers below, so the Console can say until when a sleep by hand lasts before anyone asks for one.
+   */
+  nextAwakeHoursAt?: string | null;
   /** Written by a run after every step, so the stage check can tell a run that is working from one that died. */
   heartbeatAt?: string;
   /** How long the last wake took, from its start to healthy services. */

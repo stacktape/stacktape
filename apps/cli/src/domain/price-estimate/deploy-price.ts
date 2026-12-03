@@ -16,6 +16,11 @@ export type DeployPriceV1 = {
   schemaVersion: typeof DEPLOY_PRICE_SCHEMA_VERSION;
   /** The new configuration. Absent only when no estimate could be made; `problem` says why. */
   estimate?: PriceSummary;
+  /**
+   * What each database the new configuration's `sleep` stops costs a month while it runs (its instance, not its
+   * storage). The deploy's sleep line names it next to `sleep.keepAwake`. Absent when there are none.
+   */
+  sleepingDatabases?: { resourceName: string; monthlyUsd: number }[];
   prices?: {
     asOf: string;
     ageDays: number;
@@ -134,9 +139,14 @@ export const computeDeployPrice = async ({
       ...(prices.downloadProblem ? { downloadProblem: prices.downloadProblem } : {})
     };
     try {
-      result.estimate = (
-        await estimateConfigPrice({ config: withGlobalAlarms(newConfig, globalAlarms), region, prices, sharedNetwork })
-      ).summary;
+      const priced = await estimateConfigPrice({
+        config: withGlobalAlarms(newConfig, globalAlarms),
+        region,
+        prices,
+        sharedNetwork
+      });
+      result.estimate = priced.summary;
+      if (priced.sleepingDatabases?.length) result.sleepingDatabases = priced.sleepingDatabases;
     } catch (error) {
       return {
         schemaVersion: result.schemaVersion,
