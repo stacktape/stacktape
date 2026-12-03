@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
@@ -16,6 +17,7 @@ import {
 } from '@helper-lambdas/stagePower/contract';
 import { phaseOf, powerDataOf } from '@helper-lambdas/stagePower/decide';
 import { beforeOf } from '@helper-lambdas/stagePower/transition';
+import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { CliError } from '@utils/errors';
 import { stageBucketName, wakeStageForCommand } from '../stage';
 import { canAskForConfirmation } from './agent-mode';
@@ -239,5 +241,59 @@ export const assertStageAwakeFor = async ({ needs }: { needs: (string | undefine
     stackResources: stackManager.existingStackResources
   });
   const took = tookSeconds < 60 ? `${tookSeconds} s` : `${Math.floor(tookSeconds / 60)} min ${tookSeconds % 60} s`;
-  tuiManager.info(`Stage ${stage} is awake${tookSeconds ? ` (${took})` : ''}. Going on with the command.`);
+  tuiManager.info(`Stage ${stage} is awake${tookSeconds ? ` (${took})` : ''}.`);
+  // The wake ends when the bastion's instance is in service. Its SSM agent connects a little later, and a session or a
+  // tunnel started before that fails.
+  for (const { resourceName } of found.stopped.filter(({ kind }) => kind === 'bastion')) {
+    const { bastionInstanceId } = deployedStackOverviewManager.resolveBastionInstanceInfo(resourceName);
+    await waitForBastionAgent({
+      resourceName,
+      instanceId: bastionInstanceId,
+      // The user's role may not allow `ssm:DescribeInstanceInformation`: the command then goes on as it did before.
+      isOnline: () =>
+        awsSdkManager.systemsManager.isInstanceOnline({ instanceId: bastionInstanceId }).catch((error) => {
+          tuiManager.debug(
+            `Could not read the SSM status of ${bastionInstanceId}: ${(error as Error)?.message ?? error}`
+          );
+          return true;
+        }),
+      info: (line) => tuiManager.info(line)
+    });
+  }
+  tuiManager.info('Going on with the command.');
+};
+
+/** How long to wait for a woken bastion's SSM agent, and how often to ask. Tests shorten them. */
+export const bastionAgentWait = { limitMs: 2 * 60_000, pollMs: 5000 };
+
+/** Waits until the bastion's SSM agent is connected, or fails after `bastionAgentWait.limitMs`. */
+export const waitForBastionAgent = async ({
+  resourceName,
+  instanceId,
+  isOnline,
+  info,
+  now = Date.now
+}: {
+  resourceName: string;
+  instanceId: string;
+  isOnline: () => Promise<boolean>;
+  info: (line: string) => void;
+  now?: () => number;
+}) => {
+  const startedAt = now();
+  if (await isOnline()) return;
+  info(`Waiting for the SSM agent of bastion ${resourceName} to connect. This usually takes under a minute.`);
+  while (now() - startedAt < bastionAgentWait.limitMs) {
+    await delay(bastionAgentWait.pollMs);
+    if (await isOnline()) return;
+  }
+  throw new CliError({
+    category: 'AWS',
+    code: 'BASTION_AGENT_NOT_ONLINE',
+    message: `The stage is awake, but the SSM agent of bastion \`${resourceName}\` (instance ${instanceId}) did not connect within ${Math.round(bastionAgentWait.limitMs / 60_000)} minutes, so a session to it cannot start yet.`,
+    hints: [
+      'Run this command again in a minute or two.',
+      `If it keeps failing, check the instance in the AWS console: Systems Manager > Fleet Manager should list ${instanceId} as online.`
+    ]
+  });
 };

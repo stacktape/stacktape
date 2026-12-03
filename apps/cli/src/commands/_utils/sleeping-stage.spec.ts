@@ -43,7 +43,11 @@ const world = {
   prompts: [] as string[],
   warnings: [] as string[],
   wakes: 0,
-  refetches: 0
+  refetches: 0,
+  /** The answers of the SSM status of the woken bastion, one per question. */
+  agentOnline: [] as boolean[],
+  agentDenied: false,
+  agentPolls: 0
 };
 
 const reach = (what: string) => {
@@ -145,7 +149,9 @@ mock.module('@domain-services/deployed-stack-overview-manager', () => ({
     },
     getStpResource: ({ nameChain }: { nameChain: string | string[] }) =>
       (stackInfoMap().resources as Record<string, unknown>)[[nameChain].flat()[0]!],
-    resolveBastionInstanceInfo: () => reach('bastion instance'),
+    // After a wake the reloaded stack has the bastion's new instance.
+    resolveBastionInstanceInfo: (name?: string) =>
+      world.wakes ? { bastionInstanceId: 'i-woken', bastionResourceStpName: name } : reach('bastion instance'),
     resolveBastionTunnelsForTarget: () => reach('bastion tunnel'),
     refreshStackInfoMap: async () => {}
   }
@@ -178,6 +184,14 @@ mock.module('@domain-services/config-manager', () => ({
 mock.module('@utils/aws-sdk-manager', () => ({
   ...realSdk,
   awsSdkManager: {
+    systemsManager: {
+      isInstanceOnline: async ({ instanceId }: { instanceId: string }) => {
+        expect(instanceId).toBe('i-woken');
+        world.agentPolls++;
+        if (world.agentDenied) throw new Error('AccessDeniedException');
+        return world.agentOnline.shift() ?? false;
+      }
+    },
     s3: {
       getObjectIfExists: async ({ bucketName, s3Key }: { bucketName: string; s3Key: string }) => {
         world.s3Reads.push(`${bucketName}/${s3Key}`);
@@ -282,9 +296,13 @@ beforeEach(() => {
     prompts: [],
     warnings: [],
     wakes: 0,
-    refetches: 0
+    refetches: 0,
+    agentOnline: [],
+    agentDenied: false,
+    agentPolls: 0
   });
   guard.sleepCheckLimits.readMs = 3000;
+  Object.assign(guard.bastionAgentWait, { limitMs: 60, pollMs: 5 });
 });
 
 const WAKE = 'stacktape stage wake --stage staging --region eu-west-1';
@@ -427,6 +445,37 @@ describe('scripts', () => {
 });
 
 describe('in a terminal', () => {
+  test('after waking a bastion it waits for the SSM agent before the session starts', async () => {
+    world.canAsk = true;
+    world.agentOnline = [false, false, true];
+    await reaches(commands.bastionSession, 'bastion session');
+    expect(world.wakes).toBe(1);
+    expect(world.agentPolls).toBe(3);
+  });
+
+  test('a woken bastion whose SSM agent does not connect stops the command with what to do', async () => {
+    world.canAsk = true;
+    world.args = { resourceName: 'reportsDb' };
+    const error = await commands.bastionTunnel().catch((thrown: unknown) => thrown);
+    expect(error).toMatchObject({ code: 'BASTION_AGENT_NOT_ONLINE' });
+    expect((error as Error).message).toContain('bastion `bastion` (instance i-woken) did not connect');
+    expect(world.reached).toEqual([]);
+  });
+
+  test('a role that may not read the SSM status goes on to the session, as before the check', async () => {
+    world.canAsk = true;
+    world.agentDenied = true;
+    await reaches(commands.bastionSession, 'bastion session');
+    expect(world.agentPolls).toBe(1);
+  });
+
+  test('a wake that stopped only a database does not ask SSM', async () => {
+    world.canAsk = true;
+    world.args = { resourceName: 'db', sql: 'select 1' };
+    await reaches(commands.querySql, 'ssm /db');
+    expect(world.agentPolls).toBe(0);
+  });
+
   test('it offers to wake the stage, waits, reloads the stack and goes on', async () => {
     world.canAsk = true;
     world.args = { resourceName: 'db', sql: 'select 1' };
@@ -495,5 +544,48 @@ describe('findStoppedResources', () => {
     expect(guard.findStoppedResources({ state: featureState, settings: power, needs: [...needs] })).toEqual(
       expected as never
     );
+  });
+});
+
+describe('waitForBastionAgent', () => {
+  const wait = (answers: boolean[], lines: string[] = []) =>
+    guard.waitForBastionAgent({
+      resourceName: 'bastion',
+      instanceId: 'i-1',
+      isOnline: async () => answers.shift() ?? false,
+      info: (line) => lines.push(line)
+    });
+
+  test('an agent that is online already: no wait, no message', async () => {
+    const lines: string[] = [];
+    await wait([true], lines);
+    expect(lines).toEqual([]);
+  });
+
+  test('an agent that connects after a while: one message, then on', async () => {
+    const lines: string[] = [];
+    await wait([false, false, false, true], lines);
+    expect(lines).toEqual([
+      'Waiting for the SSM agent of bastion bastion to connect. This usually takes under a minute.'
+    ]);
+  });
+
+  test('an agent that never connects fails once the limit has passed', async () => {
+    guard.bastionAgentWait.limitMs = 120_000;
+    let clock = 0;
+    const error = await guard
+      .waitForBastionAgent({
+        resourceName: 'bastion',
+        instanceId: 'i-1',
+        isOnline: async () => false,
+        info: () => {},
+        now: () => (clock += 30_000)
+      })
+      .catch((thrown: unknown) => thrown);
+    expect(error).toMatchObject({
+      code: 'BASTION_AGENT_NOT_ONLINE',
+      message:
+        'The stage is awake, but the SSM agent of bastion `bastion` (instance i-1) did not connect within 2 minutes, so a session to it cannot start yet.'
+    });
   });
 });
