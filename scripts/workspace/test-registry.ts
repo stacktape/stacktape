@@ -1249,6 +1249,7 @@ export const lanes: readonly Lane[] = [
       'src/domain/stacktape-features/stage-power-reconciler.spec.ts',
       'src/commands/stage/status.spec.ts',
       'src/commands/stage/amounts.spec.ts',
+      'src/commands/_utils/sleeping-stage.spec.ts',
       'tests/synthesis-families/stage-sleep.spec.ts'
     ],
     level: 'focused',
@@ -1262,6 +1263,7 @@ export const lanes: readonly Lane[] = [
       'apps/cli/src/domain/stacktape-features/stage-power-reconciler.spec.ts',
       'apps/cli/src/commands/stage/status.spec.ts',
       'apps/cli/src/commands/stage/amounts.spec.ts',
+      'apps/cli/src/commands/_utils/sleeping-stage.spec.ts',
       'apps/cli/tests/synthesis-families/stage-sleep.spec.ts'
     ],
     requires: [],
@@ -7730,6 +7732,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/stacktape-features/stage-power-feature.ts',
       'apps/cli/src/domain/stacktape-features/stage-power-reconciler.ts',
       'apps/cli/src/commands/stage/**',
+      'apps/cli/src/commands/_utils/sleeping-stage.ts',
       'apps/cli/scripts/real-aws/stage-sleep-canary.ts'
     ],
     tests: [
@@ -7741,6 +7744,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/stacktape-features/stage-power-reconciler.spec.ts',
       'apps/cli/src/commands/stage/status.spec.ts',
       'apps/cli/src/commands/stage/amounts.spec.ts',
+      'apps/cli/src/commands/_utils/sleeping-stage.spec.ts',
       'apps/cli/tests/synthesis-families/stage-sleep.spec.ts',
       'apps/cli/scripts/real-aws/stage-sleep-canary.ts'
     ],

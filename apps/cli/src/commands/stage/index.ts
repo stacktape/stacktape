@@ -31,6 +31,7 @@ import {
   targetOf
 } from '@helper-lambdas/stagePower/contract';
 import { phaseOf, powerDataOf, withAttempt, withRequest } from '@helper-lambdas/stagePower/decide';
+import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { CliError } from '@utils/errors';
 import { isAgentMode } from '../_utils/agent-mode';
@@ -50,14 +51,21 @@ import { type RecordProblem, type StageStatus, buildStageStatus, formatStageStat
 const WAIT_LIMIT_MS = 45 * 60_000;
 const WAIT_POLL_MS = 5000;
 
-const setUp = async () => {
-  const { stackContext } = await initializeStackServicesForWorkingWithDeployedStack({
-    commandModifiesStack: false,
-    commandRequiresConfig: false,
-    projectMustExist: true
-  });
+/**
+ * What sleep, wake and status need to know about the deployed stage. Reads the deployed stack the command has already
+ * loaded. `withAmounts` starts the price estimate, which only `stage` commands print.
+ */
+export const readPowerContext = async ({
+  stage,
+  region,
+  withAmounts
+}: {
+  stage: string;
+  region: string;
+  withAmounts: boolean;
+}) => {
   const stackInfoMap = deployedStackOverviewManager.stackInfoMap;
-  const bucketName = deploymentArtifactManager.deploymentBucketName;
+  const bucketName = stageBucketName();
   const [workflow] = findDeployedInternalWorkflows(stackInfoMap).filter(
     ({ feature }) => feature === STAGE_POWER_FEATURE
   );
@@ -65,16 +73,17 @@ const setUp = async () => {
   const settings = workflow && revision ? await readStageSettingsRecord({ bucketName, revision }) : undefined;
   const power = settings?.features[STAGE_POWER_FEATURE] as StagePowerSettings | undefined;
   // Started now, read when the status is printed: the amounts never hold up a sleep or a wake.
-  const priced: Promise<PricedStage | undefined> = power
-    ? estimateDeployedStage({
-        bucketName,
-        deployedVersion: stackManager.lastVersion,
-        region: stackContext.region,
-        sharedNetwork: deployedTemplateUsesSharedNetwork()
-      })
-    : Promise.resolve(undefined);
+  const priced: Promise<PricedStage | undefined> =
+    power && withAmounts
+      ? estimateDeployedStage({
+          bucketName,
+          deployedVersion: stackManager.lastVersion,
+          region,
+          sharedNetwork: deployedTemplateUsesSharedNetwork()
+        })
+      : Promise.resolve(undefined);
   return {
-    stage: stackContext.stage,
+    stage,
     priced,
     stackName: globalStateManager.targetStack.stackName,
     store: stageStateStore(bucketName),
@@ -84,6 +93,22 @@ const setUp = async () => {
     power,
     positivelyNonProduction: settings?.stageType.positivelyNonProduction ?? false
   };
+};
+
+/** `script run` does not load the deployment artifacts; the bucket's name derives from the account, region and stack. */
+export const stageBucketName = () =>
+  deploymentArtifactManager.deploymentBucketName ||
+  awsResourceNames.deploymentBucket(globalStateManager.targetStack.globallyUniqueStackHash);
+
+type PowerContext = Awaited<ReturnType<typeof readPowerContext>>;
+
+const setUp = async () => {
+  const { stackContext } = await initializeStackServicesForWorkingWithDeployedStack({
+    commandModifiesStack: false,
+    commandRequiresConfig: false,
+    projectMustExist: true
+  });
+  return readPowerContext({ stage: stackContext.stage, region: stackContext.region, withAmounts: true });
 };
 
 const sleepNotConfigured = (stage: string) =>
@@ -100,7 +125,7 @@ const sleepNotConfigured = (stage: string) =>
  * `production` is the record's production mark: the stage counts as production whatever the settings say.
  */
 const readFeatureState = async (
-  store: Awaited<ReturnType<typeof setUp>>['store']
+  store: PowerContext['store']
 ): Promise<{ state: FeatureState | undefined; production?: StageProductionMark; recordProblem?: RecordProblem }> => {
   try {
     const stored = await readStageState(store);
@@ -125,7 +150,7 @@ const recordLost = (stage: string, recordProblem: RecordProblem) =>
   });
 
 const status = (
-  context: Awaited<ReturnType<typeof setUp>>,
+  context: PowerContext,
   read: { state: FeatureState | undefined; production?: StageProductionMark; recordProblem?: RecordProblem },
   priced?: PricedStage
 ): StageStatus =>
@@ -151,8 +176,7 @@ export const commandStageStatus = async () => {
 };
 
 /** Records the request, starts a run for it and waits until the stage is there. */
-const change = async (action: PowerAction) => {
-  const context = await setUp();
+const changePower = async (context: PowerContext, action: PowerAction) => {
   const { stage, store, backupStore, workflow, power } = context;
   if (!workflow || !power) throw sleepNotConfigured(stage);
   const before = await readFeatureState(store);
@@ -258,9 +282,15 @@ const change = async (action: PowerAction) => {
     waitingFor = left;
   }
 
+  return { state, alreadyThere, tookSeconds: alreadyThere ? 0 : Math.round((Date.now() - startedAt) / 1000) };
+};
+
+const change = async (action: PowerAction) => {
+  const context = await setUp();
+  const { state, alreadyThere, tookSeconds } = await changePower(context, action);
   const result = {
     ...status(context, { state }, await context.priced),
-    tookSeconds: alreadyThere ? 0 : Math.round((Date.now() - startedAt) / 1000),
+    tookSeconds,
     alreadyThere
   };
   tuiManager.info(isAgentMode() ? JSON.stringify(result, null, 2) : formatStageStatus(result));
@@ -269,3 +299,13 @@ const change = async (action: PowerAction) => {
 
 export const commandStageSleep = () => change('sleep');
 export const commandStageWake = () => change('wake');
+
+/**
+ * Wakes the stage for another command that needs what the sleep stopped, the way `stage wake` does, and returns how long
+ * it took. The command has already loaded the deployed stack.
+ */
+export const wakeStageForCommand = async ({ stage, region }: { stage: string; region: string }) => {
+  const context = await readPowerContext({ stage, region, withAmounts: false });
+  if (!context.workflow || !context.power) throw sleepNotConfigured(stage);
+  return changePower(context, 'wake');
+};

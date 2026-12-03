@@ -312,6 +312,8 @@ A deploy, a rollback or a `dev` session on a sleeping stage wakes the stage firs
 
 The one exception is the first deploy that turns `sleep` on: outside the awake hours, the stage goes to sleep within 5 minutes of it.
 
+Commands that connect to something a sleep stops check first: `bastion session`, `bastion tunnel`, `query sql`, `query redis` through a bastion, `container exec`, `container session`, `script run` and `deployment-script run`. When the stage is asleep, going to sleep or waking, they say which resource is stopped and print the `stacktape stage wake` command. In a terminal they offer to wake the stage, wait for it and then go on. A resource in `keepAwake` never stops them.
+
 `stacktape delete` on a sleeping stage works. AWS deletes an Aurora database only while it runs, so the CLI starts a stopped Aurora cluster first, which takes several minutes, and says so. Everything else stays asleep and stays on record until CloudFormation has the delete, so a delete that stops earlier can be run again. To bring the stage back instead, run `stacktape deploy`. `stage wake` works only after a delete that stopped by itself, for example on a failing hook. After a delete or another command that was killed, the wake cannot take over the killed command's lock and fails after 40 minutes.
 
 Removing `sleep` from the config wakes the stage and then removes the feature.
