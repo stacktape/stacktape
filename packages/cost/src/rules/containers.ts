@@ -1,7 +1,7 @@
 import { ALLOWED_MEMORY_VALUES_FOR_CPU, type FargateCpu } from '@stacktape/config/container-workload-resources';
 import { coverageSince, functionLineId, lineCostUsd, maxOf, round, seriesOf } from '../cost-lines';
 import type { Finding } from '../findings';
-import { metricSubjects, products, type ContainerServiceFacts, type StageSnapshot } from '../snapshot';
+import { HOURS_PER_MONTH, metricSubjects, products, type ContainerServiceFacts, type StageSnapshot } from '../snapshot';
 import {
   MINIMUM_MONTHLY_SAVING_USD,
   investigation,
@@ -32,6 +32,14 @@ const fargateServices = (snapshot: StageSnapshot) =>
       service.capacity !== 'ec2' && service.cpuVcpu !== null && service.memoryMiB !== null
   );
 
+/** For a service the stage's own sleep stops: the hours its figures count. */
+const sleepHours = ({ priced }: RuleContext, resourceName: string) => {
+  const share = priced.lines.find((line) => line.id === `${resourceName}:fargate-vcpu`)?.sleepShare;
+  return share
+    ? ` The stage's sleep stops ${resourceName} outside its awake hours, so the figures count its tasks for about ${Math.round(HOURS_PER_MONTH * share)} hours a month.`
+    : '';
+};
+
 const linesCost = ({ priced }: RuleContext, ids: string[]) => {
   const lines = ids.map((id) => priced.lines.find((candidate) => candidate.id === id));
   return lines.every((line) => line !== undefined) ? lines.reduce((sum, line) => sum + lineCostUsd(line!), 0) : null;
@@ -40,7 +48,7 @@ const linesCost = ({ priced }: RuleContext, ids: string[]) => {
 export const oversizedFargateService: CostRule = {
   id: 'oversized-fargate-service',
   label: 'oversized Fargate service',
-  version: 3,
+  version: 4,
   kind: 'change',
   reads:
     'hourly maximum CPU utilization of the service (AWS/ECS), and its deployment history for when the size changed',
@@ -104,7 +112,7 @@ export const oversizedFargateService: CostRule = {
             containerCpuUnits: service.containerCpuUnits,
             tasks: 1
           },
-          summary: `In ${Math.round(days)} days at this size, the one task of ${name} used at most ${percent(peakCpu)} of its ${service.cpuVcpu} vCPU in any hour; on ${target} vCPU that peak would be ${percent((usedVcpu / target) * 100)}. Memory stays as it is: ECS samples memory and does not record its highest point.`
+          summary: `In ${Math.round(days)} days at this size, the one task of ${name} used at most ${percent(peakCpu)} of its ${service.cpuVcpu} vCPU in any hour; on ${target} vCPU that peak would be ${percent((usedVcpu / target) * 100)}. Memory stays as it is: ECS samples memory and does not record its highest point.${sleepHours(context, name)}`
         },
         risk: 'needs-approval',
         warnings: ['A peak above anything seen in the window runs slower on less CPU.'],
@@ -200,7 +208,7 @@ export const oversizedEcsEc2Instance: CostRule = {
 export const nonProductionContainerOnDemand: CostRule = {
   id: 'non-production-container-on-demand',
   label: 'non-production service not on Spot',
-  version: 2,
+  version: 3,
   kind: 'change',
   reads: 'the service’s capacity, size, architecture and deployment type, and the stage type',
   minimumDays: 0,
@@ -243,7 +251,7 @@ export const nonProductionContainerOnDemand: CostRule = {
             memoryMiB: service.memoryMiB,
             onDemandMonthlyUsd: round(monthlyUsd, 2)
           },
-          summary: `${name} runs ${tasks} task${tasks === '1' ? '' : 's'} on regular Fargate capacity, listed at ${usd(monthlyUsd)} a month. ${nonProductionNote(snapshot)} Spot prices change with demand and are not in AWS's price list, so the saving is not estimated.`
+          summary: `${name} runs ${tasks} task${tasks === '1' ? '' : 's'} on regular Fargate capacity, listed at ${usd(monthlyUsd)} a month.${sleepHours(context, name)} ${nonProductionNote(snapshot)} Spot prices change with demand and are not in AWS's price list, so the saving is not estimated.`
         },
         risk: 'non-production',
         warnings: [
@@ -269,7 +277,7 @@ export const nonProductionContainerOnDemand: CostRule = {
 export const x86MayRunOnArm64: CostRule = {
   id: 'x86-may-run-on-arm64',
   label: 'x86 that may run on arm64',
-  version: 2,
+  version: 3,
   kind: 'investigate',
   reads: 'the architecture and cost of Fargate services and functions',
   minimumDays: 0,
@@ -301,7 +309,8 @@ export const x86MayRunOnArm64: CostRule = {
           physicalResourceId: service.serviceArn,
           nowUsd,
           armUsd,
-          what: 'its container images build and run there'
+          what: 'its container images build and run there',
+          sleep: sleepHours(context, service.resourceName)
         })
       );
     }
@@ -337,7 +346,8 @@ const armInvestigation = ({
   physicalResourceId,
   nowUsd,
   armUsd,
-  what
+  what,
+  sleep = ''
 }: {
   snapshot: StageSnapshot;
   resourceName: string;
@@ -346,6 +356,7 @@ const armInvestigation = ({
   nowUsd: number;
   armUsd: number;
   what: string;
+  sleep?: string;
 }) =>
   investigation({
     rule: x86MayRunOnArm64,
@@ -358,7 +369,7 @@ const armInvestigation = ({
       windowDays: snapshot.windowDays,
       coverage: 1,
       facts: { x86MonthlyUsd: round(nowUsd, 2), arm64MonthlyUsd: round(armUsd, 2) },
-      summary: `${resourceName} runs on x86 at ${usd(nowUsd)} a month; the same capacity on arm64 lists at ${usd(armUsd)}.`
+      summary: `${resourceName} runs on x86 at ${usd(nowUsd)} a month; the same capacity on arm64 lists at ${usd(armUsd)}.${sleep}`
     },
     risk: 'needs-approval',
     warnings: ['Whether the code runs on arm64 cannot be known from AWS. Try it on a non-production stage first.']

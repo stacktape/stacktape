@@ -259,6 +259,17 @@ const idleMinutesOf = (whenIdle: unknown): number | null => {
   return typeof afterMinutes === 'number' ? afterMinutes : DEFAULT_IDLE_MINUTES;
 };
 
+/**
+ * The share of the month what `sleep` stops runs, as a price estimate counts it: `awakeHours` with each awake period's
+ * waking and stopping, and with `whenIdle` too the `afterMinutes` each awake period waits before the stage can sleep, so
+ * the share is the least the stage can be awake. Null without awake hours (sleep when unused or by hand only), or with
+ * awake hours that cannot be read: how long the stage sleeps cannot be told.
+ */
+export const sleepAwakeShare = (sleep: { awakeHours?: unknown; whenIdle?: unknown }): number | null => {
+  if (sleep.awakeHours === undefined) return null;
+  return awakeHoursShare(sleep.awakeHours, (idleMinutesOf(sleep.whenIdle) ?? 0) / 60);
+};
+
 // ---------------------------------------------------------------------------------------------------------------
 // Sleep in a price estimate
 
@@ -418,8 +429,7 @@ export const estimateWithSleep = <Estimate extends SleepEstimateShape>({
     ([key, resource]) => stopping.has(key) && resource.priceInfo.costBreakdown.some(stops)
   );
   if (!stoppable) return undefined;
-  const idleMinutes = idleMinutesOf(sleep.whenIdle);
-  const awakeShare = sleep.awakeHours === undefined ? null : awakeHoursShare(sleep.awakeHours, (idleMinutes ?? 0) / 60);
+  const awakeShare = sleepAwakeShare(sleep);
   if (awakeShare === null) return { estimate, sleep: { kind: 'unscheduled' } };
   if (awakeShare >= 1) return undefined;
   const scale = (amount: number | false | undefined) => (typeof amount === 'number' ? amount * awakeShare : amount);
@@ -461,7 +471,7 @@ export const estimateWithSleep = <Estimate extends SleepEstimateShape>({
       awakeShare,
       asleepHours: (everyDay ? 24 : 7 * 24) * (1 - awakeShare),
       per: everyDay ? 'day' : 'week',
-      minimum: idleMinutes !== null
+      minimum: idleMinutesOf(sleep.whenIdle) !== null
     }
   };
 };

@@ -1,6 +1,6 @@
 import {
   coverageSince,
-  databaseAwakeShares,
+  sleepAwakeShares,
   databaseInstanceLineId,
   databaseStorageLineId,
   maxOf,
@@ -479,7 +479,7 @@ export const nonProductionMultiAzDatabase: CostRule = {
     const { snapshot } = context;
     if (!isNonProduction(snapshot)) return [];
     const findings: Finding[] = [];
-    const awakeShares = databaseAwakeShares(snapshot);
+    const awakeShares = sleepAwakeShares(snapshot);
     for (const database of snapshot.databases) {
       if (database.kind !== 'rds') continue;
       const instance = database.instances.find((candidate) => candidate.role === 'standalone' && candidate.multiAz);

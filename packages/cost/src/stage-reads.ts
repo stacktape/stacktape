@@ -782,12 +782,12 @@ export const readStageFacts = async ({
   const natGroupIds = [0, 1, 2]
     .map((index) => byLogicalId.get(cfLogicalNames.natInstanceAutoscalingGroup(index))?.physicalId)
     .filter((id): id is string => !!id);
-  const natInstances = natGroupIds.length
+  const natGroups = natGroupIds.length
     ? await attempt(
         'NAT instances',
         async () => {
           const response = await send('autoscaling:DescribeAutoScalingGroups', { AutoScalingGroupNames: natGroupIds });
-          return (response.AutoScalingGroups ?? []).flatMap((group) =>
+          return (response.AutoScalingGroups ?? []).map((group) =>
             (group.Instances ?? []).flatMap((instance) =>
               instance.InstanceType ? [{ instanceType: instance.InstanceType }] : []
             )
@@ -796,6 +796,8 @@ export const readStageFacts = async ({
         []
       )
     : [];
+  const natInstances = natGroups.flat();
+  const emptyNatInstanceGroups = natGroups.filter((instances) => !instances.length).length;
 
   const bastions = await mapLimit(
     stacktapeResources.filter(([, resource]) => resource.resourceType === 'bastion'),
@@ -1011,6 +1013,7 @@ export const readStageFacts = async ({
       entryPointGaps,
       natGateways,
       natInstances,
+      ...(emptyNatInstanceGroups ? { emptyNatInstanceGroups } : {}),
       bastions,
       connections: null,
       containerServices,

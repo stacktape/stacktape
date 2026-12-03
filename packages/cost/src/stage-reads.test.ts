@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { service as fargateService, snapshot, TAKEN_AT } from './__fixtures__/snapshot';
 import { createConfigEditSupport } from './edit-support';
 import { FINDING_TEXT_LIMITS } from './findings';
@@ -338,6 +339,32 @@ describe('what decides a smaller database class and a bastion (recorded in eu-we
     );
     expect(facts.databases[0]?.instances[0]?.instanceClass).toBe('db.t4g.medium');
     expect(facts.databases[0]?.instances[0]?.smallerClasses).toBeUndefined();
+  });
+
+  test('a stage asleep: the bastion and NAT groups have no instance, and the empty NAT groups are counted', async () => {
+    const natGroup = cfLogicalNames.natInstanceAutoscalingGroup(0);
+    const { facts } = await readStage(
+      account({
+        'cloudformation:ListStackResources': () => ({
+          StackResourceSummaries: [
+            {
+              LogicalResourceId: 'JumpAsg',
+              PhysicalResourceId: 'shop-dev-jump',
+              ResourceType: 'AWS::AutoScaling::AutoScalingGroup'
+            },
+            {
+              LogicalResourceId: natGroup,
+              PhysicalResourceId: 'shop-dev-nat-0',
+              ResourceType: 'AWS::AutoScaling::AutoScalingGroup'
+            }
+          ]
+        }),
+        'autoscaling:DescribeAutoScalingGroups': () => ({ AutoScalingGroups: [{ Instances: [] }] })
+      })
+    );
+    expect(facts.bastions).toEqual([{ resourceName: 'jump', instanceTypes: [] }]);
+    expect(facts.natInstances).toEqual([]);
+    expect(facts.emptyNatInstanceGroups).toBe(1);
   });
 
   test('a storage type the class is not offered with makes it not orderable', async () => {

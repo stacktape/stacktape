@@ -78,7 +78,7 @@ export const monthlyTotalOf = (series: MetricSeries | undefined, since?: string 
  * stops and what it keeps running. A service that is not on Fargate with rolling updates keeps running.
  */
 export const planSleepOf = (
-  snapshot: StageSnapshot,
+  snapshot: Pick<StageSnapshot, 'containerServices' | 'databases' | 'bastions' | 'natInstances' | 'natGateways'>,
   connections: NonNullable<StageSnapshot['connections']>,
   whenIdle?: boolean
 ) => {
@@ -106,30 +106,57 @@ export const planSleepOf = (
   });
 };
 
+/** The key of the stack's NAT instances in `sleepAwakeShares`, as the sleep plan names them. */
+export const NAT_INSTANCES_SLEEP_KEY = 'NAT instance';
+
 /**
- * The share of the month each database's instances run under the stage's own sleep, by resource name: 1 when the
- * stage does not sleep or its sleep keeps the database running; the awake share of `awakeHours` when its sleep stops
- * the database; null when the stage sleeps but how long the database runs cannot be told (sleep by hand or `whenIdle`
- * only, or a deployed config the scan could not read). With `whenIdle` and `awakeHours`, the database runs at least
- * the awake share, so a saving priced on it is never more than the real one. Storage bills all month either way.
+ * The share of the month each resource that a sleep can stop runs under the stage's own sleep, by resource name, and
+ * the NAT instances under `NAT_INSTANCES_SLEEP_KEY`. 1 when the stage does not sleep or its sleep keeps the resource
+ * running; `existingSleep.awakeShare` when its sleep stops it (`planSleep`, the plan the deploy wrote); null when the
+ * stage sleeps but how long the resource runs cannot be told (sleep by hand or `whenIdle` only, or a deployed config
+ * the scan could not read). With `whenIdle` and `awakeHours`, the resource runs at least the awake share, so a saving
+ * priced on it is never more than the real one. What keeps billing while stopped (storage, Elastic IP addresses) bills
+ * all month either way.
  */
-export const databaseAwakeShares = (snapshot: StageSnapshot): Map<string, number | null> => {
+export const sleepAwakeShares = (snapshot: StageSnapshot): Map<string, number | null> => {
   const shares = new Map<string, number | null>();
   if (!snapshot.sleepConfigured) return shares;
+  const names = [
+    ...snapshot.containerServices.map(({ resourceName }) => resourceName),
+    ...snapshot.databases.map(({ resourceName }) => resourceName),
+    ...snapshot.bastions.map(({ resourceName }) => resourceName),
+    ...(snapshot.natInstances.length ? [NAT_INSTANCES_SLEEP_KEY] : [])
+  ];
   const existing = snapshot.existingSleep;
   if (!existing || !snapshot.connections) {
-    for (const database of snapshot.databases) shares.set(database.resourceName, null);
+    for (const name of names) shares.set(name, null);
     return shares;
   }
   const plan = planSleepOf(snapshot, snapshot.connections, existing.whenIdle);
-  const stopped = new Set(plan.databases.map(({ resourceName }) => resourceName));
-  for (const database of snapshot.databases) {
-    shares.set(
-      database.resourceName,
-      stopped.has(database.resourceName) && !database.cannotStop ? existing.awakeShare : 1
-    );
-  }
+  const stopped = new Set([
+    ...plan.services,
+    ...plan.databases
+      .map(({ resourceName }) => resourceName)
+      .filter((name) => !snapshot.databases.some((database) => database.resourceName === name && database.cannotStop)),
+    ...plan.bastions,
+    ...(plan.natInstancesStop ? [NAT_INSTANCES_SLEEP_KEY] : [])
+  ]);
+  for (const name of names) shares.set(name, stopped.has(name) ? existing.awakeShare : 1);
   return shares;
+};
+
+/** A line's quantity and label under the stage's sleep: priced for the share of the month the resource runs. */
+const underSleep = (share: number | null | undefined) => {
+  const awakeShare = typeof share === 'number' && share < 1 ? share : 1;
+  return {
+    hours: HOURS_PER_MONTH * awakeShare,
+    of: (quantity: number) => quantity * awakeShare,
+    label:
+      awakeShare < 1
+        ? `, running about ${Math.round(HOURS_PER_MONTH * awakeShare)} hours a month under the stage's sleep`
+        : '',
+    line: awakeShare < 1 ? { sleepShare: awakeShare } : {}
+  };
 };
 
 /**
@@ -155,6 +182,8 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
   const unknownUsage = (what: string) => {
     notPriced.push(what);
   };
+  // What the stage's own sleep stops is priced for the hours it runs; the rest bills all month.
+  const awakeShares = sleepAwakeShares(snapshot);
 
   for (const service of snapshot.containerServices) {
     const name = service.resourceName;
@@ -187,15 +216,18 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
     }
     if (service.autoscaling) unknownUsage(`tasks of ${name} above its minimum of ${tasks}, which depend on load`);
     if (tasks === 0) continue;
-    const taskHours = tasks * HOURS_PER_MONTH;
+    // Tasks, their addresses and their Cloud Map registrations end while the sleep has stopped the service.
+    const sleep = underSleep(awakeShares.get(name));
+    const taskHours = tasks * sleep.hours;
     add(
       {
         id: `${name}:fargate-vcpu`,
         resourceName: name,
-        label: `vCPU of ${name} (${tasks} × ${service.cpuVcpu} vCPU)`,
+        label: `vCPU of ${name} (${tasks} × ${service.cpuVcpu} vCPU)${sleep.label}`,
         productName: products.fargateCpu(service.architecture),
         quantityPerMonth: service.cpuVcpu * taskHours,
-        billsWithZeroTraffic: true
+        billsWithZeroTraffic: true,
+        ...sleep.line
       },
       `vCPU of ${name}`
     );
@@ -203,10 +235,11 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
       {
         id: `${name}:fargate-memory`,
         resourceName: name,
-        label: `memory of ${name} (${tasks} × ${service.memoryMiB / 1024} GB)`,
+        label: `memory of ${name} (${tasks} × ${service.memoryMiB / 1024} GB)${sleep.label}`,
         productName: products.fargateMemory(service.architecture),
         quantityPerMonth: (service.memoryMiB / 1024) * taskHours,
-        billsWithZeroTraffic: true
+        billsWithZeroTraffic: true,
+        ...sleep.line
       },
       `memory of ${name}`
     );
@@ -215,10 +248,11 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
         {
           id: `${name}:public-ip`,
           resourceName: name,
-          label: `public IPv4 addresses of ${name}'s tasks`,
+          label: `public IPv4 addresses of ${name}'s tasks${sleep.label}`,
           productName: products.publicIpv4(),
           quantityPerMonth: taskHours,
-          billsWithZeroTraffic: true
+          billsWithZeroTraffic: true,
+          ...sleep.line
         },
         `public IPv4 addresses of ${name}`
       );
@@ -229,10 +263,11 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
         {
           id: `${name}:cloud-map`,
           resourceName: name,
-          label: `Cloud Map registrations of ${name}'s ${tasks} task${tasks === 1 ? '' : 's'}`,
+          label: `Cloud Map registrations of ${name}'s ${tasks} task${tasks === 1 ? '' : 's'}${sleep.label}`,
           productName: products.cloudMapRegistration(),
-          quantityPerMonth: tasks,
-          billsWithZeroTraffic: true
+          quantityPerMonth: sleep.of(tasks),
+          billsWithZeroTraffic: true,
+          ...sleep.line
         },
         `Cloud Map registrations of ${name}`
       );
@@ -252,15 +287,11 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
     );
   }
 
-  const awakeShares = databaseAwakeShares(snapshot);
   for (const database of snapshot.databases) {
     const name = database.resourceName;
     const ioOptimized = database.auroraStorage === 'io-optimized';
     // The stage's own sleep stops the instances outside its awake hours; their storage bills all month.
-    const awakeShare = awakeShares.get(name) ?? 1;
-    const awakeHours = HOURS_PER_MONTH * awakeShare;
-    const asleep =
-      awakeShare < 1 ? `, running about ${Math.round(awakeHours)} hours a month under the stage's sleep` : '';
+    const sleep = underSleep(awakeShares.get(name));
     for (const instance of database.instances) {
       if (instance.instanceClass === 'db.serverless') continue;
       const standby = instance.multiAz ? ' with a standby in a second zone' : '';
@@ -268,13 +299,13 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
         {
           id: databaseInstanceLineId(name, instance.identifier),
           resourceName: name,
-          label: `${instance.instanceClass} ${instance.role === 'replica' ? 'read replica' : instance.role === 'reader' ? 'reader' : 'instance'} of ${name}${standby}${ioOptimized ? ' (I/O-Optimized)' : ''}${asleep}`,
+          label: `${instance.instanceClass} ${instance.role === 'replica' ? 'read replica' : instance.role === 'reader' ? 'reader' : 'instance'} of ${name}${standby}${ioOptimized ? ' (I/O-Optimized)' : ''}${sleep.label}`,
           productName: ioOptimized
             ? products.databaseInstanceIoOptimized(instance.instanceClass, database.engineType)
             : products.databaseInstance(instance.instanceClass, database.engineType, instance.multiAz),
-          quantityPerMonth: awakeHours,
+          quantityPerMonth: sleep.hours,
           billsWithZeroTraffic: true,
-          ...(awakeShare < 1 ? { sleepShare: awakeShare } : {})
+          ...sleep.line
         },
         `${instance.instanceClass} instance of ${name}`
       );
@@ -313,9 +344,9 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
             productName: ioOptimized
               ? products.serverlessV2AcuIoOptimized(database.engineType)
               : products.serverlessV2Acu(database.engineType),
-            quantityPerMonth: database.serverlessV2.minAcu * serverlessInstances.length * awakeHours,
+            quantityPerMonth: database.serverlessV2.minAcu * serverlessInstances.length * sleep.hours,
             billsWithZeroTraffic: true,
-            ...(awakeShare < 1 ? { sleepShare: awakeShare } : {})
+            ...sleep.line
           },
           `minimum capacity of ${name}`
         );
@@ -365,14 +396,17 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
       `data through NAT gateway ${id}`
     );
   }
+  // A NAT instance stops with its root volume; its Elastic IP address stays allocated and bills all month.
+  const natSleep = underSleep(awakeShares.get(NAT_INSTANCES_SLEEP_KEY));
   snapshot.natInstances.forEach((instance, index) => {
     add(
       {
         id: natInstanceLineId(index),
-        label: `${instance.instanceType} NAT instance`,
+        label: `${instance.instanceType} NAT instance${natSleep.label}`,
         productName: products.ec2Instance(instance.instanceType),
-        quantityPerMonth: HOURS_PER_MONTH,
-        billsWithZeroTraffic: true
+        quantityPerMonth: natSleep.hours,
+        billsWithZeroTraffic: true,
+        ...natSleep.line
       },
       `${instance.instanceType} NAT instance`
     );
@@ -389,10 +423,11 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
     add(
       {
         id: `${natInstanceLineId(index)}:root-volume`,
-        label: `${ROOT_VOLUME_GB} GB gp3 root volume of the NAT instance`,
+        label: `${ROOT_VOLUME_GB} GB gp3 root volume of the NAT instance${natSleep.label}`,
         productName: products.ebsGp3Storage(),
-        quantityPerMonth: ROOT_VOLUME_GB,
-        billsWithZeroTraffic: true
+        quantityPerMonth: natSleep.of(ROOT_VOLUME_GB),
+        billsWithZeroTraffic: true,
+        ...natSleep.line
       },
       'root volume of the NAT instance'
     );
@@ -400,15 +435,18 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
 
   for (const bastion of snapshot.bastions) {
     const name = bastion.resourceName;
+    // Stopped, the bastion's group has no instance, address or volume.
+    const sleep = underSleep(awakeShares.get(name));
     bastion.instanceTypes.forEach((instanceType, index) => {
       add(
         {
           id: bastionInstanceLineId(name, index),
           resourceName: name,
-          label: `${instanceType} instance of the bastion ${name}`,
+          label: `${instanceType} instance of the bastion ${name}${sleep.label}`,
           productName: products.ec2Instance(instanceType),
-          quantityPerMonth: HOURS_PER_MONTH,
-          billsWithZeroTraffic: true
+          quantityPerMonth: sleep.hours,
+          billsWithZeroTraffic: true,
+          ...sleep.line
         },
         `${instanceType} instance of the bastion ${name}`
       );
@@ -416,10 +454,11 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
         {
           id: `${bastionInstanceLineId(name, index)}:public-ip`,
           resourceName: name,
-          label: `public IPv4 address of the bastion ${name}`,
+          label: `public IPv4 address of the bastion ${name}${sleep.label}`,
           productName: products.publicIpv4(),
-          quantityPerMonth: HOURS_PER_MONTH,
-          billsWithZeroTraffic: true
+          quantityPerMonth: sleep.hours,
+          billsWithZeroTraffic: true,
+          ...sleep.line
         },
         `public IPv4 address of the bastion ${name}`
       );
@@ -427,10 +466,11 @@ export const stageCostLines = (snapshot: StageSnapshot): PricedStage => {
         {
           id: `${bastionInstanceLineId(name, index)}:root-volume`,
           resourceName: name,
-          label: `${ROOT_VOLUME_GB} GB gp3 root volume of the bastion ${name}`,
+          label: `${ROOT_VOLUME_GB} GB gp3 root volume of the bastion ${name}${sleep.label}`,
           productName: products.ebsGp3Storage(),
-          quantityPerMonth: ROOT_VOLUME_GB,
-          billsWithZeroTraffic: true
+          quantityPerMonth: sleep.of(ROOT_VOLUME_GB),
+          billsWithZeroTraffic: true,
+          ...sleep.line
         },
         `root volume of the bastion ${name}`
       );
