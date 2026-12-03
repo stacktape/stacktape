@@ -4,7 +4,7 @@ import { getRegionalPrice } from '@stacktape/pricing/catalog';
 import { stringify } from 'yaml';
 import bundledSnapshotPath from '@generated/aws-price/aws-prices.json.gz' with { type: 'file' };
 import { computeDeployPrice } from './deploy-price';
-import { formatDeployPrice } from './format';
+import { formatDeployPrice, SLEEPING_STAGES_DOCS_URL } from './format';
 import { loadPriceSnapshotUncached, type LoadedPriceSnapshot } from './snapshot';
 
 /**
@@ -115,5 +115,48 @@ describe('the price of a stage that sleeps', () => {
   test('adding awake hours shows the saving against the deployed version', async () => {
     const result = await price(config({ awakeHours }), config());
     expect(result.comparison!.change.fixedDeltaUsd).toBeCloseTo(-stopping() * (1 - share), 0);
+  });
+});
+
+describe('the tip a deploy of a non-production stage without sleep prints', () => {
+  /** The suggested hours: 08:00 to 19:00 UTC, Monday to Friday, with 15 minutes of waking each day. */
+  const suggestedShare = (5 * 11.25) / 168;
+  const suggest = (newConfig: StacktapeConfig) =>
+    computeDeployPrice({
+      newConfig,
+      region: REGION,
+      loadPrices: async () => prices,
+      readDeployedConfig: async () => undefined,
+      suggestSleepFor: 'staging'
+    });
+  const withStackConfig = (stackConfig: object) => ({ ...config(), stackConfig }) as unknown as StacktapeConfig;
+
+  test('prices the suggested hours with the same rule as a config that has them, and says how to hide it', async () => {
+    const result = await suggest(config());
+    const awake = result.estimate!.fixed.monthlyUsd;
+    expect(result.sleepSuggestion!.stage).toBe('staging');
+    expect(result.sleepSuggestion!.alwaysAwakeMonthlyUsd).toBe(awake);
+    expect(result.sleepSuggestion!.asleepMonthlyUsd).toBeCloseTo(awake - stopping() * (1 - suggestedShare), 1);
+    expect(formatDeployPrice(result).at(-1)).toBe(
+      `Tip: staging runs all day. If it slept outside Mon–Fri 08:00–19:00 UTC, its fixed cost would be about $${Math.round(result.sleepSuggestion!.asleepMonthlyUsd)}/mo instead of $${Math.round(awake)}/mo. See ${SLEEPING_STAGES_DOCS_URL}. To hide this tip, set \`stackConfig.sleep: false\`.`
+    );
+    // The estimate itself stays the price of the stage as configured.
+    expect(fixedLine(result)).toBe(`  Fixed: $${Math.round(awake)}/mo`);
+  });
+
+  test('not for a config with its own sleep, sleep: false included, or a deploy that does not ask for it', async () => {
+    expect((await suggest(withStackConfig({ sleep: false }))).sleepSuggestion).toBeUndefined();
+    expect((await suggest(withStackConfig({ sleep: { whenIdle: true } }))).sleepSuggestion).toBeUndefined();
+    const notAsked = await price(config());
+    expect(notAsked.sleepSuggestion).toBeUndefined();
+    expect(formatDeployPrice(notAsked).some((line) => line.startsWith('Tip:'))).toBe(false);
+  });
+
+  test('not when sleep would save less than $10 a month', async () => {
+    const small = { serviceName: 'shop', resources: { api: config().resources!.api } } as unknown as StacktapeConfig;
+    const result = await suggest(small);
+    // The worker's task alone: about $12 a month, of which sleep would stop about $8.
+    expect(result.estimate!.fixed.monthlyUsd).toBeGreaterThan(10);
+    expect(result.sleepSuggestion).toBeUndefined();
   });
 });

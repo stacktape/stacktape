@@ -81,6 +81,8 @@ Deploy the stage. From then on Stacktape checks every 5 minutes whether the stag
 
 Without `awakeHours` or `whenIdle`, nothing happens by itself: the stage sleeps and wakes only when you say so.
 
+A deploy of a non-production stage without `sleep` prints a tip under its cost estimate when sleeping outside 08:00–19:00 UTC on weekdays would save at least $10 a month. `sleep: false` hides it.
+
 ### Which stages may sleep
 
 A stage sleeps only when it is clearly not production:
@@ -352,7 +354,7 @@ The one exception is the first deploy that turns `sleep` on: outside the awake h
 Removing `sleep` from the config wakes the stage and then removes the feature.
 
 <Warning>
-Everyone who works on the stage needs a Stacktape version that knows `sleep`. An older 4.x version refuses a config that contains `sleep`. With a config that does not contain it, its `deploy`, `rollback` and `delete` fail on their first write with an access-denied error, before anything changes. The Stacktape Console also refuses a `deploy`, `rollback` or `delete` of a sleeping stage from an older version signed in to it, Stacktape 3 included, and says which version to install. Nothing stops an older version's `dev` or `cf:rollback`: do not run them against a stage that uses `sleep`.
+Everyone who works on the stage needs Stacktape 4.1.0 or newer, which knows `sleep`; the deploy that turns `sleep` on says so once. Update with `stacktape upgrade`, and pin 4.1.0 or newer in CI that installs a fixed version. An older 4.x version refuses a config that contains `sleep`. With a config that does not contain it, its `deploy`, `rollback` and `delete` fail on their first write with an access-denied error, before anything changes. The Stacktape Console also refuses a `deploy`, `rollback` or `delete` of a sleeping stage from an older version signed in to it, Stacktape 3 included, and says which version to install. Nothing stops an older version's `dev` or `cf:rollback`: do not run them against a stage that uses `sleep`.
 </Warning>
 
 ## How it works

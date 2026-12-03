@@ -11,6 +11,9 @@ import {
   type SizeStep
 } from '@helper-lambdas/databaseResize/contract';
 import { placeInBounds, sizeLadder } from '@helper-lambdas/databaseResize/sizes';
+import { MINIMUM_COVERAGE } from '@helper-lambdas/stageCheck/checks/database-size/decide';
+import type { StagePowerSettings } from '@helper-lambdas/stagePower/contract';
+import { awakeHoursShare } from '@stacktape/cost/sleep-plan';
 import type { RdsEngine } from '@stacktape/config/relational-databases';
 import type { StpIamRoleStatement } from '@stacktape/config/shared';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
@@ -19,6 +22,7 @@ import { parsePriceSnapshot, type PriceSnapshot } from '@stacktape/pricing/snaps
 import { CliError } from '@utils/errors';
 import { localStatePaths } from 'src/config/local-state-paths';
 import type { FeatureContext, StacktapeFeatureDefinition } from '../definitions';
+import { sleepingDatabasesOf } from '../stage-power-feature';
 import {
   allowCostMetrics,
   allowDeletingLogGroupsOfRemovedRdsInstances,
@@ -419,6 +423,47 @@ const workflowStatements = (context: FeatureContext): StpIamRoleStatement[] => {
   return statements;
 };
 
+/**
+ * What a deploy says about `autoResize`. The check judges a size only from metrics for `MINIMUM_COVERAGE` of the
+ * time, and a stopped database writes none, so a database that sleeps with the stage is never resized while it sleeps
+ * more than that allows. A deploy says so for each such database instead of promising sizes within bounds.
+ */
+export const describeAutoResizeOnDeploy = ({
+  databases,
+  sleep
+}: {
+  databases: string[];
+  sleep: StagePowerSettings | undefined;
+}) => {
+  const sleeping = new Set(sleepingDatabasesOf(sleep?.targets ?? []));
+  const asleep = databases.filter((name) => sleeping.has(name));
+  const awake = databases.filter((name) => !sleeping.has(name));
+  const names = (list: string[]) =>
+    new Intl.ListFormat('en-GB', { type: 'conjunction' }).format(list.map((name) => `\`${name}\``));
+  const coverage = `${Math.round(MINIMUM_COVERAGE * 100)}%`;
+  const one = asleep.length === 1;
+  // Awake hours that keep the stage asleep longer than the check allows mean the database is never resized. Without
+  // awake hours, how long the stage sleeps is not known.
+  const share = sleep?.awakeHours ? awakeHoursShare(sleep.awakeHours) : null;
+  const never = share !== null && share < MINIMUM_COVERAGE;
+  return [
+    ...(awake.length
+      ? [
+          `autoResize keeps the size of ${awake.join(', ')} within its bounds; moves are listed by \`stacktape database proposals\`.`
+        ]
+      : []),
+    ...(asleep.length
+      ? [
+          `${
+            never
+              ? `autoResize will not resize ${names(asleep)}`
+              : `autoResize resizes ${names(asleep)} only while the stage sleeps less than ${100 - Math.round(MINIMUM_COVERAGE * 100)}% of the time`
+          }: ${one ? 'it stops' : 'they stop'} while the stage sleeps, and autoResize needs metrics for ${coverage} of the time to judge a size. Remove \`autoResize\` and set the size with \`instanceSize\`, or list ${one ? 'it' : 'them'} in \`sleep.keepAwake\`.`
+        ]
+      : [])
+  ].join('\n');
+};
+
 /** What the check may read, beyond the records. Nothing that changes a resource. */
 const checkStatements = (context: FeatureContext): StpIamRoleStatement[] =>
   getAutoResizeSettings(context)
@@ -451,8 +496,9 @@ export const autoResizeFeature: StacktapeFeatureDefinition = {
   },
   checkIamRoleStatements: checkStatements,
   recordKeys: [DATABASE_RESIZE_RECORD_S3_KEY],
-  deployNotice: ({ settings }) => {
-    const { databases } = settings as AutoResizeSettings;
-    return `autoResize keeps the size of ${databases.map(({ resourceName }) => resourceName).join(', ')} within its bounds; moves are listed by \`stacktape database proposals\`.`;
-  }
+  deployNotice: ({ settings, featureSettings }) =>
+    describeAutoResizeOnDeploy({
+      databases: (settings as AutoResizeSettings).databases.map(({ resourceName }) => resourceName),
+      sleep: featureSettings['stage-power'] as StagePowerSettings | undefined
+    })
 };

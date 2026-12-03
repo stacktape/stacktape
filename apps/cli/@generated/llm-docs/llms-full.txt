@@ -23192,6 +23192,8 @@ Deploy the stage. From then on Stacktape checks every 5 minutes whether the stag
 
 Without `awakeHours` or `whenIdle`, nothing happens by itself: the stage sleeps and wakes only when you say so.
 
+A deploy of a non-production stage without `sleep` prints a tip under its cost estimate when sleeping outside 08:00–19:00 UTC on weekdays would save at least $10 a month. `sleep: false` hides it.
+
 ### Which stages may sleep
 
 A stage sleeps only when it is clearly not production:
@@ -23463,7 +23465,7 @@ The one exception is the first deploy that turns `sleep` on: outside the awake h
 Removing `sleep` from the config wakes the stage and then removes the feature.
 
 
-> **Warning:** Everyone who works on the stage needs a Stacktape version that knows `sleep`. An older 4.x version refuses a config that contains `sleep`. With a config that does not contain it, its `deploy`, `rollback` and `delete` fail on their first write with an access-denied error, before anything changes. The Stacktape Console also refuses a `deploy`, `rollback` or `delete` of a sleeping stage from an older version signed in to it, Stacktape 3 included, and says which version to install. Nothing stops an older version's `dev` or `cf:rollback`: do not run them against a stage that uses `sleep`.
+> **Warning:** Everyone who works on the stage needs Stacktape 4.1.0 or newer, which knows `sleep`; the deploy that turns `sleep` on says so once. Update with `stacktape upgrade`, and pin 4.1.0 or newer in CI that installs a fixed version. An older 4.x version refuses a config that contains `sleep`. With a config that does not contain it, its `deploy`, `rollback` and `delete` fail on their first write with an access-denied error, before anything changes. The Stacktape Console also refuses a `deploy`, `rollback` or `delete` of a sleeping stage from an older version signed in to it, Stacktape 3 included, and says which version to install. Nothing stops an older version's `dev` or `cf:rollback`: do not run them against a stage that uses `sleep`.
 
 
 ## How it works
@@ -38819,7 +38821,7 @@ Once a day Stacktape reads the last 14 days of CloudWatch metrics of every insta
 
 - **One size down** when the next smaller size would have kept CPU under 60 %, a quarter of its memory free and connections under half of the engine's default limit for that size, at the highest points it saw.
 - **One size up** when CPU reached 80 % or more in 3 hours of the last 3 days, free memory fell under a tenth, or connections reached 80 % of the default limit.
-- **Hours without metrics never count as quiet.** A database that was stopped or paused for more than a tenth of the time gets no proposal.
+- **Hours without metrics never count as quiet.** A database that was stopped or paused for more than a tenth of the time gets no proposal. A database that [sleeps](/managing-costs/sleeping-stages) with its stage on weekday awake hours is asleep most of the week, so it is never resized; the deploy says so. Set its size with `instanceSize` instead, or list it in `sleep.keepAwake`.
 - At most one planned move every 3 days. Never below `smallest` or above `largest`, never to another family, and only to a size AWS offers for the engine version in the region.
 
 A move is proposed for the quietest hour of the week in the metrics (a move up: the quietest hour of the next day). When a person has to approve it, that hour is at least 12 hours away. The move may start until 2 hours after that hour; when it cannot start in time, nothing happens and Stacktape proposes it again on a later day if it still fits.
