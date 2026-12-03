@@ -17,6 +17,12 @@ import {
   type RuleContext
 } from './rule';
 
+/**
+ * AWS's stated maximum discount of Fargate Spot over regular Fargate ("up to 70%"). AWS's price files list no Fargate
+ * Spot rates (checked in the AmazonECS file on 3 Dec 2026), so this is the only ceiling there is.
+ */
+const FARGATE_SPOT_MAX_DISCOUNT_PERCENT = 70;
+
 /** Peak CPU a smaller task may reach, as a share of its new size. */
 const CPU_HEADROOM = 0.7;
 const MINIMUM_DAYS = 7;
@@ -208,13 +214,13 @@ export const oversizedEcsEc2Instance: CostRule = {
 export const nonProductionContainerOnDemand: CostRule = {
   id: 'non-production-container-on-demand',
   label: 'non-production service not on Spot',
-  version: 3,
+  version: 4,
   kind: 'change',
   reads: 'the service’s capacity, size, architecture and deployment type, and the stage type',
   minimumDays: 0,
   minimumCoverage: 0,
   prices:
-    'Never with a figure: AWS publishes no Fargate Spot prices. The edit is offered for a rolling x86 Fargate service on a stage that is positively non-production.',
+    'Never with an estimate: AWS publishes no Fargate Spot prices, so the finding says only AWS’s stated maximum, up to about 70% less. The edit is offered for a rolling x86 Fargate service on a stage that is positively non-production.',
   investigates: 'Never.',
   exclusions: [
     'Stages that are not positively non-production, or whose stage type could not be read.',
@@ -253,6 +259,7 @@ export const nonProductionContainerOnDemand: CostRule = {
           },
           summary: `${name} runs ${tasks} task${tasks === '1' ? '' : 's'} on regular Fargate capacity, listed at ${usd(monthlyUsd)} a month.${sleepHours(context, name)} ${nonProductionNote(snapshot)} Spot prices change with demand and are not in AWS's price list, so the saving is not estimated.`
         },
+        savingUpTo: { basis: 'aws-stated-maximum', percent: FARGATE_SPOT_MAX_DISCOUNT_PERCENT },
         risk: 'non-production',
         warnings: [
           'AWS can stop a Spot task with two minutes’ notice. ECS starts a replacement, which can take a minute.',
@@ -277,14 +284,14 @@ export const nonProductionContainerOnDemand: CostRule = {
 export const x86MayRunOnArm64: CostRule = {
   id: 'x86-may-run-on-arm64',
   label: 'x86 that may run on arm64',
-  version: 3,
+  version: 4,
   kind: 'investigate',
   reads: 'the architecture and cost of Fargate services and functions',
   minimumDays: 0,
   minimumCoverage: 0,
   prices: '',
   investigates:
-    'The same capacity on arm64 lists at least $1 a month lower. Whether the code and its dependencies run on arm64 cannot be known from AWS.',
+    'The same capacity on arm64 lists at least $1 a month lower; the finding states that difference as the most it can save. Whether the code and its dependencies run on arm64 cannot be known from AWS.',
   exclusions: ['Resources where arm64 would list less than $1 a month lower.', 'Services on EC2 or Spot capacity.'],
   run: (context) => {
     const { snapshot } = context;
@@ -372,5 +379,7 @@ const armInvestigation = ({
       summary: `${resourceName} runs on x86 at ${usd(nowUsd)} a month; the same capacity on arm64 lists at ${usd(armUsd)}.${sleep}`
     },
     risk: 'needs-approval',
-    warnings: ['Whether the code runs on arm64 cannot be known from AWS. Try it on a non-production stage first.']
+    warnings: ['Whether the code runs on arm64 cannot be known from AWS. Try it on a non-production stage first.'],
+    // Checked arithmetic on list prices: only whether the code runs there is unknown.
+    savingUpTo: { basis: 'list-price', monthlyUsd: round(nowUsd - armUsd, 2) }
   });

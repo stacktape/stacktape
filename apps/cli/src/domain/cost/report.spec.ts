@@ -236,6 +236,36 @@ describe('cost report', () => {
     expect(result([stage()]).totals.savingUsd).toBe(110);
   });
 
+  test('a finding without an estimate shows its ceiling, muted, and the ceiling counts in no total', () => {
+    const arm: Finding = {
+      ...nat,
+      ruleId: 'x86-may-run-on-arm64',
+      key: 'arm',
+      resourceName: 'worker',
+      title: 'worker could cost less on arm64, if its dependencies with native code run there.',
+      savingUpTo: { basis: 'list-price', monthlyUsd: 1.78 }
+    };
+    const spot: Finding = {
+      ...resize,
+      key: 'spot',
+      title: 'Run web on Fargate Spot capacity.',
+      monthlySavingUsd: null,
+      savingUpTo: { basis: 'aws-stated-maximum', percent: 70 }
+    };
+    const muted = {
+      bold: (text: string) => text,
+      color: (color: string, text: string) => `<${color}>${text}</${color}>`
+    };
+    const lines = formatCostReport(result([stage({ findings: [spot, arm], savingUsd: null })]), muted);
+    const after = (title: string) => lines[lines.findIndex((line) => line.includes(title)) + 1];
+    expect(after('Run web on Fargate Spot')).toBe(
+      "     <green>saving not estimated</green>, <gray>up to about 70% less (AWS's stated maximum)</gray> · needs your approval"
+    );
+    expect(after('worker could cost less on arm64')).toBe('     <gray>up to $1.78 a month</gray>');
+    expect(lines.join('\n')).toContain('"up to" is the most one could save');
+    expect(result([stage({ findings: [spot, arm], savingUsd: null })]).totals.savingUsd).toBe(0);
+  });
+
   test('worth a look never reads as a pending approval', () => {
     const text = formatCostReport(result([stage({ findings: [{ ...nat, risk: 'needs-approval' }] })]), plain);
     const investigation = text.slice(text.findIndex((line) => line.includes('Worth a look')));

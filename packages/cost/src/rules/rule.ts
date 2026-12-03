@@ -11,7 +11,8 @@ import {
   type Evidence,
   type Finding,
   type FindingRisk,
-  type InvestigateFinding
+  type InvestigateFinding,
+  type SavingUpTo
 } from '../findings';
 import { savingAloneUsd } from '../scenario';
 import type { StageSnapshot } from '../snapshot';
@@ -84,6 +85,8 @@ type FindingInput = {
   risk: FindingRisk;
   warnings?: string[];
   alternativeGroup?: string;
+  /** For a finding without a priced saving: the most it can save, when a ceiling is known. */
+  savingUpTo?: SavingUpTo;
 };
 
 type ChangeInput = FindingInput & {
@@ -117,7 +120,8 @@ const identity = ({
   evidence,
   risk,
   warnings,
-  alternativeGroup
+  alternativeGroup,
+  savingUpTo
 }: FindingInput) => ({
   ruleId: rule.id,
   ruleVersion: rule.version,
@@ -149,7 +153,8 @@ const identity = ({
   warnings: (warnings ?? [])
     .slice(0, FINDING_TEXT_LIMITS.warnings)
     .map((warning) => boundedText(warning, FINDING_TEXT_LIMITS.warning)),
-  ...(alternativeGroup ? { alternativeGroup } : {})
+  ...(alternativeGroup ? { alternativeGroup } : {}),
+  ...(savingUpTo ? { savingUpTo } : {})
 });
 
 /**

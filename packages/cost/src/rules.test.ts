@@ -236,6 +236,8 @@ describe('non-production-container-on-demand (P1-3)', () => {
   test('proposes Spot outside production without guessing a Spot price', () => {
     const spot = change(only(run({ containerServices: [service()] }), 'non-production-container-on-demand')[0]);
     expect(spot.monthlySavingUsd).toBeNull();
+    // AWS's price files list no Fargate Spot rate: the only ceiling is AWS's own "up to 70%".
+    expect(spot.savingUpTo).toEqual({ basis: 'aws-stated-maximum', percent: 70 });
     expect(spot.edits[0]?.set).toEqual({ state: 'present', value: true });
     expect(spot.warnings.join(' ')).toContain('two minutes');
   });
@@ -996,5 +998,15 @@ describe('x86-may-run-on-arm64 (P1-4)', () => {
     const [finding] = only(run({ functions: [fn], metrics }), 'x86-may-run-on-arm64');
     expectInvestigation(finding);
     expect(finding?.title).not.toContain('$');
+    // 1,000,000 GB-seconds a month at $0.0000166667 on x86 and $0.0000133334 on arm64.
+    expect(finding?.savingUpTo).toEqual({ basis: 'list-price', monthlyUsd: 3.33 });
+  });
+
+  test('an x86 Fargate service states the list-price difference as the most arm64 can save', () => {
+    const [finding] = only(run({ containerServices: [service()] }), 'x86-may-run-on-arm64');
+    expectInvestigation(finding);
+    // 1 vCPU and 2 GB for 720 hours: x86 (0.04048 + 2 × 0.004445) × 720 = $35.55, arm64 (0.03238 + 2 × 0.00356) × 720
+    // = $28.44.
+    expect(finding?.savingUpTo).toEqual({ basis: 'list-price', monthlyUsd: 7.11 });
   });
 });

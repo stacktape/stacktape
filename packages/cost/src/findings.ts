@@ -6,7 +6,11 @@
  * value in a finding comes from an allowlisted scalar the snapshot adapter copied on purpose.
  */
 
-/** Bump when a stored finding or the agent output changes shape. Each rule versions its own evidence and maths. */
+/**
+ * Bump when a stored finding or the agent output changes shape in a way an older reader misreads: a field removed,
+ * renamed or given another meaning. An optional field added (`savingUpTo`) keeps the version. Each rule versions its
+ * own evidence and maths.
+ */
 export const FINDING_FORMAT_VERSION = 1;
 
 /** A value as it appears in a Stacktape config (YAML, JSON or the object a TypeScript config returns). */
@@ -137,7 +141,30 @@ type FindingBase = {
    * Findings that share a group are alternatives for the same thing. A total counts only the one that saves most.
    */
   alternativeGroup?: string;
+  /**
+   * The most a finding without a priced saving can save, when a ceiling is known. Absent when none is. Never an
+   * estimate and never part of a total.
+   */
+  savingUpTo?: SavingUpTo;
 };
+
+/**
+ * A ceiling on what a change could save:
+ * - `list-price`: checked arithmetic on list prices, for example the same capacity on arm64. What is not known is
+ *   whether the change works, not what it costs;
+ * - `aws-stated-maximum`: the most AWS says the change saves, for example Fargate Spot's "up to 70%", when AWS
+ *   publishes no price to compute it from.
+ */
+export type SavingUpTo = { basis: 'list-price'; monthlyUsd: number } | { basis: 'aws-stated-maximum'; percent: number };
+
+/**
+ * The ceiling in words, after the saving's place in a row: "up to $1.78 a month" or "up to about 70% less (AWS's
+ * stated maximum)". `money` formats dollars as the caller shows its other amounts.
+ */
+export const savingUpToText = (upTo: SavingUpTo, money: (usd: number) => string) =>
+  upTo.basis === 'list-price'
+    ? `up to ${money(upTo.monthlyUsd)} a month`
+    : `up to about ${upTo.percent}% less (AWS's stated maximum)`;
 
 /** A change Stacktape can describe as a config edit and price from what it observed. */
 export type ChangeFinding = FindingBase & {
@@ -154,7 +181,8 @@ export type ChangeFinding = FindingBase & {
 
 /**
  * Something only a person can decide is safe. It never counts towards a total and offers no edit. Its evidence may
- * state the list price of what is deployed now; neither the evidence nor the title states a saving.
+ * state the list price of what is deployed now; neither the evidence nor the title states a saving. A ceiling checked
+ * on list prices goes in `savingUpTo`.
  */
 export type InvestigateFinding = FindingBase & {
   kind: 'investigate';
