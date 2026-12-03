@@ -1,6 +1,6 @@
 import type { StacktapeConfig } from '@stacktape/config';
 import { estimateStackPrice } from './internal/estimate';
-import { createDynamoDbPriceSource, type PriceSource } from './source';
+import type { PriceSource } from './source';
 
 export type ProductCostInformation = {
   name: string;
@@ -66,27 +66,21 @@ export type StackPricingEstimate = {
 };
 
 /**
- * Prices an authored configuration. Pass `priceSource` (a snapshot in the CLI), or `dynamoDbTableName` for the
- * Console's price table. `sharedNetwork` says the stage uses the shared non-production network and its NAT.
+ * Prices an authored configuration from `priceSource`, usually the bundled snapshot. `sharedNetwork` says the stage
+ * uses the shared non-production network and its NAT.
  */
 export const getCumulatedPriceInfoForStack = ({
   stackConfig,
   region = 'us-east-1',
   sharedNetwork,
   ioOptimizedDatabases,
-  ...source
+  priceSource
 }: {
   stackConfig: StacktapeConfig;
   region?: string;
   sharedNetwork?: boolean;
   /** Aurora databases whose deployed cluster is I/O-Optimized, which the config cannot say. */
   ioOptimizedDatabases?: readonly string[];
-} & ({ dynamoDbTableName: string } | { priceSource: PriceSource })): Promise<StackPricingEstimate> =>
-  estimateStackPrice({
-    stackConfig,
-    priceSource:
-      'priceSource' in source
-        ? source.priceSource
-        : createDynamoDbPriceSource({ dynamoDbTableName: source.dynamoDbTableName }),
-    context: { region, sharedNetwork, ioOptimizedDatabases }
-  });
+  priceSource: PriceSource;
+}): Promise<StackPricingEstimate> =>
+  estimateStackPrice({ stackConfig, priceSource, context: { region, sharedNetwork, ioOptimizedDatabases } });

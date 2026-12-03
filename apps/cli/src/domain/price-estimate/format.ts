@@ -112,19 +112,14 @@ export const formatSleepSuggestion = ({
 }: NonNullable<DeployPriceV1['sleepSuggestion']>) =>
   `Tip: ${stage} runs all day. If it slept outside Mon–Fri ${SUGGESTED_AWAKE_HOURS.from}–${SUGGESTED_AWAKE_HOURS.to} ${SUGGESTED_AWAKE_HOURS.timezone}, its fixed cost would be about ${formatMonthlyUsd(asleepMonthlyUsd)} instead of ${formatMonthlyUsd(alwaysAwakeMonthlyUsd)}. See ${SLEEPING_STAGES_DOCS_URL}. To hide this tip, set \`stackConfig.sleep: false\`.`;
 
-/** The lines a deploy or `diff` prints. Four parts, never one bare total, and the age of the prices. */
+/** The lines a deploy or `diff` prints. Four parts, never one bare total, and the date of the prices. */
 export const formatDeployPrice = (price: DeployPriceV1): string[] => {
   if (!price.estimate || !price.prices) {
     return [`Could not estimate the price: ${(price.problem ?? 'unknown problem').replace(/\.$/, '')}.`];
   }
   const { estimate, prices, comparison } = price;
-  const age = prices.ageDays > 7 ? `, ${prices.ageDays} days old` : '';
-  const source =
-    prices.source === 'bundled'
-      ? `, bundled with this CLI${prices.downloadProblem ? ' because newer prices could not be downloaded' : ''}`
-      : '';
   const lines = [
-    `Monthly cost estimate at AWS list prices in ${estimate.region} as of ${formatPricesDate(prices.asOf)}${age}${source}:`,
+    `Monthly cost estimate at AWS list prices in ${estimate.region} as of ${formatPricesDate(prices.asOf)}:`,
     `  Fixed: ${formatFixedTotal(estimate)}`,
     ...estimate.fixed.resources.map(
       ({ resourceName, monthlyUsd, upToMonthlyUsd }) =>

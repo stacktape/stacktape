@@ -1,13 +1,9 @@
-import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import type { StacktapeConfig } from '@stacktape/config';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { stringify } from 'yaml';
-import bundledSnapshotPath from '@generated/aws-price/aws-prices.json.gz' with { type: 'file' };
 import type { DeployPriceV1 } from './deploy-price';
-import { loadPriceSnapshotUncached, type LoadedPriceSnapshot } from './snapshot';
+import { loadPriceSnapshot, type LoadedPriceSnapshot } from './snapshot';
 import { printStackPrice, startStackPriceEstimate } from './stack-price';
 
 /**
@@ -27,17 +23,11 @@ const newConfig = {
   }
 } as unknown as StacktapeConfig;
 
-let directory: string;
 let prices: LoadedPriceSnapshot;
 let baseline: DeployPriceV1;
 
 beforeAll(async () => {
-  directory = await mkdtemp(join(tmpdir(), 'stacktape-stack-price-'));
-  prices = await loadPriceSnapshotUncached({
-    url: 'off',
-    cacheFile: join(directory, 'none'),
-    bundledPath: bundledSnapshotPath
-  });
+  prices = await loadPriceSnapshot();
   awsSdkManager.init({ credentials: { accessKeyId: 'test', secretAccessKey: 'test' }, region: 'eu-west-1' });
   baseline = await startStackPriceEstimate({
     config: newConfig,
@@ -47,10 +37,6 @@ beforeAll(async () => {
     loadPrices: async () => prices,
     readDeployedConfig: async () => stringify(newConfig)
   }).result();
-});
-afterAll(async () => {
-  await chmod(join(directory, 'read-only'), 0o700).catch(() => undefined);
-  await rm(directory, { recursive: true, force: true });
 });
 
 let restore: (() => void) | undefined;
@@ -137,50 +123,6 @@ describe('a failure at any step leaves the command’s result unchanged', () => 
     expectUnchangedEstimate(price);
     expect(price.noComparisonReason).toBe(
       'The deployed configuration could not be read: the deployment bucket did not answer within 0.2 s.'
-    );
-  });
-
-  test('a price download that hangs and a corrupt cached copy: the bundled prices are used in time', async () => {
-    const cacheFile = join(directory, 'cache', 'aws-prices.json.gz');
-    await mkdir(join(directory, 'cache'), { recursive: true });
-    await writeFile(cacheFile, 'corrupt snapshot');
-    const started = performance.now();
-    const price = await estimateWith({
-      readDeployedConfig: async () => stringify(newConfig),
-      loadPrices: () =>
-        loadPriceSnapshotUncached({
-          url: 'https://prices.example/v1/aws-prices.json.gz',
-          cacheFile,
-          bundledPath: bundledSnapshotPath,
-          downloadTimeoutMs: 200,
-          fetchImpl: (async () => new Promise<Response>(() => undefined)) as unknown as typeof fetch
-        })
-    }).result();
-    expect(performance.now() - started).toBeLessThan(900);
-    expect(price.estimate).toEqual(baseline.estimate!);
-    expect(price.prices?.source).toBe('bundled');
-    expect(price.prices?.downloadProblem).toBe('the price download took longer than 0.2 s');
-    expect(price.comparison?.change.fixedDeltaUsd).toBe(0);
-  });
-
-  test('a corrupt published snapshot and an unwritable cache directory', async () => {
-    const readOnly = join(directory, 'read-only');
-    await mkdir(readOnly, { recursive: true });
-    await chmod(readOnly, 0o500);
-    const price = await estimateWith({
-      readDeployedConfig: async () => stringify(newConfig),
-      loadPrices: () =>
-        loadPriceSnapshotUncached({
-          url: 'https://prices.example/v1/aws-prices.json.gz',
-          cacheFile: join(readOnly, 'cache', 'aws-prices.json.gz'),
-          bundledPath: bundledSnapshotPath,
-          fetchImpl: (async () => new Response('not a snapshot')) as unknown as typeof fetch
-        })
-    }).result();
-    expect(price.estimate).toEqual(baseline.estimate!);
-    expect(price.prices?.source).toBe('bundled');
-    expect(price.prices?.downloadProblem).toBe(
-      'The price snapshot is not usable: it is not a gzip file, or it is truncated.'
     );
   });
 

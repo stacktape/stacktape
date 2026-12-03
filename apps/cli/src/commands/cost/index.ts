@@ -235,12 +235,7 @@ export const commandCost = async (): Promise<CostAgentResultV1> => {
           }),
     region,
     takenAt: takenAt.toISOString(),
-    prices: {
-      source: prices.origin,
-      asOf: prices.snapshot.createdAt,
-      ageDays: prices.ageDays,
-      ...(prices.downloadProblem ? { downloadProblem: prices.downloadProblem } : {})
-    },
+    prices: { asOf: prices.snapshot.createdAt },
     metricReads: {
       metrics: metricsRequested,
       estimatedCostUsd: Math.round(metricReadCostUsd(metricsRequested) * 10_000) / 10_000

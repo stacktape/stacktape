@@ -1,25 +1,35 @@
-import { collectAllPrices, refreshPricingTable as refreshPricingTableInternal } from './internal/pricing';
-import { createPriceSnapshot, type PriceSnapshot } from './snapshot';
+import { fileURLToPath } from 'node:url';
+import { collectAllPrices, type downloadSimplePricingInfo } from './internal/pricing';
+import { createPriceSnapshot, encodePriceSnapshot, type PriceSnapshot } from './snapshot';
 
 /**
- * The Console's daily price loader: refreshes the price table and returns the same prices as a validated snapshot.
- * The prices are validated before anything is written: a partial set throws `InvalidPriceSnapshotError` and leaves the
- * table and the published file as they were. Publish the returned snapshot; never one from a failed refresh.
+ * Builds the price snapshot from AWS's public price files: `refresh:catalog:aws-prices` runs it before each release
+ * and commits the result as the copy the CLI and the Console use (`@stacktape/pricing/bundled`). The prices are
+ * validated, so a refresh that read only part of an offer throws `InvalidPriceSnapshotError` and writes nothing.
  */
-export const refreshPricingTable = async (
-  options: { dynamoDbTableName: string },
-  dependencies?: Parameters<typeof refreshPricingTableInternal>[0]['dependencies']
-): Promise<PriceSnapshot> => {
-  const createdAt = new Date();
-  return refreshPricingTableInternal({
-    ...options,
-    ...(dependencies ? { dependencies } : {}),
-    validate: (products) => createPriceSnapshot({ products, createdAt })
-  });
-};
-
-/** The same snapshot built from AWS's public price files alone, with no table. Used for the copy bundled with the CLI. */
 export const buildPriceSnapshot = async ({
-  now = () => new Date()
-}: { now?: () => Date } = {}): Promise<PriceSnapshot> =>
-  createPriceSnapshot({ products: await collectAllPrices(), createdAt: now() });
+  now = () => new Date(),
+  downloadPricing
+}: {
+  now?: () => Date;
+  /** Tests replace the download of each offer. */
+  downloadPricing?: typeof downloadSimplePricingInfo;
+} = {}): Promise<PriceSnapshot> =>
+  createPriceSnapshot({
+    products: await collectAllPrices(downloadPricing ? { downloadPricing } : {}),
+    createdAt: now()
+  });
+
+/** The committed module `bundledPriceSnapshot` reads. */
+export const BUNDLED_SNAPSHOT_MODULE = fileURLToPath(new URL('../generated/aws-prices.ts', import.meta.url));
+
+/** The source of that module: the snapshot file as base64, so every bundler and runtime loads it as plain code. */
+export const bundledSnapshotModuleSource = (snapshot: PriceSnapshot) =>
+  [
+    '// Written by `pnpm --filter @stacktape/cli run refresh:catalog:aws-prices`. Do not edit.',
+    '',
+    '/** The price snapshot (`encodePriceSnapshot`) as base64. Read it with `bundledPriceSnapshot`. */',
+    'export const AWS_PRICES_SNAPSHOT_GZIP_BASE64: string =',
+    `  '${Buffer.from(encodePriceSnapshot(snapshot)).toString('base64')}';`,
+    ''
+  ].join('\n');

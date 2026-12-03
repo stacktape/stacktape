@@ -97,7 +97,7 @@ const result = (stages: CostStageResult[]): CostAgentResultV1 =>
   buildCostResult({
     region: 'eu-west-1',
     takenAt: '2026-12-01T12:00:00.000Z',
-    prices: { source: 'cached', asOf: '2026-11-30T18:27:28Z', ageDays: 1 },
+    prices: { asOf: '2026-11-30T18:27:28Z' },
     metricReads: { metrics: 94, estimatedCostUsd: 0.0009 },
     stages
   });

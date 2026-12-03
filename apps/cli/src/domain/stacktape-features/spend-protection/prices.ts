@@ -1,18 +1,13 @@
-import { readFileSync } from 'node:fs';
-import { bundledSnapshotPath } from '@domain-services/price-estimate/snapshot';
 import type { SpendUnitPrices } from '@helper-lambdas/spendStop/contract';
+import { bundledPriceSnapshot } from '@stacktape/pricing/bundled';
 import { getRegionalPrice, pricingProducts } from '@stacktape/pricing/catalog';
-import { parsePriceSnapshot, type PriceSnapshot } from '@stacktape/pricing/snapshot';
-import { localStatePaths } from 'src/config/local-state-paths';
 
 /**
  * The unit prices spend protection writes into the stage's settings record, and the monthly cost of the monitoring
  * itself.
  *
- * Prices come from the AWS price snapshot on the deploying machine (`@stacktape/pricing/snapshot`): the newest of the
- * copy the last command downloaded and the copy bundled with this CLI. A feature's settings are computed synchronously,
- * so the snapshot is read from disk here rather than downloaded; the deploy's own price estimate keeps the downloaded
- * copy fresh. A price the snapshot does not have is `null`, and the meters that need it estimate nothing.
+ * Prices come from the AWS price snapshot bundled with this CLI (`@stacktape/pricing/bundled`), the same prices as the
+ * deploy's estimate. A price the snapshot does not have is `null`, and the meters that need it estimate nothing.
  */
 
 const products = {
@@ -38,33 +33,12 @@ const products = {
 const INTERNET_EGRESS_USD_PER_GB = 0.09;
 const CDN_USD_PER_GB = 0.085;
 
-const readSnapshot = (path: string): PriceSnapshot | undefined => {
-  try {
-    return parsePriceSnapshot(new Uint8Array(readFileSync(path)));
-  } catch {
-    return undefined;
-  }
-};
-
-let snapshot: PriceSnapshot | null | undefined;
-/** The newest local copy, read once per command. */
-const localSnapshot = () => {
-  if (snapshot === undefined) {
-    const copies = [readSnapshot(localStatePaths.priceSnapshotCacheFile()), readSnapshot(bundledSnapshotPath)].filter(
-      (copy): copy is PriceSnapshot => Boolean(copy)
-    );
-    snapshot = copies.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0] ?? null;
-  }
-  return snapshot;
-};
-
 export const getSpendUnitPrices = (region: string): SpendUnitPrices => {
-  const prices = localSnapshot();
-  const price = (productName: string) =>
-    prices ? (getRegionalPrice(prices.products, productName, region)?.pricePerUnit ?? null) : null;
+  const prices = bundledPriceSnapshot();
+  const price = (productName: string) => getRegionalPrice(prices.products, productName, region)?.pricePerUnit ?? null;
   const p = products;
   return {
-    asOf: prices?.createdAt.slice(0, 10) ?? 'unknown',
+    asOf: prices.createdAt.slice(0, 10),
     source: 'snapshot',
     lambdaGbSecond: { x86: price(p.lambdaGbSecondX86), arm: price(p.lambdaGbSecondArm) },
     lambdaRequest: price(p.lambdaRequest),

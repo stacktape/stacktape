@@ -42,7 +42,7 @@ For each stack the command reads its resources from CloudFormation, the sizes of
 
 AWS bills metric reads at $0.01 per 1,000 metrics. A stage with a dozen resources needs about 30 to 100 metrics, so a scan costs a fraction of a cent. The command says this before it starts and prints the number of metrics it read at the end.
 
-Prices are the same AWS list prices `stacktape deploy` uses: a copy published daily, or the copy bundled with the CLI when it cannot be downloaded. The output shows their date.
+Prices are the same AWS list prices `stacktape deploy` uses: the copy bundled with the CLI, read from AWS before each release. The output shows their date.
 
 Only sizes, counts, dates and identifiers leave the AWS calls. Environment variables, secrets and tags are never copied into the output or logs. The deployed config is read only to estimate the stage and find its stage type, and nothing from it is printed.
 

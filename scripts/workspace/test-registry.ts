@@ -3885,17 +3885,6 @@ export const lanes: readonly Lane[] = [
     release: 'every-candidate'
   },
   {
-    id: 'pricing-ministack',
-    command: ['pnpm', '--filter', '@stacktape/pricing', 'run', 'test:ministack'],
-    level: 'process',
-    tier: 'change',
-    tests: ['packages/pricing/scripts/pricing-ministack.test.ts'],
-    requires: ['docker', 'network'],
-    release: 'every-candidate',
-    proves:
-      'Pinned AWS CSV refreshes persist in MiniStack DynamoDB and yield complete or explicitly incomplete regional USD estimates, including bounded throttling retries.'
-  },
-  {
     id: 'docs-test',
     command: ['pnpm', 'exec', 'turbo', 'run', 'test', '--filter=@stacktape/docs'],
     level: 'focused',
@@ -6247,19 +6236,18 @@ export const slices: readonly Slice[] = [
     tests: [
       'apps/cli/src/domain/price-estimate/deploy-price.spec.ts',
       'apps/cli/src/domain/price-estimate/sleep-price.spec.ts',
-      'apps/cli/src/domain/price-estimate/snapshot.spec.ts',
       'apps/cli/src/domain/price-estimate/stack-price.spec.ts',
       'apps/cli/src/init/pricing.spec.ts',
-      'packages/pricing/src/dynamodb.test.ts',
+      'packages/pricing/src/bundled.test.ts',
       'packages/pricing/src/reserved-rows.test.ts',
       'packages/pricing/src/estimate.test.ts',
+      'packages/pricing/src/pinned-catalog.test.ts',
       'packages/pricing/src/pricing.test.ts',
       'packages/pricing/src/products.test.ts',
       'packages/pricing/src/snapshot.test.ts',
-      'packages/pricing/src/summary.test.ts',
-      'packages/pricing/scripts/pricing-ministack.test.ts'
+      'packages/pricing/src/summary.test.ts'
     ],
-    lanes: ['pricing-test', 'pricing-ministack', 'cli', 'cli-2', 'cli-3', 'console-database-insights'],
+    lanes: ['pricing-test', 'cli', 'cli-2', 'cli-3', 'console-database-insights'],
     contributors: ['S66']
   },
   {

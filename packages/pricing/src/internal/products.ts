@@ -1,6 +1,6 @@
 import type { NormalizedRelationalDatabaseEngine } from '@stacktape/config/relational-database-engines';
 
-/** A product the estimator asks prices for. Its name is the key in the price table and the snapshot. */
+/** A product the estimator asks prices for. Its name is the key in the price snapshot. */
 export type ProductInfo = {
   name: string;
   description: string;

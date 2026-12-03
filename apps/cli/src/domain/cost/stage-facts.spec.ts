@@ -12,8 +12,7 @@ import { STAGE_STATE_KEY, type ScannedStack } from '@stacktape/cost/stage-reads'
 import { STAGE_STATE_S3_KEY } from '@helper-lambdas/stage-runtime/contracts';
 import { deployedConfigOf } from '@stacktape/cost/stage-scan';
 import { parseYamlQuietly } from '@utils/yaml';
-import bundledSnapshotPath from '@generated/aws-price/aws-prices.json.gz' with { type: 'file' };
-import { loadPriceSnapshotUncached } from '@domain-services/price-estimate/snapshot';
+import { loadPriceSnapshot } from '@domain-services/price-estimate/snapshot';
 import { scanStage } from '../../commands/cost';
 import { createConfigEditSupport } from '@domain-services/cost/config-options';
 
@@ -743,11 +742,7 @@ resources:
 `;
 
   test('a stage whose database password comes from $Secret() gets an estimate from its deployed config', async () => {
-    const prices = await loadPriceSnapshotUncached({
-      url: 'off',
-      cacheFile: '/nonexistent/aws-prices.json.gz',
-      bundledPath: bundledSnapshotPath
-    });
+    const prices = await loadPriceSnapshot();
     const { stage } = await scanStage({
       clients: clients({
         s3: s3With(REALISTIC_CONFIG),
@@ -766,11 +761,7 @@ resources:
   });
 
   test('a failed promotion: no standby removal is offered for a stage the runtime counts as production', async () => {
-    const prices = await loadPriceSnapshotUncached({
-      url: 'off',
-      cacheFile: '/nonexistent/aws-prices.json.gz',
-      bundledPath: bundledSnapshotPath
-    });
+    const prices = await loadPriceSnapshot();
     const scan = (stateRecord?: string) =>
       scanStage({
         clients: clients({
@@ -796,11 +787,7 @@ resources:
   });
 
   test("on a stage that already sleeps, a standby removal saves the instance only for the sleep's awake hours", async () => {
-    const prices = await loadPriceSnapshotUncached({
-      url: 'off',
-      cacheFile: '/nonexistent/aws-prices.json.gz',
-      bundledPath: bundledSnapshotPath
-    });
+    const prices = await loadPriceSnapshot();
     // The deployed sleep workflow, and the config's awake hours: weekdays 08:00 to 19:00.
     const sleepingStack: ScannedStack = {
       ...stack,
@@ -850,11 +837,7 @@ resources:
   });
 
   test("a sleeping stage's service is priced for its awake hours, also when the scan finds it asleep", async () => {
-    const prices = await loadPriceSnapshotUncached({
-      url: 'off',
-      cacheFile: '/nonexistent/aws-prices.json.gz',
-      bundledPath: bundledSnapshotPath
-    });
+    const prices = await loadPriceSnapshot();
     const sleepingStack: ScannedStack = {
       ...stack,
       stackInfo: {
@@ -926,11 +909,7 @@ resources:
   });
 
   test('what connects to what comes from the deployed config, so sleep is priced as the deploy would plan it', async () => {
-    const prices = await loadPriceSnapshotUncached({
-      url: 'off',
-      cacheFile: '/nonexistent/aws-prices.json.gz',
-      bundledPath: bundledSnapshotPath
-    });
+    const prices = await loadPriceSnapshot();
     const { snapshot } = await scanStage({
       clients: clients({
         s3: s3With(REALISTIC_CONFIG),

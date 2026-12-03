@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { gzipSync } from 'node:zlib';
 import type { PricingInfo } from './catalog';
-import { readPricesFromDynamoTable } from './internal/dynamodb';
 import {
   createPriceSnapshot,
   encodePriceSnapshot,
@@ -127,43 +126,5 @@ describe('price snapshot', () => {
     const snapshot = createPriceSnapshot({ products: completeProducts(), createdAt: new Date() });
     const prices = await createSnapshotPriceSource(snapshot).getPrices(['EC2-public-ip', 'EC2-public-ip', 'unknown']);
     expect(Object.keys(prices)).toEqual(['EC2-public-ip']);
-  });
-});
-
-describe('DynamoDB price source', () => {
-  test('reads at most 100 keys per request and retries the keys DynamoDB leaves unprocessed', async () => {
-    const requests: string[][] = [];
-    let throttledOnce = false;
-    const documentClient = {
-      send: async (command: { input: { RequestItems: Record<string, { Keys: { productName: string }[] }> } }) => {
-        const keys = command.input.RequestItems.prices.Keys.map(({ productName }) => productName);
-        requests.push(keys);
-        // The first request of the first chunk leaves its last key unprocessed.
-        const unprocessed = !throttledOnce && keys.length === 100 ? keys.slice(-1) : [];
-        throttledOnce ||= unprocessed.length > 0;
-        return {
-          Responses: {
-            prices: keys
-              .filter((productName) => !unprocessed.includes(productName))
-              .map((productName) => ({
-                productName,
-                prices: { 'us-east-1': { currency: 'USD', unit: 'Hrs', pricePerUnit: '1' } }
-              }))
-          },
-          UnprocessedKeys: unprocessed.length
-            ? { prices: { Keys: unprocessed.map((productName) => ({ productName })) } }
-            : {}
-        };
-      }
-    };
-    const productNames = Array.from({ length: 230 }, (_, index) => `product-${index}`);
-    const prices = await readPricesFromDynamoTable({
-      productNames: [...productNames, 'product-0'],
-      dynamoDbTableName: 'prices',
-      documentClient: documentClient as never
-    });
-    expect(Object.keys(prices)).toHaveLength(230);
-    expect(requests.every((keys) => keys.length <= 100)).toBe(true);
-    expect(requests.map((keys) => keys.length).toSorted((a, b) => a - b)).toEqual([1, 30, 100, 100]);
   });
 });

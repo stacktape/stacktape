@@ -136,7 +136,7 @@ const assertPriceComparison = async ({
   }
   if (step === 'delete') return;
   assert.ok(price?.estimate, `${step} reported no price: ${JSON.stringify(price)}`);
-  assert.equal(price.prices?.source, 'bundled', 'an offline run must use the bundled prices');
+  assert.ok(price.prices?.asOf, 'the deploy did not say how old its prices are');
   assert.ok(
     price.estimate.usage.some(({ resourceName }) => resourceName === 'handler'),
     'the function is not listed as usage-priced'
@@ -788,14 +788,12 @@ test('a preview without changes is empty rather than an endless wait, and no pre
 }, 60_000);
 
 /**
- * Rule 1 of the cost features, end to end: a deploy whose deployed configuration is damaged, whose price download
- * returns a corrupt file and whose price cache cannot be written deploys exactly as it would otherwise, with the same
- * estimate of the new configuration and one reason for the missing comparison.
+ * Rule 1 of the cost features, end to end: a deploy whose deployed configuration is damaged deploys exactly as it would
+ * otherwise, with the same estimate of the new configuration and one reason for the missing comparison.
  */
-test('price failures never change a deploy: damaged stored config, corrupt download, unwritable cache', async () => {
+test('a stored config the estimator cannot read never changes a deploy', async () => {
   const family = families.find(({ name }) => name === 'lambda-http-api')!;
   const project = await createFamilyProject({ familyName: `${family.name}-price-failures`, out, ministack });
-  const corruptPrices = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('not a snapshot') });
   try {
     await writeProjectFiles(project, { 'stacktape.yml': family.config(1), ...family.files(1) });
     const created = await runSourceCli({ project, step: 'create', ministack });
@@ -811,22 +809,16 @@ test('price failures never change a deploy: damaged stored config, corrupt downl
         Body: stringify({ resources: { old: null } })
       })
     );
-    // A directory where the cache file goes: the cache can be neither read nor replaced.
-    await mkdir(join(project.home, '.stacktape', 'aws-prices.json.gz'), { recursive: true });
-
     const redeploy = await runSourceCliCommand({
       project,
       ministack,
       args: ['deploy', '--autoConfirmOperation', '--outputFormat', 'jsonl'],
-      logName: 'price-failures',
-      env: { STACKTAPE_PRICE_SNAPSHOT_URL: `http://127.0.0.1:${corruptPrices.port}/v1/aws-prices.json.gz` }
+      logName: 'price-failures'
     });
     assert.equal(redeploy.exitCode, 0, `${redeploy.stdout}\n${redeploy.stderr}`.slice(-3000));
     const price = parseTerminalResult(redeploy.stdout)?.data?.result?.price as DeployPriceV1 | undefined;
     assert.ok(price, 'the deploy returned no price');
     assert.deepEqual(price.estimate, created.price.estimate, 'the estimate of the same configuration changed');
-    assert.equal(price.prices?.source, 'bundled');
-    assert.match(price.prices?.downloadProblem ?? '', /not a gzip file/);
     assert.equal(
       price.noComparisonReason,
       'The stored configuration of v000001 cannot be priced: its resource old has no type.'
@@ -837,7 +829,6 @@ test('price failures never change a deploy: damaged stored config, corrupt downl
       'the deploy changed the stack'
     );
   } finally {
-    corruptPrices.stop(true);
     try {
       const deleted = await runSourceCli({ project, step: 'delete', ministack });
       assert.equal(deleted.exitCode, 0, deleted.tail);

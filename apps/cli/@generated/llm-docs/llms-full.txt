@@ -3000,7 +3000,7 @@ For each stack the command reads its resources from CloudFormation, the sizes of
 
 AWS bills metric reads at $0.01 per 1,000 metrics. A stage with a dozen resources needs about 30 to 100 metrics, so a scan costs a fraction of a cent. The command says this before it starts and prints the number of metrics it read at the end.
 
-Prices are the same AWS list prices `stacktape deploy` uses: a copy published daily, or the copy bundled with the CLI when it cannot be downloaded. The output shows their date.
+Prices are the same AWS list prices `stacktape deploy` uses: the copy bundled with the CLI, read from AWS before each release. The output shows their date.
 
 Only sizes, counts, dates and identifiers leave the AWS calls. Environment variables, secrets and tags are never copied into the output or logs. The deployed config is read only to estimate the stage and find its stage type, and nothing from it is printed.
 
@@ -22561,25 +22561,18 @@ The deploy shows the new estimate without a comparison, and says why, when:
 
 ## A price never holds up a deploy
 
-The estimate is computed while the deploy builds. Reading the stored configuration and downloading prices each have a
-time limit of four seconds, and the deploy waits at most five seconds more for the estimate. When something goes wrong,
-the deploy prints one line, such as `Could not estimate the price: …`, and continues. A rollback copies the restored
-configuration for the next comparison only when it can, within the same limit; when it cannot, the next deploy says
-there is no comparison instead of comparing with a configuration it cannot trust. `stacktape init` waits about a second
-for newer prices, then uses the cached or bundled ones.
+The estimate is computed while the deploy builds. Reading the stored configuration has a time limit of four seconds,
+and the deploy waits at most five seconds more for the estimate. When something goes wrong, the deploy prints one line,
+such as `Could not estimate the price: …`, and continues. A rollback copies the restored configuration for the next
+comparison only when it can, within the same limit; when it cannot, the next deploy says there is no comparison instead
+of comparing with a configuration it cannot trust.
 
 ## Where the prices come from
 
-The prices are AWS's on-demand list prices in USD, from AWS's public price list. Stacktape reads them once a day and
-publishes them as one file at `https://prices.stacktape.com/v1/aws-prices.json.gz`.
-
-The CLI downloads that file with a plain request that carries no account, project or machine information. It keeps the
-last valid copy in `~/.stacktape/aws-prices.json.gz` and downloads again after six hours. It always uses the newest of
-the downloaded file, that copy and the prices bundled with the CLI, so an older file never replaces newer prices. When
-the download fails, estimates use the copy or the bundled prices, so they also work offline. The first line of the
-estimate says how old the prices are.
-
-To never download prices and always use the bundled copy, set `STACKTAPE_PRICE_SNAPSHOT_URL=off`.
+The prices are AWS's on-demand list prices in USD, from AWS's public price list. Stacktape reads them before each
+release and bundles them with the CLI, so they are as old as your CLI version, and updating the CLI updates them. The
+first line of the estimate gives their date. Nothing is downloaded: estimates work offline and send nothing about your
+account or project. The Console prices with the same bundled prices.
 
 ## What the estimate does not know
 
