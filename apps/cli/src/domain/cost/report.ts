@@ -1,4 +1,10 @@
-import { FINDING_FORMAT_VERSION, type ConfigEdit, type ConfigValueState, type Finding } from '@stacktape/cost/findings';
+import {
+  FINDING_FORMAT_VERSION,
+  savingUpToText,
+  type ConfigEdit,
+  type ConfigValueState,
+  type Finding
+} from '@stacktape/cost/findings';
 import type { HistorySkip } from '@stacktape/cost/rules';
 import { stageConditionLine } from '@stacktape/cost/stage-condition';
 import type { CostStageEstimate } from '@stacktape/cost/stage-scan';
@@ -36,6 +42,10 @@ export const COST_MONEY_FIELDS: Record<string, string> = {
     "Not an amount: how `knownMonthlyUsd` and `savingUsd` count the stage's sleep. `sleep` is `none` (no sleep), `schedule` (asleep the hours its schedule gives), `from-schedule` (awakeHours with whenIdle: the lowest the bill can be, since time awake outside the awake hours adds to it) or `if-always-awake` (whenIdle only or sleep by hand: the cost of a stage that never sleeps; sleep lowers compute hours). `text` says the same in words, null for `none`.",
   'stages[].findings[].monthlySavingUsd':
     'One change applied alone, per month at list price, never more than what it changes costs now. Never add these up. Null when it cannot be priced on the same basis as the cost now; always null for an investigation.',
+  'stages[].findings[].savingUpTo.monthlyUsd':
+    'For a finding without an estimate (`savingUpTo.basis: "list-price"`): the most it can save, per month, from the difference in list prices, for example the same capacity on arm64. Whether the change works is not known. Never an estimate and never in a total.',
+  'stages[].findings[].savingUpTo.percent':
+    'For a finding without an estimate (`savingUpTo.basis: "aws-stated-maximum"`): the most AWS says the change saves, as a percentage of what it changes costs now, for example Fargate Spot. AWS publishes no price to compute an amount from. Never in a total.',
   'stages[].findings[].effects[].unitPriceUsd': 'The list price per unit a priced change moves a cost line to.',
   'stages[].findings[].effects[].line':
     'A cost line a priced change adds (`unitPriceUsd` per `unit`, `quantityPerMonth` units a month).',
@@ -273,11 +283,17 @@ const RISK_WORDS: Record<Finding['risk'], string> = {
 
 const findingLines = (finding: Finding, index: number, style: Style) => {
   const lines = [`  ${index}. ${style.bold(finding.title)}`];
-  // Worth a look has no amount and nothing to approve: whether it is safe is the question it asks.
+  // A ceiling is not an estimate: it is shown muted, next to the words that say the saving is not estimated.
+  const upTo = finding.savingUpTo && style.color('gray', savingUpToText(finding.savingUpTo, money));
+  // Worth a look has no estimate and nothing to approve: whether it is safe is the question it asks.
   if (finding.kind === 'change') {
     const saving =
-      finding.monthlySavingUsd === null ? 'saving not estimated' : `saves ${money(finding.monthlySavingUsd)} a month`;
-    lines.push(`     ${style.color('green', saving)} · ${RISK_WORDS[finding.risk]}`);
+      finding.monthlySavingUsd === null
+        ? `${style.color('green', 'saving not estimated')}${upTo ? `, ${upTo}` : ''}`
+        : style.color('green', `saves ${money(finding.monthlySavingUsd)} a month`);
+    lines.push(`     ${saving} · ${RISK_WORDS[finding.risk]}`);
+  } else if (upTo) {
+    lines.push(`     ${upTo}`);
   }
   lines.push(`     Seen: ${finding.evidence.summary}`);
   for (const warning of finding.warnings) lines.push(`     ${style.color('yellow', 'Note:')} ${warning}`);
@@ -434,7 +450,13 @@ export const formatCostReport = (result: CostAgentResultV1, style: Style): strin
     const investigations = stage.findings.filter((finding) => finding.kind === 'investigate');
     changes.forEach((finding, index) => lines.push(...findingLines(finding, index + 1, style)));
     if (investigations.length) {
-      lines.push(`  ${style.bold('Worth a look')} (no figure: only you can tell whether these are safe):`);
+      lines.push(
+        `  ${style.bold('Worth a look')} (${
+          investigations.some((finding) => finding.savingUpTo)
+            ? 'no estimate: only you can tell whether these are safe; "up to" is the most one could save'
+            : 'no figure: only you can tell whether these are safe'
+        }):`
+      );
       investigations.forEach((finding, index) =>
         lines.push(...findingLines(finding, changes.length + index + 1, style))
       );
