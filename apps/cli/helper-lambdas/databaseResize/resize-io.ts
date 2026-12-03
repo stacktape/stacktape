@@ -1,6 +1,12 @@
 import type { CloudWatchClient } from '@aws-sdk/client-cloudwatch';
 import { GetMetricDataCommand } from '@aws-sdk/client-cloudwatch';
 import {
+  type CloudWatchLogsClient,
+  DeleteLogGroupCommand,
+  DescribeLogGroupsCommand,
+  ResourceNotFoundException
+} from '@aws-sdk/client-cloudwatch-logs';
+import {
   AddTagsToResourceCommand,
   CreateBlueGreenDeploymentCommand,
   CreateDBInstanceCommand,
@@ -70,6 +76,8 @@ export const createWorkflowResizeIo = ({
   rdsReads,
   rdsChanges,
   cloudWatch,
+  logsReads,
+  logsChanges,
   s3,
   bucketName,
   stackTags,
@@ -83,6 +91,10 @@ export const createWorkflowResizeIo = ({
   /** One attempt per call: a change is sent through `writer.mutate`, which must see a throttle as a refusal. */
   rdsChanges: Pick<RDSClient, 'send'>;
   cloudWatch: Pick<CloudWatchClient, 'send'>;
+  /** For the log groups RDS created for the instances a resize removed: lists, which may retry. */
+  logsReads: Pick<CloudWatchLogsClient, 'send'>;
+  /** One attempt per call, as `rdsChanges`. */
+  logsChanges: Pick<CloudWatchLogsClient, 'send'>;
   s3: Pick<S3Client, 'send'>;
   bucketName: string;
   stackTags: StackTags;
@@ -177,6 +189,45 @@ export const createWorkflowResizeIo = ({
     confirmLock: async () => {
       await writer.confirm();
     },
-    watchWindowMs
+    watchWindowMs,
+    logGroups: createWorkflowLogGroups({ writer, logsReads, logsChanges })
   };
 };
+
+/**
+ * The log groups RDS created for the instances a resize removed (`<db>-old1`, `<db>-green-<random>`). The steps decide
+ * which go (`deleteRemovedInstanceLogGroups`); a delete goes through `writer.mutate` like every other change. A refused
+ * delete, such as one the role is not allowed, leaves the log groups and the resize still finishes.
+ */
+export const createWorkflowLogGroups = ({
+  writer,
+  logsReads,
+  logsChanges
+}: {
+  writer: Pick<RuntimeWriter, 'mutate'>;
+  logsReads: Pick<CloudWatchLogsClient, 'send'>;
+  logsChanges: Pick<CloudWatchLogsClient, 'send'>;
+}): NonNullable<ResizeIo['logGroups']> => ({
+  list: async (prefix) => {
+    const names: string[] = [];
+    let nextToken: string | undefined;
+    do {
+      const page = await logsReads.send(new DescribeLogGroupsCommand({ logGroupNamePrefix: prefix, nextToken }));
+      for (const { logGroupName } of page.logGroups ?? []) if (logGroupName) names.push(logGroupName);
+      nextToken = page.nextToken;
+    } while (nextToken);
+    return names;
+  },
+  delete: async (logGroupName) => {
+    const description = `delete the log group ${logGroupName} of an instance the resize removed`;
+    const result = await writer.mutate(description, (signal) =>
+      logsChanges.send(new DeleteLogGroupCommand({ logGroupName }), { abortSignal: signal })
+    );
+    if (result.outcome === 'succeeded') return;
+    if (result.outcome === 'refused') {
+      if (result.error instanceof ResourceNotFoundException) return;
+      throw result.error;
+    }
+    throw new ResizeOutcomeUnknownError(description);
+  }
+});

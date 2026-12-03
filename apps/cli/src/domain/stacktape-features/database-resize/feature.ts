@@ -21,11 +21,13 @@ import { localStatePaths } from 'src/config/local-state-paths';
 import type { FeatureContext, StacktapeFeatureDefinition } from '../definitions';
 import {
   allowCostMetrics,
+  allowDeletingLogGroupsOfRemovedRdsInstances,
   allowOnResourcesTaggedWithStack,
   allowOnStackResources,
   allowReadOnly,
   allowTaggingOfResourcesTaggedWithStack,
   allowTagsInheritedFromStackResources,
+  denyLogGroupsOfStackInstances,
   denyOnStackResources,
   stackResource
 } from '../role-statements';
@@ -253,6 +255,8 @@ const RDS_ARN = 'arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}';
  * - Never deleting the stack's own databases: an explicit deny on their names, which a tag cannot lift.
  * - Tags: only the steps' own mark (`stp:database-resize`) on what carries the stack's tag, and the stack's tags on
  *   what the steps create.
+ * - Log groups: deleting the ones RDS created for the copy and the previous instance of an RDS database, after the
+ *   move removed them (`allowDeletingLogGroupsOfRemovedRdsInstances`), and never those of the stack's databases.
  */
 /** Everything the workflow's role is allowed on a database instance tagged with the stack. */
 const SIBLING_DENIED_ACTIONS = [
@@ -321,6 +325,9 @@ const workflowStatements = (context: FeatureContext): StpIamRoleStatement[] => {
         stackResource.denyPatternFromTemplate(`${RDS_ARN}:db:\${${logicalId}}-old*`)
       ])
     );
+  // Aurora's instances have no log groups of their own: an Aurora cluster logs to `/aws/rds/cluster/<cluster>/…`.
+  const rdsInstanceIds = ownDatabases.filter(({ kind }) => kind === 'rds').flatMap(({ instances }) => instances);
+  const stackInstanceIds = context.config.databases.flatMap(instanceLogicalIdsOf);
   const clusters = ownDatabases.filter(({ kind }) => kind === 'aurora');
   const clusterArns = clusters.map(({ resourceName }) =>
     stackResource.arnFromTemplate(`${RDS_ARN}:cluster:\${${cfLogicalNames.auroraDbCluster(resourceName)}}`)
@@ -387,6 +394,14 @@ const workflowStatements = (context: FeatureContext): StpIamRoleStatement[] => {
     ...(siblingInstanceArns.length
       ? [denyOnStackResources({ actions: SIBLING_DENIED_ACTIONS, resources: siblingInstanceArns })]
       : []),
+    // The log groups RDS created for the copy and the previous instance; a refused delete leaves them, and the move
+    // still finishes. Never the log groups of the stack's databases themselves.
+    ...(rdsInstanceIds.length
+      ? [
+          allowDeletingLogGroupsOfRemovedRdsInstances({ instanceLogicalIds: rdsInstanceIds }),
+          denyLogGroupsOfStackInstances({ instanceLogicalIds: stackInstanceIds })
+        ]
+      : []),
     allowReadOnly({
       actions: [
         'rds:DescribeDBInstances',
@@ -395,7 +410,8 @@ const workflowStatements = (context: FeatureContext): StpIamRoleStatement[] => {
         'rds:DescribeBlueGreenDeployments',
         'rds:DescribeDBProxies',
         'rds:DescribeDBProxyTargets',
-        'cloudwatch:GetMetricData'
+        'cloudwatch:GetMetricData',
+        ...(rdsInstanceIds.length ? ['logs:DescribeLogGroups'] : [])
       ]
     }),
     allowCostMetrics()

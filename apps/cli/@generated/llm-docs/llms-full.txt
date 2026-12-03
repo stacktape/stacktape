@@ -38730,7 +38730,7 @@ An approval is for that one move: this database, these two sizes, until the prop
 ### What it costs
 
 - The move itself: `stacktape database proposals` and the Console show what the new size costs a month more or less, at list prices.
-- While a move runs, AWS bills the copy of the database. After the switch, the previous instance is kept for the 24 hours of the watch, at its old size, and then deleted. Its automated backups stay until their retention ends and bill their storage until then.
+- While a move runs, AWS bills the copy of the database. After the switch, the previous instance is kept for the 24 hours of the watch, at its old size, and then deleted, with the CloudWatch log groups RDS created for it and for the copy. Its automated backups stay until their retention ends and bill their storage until then.
 - The checks and the move run as Lambda functions in your AWS account, and read a few CloudWatch metrics a day: cents a month.
 
 ### Who decides the size
