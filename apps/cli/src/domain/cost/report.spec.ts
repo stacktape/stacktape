@@ -8,6 +8,7 @@ import {
   formatCostReport,
   formatEdit,
   money,
+  stageSummary,
   type CostAgentResultV1,
   type CostStageResult
 } from './report';
@@ -114,6 +115,73 @@ describe('cost report', () => {
         stageScoped: true
       })
     ).toBe('stackConfig.nat: (not set) or "gateway" → "ec2" (this stage only)');
+  });
+
+  test('a stage-only change reads as TypeScript that keeps other stages as they are, and YAML is told how', () => {
+    const spot: Finding = {
+      ...resize,
+      ruleId: 'fargate-spot',
+      key: 'fargate-spot:web',
+      stage: 'staging',
+      title: 'Run web on Fargate Spot capacity.',
+      risk: 'non-production',
+      monthlySavingUsd: null,
+      edits: [
+        {
+          path: ['resources', 'web', 'properties', 'resources', 'useSpotInstances'],
+          expect: [{ state: 'absent' }, { state: 'present', value: false }],
+          set: { state: 'present', value: true },
+          stageScoped: true
+        }
+      ]
+    };
+    const lines = formatCostReport(result([stage({ findings: [spot], savingUsd: null })]), plain);
+    const change = lines.findIndex((line) => line.includes('Change:'));
+    expect(lines.slice(change, change + 3)).toEqual([
+      '     Change: resources.web.properties.resources.useSpotInstances: (not set) or false → true (staging only)',
+      "       TypeScript, in defineConfig(({ stage }) => …): useSpotInstances: stage === 'staging' ? true : false",
+      '       A YAML config changes every stage that deploys it: deploy staging from a config file of its own (`--config`).'
+    ]);
+    // An edit for every stage keeps its one line.
+    const plainResize = formatCostReport(result([stage({ findings: [resize] })]), plain);
+    const resizeChange = plainResize.findIndex((line) => line.includes('Change:'));
+    expect(plainResize[resizeChange + 1]).not.toContain('TypeScript');
+  });
+
+  test('each stage starts with its answer: the summary, then findings by saving, then the estimate', () => {
+    const small: Finding = { ...resize, key: 'small', title: 'Give worker less memory.', monthlySavingUsd: 5 };
+    const unpriced: Finding = { ...resize, key: 'unpriced', title: 'Run web on Spot.', monthlySavingUsd: null };
+    const lines = formatCostReport(result([stage({ findings: [unpriced, small, nat, resize] })]), plain);
+    expect(lines[0]).toStartWith('shop-dev · non-production');
+    expect(lines[1]).toBe('  Now $2,100.00 a month · 3 changes, the priced ones save $110.00 a month · 1 worth a look');
+    const at = (text: string) => lines.findIndex((line) => line.includes(text));
+    expect(at('1. Give api 1 vCPU instead of 2.')).toBeGreaterThan(1);
+    expect(at('2. Give worker less memory.')).toBeGreaterThan(at('1. Give api'));
+    expect(at('3. Run web on Spot.')).toBeGreaterThan(at('2. Give worker'));
+    expect(at('4. Check whether a NAT instance')).toBeGreaterThan(at('3. Run web'));
+    expect(at('Monthly cost estimate at AWS list prices')).toBeGreaterThan(at('4. Check whether a NAT instance'));
+  });
+
+  test('the stage summary says what it costs and what the changes save, in the estimate’s own terms', () => {
+    expect(stageSummary(stage())).toBe('Now $2,100.00 a month · 1 change saves $110.00 a month · 1 worth a look');
+    expect(stageSummary(stage({ findings: [], savingUsd: null }))).toBe('Now $2,100.00 a month · nothing to change');
+    expect(stageSummary(stage({ findings: [{ ...resize, monthlySavingUsd: null }], savingUsd: null }))).toBe(
+      'Now $2,100.00 a month · 1 change, saving not estimated'
+    );
+    const lowerBound = stage();
+    if (lowerBound.estimate.basis !== 'deployed-config') throw new Error('fixture');
+    expect(
+      stageSummary(
+        stage({
+          estimate: { ...lowerBound.estimate, lowerBound: true, notMeasured: ['HTTP API requests (api)'] },
+          findings: [resize, { ...resize, key: 'b', monthlySavingUsd: 20 }],
+          savingUsd: 125
+        })
+      )
+    ).toBe('Now at least $2,100.00 a month · 2 changes save $125.00 a month together');
+    expect(
+      stageSummary(stage({ estimate: { basis: 'unavailable', reason: 'no config' }, findings: [nat], savingUsd: null }))
+    ).toBe('No monthly estimate · 1 worth a look');
   });
 
   test('the totals show the fee on both sides and say plainly when it is larger than the saving', () => {
