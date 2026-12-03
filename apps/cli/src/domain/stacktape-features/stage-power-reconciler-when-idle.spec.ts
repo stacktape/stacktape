@@ -145,7 +145,14 @@ describe('a deploy of a sleeping whenIdle stage', () => {
 });
 
 describe('the hold after a deploy of a whenIdle stage', () => {
-  const unlimited = { signal: new AbortController().signal, deadline: Number.MAX_SAFE_INTEGER, stateWasReset: false };
+  const unlimited = {
+    signal: new AbortController().signal,
+    deadline: Number.MAX_SAFE_INTEGER,
+    stateWasReset: false,
+    canFinishLater: () => {},
+    cannotFinishLater: () => {},
+    settingsAfterOperation: undefined
+  };
   const settings = (whenIdle: StagePowerSettings['whenIdle']): StageSettingsRecord => ({
     formatVersion: 1,
     revision: 'r1',

@@ -13,6 +13,7 @@ import {
   type StageReconciler,
   type StageReconcilerContext,
   featuresOfTemplate,
+  STAGE_RECONCILERS,
   findDeployedInternalWorkflows,
   reconcileStage,
   settingsRevisionOfTemplate
@@ -53,13 +54,26 @@ const setUp = (features: StageStateRecord['features'] = { example: { phase: 'idl
   const state = createMemoryRecordStore({ body });
   const backup = createMemoryRecordStore({ body });
   const calls: (Pick<StageReconcilerContext, 'operation' | 'removingFeature'> & { feature: string })[] = [];
-  const reconciler = (feature: StageReconciler['feature'], body?: StageReconciler['reconcile']): StageReconciler => ({
+  const reconciler = (
+    feature: StageReconciler['feature'],
+    body?: StageReconciler['reconcile'],
+    onFailure: StageReconciler['onFailure'] = { action: 'stop', leftBehind: `What ${feature} changed stays as it is.` }
+  ): StageReconciler => ({
     feature,
+    title: feature,
+    onFailure,
     reconcile: async (context) => {
       calls.push({ feature, operation: context.operation, removingFeature: context.removingFeature });
       await body?.(context);
     }
   });
+  /** A reconciler whose failure does not stop the command while the feature stays. */
+  const warning = (feature: StageReconciler['feature'], body?: StageReconciler['reconcile']) =>
+    reconciler(feature, body, {
+      action: 'warn',
+      leftBehind: 'A stop may stay in effect.',
+      finishedBy: 'The stage check ends it after the command.'
+    });
   const run = (
     overrides: Partial<Parameters<typeof reconcileStage>[0]> & Pick<Parameters<typeof reconcileStage>[0], 'reconcilers'>
   ) =>
@@ -72,11 +86,13 @@ const setUp = (features: StageStateRecord['features'] = { example: { phase: 'idl
       backupStore: backup.store,
       readSettings: async () => settings,
       info: (message) => messages.push(message),
-      resetLostState: false,
+      warn: (message) => warnings.push(message),
+      force: false,
       ...overrides
     });
   const messages: string[] = [];
-  return { state, backup, calls, messages, reconciler, run };
+  const warnings: string[] = [];
+  return { state, backup, calls, messages, warnings, reconciler, warning, run };
 };
 
 describe('the reconcile before a stack operation', () => {
@@ -191,8 +207,13 @@ describe('the reconcile before a stack operation', () => {
     }).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(CliError);
     expect((failure as CliError).code).toBe('STAGE_RECONCILE_FAILED');
-    expect((failure as CliError).message).toContain('stage-power');
-    expect((failure as CliError).message).toContain('the delete stopped before it changed the stack');
+    expect((failure as CliError).message).toBe(
+      'Stacktape could not bring back what stage-power changed in this stage: The database did not start within 10 minutes. The delete stopped before it changed the stack.'
+    );
+    // The on-call way out, with what it risks.
+    expect((failure as CliError).hints).toContain(
+      'To go on anyway (an urgent fix), run the command again with STP_STAGE_FORCE=shop-staging. What stage-power changed stays as it is.'
+    );
     expect(calls.map(({ feature }) => feature)).toEqual(['stage-power']);
     // Nothing was removed: the next attempt starts from the same state.
     expect(Object.keys(state.json<StageStateRecord>().features)).toEqual(['example', 'stage-power']);
@@ -221,6 +242,7 @@ describe('the reconcile before a stack operation', () => {
     expect(refused).toBeInstanceOf(CliError);
     expect((refused as CliError).code).toBe('STAGE_FEATURE_NEEDS_NEWER_STACKTAPE');
     expect((refused as CliError).message).toContain('stage-power');
+    expect((refused as CliError).hints?.at(-1)).toContain('STP_STAGE_FORCE=shop-staging');
     expect(calls).toEqual([]);
     // Not even the generation: the sleeping stage keeps everything it needs to be woken by the right version.
     expect(state.get()).toBe(before);
@@ -249,7 +271,8 @@ describe('the reconcile before a stack operation', () => {
     const lost = await run({ reconcilers }).catch((error: unknown) => error);
     expect(lost).toBeInstanceOf(CliError);
     expect((lost as CliError).code).toBe('STAGE_STATE_LOST');
-    expect(JSON.stringify((lost as CliError).hints)).toContain('STP_STAGE_STATE_RESET=shop-staging');
+    expect(JSON.stringify((lost as CliError).hints)).toContain('STP_STAGE_FORCE=shop-staging');
+    expect(JSON.stringify((lost as CliError).hints)).toContain('assumes nothing is left to bring back');
     expect(calls).toEqual([]);
     expect(state.get()).toBeUndefined();
 
@@ -285,12 +308,12 @@ describe('the reconcile before a stack operation', () => {
   });
 
   test('after the user checked the stage by hand, the reconcile starts from an empty record and says so', async () => {
-    const { state, backup, reconciler, run } = setUp({ 'stage-power': { phase: 'asleep' } });
+    const { state, backup, warnings, reconciler, run } = setUp({ 'stage-power': { phase: 'asleep' } });
     state.set('not json');
     backup.set(undefined);
     let context: StageReconcilerContext | undefined;
     await run({
-      resetLostState: true,
+      force: true,
       reconcilers: [
         reconciler('example'),
         reconciler('stage-power', async (received) => {
@@ -300,6 +323,9 @@ describe('the reconcile before a stack operation', () => {
     });
     expect(context).toMatchObject({ state: undefined, stateWasReset: true });
     expect(state.json<StageStateRecord>().generation).toBeGreaterThan(1_000_000);
+    expect(warnings).toEqual([
+      'The record of what Stacktape changed in this stage (stacktape-feature-state.json) is unreadable, and so is its copy. Stacktape starts from an empty record and brings back only what it can see on the resources themselves. STP_STAGE_FORCE is set, so the deploy goes on.'
+    ]);
   });
 
   test('a delete that removed the records and then stopped can be run again', async () => {
@@ -355,6 +381,7 @@ describe('the reconcile before a stack operation', () => {
       reconcilers: [reconciler('example'), reconciler('stage-power')]
     }).catch((error: unknown) => error);
     expect((refused as CliError).code).toBe('STAGE_SETTINGS_UNREADABLE');
+    expect((refused as CliError).hints?.at(-1)).toContain('STP_STAGE_FORCE=shop-staging');
     expect(calls).toEqual([]);
     expect(state.get()).toBe(before);
   });
@@ -378,9 +405,227 @@ describe('the reconcile before a stack operation', () => {
     const timedOut = await run({ reconcilers: [reconciler('example'), stuck] }).catch((error: unknown) => error);
     expect(timedOut).toBeInstanceOf(CliError);
     expect((timedOut as CliError).code).toBe('STAGE_RECONCILE_TIMED_OUT');
-    expect((timedOut as CliError).message).toContain('stage-power');
+    expect((timedOut as CliError).message).toContain('what stage-power changed in this stage took longer than');
     expect(await lateWrite).toBeInstanceOf(Error);
     expect(state.json<StageStateRecord>().features['stage-power']).toEqual({ phase: 'asleep' });
+  });
+});
+
+describe('what a failure of a reconciler does to the command', () => {
+  test('sleep stops the command; spend protection and autoResize warn', () => {
+    expect(Object.fromEntries(STAGE_RECONCILERS.map(({ feature, onFailure }) => [feature, onFailure.action]))).toEqual({
+      example: 'stop',
+      'stage-power': 'stop',
+      'spend-stop': 'warn',
+      'database-resize': 'warn'
+    });
+  });
+
+  test('a feature that finishes by itself afterwards warns, keeps its state, and the command goes on', async () => {
+    const { state, calls, warnings, reconciler, warning, run } = setUp({
+      example: { phase: 'stopped' },
+      'stage-power': { phase: 'awake' }
+    });
+    await run({
+      reconcilers: [
+        warning('example', async ({ updateState, canFinishLater }) => {
+          await updateState(() => ({ phase: 'stopped', data: { endsNow: true } }));
+          canFinishLater();
+          throw new Error('Rate exceeded');
+        }),
+        reconciler('stage-power')
+      ]
+    });
+    expect(warnings).toEqual([
+      'Stacktape could not bring back what example changed in this stage: Rate exceeded. The deploy goes on. A stop may stay in effect. The stage check ends it after the command.'
+    ]);
+    // The reconcilers after it still run.
+    expect(calls.map(({ feature }) => feature)).toEqual(['example', 'stage-power']);
+    expect(state.json<StageStateRecord>().features.example).toEqual({ phase: 'stopped', data: { endsNow: true } });
+  });
+
+  test('a failure before the feature recorded what is left stops the command', async () => {
+    const { calls, warnings, reconciler, warning, run } = setUp({ example: { phase: 'stopped' } });
+    const failure = await run({
+      reconcilers: [
+        warning('example', async () => {
+          throw new Error('S3 is unavailable');
+        }),
+        reconciler('stage-power')
+      ]
+    }).catch((error: unknown) => error);
+    expect((failure as CliError).code).toBe('STAGE_RECONCILE_FAILED');
+    expect((failure as CliError).hints?.at(-1)).toBe(
+      'To go on anyway (an urgent fix), run the command again with STP_STAGE_FORCE=shop-staging. A stop may stay in effect.'
+    );
+    expect(warnings).toEqual([]);
+    expect(calls.map(({ feature }) => feature)).toEqual(['example']);
+  });
+
+  test('a feature that the release after the operation cannot finish stops the command, and says why', async () => {
+    const { warnings, reconciler, warning, run } = setUp({ example: { phase: 'stopped' } });
+    const failure = await run({
+      reconcilers: [
+        warning('example', async ({ cannotFinishLater }) => {
+          cannotFinishLater('the example may not change resources after this deploy');
+          throw new Error('Rate exceeded');
+        }),
+        reconciler('stage-power')
+      ]
+    }).catch((error: unknown) => error);
+    expect((failure as CliError).code).toBe('STAGE_RECONCILE_FAILED');
+    expect((failure as CliError).message).toBe(
+      'Stacktape could not bring back what example changed in this stage: Rate exceeded. The deploy stopped before it changed the stack: nothing would finish this afterwards, because the example may not change resources after this deploy.'
+    );
+    expect((failure as CliError).hints?.at(-1)).toBe(
+      'To go on anyway (an urgent fix), run the command again with STP_STAGE_FORCE=shop-staging. A stop may stay in effect. Nothing finishes it afterwards: the example may not change resources after this deploy.'
+    );
+    expect(warnings).toEqual([]);
+  });
+
+  test('a reconciler sees the settings of the release after the operation; not known, they are undefined', async () => {
+    const { reconciler, run } = setUp();
+    const seen: unknown[] = [];
+    const watching = [
+      reconciler('example', async ({ settingsAfterOperation }) => {
+        seen.push(settingsAfterOperation);
+      }),
+      reconciler('stage-power')
+    ];
+    await run({ readSettingsAfterOperation: async () => settings, reconcilers: watching });
+    await run({
+      readSettingsAfterOperation: async () => {
+        throw new Error('Access denied');
+      },
+      reconcilers: watching
+    });
+    await run({ reconcilers: watching });
+    let read = false;
+    await run({
+      operation: 'delete',
+      readSettingsAfterOperation: async () => {
+        read = true;
+        return settings;
+      },
+      reconcilers: watching
+    });
+    expect(seen).toEqual([settings, undefined, undefined, undefined]);
+    // A delete leaves no release behind.
+    expect(read).toBe(false);
+  });
+
+  test.each([
+    ['a delete', { operation: 'delete' as const }],
+    ['a deploy that turns the feature off', { featuresAfterOperation: ['stage-power' as const] }]
+  ])('%s stops on a feature that would finish by itself: nothing is left to finish it', async (_, operation) => {
+    const { warnings, reconciler, warning, run } = setUp({ example: { phase: 'stopped' } });
+    const failure = await run({
+      ...operation,
+      reconcilers: [
+        warning('example', async ({ canFinishLater }) => {
+          canFinishLater();
+          throw new Error('Rate exceeded');
+        }),
+        reconciler('stage-power')
+      ]
+    }).catch((error: unknown) => error);
+    expect((failure as CliError).code).toBe('STAGE_RECONCILE_FAILED');
+    expect((failure as CliError).hints?.at(-1)).toContain(
+      'A stop may stay in effect. Nothing finishes it afterwards: example goes away with this'
+    );
+    expect(warnings).toEqual([]);
+  });
+
+  test('with STP_STAGE_FORCE, a failure that would stop the command is a warning that says what it risks', async () => {
+    const { calls, warnings, reconciler, run } = setUp({
+      example: { phase: 'idle' },
+      'stage-power': { phase: 'asleep' }
+    });
+    await run({
+      force: true,
+      reconcilers: [
+        reconciler('example'),
+        reconciler('stage-power', async () => {
+          throw new Error('The database did not start within 10 minutes.');
+        })
+      ]
+    });
+    expect(calls.map(({ feature }) => feature)).toEqual(['example', 'stage-power']);
+    expect(warnings).toEqual([
+      'Stacktape could not bring back what stage-power changed in this stage: The database did not start within 10 minutes. What stage-power changed stays as it is. STP_STAGE_FORCE is set, so the deploy goes on.'
+    ]);
+  });
+
+  test('with STP_STAGE_FORCE, a feature this version does not know and unreadable settings are warnings', async () => {
+    const { calls, warnings, reconciler, run } = setUp({
+      example: { phase: 'idle' },
+      'stage-power': { phase: 'asleep' }
+    });
+    let settingsSeen: unknown = 'not called';
+    await run({
+      force: true,
+      readSettings: async () => undefined,
+      reconcilers: [
+        reconciler('example', async (context) => {
+          settingsSeen = context.settings;
+        })
+      ]
+    });
+    expect(calls.map(({ feature }) => feature)).toEqual(['example']);
+    expect(settingsSeen).toBeUndefined();
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toStartWith("The settings of this stage's deployed release");
+    expect(warnings[1]).toStartWith('This stage uses stage-power, which a newer version of Stacktape turned on.');
+    for (const warned of warnings) expect(warned).toEndWith('STP_STAGE_FORCE is set, so the deploy goes on.');
+  });
+
+  test('the override names one stack: STP_STAGE_FORCE set to another stack changes nothing', async () => {
+    const previous = process.env.STP_STAGE_FORCE;
+    const attempt = (): Promise<{ warnings: string[]; error?: unknown }> => {
+      const { warnings, reconciler, run } = setUp({ example: { phase: 'idle' }, 'stage-power': { phase: 'asleep' } });
+      const failing = reconciler('stage-power', async () => {
+        throw new Error('The database did not start within 10 minutes.');
+      });
+      // Without `force`, the reconcile reads the variable.
+      return run({ force: undefined, reconcilers: [reconciler('example'), failing] }).then(
+        () => ({ warnings }),
+        (error: unknown) => ({ warnings, error })
+      );
+    };
+    try {
+      process.env.STP_STAGE_FORCE = 'shop-production';
+      expect(((await attempt()).error as CliError).code).toBe('STAGE_RECONCILE_FAILED');
+      process.env.STP_STAGE_FORCE = 'shop-staging';
+      const forced = await attempt();
+      expect(forced.error).toBeUndefined();
+      expect(forced.warnings).toHaveLength(1);
+    } finally {
+      if (previous === undefined) delete process.env.STP_STAGE_FORCE;
+      else process.env.STP_STAGE_FORCE = previous;
+    }
+  });
+
+  test('another operation that took the stack over always stops the command, also with STP_STAGE_FORCE', async () => {
+    for (const onFailure of ['stop', 'warn'] as const) {
+      const { warnings, reconciler, warning, run } = setUp({ example: { phase: 'stopped' } });
+      const make = onFailure === 'warn' ? warning : reconciler;
+      const failure = await run({
+        force: true,
+        reconcilers: [
+          make('example', async ({ canFinishLater }) => {
+            canFinishLater();
+            throw new Error('The write failed.', { cause: new StaleGenerationError(5, 6) });
+          }),
+          reconciler('stage-power')
+        ]
+      }).catch((error: unknown) => error);
+      expect((failure as CliError).code).toBe('STAGE_RECONCILE_FAILED');
+      // Nothing to override: the command can only be run again.
+      expect((failure as CliError).hints).toEqual([
+        'Run the command again. It continues from what is already brought back.'
+      ]);
+      expect(warnings).toEqual([]);
+    }
   });
 });
 

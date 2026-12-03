@@ -16,20 +16,32 @@ import type { StageReconciler } from '../reconcile';
  * rolls back finds the watch after a move and its approval as they were. Nothing acts on them meanwhile: the reconcile
  * moved the generation, and the command holds the lease. An operation left recorded by a move a person finished with
  * `stacktape database resize --finish` is cleared.
+ *
+ * A failure here does not stop the command (`onFailure`): what is left is a stale entry in the feature's own record,
+ * which neither CloudFormation nor a move depends on. A database in the middle of a move is still refused, by
+ * `refuseOverUnfinishedResize`, which reads the resize record and not this state.
  */
 export const autoResizeReconciler: StageReconciler = {
   feature: 'database-resize',
+  title: 'autoResize',
   timeoutMs: 60_000,
-  reconcile: async ({ operation, removingFeature, state, updateState, info }) => {
+  onFailure: {
+    action: 'warn',
+    leftBehind: 'Its record may still name a move that is over, and the stage check may report that move as stuck.',
+    finishedBy: 'The next deploy, rollback or delete clears it.'
+  },
+  reconcile: async ({ removingFeature, operation, state, updateState, info, canFinishLater }) => {
     const data = readAutoResizeData(state?.data);
     if (!data) {
       throw new CliError({
         category: 'STACK',
         code: 'STAGE_FEATURE_NEEDS_NEWER_STACKTAPE',
-        message: `A newer version of Stacktape wrote the state of autoResize in this stage, so this ${operation} stopped before it changed anything.`,
+        message:
+          'A newer version of Stacktape wrote the state of autoResize in this stage, and this version cannot read it.',
         hints: ['Run the command with the Stacktape version that last deployed this stage, or a newer one.']
       });
     }
+    canFinishLater();
     const running = data.proposals.filter(({ state: proposalState }) => proposalState === 'running');
     for (const proposal of running) {
       info(

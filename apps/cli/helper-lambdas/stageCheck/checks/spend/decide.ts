@@ -274,7 +274,8 @@ export const decideSpend = ({
   deployFinishedAt = null,
   baselineUpdates = {},
   liveStops = {},
-  operationInFlight = false
+  operationInFlight = false,
+  paused
 }: {
   now: number;
   settings: SpendProtectionSettings;
@@ -294,6 +295,11 @@ export const decideSpend = ({
   liveStops?: Record<string, LiveStop>;
   /** A run is changing a resource right now: live values may be half-way, so they are not compared. */
   operationInFlight?: boolean;
+  /**
+   * Nothing may act in the stage (a CLI command left its lock): why, in words that follow "does not stop it:". Alerts
+   * go on; no stop is proposed and no run is started.
+   */
+  paused?: string;
 }): SpendDecision => {
   const next: SpendData = structuredClone(data);
   next.identities ??= {};
@@ -432,7 +438,7 @@ export const decideSpend = ({
                   ? 'a stop of it ended a short while ago, and the work it held back is still being processed'
                   : !targets[key]?.length
                     ? 'its resource was not found in the stack'
-                    : undefined;
+                    : paused;
     if (reason || !('lever' in fit)) {
       event.noStopReason = reason ?? null;
       continue;
@@ -536,7 +542,10 @@ export const decideSpend = ({
     if (live && live.items.some((item) => item !== 'in-effect')) {
       stop.note = `${live.items.filter((item) => item !== 'in-effect').length} of ${live.items.length} changes were undone outside spend protection; the rest stays stopped.`;
     }
-    if (Date.parse(stop.expiresAt ?? '') + EXPIRY_GRACE_MINUTES * 60_000 <= now) expire();
+    // A run that waits for an undo ends its stop itself at the end time, and gets a few minutes for it. Without one (a
+    // deploy or a delete stopped it, and the deploy moved the end time to now), nothing else would: no grace then.
+    const grace = stop.awaiting ? EXPIRY_GRACE_MINUTES * 60_000 : 0;
+    if (Date.parse(stop.expiresAt ?? '') + grace <= now) expire();
     if (live) {
       stop.heldBack =
         stop.lever === 'disable-trigger'
@@ -601,7 +610,12 @@ export const decideSpend = ({
   const overThreshold = [...perResource.entries()]
     .filter(([, { over }]) => over)
     .map(([resourceName, { usdPerHour }]) => ({ resourceName, usdPerHour: round(usdPerHour) }));
-  return { data: next, alerts, runs, metrics: { stackUsdPerHour: next.stackUsdPerHour, overThreshold } };
+  return {
+    data: next,
+    alerts,
+    runs: paused ? [] : runs,
+    metrics: { stackUsdPerHour: next.stackUsdPerHour, overThreshold }
+  };
 };
 
 /** The number of tasks that spends `usdPerHour`, within the service's configured range. */

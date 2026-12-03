@@ -4,6 +4,7 @@ import {
   MAX_STOP_HOURS,
   PROPOSAL_HOURS,
   type SpendProtectionSettings,
+  type SpendStop,
   type SpendSubject,
   type SpendTrigger,
   FUNCTION_ALIAS,
@@ -308,6 +309,36 @@ const fargateSubjects = (settings: SpendProtectionSettings) =>
       subject.meter === 'fargate' && Boolean(subject.scaling)
   );
 
+/** The functions lever 3 may throttle on a stage of this type. */
+const zeroConcurrencySubjects = (settings: SpendProtectionSettings, positivelyNonProduction: boolean) =>
+  lambdaSubjects(settings).filter((subject) => {
+    const fit = leverFor(subject, positivelyNonProduction);
+    return 'lever' in fit && fit.lever === 'zero-concurrency';
+  });
+
+/**
+ * Whether the workflow of a release with these settings may restore what a stop changed. Its role has each lever only
+ * on the subjects that lever fits (`workflowStatements`), and lever 1 also needs the release's end schedule group.
+ */
+export const releaseCanRestore = ({
+  settings,
+  positivelyNonProduction,
+  stop
+}: {
+  settings: SpendProtectionSettings;
+  positivelyNonProduction: boolean;
+  stop: Pick<SpendStop, 'resourceName' | 'lever'>;
+}) => {
+  if (settings.stop === 'never') return false;
+  const subjects =
+    stop.lever === 'disable-trigger'
+      ? queueLeverSubjects(settings.subjects)
+      : stop.lever === 'zero-concurrency'
+        ? zeroConcurrencySubjects(settings, positivelyNonProduction)
+        : fargateSubjects(settings);
+  return subjects.some(({ resourceName }) => resourceName === stop.resourceName);
+};
+
 const queueArns = (settings: SpendProtectionSettings) =>
   lambdaSubjects(settings).flatMap(({ triggers }) =>
     triggers.flatMap(({ source, sourceArn, sourceLogicalId }) =>
@@ -330,7 +361,6 @@ const workflowStatements = (context: FeatureContext): StpIamRoleStatement[] => {
     allowReadOnly({ actions: ['cloudwatch:GetMetricData'] })
   ];
   if (settings.stop === 'never') return statements;
-  const lambdas = lambdaSubjects(settings);
   const leverOne = queueLeverSubjects(settings.subjects);
   if (leverOne.length) {
     // Lever 1, and the one-time schedule that turns the trigger back on by itself.
@@ -369,11 +399,7 @@ const workflowStatements = (context: FeatureContext): StpIamRoleStatement[] => {
   }
   const queues = queueArns(settings);
   if (queues.length) statements.push(allowReadOnly({ actions: ['sqs:GetQueueAttributes'], resources: queues }));
-  const positivelyNonProduction = isPositivelyNonProduction(context);
-  const levelThree = lambdas.filter((subject) => {
-    const fit = leverFor(subject, positivelyNonProduction);
-    return 'lever' in fit && fit.lever === 'zero-concurrency';
-  });
+  const levelThree = zeroConcurrencySubjects(settings, isPositivelyNonProduction(context));
   if (levelThree.length) {
     // Lever 3.
     statements.push(

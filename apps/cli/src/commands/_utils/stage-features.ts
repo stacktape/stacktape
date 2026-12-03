@@ -12,8 +12,11 @@ import {
   featuresOfTemplate,
   findDeployedInternalWorkflows,
   getDeployedSettingsRevision,
+  isStageForced,
   reconcileStage,
-  settingsRevisionOfTemplate
+  settingsRevisionOfTemplate,
+  STAGE_FORCE_ENV,
+  stageForceHint
 } from '@domain-services/stacktape-features/reconcile';
 import {
   activateStageSettings,
@@ -78,11 +81,17 @@ const deployedStackId = () => stackManager.existingStackDetails?.StackId;
 export const reconcileStageBeforeOperation = async ({
   operation,
   featuresAfterOperation,
+  releaseAfterOperation,
   keptByStackDelete
 }: {
   operation: StackOperationKind;
   /** The features the stack has once the operation is done: none for a delete. */
   featuresAfterOperation: StacktapeFeature[];
+  /**
+   * The release in effect once the operation is done: `config` for the config a deploy or `dev` update puts in place,
+   * or the template a rollback restores. Without it, a feature cannot leave a failure for that release to finish.
+   */
+  releaseAfterOperation?: 'config' | Pick<CloudFormationTemplate, 'Resources'>;
   /** A delete: the resources CloudFormation keeps (`StageReconcilerContext.keptByStackDelete`). */
   keptByStackDelete?: (logicalId: string) => boolean;
 }) => {
@@ -107,11 +116,17 @@ export const reconcileStageBeforeOperation = async ({
     stateStore: leased(stageStateStore(bucketName)),
     backupStore: leased(stageStateBackupStore(bucketName)),
     readSettings: (revision) => readStageSettingsRecord({ bucketName, revision }),
+    readSettingsAfterOperation: async () => {
+      if (releaseAfterOperation === 'config') return configManager.stageSettings;
+      const revision = releaseAfterOperation && settingsRevisionOfTemplate(releaseAfterOperation);
+      return revision ? readStageSettingsRecord({ bucketName, revision }) : undefined;
+    },
     bucketExists: () => awsSdkManager.s3.bucketExists({ bucketName }),
     bucketName: `the stack's deployment bucket (${bucketName})`,
     reconciledForDelete: () => wasStageReconciledForDelete({ bucketName, stackId: deployedStackId() }),
     forgetDeleteMarker: () => forgetStageDeleteMarker({ bucketName }),
     info: (message) => tuiManager.info(message),
+    warn: (message) => tuiManager.warn(message),
     keptByStackDelete
   });
   stageReconciled = true;
@@ -386,7 +401,7 @@ export const stopRunsUntilNoneRemain = async ({
  * so a run does nothing more.
  *
  * A run that is left going would lose its role when CloudFormation removes the workflow, and fail later in the middle
- * of whatever it was waiting to do. So the command stops when runs remain.
+ * of whatever it was waiting to do. So the command stops when runs remain, unless the user set `STAGE_FORCE_ENV`.
  */
 export const endInternalWorkflowRuns = async (workflows: InternalWorkflowEnded[]) => {
   if (!workflows.length) return;
@@ -411,14 +426,42 @@ export const endInternalWorkflowRuns = async (workflows: InternalWorkflowEnded[]
         stop: (runArn) =>
           awsSdkManager.durableExecutions.stop({ runArn, reason: 'Stacktape is removing this workflow.' })
       });
-      if (remaining) {
-        throw new CliError({
-          category: 'STACK',
-          code: 'STAGE_RUNS_NOT_STOPPED',
-          message: `${remaining} ${remaining === 1 ? 'run' : 'runs'} of ${stpResourceName} could not be stopped, so the command stopped before it removed the workflow.`,
-          hints: ['Run the command again in a minute.']
-        });
-      }
+      if (!remaining) return;
+      refuseRunsLeftGoing({
+        remaining,
+        stpResourceName,
+        stackName: globalStateManager.targetStack.stackName,
+        warn: (message) => tuiManager.warn(message)
+      });
     })
   );
+};
+
+/** Runs of an internal workflow that could not be stopped stop the command, unless the user set `STAGE_FORCE_ENV`. */
+export const refuseRunsLeftGoing = ({
+  remaining,
+  stpResourceName,
+  stackName,
+  warn,
+  force = isStageForced(stackName)
+}: {
+  remaining: number;
+  stpResourceName: string;
+  stackName: string;
+  warn: (message: string) => void;
+  force?: boolean;
+}) => {
+  const runs = `${remaining} ${remaining === 1 ? 'run' : 'runs'} of ${stpResourceName} could not be stopped.`;
+  const risk =
+    'A run left going changes nothing more, because the reconcile moved the stage on, and fails once its workflow is removed.';
+  if (force) {
+    warn(`${runs} ${risk} ${STAGE_FORCE_ENV} is set, so the command goes on.`);
+    return;
+  }
+  throw new CliError({
+    category: 'STACK',
+    code: 'STAGE_RUNS_NOT_STOPPED',
+    message: `${runs} The command stopped before it removed the workflow.`,
+    hints: ['Run the command again in a minute.', stageForceHint({ stackName, risk })]
+  });
 };

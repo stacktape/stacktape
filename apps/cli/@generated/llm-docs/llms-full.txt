@@ -3702,6 +3702,42 @@ stacktape diff --stage production --region us-east-1
 
 Stacktape does not currently check CloudFormation resource drift before deploying. Manual changes to stack resources can affect an update; review the proposed changes with [`diff`](/cli/diff).
 
+## When sleep, spend protection or autoResize stops a deploy
+
+Before a deploy, rollback or delete, the CLI brings back what [sleep](/managing-costs/sleeping-stages),
+[spend protection](/managing-costs/spend-protection) and
+[automatic resizing](/resources/databases/relational-database#automatic-resizing) changed in the stage. When sleep
+cannot wake the stage, the command stops before it changes the stack: CloudFormation fails on a stopped database it
+has to change.
+
+Spend protection and automatic resizing do not stop a deploy, rollback or `dev` update. When the CLI cannot restore a
+stop or update a record in time, it prints a warning and goes on, and the stage check finishes the work within minutes
+after the command. A delete, or a deploy that turns the feature off, still stops, because nothing would finish the work
+afterwards. So does a deploy that sets spend protection's `stop: never`, or after which it no longer stops that resource
+the same way: the stage check would not be allowed to restore it.
+
+Run a command that stopped again: it continues from what is already brought back. For an urgent fix that cannot wait,
+set `STP_STAGE_FORCE` to the stack's name (`<project>-<stage>`):
+
+```bash
+STP_STAGE_FORCE=shop-production stacktape deploy --stage production --region eu-west-1
+```
+
+The command then goes on with a warning that says what it leaves as it is. Each error says the same before you set the
+variable. The variable works only for the stack it names, so a value left in a CI environment does not change other
+stages. It covers these errors:
+
+| Error | What it means | What going on leaves |
+|---|---|---|
+| `STAGE_RECONCILE_FAILED`, `STAGE_RECONCILE_TIMED_OUT` | A feature could not bring back what it changed, or took too long. | What the feature changed stays as it is. A stopped database that CloudFormation has to change makes the deploy fail. |
+| `STAGE_STATE_LOST` | The record of what the features changed in the stage is unreadable, and so is its copy. | The CLI starts from an empty record and brings back only what it sees on the resources. Look at the stage first. |
+| `STAGE_SETTINGS_UNREADABLE` | The settings of the deployed release are missing, or a newer Stacktape wrote them. | The same as above. |
+| `STAGE_FEATURE_NEEDS_NEWER_STACKTAPE` | A newer version of Stacktape turned on a feature this version does not know. | What that feature changed stays as it is. Prefer the newer version. |
+| `STAGE_RUNS_NOT_STOPPED` | Runs of a feature's workflow could not be stopped before the deploy removes the workflow. | The runs change nothing more and fail once the workflow is gone. |
+
+`STP_STAGE_FORCE` never goes past another command that took the stack over, and it does not let a deploy start while
+automatic resizing moves a database.
+
 ## Free plan cost limit
 
 Deploys pause when a Free organization’s managed AWS costs for the current calendar month (UTC) are above $200
@@ -23460,7 +23496,7 @@ The Console learns that the stage sleeps from the stage check, which reports eve
 
 ## Deploys, rollbacks and deletes
 
-A deploy, a rollback or a `dev` session on a sleeping stage wakes the stage first. The CLI says so and waits until the databases, the NAT instances and the bastion run and the services have their tasks and scaling back. It does not wait for the services to be healthy: a stage that went to sleep with a service that does not start stays deployable, and the deploy can be the fix. After every deploy the stage stays awake for 2 hours, counted from the start of the deploy, also when the stage was awake already. With `whenIdle`, it stays awake for `afterMinutes` instead (30 minutes by default), or longer when something held it awake longer already.
+A deploy, a rollback or a `dev` session on a sleeping stage wakes the stage first. The CLI says so and waits until the databases, the NAT instances and the bastion run and the services have their tasks and scaling back. It does not wait for the services to be healthy: a stage that went to sleep with a service that does not start stays deployable, and the deploy can be the fix. If the wake fails, the command stops before it changes the stack, because CloudFormation fails on a stopped database it has to change. Run it again: it continues the wake. To go on anyway, see [`STP_STAGE_FORCE`](/cli/deploy#when-sleep-spend-protection-or-autoresize-stops-a-deploy). After every deploy the stage stays awake for 2 hours, counted from the start of the deploy, also when the stage was awake already. With `whenIdle`, it stays awake for `afterMinutes` instead (30 minutes by default), or longer when something held it awake longer already.
 
 The one exception is the first deploy that turns `sleep` on: outside the awake hours, the stage goes to sleep within 5 minutes of it.
 
@@ -23679,13 +23715,21 @@ have allowed it. A delete removes the resources together with their stop. A reso
 it deletes the stack (`DeletionPolicy: Retain`) is the exception: its stop ends and what was there is restored before
 the delete, because nothing would end it afterwards.
 
+A deploy never waits on spend protection. When AWS does not let the CLI restore an item in time, for example a
+throttled API or a queue trigger that is still changing its state, the deploy, rollback or `dev` update prints a warning
+and goes on. The stop stays recorded as in effect, and the stage check restores what is left within minutes after the
+command. The CLI stops instead before a delete, before a deploy that turns spend protection off or sets `stop: never`,
+and before a deploy after which spend protection no longer stops that resource the same way. In those cases the stage
+check could not restore it afterwards. To go on anyway in an urgent fix, see
+[`STP_STAGE_FORCE`](/cli/deploy#when-sleep-spend-protection-or-autoresize-stops-a-deploy).
+
 A deploy, rollback or delete that was interrupted (a closed terminal, a killed CI job) keeps the stage locked until the
-next deploy, rollback or delete of that stage. Until then spend protection stops nothing new and may not alert about
-spending; the stage check sends one alert that nothing acts in the stage. A disabled queue trigger still ends at its end
-time, because its schedule runs in AWS. A stop that lowered a service's
-tasks or set a function's concurrency to 0, which a person approved, ends at the next deploy, rollback or delete. The
-stage check alerts about such a stop as soon as the stage is paused, with its end time and the command that ends the
-pause. Run the deploy again soon.
+next deploy, rollback or delete of that stage. Until then spend protection still reads the spending and alerts, but
+stops nothing: the alert says that nothing acts in the stage until someone runs the command. The stage check also sends
+one alert that the stage is paused. A disabled queue trigger still ends at its end time, because its schedule runs in
+AWS. A stop that lowered a service's tasks or set a function's concurrency to 0, which a person approved, ends at the
+next deploy, rollback or delete. The stage check alerts about such a stop as soon as the stage is paused, with its end
+time and the command that ends the pause. Run the deploy again soon.
 
 ## What the monitoring costs
 
@@ -38874,6 +38918,7 @@ To stop automatic resizing, remove `autoResize`. When the database runs on anoth
 - **A move that cannot finish.** AWS refusing a step, or a step that keeps failing, ends the move with an alert in the Console. Every step reads from AWS what is already done, so `stacktape database resize --finish` finishes it with your credentials. The database serves throughout.
 - **A sleeping stage, or a resize you started.** While the database is stopped, or a resize someone started with `stacktape database resize` or a deploy is not finished, a due move waits. It keeps its approval and starts once it can, until its time ends. It never changes the size a resize you started moves to.
 - **A deploy that removes `autoResize` and fails.** Until a deploy that removes `autoResize` succeeds, the watch after a move and the approvals stay as they were.
+- **A record the CLI cannot update.** Before a deploy, rollback or `dev` update, the CLI clears a move that is over from autoResize's record. When that fails, it warns and goes on; the next command clears it. Until then the stage check may report the move as stuck.
 
 ### Limits
 

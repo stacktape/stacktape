@@ -339,7 +339,11 @@ export const deployDevStack = async ({
   // A `dev` session has none of the features that act inside a stack. When the stack it updates has one, from a
   // deploy, what that feature changed at run time is brought back first, and the update then removes the feature.
   // The stack's lease is taken for that, and held until the update has settled: not for the session.
-  await reconcileStageBeforeOperation({ operation: 'dev', featuresAfterOperation: featuresOfConfig() });
+  await reconcileStageBeforeOperation({
+    operation: 'dev',
+    featuresAfterOperation: featuresOfConfig(),
+    releaseAfterOperation: 'config'
+  });
   await endInternalWorkflowRuns(internalWorkflowsEnded);
   await nameStageReleaseBeforeUpdate();
   const startingStreamMappings = findStartingStreamMappings({

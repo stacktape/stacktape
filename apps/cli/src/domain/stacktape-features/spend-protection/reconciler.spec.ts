@@ -8,7 +8,7 @@ import {
 } from '@helper-lambdas/spendStop/contract';
 import type { LeverClients } from '@helper-lambdas/spendStop/levers';
 import { decideSpend, markAlerted } from '@helper-lambdas/stageCheck/checks/spend/decide';
-import { spendCheck } from '@helper-lambdas/stageCheck/checks/spend/spend';
+import { warnAboutStopsWhilePaused } from '@helper-lambdas/stageCheck/checks/spend/spend';
 import { testPrices } from '@helper-lambdas/stageCheck/checks/spend/spend.fixture';
 import { buildStageSettingsRecord } from '@helper-lambdas/stage-runtime/stage-settings';
 import type { FeatureState } from '@helper-lambdas/stage-runtime/stage-state';
@@ -73,7 +73,8 @@ const event = (overrides: Partial<SpendEvent> = {}): SpendEvent => ({
   ...overrides
 });
 
-const settings = () =>
+/** The deployed settings, or with `spend` changed: the settings of the release a deploy puts in place. */
+const settings = (spend: Partial<SpendProtectionSettings> = {}) =>
   buildStageSettingsRecord({
     formatVersion: 1,
     stack: { name: 'shop-staging', projectName: 'shop', stage: 'staging', region: 'eu-west-1' },
@@ -98,7 +99,8 @@ const settings = () =>
         ],
         discover: [],
         prices: testPrices,
-        scheduleGroupName: 'shop-staging-spend'
+        scheduleGroupName: 'shop-staging-spend',
+        ...spend
       }
     }
   });
@@ -111,13 +113,16 @@ const reconcile = async ({
   stateWasReset = false,
   mappingState = 'Disabled',
   failEnable = false,
+  failScheduleDelete = false,
+  failFirstWrite = false,
   schedules = { 'spend-worker': JSON.stringify({ Uuid: 'uuid-1', Enabled: true }) } as Record<string, string>,
   operationInState,
   concurrencyRefused = false,
   reservedConcurrency,
   sleep,
   service,
-  deployedTemplate
+  deployedTemplate,
+  settingsAfter = settings()
 }: {
   stops: SpendStop[];
   events?: SpendEvent[];
@@ -126,6 +131,10 @@ const reconcile = async ({
   stateWasReset?: boolean;
   mappingState?: string;
   failEnable?: boolean;
+  /** EventBridge Scheduler refuses to delete a schedule (throttled). */
+  failScheduleDelete?: boolean;
+  /** The first write of the state record fails. */
+  failFirstWrite?: boolean;
   schedules?: Record<string, string>;
   operationInState?: FeatureState['operation'];
   /** The function's reserved concurrency is 0, and AWS refuses to set it back to its old value. */
@@ -138,6 +147,8 @@ const reconcile = async ({
   service?: { minCapacity: number; maxCapacity: number; desiredCount: number };
   /** A delete: the deployed template, whose deletion policies say what CloudFormation keeps. */
   deployedTemplate?: Parameters<typeof keptByStackDelete>[0];
+  /** The settings of the release after the operation. `null`: not known. By default the same as now. */
+  settingsAfter?: ReturnType<typeof settings> | null;
 }) => {
   let sleepState = sleep;
   let state: FeatureState | undefined = stateWasReset
@@ -166,6 +177,7 @@ const reconcile = async ({
         return { Target: { Input: input } };
       }
       if (name === 'DeleteSchedule') {
+        if (failScheduleDelete) throw Object.assign(new Error('Rate exceeded'), { name: 'ThrottlingException' });
         delete schedules[command.input.Name];
         return {};
       }
@@ -202,6 +214,11 @@ const reconcile = async ({
     }
   };
   const info: string[] = [];
+  /** Whether the reconciler said the stage check can finish what a failure leaves (`canFinishLater`). */
+  let finishableLater = false;
+  /** Why the stage check could not finish it (`cannotFinishLater`). */
+  let notFinishableLater: string | undefined;
+  let writes = 0;
   const outcome = await reconcileSpendProtection(
     {
       operation,
@@ -210,6 +227,7 @@ const reconcile = async ({
       settings: settings(),
       state,
       updateState: async (update) => {
+        if (failFirstWrite && writes++ === 0) throw new Error('S3 is unavailable');
         state = update(state) ?? state;
       },
       updateOtherState: async (feature, update) => {
@@ -218,6 +236,13 @@ const reconcile = async ({
         return sleepState;
       },
       info: (message) => info.push(message),
+      canFinishLater: () => {
+        finishableLater = true;
+      },
+      cannotFinishLater: (reason) => {
+        notFinishableLater = reason;
+      },
+      settingsAfterOperation: settingsAfter ?? undefined,
       signal: new AbortController().signal,
       deadline: NOW + 60_000,
       stateWasReset,
@@ -243,9 +268,52 @@ const reconcile = async ({
     stoppedRuns,
     schedules,
     info,
+    finishableLater,
+    notFinishableLater,
     concurrency: () => concurrency,
     sleep: () => sleepState
   };
+};
+
+/** The stage check's spend decisions at each step after the command, with the spending at `usdPerHour`. */
+const checksAfter = (data: SpendData, steps: number, usdPerHour: number, stepMs = HOUR) => {
+  const spend = settings().features['spend-stop'] as SpendProtectionSettings;
+  const ticks: ReturnType<typeof decideSpend>[] = [];
+  let current: SpendData = {
+    ...data,
+    baselines: { 'worker:lambda': { usdPerHour: 0.5, historyHours: 48, computedAt: new Date(NOW).toISOString() } },
+    firstSeen: { 'worker:lambda': new Date(NOW - 48 * HOUR).toISOString() }
+  };
+  for (let step = 1; step <= steps; step++) {
+    const at = NOW + step * stepMs;
+    const tick = decideSpend({
+      now: at,
+      settings: spend,
+      settingsRevision: 'rev-1',
+      generation: 4,
+      positivelyNonProduction: true,
+      stageName: 'staging',
+      data: current,
+      // Twelve five-minute windows, the last one starting ten minutes before the tick.
+      rates: [
+        {
+          key: 'worker:lambda',
+          resourceName: 'worker',
+          meter: 'lambda',
+          rates: Array.from({ length: 12 }, (_, index) => ({ start: at - (13 - index) * 300_000, usdPerHour }))
+        }
+      ],
+      targets: { 'worker:lambda': [{ logicalId: 'WorkerEventSourceMapping0', physicalId: 'uuid-1' }] },
+      liveStops: Object.fromEntries(
+        current.stops
+          .filter(({ state }) => state === 'active')
+          .map(({ stopId }) => [stopId, { items: ['in-effect' as const], messagesWaiting: 40 }])
+      )
+    });
+    ticks.push(tick);
+    current = markAlerted(tick.data, tick.alerts, new Date(at).toISOString());
+  }
+  return ticks;
 };
 
 describe('before a deploy, a rollback or a dev update', () => {
@@ -293,12 +361,123 @@ describe('before a deploy, a rollback or a dev update', () => {
     expect(data.stops[0]!.state).toBe('released');
   });
 
-  // P0-7: a restore that fails keeps the stop recorded and stops the operation.
-  test('a restore that fails keeps the stop in effect and stops the operation', async () => {
-    const { outcome, data, schedules } = await reconcile({ stops: [stop()], failEnable: true });
-    expect(outcome?.message).toContain('could not yet restore what it stopped on worker');
-    expect(data.stops[0]!.state).toBe('active');
+  // P0-7: a restore that fails keeps the stop recorded. The reconcile warns (`onFailure`), and the stage check ends
+  // the stop right after the command.
+  test('a restore that fails keeps the stop, records that the deploy ended it, and the next check ends it', async () => {
+    const { outcome, data, schedules, stoppedRuns, finishableLater } = await reconcile({
+      stops: [stop()],
+      failEnable: true
+    });
+    expect(outcome).toMatchObject({ code: 'SPEND_STOP_NOT_RESTORED' });
+    expect(outcome?.message).toBe('Spend protection could not yet restore what it stopped on worker.');
+    expect(finishableLater).toBe(true);
+    expect(stoppedRuns).toEqual(['arn:run-1']);
+    // Nothing waits for an undo any more, and the end time is now.
+    expect(data.stops[0]).toMatchObject({
+      state: 'active',
+      awaiting: null,
+      expiresAt: new Date(NOW).toISOString(),
+      scheduleName: 'spend-worker'
+    });
+    expect(data.stops[0]!.note).toBe(
+      'A deploy ended this stop. What it changed and is not restored yet, the stage check restores.'
+    );
     expect(schedules['spend-worker']).toBeDefined();
+    // The first check after the command starts the run that ends it.
+    const [first] = checksAfter(data, 1, 0.1, 5 * 60_000);
+    expect(first!.runs).toMatchObject([{ action: 'expire', subjectId: data.stops[0]!.stopId }]);
+  });
+
+  test('a stop that was past its end keeps its end time', async () => {
+    const late = new Date(NOW - 20 * 60_000).toISOString();
+    const { data } = await reconcile({ stops: [stop({ expiresAt: late })], failEnable: true });
+    expect(data.stops[0]).toMatchObject({ state: 'active', awaiting: null, expiresAt: late });
+  });
+
+  // PR #628 review, P1: the deploy that turns stops off, or no longer covers the resource, cannot leave a stop for the
+  // stage check: the next release's workflow has no right to restore it.
+  test.each([
+    [
+      'with `stop: never` after the deploy',
+      settings({ stop: 'never' }),
+      'spend protection may not change resources after this deploy (`stop: never`)'
+    ],
+    [
+      'for a resource the release after the deploy no longer covers',
+      settings({ subjects: [] }),
+      'after this deploy, spend protection no longer stops worker the way it did'
+    ],
+    [
+      'when the release after the operation is not known',
+      null,
+      'Stacktape does not know what spend protection may change after this deploy'
+    ]
+  ])('a restore that fails %s stops the command, and says why', async (_, settingsAfter, reason) => {
+    const { outcome, finishableLater, notFinishableLater, data } = await reconcile({
+      stops: [stop()],
+      failEnable: true,
+      settingsAfter
+    });
+    expect(outcome).toMatchObject({ code: 'SPEND_STOP_NOT_RESTORED' });
+    expect(finishableLater).toBe(false);
+    expect(notFinishableLater).toBe(reason);
+    // The record still says what is left, for the next command.
+    expect(data.stops[0]).toMatchObject({ state: 'active', awaiting: null });
+  });
+
+  test('a zero-concurrency stop is finished later only where the next release may throttle the function', async () => {
+    const zero = stop({
+      lever: 'zero-concurrency',
+      scheduleName: null,
+      before: {
+        lever: 'zero-concurrency',
+        functionName: 'shop-staging-worker',
+        reservedConcurrency: 40,
+        restored: false
+      }
+    });
+    // The worker's only way in is its queue, so lever 1 fits it, not lever 3: that release's role cannot set its
+    // concurrency.
+    const queueOnly = await reconcile({ stops: [zero], reservedConcurrency: 0, concurrencyRefused: true });
+    expect(queueOnly.finishableLater).toBe(false);
+    expect(queueOnly.notFinishableLater).toBe(
+      'after this deploy, spend protection no longer stops worker the way it did'
+    );
+    // With an HTTP route too, lever 3 fits on a non-production stage.
+    const withRoute = settings({
+      subjects: [
+        {
+          ...(settings().features['spend-stop'] as SpendProtectionSettings).subjects[0]!,
+          publicIngress: true
+        } as SpendProtectionSettings['subjects'][number]
+      ]
+    });
+    const routed = await reconcile({ stops: [zero], reservedConcurrency: 0, settingsAfter: withRoute });
+    expect(routed.finishableLater).toBe(true);
+  });
+
+  test('a record that cannot be written stops the command before anything changes', async () => {
+    const { outcome, enabled, stoppedRuns, finishableLater, data } = await reconcile({
+      stops: [stop()],
+      failFirstWrite: true
+    });
+    expect(outcome?.message).toBe('S3 is unavailable');
+    // The stage check would not know to end the stop: the reconcile does not say it can finish later.
+    expect(finishableLater).toBe(false);
+    expect(enabled).toEqual([]);
+    expect(stoppedRuns).toEqual([]);
+    expect(data.stops[0]).toMatchObject({ state: 'active', awaiting: 'undo' });
+  });
+
+  test('an end schedule that cannot be removed is left to the stage check; the stop ends', async () => {
+    const { outcome, data, enabled, schedules } = await reconcile({ stops: [stop()], failScheduleDelete: true });
+    expect(outcome).toBeUndefined();
+    expect(enabled).toEqual(['uuid-1']);
+    expect(schedules['spend-worker']).toBeDefined();
+    expect(data.stops[0]).toMatchObject({ state: 'released', endedBy: 'deploy', scheduleName: 'spend-worker' });
+    // The next check starts a run that removes it.
+    const [first] = checksAfter(data, 1, 0.1, 5 * 60_000);
+    expect(first!.runs).toMatchObject([{ action: 'expire', subjectId: data.stops[0]!.stopId }]);
   });
 
   test('a run that died half-way through a stop is undone and its operation cleared', async () => {
@@ -360,47 +539,6 @@ describe('the final review’s P2s', () => {
 // (a hook, Ctrl+C while the bucket is emptied, a lost lock, AWS refusing the delete). The stage then keeps going, so
 // the delete must leave nothing a runaway can get past: a stop stays in effect, and a voided proposal's event closes.
 describe('before a delete', () => {
-  /** The stage check's spend decision over the hours after the delete stopped early. */
-  const checksAfter = (data: SpendData, hours: number, usdPerHour: number) => {
-    const spend = settings().features['spend-stop'] as SpendProtectionSettings;
-    const ticks: ReturnType<typeof decideSpend>[] = [];
-    let current: SpendData = {
-      ...data,
-      baselines: { 'worker:lambda': { usdPerHour: 0.5, historyHours: 48, computedAt: new Date(NOW).toISOString() } },
-      firstSeen: { 'worker:lambda': new Date(NOW - 48 * HOUR).toISOString() }
-    };
-    for (let hour = 1; hour <= hours; hour++) {
-      const at = NOW + hour * HOUR;
-      const tick = decideSpend({
-        now: at,
-        settings: spend,
-        settingsRevision: 'rev-1',
-        generation: 4,
-        positivelyNonProduction: true,
-        stageName: 'staging',
-        data: current,
-        // Twelve five-minute windows, the last one starting ten minutes before the tick.
-        rates: [
-          {
-            key: 'worker:lambda',
-            resourceName: 'worker',
-            meter: 'lambda',
-            rates: Array.from({ length: 12 }, (_, index) => ({ start: at - (13 - index) * 300_000, usdPerHour }))
-          }
-        ],
-        targets: { 'worker:lambda': [{ logicalId: 'WorkerEventSourceMapping0', physicalId: 'uuid-1' }] },
-        liveStops: Object.fromEntries(
-          current.stops
-            .filter(({ state }) => state === 'active')
-            .map(({ stopId }) => [stopId, { items: ['in-effect' as const], messagesWaiting: 40 }])
-        )
-      });
-      ticks.push(tick);
-      current = markAlerted(tick.data, tick.alerts, new Date(at).toISOString());
-    }
-    return ticks;
-  };
-
   test("the review's case: a stop stays in effect through six hourly checks after a delete that stopped early", async () => {
     const { outcome, data, enabled, schedules, stoppedRuns } = await reconcile({
       stops: [stop({ expiresAt: new Date(NOW + 6 * HOUR + 30 * 60_000).toISOString() })],
@@ -526,29 +664,19 @@ describe('before a delete', () => {
     });
     expect(concurrency()).toBe(0);
     const whilePaused = (state: SpendData, at: number) =>
-      spendCheck.whilePaused!({
+      warnAboutStopsWhilePaused({
         time: new Date(at),
-        settings: settings(),
-        featureSettings: settings().features['spend-stop'] as Record<string, unknown>,
-        state: { phase: 'stopped', data: state as unknown as Record<string, unknown> },
-        signal: new AbortController().signal,
-        deadline: at + 60_000,
-        clientConfig: {
-          region: 'eu-west-1',
-          maxAttempts: 1,
-          requestHandler: { requestTimeout: 1000, connectionTimeout: 1000 }
-        },
-        log: () => {}
+        state: { phase: 'stopped', data: state as unknown as Record<string, unknown> }
       });
     // Said on the first paused tick, before the end time.
-    expect(await whilePaused(data, NOW + 5 * 60_000)).toBe(
+    expect(whilePaused(data, NOW + 5 * 60_000)).toBe(
       "Spend protection's stops stay in effect (worker: its reserved concurrency is 0, so every invocation is throttled; it ends at 2026-12-01 14:00 UTC). While Stacktape is paused here, nothing ends them, also after their end time."
     );
-    expect(await whilePaused(data, NOW + 3 * HOUR)).toContain('it was to end at 2026-12-01 14:00 UTC');
+    expect(whilePaused(data, NOW + 3 * HOUR)).toContain('it was to end at 2026-12-01 14:00 UTC');
     // A disabled trigger with an end schedule is turned back on by AWS itself: nothing to say.
     const trigger = await reconcile({ stops: [stop()], operation: 'delete', removingFeature: true });
     expect(trigger.data.stops[0]).toMatchObject({ state: 'active', scheduleName: 'spend-worker' });
-    expect(await whilePaused(trigger.data, NOW + 5 * 60_000)).toBeUndefined();
+    expect(whilePaused(trigger.data, NOW + 5 * 60_000)).toBeUndefined();
   });
 
   test('a disabled trigger CloudFormation keeps is turned back on; a kept function with a deleted trigger is not', async () => {
