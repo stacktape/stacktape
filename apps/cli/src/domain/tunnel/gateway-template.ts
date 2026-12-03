@@ -57,6 +57,7 @@ export const buildGatewayStackTemplate = ({ networkName }: { networkName: string
     { Key: 'Name', Value: `${networkName}-gateway` }
   ];
   const functionName = getDevNetworkGatewayOfflineFunctionName(networkName);
+  const gatewayParts = splitGatewayForParameters(TUNNEL_GATEWAY_SOURCE);
   return {
     AWSTemplateFormatVersion: '2010-09-09',
     Description: `Stacktape tunnel gateway of the dev network ${networkName}: the CloudFront origin of \`stacktape tunnel --websockets\`.`,
@@ -94,13 +95,15 @@ export const buildGatewayStackTemplate = ({ networkName }: { networkName: string
         Condition: 'HasOriginSecurityGroup',
         DependsOn: ['VpcOrigin']
       },
-      // Two standard parameters, which cost nothing; one advanced parameter would cost $0.05 a month. The box role's
+      // Standard parameters, which cost nothing; an advanced parameter would cost $0.05 a month. The box role's
       // AmazonSSMManagedInstanceCore policy allows reading them.
       ...Object.fromEntries(
-        splitGatewayForParameters(TUNNEL_GATEWAY_SOURCE).map((value, index) => [
+        gatewayParts.map((value, index) => [
           `GatewayParameter${index + 1}`,
           cfnResource('AWS::SSM::Parameter', {
-            Name: getGatewayParameterPartNames(getDevNetworkGatewayParameterName(networkName))[index],
+            Name: getGatewayParameterPartNames(getDevNetworkGatewayParameterName(networkName), gatewayParts.length)[
+              index
+            ],
             Description: `Part ${index + 1} of the tunnel gateway of the Stacktape dev box, gzip and base64. The box installs it when it starts.`,
             Type: 'String',
             Tier: 'Standard',

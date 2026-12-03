@@ -1,3 +1,4 @@
+import type { CliError } from '@utils/errors';
 import { describe, expect, test } from 'bun:test';
 import type { DevNetwork, DevNetworkAws, DevBoxState } from '@domain-services/dev-network';
 import type { SharedStackDetails } from '@domain-services/shared-resource-stack-manager';
@@ -83,7 +84,8 @@ const fakeAws = ({
   boxStates = ['running'],
   health = [],
   securityGroup = 'sg-cloudfront',
-  ssmOnline = true
+  ssmOnline = true,
+  ssmOnlineAfterReboot = true
 }: {
   /** The box state of each describe; the last one repeats. */
   boxStates?: string[];
@@ -92,6 +94,7 @@ const fakeAws = ({
   securityGroup?: string;
   /** Whether the box's SSM agent is connected before a reboot. */
   ssmOnline?: boolean;
+  ssmOnlineAfterReboot?: boolean;
 } = {}) => {
   let online = ssmOnline;
   const cloudFormation = createStacks();
@@ -114,7 +117,7 @@ const fakeAws = ({
     } as unknown as DevNetworkAws,
     rebootBox: async () => {
       events.push('reboot box');
-      online = true;
+      online = ssmOnlineAfterReboot;
     },
     findSecurityGroupId: async ({ vpcId, groupName }) => {
       events.push(`find ${groupName} in ${vpcId}`);
@@ -220,6 +223,21 @@ describe('waiting for the gateway', () => {
       'run: Stacktape: install the tunnel gateway of the dev box of stacktape-dev-network',
       'fetch /__stacktape_tunnel/health'
     ]);
+  });
+
+  // A network created before the box installed nftables without dnf keeps its user data, and its box may never
+  // connect: the user must learn how to get a new one.
+  test('a box that does not connect after the reboot either says how to replace the dev network', async () => {
+    const { aws, events } = fakeAws({ ssmOnline: false, ssmOnlineAfterReboot: false, health: [{ status: 502 }] });
+    const error = await waitForGateway({ aws, network, url, pollMs: 1, ssmTimeoutMs: 20 }).then(
+      () => undefined,
+      (failure: CliError) => failure
+    );
+    expect(error).toMatchObject({ code: 'DEV_BOX_SSM_TIMEOUT' });
+    expect(error!.message).toContain('also after a restart');
+    expect(error!.hints.join('\n')).toContain('stacktape dev network delete');
+    expect(error!.hints.join('\n')).toContain('stacktape tunnel delete --name');
+    expect(events.filter((event) => event === 'reboot box')).toHaveLength(1);
   });
 
   test('updates an older gateway', async () => {

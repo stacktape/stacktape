@@ -32,6 +32,13 @@ export const GATEWAY_TICKET_MAX_TTL_SECONDS = 300;
 export const STREAM_WINDOW_BYTES = 256 * 1024;
 /** The largest body chunk in one data message. */
 export const MAX_DATA_BYTES = 64 * 1024;
+/**
+ * Visitor connections the gateway serves at once, across all tunnels of the box; more get 503. A stream holds at most
+ * about 450 KB: one window of response body (256 KB), the visitor connection's read buffer (128 KB) and its write
+ * buffer (64 KB). 160 streams hold 72 MB at most, which the 512 MB box can spare next to the NAT, the relay and the
+ * SSM agent, and which is more than a developer's tunnels need.
+ */
+export const GATEWAY_MAX_STREAMS = 160;
 /** The CLI pings this often; CloudFront closes a WebSocket after 10 minutes without traffic. */
 export const KEEPALIVE_INTERVAL_MS = 15_000;
 /** Either side gives the connection up after this long without a message from the other. */

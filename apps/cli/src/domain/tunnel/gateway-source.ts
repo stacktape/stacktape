@@ -8,6 +8,7 @@ import {
   GATEWAY_STATUS_PATH,
   GATEWAY_TICKET_HEADER,
   GATEWAY_TICKET_MAX_TTL_SECONDS,
+  GATEWAY_MAX_STREAMS,
   MAX_DATA_BYTES,
   MUX,
   STREAM_WINDOW_BYTES
@@ -15,7 +16,7 @@ import {
 import { TUNNEL_OFFLINE_PAGE, tunnelPageHtml } from './protocol';
 
 /** Increment when the gateway changes: the CLI updates a gateway that reports an older version. */
-export const TUNNEL_GATEWAY_VERSION = 1;
+export const TUNNEL_GATEWAY_VERSION = 2;
 
 /**
  * The tunnel gateway: the dev box program behind the CloudFront distributions of `stacktape tunnel --websockets`. It
@@ -72,8 +73,11 @@ OFFLINE_PAGE = ${JSON.stringify(tunnelPageHtml(TUNNEL_OFFLINE_PAGE))}
 WS_GUID = b'258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 MAX_HEAD_BYTES = 65536
 MAX_MESSAGE_BYTES = 4 * 1024 * 1024
+MAX_STREAMS = int(os.environ.get('STACKTAPE_GATEWAY_MAX_STREAMS', '${GATEWAY_MAX_STREAMS}'))
 
 sessions = {}
+active = {'streams': 0}
+background = set()
 key_state = {'key': None, 'loaded_at': -60.0}
 
 
@@ -507,7 +511,9 @@ async def accept_session(reader, writer, host, headers):
     if current:
         if current.session != session.session:
             log('%s taken over by another session' % host)
-            await current.take_over(session.label)
+            task = asyncio.ensure_future(current.take_over(session.label))
+            background.add(task)
+            task.add_done_callback(background.discard)
         else:
             current.close()
     log('session for %s connected' % host)
@@ -576,6 +582,10 @@ async def relay_request(session, reader, writer, method, target, headers, host):
         await session.send(mux(OPEN, stream.id, json.dumps(head).encode()))
         if not upgrade:
             pump = asyncio.ensure_future(pump_request_body(stream, reader, headers))
+            await asyncio.wait([stream.head, pump], return_when=asyncio.FIRST_COMPLETED)
+            if not stream.head.done() and (pump.cancelled() or pump.exception() is not None):
+                await stream.reset()
+                return False
         response = await stream.head
     except Exception:
         if pump:
@@ -661,8 +671,16 @@ async def handle(reader, writer):
                 await skip_body(reader, headers)
                 await respond(writer, 503, OFFLINE_PAGE, 'text/html; charset=utf-8', [('Retry-After', '5')])
                 continue
-            if not await relay_request(session, reader, writer, method, target, headers, host):
+            if active['streams'] >= MAX_STREAMS:
+                await respond(writer, 503, 'The tunnel gateway serves as many connections as it can hold. Try again.\n',
+                              extra=[('Retry-After', '5'), ('Connection', 'close')])
                 return
+            active['streams'] += 1
+            try:
+                if not await relay_request(session, reader, writer, method, target, headers, host):
+                    return
+            finally:
+                active['streams'] -= 1
     except (asyncio.IncompleteReadError, ConnectionError, OSError, ValueError):
         pass
     finally:

@@ -38,7 +38,8 @@ import { openWebSocket, type WebSocketConnection, type WebSocketMessage } from '
  * app accepts turns its stream into a raw byte stream both ways.
  *
  * The connection is kept alive with pings. When it drops, the client connects again with backoff under the same
- * session; requests in flight then fail. It ends when another session takes the tunnel over, or when it finds the
+ * session. The gateway numbers the streams of each connection from 1, so a stream belongs to the connection it arrived
+ * on: its frames go only there, and when that connection drops, its requests to the app are cancelled. It ends when another session takes the tunnel over, or when it finds the
  * tunnel served by another session on reconnecting.
  */
 
@@ -78,8 +79,14 @@ export type RelayTunnelClient = {
   dropConnection: () => void;
 };
 
+/** One connection to the gateway and the streams it carries. */
+type Link = { socket: WebSocketConnection; streams: Map<number, Stream> };
+
 type Stream = {
   id: number;
+  link: Link;
+  /** Cancels the request to the app while it has not answered. */
+  abort: AbortController;
   /** Body bytes this side may still send. */
   credit: number;
   creditWaiters: Array<() => void>;
@@ -159,8 +166,7 @@ export const startRelayTunnelClient = async (
   const idleTimeoutMs = options.idleTimeoutMs ?? CONNECTION_IDLE_TIMEOUT_MS;
   const maxBackoffMs = options.maxBackoffMs ?? 15_000;
   const local: LocalApp = createLocalApp({ port: options.port, password: options.password });
-  const streams = new Map<number, Stream>();
-  let connection: WebSocketConnection | undefined;
+  let connection: Link | undefined;
   let stopping = false;
   let resolveEnded!: (end: RelaySessionEnd) => void;
   const ended = new Promise<RelaySessionEnd>((resolve) => (resolveEnded = resolve));
@@ -217,19 +223,28 @@ export const startRelayTunnelClient = async (
     return { socket, early } as const;
   };
 
+  /** Ends every stream of a connection that closed or is being left. */
+  const resetStreams = (link: Link) => {
+    for (const stream of link.streams.values()) stream.onReset();
+    link.streams.clear();
+  };
+
   const finish = (end: RelaySessionEnd) => {
     if (stopping) return;
     stopping = true;
     clearInterval(keepAlive);
-    for (const stream of streams.values()) stream.onReset();
-    streams.clear();
-    connection?.close();
+    if (connection) {
+      resetStreams(connection);
+      connection.socket.close();
+    }
     resolveEnded(end);
   };
 
-  const send = (frame: Buffer) => {
-    if (!connection || connection.closed) return Promise.reject(new Error('the connection to the gateway closed'));
-    return connection.send(frame);
+  /** A frame on the connection the stream arrived on, never on a later one, where its id may be another stream's. */
+  const send = (link: Link, frame: Buffer) => {
+    if (link.socket.closed || connection !== link)
+      return Promise.reject(new Error('the connection to the gateway closed'));
+    return link.socket.send(frame);
   };
 
   const sendData = async (stream: Stream, data: Buffer) => {
@@ -242,31 +257,47 @@ export const startRelayTunnelClient = async (
       if (stream.failed) throw new Error('the visitor went away');
       const size = Math.min(stream.credit, MAX_DATA_BYTES, data.length - offset);
       stream.credit -= size;
-      await send(encodeFrame(MUX.data, stream.id, data.subarray(offset, offset + size)));
+      await send(stream.link, encodeFrame(MUX.data, stream.id, data.subarray(offset, offset + size)));
       offset += size;
     }
   };
 
-  const sendHead = (stream: Stream, status: number, headers: Array<[string, string]>) =>
-    send(encodeFrame(MUX.head, stream.id, Buffer.from(JSON.stringify({ s: status, h: headers }))));
+  const sendHead = (stream: Stream, status: number, headers: Array<[string, string]>) => {
+    if (stream.failed) return Promise.reject(new Error('the visitor went away'));
+    return send(stream.link, encodeFrame(MUX.head, stream.id, Buffer.from(JSON.stringify({ s: status, h: headers }))));
+  };
+
+  const sendEnd = (stream: Stream) => send(stream.link, encodeFrame(MUX.end, stream.id));
+
+  /** Tells the gateway the stream failed on this side, unless the gateway ended it first. */
+  const sendReset = async (stream: Stream) => {
+    if (stream.failed) return;
+    stream.failed = true;
+    releaseCredit(stream);
+    await send(stream.link, encodeFrame(MUX.reset, stream.id)).catch(() => {});
+  };
 
   const sendAnswer = async (stream: Stream, { status, headers, body }: TunnelAnswer, method: string) => {
     await sendHead(stream, status, headers);
     if (method !== 'HEAD' && body.length) await sendData(stream, body);
-    await send(encodeFrame(MUX.end, stream.id));
+    await sendEnd(stream);
   };
 
   const releaseCredit = (stream: Stream) => {
     for (const waiter of stream.creditWaiters.splice(0)) waiter();
   };
 
-  const handleStream = async (id: number, head: GatewayRequestHead) => {
+  const handleStream = async (link: Link, id: number, head: GatewayRequestHead) => {
     const startedAt = Date.now();
     const request: LocalRequest = { method: head.m, url: head.u, headers: head.h, ip: head.ip, host: head.host };
-    const grant = (bytes: number) => void send(encodeWindow(id, bytes)).catch(() => {});
+    const grant = (bytes: number) => void send(link, encodeWindow(id, bytes)).catch(() => {});
     const body = new IncomingBody(grant);
+    // A reset destroys the body with an error at any time, also before anything reads it, or never will (an upgrade).
+    body.on('error', () => {});
     const stream: Stream = {
       id,
+      link,
+      abort: new AbortController(),
       credit: STREAM_WINDOW_BYTES,
       creditWaiters: [],
       failed: false,
@@ -275,10 +306,11 @@ export const startRelayTunnelClient = async (
       onReset: () => {
         stream.failed = true;
         releaseCredit(stream);
+        stream.abort.abort();
         body.destroy(new Error('the visitor went away'));
       }
     };
-    streams.set(id, stream);
+    link.streams.set(id, stream);
     const path = request.url.split('?')[0];
     const log = (status: number, error?: string) =>
       options.onRequest?.({
@@ -304,11 +336,19 @@ export const startRelayTunnelClient = async (
           request,
           body: head.up ? Buffer.alloc(0) : body,
           target,
-          upgrade: Boolean(head.up)
+          upgrade: Boolean(head.up),
+          signal: stream.abort.signal
         });
       } catch (error) {
+        if (stream.failed) return;
         const reason = describeLocalFailure(error, target.port);
         return await answer(localFailureResponse(reason), reason);
+      }
+      if (stream.failed) {
+        // The connection dropped or the visitor left while the app answered.
+        if (result.upgraded) result.socket.destroy();
+        else result.response.destroy();
+        return;
       }
       if (result.upgraded) {
         await pipeUpgraded(stream, result.socket, result.head, toHeaderPairs(result.response.rawHeaders));
@@ -320,27 +360,29 @@ export const startRelayTunnelClient = async (
       stream.onReset = () => {
         stream.failed = true;
         releaseCredit(stream);
+        stream.abort.abort();
         body.destroy(new Error('the visitor went away'));
         response.destroy();
       };
       await sendHead(stream, status, toPublicResponseHeaders(response.rawHeaders, { compressed: false }));
       try {
         for await (const chunk of response) await sendData(stream, chunk as Buffer);
-        await send(encodeFrame(MUX.end, stream.id));
+        await sendEnd(stream);
         log(status);
       } catch (error) {
         response.destroy();
-        if (!stream.failed) await send(encodeFrame(MUX.reset, stream.id)).catch(() => {});
+        await sendReset(stream);
         log(status, `the response was cut off: ${(error as Error).message}`);
       }
       body.discard();
     } catch (error) {
       if (!stream.failed) {
         warn(`A request failed in the tunnel: ${(error as Error).message}`);
-        await send(encodeFrame(MUX.reset, stream.id)).catch(() => {});
+        await sendReset(stream);
       }
     } finally {
-      streams.delete(id);
+      // Only this stream: a later stream of the same id is another connection's.
+      if (link.streams.get(id) === stream) link.streams.delete(id);
     }
   };
 
@@ -354,7 +396,7 @@ export const startRelayTunnelClient = async (
         resolve();
       };
       stream.onData = (data) =>
-        socket.write(data, () => void send(encodeWindow(stream.id, data.length)).catch(() => {}));
+        socket.write(data, () => void send(stream.link, encodeWindow(stream.id, data.length)).catch(() => {}));
       stream.onEnd = () => socket.end();
       stream.onReset = () => {
         stream.failed = true;
@@ -363,7 +405,11 @@ export const startRelayTunnelClient = async (
         close();
       };
       socket.on('close', close);
-      socket.on('error', () => socket.destroy());
+      // An abnormal close of the app's side reaches the visitor as a reset, so the gateway closes the connection.
+      socket.on('error', () => {
+        void sendReset(stream);
+        socket.destroy();
+      });
     });
     await sendHead(
       stream,
@@ -374,8 +420,9 @@ export const startRelayTunnelClient = async (
     const upstream = (async () => {
       try {
         for await (const chunk of socket) await sendData(stream, chunk as Buffer);
-        if (!stream.failed) await send(encodeFrame(MUX.end, stream.id));
+        if (!stream.failed) await sendEnd(stream);
       } catch {
+        await sendReset(stream);
         socket.destroy();
       }
     })();
@@ -383,7 +430,7 @@ export const startRelayTunnelClient = async (
     await upstream;
   };
 
-  const onMessage = ({ binary, data }: { binary: boolean; data: Buffer }) => {
+  const onMessage = (link: Link, { binary, data }: { binary: boolean; data: Buffer }) => {
     if (!binary) {
       let event: GatewayEvent | undefined;
       try {
@@ -406,19 +453,19 @@ export const startRelayTunnelClient = async (
       } catch {
         return;
       }
-      void handleStream(frame.stream, head);
+      void handleStream(link, frame.stream, head);
       return;
     }
-    const stream = streams.get(frame.stream);
+    const stream = link.streams.get(frame.stream);
     if (!stream) {
       // Body bytes of a stream that already ended: granted, so the gateway can finish reading the request.
-      if (frame.type === MUX.data) void send(encodeWindow(frame.stream, frame.payload.length)).catch(() => {});
+      if (frame.type === MUX.data) void send(link, encodeWindow(frame.stream, frame.payload.length)).catch(() => {});
       return;
     }
     if (frame.type === MUX.data) stream.onData(Buffer.from(frame.payload));
     else if (frame.type === MUX.end) stream.onEnd();
     else if (frame.type === MUX.reset) {
-      streams.delete(stream.id);
+      link.streams.delete(stream.id);
       stream.onReset();
     } else if (frame.type === MUX.window && frame.payload.length === 4) {
       stream.credit += frame.payload.readUInt32BE(0);
@@ -427,14 +474,16 @@ export const startRelayTunnelClient = async (
   };
 
   const attach = (socket: WebSocketConnection, early: WebSocketMessage[]) => {
-    connection = socket;
-    for (const message of early) onMessage(message);
-    socket.onMessage = onMessage;
+    const link: Link = { socket, streams: new Map() };
+    connection = link;
+    for (const message of early) onMessage(link, message);
+    socket.onMessage = (message) => onMessage(link, message);
     socket.onClose = (reason) => {
-      if (connection !== socket) return;
+      // Its streams end with it: requests the app still works on are cancelled, and nothing of them reaches a later
+      // connection.
+      resetStreams(link);
+      if (connection !== link) return;
       connection = undefined;
-      for (const stream of streams.values()) stream.onReset();
-      streams.clear();
       if (!stopping) void reconnect(reason);
     };
   };
@@ -468,7 +517,7 @@ export const startRelayTunnelClient = async (
   };
 
   const keepAlive = setInterval(() => {
-    const current = connection;
+    const current = connection?.socket;
     if (!current || current.closed) return;
     if (Date.now() - current.lastReceivedAt > idleTimeoutMs) {
       current.destroy(`no answer from the gateway for ${Math.round(idleTimeoutMs / 1000)} s`);
@@ -503,8 +552,11 @@ export const startRelayTunnelClient = async (
         finish({ reason: 'stopped' });
         await ended;
       },
-      stats: () => ({ streams: streams.size, connected: Boolean(connection && !connection.closed) }),
-      dropConnection: () => connection?.destroy('dropped for a test')
+      stats: () => ({
+        streams: connection?.streams.size ?? 0,
+        connected: Boolean(connection && !connection.socket.closed)
+      }),
+      dropConnection: () => connection?.socket.destroy('dropped for a test')
     }
   };
 };

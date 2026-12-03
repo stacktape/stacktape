@@ -46,19 +46,18 @@ describe('gateway stack', () => {
     expect(JSON.stringify(template)).not.toContain('0.0.0.0/0');
   });
 
-  test('the gateway is in two standard parameters, which cost nothing', () => {
+  test('the gateway is in as many standard parameters as it needs, which cost nothing', () => {
     const parts = splitGatewayForParameters(TUNNEL_GATEWAY_SOURCE);
-    expect(resources.GatewayParameter1.Properties).toMatchObject({
-      Name: `/stacktape/dev-network/${networkName}/gateway/1`,
-      Tier: 'Standard',
-      Type: 'String',
-      Value: parts[0]
-    });
-    expect(resources.GatewayParameter2.Properties).toMatchObject({
-      Name: `/stacktape/dev-network/${networkName}/gateway/2`,
-      Tier: 'Standard',
-      Value: parts[1]
-    });
+    const parameters = Object.entries(resources).filter(([id]) => id.startsWith('GatewayParameter'));
+    expect(parameters).toHaveLength(parts.length);
+    parts.forEach((value, index) =>
+      expect(resources[`GatewayParameter${index + 1}`].Properties).toMatchObject({
+        Name: `/stacktape/dev-network/${networkName}/gateway/${index + 1}`,
+        Tier: 'Standard',
+        Type: 'String',
+        Value: value
+      })
+    );
     for (const part of parts) expect(part.length).toBeLessThanOrEqual(GATEWAY_PARAMETER_PART_BYTES);
   });
 

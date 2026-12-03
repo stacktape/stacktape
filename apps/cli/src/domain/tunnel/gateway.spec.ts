@@ -61,15 +61,18 @@ let gateway: ChildProcess;
 let relay: ChildProcess;
 let output = '';
 const appRequests: Array<{ method: string; url: string; headers: IncomingMessage['headers'] }> = [];
+/** Requests and handshakes whose visitor side went away before the app answered: `id` or path. */
+const appCancelled: string[] = [];
 const clients: RelayTunnelClient[] = [];
 
-const startGateway = async () => {
+const startGateway = async (env: Record<string, string> = {}) => {
   gateway = spawn(PYTHON, [join(directory, 'gateway.py'), '127.0.0.1', '/unused'], {
     env: {
       PATH: process.env.PATH,
       STACKTAPE_GATEWAY_KEY: KEY,
       STACKTAPE_GATEWAY_PORT: String(gatewayPort),
-      STACKTAPE_RELAY_CONTROL_PORT: String(relayPort)
+      STACKTAPE_RELAY_CONTROL_PORT: String(relayPort),
+      ...env
     },
     stdio: ['ignore', 'pipe', 'pipe'],
     // Its own process group: something on a busy machine signals the test's group, and a gateway that dies then
@@ -200,8 +203,25 @@ beforeAll(async () => {
       return;
     }
     if (url.pathname === '/slow') {
+      response.on('close', () => {
+        if (!response.writableFinished) appCancelled.push(url.searchParams.get('id') ?? '');
+      });
       await delay(Number(url.searchParams.get('ms') ?? 100));
-      response.end(`slow ${url.searchParams.get('id')}`);
+      if (!response.destroyed) response.end(`slow ${url.searchParams.get('id')}`);
+      return;
+    }
+    if (url.pathname === '/wait-body') {
+      // Answers only once the whole body arrived, as many upload handlers do.
+      response.on('close', () => {
+        if (!response.writableFinished) appCancelled.push('wait-body');
+      });
+      let size = 0;
+      try {
+        for await (const chunk of request) size += (chunk as Buffer).length;
+      } catch {
+        return;
+      }
+      response.end(`got ${size}`);
       return;
     }
     if (url.pathname === '/cookies') {
@@ -227,9 +247,21 @@ beforeAll(async () => {
     const accept = createHash('sha1')
       .update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
       .digest('base64');
-    socket.write(
-      `HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-accept: ${accept}\r\n\r\n`
-    );
+    const switching = `HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-accept: ${accept}\r\n\r\n`;
+    if (request.url === '/slow-socket') {
+      // Takes its time to accept the handshake.
+      socket.on('close', () => appCancelled.push('slow-socket'));
+      setTimeout(() => {
+        if (!socket.destroyed) socket.write(switching);
+      }, 1500);
+      return;
+    }
+    socket.write(switching);
+    if (request.url === '/reset-socket') {
+      // Accepts, then fails abnormally on the first message: a TCP reset, not a close.
+      socket.once('data', () => (socket as Socket).resetAndDestroy());
+      return;
+    }
     echoWebSocket(socket as Socket, head);
   });
   await new Promise<void>((resolve) => app.listen(0, '127.0.0.1', resolve));
@@ -460,48 +492,61 @@ describe('the tunnel gateway', () => {
   test('streams a response as the app writes it, and 50 MB to a slow reader without holding it all', async () => {
     await serveOrFail();
     const arrivals: number[] = [];
-    await new Promise<void>((resolve, reject) => {
+    const endedAt = await new Promise<number>((resolve, reject) => {
       const request = httpRequest({ host: '127.0.0.1', port: gatewayPort, path: '/events', headers: { host: HOST } });
       request.on('response', (response) => {
         response.on('data', () => arrivals.push(Date.now()));
-        response.on('end', resolve);
+        response.on('end', () => resolve(Date.now()));
       });
       request.on('error', reject);
       request.end();
     });
-    expect(arrivals.length).toBeGreaterThanOrEqual(3);
-    expect(arrivals.at(-1)! - arrivals[0]).toBeGreaterThan(400);
+    // The first event arrives while the app still writes the others (600 ms); a busy machine may merge later ones.
+    expect(endedAt - arrivals[0]).toBeGreaterThan(400);
 
+    // Four 50 MB downloads at once to slow readers, with the gateway's memory sampled throughout: the app must wait,
+    // not the gateway's memory grow.
     const size = 50 * 1024 * 1024;
-    const received = await new Promise<number>((resolve, reject) => {
-      const request = httpRequest({
-        host: '127.0.0.1',
-        port: gatewayPort,
-        path: `/big?size=${size}`,
-        headers: { host: HOST }
-      });
-      request.on('response', async (response) => {
-        let total = 0;
-        let paused = false;
-        for await (const chunk of response) {
-          total += (chunk as Buffer).length;
-          // A slow reader for the first 2 MB: the app must wait, not the gateway's memory grow.
-          if (!paused && total > 2 * 1024 * 1024) {
-            paused = true;
-            await delay(1500);
+    const rss = async () =>
+      Number((await new Response(Bun.spawn(['ps', '-o', 'rss=', '-p', String(gateway.pid)]).stdout).text()).trim());
+    const before = await rss();
+    let peak = before;
+    const sampling = { on: true };
+    const sampler = (async () => {
+      while (sampling.on) {
+        peak = Math.max(peak, await rss());
+        await delay(50);
+      }
+    })();
+    const download = () =>
+      new Promise<number>((resolve, reject) => {
+        const request = httpRequest({
+          host: '127.0.0.1',
+          port: gatewayPort,
+          path: `/big?size=${size}`,
+          headers: { host: HOST }
+        });
+        request.on('response', async (response) => {
+          let total = 0;
+          let paused = false;
+          for await (const chunk of response) {
+            total += (chunk as Buffer).length;
+            if (!paused && total > 2 * 1024 * 1024) {
+              paused = true;
+              await delay(1500);
+            }
           }
-        }
-        resolve(total);
+          resolve(total);
+        });
+        request.on('error', reject);
+        request.end();
       });
-      request.on('error', reject);
-      request.end();
-    });
-    expect(received).toBe(size);
-    const memory = spawnSync('ps', ['-o', 'rss=', '-p', String(gateway.pid)])
-      .stdout.toString()
-      .trim();
-    // The gateway holds a few windows of the response at most, not the 50 MB.
-    expect(Number(memory)).toBeLessThan(60 * 1024);
+    const received = await Promise.all(Array.from({ length: 4 }, download));
+    sampling.on = false;
+    await sampler;
+    expect(received).toEqual([size, size, size, size]);
+    // Each stream holds about one window and its buffers (under 0.5 MB), not its 50 MB.
+    expect(peak - before).toBeLessThan(16 * 1024);
   });
 
   test('carries a WebSocket to the app: text, binary and the close code', async () => {
@@ -621,6 +666,123 @@ describe('the tunnel gateway', () => {
     const client = await serveOrFail();
     await client.stop();
     await waitFor('the offline page', async () => (await visit({ path: '/hello' })).status === 503, 3000);
+  });
+
+  // Review of #633: the gateway numbers the streams of each connection from 1. A request of the dropped connection
+  // that the app answered later went out on the new connection, to a visitor's stream with the same id.
+  test("a request of a dropped connection is cancelled and never answers a later connection's stream", async () => {
+    const client = await serveOrFail();
+    // Stream 1 of the first connection.
+    const first = visit({ path: '/slow?ms=1500&id=old' });
+    await waitFor('the app to have the request', () => appRequests.some(({ url }) => url === '/slow?ms=1500&id=old'));
+    client.dropConnection();
+    expect((await first).status).toBe(502);
+    await waitFor('the reconnection', () => client.stats().connected, 10_000);
+    // Stream 1 of the new connection, still open when the app would have answered the old request.
+    const second = await visit({ path: '/slow?ms=2500&id=new' });
+    expect({ status: second.status, body: second.body }).toEqual({ status: 200, body: 'slow new' });
+    expect(appCancelled).toContain('old');
+    expect(client.stats().streams).toBe(0);
+  });
+
+  test('a connection that drops during a WebSocket handshake cancels it, and the session goes on', async () => {
+    const client = await serveOrFail();
+    const opening = visitWebSocket('/slow-socket');
+    await waitFor('the app to have the handshake', () => appRequests.some(({ url }) => url === '/slow-socket'));
+    client.dropConnection();
+    const opened = await opening;
+    expect('status' in opened && opened.status).toBe(502);
+    await waitFor('the handshake to the app to be cancelled', () => appCancelled.includes('slow-socket'));
+    await waitFor('the reconnection', () => client.stats().connected, 10_000);
+    expect((await visit({ path: '/hello' })).status).toBe(200);
+  });
+
+  test('a visitor who leaves in the middle of an upload ends the request at the app', async () => {
+    const client = await serveOrFail();
+    const visitor = createConnection({ host: '127.0.0.1', port: gatewayPort });
+    await new Promise((resolve) => visitor.once('connect', resolve));
+    visitor.write(`POST /wait-body HTTP/1.1\r\nhost: ${HOST}\r\ncontent-length: 1000000\r\n\r\n`);
+    visitor.write(Buffer.alloc(100_000, 1));
+    await waitFor('the app to have the request', () => appRequests.some(({ url }) => url === '/wait-body'));
+    visitor.destroy();
+    await waitFor('the app request to be cancelled', () => appCancelled.includes('wait-body'));
+    await waitFor('the stream to end on the CLI', () => client.stats().streams === 0);
+  });
+
+  test("an abnormal close of the app's WebSocket closes the visitor's", async () => {
+    await serveOrFail();
+    const opened = await visitWebSocket('/reset-socket');
+    if (!('connection' in opened)) throw new Error(`the handshake got ${opened.status}`);
+    const closed = new Promise<string>((resolve) => (opened.connection.onClose = resolve));
+    await opened.connection.send('hello');
+    expect(await Promise.race([closed.then(() => 'closed'), delay(5000).then(() => 'still open')])).toBe('closed');
+  });
+
+  test('answers 503 beyond its limit of connections, and serves again below it', async () => {
+    await stopGateway();
+    await startGateway({ STACKTAPE_GATEWAY_MAX_STREAMS: '2' });
+    try {
+      await serveOrFail();
+      const held = [visit({ path: '/slow?ms=1500&id=a' }), visit({ path: '/slow?ms=1500&id=b' })];
+      await waitFor('the app to have both', () =>
+        ['a', 'b'].every((id) => appRequests.some(({ url }) => url === `/slow?ms=1500&id=${id}`))
+      );
+      const refused = await visit({ path: '/hello' });
+      expect(refused.status).toBe(503);
+      expect(refused.headers['retry-after']).toBe('5');
+      expect((await Promise.all(held)).map(({ status }) => status)).toEqual([200, 200]);
+      expect((await visit({ path: '/hello' })).status).toBe(200);
+    } finally {
+      for (const client of clients.splice(0)) await client.stop().catch(() => {});
+      await stopGateway();
+      await startGateway();
+    }
+  });
+
+  // Live canary 3 Dec 2026: a take-over took 24 s. The gateway closed the old session before it confirmed the new one,
+  // and an old connection that does not read made that wait for its write timeouts.
+  test('a take-over is confirmed at once, also when the old connection does not read', async () => {
+    const old = createConnection({ host: '127.0.0.1', port: gatewayPort });
+    await new Promise((resolve) => old.once('connect', resolve));
+    old.write(
+      [
+        `GET ${GATEWAY_CONNECT_PATH} HTTP/1.1`,
+        `host: ${HOST}`,
+        'upgrade: websocket',
+        'connection: Upgrade',
+        `sec-websocket-key: ${randomBytes(16).toString('base64')}`,
+        'sec-websocket-version: 13',
+        `${GATEWAY_TICKET_HEADER}: ${ticket({ session: 'stuck', label: 'Stuck' })}`,
+        '',
+        ''
+      ].join('\r\n')
+    );
+    await new Promise((resolve) => old.once('data', resolve));
+    // A visitor uploads to the old session, which grants it plenty but never reads: the gateway's writes back up.
+    const upload = httpRequest({
+      host: '127.0.0.1',
+      port: gatewayPort,
+      path: '/echo',
+      method: 'POST',
+      headers: { host: HOST, 'content-length': String(64 * 1024 * 1024) }
+    });
+    upload.on('error', () => {});
+    const chunk = Buffer.alloc(1024 * 1024, 1);
+    for (let index = 0; index < 64; index++) upload.write(chunk);
+    old.pause();
+    await delay(300);
+    const grant = Buffer.alloc(9);
+    grant[0] = 6;
+    grant.writeUInt32BE(1, 1);
+    grant.writeUInt32BE(1024 * 1024 * 1024, 5);
+    old.write(Buffer.concat([Buffer.from([0x82, grant.length]), grant]));
+    await delay(1000);
+    const startedAt = Date.now();
+    const taken = await serve({ session: 'session-b', label: 'Bob', takeOver: true });
+    expect(taken.started).toBe(true);
+    expect(Date.now() - startedAt).toBeLessThan(3000);
+    upload.destroy();
+    old.destroy();
   });
 });
 

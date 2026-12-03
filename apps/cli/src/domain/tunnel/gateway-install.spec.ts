@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -15,6 +16,9 @@ import { TUNNEL_GATEWAY_SOURCE } from './gateway-source';
 const sourceParameterName = '/stacktape/dev-network/stacktape-dev-network/gateway';
 const keyParameterName = '/stacktape/dev-network/stacktape-dev-network/gateway-key';
 
+// A gateway that grew: random text compresses badly, so it needs more than two parameters.
+const largerGateway = `${TUNNEL_GATEWAY_SOURCE}\n${Array.from({ length: 120 }, () => `x = '${randomBytes(48).toString('hex')}'`).join('\n')}\n`;
+
 let server: ReturnType<typeof Bun.serve> | undefined;
 let directory: string | undefined;
 
@@ -25,18 +29,31 @@ afterEach(() => {
   directory = undefined;
 });
 
-test('the packed gateway fits into two standard parameters', () => {
-  const parts = splitGatewayForParameters(TUNNEL_GATEWAY_SOURCE);
-  expect(parts).toHaveLength(2);
-  for (const part of parts) expect(Buffer.byteLength(part)).toBeLessThanOrEqual(GATEWAY_PARAMETER_PART_BYTES);
-  expect(parts.join('')).toBe(encodeGatewayForParameter(TUNNEL_GATEWAY_SOURCE));
+test('the packed gateway takes as many standard parameters as its size needs', () => {
+  for (const source of [TUNNEL_GATEWAY_SOURCE, largerGateway]) {
+    const parts = splitGatewayForParameters(source);
+    const encoded = encodeGatewayForParameter(source);
+    expect(parts).toHaveLength(Math.ceil(encoded.length / GATEWAY_PARAMETER_PART_BYTES));
+    for (const part of parts) expect(Buffer.byteLength(part)).toBeLessThanOrEqual(GATEWAY_PARAMETER_PART_BYTES);
+    expect(parts.join('')).toBe(encoded);
+  }
+  expect(splitGatewayForParameters(largerGateway).length).toBeGreaterThan(2);
 });
 
 /**
  * Runs the gateway starter as systemd does, by real bash, base64 and gunzip, against a scripted instance metadata
- * server. A fake `aws` answers the parameter's value or fails; a fake Python records what it was asked to run.
+ * server. A fake `aws` answers each part's value and ParameterNotFound after the last, or fails a part as it fails
+ * without credentials; a fake Python records what it was asked to run.
  */
-const runStarter = async ({ parameter, installed }: { parameter?: string[]; installed?: string }) => {
+const runStarter = async ({
+  parameter,
+  installed,
+  failPart
+}: {
+  parameter?: string[];
+  installed?: string;
+  failPart?: number;
+}) => {
   server = Bun.serve({
     port: 0,
     fetch: (request) => {
@@ -58,7 +75,16 @@ const runStarter = async ({ parameter, installed }: { parameter?: string[]; inst
   parameter?.forEach((part, index) => writeFileSync(join(directory!, `value-${index + 1}`), `${part}\n`));
   writeFileSync(
     join(directory, 'aws'),
-    `#!/bin/bash\necho "aws $*" >> ${JSON.stringify(calls)}\nname=$6\nvalue=${JSON.stringify(directory)}/value-\${name##*/}\n[ -f "$value" ] || { echo 'Unable to locate credentials' >&2; exit 253; }\ncat "$value"\n`
+    [
+      '#!/bin/bash',
+      `echo "aws $*" >> ${JSON.stringify(calls)}`,
+      'name=$6',
+      `[ "\${name##*/}" = "${failPart ?? 0}" ] && { echo 'Unable to locate credentials' >&2; exit 253; }`,
+      `value=${JSON.stringify(directory)}/value-\${name##*/}`,
+      `[ -f "$value" ] || { echo 'An error occurred (ParameterNotFound) when calling the GetParameter operation' >&2; exit 254; }`,
+      'cat "$value"',
+      ''
+    ].join('\n')
   );
   writeFileSync(join(directory, 'python'), `#!/bin/bash\necho "python $* $AWS_REGION" >> ${JSON.stringify(calls)}\n`);
   for (const name of ['aws', 'python']) chmodSync(join(directory, name), 0o755);
@@ -82,17 +108,36 @@ const runStarter = async ({ parameter, installed }: { parameter?: string[]; inst
   };
 };
 
-test("the gateway service installs the parameter's gateway, then runs it on the private IP with the key's name", async () => {
-  const run = await runStarter({ parameter: splitGatewayForParameters(TUNNEL_GATEWAY_SOURCE), installed: 'old' });
+const readPart = (part: number) =>
+  `aws ssm get-parameter --region eu-west-1 --name ${sourceParameterName}/${part} --query Parameter.Value --output text --cli-connect-timeout 5 --cli-read-timeout 10`;
+
+test("the gateway service installs the parameters' gateway, then runs it on the private IP with the key's name", async () => {
+  const parts = splitGatewayForParameters(TUNNEL_GATEWAY_SOURCE);
+  const run = await runStarter({ parameter: parts, installed: 'old' });
   expect(run.exitCode).toBe(0);
   expect(run.gateway).toBe(packGatewaySource(TUNNEL_GATEWAY_SOURCE));
   expect(run.calls).toEqual([
-    ...[1, 2].map(
-      (part) =>
-        `aws ssm get-parameter --region eu-west-1 --name ${sourceParameterName}/${part} --query Parameter.Value --output text --cli-connect-timeout 5 --cli-read-timeout 10`
-    ),
+    // Every part, then the one after the last, which does not exist.
+    ...Array.from({ length: parts.length + 1 }, (_, index) => readPart(index + 1)),
     `python ${run.gatewayPath} 10.230.9.138 ${keyParameterName} eu-west-1`
   ]);
+});
+
+test('a gateway that grew past two parameters installs from all of them', async () => {
+  const parts = splitGatewayForParameters(largerGateway);
+  const run = await runStarter({ parameter: parts, installed: 'old' });
+  expect(run.exitCode).toBe(0);
+  expect(run.gateway).toBe(packGatewaySource(largerGateway));
+  expect(run.calls.filter((call) => call.startsWith('aws'))).toHaveLength(parts.length + 1);
+});
+
+test('a part SSM does not answer keeps the gateway installed before, never a cut-off one', async () => {
+  const run = await runStarter({
+    parameter: splitGatewayForParameters(largerGateway),
+    installed: 'installed gateway',
+    failPart: 2
+  });
+  expect({ exitCode: run.exitCode, gateway: run.gateway }).toEqual({ exitCode: 0, gateway: 'installed gateway' });
 });
 
 test('without the parameter it runs the gateway installed before, and without one it fails so systemd retries', async () => {

@@ -146,15 +146,21 @@ export const createLocalApp = ({
     body,
     address,
     port: targetPort,
-    upgrade
+    upgrade,
+    signal
   }: {
     request: LocalRequest;
     body: Buffer | Readable;
     address: string;
     port: number;
     upgrade: boolean;
+    signal?: AbortSignal;
   }) =>
     new Promise<LocalAnswer>((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(new Error('the request was cancelled'));
+        return;
+      }
       const headers = toLocalRequestHeaders({
         headers: request.headers,
         port: targetPort,
@@ -178,7 +184,9 @@ export const createLocalApp = ({
         headers,
         // An upgraded connection leaves the pool.
         agent: upgrade ? false : agent,
-        timeout: LOCAL_TIMEOUT_MS
+        timeout: LOCAL_TIMEOUT_MS,
+        // Cancelled while the app has not answered: the visitor or the transport's connection went away.
+        signal
       });
       local.on('response', (response) => resolve({ upgraded: false, response }));
       local.on('upgrade', (response, socket, head) => resolve({ upgraded: true, response, socket, head }));
@@ -208,19 +216,21 @@ export const createLocalApp = ({
     request,
     body,
     target: { port: targetPort, host },
-    upgrade = false
+    upgrade = false,
+    signal
   }: {
     request: LocalRequest;
     body: Buffer | Readable;
     target: LocalTarget;
     upgrade?: boolean;
+    signal?: AbortSignal;
   }): Promise<LocalAnswer> => {
-    if (host) return send({ request, body, address: host, port: targetPort, upgrade });
+    if (host) return send({ request, body, address: host, port: targetPort, upgrade, signal });
     const order = [preferredAddress, ...LOOPBACK_ADDRESSES.filter((address) => address !== preferredAddress)];
     let lastError: unknown;
     for (const address of order) {
       try {
-        const answer = await send({ request, body, address, port: targetPort, upgrade });
+        const answer = await send({ request, body, address, port: targetPort, upgrade, signal });
         preferredAddress = address;
         return answer;
       } catch (error) {

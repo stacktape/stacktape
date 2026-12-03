@@ -11,15 +11,14 @@ import { gzipSync } from 'node:zlib';
 
 /**
  * A standard SSM parameter holds at most 4 KB and costs nothing; an advanced one holds 8 KB and costs $0.05 a month. The
- * gateway is split into two standard parameters, `<name>/1` and `<name>/2`.
+ * gateway is split into as many standard parameters as it needs, `<name>/1`, `<name>/2` and on. The starter on the box
+ * reads them in order until the next one does not exist, so the count can change with the gateway.
  */
 export const GATEWAY_PARAMETER_PART_BYTES = 4096;
-export const GATEWAY_PARAMETER_PARTS = 2;
-export const GATEWAY_PARAMETER_LIMIT_BYTES = GATEWAY_PARAMETER_PART_BYTES * GATEWAY_PARAMETER_PARTS;
 
-/** The names of the parameters that hold the gateway, in order. */
-export const getGatewayParameterPartNames = (sourceParameterName: string) =>
-  Array.from({ length: GATEWAY_PARAMETER_PARTS }, (_, index) => `${sourceParameterName}/${index + 1}`);
+/** The names of the parameters that hold a gateway of `parts` parts, in order. */
+export const getGatewayParameterPartNames = (sourceParameterName: string, parts: number) =>
+  Array.from({ length: parts }, (_, index) => `${sourceParameterName}/${index + 1}`);
 
 /**
  * The gateway as the box runs it: comment lines and one-line docstrings removed, and each level of indentation one
@@ -49,19 +48,18 @@ export const encodeGatewayForParameter = (source: string) => {
 /** `encodeGatewayForParameter`, cut into the values of the parameters `getGatewayParameterPartNames` names. */
 export const splitGatewayForParameters = (source: string) => {
   const encoded = encodeGatewayForParameter(source);
-  if (encoded.length > GATEWAY_PARAMETER_LIMIT_BYTES)
-    throw new Error(
-      `The packed tunnel gateway takes ${encoded.length} bytes; its parameters hold ${GATEWAY_PARAMETER_LIMIT_BYTES}.`
-    );
-  return Array.from({ length: GATEWAY_PARAMETER_PARTS }, (_, index) =>
+  return Array.from({ length: Math.ceil(encoded.length / GATEWAY_PARAMETER_PART_BYTES) }, (_, index) =>
     encoded.slice(index * GATEWAY_PARAMETER_PART_BYTES, (index + 1) * GATEWAY_PARAMETER_PART_BYTES)
   );
 };
 
 /**
- * Installs the gateway of the parameters `<parameter>/1` and `<parameter>/2`, then runs it on the box's private IP with
- * the key parameter's name. Without credentials or an answer from SSM it runs the gateway installed before, and fails
- * when there is none, so systemd starts it again. `STACKTAPE_IMDS_URL`, `STACKTAPE_GATEWAY_PATH` and `STACKTAPE_PYTHON` exist for tests.
+ * Installs the gateway of the parameters `<parameter>/1`, `<parameter>/2` and on, read until SSM says the next one does
+ * not exist, then runs it on the box's private IP with the key parameter's name. Without credentials, or when SSM does
+ * not answer or a part is missing, it runs the gateway installed before, and fails when there is none, so systemd
+ * starts it again. A box whose starter predates a change of the count runs its old gateway until the CLI's update
+ * (`getGatewayInstallScript`) writes this starter. `STACKTAPE_IMDS_URL`, `STACKTAPE_GATEWAY_PATH` and
+ * `STACKTAPE_PYTHON` exist for tests.
  */
 export const GATEWAY_STARTER_SCRIPT = `#!/bin/bash
 set -uo pipefail
@@ -76,11 +74,18 @@ private_ip=$(meta local-ipv4)
 export AWS_REGION=$region AWS_DEFAULT_REGION=$region
 mkdir -p "$(dirname "$gateway")"
 fetched=$(mktemp "$gateway.XXXXXX")
-part() {
-  aws ssm get-parameter --region "$region" --name "$parameter/$1" --query Parameter.Value --output text \\
-    --cli-connect-timeout 5 --cli-read-timeout 10
-}
-if { part 1 && part 2; } | tr -d '\\n' | base64 -d | gunzip > "$fetched" && [ -s "$fetched" ]; then
+errors=$(mktemp)
+encoded=""
+index=1
+while value=$(aws ssm get-parameter --region "$region" --name "$parameter/$index" --query Parameter.Value \\
+  --output text --cli-connect-timeout 5 --cli-read-timeout 10 2>"$errors"); do
+  encoded="$encoded$value"
+  index=$((index + 1))
+done
+complete=no
+[ "$index" -gt 1 ] && grep -q ParameterNotFound "$errors" && complete=yes
+rm -f "$errors"
+if [ "$complete" = yes ] && printf %s "$encoded" | tr -d '\\n' | base64 -d | gunzip > "$fetched" && [ -s "$fetched" ]; then
   chmod 644 "$fetched"
   mv -f "$fetched" "$gateway"
 else

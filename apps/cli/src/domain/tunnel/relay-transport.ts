@@ -13,6 +13,7 @@ import {
   type DevNetwork,
   type DevNetworkAws,
   ensureDevNetwork,
+  REPLACE_DEV_NETWORK_HINTS,
   wakeDevBox,
   waitForDevBoxOnline
 } from '@domain-services/dev-network';
@@ -416,7 +417,20 @@ export const waitForGateway = async ({
       rebooted = true;
       onBoxReboot?.();
       await aws.rebootBox(network.boxInstanceId);
-      await wait(ssmTimeoutMs);
+      try {
+        await wait(ssmTimeoutMs);
+      } catch (afterReboot) {
+        if (!(afterReboot instanceof CliError) || afterReboot.code !== 'DEV_BOX_SSM_TIMEOUT') throw afterReboot;
+        throw new CliError({
+          category: 'AWS',
+          code: 'DEV_BOX_SSM_TIMEOUT',
+          message: `The dev box ${network.boxInstanceId} runs, but its SSM agent did not connect, also after a restart, so the tunnel gateway cannot be installed on it.`,
+          hints: [
+            'The box needs outbound internet for SSM; check the instance in the EC2 console.',
+            ...REPLACE_DEV_NETWORK_HINTS
+          ]
+        });
+      }
     }
   };
   const install = async (reason: 'missing' | { version: number }) => {

@@ -29,7 +29,12 @@ import {
   StopInstancesCommand,
   waitUntilInstanceStopped
 } from '@aws-sdk/client-ec2';
-import { DeleteParameterCommand, GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
+import {
+  DeleteParameterCommand,
+  GetParameterCommand,
+  GetParametersByPathCommand,
+  SSMClient
+} from '@aws-sdk/client-ssm';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { fromIni } from '@aws-sdk/credential-providers';
 import {
@@ -45,7 +50,6 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { request as httpsRequest } from 'node:https';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { getGatewayParameterPartNames } from '../../src/domain/tunnel/gateway-install';
 import {
   assert,
   type CanaryOptions,
@@ -494,9 +498,12 @@ const cleanup = async ({
     gatewayStack: !(await describeStack(clients.cloudFormation, getDevNetworkGatewayStackName(networkName))),
     networkStack: !(await describeStack(clients.cloudFormation, networkName)),
     gatewayKey: await parameterGone(getDevNetworkGatewayKeyParameterName(networkName)),
-    gatewayParameters: (
-      await Promise.all(getGatewayParameterPartNames(getDevNetworkGatewayParameterName(networkName)).map(parameterGone))
-    ).every(Boolean),
+    // Every part, however many the gateway took.
+    gatewayParameters: !(
+      await clients.ssm.send(
+        new GetParametersByPathCommand({ Path: getDevNetworkGatewayParameterName(networkName), Recursive: true })
+      )
+    ).Parameters?.length,
     distribution: state.distributionId
       ? await gone(
           () => clients.cloudFront.send(new GetDistributionCommand({ Id: state.distributionId })),
@@ -629,6 +636,7 @@ const main = async () => {
 
     await step('--take-over with a password moves the tunnel and stops the first session', async () => {
       const password = randomBytes(12).toString('hex');
+      const takeOverStartedAt = Date.now();
       const second = tunnel(['--take-over'], { STACKTAPE_TUNNEL_PASSWORD: password });
       const ready = await second.ready();
       assert(ready.url === url, `The take-over got another address: ${ready.url}.`);
@@ -638,6 +646,10 @@ const main = async () => {
         /TUNNEL_TAKEN_OVER|took the tunnel/.test(session.text()),
         'The first session did not say it was taken over.'
       );
+      // Where a slow take-over spends its time: before the new session connects (`tunnelMs` covers the CLI from its
+      // credentials to ready), or between the gateway telling the first session and confirming the second.
+      const told = session.records.find((record) => /TUNNEL_TAKEN_OVER|took the tunnel/.test(JSON.stringify(record)));
+      const firstToldMs = told ? told.receivedAt - takeOverStartedAt : undefined;
       session = second;
       const page = await timed(`${url}/ping`, { headers: { accept: 'text/html' } });
       const script = await timed(`${url}/ping`);
@@ -656,7 +668,15 @@ const main = async () => {
       assert(basic.status === 200 && basic.body.toString('utf8') === 'pong', `Basic credentials got ${basic.status}.`);
       assert(handshake === 401, `A WebSocket handshake without the password got ${handshake}.`);
       assert(handshakeWithPassword === 101, `A WebSocket handshake with the password got ${handshakeWithPassword}.`);
-      return { takeOverMs: ready.wallMs, page: page.status, script: script.status, basic: basic.status, handshake };
+      return {
+        takeOverMs: ready.wallMs,
+        tunnelMs: ready.tunnelMs,
+        firstToldMs,
+        page: page.status,
+        script: script.status,
+        basic: basic.status,
+        handshake
+      };
     });
 
     await step('Ctrl+C makes the address offline', async () => {
