@@ -17677,7 +17677,7 @@ Yes. Use [`stacktape diff`](/cli/diff) to see the CloudFormation change set with
 
 ### What does the CLI send to Stacktape?
 
-Without an account, the CLI sends only anonymous usage data: the command name, whether it succeeded and the error code, the CLI version, operating system, CPU architecture, whether it runs in CI and a random installation ID. [Use the CLI without an account](/getting-started/open-source-cli#telemetry) lists it in full.
+Without an account, the CLI sends only anonymous usage data: the command name, whether it succeeded and the error code, the CLI version, operating system, CPU architecture, time zone, whether it runs in CI and a random installation ID. Stacktape does not store your IP address. [Use the CLI without an account](/getting-started/open-source-cli#telemetry) lists it in full.
 
 When you are signed in, the CLI sends usage statistics and reports of its own crashes, so we can see which commands fail and fix them. Set `STP_DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` to turn both off.
 
@@ -18023,10 +18023,11 @@ It sends only these fields:
 - the command name
 - whether the command succeeded, and the error code or class if it failed
 - the CLI version, operating system and CPU architecture
+- your time zone, such as `Europe/Prague`
 - whether it runs in CI
 - a random installation ID
 
-It never sends project, stack, stage or AWS account names or IDs, file paths, configuration contents, or error messages.
+It never sends project, stack, stage or AWS account names or IDs, file paths, configuration contents, or error messages. Stacktape does not store the IP address the data comes from: the time zone is the only sign of roughly where you are.
 
 Telemetry is off when `STP_DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` is set, and always off in CI.
 

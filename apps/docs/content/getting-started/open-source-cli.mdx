@@ -126,10 +126,11 @@ It sends only these fields:
 - the command name
 - whether the command succeeded, and the error code or class if it failed
 - the CLI version, operating system and CPU architecture
+- your time zone, such as `Europe/Prague`
 - whether it runs in CI
 - a random installation ID
 
-It never sends project, stack, stage or AWS account names or IDs, file paths, configuration contents, or error messages.
+It never sends project, stack, stage or AWS account names or IDs, file paths, configuration contents, or error messages. Stacktape does not store the IP address the data comes from: the time zone is the only sign of roughly where you are.
 
 Telemetry is off when `STP_DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` is set, and always off in CI.
 

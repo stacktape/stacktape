@@ -223,7 +223,7 @@ Yes. Use [`stacktape diff`](/cli/diff) to see the CloudFormation change set with
 
 ### What does the CLI send to Stacktape?
 
-Without an account, the CLI sends only anonymous usage data: the command name, whether it succeeded and the error code, the CLI version, operating system, CPU architecture, whether it runs in CI and a random installation ID. [Use the CLI without an account](/getting-started/open-source-cli#telemetry) lists it in full.
+Without an account, the CLI sends only anonymous usage data: the command name, whether it succeeded and the error code, the CLI version, operating system, CPU architecture, time zone, whether it runs in CI and a random installation ID. Stacktape does not store your IP address. [Use the CLI without an account](/getting-started/open-source-cli#telemetry) lists it in full.
 
 When you are signed in, the CLI sends usage statistics and reports of its own crashes, so we can see which commands fail and fix them. Set `STP_DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` to turn both off.
 

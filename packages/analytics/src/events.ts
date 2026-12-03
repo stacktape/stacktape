@@ -66,7 +66,8 @@ export type ProductAnalyticsEventMap = {
     /** Sent from a Stacktape machine (`STP_TELEMETRY_INTERNAL=1`). */
     internal?: boolean;
     locale: string;
-    timezone: string;
+    /** The IANA time zone, such as `Europe/Prague`; absent when the runtime reports none. */
+    timezone?: string;
     platform: string;
     invocation_id: string;
     $groups?: { organization: string };
