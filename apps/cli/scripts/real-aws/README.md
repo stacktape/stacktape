@@ -685,8 +685,8 @@ It asserts that:
 - the `AsleepSeconds` and `WakeSeconds` metrics exist, and nothing is left: stacks, databases, automated backups,
   functions, roles, buckets.
 
-Cleanup starts a stopped Aurora cluster before it falls back to a direct stack delete. A run takes about 3 hours 15 minutes,
-most of it waiting for databases, and costs well under a dollar. The project name starts with `stp-sl-`.
+Cleanup starts a stopped Aurora cluster before it falls back to a direct stack delete. A run takes about 3 hours 15
+minutes, most of it waiting for databases, and costs well under a dollar. The project name starts with `stp-sl-`.
 
 ```sh
 export STP_AWS_STAGE_SLEEP_CANARY_DEPLOY=1
