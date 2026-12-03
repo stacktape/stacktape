@@ -1089,6 +1089,7 @@
         "StreamModeDetails": {
           "StreamMode": "ON_DEMAND"
         },
+        "RetentionPeriodHours": 24,
         "Tags": [
           {
             "Key": "stp:stack-name",

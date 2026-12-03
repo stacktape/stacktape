@@ -147,7 +147,8 @@ export const getAuroraDbCluster = ({
   const cluster = cfnResource('AWS::RDS::DBCluster', {
     MasterUsername: getDbMasterUserName({ resource }),
     MasterUserPassword: resource.credentials.masterUserPassword,
-    BackupRetentionPeriod: resource.automatedBackupRetentionDays,
+    // Explicit, as CloudFormation keeps the previous retention when the property disappears from the template.
+    BackupRetentionPeriod: resource.automatedBackupRetentionDays ?? 1,
     AutoMinorVersionUpgrade: !resource.engine.properties?.disableAutoMinorVersionUpgrade,
     DBSubnetGroupName: ref(cfLogicalNames.dbSubnetGroup(stpResourceName)),
     DBClusterIdentifier: awsResourceNames.dbCluster(calculatedStackOverviewManager.context.stackName, stpResourceName),
@@ -512,7 +513,7 @@ export const getBasicRdsInstance = ({
   resource: StpRelationalDatabase;
   replicaNum?: number;
   instanceSize: string;
-  multiAz: boolean;
+  multiAz: boolean | undefined;
 }) => {
   const logExports = resolveCloudwatchLogExports({ resource });
   const instance = cfnResource('AWS::RDS::DBInstance', {
@@ -525,7 +526,9 @@ export const getBasicRdsInstance = ({
             calculatedStackOverviewManager.context.stackName,
             replicaNum
           ),
-    MultiAZ: multiAz,
+    // Every property whose value Stacktape defaults is emitted explicitly. When a property disappears from the template,
+    // CloudFormation leaves the database as it is, so removing `multiAz: true` would keep the standby and its cost.
+    MultiAZ: multiAz ?? false,
     AutoMinorVersionUpgrade: !resource.engine.properties.disableAutoMinorVersionUpgrade,
     DBName: replicaNum === undefined ? getDatabaseName({ resource }) : undefined,
     Engine: replicaNum === undefined ? resource.engine.type : undefined,
@@ -547,7 +550,7 @@ export const getBasicRdsInstance = ({
           ? 'license-included'
           : undefined,
     Port: `${resolveDatabasePort({ definition: resource })}`,
-    BackupRetentionPeriod: replicaNum === undefined ? resource.automatedBackupRetentionDays : undefined,
+    BackupRetentionPeriod: replicaNum === undefined ? (resource.automatedBackupRetentionDays ?? 1) : undefined,
     MasterUsername: replicaNum === undefined ? getDbMasterUserName({ resource }) : undefined,
     MasterUserPassword: replicaNum === undefined ? resource.credentials.masterUserPassword : undefined,
     AllocatedStorage: `${(resource.engine.properties as RdsEngine['properties']).storage?.initialSize || 20}`,

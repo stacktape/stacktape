@@ -899,6 +899,7 @@
       "Properties": {
         "DBInstanceClass": "db.t4g.micro",
         "DBInstanceIdentifier": "j2-v3-baseline-j2base-postgres",
+        "MultiAZ": false,
         "AutoMinorVersionUpgrade": true,
         "DBName": "defdb",
         "Engine": "postgres",
@@ -908,6 +909,7 @@
           "Ref": "PostgresDbParameterGroup"
         },
         "Port": "5432",
+        "BackupRetentionPeriod": 1,
         "MasterUsername": "admin_user",
         "MasterUserPassword": "not-a-real-password-1",
         "AllocatedStorage": "20",
@@ -1068,6 +1070,7 @@
           }
         ],
         "NumCacheClusters": 1,
+        "SnapshotRetentionLimit": 0,
         "ReplicationGroupId": "j2-v3-baseline-j2base-cache"
       },
       "UpdatePolicy": {
@@ -2234,6 +2237,9 @@
     "SharedFileSystem": {
       "Type": "AWS::EFS::FileSystem",
       "Properties": {
+        "BackupPolicy": {
+          "Status": "DISABLED"
+        },
         "PerformanceMode": "generalPurpose",
         "ThroughputMode": "elastic",
         "Encrypted": true,

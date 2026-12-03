@@ -1122,6 +1122,7 @@
           }
         ],
         "NumCacheClusters": 1,
+        "SnapshotRetentionLimit": 0,
         "ReplicationGroupId": "security-fixture-cache"
       },
       "UpdatePolicy": {

@@ -31,3 +31,15 @@ export const expectedV3UpgradeChanges: Record<string, Record<string, ResourceImp
     WorkerEcsServiceAverageMemoryUtilizationScalingPolicy: ResourceImpact.WILL_DESTROY
   }
 };
+
+/**
+ * Properties of stateful resources that the v3 → v4 upgrade changes in place, per baseline case. CloudFormation marks
+ * them `Replacement: Conditional`: it replaces the resource only when AWS cannot make the change. Each entry is
+ * documented in the upgrade guide. Any other change to a stateful resource fails the spec.
+ */
+export const expectedV3StatefulUpdates: Record<string, Record<string, string[]>> = {
+  // v3 left both out when the config did not set them. v4 writes the defaults (false, 1 day), because CloudFormation
+  // keeps the old value when a property disappears from the template. A database that already runs with them is not
+  // changed.
+  'container-platform': { PostgresDbInstance: ['MultiAZ', 'BackupRetentionPeriod'] }
+};

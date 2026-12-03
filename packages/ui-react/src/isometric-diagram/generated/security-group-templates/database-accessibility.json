@@ -724,6 +724,7 @@
       "Properties": {
         "DBInstanceClass": "db.t4g.micro",
         "DBInstanceIdentifier": "security-fixture-publicdb",
+        "MultiAZ": false,
         "AutoMinorVersionUpgrade": true,
         "DBName": "defdb",
         "Engine": "postgres",
@@ -735,6 +736,7 @@
           "Ref": "PublicDbDbParameterGroup"
         },
         "Port": "5432",
+        "BackupRetentionPeriod": 1,
         "MasterUsername": "db_master_user",
         "MasterUserPassword": "synthetic-password",
         "AllocatedStorage": "20",
@@ -821,6 +823,7 @@
       "Properties": {
         "DBInstanceClass": "db.t4g.micro",
         "DBInstanceIdentifier": "security-fixture-vpcdb",
+        "MultiAZ": false,
         "AutoMinorVersionUpgrade": true,
         "DBName": "defdb",
         "Engine": "postgres",
@@ -832,6 +835,7 @@
           "Ref": "VpcDbDbParameterGroup"
         },
         "Port": "5432",
+        "BackupRetentionPeriod": 1,
         "MasterUsername": "db_master_user",
         "MasterUserPassword": "synthetic-password",
         "AllocatedStorage": "20",
@@ -926,6 +930,7 @@
       "Properties": {
         "DBInstanceClass": "db.t4g.micro",
         "DBInstanceIdentifier": "security-fixture-scopeddb",
+        "MultiAZ": false,
         "AutoMinorVersionUpgrade": true,
         "DBName": "defdb",
         "Engine": "postgres",
@@ -937,6 +942,7 @@
           "Ref": "ScopedDbDbParameterGroup"
         },
         "Port": "5432",
+        "BackupRetentionPeriod": 1,
         "MasterUsername": "db_master_user",
         "MasterUserPassword": "synthetic-password",
         "AllocatedStorage": "20",

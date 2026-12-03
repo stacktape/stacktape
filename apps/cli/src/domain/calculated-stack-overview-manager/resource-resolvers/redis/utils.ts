@@ -239,7 +239,8 @@ export const getRedisReplicationGroupResource = ({
     NumNodeGroups: enableSharding ? numShards || 1 : undefined,
     NumCacheClusters: !enableSharding ? (numReplicaNodes || 0) + 1 : undefined,
     ReplicasPerNodeGroup: enableSharding ? numReplicaNodes : undefined,
-    SnapshotRetentionLimit: resource.automatedBackupRetentionDays,
+    // Explicit, as CloudFormation keeps the previous retention when the property disappears.
+    SnapshotRetentionLimit: resource.automatedBackupRetentionDays ?? 0,
     ReplicationGroupId: awsResourceNames.redisReplicationGroupId(
       resource.name,
       calculatedStackOverviewManager.context.stackName

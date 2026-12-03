@@ -549,6 +549,7 @@
       "Properties": {
         "DBInstanceClass": "db.t4g.micro",
         "DBInstanceIdentifier": "security-fixture-orders",
+        "MultiAZ": false,
         "AutoMinorVersionUpgrade": true,
         "DBName": "defdb",
         "Engine": "postgres",
@@ -560,6 +561,7 @@
           "Ref": "OrdersDbParameterGroup"
         },
         "Port": "5432",
+        "BackupRetentionPeriod": 1,
         "MasterUsername": "db_master_user",
         "MasterUserPassword": "synthetic-password",
         "AllocatedStorage": "20",
