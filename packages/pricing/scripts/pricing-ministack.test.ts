@@ -282,6 +282,7 @@ describe('estimator', () => {
         name: 'EC2-instance-t3.micro-Linux',
         description: 'EC2 instance',
         priceModel: 'flat',
+        stopsWithCompute: true,
         unsupportedProduct: true
       },
       {
@@ -289,6 +290,7 @@ describe('estimator', () => {
         description: 'bastion root volume (gp3)',
         priceModel: 'flat',
         multiplier: 8,
+        stopsWithCompute: true,
         unsupportedProduct: true
       }
     ]);
