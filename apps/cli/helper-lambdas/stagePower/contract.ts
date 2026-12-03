@@ -155,14 +155,6 @@ export const STAGE_WAKER_ENV = { awsNameTargetGroups: 'STP_STAGE_WAKER_AWS_NAME_
 /** How many requests the waker answers at once. More wait in line or get a `503` from AWS: the stage is asleep anyway. */
 export const STAGE_WAKER_RESERVED_CONCURRENCY = 5;
 
-/**
- * How long a wake takes, measured on AWS (eu-west-1, December 2026), for the waking page when the stage has not woken
- * before: containers behind an HTTP API (96 s from the visit to the application's first answer), and a stage with a
- * stopped RDS PostgreSQL `db.t4g.micro` behind a load balancer (299 and 340 s). The page uses the stage's own last wake
- * when there is one.
- */
-export const EXPECTED_WAKE_SECONDS = { containers: 100, database: 320 } as const;
-
 /** The feature's entry in the settings record. Written by the deploy (`stagePowerFeature.settings`). */
 export type StagePowerSettings = {
   /** Absent: no schedule. The stage sleeps and wakes only when asked. */

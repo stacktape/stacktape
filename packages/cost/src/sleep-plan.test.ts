@@ -5,6 +5,7 @@ import {
   notBilledWhileAsleepUsd,
   planSleep,
   planSleepOfConfig,
+  scheduledWakeLeadMinutes,
   sleepingDatabasesMonthlyUsd,
   sleepStoppedMonthlyUsd,
   stoppedMonthlyUsdOf,
@@ -173,7 +174,10 @@ const config = (sleep: unknown, extra: Record<string, unknown> = {}) => ({
 });
 const everyDay = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 const rehearsal = { timezone: 'UTC', days: everyDay, from: '06:00', to: '23:30' };
-const share = (7 * (17.5 + 0.25)) / 168;
+// 17.5 hours every day, the wake that starts 12 minutes before them (`db` has to start) and 7 minutes of going to sleep.
+const share = (7 * (17.5 + 19 / 60)) / 168;
+// The same when nothing the sleep stops is a database: 8 minutes before, 2 after.
+const containersShare = (7 * (17.5 + 10 / 60)) / 168;
 const amounts = (result: ReturnType<typeof estimateWithSleep<SleepEstimateShape>>) =>
   Object.fromEntries(
     Object.entries(result!.estimate.resourcesBreakdown).map(([key, { priceInfo }]) => [
@@ -192,7 +196,7 @@ describe('a price estimate with sleep', () => {
       per: 'day',
       minimum: false
     });
-    expect(result!.sleep.kind === 'schedule' && result!.sleep.asleepHours).toBeCloseTo(6.25, 6);
+    expect(result!.sleep.kind === 'schedule' && result!.sleep.asleepHours).toBeCloseTo(6.5 - 19 / 60, 6);
     const scaled = amounts(result);
     expect(scaled.web![0]).toBeCloseTo(20 * share, 6);
     expect(scaled.web![1]).toBeCloseTo(4 * share, 6);
@@ -215,7 +219,7 @@ describe('a price estimate with sleep', () => {
       config: config({ awakeHours: { timezone: 'Europe/Prague', from: '08:00', to: '19:00' } }),
       estimate: estimate()
     });
-    const weekdays = (5 * 11.25) / 168;
+    const weekdays = (5 * (11 + 19 / 60)) / 168;
     expect(result!.sleep).toEqual({
       kind: 'schedule',
       awakeShare: weekdays,
@@ -231,7 +235,7 @@ describe('a price estimate with sleep', () => {
       config: config({ awakeHours: rehearsal, whenIdle: { afterMinutes: 10 } }),
       estimate: estimate()
     });
-    const withTen = (7 * (17.75 + 10 / 60)) / 168;
+    const withTen = (7 * (17.5 + 19 / 60 + 10 / 60)) / 168;
     expect(tenMinutes!.sleep).toEqual({
       kind: 'schedule',
       awakeShare: withTen,
@@ -245,9 +249,9 @@ describe('a price estimate with sleep', () => {
       config: config({ awakeHours: rehearsal, whenIdle: true }),
       estimate: estimate()
     });
-    const withThirty = (7 * 18.25) / 168;
+    const withThirty = (7 * (18 + 19 / 60)) / 168;
     expect(preview!.sleep).toMatchObject({ kind: 'schedule', awakeShare: withThirty, minimum: true });
-    expect(preview!.sleep.kind === 'schedule' && preview!.sleep.asleepHours).toBeCloseTo(5.75, 6);
+    expect(preview!.sleep.kind === 'schedule' && preview!.sleep.asleepHours).toBeCloseTo(6 - 19 / 60, 6);
   });
 
   test('what keeping a sleeping database awake costs: its instance for a whole month, not its storage', () => {
@@ -290,7 +294,8 @@ describe('a price estimate with sleep', () => {
     expect(scaled.db).toEqual([12, 2.3]);
     expect(scaled.worker).toEqual([10]);
     expect(scaled['vpc nat']).toEqual([3, 3.6, 0.7]);
-    expect(scaled.jump).toEqual([7.5 * share, 3.6 * share]);
+    // `db` keeps running, so the wake starts only 8 minutes early.
+    expect(scaled.jump).toEqual([7.5 * containersShare, 3.6 * containersShare]);
   });
 
   test('whenIdle with awake hours keeps what functions connect to running', () => {
@@ -302,8 +307,8 @@ describe('a price estimate with sleep', () => {
       estimate: estimate()
     });
     expect(amounts(result).db).toEqual([12, 2.3]);
-    // `whenIdle: true` adds its 30 minutes to each awake period.
-    expect(amounts(result).web![0]).toBeCloseTo((20 * 7 * 18.25) / 168, 6);
+    // `whenIdle: true` adds its 30 minutes to each awake period. `db` keeps running, so the wake starts 8 minutes early.
+    expect(amounts(result).web![0]).toBeCloseTo((20 * 7 * (18 + 10 / 60)) / 168, 6);
   });
 
   test('no sleep, sleep: false, or a sleep that stops nothing the estimate prices: no change', () => {
@@ -376,5 +381,24 @@ describe('what a sleep did not bill', () => {
     expect(notBilledWhileAsleepUsd({ asleepHours: 72, stoppedMonthlyUsd: 144 })).toBeCloseTo(14.4, 6);
     expect(notBilledWhileAsleepUsd({ asleepHours: 0, stoppedMonthlyUsd: 144 })).toBe(0);
     expect(notBilledWhileAsleepUsd({ asleepHours: -3, stoppedMonthlyUsd: 144 })).toBe(0);
+  });
+});
+
+describe('how early a wake by the awake hours starts', () => {
+  test('as long as a wake takes, plus 5 minutes until the check runs and a minute in reserve', () => {
+    // Before the first wake: 100 s for containers, 320 s with a stopped database, both measured on AWS.
+    expect(scheduledWakeLeadMinutes({ stopsDatabase: false })).toBe(8);
+    expect(scheduledWakeLeadMinutes({ stopsDatabase: true })).toBe(12);
+    // After one: the stage's own last wake, rounded up to a whole minute.
+    expect(scheduledWakeLeadMinutes({ stopsDatabase: true, lastWakeSeconds: 343 })).toBe(12);
+    expect(scheduledWakeLeadMinutes({ stopsDatabase: true, lastWakeSeconds: 541 })).toBe(16);
+    expect(scheduledWakeLeadMinutes({ stopsDatabase: false, lastWakeSeconds: 200 })).toBe(10);
+  });
+
+  test('a quick last wake does not make the next one late, and a slow outlier does not wake the stage at dawn', () => {
+    // A stage that had not finished going to sleep woke in 24 seconds: the usual time still counts.
+    expect(scheduledWakeLeadMinutes({ stopsDatabase: true, lastWakeSeconds: 24 })).toBe(12);
+    // A wake that waited an hour for Fargate Spot capacity counts as 20 minutes.
+    expect(scheduledWakeLeadMinutes({ stopsDatabase: false, lastWakeSeconds: 3600 })).toBe(26);
   });
 });

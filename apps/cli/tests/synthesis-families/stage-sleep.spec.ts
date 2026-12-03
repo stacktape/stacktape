@@ -291,7 +291,7 @@ describe('the line a deploy prints for sleep', () => {
       resources: privateResources
     });
     expect(describeSleepOnDeploy(powerSettings(), [{ resourceName: 'mainDb', monthlyUsd: 12.6 }])).toBe(
-      "Sleep: Stacktape stops `web`, `worker`, `mainDb` and the NAT instance outside the awake hours (Monday, Wednesday, 08:00 to 19:00, Europe/Prague), once nobody has used the stage for 10 minutes. Opening the stage's address or a message in a worker's queue wakes it in about 5 minutes, because `mainDb` has to start. To keep `mainDb` running (about $13/mo), list it in `sleep.keepAwake`. Some resources keep billing while it sleeps: `stacktape stage status` lists them."
+      "Sleep: Stacktape stops `web`, `worker`, `mainDb` and the NAT instance outside the awake hours (Monday, Wednesday, 08:00 to 19:00, Europe/Prague), once nobody has used the stage for 10 minutes. The wake starts about 12 minutes before 08:00, so the stage is up at 08:00. Opening the stage's address or a message in a worker's queue wakes it in about 5 minutes, because `mainDb` has to start. To keep `mainDb` running (about $13/mo), list it in `sleep.keepAwake`. Some resources keep billing while it sleeps: `stacktape stage status` lists them."
     );
     // Without a price estimate the line still names the way out.
     expect(describeSleepOnDeploy(powerSettings())).toContain('To keep `mainDb` running, list it in `sleep.keepAwake`.');
@@ -302,7 +302,7 @@ describe('the line a deploy prints for sleep', () => {
     await synthesize({ sleep: { awakeHours }, stackConfig, resources });
     // Only `whenIdle` puts the waker in front of the stage: with awake hours alone a visit finds it asleep.
     expect(describeSleepOnDeploy(powerSettings())).toStartWith(
-      'Sleep: Stacktape stops `web`, `mainDb` and the NAT instance outside the awake hours (Monday to Friday, 08:00 to 19:00, Europe/Prague). Outside those hours, opening its address does not wake it: use `stacktape stage wake` or the Console. Some'
+      'Sleep: Stacktape stops `web`, `mainDb` and the NAT instance outside the awake hours (Monday to Friday, 08:00 to 19:00, Europe/Prague). The wake starts about 12 minutes before 08:00, so the stage is up at 08:00. Outside those hours, opening its address does not wake it: use `stacktape stage wake` or the Console. Some'
     );
     await synthesize({ sleep: { whenIdle: true }, stackConfig, resources });
     expect(describeSleepOnDeploy(powerSettings())).toStartWith(
@@ -317,6 +317,15 @@ describe('the line a deploy prints for sleep', () => {
     });
     expect(describeSleepOnDeploy(powerSettings())).toContain(
       "Opening the stage's address wakes it in about 2 minutes. Some"
+    );
+    // Without a database the awake hours start the wake 8 minutes early instead of 12.
+    await synthesize({
+      sleep: { awakeHours },
+      stackConfig,
+      resources: { web: { type: 'web-service', properties: webOnly } }
+    });
+    expect(describeSleepOnDeploy(powerSettings())).toContain(
+      'The wake starts about 8 minutes before 08:00, so the stage is up at 08:00.'
     );
     await synthesize({ sleep: {}, stackConfig, resources });
     expect(describeSleepOnDeploy(powerSettings())).toStartWith(

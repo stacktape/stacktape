@@ -1,3 +1,4 @@
+import { scheduledWakeLeadMinutes } from '@stacktape/cost/sleep-plan';
 import type { FeatureState } from '../stage-runtime/stage-state';
 import {
   type AwakeHours,
@@ -6,12 +7,13 @@ import {
   type PowerRequest,
   type PowerSource,
   type SleepInterval,
+  type StagePowerSettings,
   type WatchedQueue,
   compactTime,
   QUEUE_WAKE_HOLD_MINUTES,
   WAKE_HOLD_MINUTES
 } from './contract';
-import { nextWindowStart, scheduleAt } from './schedule';
+import { type ScheduleNow, nextWindowStart, scheduleAt } from './schedule';
 
 /**
  * Whether a stage should be awake or asleep, and who says so. Pure functions of the settings, the state and a time.
@@ -27,11 +29,14 @@ import { nextWindowStart, scheduleAt } from './schedule';
  * 3. A wake by hand, by a deploy or for a queue keeps the stage awake for a while (`heldAwakeUntil`).
  * 4. A sleep by hand keeps the stage asleep until the schedule's next wake-up, or until someone wakes it.
  *    The newer of 3 and 4 replaces the older.
- * 5. Inside `awakeHours` the stage is awake.
+ * 5. Inside `awakeHours` the stage is awake, from the start of the wake that has it up at `from`: the wake starts
+ *    `scheduledWakeLeadMinutes` earlier.
  * 6. With `whenIdle`, outside `awakeHours` or without them, the stage stays where the last request put it: a visit, a
  *    queue message or a wake keeps it awake until the stage check finds it unused (an `idle` request), and a sleep
- *    keeps it asleep until a visit, a message, a wake or the next awake hours.
- * 7. Otherwise `awakeHours` decides: outside them the stage sleeps.
+ *    keeps it asleep until a visit, a message, a wake or the next awake hours. The check does not find a stage unused
+ *    when the awake hours wake it within `STAY_AWAKE_BEFORE_WAKE_MINUTES` (`awakeHoursKeepAwake`).
+ * 7. Otherwise `awakeHours` decides: outside them the stage sleeps. A stage that is awake or waking stays so when the
+ *    awake hours wake it within `STAY_AWAKE_BEFORE_WAKE_MINUTES`.
  * 8. Without `awakeHours` the stage stays where the last request put it.
  *
  * A visit and a queue message under `whenIdle` are requests like a wake by hand, without its hold: the stage check
@@ -52,15 +57,57 @@ export type PowerDecision = {
 
 const MINUTE_MS = 60_000;
 const iso = (ms: number) => new Date(ms).toISOString();
+const toIsoOrNull = (ms: number | null) => (ms === null ? null : iso(ms));
 const timeOf = (value: string | null | undefined) => (value ? Date.parse(value) : Number.NaN);
 
 export const powerDataOf = (state: FeatureState | undefined): PowerData => (state?.data ?? {}) as PowerData;
 export const phaseOf = (state: FeatureState | undefined): PowerPhase => (state?.phase as PowerPhase) ?? 'awake';
 
+/** Whether a sleep stops a database. Its wake then takes minutes longer, so the awake hours start it earlier. */
+export const sleepStopsDatabase = ({ targets }: Pick<StagePowerSettings, 'targets'>) =>
+  targets.some(({ kind }) => kind === 'cluster' || kind === 'instance');
+
+/** How long before `from` a wake by the awake hours starts, from the stage's last wake (`scheduledWakeLeadMinutes`). */
+export const wakeLeadMs = ({ stopsDatabase, data }: { stopsDatabase: boolean; data: PowerData }) =>
+  scheduledWakeLeadMinutes({ stopsDatabase, lastWakeSeconds: data.lastWakeSeconds }) * MINUTE_MS;
+
+/**
+ * An awake stage does not go to sleep when the awake hours wake it within this many minutes: stopping a database and
+ * starting it again takes about a quarter of an hour, so such a sleep saves next to nothing and can make the stage late.
+ */
+export const STAY_AWAKE_BEFORE_WAKE_MINUTES = 30;
+
+const wakesSoon = (schedule: ScheduleNow, nowMs: number) =>
+  !schedule.awake &&
+  schedule.nextChangeAt !== null &&
+  schedule.nextChangeAt - nowMs <= STAY_AWAKE_BEFORE_WAKE_MINUTES * MINUTE_MS;
+
+/**
+ * Whether `awakeHours` keep an awake stage awake now: inside them, counted from the start of their wake, or when their
+ * wake starts within `STAY_AWAKE_BEFORE_WAKE_MINUTES`. `whenIdle` does not put the stage to sleep then.
+ */
+export const awakeHoursKeepAwake = ({
+  awakeHours,
+  stopsDatabase,
+  data,
+  nowMs
+}: {
+  awakeHours: AwakeHours | undefined;
+  stopsDatabase: boolean;
+  data: PowerData;
+  nowMs: number;
+}) => {
+  if (!awakeHours) return false;
+  const schedule = scheduleAt(awakeHours, nowMs, wakeLeadMs({ stopsDatabase, data }));
+  return schedule.awake || wakesSoon(schedule, nowMs);
+};
+
 export const decidePower = ({
   awakeHours,
   whenIdle = false,
+  stopsDatabase,
   positivelyNonProduction,
+  phase,
   data,
   nowMs,
   queueDue = false
@@ -68,7 +115,11 @@ export const decidePower = ({
   awakeHours: AwakeHours | undefined;
   /** Whether the stage uses `sleep.whenIdle`. */
   whenIdle?: boolean;
+  /** Whether the sleep stops a database (`sleepStopsDatabase`): the awake hours then start the wake earlier. */
+  stopsDatabase: boolean;
   positivelyNonProduction: boolean;
+  /** Where the stage is: an awake stage stays awake shortly before the awake hours wake it. */
+  phase: PowerPhase;
   data: PowerData;
   nowMs: number;
   /** A queue that a stopped service reads from has a message close to its retention (`queueNeedsWorkers`). */
@@ -86,14 +137,15 @@ export const decidePower = ({
       nextChangeAt: null
     };
   }
-  const schedule = awakeHours && scheduleAt(awakeHours, nowMs);
+  const leadMs = wakeLeadMs({ stopsDatabase, data });
+  const schedule = awakeHours && scheduleAt(awakeHours, nowMs, leadMs);
   const heldAwakeUntil = timeOf(data.heldAwakeUntil);
   const heldAsleepUntil = timeOf(data.heldAsleepUntil);
   const requestAt = data.request ? compactTime(data.request.at) : 'start';
 
   if (heldAwakeUntil > nowMs) {
     // When the hold runs out the schedule decides again. If it then says awake, its own next change comes later.
-    const then = awakeHours && scheduleAt(awakeHours, heldAwakeUntil);
+    const then = awakeHours && scheduleAt(awakeHours, heldAwakeUntil, leadMs);
     const nextChangeAt = !then ? null : then.awake ? then.nextChangeAt : heldAwakeUntil;
     return {
       desired: 'awake',
@@ -108,7 +160,7 @@ export const decidePower = ({
   if (whenIdle && !schedule?.awake) {
     // The last request stands until the check finds the stage unused, or a visit, a message or the hours wake it.
     const desired = data.request?.target ?? 'awake';
-    const wakesAt = desired === 'asleep' && awakeHours ? nextWindowStart(awakeHours, nowMs) : null;
+    const wakesAt = desired === 'asleep' && awakeHours ? nextWindowStart(awakeHours, nowMs, leadMs) : null;
     return {
       desired,
       source: data.request?.source ?? 'manual',
@@ -124,6 +176,12 @@ export const decidePower = ({
       cycle: requestAt,
       nextChangeAt: null
     };
+  }
+  if ((phase === 'awake' || phase === 'waking') && wakesSoon(schedule, nowMs)) {
+    // Named like the wake it saves, which would start the same awake period.
+    const wakeAt = schedule.nextChangeAt!;
+    const end = scheduleAt(awakeHours, wakeAt, leadMs).nextChangeAt;
+    return { desired: 'awake', source: 'schedule', cycle: compactTime(wakeAt), nextChangeAt: toIsoOrNull(end) };
   }
   // A hold that ran out after the schedule last changed starts a decision of its own.
   const since = Math.max(
@@ -149,6 +207,7 @@ export const withRequest = (
     source,
     awakeHours,
     whenIdle = false,
+    stopsDatabase,
     positivelyNonProduction,
     nowMs,
     id,
@@ -159,6 +218,8 @@ export const withRequest = (
     source: Exclude<PowerSource, 'schedule' | 'production'>;
     awakeHours: AwakeHours | undefined;
     whenIdle?: boolean;
+    /** `sleepStopsDatabase` of the settings. */
+    stopsDatabase: boolean;
     positivelyNonProduction: boolean;
     nowMs: number;
     /** Defaults to an ID built from the target and the time. */
@@ -190,21 +251,31 @@ export const withRequest = (
       ? { heldAwakeUntil: iso(Math.max(nowMs + minutes * MINUTE_MS, runningHold)), heldAsleepUntil: null }
       : {
           heldAwakeUntil: null,
-          // Without a schedule nothing wakes the stage but a wake: the request itself keeps it asleep.
-          heldAsleepUntil: awakeHours ? toIsoOrNull(nextWindowStart(awakeHours, nowMs)) : null
+          // Without a schedule nothing wakes the stage but a wake: the request itself keeps it asleep. With one, the
+          // stage starts waking in time to be up when the awake hours start.
+          heldAsleepUntil: awakeHours
+            ? toIsoOrNull(nextWindowStart(awakeHours, nowMs, wakeLeadMs({ stopsDatabase, data })))
+            : null
         };
   const next: PowerData = { ...data, request, attempt: 0, attemptAt: undefined, ...holds };
+  const phase = phaseOf(state);
   return {
     ...state,
-    phase: phaseOf(state),
+    phase,
     data: {
       ...next,
-      nextChangeAt: decidePower({ awakeHours, whenIdle, positivelyNonProduction, data: next, nowMs }).nextChangeAt
+      nextChangeAt: decidePower({
+        awakeHours,
+        whenIdle,
+        stopsDatabase,
+        positivelyNonProduction,
+        phase,
+        data: next,
+        nowMs
+      }).nextChangeAt
     }
   };
 };
-
-const toIsoOrNull = (ms: number | null) => (ms === null ? null : iso(ms));
 
 /** A run that has not written for this long is taken for dead. Runs write after every step, at most a minute apart. */
 export const RUN_SILENCE_MS = 4 * MINUTE_MS;
@@ -327,6 +398,7 @@ export const isStillWanted = ({
   target,
   awakeHours,
   whenIdle = false,
+  stopsDatabase,
   positivelyNonProduction,
   state,
   nowMs
@@ -335,13 +407,18 @@ export const isStillWanted = ({
   awakeHours: AwakeHours | undefined;
   /** Whether the stage uses `sleep.whenIdle`: a visit outside the awake hours is then still wanted. */
   whenIdle?: boolean;
+  /** `sleepStopsDatabase` of the settings: a wake by the awake hours is wanted from the start of their lead. */
+  stopsDatabase: boolean;
   positivelyNonProduction: boolean;
   state: FeatureState | undefined;
   nowMs: number;
 }) => {
   const data = powerDataOf(state);
   // A re-stop of databases is wanted while the stage is meant to be asleep.
-  return decidePower({ awakeHours, whenIdle, positivelyNonProduction, data, nowMs }).desired === target;
+  return (
+    decidePower({ awakeHours, whenIdle, stopsDatabase, positivelyNonProduction, phase: phaseOf(state), data, nowMs })
+      .desired === target
+  );
 };
 
 /** The wake time assumed for a stage that has not woken yet. Long enough for a stopped database. */

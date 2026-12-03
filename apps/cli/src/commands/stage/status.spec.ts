@@ -108,7 +108,8 @@ describe('stage status', () => {
       state: 'asleep',
       since: '2026-12-01T18:02:10.000Z',
       why: 'schedule',
-      nextChange: { at: '2026-12-02T07:00:00.000Z', to: 'awake' },
+      // The last wake took 6 min 40 s: the next one starts 13 minutes before the awake hours, so the stage is up then.
+      nextChange: { at: '2026-12-02T06:47:00.000Z', to: 'awake', upBy: '2026-12-02T07:00:00.000Z' },
       stopped: [
         { resourceName: 'api', kind: 'containers' },
         { resourceName: 'mainDb', kind: 'database' }
@@ -128,7 +129,7 @@ describe('stage status', () => {
       [
         'Stage staging is asleep since Tue 1 Dec 19:02 (Europe/Prague).',
         'It is outside the awake hours (Monday to Friday, 08:00 to 19:00, Europe/Prague).',
-        'Next: it wakes Wed 2 Dec 08:00 (Europe/Prague).',
+        'Next: it is up at Wed 2 Dec 08:00 (Europe/Prague), when its awake hours start. Waking starts at 07:47.',
         '',
         'Stopped: api (containers), mainDb (database).',
         '',

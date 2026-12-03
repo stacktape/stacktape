@@ -4,7 +4,14 @@ import { GetQueueAttributesCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { STAGE_RUNTIME_ENV } from '../../stage-runtime/contracts';
 import type { FeatureState } from '../../stage-runtime/stage-state';
 import type { StagePowerSettings, WhenIdleSettings } from '../../stagePower/contract';
-import { decidePower, phaseOf, powerDataOf, withRequest } from '../../stagePower/decide';
+import {
+  awakeHoursKeepAwake,
+  decidePower,
+  phaseOf,
+  powerDataOf,
+  sleepStopsDatabase,
+  withRequest
+} from '../../stagePower/decide';
 import {
   type ActivityLayer,
   type QueueDepth,
@@ -13,7 +20,6 @@ import {
   judgeIdle,
   queuesWithWork
 } from '../../stagePower/idle';
-import { scheduleAt } from '../../stagePower/schedule';
 import type { StageCheckContext } from '../types';
 
 /**
@@ -357,10 +363,13 @@ export const observeIdle = async (
   const nowMs = time.getTime();
   const data = powerDataOf(state);
   const phase = phaseOf(state);
+  const stopsDatabase = sleepStopsDatabase(power);
   const decision = decidePower({
     awakeHours: power.awakeHours,
     whenIdle: true,
+    stopsDatabase,
     positivelyNonProduction,
+    phase,
     data,
     nowMs
   });
@@ -383,6 +392,7 @@ export const observeIdle = async (
         hold: false,
         awakeHours: power.awakeHours,
         whenIdle: true,
+        stopsDatabase,
         positivelyNonProduction,
         nowMs
       });
@@ -392,9 +402,10 @@ export const observeIdle = async (
   };
 
   if (phase === 'awake' && decision.desired === 'awake' && !state?.operation) {
-    // A wake by hand or by a deploy holds the stage awake, and inside the awake hours it stays awake.
+    // A wake by hand or by a deploy holds the stage awake, and inside the awake hours it stays awake. So it does
+    // shortly before them: a sleep then would end before it saved anything, and the stage could be late.
     if (timeOf(data.heldAwakeUntil) > nowMs) return state;
-    if (power.awakeHours && scheduleAt(power.awakeHours, nowMs).awake) return state;
+    if (awakeHoursKeepAwake({ awakeHours: power.awakeHours, stopsDatabase, data, nowMs })) return state;
     const window = idleWindow({ whenIdle, state, nowMs });
     if ('why' in window) {
       if (window.why === 'not-watching') {

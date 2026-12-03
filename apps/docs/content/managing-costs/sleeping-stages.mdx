@@ -69,12 +69,12 @@ resources:
 
 The TypeScript example sets `sleep` for `staging` only. The YAML example sets it for every stage the config deploys, and the stages that count as production ignore it: see [Which stages may sleep](#which-stages-may-sleep).
 
-Deploy the stage. From then on Stacktape checks every 5 minutes whether the stage should be awake or asleep, so a change happens up to 5 minutes after the time you set.
+Deploy the stage. From then on Stacktape checks every 5 minutes whether the stage should be awake or asleep. The stage is up at `from`: Stacktape starts the wake early enough, 8 to 12 minutes before (see [How long a wake takes](#how-long-a-wake-takes)). It goes to sleep up to 5 minutes after `to`.
 
 | Option | What it does |
 |---|---|
 | `awakeHours.timezone` | The time zone of `from` and `to`, as an IANA name such as `Europe/Prague`. |
-| `awakeHours.from`, `awakeHours.to` | When the stage wakes and when it goes to sleep, as `HH:MM` on a 24-hour clock. A `to` earlier than `from` is on the next day. `to: '24:00'` is the end of the day. The awake hours must last at least 15 minutes: a shorter window could pass between two checks. |
+| `awakeHours.from`, `awakeHours.to` | When the stage is up and when it goes to sleep, as `HH:MM` on a 24-hour clock. A `to` earlier than `from` is on the next day. `to: '24:00'` is the end of the day. The awake hours must last at least 15 minutes: a shorter window could pass between two checks. |
 | `awakeHours.days` | The days the awake hours start on. Monday to Friday when you leave it out, so the stage sleeps through the weekend. |
 | `whenIdle` | Sleep when nobody uses the stage, and wake when someone opens it. See [When nobody uses it](#when-nobody-uses-it). |
 | `keepAwake` | Names of resources that are never stopped. See [Work that runs at night](#work-that-runs-at-night). |
@@ -161,7 +161,7 @@ All the rules together, the first that applies decides:
 1. A production stage is always awake.
 2. A wake by hand or a deploy keeps the stage awake for 2 hours.
 3. A sleep by hand keeps it asleep until a visit, a queue message, a wake, a deploy, or the start of the awake hours.
-4. Inside the awake hours it is awake.
+4. Inside the awake hours it is awake, from the start of the wake that has it up at `from`. A stage that is already awake within 30 minutes of that wake stays awake: a sleep would end before it saved anything.
 5. With `whenIdle`, a visit or a queue message wakes it, and it sleeps once nobody uses it.
 6. Without `whenIdle`, it sleeps outside the awake hours.
 
@@ -302,7 +302,7 @@ stacktape stage status --stage staging --region eu-west-1
 ```
 
 - [`stage wake`](/cli/stage-wake) wakes the stage now and waits until it is up. The stage then stays awake for 2 hours, whatever the hours say, and follows `awakeHours` again after that.
-- [`stage sleep`](/cli/stage-sleep) puts the stage to sleep now. It stays asleep until the next start of the awake hours, a wake, or a deploy.
+- [`stage sleep`](/cli/stage-sleep) puts the stage to sleep now. It stays asleep until a wake, a deploy, or the wake that has it up when the awake hours start next.
 - [`stage status`](/cli/stage-status) shows whether the stage is awake or asleep, since when and why (by the hours, by hand, or because nobody used it), what woke it last and how long that took, what keeps billing, and when it changes next. If the record of what the sleep stopped is missing, it says so, and the stage check reports it to the Stacktape Console once an hour.
 
 The newest of a sleep and a wake by hand wins. All three commands print JSON with `--agent`.
@@ -328,7 +328,17 @@ With `whenIdle`, from opening the address to the application's first answer:
 
 With `afterMinutes: 10`, a stage that nobody used went to sleep 15 minutes after the deploy that created it: the 10 minutes, the 2 minutes CloudWatch needs to publish request counts, and up to 5 minutes until the next check. After a later deploy, the deploy holds it awake for the same 10 minutes, counted from the start of the deploy.
 
-Going to sleep took 1.5 minutes with containers only and 5 to 8 minutes with a database. Set `from` early enough for the first person: with a stopped database, 15 minutes before they start.
+Going to sleep took 1.5 minutes with containers only and 5 to 8 minutes with a database.
+
+### The stage is up at `from`
+
+Stacktape starts the wake of the awake hours early. It starts it as long before `from` as the stage's last wake took, plus 6 minutes: the check that starts it runs up to 5 minutes after the planned time, and one minute is kept in reserve. Before the first wake it counts the usual wake: 1 min 40 s with containers only and 5 min 20 s with a stopped database. Rounded up to whole minutes, the wake starts 8 minutes before `from`, or 12 with a database.
+
+- A last wake that was quicker than usual does not move the next one later. It was a stage that had not finished going to sleep.
+- A last wake longer than 20 minutes counts as 20, for example one that waited for Fargate Spot capacity.
+- Days without awake hours get no wake.
+
+`stacktape stage status` shows both times: `Next: it is up at Wed 2 Dec 08:00 (Europe/Prague), when its awake hours start. Waking starts at 07:48.` A price estimate counts the early wake too: see [Cost estimates](/managing-costs/cost-estimates).
 
 ## Alarms and uptime checks
 

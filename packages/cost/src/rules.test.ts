@@ -319,8 +319,8 @@ describe('non-production-always-on (P0-4, P1-3)', () => {
       state: 'present',
       value: { awakeHours: { timezone: 'UTC', days: WEEKDAYS, from: '07:00', to: '19:00' } }
     });
-    // 12 awake hours on 5 days, each with 15 minutes to start and stop.
-    const awake = (5 * 12.25) / 168;
+    // 12 awake hours on 5 days, each with 8 minutes of waking before them and 2 of going to sleep after them.
+    const awake = (5 * (12 + 10 / 60)) / 168;
     const stoppable = HOURS_PER_MONTH * (0.04048 + 2 * 0.004445);
     const runs = (HOURS_PER_MONTH * 60) / 5;
     // The deployed check has 256 MB; WakeSeconds publishes once a wake, so it bills about 5 × 30/7 hours a month.
@@ -857,21 +857,29 @@ describe('databases (P0-8, P1-2, P1-8)', () => {
     });
   });
 
-  test('awake hours become a share of the month, with waking and stopping', () => {
-    expect(awakeHoursShare({ timezone: 'UTC', from: '08:00', to: '19:00' })).toBeCloseTo((5 * 11.25) / 168, 6);
-    expect(
-      awakeHoursShare({
-        timezone: 'UTC',
-        days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'],
-        from: '22:00',
-        to: '06:00'
-      })
-    ).toBeCloseTo((7 * 8.25) / 168, 6);
-    expect(awakeHoursShare({ timezone: 'UTC', days: ['monday'], from: '00:00', to: '24:00' })).toBeCloseTo(
-      24.25 / 168,
+  test('awake hours become a share of the month, with the early wake and going to sleep', () => {
+    // Containers only: the wake starts 8 minutes before `from`, and going to sleep takes 2 minutes after `to`.
+    const containers = { stopsDatabase: false };
+    expect(awakeHoursShare({ timezone: 'UTC', from: '08:00', to: '19:00' }, containers)).toBeCloseTo(
+      (5 * (11 + 10 / 60)) / 168,
       6
     );
-    expect(awakeHoursShare({ timezone: 'UTC', from: '8am', to: '19:00' })).toBeNull();
+    expect(
+      awakeHoursShare(
+        {
+          timezone: 'UTC',
+          days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'],
+          from: '22:00',
+          to: '06:00'
+        },
+        containers
+      )
+    ).toBeCloseTo((7 * (8 + 10 / 60)) / 168, 6);
+    // With a stopped database: 12 minutes before and 7 after.
+    expect(
+      awakeHoursShare({ timezone: 'UTC', days: ['monday'], from: '00:00', to: '24:00' }, { stopsDatabase: true })
+    ).toBeCloseTo((24 + 19 / 60) / 168, 6);
+    expect(awakeHoursShare({ timezone: 'UTC', from: '8am', to: '19:00' }, containers)).toBeNull();
   });
 
   test('an Aurora I/O-Optimized cluster gets no break-even from standard rates', () => {

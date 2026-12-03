@@ -13,7 +13,7 @@ Example output:
 ```
 Stage staging is asleep since Tue 1 Dec 19:02 (Europe/Prague).
 It is outside the awake hours (Monday to Friday, 08:00 to 19:00, Europe/Prague).
-Next: it wakes Wed 2 Dec 08:00 (Europe/Prague).
+Next: it is up at Wed 2 Dec 08:00 (Europe/Prague), when its awake hours start. Waking starts at 07:47.
 
 Stopped: api (containers), mainDb (database).
 
@@ -84,7 +84,7 @@ With `--agent` the command prints one JSON object:
 | `recordProblem` | `missing` or `unreadable` when `state` is `unknown`, otherwise `null`. `problem` then says how to get the record back. |
 | `since` | When the stage entered this state (ISO 8601), or `null`. |
 | `why` | `schedule`, `manual`, `deploy`, `queue`, `production`, `idle` (nobody used it), `visit` (someone opened its address) or `work` (a message arrived in a worker's queue), or `null`. `whyText` says the same in a sentence. |
-| `nextChange` | `{ "at": "<time>", "to": "awake" \| "asleep" }`, or `null` when no change is planned. |
+| `nextChange` | `{ "at": "<time>", "to": "awake" \| "asleep" }`, or `null` when no change is planned. For a wake by the awake hours, `upBy` is their start: the stage is meant to be up then, and the wake starts earlier, at `at`. |
 | `heldAwakeUntil` | Set after a wake by hand or by a deploy: the stage stays awake until then. |
 | `stopped` | What the sleep stopped and nothing has started again: `resourceName` and `kind`. |
 | `stillBilling` | What keeps billing while the stage sleeps: `resourceName`, `reason` and `monthlyUsd`, an estimate of the fixed monthly charge the reason names (`null` when not known or billed by use). |

@@ -20,6 +20,7 @@ import {
   planCheck,
   powerDataOf,
   queuesNearRetention,
+  sleepStopsDatabase,
   withAttempt
 } from '../../stagePower/decide';
 import { nextWindowStart } from '../../stagePower/schedule';
@@ -300,8 +301,16 @@ const runPowerCheck = async (
   const data = powerDataOf(state);
   const phase = phaseOf(state);
   const positivelyNonProduction = settings.stageType.positivelyNonProduction;
-  const whenIdle = Boolean(power.whenIdle);
-  const withoutQueues = decidePower({ awakeHours: power.awakeHours, whenIdle, positivelyNonProduction, data, nowMs });
+  const inputs = {
+    awakeHours: power.awakeHours,
+    whenIdle: Boolean(power.whenIdle),
+    stopsDatabase: sleepStopsDatabase(power),
+    positivelyNonProduction,
+    phase,
+    data,
+    nowMs
+  };
+  const withoutQueues = decidePower(inputs);
 
   // The queues matter whenever the stage is, or is about to be, without its workers.
   const queues = power.queues ?? [];
@@ -314,9 +323,7 @@ const runPowerCheck = async (
       : [];
   if (due.length)
     log('power: queue messages near their retention', { queues: due.map(({ queueName }) => queueName).join(', ') });
-  const decision = due.length
-    ? decidePower({ awakeHours: power.awakeHours, whenIdle, positivelyNonProduction, data, nowMs, queueDue: true })
-    : withoutQueues;
+  const decision = due.length ? decidePower({ ...inputs, queueDue: true }) : withoutQueues;
 
   const asleepInPlace = phase === 'asleep' && decision.desired === 'asleep' && !state?.operation;
   const restop = asleepInPlace && (await databaseRunning(state?.before as Partial<PowerBefore> | undefined, context));

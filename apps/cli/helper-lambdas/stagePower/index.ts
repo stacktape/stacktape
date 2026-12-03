@@ -32,7 +32,7 @@ import {
   STAGE_POWER_FEATURE,
   targetOf
 } from './contract';
-import { powerDataOf, withRequest } from './decide';
+import { powerDataOf, sleepStopsDatabase, withRequest } from './decide';
 import {
   type TransitionOutcome,
   advanceSleep,
@@ -215,6 +215,7 @@ export const runStagePower = async (
             target: targetOf(power),
             source: 'manual',
             awakeHours: settings.power.awakeHours,
+            stopsDatabase: sleepStopsDatabase(settings.power),
             positivelyNonProduction,
             nowMs: now()
           });

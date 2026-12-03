@@ -7,8 +7,14 @@ import type {
   StagePowerSettings,
   StillBilling
 } from '@helper-lambdas/stagePower/contract';
-import { asleepHoursLast7Days, decidePower, phaseOf, powerDataOf } from '@helper-lambdas/stagePower/decide';
-import { describeAwakeHours } from '@helper-lambdas/stagePower/schedule';
+import {
+  asleepHoursLast7Days,
+  decidePower,
+  phaseOf,
+  powerDataOf,
+  sleepStopsDatabase
+} from '@helper-lambdas/stagePower/decide';
+import { describeAwakeHours, nextWindowStart } from '@helper-lambdas/stagePower/schedule';
 import {
   beforeOf,
   EVERYTHING_ELSE,
@@ -43,8 +49,11 @@ export type StageStatus = {
   /** The reason in one plain sentence. */
   whyText: string;
   awakeHours: AwakeHours | null;
-  /** The next change the schedule or a hold will make. */
-  nextChange: { at: string; to: 'awake' | 'asleep' } | null;
+  /**
+   * The next change the schedule or a hold will make, from `at` on. `upBy`: for a wake by the awake hours, their start,
+   * when the stage is meant to be up. The wake starts earlier, at `at`, by about as long as the last wake took.
+   */
+  nextChange: { at: string; to: 'awake' | 'asleep'; upBy?: string } | null;
   /** A wake by hand or by a deploy holds the stage awake until then. */
   heldAwakeUntil: string | null;
   /** What the sleep stopped and nothing has started again yet. */
@@ -91,6 +100,12 @@ export const formatTime = (iso: string, timezone = 'UTC') =>
   })
     .format(new Date(iso))
     .replaceAll(',', '');
+
+/** `07:48`, in the schedule's time zone. */
+const formatClock = (iso: string, timezone: string) =>
+  new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(
+    new Date(iso)
+  );
 
 const whyTextOf = ({
   state,
@@ -210,10 +225,17 @@ export const buildStageStatus = ({
   const decision = decidePower({
     awakeHours: settings.awakeHours,
     whenIdle: Boolean(settings.whenIdle),
+    stopsDatabase: sleepStopsDatabase(settings),
     positivelyNonProduction,
+    phase,
     data,
     nowMs
   });
+  const nextTo = decision.desired === 'awake' ? 'asleep' : 'awake';
+  // A wake by the awake hours starts before them, so the stage is up when they start.
+  const wakeAt = decision.nextChangeAt && nextTo === 'awake' ? Date.parse(decision.nextChangeAt) : null;
+  const hoursStart = wakeAt !== null && settings.awakeHours ? nextWindowStart(settings.awakeHours, wakeAt - 1) : null;
+  const upBy = wakeAt !== null && hoursStart !== null && hoursStart > wakeAt ? hoursStart : null;
   const heldAwakeUntil = data.heldAwakeUntil && Date.parse(data.heldAwakeUntil) > nowMs ? data.heldAwakeUntil : null;
   const before = beforeOf(state);
   const stopped: StageStatus['stopped'] = [
@@ -271,7 +293,7 @@ export const buildStageStatus = ({
     }),
     awakeHours,
     nextChange: decision.nextChangeAt
-      ? { at: decision.nextChangeAt, to: decision.desired === 'awake' ? 'asleep' : 'awake' }
+      ? { at: decision.nextChangeAt, to: nextTo, ...(upBy !== null && { upBy: new Date(upBy).toISOString() }) }
       : null,
     heldAwakeUntil,
     stopped,
@@ -338,9 +360,12 @@ export const formatStageStatus = (status: StageStatus & { tookSeconds?: number; 
   ];
   if (status.nextChange) {
     const at = `${formatTime(status.nextChange.at, timezone)}${zone}`;
+    const { upBy } = status.nextChange;
     lines.push(
       status.nextChange.to === 'awake'
-        ? `Next: it wakes ${at}.`
+        ? upBy
+          ? `Next: it is up at ${formatTime(upBy, timezone)}${zone}, when its awake hours start. Waking starts at ${formatClock(status.nextChange.at, timezone)}.`
+          : `Next: it wakes ${at}.`
         : status.whenIdle
           ? `Next: from ${at} it goes to sleep once nobody has used it for ${status.whenIdle.afterMinutes} minutes.`
           : `Next: it goes to sleep ${at}.`

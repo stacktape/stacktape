@@ -12,6 +12,11 @@ import { type AwakeHours, type Weekday, WEEKDAYS } from './contract';
  * - A time that does not exist on the day the clocks go forward takes effect that much later: `02:30` becomes `03:30`.
  * - A time that happens twice on the day the clocks go back takes effect the first time.
  *
+ * A wake takes minutes, so the stage check starts it before `from` (`scheduledWakeLeadMinutes`): the functions that
+ * decide take a `leadMs` and move the start of each window that much earlier, in real time, after the daylight saving
+ * rules above. A window that then reaches back to the end of the one before joins it. Days without a window get no
+ * wake.
+ *
  * Everything here is a pure function of the settings and a time, so a check that was missed changes nothing: the next
  * one computes the same answer for its own time.
  */
@@ -132,7 +137,7 @@ type AwakeWindow = { start: number; end: number };
 const DAYS_BACK = 8;
 const DAYS_AHEAD = 9;
 
-const windowsAround = ({ timezone, days, from, to }: AwakeHours, nowMs: number): AwakeWindow[] => {
+const windowsAround = ({ timezone, days, from, to }: AwakeHours, nowMs: number, leadMs = 0): AwakeWindow[] => {
   const fromMinutes = parseClock(from);
   const toMinutes = parseClock(to, { endOfDay: true });
   if (fromMinutes === undefined || toMinutes === undefined) return [];
@@ -149,9 +154,10 @@ const windowsAround = ({ timezone, days, from, to }: AwakeHours, nowMs: number):
       { ...startDay, day: startDay.day + (toMinutes <= fromMinutes ? 1 : 0), minutes: toMinutes },
       timezone
     );
-    if (end > start) windows.push({ start, end });
+    if (end > start) windows.push({ start: start - leadMs, end });
   }
-  // Windows that touch are one: awake until midnight and from midnight on is awake through the night.
+  // Windows that touch are one: awake until midnight and from midnight on is awake through the night. So are windows
+  // whose wake starts before the one before them ends.
   const merged: AwakeWindow[] = [];
   for (const window of windows.toSorted((a, b) => a.start - b.start)) {
     const last = merged.at(-1);
@@ -169,10 +175,10 @@ export type ScheduleNow = {
   nextChangeAt: number | null;
 };
 
-/** What `awakeHours` says at one moment. */
-export const scheduleAt = (awakeHours: AwakeHours, nowMs: number): ScheduleNow => {
+/** What `awakeHours` says at one moment, with each window starting `leadMs` early. */
+export const scheduleAt = (awakeHours: AwakeHours, nowMs: number, leadMs = 0): ScheduleNow => {
   if (isAlwaysAwake(awakeHours)) return { awake: true, since: 0, nextChangeAt: null };
-  const windows = windowsAround(awakeHours, nowMs);
+  const windows = windowsAround(awakeHours, nowMs, leadMs);
   const current = windows.find(({ start, end }) => start <= nowMs && nowMs < end);
   if (current) return { awake: true, since: current.start, nextChangeAt: current.end };
   const previous = windows.findLast(({ end }) => end <= nowMs);
@@ -180,10 +186,13 @@ export const scheduleAt = (awakeHours: AwakeHours, nowMs: number): ScheduleNow =
   return { awake: false, since: previous?.end ?? 0, nextChangeAt: next?.start ?? null };
 };
 
-/** The start of the first window that begins after `afterMs`: when a stage put to sleep by hand wakes again. */
-export const nextWindowStart = (awakeHours: AwakeHours, afterMs: number): number | null => {
+/**
+ * The start of the first window that begins after `afterMs`, `leadMs` early: when a stage put to sleep by hand starts
+ * waking again. Without a lead: when the awake hours start next.
+ */
+export const nextWindowStart = (awakeHours: AwakeHours, afterMs: number, leadMs = 0): number | null => {
   if (isAlwaysAwake(awakeHours)) return null;
-  return windowsAround(awakeHours, afterMs).find(({ start }) => start > afterMs)?.start ?? null;
+  return windowsAround(awakeHours, afterMs, leadMs).find(({ start }) => start > afterMs)?.start ?? null;
 };
 
 /**

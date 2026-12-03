@@ -30,7 +30,7 @@ import {
   STAGE_POWER_FEATURE,
   targetOf
 } from '@helper-lambdas/stagePower/contract';
-import { phaseOf, powerDataOf, withAttempt, withRequest } from '@helper-lambdas/stagePower/decide';
+import { phaseOf, powerDataOf, sleepStopsDatabase, withAttempt, withRequest } from '@helper-lambdas/stagePower/decide';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { CliError } from '@utils/errors';
@@ -202,6 +202,7 @@ const changePower = async (context: PowerContext, action: PowerAction) => {
         target,
         source: 'manual',
         awakeHours: power.awakeHours,
+        stopsDatabase: sleepStopsDatabase(power),
         positivelyNonProduction,
         nowMs: startedAt
       })
