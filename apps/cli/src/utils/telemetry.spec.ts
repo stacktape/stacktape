@@ -92,6 +92,8 @@ test('command completion sends argument keys without values, while opt-out sends
       timezone: 'Europe/Prague'
     });
     expect(event.properties.error_code).toBeUndefined();
+    // PostHog derives the country and city from the sender's IP address before it discards the address.
+    expect(event.properties).not.toHaveProperty('$geoip_disable');
     // Nothing detected is nothing sent, and a success carries no error text.
     for (const absent of ['agent', 'ci_provider', 'host_kind', 'internal', 'error_message', 'error_category']) {
       expect(event.properties).not.toHaveProperty(absent);
