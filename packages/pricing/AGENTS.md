@@ -17,8 +17,10 @@ private Console applications.
   the CLI's `refresh:catalog:aws-prices` uses it for the bundled copy.
 - `internal/products.ts` holds the product names; `internal/pricing.ts` the price-file download, CSV parsing and static
   prices; `internal/dynamodb.ts` the table reads and writes. The CLI imports the estimator, snapshot, source and
-  summary: keep the price-file downloader (`nodejs-file-downloader`, whose `follow-redirects` the dev CLI bundle leaves
-  external) and CSV parsing out of their import graph.
+  summary: keep the price-file download and CSV parsing out of their import graph.
+- The loader runs in a 10 GB, 15-minute Lambda function. Price files are parsed as they download and never stored or
+  held whole (EC2's is about 6 GB). Table writes run a few requests at a time and retry throttled items for a bounded
+  time, because a complete refresh rewrites about 5,000 items at once.
 - Keep the historical product names, CSV filtering rules, static prices, DynamoDB item shape, and 25-item batch size
   stable unless a deliberate data migration is planned. New products are additive.
 - The package intentionally standardizes on `@fast-csv/parse` v5, matching the already-deployed Console loader. This

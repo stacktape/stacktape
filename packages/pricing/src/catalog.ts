@@ -39,7 +39,6 @@ export const pricingProducts = productsInfo;
 
 /** Loaded on first use, so importing the catalog never loads the price-file downloader (the CLI only estimates). */
 export const downloadSimplePricingInfo = async (options: {
-  downloadDirectory: string;
   awsServiceOfferCode: AwsServiceCsvOfferCode;
 }): Promise<PricingInfo> => (await import('./internal/pricing')).downloadSimplePricingInfo(options);
 

@@ -209,12 +209,10 @@ test('a refresh without one product the estimator prices writes nothing, so noth
   const written: string[] = [];
   const refresh = refreshPricingTable({
     dynamoDbTableName: 'prices',
-    downloadDirectory: 'unused',
     dependencies: {
       downloadPricing: async () => ({}),
       writePrices: async ({ prices }) => {
         written.push(...Object.keys(prices));
-        return [];
       }
     },
     // Everything a complete refresh has except the on-demand read rate, as the reviewer's snapshot.
@@ -231,7 +229,6 @@ test('a refresh validates every price before it writes the table, so a partial o
   const written: string[][] = [];
   const refresh = refreshPricingTable({
     dynamoDbTableName: 'prices',
-    downloadDirectory: 'unused',
     // Every offer but one: the CSV of the others is missing, as when a download fails half-way.
     dependencies: {
       downloadPricing: async ({ awsServiceOfferCode }) =>
@@ -240,7 +237,6 @@ test('a refresh validates every price before it writes the table, so a partial o
           : {},
       writePrices: async ({ prices }) => {
         written.push(Object.keys(prices));
-        return [];
       }
     },
     validate: (products) => createPriceSnapshot({ products, createdAt: new Date() })
