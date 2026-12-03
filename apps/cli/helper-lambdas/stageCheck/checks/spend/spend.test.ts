@@ -5,6 +5,7 @@ import { createMemoryRecordStore } from '../../../stage-runtime/memory-record-st
 import { buildStageSettingsRecord } from '../../../stage-runtime/stage-settings';
 import { emptyStageState, type StageStateRecord, updateFeatureState } from '../../../stage-runtime/stage-state';
 import type { StageCheckContext } from '../../types';
+import { reportAlarmEventInputSchema } from '@stacktape/console-api/aws-identity';
 import { batchMetricQueries, buildSpendAlertReport, runSpendCheck, type SpendCheckDependencies } from './spend';
 import { testPrices } from './spend.fixture';
 
@@ -157,6 +158,19 @@ describe('the spend check', () => {
       'Spend protection will disable its only trigger, a queue of this stack'
     );
     expect(data.events[0]!.alertedAt).toBe(new Date(NOW).toISOString());
+    // The facts the Console presents, and a payload the Console's schema takes.
+    expect(reportAlarmEventInputSchema.parse(alerts[0]).details?.spendAlert).toMatchObject({
+      kind: 'raise',
+      resourceName: 'worker',
+      meter: 'lambda',
+      usdPerHour: 1.344,
+      stop: {
+        stopId: data.stops[0]!.stopId,
+        lever: 'disable-trigger',
+        automatic: true,
+        undoCommand: `stacktape spend undo ${data.stops[0]!.stopId} --stage staging`
+      }
+    });
     expect(runs).toEqual([expect.objectContaining({ action: 'stop', subjectId: data.stops[0]!.stopId })]);
     expect(put[0]!.map(({ dimensions }) => dimensions.map(({ Value }) => Value).join('/'))).toEqual([
       'shop-staging',
