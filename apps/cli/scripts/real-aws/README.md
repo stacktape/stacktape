@@ -421,6 +421,29 @@ export STP_AWS_TUNNEL_CANARY_STATE_FILE="$(pwd)/.stacktape-tunnel-canary-${STP_A
 pnpm test:aws --aws-scenario=tunnel-public-endpoint
 ```
 
+## Tunnel WebSockets canary
+
+`test:real-aws-tunnel-websockets-canary` (scenario `tunnel-websockets`) runs `stacktape tunnel --websockets` from source
+without a Stacktape account in a dev network of its own (`STACKTAPE_DEV_NETWORK_SUFFIX`), so it never touches a network
+that other tests or developers use. It measures the first-time setup (dev network, tunnel gateway, distribution), the
+connect time of later runs with the box running and with the box stopped, HTTP latency (p50, p95) through CloudFront, a
+WebSocket's round trip (p50, p95), and 50 MB down and up. It checks that the app sees `Host: localhost:<port>` and the
+`X-Forwarded-*` headers, that a WebSocket carries text, binary messages and the app's close code, that `--take-over`
+stops the first session, that `STACKTAPE_TUNNEL_PASSWORD` protects pages, scripts and WebSocket handshakes, that Ctrl+C
+gives the offline page, and that a stopped box answers the offline page within seconds and the address stays the same.
+Cleanup runs `stacktape tunnel delete` and `stacktape dev network delete`, then verifies that the stacks, the
+distribution, the VPC origin, the gateway parameters and key, and the box are gone. A run takes about 50 minutes, most
+of it CloudFront creating and deleting the VPC origin, and costs a few cents.
+
+```sh
+export STP_AWS_TUNNEL_WS_CANARY_DEPLOY=1
+export STP_AWS_TUNNEL_WS_CANARY_EXPECTED_ACCOUNT_ID='<12-digit account id>'
+export STP_AWS_TUNNEL_WS_CANARY_PROFILE='<profile>'
+export STP_AWS_TUNNEL_WS_CANARY_OWNER="local-tunnel-ws-$(date -u +%s)"
+export STP_AWS_TUNNEL_WS_CANARY_STATE_FILE="$(pwd)/.stacktape-tunnel-ws-canary-${STP_AWS_TUNNEL_WS_CANARY_OWNER}.json"
+pnpm test:aws --aws-scenario=tunnel-websockets
+```
+
 ## Dev public URL canary
 
 `test:real-aws-dev-public-canary` (scenario `dev-public-urls`) runs `stacktape dev --public` from source without a

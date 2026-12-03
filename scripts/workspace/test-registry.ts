@@ -1135,6 +1135,10 @@ export const lanes: readonly Lane[] = [
       'src/domain/tunnel/template.spec.ts',
       'src/domain/tunnel/dev-endpoints.spec.ts',
       'src/domain/tunnel/client.spec.ts',
+      'src/domain/tunnel/gateway.spec.ts',
+      'src/domain/tunnel/gateway-install.spec.ts',
+      'src/domain/tunnel/gateway-template.spec.ts',
+      'src/domain/tunnel/relay-transport.spec.ts',
       'src/commands/tunnel/index.spec.ts',
       'src/aws/client-instrumentation.spec.ts'
     ],
@@ -1146,13 +1150,17 @@ export const lanes: readonly Lane[] = [
       'apps/cli/src/domain/tunnel/template.spec.ts',
       'apps/cli/src/domain/tunnel/dev-endpoints.spec.ts',
       'apps/cli/src/domain/tunnel/client.spec.ts',
+      'apps/cli/src/domain/tunnel/gateway.spec.ts',
+      'apps/cli/src/domain/tunnel/gateway-install.spec.ts',
+      'apps/cli/src/domain/tunnel/gateway-template.spec.ts',
+      'apps/cli/src/domain/tunnel/relay-transport.spec.ts',
       'apps/cli/src/commands/tunnel/index.spec.ts',
       'apps/cli/src/aws/client-instrumentation.spec.ts'
     ],
     requires: [],
     release: 'every-candidate',
     proves:
-      'A tunnel request and its response survive the trip through SQS and DynamoDB byte for byte: large bodies split into ordered parts, a request delivered twice runs once, hop-by-hop headers are removed and the app sees its own host and the visitor; only a live lease serves, a password is checked before the app, and the endpoint template keeps the logical ids and names its stable address depends on, with both function URL permissions; the lease uses AWS time from the first write, stop() never lets a renewal rewrite a released lease, delete refuses when it cannot read the lease, and debug logs name the AWS requests of a tunnel without their inputs. A dev stack keeps one endpoint per public local web service or frontend under logical ids and function names that never change, reads them back from its outputs, and resolves their URL and host for deployed resources.'
+      "A tunnel request and its response survive the trip through SQS and DynamoDB byte for byte: large bodies split into ordered parts, a request delivered twice runs once, hop-by-hop headers are removed and the app sees its own host and the visitor; only a live lease serves, a password is checked before the app, and the endpoint template keeps the logical ids and names its stable address depends on, with both function URL permissions; the lease uses AWS time from the first write, stop() never lets a renewal rewrite a released lease, delete refuses when it cannot read the lease, and debug logs name the AWS requests of a tunnel without their inputs. A dev stack keeps one endpoint per public local web service or frontend under logical ids and function names that never change, reads them back from its outputs, and resolves their URL and host for deployed resources. The --websockets gateway runs as a real Python process with the real relay and passes HTTP both ways with streamed and 50 MB bodies to a slow reader in bounded memory, WebSockets with text, binary and close codes, and 100 requests with 20 WebSockets at once; it refuses bad, expired and foreign tickets, serves one session per address with take-over and status, holds a relay presence, and survives a dropped connection and a gateway restart. Its starter installs it from two standard parameters or runs the one installed before; its stacks admit only CloudFront's VPC origin group, answer a stopped box with the offline page, and the CLI creates the gateway in two steps, starts a stopped box, installs or updates the gateway once, and never gives a relay tunnel the serverless template."
   },
   {
     id: 'tunnel-ministack',
@@ -1175,6 +1183,17 @@ export const lanes: readonly Lane[] = [
     release: 'affected-external-contract',
     proves:
       'The source CLI without a Stacktape account creates a tunnel endpoint, serves a local app through a real function URL with streamed server-sent events, a 5 MB response and 100 concurrent requests, refuses a second session, hands over with --take-over, goes offline on Ctrl+C and after a crash, keeps its URL across restarts and an in-place update of an older endpoint, reports the AWS requests of 1,000 requests, and deletes every resource.'
+  },
+  {
+    id: 'tunnel-websockets-live',
+    command: ['pnpm', 'test:aws', '--aws-scenario=tunnel-websockets'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/tunnel-websockets-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'In its own dev network, the source CLI without a Stacktape account creates a --websockets tunnel and measures the setup, passes HTTP through a real CloudFront VPC origin with the app seeing localhost and the forwarded headers, holds a WebSocket both ways with binary messages and close codes, moves 50 MB each way, moves the tunnel with --take-over, protects pages, scripts and WebSocket handshakes with the password, goes offline on Ctrl+C, answers a stopped box with the offline page within seconds, keeps its address across restarts and a stopped box, and deletes the tunnel, the gateway, the network and their parameters.'
   },
   {
     id: 'dev-public-live',
@@ -7702,7 +7721,7 @@ export const slices: readonly Slice[] = [
   {
     id: 'tunnel',
     promise:
-      "stacktape tunnel gives a local port a stable public HTTPS address on the developer's own AWS account that costs nothing while idle, passes HTTP requests and streamed responses unchanged, is served by one session at a time, and goes offline as soon as that session ends.",
+      "stacktape tunnel gives a local port a stable public HTTPS address on the developer's own AWS account that costs nothing while idle, passes HTTP requests and streamed responses unchanged (and WebSockets with --websockets), is served by one session at a time, and goes offline as soon as that session ends.",
     status: 'active',
     journeys: ['J4'],
     paths: [
@@ -7710,6 +7729,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/tunnel/**',
       'apps/cli/tests/ministack/tunnel.spec.ts',
       'apps/cli/scripts/real-aws/tunnel-canary.ts',
+      'apps/cli/scripts/real-aws/tunnel-websockets-canary.ts',
       'apps/cli/src/commands/dev/public-urls.ts',
       'apps/cli/scripts/real-aws/dev-public-canary.ts',
       'apps/cli/_test-stacks/dev-public/**'
@@ -7720,14 +7740,19 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/tunnel/template.spec.ts',
       'apps/cli/src/domain/tunnel/dev-endpoints.spec.ts',
       'apps/cli/src/domain/tunnel/client.spec.ts',
+      'apps/cli/src/domain/tunnel/gateway.spec.ts',
+      'apps/cli/src/domain/tunnel/gateway-install.spec.ts',
+      'apps/cli/src/domain/tunnel/gateway-template.spec.ts',
+      'apps/cli/src/domain/tunnel/relay-transport.spec.ts',
       'apps/cli/src/commands/tunnel/index.spec.ts',
       'apps/cli/src/aws/client-instrumentation.spec.ts',
       'apps/cli/src/commands/dev/public-urls.spec.ts',
       'apps/cli/tests/ministack/tunnel.spec.ts',
       'apps/cli/scripts/real-aws/tunnel-canary.ts',
+      'apps/cli/scripts/real-aws/tunnel-websockets-canary.ts',
       'apps/cli/scripts/real-aws/dev-public-canary.ts'
     ],
-    lanes: ['tunnel', 'tunnel-ministack', 'tunnel-live', 'dev-public-live', 'cli']
+    lanes: ['tunnel', 'tunnel-ministack', 'tunnel-live', 'tunnel-websockets-live', 'dev-public-live', 'cli']
   },
   {
     id: 'stage-sleep',

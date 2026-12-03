@@ -17,8 +17,9 @@ export const INGRESS_PREFETCH = 8;
  *    slowly, such as server-sent events, reaches the visitor as it is written. No response head within
  *    `FIRST_BYTE_TIMEOUT_MS` gives 504; a session that ends meanwhile gives 503.
  *
- * WebSocket upgrades are refused at once with 501. Everything else about the request and the response is the client's
- * work: the ingress copies headers and bytes. The function keeps no state between requests.
+ * A WebSocket handshake travels to the client like any request: the client answers it with 501 and tells its user how
+ * to get WebSockets. Everything about the request and the response is the client's work: the ingress copies headers and
+ * bytes. The function keeps no state between requests.
  *
  * The module also exports its encoding helpers, for the tests; Lambda calls only `handler`.
  */
@@ -51,7 +52,6 @@ const PAGES = {
   offline: [503, 'This address is offline', 'Nobody is serving this address right now. It works again as soon as its owner starts the session that serves it on their machine.'],
   ended: [503, 'This address went offline', 'The session that served this address ended before it answered. Try again once its owner starts it again.'],
   timeout: [504, 'No answer from the local app', 'The request reached the developer\\'s machine, but the app there did not start answering within 60 seconds.'],
-  websocket: [501, 'WebSockets are not supported', 'Stacktape tunnels pass HTTP requests only. WebSocket connections are not supported yet.'],
   tooLarge: [431, 'Request headers too large', 'The request headers do not fit into a tunnel message.'],
   error: [502, 'Tunnel error', 'The tunnel could not pass this request on. Try again.']
 };
@@ -142,9 +142,6 @@ const serve = async (event, responseStream) => {
     out.end();
   };
   try {
-    // The function URL drops Upgrade and Connection; every WebSocket handshake also carries Sec-WebSocket-Key.
-    const headers = event.headers || {};
-    if (headers['sec-websocket-key'] || (headers.upgrade && /websocket/i.test(headers.upgrade))) return page('websocket');
     const lease = await readLease();
     if (!lease) return page('offline');
     const id = crypto.randomUUID();

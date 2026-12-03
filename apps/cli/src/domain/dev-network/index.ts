@@ -43,6 +43,9 @@ export type DevBoxState = {
   state: string;
   publicIp?: string;
   privateIp?: string;
+  /** The private DNS name, which a CloudFront VPC origin addresses the box by. */
+  privateDnsName?: string;
+  securityGroupIds?: string[];
   launchTime?: Date;
   /** Whether an instance profile is attached or being attached. */
   hasInstanceProfile?: boolean;
@@ -85,6 +88,8 @@ const toBoxState = (instance: Instance | undefined): DevBoxState | undefined =>
         state: instance.State.Name,
         publicIp: instance.PublicIpAddress,
         privateIp: instance.PrivateIpAddress,
+        privateDnsName: instance.PrivateDnsName || undefined,
+        securityGroupIds: instance.SecurityGroups?.flatMap(({ GroupId }) => (GroupId ? [GroupId] : [])),
         launchTime: instance.LaunchTime,
         hasInstanceProfile: Boolean(instance.IamInstanceProfile)
       }
@@ -687,6 +692,7 @@ export const deleteDevNetwork = async ({
   network,
   force = false,
   findLiveSessions,
+  beforeDelete,
   onWaiting,
   pollIntervalMs = 5000,
   timeoutMs = DEV_NETWORK_DELETE_TIMEOUT_MS
@@ -696,6 +702,8 @@ export const deleteDevNetwork = async ({
   force?: boolean;
   /** Lists the sessions through the relay of a running box; rejects when it cannot. */
   findLiveSessions: (network: DevNetwork) => Promise<LiveDevSession[]>;
+  /** Runs once the checks passed, right before the network's stack is deleted: removes what depends on the network. */
+  beforeDelete?: () => Promise<void>;
   onWaiting?: (progress: DevNetworkDeletionProgress) => void;
   pollIntervalMs?: number;
   timeoutMs?: number;
@@ -752,6 +760,7 @@ export const deleteDevNetwork = async ({
         hints: 'Delete the dev stages they belong to first, with `stacktape delete --stage <stage>`.'
       });
     }
+    await beforeDelete?.();
     // A session may have started creating or updating the network while the checks above ran.
     stack = await assertNotBeingChanged();
     await aws.stacks.delete(network.stackName);

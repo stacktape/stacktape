@@ -690,6 +690,7 @@ const runGlobalLanes = async (options: ParsedOptions): Promise<QualificationStep
       'durable-workflows': 'test:real-aws-durable-workflows-canary',
       'fargate-spot': 'test:real-aws-fargate-spot-canary',
       tunnel: 'test:real-aws-tunnel-canary',
+      'tunnel-websockets': 'test:real-aws-tunnel-websockets-canary',
       'dev-public': 'test:real-aws-dev-public-canary',
       'v3-upgrade': 'test:real-aws-v3-upgrade'
     }[scenario.runner];

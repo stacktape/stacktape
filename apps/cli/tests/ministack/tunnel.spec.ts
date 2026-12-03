@@ -6,12 +6,8 @@ import { gunzipSync } from 'node:zlib';
 import { CreateTableCommand, DynamoDBClient, GetItemCommand, waitUntilTableExists } from '@aws-sdk/client-dynamodb';
 import { CreateQueueCommand, SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { startMiniStack, type MiniStack } from '@stacktape/ministack/fixture';
-import {
-  startTunnelClient,
-  type LocalTarget,
-  type TunnelClient,
-  type TunnelRequestLog
-} from '../../src/domain/tunnel/client';
+import { startTunnelClient, type TunnelClient } from '../../src/domain/tunnel/client';
+import type { LocalTarget, TunnelRequestLog } from '../../src/domain/tunnel/local-app';
 import { loadIngress, serveFunctionUrl, type IngressModule } from '../../src/domain/tunnel/ingress-harness';
 import { createLeaseStore, trackAwsClock } from '../../src/domain/tunnel/lease';
 import { MESSAGE_VISIBILITY_SECONDS, RESPONSE_CHUNK_BYTES, responseItemKey } from '../../src/domain/tunnel/protocol';
@@ -144,10 +140,14 @@ const startClient = async ({
     takeOver,
     now,
     responseTimeLimitMs,
-    onRequest: (log) => logs.push(log)
+    onRequest: (log) => logs.push(log),
+    onWebSocketRefused: () => websocketRefusals++
   });
   return started;
 };
+
+/** How often a client reported a refused WebSocket handshake, from which the command prints its hint once. */
+let websocketRefusals = 0;
 
 const mustStart = async (options?: Parameters<typeof startClient>[0]): Promise<TunnelClient> => {
   const started = await startClient(options);
@@ -341,7 +341,8 @@ describe('a tunnel through the real ingress and client', () => {
       expect((await call('/missing')).status).toBe(404);
     });
 
-    test('a WebSocket upgrade gets a clear refusal instead of hanging', async () => {
+    test('a WebSocket upgrade gets a clear refusal instead of hanging, and the session hears of it', async () => {
+      const refusalsBefore = websocketRefusals;
       const response = await rawCall('/socket', {
         connection: 'Upgrade',
         upgrade: 'websocket',
@@ -350,6 +351,8 @@ describe('a tunnel through the real ingress and client', () => {
       });
       expect(response.status).toBe(501);
       expect(response.body).toContain('WebSockets are not supported');
+      expect(response.body).toContain('--websockets');
+      expect(websocketRefusals).toBe(refusalsBefore + 1);
     });
 
     test('100 concurrent requests all get their own answer', async () => {

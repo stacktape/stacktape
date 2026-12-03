@@ -352,6 +352,10 @@ export const tunnelPassword = z.string().describe(`#### Password
 ---
 Asks every visitor for this password. Browsers show a sign-in page and then keep a cookie; scripts and webhooks send it as HTTP Basic credentials with any user name. Your machine checks it before a request reaches your app, and your app sees neither. Setting the \`STACKTAPE_TUNNEL_PASSWORD\` environment variable instead keeps it out of your shell history and the process list.`);
 
+export const tunnelWebsockets = z.boolean().describe(`#### WebSockets
+---
+Creates the tunnel so that it carries WebSockets too, through a CloudFront distribution and the dev box of your account's dev network. It costs about $0.01 per hour while the command runs and nothing more while it does not. The first such tunnel in an account and region takes about 15 minutes to set up; later ones about 5, and later runs connect in a few seconds, or about 20 seconds when the dev box was stopped. A tunnel keeps the kind it was created with, so a name created without this flag cannot get it: use another name.`);
+
 export const startTime = z.union([z.number(), z.string()]).describe(`#### Start Time
 ---
 The query start time: a relative duration such as \`30m\`, an ISO timestamp or a supported numeric date value. Relative durations count back from \`--until\` (now by default).`);
@@ -826,6 +830,7 @@ export const allCliArgsSchema = z.object({
   port: tunnelPort.optional(),
   name: tunnelName.optional(),
   password: tunnelPassword.optional(),
+  websockets: tunnelWebsockets.optional(),
   limit: limit.optional(),
   stackName: stackName.optional(),
   secretName: secretName.optional(),

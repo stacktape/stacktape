@@ -12,6 +12,7 @@ import {
   cleanupContainers,
   freshDb,
   takeOver,
+  tunnelWebsockets,
   forceDevNetworkDelete,
   tunnelName,
   tunnelPassword,
@@ -256,6 +257,8 @@ The command asks for confirmation. With \`--json\` or outside a terminal it cann
 
 The first run of a name creates a small stack in your AWS account (about a minute). Later runs connect in a few seconds, and the address stays the same until \`stacktape tunnel delete\`. It costs nothing while idle. Requests reach \`localhost:<port>\` while the command runs; otherwise visitors see an offline page. One session serves a tunnel at a time: \`--take-over\` moves it from another terminal or machine.
 
+WebSockets need \`--websockets\`, which creates a different kind of tunnel with its own address: about $0.01 per hour while it runs, and longer to set up.
+
 Example:
   stacktape tunnel --port 3000 --region eu-west-1`,
     args: {
@@ -265,6 +268,7 @@ Example:
       port: tunnelPort,
       name: tunnelName.optional(),
       password: tunnelPassword.optional(),
+      websockets: tunnelWebsockets.optional(),
       takeOver: takeOver.optional().describe(`#### Take Over
 ---
 Moves the tunnel to this session when another \`stacktape tunnel\` session serves it, on another machine or in another terminal. That session stops by itself. Without this flag, the command refuses and names the session that serves the tunnel.`)

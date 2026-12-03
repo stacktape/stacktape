@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import type { LocalTarget } from '@domain-services/tunnel/local-app';
 import type {
-  LocalTarget,
   startTunnelClient,
   TunnelClient,
   TunnelClientOptions,

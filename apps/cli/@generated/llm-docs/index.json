@@ -18045,6 +18045,7 @@
         "page:/cli/tunnel#listing-and-deleting-tunnels",
         "page:/cli/tunnel#what-passes-through",
         "page:/cli/tunnel#limits",
+        "page:/cli/tunnel#websockets",
         "page:/cli/tunnel#cost",
         "page:/cli/tunnel#security",
         "page:/cli/tunnel#flags-reference",
