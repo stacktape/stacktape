@@ -233,8 +233,6 @@ const fakeAws = ({
   };
   const clients: LeverClients = {
     lambda: sender,
-    autoScaling: sender,
-    ecs: sender,
     sqs: sender,
     cloudWatch: sender,
     scheduler: sender

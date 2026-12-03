@@ -59,7 +59,7 @@ const helperLambdas: Record<HelperLambdaName, HelperLambdaBuild> = {
   },
   stp_stageCheck: {
     filePath: join(HELPER_LAMBDAS_SOURCE_FOLDER_PATH, 'stageCheck/index.ts'),
-    // The power, spend and database-size checks with their AWS clients (CloudWatch, Lambda, ECS, SQS, RDS).
+    // The power and spend checks with their AWS clients (CloudWatch, Lambda, ECS, SQS, RDS).
     bundleSizeLimit: 6,
     bundleAwsSdk: true,
     outputModuleFormat: 'esm'

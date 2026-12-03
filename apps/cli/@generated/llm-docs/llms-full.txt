@@ -23696,11 +23696,13 @@ A stop happens only for causes that can be stopped without losing work. Each kin
 | Way | Used for | What it does to work in flight |
 |---|---|---|
 | Disable the queue trigger | A function whose only way in is one SQS queue of the stack: no other trigger, HTTP route, function URL, schedule, topic, bucket notification, and no other resource that invokes it (`connectTo`, a destination, a state machine) | Invocations already running finish. New messages wait in the queue. Messages the poller already received become visible again after the queue's visibility timeout. |
-| Lower the maximum number of tasks | A container service that scales between a minimum and a maximum | The service keeps running with its normal number of tasks, never fewer than its minimum. Tasks above that are stopped as in a scale-in. |
 | Set reserved concurrency to 0 | Any other function | Every way in is throttled. Synchronous callers, HTTP routes included, get an error. Queue and stream triggers wait. New asynchronous events go straight to the function's failure destination or dead-letter queue, and are lost without one. Never offered for a function with provisioned concurrency, nor for a function that answers public requests (HTTP API, load balancer, WebSocket, function URL) on a stage not known to be non-production. |
 
 Databases, NAT gateways, CDNs, log groups and HTTP APIs are never stopped: their spending rarely comes from one cause
 that can be stopped safely. They only alert.
+
+Container services only alert too. A service never runs more tasks than the `scaling.maxInstances` in your config, so
+that number already limits what it can spend. The alert names it; to spend less, lower it and deploy.
 
 Who decides:
 
@@ -23708,7 +23710,7 @@ Who decides:
   (`stackConfig.stageType: non-production`, the type chosen in the Console, or a name such as `dev` or `staging`), or
   anywhere with `stop: automatic`. Right before it acts, spend protection asks AWS again whether anything else invokes
   the function (another trigger, or a permission in its resource policy). If anything does, the stop waits for a person.
-- **Lowering the maximum number of tasks and setting concurrency to 0** always wait for a person, for 6 hours.
+- **Setting concurrency to 0** always waits for a person, for 6 hours.
 - **`stop: ask`**: every stop waits for a person. **`stop: never`**: only alerts.
 
 Production asks by default because public traffic can cross the same level as a malfunction, and a launch or a
@@ -23729,8 +23731,8 @@ queue's dead-letter queue: its messages expire counted from when they were first
 disabled trigger is scheduled in your account when the trigger is disabled, with a one-time EventBridge Scheduler entry,
 so it ends on time even if the stage check, the workflow or a deploy fails.
 
-When a stop ends, spend protection restores exactly what was there, item by item: the trigger's state, the service's
-maximum and task count, or the function's reserved concurrency (none, if it had none). A value that someone changed
+When a stop ends, spend protection restores exactly what was there, item by item: the trigger's state or the
+function's reserved concurrency (none, if it had none). A value that someone changed
 meanwhile is left as it is. If AWS refuses to set the old reserved concurrency back, because the account must keep a
 minimum of unreserved concurrency, the reserved concurrency is removed instead and the stop's note says so. An item that cannot be restored yet is tried again; the stop is recorded as in effect until
 every item is done.
@@ -23780,7 +23782,7 @@ A deploy, rollback or delete that was interrupted (a closed terminal, a killed C
 next deploy, rollback or delete of that stage. Until then spend protection still reads the spending and alerts, but
 stops nothing: the alert says that nothing acts in the stage until someone runs the command. The stage check also sends
 one alert that the stage is paused. A disabled queue trigger still ends at its end time, because its schedule runs in
-AWS. A stop that lowered a service's tasks or set a function's concurrency to 0, which a person approved, ends at the
+AWS. A stop that set a function's concurrency to 0, which a person approved, ends at the
 next deploy, rollback or delete. The stage check alerts about such a stop as soon as the stage is paused, with its end
 time and the command that ends the pause. Run the deploy again soon.
 
@@ -99124,8 +99126,9 @@ resource spends more than `minimumUsdPerHour`. After that, it alerts when the re
 
 `ask`: propose the stop and wait for a person to approve it.
 `automatic`: stop it right away, but only by disabling the queue trigger of a function whose only way in is one
-SQS queue of this stack (messages wait in the queue). Lowering a container service's maximum number of tasks and
-setting a function's concurrency to 0 always wait for a person.
+SQS queue of this stack (messages wait in the queue). Setting a function's concurrency to 0 always waits for a
+person. Container services are only alerted on: the alert says how to lower the service's maximum number of
+tasks in the config.
 `never`: only alert.
 
 Left out, it is `automatic` on a stage that is known not to be production (`stageType: non-production`, the type
@@ -99171,8 +99174,9 @@ What to do about a cause that can be stopped without losing work.
 
 `ask`: propose the stop and wait for a person to approve it.
 `automatic`: stop it right away, but only by disabling the queue trigger of a function whose only way in is one
-SQS queue of this stack (messages wait in the queue). Lowering a container service's maximum number of tasks and
-setting a function's concurrency to 0 always wait for a person.
+SQS queue of this stack (messages wait in the queue). Setting a function's concurrency to 0 always waits for a
+person. Container services are only alerted on: the alert says how to lower the service's maximum number of
+tasks in the config.
 `never`: only alert.
 
 Left out, it is `automatic` on a stage that is known not to be production (`stageType: non-production`, the type

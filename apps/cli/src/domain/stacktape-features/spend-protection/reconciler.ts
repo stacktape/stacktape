@@ -12,11 +12,10 @@ import {
   deleteExpirySchedule,
   type LeverClients,
   restoreStop,
-  scheduledMapping,
-  sleepingServices
+  scheduledMapping
 } from '@helper-lambdas/spendStop/levers';
 import { CliError } from '@utils/errors';
-import { type StageStateRecord, withOperationFinished } from '@helper-lambdas/stage-runtime/stage-state';
+import { withOperationFinished } from '@helper-lambdas/stage-runtime/stage-state';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { createFetchHandler } from 'src/aws/fetch-handler';
 import type { StageReconciler, StageReconcilerContext } from '../reconcile';
@@ -95,9 +94,7 @@ const stopLogicalIds = ({
 }): string[] | undefined => {
   const subject = spend?.subjects.find((candidate) => candidate.resourceName === resourceName);
   if (before.lever === 'disable-trigger') return before.mappings.map(({ logicalId }) => logicalId).filter(Boolean);
-  if (before.lever === 'zero-concurrency') return subject?.meter === 'lambda' ? [subject.functionLogicalId] : undefined;
-  if (subject?.meter !== 'fargate') return undefined;
-  return [subject.serviceLogicalId, ...(subject.scaling ? [subject.scaling.scalableTargetLogicalId] : [])];
+  return subject?.meter === 'lambda' ? [subject.functionLogicalId] : undefined;
 };
 
 export const reconcileSpendProtection = async (
@@ -107,7 +104,6 @@ export const reconcileSpendProtection = async (
     settings,
     state,
     updateState,
-    updateOtherState,
     info,
     canFinishLater,
     cannotFinishLater,
@@ -131,17 +127,6 @@ export const reconcileSpendProtection = async (
   // The same three outcomes as a workflow's `writer.mutate`. An unknown one stops the command before it records
   // anything; the next command reads every item again.
   const guard: ChangeGuard = { mutate: directMutate(signal), signal: () => signal };
-  // The services of a sleeping stage stay asleep: an undone cap goes into what sleep brings back.
-  let sleepRecord: Pick<StageStateRecord, 'features'> | undefined;
-  const sleeping = sleepingServices({
-    read: () => sleepRecord,
-    write: async (update) => {
-      sleepRecord = { features: { 'stage-power': await updateOtherState('stage-power', update) } };
-    }
-  });
-  const readSleep = async () => {
-    sleepRecord = { features: { 'stage-power': await updateOtherState('stage-power', () => undefined) } };
-  };
   const at = new Date(now).toISOString();
   type Ending = {
     stopId: string;
@@ -253,8 +238,7 @@ export const reconcileSpendProtection = async (
     );
     let restored: { before: SpendStopBefore; done: boolean };
     try {
-      if (stop.before.lever === 'cap-tasks') await readSleep();
-      restored = await restoreStop(stop.before, clients(), guard, sleeping);
+      restored = await restoreStop(stop.before, clients(), guard);
     } catch (error) {
       const partial = (error as { before?: SpendStopBefore }).before;
       restored = { before: partial ?? stop.before, done: false };

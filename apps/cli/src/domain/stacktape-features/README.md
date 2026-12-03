@@ -192,9 +192,8 @@ previous writer finished (check `interrupted`), that another feature has nothing
 update between the check and your call.
 
 **Two features on one resource.** Restoring a resource another feature has changed since can undo that feature's work.
-Spend protection's undo of a task cap on a service that sleep stopped is the case today: it writes the count into
-sleep's `before` (`SleepingServices` in `spendStop/levers.ts`, through `writer.updateOther` in a run and
-`updateOtherState` in a reconciler) instead of starting tasks, and the wake brings it back.
+No two features change the same resource today, and a feature writes only its own state. Keep it that way: spend
+protection's task-count lever was removed before 4.1.0 because its undo had to write sleep's state.
 
 **`confirm()` and `signal()`** are still there for code from before `mutate()`. `confirm()` does the checks, and
 `signal()` aborts 90 seconds after them. A writer whose signal fired lets its lease end. That is all this way protects
@@ -399,9 +398,9 @@ account, also when that stack's name starts with this one's (`app-prod` and `app
 
 Two optional parts of a definition, both used by spend protection:
 
-- `templateOverride(context, template)` changes the finished template when the feature is on, for example to put the
-  stack's tag on resources CloudFormation does not tag, so `allowOnResourcesTaggedWithStack` can reach them. Never
-  change a property that replaces a resource.
+- `templateOverride(context, template)` changes the finished template when the feature is on, for example to add the
+  schedule group and role that end spend protection's queue-trigger stops. Never change a property that replaces a
+  resource.
 - `deployNotice({ settings, context, template })` returns one line the deploy prints before the stack update, for
   example what the feature itself costs, or what a sleep stops and when. A feature that changes what runs, or when, says
   so here: without the line, nothing in the deploy's output shows that the config turned it on.

@@ -74,7 +74,7 @@ export type SpendCheckDependencies = {
   listStackResources: (stackName: string) => Promise<PhysicalIds>;
   /** One series per query, in the same order. */
   getMetricData: (input: { queries: MetricQuery[]; start: number; end: number }) => Promise<Series[]>;
-  leverClients: Pick<LeverClients, 'lambda' | 'autoScaling' | 'sqs'>;
+  leverClients: Pick<LeverClients, 'lambda' | 'sqs'>;
   putMetrics: (
     metrics: { dimensions: { Name: string; Value: string }[]; value: number; at: number }[]
   ) => Promise<void>;
@@ -493,7 +493,6 @@ export const buildSpendAlertReport = ({
 /** What a stop that stays in effect does, in a few words. */
 const IN_EFFECT: Record<SpendLever, string> = {
   'disable-trigger': 'its queue trigger is off, so messages wait in the queue',
-  'cap-tasks': 'its maximum number of tasks is held at its normal, so ECS runs no more tasks than that',
   'zero-concurrency': 'its reserved concurrency is 0, so every invocation is throttled'
 };
 

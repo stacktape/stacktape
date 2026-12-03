@@ -121,7 +121,6 @@
     "test:real-aws-stage-sleep-idle-canary": "bun scripts/real-aws/stage-sleep-idle-canary.ts",
     "test:real-aws-preview-defaults-canary": "bun scripts/real-aws/preview-defaults-canary.ts",
     "test:real-aws-spend-protection-canary": "bun scripts/real-aws/spend-protection-canary.ts",
-    "test:real-aws-scalable-target-tag-canary": "bun scripts/real-aws/scalable-target-tag-canary.ts",
     "test:real-aws-v3-upgrade": "bun scripts/real-aws/v3-upgrade-canary.ts",
     "test:source-cli:aws-readonly": "bun scripts/verify-source-cli-aws-readonly.ts",
     "test:starter-projects": "bun test scripts/starter-projects src/commands/init/using-starter-project/utils.spec.ts",

@@ -36,10 +36,15 @@ export type SpendCallbackResult = { planId: string };
 export type SpendLever =
   /** Lever 1: disable a function's only trigger, a queue of this stack. Messages wait in the queue. */
   | 'disable-trigger'
-  /** Lever 2: lower a container service's maximum number of tasks. The service keeps running. Always asks. */
-  | 'cap-tasks'
   /** Lever 3: set a function's reserved concurrency to 0. Every trigger is throttled. Always asks. */
   | 'zero-concurrency';
+
+/**
+ * The levers this version can carry out and undo. Lever 2 (`cap-tasks`, lowering a container service's maximum number
+ * of tasks) was removed before 4.1.0; a stop of it that a development build recorded is dropped when the record is read
+ * (`readSpendData`).
+ */
+export const SPEND_LEVERS: readonly SpendLever[] = ['disable-trigger', 'zero-concurrency'];
 
 /** What a meter measures. Each has its own formula and its own list of what it does not count (`meters.ts`). */
 export type SpendMeter =
@@ -104,8 +109,8 @@ export type SpendSubject =
       resourceName: string;
       clusterLogicalId: string;
       serviceLogicalId: string;
-      /** Present when the service scales between a minimum and a maximum: lever 2. */
-      scaling: { scalableTargetLogicalId: string; minInstances: number; maxInstances: number } | null;
+      /** Present when the service scales between a minimum and a maximum. Its alert names the maximum. */
+      scaling: { minInstances: number; maxInstances: number } | null;
       vcpu: number;
       memoryGb: number;
       arm: boolean;
@@ -160,7 +165,7 @@ export type SpendProtectionSettings = {
 
 /**
  * Whether a lever may run without a person, from the deployed settings alone. Only lever 1, which this stack can undo
- * exactly and whose messages wait in its own queue; levers 2 and 3 always ask.
+ * exactly and whose messages wait in its own queue; lever 3 always asks.
  */
 export const mayStopWithoutPerson = ({
   lever,
@@ -221,8 +226,6 @@ export type SpendPlan = {
   stop?: SpendProtectionSettings['stop'];
   positivelyNonProduction: boolean;
   automatic: boolean;
-  /** Lever 2 only: the maximum number of tasks to keep, within the configured range. */
-  capTo?: number;
 };
 
 /** What a stop changed, so undo can restore exactly that, item by item. Recorded before the change. */
@@ -230,18 +233,6 @@ export type SpendStopBefore =
   | {
       lever: 'disable-trigger';
       mappings: { uuid: string; logicalId: string; state: string; restored: boolean }[];
-    }
-  | {
-      lever: 'cap-tasks';
-      resourceId: string;
-      maxCapacity: number;
-      desiredCount: number;
-      serviceArn: string;
-      clusterArn: string;
-      /** The maximum the stop set. */
-      cappedAt: number;
-      /** Each field the stop wrote, and whether undo has written it back. */
-      restored: { maxCapacity: boolean; desiredCount: boolean };
     }
   | {
       lever: 'zero-concurrency';
@@ -361,11 +352,24 @@ export const emptySpendData = (): SpendData => ({
   lastWindowEnd: null
 });
 
-/** Reads the feature's data from its state, or an empty one. A newer format is treated as unreadable. */
+/**
+ * Reads the feature's data from its state, or an empty one. A newer format is treated as unreadable.
+ *
+ * A stop of a lever this version does not have (lever 2, `cap-tasks`, which only development builds before 4.1.0
+ * recorded) is dropped, and its event keeps going without a stop: nothing here could carry it out or undo it.
+ */
 export const readSpendData = (data: Record<string, unknown> | undefined): SpendData | undefined => {
   if (!data) return emptySpendData();
   if (data.formatVersion !== 1) return undefined;
-  return { ...emptySpendData(), ...(data as Partial<SpendData>) } as SpendData;
+  const read = { ...emptySpendData(), ...(data as Partial<SpendData>) } as SpendData;
+  const stops = read.stops.filter(({ lever }) => SPEND_LEVERS.includes(lever));
+  if (stops.length === read.stops.length) return read;
+  const kept = new Set(stops.map(({ stopId }) => stopId));
+  return {
+    ...read,
+    stops,
+    events: read.events.map((event) => (event.stopId && !kept.has(event.stopId) ? { ...event, stopId: null } : event))
+  };
 };
 
 export const subjectKey = ({ resourceName, meter }: { resourceName: string; meter: SpendMeter }) =>

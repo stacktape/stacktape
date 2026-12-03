@@ -56,7 +56,6 @@ const unlimited = {
   signal: new AbortController().signal,
   deadline: Number.MAX_SAFE_INTEGER,
   stateWasReset: false,
-  updateOtherState: async () => undefined,
   canFinishLater: () => {},
   cannotFinishLater: () => {},
   settingsAfterOperation: undefined

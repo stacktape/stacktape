@@ -172,7 +172,6 @@ describe('the hold after a deploy of a whenIdle stage', () => {
       updateState: async (update) => {
         current = update(current) ?? current;
       },
-      updateOtherState: async () => undefined,
       info: () => {},
       ...unlimited
     });

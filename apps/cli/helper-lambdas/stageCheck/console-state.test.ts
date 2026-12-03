@@ -25,7 +25,7 @@ const record: StageStateRecord = {
             before: { reservedConcurrency: 5 },
             plan: { planId: 'p-1', targets: [{ physicalId: 'fn' }] }
           },
-          { stopId: 's-2', plan: { planId: 'p-3', capTo: 3, targets: [{ physicalId: 'service' }] } }
+          { stopId: 's-2', plan: { planId: 'p-3', targets: [{ physicalId: 'fn' }] } }
         ],
         baselines: { 'api:lambda': { usdPerHour: 0.2 } },
         firstSeen: { api: '2026-11-01T00:00:00Z' },
@@ -77,13 +77,12 @@ describe('what the stage check tells the Console', () => {
       failure: { message: 'AWS refused.' },
       data: { why: 'schedule' }
     });
-    expect(features['spend-stop']!.data).toMatchObject({
-      stops: [
-        { stopId: 's-1', plan: { planId: 'p-1' } },
-        { stopId: 's-2', plan: { planId: 'p-3', capTo: 3 } }
-      ],
-      events: [{ eventId: 'e-1' }]
-    });
+    expect(features['spend-stop']!.data).toMatchObject({ events: [{ eventId: 'e-1' }] });
+    // A plan leaves with its ID only.
+    expect((features['spend-stop']!.data as { stops: unknown[] }).stops).toEqual([
+      { stopId: 's-1', plan: { planId: 'p-1' } },
+      { stopId: 's-2', plan: { planId: 'p-3' } }
+    ]);
   });
   test('an entry of a feature this version does not have is not sent', () => {
     expect(Object.keys(report().record!.features)).toEqual(['stage-power', 'spend-stop']);

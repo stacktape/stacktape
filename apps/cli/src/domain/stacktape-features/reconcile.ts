@@ -62,14 +62,6 @@ export type StageReconcilerContext = {
   state: FeatureState | undefined;
   /** Writes the feature's state. Return `undefined` to leave it as it is. */
   updateState: (update: (state: FeatureState | undefined) => FeatureState | undefined) => Promise<void>;
-  /**
-   * Reads and writes another feature's state as it is now, for a hand-over both features define: spend protection's
-   * undo puts a service's task count into what sleep brings back. Return `undefined` to only read. Returns the state.
-   */
-  updateOtherState: (
-    feature: StacktapeFeature,
-    update: (state: FeatureState | undefined) => FeatureState | undefined
-  ) => Promise<FeatureState | undefined>;
   /** One line for the user. Say what is changed back and why, in plain words, before a step that takes long. */
   info: (message: string) => void;
   /**
@@ -491,17 +483,6 @@ export const reconcileStage = async ({
               store: stateStore,
               backupStore,
               feature,
-              update,
-              expectedGeneration: generation,
-              signal
-            });
-          },
-          updateOtherState: (other, update) => {
-            signal.throwIfAborted();
-            return updateFeatureState({
-              store: stateStore,
-              backupStore,
-              feature: other,
               update,
               expectedGeneration: generation,
               signal
