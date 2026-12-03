@@ -39,6 +39,13 @@ import type { StageReconciler, StageReconcilerContext } from '../reconcile';
  * it ends at its end time. A restored runaway would run on with nothing watching it. The exception is a resource
  * CloudFormation keeps when it deletes the stack (`DeletionPolicy: Retain`): it outlives the stage check and the stop's
  * record, so nothing would ever end its stop. Its stop ends before the delete, as before a deploy.
+ *
+ * A stop that cannot be restored yet (a throttled call, a trigger still changing its state) does not hold up the
+ * operation while the feature stays (`onFailure`): spend protection is meant for production, where the operation may be
+ * the fix. Before it changes anything, the reconciler records that the operation ends each stop now: no run waits on
+ * the stop any more, and its end time is now. Whatever stops it after that (a failed restore, an error, its time
+ * limit), the stage check of the release in effect starts the run that ends the stop on its first tick after the
+ * command.
  */
 
 const MAX_DEPLOYS_KEPT = 5;
@@ -101,6 +108,7 @@ export const reconcileSpendProtection = async (
     updateState,
     updateOtherState,
     info,
+    canFinishLater,
     signal,
     stateWasReset,
     keptByStackDelete
@@ -151,9 +159,47 @@ export const reconcileSpendProtection = async (
     return !logicalIds || logicalIds.some(keptByStackDelete);
   };
 
+  /**
+   * Removes an end schedule that no stop needs any more. A failure is left to the stage check: the stop keeps naming
+   * the schedule, and the check starts a run that removes it.
+   */
+  const removeSchedule = async (name: string) => {
+    try {
+      await deleteExpirySchedule({ clients: clients(), groupName: spend!.scheduleGroupName!, name, guard });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   if (stateWasReset && spend?.scheduleGroupName && operation !== 'delete') {
     await endStopsFoundOnSchedules({ spend, clients: clients(), guard, info });
   }
+
+  // First the record, then the change: whatever stops this reconcile half-way, the stage check ends these stops after
+  // the command. A stop left in effect before a delete is not one of them.
+  const ending = data.stops.filter(
+    (stop) =>
+      stop.state !== 'released' &&
+      stop.before &&
+      (operation !== 'delete' || outlivesStack(stop.resourceName, stop.before))
+  );
+  if (ending.length) {
+    const endingIds = new Set(ending.map(({ stopId }) => stopId));
+    await updateState((current) => {
+      const next = readSpendData(current?.data);
+      if (!current || !next) return undefined;
+      for (const stop of next.stops) {
+        if (!endingIds.has(stop.stopId) || stop.state === 'released') continue;
+        // Its run is stopped below, so nothing answers an undo; the end time makes the stage check end it.
+        stop.awaiting = null;
+        if (!(Date.parse(stop.expiresAt ?? '') <= now)) stop.expiresAt = at;
+        stop.note = `A ${operation} ended this stop. What it changed and is not restored yet, the stage check restores.`;
+      }
+      return { ...current, data: next as unknown as Record<string, unknown> };
+    });
+  }
+  canFinishLater();
 
   for (const stop of data.stops) {
     if (stop.state === 'released') {
@@ -163,15 +209,7 @@ export const reconcileSpendProtection = async (
           (other) =>
             other.state !== 'released' && other.stopId !== stop.stopId && other.scheduleName === stop.scheduleName
         );
-        if (!inUse) {
-          await deleteExpirySchedule({
-            clients: clients(),
-            groupName: spend.scheduleGroupName,
-            name: stop.scheduleName,
-            guard
-          });
-        }
-        schedulesRemoved.add(stop.stopId);
+        if (inUse || (await removeSchedule(stop.scheduleName))) schedulesRemoved.add(stop.stopId);
       }
       continue;
     }
@@ -215,13 +253,7 @@ export const reconcileSpendProtection = async (
       const partial = (error as { before?: SpendStopBefore }).before;
       restored = { before: partial ?? stop.before, done: false };
     }
-    if (restored.done && stop.scheduleName && spend?.scheduleGroupName) {
-      await deleteExpirySchedule({
-        clients: clients(),
-        groupName: spend.scheduleGroupName,
-        name: stop.scheduleName,
-        guard
-      });
+    if (restored.done && stop.scheduleName && spend?.scheduleGroupName && (await removeSchedule(stop.scheduleName))) {
       schedulesRemoved.add(stop.stopId);
     }
     const fallback = restored.before.lever === 'zero-concurrency' ? restored.before.fallback : undefined;
@@ -283,7 +315,7 @@ export const reconcileSpendProtection = async (
     throw new CliError({
       category: 'STACK',
       code: 'SPEND_STOP_NOT_RESTORED',
-      message: `Spend protection could not yet restore what it stopped on ${names}. Nothing was changed by the ${operation}.`,
+      message: `Spend protection could not yet restore what it stopped on ${names}.`,
       hints: 'Run the command again in a minute: a queue trigger may still be changing its state.'
     });
   }
@@ -331,5 +363,12 @@ const endStopsFoundOnSchedules = async ({
 
 export const spendProtectionReconciler: StageReconciler = {
   feature: 'spend-stop',
+  title: 'spend protection',
+  onFailure: {
+    action: 'warn',
+    leftBehind:
+      'A stop that is not restored yet stays in effect: its queue trigger stays off, its service keeps the lowered maximum, or its function stays throttled.',
+    finishedBy: "Spend protection's stage check restores it within minutes after this command."
+  },
   reconcile: (context) => reconcileSpendProtection(context)
 };

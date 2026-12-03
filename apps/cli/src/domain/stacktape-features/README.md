@@ -269,14 +269,24 @@ type FeatureState = {
 copy. The record counts its writes, and the copy is replaced only by a record with a higher count, so a write of the
 copy that arrives late cannot undo a later one. When the record is missing or unreadable, the CLI restores it from the
 copy, at a generation that was never used. When both are lost, the CLI stops every operation on the stack and says how
-to go on: look at the stage by hand, then run the command with `STP_STAGE_STATE_RESET=<stack name>`. Your reconciler
-then gets `stateWasReset: true` and no state.
+to go on: look at the stage by hand, then run the command with `STP_STAGE_FORCE=<stack name>`. Your reconciler then gets
+`stateWasReset: true` and no state.
 
 ## Every way a stack can change, and what brings the stage back first
 
 "Reconcile" below means: the CLI takes the lease, adds one to the generation, names the deployed release as the one in
 effect, and runs every feature's reconciler. It stops the command, before anything changed, when a reconciler fails or
-does not return in its time (20 minutes unless it says otherwise).
+does not return in its time (20 minutes unless it says otherwise), unless the reconciler says a failure only warns
+(`onFailure`).
+
+**The override.** `STP_STAGE_FORCE=<stack name>` turns every stop of the foundation into a warning, for an urgent fix: a
+feature this version does not know (`STAGE_FEATURE_NEEDS_NEWER_STACKTAPE`), a lost state record (`STAGE_STATE_LOST`,
+then the CLI starts from an empty one), unreadable settings (`STAGE_SETTINGS_UNREADABLE`), a reconciler that failed or
+ran out of time (`STAGE_RECONCILE_FAILED`, `STAGE_RECONCILE_TIMED_OUT`), and runs that could not be stopped
+(`STAGE_RUNS_NOT_STOPPED`). Every one of these errors names the variable and says what going on risks, and so does the
+warning. It applies only to the stack it names. It never goes past another operation: a lost lease or a generation that
+moved under the command (`StackLockLostError`, `StaleGenerationError`) still stops it. Checks outside the reconcile,
+such as `refuseOverUnfinishedResize`, do not read it.
 
 | Path                                                                      | Reconcile                                                                          | What else protects the stage                                                                                                                                                                                                                                                 |
 | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -523,15 +533,17 @@ export const powerCheck: StageCheck = {
 - The check cannot change a resource, and its role cannot either. Do not ask for more than `allowReadOnly`.
 - `time` is the moment the tick began, by the function's own clock. Decide by it. The time in the event that started the
   tick is not used for anything but dropping a delivery that is late or early.
-- A tick is dropped when it is more than four minutes late, more than a minute early, for another stack or release, when
-  the function's release is not the one in effect, and while a deploy, rollback or delete holds the stack's lock or left
-  it behind. `startRun` looks at the lock once more right before it starts a run.
-- A stage whose lock was left behind, or that runs another release than the one named, is paused: nothing acts until
-  someone runs a CLI command that takes the lock. Give your check `whilePaused` when the pause can cost something that
-  cannot wait, such as queued messages a sleeping stage would wake for. It reads, starts and writes nothing, and returns
-  the cost in plain words; the dispatcher sends it to the alert channels once per pause, with the command that ends the
-  pause. A run never takes over a lock a CLI command left: that lock marks work only the CLI can finish (a half-done
-  code swap).
+- A tick is dropped when it is more than four minutes late, more than a minute early, for another stack or release, and
+  while a deploy, rollback or delete holds the stack's lock. `startRun` looks at the lock once more right before it
+  starts a run.
+- A stage whose lock was left behind (a killed command), or whose function runs another release than the one named, is
+  paused: nothing acts until someone runs a CLI command that takes the lock. The tick still runs, with `paused` in its
+  result, but only the checks that have `whilePaused`, and instead of `run`. Its context has no `startRun`. It may read,
+  write its own `phase` and `data`, and report its own alerts: spend protection keeps reading spending and alerting.
+  Return what the pause is about to cost in plain words, such as queued messages a sleeping stage would wake for; the
+  dispatcher sends it to the alert channels once per pause, with the command that ends the pause. A check that writes
+  requests or attempts before it starts a run (sleep) must keep that out of `whilePaused`. A run never takes over a lock
+  a CLI command left: that lock marks work only the CLI can finish (a half-done code swap).
 
 ### 4. The reconciler (CLI)
 
@@ -541,7 +553,9 @@ that must see the stage awake goes after the one that wakes it.
 ```ts
 export const stagePowerReconciler: StageReconciler = {
   feature: 'stage-power',
+  title: 'sleep', // the feature's name in messages
   timeoutMs: 25 * 60_000, // default: 20 minutes
+  onFailure: { action: 'stop', leftBehind: 'Part of the stage may still be asleep: …' },
   reconcile: async ({ operation, removingFeature, settings, state, stateWasReset, updateState, info, signal }) => {
     if (state?.phase === 'awake' && !state.operation) return; // nothing to bring back
     info('Waking the stage before the deploy. This takes about two minutes.');
@@ -562,7 +576,16 @@ export const stagePowerReconciler: StageReconciler = {
 - It has a time limit. Pass `signal` to every AWS call and waiter. When the time is up, the command stops and gives the
   lease back, and `updateState` throws. Write each finished step to the state as you go, so the next command continues
   instead of starting over.
-- Throw to stop the operation. Nothing of the stack has changed at that point.
+- Throw when you cannot bring the stage back. `onFailure` says what the command does then:
+  - `stop`: it stops before the stack changes. Use it when the operation breaks on what is left (CloudFormation fails on
+    a stopped database).
+  - `warn`: it warns and goes on. Use it only when the operation does not break on what is left and your feature
+    finishes it by itself afterwards (`finishedBy`), as spend protection's stage check ends a stop the deploy could not
+    restore. A failure warns only after you called `canFinishLater()`: call it once the state says what is left, so a
+    failure to write that state still stops the command. A delete, or an operation that removes the feature, still
+    stops: nothing would finish the work afterwards.
+  - `leftBehind` says in plain words what a failure leaves as it is. The warning quotes it, and the error quotes it as
+    what `STP_STAGE_FORCE` risks.
 - `removingFeature` is true when the feature is gone after the operation: the stack is deleted, the new config does not
   use the feature, or a rollback restores a release from before it. Undo everything then. The feature's state is removed
   afterwards.
@@ -624,8 +647,8 @@ place there.
 
 ## What you see when something goes wrong
 
-- The stage check logs one JSON line per tick with each check's outcome and the runs it started, or the reason it
-  dropped the tick.
+- The stage check logs one JSON line per tick with each check's outcome and the runs it started, whether the stage was
+  paused, or the reason it dropped the tick.
 - A failed or stuck operation raises one alert: a failure in your state, an operation past its `dueBy`, or a run that
   failed before it wrote anything. One alert covers the whole time the problem lasts, and a second message says when it
   is gone.
@@ -637,7 +660,7 @@ place there.
   while CloudFormation rolled back, no run changes anything until the next deploy, rollback or delete. The check reads
   the stack's lock (it never writes it) and reports this once: on its first tick after the killed operation's lease
   ended, or when another release than the deployed one has been named for half an hour with no operation at work.
-  Stacktape repairs nothing by itself here.
+  Stacktape repairs nothing by itself here. Spend alerts still go out while the stage is paused.
 - The check reports to the Stacktape Console itself, with its own AWS identity. It reaches the Console's history, an
   incident, and the Console channels of the organization's global alarms. A stack without the Console gets the log line
   and the state record only.

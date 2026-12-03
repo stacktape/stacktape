@@ -479,6 +479,11 @@ describe('the power check while the stage is paused', () => {
         maxAttempts: 1,
         requestHandler: { requestTimeout: 1, connectionTimeout: 1 }
       },
+      generation: 3,
+      updateState: async () => {
+        throw new Error('the paused power check writes nothing');
+      },
+      pause: { message: 'A deploy of this stage stopped without finishing.', recovery: 'stacktape deploy' },
       log: () => {}
     });
   const asleep: FeatureState = { phase: 'asleep', data: { since: '2026-12-01T18:02:00.000Z' } };

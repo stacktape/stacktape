@@ -215,7 +215,8 @@ export type PauseCause = {
 
 /**
  * The report for a stage in which nothing acts until someone runs a deploy, rollback or delete. Stacktape repairs
- * nothing by itself here: what a killed deploy left half-done is for the next deploy to finish.
+ * nothing by itself here: what a killed deploy left half-done is for the next deploy to finish. Spend protection still
+ * reads and alerts meanwhile; it only stops nothing.
  */
 export const buildPauseReport = ({
   cause,
@@ -235,7 +236,7 @@ export const buildPauseReport = ({
     alarmArn: `${settings.stack.name}-stacktape-paused`,
     raised,
     description: raised
-      ? `Sleep, database resizing and spend protection are paused in this stage. ${cause.message} They start again after the next deploy, rollback or delete of the stage.`
+      ? `Sleep, database resizing and spend protection's stops are paused in this stage. ${cause.message} They start again after the next deploy, rollback or delete of the stage.${settings.features['spend-stop'] ? ' Spend alerts still go out meanwhile.' : ''}`
       : 'Sleep, database resizing and spend protection run again in this stage.',
     time
   });

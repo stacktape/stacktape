@@ -498,6 +498,7 @@ To stop automatic resizing, remove `autoResize`. When the database runs on anoth
 - **A move that cannot finish.** AWS refusing a step, or a step that keeps failing, ends the move with an alert in the Console. Every step reads from AWS what is already done, so `stacktape database resize --finish` finishes it with your credentials. The database serves throughout.
 - **A sleeping stage, or a resize you started.** While the database is stopped, or a resize someone started with `stacktape database resize` or a deploy is not finished, a due move waits. It keeps its approval and starts once it can, until its time ends. It never changes the size a resize you started moves to.
 - **A deploy that removes `autoResize` and fails.** Until a deploy that removes `autoResize` succeeds, the watch after a move and the approvals stay as they were.
+- **A record the CLI cannot update.** Before a deploy, rollback or `dev` update, the CLI clears a move that is over from autoResize's record. When that fails, it warns and goes on; the next command clears it. Until then the stage check may report the move as stuck.
 
 ### Limits
 

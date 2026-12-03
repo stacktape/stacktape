@@ -16736,6 +16736,7 @@
         "page:/cli/deploy#deploy-through-cloudformation",
         "page:/cli/deploy#non-interactive-deploy-in-ci-cd",
         "page:/cli/deploy#preview-changes-before-deploying",
+        "page:/cli/deploy#when-sleep-spend-protection-or-autoresize-stops-a-deploy",
         "page:/cli/deploy#free-plan-cost-limit",
         "page:/cli/deploy#dev-stacks-cannot-be-deployed",
         "page:/cli/deploy#related-commands"

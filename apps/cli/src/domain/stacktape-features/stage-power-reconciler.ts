@@ -180,6 +180,13 @@ export const wakeStageLocally = async ({
 
 export const stagePowerReconciler: StageReconciler = {
   feature: 'stage-power',
+  title: 'sleep',
+  // CloudFormation fails on a database that is still stopped, and a stage sleeps only outside production.
+  onFailure: {
+    action: 'stop',
+    leftBehind:
+      'Part of the stage may still be asleep: CloudFormation fails on a stopped database it has to change, and a service or database it does not change stays stopped until the stage wakes.'
+  },
   // A stopped database takes minutes to start, and longer when the wake finds it still stopping.
   timeoutMs: (WAKE_MINUTES + 5) * 60_000,
   reconcile: async ({

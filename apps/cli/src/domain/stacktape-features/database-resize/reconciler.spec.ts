@@ -48,6 +48,7 @@ const reconcile = async ({
     },
     updateOtherState: async () => undefined,
     info: (message) => messages.push(message),
+    canFinishLater: () => {},
     signal: new AbortController().signal,
     deadline: Date.now() + 60_000,
     stateWasReset: false

@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { CliError } from '@utils/errors';
 import {
+  refuseRunsLeftGoing,
   releaseLeftDeployed,
   RUN_START_DRAIN_MS,
   runStartDrainLeftMs,
@@ -72,6 +74,27 @@ describe('ending the runs of an internal workflow before it is removed', () => {
       wait: async () => {}
     });
     expect(remaining).toBe(4);
+  });
+
+  test('runs that cannot be stopped stop the command; STP_STAGE_FORCE lets it go on with a warning', () => {
+    const warnings: string[] = [];
+    const left = { remaining: 2, stpResourceName: 'stp_spendStop', stackName: 'shop-production' };
+    let refused: unknown;
+    try {
+      refuseRunsLeftGoing({ ...left, force: false, warn: (message) => warnings.push(message) });
+    } catch (error) {
+      refused = error;
+    }
+    expect(refused).toBeInstanceOf(CliError);
+    expect((refused as CliError).code).toBe('STAGE_RUNS_NOT_STOPPED');
+    expect((refused as CliError).hints).toEqual([
+      'Run the command again in a minute.',
+      'To go on anyway (an urgent fix), run the command again with STP_STAGE_FORCE=shop-production. A run left going changes nothing more, because the reconcile moved the stage on, and fails once its workflow is removed.'
+    ]);
+    refuseRunsLeftGoing({ ...left, force: true, warn: (message) => warnings.push(message) });
+    expect(warnings).toEqual([
+      '2 runs of stp_spendStop could not be stopped. A run left going changes nothing more, because the reconcile moved the stage on, and fails once its workflow is removed. STP_STAGE_FORCE is set, so the command goes on.'
+    ]);
   });
 });
 
