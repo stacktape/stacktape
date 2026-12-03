@@ -90,6 +90,7 @@ import { buildConvexNestedResources, getConvexSecretName } from './utils/convex'
 import { getStacktapeOriginRequestLambdaIamStatement } from './utils/iam';
 import { resolveReleaseCommand } from './utils/release-commands';
 import { applyPreviewDefaults, type PreviewDefaults } from './utils/preview-defaults';
+import { type SleepOffForProduction, turnOffSleepOnProduction } from './utils/production-sleep';
 import { RELEASE_IMAGE_CONTAINER_NAME } from '@stacktape/naming/workload-names';
 
 /** The last part of the name of the task that runs the release command of a function or a server-rendered site. */
@@ -193,6 +194,7 @@ export class ConfigManager {
   #consoleStageType: ConfigManagerInitContext['consoleStageType'];
   #consoleConnected = true;
   #previewDefaults: PreviewDefaults | undefined;
+  #sleepOffForProduction: SleepOffForProduction | undefined;
   #discoveredConfig: DiscoveredConfig | undefined;
   #cliRemoteResourceNames: readonly string[] = [];
   #devAutoRemoteResourceNames: readonly string[] = [];
@@ -303,6 +305,12 @@ export class ConfigManager {
       candidate.rawConfig = candidate.configResolver.rawConfig;
       const endValidate = startTiming('config:validate');
       await validateConfigStructure({ config: candidate.config, configPath });
+      candidate.#sleepOffForProduction = turnOffSleepOnProduction({
+        configManager: candidate,
+        rawConfig: candidate.rawConfig,
+        stack: context.stack,
+        consoleStageType: context.consoleStageType?.()
+      });
       if (context.preview) {
         candidate.#previewDefaults = applyPreviewDefaults({
           context: context.preview,
@@ -358,6 +366,7 @@ export class ConfigManager {
     this.#consoleConnected = candidate.#consoleConnected;
     this.#cliRemoteResourceNames = candidate.#cliRemoteResourceNames;
     this.#previewDefaults = candidate.#previewDefaults;
+    this.#sleepOffForProduction = candidate.#sleepOffForProduction;
   };
 
   /**
@@ -371,6 +380,11 @@ export class ConfigManager {
   /** What a preview deploy added to the configuration; `undefined` when the command is not a preview deploy. */
   get previewDefaults() {
     return this.#previewDefaults;
+  }
+
+  /** The config's `sleep`, left out because the stage counts as production; `undefined` when nothing was left out. */
+  get sleepOffForProduction() {
+    return this.#sleepOffForProduction;
   }
 
   reset = () => {
@@ -389,6 +403,7 @@ export class ConfigManager {
     this.#securityScanning = {};
     this.#consoleConnected = true;
     this.#previewDefaults = undefined;
+    this.#sleepOffForProduction = undefined;
     this.#cliRemoteResourceNames = [];
     this.#devAutoRemoteResourceNames = [];
     this.#devSkippedFunctionNames = new Set();

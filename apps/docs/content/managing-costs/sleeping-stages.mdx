@@ -11,7 +11,7 @@ A staging or test stage usually runs all night and all weekend for nobody. With 
 
 A sleeping stage costs less, not nothing. Load balancers, NAT gateways, the storage of stopped databases and everything billed by use keep billing. [`stacktape stage status`](/cli/stage-status) lists what still bills for your stage.
 
-`sleep` is for stages that are not production. Stacktape refuses it on a production stage.
+`sleep` is for stages that are not production. A stage that counts as production ignores it and stays awake, so one config can deploy both your staging and your production stage.
 
 ## Turning it on
 
@@ -67,6 +67,8 @@ resources:
   ]}
 />
 
+The TypeScript example sets `sleep` for `staging` only. The YAML example sets it for every stage the config deploys, and the stages that count as production ignore it: see [Which stages may sleep](#which-stages-may-sleep).
+
 Deploy the stage. From then on Stacktape checks every 5 minutes whether the stage should be awake or asleep, so a change happens up to 5 minutes after the time you set.
 
 | Option | What it does |
@@ -81,15 +83,23 @@ Without `awakeHours` or `whenIdle`, nothing happens by itself: the stage sleeps 
 
 ### Which stages may sleep
 
-A stage may use `sleep` only when it is clearly not production:
+A stage sleeps only when it is clearly not production:
 
 - its config says `stageType: non-production`, or
 - it was created as a non-production stage in the Stacktape Console, or
 - its name says so: `staging`, `dev`, `test`, `preview`, `pr-123` and similar.
 
-A name that says nothing, such as `main`, counts as production. For such a stage, set `stageType: non-production` in `stackConfig`. If the stage later becomes production, Stacktape refuses to deploy it until you remove `sleep`. The deploy that removes it wakes the stage.
+A name that says nothing, such as `main`, counts as production. For such a stage, set `stageType: non-production` in `stackConfig`.
 
-The same rule holds for a rollback: `stacktape rollback` to a release that used `sleep` is refused on a stage that counts as production now. If CloudFormation itself goes back to such a release (a failed deploy rolls back, or `stacktape cf:rollback`), Stacktape marks the stage and keeps it awake until the next deploy.
+On a stage that counts as production, the deploy leaves `sleep` out and says so:
+
+```text
+Sleep: off for stage `production`, because it counts as production: its name `production` says production. Stacktape never puts production to sleep. If this stage is not production, set `stackConfig.stageType: non-production`.
+```
+
+The stage gets no sleep at all: no schedule, no waker, and `stacktape stage sleep` refuses it. If the stage slept before it became production, that deploy wakes it and removes its sleep.
+
+A rollback cannot leave anything out, because it restores a release as it was deployed. So `stacktape rollback` to a release that used `sleep` is refused on a stage that counts as production now. If CloudFormation itself goes back to such a release (a failed deploy rolls back, or `stacktape cf:rollback`), Stacktape marks the stage and keeps it awake until the next deploy.
 
 ### Daylight saving time
 
