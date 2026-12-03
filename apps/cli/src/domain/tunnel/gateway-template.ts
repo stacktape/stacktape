@@ -1,4 +1,13 @@
-import { equals, getAtt, not, ref, select, split, sub } from '@stacktape/cloudformation/intrinsics';
+import {
+  type CloudFormationValue,
+  equals,
+  getAtt,
+  not,
+  ref,
+  select,
+  split,
+  sub
+} from '@stacktape/cloudformation/intrinsics';
 import { cfnResource, type CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import {
   getDevNetworkGatewayOfflineFunctionName,
@@ -188,13 +197,78 @@ export const buildGatewayStackTemplate = ({ networkName }: { networkName: string
 };
 
 /**
- * The stack of the `--websockets` tunnel `tunnelName`: a CloudFront distribution whose default origin is the gateway
- * on the dev box, through the network's VPC origin. Nothing is cached and every header, cookie and query string is
- * forwarded, the viewer's `Host` included, which the gateway uses to find the tunnel's session.
+ * The CloudFront distribution of a `--websockets` address: its default origin is the gateway on the dev box, through
+ * the network's VPC origin. Nothing is cached and every header, cookie and query string is forwarded, the viewer's
+ * `Host` included, which the gateway uses to find the address's session. `stacktape tunnel --websockets` gives it a
+ * stack of its own; `stacktape dev --public … --websockets` puts it into the dev stack.
  *
  * When the box is stopped, CloudFront gives up connecting after 2 s and answers with the offline page instead of its
  * own 504 page. An app that answers 504 itself, or does not answer within 60 s, gets that page too.
  */
+export const buildRelayDistribution = ({
+  comment,
+  tags,
+  vpcOriginId,
+  originDomain,
+  offlinePageDomain
+}: {
+  comment: string;
+  tags: Array<{ Key: string; Value: string }>;
+  /** The VPC origin of the dev network's box. */
+  vpcOriginId: CloudFormationValue<string>;
+  /** The dev box's private DNS name. */
+  originDomain: CloudFormationValue<string>;
+  /** The function URL domain of the offline page. */
+  offlinePageDomain: CloudFormationValue<string>;
+}) =>
+  cfnResource('AWS::CloudFront::Distribution', {
+    DistributionConfig: {
+      Enabled: true,
+      Comment: comment,
+      HttpVersion: 'http2and3',
+      IPV6Enabled: true,
+      PriceClass: 'PriceClass_All',
+      Origins: [
+        {
+          Id: 'gateway',
+          DomainName: originDomain,
+          VpcOriginConfig: { VpcOriginId: vpcOriginId, OriginReadTimeout: 60, OriginKeepaliveTimeout: 60 },
+          ConnectionAttempts: 1,
+          ConnectionTimeout: 2
+        },
+        {
+          Id: 'offline',
+          DomainName: offlinePageDomain,
+          CustomOriginConfig: { OriginProtocolPolicy: 'https-only', OriginSSLProtocols: ['TLSv1.2'] }
+        }
+      ],
+      DefaultCacheBehavior: {
+        TargetOriginId: 'gateway',
+        ViewerProtocolPolicy: 'redirect-to-https',
+        AllowedMethods: ['GET', 'HEAD', 'OPTIONS', 'PUT', 'POST', 'PATCH', 'DELETE'],
+        CachedMethods: ['GET', 'HEAD'],
+        CachePolicyId: CACHING_DISABLED_POLICY_ID,
+        OriginRequestPolicyId: ALL_VIEWER_ORIGIN_REQUEST_POLICY_ID,
+        Compress: false
+      },
+      CacheBehaviors: [
+        {
+          PathPattern: GATEWAY_OFFLINE_PATH,
+          TargetOriginId: 'offline',
+          ViewerProtocolPolicy: 'redirect-to-https',
+          AllowedMethods: ['GET', 'HEAD'],
+          CachePolicyId: CACHING_DISABLED_POLICY_ID,
+          Compress: true
+        }
+      ],
+      CustomErrorResponses: [
+        { ErrorCode: 504, ResponseCode: 503, ResponsePagePath: GATEWAY_OFFLINE_PATH, ErrorCachingMinTTL: 0 }
+      ]
+    },
+    Tags: tags
+  });
+
+/** The stack of the `--websockets` tunnel `tunnelName`: its distribution (see `buildRelayDistribution`). */
 export const buildRelayTunnelStackTemplate = ({
   tunnelName,
   networkName
@@ -210,54 +284,15 @@ export const buildRelayTunnelStackTemplate = ({
     OfflinePageDomain: { Type: 'String', Description: 'The function URL domain of the offline page.' }
   },
   Resources: {
-    Distribution: cfnResource('AWS::CloudFront::Distribution', {
-      DistributionConfig: {
-        Enabled: true,
-        Comment: `Stacktape tunnel ${tunnelName}`,
-        HttpVersion: 'http2and3',
-        IPV6Enabled: true,
-        PriceClass: 'PriceClass_All',
-        Origins: [
-          {
-            Id: 'gateway',
-            DomainName: ref('OriginDomain'),
-            VpcOriginConfig: { VpcOriginId: ref('VpcOriginId'), OriginReadTimeout: 60, OriginKeepaliveTimeout: 60 },
-            ConnectionAttempts: 1,
-            ConnectionTimeout: 2
-          },
-          {
-            Id: 'offline',
-            DomainName: ref('OfflinePageDomain'),
-            CustomOriginConfig: { OriginProtocolPolicy: 'https-only', OriginSSLProtocols: ['TLSv1.2'] }
-          }
-        ],
-        DefaultCacheBehavior: {
-          TargetOriginId: 'gateway',
-          ViewerProtocolPolicy: 'redirect-to-https',
-          AllowedMethods: ['GET', 'HEAD', 'OPTIONS', 'PUT', 'POST', 'PATCH', 'DELETE'],
-          CachedMethods: ['GET', 'HEAD'],
-          CachePolicyId: CACHING_DISABLED_POLICY_ID,
-          OriginRequestPolicyId: ALL_VIEWER_ORIGIN_REQUEST_POLICY_ID,
-          Compress: false
-        },
-        CacheBehaviors: [
-          {
-            PathPattern: GATEWAY_OFFLINE_PATH,
-            TargetOriginId: 'offline',
-            ViewerProtocolPolicy: 'redirect-to-https',
-            AllowedMethods: ['GET', 'HEAD'],
-            CachePolicyId: CACHING_DISABLED_POLICY_ID,
-            Compress: true
-          }
-        ],
-        CustomErrorResponses: [
-          { ErrorCode: 504, ResponseCode: 503, ResponsePagePath: GATEWAY_OFFLINE_PATH, ErrorCachingMinTTL: 0 }
-        ]
-      },
-      Tags: [
+    Distribution: buildRelayDistribution({
+      comment: `Stacktape tunnel ${tunnelName}`,
+      tags: [
         { Key: 'stacktape:tunnel', Value: tunnelName },
         { Key: 'stacktape:dev-network', Value: networkName }
-      ]
+      ],
+      vpcOriginId: ref('VpcOriginId'),
+      originDomain: ref('OriginDomain'),
+      offlinePageDomain: ref('OfflinePageDomain')
     })
   },
   Outputs: {

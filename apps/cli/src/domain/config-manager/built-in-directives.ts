@@ -83,6 +83,7 @@ export type BuiltInDirectiveContext = Readonly<{
       | 'findResourceInConfig'
       | 'deploymentContext'
       | 'isDevPublicEndpoint'
+      | 'getDevPublicEndpointTransport'
       | 'isSecretReportedMissing'
       | 'isSsmParamReportedMissing'
     >;
@@ -150,7 +151,12 @@ export const createBuiltInDirectives = (context: BuiltInDirectiveContext): Direc
     if (!configManager.isDevPublicEndpoint(resourceReference)) return undefined;
     const { resource } = configManager.findResourceInConfig({ nameChain: resourceReference });
     const resourceType = (resource as { type: string }).type;
-    return getDevPublicEndpointParamIntrinsic({ resourceName: resourceReference, resourceType, param: property });
+    return getDevPublicEndpointParamIntrinsic({
+      resourceName: resourceReference,
+      resourceType,
+      param: property,
+      transport: configManager.getDevPublicEndpointTransport(resourceReference)
+    });
   };
   const directives: Directive[] = [
     {

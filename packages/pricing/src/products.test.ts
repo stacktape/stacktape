@@ -469,7 +469,7 @@ beforeAll(async () => {
     // oxlint-disable-next-line eslint/no-await-in-loop -- a handful of small fixture files
     Object.assign(parsed, await parsePricingCsvFile(join(FIXTURES, file)));
   }
-  products = await collectAllPrices({ downloadDirectory: 'unused', downloadPricing: async () => ({}) });
+  products = await collectAllPrices({ downloadPricing: async () => ({}) });
   Object.assign(products, parsed);
 });
 

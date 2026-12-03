@@ -19794,6 +19794,7 @@
         "page:/local-development/dev-mode-overview#public-urls",
         "page:/local-development/dev-mode-overview#the-address-stays-the-same",
         "page:/local-development/dev-mode-overview#limits",
+        "page:/local-development/dev-mode-overview#websockets",
         "page:/local-development/dev-mode-overview#cost",
         "page:/local-development/dev-mode-overview#security",
         "page:/local-development/dev-mode-overview#local-database-emulation",

@@ -1,5 +1,3 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ALLOWED_MEMORY_VALUES_FOR_CPU } from '@stacktape/config/container-workload-resources';
 import { calculateFlatMonthlyCost, type PricingInfo, type RegionalPricingInfo } from '@stacktape/pricing/catalog';
@@ -143,18 +141,13 @@ export const generateAwsPricingJson = (products: PricingInfo) => {
 
 const generateAwsPricingJsonFile = async () => {
   logInfo('Downloading AWS price files (several minutes)...');
-  const downloadDirectory = await mkdtemp(join(tmpdir(), 'stacktape-aws-prices-'));
-  try {
-    const snapshot = await buildPriceSnapshot({ downloadDirectory });
-    await outputFile(join(AWS_PRICE_INFO_GENERATED_FOLDER_PATH, 'aws-prices.json.gz'), encodePriceSnapshot(snapshot));
-    await outputFile(
-      join(AWS_PRICE_INFO_GENERATED_FOLDER_PATH, 'prices.json'),
-      JSON.stringify(generateAwsPricingJson(snapshot.products))
-    );
-    logSuccess(`Price files generated from ${Object.keys(snapshot.products).length} products (${snapshot.createdAt}).`);
-  } finally {
-    await rm(downloadDirectory, { recursive: true, force: true });
-  }
+  const snapshot = await buildPriceSnapshot();
+  await outputFile(join(AWS_PRICE_INFO_GENERATED_FOLDER_PATH, 'aws-prices.json.gz'), encodePriceSnapshot(snapshot));
+  await outputFile(
+    join(AWS_PRICE_INFO_GENERATED_FOLDER_PATH, 'prices.json'),
+    JSON.stringify(generateAwsPricingJson(snapshot.products))
+  );
+  logSuccess(`Price files generated from ${Object.keys(snapshot.products).length} products (${snapshot.createdAt}).`);
 };
 
 if (import.meta.main) {

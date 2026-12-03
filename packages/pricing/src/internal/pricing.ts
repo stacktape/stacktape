@@ -1,15 +1,14 @@
+import { createReadStream } from 'node:fs';
+import type { IncomingMessage } from 'node:http';
+import { get } from 'node:https';
+import { Writable, type Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { parse } from '@fast-csv/parse';
 import { camelCase } from 'change-case';
-import { createReadStream, remove } from 'fs-extra';
-import Downloader from 'nodejs-file-downloader';
 import type { NormalizedRelationalDatabaseEngine } from '@stacktape/config/relational-database-engines';
 import type { AwsServiceCsvOfferCode, PricingInfo } from '../catalog';
 import { loadProductPricesIntoDynamoTable } from './dynamodb';
 import { ALL_REGIONS_MACRO, productsInfo } from './products';
-
-const downloadFile = async ({ downloadTo, url, fileName }: { downloadTo: string; url: string; fileName: string }) => {
-  return new Downloader({ url, directory: downloadTo, fileName }).download();
-};
 
 type CsvRow = {
   sku: string;
@@ -454,7 +453,8 @@ const getAdditionalMetadataAboutProductFromRow = (
   return undefined;
 };
 
-export const parsePricingCsvFile = async (path: string) => {
+/** Parses an AWS price file row by row, so memory use does not grow with the file (EC2's is about 6 GB). */
+const parsePricingCsv = async (source: Readable): Promise<PricingInfo> => {
   const result: PricingInfo = {};
 
   const processRow = (row: CsvRow) => {
@@ -479,38 +479,56 @@ export const parsePricingCsvFile = async (path: string) => {
     }
   };
 
-  await new Promise((resolve, reject) => {
-    createReadStream(path)
-      .pipe(parse({ headers: (headers) => headers.map((header) => camelCase(header ?? '')), skipLines: 5 }))
-      .on('error', (error) => reject(error))
-      .on('data', (row) => processRow(row))
-      .on('end', (rowCount: number) => resolve(`Parsed ${rowCount} rows`));
-  });
-
+  await pipeline(
+    source,
+    parse({ headers: (headers) => headers.map((header) => camelCase(header ?? '')), skipLines: 5 }),
+    new Writable({
+      objectMode: true,
+      write(row: CsvRow, _encoding, callback) {
+        try {
+          processRow(row);
+          callback();
+        } catch (error) {
+          callback(error as Error);
+        }
+      }
+    })
+  );
   return result;
 };
 
+export const parsePricingCsvFile = (path: string) => parsePricingCsv(createReadStream(path));
+
+/** A download that receives nothing for this long fails, instead of holding the loader until its Lambda timeout. */
+const DOWNLOAD_STALL_TIMEOUT_MS = 60_000;
+
+const openPriceFile = (awsServiceOfferCode: AwsServiceCsvOfferCode) =>
+  new Promise<IncomingMessage>((resolve, reject) => {
+    const url = `https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/${awsServiceOfferCode}/current/index.csv`;
+    const request = get(url, { timeout: DOWNLOAD_STALL_TIMEOUT_MS }, (response) => {
+      if (response.statusCode === 200) return resolve(response);
+      response.resume();
+      reject(new Error(`AWS pricing download of ${awsServiceOfferCode} failed with HTTP ${response.statusCode}.`));
+    });
+    request.on('timeout', () =>
+      request.destroy(
+        new Error(
+          `AWS pricing download of ${awsServiceOfferCode} received nothing for ${DOWNLOAD_STALL_TIMEOUT_MS / 1000} s.`
+        )
+      )
+    );
+    request.on('error', reject);
+  });
+
+/**
+ * Downloads an offer's price file from AWS and parses it as it arrives. The file is never stored or held whole: the EC2
+ * one is about 6 GB, which in a 10 GB Lambda function left no room when it was buffered and written to `/tmp`.
+ */
 export const downloadSimplePricingInfo = async ({
-  downloadDirectory,
   awsServiceOfferCode
 }: {
-  downloadDirectory: string;
   awsServiceOfferCode: AwsServiceCsvOfferCode;
-}) => {
-  const downloadUrl = `https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/${awsServiceOfferCode}/current/index.csv`;
-  const { filePath: downloadedFilePath } = await downloadFile({
-    downloadTo: downloadDirectory,
-    url: downloadUrl,
-    fileName: `${awsServiceOfferCode}.csv`
-  });
-  if (!downloadedFilePath) {
-    throw new Error(`AWS pricing download did not produce a file for ${awsServiceOfferCode}.`);
-  }
-
-  const prices = await parsePricingCsvFile(downloadedFilePath);
-  await remove(downloadedFilePath);
-  return prices;
-};
+}): Promise<PricingInfo> => parsePricingCsv(await openPriceFile(awsServiceOfferCode));
 
 // WAF and EventBridge come from their offer files (regional) since Dec 2026. CloudFront, Cognito, MongoDB Atlas and
 // Upstash stay for the Console's legacy estimates; the estimator no longer prices them (rates depend on viewer location,
@@ -614,16 +632,14 @@ export const PRICED_OFFERS = Object.keys(productNameBuilders) as AwsServiceCsvOf
  * so the result is what the table holds after a complete refresh.
  */
 export const collectAllPrices = async ({
-  downloadDirectory,
   downloadPricing = downloadSimplePricingInfo
 }: {
-  downloadDirectory: string;
   downloadPricing?: typeof downloadSimplePricingInfo;
-}): Promise<PricingInfo> => {
+} = {}): Promise<PricingInfo> => {
   const products: PricingInfo = {};
   for (const awsServiceOfferCode of PRICED_OFFERS) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- process large AWS offer files sequentially to bound memory use
-    Object.assign(products, await downloadPricing({ awsServiceOfferCode, downloadDirectory }));
+    Object.assign(products, await downloadPricing({ awsServiceOfferCode }));
   }
   for (const prices of Object.values(SERVICES_WITH_STATIC_PRICES)) Object.assign(products, prices);
   return products;
@@ -635,7 +651,6 @@ export const collectAllPrices = async ({
  */
 export const refreshPricingTable = async <Validated>({
   dynamoDbTableName,
-  downloadDirectory,
   validate,
   dependencies = {
     downloadPricing: downloadSimplePricingInfo,
@@ -643,14 +658,13 @@ export const refreshPricingTable = async <Validated>({
   }
 }: {
   dynamoDbTableName: string;
-  downloadDirectory: string;
   validate: (prices: PricingInfo) => Validated;
   dependencies?: {
     downloadPricing: typeof downloadSimplePricingInfo;
     writePrices: typeof loadProductPricesIntoDynamoTable;
   };
 }): Promise<Validated> => {
-  const prices = await collectAllPrices({ downloadDirectory, downloadPricing: dependencies.downloadPricing });
+  const prices = await collectAllPrices({ downloadPricing: dependencies.downloadPricing });
   const validated = validate(prices);
   await dependencies.writePrices({ prices, dynamoDbTableName });
   return validated;

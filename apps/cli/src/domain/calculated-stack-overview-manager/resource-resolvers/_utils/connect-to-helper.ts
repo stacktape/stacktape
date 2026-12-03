@@ -45,7 +45,12 @@ const getDevPublicEndpointEnvironmentVariables = (resourceName: string) => {
   if (!resourceType) return [];
   return getPublicAddressParamNames(resourceType).map((param) => ({
     Name: injectedParameterEnvVarName(resourceName, param),
-    Value: getDevPublicEndpointParamIntrinsic({ resourceName, resourceType, param }) as unknown as string
+    Value: getDevPublicEndpointParamIntrinsic({
+      resourceName,
+      resourceType,
+      param,
+      transport: configManager.getDevPublicEndpointTransport(resourceName)
+    }) as unknown as string
   }));
 };
 

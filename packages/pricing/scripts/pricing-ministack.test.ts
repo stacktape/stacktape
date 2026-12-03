@@ -70,7 +70,6 @@ const ROOT_VOLUME = { 'us-east-1': 8 * 0.08, 'eu-west-1': 8 * 0.088 };
 
 const loadPinnedCatalog = (dynamoDbTableName: string) =>
   refreshPricingTableInternal({
-    downloadDirectory: 'unused-in-test',
     dynamoDbTableName,
     // Pinned rows cover a few offers only; the snapshot validation is tested in `snapshot.test.ts`.
     validate: (prices) => prices,
@@ -283,6 +282,7 @@ describe('estimator', () => {
         name: 'EC2-instance-t3.micro-Linux',
         description: 'EC2 instance',
         priceModel: 'flat',
+        stopsWithCompute: true,
         unsupportedProduct: true
       },
       {
@@ -290,6 +290,7 @@ describe('estimator', () => {
         description: 'bastion root volume (gp3)',
         priceModel: 'flat',
         multiplier: 8,
+        stopsWithCompute: true,
         unsupportedProduct: true
       }
     ]);
@@ -457,9 +458,10 @@ test('throttled writes eventually persist, while exhausted retries leave no appa
   await expect(
     loadProductPricesIntoDynamoTable({
       dynamoDbTableName: PINNED_TABLE,
-      prices: { 'product-lost': prices['product-retried'] }
+      prices: { 'product-lost': prices['product-retried'] },
+      timeLimitMs: 500
     })
-  ).rejects.toThrow('1 pricing item');
+  ).rejects.toThrow('did not write 1 of 1 pricing item(s)');
   expect(
     (await documentClient.send(new GetCommand({ TableName: PINNED_TABLE, Key: { productName: 'product-lost' } }))).Item
   ).toBeUndefined();
@@ -478,7 +480,6 @@ test('refresh retains every dynamic offer and every static product as a usable U
   );
   await refreshPricingTableInternal({
     dynamoDbTableName: table,
-    downloadDirectory: 'unused-in-test',
     validate: (prices) => prices,
     dependencies: {
       downloadPricing: ({ awsServiceOfferCode }) =>

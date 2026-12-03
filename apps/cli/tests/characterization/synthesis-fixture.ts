@@ -21,6 +21,7 @@ import { assertLocalAwsEndpoint, type MiniStackClientConfig } from '@stacktape/m
 import type { StackContext } from '@domain-services/stack-context';
 import type { EnrichedStackResourceInfo } from '@domain-services/cloudformation-stack-manager/types';
 import type { DevNetworkPlacement } from '@domain-services/dev-network/placement';
+import type { DevPublicEndpointSpec } from '@domain-services/tunnel/dev-endpoints';
 import type { CompiledStacktapeConfig } from '@stacktape/config-authoring';
 import type { SupportedAWSRegion as AWSRegion } from '@stacktape/config/aws-regions';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
@@ -109,8 +110,11 @@ export const synthesizeFixture = async ({
   devNetwork?: DevNetworkPlacement;
   /** The functions a dev session leaves out; the dev stack keeps them without triggers. */
   devSkippedFunctions?: string[];
-  /** The local web services and frontends with a public endpoint in the dev stack (`stacktape dev --public`). */
-  devPublicEndpoints?: string[];
+  /**
+   * The local web services and frontends with a public endpoint in the dev stack (`stacktape dev --public`): names of
+   * `serverless` endpoints, or each endpoint with its transport.
+   */
+  devPublicEndpoints?: string[] | Record<string, DevPublicEndpointSpec>;
   /** The resources of the stack as deployed, for an update of an existing stack. Defaults to `deployedTemplate`'s. */
   existingStackResources?: EnrichedStackResourceInfo[];
   /** The shared non-production network the stage runs in, as `prepareStageNetwork` decides before synthesis. */
@@ -225,7 +229,13 @@ export const synthesizeFixture = async ({
     });
     configManager.setDevNetworkPlacement(devNetwork);
     configManager.setDevSkippedFunctions(devSkippedFunctions ?? []);
-    configManager.setDevPublicEndpoints(new Set(devPublicEndpoints ?? []));
+    configManager.setDevPublicEndpoints(
+      new Map(
+        Array.isArray(devPublicEndpoints)
+          ? devPublicEndpoints.map((name) => [name, { transport: 'serverless' as const }])
+          : Object.entries(devPublicEndpoints ?? {})
+      )
+    );
     if (compiledConfig) {
       configManager.transforms = compiledConfig.transforms ?? {};
       configManager.finalTransform = compiledConfig.finalTransform;

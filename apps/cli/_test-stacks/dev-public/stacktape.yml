@@ -1,10 +1,12 @@
-# Sample app for `scripts/real-aws/dev-public-canary.ts`, the `stacktape dev --public` journey.
+# Sample app for `scripts/real-aws/dev-public-canary.ts`, the `stacktape dev --public` journeys (with and without
+# `--websockets`).
 #
 # - `api` is a container web service that dev mode runs in Docker. It answers with what it received, so the canary
-#   sees that a request to its public URL reached the container.
+#   sees that a request to its public URL reached the container, and `/ws` is a WebSocket that greets and echoes.
 # - `caller` is a function behind the HTTP API `gateway`; the dev stack deploys both. It calls `api` at
 #   `$ResourceParam('api', 'url')`, which only a public `api` makes resolvable in the dev stack.
-# - `web` is a hosting bucket whose dev command serves a page that calls `api` at the URL dev mode injected.
+# - `web` is a hosting bucket whose dev command serves a page that calls `api` at the URL dev mode injected, and holds
+#   a hot reload WebSocket like a framework dev server.
 #
 # The canary copies this directory and replaces the owner tag value with its run owner.
 stackConfig:

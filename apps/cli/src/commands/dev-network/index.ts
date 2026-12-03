@@ -15,8 +15,11 @@ import { createTunnelStacksAws } from '@domain-services/tunnel';
 import {
   createRelayTransportAws,
   deleteTunnelGateway,
-  listNetworkRelayTunnels
+  listNetworkRelayTunnels,
+  output
 } from '@domain-services/tunnel/relay-transport';
+import { parseDevRelayDistributionComment } from '@domain-services/tunnel/dev-endpoints';
+import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { getDevNetworkGatewayStackName, getDevNetworkLeaseParameterPrefix } from '@stacktape/naming/shared-stacks';
 import { CliError, confirmationRequiredError } from '@utils/errors';
 import { loadUserCredentials } from '../_utils/initialization';
@@ -249,6 +252,25 @@ export const commandDevNetworkDelete = async () => {
   }
   const relayAws = createRelayTransportAws();
   const hasGateway = await relayAws.network.stacks.get(getDevNetworkGatewayStackName(network.stackName));
+  // So does every `stacktape dev --public --websockets` address of a dev stage.
+  const vpcOriginId = output(hasGateway, 'VpcOriginId');
+  const publicUrls = vpcOriginId
+    ? (await awsSdkManager.cloudFront.findDistributionsForVpcOrigin({ vpcOriginId })).map(({ id, comment }) => {
+        const endpoint = parseDevRelayDistributionComment(comment);
+        return endpoint ? `${endpoint.resourceName} in ${endpoint.stackName}` : `distribution ${id}`;
+      })
+    : [];
+  if (publicUrls.length) {
+    throw new CliError({
+      category: 'CLI',
+      code: 'DEV_NETWORK_HAS_PUBLIC_URLS',
+      message: `The dev network carries public URLs with WebSockets of dev stages: ${publicUrls.join(', ')}.`,
+      hints: [
+        'Delete those dev stages first with `stacktape delete --stage <stage>`.',
+        'Or start each once with `stacktape dev --public <names> --websockets false --yes`, which gives the resources new addresses outside the dev network.'
+      ]
+    });
+  }
   if (!(await confirm(network.stackName))) return { deleted: false };
   tuiManager.info(
     `Deleting the dev network ${network.stackName}. This takes about 2 minutes, or up to about 20 minutes when dev functions were deleted shortly before: AWS releases their network interfaces with a delay.${hasGateway ? ' Its tunnel gateway goes first, which takes about 8 more minutes: CloudFront deletes its connection to the dev box.' : ''}`
