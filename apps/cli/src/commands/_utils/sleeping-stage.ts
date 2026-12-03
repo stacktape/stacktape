@@ -9,14 +9,10 @@ import {
 } from '@domain-services/stacktape-features/reconcile';
 import { readStageSettingsRecord, stageStateStore } from '@domain-services/stacktape-features/stage-records';
 import { type FeatureState, readStageState } from '@helper-lambdas/stage-runtime/stage-state';
-import {
-  EXPECTED_WAKE_SECONDS,
-  type PowerPhase,
-  type StagePowerSettings,
-  STAGE_POWER_FEATURE
-} from '@helper-lambdas/stagePower/contract';
+import { type PowerPhase, type StagePowerSettings, STAGE_POWER_FEATURE } from '@helper-lambdas/stagePower/contract';
 import { phaseOf, powerDataOf } from '@helper-lambdas/stagePower/decide';
 import { beforeOf } from '@helper-lambdas/stagePower/transition';
+import { EXPECTED_WAKE_SECONDS } from '@stacktape/cost/sleep-plan';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { CliError } from '@utils/errors';
 import { stageBucketName, wakeStageForCommand } from '../stage';
