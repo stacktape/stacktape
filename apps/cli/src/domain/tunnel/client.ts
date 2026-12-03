@@ -6,13 +6,22 @@ import {
   type Message,
   type SQSClient
 } from '@aws-sdk/client-sqs';
-import { Agent, request as httpRequest, type IncomingMessage } from 'node:http';
+import type { IncomingMessage } from 'node:http';
 import { pipeline } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createGzip, gunzipSync, constants as zlibConstants } from 'node:zlib';
 import { createLeaseStore, type LeaseIdentity } from './lease';
 import {
-  checkTunnelPassword,
+  createLocalApp,
+  describeLocalFailure,
+  htmlResponse,
+  localFailureResponse,
+  notRunningResponse,
+  toHeaderPairs,
+  type LocalTarget,
+  type TunnelRequestLog
+} from './local-app';
+import {
   isLeaseLive,
   isWebSocketUpgrade,
   LEASE_RENEW_MS,
@@ -26,8 +35,8 @@ import {
   RESPONSE_TTL_SECONDS,
   responseItemKey,
   shouldCompressResponse,
-  toLocalRequestHeaders,
   toPublicResponseHeaders,
+  TUNNEL_WEBSOCKET_REFUSED_PAGE,
   type TunnelAnswer,
   type TunnelLease,
   type TunnelRequest
@@ -35,19 +44,6 @@ import {
 
 /** What the client needs of a deployed endpoint: its stack outputs. */
 export type TunnelEndpoint = { url: string; queueUrl: string; tableName: string };
-
-export type TunnelRequestLog = {
-  method: string;
-  path: string;
-  /** 0 when the local app did not answer. */
-  status: number;
-  durationMs: number;
-  /** Why the request failed, for a request the local app did not answer. */
-  error?: string;
-};
-
-/** Where the app of a `stacktape dev` session listens now. With `host`, only that loopback address is contacted. */
-export type LocalTarget = { port: number; host?: '127.0.0.1' | '::1' };
 
 export type TunnelSessionEnd =
   | { reason: 'stopped' }
@@ -72,6 +68,8 @@ export type TunnelClientOptions = {
   now: () => number;
   onRequest?: (log: TunnelRequestLog) => void;
   onWarning?: (message: string) => void;
+  /** Called for every WebSocket handshake, which this transport answers with 501. */
+  onWebSocketRefused?: () => void;
   /** Long polls kept open while idle, and at most under load. */
   minPollers?: number;
   maxPollers?: number;
@@ -103,34 +101,6 @@ const EXTRA_POLL_SECONDS = 2;
 const MAX_WRITES_IN_FLIGHT = 4;
 /** How long `stop()` lets running requests finish. */
 const STOP_GRACE_MS = 5_000;
-
-const LOOPBACK_ADDRESSES = ['127.0.0.1', '::1'] as const;
-
-/** The answer while the session's app does not run: it is starting, restarting or stopped on the developer's machine. */
-const notRunningResponse = () => ({
-  status: 503,
-  headers: [
-    ['content-type', 'text/html; charset=utf-8'],
-    ['cache-control', 'no-store'],
-    ['retry-after', '5'],
-    ['x-stacktape-tunnel', 'not-running']
-  ] as Array<[string, string]>,
-  body: Buffer.from(
-    '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-      '<title>The app is not running</title><style>body{font-family:system-ui,sans-serif;max-width:36rem;margin:15vh auto;' +
-      'padding:0 1rem;color:#222}h1{font-size:1.4rem}p{line-height:1.5;color:#555}</style></head><body>' +
-      "<h1>The app is not running</h1><p>This address reaches a developer's machine, where the app is starting, " +
-      'restarting or stopped. Try again in a few seconds.</p></body></html>'
-  )
-});
-
-const plainResponse = (status: number, text: string, extraHeaders: Array<[string, string]> = []) => ({
-  status,
-  headers: [['content-type', 'text/plain; charset=utf-8'], ['cache-control', 'no-store'], ...extraHeaders] as Array<
-    [string, string]
-  >,
-  body: Buffer.from(`${text}\n`)
-});
 
 /**
  * Writes one response as DynamoDB items for the ingress to stream: the head (status, headers, the first bytes), then
@@ -274,8 +244,6 @@ export const startTunnelClient = async (
   options: TunnelClientOptions
 ): Promise<{ started: true; client: TunnelClient } | { started: false; holder: TunnelLease }> => {
   const { sqs, dynamo, endpoint, password, identity, now } = options;
-  const localTarget: () => LocalTarget | undefined =
-    typeof options.port === 'function' ? options.port : () => ({ port: options.port as number });
   const minPollers = options.minPollers ?? MIN_POLLERS;
   const maxPollers = options.maxPollers ?? MAX_POLLERS;
   const warn = options.onWarning ?? (() => {});
@@ -286,63 +254,12 @@ export const startTunnelClient = async (
 
   const assembler = new RequestAssembler();
   const abort = new AbortController();
-  const agent = new Agent({ keepAlive: true, maxSockets: 64 });
+  const local = createLocalApp({ port: options.port, password });
   const inFlight = new Set<Promise<void>>();
   let pollers = 0;
   let stopping = false;
-  let preferredAddress: (typeof LOOPBACK_ADDRESSES)[number] = LOOPBACK_ADDRESSES[0];
   let resolveEnded!: (end: TunnelSessionEnd) => void;
   const ended = new Promise<TunnelSessionEnd>((resolve) => (resolveEnded = resolve));
-
-  const sendLocal = (request: TunnelRequest, body: Buffer, address: string, port: number) =>
-    new Promise<IncomingMessage>((resolve, reject) => {
-      const local = httpRequest({
-        host: address,
-        port,
-        method: request.method,
-        path: request.url,
-        headers: {
-          ...toLocalRequestHeaders({
-            headers: request.headers,
-            port,
-            ip: request.ip,
-            host: request.host,
-            password
-          }),
-          // The body arrives whole, so its length is known; without it Node would send a chunked body.
-          ...(body.length || request.headers.some(([name]) => name.toLowerCase() === 'content-length')
-            ? { 'content-length': `${body.length}` }
-            : {})
-        },
-        agent,
-        timeout: 120_000
-      });
-      local.on('response', resolve);
-      local.on('error', reject);
-      local.on('timeout', () => local.destroy(new Error('the local app did not answer within 2 minutes')));
-      local.end(body);
-    });
-
-  /**
-   * Connects to the app on whichever loopback address it listens on: Vite, for example, may listen on `::1` only. A
-   * target with a host is reached there only: another program may listen on the other address of the same port.
-   */
-  const forward = async (request: TunnelRequest, body: Buffer, { port, host }: LocalTarget) => {
-    if (host) return sendLocal(request, body, host, port);
-    const order = [preferredAddress, ...LOOPBACK_ADDRESSES.filter((address) => address !== preferredAddress)];
-    let lastError: unknown;
-    for (const address of order) {
-      try {
-        const response = await sendLocal(request, body, address, port);
-        preferredAddress = address;
-        return response;
-      } catch (error) {
-        lastError = error;
-        if ((error as NodeJS.ErrnoException).code !== 'ECONNREFUSED') break;
-      }
-    }
-    throw lastError;
-  };
 
   const handleRequest = async (request: TunnelRequest) => {
     const startedAt = Date.now();
@@ -360,46 +277,28 @@ export const startTunnelClient = async (
       await writer.respond(response);
       log(response.status, error);
     };
-    if (!request.url.startsWith('/')) return answer(plainResponse(400, 'Bad request target.'));
-    if (isWebSocketUpgrade(request.headers)) {
-      return answer(plainResponse(501, 'WebSocket connections are not supported through Stacktape tunnels yet.'));
+    if (request.url.startsWith('/') && isWebSocketUpgrade(request.headers)) {
+      options.onWebSocketRefused?.();
+      return answer(htmlResponse(501, TUNNEL_WEBSOCKET_REFUSED_PAGE), 'WebSockets need --websockets');
     }
     const body = request.bodyEncoding === 'gzip' ? gunzipSync(request.body) : request.body;
-    if (password !== undefined) {
-      const check = checkTunnelPassword({
-        method: request.method,
-        url: request.url,
-        headers: request.headers,
-        body,
-        password
-      });
-      if ('answer' in check) return answer(check.answer);
-    }
-    let response: IncomingMessage;
-    const target = localTarget();
+    const refusal = await local.check(request, async () => body);
+    if (refusal) return answer(refusal);
+    const target = local.target();
     if (!target) return answer(notRunningResponse(), 'the app does not run');
-    const { port } = target;
+    let response: IncomingMessage;
     try {
-      response = await forward(request, body, target);
+      ({ response } = await local.forward({ request, body, target }));
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      const reason =
-        code === 'ECONNREFUSED'
-          ? `Nothing answers on localhost:${port}. Start your app on port ${port}.`
-          : `The app on localhost:${port} failed to answer: ${(error as Error).message}`;
-      return answer(plainResponse(502, `The tunnel reached the developer's machine, but: ${reason}`), reason);
+      const reason = describeLocalFailure(error, target.port);
+      return answer(localFailureResponse(reason), reason);
     }
     const status = response.statusCode ?? 502;
     const compressed = shouldCompressResponse({
       method: request.method,
       status,
       requestHeaders: request.headers,
-      responseHeaders: (() => {
-        const pairs: Array<[string, string]> = [];
-        for (let index = 0; index + 1 < response.rawHeaders.length; index += 2)
-          pairs.push([response.rawHeaders[index], response.rawHeaders[index + 1]]);
-        return pairs;
-      })()
+      responseHeaders: toHeaderPairs(response.rawHeaders)
     });
     writer.start(status, toPublicResponseHeaders(response.rawHeaders, { compressed }));
     const gzip = compressed ? createGzip({ level: 6, flush: zlibConstants.Z_SYNC_FLUSH }) : undefined;
@@ -573,7 +472,7 @@ export const startTunnelClient = async (
 
   const settleRequests = async () => {
     await Promise.race([Promise.allSettled([...inFlight]), delay(STOP_GRACE_MS)]);
-    agent.destroy();
+    local.destroy();
   };
 
   return {

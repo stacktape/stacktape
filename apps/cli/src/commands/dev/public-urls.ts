@@ -6,7 +6,8 @@ import {
   isPublicEndpointResourceType,
   type DevPublicEndpoint
 } from '@domain-services/tunnel/dev-endpoints';
-import { startTunnelClient, type LocalTarget, type TunnelClient } from '@domain-services/tunnel/client';
+import { startTunnelClient, type TunnelClient } from '@domain-services/tunnel/client';
+import type { LocalTarget } from '@domain-services/tunnel/local-app';
 import { LEASE_DURATION_MS } from '@domain-services/tunnel/protocol';
 import { CliError } from '@utils/errors';
 import { devTuiManager } from 'src/app/tui-manager/dev/manager';

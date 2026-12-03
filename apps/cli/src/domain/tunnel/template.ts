@@ -9,7 +9,8 @@ import { INGRESS_TIMEOUT_SECONDS, MESSAGE_VISIBILITY_SECONDS } from './protocol'
  * updated in place on its next use. An update never replaces the function or its URL, so the address stays.
  */
 // v2 words the offline pages for `stacktape dev --public` sessions too, not only `stacktape tunnel`.
-export const TUNNEL_CONTRACT_VERSION = 2;
+// v3 passes WebSocket handshakes to the client, which answers them and tells its user about `--websockets`.
+export const TUNNEL_CONTRACT_VERSION = 3;
 export const TUNNEL_KIND = 'tunnel';
 /** The repository's default Lambda runtime. Updating it later is an in-place update of the function. */
 export const TUNNEL_INGRESS_RUNTIME = 'nodejs24.x';

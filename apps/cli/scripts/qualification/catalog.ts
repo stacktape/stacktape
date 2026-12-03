@@ -36,6 +36,7 @@ export type AwsQualificationScenario = {
     | 'durable-workflows'
     | 'fargate-spot'
     | 'tunnel'
+    | 'tunnel-websockets'
     | 'dev-public'
     | 'v3-upgrade';
   fixture?: 'express-basic' | 'express-postgres-migration' | 'vite-static' | 'fastapi-basic';
@@ -223,6 +224,15 @@ export const AWS_QUALIFICATION_SCENARIOS: readonly AwsQualificationScenario[] = 
     coverage: ['tunnel', 'function-url-streaming', 'sqs', 'dynamodb', 'in-place-update', 'cleanup'],
     reason:
       'Only a real function URL shows that a streamed response reaches a visitor as it is written, and only real SQS and DynamoDB give the latency and the request counts the tunnel price rests on.'
+  },
+  {
+    id: 'tunnel-websockets',
+    runner: 'tunnel-websockets',
+    policy: 'routine',
+    costClass: 'low',
+    coverage: ['tunnel', 'cloudfront', 'vpc-origin', 'websockets', 'dev-network', 'cleanup'],
+    reason:
+      'Only a real CloudFront VPC origin shows that WebSockets and streamed bodies reach the dev box, that a stopped box gets the offline page within seconds, and that the VPC origin and the network delete cleanly.'
   },
   {
     id: 'dev-public-urls',

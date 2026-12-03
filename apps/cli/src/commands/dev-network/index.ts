@@ -11,8 +11,14 @@ import {
   readDevNetwork,
   readFailedDevNetwork
 } from '@domain-services/dev-network';
-import { getDevNetworkLeaseParameterPrefix } from '@stacktape/naming/shared-stacks';
-import { confirmationRequiredError } from '@utils/errors';
+import { createTunnelStacksAws } from '@domain-services/tunnel';
+import {
+  createRelayTransportAws,
+  deleteTunnelGateway,
+  listNetworkRelayTunnels
+} from '@domain-services/tunnel/relay-transport';
+import { getDevNetworkGatewayStackName, getDevNetworkLeaseParameterPrefix } from '@stacktape/naming/shared-stacks';
+import { CliError, confirmationRequiredError } from '@utils/errors';
 import { loadUserCredentials } from '../_utils/initialization';
 import { canAskForConfirmation, isAgentMode } from '../_utils/agent-mode';
 import { queryDevBoxRelay } from '../dev/dev-box';
@@ -231,14 +237,38 @@ export const commandDevNetworkDelete = async () => {
     tuiManager.info(`There is no dev network (${getDevNetworkName()}) in ${globalStateManager.region}.`);
     return { deleted: false };
   }
+  // The VPC origin of `--websockets` tunnels is in the network, and CloudFront keeps it while a tunnel uses it.
+  const relayTunnels = listNetworkRelayTunnels(await createTunnelStacksAws().list(), network.stackName);
+  if (relayTunnels.length) {
+    throw new CliError({
+      category: 'CLI',
+      code: 'DEV_NETWORK_HAS_TUNNELS',
+      message: `The dev network carries the \`--websockets\` tunnel${relayTunnels.length === 1 ? '' : 's'} ${relayTunnels.map(({ name }) => name).join(', ')}.`,
+      hints: `Delete ${relayTunnels.length === 1 ? 'it' : 'them'} first with \`stacktape tunnel delete --name <name>\`.`
+    });
+  }
+  const relayAws = createRelayTransportAws();
+  const hasGateway = await relayAws.network.stacks.get(getDevNetworkGatewayStackName(network.stackName));
   if (!(await confirm(network.stackName))) return { deleted: false };
   tuiManager.info(
-    `Deleting the dev network ${network.stackName}. This takes about 2 minutes, or up to about 20 minutes when dev functions were deleted shortly before: AWS releases their network interfaces with a delay.`
+    `Deleting the dev network ${network.stackName}. This takes about 2 minutes, or up to about 20 minutes when dev functions were deleted shortly before: AWS releases their network interfaces with a delay.${hasGateway ? ' Its tunnel gateway goes first, which takes about 8 more minutes: CloudFront deletes its connection to the dev box.' : ''}`
   );
+  let lastGatewayReport = 0;
   const { deletedLeases, recreated } = await deleteDevNetwork({
     aws,
     network,
     force: Boolean(args.force),
+    beforeDelete: async () => {
+      await deleteTunnelGateway({
+        aws: relayAws,
+        networkName: network.stackName,
+        onWaiting: (elapsedMs) => {
+          if (elapsedMs - lastGatewayReport < 60_000) return;
+          lastGatewayReport = elapsedMs;
+          tuiManager.info(`Still deleting the tunnel gateway (${Math.floor(elapsedMs / 60_000)} min).`);
+        }
+      });
+    },
     onWaiting: createDeletionProgressReporter(),
     findLiveSessions: (target) =>
       queryDevBoxRelay({ aws, network: target, request: (relay) => listRelaySessions(relay) })

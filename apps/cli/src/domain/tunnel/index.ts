@@ -7,6 +7,7 @@ import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { CliError } from '@utils/errors';
 import type { TunnelEndpoint } from './client';
 import { sanitizeTunnelName, TUNNEL_NAME_PATTERN } from './protocol';
+import { readTunnelTransport, toRelayEndpoint } from './relay-transport';
 import { buildTunnelStackTemplate, TUNNEL_CONTRACT_VERSION, TUNNEL_KIND } from './template';
 
 export type TunnelEndpointStack = TunnelEndpoint & {
@@ -109,6 +110,35 @@ export const resolveTunnelName = ({ name, directory }: { name?: string; director
   return { name: derived, derived: true };
 };
 
+/**
+ * A tunnel name keeps the transport it was created with, and with it its address: the CLI never moves a name to the
+ * other transport by itself, because the address would change.
+ */
+export const tunnelTransportMismatchError = ({
+  name,
+  existing,
+  requested
+}: {
+  name: string;
+  existing: 'serverless' | 'relay';
+  requested: 'serverless' | 'relay';
+}) =>
+  new CliError({
+    category: 'CLI',
+    code: 'TUNNEL_TRANSPORT_MISMATCH',
+    message:
+      existing === 'serverless'
+        ? `The tunnel \`${name}\` was created without \`--websockets\`, and a tunnel keeps its kind and address.`
+        : `The tunnel \`${name}\` was created with \`--websockets\`, and a tunnel keeps its kind and address.`,
+    hints:
+      requested === 'relay'
+        ? [
+            `To get WebSockets under a new address, use another name: \`stacktape tunnel --websockets --name ${name}-ws\`.`,
+            `Or delete this tunnel first with \`stacktape tunnel delete --name ${name}\`; the new one gets a new address.`
+          ]
+        : [`Delete it with \`stacktape tunnel delete --name ${name}\` to create it again without \`--websockets\`.`]
+  });
+
 const output = (stack: SharedStackDetails, key: string) =>
   stack.Outputs?.find(({ OutputKey }) => OutputKey === key)?.OutputValue;
 
@@ -132,11 +162,22 @@ const toEndpoint = (stack: SharedStackDetails): TunnelEndpointStack | undefined 
   };
 };
 
+/** A tunnel's stack, its transport, and its endpoint when the stack has one. */
+const describeTunnelStack = (stack: SharedStackDetails) => {
+  const transport = readTunnelTransport(stack);
+  return {
+    stack,
+    transport,
+    endpoint: transport === 'serverless' ? toEndpoint(stack) : undefined,
+    relayEndpoint: transport === 'relay' ? toRelayEndpoint(stack) : undefined
+  };
+};
+
 /** The endpoint of `name` as deployed, or `undefined` when it does not exist. */
 export const readTunnelEndpoint = async (aws: TunnelStacksAws, name: string) => {
   const stack = await aws.get(getTunnelStackName(name));
   if (!stack || stack.StackStatus === 'DELETE_COMPLETE') return undefined;
-  return { stack, endpoint: toEndpoint(stack) };
+  return describeTunnelStack(stack);
 };
 
 /**
@@ -160,6 +201,9 @@ export const ensureTunnelEndpoint = async ({
 }): Promise<{ endpoint: TunnelEndpointStack; action: 'create' | 'upgrade' | 'reuse' }> => {
   const stackName = getTunnelStackName(name);
   const existing = await aws.get(stackName);
+  // The contract versions of the two transports are unrelated: a relay stack must never get this template.
+  if (existing && existing.StackStatus !== 'DELETE_COMPLETE' && readTunnelTransport(existing) === 'relay')
+    throw tunnelTransportMismatchError({ name, existing: 'relay', requested: 'serverless' });
   const existingVersion = Number(output(existing ?? {}, 'ContractVersion'));
   if (existing && existingVersion < TUNNEL_CONTRACT_VERSION && !existing.StackStatus?.endsWith('_IN_PROGRESS'))
     onUpgrade?.();
@@ -221,16 +265,19 @@ export const listTunnelEndpoints = async (aws: TunnelStacksAws) => {
   const stacks = await aws.list();
   return stacks
     .filter((stack) => stack.StackStatus !== 'DELETE_COMPLETE')
-    .map((stack) => ({ stack, endpoint: toEndpoint(stack) }))
+    .map((stack) => describeTunnelStack(stack))
     .sort((left, right) => (left.stack.StackName ?? '').localeCompare(right.stack.StackName ?? ''));
 };
 
-/** Deletes the stack of `name` and waits until CloudFormation has removed it. */
+/**
+ * Deletes the stack of `name` and waits until CloudFormation has removed it: about a minute, or about 5 minutes for a
+ * `--websockets` tunnel, whose CloudFront distribution is disabled before it is deleted.
+ */
 export const deleteTunnelEndpoint = async ({
   aws,
   name,
   pollIntervalMs = 3000,
-  timeoutMs = 10 * 60_000
+  timeoutMs = 25 * 60_000
 }: {
   aws: TunnelStacksAws;
   name: string;

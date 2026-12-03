@@ -41,7 +41,7 @@ POST   /api/webhooks/stripe 200 61 ms
 
 `--name` picks the tunnel. Without it, the command uses the name of the current directory, made lowercase with dashes. Use different names for different apps; each name has its own address.
 
-With `--agent`, the command prints JSON lines: `{"event":"ready","url":"…","name":"…","region":"…","port":5173,"created":false}` once the tunnel serves, and then one `{"event":"request",…}` line for each request.
+With `--agent`, the command prints JSON lines: `{"event":"ready","url":"…","name":"…","region":"…","port":5173,"transport":"serverless","created":false}` once the tunnel serves, and then one `{"event":"request",…}` line for each request. `transport` is `relay` for a [`--websockets`](#websockets) tunnel.
 
 ### One session at a time
 
@@ -55,13 +55,13 @@ When the machine that runs the tunnel crashes or loses its connection, the tunne
 stacktape tunnel list --region eu-west-1
 ```
 
-lists the tunnels of the region: name, address, and whether a session serves it now, by whom and since when.
+lists the tunnels of the region: name, address, transport (`serverless`, or `relay` for a `--websockets` tunnel), and whether a session serves it now, by whom and since when.
 
 ```bash
 stacktape tunnel delete --name shop --region eu-west-1
 ```
 
-deletes the tunnel's stack, about a minute and a half. Its address stops working for good; a new tunnel with the same name gets a new address. The command refuses while a session serves the tunnel, or when it cannot tell, unless you pass `--force`. It asks for confirmation first; pass `--yes` to skip it, for example in a script.
+deletes the tunnel's stack, about a minute and a half, or about 5 minutes for a `--websockets` tunnel, whose CloudFront distribution is disabled first. Its address stops working for good; a new tunnel with the same name gets a new address. The command refuses while a session serves the tunnel, or when it cannot tell, unless you pass `--force`. It asks for confirmation first; pass `--yes` to skip it, for example in a script.
 
 ## What passes through
 
@@ -72,16 +72,35 @@ deletes the tunnel's stack, about a minute and a half. Its address stops working
 
 ### Limits
 
-- **No WebSockets.** A WebSocket connection is refused with status 501. Dev servers with hot reload, such as Vite, still serve the page and do not reload it in a loop; only the live reload does not connect, so reload the page yourself after a change.
+- **No WebSockets.** A WebSocket connection is refused with status 501, and the running command says once how to get them: [`--websockets`](#websockets). Dev servers with hot reload, such as Vite, still serve the page and do not reload it in a loop; only the live reload does not connect, so reload the page yourself after a change.
 - **Request bodies up to 6 MB**, about 4.5 MB for binary uploads, which Lambda encodes. Function URLs accept no larger requests. Responses can be larger: up to 200 MB, the first 6 MB at full speed and the rest at about 2 MB/s.
 - **A response must start within 60 seconds.** Otherwise the visitor gets status 504. Once the response has started, it can take up to about 15 minutes; then the tunnel ends it and closes the connection to your app.
 - **Added time per request:** about 150 ms (220 ms for the slowest 5%) on top of what your app takes and the trip to the AWS region. A 5 MB response took about 3 seconds in our tests, and a few hundred milliseconds for text, which travels compressed.
+
+## WebSockets
+
+```bash
+stacktape tunnel --websockets --port 5173 --name shop-ws --region eu-west-1
+```
+
+`--websockets` creates a different kind of tunnel, which carries WebSockets too: hot reload of Vite or Next.js, GraphQL subscriptions, chat apps. Use it when your app needs them; otherwise the default tunnel is quicker to set up and costs nothing while it runs.
+
+Its address is a CloudFront distribution in your account, `https://<id>.cloudfront.net`. CloudFront passes requests to a small program, the tunnel gateway, on the dev box of your account's [dev network](/cli/dev-network): the same small EC2 instance that `stacktape dev` uses. Your machine holds one connection to the gateway through the same address, and every request and WebSocket travels over it. The dev box has no port open to the internet: only CloudFront reaches the gateway, and your machine reaches it with a short-lived ticket that only someone with access to your AWS account can sign.
+
+- **Setup.** The first `--websockets` tunnel in an account and region takes about 15 minutes, most of it CloudFront connecting to the dev box, or about 20 minutes when the dev network does not exist yet. Each new name after that takes about 5 minutes for its distribution.
+- **Later runs** connect in a few seconds, or about 20 seconds when the dev box was stopped: the command starts it.
+- **Cost:** about $0.01 per hour while a session runs, for the dev box and its public IPv4 address, and nothing more while none runs. The box stops itself 30 minutes after the last session; stopped, the dev network costs about $0.75 per month for its disk, which `stacktape dev` users pay already. CloudFront bills requests and data at its usual prices, about $1.20 per million requests and $0.085 per GB in Europe and North America.
+- **Its own address.** A tunnel keeps the kind it was created with. A name created without `--websockets` cannot get it, because its address would change: the command refuses and suggests another name. A name created with it keeps it on later runs, with or without the flag.
+- **Everything else is the same:** one session at a time with `--take-over`, `--password` (it protects WebSocket handshakes too), `--agent`, the headers your app receives, and the offline page.
+- **While the dev box is stopped,** visitors get the offline page within about 2 seconds. The same page appears when your app does not answer within 60 seconds, or answers with status 504 itself.
+
+Limits: no request or response size limit apart from your connection, and no streaming time limit; latency is about 40 to 80 ms (80 to 115 ms for the slowest 5%) on top of your app and the trip to the AWS region, and a WebSocket message's round trip about 40 to 75 ms, measured from Central Europe to eu-west-1. `stacktape dev network delete` refuses while `--websockets` tunnels exist; delete them first.
 
 ## Cost
 
 The tunnel runs in your AWS account and AWS bills it to you, at its usual prices:
 
-- **Nothing while no session runs.** The endpoint has no server; the function, queue and table cost nothing while idle.
+- **Nothing while no session runs.** The endpoint has no server; the function, queue and table cost nothing while idle. (A [`--websockets`](#websockets) tunnel costs differently.)
 - **About $0.01 a day while a session runs,** for the session's own requests to SQS and DynamoDB that wait for visitors.
 - **About $3.70 per million requests,** measured with small responses in eu-west-1: Lambda $0.80, SQS $1.20 and DynamoDB $1.70.
 - **About $0.80 per GB of responses,** mostly for DynamoDB writes; text travels compressed and costs less. Data transfer out of AWS adds its usual $0.09 per GB.

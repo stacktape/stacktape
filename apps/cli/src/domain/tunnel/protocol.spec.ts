@@ -284,6 +284,8 @@ describe('the password check before the app', () => {
     expect(answer.header('content-type')).toBe('text/html; charset=utf-8');
     expect(answer.text).toContain(`action="${TUNNEL_SIGN_IN_PATH}"`);
     expect(answer.text).toContain('name="next" value="/admin?tab=1"');
+    // A browser that got the challenge would show its own prompt instead of the page.
+    expect(answer.header('www-authenticate')).toBeUndefined();
   });
 
   test('a script gets a plain 401 that names the scheme', () => {

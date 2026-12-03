@@ -401,6 +401,37 @@ const hasAuthCookie = (headers: Array<[string, string]>, password: string) => {
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 
+const PAGE_STYLE =
+  'body{font-family:system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:0 1rem;color:#222}' +
+  'h1{font-size:1.4rem}p{line-height:1.5;color:#555}code{font-size:.95em}';
+
+/** A page the tunnel shows instead of the app. `text` is HTML. */
+export const tunnelPageHtml = ({ title, text }: { title: string; text: string }) =>
+  '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+  `<title>${title}</title><style>${PAGE_STYLE}</style></head><body><h1>${title}</h1><p>${text}</p></body></html>`;
+
+/** What visitors see while no session serves the address. The ingress function has its own copy of this text. */
+export const TUNNEL_OFFLINE_PAGE = {
+  title: 'This address is offline',
+  text: 'Nobody is serving this address right now. It works again as soon as its owner starts the session that serves it on their machine.'
+};
+
+/**
+ * What visitors of a `--websockets` tunnel see when CloudFront cannot reach the dev box (it stopped after the last
+ * session ended), or when the app took longer than CloudFront waits for an answer: CloudFront answers both with a 504,
+ * which the distribution replaces with this page.
+ */
+export const TUNNEL_UNREACHABLE_PAGE = {
+  title: 'This address is offline',
+  text: 'Nobody is serving this address right now, or the app behind it did not answer within 60 seconds. It works again as soon as its owner starts the session that serves it on their machine.'
+};
+
+/** What a WebSocket handshake gets from a tunnel that cannot carry WebSockets. */
+export const TUNNEL_WEBSOCKET_REFUSED_PAGE = {
+  title: 'WebSockets are not supported on this address',
+  text: 'This address passes HTTP requests only. Its owner can serve the app with <code>stacktape tunnel --websockets</code> to carry WebSockets too; that gives it a new address.'
+};
+
 /** A path on this tunnel to return to after signing in; anything else (another site, `//host`) goes to `/`. */
 const safeReturnPath = (target: string | null) =>
   target && target.startsWith('/') && !target.startsWith('//') && !target.startsWith('/\\') ? target : '/';
@@ -420,9 +451,9 @@ export type TunnelAnswer = { status: number; headers: Array<[string, string]>; b
 
 /**
  * The password check of a tunnel, before a request reaches the app. A request passes with the password as HTTP Basic
- * credentials (any user name), for scripts and webhooks, or with the cookie of the sign-in form. Function URLs rename
- * a `WWW-Authenticate` response header, so browsers never show their own password prompt: a visitor whose browser asks
- * for HTML gets the sign-in form instead, which posts to `TUNNEL_SIGN_IN_PATH` and sets the cookie.
+ * credentials (any user name), for scripts and webhooks, or with the cookie of the sign-in form. A visitor whose browser
+ * asks for HTML gets the sign-in form, which posts to `TUNNEL_SIGN_IN_PATH` and sets the cookie, instead of the
+ * browser's own password prompt. Browsers send the cookie with WebSocket handshakes too.
  */
 export const checkTunnelPassword = ({
   method,
@@ -479,8 +510,11 @@ export const checkTunnelPassword = ({
       status: 401,
       headers: [
         ['content-type', wantsPage ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8'],
-        // Function URLs pass it on as `x-amzn-Remapped-WWW-Authenticate`; clients that read it still learn the scheme.
-        ['www-authenticate', 'Basic realm="Stacktape tunnel", charset="UTF-8"'],
+        // Scripts learn the scheme from it. A browser that got it would show its own password prompt instead of the
+        // sign-in page, so a page goes without it. (Function URLs rename it to `x-amzn-Remapped-WWW-Authenticate`.)
+        ...(wantsPage
+          ? []
+          : ([['www-authenticate', 'Basic realm="Stacktape tunnel", charset="UTF-8"']] as Array<[string, string]>)),
         ...noStore
       ],
       body: Buffer.from(
