@@ -19,7 +19,9 @@ private Console applications.
   prices; `internal/dynamodb.ts` the table reads and writes. The CLI imports the estimator, snapshot, source and
   summary: keep the price-file download and CSV parsing out of their import graph.
 - The loader runs in a 10 GB, 15-minute Lambda function. Price files are parsed as they download and never stored or
-  held whole (EC2's is about 6 GB). Table writes run a few requests at a time and retry throttled items for a bounded
+  held whole (EC2's is about 6 GB). The EC2 file's Reserved rows, about 70% of it, are removed before CSV parsing
+  because its builder uses only on-demand rows; an offer whose builder starts reading other term types must leave
+  `OFFERS_PRICED_ON_DEMAND_ONLY`. Table writes run a few requests at a time and retry throttled items for a bounded
   time, because a complete refresh rewrites about 5,000 items at once.
 - Keep the historical product names, CSV filtering rules, static prices, DynamoDB item shape, and 25-item batch size
   stable unless a deliberate data migration is planned. New products are additive.
