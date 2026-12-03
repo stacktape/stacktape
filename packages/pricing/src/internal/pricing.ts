@@ -7,7 +7,6 @@ import { parse } from '@fast-csv/parse';
 import { camelCase } from 'change-case';
 import type { NormalizedRelationalDatabaseEngine } from '@stacktape/config/relational-database-engines';
 import type { AwsServiceCsvOfferCode, PricingInfo } from '../catalog';
-import { loadProductPricesIntoDynamoTable } from './dynamodb';
 import { ALL_REGIONS_MACRO, productsInfo } from './products';
 import { skipReservedRows } from './reserved-rows';
 
@@ -537,7 +536,7 @@ const openPriceFile = (awsServiceOfferCode: AwsServiceCsvOfferCode) =>
 
 /**
  * Downloads an offer's price file from AWS and parses it as it arrives. The file is never stored or held whole: the EC2
- * one is about 6 GB, which in a 10 GB Lambda function left no room when it was buffered and written to `/tmp`.
+ * one is about 6 GB.
  */
 export const downloadSimplePricingInfo = async ({
   awsServiceOfferCode
@@ -642,12 +641,12 @@ const SERVICES_WITH_STATIC_PRICES: {
   }
 };
 
-/** Every AWS offer the price table and the snapshot are built from, in the order they are downloaded. */
+/** Every AWS offer the snapshot is built from, in the order they are downloaded. */
 export const PRICED_OFFERS = Object.keys(productNameBuilders) as AwsServiceCsvOfferCode[];
 
 /**
  * Downloads every offer, one at a time, and adds the static prices. Later offers replace a product of the same name,
- * so the result is what the table holds after a complete refresh.
+ * so the result is a complete refresh.
  */
 export const collectAllPrices = async ({
   downloadPricing = downloadSimplePricingInfo
@@ -661,29 +660,4 @@ export const collectAllPrices = async ({
   }
   for (const prices of Object.values(SERVICES_WITH_STATIC_PRICES)) Object.assign(products, prices);
   return products;
-};
-
-/**
- * Refreshes the Console's price table. Every offer is downloaded and the whole set passes `validate` before the first
- * write, so a refresh that fails half-way or produces a partial set leaves the table as it was.
- */
-export const refreshPricingTable = async <Validated>({
-  dynamoDbTableName,
-  validate,
-  dependencies = {
-    downloadPricing: downloadSimplePricingInfo,
-    writePrices: loadProductPricesIntoDynamoTable
-  }
-}: {
-  dynamoDbTableName: string;
-  validate: (prices: PricingInfo) => Validated;
-  dependencies?: {
-    downloadPricing: typeof downloadSimplePricingInfo;
-    writePrices: typeof loadProductPricesIntoDynamoTable;
-  };
-}): Promise<Validated> => {
-  const prices = await collectAllPrices({ downloadPricing: dependencies.downloadPricing });
-  const validated = validate(prices);
-  await dependencies.writePrices({ prices, dynamoDbTableName });
-  return validated;
 };

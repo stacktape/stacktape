@@ -2,10 +2,10 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { parsePricingCsvFile, refreshPricingTable } from './internal/pricing';
+import { parsePricingCsvFile } from './internal/pricing';
+import { buildPriceSnapshot } from './refresh';
 import type { PricingInfo } from './catalog';
 import {
-  createPriceSnapshot,
   PRICE_SNAPSHOT_MIN_PRODUCTS,
   PRICE_SNAPSHOT_MIN_REGIONS,
   PRICE_SNAPSHOT_REQUIRED_PRODUCTS,
@@ -205,42 +205,31 @@ test('reads ARM, provisioned, durable and CloudWatch prices', async () => {
   expect(cloudWatch['CloudWatch-logs-ingestion']['eu-west-1'].pricePerUnit).toBe('0.5700000000');
 });
 
-test('a refresh without one product the estimator prices writes nothing, so nothing is published (re-check P1-12)', async () => {
-  const written: string[] = [];
-  const refresh = refreshPricingTable({
-    dynamoDbTableName: 'prices',
-    dependencies: {
-      downloadPricing: async () => ({}),
-      writePrices: async ({ prices }) => {
-        written.push(...Object.keys(prices));
-      }
-    },
-    // Everything a complete refresh has except the on-demand read rate, as the reviewer's snapshot.
-    validate: (products) => {
-      const { 'DynamoDB-onDemand-read': _lost, ...rest } = { ...complete, ...products };
-      return createPriceSnapshot({ products: rest, createdAt: new Date() });
-    }
+test('a refresh without one product the estimator prices is refused, so nothing is committed (re-check P1-12)', async () => {
+  // Everything a complete refresh has except the on-demand read rate, as the reviewer's snapshot.
+  const { 'DynamoDB-onDemand-read': _lost, ...rest } = complete;
+  const refresh = buildPriceSnapshot({
+    downloadPricing: async ({ awsServiceOfferCode }) => (awsServiceOfferCode === 'AmazonEC2' ? rest : {})
   });
   await expect(refresh).rejects.toThrow('it lacks DynamoDB-onDemand-read');
-  expect(written).toEqual([]);
 });
 
-test('a refresh validates every price before it writes the table, so a partial one changes nothing (review P1-12)', async () => {
-  const written: string[][] = [];
-  const refresh = refreshPricingTable({
-    dynamoDbTableName: 'prices',
-    // Every offer but one: the CSV of the others is missing, as when a download fails half-way.
-    dependencies: {
-      downloadPricing: async ({ awsServiceOfferCode }) =>
-        awsServiceOfferCode === 'AmazonECS'
-          ? parsePricingCsvFile(join(import.meta.dir, 'fixtures', 'regional', 'AmazonECS.csv'))
-          : {},
-      writePrices: async ({ prices }) => {
-        written.push(Object.keys(prices));
-      }
-    },
-    validate: (products) => createPriceSnapshot({ products, createdAt: new Date() })
+test('a refresh that read only some offers is refused (review P1-12)', async () => {
+  // Every offer but one: the CSV of the others is missing, as when a download fails half-way.
+  const refresh = buildPriceSnapshot({
+    downloadPricing: async ({ awsServiceOfferCode }) =>
+      awsServiceOfferCode === 'AmazonECS'
+        ? parsePricingCsvFile(join(import.meta.dir, 'fixtures', 'regional', 'AmazonECS.csv'))
+        : {}
   });
   await expect(refresh).rejects.toThrow('so the refresh that produced it was partial');
-  expect(written).toEqual([]);
+});
+
+test('a complete refresh is a snapshot dated when it ran', async () => {
+  const snapshot = await buildPriceSnapshot({
+    now: () => new Date('2026-12-03T10:00:00.000Z'),
+    downloadPricing: async ({ awsServiceOfferCode }) => (awsServiceOfferCode === 'AmazonEC2' ? complete : {})
+  });
+  expect(snapshot.createdAt).toBe('2026-12-03T10:00:00.000Z');
+  expect(snapshot.products['DynamoDB-onDemand-read']).toEqual(complete['DynamoDB-onDemand-read']);
 });

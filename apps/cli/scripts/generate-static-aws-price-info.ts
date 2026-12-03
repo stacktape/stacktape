@@ -1,8 +1,7 @@
 import { join } from 'node:path';
 import { ALLOWED_MEMORY_VALUES_FOR_CPU } from '@stacktape/config/container-workload-resources';
 import { calculateFlatMonthlyCost, type PricingInfo, type RegionalPricingInfo } from '@stacktape/pricing/catalog';
-import { buildPriceSnapshot } from '@stacktape/pricing/refresh';
-import { encodePriceSnapshot } from '@stacktape/pricing/snapshot';
+import { BUNDLED_SNAPSHOT_MODULE, buildPriceSnapshot, bundledSnapshotModuleSource } from '@stacktape/pricing/refresh';
 import { AWS_PRICE_INFO_GENERATED_FOLDER_PATH } from 'src/config/project-paths';
 import { logInfo, logSuccess } from '@scripts/support/logging';
 import { outputFile } from 'fs-extra';
@@ -10,8 +9,8 @@ import { outputFile } from 'fs-extra';
 /**
  * Refreshes the two committed price files from AWS's public price list, with no Stacktape account or Console:
  *
- * - `aws-prices.json.gz`: the complete price snapshot bundled with the CLI. Cost estimates use it when the published
- *   snapshot cannot be downloaded (offline, blocked, or not published yet).
+ * - `packages/pricing/generated/aws-prices.ts`: the complete price snapshot. The CLI and the Console price every
+ *   estimate with it (`@stacktape/pricing/bundled`), so run this before each release.
  * - `prices.json`: the instance-size picker of the editor tooling, derived from the same prices.
  *
  * Downloads every offer file once (the EC2 one is about 6 GB) and takes several minutes.
@@ -142,7 +141,7 @@ export const generateAwsPricingJson = (products: PricingInfo) => {
 const generateAwsPricingJsonFile = async () => {
   logInfo('Downloading AWS price files (several minutes)...');
   const snapshot = await buildPriceSnapshot();
-  await outputFile(join(AWS_PRICE_INFO_GENERATED_FOLDER_PATH, 'aws-prices.json.gz'), encodePriceSnapshot(snapshot));
+  await outputFile(BUNDLED_SNAPSHOT_MODULE, bundledSnapshotModuleSource(snapshot));
   await outputFile(
     join(AWS_PRICE_INFO_GENERATED_FOLDER_PATH, 'prices.json'),
     JSON.stringify(generateAwsPricingJson(snapshot.products))

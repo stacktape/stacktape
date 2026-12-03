@@ -5,7 +5,6 @@ import type { StacktapeConfig } from '@stacktape/config';
 import type { PricingInfo } from './catalog';
 import { getCumulatedPriceInfoForStack } from './estimator';
 import { collectAllPrices, parsePricingCsvFile } from './internal/pricing';
-import { PRICE_SNAPSHOT_FORMAT, PRICE_SNAPSHOT_FORMAT_VERSION } from './snapshot';
 import { createSnapshotPriceSource } from './source';
 import { summarizeEstimate } from './summary';
 
@@ -52,12 +51,7 @@ const estimate = async (
   sharedNetwork?: boolean,
   ioOptimizedDatabases?: string[]
 ) => {
-  const priceSource = createSnapshotPriceSource({
-    format: PRICE_SNAPSHOT_FORMAT,
-    formatVersion: PRICE_SNAPSHOT_FORMAT_VERSION,
-    createdAt: '2026-11-30T00:00:00.000Z',
-    products
-  });
+  const priceSource = createSnapshotPriceSource({ products });
   const result = await getCumulatedPriceInfoForStack({
     stackConfig: stackConfig as StacktapeConfig,
     region,

@@ -193,7 +193,6 @@ const runCost = async ({
         AWS_SECRET_ACCESS_KEY: 'cost-read-only-fake',
         STACKTAPE_API_KEY: API_KEY,
         STP_CUSTOM_TRPC_API_ENDPOINT: consoleEndpoint,
-        STACKTAPE_PRICE_SNAPSHOT_URL: 'off',
         SKIP_LOADING_ENV: '1',
         STP_DISABLE_TELEMETRY: '1',
         STP_SKIP_COST_DISCOVERY: '1',

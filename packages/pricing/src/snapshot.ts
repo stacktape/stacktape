@@ -2,12 +2,9 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import type { PricingInfo, RegionalPricingInfo } from './catalog';
 
 /**
- * The published price snapshot: every product the price table holds, in every region, as one gzip-compressed JSON
- * file. The Console's daily price loader publishes it after a complete refresh, the public refresh script builds the
- * copy bundled with the CLI, and the CLI reads either one with `parsePriceSnapshot`.
- *
- * A change that older CLIs cannot read needs a new `formatVersion` and a new published path; additive product names do
- * not.
+ * The price snapshot: every priced product, in every region, as one gzip-compressed JSON file. The refresh script
+ * builds it before each release and commits it as the bundled copy (`bundled.ts`), which the CLI and the Console read
+ * with `parsePriceSnapshot`. A change of the format needs a new `formatVersion`; additive product names do not.
  */
 export const PRICE_SNAPSHOT_FORMAT = 'stacktape-aws-prices';
 export const PRICE_SNAPSHOT_FORMAT_VERSION = 1;
@@ -23,7 +20,7 @@ export type PriceSnapshot = {
 /**
  * Every product the estimator can show a price for: the list `products.test.ts` checks against AWS's rates, product by
  * product (instance hours by sample sizes). A snapshot without one of them is refused, so a refresh that stopped
- * half-way or lost rows is never read as "free" and never published.
+ * half-way or lost rows is never read as "free" and never committed.
  */
 export const PRICE_SNAPSHOT_REQUIRED_PRODUCTS = [
   'ApiGateway-http-api-requests',
@@ -212,11 +209,11 @@ export const createPriceSnapshot = ({ products, createdAt }: { products: Pricing
     products: sortKeys(Object.fromEntries(Object.entries(products).map(([name, regions]) => [name, sortKeys(regions)])))
   });
 
-/** The published file: gzip-compressed JSON. */
+/** The snapshot file: gzip-compressed JSON. */
 export const encodePriceSnapshot = (snapshot: PriceSnapshot): Uint8Array =>
   gzipSync(JSON.stringify(validatePriceSnapshot(snapshot)), { level: 9 });
 
-/** Reads a published or bundled file. Throws `InvalidPriceSnapshotError` for anything that is not a complete snapshot. */
+/** Reads a snapshot file. Throws `InvalidPriceSnapshotError` for anything that is not a complete snapshot. */
 export const parsePriceSnapshot = (bytes: Uint8Array): PriceSnapshot => {
   let json: string;
   try {

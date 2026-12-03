@@ -2,10 +2,9 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import type { StacktapeConfig } from '@stacktape/config';
 import { getRegionalPrice } from '@stacktape/pricing/catalog';
 import { stringify } from 'yaml';
-import bundledSnapshotPath from '@generated/aws-price/aws-prices.json.gz' with { type: 'file' };
 import { computeDeployPrice } from './deploy-price';
 import { formatDeployPrice, SLEEPING_STAGES_DOCS_URL } from './format';
-import { loadPriceSnapshotUncached, type LoadedPriceSnapshot } from './snapshot';
+import { loadPriceSnapshot, type LoadedPriceSnapshot } from './snapshot';
 
 /**
  * The deploy's estimate of a stage with `sleep`, from the bundled price list. `stacktape cost` prices the deployed
@@ -18,11 +17,7 @@ const REGION = 'eu-west-1';
 const HOURS = 720;
 
 beforeAll(async () => {
-  prices = await loadPriceSnapshotUncached({
-    url: 'off',
-    cacheFile: '/nonexistent/aws-prices.json.gz',
-    bundledPath: bundledSnapshotPath
-  });
+  prices = await loadPriceSnapshot();
   rate = (productName) => getRegionalPrice(prices.snapshot.products, productName, REGION)!.pricePerUnit;
 });
 

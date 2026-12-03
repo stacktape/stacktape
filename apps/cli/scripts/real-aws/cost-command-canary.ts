@@ -440,7 +440,7 @@ const checkCliScan = async (options: Options, state: State, report: Record<strin
   }
   assert(stage.savingUsd === null, `No priced change applies, yet the stage saves ${String(stage.savingUsd)}.`);
   assert(scan.metricReads.metrics > 0 && scan.metricReads.estimatedCostUsd < 0.01, 'Metric reads were not reported.');
-  assert(scan.prices.asOf && ['downloaded', 'cached', 'bundled'].includes(scan.prices.source), 'Prices were not read.');
+  assert(scan.prices.asOf, 'Prices were not read.');
   // The HTTP API bills per request, which the scan does not measure, so the amount is at most a lower bound. The
   // service's Cloud Map registration has no price in the snapshot: the cost is then unknown, never a lower number.
   assert(
@@ -552,7 +552,7 @@ const checkHistoryRules = async (options: Options, state: State, report: Record<
     natGateways: facts.natGateways,
     httpApis: facts.httpApis.length,
     hoursWithData,
-    prices: { source: loaded.origin, asOf: loaded.snapshot.createdAt },
+    prices: { asOf: loaded.snapshot.createdAt },
     findings: findings.map(({ ruleId, kind, monthlySavingUsd }) => ({ ruleId, kind, monthlySavingUsd }))
   };
 

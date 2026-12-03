@@ -1,13 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import type { ChangeFinding, CostLine } from '@stacktape/cost/findings';
 import { stageCost } from '@stacktape/cost/scenario';
 import { buildSnapshot, priceProducts, resolvePrices, type StageFacts } from '@stacktape/cost/snapshot';
 import { createSnapshotPriceSource } from '@stacktape/pricing/source';
 import type { StackPricingEstimate } from '@stacktape/pricing/estimator';
 import { estimateConfigPrice } from '../price-estimate/estimate';
-import { loadPriceSnapshotUncached } from '../price-estimate/snapshot';
+import { loadPriceSnapshot } from '../price-estimate/snapshot';
 import {
   alignFindings,
   driftedResources,
@@ -169,10 +167,7 @@ describe('one basis for the cost now and the savings (reviewer P1-2)', () => {
   });
 
   test('the scan and the deploy estimator price a deployed service the same way: one month, one product', async () => {
-    const prices = await loadPriceSnapshotUncached({
-      network: false,
-      cacheFile: join(tmpdir(), 'stacktape-no-cache.json.gz')
-    });
+    const prices = await loadPriceSnapshot();
     const facts = {
       awsAccountId: '111111111111',
       region: 'eu-west-1',
@@ -258,10 +253,7 @@ describe('one basis for the cost now and the savings (reviewer P1-2)', () => {
   });
 
   test('stacktape cost counts sleep as the deploy does: the known cost under awake hours, the full one without', async () => {
-    const prices = await loadPriceSnapshotUncached({
-      network: false,
-      cacheFile: join(tmpdir(), 'stacktape-no-cache.json.gz')
-    });
+    const prices = await loadPriceSnapshot();
     const configWith = (sleep: object) =>
       ({
         stackConfig: { stageType: 'non-production', sleep },

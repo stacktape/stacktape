@@ -53,8 +53,6 @@ export type ConsoleDevDataPlane = {
   budgetNotificationsTopicArn: string;
   databaseHost: string;
   databaseName: string;
-  pricingTableArn: string;
-  pricingTableName: string;
   remoteOperationQueueArn: string;
   remoteOperationQueueUrl: string;
   userPoolClientId: string;
@@ -168,8 +166,6 @@ export const extractConsoleDevDataPlane = (describeStacksOutput: unknown): Conso
     budgetNotificationsTopicArn: sharedParameter('budgetNotificationsTopic', 'sns-topic', 'arn'),
     databaseHost: readParamValue(database, 'host', DATABASE_RESOURCE),
     databaseName: readParamValue(database, 'dbName', DATABASE_RESOURCE),
-    pricingTableArn: sharedParameter('pricingTable', 'dynamo-db-table', 'arn'),
-    pricingTableName: sharedParameter('pricingTable', 'dynamo-db-table', 'name'),
     remoteOperationQueueArn: sharedParameter('remoteOperationQueue', 'sqs-queue', 'arn'),
     remoteOperationQueueUrl: sharedParameter('remoteOperationQueue', 'sqs-queue', 'url'),
     userPoolClientId: readParamValue(userPool, 'clientId', 'mainUserPool'),
@@ -332,8 +328,6 @@ const main = async () => {
   const devEnvironment: NodeJS.ProcessEnv = {
     ...process.env,
     STACKTAPE_CONSOLE_DEV_BUDGET_TOPIC_ARN: dataPlane.budgetNotificationsTopicArn,
-    STACKTAPE_CONSOLE_DEV_PRICING_TABLE_ARN: dataPlane.pricingTableArn,
-    STACKTAPE_CONSOLE_DEV_PRICING_TABLE_NAME: dataPlane.pricingTableName,
     STACKTAPE_CONSOLE_DEV_OPERATION_QUEUE_ARN: dataPlane.remoteOperationQueueArn,
     STACKTAPE_CONSOLE_DEV_OPERATION_QUEUE_URL: dataPlane.remoteOperationQueueUrl,
     STACKTAPE_CONSOLE_DEV_DATABASE_HOST: dataPlane.databaseHost,

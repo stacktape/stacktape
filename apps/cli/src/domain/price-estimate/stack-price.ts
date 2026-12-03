@@ -26,8 +26,8 @@ export type StackPriceEstimate = {
 
 /**
  * Starts pricing a stack's new configuration against its deployed version. Call it as soon as the configuration and
- * the stack's release are known: it runs while the deploy builds and reads only the deployment bucket and the public
- * price file, each with a time limit.
+ * the stack's release are known: it runs while the deploy builds, reads only the deployment bucket, with a time limit,
+ * and prices with the bundled prices.
  */
 export const startStackPriceEstimate = ({
   config,

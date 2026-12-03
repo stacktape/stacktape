@@ -9,11 +9,11 @@ import { operationReporter } from '@application-services/operation-manager';
 import { deploymentArtifactManager as manager } from './index';
 import { CLOUD_MAP_DRAIN_IMAGES, cloudMapDrainImageTag } from './cloud-map-drain-image';
 import { getCfTemplateS3Key, getStpTemplateS3Key, PRICE_BASELINE_UNKNOWN_METADATA_KEY } from './artifact-names';
-import { loadPriceSnapshotUncached } from '../price-estimate/snapshot';
+import { loadPriceSnapshot } from '../price-estimate/snapshot';
 import { startStackPriceEstimate } from '../price-estimate/stack-price';
 
 /** The bundled prices only: a unit test never downloads. */
-const bundledPrices = () => loadPriceSnapshotUncached({ url: 'off' });
+const bundledPrices = () => loadPriceSnapshot();
 
 let template: CloudFormationTemplate;
 const repository = '123456789012.dkr.ecr.eu-west-1.amazonaws.com/deployment';

@@ -1,7 +1,6 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { estimateConfigPrice } from '@domain-services/price-estimate/estimate';
-import { type LoadedPriceSnapshot, loadPriceSnapshotUncached } from '@domain-services/price-estimate/snapshot';
-import bundledSnapshotPath from '@generated/aws-price/aws-prices.json.gz' with { type: 'file' };
+import { type LoadedPriceSnapshot, loadPriceSnapshot } from '@domain-services/price-estimate/snapshot';
 import type { PowerTarget, StillBilling } from '@helper-lambdas/stagePower/contract';
 import { PAUSING_DATABASE_REASON } from '@stacktape/cost/sleep-plan';
 import { EVERYTHING_ELSE, STOPPED_DATABASE_REASON, STOPPED_NAT_REASON } from '@helper-lambdas/stagePower/transition';
@@ -60,11 +59,7 @@ const priceOf = (resourceName: string, product: RegExp) =>
 const cents = (amount: number) => Math.round(amount * 100) / 100;
 
 beforeAll(async () => {
-  prices = await loadPriceSnapshotUncached({
-    url: 'off',
-    cacheFile: '/nonexistent/aws-prices.json.gz',
-    bundledPath: bundledSnapshotPath
-  });
+  prices = await loadPriceSnapshot();
   ({ estimate } = await estimateConfigPrice({ config, region: 'eu-west-1', prices }));
 });
 

@@ -161,8 +161,6 @@ const main = async () => {
   const stacktapeApi = await startStacktapeApi();
   // Read once at module load by the API client, so it is set before anything below imports it.
   process.env.STP_CUSTOM_TRPC_API_ENDPOINT = stacktapeApi.url;
-  // Estimates use the prices bundled with the CLI; nothing is downloaded.
-  process.env.STACKTAPE_PRICE_SNAPSHOT_URL = 'off';
 
   const { startWizardSession } = await import('../../src/init/server/wizard-session');
   const { createWizardSignInDependencies } = await import('../../src/commands/init/wizard-sign-in');

@@ -26,13 +26,8 @@ export type DeployPriceV1 = {
    * `SUGGESTED_AWAKE_HOURS`, when that saves enough to mention. The deploy prints it as a tip under the estimate.
    */
   sleepSuggestion?: SleepSuggestion & { stage: string };
-  prices?: {
-    asOf: string;
-    ageDays: number;
-    source: LoadedPriceSnapshot['origin'];
-    /** Why newer prices could not be downloaded, when the download was tried and failed. */
-    downloadProblem?: string;
-  };
+  /** The prices bundled with this CLI: `asOf` is when they were read from AWS's price files. */
+  prices?: { asOf: string };
   /** The deployed version priced with the same prices, and the difference. */
   comparison?: { deployedVersion: string; deployed: PriceSummary; change: PriceComparison };
   /** Why there is no comparison: a first deploy, a missing artifact, or a deployed config the CLI cannot read. */
@@ -140,12 +135,7 @@ export const computeDeployPrice = async ({
       : undefined;
   try {
     const prices = await loadPrices();
-    result.prices = {
-      asOf: prices.snapshot.createdAt,
-      ageDays: prices.ageDays,
-      source: prices.origin,
-      ...(prices.downloadProblem ? { downloadProblem: prices.downloadProblem } : {})
-    };
+    result.prices = { asOf: prices.snapshot.createdAt };
     try {
       const priced = await estimateConfigPrice({
         config: withGlobalAlarms(newConfig, globalAlarms),

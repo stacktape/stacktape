@@ -3,13 +3,13 @@
  *
  * Cost is the third thing a developer worries about, after "will this break what I have" and "will
  * I lose my data", and it is one we can estimate when regional prices are available. The configuration is priced on
- * this machine from AWS's public list prices (downloaded once, or the copy bundled with the CLI), so `init` works for
- * someone who has never signed up and nothing about their project leaves the machine.
+ * this machine from AWS's public list prices bundled with the CLI, so `init` works for someone who has never signed up
+ * and nothing about their project leaves the machine.
  *
- * Three rules, because the first price download can be a network call in the middle of an offline-first flow:
+ * Three rules:
  *
  * - **It never blocks.** The price arrives after the review screen has already rendered.
- * - **It never fails the run.** No network, unreadable prices: the price is absent and
+ * - **It never fails the run.** A configuration that cannot be priced has no price and
  *   nothing else changes. An estimate is worth having and not worth stopping for.
  * - **It is recomputed when the configuration changes.** Changing a decision changes the resources,
  *   and a stale price next to a new resource list is worse than no price.
@@ -18,7 +18,7 @@
 import type { StacktapeConfig } from '@stacktape/config';
 import type { PriceSummary } from '@stacktape/pricing/summary';
 import { estimateConfigPrice, type ConfigPriceEstimate } from '@domain-services/price-estimate/estimate';
-import { loadPriceSnapshotWithin, type LoadedPriceSnapshot } from '@domain-services/price-estimate/snapshot';
+import { loadPriceSnapshot, type LoadedPriceSnapshot } from '@domain-services/price-estimate/snapshot';
 import { parseYaml } from '@utils/yaml';
 
 /**
@@ -66,15 +66,14 @@ export const PRICE_UNAVAILABLE = 'Price unavailable';
 export const estimateConfigYaml = async (
   configYaml: string,
   region: string = DEFAULT_PRICING_REGION,
-  // Someone waits at the terminal: a slow price server gets about a second, then the cached or bundled prices are used.
-  loadPrices: () => Promise<LoadedPriceSnapshot> = loadPriceSnapshotWithin
+  loadPrices: () => Promise<LoadedPriceSnapshot> = loadPriceSnapshot
 ): Promise<ConfigPriceEstimate | undefined> => {
   try {
     const config = parseYaml(configYaml.trim()) as StacktapeConfig | null;
     if (!config || typeof config !== 'object' || Array.isArray(config)) return undefined;
     return await estimateConfigPrice({ config, region, prices: await loadPrices() });
   } catch {
-    // Unparsable YAML or unreadable prices. All the same answer here.
+    // Unparsable YAML or a configuration the estimator cannot read. All the same answer here.
     return undefined;
   }
 };

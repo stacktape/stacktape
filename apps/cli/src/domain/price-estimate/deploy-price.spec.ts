@@ -2,11 +2,10 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import type { StacktapeConfig } from '@stacktape/config';
 import { getRegionalPrice } from '@stacktape/pricing/catalog';
 import { stringify } from 'yaml';
-import bundledSnapshotPath from '@generated/aws-price/aws-prices.json.gz' with { type: 'file' };
 import { findPricedDirectives } from '@stacktape/cost/stage-scan';
 import { computeDeployPrice, withGlobalAlarms } from './deploy-price';
 import { formatDeployPrice, formatUnitPrice } from './format';
-import { loadPriceSnapshotUncached, type LoadedPriceSnapshot } from './snapshot';
+import { loadPriceSnapshot, type LoadedPriceSnapshot } from './snapshot';
 
 let prices: LoadedPriceSnapshot;
 let rate: (productName: string) => number;
@@ -14,11 +13,7 @@ const REGION = 'eu-west-1';
 const HOURS = 720;
 
 beforeAll(async () => {
-  prices = await loadPriceSnapshotUncached({
-    url: 'off',
-    cacheFile: '/nonexistent/aws-prices.json.gz',
-    bundledPath: bundledSnapshotPath
-  });
+  prices = await loadPriceSnapshot();
   rate = (productName) => getRegionalPrice(prices.snapshot.products, productName, REGION)!.pricePerUnit;
 });
 
@@ -77,7 +72,7 @@ describe('the price shown before a deploy', () => {
     expect(price.noComparisonReason).toBe('This is the first deploy of the stage.');
     expect(price.estimate?.fixed.monthlyUsd).toBeCloseTo(task(0.25), 2);
     expect(formatDeployPrice(price)[0]).toMatch(
-      /^Monthly cost estimate at AWS list prices in eu-west-1 as of \d+ \w+ 2026(, \d+ days old)?, bundled with this CLI:$/
+      /^Monthly cost estimate at AWS list prices in eu-west-1 as of \d+ \w+ 2026:$/
     );
   });
 
@@ -266,17 +261,6 @@ describe('the price shown before a deploy', () => {
     expect(findPricedDirectives(alarms)).toEqual(['api']);
     expect(findPricedDirectives(overrides)).toEqual(['api']);
   });
-
-  test('a failed price download still compares, with the bundled prices, and says so', async () => {
-    const price = await deploy({
-      deployedVersion: 'v7',
-      readDeployedConfig: bucket({ v7: config() }).readDeployedConfig,
-      loadPrices: async () => ({ ...prices, origin: 'bundled', downloadProblem: 'fetch failed' })
-    });
-    expect(price.prices?.source).toBe('bundled');
-    expect(price.comparison?.change.fixedDeltaUsd).toBe(0);
-    expect(formatDeployPrice(price)[0]).toContain('bundled with this CLI because newer prices could not be downloaded');
-  });
 });
 
 describe('a damaged deployed configuration never fails the deploy (review P0-1)', () => {
@@ -323,15 +307,15 @@ describe('a damaged deployed configuration never fails the deploy (review P0-1)'
       deployedVersion: 'v7',
       readDeployedConfig: bucket({}).readDeployedConfig,
       loadPrices: async () => {
-        throw new Error('No usable prices: the download failed (timeout) and the bundled copy is unreadable.');
+        throw new Error('The price snapshot is not usable: it is not valid JSON.');
       }
     });
     expect(noPrices).toEqual({
       schemaVersion: 1,
-      problem: 'No usable prices: the download failed (timeout) and the bundled copy is unreadable'
+      problem: 'The price snapshot is not usable: it is not valid JSON'
     });
     expect(formatDeployPrice(noPrices)).toEqual([
-      'Could not estimate the price: No usable prices: the download failed (timeout) and the bundled copy is unreadable.'
+      'Could not estimate the price: The price snapshot is not usable: it is not valid JSON.'
     ]);
   });
 });
