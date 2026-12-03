@@ -33,8 +33,7 @@ const resolveKinesisStream = ({ resource }: { resource: StpKinesisStream }) => {
         StreamMode: capacityMode
       },
       ShardCount: capacityMode === 'PROVISIONED' ? resource.shardCount || 1 : undefined,
-      // Explicit, as CloudFormation keeps the previous (billed) retention when the property disappears.
-      RetentionPeriodHours: resource.retentionPeriodHours ?? 24,
+      RetentionPeriodHours: resource.retentionPeriodHours,
       StreamEncryption: resource.encryption?.enabled
         ? {
             EncryptionType: 'KMS',

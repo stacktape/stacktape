@@ -820,12 +820,11 @@ describe('full synthesis contract', () => {
     }
   });
 
-  test('writes the Multi-AZ and backup retention defaults of a database that does not set them', () => {
+  test('writes MultiAZ false for a database that does not set multiAz', () => {
     // CloudFormation leaves a property as it is when it disappears from the template. A database whose config drops
     // `multiAz: true` stayed Multi-AZ (the production Console deploy of 3 Dec 2026) while the estimate counted it off.
     expect(synthesizedTemplate.Resources[cfLogicalNames.dbInstance('database')]?.Properties).toMatchObject({
-      MultiAZ: false,
-      BackupRetentionPeriod: 1
+      MultiAZ: false
     });
   });
 

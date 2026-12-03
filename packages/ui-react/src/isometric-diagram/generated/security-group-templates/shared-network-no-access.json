@@ -561,7 +561,6 @@
           "Ref": "OrdersDbParameterGroup"
         },
         "Port": "5432",
-        "BackupRetentionPeriod": 1,
         "MasterUsername": "db_master_user",
         "MasterUserPassword": "synthetic-password",
         "AllocatedStorage": "20",

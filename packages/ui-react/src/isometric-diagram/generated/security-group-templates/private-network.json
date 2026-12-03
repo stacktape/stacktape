@@ -712,7 +712,6 @@
           }
         ],
         "NumCacheClusters": 1,
-        "SnapshotRetentionLimit": 0,
         "ReplicationGroupId": "security-fixture-cache"
       },
       "UpdatePolicy": {
@@ -1419,9 +1418,6 @@
     "FilesFileSystem": {
       "Type": "AWS::EFS::FileSystem",
       "Properties": {
-        "BackupPolicy": {
-          "Status": "DISABLED"
-        },
         "PerformanceMode": "generalPurpose",
         "ThroughputMode": "elastic",
         "Encrypted": true,

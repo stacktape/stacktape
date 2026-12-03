@@ -38,8 +38,7 @@ export const expectedV3UpgradeChanges: Record<string, Record<string, ResourceImp
  * documented in the upgrade guide. Any other change to a stateful resource fails the spec.
  */
 export const expectedV3StatefulUpdates: Record<string, Record<string, string[]>> = {
-  // v3 left both out when the config did not set them. v4 writes the defaults (false, 1 day), because CloudFormation
-  // keeps the old value when a property disappears from the template. A database that already runs with them is not
-  // changed.
-  'container-platform': { PostgresDbInstance: ['MultiAZ', 'BackupRetentionPeriod'] }
+  // v3 left `MultiAZ` out when the config did not set `multiAz`. v4 writes `false`, because CloudFormation keeps the old
+  // value when a property disappears from the template. A single-AZ database is not changed.
+  'container-platform': { PostgresDbInstance: ['MultiAZ'] }
 };

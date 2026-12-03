@@ -147,8 +147,7 @@ export const getAuroraDbCluster = ({
   const cluster = cfnResource('AWS::RDS::DBCluster', {
     MasterUsername: getDbMasterUserName({ resource }),
     MasterUserPassword: resource.credentials.masterUserPassword,
-    // Explicit, as CloudFormation keeps the previous retention when the property disappears from the template.
-    BackupRetentionPeriod: resource.automatedBackupRetentionDays ?? 1,
+    BackupRetentionPeriod: resource.automatedBackupRetentionDays,
     AutoMinorVersionUpgrade: !resource.engine.properties?.disableAutoMinorVersionUpgrade,
     DBSubnetGroupName: ref(cfLogicalNames.dbSubnetGroup(stpResourceName)),
     DBClusterIdentifier: awsResourceNames.dbCluster(calculatedStackOverviewManager.context.stackName, stpResourceName),
@@ -526,8 +525,8 @@ export const getBasicRdsInstance = ({
             calculatedStackOverviewManager.context.stackName,
             replicaNum
           ),
-    // Every property whose value Stacktape defaults is emitted explicitly. When a property disappears from the template,
-    // CloudFormation leaves the database as it is, so removing `multiAz: true` would keep the standby and its cost.
+    // Explicit even when off: CloudFormation leaves a property as it is when it disappears from the template, so
+    // removing `multiAz: true` would keep the standby and its cost.
     MultiAZ: multiAz ?? false,
     AutoMinorVersionUpgrade: !resource.engine.properties.disableAutoMinorVersionUpgrade,
     DBName: replicaNum === undefined ? getDatabaseName({ resource }) : undefined,
@@ -550,7 +549,7 @@ export const getBasicRdsInstance = ({
           ? 'license-included'
           : undefined,
     Port: `${resolveDatabasePort({ definition: resource })}`,
-    BackupRetentionPeriod: replicaNum === undefined ? (resource.automatedBackupRetentionDays ?? 1) : undefined,
+    BackupRetentionPeriod: replicaNum === undefined ? resource.automatedBackupRetentionDays : undefined,
     MasterUsername: replicaNum === undefined ? getDbMasterUserName({ resource }) : undefined,
     MasterUserPassword: replicaNum === undefined ? resource.credentials.masterUserPassword : undefined,
     AllocatedStorage: `${(resource.engine.properties as RdsEngine['properties']).storage?.initialSize || 20}`,

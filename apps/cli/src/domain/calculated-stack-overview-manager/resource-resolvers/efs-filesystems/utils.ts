@@ -11,8 +11,11 @@ import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 
 export const getEfsFilesystem = ({ efsConfig }: { efsConfig: StpEfsFilesystem }) => {
   return cfnResource('AWS::EFS::FileSystem', {
-    // Explicit even when off: CloudFormation keeps the previous backup policy when the property disappears.
-    BackupPolicy: { Status: efsConfig.backupEnabled ? 'ENABLED' : 'DISABLED' },
+    BackupPolicy: efsConfig.backupEnabled
+      ? {
+          Status: 'ENABLED'
+        }
+      : undefined,
     PerformanceMode: 'generalPurpose',
     ThroughputMode: efsConfig.throughputMode || 'elastic',
     ProvisionedThroughputInMibps:

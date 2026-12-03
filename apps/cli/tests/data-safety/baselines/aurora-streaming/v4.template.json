@@ -1022,7 +1022,6 @@
       "Properties": {
         "MasterUsername": "admin_user",
         "MasterUserPassword": "not-a-real-password-1",
-        "BackupRetentionPeriod": 1,
         "AutoMinorVersionUpgrade": true,
         "DBSubnetGroupName": {
           "Ref": "AuroraDbSubnetGroup"
@@ -1177,7 +1176,6 @@
         "StreamModeDetails": {
           "StreamMode": "ON_DEMAND"
         },
-        "RetentionPeriodHours": 24,
         "Tags": [
           {
             "Key": "stp:stack-name",
