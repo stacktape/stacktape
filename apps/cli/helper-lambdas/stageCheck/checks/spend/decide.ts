@@ -52,7 +52,47 @@ export type SubjectRates = { key: string; resourceName: string; meter: SpendMete
 /** What each item of an active stop looks like live, in the order of its `before`. */
 export type LiveStop = { items: ('in-effect' | 'changed' | 'missing')[]; messagesWaiting: number | null };
 
-export type SpendAlert = { eventId: string; action: 'raise' | 'resolve'; title: string; message: string };
+/**
+ * What the Console needs to present a spend alert beyond its message, sent as `details.spendAlert`: the rate, its
+ * normal, the stop a person can answer and the commands that answer it. The message stays complete on its own for
+ * channels and Consoles that do not read these.
+ */
+export type SpendAlertFacts = {
+  /** `raise` the first alert, `offer` a stop proposed after it that a person can approve, `resolve` its end. */
+  kind: SpendAlert['action'];
+  resourceName: string;
+  meter: SpendMeter;
+  meterTitle: string;
+  /** What it spends now while the event lasts, its peak once it is over. USD an hour. */
+  usdPerHour: number;
+  normalUsdPerHour: number | null;
+  alertAtUsdPerHour: number;
+  since: string;
+  endedAt: string | null;
+  stop: {
+    stopId: string;
+    lever: SpendLever;
+    state: SpendStop['state'];
+    automatic: boolean;
+    expiresAt: string | null;
+    /** `cap-tasks` only: the number of tasks the service is limited to. */
+    capTo: number | null;
+    approveCommand: string;
+    rejectCommand: string;
+    undoCommand: string;
+  } | null;
+  noStopReason: string | null;
+};
+
+export type SpendAlert = {
+  eventId: string;
+  action: 'raise' | 'offer' | 'resolve';
+  title: string;
+  message: string;
+  facts: SpendAlertFacts;
+  /** `offer` only: the time it is reported with, the proposal's own, so a repeated report is the same event. */
+  time?: string;
+};
 
 export type SpendRun = { runId: string; action: 'stop' | 'expire'; subjectId: string };
 
@@ -154,9 +194,10 @@ export const leverFor = (
   return { reason: 'there is nothing to stop' };
 };
 
-export const LEVER_DESCRIPTIONS: Record<SpendLever, string> = {
+const LEVER_DESCRIPTIONS: Record<SpendLever, string> = {
   'disable-trigger': 'disable its only trigger, a queue of this stack, so new messages wait in the queue',
-  'cap-tasks': 'lower its maximum number of tasks to its normal; the service keeps running',
+  'cap-tasks':
+    'lower its maximum number of tasks to its normal; if more tasks run, ECS stops the extra ones, and requests may slow down',
   'zero-concurrency':
     'set its reserved concurrency to 0, which throttles every trigger: callers get an error, and asynchronous events that arrive meanwhile go straight to its failure destination or dead-letter queue, and are lost without one'
 };
@@ -260,8 +301,9 @@ export const decideSpend = ({
   const alarm = settings.alarm;
   const subjectsByKey = new Map(settings.subjects.map((subject) => [keyOf(subject), subject]));
   const lastDeploy = next.deploys[0];
-  const command = (verb: string, stopId?: string) =>
-    `\`stacktape spend ${verb}${stopId ? ` ${stopId}` : ''} --stage ${stageName}\``;
+  const plainCommand = (verb: string, stopId?: string) =>
+    `stacktape spend ${verb}${stopId ? ` ${stopId}` : ''} --stage ${stageName}`;
+  const command = (verb: string, stopId?: string) => `\`${plainCommand(verb, stopId)}\``;
   const deployGraceEnds =
     Math.max(lastDeploy ? Date.parse(lastDeploy.at) : 0, deployFinishedAt ?? 0) + DEPLOY_GRACE_MINUTES * 60_000;
 
@@ -509,29 +551,45 @@ export const decideSpend = ({
   }
 
   // Alerts: every event raised once and resolved once, retried until they went out, whatever this tick could read.
+  // A proposal made after the first alert went out (during the grace period after a deploy, for example) gets one
+  // follow-up: whoever read the first alert would otherwise not learn that there is something to answer.
   const alerts: SpendAlert[] = [];
   for (const event of next.events) {
     const title = `Spend protection: ${event.resourceName}`;
+    const stop = next.stops.find(({ stopId }) => stopId === event.stopId);
+    const facts = (kind: SpendAlert['action']) => alertFacts({ kind, event, stop, plainCommand });
     if (!event.alertedAt) {
       alerts.push({
         eventId: event.eventId,
         action: 'raise',
         title,
-        message: raiseMessage({
-          event,
-          stop: next.stops.find(({ stopId }) => stopId === event.stopId),
-          subject: subjectsByKey.get(keyOf(event)),
-          command
-        })
+        facts: facts('raise'),
+        message: raiseMessage({ event, stop, subject: subjectsByKey.get(keyOf(event)), command })
       });
     } else if (event.endedAt && !event.endAlertedAt) {
       alerts.push({
         eventId: event.eventId,
         action: 'resolve',
         title,
+        facts: facts('resolve'),
         message: event.note?.startsWith('Closed')
           ? `${event.resourceName} (${METER_TITLES[event.meter]}): ${event.note}`
           : `${event.resourceName} (${METER_TITLES[event.meter]}) spends about ${formatUsd(event.usdPerHourNow)} an hour again, under the alert level of ${formatUsd(event.alertAtUsdPerHour)} an hour.`
+      });
+    } else if (
+      !event.endedAt &&
+      stop?.state === 'proposed' &&
+      !stop.automatic &&
+      !stop.offerAlertedAt &&
+      Date.parse(stop.proposedAt) > Date.parse(event.alertedAt)
+    ) {
+      alerts.push({
+        eventId: event.eventId,
+        action: 'offer',
+        title,
+        facts: facts('offer'),
+        message: offerMessage({ event, stop, command }),
+        time: stop.proposedAt
       });
     }
   }
@@ -564,6 +622,64 @@ const tasksForRate = ({
   const maximum = subject.scaling?.maxInstances ?? minimum;
   return taskHour > 0 ? Math.min(maximum, Math.max(minimum, Math.ceil(usdPerHour / taskHour))) : minimum;
 };
+
+/** What a stop does, with the number of tasks a container service is limited to when the plan has it. */
+export const leverDescription = (stop: Pick<SpendStop, 'lever' | 'plan'>) =>
+  stop.lever === 'cap-tasks' && stop.plan.capTo !== undefined
+    ? `limit it to ${stop.plan.capTo} running ${stop.plan.capTo === 1 ? 'task' : 'tasks'}: its maximum number of tasks goes down to ${stop.plan.capTo}, ECS stops the tasks above that, and requests may slow down`
+    : LEVER_DESCRIPTIONS[stop.lever];
+
+const alertFacts = ({
+  kind,
+  event,
+  stop,
+  plainCommand
+}: {
+  kind: SpendAlert['action'];
+  event: SpendEvent;
+  stop: SpendStop | undefined;
+  plainCommand: (verb: string, stopId?: string) => string;
+}): SpendAlertFacts => ({
+  kind,
+  resourceName: event.resourceName,
+  meter: event.meter,
+  meterTitle: METER_TITLES[event.meter],
+  usdPerHour: event.endedAt ? event.peakUsdPerHour : event.usdPerHourNow,
+  normalUsdPerHour: event.normalUsdPerHour,
+  alertAtUsdPerHour: event.alertAtUsdPerHour,
+  since: event.since,
+  endedAt: event.endedAt,
+  stop: stop
+    ? {
+        stopId: stop.stopId,
+        lever: stop.lever,
+        state: stop.state,
+        automatic: stop.automatic,
+        expiresAt: stop.expiresAt,
+        capTo: stop.plan.capTo ?? null,
+        approveCommand: plainCommand('approve', stop.stopId),
+        rejectCommand: plainCommand('reject', stop.stopId),
+        undoCommand: plainCommand('undo', stop.stopId)
+      }
+    : null,
+  noStopReason: event.noStopReason
+});
+
+/** The follow-up when a stop that a person can approve is proposed after the first alert. */
+const offerMessage = ({
+  event,
+  stop,
+  command
+}: {
+  event: SpendEvent;
+  stop: SpendStop;
+  command: (verb: string, stopId?: string) => string;
+}) =>
+  [
+    `${event.resourceName} (${METER_TITLES[event.meter]}) still spends about ${formatUsd(event.usdPerHourNow)} an hour, since ${timeOfDay(Date.parse(event.since))}.`,
+    `A stop now waits for a person: ${leverDescription(stop)}. Approve it with ${command('approve', stop.stopId)} or refuse it with ${command('reject', stop.stopId)}.`,
+    `It is offered until ${timeOfDay(Date.parse(stop.expiresAt!))}. Nothing is stopped unless someone approves it.`
+  ].join(' ');
 
 const raiseMessage = ({
   event,
@@ -602,11 +718,11 @@ const raiseMessage = ({
     );
   if (stop?.automatic) {
     lines.push(
-      `Spend protection will ${LEVER_DESCRIPTIONS[stop.lever]}. The stop ends by itself; undo it earlier with ${command('undo', stop.stopId)}.`
+      `Spend protection will ${leverDescription(stop)}. The stop ends by itself; undo it earlier with ${command('undo', stop.stopId)}.`
     );
   } else if (stop) {
     lines.push(
-      `A stop waits for a person: ${LEVER_DESCRIPTIONS[stop.lever]}. Approve it with ${command('approve', stop.stopId)} or refuse it with ${command('reject', stop.stopId)}. It is offered until ${timeOfDay(Date.parse(stop.expiresAt!))}.`
+      `A stop waits for a person: ${leverDescription(stop)}. Approve it with ${command('approve', stop.stopId)} or refuse it with ${command('reject', stop.stopId)}. It is offered until ${timeOfDay(Date.parse(stop.expiresAt!))}.`
     );
   } else if (event.noStopReason) {
     lines.push(`Spend protection does not stop it: ${event.noStopReason}.`);
@@ -642,7 +758,11 @@ export const markAlerted = (data: SpendData, sent: SpendAlert[], at: string): Sp
     const event = data.events.find(({ eventId }) => eventId === alert.eventId);
     if (!event) continue;
     if (alert.action === 'raise') event.alertedAt ??= at;
-    else event.endAlertedAt ??= at;
+    else if (alert.action === 'resolve') event.endAlertedAt ??= at;
+    else {
+      const stop = data.stops.find(({ stopId }) => stopId === alert.facts.stop?.stopId);
+      if (stop) stop.offerAlertedAt ??= at;
+    }
   }
   return data;
 };

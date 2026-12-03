@@ -24,7 +24,8 @@ const record: StageStateRecord = {
             stopId: 's-1',
             before: { reservedConcurrency: 5 },
             plan: { planId: 'p-1', targets: [{ physicalId: 'fn' }] }
-          }
+          },
+          { stopId: 's-2', plan: { planId: 'p-3', capTo: 3, targets: [{ physicalId: 'service' }] } }
         ],
         baselines: { 'api:lambda': { usdPerHour: 0.2 } },
         firstSeen: { api: '2026-11-01T00:00:00Z' },
@@ -79,7 +80,10 @@ describe('what the stage check tells the Console', () => {
       data: { why: 'schedule' }
     });
     expect(features['spend-stop']!.data).toMatchObject({
-      stops: [{ stopId: 's-1', plan: { planId: 'p-1' } }],
+      stops: [
+        { stopId: 's-1', plan: { planId: 'p-1' } },
+        { stopId: 's-2', plan: { planId: 'p-3', capTo: 3 } }
+      ],
       events: [{ eventId: 'e-1' }]
     });
     expect(features['database-resize']!.data).toMatchObject({

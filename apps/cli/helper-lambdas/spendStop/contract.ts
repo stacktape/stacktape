@@ -315,6 +315,11 @@ export type SpendStop = {
    * the alert level: the backlog it held back drains first.
    */
   recovered?: boolean;
+  /**
+   * When the follow-up alert went out that says a person can now answer this proposal. Set only for a proposal that
+   * came after its event's first alert; a proposal that the first alert already named needs no follow-up.
+   */
+  offerAlertedAt?: string | null;
 };
 
 /** The resource's normal, recomputed about once an hour from CloudWatch's history. */

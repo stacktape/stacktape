@@ -419,8 +419,10 @@ export const createSpendCheckDependencies = (context: StageCheckContext): SpendC
 
 /**
  * The alert as the Console takes it, like the foundation's failure alerts: one per spend event, raised when it starts
- * and resolved when the spending is back under the level. Its source event ID is its identity, so a repeated tick
- * reports nothing twice.
+ * and resolved when the spending is back under the level. A stop proposed after the raise is raised again as an
+ * `offer`, once per stop, with the proposal's time. Its source event ID is its identity, so a repeated tick reports
+ * nothing twice. `details.spendAlert` carries the facts the Console presents; `details.description` stays the whole
+ * message for a Console that does not read them.
  */
 export const buildSpendAlertReport = ({
   alert,
@@ -431,10 +433,11 @@ export const buildSpendAlertReport = ({
   settings: StageCheckContext['settings'];
   time: string;
 }): ReportAlarmEventParams => {
-  const raised = alert.action === 'raise';
+  const raised = alert.action !== 'resolve';
   const { name: stackName, projectName, stage, region } = settings.stack;
+  const offer = alert.action === 'offer' ? `:offer:${alert.facts.stop?.stopId}` : '';
   return {
-    sourceEventId: `stacktape:${region}:${stackName}:${SPEND_FEATURE}:${alert.eventId}:${raised ? 'alarm' : 'ok'}`,
+    sourceEventId: `stacktape:${region}:${stackName}:${SPEND_FEATURE}:${alert.eventId}${offer}:${raised ? 'alarm' : 'ok'}`,
     type: raised ? 'ALARM_TRIGGERED' : 'ALARM_RESOLVED',
     alarmName: alert.title,
     sourceConfigName: alert.title,
@@ -455,14 +458,15 @@ export const buildSpendAlertReport = ({
     ),
     details: {
       description: alert.message,
-      time,
+      time: alert.time ?? time,
       state: raised ? 'ALARM' : 'OK',
       alarmArn: `${stackName}-stacktape-spend-protection`,
       stackName,
       affectedResource: { displayName: alert.title.replace('Spend protection: ', ''), link: '' },
       measuringUnit: 'USD an hour',
       statFunction: '',
-      alarmLink: ''
+      alarmLink: '',
+      spendAlert: alert.facts
     }
   };
 };
@@ -470,7 +474,7 @@ export const buildSpendAlertReport = ({
 /** What a stop that stays in effect does, in a few words. */
 const IN_EFFECT: Record<SpendLever, string> = {
   'disable-trigger': 'its queue trigger is off, so messages wait in the queue',
-  'cap-tasks': 'its maximum number of tasks is held at its normal',
+  'cap-tasks': 'its maximum number of tasks is held at its normal, so ECS runs no more tasks than that',
   'zero-concurrency': 'its reserved concurrency is 0, so every invocation is throttled'
 };
 
