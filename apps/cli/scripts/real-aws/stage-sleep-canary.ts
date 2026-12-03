@@ -8,7 +8,7 @@
  * the other stack.
  *
  * - stage `rd`: a web service in private subnets behind an HTTP API, an RDS PostgreSQL instance, a NAT instance, a
- *   bastion, and an SQS queue the service reads (retention 30 minutes).
+ *   bastion, and an SQS queue the service reads (retention 1 hour).
  * - stage `rda`: a web service behind an HTTP API with scaling, a bastion, and an Aurora Serverless v2 database that
  *   pauses by itself (minimum capacity 0). A later deploy raises the minimum to 0.5, so the next sleep stops the
  *   cluster.
@@ -39,7 +39,7 @@
  * 10. `stacktape delete` of the sleeping `rd`: no start needed for an RDS instance.
  * 11. Nothing is left: stacks, databases, functions, roles, buckets.
  *
- * A run takes about two and a half hours, most of it waiting for databases, and costs well under a dollar.
+ * A run takes about 3 hours 15 minutes, most of it waiting for databases and the queue, and costs well under a dollar.
  *
  *   STP_AWS_STAGE_SLEEP_CANARY_DEPLOY=1 STP_AWS_STAGE_SLEEP_CANARY_EXPECTED_ACCOUNT_ID=<12 digits>
  *   STP_AWS_STAGE_SLEEP_CANARY_PROFILE=<name> STP_AWS_STAGE_SLEEP_CANARY_OWNER=<run id>
@@ -204,7 +204,7 @@ const stackStateOf = (options: CanaryOptions, stage: StageName): StackState => {
 const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 
 /** The retention of `rd`'s queue. */
-const QUEUE_RETENTION_SECONDS = 1800;
+const QUEUE_RETENTION_SECONDS = 3600;
 
 /**
  * The fixture, written per deploy. The awake hours are an hour that ended a minute ago, in UTC, on every day: the
@@ -281,8 +281,8 @@ ${extra}`;
 `)}  jump:
     type: bastion
     properties: {}
-  # The service reads this queue: a message that waits too long wakes the stage. Half an hour, so the scenario sees
-  # it happen.
+  # The service reads this queue: a message that waits too long wakes the stage. An hour, the shortest retention a
+  # queue whose reader sleeps may have, so the scenario sees it happen.
   jobs:
     type: sqs-queue
     properties:
@@ -1437,7 +1437,7 @@ export const runStageSleepCanary = async ({ cleanupOnly = false }: { cleanupOnly
       // The check runs every five minutes on its own. Ticking it too keeps the scenario from waiting for the schedule.
       const { value: woken } = await until(
         'the check to wake the stage for the queue',
-        25 * MINUTE,
+        45 * MINUTE,
         async () => {
           await tick(clients, rd).catch(() => undefined);
           const current = await powerState(clients, rd.stack);
