@@ -146,6 +146,11 @@ describe('public endpoints of a dev stack', () => {
       contractVersion: TUNNEL_CONTRACT_VERSION,
       names: ['api', 'web']
     });
+    // The default sort's order, as #611 recorded it: `apiWeb` before `apiadmin` (localeCompare orders them the other way).
+    expect(getDevPublicEndpointsFingerprintInput(serverless('apiadmin', 'apiWeb'))).toEqual({
+      contractVersion: TUNNEL_CONTRACT_VERSION,
+      names: ['apiWeb', 'apiadmin']
+    });
   });
 
   // Its own logical id, so changing the transport replaces the function URL with a distribution and back, and the

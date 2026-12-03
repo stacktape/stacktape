@@ -167,6 +167,12 @@ const getStacktapeSpawnBase = (): { command: string; prefixArgs: string[] } => {
   };
 };
 
+/**
+ * Flags whose explicit `false` means something else than leaving them out: `--websockets false` moves a public URL back
+ * to a function URL, while no flag keeps the kind it has.
+ */
+const EXPLICIT_FALSE_FLAGS = new Set(['websockets']);
+
 const normalizeCliArgs = (args: Record<string, unknown> = {}): string[] => {
   const cliArgs: string[] = [];
 
@@ -176,6 +182,7 @@ const normalizeCliArgs = (args: Record<string, unknown> = {}): string[] => {
     const flag = `--${key}`;
     if (typeof value === 'boolean') {
       if (value) cliArgs.push(flag);
+      else if (EXPLICIT_FALSE_FLAGS.has(key)) cliArgs.push(`${flag}=false`);
       continue;
     }
 

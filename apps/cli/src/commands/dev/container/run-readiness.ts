@@ -24,7 +24,8 @@ export const waitUntilRunServes = async ({
   confirm,
   timeoutMs,
   settleMs = CONTAINER_SETTLE_MS,
-  shouldStop
+  shouldStop,
+  onAccepted
 }: {
   /** The run's published port; `undefined` for a container without one. */
   port: number | undefined;
@@ -34,10 +35,13 @@ export const waitUntilRunServes = async ({
   settleMs?: number;
   /** The run exited or is being stopped. */
   shouldStop: () => boolean;
+  /** Gets the loopback address on which the port accepted (see `waitForTcpPort`). */
+  onAccepted?: (host: '127.0.0.1' | '::1') => void;
 }): Promise<'ready' | 'timeout' | 'stopped'> => {
   const deadline = Date.now() + timeoutMs;
   const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-  let result = port === undefined ? ('ready' as const) : await waitForTcpPort({ port, timeoutMs, shouldStop });
+  let result =
+    port === undefined ? ('ready' as const) : await waitForTcpPort({ port, timeoutMs, shouldStop, onAccepted });
   if (confirm && result === 'ready' && port !== undefined && servesHttp) {
     result = 'timeout';
     while (Date.now() < deadline && !shouldStop()) {

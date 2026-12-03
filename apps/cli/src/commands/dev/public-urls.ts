@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { tuiManager, UserCancelledError } from '@application-services/tui-manager';
 import { wakeDevBox } from '@domain-services/dev-network';
@@ -137,24 +137,30 @@ export const assertRunningAgentServesPublicUrls = ({
     port: number;
     workloads?: { name: string; publicUrl?: string; publicUrlWebSockets?: boolean }[];
     publicUrlsPasswordProtected?: boolean;
+    /** The workloads of the running session that can have a public URL: what `--public all` selects there. */
+    publicUrlCandidates?: string[];
   };
   /** The resources of `--public`, whether the start sets a password for them, and its `--websockets`. */
   requested: { names: ReadonlySet<string>; password: boolean; websockets?: boolean };
 }) => {
   if (!requested.names.size) return;
   const publicNames = (payload.workloads ?? []).filter(({ publicUrl }) => publicUrl).map(({ name }) => name);
-  const missing = requested.names.has('all')
-    ? publicNames.length
-      ? []
-      : ['all']
-    : [...requested.names].filter((name) => !publicNames.includes(name));
+  // `all` selects every workload of the session that can be public; an agent that does not report them (an older CLI)
+  // is held to at least one.
+  const selected = requested.names.has('all') ? (payload.publicUrlCandidates ?? []) : [...requested.names];
+  const missing =
+    requested.names.has('all') && !payload.publicUrlCandidates
+      ? publicNames.length
+        ? []
+        : ['all']
+      : selected.filter((name) => !publicNames.includes(name));
   const stop = `Stop it with \`stacktape dev stop --agent-port ${payload.port}\`, then start dev mode again with the options you need.`;
   if (missing.length) {
     throw new CliError({
       category: 'CLI',
       code: 'DEV_SESSION_PUBLIC_URLS_MISMATCH',
       message: `Dev mode for this stage already runs (agent port ${payload.port}), and ${
-        missing[0] === 'all'
+        missing[0] === 'all' && !payload.publicUrlCandidates
           ? 'it serves no public URL'
           : `it does not serve ${missing.map((name) => `\`${name}\``).join(', ')} at a public URL`
       }${publicNames.length ? `; its public resources are ${publicNames.join(', ')}` : ''}.`,
@@ -642,6 +648,17 @@ export const isPublicUrlWithWebSockets = (name: string) => session?.workloads.ge
 
 /** Whether visitors of this session's public URLs must give a password. Never the password itself. */
 export const arePublicUrlsPasswordProtected = () => session?.password !== undefined;
+
+/**
+ * Whether `candidate` is the password of this session's public URLs, compared in constant time over digests of equal
+ * length. Neither password is returned or logged.
+ */
+export const publicUrlPasswordMatches = (candidate: string) => {
+  const password = session?.password;
+  if (password === undefined) return false;
+  const digest = (value: string) => createHash('sha256').update(value).digest();
+  return timingSafeEqual(digest(candidate), digest(password));
+};
 
 /**
  * The parameters other local workloads get for a public workload instead of its loopback address: its URL and, where

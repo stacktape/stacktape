@@ -33,7 +33,11 @@ import {
   findPublicAddressReferences,
   getDevStackReferenceResources
 } from './dev-stack-references';
-import { type DevPublicEndpointSpec, readDevPublicEndpoints } from '@domain-services/tunnel/dev-endpoints';
+import {
+  type DevPublicEndpointSpec,
+  isPublicEndpointResourceType,
+  readDevPublicEndpoints
+} from '@domain-services/tunnel/dev-endpoints';
 import { ensureMissingSsmParamsCreated } from '../_utils/ssm-param-preflight';
 import {
   buildAgentReadyMessage,
@@ -64,6 +68,8 @@ import {
   getAgentSessionId,
   registerAgentCleanupHook,
   setAgentNotices,
+  setPublicUrlCandidates,
+  setPublicUrlPasswordMatcher,
   setPublicUrlsPasswordProtected,
   setFunctionsNotInSession,
   setImagesNotInSession,
@@ -116,6 +122,7 @@ import {
   getPublicUrl,
   isPublicUrlWithWebSockets,
   preparePublicUrlRelay,
+  publicUrlPasswordMatches,
   registerPublicUrlCleanupHook,
   resolvePublicEndpointTransports,
   resolvePublicResourceNames,
@@ -392,6 +399,7 @@ type ReportedAgentStatus = {
   restartRequired?: string;
   workloads?: { name: string; type: string; url?: string; publicUrl?: string; publicUrlWebSockets?: boolean }[];
   publicUrlsPasswordProtected?: boolean;
+  publicUrlCandidates?: string[];
   localResources?: { name: string; type: string; port?: number }[];
   failedWorkloads?: FailedWorkload[];
   notReadyReasons?: string[];
@@ -455,7 +463,8 @@ export const getRunningAgentReadyPayload = async (agent: AgentLockFile) => {
       ? { notReadyReasons: status.notReadyReasons }
       : {}),
     ...(status?.restartRequired ? { restartRequired: status.restartRequired } : {}),
-    publicUrlsPasswordProtected: status?.publicUrlsPasswordProtected === true
+    publicUrlsPasswordProtected: status?.publicUrlsPasswordProtected === true,
+    ...(Array.isArray(status?.publicUrlCandidates) ? { publicUrlCandidates: status.publicUrlCandidates } : {})
   };
 };
 
@@ -497,13 +506,37 @@ export const getRequestedPublicUrls = (args: {
   public?: string | string[];
   password?: string;
   websockets?: boolean;
-}): { names: Set<string>; password: boolean; websockets?: boolean } => {
+}): RequestedPublicUrls => {
   const names = normalizeListArg(args.public);
+  const password = resolvePublicUrlPassword({ argPassword: args.password, hasPublic: names.size > 0 });
   return {
     names,
-    password: resolvePublicUrlPassword({ argPassword: args.password, hasPublic: names.size > 0 }) !== undefined,
-    ...(args.websockets !== undefined ? { websockets: args.websockets } : {})
+    password: password !== undefined,
+    ...(args.websockets !== undefined ? { websockets: args.websockets } : {}),
+    // A function, so the password never appears where the request is serialized.
+    ...(password !== undefined ? { readPassword: () => password } : {})
   };
+};
+
+type RequestedPublicUrls = {
+  names: Set<string>;
+  password: boolean;
+  websockets?: boolean;
+  readPassword?: () => string;
+};
+
+/**
+ * Whether the running agent's public URLs have the password a repeated start gives. The agent compares them; only the
+ * answer comes back. An agent that cannot answer (an older CLI) counts as a mismatch.
+ */
+const runningAgentHasPassword = async (agent: AgentLockFile, password: string) => {
+  const response = await requestDevAgent(agent, '/public-urls/password-check', {
+    method: 'POST',
+    body: { password },
+    timeoutMs: 5000
+  }).catch(() => undefined);
+  const result = (await response?.json().catch(() => undefined)) as { data?: { matches?: unknown } } | undefined;
+  return result?.data?.matches === true;
 };
 
 /**
@@ -511,12 +544,21 @@ export const getRequestedPublicUrls = (args: {
  * it: clients such as the MCP tool take its port, token file, workload URLs and database ports from this result. A
  * session that is not ready ends the command with a non-OK code instead.
  */
-export const reportRunningAgent = async (
-  agent: AgentLockFile,
-  requestedPublicUrls: ReturnType<typeof getRequestedPublicUrls>
-) => {
-  const readyPayload = await getRunningAgentReadyPayload(agent);
-  assertRunningAgentServesPublicUrls({ payload: readyPayload, requested: requestedPublicUrls });
+export const reportRunningAgent = async (agent: AgentLockFile, requestedPublicUrls: RequestedPublicUrls) => {
+  const { publicUrlCandidates, ...readyPayload } = await getRunningAgentReadyPayload(agent);
+  assertRunningAgentServesPublicUrls({
+    payload: { ...readyPayload, ...(publicUrlCandidates ? { publicUrlCandidates } : {}) },
+    requested: requestedPublicUrls
+  });
+  const requestedPassword = requestedPublicUrls.readPassword?.();
+  if (requestedPassword !== undefined && !(await runningAgentHasPassword(agent, requestedPassword))) {
+    throw new CliError({
+      category: 'CLI',
+      code: 'DEV_SESSION_PUBLIC_URLS_MISMATCH',
+      message: `Dev mode for this stage already runs (agent port ${readyPayload.port}), and its public URLs have another password.`,
+      hints: `Stop it with \`stacktape dev stop --agent-port ${readyPayload.port}\`, then start dev mode again with the options you need.`
+    });
+  }
   // A session that waits for a restart runs outdated configuration: reporting it as started would be a false green.
   if (readyPayload.restartRequired) {
     throw new CliError({
@@ -726,6 +768,7 @@ const startPublicUrls = async ({
       relay: publicUrlRelay
     });
     setPublicUrlsPasswordProtected(password !== undefined);
+    setPublicUrlPasswordMatcher(password === undefined ? undefined : publicUrlPasswordMatches);
     publicUrlsNotice = `Public URLs: ${workloads
       .map(
         ({ name, endpoint }) =>
@@ -1059,6 +1102,10 @@ export const commandDev = async () => {
     hasPublic: publicResourceNames.size > 0
   });
   assertWebSocketsWithPublic({ websockets: args.websockets, hasPublic: publicResourceNames.size > 0 });
+  // What `--public all` selects in this session, for a repeated start that finds it running.
+  setPublicUrlCandidates(
+    devCompatibleResources.filter(({ type }) => isPublicEndpointResourceType(type)).map(({ name }) => name)
+  );
   // What the public URL steps tell the developer: in agent mode as startup progress, in a terminal as lines.
   const reportPublicUrlStep = (message: string) => {
     if (agentEnabled) reportDevStartup({ step: 'DEV_SESSION', key: 'public-urls', status: 'running', message });

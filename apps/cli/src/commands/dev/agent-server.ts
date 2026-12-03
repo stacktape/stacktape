@@ -197,6 +197,16 @@ let publicUrlsPasswordProtected = false;
 export const setPublicUrlsPasswordProtected = (isProtected: boolean) => {
   publicUrlsPasswordProtected = isProtected;
 };
+/** The workloads of this session that can have a public URL: what `--public all` selects. */
+let publicUrlCandidates: string[] = [];
+export const setPublicUrlCandidates = (names: string[]) => {
+  publicUrlCandidates = [...names];
+};
+/** Compares a password with the public URLs' password in constant time; never returns or logs either. */
+let publicUrlPasswordMatches: ((candidate: string) => boolean) | undefined;
+export const setPublicUrlPasswordMatcher = (matcher: ((candidate: string) => boolean) | undefined) => {
+  publicUrlPasswordMatches = matcher;
+};
 export const setAgentNotices = (notices: string[]) => {
   agentNotices = [...notices];
 };
@@ -490,6 +500,9 @@ addRoute('GET', '/status', async ({ query }) => {
       ...(functionsNotInSession.length ? { functionsNotInSession } : {}),
       ...(imagesNotInSession.length ? { imagesNotInSession } : {}),
       ...getDevBoxStatus(),
+      // A repeated start compares what it asks of the public URLs with these (`reportRunningAgent`).
+      ...(agentState.workloads.some((w) => w.publicUrl) ? { publicUrlsPasswordProtected } : {}),
+      ...(publicUrlCandidates.length ? { publicUrlCandidates } : {}),
       logFile: getAgentLogFilePath(),
       ...agentSession,
       pid: process.pid
@@ -662,6 +675,16 @@ addRoute('POST', '/rebuild/:workload', async ({ pathParams }) => {
   const result = await rebuildWorkload(workloadName);
   if (!result) return { ok: false, error: `Workload "${workloadName}" not found` };
   return toRebuildResponse(result);
+});
+
+// A repeated `dev --agent --public … --password` start asks whether the session's public URLs have its password. The
+// answer is a boolean; neither password leaves the agent or reaches its log.
+addRoute('POST', '/public-urls/password-check', async ({ body }) => {
+  const candidate = (body as { password?: unknown } | undefined)?.password;
+  if (typeof candidate !== 'string') {
+    return { ok: false, code: 'VALIDATION_ERROR', error: 'password must be a string.' };
+  }
+  return { ok: true, matches: publicUrlPasswordMatches?.(candidate) ?? false };
 });
 
 addRoute('POST', '/stop', async () => {

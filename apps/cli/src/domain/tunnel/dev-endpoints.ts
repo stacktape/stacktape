@@ -119,6 +119,12 @@ export const readDevPublicEndpoints = (outputs: Record<string, string | undefine
   return endpoints;
 };
 
+/**
+ * The order of endpoint names everywhere: the default sort's, by UTF-16 code unit, as the fingerprint of #611 had it.
+ * `localeCompare` orders `apiWeb` after `apiadmin` and would change the fingerprint of an unchanged stage.
+ */
+const compareEndpointNames = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
+
 const RELAY_DISTRIBUTION_COMMENT = /^Stacktape dev: public URL of (\S+) in (\S+)$/;
 
 /** The comment of a dev stack's relay distribution, which `dev network delete` reads back to name what uses the network. */
@@ -149,7 +155,7 @@ export const buildDevPublicEndpoints = ({
 } => {
   const resources: CloudFormationTemplate['Resources'] = {};
   const outputs: NonNullable<CloudFormationTemplate['Outputs']> = {};
-  for (const [resourceName, spec] of [...endpoints].sort(([left], [right]) => left.localeCompare(right))) {
+  for (const [resourceName, spec] of [...endpoints].sort(([left], [right]) => compareEndpointNames(left, right))) {
     const prefix = getDevPublicEndpointLogicalIdPrefix(resourceName);
     if (spec.transport === 'relay') {
       const distributionId = getRelayDistributionLogicalId(resourceName);
@@ -221,7 +227,7 @@ export const getPublicAddressParamValues = ({ resourceType, url }: { resourceTyp
  * endpoint whose dev box or VPC origin changed.
  */
 export const getDevPublicEndpointsFingerprintInput = (endpoints: ReadonlyMap<string, DevPublicEndpointSpec>) => {
-  const sorted = [...endpoints].sort(([left], [right]) => left.localeCompare(right));
+  const sorted = [...endpoints].sort(([left], [right]) => compareEndpointNames(left, right));
   if (!sorted.length) return undefined;
   const relay = sorted.flatMap(([name, spec]) => (spec.transport === 'relay' ? [{ name, ...spec.origin }] : []));
   return {

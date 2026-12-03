@@ -101,7 +101,7 @@ export const readDevAgentToken = (port: number): string | undefined => {
 export const requestDevAgent = (
   agent: { port: number },
   path: string,
-  { method = 'GET', timeoutMs }: { method?: 'GET' | 'POST'; timeoutMs: number }
+  { method = 'GET', timeoutMs, body = {} }: { method?: 'GET' | 'POST'; timeoutMs: number; body?: unknown }
 ): Promise<Response> => {
   const token = readDevAgentToken(agent.port);
   return fetch(`http://127.0.0.1:${agent.port}${path}`, {
@@ -110,7 +110,7 @@ export const requestDevAgent = (
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...(method === 'POST' ? { 'content-type': 'application/json' } : {})
     },
-    ...(method === 'POST' ? { body: '{}' } : {}),
+    ...(method === 'POST' ? { body: JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(timeoutMs)
   });
 };
