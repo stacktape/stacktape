@@ -789,10 +789,6 @@ export STP_AWS_SPEND_PROTECTION_CANARY_STATE_FILE="$(pwd)/.stacktape-spend-canar
 pnpm --filter @stacktape/cli run test:real-aws-spend-protection-canary
 ```
 
-`test:real-aws-scalable-target-tag-canary` proves that `application-autoscaling:RegisterScalableTarget` honours the
-stack's tag condition (lever 2 of spend protection): allowed on a scalable target with the stack's tag, refused on one
-tagged with a name that starts with it.
-
 ## v3 upgrade canary
 
 `test:real-aws-v3-upgrade` (scenario `v3-upgrade-customer-shapes`) proves that stacks created by the released 3.x CLIs

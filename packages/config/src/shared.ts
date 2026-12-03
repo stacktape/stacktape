@@ -3242,8 +3242,9 @@ export interface SpendProtection {
    *
    * - `ask`: propose the stop and wait for a person to approve it.
    * - `automatic`: stop it right away, but only by disabling the queue trigger of a function whose only way in is one
-   *   SQS queue of this stack (messages wait in the queue). Lowering a container service's maximum number of tasks and
-   *   setting a function's concurrency to 0 always wait for a person.
+   *   SQS queue of this stack (messages wait in the queue). Setting a function's concurrency to 0 always waits for a
+   *   person. Container services are only alerted on: the alert says how to lower the service's maximum number of
+   *   tasks in the config.
    * - `never`: only alert.
    *
    * Left out, it is `automatic` on a stage that is known not to be production (`stageType: non-production`, the type

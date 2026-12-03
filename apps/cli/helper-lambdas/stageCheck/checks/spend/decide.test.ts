@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   emptySpendData,
   MAX_ENDED_KEPT,
+  readSpendData,
   type SpendData,
   type SpendProtectionSettings,
   type SpendStop,
@@ -65,7 +66,7 @@ const SUBJECTS: SpendSubject[] = [
     resourceName: 'web',
     clusterLogicalId: 'WebCluster',
     serviceLogicalId: 'WebService',
-    scaling: { scalableTargetLogicalId: 'WebTarget', minInstances: 1, maxInstances: 10 },
+    scaling: { minInstances: 1, maxInstances: 10 },
     vcpu: 1,
     memoryGb: 2,
     arm: false
@@ -78,12 +79,7 @@ const TARGETS: Record<string, { logicalId: string; physicalId: string }[]> = {
   'mixed:lambda': [{ logicalId: 'mixedFunction', physicalId: 'shop-mixed' }],
   'twoqueues:lambda': [{ logicalId: 'twoqueuesFunction', physicalId: 'shop-twoqueues' }],
   'api:lambda': [{ logicalId: 'apiFunction', physicalId: 'shop-api' }],
-  'job:lambda': [{ logicalId: 'jobFunction', physicalId: 'shop-job' }],
-  'web:fargate': [
-    { logicalId: 'WebTarget', physicalId: 'service/c/web|ecs:service:DesiredCount|ecs' },
-    { logicalId: 'WebService', physicalId: 'arn:aws:ecs:eu-west-1:1:service/c/web' },
-    { logicalId: 'WebCluster', physicalId: 'c' }
-  ]
+  'job:lambda': [{ logicalId: 'jobFunction', physicalId: 'shop-job' }]
 };
 
 const settings = (overrides: Partial<SpendProtectionSettings> = {}): SpendProtectionSettings => ({
@@ -278,20 +274,68 @@ describe('what spend protection stops without a person (P0-3, P1-1)', () => {
     expect(alerts[0]!.message).toContain('provisioned concurrency is priced at the on-demand rate');
   });
 
-  test('a container service always waits for a person, and the alert says its estimate is approximate', () => {
-    const { data, alerts } = decide({
+  test('a container service is only alerted on, and the alert says how to lower its maximum number of tasks', () => {
+    const { data, alerts, runs } = decide({
       data: withHistory(['web:fargate'], 0.1),
       rates: [over('web:fargate')],
       nonProduction: true,
       overrides: { stop: 'automatic' }
     });
-    expect(data.stops[0]).toMatchObject({ lever: 'cap-tasks', automatic: false, plan: { capTo: 3 } });
+    expect(data.stops).toEqual([]);
+    expect(runs).toEqual([]);
     expect(alerts[0]!.message).toContain('approximate');
-    // Lowering the maximum below the running count makes ECS stop tasks: the alert says so, with the limit.
     expect(alerts[0]!.message).toContain(
-      'limit it to 3 running tasks: its maximum number of tasks goes down to 3, ECS stops the tasks above that, and requests may slow down'
+      'Spend protection does not stop it: spend protection only alerts on container services. It can run up to 10 tasks: to lower that, set a smaller `scaling.maxInstances` for web in the config and deploy.'
     );
-    expect(alerts[0]!.facts.stop).toMatchObject({ lever: 'cap-tasks', capTo: 3 });
+    expect(alerts[0]!.facts.stop).toBeNull();
+    // The Console shows the reason as it is, so it fits its 300 characters.
+    expect(alerts[0]!.facts.noStopReason!.length).toBeLessThanOrEqual(300);
+  });
+
+  test('a stop of the removed task-cap lever, recorded by a development build, is dropped and its event goes on', () => {
+    const recorded = withHistory(['web:fargate'], 0.1);
+    const eventId = 'web:fargate:2026-12-01T11:00:00.000Z';
+    const raw = {
+      ...recorded,
+      events: [
+        {
+          eventId,
+          resourceName: 'web',
+          meter: 'fargate',
+          since: iso(NOW - HOUR),
+          usdPerHourNow: 12,
+          peakUsdPerHour: 12,
+          normalUsdPerHour: 0.1,
+          alertAtUsdPerHour: 1,
+          deployBefore: null,
+          alertedAt: iso(NOW - HOUR),
+          endAlertedAt: null,
+          endedAt: null,
+          stopId: `${eventId}.cap-tasks`,
+          noStopReason: null
+        }
+      ],
+      stops: [
+        {
+          stopId: `${eventId}.cap-tasks`,
+          eventId,
+          resourceName: 'web',
+          meter: 'fargate',
+          lever: 'cap-tasks',
+          state: 'active',
+          plan: { planId: 'p', lever: 'cap-tasks', capTo: 3 },
+          before: { lever: 'cap-tasks', resourceId: 'service/c/web', cappedAt: 3 }
+        }
+      ]
+    };
+    const data = readSpendData(JSON.parse(JSON.stringify(raw)) as Record<string, unknown>)!;
+    expect(data.stops).toEqual([]);
+    expect(data.events[0]).toMatchObject({ eventId, stopId: null });
+    const { data: next, alerts, runs } = decide({ data, rates: [over('web:fargate')], nonProduction: true });
+    expect(next.stops).toEqual([]);
+    expect(runs).toEqual([]);
+    expect(next.events[0]!.noStopReason).toContain('only alerts on container services');
+    expect(alerts).toEqual([]);
   });
 
   test('`stop: ask` and `stop: never` take nothing without a person', () => {

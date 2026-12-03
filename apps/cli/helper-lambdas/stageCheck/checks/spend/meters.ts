@@ -1,4 +1,4 @@
-import type { SpendMeter, SpendSubject, SpendUnitPrices } from '../../../spendStop/contract';
+import type { SpendLever, SpendMeter, SpendSubject, SpendUnitPrices } from '../../../spendStop/contract';
 import type { PhysicalIds } from '../../../spendStop/levers';
 
 /**
@@ -326,22 +326,20 @@ export const subjectIdentity = (subject: SpendSubject, physicalIds: PhysicalIds)
 };
 
 /**
- * What a lever acts on, as the stack names it now: the queue mapping (lever 1), the function (lever 3), or the scalable
- * target and the service (lever 2). A stop is bound to these when it is proposed, and refused when they changed.
+ * What a lever acts on, as the stack names it now: the queue mapping (lever 1) or the function (lever 3). A stop is
+ * bound to these when it is proposed, and refused when they changed.
  */
 export const leverTargets = (
   subject: SpendSubject,
-  lever: 'disable-trigger' | 'cap-tasks' | 'zero-concurrency',
+  lever: SpendLever,
   physicalIds: PhysicalIds
 ): { logicalId: string; physicalId: string }[] | undefined => {
   const logicalIds =
-    subject.meter === 'lambda'
-      ? lever === 'disable-trigger'
+    subject.meter !== 'lambda'
+      ? []
+      : lever === 'disable-trigger'
         ? subject.triggers.map(({ mappingLogicalId }) => mappingLogicalId)
-        : [subject.functionLogicalId]
-      : subject.meter === 'fargate' && subject.scaling
-        ? [subject.scaling.scalableTargetLogicalId, subject.serviceLogicalId, subject.clusterLogicalId]
-        : [];
+        : [subject.functionLogicalId];
   const targets = logicalIds.map((logicalId) => ({ logicalId, physicalId: physicalIds[logicalId]?.physicalId }));
   return targets.length && targets.every(({ physicalId }) => physicalId)
     ? (targets as { logicalId: string; physicalId: string }[])

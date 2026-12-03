@@ -149,7 +149,6 @@ describe('a stack with spend protection', () => {
       } else if (subject.meter === 'fargate') {
         expectType(subject.clusterLogicalId, 'AWS::ECS::Cluster');
         expectType(subject.serviceLogicalId, 'AWS::ECS::Service');
-        expectType(subject.scaling!.scalableTargetLogicalId, 'AWS::ApplicationAutoScaling::ScalableTarget');
       } else if (subject.meter === 'log-ingestion') {
         for (const logicalId of subject.logGroupLogicalIds) expectType(logicalId, 'AWS::Logs::LogGroup');
       } else if (subject.meter === 'dynamodb-requests') {
@@ -160,7 +159,7 @@ describe('a stack with spend protection', () => {
     }
   });
 
-  test("gives the workflow exactly the three levers on the stack's own resources", async () => {
+  test("gives the workflow exactly the two levers on the stack's own resources, and nothing on container services", async () => {
     const template = await synthesize(shop({}));
     const workflow = statements(template, 'StpSpendStopRole');
     const actionsOf = (action: string) => workflow.filter(({ Action }) => Action.includes(action));
@@ -175,12 +174,10 @@ describe('a stack with spend protection', () => {
     // Lever 3 only for the function without a queue trigger.
     const [concurrency] = actionsOf('lambda:PutFunctionConcurrency');
     expect(concurrency.Resource).toEqual([{ 'Fn::GetAtt': ['ReportFunction', 'Arn'] }]);
-    const [scaling] = actionsOf('application-autoscaling:RegisterScalableTarget');
-    expect(scaling.Condition).toEqual({
-      StringEquals: { 'aws:ResourceTag/stp:stack-name': 'characterization-baseline' }
-    });
-    const [service] = actionsOf('ecs:UpdateService');
-    expect(service.Resource).toEqual([{ Ref: 'CrawlerService' }]);
+    // A container service is only alerted on: the workflow cannot change its scaling or its task count.
+    expect(actionsOf('application-autoscaling:RegisterScalableTarget')).toEqual([]);
+    expect(actionsOf('application-autoscaling:DescribeScalableTargets')).toEqual([]);
+    expect(actionsOf('ecs:UpdateService')).toEqual([]);
     // Nothing else changes anything.
     const changing = workflow
       .flatMap(({ Action }) => Action as string[])
@@ -196,17 +193,13 @@ describe('a stack with spend protection', () => {
         .toSorted()
     ).toEqual(
       expect.arrayContaining([
-        'application-autoscaling:RegisterScalableTarget',
-        'ecs:UpdateService',
         'lambda:DeleteFunctionConcurrency',
         'lambda:PutFunctionConcurrency',
         'lambda:UpdateEventSourceMapping'
       ])
     );
-    // The scalable target carries the stack's tag, which is what limits the role to it. A tag is changed in place.
-    expect(scalableTarget(template).Properties!.Tags).toEqual([
-      { Key: 'stp:stack-name', Value: 'characterization-baseline' }
-    ]);
+    // Spend protection adds no tag of its own to the scalable target.
+    expect(scalableTarget(template).Properties!.Tags).toBeUndefined();
   });
 
   // P0-5: the end of a disabled queue trigger is scheduled in AWS, independent of the check and of the workflow.

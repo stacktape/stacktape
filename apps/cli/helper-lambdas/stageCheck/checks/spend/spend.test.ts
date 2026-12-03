@@ -86,7 +86,6 @@ const fakeDependencies = ({
     },
     leverClients: {
       lambda: { send: async () => ({}) },
-      autoScaling: { send: async () => ({}) },
       sqs: { send: async () => ({}) }
     },
     putMetrics: async (metrics) => {
