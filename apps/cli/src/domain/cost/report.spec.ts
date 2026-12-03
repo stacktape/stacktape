@@ -265,16 +265,20 @@ describe('cost report', () => {
     );
     const text = lines.join('\n');
     expect(text).not.toContain('Less while');
-    expect(text).toContain('No total: per-use charges were not measured (shop-dev: HTTP API requests (api)');
-    // The priced saving stays, with what it assumes.
-    expect(text).toContain('The priced changes together save $110.00 a month.');
-    expect(text).toContain('  Sleep: shop-dev is counted always awake (sleep lowers compute hours).');
+    // The priced sum is a total, followed by what it does not count and how sleep is counted.
+    const totals = lines.indexOf('Totals');
+    expect(lines.slice(totals + 1, totals + 4)).toEqual([
+      '  AWS: from $2,100.00 a month now, $1,990.00 with the priced changes applied together ($110.00 less).',
+      '  Not counted: HTTP API requests (api); jobs: SQS requests.',
+      '  Sleep: shop-dev is counted always awake (sleep lowers compute hours).'
+    ]);
     expect(agent.stages[0]?.assumes).toEqual({
       sleep: 'if-always-awake',
       text: 'counted always awake (sleep lowers compute hours)'
     });
     expect(agent.totals).toMatchObject({
-      nowUsd: null,
+      kind: 'from',
+      nowUsd: 2100,
       sleep: 'all',
       assumes: ['shop-dev: counted always awake (sleep lowers compute hours)']
     });
@@ -442,6 +446,7 @@ describe('cost report', () => {
       }
     });
     const agent = result([unknown]);
+    expect(agent.totals.kind).toBe('unknown');
     expect(agent.totals.nowUsd).toBeNull();
     expect(agent.totals.afterUsd).toBeNull();
     expect(agent.fee).toEqual({ kind: 'withheld', reason: 'the total of the scanned stacks is unknown' });
@@ -469,6 +474,7 @@ describe('cost report', () => {
     expect(agent.schemaVersion).toBe('stacktape.cost.v1');
     expect(agent.findingFormatVersion).toBe(1);
     expect(agent.totals).toEqual({
+      kind: 'exact',
       nowUsd: 2100,
       afterUsd: 1990,
       savingUsd: 110,
@@ -631,13 +637,40 @@ describe('cost report', () => {
       kind: 'withheld',
       reason: 'the total leaves out per-use charges the scan does not measure'
     });
-    expect(agent.totals.nowUsd).toBeNull();
+    expect(agent.totals).toMatchObject({ kind: 'from', nowUsd: 36, afterUsd: 36 });
     const text = formatCostReport(agent, plain).join('\n');
     expect(text).toContain(
       'Known monthly cost: at least $36.00, fixed plus the use seen. Not measured: HTTP API requests (api)'
     );
-    expect(text).toContain('No total: per-use charges were not measured');
+    // Nothing priced to change: no "$0.00 less".
+    expect(text).toContain('  AWS: from $36.00 a month now.\n');
+    expect(text).toContain(
+      '  Not counted: HTTP API requests (api); S3 storage (web, site); Data processed by the NAT Gateways (NAT).'
+    );
+    expect(text).not.toContain('No total');
     expect(text).not.toContain('Free, up to');
+  });
+
+  test('stages with unmeasured use add up to a "from" total that names each stage in what it does not count', () => {
+    const measured = stage({ stackName: 'shop-prod', stage: 'prod' });
+    if (measured.estimate.basis !== 'deployed-config') throw new Error('fixture');
+    const unmeasured = stage({
+      estimate: { ...measured.estimate, lowerBound: true, notMeasured: ['Load balancer capacity units (api-lb)'] }
+    });
+    const agent = result([measured, unmeasured]);
+    expect(agent.totals).toMatchObject({
+      kind: 'from',
+      nowUsd: 4200,
+      afterUsd: 3980,
+      notMeasured: ['shop-dev: Load balancer capacity units (api-lb)']
+    });
+    const lines = formatCostReport(agent, plain);
+    const totals = lines.indexOf('Totals');
+    expect(lines.slice(totals + 1, totals + 4)).toEqual([
+      '  AWS: from $4,200.00 a month now, $3,980.00 with the priced changes applied together ($220.00 less).',
+      '  Not counted: shop-dev: Load balancer capacity units (api-lb).',
+      '  Stacktape fee: not shown, because the total leaves out per-use charges the scan does not measure.'
+    ]);
   });
 
   test('a queue-only stage is never $0 and Free: an unpriced per-use charge makes it unknown (reviewer P0-10)', () => {
@@ -651,7 +684,7 @@ describe('cost report', () => {
     });
     expect(queues).toMatchObject({ knownMonthlyUsd: 0, lowerBound: true, notMeasured: ['jobs: SQS requests'] });
     const agent = result([stage({ estimate: queues, savingUsd: null, applied: [], findings: [] })]);
-    expect(agent.totals.nowUsd).toBeNull();
+    expect(agent.totals).toMatchObject({ kind: 'from', nowUsd: 0, notMeasured: ['shop-dev: jobs: SQS requests'] });
     expect(agent.fee.kind).toBe('withheld');
     const text = formatCostReport(agent, plain).join('\n');
     expect(text).toContain(
@@ -659,6 +692,10 @@ describe('cost report', () => {
     );
     // The fixed part is truly $0 (nothing bills whatever the traffic); the stage's amount and the total are not.
     expect(text).not.toMatch(/Known monthly cost: (at least )?\$0/);
+    expect(text).toContain(
+      '  AWS: not measured; nothing that is priced bills whatever the traffic.\n  Not counted: jobs: SQS requests.'
+    );
+    expect(text).not.toContain('$0.00 a month');
     expect(text).not.toContain('Free');
   });
 

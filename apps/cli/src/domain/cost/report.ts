@@ -52,12 +52,16 @@ export const COST_MONEY_FIELDS: Record<string, string> = {
   'stages[].findings[].evidence.facts.*':
     'Facts with `Usd` in their name are list prices of what is deployed now, per month; they are never savings and never add up to a total.',
   'totals.nowUsd':
-    'Sum of the stages’ `knownMonthlyUsd`, rounded once, each counting sleep as its `assumes` says (`totals.assumes`). Null when any stage is unknown (`unknownBecause`) or only a lower bound (`notMeasured`).',
+    'Sum of the stages’ `knownMonthlyUsd`, rounded once, each counting sleep as its `assumes` says (`totals.assumes`). `totals.kind` says whether it is exact or the lowest the bill can be. Null only when a stage is unknown (`unknownBecause`).',
+  'totals.kind':
+    'Not an amount: `exact`; `from` when `nowUsd` is the lowest the bill can be, because `notMeasured` lists per-use charges it does not count or a sleeping stage is counted at its schedule’s minimum; `unknown` when `nowUsd` is null.',
+  'totals.notMeasured':
+    'Not an amount: per-use charges no stage total counts, as `stack: charge (resources)`. When any is listed, `kind` is `from`.',
   'totals.sleep':
     'Not an amount: `none` when no stage sleeps, `all` when every stage with an estimate does, `some` when the totals mix stages that sleep with stages that do not.',
   'totals.afterUsd': '`nowUsd` minus `savingUsd`. Null when `nowUsd` is.',
   'totals.savingUsd': 'Sum of the stages’ `savingUsd`: priced changes only.',
-  fee: 'A what-if (`kind: "what-if"`) on `totals.nowUsd` and `totals.afterUsd`; signed in, with the scanned AWS account connected to your organization, an estimate on your plan (`kind: "plan-estimate"`), never a charge; or withheld (`kind: "withheld"`) when there is no total. See `fee.label`, and `fee.note` for why your plan was not used.',
+  fee: 'A what-if (`kind: "what-if"`) on `totals.nowUsd` and `totals.afterUsd`; signed in, with the scanned AWS account connected to your organization, an estimate on your plan (`kind: "plan-estimate"`), never a charge; or withheld (`kind: "withheld"`) when there is no total or it leaves out charges in `totals.notMeasured`. See `fee.label`, and `fee.note` for why your plan was not used.',
   'fee.awsBeforeUsd': 'What-if: `totals.nowUsd`, the AWS amount the fee is computed on now.',
   'fee.awsAfterUsd': 'What-if: `totals.afterUsd`, the AWS amount the fee is computed on after the changes.',
   'fee.feeBeforeUsd':
@@ -116,11 +120,13 @@ export type CostAgentResultV1 = {
   metricReads: { metrics: number; estimatedCostUsd: number };
   stages: CostStageReportV1[];
   totals: {
+    /** `exact`, `from` (the lowest the bill can be) or `unknown` (`nowUsd` is null). */
+    kind: 'exact' | 'from' | 'unknown';
     nowUsd: number | null;
     afterUsd: number | null;
     savingUsd: number;
     unknownBecause: string[];
-    /** Per-use charges no stage total includes, by stage. */
+    /** Per-use charges no stage total counts, by stage. The total then reads "from". */
     notMeasured: string[];
     /** Whether the stages in the totals sleep: none, all, or some of them. */
     sleep: 'none' | 'some' | 'all';
@@ -183,7 +189,11 @@ export const costAssumption = (estimate: CostStageResult['estimate']): CostAssum
 // ---------------------------------------------------------------------------------------------------------------
 // Totals and the fee
 
-/** Sums stages unrounded and rounds once, so a band is never crossed by rounding. */
+/**
+ * Sums stages unrounded and rounds once, so the total is the stages' amounts added up. Per-use charges the scan did not
+ * measure leave the total as the lowest the bill can be ("from"), as a sleeping stage counted at its schedule's minimum
+ * does. Only a stage whose cost is unknown leaves no total.
+ */
 export const buildTotals = (stages: CostStageResult[]) => {
   const unknownBecause = stages.flatMap((stage) =>
     stage.estimate.basis === 'unavailable'
@@ -198,21 +208,24 @@ export const buildTotals = (stages: CostStageResult[]) => {
       ? stage.estimate.notMeasured.map((charge) => `${stage.stackName}: ${charge}`)
       : []
   );
-  // With any stage unknown or only a lower bound there is no total: a lower bound could sit in another fee band.
-  const nowUsd =
-    unknownBecause.length || notMeasured.length
-      ? null
-      : stages.reduce(
-          (sum, stage) =>
-            sum + (stage.estimate.basis === 'deployed-config' ? (stage.estimate.knownMonthlyUsd ?? 0) : 0),
-          0
-        );
+  const nowUsd = unknownBecause.length
+    ? null
+    : stages.reduce(
+        (sum, stage) => sum + (stage.estimate.basis === 'deployed-config' ? (stage.estimate.knownMonthlyUsd ?? 0) : 0),
+        0
+      );
   const estimated = stages.filter((stage) => stage.estimate.basis === 'deployed-config');
-  const sleeping = estimated.flatMap((stage) => {
-    const { text } = costAssumption(stage.estimate);
+  const assumptions = estimated.map((stage) => costAssumption(stage.estimate));
+  const sleeping = estimated.flatMap((stage, index) => {
+    const { text } = assumptions[index]!;
     return text ? [`${stage.stackName}: ${text}`] : [];
   });
+  // A stage counted always awake is not a minimum (sleep lowers it), so sleep alone makes the total "from" only when
+  // every sleeping stage is counted at its schedule's minimum.
+  const sleepBases = assumptions.map(({ sleep }) => sleep);
+  const sleepMinimum = sleepBases.includes('from-schedule') && !sleepBases.includes('if-always-awake');
   return {
+    kind: nowUsd === null ? 'unknown' : notMeasured.length || sleepMinimum ? 'from' : 'exact',
     nowUsd: nowUsd === null ? null : toCents(nowUsd),
     afterUsd: nowUsd === null ? null : toCents(nowUsd - savingUsd),
     savingUsd: toCents(savingUsd),
@@ -467,22 +480,22 @@ export const formatCostReport = (result: CostAgentResultV1, style: Style): strin
   }
 
   const { totals, fee } = result;
-  // The total is the lowest the bill can be only when every stage's amount is a minimum or exact.
-  const assumptions = result.stages.map((stage) => stage.assumes.sleep);
-  const from = assumptions.includes('from-schedule') && !assumptions.includes('if-always-awake') ? 'from ' : '';
+  const from = totals.kind === 'from' ? 'from ' : '';
   lines.push(style.bold('Totals'));
   if (totals.nowUsd === null) {
-    lines.push(
-      totals.unknownBecause.length
-        ? `  No total: ${shortList(totals.unknownBecause)}.`
-        : `  No total: per-use charges were not measured (${shortList(totals.notMeasured)}).`
-    );
+    lines.push(`  No total: ${shortList(totals.unknownBecause)}.`);
     if (totals.savingUsd > 0) lines.push(`  The priced changes together save ${money(totals.savingUsd)} a month.`);
+  } else if (totals.nowUsd === 0 && totals.notMeasured.length) {
+    // Nothing priced bills whatever the traffic: "from $0.00" would read as free.
+    lines.push('  AWS: not measured; nothing that is priced bills whatever the traffic.');
   } else {
     lines.push(
-      `  AWS: ${from}${money(totals.nowUsd)} a month now, ${money(totals.afterUsd!)} with the priced changes applied together (${money(totals.savingUsd)} less).`
+      totals.savingUsd > 0
+        ? `  AWS: ${from}${money(totals.nowUsd)} a month now, ${money(totals.afterUsd!)} with the priced changes applied together (${money(totals.savingUsd)} less).`
+        : `  AWS: ${from}${money(totals.nowUsd)} a month now.`
     );
   }
+  lines.push(...notCountedLines(result));
   lines.push(...sleepTotalLines(result));
   if (fee.kind === 'withheld') {
     lines.push(`  Stacktape fee: not shown, because ${fee.reason}.`);
@@ -521,6 +534,18 @@ export const formatCostReport = (result: CostAgentResultV1, style: Style): strin
 };
 
 /**
+ * The per-use charges the total does not count, on one line. With one stage its name adds nothing, so each charge is
+ * named with its resources only.
+ */
+const notCountedLines = ({ stages, totals }: CostAgentResultV1) => {
+  if (!totals.notMeasured.length) return [];
+  const estimated = stages.filter((stage) => stage.estimate.basis === 'deployed-config');
+  const only = estimated.length === 1 ? estimated[0]!.estimate : undefined;
+  const charges = only?.basis === 'deployed-config' ? only.notMeasured : totals.notMeasured;
+  return [`  Not counted: ${shortList(charges)}.`];
+};
+
+/**
  * What the totals assume about sleep, on one line: how each stage that sleeps is counted, and how many do not sleep,
  * so a total that mixes them says so.
  */
@@ -533,10 +558,7 @@ const sleepTotalLines = ({ stages, totals }: CostAgentResultV1) => {
   return [`  Sleep: ${each}.${others}`];
 };
 
-/**
- * The fee what-if, only on a total that is known and complete: a total that is unknown or only a lower bound could sit
- * in another fee band, so then there is no fee line at all.
- */
+/** The fee what-if, only on a total that is known and counts every charge; otherwise no fee line. */
 export const costFee = (totals: CostAgentResultV1['totals']): CostFee =>
   totals.unknownBecause.length
     ? { kind: 'withheld', reason: 'the total of the scanned stacks is unknown' }
@@ -545,8 +567,8 @@ export const costFee = (totals: CostAgentResultV1['totals']): CostFee =>
       : feeWhatIf({ awsBeforeUsd: totals.nowUsd, awsAfterUsd: totals.afterUsd });
 
 /**
- * The fee with the organization's plan applied: only on a complete total (a total that is unknown or only a lower
- * bound gives no fee line, signed in or not), and only as the plan's answer allows.
+ * The fee with the organization's plan applied: only when `costFee` gives one (signed in or not), and only as the
+ * plan's answer allows.
  */
 const withPlan = (fee: CostFee, plan: PlanFeeOutcome | null): CostFee => {
   if (fee.kind === 'withheld' || !plan) return fee;

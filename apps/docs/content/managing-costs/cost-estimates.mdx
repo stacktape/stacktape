@@ -79,7 +79,9 @@ for the whole month. The fixed line says what it assumes:
   shows the price of a stage that never sleeps and says "less while asleep". A preview deploy gets `whenIdle`, so it
   shows this too.
 
-`stacktape cost` prices a deployed stage the same way.
+`stacktape cost` prices a deployed stage the same way. It also adds the per-use charges it measured over the last 14
+days. Its total adds up everything that is priced; when some per-use charges are not measured, the total reads "from $X
+a month" and the output names what it does not count.
 
 ## The change from the deployed version
 

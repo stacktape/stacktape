@@ -16,6 +16,7 @@ import { feeFromPlan } from '@domain-services/cost/fee';
 import {
   buildCostResult,
   buildTotals,
+  costFee,
   formatCostReport,
   stageTypeDecidedBy,
   type CostAgentResultV1,
@@ -221,15 +222,16 @@ export const commandCost = async (): Promise<CostAgentResultV1> => {
     stages.push(scanned.stage);
   }
 
+  const totals = buildTotals(stages);
   const result = buildCostResult({
-    // Only a complete total gets a fee line, so the Console is asked only then.
+    // Only a total that gets a fee line asks the Console about the plan.
     planFee:
-      buildTotals(stages).nowUsd === null
+      costFee(totals).kind === 'withheld'
         ? null
         : await readPlanFee({
             organizationId: consoleRead.organizationId,
             awsAccountId: identity.Account!,
-            monthlySavingUsd: buildTotals(stages).savingUsd
+            monthlySavingUsd: totals.savingUsd
           }),
     region,
     takenAt: takenAt.toISOString(),
