@@ -34,6 +34,8 @@ import {
   CustomResourceDefinition,
   CustomResourceInstance,
   DockerfilePackaging,
+  HttpApiGateway,
+  HttpApiIntegration,
   JsBundleImagePackaging,
   JsBundleLambdaPackaging,
   LambdaFunction,
@@ -578,6 +580,53 @@ describe('raw CloudFormation resources and overrides', () => {
     await expect(synthesizeFamily('invalid-override', invalid)).rejects.toMatchObject({
       code: 'CONFIG_RESOURCE_OVERRIDE_TARGET_INVALID'
     });
+  });
+});
+
+describe('CORS of HTTP APIs and function URLs', () => {
+  const DEFAULT_HEADERS = [
+    'Content-Type',
+    'X-Amz-Date',
+    'Authorization',
+    'X-Api-Key',
+    'X-Amz-Security-Token',
+    'X-Amz-User-Agent'
+  ];
+  const config = (cors: { allowedHeaders?: string[]; allowedMethods?: ('GET' | 'POST')[] }) =>
+    defineConfig(() => {
+      const gateway = new HttpApiGateway({ cors: { enabled: true, ...cors } });
+      const api = new LambdaFunction({
+        packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
+        events: [new HttpApiIntegration({ httpApiGatewayName: 'gateway', path: '/orders', method: 'GET' })],
+        url: { enabled: true, cors: { enabled: true, ...cors } }
+      });
+      return { resources: { gateway, api } };
+    });
+  const corsOf = (template: CloudFormationTemplate) => ({
+    api: onlyResourceOfType(template, 'AWS::ApiGatewayV2::Api').resource.Properties?.CorsConfiguration as Record<
+      string,
+      unknown
+    >,
+    url: onlyResourceOfType(template, 'AWS::Lambda::Url').resource.Properties?.Cors as Record<string, unknown>
+  });
+
+  test('allowed headers come from `allowedHeaders`, allowed methods from `allowedMethods`', async () => {
+    const template = await synthesizeFamily(
+      'cors',
+      config({ allowedHeaders: ['Content-Type', 'X-Tenant'], allowedMethods: ['GET', 'POST'] })
+    );
+    for (const cors of Object.values(corsOf(template))) {
+      expect(cors.AllowHeaders).toEqual(['Content-Type', 'X-Tenant']);
+      expect(cors.AllowMethods).toEqual(['GET', 'POST']);
+    }
+  });
+
+  test('`allowedMethods` alone keeps the default headers', async () => {
+    const template = await synthesizeFamily('cors-methods-only', config({ allowedMethods: ['GET'] }));
+    for (const cors of Object.values(corsOf(template))) {
+      expect(cors.AllowHeaders).toEqual(DEFAULT_HEADERS);
+      expect(cors.AllowMethods).toEqual(['GET']);
+    }
   });
 });
 
