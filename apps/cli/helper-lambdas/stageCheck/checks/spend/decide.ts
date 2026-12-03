@@ -75,8 +75,6 @@ export type SpendAlertFacts = {
     state: SpendStop['state'];
     automatic: boolean;
     expiresAt: string | null;
-    /** `cap-tasks` only: the number of tasks the service is limited to. */
-    capTo: number | null;
     approveCommand: string;
     rejectCommand: string;
     undoCommand: string;
@@ -155,7 +153,7 @@ export const computeBaseline = ({
  *   spending and nothing else, and the messages wait in a queue whose retention this stack can read.
  * - Lever 3 (always asks) for any other function, but never for a function with provisioned concurrency, and never
  *   for one that answers public requests on a stage that is not known to be non-production.
- * - Lever 2 (always asks) for a container service that scales.
+ * - None for a container service: it is alerted on, and the alert says how to lower its maximum number of tasks.
  */
 export const leverFor = (
   subject: SpendSubject | undefined,
@@ -188,7 +186,12 @@ export const leverFor = (
     return { lever: 'zero-concurrency' };
   }
   if (subject.meter === 'fargate') {
-    if (subject.scaling && subject.scaling.maxInstances > subject.scaling.minInstances) return { lever: 'cap-tasks' };
+    if (subject.scaling && subject.scaling.maxInstances > subject.scaling.minInstances) {
+      const { maxInstances } = subject.scaling;
+      return {
+        reason: `spend protection only alerts on container services. It can run up to ${maxInstances} ${maxInstances === 1 ? 'task' : 'tasks'}: to lower that, set a smaller \`scaling.maxInstances\` for ${subject.resourceName} in the config and deploy`
+      };
+    }
     return { reason: 'the service runs a fixed number of tasks, so its spending cannot grow by scaling out' };
   }
   return { reason: 'there is nothing to stop' };
@@ -196,8 +199,6 @@ export const leverFor = (
 
 const LEVER_DESCRIPTIONS: Record<SpendLever, string> = {
   'disable-trigger': 'disable its only trigger, a queue of this stack, so new messages wait in the queue',
-  'cap-tasks':
-    'lower its maximum number of tasks to its normal; if more tasks run, ECS stops the extra ones, and requests may slow down',
   'zero-concurrency':
     'set its reserved concurrency to 0, which throttles every trigger: callers get an error, and asynchronous events that arrive meanwhile go straight to its failure destination or dead-letter queue, and are lost without one'
 };
@@ -445,10 +446,6 @@ export const decideSpend = ({
     }
     const stopId = `${event.eventId}.${fit.lever}`;
     const automatic = mayStopWithoutPerson({ lever: fit.lever, stop: settings.stop, positivelyNonProduction });
-    const capTo =
-      fit.lever === 'cap-tasks' && subject?.meter === 'fargate'
-        ? tasksForRate({ subject, settings, usdPerHour: normal! })
-        : undefined;
     const stop: SpendStop = {
       stopId,
       eventId: event.eventId,
@@ -465,8 +462,7 @@ export const decideSpend = ({
         targets: targets[key]!,
         stop: settings.stop,
         positivelyNonProduction,
-        automatic,
-        ...(capTo !== undefined ? { capTo } : {})
+        automatic
       }),
       runArn: null,
       awaiting: null,
@@ -550,9 +546,7 @@ export const decideSpend = ({
       stop.heldBack =
         stop.lever === 'disable-trigger'
           ? { messagesWaiting: live.messagesWaiting, description: 'messages wait in the queue' }
-          : stop.lever === 'cap-tasks'
-            ? { messagesWaiting: null, description: 'the service runs at most its normal number of tasks' }
-            : { messagesWaiting: null, description: 'every invocation is throttled' };
+          : { messagesWaiting: null, description: 'every invocation is throttled' };
     }
     if (stop.startedAt) {
       stop.projectedUsdNotSpent = round(((now - Date.parse(stop.startedAt)) / HOUR_MS) * stop.estimatedUsdPerHour);
@@ -618,30 +612,8 @@ export const decideSpend = ({
   };
 };
 
-/** The number of tasks that spends `usdPerHour`, within the service's configured range. */
-const tasksForRate = ({
-  subject,
-  settings,
-  usdPerHour
-}: {
-  subject: Extract<SpendSubject, { meter: 'fargate' }>;
-  settings: SpendProtectionSettings;
-  usdPerHour: number;
-}) => {
-  const { prices } = settings;
-  const vcpuHour = subject.arm ? prices.fargateVcpuHour.arm : prices.fargateVcpuHour.x86;
-  const gbHour = subject.arm ? prices.fargateGbHour.arm : prices.fargateGbHour.x86;
-  const taskHour = (vcpuHour ?? 0) * subject.vcpu + (gbHour ?? 0) * subject.memoryGb;
-  const minimum = Math.max(1, subject.scaling?.minInstances ?? 1);
-  const maximum = subject.scaling?.maxInstances ?? minimum;
-  return taskHour > 0 ? Math.min(maximum, Math.max(minimum, Math.ceil(usdPerHour / taskHour))) : minimum;
-};
-
-/** What a stop does, with the number of tasks a container service is limited to when the plan has it. */
-export const leverDescription = (stop: Pick<SpendStop, 'lever' | 'plan'>) =>
-  stop.lever === 'cap-tasks' && stop.plan.capTo !== undefined
-    ? `limit it to ${stop.plan.capTo} running ${stop.plan.capTo === 1 ? 'task' : 'tasks'}: its maximum number of tasks goes down to ${stop.plan.capTo}, ECS stops the tasks above that, and requests may slow down`
-    : LEVER_DESCRIPTIONS[stop.lever];
+/** What a stop does. */
+export const leverDescription = (stop: Pick<SpendStop, 'lever'>) => LEVER_DESCRIPTIONS[stop.lever];
 
 const alertFacts = ({
   kind,
@@ -670,7 +642,6 @@ const alertFacts = ({
         state: stop.state,
         automatic: stop.automatic,
         expiresAt: stop.expiresAt,
-        capTo: stop.plan.capTo ?? null,
         approveCommand: plainCommand('approve', stop.stopId),
         rejectCommand: plainCommand('reject', stop.stopId),
         undoCommand: plainCommand('undo', stop.stopId)

@@ -22,16 +22,9 @@ import { getAtt, ref, sub } from '@stacktape/cloudformation/intrinsics';
 import { type CloudFormationTemplate, cfnResource } from '@stacktape/cloudformation/resource';
 import type { StpIamRoleStatement } from '@stacktape/config/shared';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
-import { tagNames } from '@stacktape/naming/tag-names';
 import { CliError } from '@utils/errors';
 import type { FeatureContext, StacktapeFeatureDefinition } from '../definitions';
-import {
-  allowCostMetrics,
-  allowOnResourcesTaggedWithStack,
-  allowOnStackResources,
-  allowReadOnly,
-  stackResource
-} from '../role-statements';
+import { allowCostMetrics, allowOnStackResources, allowReadOnly, stackResource } from '../role-statements';
 import { estimateMonitoringCost, getSpendUnitPrices } from './prices';
 
 /**
@@ -162,10 +155,7 @@ export const getSpendSubjects = ({ config }: FeatureContext): SpendSubject[] => 
       resourceName: workload.name,
       clusterLogicalId: cfLogicalNames.ecsCluster(workload.name),
       serviceLogicalId: cfLogicalNames.ecsService(workload.name, Boolean(workload.deployment)),
-      scaling:
-        workload.scaling && maxInstances > minInstances
-          ? { scalableTargetLogicalId: cfLogicalNames.autoScalingTarget(workload.name), minInstances, maxInstances }
-          : null,
+      scaling: workload.scaling && maxInstances > minInstances ? { minInstances, maxInstances } : null,
       vcpu: workload.resources.cpu ?? 0.25,
       memoryGb: (workload.resources.memory ?? 512) / 1024,
       arm: workload.resources.architecture === 'arm64'
@@ -303,12 +293,6 @@ const lambdaSubjects = (settings: SpendProtectionSettings) =>
     (subject): subject is Extract<SpendSubject, { meter: 'lambda' }> => subject.meter === 'lambda'
   );
 
-const fargateSubjects = (settings: SpendProtectionSettings) =>
-  settings.subjects.filter(
-    (subject): subject is Extract<SpendSubject, { meter: 'fargate' }> =>
-      subject.meter === 'fargate' && Boolean(subject.scaling)
-  );
-
 /** The functions lever 3 may throttle on a stage of this type. */
 const zeroConcurrencySubjects = (settings: SpendProtectionSettings, positivelyNonProduction: boolean) =>
   lambdaSubjects(settings).filter((subject) => {
@@ -333,9 +317,7 @@ export const releaseCanRestore = ({
   const subjects =
     stop.lever === 'disable-trigger'
       ? queueLeverSubjects(settings.subjects)
-      : stop.lever === 'zero-concurrency'
-        ? zeroConcurrencySubjects(settings, positivelyNonProduction)
-        : fargateSubjects(settings);
+      : zeroConcurrencySubjects(settings, positivelyNonProduction);
   return subjects.some(({ resourceName }) => resourceName === stop.resourceName);
 };
 
@@ -352,7 +334,7 @@ const queueArns = (settings: SpendProtectionSettings) =>
     )
   );
 
-/** What the workflow may do: exactly the three levers on the stack's own resources, and the reads they need. */
+/** What the workflow may do: exactly the two levers on the stack's own resources, and the reads they need. */
 const workflowStatements = (context: FeatureContext): StpIamRoleStatement[] => {
   const settings = getSpendSettings(context);
   if (!settings) return [];
@@ -414,24 +396,6 @@ const workflowStatements = (context: FeatureContext): StpIamRoleStatement[] => {
       })
     );
   }
-  const services = fargateSubjects(settings);
-  if (services.length) {
-    // Lever 2. The scalable targets carry the stack's tag (`tagScalableTargets`): IAM cannot name them by ARN.
-    statements.push(
-      allowReadOnly({ actions: ['application-autoscaling:DescribeScalableTargets'] }),
-      allowOnResourcesTaggedWithStack({
-        actions: ['application-autoscaling:RegisterScalableTarget'],
-        resourceArnPatterns: [
-          'arn:${AWS::Partition}:application-autoscaling:${AWS::Region}:${AWS::AccountId}:scalable-target/*'
-        ],
-        stackName: context.stack.stackName
-      }),
-      allowOnStackResources({
-        actions: ['ecs:DescribeServices', 'ecs:UpdateService'],
-        resources: services.map(({ serviceLogicalId }) => stackResource.ref(serviceLogicalId))
-      })
-    );
-  }
   return statements;
 };
 
@@ -452,12 +416,7 @@ const checkStatements = (context: FeatureContext): StpIamRoleStatement[] => {
   return [
     allowReadOnly({ actions: ['cloudformation:ListStackResources'], resources: [ref('AWS::StackId')] }),
     allowReadOnly({
-      actions: [
-        'cloudwatch:GetMetricData',
-        'lambda:GetEventSourceMapping',
-        'lambda:GetFunctionConcurrency',
-        'application-autoscaling:DescribeScalableTargets'
-      ]
+      actions: ['cloudwatch:GetMetricData', 'lambda:GetEventSourceMapping', 'lambda:GetFunctionConcurrency']
     }),
     ...(queues.length ? [allowReadOnly({ actions: ['sqs:GetQueueAttributes'], resources: queues })] : []),
     allowCostMetrics()
@@ -465,13 +424,9 @@ const checkStatements = (context: FeatureContext): StpIamRoleStatement[] => {
 };
 
 /**
- * Adds what spend protection needs on the stack's own resources:
- *
- * - The stack's tag on the scalable targets lever 2 may change, so its role reaches only them. A tag is changed in
- *   place; the scalable target is not replaced.
- * - For lever 1, the schedule group and the role its one-time schedules act with. A schedule created with a stop turns
- *   the queue trigger back on at the stop's end by itself, whether or not the stage check or the workflow still run.
- *   The role may do only that, on exactly the watched triggers.
+ * Adds what lever 1 needs on the stack's own resources: the schedule group and the role its one-time schedules act
+ * with. A schedule created with a stop turns the queue trigger back on at the stop's end by itself, whether or not the
+ * stage check or the workflow still run. The role may do only that, on exactly the watched triggers.
  */
 const addSpendResources = (context: FeatureContext, template: CloudFormationTemplate) => {
   const settings = getSpendSettings(context);
@@ -522,14 +477,6 @@ const addSpendResources = (context: FeatureContext, template: CloudFormationTemp
         }
       ]
     }) as CloudFormationTemplate['Resources'][string];
-  }
-  for (const { scaling } of fargateSubjects(settings)) {
-    const resource = template.Resources[scaling!.scalableTargetLogicalId] as
-      | { Properties: { Tags?: { Key: string; Value: string }[] } }
-      | undefined;
-    if (!resource) continue;
-    const tags = (resource.Properties.Tags ?? []).filter(({ Key }) => Key !== tagNames.stackName());
-    resource.Properties.Tags = [...tags, { Key: tagNames.stackName(), Value: context.stack.stackName }];
   }
 };
 

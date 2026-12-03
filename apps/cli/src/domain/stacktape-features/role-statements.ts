@@ -229,7 +229,7 @@ export const TAG_CONDITION_ACTIONS: readonly string[] = [
   // Proven by `scripts/real-aws/stage-features-canary.ts` (the example workflow's `loop-setting` call).
   'lambda:PutFunctionRecursionConfig',
   // Proven by `scripts/real-aws/stage-sleep-canary.ts` (each stack's workflow is refused on the other stack's scaling
-  // target, also where the other stack's name starts with its own) and by `scripts/real-aws/scalable-target-tag-canary.ts`.
+  // target, also where the other stack's name starts with its own).
   'application-autoscaling:RegisterScalableTarget',
   // Proven by `scripts/real-aws/stage-sleep-canary.ts`: refused on the other stack's instance group.
   'autoscaling:UpdateAutoScalingGroup',

@@ -119,8 +119,6 @@ const reconcile = async ({
   operationInState,
   concurrencyRefused = false,
   reservedConcurrency,
-  sleep,
-  service,
   deployedTemplate,
   settingsAfter = settings()
 }: {
@@ -141,16 +139,11 @@ const reconcile = async ({
   concurrencyRefused?: boolean;
   /** The function's reserved concurrency now. */
   reservedConcurrency?: number;
-  /** Sleep's state: the services it stopped. */
-  sleep?: FeatureState;
-  /** A container service's scaling target and desired count, as AWS has them. */
-  service?: { minCapacity: number; maxCapacity: number; desiredCount: number };
   /** A delete: the deployed template, whose deletion policies say what CloudFormation keeps. */
   deployedTemplate?: Parameters<typeof keptByStackDelete>[0];
   /** The settings of the release after the operation. `null`: not known. By default the same as now. */
   settingsAfter?: ReturnType<typeof settings> | null;
 }) => {
-  let sleepState = sleep;
   let state: FeatureState | undefined = stateWasReset
     ? undefined
     : {
@@ -160,10 +153,12 @@ const reconcile = async ({
       };
   const enabled: string[] = [];
   const stoppedRuns: string[] = [];
+  const calls: string[] = [];
   let concurrency: number | undefined = concurrencyRefused ? 0 : reservedConcurrency;
   const sender = {
     send: async (command: { constructor: { name: string }; input: Record<string, any> }) => {
       const name = command.constructor.name.replace(/Command$/, '');
+      calls.push(name);
       if (name === 'GetEventSourceMapping') return { State: mappingState };
       if (name === 'UpdateEventSourceMapping') {
         if (failEnable) throw Object.assign(new Error('conflict'), { name: 'ResourceConflictException' });
@@ -179,20 +174,6 @@ const reconcile = async ({
       if (name === 'DeleteSchedule') {
         if (failScheduleDelete) throw Object.assign(new Error('Rate exceeded'), { name: 'ThrottlingException' });
         delete schedules[command.input.Name];
-        return {};
-      }
-      if (name === 'DescribeScalableTargets' && service) {
-        return { ScalableTargets: [{ MinCapacity: service.minCapacity, MaxCapacity: service.maxCapacity }] };
-      }
-      if (name === 'RegisterScalableTarget' && service) {
-        // Application Auto Scaling moves the count into the new range.
-        service.maxCapacity = command.input.MaxCapacity;
-        service.desiredCount = Math.max(service.desiredCount, service.minCapacity);
-        return {};
-      }
-      if (name === 'DescribeServices' && service) return { services: [{ desiredCount: service.desiredCount }] };
-      if (name === 'UpdateService' && service) {
-        service.desiredCount = command.input.desiredCount;
         return {};
       }
       if (name === 'GetFunctionConcurrency') return { ReservedConcurrentExecutions: concurrency };
@@ -230,11 +211,6 @@ const reconcile = async ({
         if (failFirstWrite && writes++ === 0) throw new Error('S3 is unavailable');
         state = update(state) ?? state;
       },
-      updateOtherState: async (feature, update) => {
-        if (feature !== 'stage-power') throw new Error(`no hand-over to ${feature}`);
-        sleepState = update(sleepState) ?? sleepState;
-        return sleepState;
-      },
       info: (message) => info.push(message),
       canFinishLater: () => {
         finishableLater = true;
@@ -249,8 +225,7 @@ const reconcile = async ({
       ...(deployedTemplate && { keptByStackDelete: keptByStackDelete(deployedTemplate) })
     },
     {
-      clients: () =>
-        ({ lambda: sender, scheduler: sender, autoScaling: sender, ecs: sender }) as unknown as LeverClients,
+      clients: () => ({ lambda: sender, scheduler: sender }) as unknown as LeverClients,
       stopRunOf: async (runArn) => {
         stoppedRuns.push(runArn);
       },
@@ -271,7 +246,7 @@ const reconcile = async ({
     finishableLater,
     notFinishableLater,
     concurrency: () => concurrency,
-    sleep: () => sleepState
+    calls
   };
 };
 
@@ -737,42 +712,21 @@ describe('before a delete', () => {
   });
 });
 
-// P1 1: while sleep still holds a service, an undone cap goes into what sleep brings back, not into the service.
-test('a deploy that undoes a cap on a service sleep holds starts no task; its count goes into what sleep saved', async () => {
-  const service = { minCapacity: 1, maxCapacity: 1, desiredCount: 0 };
-  const cap = stop({
-    stopId: 'web.fargate.202612011100.cap-tasks',
-    resourceName: 'web',
-    meter: 'fargate',
+// Lever 2 (`cap-tasks`) was removed before 4.1.0. Only development builds recorded its stops.
+test('a deploy over a stage with a recorded task-cap stop neither fails nor changes AWS, and drops the stop', async () => {
+  const cap = {
+    ...stop({
+      stopId: 'web.fargate.202612011100.cap-tasks',
+      resourceName: 'web',
+      meter: 'fargate',
+      scheduleName: null
+    }),
     lever: 'cap-tasks',
-    scheduleName: null,
-    before: {
-      lever: 'cap-tasks',
-      resourceId: 'service/shop-staging/web',
-      maxCapacity: 12,
-      desiredCount: 8,
-      serviceArn: 'arn:web',
-      clusterArn: 'arn:cluster',
-      cappedAt: 1,
-      restored: { maxCapacity: false, desiredCount: false }
-    }
-  });
-  const { outcome, data, sleep } = await reconcile({
-    stops: [cap],
-    operation: 'deploy',
-    service,
-    sleep: {
-      phase: 'asleep',
-      before: {
-        services: [{ resourceName: 'web', cluster: 'shop-staging', service: 'arn:web', desiredCount: 1 }],
-        clusters: [],
-        instances: [],
-        groups: []
-      }
-    }
-  });
+    before: { lever: 'cap-tasks', resourceId: 'service/shop-staging/web', cappedAt: 1 }
+  } as unknown as SpendStop;
+  const { outcome, data, calls, stoppedRuns } = await reconcile({ stops: [cap], operation: 'deploy' });
   expect(outcome).toBeUndefined();
-  expect(service).toEqual({ minCapacity: 1, maxCapacity: 12, desiredCount: 0 });
-  expect(sleep()?.before).toMatchObject({ services: [{ service: 'arn:web', desiredCount: 8 }] });
-  expect(data.stops[0]).toMatchObject({ state: 'released' });
+  expect(calls).toEqual([]);
+  expect(stoppedRuns).toEqual([]);
+  expect(data.stops).toEqual([]);
 });
