@@ -45,6 +45,7 @@ const collector = (status = 200) => {
           POSTHOG_PROJECT_TOKEN: 'phc_synthetic_test',
           POSTHOG_HOST: `http://127.0.0.1:${server.port}`,
           POSTHOG_ENVIRONMENT: 'test',
+          TZ: 'Europe/Prague',
           STP_DISABLE_TELEMETRY: disabled ? '1' : '0',
           ...(mode === 'failure'
             ? { CLAUDECODE: '1', GITHUB_ACTIONS: 'true', CODESPACES: 'true', STP_TELEMETRY_INTERNAL: '1' }
@@ -87,7 +88,8 @@ test('command completion sends argument keys without values, while opt-out sends
       args_keys: ['apiKey', 'projectName', 'stage'],
       // Nobody has logged in: no person profile for the anonymous machine identity.
       $process_person_profile: false,
-      is_ci: false
+      is_ci: false,
+      timezone: 'Europe/Prague'
     });
     expect(event.properties.error_code).toBeUndefined();
     // Nothing detected is nothing sent, and a success carries no error text.

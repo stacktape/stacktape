@@ -19,7 +19,7 @@ import { IS_DEV, IS_TELEMETRY_DISABLED } from '@config';
 import { getTimeSinceProcessStart } from '@utils/misc';
 import { canHandOffTelemetry, handOffTelemetryRequest } from '@utils/telemetry-sender';
 import { getStacktapeVersion } from '@utils/versioning';
-import { isCiEnvironment, toAccountFreeTelemetryProperties } from '@utils/telemetry-allowlist';
+import { getTimeZone, isCiEnvironment, toAccountFreeTelemetryProperties } from '@utils/telemetry-allowlist';
 import { getRunContextProperties, hasReportableErrorMessage, toTelemetryErrorMessage } from '@utils/telemetry-context';
 
 const explicitProjectToken = process.env.POSTHOG_PROJECT_TOKEN || process.env.STP_POSTHOG_PROJECT_TOKEN;
@@ -217,7 +217,7 @@ export const reportTelemetryEvent = async ({
               : {}),
             ...getRunContextProperties(),
             locale: Intl.DateTimeFormat().resolvedOptions().locale,
-            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            timezone: getTimeZone(),
             platform: process.platform,
             invocation_id: invocationId,
             ...(groups ? { $groups: groups } : {})
@@ -256,7 +256,8 @@ const accountFreeCompletionMessage = ({
       ...(outcome === 'error' ? { error_code: errorCode } : {}),
       platform: process.platform,
       arch: process.arch,
-      is_ci: isCiEnvironment()
+      is_ci: isCiEnvironment(),
+      timezone: getTimeZone()
     }),
     $process_person_profile: false,
     // No location derived from the sender's IP address.
