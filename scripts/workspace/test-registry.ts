@@ -210,7 +210,8 @@ export const lanes: readonly Lane[] = [
       'scripts/workspace/check-docs.test.ts',
       'scripts/workspace/test-registry.test.ts',
       'scripts/workspace/test-ci.test.ts',
-      'scripts/workspace/workspace-build.test.ts'
+      'scripts/workspace/workspace-build.test.ts',
+      'scripts/release-notes/collect.test.ts'
     ],
     requires: [],
     release: 'every-candidate',
@@ -7990,6 +7991,7 @@ export const toolingTests: readonly string[] = [
   'apps/console/ui/e2e/privacy-probe.spec.ts',
   'apps/console/ui/scripts/browser-sessions.test.ts',
   'packages/packaging/src/process/command.test.ts',
+  'scripts/release-notes/collect.test.ts',
   'scripts/workspace/check-architecture.test.ts',
   'scripts/workspace/check-docs.test.ts',
   'scripts/workspace/check-staged-secrets.test.ts',
