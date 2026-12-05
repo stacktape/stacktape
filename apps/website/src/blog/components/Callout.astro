@@ -1,0 +1,65 @@
+---
+/**
+ * A short aside in a post. `limits` ends every feature section of a release post with what the feature does not do.
+ *
+ *   <Callout kind="limits">Branches are copied from the latest snapshot, so they can be up to five minutes old.</Callout>
+ */
+type Props = {
+  kind?: 'note' | 'warning' | 'limits';
+  /** Replaces the default title: Note, Warning or Limits. */
+  title?: string;
+};
+
+const TITLES = { note: 'Note', warning: 'Warning', limits: 'Limits' } as const;
+const { kind = 'note', title } = Astro.props;
+if (!(kind in TITLES)) throw new Error(`Callout kind must be note, warning or limits, not "${kind}".`);
+---
+
+<aside class:list={['callout', `callout--${kind}`]}>
+  <p class="callout__title">{title ?? TITLES[kind]}</p>
+  <div class="callout__body"><slot /></div>
+</aside>
+
+<style>
+  .callout {
+    margin-block: var(--brand-space-5);
+    padding: var(--brand-space-4) var(--brand-space-5);
+    border-inline-start: 2px solid var(--callout-accent);
+    background: var(--brand-surface);
+  }
+
+  .callout--note {
+    --callout-accent: var(--brand-teal);
+  }
+
+  .callout--warning {
+    --callout-accent: #ed8b00;
+  }
+
+  .callout--limits {
+    --callout-accent: var(--brand-subtle);
+  }
+
+  /* `.callout` twice: the post's own paragraph and list margins would otherwise win. */
+  .callout .callout__title {
+    margin: 0 0 var(--brand-space-2);
+    color: var(--brand-text);
+    font: var(--brand-weight-label) var(--brand-type-sm) / 1.4 var(--brand-font-heading);
+  }
+
+  .callout .callout__body :global(:where(p, ul, ol)) {
+    margin-block-end: var(--brand-space-3);
+  }
+
+  .callout .callout__body :global(li + li) {
+    margin-block-start: var(--brand-space-1);
+  }
+
+  .callout .callout__body > :global(:last-child) {
+    margin-block-end: 0;
+  }
+
+  .callout__body :global(:not(pre) > code) {
+    background: var(--brand-inset);
+  }
+</style>

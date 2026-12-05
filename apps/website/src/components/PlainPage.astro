@@ -10,16 +10,22 @@ type Props = {
   lead?: string;
   noindex?: boolean;
   wide?: boolean;
+  /** A narrower column for long reading: blog posts. */
+  reading?: boolean;
+  /** The page's own Open Graph image and its description; see BrandHead. */
+  image?: string;
+  imageAlt?: string;
 };
 
-const { title, description, lead, noindex = false, wide = false } = Astro.props;
+const { title, description, lead, noindex = false, wide = false, reading = false, image, imageAlt } = Astro.props;
 ---
 
 <BaseLayout title={`${title} — Stacktape`} {description} {noindex} htmlClass="brand">
-  <BrandHead slot="head" />
+  <BrandHead slot="head" {image} {imageAlt} />
+  <slot name="head" slot="head" />
   <div class="page">
     <SiteHeader />
-    <main class:list={['site-frame', 'content', 'page-prose', { 'content--wide': wide }]}>
+    <main class:list={['site-frame', 'content', 'page-prose', { 'content--wide': wide, 'content--reading': reading }]}>
       <header class="intro">
         <slot name="eyebrow" />
         <h1>{title}</h1>
@@ -50,6 +56,10 @@ const { title, description, lead, noindex = false, wide = false } = Astro.props;
     --site-width: 76rem;
   }
 
+  .content--reading {
+    --site-width: 43rem;
+  }
+
   .intro {
     display: grid;
     justify-items: start;
@@ -69,6 +79,10 @@ const { title, description, lead, noindex = false, wide = false } = Astro.props;
     margin: 0;
     font-size: var(--brand-type-display);
     text-wrap: balance;
+  }
+
+  .content--reading h1 {
+    font-size: clamp(2rem, 1.5rem + 2.2vw, 3.25rem);
   }
 
   :global(:where(.page-prose) :where(h2, h3, h4, [id])) {

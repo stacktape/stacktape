@@ -31,8 +31,8 @@
       "project": ["src/**/*.{ts,tsx,astro,css}", "content/**/*.mdx", "scripts/*.ts", "tests/*.ts"]
     },
     "apps/website": {
-      "entry": ["src/pages/**/*.astro"],
-      "project": ["src/**/*.{ts,tsx,astro,css}"]
+      "entry": ["src/pages/**/*.{astro,ts}", "src/content/blog/*/index.mdx"],
+      "project": ["src/**/*.{ts,tsx,astro,css,mdx}"]
     },
     "apps/init-ui": {
       "entry": ["index.html", "**/*.spec.ts"],

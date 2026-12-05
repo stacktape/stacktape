@@ -1,12 +1,14 @@
 ---
+import { formatDate, getListedPosts } from '../../blog/posts.ts';
 import PlainPage from '../../components/PlainPage.astro';
-import { legacyPosts } from '../../content/legacy/posts';
 
-/*
- * The "Stacktape v4: what changed" page (`stacktape-v4.astro`) is an unfinished draft: it stays reachable but
- * `noindex` and off this list until the article is written.
- */
-const POSTS = legacyPosts.toReversed().map(({ slug, title, date }) => ({ href: `/blog/${slug}`, title, date }));
+/** MDX posts and the legacy posts together, newest first. Drafts are reachable by URL but not listed. */
+const POSTS = (await getListedPosts()).map(({ slug, title, date }) => ({
+  href: `/blog/${slug}`,
+  title,
+  date: formatDate(date),
+  datetime: date.toISOString().slice(0, 10)
+}));
 ---
 
 <PlainPage
@@ -14,20 +16,24 @@ const POSTS = legacyPosts.toReversed().map(({ slug, title, date }) => ({ href: `
   description="Writing from the Stacktape team about deploying to AWS."
   lead="Writing from the Stacktape team about deploying and running applications on AWS."
 >
+  <link slot="head" rel="alternate" type="application/rss+xml" title="Stacktape blog" href="/blog/rss.xml" />
   <ul class="posts">
     {
       POSTS.map((post) => (
         <li>
           <a href={post.href}>
             <span class="post-title">{post.title}</span>
-            <span class="post-date">{post.date}</span>
+            <time class="post-date" datetime={post.datetime}>{post.date}</time>
             <span class="post-arrow" aria-hidden="true">→</span>
           </a>
         </li>
       ))
     }
   </ul>
-  <p>CLI release notes are on <a href="https://github.com/stacktape/stacktape/releases">GitHub</a>.</p>
+  <p>
+    CLI release notes are on <a href="https://github.com/stacktape/stacktape/releases">GitHub</a>. Follow new posts with
+    the <a href="/blog/rss.xml">RSS feed</a>.
+  </p>
 </PlainPage>
 
 <style>
