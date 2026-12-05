@@ -111,7 +111,7 @@ curl -fsSL https://installs.stacktape.com/linux.sh | sh
 
 5. **Deploy the non-production stage** and check that the application works: open its endpoints, run a job, read its logs with [`stacktape logs`](/cli/logs).
 
-6. **Update CI**: install v4 with a pinned version (`STACKTAPE_VERSION=4.0.0`, or the package version in the lockfile), replace [removed commands and flags](#cli-changes), and pass `--aws-account` (see [Target AWS account](#target-aws-account)).
+6. **Update CI**: install v4 with a pinned version (`STACKTAPE_VERSION=4.1.0` or newer, or the package version in the lockfile), replace [removed commands and flags](#cli-changes), and pass `--aws-account` (see [Target AWS account](#target-aws-account)). Sleeping stages, deploy cost estimates, `stacktape cost`, `stacktape tunnel` and `dev --public` need 4.1.0 or newer.
 
 7. **Deploy production**, at a quiet time.
 

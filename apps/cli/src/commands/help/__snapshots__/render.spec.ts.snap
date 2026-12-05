@@ -9,6 +9,9 @@ Daily:
   dev stop                  Stops a running dev agent.
   dev network               Shows the dev network of an AWS account and region.
   dev network delete        Deletes the dev network of an AWS account and region.
+  tunnel                    Gives a port on your machine a public HTTPS address, for example to receive webhooks or to open your local app on a phone.
+  tunnel list               Lists the tunnels of an AWS account and region: their public addresses, and who serves each one now.
+  tunnel delete             Deletes a tunnel and its public address. A new tunnel with the same name gets a new address.
   delete                    Deletes your stack from AWS.
   synth                     Compiles your Stacktape configuration into a CloudFormation template.
   validate                  Validates your Stacktape project without writing deployment artifacts.
@@ -40,6 +43,14 @@ Debug:
   error resolve             Marks an issue as resolved. The issue will reopen automatically if the same error occurs again.
   error ignore              Marks an issue as ignored. Ignored issues will not reopen on new occurrences and won't generate alerts.
   error reopen              Reopens a resolved or ignored issue, setting its status back to OPEN.
+  workflow start            Starts a run of a deployed durable workflow.
+  workflow runs             Lists the runs of a deployed durable workflow, newest first.
+  workflow show             Shows one run of a durable workflow: its steps in order, with status, attempts, durations and errors, waits with their end time, callbacks waiting for an answer, and the run's input and output.
+  workflow stop             Stops a running or paused durable workflow run. The step in progress is not interrupted, but no further step starts. A stopped run cannot continue; start it again with workflow rerun.
+  workflow resume           Resumes a paused durable workflow run. A run pauses only when the workflow's retry strategy asks for it, for example while it waits for a fix outside the code.
+  workflow rerun            Starts a run again with its original input, as a new run with a new ID. The new run uses the code deployed now.
+  workflow approve          Approves a run that waits for an answer (a callback). The workflow continues with the result you pass.
+  workflow reject           Rejects a run that waits for an answer (a callback). The workflow's wait fails with your reason, and the workflow code decides what happens next.
 
 Data:
   deployment-script run     Runs a deployment script defined in your configuration.
@@ -50,6 +61,17 @@ Data:
   query opensearch          Query a deployed OpenSearch domain.
   script run                Executes a script defined in your configuration.
   param get                 Retrieves a specified parameter from a resource in a deployed stack.
+  database resize           Changes a deployed relational database to the size in the config with a pause of seconds, without deploying anything else.
+
+Costs:
+  cost                      Finds ways to lower the AWS cost of your deployed stages, with the config change for each.
+  stage status              Shows whether a stage that uses sleep is awake or asleep, since when and why, what keeps billing while it sleeps, and when it changes next.
+  stage sleep               Puts a stage that uses sleep to sleep now, and waits until it is asleep.
+  stage wake                Wakes a sleeping stage now, and waits until its databases run and its containers are healthy.
+  spend list                Lists spend protection's alerts and stops of a stage, from the last 7 days.
+  spend approve             Approves a stop that spend protection proposed and that waits for a person.
+  spend reject              Refuses a stop that spend protection proposed. Nothing is changed, and the alert stays.
+  spend undo                Ends a stop by spend protection and restores exactly what was there before it: the trigger's previous state, or the function's previous reserved concurrency (none, if it had none).
 
 Secrets:
   secret set                Creates a secret that is securely stored in AWS Secrets Manager.

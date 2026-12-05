@@ -16468,6 +16468,29 @@
       ]
     },
     {
+      "id": "page:/cli/connect",
+      "title": "connect",
+      "route": "/cli/connect",
+      "sourcePath": "apps/docs/content/cli/connect.mdx",
+      "outputPath": "pages/cli/connect.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "connect"
+      ],
+      "chunks": [
+        "page:/cli/connect#connect",
+        "page:/cli/connect#usage",
+        "page:/cli/connect#what-happens",
+        "page:/cli/connect#in-scripts-and-coding-agents",
+        "page:/cli/connect#go-back-to-working-without-an-account",
+        "page:/cli/connect#flags-reference",
+        "page:/cli/connect#cli-options-stacktape-connect",
+        "page:/cli/connect#related-commands"
+      ]
+    },
+    {
       "id": "page:/cli/container-exec",
       "title": "container exec",
       "route": "/cli/container-exec",

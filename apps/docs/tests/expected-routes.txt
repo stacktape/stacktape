@@ -18,6 +18,7 @@
 /cli/bucket-sync
 /cli/cf-module-update
 /cli/cf-rollback
+/cli/connect
 /cli/container-exec
 /cli/container-session
 /cli/cost
