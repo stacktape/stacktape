@@ -5,7 +5,14 @@ import retriesFailed from './__fixtures__/history-retries-failed.json';
 import callbackSuccess from './__fixtures__/history-callback-success.json';
 import stepWaitStep from './__fixtures__/history-step-wait-step.json';
 import { buildRunHistory } from './run-history';
-import { formatDuration, formatRunDetail, toRunDetail, toRunSummary, versionFromFunctionArn } from './run-output';
+import {
+  formatDuration,
+  formatRunDetail,
+  formatRunSteps,
+  toRunDetail,
+  toRunSummary,
+  versionFromFunctionArn
+} from './run-output';
 
 const formatTime = (iso: string) => iso.replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
 
@@ -123,4 +130,44 @@ describe('run output', () => {
       '3 d 2 h'
     ]);
   });
+});
+
+test('show says when a duration is only a lower bound, and why', () => {
+  const history = buildRunHistory([
+    { EventType: 'ExecutionStarted', EventId: 1, EventTimestamp: '2026-12-01T12:00:00.000Z', Id: 'run', Name: 'cold' },
+    {
+      EventType: 'StepStarted',
+      EventId: 2,
+      EventTimestamp: '2026-12-01T12:00:01.446Z',
+      SubType: 'Step',
+      Id: 'a',
+      Name: 'load-user'
+    },
+    {
+      EventType: 'StepSucceeded',
+      EventId: 3,
+      EventTimestamp: '2026-12-01T12:00:01.546Z',
+      SubType: 'Step',
+      Id: 'a',
+      Name: 'load-user'
+    },
+    {
+      EventType: 'InvocationCompleted',
+      EventId: 4,
+      EventTimestamp: '2026-12-01T12:00:01.600Z',
+      InvocationCompletedDetails: {
+        StartTimestamp: '2026-12-01T12:00:00.046Z',
+        EndTimestamp: '2026-12-01T12:00:01.600Z',
+        RequestId: 'cold-request'
+      }
+    }
+  ]);
+  expect(formatRunSteps(history.steps)).toEqual(['  done          load-user  at least 0.1 s']);
+  expect(toRunDetail({ DurableExecutionArn: 'arn', Status: 'RUNNING' } as never, history).steps[0]).toMatchObject({
+    durationMs: 100,
+    durationIsLowerBound: true
+  });
+  expect(
+    formatRunDetail({ workflowName: 'onboarding', detail: { runId: 'cold', status: 'RUNNING' } as never, history })
+  ).toContain('"at least": AWS may have saved the step\'s start late, so the step may have run longer.');
 });
