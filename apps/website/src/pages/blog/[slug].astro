@@ -1,28 +1,69 @@
 ---
-import PlainPage from '../../components/PlainPage.astro';
-import { legacyPosts } from '../../content/legacy/posts';
+/** Every blog post: the MDX posts in src/content/blog and the two legacy HTML posts from the v3 site. */
+import { render } from 'astro:content';
+import Badge from '../../blog/components/Badge.astro';
+import Callout from '../../blog/components/Callout.astro';
+import Figure from '../../blog/components/Figure.astro';
+import H2 from '../../blog/components/H2.astro';
+import H3 from '../../blog/components/H3.astro';
+import Table from '../../blog/components/Table.astro';
+import Video from '../../blog/components/Video.astro';
+import PostLayout from '../../blog/PostLayout.astro';
+import { type BlogPost, getBlogPosts, seriesLabel, seriesNeighbours } from '../../blog/posts.ts';
+import { legacyPosts } from '../../content/legacy/posts.ts';
 
-export const getStaticPaths = () => legacyPosts.map((post) => ({ params: { slug: post.slug }, props: { post } }));
-const { post } = Astro.props;
+type Legacy = (typeof legacyPosts)[number];
+type Props = { post: BlogPost; posts: BlogPost[] } | { legacy: Legacy };
+
+export const getStaticPaths = async () => {
+  const posts = await getBlogPosts();
+  return [
+    ...posts.map((post) => ({ params: { slug: post.id }, props: { post, posts } })),
+    ...legacyPosts.map((legacy) => ({ params: { slug: legacy.slug }, props: { legacy } }))
+  ];
+};
+
+/** What every post's MDX can use without importing it, and the elements the blog draws its own way. */
+const components = { Badge, Callout, Figure, Video, h2: H2, h3: H3, table: Table };
+const props = Astro.props;
+const link = (post: BlogPost | undefined) => post && { href: `/blog/${post.id}`, title: post.data.title };
+const label = (post: BlogPost) =>
+  post.data.series
+    ? seriesLabel(post.data.series)
+    : post.data.kind === 'release' && post.data.version
+      ? `Release ${post.data.version}`
+      : undefined;
+const mdx = 'post' in props ? await render(props.post) : undefined;
+const neighbours = 'post' in props ? seriesNeighbours(props.post, props.posts) : {};
 ---
 
-<PlainPage title={post.title} description={post.note}>
-  <p>Simon Obetko · {post.date}</p>
-  <p>{post.note}</p>
-  <div class="article-body" set:html={post.body} />
-  <p><a href="/blog">Back to the blog</a></p>
-</PlainPage>
-
-<style>
-  .article-body :global(img) {
-    display: block;
-    max-width: 100%;
-    height: auto;
-    margin: 24px auto;
-  }
-
-  .article-body :global(h3) {
-    margin: 24px 0 8px;
-    font-weight: 600;
-  }
-</style>
+{
+  'post' in props && mdx ? (
+    <PostLayout
+      slug={props.post.id}
+      title={props.post.data.title}
+      description={props.post.data.description}
+      date={props.post.data.date}
+      author={props.post.data.author}
+      label={label(props.post)}
+      draft={props.post.data.draft}
+      headings={mdx.headings}
+      previous={link(neighbours.previous)}
+      next={link(neighbours.next)}
+    >
+      <mdx.Content {components} />
+    </PostLayout>
+  ) : (
+    'legacy' in props && (
+      <PostLayout
+        slug={props.legacy.slug}
+        title={props.legacy.title}
+        description={props.legacy.note}
+        date={new Date(props.legacy.date)}
+        author={props.legacy.author}
+      >
+        <Fragment set:html={props.legacy.body} />
+      </PostLayout>
+    )
+  )
+}
