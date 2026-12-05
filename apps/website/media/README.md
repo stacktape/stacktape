@@ -72,8 +72,8 @@ runs the source CLI bundle, built by `pnpm dev:cli`, without the dev runner's ti
 
 Tape conventions:
 
-- Do not change the size, font, theme or typing speed in a tape. The look is 1600×900, JetBrains Mono at 22px, about 110
-  columns by 28 rows, typing at 50 ms per character.
+- Do not change the size, font, theme or typing speed in a tape (`v4-dev-public` is the one documented exception). The
+  look is 1600×900, JetBrains Mono at 22px, about 110 columns by 28 rows, typing at 50 ms per character.
 - Start recording on a clean prompt: setup commands go inside `Hide` … `Show`.
 - Pause after typing a command (about 400 ms) so viewers can read it before the output appears. Give prompts at least
   2.5 seconds on screen, and hold the final frame for at least 3 seconds.
@@ -84,6 +84,41 @@ Tape conventions:
   project, stage and resource list, and its speed argument sets the length.
 - Output wider than about 110 columns wraps mid-word. The CLI's help does not wrap its descriptions to the terminal
   width, so show a part of it that fits, as `tapes/cli-help.tape` does.
+
+## v4 release recordings
+
+Four tapes for the v4 release post run the CLI's release demo, `apps/cli/scripts/release-demo.ts`, instead of the source
+CLI. It drives the real progress view, cost estimator, change plan, full-deploy reason, release command runner, error
+output, dev dashboard and public URL session with a fixed project (`my-app`, stage `dev`, `eu-west-1`, resources `api`,
+`db` and `uploads`) and fake AWS answers, so it needs no AWS account and no Stacktape login. While the demo waits for
+"AWS", its clock runs faster, so the durations the TUI prints look like a real run (`AWS_WAIT_MS` in the script) while
+the tape stays short.
+
+| Tape                        | Scene                                                                                           |
+| --------------------------- | ----------------------------------------------------------------------------------------------- |
+| `v4-deploy-no-account`      | First deploy without a login: estimate, progress, URL and the `stacktape connect` hint          |
+| `v4-fast-deploy`            | The same stage twice: a config change through CloudFormation, then a code-only fast deploy      |
+| `v4-release-command-failed` | `npx prisma migrate deploy` fails, the deploy stops and the task's log lines print              |
+| `v4-dev-public`             | `stacktape dev --public all`: local container and PostgreSQL, a function in AWS, the public URL |
+
+```sh
+pnpm --filter @stacktape/website media:record v4-deploy-no-account v4-fast-deploy v4-release-command-failed v4-dev-public
+cd apps/cli && bun scripts/release-demo.ts fast-deploy 1 1   # run a scene in this terminal (dev-public runs until Ctrl+C)
+```
+
+`v4-dev-public` is the one tape that sets its own font size (19px, about 127 columns): at 110 columns the dashboard cuts
+off the Lambda function URL.
+
+The init wizard's Review step for a small Docker Compose project (a web app, a worker, PostgreSQL and Redis) is a
+Playwright capture, not a tape. It writes `out/init-review/init-review.png` at 1440×900 and device scale factor 2:
+
+```sh
+pnpm --filter @stacktape/init-ui capture
+```
+
+The wizard's first font is Inter. Without it installed, Chromium on Linux falls back to DejaVu Sans, which looks nothing
+like a real Mac; install the static Inter TTFs from the [Inter release](https://github.com/rsms/inter/releases) into
+`~/.local/share/fonts` first.
 
 ## Code cards
 

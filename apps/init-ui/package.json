@@ -11,7 +11,8 @@
     "test": "bun test src",
     "typecheck": "bun check -p tsconfig.json",
     "test:e2e": "pnpm run typecheck:e2e && turbo run build --filter=@stacktape/init-ui && playwright test",
-    "typecheck:e2e": "tsc -p e2e/tsconfig.json"
+    "typecheck:e2e": "tsc -p e2e/tsconfig.json",
+    "capture": "pnpm run typecheck:e2e && turbo run build --filter=@stacktape/init-ui && playwright test --config playwright.capture.config.ts"
   },
   "dependencies": {
     "@stacktape/config-inference": "workspace:*",

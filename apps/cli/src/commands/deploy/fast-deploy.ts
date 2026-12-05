@@ -131,6 +131,12 @@ export const rolloutWaitHint = (
   );
 };
 
+/** The final message of a fast deployment's progress event. */
+export const fastDeploySummary = (workloadCount: number) =>
+  workloadCount
+    ? `Updated ${workloadCount} workload${workloadCount === 1 ? '' : 's'}`
+    : 'No code changes (nothing to update)';
+
 /**
  * Updates every planned function and service directly, then records the deployment as a release. Every update runs to
  * completion before a failure is reported, so the error names exactly which workloads run the new code.
@@ -261,12 +267,7 @@ export const performFastDeploy = async ({
   if (changedLayerNumbers.size) {
     await deleteSupersededSharedLayerVersions({ layers: plan.layers, knownLayerArns: updatedLayerArns });
   }
-  await progress.finishEvent({
-    eventType: 'HOTSWAP_UPDATE',
-    finalMessage: workloadCount
-      ? `Updated ${workloadCount} workload${workloadCount === 1 ? '' : 's'}`
-      : 'No code changes (nothing to update)'
-  });
+  await progress.finishEvent({ eventType: 'HOTSWAP_UPDATE', finalMessage: fastDeploySummary(workloadCount) });
   const hint = rolloutWaitHint(serviceUpdates);
   if (hint) tuiManager.hint(hint);
 };

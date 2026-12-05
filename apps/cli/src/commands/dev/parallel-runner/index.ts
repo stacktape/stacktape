@@ -395,7 +395,7 @@ export const runParallelWorkloads = async (
   }
 };
 
-const describeDevBoxStatus = (status: NonNullable<DevNetworkSession['connection']['status']>) => {
+export const describeDevBoxStatus = (status: NonNullable<DevNetworkSession['connection']['status']>) => {
   if (status.phase === 'starting-box') return 'Starting the dev box…';
   if (status.phase === 'network-update')
     return `Waiting for CloudFormation to update the dev network (${status.status})…`;
