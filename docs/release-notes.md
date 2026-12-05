@@ -79,7 +79,8 @@ Mark the heading when it helps the reader: whether the feature is in the open-so
 5. The upgrade command.
 6. The compare link for the full list of commits.
 
-Keep it under 10,000 characters. GitHub rejects bodies over 125,000.
+Aim for about 10,000 characters. When the text is too long, leave out C items a user is unlikely to meet or move them
+into `<details>`; never shorten it by abbreviating sentences. GitHub rejects bodies over 125,000 characters.
 
 ### Blog post, minor
 
@@ -125,7 +126,9 @@ Write like the docs. The reader is an engineer deciding whether this matters to 
 2. Prefer a command, a file name or a measured number to an adjective. Words such as "powerful", "seamless" and "blazing
    fast" carry no information.
 3. "You" is the reader. Use "we" only for a decision or an admission.
-4. Use short, plain sentences. No rhetorical questions, no "it's not X, it's Y", no exclamation marks, no emoji.
+4. Use short, plain sentences. No rhetorical questions, no "it's not X, it's Y", no exclamation marks, no emoji. Never
+   compress to fit a length: no telegraphic sentences without a subject, no lists of flags in parentheses, no shorthand
+   such as `~5 min`, `$3.70/M` or `DB`. When a section is too long, cut a detail and keep the docs link.
 5. Titles describe: "Stages that sleep", not "Supercharge your staging".
 
 An A section that follows the template and this voice:
