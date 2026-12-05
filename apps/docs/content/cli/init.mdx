@@ -13,14 +13,13 @@ It opens a wizard in your browser and reads your code **on your machine** using 
 already have installed — Claude Code or Codex. It does not interview you: where your code does not say,
 it picks the sensible answer, then shows you what it picked and the line behind every resource it
 proposes, so you can change any of it. No source code is sent to Stacktape, and no account is needed.
-To price the Review step, init sends the generated configuration and the region to Stacktape's price
-estimator. That configuration can include file paths from your project, such as a Dockerfile.
+The Review step's prices are computed on your machine from the AWS price list bundled with the CLI, so
+the generated configuration does not leave your machine either.
 
 To be precise about where your code goes: an agent works the way it always does — it sends the file
 contents it chooses to read to its own model provider, under the account you already have with it, with
 read-only tools (it cannot run scripts or install anything). If you would rather no AI read the code at
-all, pick **Files only** — the built-in scanner reads manifests locally and sends no code anywhere. The
-price estimate still receives the generated configuration, file paths included.
+all, pick **Files only** — the built-in scanner reads manifests locally and sends no code anywhere.
 
 ## Usage
 
@@ -45,11 +44,9 @@ The wizard has four steps:
    Otherwise the agent opens files and you watch it happen: every file it reads appears as it reads it.
    Only the *names* of your environment variables are ever kept or shown.
 3. **Review.** Every resource, with the reason it exists, the line of your code behind it, and what it
-   costs — a real monthly estimate per resource and in total, priced from AWS list prices. To get the
-   price, init sends the generated configuration and the region to Stacktape's price estimator. The
-   configuration holds resource names and settings, which can include file paths such as
-   `dockerfilePath` or `entryfilePath`, start commands and environment variable names, but not your
-   code. Anything the code could not settle was decided for you, listed under "Decided for you", and
+   costs — a real monthly estimate per resource and in total, priced on your machine from the AWS list
+   prices bundled with the CLI, which are as old as your CLI version. Anything the code could not settle
+   was decided for you, listed under "Decided for you", and
    can be changed with one click — the
    configuration is rebuilt from your choice, and the price updates with it. Nothing blocks. You choose
    YAML or TypeScript, and the file is written when you click **Save … & continue**.
@@ -223,11 +220,20 @@ stacktape init --headless --coding-agent none --infrastructure-type low-cost
 ### Does my code leave my machine?
 
 If you choose Claude Code or Codex, that local agent sends the file contents it selects to its own
-model provider under your account, just as it normally does. Stacktape receives no source code. To
-price the Review step, init sends the generated configuration and the region to Stacktape's price
-estimator. The configuration can include file paths, start commands and environment variable names from
-your project. If you choose **Files only**, no AI provider receives code either, and the price request
-is the same.
+model provider under your account, just as it normally does. If you choose **Files only**, no AI
+provider receives code either. Stacktape receives no source code and no configuration: the Review
+step's prices are computed on your machine.
+
+Besides the agent, init makes these network requests:
+
+- **AWS.** When the wizard opens, it asks AWS which account your local credentials belong to (STS
+  `GetCallerIdentity`), so the Deploy step can show the exact target. The deploy itself goes to your AWS
+  account.
+- **Stacktape, only when this machine is signed in.** The wizard asks Stacktape which user and
+  organization the machine is signed in as. A signed-in deploy goes through your Stacktape organization,
+  as `stacktape deploy` does. Signing in or connecting the Console from the wizard contacts Stacktape too.
+- **Package registries, only if you click Try it on this machine first.** The Docker image build may
+  download your project's dependencies; see [What does “Try it here first” run?](#what-does-try-it-here-first-run)
 
 Stacktape does receive anonymous outcome statistics — which frameworks were detected, whether the
 deploy succeeded, how long the analysis took — so we can see where generation fails and fix it. Set
@@ -251,8 +257,7 @@ deploy command will use and shows the exact account, region and stack target for
 
 ### Do I need a Stacktape account?
 
-No. Analyzing your project and writing the file happen on your machine. Only the generated
-configuration and the region go to Stacktape's price estimator.
+No. Analyzing your project, pricing it and writing the file happen on your machine.
 The deploy uses your local AWS credentials. After a successful deploy, the wizard offers the
 Stacktape Console (free up to $200 a month of AWS spend) for deploy history, costs, alerts and team
 access. You can connect it there or later with `stacktape connect`, or skip it. If this machine is

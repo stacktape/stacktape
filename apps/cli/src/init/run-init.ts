@@ -115,7 +115,7 @@ export type InitOptions = {
    * user's subscription. Production never passes it.
    */
   runSession?: typeof runAgentSessionWithRetry;
-  /** Overrides the optional anonymous pricing request in tests and offline qualification. */
+  /** Overrides the local price estimate in tests and offline qualification. */
   estimateCost?: typeof estimateMonthlyCost;
   openBrowser?: (url: string) => Promise<unknown>;
   onOutput?: (line: string) => void;

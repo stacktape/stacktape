@@ -13,9 +13,23 @@ import { projectSettingsForCommand } from '../../domain/config-manager/project-s
 import { CliError } from '../../utils/errors';
 
 const groups: Record<string, readonly string[]> = {
-  Daily: ['init', 'dev', 'dev stop', 'deploy', 'diff', 'rollback', 'delete', 'validate', 'synth', 'package', 'status'],
-  Debug: ['logs', 'metrics', 'stack', 'incident', 'error', 'alarm', 'container', 'bastion', 'aws'],
-  Data: ['query', 'bucket', 'param', 'script', 'deployment-script'],
+  Daily: [
+    'init',
+    'dev',
+    'dev stop',
+    'tunnel',
+    'deploy',
+    'diff',
+    'rollback',
+    'delete',
+    'validate',
+    'synth',
+    'package',
+    'status'
+  ],
+  Debug: ['logs', 'metrics', 'stack', 'incident', 'error', 'alarm', 'workflow', 'container', 'bastion', 'aws'],
+  Data: ['query', 'bucket', 'param', 'script', 'deployment-script', 'database'],
+  Costs: ['cost', 'stage', 'spend'],
   Secrets: ['secret'],
   Account: [
     'login',
