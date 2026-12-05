@@ -189,9 +189,9 @@ describe('cost report', () => {
     expect(text).toContain(
       'AWS: $2,100.00 a month now, $1,990.00 with the priced changes applied together ($110.00 less).'
     );
-    expect(text).toContain('$483.00 now (Flexible, 23%), $497.50 after (Flexible, 25%)');
-    expect(text).toContain('Already paying that fee: you would pay $95.50 a month less in total.');
-    expect(text).toContain('the fee would be $387.50 a month more than the AWS saving');
+    expect(text).toContain('$567.00 now (Flexible, 27%), $557.20 after (Flexible, 28%)');
+    expect(text).toContain('Already paying that fee: you would pay $119.80 a month less in total.');
+    expect(text).toContain('the fee would be $447.20 a month more than the AWS saving');
     expect(text).toContain('apply these changes yourself with the open-source CLI for free');
     expect(text).toContain('do not include credits, savings plans');
   });
@@ -577,7 +577,7 @@ describe('cost report', () => {
     });
     const text = formatCostReport(result([crossing]), plain).join('\n');
     expect(text).toContain(
-      'Already paying that fee: you would pay $38.77 a month more in total, because the lower bill falls into a band with a higher rate.'
+      'Already paying that fee: you would pay $18.73 a month more in total, because the lower bill falls into a band with a higher rate.'
     );
   });
 
@@ -715,7 +715,7 @@ describe('cost report', () => {
       });
     const agent = result([exact('a'), exact('b')]);
     expect(agent.totals.nowUsd).toBe(200.01);
-    expect(agent.fee).toMatchObject({ kind: 'what-if', feeBeforeUsd: 50 });
+    expect(agent.fee).toMatchObject({ kind: 'what-if', feeBeforeUsd: 58 });
   });
 
   test('money keeps cents and shows a negative amount with a minus sign', () => {

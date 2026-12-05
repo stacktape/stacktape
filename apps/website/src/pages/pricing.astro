@@ -5,12 +5,21 @@ import PlainPage from '../components/PlainPage.astro';
 
 type Plan = { name: string; price: string; note: string; lines: string[]; action?: { label: string; href: string } };
 
-/** Flexible: one rate for the whole month's managed AWS spend, picked by how large that spend is. */
+/**
+ * Flexible: one rate for the whole month's managed AWS spend, picked by how large that spend is. A copy of `FEE_BANDS`
+ * in packages/console-api/src/billing.ts, which billing charges by; change both together.
+ */
 const FLEXIBLE_BANDS = [
-  { label: 'Up to $2,000', upTo: 2_000, rate: 25 },
-  { label: 'Over $2,000, up to $5,000', upTo: 5_000, rate: 23 },
-  { label: 'Over $5,000, up to $10,000', upTo: 10_000, rate: 21 },
-  { label: 'Over $10,000, up to $25,000', upTo: 25_000, rate: 20 },
+  { label: 'Up to $1,000', upTo: 1_000, rate: 29 },
+  { label: 'Over $1,000, up to $2,000', upTo: 2_000, rate: 28 },
+  { label: 'Over $2,000, up to $3,000', upTo: 3_000, rate: 27 },
+  { label: 'Over $3,000, up to $4,000', upTo: 4_000, rate: 26 },
+  { label: 'Over $4,000, up to $5,000', upTo: 5_000, rate: 25 },
+  { label: 'Over $5,000, up to $7,500', upTo: 7_500, rate: 24 },
+  { label: 'Over $7,500, up to $10,000', upTo: 10_000, rate: 23 },
+  { label: 'Over $10,000, up to $15,000', upTo: 15_000, rate: 22 },
+  { label: 'Over $15,000, up to $20,000', upTo: 20_000, rate: 21 },
+  { label: 'Over $20,000, up to $25,000', upTo: 25_000, rate: 20 },
   { label: 'Over $25,000', upTo: Number.POSITIVE_INFINITY, rate: 19 }
 ] as const;
 
@@ -19,7 +28,7 @@ const dollars = (amount: number) => `$${amount.toLocaleString('en-US', { maximum
 
 const flexibleFee = (spend: number) => dollars((spend * flexibleRate(spend)) / 100);
 
-const FLEXIBLE_EXAMPLES = [500, 1_000, 3_000, 8_000].map((spend) => ({
+const FLEXIBLE_EXAMPLES = [500, 1_000, 3_000, 8_000, 15_000, 40_000].map((spend) => ({
   spend: dollars(spend),
   rate: flexibleRate(spend),
   fee: flexibleFee(spend)
@@ -42,7 +51,7 @@ const PLANS: Plan[] = [
   },
   {
     name: 'Flexible',
-    price: '19–25%',
+    price: '19–29%',
     note: `Of managed AWS spend, so ${flexibleFee(1_000)} on ${dollars(1_000)} a month. No spend limit.`,
     lines: [
       'Everything in Free',
@@ -69,8 +78,8 @@ const PLANS: Plan[] = [
 <PlainPage
   wide
   title="Pricing"
-  description="The Stacktape CLI is open source and free. The Console is free up to $200 a month of managed AWS spend, and Flexible costs 19–25% of it. Never per seat."
-  lead="The CLI is free. The Console is free up to $200 a month in managed AWS spend. Flexible costs 19–25% of it when you upgrade."
+  description="The Stacktape CLI is open source and free. The Console is free up to $200 a month of managed AWS spend, and Flexible costs 19–29% of it. Never per seat."
+  lead="The CLI is free. The Console is free up to $200 a month in managed AWS spend. Flexible costs 19–29% of it when you upgrade."
 >
   <section class="band" aria-labelledby="open-source">
     <div>

@@ -15,16 +15,22 @@ export const FREE_PLAN_GRACE_DAYS = 7;
  * Billing charges by this table and the plans page shows it, so what the page promises is what is charged.
  */
 export const FEE_BANDS = [
-  { upToUsd: 2_000, percentage: 25 },
-  { upToUsd: 5_000, percentage: 23 },
-  { upToUsd: 10_000, percentage: 21 },
+  { upToUsd: 1_000, percentage: 29 },
+  { upToUsd: 2_000, percentage: 28 },
+  { upToUsd: 3_000, percentage: 27 },
+  { upToUsd: 4_000, percentage: 26 },
+  { upToUsd: 5_000, percentage: 25 },
+  { upToUsd: 7_500, percentage: 24 },
+  { upToUsd: 10_000, percentage: 23 },
+  { upToUsd: 15_000, percentage: 22 },
+  { upToUsd: 20_000, percentage: 21 },
   { upToUsd: 25_000, percentage: 20 },
   { upToUsd: Infinity, percentage: 19 }
 ] as const;
 
 export type FeeBand = (typeof FEE_BANDS)[number];
 
-/** The band for a month's spend. Each band includes its upper bound: $2,000 is charged 25%, $2,000.01 is 23%. */
+/** The band for a month's spend. Each band includes its upper bound: $1,000 is charged 29%, $1,000.01 is 28%. */
 export const feeBandFor = (monthlyAwsSpendUsd: number): FeeBand =>
   FEE_BANDS.find((band) => monthlyAwsSpendUsd <= band.upToUsd) ?? FEE_BANDS[FEE_BANDS.length - 1]!;
 

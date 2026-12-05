@@ -13,32 +13,32 @@ describe('feeWhatIf', () => {
   });
 
   test('a saving that crosses the Free limit drops the whole fee', () => {
-    // $300 is billed 25% on Flexible; $180 fits the Free plan.
+    // $300 is billed 29% on Flexible; $180 fits the Free plan.
     expect(feeWhatIf({ awsBeforeUsd: 300, awsAfterUsd: 180 })).toMatchObject({
-      feeBeforeUsd: 75,
+      feeBeforeUsd: 87,
       feeAfterUsd: 0,
-      netSavingIfPayingUsd: 195,
+      netSavingIfPayingUsd: 207,
       netSavingIfStartingUsd: 120
     });
   });
 
   test('a lower bill can fall into a band with a higher rate, and both sides show it', () => {
-    // $2,100 is billed 23% ($483); $1,990 is billed 25% ($497.50).
-    const fee = feeWhatIf({ awsBeforeUsd: 2100, awsAfterUsd: 1990 });
+    // $2,050 is billed 27% ($553.50); $1,990 is billed 28% ($557.20).
+    const fee = feeWhatIf({ awsBeforeUsd: 2050, awsAfterUsd: 1990 });
     expect(fee).toMatchObject({
-      feeBeforeUsd: 483,
-      feeAfterUsd: 497.5,
-      feePercentageBefore: 23,
-      feePercentageAfter: 25
+      feeBeforeUsd: 553.5,
+      feeAfterUsd: 557.2,
+      feePercentageBefore: 27,
+      feePercentageAfter: 28
     });
-    expect(fee.netSavingIfPayingUsd).toBe(95.5);
+    expect(fee.netSavingIfPayingUsd).toBe(56.3);
     // Someone not paying yet would pay the whole new fee: more than the AWS saving.
-    expect(fee.netSavingIfStartingUsd).toBe(-387.5);
+    expect(fee.netSavingIfStartingUsd).toBe(-497.2);
   });
 
   test('the fee comes from the published helpers, not a copy', () => {
     expect(whatIfFeeUsd(200)).toBe(0);
-    expect(whatIfFeeUsd(200.01)).toBe(50);
+    expect(whatIfFeeUsd(200.01)).toBe(58);
     expect(whatIfFeeUsd(30_000)).toBe(5700);
   });
 
@@ -49,10 +49,10 @@ describe('feeWhatIf', () => {
   });
 
   test('a saving that lands in a band with a higher rate is a negative net saving, not a smaller positive one', () => {
-    // $2,001 is billed 23% ($460.23); $2,000 is billed 25% ($500): $1 less on AWS is $38.77 more in total.
+    // $2,001 is billed 27% ($540.27); $2,000 is billed 28% ($560): $1 less on AWS is $18.73 more in total.
     const fee = feeWhatIf({ awsBeforeUsd: 2001, awsAfterUsd: 2000 });
-    expect(fee.netSavingIfPayingUsd).toBe(-38.77);
-    expect(fee.netSavingIfStartingUsd).toBe(-499);
+    expect(fee.netSavingIfPayingUsd).toBe(-18.73);
+    expect(fee.netSavingIfStartingUsd).toBe(-559);
   });
 
   test('the result says it is a what-if and what it assumes', () => {
@@ -74,9 +74,9 @@ describe('feeFromPlan', () => {
     scannedAccount: 'connected',
     estimate: {
       month: '2026-11',
-      reportedSpendUsd: 2100,
-      feeUsd: 483,
-      withSaving: { reportedSpendUsd: 1990, feeUsd: 497.5 }
+      reportedSpendUsd: 2050,
+      feeUsd: 553.5,
+      withSaving: { reportedSpendUsd: 1990, feeUsd: 557.2 }
     },
     ...overrides
   });
@@ -88,12 +88,12 @@ describe('feeFromPlan', () => {
     expect(outcome.fee).toMatchObject({
       kind: 'plan-estimate',
       month: '2026-11',
-      reportedSpendUsd: 2100,
+      reportedSpendUsd: 2050,
       reportedSpendAfterUsd: 1990,
-      estimatedFeeUsd: 483,
-      estimatedFeeAfterUsd: 497.5,
-      // $110 less AWS, $14.50 more fee: $95.50 less in total.
-      estimatedNetSavingUsd: 95.5
+      estimatedFeeUsd: 553.5,
+      estimatedFeeAfterUsd: 557.2,
+      // $60 less AWS, $3.70 more fee: $56.30 less in total.
+      estimatedNetSavingUsd: 56.3
     });
     expect(outcome.fee.label).toStartWith('Estimate, not a charge');
     expect(JSON.stringify(outcome.fee)).not.toMatch(/charged/i);
@@ -126,30 +126,30 @@ describe('feeFromPlan', () => {
   });
 
   test('a fee that rises on a lower bill says why next to the numbers (re-check)', () => {
-    // $2,000.004 is charged 23% ($460); $1,900.004 falls into the 25% band ($475).
+    // $2,000.004 is charged 27% ($540); $1,950.004 falls into the 28% band ($546).
     const outcome = feeFromPlan(
       plan({
         estimate: {
           month: '2026-11',
           reportedSpendUsd: 2000.004,
-          feeUsd: 460,
-          withSaving: { reportedSpendUsd: 1900.004, feeUsd: 475 }
+          feeUsd: 540,
+          withSaving: { reportedSpendUsd: 1950.004, feeUsd: 546 }
         }
       }),
       '111111111111'
     );
     expect(outcome.kind === 'estimate' && outcome.fee.feeRise).toBe(
-      'The estimated fee rises from $460 to $475 because spend of $2,000 or less a month has a rate of 25% instead of 23%, on the whole month.'
+      'The estimated fee rises from $540 to $546 because spend of $2,000 or less a month has a rate of 28% instead of 27%, on the whole month.'
     );
-    expect(outcome.kind === 'estimate' && outcome.fee.estimatedNetSavingUsd).toBe(85);
+    expect(outcome.kind === 'estimate' && outcome.fee.estimatedNetSavingUsd).toBe(44);
     // No rise, no sentence.
     const lower = feeFromPlan(plan(), '111111111111');
     expect(lower.kind === 'estimate' && 'feeRise' in lower.fee && lower.fee.feeRise).toBe(
-      'The estimated fee rises from $483 to $497.50 because spend of $2,000 or less a month has a rate of 25% instead of 23%, on the whole month.'
+      'The estimated fee rises from $553.50 to $557.20 because spend of $2,000 or less a month has a rate of 28% instead of 27%, on the whole month.'
     );
     expect(feeWhatIf({ awsBeforeUsd: 3000, awsAfterUsd: 2900 }).feeRise).toBeUndefined();
-    expect(feeWhatIf({ awsBeforeUsd: 2100, awsAfterUsd: 1990 }).feeRise).toBe(
-      'The fee rises from $483 to $497.50 because spend of $2,000 or less a month has a rate of 25% instead of 23%, on the whole month.'
+    expect(feeWhatIf({ awsBeforeUsd: 2050, awsAfterUsd: 1990 }).feeRise).toBe(
+      'The fee rises from $553.50 to $557.20 because spend of $2,000 or less a month has a rate of 28% instead of 27%, on the whole month.'
     );
   });
 
