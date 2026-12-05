@@ -102,8 +102,11 @@ const codeFrame = (): ShikiTransformer => ({
   }
 });
 
+/** The code theme of the blog. The social code cards (`media/scripts/code-card.ts`) use it too. */
+export const BLOG_CODE_THEME = 'vitesse-dark';
+
 export const blogShikiConfig = {
-  theme: 'vitesse-dark',
+  theme: BLOG_CODE_THEME,
   langs: ['ts', 'yaml', 'bash', 'json', 'diff', 'python', 'dockerfile'],
   transformers: [transformerMetaHighlight(), transformerNotationHighlight(), transformerNotationDiff(), codeFrame()]
 };

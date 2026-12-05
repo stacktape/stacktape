@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { chromium } from '@playwright/test';
 import { codeToHtml } from 'shiki';
+import { BLOG_CODE_THEME } from '../../src/blog/shiki.ts';
 import { colors, terminal } from './look.ts';
 import { assertTools } from './tools.ts';
 
@@ -103,7 +104,7 @@ const main = async () => {
   assertTools({ forRecording: false });
   const codeHtml = await codeToHtml(code, {
     lang,
-    theme: 'catppuccin-mocha',
+    theme: BLOG_CODE_THEME,
     transformers: [
       {
         line(node, line) {

@@ -149,6 +149,16 @@ The same feature, written the way we do not write:
 Every visual comes from a checked-in script, so it can be made again when the CLI or the Console changes. Do not paste a
 manual screenshot.
 
+| Visual                | Made with                                                                                                   |
+| --------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Terminal recording    | A tape in `apps/website/media/tapes/`, recorded with `pnpm --filter @stacktape/website media:record <tape>` |
+| Code image for social | `pnpm --filter @stacktape/website media:code-card <snippet>`                                                |
+| Console screenshot    | A shot file in the Console's capture lane (`apps/console/ui/e2e/ui-capture/README.md`, private)             |
+| Console recording     | A tour file in the same lane                                                                                |
+
+The [media guide](../apps/website/media/README.md) covers the tapes and the code images. Copy the files a post uses into
+the post's folder and commit them with the post.
+
 - **Code** stays text in the blog post and in the GitHub body, so readers can copy it. Code as an image is only for
   places that cannot render code.
 - **Console screenshots** use the demo organization, never a real customer's data. Say "demo data" in the caption.
