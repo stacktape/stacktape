@@ -1,0 +1,33 @@
+---
+/**
+ * Where a feature lives and whether it is finished. Put the badges on their own line under the feature's heading.
+ *
+ *   <Badge of="cli" /> <Badge of="preview" />
+ */
+import Tape from '../../brand/Tape.astro';
+
+type Props = { of: 'cli' | 'console' | 'preview' };
+
+const BADGES = {
+  cli: { label: 'Open-source CLI', tone: 'teal' },
+  console: { label: 'Console', tone: 'gray' },
+  preview: { label: 'Preview', tone: 'gray' }
+} as const;
+const badge = BADGES[Astro.props.of];
+if (!badge) throw new Error(`Badge "of" must be cli, console or preview, not "${Astro.props.of}".`);
+---
+
+<Tape class:list={['post-badge', `post-badge--${Astro.props.of}`]} tone={badge.tone}>{badge.label}</Tape>
+
+<style>
+  /* Badges sit on their own line under a heading; the bottom margin keeps the next paragraph off them. */
+  :global(.post-badge) {
+    margin: 0 var(--brand-space-1) var(--brand-space-4) 0;
+    vertical-align: 0.1em;
+    font-size: var(--brand-type-xs);
+  }
+
+  :global(.post-badge--preview) {
+    color: #ed8b00;
+  }
+</style>

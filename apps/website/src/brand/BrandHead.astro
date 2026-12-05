@@ -1,5 +1,12 @@
 ---
-const image = new URL('/brand/open-graph.png', Astro.site ?? Astro.url).href;
+type Props = {
+  /** A page's own Open Graph image, such as a blog post's generated one. Other pages share the wordmark image. */
+  image?: string;
+  imageAlt?: string;
+};
+
+const { image: path = '/brand/open-graph.png', imageAlt = 'Stacktape wordmark' } = Astro.props;
+const image = new URL(path, Astro.site ?? Astro.url).href;
 ---
 
 <link rel="icon" type="image/png" sizes="16x16" href="/brand/icon-16.png" />
@@ -8,7 +15,7 @@ const image = new URL('/brand/open-graph.png', Astro.site ?? Astro.url).href;
 <link rel="apple-touch-icon" href="/brand/icon-180.png" />
 <meta property="og:image" content={image} />
 <meta property="og:image:type" content="image/png" />
-<meta property="og:image:alt" content="Stacktape wordmark" />
+<meta property="og:image:alt" content={imageAlt} />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta name="twitter:image" content={image} />

@@ -1,0 +1,152 @@
+---
+title: Sleeping stages stop staging outside working hours
+description:
+  Set awake hours on a stage that is not production, and Stacktape stops its containers, databases and NAT instances for
+  the rest of the day.
+date: 2026-12-03
+author: matus
+kind: launch
+series: { name: Launch, day: 3, of: 15 }
+draft: true
+---
+
+import costs from './costs-per-stack.png';
+import tour from './console-tour.mp4';
+import tourWebm from './console-tour.webm';
+import tourPoster from './console-tour.jpg';
+
+A staging stage usually runs all night and all weekend for nobody. From Stacktape 4.1.0, a stage can sleep outside the
+hours you set: Stacktape stops what bills by the hour and starts it again before people need it.
+
+## Turning it on
+
+<Badge of="cli" /> <Badge of="console" />
+
+Add `sleep` to `stackConfig`. The config below gives `staging` awake hours from 08:00 to 19:00 in Prague, Monday to
+Friday. Every other stage the file deploys stays awake.
+
+```ts title="stacktape.ts" {9-12}
+import { defineConfig, JsBundleImagePackaging, WebService } from 'stacktape';
+
+export default defineConfig(({ stage }) => {
+  const api = new WebService({
+    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
+    resources: { cpu: 0.25, memory: 512 }
+  });
+  return {
+    stackConfig: {
+      sleep: stage === 'staging' ? { awakeHours: { timezone: 'Europe/Prague', from: '08:00', to: '19:00' } } : undefined
+    },
+    resources: { api }
+  };
+});
+```
+
+The same setting in a YAML config applies to every stage the file deploys. Stages that count as production ignore it.
+
+```yaml title="stacktape.yml"
+stackConfig:
+  sleep:
+    awakeHours:
+      timezone: Europe/Prague
+      from: '08:00'
+      to: '19:00'
+```
+
+### Checking a sleeping stage
+
+`stacktape stage status` says whether the stage sleeps, when it wakes and what keeps billing meanwhile.
+
+```bash
+$ stacktape stage status --stage staging --region eu-west-1
+Stage staging is asleep since Tue 1 Dec 19:02 (Europe/Prague).
+It is outside the awake hours (Monday to Friday, 08:00 to 19:00, Europe/Prague).
+Next: it is up at Wed 2 Dec 08:00 (Europe/Prague), when its awake hours start. Waking starts at 07:47.
+```
+
+<Callout kind="note">
+  A deploy wakes a sleeping stage first and waits for its databases and services. After the deploy, the stage stays
+  awake for 2 hours.
+</Callout>
+
+## Keeping work that runs at night
+
+A nightly import that runs in a worker service would stop with the stage. Name it in `keepAwake` and it keeps running
+while the rest of the stage sleeps. This change also keeps the stage up until 21:00.
+
+```ts title="stacktape.ts"
+stackConfig: {
+  sleep: {
+    awakeHours: { timezone: 'Europe/Prague', from: '08:00', to: '19:00' } // [!code --]
+    awakeHours: { timezone: 'Europe/Prague', from: '08:00', to: '21:00' }, // [!code ++]
+    keepAwake: ['nightlyImport'] // [!code ++]
+  }
+}
+```
+
+A plain diff works too, for example to show a change to a Dockerfile:
+
+```diff
+ FROM node:24-slim
+-RUN npm install
++RUN npm ci --omit=dev
+ COPY . .
+```
+
+<Callout kind="warning">
+  Everyone who deploys the stage needs Stacktape 4.1.0 or newer. An older 4.x version refuses a config that contains
+  `sleep`.
+</Callout>
+
+## Seeing the savings in the Console
+
+<Badge of="console" /> <Badge of="preview" />
+
+The Costs page shows each stage's month-to-date spend, so a stage that sleeps shows the difference within a day.
+
+<Figure
+  src={costs}
+  framed
+  caption="Costs per stack in the Console: month-to-date spend for every stage in the AWS account."
+/>
+
+<Video src={tour} webm={tourWebm} poster={tourPoster} caption="From the Console overview to the budgets list." />
+
+<Callout kind="limits">
+
+- Load balancers, NAT gateways and the storage of stopped databases keep billing. `stacktape stage status` lists them.
+- A `POST` that arrives while the stage sleeps gets a `503` and is dropped. The client must send it again.
+- Redis, OpenSearch and Kafka do not stop.
+
+</Callout>
+
+## Breaking changes
+
+These v3 flags and engine types are gone in v4.
+
+| Removed                               | Replacement                                                    |
+| ------------------------------------- | -------------------------------------------------------------- |
+| `--hotSwap`                           | Nothing. `deploy` updates code-only changes directly.          |
+| `--devMode`                           | `stacktape dev`                                                |
+| `dev --container`                     | `dev --resources <name>`                                       |
+| `aurora-postgresql-serverless` engine | `aurora-postgresql-serverless-v2`                              |
+| `--templateId`                        | A configuration file in the repository, passed with `--config` |
+
+## Everything else
+
+<details>
+<summary>11 smaller changes</summary>
+
+- `stacktape stage sleep` and `stacktape stage wake` put a stage to sleep and wake it by hand.
+- A sleeping stage's address shows a waking page while the stage starts.
+- `whenIdle` puts a stage to sleep when nobody used it for 30 minutes.
+- Uptime checks in the config do not fail while the stage sleeps.
+- `stacktape stage status` estimates what the sleep saved in the last 7 days.
+- `bastion session`, `query sql` and `container exec` offer to wake a sleeping stage.
+- `stacktape delete` works on a sleeping stage.
+- A rollback to a release that used `sleep` is refused on a production stage.
+- Awake hours follow daylight saving time in their time zone.
+- A wake on Fargate Spot keeps trying while AWS has no Spot capacity.
+- Cost estimates count the early wake.
+
+</details>

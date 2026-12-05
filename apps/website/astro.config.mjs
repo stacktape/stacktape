@@ -1,6 +1,8 @@
+import mdx from '@astrojs/mdx';
 import react from '@astrojs/react';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'astro/config';
+import { blogShikiConfig } from './src/blog/shiki.ts';
 import { websitePublication } from './src/build/publish.mjs';
 
 const deployStage = process.env.STACKTAPE_WEBSITE_STAGE;
@@ -10,7 +12,12 @@ export default defineConfig({
   // The README concept became the homepage; the address it was reviewed under keeps working. The benchmark page was
   // removed (owner, 25 Nov 2026): its figures link to the public benchmark repository instead.
   redirects: { '/readme': '/', '/benchmarks': '/' },
-  integrations: [react(), ...(deployStage ? [websitePublication(deployStage)] : [])],
+  integrations: [
+    react(),
+    // Blog posts (src/content/blog). Their code blocks are highlighted here, at build time.
+    mdx({ syntaxHighlight: 'shiki', shikiConfig: blogShikiConfig }),
+    ...(deployStage ? [websitePublication(deployStage)] : [])
+  ],
   vite: {
     plugins: [tailwindcss()],
     ssr: {
