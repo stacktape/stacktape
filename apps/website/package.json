@@ -6,6 +6,10 @@
   "scripts": {
     "build": "astro build",
     "dev": "astro dev --port 9002",
+    "media:check": "node media/scripts/tools.ts",
+    "media:code-card": "node media/scripts/code-card.ts",
+    "media:record": "node media/scripts/record.ts",
+    "media:record:all": "node media/scripts/record.ts --all",
     "preview": "astro preview --port 9002",
     "test": "node --test tests/site-release.test.ts",
     "typecheck": "astro check"
@@ -29,6 +33,7 @@
   },
   "devDependencies": {
     "@astrojs/check": "catalog:",
+    "@playwright/test": "1.62.1",
     "@tailwindcss/vite": "4.3.3",
     "@types/hast": "3.0.5",
     "@types/node": "catalog:",
