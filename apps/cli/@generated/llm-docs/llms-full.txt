@@ -3567,7 +3567,7 @@ After a successful deploy, Stacktape prints short stack information and completi
 
 ## Fast deployments
 
-When only the code of functions or container services changed, `stacktape deploy` updates them directly instead of through CloudFormation. A function update takes seconds; a container service runs a normal rolling deployment. Stacktape decides this on its own for every deployment, using CloudFormation whenever anything else changed. It prints the reason when it does.
+When only the code of functions or container services changed, `stacktape deploy` updates them directly instead of through CloudFormation. A function update takes seconds; a container service runs a normal rolling deployment. Stacktape decides this on its own for every deployment, using CloudFormation whenever anything else changed. It prints the reason when it does. A fast deployment prints no [cost estimate](/managing-costs/cost-estimates), because only code changed and the estimate is the one already deployed; the `--agent` result still carries it as `price`.
 
 Code that several functions share is packaged into a Lambda layer. A change to it is a code change too: Stacktape publishes the new layer version itself and gives every function that uses it the new version together with its own code, so a change to shared code deploys as fast as a change to one function.
 
@@ -22529,8 +22529,10 @@ deployments that break your rules, such as oversized instances or unapproved reg
 Source: `apps/docs/content/managing-costs/cost-estimates.mdx`
 Route: `/managing-costs/cost-estimates`
 
-Every `stacktape deploy` and `stacktape diff` shows what your configuration costs per month at AWS list prices, and how
-the deploy changes that cost. `stacktape init` shows the same estimate for the file it writes.
+Every `stacktape diff`, and every `stacktape deploy` that goes through CloudFormation, shows what your configuration
+costs per month at AWS list prices, and how the deploy changes that cost. A
+[fast deployment](/cli/deploy#fast-deployments) changes only code, so the estimate cannot change, and it prints none.
+`stacktape init` shows the same estimate for the file it writes.
 
 The estimate is made on your machine. Your configuration is never sent anywhere to be priced, and it works without a
 Stacktape account.
@@ -22615,7 +22617,7 @@ newly billed by another company, and a setting that changes what each use costs,
 `resizeImage: each second of run time costs 8× more (1,024 MB instead of 128 MB)`. That last kind has no monthly
 amount, because the estimate does not know your usage.
 
-- A deploy that changes only code shows "no change".
+- A deploy through CloudFormation that changes only code, such as one with `--full`, shows "no change".
 - After `stacktape rollback`, the next deploy compares with the release the rollback restored.
 - `stacktape diff` shows the same comparison without deploying.
 

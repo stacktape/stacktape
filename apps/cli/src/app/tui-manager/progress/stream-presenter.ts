@@ -14,7 +14,9 @@ import {
   formatDuration,
   isTextStylingEnabled,
   stripAnsi,
-  visibleWidth
+  terminalWrapWidth,
+  visibleWidth,
+  wrapLine
 } from '../format/text';
 import { glyphs } from '../ui/glyphs';
 
@@ -180,7 +182,7 @@ export class StreamPresenter {
         if (activity.eventType === 'RUN_SCRIPT' && this.scriptBlocks.has(activity.id)) {
           this.closeScriptBlock(activity);
         } else {
-          this.writePermanent([this.finishedActivityLine(activity)]);
+          this.writeWrapped([this.finishedActivityLine(activity)]);
         }
         break;
       }
@@ -202,7 +204,14 @@ export class StreamPresenter {
                 ? glyphs.success
                 : glyphs.info
         );
-        this.writePermanent(lines.map((line, index) => (index === 0 ? `${symbol} ${line}` : `  ${line}`)));
+        // The symbol is a letter for info lines, so the line is wrapped with two spaces in its place.
+        this.writePermanent(
+          lines.flatMap((line, index) => {
+            const wrapped = wrapLine(`  ${line}`, terminalWrapWidth());
+            if (index === 0) wrapped[0] = `${symbol} ${wrapped[0].slice(2)}`;
+            return wrapped;
+          })
+        );
         break;
       }
       case 'prompt-opened':
@@ -211,7 +220,7 @@ export class StreamPresenter {
       case 'prompt-closed': {
         if (!record.cancelled) {
           const answer = record.sensitive ? 'provided' : (record.answer ?? 'answered');
-          this.writePermanent([
+          this.writeWrapped([
             `${colorize('cyan', '?')} ${this.promptMessages.get(record.promptId) ?? 'Input'}  ${colorize('gray', answer)}`
           ]);
         }
@@ -219,7 +228,7 @@ export class StreamPresenter {
         break;
       }
       case 'session-completed':
-        this.writePermanent([
+        this.writeWrapped([
           '',
           `${colorize(record.summary.success ? 'green' : 'red', record.summary.success ? glyphs.success : glyphs.error)} ${bold(record.summary.message)}`,
           ...record.summary.links.map((link) => `  ${colorize('gray', `${link.label}:`)} ${link.url}`),
@@ -438,6 +447,12 @@ export class StreamPresenter {
     this.hideCursor();
     this.writeRaw(`${lines.join('\n')}\n`);
     this.transientRows = lines.length;
+  }
+
+  /** Writes lines the CLI authored, wrapped at spaces to the terminal. Workload and command output is never wrapped. */
+  private writeWrapped(lines: string[]) {
+    const width = terminalWrapWidth();
+    this.writePermanent(lines.flatMap((line) => wrapLine(line, width)));
   }
 
   private writePermanent(lines: string[]) {

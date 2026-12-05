@@ -473,14 +473,11 @@ const apiTemplate = ({ logLevel, imageTag }: { logLevel: string; imageTag: strin
 const IMAGE_REPOSITORY = `${ACCOUNT_ID}.dkr.ecr.${REGION}.amazonaws.com/${STACK_NAME}-repo`;
 
 /** Why the deploy goes through CloudFormation: the CLI's own check of the template diff. */
-const printFullDeployReason = (previous: Record<string, unknown>, next: Record<string, unknown>) => {
-  const reason = deployedStackOverviewManager.findReasonForFullDeployment({
+const findFullDeployReason = (previous: Record<string, unknown>, next: Record<string, unknown>) =>
+  deployedStackOverviewManager.findReasonForFullDeployment({
     cfTemplateDiff: diffTemplate({ Resources: previous }, { Resources: next }),
     builtImageRepositoryUrl: IMAGE_REPOSITORY
   });
-  if (reason) tuiManager.info(`Deploying through CloudFormation: ${reason}.`);
-  return reason;
-};
 
 /** The direct update of the web service (commands/deploy/fast-deploy.ts, commands/_utils/cw-deployment.ts). */
 const runFastUpdate = async ({ ms }: { ms: number }) => {
@@ -513,8 +510,9 @@ const runDeployCommandOnce = async (run: () => Promise<void>) => {
 
 /**
  * Run 1 changes `LOG_LEVEL`: the task definition changes beyond its image, so the deploy goes through CloudFormation
- * and says why. Run 2 changes only code: the deploy updates the service directly. The tape types the second command
- * after the first ends.
+ * and says why, right before the deploy phase (commands/deploy/index.ts). Run 2 changes only code: the deploy updates
+ * the service directly and prints no estimate, which is the deployed one. The tape types the second command after the
+ * first ends.
  */
 const runFastDeploy = async () => {
   useDeployedStack();
@@ -527,13 +525,11 @@ const runFastDeploy = async () => {
     tuiManager.setPhase('BUILD_AND_PACKAGE');
     if (run === 1) {
       await runPackage({ imageSizeMb: 187.4, buildMs: 500 });
-      printFullDeployReason(
+      const reason = findFullDeployReason(
         apiTemplate({ logLevel: 'info', imageTag: '7f3a91c2' }),
         apiTemplate({ logLevel: 'debug', imageTag: '7f3a91c2' })
       );
-      // Paced for the recording: the estimate that follows is taller than the rest of a 28-row terminal and pushes the
-      // reason out of view. In a real run it prints right after the reason.
-      await sleep(1500);
+      if (!reason) throw new Error('A changed environment variable should need CloudFormation.');
       await printPrice({ newConfig: after, deployed: { version: 'v000004', config: before } });
       printChangePlan({
         action: 'update',
@@ -544,6 +540,8 @@ const runFastDeploy = async () => {
       tuiManager.finishPhase();
       await sleep(300);
       await runUpload({ ms: 300 });
+      tuiManager.info(`Deploying through CloudFormation: ${reason}.`);
+      await sleep(1500);
       await runStackProgress({
         action: 'update',
         resources: [API_TASK_DEFINITION, cfLogicalNames.ecsService('api', false)],
@@ -553,12 +551,11 @@ const runFastDeploy = async () => {
     } else {
       await runPackage({ imageSizeMb: 187.5, buildMs: 600 });
       // No reason: the only change is the image Stacktape built, so the deploy takes the fast path.
-      const reason = printFullDeployReason(
+      const reason = findFullDeployReason(
         apiTemplate({ logLevel: 'debug', imageTag: '7f3a91c2' }),
         apiTemplate({ logLevel: 'debug', imageTag: 'c04be7d9' })
       );
       if (reason) throw new Error(`A code-only change should not need CloudFormation, but: ${reason}`);
-      await printPrice({ newConfig: after, deployed: { version: 'v000005', config: after } });
       tuiManager.finishPhase();
       await sleep(400);
       await runUpload({ ms: 400 });
@@ -569,14 +566,16 @@ const runFastDeploy = async () => {
   });
 };
 
-/** Prisma's output for a migration that cannot be applied, as the task's CloudWatch log returns it. */
+/**
+ * Prisma's output for a migration that cannot be applied, as the task's CloudWatch log returns it. Shortened to lines
+ * that fit a 110-column recording: the CLI never wraps a command's own output, so a longer line would wrap mid-word.
+ */
 const MIGRATION_LOG = [
   'Prisma schema loaded from prisma/schema.prisma',
-  'Datasource "db": PostgreSQL database "app", schema "public" at "my-app-dev-db.abcdefghij.eu-west-1.rds.amazonaws.com:5432"',
   '3 migrations found in prisma/migrations',
   'Applying migration `20261208094512_invoice_status_required`',
   'Error: P3018',
-  'A migration failed to apply. New migrations cannot be applied before the error is recovered from.',
+  'A migration failed to apply.',
   'Migration name: 20261208094512_invoice_status_required',
   'Database error code: 23502',
   'ERROR: column "status" of relation "Invoice" contains null values'
@@ -684,8 +683,7 @@ const runReleaseCommandFailed = async () => {
       tuiManager.setPhase('BUILD_AND_PACKAGE');
       await runPackage({ imageSizeMb: 187.6, buildMs: 1400 });
       await planReleaseCommands({ skip: false, stackExists: true, bucketName: `${STACK_NAME}-deployment-bucket` });
-      const after = config({ logLevel: 'debug' });
-      await printPrice({ newConfig: after, deployed: { version: 'v000006', config: after } });
+      // A fast deployment prints no estimate.
       tuiManager.finishPhase();
       await sleep(1500);
       await runUpload({ ms: 600 });

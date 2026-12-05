@@ -1,7 +1,9 @@
 # Cost estimates
 
-Every `stacktape deploy` and `stacktape diff` shows what your configuration costs per month at AWS list prices, and how
-the deploy changes that cost. `stacktape init` shows the same estimate for the file it writes.
+Every `stacktape diff`, and every `stacktape deploy` that goes through CloudFormation, shows what your configuration
+costs per month at AWS list prices, and how the deploy changes that cost. A
+[fast deployment](/cli/deploy#fast-deployments) changes only code, so the estimate cannot change, and it prints none.
+`stacktape init` shows the same estimate for the file it writes.
 
 The estimate is made on your machine. Your configuration is never sent anywhere to be priced, and it works without a
 Stacktape account.
@@ -86,7 +88,7 @@ newly billed by another company, and a setting that changes what each use costs,
 `resizeImage: each second of run time costs 8× more (1,024 MB instead of 128 MB)`. That last kind has no monthly
 amount, because the estimate does not know your usage.
 
-- A deploy that changes only code shows "no change".
+- A deploy through CloudFormation that changes only code, such as one with `--full`, shows "no change".
 - After `stacktape rollback`, the next deploy compares with the release the rollback restored.
 - `stacktape diff` shows the same comparison without deploying.
 
