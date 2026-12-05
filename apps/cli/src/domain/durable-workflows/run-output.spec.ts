@@ -169,5 +169,5 @@ test('show says when a duration is only a lower bound, and why', () => {
   });
   expect(
     formatRunDetail({ workflowName: 'onboarding', detail: { runId: 'cold', status: 'RUNNING' } as never, history })
-  ).toContain('"at least": AWS saved the step\'s start late');
+  ).toContain('"at least": AWS may have saved the step\'s start late, so the step may have run longer.');
 });

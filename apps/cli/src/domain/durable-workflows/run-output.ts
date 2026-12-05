@@ -45,7 +45,7 @@ export type RunStepJson = {
   startedAt?: string;
   endedAt?: string;
   durationMs?: number;
-  /** The step ran longer than `durationMs`: AWS saved its start late. */
+  /** The step may have run longer than `durationMs`: AWS may have saved its start late. */
   durationIsLowerBound?: true;
   attempts?: number;
   errors: RunStep['errors'];
@@ -255,7 +255,7 @@ const treeLabel = (step: RunStep) => step.name ?? step.displayName.replace(/^.* 
 
 const stepDetail = (step: RunStep, { formatTime }: Required<Pick<TextOptions, 'formatTime'>>) => {
   const parts: string[] = [];
-  // AWS saved the start of a new instance's first step late, so its recorded duration is only a lower bound.
+  // AWS may have saved the step's start late (`LATE_START_MS`), so its recorded duration may be short.
   if (step.durationMs !== undefined)
     parts.push(`${step.durationIsLowerBound ? 'at least ' : ''}${formatDuration(step.durationMs)}`);
   const isCondition = step.subType === 'WaitForCondition';
@@ -317,7 +317,7 @@ export const formatRunDetail = (
     lines.push('Steps', ...formatRunSteps(history.steps, { ...options, formatTime }), '');
     if (flattenRunSteps(history.steps).some(({ step }) => step.durationIsLowerBound))
       lines.push(
-        '"at least": AWS saved the step\'s start late, so it ran longer. The first save on a new Lambda instance can lag the step by several hundred ms.',
+        '"at least": AWS may have saved the step\'s start late, so the step may have run longer. Its start was saved over 500 ms after the invocation began. A new Lambda instance can cause that, and so can work done before the step, like replaying earlier steps or building a map\'s input.',
         ''
       );
   } else {

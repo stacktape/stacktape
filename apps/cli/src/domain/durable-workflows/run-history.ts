@@ -103,7 +103,7 @@ export type RunStep = {
   endedAt?: string;
   /** Milliseconds. For steps whose start was checkpointed with their end, measured from the previous checkpoint. */
   durationMs?: number;
-  /** The step ran longer than `durationMs`: AWS saved its start late (`LATE_START_MS`). */
+  /** The step may have run longer than `durationMs`: AWS may have saved its start late (`LATE_START_MS`). */
   durationIsLowerBound?: true;
   attempts?: number;
   /** One entry per failed attempt, oldest first. */
