@@ -459,6 +459,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   // When only code changed, the changed functions and container services are updated directly instead of through
   // CloudFormation, which takes seconds instead of minutes.
   let fastDeployPlan: FastDeployPlan | undefined;
+  let fullDeployReason: string | undefined;
   if (stack.stackActionType !== 'create') {
     // A failed stack's last successful release tells which of its resources the failed deploys created.
     const lastReleaseTemplate =
@@ -487,7 +488,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
       if ('plan' in planning) {
         fastDeployPlan = planning.plan;
       } else {
-        tui.info(`Deploying through CloudFormation: ${planning.reason}.`);
+        fullDeployReason = planning.reason;
       }
     }
   }
@@ -499,15 +500,15 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     fastDeployPlan.functions.length + fastDeployPlan.services.length > 0 ||
     config.allBucketsToSync.length > 0;
   const releaseVersion = createsRelease ? stack.nextVersion : stack.lastVersion;
-  // Shown for every deploy, fast or full, before the last confirmation.
+  // A fast deployment changes only code, so the configuration and the estimate are the ones already deployed: it prints
+  // no estimate. The command result carries the price either way.
   const price = await stackPrice.result();
-  printStackPrice(tui, price, stackPrice);
+  if (!fastDeployPlan) printStackPrice(tui, price, stackPrice);
 
   // The order of what a deploy shows and asks from here on is fixed, so the features that add to it do not have to
   // agree on it again:
-  //   1. the change plan (below, full deployments only);
-  //   2. the price of the stack and what changed in it: computed once, here, outside the branch below, so a code-only
-  //      deployment shows it too;
+  //   1. the price of the stack and what changed in it (above, full deployments only);
+  //   2. the change plan (below, full deployments only);
   //   3. the offer to resize a database with a short pause: inside the branch below, before the final confirmation,
   //      because it needs the template diff and must finish before CloudFormation starts;
   //   4. the final confirmation, after which the runs of removed internal workflows are ended.
@@ -659,6 +660,9 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     }
   }
 
+  // Printed here rather than when it was decided: the estimate and the change plan in between fill a terminal and would
+  // push it out of view before the deployment starts.
+  if (fullDeployReason) tui.info(`Deploying through CloudFormation: ${fullDeployReason}.`);
   progress.setPhase('DEPLOY');
   if (await waitForEarlierReleaseCommands({ fastDeployment: !!fastDeployPlan, clusterOf: releaseCommandClusterOf })) {
     await lock.confirm();
@@ -667,7 +671,8 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   if (fastDeployPlan) {
     await runReleaseCommandsDirectly({ registerTaskDefinition: registerReleaseTaskDefinition });
   }
-  const releaseCommandLogs = fastDeployPlan ? undefined : await startReleaseCommandLogs();
+  // CloudFormation runs the commands while it updates the stack.
+  const releaseCommandLogs = fastDeployPlan ? undefined : await startReleaseCommandLogs({ eventType: 'UPDATE_STACK' });
   // A long command, or a paused machine, can outlast the lock. An operation that lost it must not overwrite the newer one.
   await lock.confirm();
   const workflowVersionsBefore = await readWorkflowVersionsBeforeSwitch(template.getTemplate());

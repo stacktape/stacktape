@@ -24,6 +24,7 @@ export type ErrorCategory =
   | 'SOURCE_CODE'
   | 'LOGIN'
   | 'QUOTA'
+  | 'RELEASE_COMMAND'
   | 'DIRECTIVE'
   | 'PARAMETER'
   | 'HOOK'

@@ -72,8 +72,8 @@ runs the source CLI bundle, built by `pnpm dev:cli`, without the dev runner's ti
 
 Tape conventions:
 
-- Do not change the size, font, theme or typing speed in a tape (`v4-dev-public` is the one documented exception). The
-  look is 1600×900, JetBrains Mono at 22px, about 110 columns by 28 rows, typing at 50 ms per character.
+- Do not change the size, font, theme or typing speed in a tape. The look is 1600×900, JetBrains Mono at 22px, about 110
+  columns by 28 rows, typing at 50 ms per character.
 - Start recording on a clean prompt: setup commands go inside `Hide` … `Show`.
 - Pause after typing a command (about 400 ms) so viewers can read it before the output appears. Give prompts at least
   2.5 seconds on screen, and hold the final frame for at least 3 seconds.
@@ -105,9 +105,6 @@ the tape stays short.
 pnpm --filter @stacktape/website media:record v4-deploy-no-account v4-fast-deploy v4-release-command-failed v4-dev-public
 cd apps/cli && bun scripts/release-demo.ts fast-deploy 1 1   # run a scene in this terminal (dev-public runs until Ctrl+C)
 ```
-
-`v4-dev-public` is the one tape that sets its own font size (19px, about 127 columns): at 110 columns the dashboard cuts
-off the Lambda function URL.
 
 The init wizard's Review step for a small Docker Compose project (a web app, a worker, PostgreSQL and Redis) is a
 Playwright capture, not a tape. The step is taller than one screen, so it writes two images to `out/init-review/` at

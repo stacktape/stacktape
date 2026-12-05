@@ -62,44 +62,54 @@ const DevHeader = () => {
   );
 };
 
+/**
+ * A workload: its type, its local address and its state. A public address is long (a Lambda function URL is about 70
+ * characters) and goes on its own line under the name, so neither address is cut off in a 100-column terminal.
+ */
 const WorkloadRow = (props: { workload: Workload }) => {
   const { theme } = useTheme();
   const nameColor = () => WORKLOAD_COLOR_HEX[getWorkloadColor(props.workload.name)];
 
   return (
-    <box flexDirection="row" height={1}>
-      <StatusIcon status={workloadStatusIcon(props.workload.status)} />
-      <text flexShrink={0} wrapMode="none" fg={nameColor()}>
-        {' '}
-        <b>{props.workload.name}</b>
-      </text>
-      <text flexShrink={0} wrapMode="none" fg={theme.dim}>
-        {'  '}
-        {props.workload.type}
-      </text>
-      <Show when={props.workload.url}>
-        <text flexShrink={0} wrapMode="none" fg={theme.blue}>
-          {'  '}
-          {props.workload.url}
+    <box flexDirection="column" flexShrink={0}>
+      <box flexDirection="row" height={1}>
+        <StatusIcon status={workloadStatusIcon(props.workload.status)} />
+        <text flexShrink={0} wrapMode="none" fg={nameColor()}>
+          {' '}
+          <b>{props.workload.name}</b>
         </text>
-      </Show>
+        <text flexShrink={0} wrapMode="none" fg={theme.dim}>
+          {'  '}
+          {props.workload.type}
+        </text>
+        <Show when={props.workload.url}>
+          <text flexShrink={0} wrapMode="none" fg={theme.blue}>
+            {'  '}
+            {props.workload.url}
+          </text>
+        </Show>
+        <Show when={props.workload.status === 'starting' && props.workload.statusMessage}>
+          <text fg={theme.muted}>
+            {'  '}
+            {props.workload.statusMessage}
+          </text>
+        </Show>
+        <Show when={props.workload.status === 'error' && props.workload.error}>
+          <text fg={theme.error}>
+            {'  '}
+            {props.workload.error}
+          </text>
+        </Show>
+      </box>
       <Show when={props.workload.publicUrl}>
-        <text flexShrink={0} wrapMode="none" fg={props.workload.publicUrlProblem ? theme.muted : theme.blue}>
-          {'  public '}
-          {props.workload.publicUrl}
-        </text>
-      </Show>
-      <Show when={props.workload.status === 'starting' && props.workload.statusMessage}>
-        <text fg={theme.muted}>
-          {'  '}
-          {props.workload.statusMessage}
-        </text>
-      </Show>
-      <Show when={props.workload.status === 'error' && props.workload.error}>
-        <text fg={theme.error}>
-          {'  '}
-          {props.workload.error}
-        </text>
+        <box flexDirection="row" height={1} paddingLeft={2}>
+          <text flexShrink={0} wrapMode="none" fg={theme.dim}>
+            public{' '}
+          </text>
+          <text flexShrink={0} wrapMode="none" fg={props.workload.publicUrlProblem ? theme.muted : theme.blue}>
+            {props.workload.publicUrl}
+          </text>
+        </box>
       </Show>
     </box>
   );
