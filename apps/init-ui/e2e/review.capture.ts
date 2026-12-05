@@ -5,7 +5,9 @@ import { test } from './fixtures';
 // The Review step for a small Docker Compose project (a web app, a worker, PostgreSQL and Redis), as the v4 release
 // post shows it. The scan replays `apps/cli/scripts/init-wizard-fixture/projects/compose-app.json`, the real probe
 // output for that project; prices are the CLI's bundled estimate. Run with `pnpm --filter @stacktape/init-ui capture`.
-const output = fileURLToPath(new URL('../../website/media/out/init-review/init-review.png', import.meta.url));
+// Two images, because the whole review is taller than one screen: `init-review.png` is the top of the step (the
+// summary and the first resources), `init-review-decisions.png` frames an open "Decided for you" row.
+const outputDir = fileURLToPath(new URL('../../website/media/out/init-review/', import.meta.url));
 
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
 
@@ -19,6 +21,15 @@ test('the Review step of a compose project', async ({ page, startWizard }) => {
   await page.getByRole('tab', { name: /What & why/ }).click();
   const web = page.locator('.wizard-resource').filter({ has: page.getByRole('heading', { name: 'web', exact: true }) });
   await web.getByRole('button', { name: /^Where we saw this/ }).click();
+  const database = page
+    .locator('.wizard-resource')
+    .filter({ has: page.getByRole('heading', { name: 'mainDatabase', exact: true }) });
+  await database.getByRole('button', { name: /^Where we saw this/ }).click();
+
+  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(0, 0);
+  await page.screenshot({ path: `${outputDir}init-review.png` });
 
   // One "Decided for you" row open, with its options.
   await page.getByRole('button', { name: 'Change' }).first().click();
@@ -36,6 +47,5 @@ test('the Review step of a compose project', async ({ page, startWizard }) => {
   // No hover highlight on whatever row ends up under the pointer.
   await page.mouse.move(0, 0);
 
-  await page.evaluate(() => document.fonts.ready);
-  await page.screenshot({ path: output });
+  await page.screenshot({ path: `${outputDir}init-review-decisions.png` });
 });

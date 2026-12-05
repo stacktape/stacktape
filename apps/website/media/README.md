@@ -110,7 +110,9 @@ cd apps/cli && bun scripts/release-demo.ts fast-deploy 1 1   # run a scene in th
 off the Lambda function URL.
 
 The init wizard's Review step for a small Docker Compose project (a web app, a worker, PostgreSQL and Redis) is a
-Playwright capture, not a tape. It writes `out/init-review/init-review.png` at 1440×900 and device scale factor 2:
+Playwright capture, not a tape. The step is taller than one screen, so it writes two images to `out/init-review/` at
+1440×900 and device scale factor 2: `init-review.png` (the summary with the monthly price and the first resources) and
+`init-review-decisions.png` (an open "Decided for you" row):
 
 ```sh
 pnpm --filter @stacktape/init-ui capture
