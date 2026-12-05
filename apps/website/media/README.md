@@ -87,9 +87,9 @@ Tape conventions:
 
 ## Code cards
 
-`scripts/code-card.ts` highlights a snippet with Shiki (`catppuccin-mocha`, the docs theme) and screenshots an HTML
-template with Playwright, in the same frame as the recordings. The code size adjusts to the largest size between 14px
-and 30px at which every line fits; the command fails when the snippet cannot fit at 14px.
+`scripts/code-card.ts` highlights a snippet with Shiki (the blog's code theme) and screenshots an HTML template with
+Playwright, in the same frame as the recordings. The code size adjusts to the largest size between 14px and 30px at
+which every line fits; the command fails when the snippet cannot fit at 14px.
 
 ```sh
 pnpm --filter @stacktape/website media:code-card <snippet> [--lang ts] [--title stacktape.ts] [--highlight 3-5,8] [--size 16x9|4x5|all] [--name <output name>]

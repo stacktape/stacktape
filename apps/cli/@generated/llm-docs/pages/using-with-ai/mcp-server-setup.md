@@ -195,7 +195,7 @@ Stacktape 3 also offered a hosted MCP server, added to agents as a URL. Stacktap
 
 ## Available tools
 
-The MCP server exposes five tools. Each tool uses an `action` parameter to group related operations, keeping the tool surface small while giving assistants access to incidents, docs, project inspection, CLI commands, and dev mode control.
+The MCP server exposes six tools. Each tool uses an `action` parameter to group related operations, keeping the tool surface small while giving assistants access to incidents, docs, project inspection, CLI commands, dev mode control, and Console sign-in.
 
 | Tool | Actions | Purpose |
 |------|---------|---------|
@@ -204,6 +204,7 @@ The MCP server exposes five tools. Each tool uses an `action` parameter to group
 | `stacktape_project` | `scan`, `orient` | Inspect the local workspace for Stacktape config files, package scripts, dependencies, and suggested CLI defaults |
 | `stacktape_cli` | `list`, `describe`, `plan`, `run` | Discover CLI commands, validate arguments, build execution plans, and execute non-interactive commands through safety-classified gates |
 | `stacktape_dev` | `plan`, `start`, `status`, `logs`, `rebuild`, `rebuild_all`, `query`, `tables`, `reset_db`, `seed`, `invoke`, `env`, `aws`, `stop` | Plan and control [dev mode](/local-development/dev-mode-overview) sessions, and inspect and reset their local databases |
+| `stacktape_sign_in` | `start`, `status`, `organization`, `cancel` | Sign this machine in to the Stacktape Console with the browser sign-in that `stacktape login` uses; you approve it in your browser |
 
 Every completed tool call returns a `stacktape.mcp.tool-result.v1` JSON envelope as structured content and as an identical text block. The envelope includes `ok`, `code`, and `message`, with operation-specific fields under `data`. This lets clients consume typed results while keeping the response readable in clients that primarily render text content.
 
@@ -355,7 +356,7 @@ Commands marked as `sensitiveOutput` in CLI metadata have their output masked be
 The MCP server reuses the local Stacktape CLI authentication state. It is not a separate identity provider, and planning does not require Stacktape credentials. Commands that run the underlying CLI may also require whatever AWS access that CLI command normally requires. The `stacktape_cli` planning action rejects raw Stacktape credential CLI arguments (such as `apiKey` or `STACKTAPE_API_KEY`), and the MCP instructions tell assistants not to collect API keys in chat.
 
 - **Docs search, project scanning, CLI listing, description, and planning** work without any authentication.
-- **`stacktape_cli` with `action: "run"` and `stacktape_dev`** execute the underlying Stacktape CLI flow and may require the same project, stage, region, AWS account, and profile setup as the CLI command. If execution fails with an authentication error, the MCP guidance tells the assistant to ask you to run [`stacktape login`](/cli/login) in your own terminal.
+- **`stacktape_cli` with `action: "run"` and `stacktape_dev`** execute the underlying Stacktape CLI flow and may require the same project, stage, region, AWS account, and profile setup as the CLI command. If execution fails because the Console sign-in is missing or no longer valid, the MCP guidance tells the assistant to ask whether you want to sign in. If you do, it calls `stacktape_sign_in`, which returns a link and a code that you approve in your browser. You can also run [`stacktape login`](/cli/login) in your own terminal.
 
 For CI environments, the MCP server's safety guidance tells assistants to ask users to configure a dedicated `STACKTAPE_API_KEY` secret outside the conversation instead of pasting credentials into chat.
 
@@ -364,7 +365,7 @@ For CI environments, the MCP server's safety guidance tells assistants to ask us
 The MCP server starts when your AI client launches the `stacktape mcp` command as a child process using stdio transport. The startup sequence is:
 
 1. The client spawns `stacktape mcp` as a child process.
-2. The client and server agree on a protocol revision (`2026-07-28` or one of the 2025 revisions), and the client lists the five tools.
+2. The client and server agree on a protocol revision (`2026-07-28` or one of the 2025 revisions), and the client lists the six tools.
 3. The bundled documentation search index initializes asynchronously. If indexing fails, operational tools remain available and `stacktape_docs` reports the indexing error.
 4. The assistant sends MCP tool calls over stdin; the server executes them and returns structured JSON over stdout.
 
@@ -379,7 +380,7 @@ For docs queries, search runs against a local index. No network calls are made.
 - **Claude Code:** `claude mcp get stacktape` shows `Status: ✔ Connected`.
 - **Codex:** `codex mcp list` lists `stacktape` as enabled.
 - **OpenCode:** `opencode mcp list` shows `✓ stacktape connected`.
-- **Cursor, VS Code and Windsurf:** the MCP section of the settings shows `stacktape` with its five tools.
+- **Cursor, VS Code and Windsurf:** the MCP section of the settings shows `stacktape` with its six tools.
 
 Then ask a question that needs the docs, for example “How do I deploy a Lambda function with Stacktape?”. The assistant should call `stacktape_docs`.
 

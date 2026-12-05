@@ -36,6 +36,7 @@ Use the concise index below to locate the canonical documentation page for a tas
 - [bucket sync](/cli/bucket-sync) - source: apps/docs/content/cli/bucket-sync.mdx
 - [stack update-modules](/cli/cf-module-update) - source: apps/docs/content/cli/cf-module-update.mdx
 - [stack recover](/cli/cf-rollback) - source: apps/docs/content/cli/cf-rollback.mdx
+- [connect](/cli/connect) - source: apps/docs/content/cli/connect.mdx
 - [container exec](/cli/container-exec) - source: apps/docs/content/cli/container-exec.mdx
 - [container shell](/cli/container-session) - source: apps/docs/content/cli/container-session.mdx
 - [cost](/cli/cost) - source: apps/docs/content/cli/cost.mdx

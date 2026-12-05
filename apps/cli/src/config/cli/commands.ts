@@ -1157,7 +1157,7 @@ You can identify the stack in two ways:
   mcp: {
     description: `Starts the local Stacktape MCP (Model Context Protocol) server for coding agents.
 
-Coding agents start it themselves over stdio after \`stacktape mcp add\` set them up; you do not run it by hand. It serves both the 2026-07-28 protocol and the earlier 2025 revisions, and exposes five tools: \`stacktape_incident\` to start an incident investigation, \`stacktape_docs\` for documentation search, \`stacktape_project\` for project scanning, \`stacktape_cli\` to plan and run CLI commands, and \`stacktape_dev\` for dev mode.`,
+Coding agents start it themselves over stdio after \`stacktape mcp add\` set them up; you do not run it by hand. It serves both the 2026-07-28 protocol and the earlier 2025 revisions, and exposes six tools: \`stacktape_incident\` to start an incident investigation, \`stacktape_docs\` for documentation search, \`stacktape_project\` for project scanning, \`stacktape_cli\` to plan and run CLI commands, \`stacktape_dev\` for dev mode, and \`stacktape_sign_in\` to sign this machine in to the Console.`,
     args: {
       logLevel: logLevel.optional()
     },
