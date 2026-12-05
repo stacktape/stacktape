@@ -26,6 +26,8 @@ what changed without following a link.
   the same pull request as the post, and published with `gh release edit <version> --notes-file <file>`.
 - `apps/website/src/content/blog/<slug>/` holds the blog post and its images and videos. The blog's own
   [authoring reference](../apps/website/src/content/blog/README.md) lists the front matter and components.
+- `apps/website/public/release-notes/<version>/` holds the images the GitHub release body shows (see
+  [Visuals](#visuals)).
 - `.stacktape/release-notes/<version>/` (ignored by Git) holds the working files: the collected input, each researcher's
   brief and the merged brief.
 
@@ -163,9 +165,11 @@ the post's folder and commit them with the post.
   places that cannot render code.
 - **Console screenshots** use the demo organization, never a real customer's data. Say "demo data" in the caption.
 - **Every image and video has a caption** that states what the reader should see in it, and alternative text.
-- **The GitHub body loads images from `https://stacktape.com/...`**, the same files the blog post uses. Do not upload
-  images to GitHub: in the releases feed those links stop working after five minutes. The post must therefore be
-  deployed before the GitHub body is published.
+- **The GitHub body loads images from `https://stacktape.com/release-notes/<version>/<file>`.** Put a copy of each image
+  it uses in `apps/website/public/release-notes/<version>/`: the website build gives the post's own images hashed
+  addresses, which a release body cannot link to. GitHub does not play a video from another site, so use the tape's GIF
+  there. Do not upload images to GitHub: in the releases feed those links stop working after five minutes. The website
+  must therefore be deployed before the GitHub body is published.
 
 ## Procedure
 
