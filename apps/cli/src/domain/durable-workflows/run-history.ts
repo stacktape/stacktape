@@ -103,6 +103,8 @@ export type RunStep = {
   endedAt?: string;
   /** Milliseconds. For steps whose start was checkpointed with their end, measured from the previous checkpoint. */
   durationMs?: number;
+  /** The step ran longer than `durationMs`: AWS saved its start late (`LATE_START_MS`). */
+  durationIsLowerBound?: true;
   attempts?: number;
   /** One entry per failed attempt, oldest first. */
   errors: RunStepAttemptError[];
@@ -313,6 +315,15 @@ const terminalExecutionStatus: Record<string, RunHistory['status']> = {
 };
 
 /**
+ * How long after its invocation started a step's recorded start must come for that start to count as late. The SDK
+ * saves a step's start while the step runs. On a warm instance an invocation's first step start is recorded 30 to 190
+ * ms after the invocation started, within about 50 ms of the code (recorded on AWS, 1 Dec 2026). On a new instance it
+ * comes 1.0 to 1.6 s after, and that first save lands 300 to 500 ms after the step's code started, so a step of about
+ * 600 ms is recorded as about 100 ms. Only the starts saved first in the invocation are affected.
+ */
+export const LATE_START_MS = 500;
+
+/**
  * Builds the run's steps in the order they started, with nested operations under their parent. Pass every page of the
  * history; events are ordered by their id.
  */
@@ -324,6 +335,9 @@ export const buildRunHistory = (events: readonly DurableHistoryEvent[]): RunHist
   /** Last event time before each operation's first event, used when its start was checkpointed lazily. */
   const previousEventAt = new Map<string, string | undefined>();
   let lastEventAt: string | undefined;
+  /** Step starts recorded since the last completed invocation, and the steps whose first start was saved late. */
+  let startsSinceInvocation: { id: string; at: number; savedWithEnd?: true }[] = [];
+  const lateFirstStarts = new Set<string>();
 
   for (const event of sorted) {
     const at = toIso(event.EventTimestamp);
@@ -357,6 +371,16 @@ export const buildRunHistory = (events: readonly DurableHistoryEvent[]): RunHist
         endedAt: toIso(details?.EndTimestamp),
         ...(details?.Error && { error: toRunError(details.Error) })
       });
+      const invocationStart = toMs(toIso(details?.StartTimestamp));
+      const firstStart = Math.min(...startsSinceInvocation.map(({ at: startAt }) => startAt));
+      if (invocationStart !== undefined && firstStart - invocationStart > LATE_START_MS) {
+        // A start saved together with its end has no duration of its own to bound; only one saved on its own is late.
+        for (const start of startsSinceInvocation) {
+          if (start.at === firstStart && !start.savedWithEnd && toMs(steps.get(start.id)?.startedAt) === firstStart)
+            lateFirstStarts.add(start.id);
+        }
+      }
+      startsSinceInvocation = [];
     } else {
       const kind = kindOf(eventType);
       if (kind && event.Id) {
@@ -378,6 +402,13 @@ export const buildRunHistory = (events: readonly DurableHistoryEvent[]): RunHist
           previousEventAt.set(event.Id, lastEventAt);
         }
         applyEvent(step, event, at);
+        const eventAt = toMs(at);
+        if (eventType === 'StepStarted' && eventAt !== undefined)
+          startsSinceInvocation.push({ id: event.Id, at: eventAt });
+        if (eventType === 'StepSucceeded' || eventType === 'StepFailed') {
+          const start = startsSinceInvocation.findLast(({ id }) => id === event.Id);
+          if (start && start.at === eventAt) start.savedWithEnd = true;
+        }
       }
     }
     lastEventAt = at;
@@ -392,6 +423,8 @@ export const buildRunHistory = (events: readonly DurableHistoryEvent[]): RunHist
       step.nextAttemptAt = undefined;
     }
     step.durationMs = durationOf(step, previousEventAt.get(step.id), run.invocations);
+    if (step.durationMs !== undefined && lateFirstStarts.has(step.id) && toMs(step.endedAt) !== toMs(step.startedAt))
+      step.durationIsLowerBound = true;
   }
 
   for (const [id, step] of steps) {

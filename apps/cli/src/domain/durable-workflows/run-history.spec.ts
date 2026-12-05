@@ -223,3 +223,57 @@ describe('nested operations recorded on AWS', () => {
     expect(buildRunHistory(events.toReversed())).toEqual(buildRunHistory(events));
   });
 });
+
+describe('a step whose start AWS saved late', () => {
+  const at = (millis: number) => new Date(Date.UTC(2026, 11, 1, 12, 0, 0, millis)).toISOString();
+  let eventId = 0;
+  const event = (EventType: string, millis: number, fields: Partial<DurableHistoryEvent> = {}) =>
+    ({ EventType, EventId: ++eventId, EventTimestamp: at(millis), ...fields }) as DurableHistoryEvent;
+  const step = (phase: 'Started' | 'Succeeded', millis: number, id: string) =>
+    event(`Step${phase}`, millis, { SubType: 'Step', Id: id, Name: id });
+  const invocation = (from: number, to: number, requestId: string) =>
+    event('InvocationCompleted', to, {
+      InvocationCompletedDetails: { StartTimestamp: at(from), EndTimestamp: at(to), RequestId: requestId }
+    });
+
+  test('the first step of an invocation on a new instance reads as a lower bound; warm steps do not', () => {
+    const run = buildRunHistory([
+      event('ExecutionStarted', 0, { Id: 'run', Name: 'cold' }),
+      step('Started', 1_446, 'load-user'),
+      step('Succeeded', 1_546, 'load-user'),
+      step('Started', 1_590, 'send-welcome'),
+      step('Succeeded', 2_490, 'send-welcome'),
+      invocation(46, 2_540, 'cold-request'),
+      step('Started', 60_190, 'send-tips'),
+      step('Succeeded', 61_590, 'send-tips'),
+      invocation(60_000, 61_600, 'warm-request')
+    ]);
+    expect(
+      run.steps.map(({ name, durationMs, durationIsLowerBound }) => ({ name, durationMs, durationIsLowerBound }))
+    ).toEqual([
+      { name: 'load-user', durationMs: 100, durationIsLowerBound: true },
+      { name: 'send-welcome', durationMs: 900, durationIsLowerBound: undefined },
+      { name: 'send-tips', durationMs: 1_400, durationIsLowerBound: undefined }
+    ]);
+  });
+
+  test('a first start saved together with its end is not marked, nor the steps after it', () => {
+    const run = buildRunHistory([
+      event('ExecutionStarted', 0, { Id: 'run', Name: 'mixed' }),
+      step('Started', 1_400, 'instant'),
+      step('Succeeded', 1_400, 'instant'),
+      step('Started', 1_450, 'flaky'),
+      event('StepFailed', 2_450, {
+        SubType: 'Step',
+        Id: 'flaky',
+        Name: 'flaky',
+        StepFailedDetails: { RetryDetails: { CurrentAttempt: 1, NextAttemptDelaySeconds: 1 } }
+      }),
+      invocation(40, 2_500, 'first'),
+      step('Started', 4_100, 'flaky'),
+      step('Succeeded', 5_100, 'flaky'),
+      invocation(3_500, 5_150, 'second')
+    ]);
+    expect(run.steps.map(({ durationIsLowerBound }) => durationIsLowerBound)).toEqual([undefined, undefined]);
+  });
+});

@@ -45,6 +45,8 @@ export type RunStepJson = {
   startedAt?: string;
   endedAt?: string;
   durationMs?: number;
+  /** The step ran longer than `durationMs`: AWS saved its start late. */
+  durationIsLowerBound?: true;
   attempts?: number;
   errors: RunStep['errors'];
   nextAttemptAt?: string;
@@ -125,6 +127,7 @@ const toStepJson = (step: RunStep): RunStepJson => ({
   ...(step.startedAt && { startedAt: step.startedAt }),
   ...(step.endedAt && { endedAt: step.endedAt }),
   ...(step.durationMs !== undefined && { durationMs: step.durationMs }),
+  ...(step.durationIsLowerBound && { durationIsLowerBound: true }),
   ...(step.attempts !== undefined && { attempts: step.attempts }),
   errors: step.errors,
   ...(step.nextAttemptAt && { nextAttemptAt: step.nextAttemptAt }),
@@ -252,7 +255,9 @@ const treeLabel = (step: RunStep) => step.name ?? step.displayName.replace(/^.* 
 
 const stepDetail = (step: RunStep, { formatTime }: Required<Pick<TextOptions, 'formatTime'>>) => {
   const parts: string[] = [];
-  if (step.durationMs !== undefined) parts.push(formatDuration(step.durationMs));
+  // AWS saved the start of a new instance's first step late, so its recorded duration is only a lower bound.
+  if (step.durationMs !== undefined)
+    parts.push(`${step.durationIsLowerBound ? 'at least ' : ''}${formatDuration(step.durationMs)}`);
   const isCondition = step.subType === 'WaitForCondition';
   if (isCondition && step.attempts) parts.push(`${step.attempts} check${step.attempts === 1 ? '' : 's'}`);
   else if ((step.attempts ?? 0) > 1) parts.push(`${step.attempts} attempts`);
@@ -310,6 +315,11 @@ export const formatRunDetail = (
   if (detail.pauseReason) lines.push(`Paused: ${detail.pauseReason}`, '');
   if (history.steps.length) {
     lines.push('Steps', ...formatRunSteps(history.steps, { ...options, formatTime }), '');
+    if (flattenRunSteps(history.steps).some(({ step }) => step.durationIsLowerBound))
+      lines.push(
+        '"at least": AWS saved the step\'s start late, so it ran longer. The first save on a new Lambda instance can lag the step by several hundred ms.',
+        ''
+      );
   } else {
     lines.push(detail.status === 'RUNNING' ? 'No steps yet.' : 'No steps.', '');
   }
