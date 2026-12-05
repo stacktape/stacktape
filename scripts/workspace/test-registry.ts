@@ -3399,6 +3399,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/api/src/services/secret-usage.test.ts',
       'apps/console/api/src/aws/context.test.ts',
       'apps/console/api/src/billing/fees.test.ts',
+      'apps/console/api/src/billing/cost-row-match.test.ts',
       'apps/console/api/src/billing/cost-months.test.ts',
       'apps/console/api/src/billing/free-plan-limit.test.ts',
       'apps/console/api/src/billing/paddle-signature.test.ts',
@@ -4544,6 +4545,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/api/src/costs/sleep-projection.test.ts',
       'apps/console/api/src/costs/weekly-report.test.ts',
       'apps/console/api/src/billing/fees.test.ts',
+      'apps/console/api/src/billing/cost-row-match.test.ts',
       'apps/console/api/src/billing/cost-months.test.ts',
       'apps/console/api/src/billing/free-plan-limit.test.ts',
       'apps/console/api/src/billing/paddle-signature.test.ts',
@@ -6795,6 +6797,7 @@ export const slices: readonly Slice[] = [
     tests: [
       'apps/console/api/scripts/billing-database.test.ts',
       'apps/console/api/src/billing/fees.test.ts',
+      'apps/console/api/src/billing/cost-row-match.test.ts',
       'apps/console/api/src/billing/cost-months.test.ts',
       'apps/console/api/src/billing/free-plan-limit.test.ts',
       'apps/console/api/src/billing/paddle-signature.test.ts',
