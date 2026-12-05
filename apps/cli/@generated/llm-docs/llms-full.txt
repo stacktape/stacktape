@@ -52580,7 +52580,7 @@ Stacktape bills based on the AWS costs of the stacks it manages — not per seat
 
 | Feature | Free | Flexible | Enterprise |
 | --- | --- | --- | --- |
-| Price | $0 | 19–25% of managed AWS spend | Custom |
+| Price | $0 | 19–29% of managed AWS spend | Custom |
 | Managed AWS spend | Up to $200/mo | No limit | No limit |
 | Team members | Unlimited | Unlimited | Unlimited |
 | Deployments and stacks | Unlimited | Unlimited | Unlimited |
@@ -52601,20 +52601,28 @@ The Flexible plan has no spend limit. Its fee is one rate applied to the whole m
 
 | Monthly managed AWS spend | Rate |
 |---|---|
-| Up to $2,000 | 25% |
-| $2,000 to $5,000 | 23% |
-| $5,000 to $10,000 | 21% |
-| $10,000 to $25,000 | 20% |
-| Above $25,000 | 19% |
+| Up to $1,000 | 29% |
+| Over $1,000, up to $2,000 | 28% |
+| Over $2,000, up to $3,000 | 27% |
+| Over $3,000, up to $4,000 | 26% |
+| Over $4,000, up to $5,000 | 25% |
+| Over $5,000, up to $7,500 | 24% |
+| Over $7,500, up to $10,000 | 23% |
+| Over $10,000, up to $15,000 | 22% |
+| Over $15,000, up to $20,000 | 21% |
+| Over $20,000, up to $25,000 | 20% |
+| Over $25,000 | 19% |
 
 For example:
 
 | Managed AWS spend in a month | Stacktape fee |
 |---|---|
-| $500 | $125 (25%) |
-| $1,000 | $250 (25%) |
-| $3,000 | $690 (23%) |
-| $8,000 | $1,680 (21%) |
+| $500 | $145 (29%) |
+| $1,000 | $290 (29%) |
+| $3,000 | $810 (27%) |
+| $8,000 | $1,840 (23%) |
+| $15,000 | $3,300 (22%) |
+| $40,000 | $7,600 (19%) |
 
 The Subscription Plans page shows what Flexible would cost your organization, in dollars, from its own costs. Stacktape does not charge for resources in your AWS account that exist outside Stacktape-managed stacks.
 
@@ -52726,7 +52734,7 @@ On the Subscription Plans page, the Free plan displays a "Currently active" indi
 
 ### How does Stacktape pricing work?
 
-The CLI is open source and free. The Console charges based on the AWS costs of the stacks it manages — not per seat, per deployment, or per request. The Free plan covers up to $200 a month of managed AWS spend with no fee. The Flexible plan charges one rate on the whole month's managed AWS spend: 25% up to $2,000, falling to 19% above $25,000. For example, $1,000 of AWS costs $250. Enterprise pricing is custom.
+The CLI is open source and free. The Console charges based on the AWS costs of the stacks it manages — not per seat, per deployment, or per request. The Free plan covers up to $200 a month of managed AWS spend with no fee. The Flexible plan charges one rate on the whole month's managed AWS spend: 29% up to $1,000, falling to 19% above $25,000. For example, $1,000 of AWS costs $290. Enterprise pricing is custom.
 
 ### What counts as "managed AWS costs"?
 
