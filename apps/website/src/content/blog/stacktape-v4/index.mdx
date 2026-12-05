@@ -1,22 +1,591 @@
 ---
-title: 'Stacktape v4: what changed'
-description: The announcement of Stacktape v4.
+title: Stacktape v4
+description:
+  Stacktape v4 lets the open-source CLI deploy without a Stacktape account and adds a local init wizard, fast deploys,
+  public tunnels, cost estimates and sleeping stages. The Console adds incidents, error tracking, uptime checks and
+  security scanning.
 date: 2026-12-09
 author: matus
-kind: launch
+kind: release
+version: 4.1.0
+series: { name: Launch, day: 1, of: 15 }
 draft: true
 ---
 
-This post is being written. Until it is published, the documentation describes v4 as it ships today.
+import deployWithoutAccount from './deploy-without-account.mp4';
+import deployWithoutAccountWebm from './deploy-without-account.webm';
+import deployWithoutAccountPoster from './deploy-without-account.jpg';
+import initReview from './init-review.png';
+import fastDeploy from './fast-deploy.mp4';
+import fastDeployWebm from './fast-deploy.webm';
+import fastDeployPoster from './fast-deploy.jpg';
+import devPublic from './dev-public.mp4';
+import devPublicWebm from './dev-public.webm';
+import devPublicPoster from './dev-public.jpg';
+import releaseCommandFailed from './release-command-failed.mp4';
+import releaseCommandFailedWebm from './release-command-failed.webm';
+import releaseCommandFailedPoster from './release-command-failed.jpg';
+import stageOverview from './stage-overview.png';
+import incidentSignals from './incident-signals.png';
+import securityOverview from './security.png';
+import stageDiagram from './stage-diagram.png';
 
-## Where to read about v4 now
+Stacktape deploys your application to your own AWS account from one configuration file. Version 4 is the first major
+release since v3 (last v3 release: 3.7.1). Stable 4.0.0 shipped on 23 November 2026 and 4.1.0 on 3 December 2026; this
+post covers v4 as of 4.1.0.
 
-- [Configuration in TypeScript](https://docs.stacktape.com/getting-started/configure-your-stack): one typed file for the
-  whole stack.
-- [stacktape init](https://docs.stacktape.com/cli/init): the wizard that reads your project on your machine and writes
-  the configuration for it.
-- [Build runners](https://docs.stacktape.com/ci-cd-and-gitops/build-runners): a dedicated EC2 runner in your AWS account
-  for GitOps deployments.
-- [Observability](https://docs.stacktape.com/observability/overview),
-  [guardrails](https://docs.stacktape.com/guardrails/overview) and
-  [costs](https://docs.stacktape.com/managing-costs/overview) in the Console.
+The CLI is open source under the MIT license and now works without a Stacktape account. It deploys with your own AWS
+credentials and does not call the Stacktape API. The Stacktape Console is a separate, proprietary hosted service that
+you can connect later without a redeploy, free up to $200 a month of managed AWS spend.
+
+If you deploy on AWS, v4 adds a local init wizard, fast deploys, public tunnels, local cost estimates, sleeping stages,
+release commands and Console observability and security tools. If you are on v3, v4 makes deliberate breaking changes.
+
+## Upgrading to v4
+
+Your deployed stacks keep running while you upgrade: nothing in AWS changes until you deploy a stack with v4. Install
+4.1.0 and keep the CLI and your project's `stacktape` package on the same version.
+
+```bash
+# Update an installed CLI or project package
+$ stacktape upgrade
+$ npm install --save-exact stacktape@4
+
+# Install the standalone binary (Linux or macOS)
+$ curl -fsSL https://installs.stacktape.com/linux.sh | sh
+$ curl -fsSL https://installs.stacktape.com/macos.sh | sh
+
+# Start a new project without installing
+$ npx stacktape init
+$ uvx stacktape init
+
+# Stay on v3 until a project is migrated
+$ curl -fsSL https://installs.stacktape.com/linux.sh | STACKTAPE_VERSION=3.7.1 sh
+$ npm install --save-exact stacktape@3.7.1
+```
+
+In CI, pin `STACKTAPE_VERSION=4.1.0` or newer. Read the
+[upgrade guide](https://docs.stacktape.com/getting-started/upgrading-from-v3) before deploying a v3 stack.
+
+## Deploy without an account
+
+<Badge of="cli" />
+
+In v3, you had to run `stacktape login` and connect an AWS account in the Console before your first deploy.
+
+Without a Stacktape API key, stack commands run on your local AWS credentials without calling the Stacktape API. Deploy,
+update, roll back, delete, dev mode, scripts, bastion tunnels, logs, metrics, secrets, inline-channel alarms, synthetic
+tests, private services, internal load balancers and CI previews all work. CI needs only AWS credentials, such as a
+GitHub OIDC role and `npx stacktape deploy --project my-app --stage production --region eu-west-1 --yes`.
+
+Run `stacktape connect` later to sign in and link the AWS account to the Console without redeploying, renaming or
+replacing anything. `stacktape logout` goes back.
+
+<Video
+  src={deployWithoutAccount}
+  webm={deployWithoutAccountWebm}
+  poster={deployWithoutAccountPoster}
+  caption="Deploying with local AWS credentials and no Stacktape login: cost estimate, CloudFormation progress, live URL and one dim hint line for stacktape connect."
+/>
+
+<Callout kind="limits">
+
+- Team history, costs, `console-channel`/`slack-app` alerts, uptime checks, error tracking, incidents,
+  `*.stacktape-app.com` domains, Console Git deploys, managed runners, guardrails, security reports and the audit log
+  require the Console (`CONFIG_NEEDS_CONSOLE`).
+- Connecting the Console creates one IAM role in `eu-west-1` with `AdministratorAccess` for deployments, logs and
+  metrics. Deleting that CloudFormation stack in AWS removes the role without touching application stacks.
+- Anonymous telemetry is on by default (command, status/error code, version, OS, arch, time zone, CI flag, random ID;
+  PostHog derives country and city from the IP address). `STP_DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` disables it;
+  always off in CI.
+- The CLI still checks for updates, fetches notices and downloads public CloudFormation types from S3. The Console is
+  proprietary and free up to $200/month of managed AWS spend.
+
+</Callout>
+
+Docs: [Use the CLI without an account](https://docs.stacktape.com/getting-started/open-source-cli) and
+[stacktape connect](https://docs.stacktape.com/cli/connect).
+
+## `stacktape init` on the repository you already have
+
+<Badge of="cli" />
+
+Writing a first infrastructure file for an existing repository means reading the codebase and guessing sizes and prices.
+
+`stacktape init` opens a local wizard on `http://127.0.0.1` with four steps: **Start**, **Analyze**, **Review** and
+**Deploy**. Nothing is read until you click **Analyze my project**. A deterministic pass reads Docker Compose,
+Dockerfiles, Procfiles, Render, Fly.io, Heroku and literal Serverless Framework, SAM, SST, CDK and Terraform files; an
+installed Claude Code or Codex agent (read-only tools) runs only when questions remain (`--coding-agent none` uses no
+AI).
+
+Review shows each resource with its reason, source lines, a local AWS list-price estimate and one-click alternatives
+under **Decided for you**. It writes YAML or TypeScript, can start supported services locally in Docker, verifies the
+AWS target before deploying and retries up to twice on misread-code failures. Headless mode:
+`stacktape init --headless --coding-agent none --infrastructure-type low-cost`.
+
+<Figure
+  src={initReview}
+  caption="The Review step of stacktape init for a Docker Compose project: monthly estimate, each resource with its reason, source lines and monthly price."
+/>
+
+<Callout kind="limits">
+
+- No source code goes to Stacktape, but an enabled coding agent sends read files to its own model provider under your
+  account. Files only leans on defaults more often.
+- Importing another tool's manifest creates a separate Stacktape stack and never takes over or modifies existing
+  resources.
+- Local verification does not support every resource type, and repair runs at most twice and never for AWS credentials,
+  permissions or quotas.
+- Ignores an existing `stacktape.js` and sends anonymous outcome statistics unless `STP_DISABLE_TELEMETRY=1`.
+
+</Callout>
+
+Docs: [stacktape init](https://docs.stacktape.com/cli/init).
+
+## Fast deploys and code swap
+
+<Badge of="cli" />
+
+In v3, every deploy ran through CloudFormation unless you passed `--hotSwap`, and container code edits always rebuilt
+images and replaced tasks.
+
+In v4, fast deploys are automatic. When only function code or Stacktape-built images changed, `stacktape deploy` updates
+them through AWS APIs and skips CloudFormation; otherwise it runs CloudFormation and prints why (`--full` forces
+CloudFormation; `--hotSwap` is ignored). Each fast deploy creates a numbered release for `stacktape rollback`, and
+shared function code updates via a fast-deployed Lambda layer.
+
+Setting `codeSwap: true` on a web service turns on opt-in code swap: a supervisor inside each Fargate task starts the
+new process beside the old, switches traffic and drains the old process up to 65 seconds while still pushing an image
+for rollback.
+
+<Video
+  src={fastDeploy}
+  webm={fastDeployWebm}
+  poster={fastDeployPoster}
+  caption="Two deploys of the same stage: first a configuration change through CloudFormation with the changed resource printed, then a code-only change updated directly."
+/>
+
+<Callout kind="limits">
+
+- Fast deploys use CloudFormation on new stacks, non-code changes, aliased functions (`deployment` or provisioned
+  concurrency), blue/green services and `after:deploy` scripts. The template lags until the next full deploy.
+- Code-only container deploys still roll tasks and skip health checks unless `internalHealthCheck` is set.
+- `codeSwap` is off by default and supports only Node.js (`js-bundle`) and Python (`buildpack` with hashed
+  `requirements.txt`) web services on x86 Fargate behind HTTP API Gateway or an ALB, up to 10 tasks including surge.
+- Dependency, env, runtime or config changes, `internalHealthCheck`, NLBs, blue/green, sidecars, EC2, arm64, custom
+  Dockerfiles, prebuilt images, Bun and Deno use image deploys. Shared task memory can fail in-flight requests, and
+  swaps are not atomic across services.
+
+</Callout>
+
+Docs: [Fast deployments](https://docs.stacktape.com/cli/deploy#fast-deployments) and
+[Code swap](https://docs.stacktape.com/deployment-and-lifecycle/code-swap).
+
+## Dev mode and public tunnels
+
+<Badge of="cli" />
+
+In v3, dev mode ran Lambda functions locally, and services on your machine needed a third-party tunnel to receive
+webhooks or calls from deployed functions.
+
+`stacktape dev` runs containers, frontends (Next.js, Astro, Nuxt, SvelteKit, SolidStart, TanStack Start, Remix and
+hosting buckets with `dev`) and databases (PostgreSQL, MySQL/MariaDB, Redis, DynamoDB Local, OpenSearch) locally while
+deploying Lambda functions to an AWS dev stack with streamed logs. Functions reach local databases over SSM via a small
+EC2 dev box (`--watch`, `--resources`, `--skip-resources`, `--remote-resources`, `--fresh-db`).
+
+In 4.1.0, `stacktape dev --public all` gives local web services and frontends stable public HTTPS URLs until stage
+deletion. `stacktape tunnel --port 5173` exposes any local port via a Lambda function URL, SQS queue and DynamoDB table
+in your AWS account (`--websockets`, `--password`, `tunnel list|delete`).
+
+<Video
+  src={devPublic}
+  webm={devPublicWebm}
+  poster={devPublicPoster}
+  caption="stacktape dev with --public all: local container and PostgreSQL alongside a Lambda function in AWS, the public HTTPS address and incoming requests in the Logs view."
+/>
+
+<Callout kind="limits">
+
+- Needs Docker and AWS (~5 min first start). SQS, SNS, S3, state machines and batch jobs stay in AWS, EFS is not
+  emulated, config changes need a restart and `deploy` refuses dev stages. The dev box costs ~$0.01/hour running and
+  ~$0.75/month stopped.
+- Default tunnel: no WebSockets (501), 6 MB body, 60 s response start, ~150 ms overhead, one session at a time,
+  ~$0.01/day running and ~$3.70/M requests (small responses, `eu-west-1`).
+- `--websockets` uses CloudFront and the dev box (~15–20 min first setup, ~5 min per new name, ~$0.01/hour running).
+- The public URL is not a password: anyone with it reaches your local app while the tunnel runs.
+
+</Callout>
+
+Docs: [Dev mode overview](https://docs.stacktape.com/local-development/dev-mode-overview) and
+[stacktape tunnel](https://docs.stacktape.com/cli/tunnel).
+
+## Safer deploys
+
+<Badge of="cli" />
+
+In v3, migrations ran on the deploying machine, concurrent deploys could race, failed first deploys deleted created
+databases and nothing stopped a data-store replacement.
+
+- **Release commands.** `releaseCommand: npx prisma migrate deploy` runs once per deploy in a one-off ECS task from the
+  new image with the service's env vars, secrets, IAM role and VPC access before traffic switches (`runWhenChanged`,
+  `--skip-release-command`). On failure, running containers keep serving old code.
+- **Stack lock.** One deploy, rollback or delete runs per stage; a second waits and names the holder (killed locks
+  expire within two minutes).
+- **Resumable failures.** Failed deploys leave the stack in `CREATE_FAILED` or `UPDATE_FAILED` so the next deploy
+  continues (`stacktape stack recover` undoes a failed update; `autoRollback: true` restores v3 behaviour).
+- **Data-replacement confirmation.** Full deploys prompt before destroying or replacing databases, DynamoDB tables, S3
+  buckets, user pools, OpenSearch domains or EFS (`CONFIRMATION_REQUIRED` without a terminal unless `--yes`).
+
+<Video
+  src={releaseCommandFailed}
+  webm={releaseCommandFailedWebm}
+  poster={releaseCommandFailedPoster}
+  caption="A failing releaseCommand (npx prisma migrate deploy): migration logs, exit code 1 and the confirmation that no function or service was changed."
+/>
+
+<Callout kind="limits">
+
+- Old code serves against the new schema during rollout, so migrations must stay compatible. Nothing reverses a release
+  command, `rollback` skips it and retries run it again.
+- Starting the task adds 15 to 30 seconds plus the command. Functions and sites need local Docker and CloudFormation;
+  images need a shell.
+- Two simultaneous first deploys of a new stage cannot wait on the lock. Failed stacks can mix old and new config, and
+  replacing updates still roll back on failure.
+- Confirmation excludes `cloudformationResources`, fast deploys have no change plan and `--yes` skips it.
+
+</Callout>
+
+Docs: [Release commands](https://docs.stacktape.com/deployment-and-lifecycle/release-commands),
+[When a deployment fails](https://docs.stacktape.com/deployment-and-lifecycle/deploying-stacks#when-a-deployment-fails)
+and
+[Deployment confirmation](https://docs.stacktape.com/deployment-and-lifecycle/deploying-stacks#deployment-confirmation).
+
+## Cost estimates, `stacktape cost` and sleeping stages
+
+<Badge of="cli" />
+
+Usually you learn a stage's cost from the AWS bill after the fact, while staging environments run all night and all
+weekend for nobody.
+
+In 4.1.0, `stacktape deploy` and `diff` print a local monthly AWS list-price estimate from bundled CLI prices plus the
+change from the deployed version, sending no config anywhere. Output separates **Fixed** (with maximum), **Billed per
+use**, **Billed by others** and **Not priced**.
+
+```text
+Monthly cost estimate at AWS list prices in eu-west-1 as of 1 Dec 2026:
+  Fixed: at least $53/mo
+    db $31/mo (up to $54/mo at its configured maximum)
+    api $21/mo (up to $64/mo at its configured maximum)
+  Change from the deployed version v000012: +$13/mo fixed
+    db $18/mo → $31/mo, at the configured maximum $41/mo → $54/mo
+  Billed per use:
+    Log data ingested into CloudWatch: $0.57 per GB (api)
+    Log data stored in CloudWatch: $0.03 per GB-month (api)
+    HTTP API requests: $1.11 per 1M requests (api)
+    S3 storage: $0.023 per GB-month (uploads)
+  Billed by others (not priced; see their pricing):
+    mongo: MongoDB Atlas, cluster tier M10
+  Not priced:
+    api: Cloud Map service discovery (a private namespace and one registration per running task)
+    db: backup storage beyond the size of the database
+```
+
+`stacktape cost` scans deployed stages read-only and adds dollar amounts and edits only for verified safe changes
+(Console Costs and Savings show the same findings). `stackConfig.sleep` stops non-production Fargate services, RDS
+instances, Aurora clusters, stage NAT instances and bastions outside `awakeHours` or after 30 minutes idle (`whenIdle`,
+min 10), waking on visits or worker queues (`keepAwake`, `stage sleep|wake|status`). `--preview` and Console PR deploys
+enable `whenIdle` and Spot where omitted.
+
+```yaml title="stacktape.yml"
+stackConfig:
+  sleep:
+    awakeHours:
+      timezone: Europe/Prague
+      from: '08:00'
+      to: '19:00'
+```
+
+<Callout kind="limits">
+
+- Estimates use USD on-demand list prices (30-day month) and exclude traffic, credits, Savings Plans, Reserved
+  Instances, free tiers, Spot, taxes, data transfer out, CloudFront usage, Cognito, SQS, Step Functions, Synthetics,
+  batch compute, `overrides` and CDK.
+- `stacktape cost` scans one region, needs 7–14 days of metrics, makes no edits and costs a fraction of a cent in
+  CloudWatch reads (signed in, sends org ID, account ID and saving total for the fee estimate).
+- Sleeping costs less, not nothing: load balancers, NAT gateways, database storage/backups, Redis, OpenSearch, Kafka,
+  EC2 containers and pay-per-use items keep billing. Production ignores `sleep`.
+- Wakes take minutes (small `eu-west-1` stages: 1–2 min containers, 4.5–5.5 min RDS `db.t4g.micro` + NAT, 6+ min
+  Aurora). Asleep stages return `503` on `POST`, block WebSockets, cannot wake behind NLBs and need 4.1.0+ everywhere.
+
+</Callout>
+
+Docs: [Cost estimates](https://docs.stacktape.com/managing-costs/cost-estimates),
+[stacktape cost](https://docs.stacktape.com/cli/cost) and
+[Sleeping stages](https://docs.stacktape.com/managing-costs/sleeping-stages).
+
+The next two sections cover the redesigned Stacktape Console.
+
+<Figure
+  src={stageOverview}
+  framed
+  caption="Redesigned stage overview in the Console (demo data): stage health, deployed version with Roll back to previous, 24-hour metrics and monthly cost per resource."
+/>
+
+## Incidents, error tracking, uptime checks and Slack
+
+<Badge of="console" />
+
+A bad deploy often fires an alarm, a burst of errors and a failing health check as separate alerts in separate tools.
+
+In the Console, firing alarms, failing uptime checks and synthetic tests, production error groups, unhealthy stacks and
+expiring certificates group into one incident per problem with the live release
+(`stacktape incident list|show|ack|resolve|watch`).
+
+Error tracking uses a detector Lambda in your account instead of an SDK, reading supported log groups and mapping
+JavaScript traces from bucket source maps (`deploymentConfig.errorTracking`;
+`stacktape error list|resolve|ignore|reopen`). `type: uptime-check` probes public URLs from 3–5 regions in your account
+every 30 or 60 seconds (down when two fail). The Slack app posts live incident cards (**Acknowledge**, **Mute**,
+**Resolve**), deploy cards (**Redeploy**, **Roll back to**) and alarm graphs.
+
+<Figure
+  src={incidentSignals}
+  caption="One incident page in the Console (demo data): five grouped signals on one timeline (alarm, two error groups, uptime check and synthetic test) with the failed deploy marker and mapped stack trace."
+/>
+
+<Callout kind="limits">
+
+- All four require the Console, and Stacktape's AWS account stores the Slack bot token.
+- Error tracking sends error details, stack frames and up to 4,000 characters of log context out of your account (known
+  secrets, emails, IPs and card numbers are masked; names, addresses and phone numbers are not). Raw logs stay in AWS.
+- Covers `js-bundle` workloads and `buildpack` Python, Go, Java, .NET and Ruby functions; excludes Rust, edge,
+  Dockerfiles, prebuilt images, batch jobs and infrequent-access logs. No SDK features like breadcrumbs, sessions or
+  profiling (use Sentry or Datadog); false positives are possible.
+- Errors alert only on production at 20 occurrences or recurrence. Uptime checks are public `GET`/`HEAD` (max 100, no
+  inline channels). Adds one log subscription filter per workload (AWS max two; watch the 500-resource limit).
+
+</Callout>
+
+Docs: [Incidents](https://docs.stacktape.com/observability/incidents),
+[Error tracking](https://docs.stacktape.com/observability/error-tracking),
+[Uptime checks](https://docs.stacktape.com/observability/uptime-checks) and
+[Alert channels](https://docs.stacktape.com/observability/alert-channels).
+
+## Security scanning, guardrails, access control and audit log
+
+<Badge of="console" />
+
+Public databases or vulnerable packages are often caught months late, and in v3 every organization member could reach
+every connected AWS account.
+
+Every Console-connected deploy runs eleven config checks (public databases, missing production deletion protection or
+backups, public ALBs without WAF, public buckets, wildcard IAM, single-instance production containers, queues without
+DLQs, plaintext secret env vars) plus a Trivy CycloneDX package list checked against OSV.dev after deploy and nightly.
+The Console provides Overview (100 minus 25/10/3/1 per critical/high/medium/low finding), Posture, Vulnerabilities and
+Exposure pages.
+
+Scanning reports only. Use 18 organization-wide guardrail types to block deploys (or **Enforce as guardrail** on a
+finding). Developers and Viewers now access only assigned projects and AWS accounts, Viewers cannot read credential
+configs, CI can use scoped org API keys, organizations can require 2FA, and the Audit log unifies Stacktape events,
+operations and CloudTrail with CSV/JSON export.
+
+<Figure
+  src={securityOverview}
+  framed
+  caption="The Security overview in the Console (demo data): 26 of 26 stacks scanned, score 98/100 and findings with fixes for vulnerable packages, a public database and wildcard IAM."
+/>
+
+<Callout kind="limits">
+
+- Scanning never blocks a deploy; only organization-wide guardrails block (no per-project or per-stage rules).
+- AWS credentials still cover the whole account: a Developer given `production` for `shop` can reach other projects'
+  stacks in `production`.
+- The audit log is for Owners and Admins only, covers CloudTrail management events in Stacktape regions plus
+  `us-east-1`, and omits sign-ins.
+- Reports leave the account (never secret values), package names and versions go to OSV.dev, and the first scan
+  downloads Trivy (~50 MB). Scans require a v4 deploy; SSO and SCIM exclude the Free plan.
+
+</Callout>
+
+Docs: [Security scanning](https://docs.stacktape.com/stacktape-console/security-scanning),
+[Guardrails](https://docs.stacktape.com/guardrails/overview),
+[Team and access control](https://docs.stacktape.com/stacktape-console/team-and-access-control) and
+[Audit log](https://docs.stacktape.com/stacktape-console/audit-log).
+
+## Also in v4
+
+- **Data leaving your AWS account by default.** Console deploys enable error tracking and security scanning;
+  account-free runs enable anonymous telemetry. Inline alarm channels now deliver from your account, keeping tokens out
+  of the Console.
+  [Upgrading from v3](https://docs.stacktape.com/getting-started/upgrading-from-v3#error-tracking-and-security-scanning)
+- **Shared non-production network.** New non-production stages share one VPC and NAT instance (~$7.70/mo total; opt out
+  with `stackConfig.vpc.shared: false`).
+  [Shared network](https://docs.stacktape.com/configuration/connecting-resources#shared-network-for-non-production-stages)
+- **Database deletion protection default.** `stacktape init` writes `deletionProtection: production`; `stacktape delete`
+  prints the AWS command to release protected databases.
+  [Relational database](https://docs.stacktape.com/resources/databases/relational-database)
+- **EC2 build runners and PR previews.** Console GitHub deploys use one EC2 runner per project (`c7a.2xlarge`, EBS
+  cache, stops after 15 min idle; CLI: `deploy --runner ec2`). PR previews (`pr-{number}`) default to `whenIdle` and
+  Spot; own CI uses `--preview`. [Build runners](https://docs.stacktape.com/ci-cd-and-gitops/build-runners)
+- **Local MCP server (Preview).** `stacktape mcp add` registers a local six-tool server with seven coding agents,
+  approving mutating commands first and never returning secrets.
+  [MCP setup](https://docs.stacktape.com/using-with-ai/mcp-server-setup)
+- **Durable workflows.** `type: durable-workflow` (Node.js/Python, ~$8/M steps/waits, 1,800 s/invocation, 366-day runs),
+  schedules, triggers and `stacktape workflow` commands are in 4.1.0; `@stacktape/workflows` for app code is not
+  published yet. [Durable workflow](https://docs.stacktape.com/resources/compute/durable-workflow)
+- **Packaging rewrite.** Five types (`js-bundle`, `buildpack` on Railpack, `dockerfile`, `custom-artifact`,
+  `prebuilt-image`) replace v3's seven, with per-function bundles, bucket source maps, shared layers and Rust builds.
+  [Packaging](https://docs.stacktape.com/packaging/overview)
+- **14 new resource types (52 in v4).** `durable-workflow`, `dsql-database`, `websocket-api-gateway`, `appsync-api`,
+  `email-sender`, `kafka-cluster`, `convex`, `uptime-check`, `synthetic-test` and five `agentcore-*` types; `redis`
+  replaces `redis-cluster` with Valkey. [DSQL](https://docs.stacktape.com/resources/databases/dsql) and
+  [Redis](https://docs.stacktape.com/resources/databases/redis)
+- **Explicit NAT, stage type and Fargate Spot.** Set `stackConfig.nat` (`ec2` ~$7/mo, `ha-ec2`, `gateway` ~$32/mo per
+  zone + $0.045/GB), `stackConfig.stageType` and `resources.useSpotInstances` (4.1.0).
+  [NAT](https://docs.stacktape.com/configuration/connecting-resources#nat-internet-access-from-private-subnets) and
+  [Web service](https://docs.stacktape.com/resources/compute/web-service)
+- **Spend protection and short-pause database resize (4.1.0).** `spendProtection` alerts in Console (10–20 min, four
+  `eu-west-1` canary runs) and stops queued causes without bounding your bill. `stacktape database resize` shortens
+  write pauses (small idle DBs: Aurora up to 8 s/switch, RDS 13–16 s vs 113–152 s plain; busy DBs can pause longer;
+  20–40 min total). [Spend protection](https://docs.stacktape.com/managing-costs/spend-protection) and
+  [Database resize](https://docs.stacktape.com/cli/database-resize)
+- **Tracing and synthetic tests.** `stackConfig.tracing.enabled: true` adds OpenTelemetry to Node.js, Python 3.10–3.13,
+  Java 11/17/21, .NET 8 and container services in X-Ray; `synthetic-test` runs CloudWatch Synthetics without the
+  Console. [Tracing](https://docs.stacktape.com/observability/tracing) and
+  [Synthetic tests](https://docs.stacktape.com/observability/synthetic-tests)
+- **Architecture diagram, repo-owned config, SSO, sign-in and AI briefings.** Stages gain an architecture diagram; we
+  removed the Console config editor and templates. Console adds passkeys, GitHub/Google sign-in, authenticator apps (no
+  SMS), SAML/OIDC SSO and SCIM (Flexible/Enterprise), and incident briefings with your own Anthropic, OpenAI or xAI key.
+  [Console overview](https://docs.stacktape.com/stacktape-console/console-overview) and
+  [Incident AI](https://docs.stacktape.com/observability/incident-ai)
+- **Installers, CLI spelling, JSON output, secret masking and TypeScript config.** Install without Node.js via
+  standalone scripts, PyPI (`uvx stacktape init`) or Windows ARM64. Space-separated commands and kebab-case flags (v3
+  spellings still work), JSONL `--agent`/`--json` without `--yes`, `<<OMITTED>>` secret masking unless `--show-secrets`,
+  and property-only `defineConfig` constructors.
+  [CLI changes](https://docs.stacktape.com/getting-started/upgrading-from-v3#cli-changes) and
+  [Config files](https://docs.stacktape.com/configuration/configuration-files)
+
+<Figure
+  src={stageDiagram}
+  caption="Architecture diagram of a deployed stage in the Console (demo data): CDNs, HTTP API, web service and worker in a VPC, queue, PostgreSQL, Redis, user pool, bucket, scheduled batch job and durable workflow."
+/>
+
+## Pricing
+
+AWS bills your infrastructure directly, and the open-source CLI is free. The Console **Free** plan covers up to $200 a
+month of managed AWS spend (one 7-day grace the first time it is passed, then new deploys and `stacktape dev` pause
+until upgrade or month end; running stacks, `delete` and `rollback` are unaffected).
+
+On **Flexible**, one rate applies to the whole month's managed AWS spend with no seat, deployment or request fees ($500
+is $145, $1,000 is $290, $3,000 is $810, $8,000 is $1,840, before tax). **Enterprise** provides a single-tenant Console
+in your AWS account at custom pricing. SSO and SCIM require Flexible or Enterprise.
+
+| Monthly managed AWS spend | Flexible rate (whole month) |
+| ------------------------- | --------------------------- |
+| Up to $1,000              | 29%                         |
+| Up to $2,000              | 28%                         |
+| Up to $3,000              | 27%                         |
+| Up to $4,000              | 26%                         |
+| Up to $5,000              | 25%                         |
+| Up to $7,500              | 24%                         |
+| Up to $10,000             | 23%                         |
+| Up to $15,000             | 22%                         |
+| Up to $20,000             | 21%                         |
+| Up to $25,000             | 20%                         |
+| Above $25,000             | 19%                         |
+
+Docs: [Billing and subscription](https://docs.stacktape.com/stacktape-console/billing-and-subscription) and
+[stacktape.com/pricing](https://stacktape.com/pricing).
+
+## Breaking changes
+
+Once a project deploys with v4, every developer machine, package version and CI job for it must use v4. Deprecated v3
+commands and camelCase flags still run with a warning. Read the
+[upgrade guide](https://docs.stacktape.com/getting-started/upgrading-from-v3) for the complete tables and rollback steps
+to v3.
+
+| Change                                                                                                                                        | What to do or expect                                                                                                                                                           |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Console config editor, stored templates and `--templateId` removed                                                                            | Keep the config in Git and pass `--config <path>` if needed. Export templates before the Console updates.                                                                      |
+| `serviceName` removed                                                                                                                         | Rename to `projectName` with the same value so CloudFormation updates the existing stack.                                                                                      |
+| v3 packaging types (`stacktape-lambda-buildpack`, `stacktape-image-buildpack`, `nixpacks`, `external-buildpack`, `custom-dockerfile`) removed | Switch to `js-bundle`, `buildpack` or `dockerfile` and move `languageSpecificConfig` and runtime versions.                                                                     |
+| Implicit NAT and `stackConfig.vpc.nat` removed                                                                                                | Set `stackConfig.nat` explicitly (`type: gateway` with the same `availabilityZones` to keep existing NAT Gateways and IPs).                                                    |
+| `type: redis-cluster` and Aurora Serverless v1 engines removed                                                                                | Use `type: redis` (keep `engine.type: redis` and current `version`). Keep Aurora v1 on v3, take a snapshot and email `support@stacktape.com`.                                  |
+| TypeScript constructors take only properties; `.resourceName` removed                                                                         | Pass resource objects directly (`connectTo: [database]`) and keep resource keys unchanged.                                                                                     |
+| `codebuild:deploy`, CodeBuild runners and old GitLab/Bitbucket connections removed                                                            | Use `stacktape deploy` or `deploy --runner ec2`. Reconnect GitLab or Bitbucket in the Console and email `support@stacktape.com` to restore push deploys (GitHub is unchanged). |
+| `--agent` no longer confirms operations; secrets print as `<<OMITTED>>`                                                                       | Pass `--yes` where scripts intend the operation, and `--show-secrets` only when secret output is required.                                                                     |
+| Failed deploys keep created resources; failed `afterDeploy` hooks fail the deploy                                                             | Use `stacktape stack recover`, `stacktape delete` or `autoRollback: true`; add `onFailure: continue` on hooks that may fail.                                                   |
+| Console sign-in replaced; older CLI logins expire; scoped AWS access for Developers/Viewers                                                   | Re-enroll authenticator apps or passkeys, run `stacktape login` again (CI API keys are unaffected) and assign missing AWS accounts on Members.                                 |
+| First v4 deploy rebuilds all functions, replaces containers once and moves VPC functions to shared security groups                            | Deploy at a quiet time (VPC functions take about four minutes longer once). Data stores keep IDs and names if names and replacement-sensitive settings stay unchanged.         |
+| Error tracking and security scanning turn on for Console stacks; RDS without `multiAz` writes `MultiAZ: false`                                | Check stacks near 500 CloudFormation resources, configure `errorTracking`/`securityScanning`, and set `multiAz: true` to keep a standby enabled outside config.                |
+
+## Everything else
+
+<details>
+<summary>CLI, Console and Docs improvements in v4</summary>
+
+### CLI
+
+- Deploy asks every confirmation question before `beforeDeploy` hooks run.
+- A deploy waits for a busy stack instead of failing and names who holds the lock.
+- A failed hook fails the deploy unless `onFailure: continue` is set.
+- `stdioMode` (`capture`, `ignore`, `inherit`) replaces `pipeStdio` on local scripts.
+- `$Secret('secret-name', 'key')` reads one key of a JSON secret whose name contains a dot.
+- Websites expose a `customDomainUrls` parameter, and `url` is always one URL.
+- Database configs can name a release line instead of an exact version.
+- Cognito token lifetimes are sent in seconds.
+- Node.js 26 Lambda runtime (`nodejs26.x`) is supported; the default stays `nodejs24.x`.
+- Lambda function URLs are supported through `url` on a function.
+- Functions support `s3files` volume mounts alongside `efs`.
+- `js-bundle` container images can run on Bun or Deno.
+- Default container stop timeout is 30 seconds (was 2) and load balancer deregistration is 30 seconds (was 5).
+- Deploys no longer run drift detection.
+- Infrastructure deploys and deletes do less work: the deployment bucket and ECR repository are created during the
+  build, cleanup of replaced resources continues after deploy returns, and data stores delete in parallel.
+- `validate` and `synth` work without local AWS credentials.
+- `--profile`, `AWS_PROFILE` or environment AWS keys select the matching connected Console account.
+- Interrupted commands exit with 130 (Ctrl+C) or 143 (SIGTERM).
+- Two config files in one directory stop with `CONFIG_FILE_AMBIGUOUS`.
+- v3 configs receive errors naming the replacement for each removed property.
+- CLI logins last at most 90 days (30 without use) and are stored in the OS credential store on Linux and Windows.
+- `stacktape login` accepts `--organization-id` for non-interactive organization selection.
+- `stacktape alarm export` prints legacy Console alarm rules as config entries.
+- New commands include `project delete`, `dev network`, `mcp remove`, `ai connect`, `ai disconnect` and `spend list`.
+- Deploys can use custom domains added in the Console.
+- One CDN distribution per apex domain is preserved so v3 stacks with apex domains upgrade.
+- The debug role reads only its own stack's resources in its region and reads no secrets.
+- CLI flag values and uptime-check channel credentials are no longer sent to the Console.
+- CORS on function URLs uses `allowedHeaders` and omits `OPTIONS` from methods.
+- Without an account, the CLI prints at most one Console hint per project (`STP_NO_HINTS=1` disables hints).
+- Anonymous telemetry includes the time zone, and PostHog adds an approximate country and city.
+- The installer accepts `STACKTAPE_VERSION` and verifies `SHA256SUMS`.
+- Redesigned terminal output for deploy progress and dev mode, with plain stream output in CI.
+- 67 starter projects available via `stacktape init --starter-id <id>`.
+
+### Console
+
+- Activity page showing every CLI and Console operation with who ran it.
+- Secrets page showing who can read each secret, plus an SSM parameters page.
+- Custom domains can be added in the Console.
+- Viewers see the stage diagram and uptime URLs without values that can hold a credential.
+- API key scopes and organization keys for CI.
+- Six alert channel types (Slack app, Slack with your own bot token, Microsoft Teams, Discord, Email and Webhook),
+  notification rules and a Sent alerts history.
+- Budget alerts as Slack cards with **Show drivers** and **Snooze until month end**.
+- Security digest cards in Slack with an **Ignore** button per finding.
+- Failed TypeScript configs show the thrown error in the operation description.
+- Workflows page showing durable workflow runs.
+
+### Docs and website
+
+- New documentation site at `docs.stacktape.com`, with v3 docs preserved at `docs.stacktape.com/v3/` and redirects from
+  old URLs.
+- Upgrade guide with before-and-after examples.
+- Every CLI command example in the docs is checked against the CLI.
+- `docs.stacktape.com/llms.txt` for coding agents.
+- New website and blog.
+
+</details>
+
+Install v4 with `stacktape upgrade` or `npm install --save-exact stacktape@4`, or inspect the
+[full commit diff](https://github.com/stacktape/stacktape/compare/3.7.1...4.1.0). For upgrade questions, email
+`support@stacktape.com`. Over the rest of this launch series, individual posts will go deeper into single v4 features.
