@@ -1,21 +1,25 @@
 ---
 import { BENCHMARKS, findGroup, runReadme } from '../../benchmarks';
 import { codeParts } from '../../code-text';
-import { WIZARD_PRIVACY } from '../../sections';
 
 /*
- * The questions a CTO decides on, first the real choice (a PaaS, a DevOps hire or Stacktape), then cost, exit, scale,
- * networking, data and escape hatches. Sources: Heroku/Render = bench git-push / warm / container-node (Stacktape 23 Oct
- * rerun with code swap on every push, Heroku and Render 22 Oct); DevOps = the eight sections; cost =
- * pages/pricing.astro (Free plan, Flexible bands, $290 at $1,000, "When a Free organization passes $200": one 7-day
- * grace, then new deploys pause, running infrastructure untouched) and docs/stacktape-console/billing-and-subscription.mdx
- * :75-82 (every new deploy pauses, CLI, runner, Git push and Console alike, and `stacktape dev` does not start); lock-in = docs/getting-started/open-source-cli.mdx
- * (what works without an account, "Go back to working without an account": the stacktape-app.com domain), uptime
- * checks need the Console (docs/observability/uptime-checks.mdx); scale = docs/resources/compute/web-service.mdx:196,
- * :253-262; private database = docs/resources/databases/relational-database.mdx:210-213, :252-261, :298, :622; data =
- * business/05-product-principles.md §1, docs/observability/error-tracking.mdx:70-72, security-scanning.mdx (OSV.dev),
- * docs/cli/init.mdx:15-21, docs/observability/incident-ai.mdx (what the providers receive); escape hatches =
- * docs/configuration/overrides-and-escape-hatches.mdx:10-16.
+ * Sources for the answers (docs paths are under apps/docs/content):
+ * 1. PaaS comparison: docs/getting-started/deploy-your-first-stage.mdx, docs/ci-cd-and-gitops/gitops-with-console.mdx,
+ *    docs/configuration/overrides-and-escape-hatches.mdx, docs/stacktape-console/billing-and-subscription.mdx,
+ *    apps/website/src/data/deploy-benchmarks.json (git-push/warm/container-node; Stacktape with code swap, Render warm Git push).
+ * 2. IaC comparison: docs/cli/init.mdx, docs/stacktape-console/console-overview.mdx,
+ *    apps/cli/tests/data-safety/baselines/serverless-api/v4/stacktape.yml (55 lines),
+ *    apps/cli/tests/data-safety/baselines/serverless-api/v4.template.json (1,930 lines).
+ * 3. AWS knowledge: docs/getting-started/deploy-your-first-stage.mdx, docs/cli/init.mdx,
+ *    docs/stacktape-console/billing-and-subscription.mdx.
+ * 4. Pricing: apps/website/src/pages/pricing.astro, docs/stacktape-console/billing-and-subscription.mdx.
+ * 5. Exit: docs/getting-started/open-source-cli.mdx, docs/getting-started/deploy-your-first-stage.mdx.
+ * 6. Resources: packages/config/src/shared.ts, docs/configuration/resources.mdx,
+ *    docs/configuration/overrides-and-escape-hatches.mdx.
+ * 7. MCP clients and tools: docs/using-with-ai/mcp-server-setup.mdx.
+ * 8. Data: docs/index.mdx, docs/observability/error-tracking.mdx, docs/observability/incident-ai.mdx,
+ *    docs/stacktape-console/security-scanning.mdx, docs/getting-started/open-source-cli.mdx,
+ *    docs/managing-costs/dashboards.mdx.
  */
 const push = findGroup('git-push', 'warm', 'container-node').group.values;
 const pushSeconds = (tool: string) => {
@@ -23,52 +27,51 @@ const pushSeconds = (tool: string) => {
   if (!found) throw new Error(`No Git push time for ${tool}`);
   return found.median.toFixed(1);
 };
-/* Stacktape's pushes are the 23 Oct rerun; Heroku and Render are from 22 Oct. Both runs must be in the data. */
+/* Stacktape's pushes are the 23 Oct rerun; Render's are from 22 Oct. Both runs must be in the data. */
 for (const date of ['2026-10-22', '2026-10-23']) {
   if (!BENCHMARKS.runs.some((run) => run.date === date)) throw new Error(`The benchmark data has no run of ${date}`);
 }
 
-type Question = { q: string; a: string; phoneExtra?: string; link?: { label: string; href: string } };
+type Question = { q: string; a: string; link?: { label: string; href: string } };
 
-/** The real choice (a PaaS or a DevOps hire) stays open; the rest is an index a buyer opens. */
+/** The two comparison questions stay open; the rest is an index a buyer opens. */
 const OPEN_BY_DEFAULT = 2;
 
 const QUESTIONS: Question[] = [
   {
-    q: 'Why not Heroku or Render?',
-    a: `You get push-to-deploy and PR previews in your own AWS account, at AWS prices. A warm Node.js Git push went live in ${pushSeconds('stacktape')} s with Stacktape code swap, versus ${pushSeconds('render')} s on Render.`,
+    q: 'How does it compare to Heroku, Render or Vercel?',
+    a: `Your app runs in your own AWS account at AWS prices, and AWS credits apply. You get push-to-deploy, PR previews and any AWS service. A Node.js Git push went live in ${pushSeconds('stacktape')} s with Stacktape and ${pushSeconds('render')} s on Render.`,
     link: { label: 'Git push results on GitHub', href: runReadme('2026-10-23') }
   },
   {
-    q: 'Why not hire a DevOps engineer?',
-    a: 'Your developers deploy from their existing CI, route incident alerts, and add migrations that stop the rollout if they fail. On Flexible, the founders answer AWS questions in Slack.'
+    q: 'How does it compare to Terraform, CDK or SST?',
+    a: 'Those give you building blocks to maintain yourself. Stacktape proposes your stack from your code. Our 55-line API example produces 1,930 lines of AWS CloudFormation. The Console adds Git deploys, monitoring, security, incidents and costs.'
+  },
+  {
+    q: 'Do we need to know AWS?',
+    a: 'No. You only need an AWS account. `npx stacktape init` proposes the setup and explains each choice. On the Flexible plan, the founders answer AWS questions in a shared Slack channel.'
   },
   {
     q: 'What does it cost?',
-    a: 'The CLI is free, the Console is free up to $200 a month of managed AWS spend, and Flexible costs 19–29% of it ($290 at $1,000). Over the limit, your organization’s new deploys and dev sessions pause after a one-time 7-day grace period, CLI included. Your apps keep running.',
+    a: 'The CLI is free, and the Console is free up to $200 a month of managed AWS spend. Above that, Flexible costs 19–29% of it ($290 at $1,000 a month), and the rate drops as spend grows. Team members are unlimited. You pay AWS directly.',
     link: { label: 'Pricing', href: '/pricing' }
   },
   {
-    q: 'Are we locked in?',
-    a: 'Cancel Stacktape and your stacks keep running in your AWS account. The free CLI keeps deploying them once you replace any Stacktape domain and drop Console-only settings.',
+    q: 'What happens if we stop using Stacktape?',
+    a: 'Your apps keep running in your AWS account. Everything Stacktape deploys is a standard AWS CloudFormation stack, and the open-source CLI can keep deploying it without a Stacktape account.',
     link: { label: 'Using the CLI without an account', href: 'https://docs.stacktape.com/getting-started/open-source-cli' }
   },
   {
-    q: 'Will it scale with us?',
-    a: 'Lambda scales per request. Fargate containers scale on CPU or memory between the task counts you set, with no Kubernetes cluster to run.'
+    q: 'What can we deploy?',
+    a: 'Containers, Lambda functions, Next.js, Astro, Nuxt, Remix, SvelteKit, Postgres, MySQL, Redis, DynamoDB, queues, cron jobs, storage and CDN. Around 50 resource types are built in, plus any AWS service through CloudFormation or CDK.'
   },
   {
-    q: 'Can our database stay private?',
-    a: 'Yes. Give an RDS database private access (`scoping-workloads-in-vpc`) and list it in each service’s `connectTo`. Add a bastion if your team needs a tunnel.'
+    q: 'Does it work with Claude Code, Codex and Cursor?',
+    a: 'Yes. Run `stacktape mcp add` to connect Claude Code, Codex, Cursor, VS Code Copilot, Windsurf or OpenCode. Your agent can then deploy, read logs and metrics, query your database and search the Stacktape docs.'
   },
   {
-    q: 'What leaves our AWS account?',
-    a: 'Application logs, build artifacts and app secrets stay in your AWS account. The Console stores errors with filtered log excerpts, metrics, check results and security findings. OSV.dev gets package names for vulnerability checks, and AI tools send what they read to your chosen provider.',
-    phoneExtra: WIZARD_PRIVACY
-  },
-  {
-    q: 'What if we need something Stacktape doesn’t support?',
-    a: 'Add raw CloudFormation resources or AWS CDK constructs to the same stack, or override what Stacktape generates, such as a Lambda’s reserved concurrency.'
+    q: 'What data leaves our AWS account?',
+    a: 'Your app data, logs, build artifacts and secrets stay in your AWS account. The Console stores what it needs to show you: errors with short log excerpts, check results, security findings, deploy history and cost data.'
   }
 ];
 ---
@@ -85,7 +88,6 @@ const QUESTIONS: Question[] = [
             <summary>{item.q}</summary>
             <div class="b-question__answer">
               <p>{codeParts(item.a).map(({ part, code }) => (code ? <code>{part}</code> : part))}</p>
-              {item.phoneExtra && <p class="b-question__extra home-phone">{item.phoneExtra}</p>}
               {item.link ? (
                 <a class="brand-link brand-link--muted b-question__link" href={item.link.href}>
                   {item.link.label}
@@ -204,10 +206,6 @@ const QUESTIONS: Question[] = [
       min-height: 3.5rem;
       padding-block: var(--brand-space-3);
       font-size: var(--brand-type-base);
-    }
-
-    .b-question__answer p + p {
-      margin-top: var(--brand-space-3);
     }
 
     .b-question__link {
