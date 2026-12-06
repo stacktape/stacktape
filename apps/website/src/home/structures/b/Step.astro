@@ -22,10 +22,12 @@ const words = (text: string) => codeParts(text);
   <header class="b-step__head">
     <p class="b-step__marker"><Tape variant="marker"><span class="home-wide">{number}</span><span class="home-phone">{number} / {count}</span></Tape></p>
     <h2 id={`${pack.id}-title`}>{pack.title}</h2>
-    <p class:list={['b-step__line', { 'home-wide': pack.phoneText }]}>
+    <p class="b-step__line home-wide">
       {words(pack.text).map(({ part, code }) => (code ? <code>{part}</code> : part))}
     </p>
-    {pack.phoneText && <p class="b-step__line home-phone">{pack.phoneText}</p>}
+    <p class="b-step__line home-phone">
+      {words(pack.phoneText).map(({ part, code }) => (code ? <code>{part}</code> : part))}
+    </p>
     <a class="brand-link b-step__docs home-wide" href={docs.href}>{docs.label}</a>
   </header>
   <slot />
@@ -158,7 +160,7 @@ const words = (text: string) => codeParts(text);
       grid-area: copy;
       color: var(--home-soft);
       font-size: var(--brand-type-base);
-      text-wrap: initial;
+      text-wrap: pretty;
     }
 
     .b-step__docs--phone {
