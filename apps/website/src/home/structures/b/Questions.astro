@@ -6,7 +6,7 @@ import { codeParts } from '../../code-text';
  * Sources for the answers (docs paths are under apps/docs/content):
  * 1. PaaS comparison: docs/getting-started/deploy-your-first-stage.mdx, docs/ci-cd-and-gitops/gitops-with-console.mdx,
  *    docs/configuration/overrides-and-escape-hatches.mdx, docs/stacktape-console/billing-and-subscription.mdx,
- *    apps/website/src/data/deploy-benchmarks.json (git-push/warm/container-node; code swap, Heroku CLI build from pushed source).
+ *    apps/website/src/data/deploy-benchmarks.json (git-push/warm/container-node; Stacktape with code swap, Render warm Git push).
  * 2. IaC comparison: docs/cli/init.mdx, docs/stacktape-console/console-overview.mdx,
  *    apps/cli/tests/data-safety/baselines/serverless-api/v4/stacktape.yml (55 lines),
  *    apps/cli/tests/data-safety/baselines/serverless-api/v4.template.json (1,930 lines).
@@ -27,7 +27,7 @@ const pushSeconds = (tool: string) => {
   if (!found) throw new Error(`No Git push time for ${tool}`);
   return found.median.toFixed(1);
 };
-/* Stacktape's pushes are the 23 Oct rerun; Heroku and Render are from 22 Oct. Both runs must be in the data. */
+/* Stacktape's pushes are the 23 Oct rerun; Render's are from 22 Oct. Both runs must be in the data. */
 for (const date of ['2026-10-22', '2026-10-23']) {
   if (!BENCHMARKS.runs.some((run) => run.date === date)) throw new Error(`The benchmark data has no run of ${date}`);
 }
@@ -40,12 +40,12 @@ const OPEN_BY_DEFAULT = 2;
 const QUESTIONS: Question[] = [
   {
     q: 'How does it compare to Heroku, Render or Vercel?',
-    a: `Your app runs in your own AWS account at AWS prices, and AWS credits apply. You get push-to-deploy, PR previews and any AWS service. A Node.js Git push went live in ${pushSeconds('stacktape')} s (${pushSeconds('heroku')} s on Heroku, ${pushSeconds('render')} s on Render).`,
+    a: `Your app runs in your own AWS account at AWS prices, and AWS credits apply. You get push-to-deploy, PR previews and any AWS service. A Node.js Git push went live in ${pushSeconds('stacktape')} s with Stacktape and ${pushSeconds('render')} s on Render.`,
     link: { label: 'Git push results on GitHub', href: runReadme('2026-10-23') }
   },
   {
     q: 'How does it compare to Terraform, CDK or SST?',
-    a: 'Those give you building blocks to maintain yourself. Stacktape proposes your stack from your code: 55 lines of config produce 1,930 lines of AWS CloudFormation. The Console adds Git deploys, monitoring, security, incidents and costs.'
+    a: 'Those give you building blocks to maintain yourself. Stacktape proposes your stack from your code. Our 55-line API example produces 1,930 lines of AWS CloudFormation. The Console adds Git deploys, monitoring, security, incidents and costs.'
   },
   {
     q: 'Do we need to know AWS?',
@@ -71,7 +71,7 @@ const QUESTIONS: Question[] = [
   },
   {
     q: 'What data leaves our AWS account?',
-    a: 'Your app data, logs, build artifacts and secrets stay in your AWS account. The Console stores what it needs to show you: error events, check results, security findings, deploy history and cost data.'
+    a: 'Your app data, logs, build artifacts and secrets stay in your AWS account. The Console stores what it needs to show you: errors with short log excerpts, check results, security findings, deploy history and cost data.'
   }
 ];
 ---

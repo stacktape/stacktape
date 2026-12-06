@@ -46,10 +46,10 @@ export const SECTION_PACKS: SectionPack[] = [
     id: 'designs',
     name: 'Designs',
     title: 'Designs the stack your app needs',
-    text: '`npx stacktape init` reads your code and proposes the services, databases and queues it needs. You see what each one costs per month and can change anything.',
-    phoneText: '`npx stacktape init` proposes your stack and shows its monthly cost first.',
+    text: '`npx stacktape init` reads your code and proposes the services, databases and queues it needs. You see the estimated monthly cost of each and can change anything.',
+    phoneText: '`npx stacktape init` proposes your stack and shows its estimated monthly cost.',
     gets: [
-      'Saves one TypeScript or YAML file: 55 lines produce 33 AWS resources.',
+      'Saves one TypeScript or YAML file. Our 55-line API example creates 33 AWS resources.',
       'The production setup runs two copies of the app and a standby database.',
       'Reads Docker Compose, Procfiles and Render, Heroku or Fly.io manifests.'
     ]
@@ -70,11 +70,11 @@ export const SECTION_PACKS: SectionPack[] = [
     id: 'deploys',
     name: 'Deploys',
     title: 'Deploys it',
-    text: `Connect GitHub, GitLab or Bitbucket and every push deploys, with no pipeline file to write. From the terminal, 25 changed Lambda functions are live in ${stacktapeDeploy.median.toFixed(1)} s.`,
-    phoneText: 'Every Git push deploys, with no pipeline file to write.',
+    text: `Connect GitHub, GitLab or Bitbucket and a push to your branch deploys it, with no pipeline file to write. From the terminal, 25 changed Lambda functions are live in ${stacktapeDeploy.median.toFixed(1)} s.`,
+    phoneText: 'A push to your branch deploys it, with no pipeline file to write.',
     gets: [
       'Each pull request gets a preview that sleeps when idle and wakes on a visit.',
-      'Migrations run before traffic shifts. If one fails, the old version stays live.',
+      'Your migration command runs before traffic shifts. If it fails, the old version stays live.',
       'Roll back to the last version with one command, in the Console or in Slack.'
     ]
   },
@@ -94,11 +94,11 @@ export const SECTION_PACKS: SectionPack[] = [
     id: 'secures',
     name: 'Secures',
     title: 'Secures it',
-    text: 'Stacktape scans every deploy for public databases, missing backups and vulnerable packages. Guardrails block a deploy that breaks a rule you set.',
-    phoneText: 'Stacktape scans every deploy and blocks one that breaks your rules.',
+    text: 'The Console scans every deploy for public databases, missing backups and vulnerable packages. Guardrails block a deploy that breaks a rule you set.',
+    phoneText: 'The Console scans every deploy. Guardrails block one that breaks your rules.',
     gets: [
       'Packages are rechecked for vulnerabilities every night.',
-      'Each service gets access only to the databases and queues it connects to.',
+      'Connect a service to a database or queue and Stacktape sets up the permissions.',
       'Team access has roles, two-factor sign-in, an audit log and SSO on Flexible.'
     ]
   },
@@ -111,7 +111,7 @@ export const SECTION_PACKS: SectionPack[] = [
     gets: [
       'With your own AI key, an incident summary usually arrives within two minutes.',
       'Acknowledge, mute, resolve or roll back to the previous release from Slack.',
-      'Ask Claude Code or Codex to open a fix PR. It never merges or deploys on its own.'
+      'Ask Claude Code or Codex to open a fix PR on GitHub. You review and merge it.'
     ]
   },
   {
@@ -121,9 +121,9 @@ export const SECTION_PACKS: SectionPack[] = [
     text: 'The Console breaks down AWS spend by project, environment and resource, updated daily. Budgets alert in Slack or email when actual or forecast spend passes your limit.',
     phoneText: 'See AWS cost per resource and get budget alerts in Slack or email.',
     gets: [
-      'Before you deploy, the CLI prints the monthly cost and how the change moves it.',
+      'Before a deploy, the CLI prints the estimated monthly cost and how the change moves it.',
       '`stacktape cost` reads 14 days of usage and lists savings with the config change.',
-      'Staging and previews sleep on a schedule or when idle, then wake on a visit.'
+      'Staging and previews can sleep on a schedule or when idle, then wake on a visit.'
     ]
   },
   {
@@ -137,4 +137,4 @@ export const SECTION_PACKS: SectionPack[] = [
 ];
 
 export const WIZARD_PRIVACY =
-  'Claude Code or Codex reads your source, or Files only scans manifests on your machine. For pricing, the wizard sends Stacktape the generated config and AWS region.';
+  'Claude Code or Codex reads your source, or Files only scans manifests on your machine. The cost estimate is calculated on your machine.';
