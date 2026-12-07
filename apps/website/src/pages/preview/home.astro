@@ -3,9 +3,11 @@ import BrandHead from '../../brand/BrandHead.astro';
 import SiteFooter from '../../brand/SiteFooter.astro';
 import SiteHeader from '../../brand/SiteHeader.astro';
 import Hero from '../../home/heroes/label/Hero.astro';
+import Agents from '../../home/sections/agents/Agents.astro';
 import Costs from '../../home/sections/costs/Costs.astro';
 import Deployments from '../../home/sections/deployments/Deployments.astro';
 import Infrastructure from '../../home/sections/infrastructure/Infrastructure.astro';
+import Observability from '../../home/sections/observability/Observability.astro';
 import Security from '../../home/sections/security/Security.astro';
 import '../../home/structures/b/mobile.css';
 import BaseLayout from '../../layouts/BaseLayout.astro';
@@ -25,6 +27,8 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
     <div data-home-section="infrastructure"><Infrastructure /></div>
     <div data-home-section="costs"><Costs /></div>
     <div data-home-section="deployments"><Deployments /></div>
+    <div data-home-section="observability"><Observability /></div>
+    <div data-home-section="agents"><Agents /></div>
     <div data-home-section="security"><Security /></div>
   </main>
   <SiteFooter />

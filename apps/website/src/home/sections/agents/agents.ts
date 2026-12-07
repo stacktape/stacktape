@@ -125,7 +125,7 @@ export const DOCS = {
     { key: 'propertyName', value: 'accessibilityMode' }
   ],
   result: {
-    comment: '@default "internet"',
+    comment: 'Who can connect to this database',
     property: 'accessibilityMode',
     values: ['internet', 'vpc', 'scoping-workloads-in-vpc', 'whitelisted-ips-only']
   },
