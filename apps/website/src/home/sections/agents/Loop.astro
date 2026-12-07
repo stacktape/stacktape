@@ -1,0 +1,242 @@
+---
+import Label from '../infrastructure/Label.astro';
+import { LOOP } from './agents';
+
+/*
+ * One agent run, left to right. What the agent does itself is plain words; each `stacktape_dev` call stands in a well
+ * with what it returned. The floor under the run, and the tint above it, is what `status` reports meanwhile: red from
+ * the rebuild that fails until the rebuild that succeeds, teal while the session is ready. The tests stand on teal.
+ *
+ * A narrow column cannot hold seven steps in a row and shows the run top to bottom, the floor as a bar at its side.
+ */
+const steps = LOOP.steps.map((step, index) => ({
+  ...step,
+  /** The first step of a stretch gets the stretch's label. */
+  label:
+    index > 0 && step.ready !== LOOP.steps[index - 1].ready ? (step.ready ? LOOP.ready : LOOP.notReady) : undefined
+}));
+const summary = `${LOOP.caption} ${LOOP.tool}: ${LOOP.steps
+  .map((step) =>
+    step.by === 'agent'
+      ? `the agent ${step.text.toLowerCase()}${'code' in step ? ` ${step.code}` : ''}`
+      : `${step.action} ${step.target} returns ${step.result}${'note' in step ? ` ${step.note}` : ''}`
+  )
+  .join(', ')}. status reports ${LOOP.notReady} from the failed rebuild until the rebuild that succeeds, then ${LOOP.ready}.`;
+---
+
+<article class="lp">
+  <h3 class="ag-point__title">{LOOP.title}</h3>
+  <p class="ag-point__line">{LOOP.line}</p>
+  <figure class="lp__figure">
+    <p class="lp__caption">
+      {LOOP.caption}
+      <Label tone="teal" tilt={-1.6} class="lp__tool">{LOOP.tool}</Label>
+    </p>
+    <ol class="lp__steps" role="img" aria-label={summary}>
+      {
+        steps.map((step) => (
+          <li class:list={['lp__step', step.ready ? 'is-ready' : 'is-not-ready']}>
+            {step.by === 'agent' ? (
+              <p class="lp__own">
+                {step.text} {'code' in step ? <code>{step.code}</code> : null}
+              </p>
+            ) : (
+              <div class:list={['lp__call', 'failed' in step && 'is-failed']}>
+                <p class="lp__action">
+                  <b>{step.action}</b> {step.target}
+                </p>
+                <p class="lp__result">{step.result}</p>
+                {'note' in step ? (
+                  <Label tilt={1.5} class="lp__note">
+                    {step.note}
+                  </Label>
+                ) : null}
+              </div>
+            )}
+            {step.label ? (
+              <Label tilt={step.ready ? 1.2 : -1.4} class="lp__state">
+                {step.label}
+              </Label>
+            ) : null}
+          </li>
+        ))
+      }
+    </ol>
+  </figure>
+</article>
+
+<style>
+  .lp {
+    margin-block: clamp(3.5rem, 6.5cqi, 6rem);
+  }
+
+  .lp__figure {
+    container-type: inline-size;
+    margin-block-start: clamp(1.75rem, 3cqi, 2.5rem);
+  }
+
+  /* Whose calls these are: the tool's name on the teal tape. */
+  .lp__caption {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--ag-quiet);
+    font-size: 0.875rem;
+    line-height: 1.3;
+  }
+
+  .lp :global(.lp__tool) {
+    font-size: 0.875rem;
+    letter-spacing: -0.01em;
+  }
+
+  /* The run: a column for each step, all on one floor. */
+  .lp__steps {
+    --lp-floor: 0.3125rem;
+    --lp-ready: #2aa9a9;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    margin-block: 1.25rem 1.125rem;
+  }
+
+  /* A step stands on what `status` reports while it runs, under a tint of the same colour. */
+  .lp__step {
+    --lp-state: var(--lp-ready);
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-block-size: 8.25rem;
+    padding: 1.25rem 2rem 1.25rem 1.125rem;
+    border-block-end: var(--lp-floor) solid var(--lp-state);
+    background: color-mix(in srgb, var(--lp-state), transparent 93%);
+  }
+
+  .lp__step.is-not-ready {
+    --lp-state: var(--ag-bad);
+    background: color-mix(in srgb, var(--lp-state), transparent 91%);
+  }
+
+  /* On to the next step. */
+  .lp__step:not(:last-child)::after {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-end: 0.75rem;
+    inline-size: 0.4375rem;
+    block-size: 0.4375rem;
+    border-block-start: 1px solid var(--ag-faint);
+    border-inline-end: 1px solid var(--ag-faint);
+    content: '';
+    translate: 0 -50%;
+    rotate: 45deg;
+  }
+
+  /* What the agent does itself: plain words. */
+  .lp__own {
+    color: var(--brand-text);
+    font-size: 0.9375rem;
+    font-weight: 500;
+    line-height: 1.35;
+  }
+
+  .lp__own code {
+    display: block;
+    margin-block-start: 0.125rem;
+    color: var(--ag-quiet);
+    font: 400 0.75rem / 1.5 var(--ag-mono);
+    overflow-wrap: anywhere;
+  }
+
+  /* A call and what it returned, in the hero's command slot. */
+  .lp__call {
+    position: relative;
+    flex: 1;
+    min-inline-size: 0;
+    padding: 0.6875rem 0.8125rem 0.75rem;
+    border: 1px solid rgb(255 255 255 / 8%);
+    background: var(--ag-well);
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
+    color: var(--ag-quiet);
+    font: 0.8125rem / 1.5 var(--ag-mono);
+    font-variant-ligatures: none;
+  }
+
+  .lp__action b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  .lp__result {
+    margin-block-start: 0.375rem;
+    color: var(--ag-soft);
+  }
+
+  .lp__call.is-failed .lp__result {
+    color: var(--ag-bad);
+  }
+
+  .lp :global(.lp__note) {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 0;
+    inset-inline-end: -0.5rem;
+    translate: 0 -58%;
+    font-size: 0.75rem;
+  }
+
+  /* A state, stuck on the floor where it begins. */
+  .lp :global(.lp__state) {
+    position: absolute;
+    z-index: 1;
+    inset-block-end: calc(var(--lp-floor) / -2);
+    inset-inline-start: -0.375rem;
+    translate: 0 50%;
+    font: 500 0.75rem / 1.3 var(--ag-mono);
+    transform-origin: 0 50%;
+  }
+
+  /* A narrow column: the run top to bottom, the floor as a bar at its side. */
+  @container (max-width: 62rem) {
+    .lp__steps {
+      grid-template-columns: minmax(0, 1fr);
+      max-inline-size: 30rem;
+    }
+
+    .lp__step {
+      min-block-size: 0;
+      padding: 0.6875rem 1rem 0.6875rem 1.125rem;
+      border-block-end: 0;
+      border-inline-start: var(--lp-floor) solid var(--lp-state);
+    }
+
+    .lp__step:not(:last-child)::after {
+      content: none;
+    }
+
+    .lp__own {
+      padding-block: 0.1875rem;
+    }
+
+    .lp__own code {
+      display: inline;
+      margin-inline-start: 0.25rem;
+      font-size: 0.8125rem;
+    }
+
+    .lp__call {
+      flex: none;
+      inline-size: min(13.5rem, 100%);
+    }
+
+    /* A state, at the right of the step it begins with. */
+    .lp :global(.lp__state) {
+      inset-block: 50% auto;
+      inset-inline: auto 0.75rem;
+      translate: 0 -50%;
+      transform-origin: 100% 50%;
+    }
+
+    .lp :global(.lp__note) {
+      inset-inline-end: -1.25rem;
+    }
+  }
+</style>

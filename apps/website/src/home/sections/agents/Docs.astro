@@ -1,0 +1,159 @@
+---
+import Label from '../infrastructure/Label.astro';
+import { DOCS } from './agents';
+
+/*
+ * One `stacktape_docs` call as an agent makes it, and what comes back: the property's definition from the index that
+ * ships inside the CLI. It stands in a well like the hero's command, named by a teal label. The values the agent
+ * needs are the bright part, and two grey labels say where the answer came from.
+ */
+const { result } = DOCS;
+const summary = `${DOCS.tool} call: ${DOCS.call.map(({ key, value }) => `${key} ${value}`).join(', ')}. It returns the definition of ${result.property}: ${result.values.join(', ')}, ${result.comment}. ${DOCS.facts.join('. ')}.`;
+---
+
+<article class="dc">
+  <h3 class="ag-point__title">{DOCS.title}</h3>
+  <p class="ag-point__line">{DOCS.line}</p>
+  <figure class="dc__figure">
+    <Label tone="teal" tilt={-1.6} class="dc__name">{DOCS.tool}</Label>
+    <div class="dc__screen" role="img" aria-label={summary}>
+      <p class="dc__call">
+        {
+          DOCS.call.map(({ key, value }) => (
+            <span>
+              <i>{key}:</i> "{value}"
+            </span>
+          ))
+        }
+      </p>
+      <div class="dc__answer">
+        <div class="dc__code">
+          <p><i>/** {result.comment} */</i></p>
+          <p><b>{result.property}</b>:</p>
+          {
+            result.values.map((value, index) => (
+              <p class="dc__value">
+                <i>|</i> <em>'{value}'</em>{index === result.values.length - 1 ? ';' : null}
+              </p>
+            ))
+          }
+        </div>
+        <ul class="dc__facts">
+          {
+            DOCS.facts.map((fact, index) => (
+              <li>
+                <Label tilt={[1.4, -1.2][index]}>{fact}</Label>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+    </div>
+  </figure>
+</article>
+
+<style>
+  .dc {
+    container-type: inline-size;
+  }
+
+  .dc__figure {
+    position: relative;
+    margin-block-start: clamp(2.25rem, 6cqi, 2.75rem);
+  }
+
+  /* The tool's name on a teal label stuck over the well's corner, as on section 1's snippets. */
+  .dc :global(.dc__name) {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 0;
+    inset-inline-start: -0.5rem;
+    translate: 0 -55%;
+    padding: 0.26em 0.74em 0.32em;
+    font-size: 0.875rem;
+    letter-spacing: -0.01em;
+    transform-origin: 20% 50%;
+  }
+
+  /* The hero's command slot. */
+  .dc__screen {
+    padding: 1.75rem 1.25rem 1.375rem;
+    border: 1px solid rgb(255 255 255 / 8%);
+    background: var(--ag-well);
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
+    color: var(--ag-quiet);
+    font: 0.8125rem / 1.75 var(--ag-mono);
+    font-variant-ligatures: none;
+  }
+
+  .dc__screen i {
+    color: var(--ag-faint);
+    font-style: normal;
+  }
+
+  /* The call: one argument a line. */
+  .dc__call {
+    display: grid;
+    color: var(--ag-soft);
+  }
+
+  .dc__call i {
+    color: var(--ag-quiet);
+  }
+
+  /* The answer under a dashed rule, and where it came from at its side. */
+  .dc__answer {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-block-start: 1.125rem;
+    padding-block-start: 1rem;
+    border-block-start: 1px dashed rgb(255 255 255 / 10%);
+  }
+
+  .dc__value {
+    padding-inline-start: 2ch;
+  }
+
+  .dc__code b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  /* The exact values: what the agent would otherwise have to guess. */
+  .dc__code em {
+    color: color-mix(in srgb, var(--ag-good), white 30%);
+    font-style: normal;
+  }
+
+  .dc__facts {
+    display: grid;
+    flex: none;
+    justify-items: end;
+    gap: 0.625rem;
+    margin-block-end: 0.25rem;
+    margin-inline-end: -0.875rem;
+    font-size: 0.8125rem;
+  }
+
+  @container (max-width: 31rem) {
+    .dc__screen {
+      padding-inline: 0.875rem;
+      font-size: 0.75rem;
+    }
+
+    /* The labels under the answer, side by side. */
+    .dc__answer {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+
+    .dc__facts {
+      display: flex;
+      flex-wrap: wrap;
+      margin: 0.25rem 0 0;
+      font-size: 0.75rem;
+    }
+  }
+</style>
