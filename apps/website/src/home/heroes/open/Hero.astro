@@ -1,0 +1,685 @@
+---
+import { CommandBox } from '../../../brand/CommandBox';
+import MobileCommand from '../../../brand/MobileCommand.astro';
+
+/*
+ * Hero direction "open": the headline is written the way the logo is. The logo is a white word, then a word printed on
+ * a piece of teal tape with four torn teeth on each end; the headline is white words, then "small teams." printed on a
+ * piece of the same tape at the headline's size. The start card beside it is a quiet dark surface, and its one teal
+ * thing is the action, a small piece of the same tape: Copy on the command, or Sign up.
+ *
+ * The section keeps the h5 class so the shared "Get started" script finds the card.
+ */
+---
+
+<section class="h5 op" aria-labelledby="op-title">
+  <div class="op__frame">
+    <div class="op__words">
+      <h1 id="op-title" class="op__title">
+        <span>The best way</span>
+        <span>to use AWS</span>
+        <span>for startups</span>
+        <span class="op__last">and <span class="op__tape">small teams.</span></span>
+      </h1>
+      <p class="op__lead">
+        AWS is the best cloud there is. It just wasn't built for a team your size. <span>Stacktape fixes that.</span>
+      </p>
+      <p class="op__open">
+        <span class="op__label">Open source</span>
+        <span class="home-wide">MIT-licensed CLI. Everything runs in your own AWS account.</span>
+        <span class="home-phone">MIT-licensed CLI · runs in your AWS account</span>
+      </p>
+    </div>
+    <section class="op__card" id="install" aria-labelledby="op-start">
+      <div class="op__head">
+        <h2 id="op-start" class="op__start">Get started</h2>
+        <!-- Without scripting "Start locally" shows and "Sign up" is a plain link to the Console. -->
+        <div class="op__ways" data-ways>
+          <button type="button" class="op__way" data-way="local" data-label="Start locally" data-on>Start locally</button>
+          <a class="op__way" data-way="signup" data-label="Sign up" href="https://console.stacktape.com">Sign up</a>
+        </div>
+      </div>
+      <div class="op__panels">
+        <div class="op__panel" id="op-way-local" data-panel="local">
+          <p class="op__text">
+            Runs the setup wizard. It reads your repo and proposes your AWS setup with its monthly cost. Nothing deploys
+            yet.
+          </p>
+          <div class="op__command">
+            <div class="home-wide">
+              <CommandBox client:media="(width > 40rem)" preselect={false} />
+            </div>
+            <div class="home-phone" data-phone-install>
+              <MobileCommand />
+            </div>
+          </div>
+          <p class="op__agent">
+            <button type="button" data-agent-prompt aria-label="Copy a setup prompt for your coding agent">
+              <span data-agent-label="idle">or <u>copy a setup prompt for your coding agent</u></span>
+              <span data-agent-label="copied" aria-hidden="true">Copied</span>
+              <span data-agent-label="failed" aria-hidden="true">Could not copy</span>
+            </button>
+            <span class="sr-only" aria-live="polite"></span>
+          </p>
+          <p class="op__note">No sign-up or AWS keys required.</p>
+        </div>
+        <div class="op__panel op__panel--signup" id="op-way-signup" data-panel="signup" inert>
+          <p class="op__text">Create an account for your team. The Console takes you through your first deploy.</p>
+          <a class="op__signup" href="https://console.stacktape.com">Sign up</a>
+        </div>
+      </div>
+    </section>
+  </div>
+</section>
+
+<script>
+  import '../h5/get-started';
+  import { AGENT_SETUP_PROMPT } from './agent-prompt';
+
+  // "or copy a setup prompt for your coding agent": the prompt goes to the clipboard and the line says so in place.
+  for (const button of document.querySelectorAll<HTMLElement>('[data-agent-prompt]')) {
+    const status = button.parentElement?.querySelector('[aria-live]');
+    let timer: number | undefined;
+    button.addEventListener('click', async () => {
+      const copied = await navigator.clipboard.writeText(AGENT_SETUP_PROMPT).then(
+        () => true,
+        () => false
+      );
+      button.dataset.state = copied ? 'copied' : 'failed';
+      if (status) status.textContent = copied ? 'Setup prompt copied to clipboard' : 'Clipboard unavailable';
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        delete button.dataset.state;
+        if (status) status.textContent = '';
+      }, 1800);
+    });
+  }
+
+  // The two ways to start become tabs: a click or an arrow key shows the other way's panel.
+  const panelOf = (tab: HTMLElement) => document.getElementById(`op-way-${tab.dataset.way}`);
+  for (const list of document.querySelectorAll<HTMLElement>('[data-ways]')) {
+    const tabs = [...list.querySelectorAll<HTMLElement>('[data-way]')];
+    const select = (chosen: HTMLElement) => {
+      for (const tab of tabs) {
+        const on = tab === chosen;
+        tab.toggleAttribute('data-on', on);
+        tab.setAttribute('aria-selected', String(on));
+        tab.tabIndex = on ? 0 : -1;
+        panelOf(tab)?.toggleAttribute('inert', !on);
+      }
+    };
+
+    list.setAttribute('role', 'tablist');
+    list.setAttribute('aria-label', 'How to start');
+    for (const tab of tabs) {
+      const panel = panelOf(tab);
+      tab.id = `op-tab-${tab.dataset.way}`;
+      tab.setAttribute('role', 'tab');
+      if (panel) {
+        tab.setAttribute('aria-controls', panel.id);
+        panel.setAttribute('role', 'tabpanel');
+        panel.setAttribute('aria-labelledby', tab.id);
+      }
+      tab.addEventListener('click', (event) => {
+        // "Sign up" is a link, so a modified click still opens the Console in a new tab.
+        if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+        event.preventDefault();
+        select(tab);
+      });
+    }
+    select(tabs.find((tab) => tab.hasAttribute('data-on')) ?? tabs[0]);
+
+    list.addEventListener('keydown', (event) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      const at = tabs.indexOf(event.target as HTMLElement);
+      if (!step || at < 0) return;
+      event.preventDefault();
+      const next = tabs[(at + step + tabs.length) % tabs.length];
+      select(next);
+      next.focus();
+    });
+  }
+</script>
+
+<style>
+  .op {
+    --op-gutter: var(--site-gutter, var(--brand-space-5));
+    --op-ink: #0b1111;
+    --op-soft: color-mix(in srgb, var(--brand-text), transparent 28%);
+    --op-line: rgb(255 255 255 / 8%);
+    --op-control: 3.25rem;
+    /* The logo's label: 1380 units tall, teeth 160 deep, four on each short end. */
+    --op-teeth: 0.116;
+    display: grid;
+    align-content: center;
+    min-block-size: min(74svh, 54rem);
+    padding-block: clamp(3.5rem, 7vw, 7.5rem);
+    border-block-end: 1px solid var(--op-line);
+    /* A darker page than the sections below, lit faintly from above, so the hero reads as one lit stage. */
+    background:
+      radial-gradient(70rem 34rem at 50% -8rem, rgb(255 255 255 / 3.5%), transparent 70%),
+      color-mix(in oklab, var(--brand-page), #000 30%);
+  }
+
+  /* The site frame: the headline starts at the logo's left edge and the card ends at the header's right edge. */
+  .op__frame {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(25rem, 40%, 34rem);
+    align-items: center;
+    column-gap: clamp(2.5rem, 5.5vw, 7rem);
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--op-gutter));
+    margin-inline: auto;
+  }
+
+  .op__words {
+    container-type: inline-size;
+    min-inline-size: 0;
+  }
+
+  /*
+   * The headline in the logo's typeface and weight, four lines, sized against its own column so the widest line ("and"
+   * plus the taped "small teams.", about 9.2 times the font size) always fits.
+   */
+  .op__title {
+    margin: 0;
+    color: var(--brand-text);
+    font: 800 min(6.75rem, 10.6cqi) / 1.01 var(--brand-font-heading);
+    letter-spacing: -0.045em;
+  }
+
+  .op__title > span {
+    display: block;
+    white-space: nowrap;
+  }
+
+  /* The taped line stands a little lower, so its tape clears the descender of "startups" above it. */
+  .op__last {
+    margin-block-start: 0.1em;
+  }
+
+  /*
+   * "small teams." on the logo's tape: flat teal with its one-pixel light upper edge, cut with the logo's four teeth on
+   * each end, as tall as the logo's label is for its word, and set a short gap after "and" as "tape" is after "stack".
+   */
+  .op__tape {
+    --op-tooth: calc(1.24em * var(--op-teeth));
+    position: relative;
+    isolation: isolate;
+    display: inline-block;
+    margin-inline-start: 0.08em;
+    padding-inline: calc(var(--op-tooth) + 0.2em) calc(var(--op-tooth) + 0.22em);
+    color: var(--brand-on-teal);
+    line-height: 1.24;
+  }
+
+  .op__tape::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    content: '';
+    background: var(--brand-primary);
+    box-shadow: var(--brand-edge-primary);
+    clip-path: polygon(
+      var(--op-tooth) 0,
+      calc(100% - var(--op-tooth)) 0,
+      100% 12.5%,
+      calc(100% - var(--op-tooth)) 25%,
+      100% 37.5%,
+      calc(100% - var(--op-tooth)) 50%,
+      100% 62.5%,
+      calc(100% - var(--op-tooth)) 75%,
+      100% 87.5%,
+      calc(100% - var(--op-tooth)) 100%,
+      var(--op-tooth) 100%,
+      0 87.5%,
+      var(--op-tooth) 75%,
+      0 62.5%,
+      var(--op-tooth) 50%,
+      0 37.5%,
+      var(--op-tooth) 25%,
+      0 12.5%
+    );
+  }
+
+  .op__lead {
+    max-inline-size: 29em;
+    margin: clamp(1.5rem, 2.4vw, 2.25rem) 0 0;
+    color: var(--op-soft);
+    font-size: clamp(1.0625rem, 0.75rem + 0.5vw, 1.3125rem);
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+
+  .op__lead span {
+    color: var(--brand-text);
+  }
+
+  /* "Open source" on the brand's grey label tape, then one line. */
+  .op__open {
+    margin: clamp(1.25rem, 2vw, 2rem) 0 0;
+    color: var(--brand-muted);
+    font-size: 0.9375rem;
+    line-height: 1.6;
+    text-wrap: balance;
+  }
+
+  .op__label {
+    display: inline-block;
+    margin-inline-end: var(--brand-space-2);
+    padding: 0.2em 0.7em 0.25em;
+    background: var(--brand-control);
+    box-shadow: var(--brand-edge);
+    color: var(--brand-text);
+    font: 600 0.86em / 1.3 var(--brand-font-heading);
+    clip-path: var(--brand-tape-clip);
+  }
+
+  /*
+   * The start card: a quiet surface a step lighter than the stage, a hairline edge brighter on top, and a long soft
+   * shadow, so it reads as one object to act on. Square, like everything in the brand.
+   */
+  .op__card {
+    padding: clamp(1.75rem, 2.4vw, 2.5rem);
+    border: 1px solid var(--op-line);
+    background: linear-gradient(180deg, #1c2222, #171c1c);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 6%),
+      0 1px 2px rgb(0 0 0 / 40%),
+      0 40px 90px -30px rgb(0 0 0 / 75%);
+    scroll-margin-block-start: var(--brand-space-6);
+  }
+
+  /* The title on the left, the two ways as words on the right, the selected one on a white rule on the hairline. */
+  .op__head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    column-gap: var(--brand-space-4);
+    border-block-end: 1px solid var(--op-line);
+  }
+
+  .op__start {
+    margin: 0;
+    font: 700 1.5rem / 1 var(--brand-font-heading);
+    letter-spacing: -0.03em;
+  }
+
+  .op__ways {
+    display: flex;
+    gap: var(--brand-space-5);
+    font: 500 0.9375rem / 1.2 var(--brand-font-heading);
+  }
+
+  .op__way {
+    position: relative;
+    display: inline-grid;
+    padding: 0.5em 0 1.05em;
+    border: 0;
+    background: none;
+    color: var(--brand-muted);
+    font: inherit;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .op__way:hover,
+  .op__way[data-on] {
+    color: var(--brand-text);
+  }
+
+  .op__way[data-on] {
+    font-weight: 650;
+  }
+
+  /* Each way keeps the width of its bold words, so the row does not move when the selection changes. */
+  .op__way::before {
+    grid-row: 2;
+    block-size: 0;
+    overflow: hidden;
+    content: attr(data-label);
+    font-weight: 650;
+    visibility: hidden;
+  }
+
+  .op__way::after {
+    position: absolute;
+    inset: auto 0 -1px;
+    block-size: 2px;
+    content: '';
+  }
+
+  .op__way[data-on]::after {
+    background: var(--brand-text);
+  }
+
+  .op__way:focus-visible {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 2px;
+  }
+
+  /* Both panels share one cell, so the card keeps its height and nothing moves when the way changes. */
+  .op__panels {
+    display: grid;
+    margin-block-start: var(--brand-space-5);
+  }
+
+  .op__panel {
+    grid-area: 1 / 1;
+    min-inline-size: 0;
+  }
+
+  .op__panel[inert] {
+    visibility: hidden;
+  }
+
+  .op__text {
+    margin: 0;
+    color: var(--op-soft);
+    font-size: 1rem;
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+
+  .op__command {
+    margin-block-start: var(--brand-space-5);
+  }
+
+  /* The quietest words in the card, set at the right under Copy, so they read as "Copy, or copy a prompt". */
+  .op__agent {
+    display: flex;
+    justify-content: flex-end;
+    margin: var(--brand-space-1) 0 0;
+    color: var(--brand-subtle);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .op__agent button {
+    display: inline-grid;
+    justify-items: end;
+    padding: 0.4em 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .op__agent [data-agent-label] {
+    grid-area: 1 / 1;
+  }
+
+  .op__agent u {
+    text-decoration-color: rgb(255 255 255 / 25%);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.25em;
+  }
+
+  .op__agent button:hover {
+    color: var(--brand-text);
+  }
+
+  .op__agent button:hover u {
+    text-decoration-color: currentcolor;
+  }
+
+  .op__agent button:focus-visible {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 2px;
+  }
+
+  .op__agent button:not([data-state]) [data-agent-label]:not([data-agent-label='idle']),
+  .op__agent [data-state='copied'] [data-agent-label]:not([data-agent-label='copied']),
+  .op__agent [data-state='failed'] [data-agent-label]:not([data-agent-label='failed']) {
+    visibility: hidden;
+  }
+
+  /* Copying needs scripting; without it the line keeps its room and shows nothing. */
+  @media (scripting: none) {
+    .op__agent {
+      visibility: hidden;
+    }
+  }
+
+  .op__note {
+    margin: var(--brand-space-3) 0 0;
+    padding-block-start: var(--brand-space-4);
+    border-block-start: 1px solid var(--op-line);
+    color: var(--brand-subtle);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+  }
+
+  /*
+   * The card's action is a small piece of the headline's tape: teal, the light upper edge, four teeth on each end. The
+   * piece is drawn on ::before, so the focus ring around the control stays whole.
+   */
+  .op__signup,
+  .op :global(.brand-command .brand-button.brand-command__copy) {
+    --op-tooth: calc(var(--op-control) * var(--op-teeth));
+    position: relative;
+    isolation: isolate;
+  }
+
+  .op__signup::before,
+  .op :global(.brand-command .brand-button.brand-command__copy::before) {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    content: '';
+    background: var(--brand-primary);
+    box-shadow: var(--brand-edge-primary);
+    clip-path: polygon(
+      var(--op-tooth) 0,
+      calc(100% - var(--op-tooth)) 0,
+      100% 12.5%,
+      calc(100% - var(--op-tooth)) 25%,
+      100% 37.5%,
+      calc(100% - var(--op-tooth)) 50%,
+      100% 62.5%,
+      calc(100% - var(--op-tooth)) 75%,
+      100% 87.5%,
+      calc(100% - var(--op-tooth)) 100%,
+      var(--op-tooth) 100%,
+      0 87.5%,
+      var(--op-tooth) 75%,
+      0 62.5%,
+      var(--op-tooth) 50%,
+      0 37.5%,
+      var(--op-tooth) 25%,
+      0 12.5%
+    );
+  }
+
+  .op__signup:hover::before,
+  .op :global(.brand-command .brand-button.brand-command__copy:hover::before) {
+    box-shadow: var(--brand-edge-primary), inset 0 0 0 100px rgb(255 255 255 / 7%);
+  }
+
+  .op__signup:active::before,
+  .op :global(.brand-command .brand-button.brand-command__copy:active::before) {
+    box-shadow: var(--brand-edge-primary), inset 0 0 0 100px rgb(0 0 0 / 12%);
+  }
+
+  .op__signup {
+    display: inline-flex;
+    align-items: center;
+    block-size: var(--op-control);
+    margin-block-start: var(--brand-space-5);
+    padding-inline: calc(var(--op-control) * 0.62);
+    color: var(--brand-on-teal);
+    font: 600 1.0625rem / 1 var(--brand-font-heading);
+    text-decoration: none;
+  }
+
+  .op__signup:focus-visible {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 3px;
+  }
+
+  /* The command: the brand's grey tape tabs over a sunken ink slot, Copy stuck on its right end. */
+  .op :global(.brand-command__field) {
+    padding-inline-start: 1.125rem;
+    border-color: rgb(255 255 255 / 6%);
+    background: var(--op-ink);
+  }
+
+  /* Large while the card is wide, a step smaller in a narrow card, so the short command is never cut. */
+  .op :global(.brand-command__words) {
+    font-size: clamp(0.9375rem, 4cqi, 1.125rem);
+  }
+
+  .op :global(.brand-command__words--long) {
+    font-size: 0.8125rem;
+  }
+
+  .op :global(.brand-command__prompt) {
+    color: rgb(255 255 255 / 35%);
+  }
+
+  .op :global(.brand-command .brand-button.brand-command__copy) {
+    --stp-control-height: var(--op-control);
+    --stp-button-padding-x: calc(var(--op-control) * 0.44);
+    --stp-button-primary-surface: transparent;
+    --stp-button-primary-shadow: none;
+    --stp-button-primary-shadow-hover: none;
+    --stp-button-primary-shadow-active: none;
+    font-family: var(--brand-font-heading);
+    font-size: 1rem;
+    font-weight: 600;
+  }
+
+  .op :global(.brand-command .brand-button.brand-command__copy:focus-visible) {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 2px;
+  }
+
+  /* One column: the words, then the card, the width of a comfortable reading column. */
+  @media (max-width: 64rem) {
+    .op {
+      min-block-size: 0;
+      padding-block: var(--brand-space-7) var(--brand-space-8);
+    }
+
+    .op__frame {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: var(--brand-space-7);
+    }
+
+    .op__title {
+      font-size: min(5.25rem, 10.6cqi);
+    }
+
+    .op__card {
+      max-inline-size: 40rem;
+    }
+  }
+
+  /*
+   * A phone: smaller type, and the card spans the screen with a narrow edge, so the command and Copy are on the first
+   * screen.
+   */
+  @media (max-width: 40rem) {
+    .op {
+      --op-control: var(--brand-control-height);
+      padding-block: var(--brand-space-5) var(--brand-space-7);
+    }
+
+    .op__frame {
+      row-gap: var(--brand-space-5);
+    }
+
+    .op__lead {
+      margin-block-start: var(--brand-space-4);
+      font-size: var(--brand-type-base);
+      line-height: 1.5;
+    }
+
+    .op__open {
+      margin-block-start: var(--brand-space-3);
+      font-size: var(--home-caption);
+    }
+
+    /* The label and its line do not fit one row of a phone, so the label stands above the line. */
+    .op__label {
+      display: block;
+      inline-size: fit-content;
+      margin-block-end: var(--brand-space-1);
+    }
+
+    .op__card {
+      margin-inline: calc(0.5rem - var(--op-gutter));
+      padding: var(--brand-space-4) calc(var(--op-gutter) - 0.5rem) var(--brand-space-4);
+      border-inline: 0;
+    }
+
+    .op__start {
+      font-size: 1.1875rem;
+    }
+
+    .op__ways {
+      gap: var(--brand-space-4);
+      font-size: 0.875rem;
+    }
+
+    /* The words are small, so each way is at least 44 pixels tall under a thumb. */
+    .op__way {
+      align-content: center;
+      min-block-size: 2.75rem;
+      padding-block: 0.4em 0.5em;
+    }
+
+    .op__panels {
+      margin-block-start: var(--brand-space-3);
+    }
+
+    .op__text {
+      font-size: 0.875rem;
+      line-height: 1.45;
+    }
+
+    .op__command,
+    .op__signup {
+      margin-block-start: var(--brand-space-3);
+    }
+
+    .op__agent {
+      font-size: 0.78rem;
+    }
+
+    .op__note {
+      margin-block-start: var(--brand-space-1);
+      padding-block-start: var(--brand-space-2);
+      font-size: var(--home-caption);
+    }
+
+    .op__signup {
+      font-size: var(--brand-type-base);
+    }
+
+    .op :global(.brand-command__field) {
+      padding-inline-start: var(--brand-space-3);
+    }
+
+    .op :global(.brand-command__words) {
+      font-size: 0.875rem;
+    }
+
+    .op :global(.brand-command .brand-button.brand-command__copy) {
+      --stp-button-padding-x: var(--brand-space-4);
+      font-size: var(--brand-type-sm);
+    }
+  }
+
+  @media (max-width: 24rem) {
+    .op__start {
+      font-size: 1.0625rem;
+    }
+
+    .op__ways {
+      gap: var(--brand-space-3);
+      font-size: 0.8125rem;
+    }
+  }
+</style>
