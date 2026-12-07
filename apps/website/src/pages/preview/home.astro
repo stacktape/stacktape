@@ -20,8 +20,8 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
   <SiteHeader startHref="#install" />
   <main>
     <Hero />
-    <Infrastructure />
-    <Costs />
+    <div data-home-section="infrastructure"><Infrastructure /></div>
+    <div data-home-section="costs"><Costs /></div>
   </main>
   <SiteFooter />
 </BaseLayout>
