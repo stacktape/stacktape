@@ -1,0 +1,14 @@
+---
+import Hero from '../../home/heroes/h5/Hero.astro';
+import Page from '../../home/structures/b/Page.astro';
+import { variants } from './_variants';
+
+export const getStaticPaths = () =>
+  variants.map((variant) => ({ params: { variant: variant.slug }, props: { variant } }));
+
+const { variant } = Astro.props;
+---
+
+<Page noindex>
+  <Hero slot="hero" headline={variant.headline} touches={variant.touches} />
+</Page>

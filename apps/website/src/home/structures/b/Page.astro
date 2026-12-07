@@ -8,13 +8,20 @@ import Closing from './Closing.astro';
 import Proof from './Proof.astro';
 import Questions from './Questions.astro';
 import Steps from './Steps.astro';
+
+type Props = {
+  /** Hide a page built on this structure, such as a design preview, from search engines and the sitemap. */
+  noindex?: boolean;
+};
+
+const { noindex = false } = Astro.props;
 ---
 
 <BaseLayout
   title="Stacktape: AWS DevOps, fully automated"
   description="Stacktape reads your repository, designs the AWS infrastructure, deploys it to your own AWS account and keeps it running."
   htmlClass="brand s-b"
-  noindex={false}
+  {noindex}
 >
   <BrandHead slot="head" />
   <SiteHeader startHref="#install" />

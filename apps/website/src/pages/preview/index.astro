@@ -1,0 +1,16 @@
+---
+import PlainPage from '../../components/PlainPage.astro';
+import { variants } from './_variants';
+---
+
+<PlainPage noindex title="Hero previews" description="Hero variants on the real home page.">
+  <ul>
+    {
+      variants.map((variant) => (
+        <li>
+          <a href={`/preview/${variant.slug}/`}>/preview/{variant.slug}/</a>: {variant.description}
+        </li>
+      ))
+    }
+  </ul>
+</PlainPage>

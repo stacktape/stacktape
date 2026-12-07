@@ -2,22 +2,75 @@
 import { CommandBox } from '../../../brand/CommandBox';
 import MobileCommand from '../../../brand/MobileCommand.astro';
 
-const subheadline =
-  'Stacktape reads your repository, designs the infrastructure like a senior DevOps team would, deploys it to your own AWS account and makes sure your app runs flawlessly forever after. It keeps you in the loop for any decision that requires human attention.';
+/** One line of the headline. Its parts sit on one line on a computer and stack on a phone. */
+type Line = { parts: string[]; tape?: boolean; small?: boolean };
+
+/** The startup headline's settings, judged on preview pages. Without one, the hero shows the live words. */
+export type Headline = 'a' | 'b' | 'c';
+/** Small changes to the hero, judged one at a time on top of a headline setting. */
+export type Touch = 'tilt' | 'edge';
+
+type Props = { headline?: Headline; touches?: Touch[] };
+
+const { headline, touches = [] } = Astro.props;
+
+const forTeams = ['for startups', 'and small teams.'];
+const headlines: Record<Headline, Line[]> = {
+  a: [{ parts: ['The best way', 'to use AWS'] }, { parts: forTeams, tape: true }],
+  b: [{ parts: ['The best way', 'to use AWS'], tape: true }, { parts: forTeams }],
+  c: [{ parts: ['The best way'] }, { parts: ['to use AWS'] }, { parts: forTeams, tape: true, small: true }]
+};
+
+const words = headline
+  ? {
+      lead: "AWS is the best cloud there is. It just wasn't built for a team your size. Stacktape fixes that.",
+      open: 'MIT-licensed CLI. Everything runs in your own AWS account.',
+      openPhone: 'MIT-licensed CLI · runs in your AWS account',
+      setup: 'It reads your repo and proposes your AWS setup with its monthly cost. Nothing deploys yet.',
+      hint: 'Proposes your AWS setup and its monthly cost. Nothing deploys.'
+    }
+  : {
+      lead: 'Stacktape reads your repository, designs the infrastructure like a senior DevOps team would, deploys it to your own AWS account and makes sure your app runs flawlessly forever after. It keeps you in the loop for any decision that requires human attention.',
+      open: 'The CLI is MIT-licensed and deploys straight to your AWS account. No sign-up needed.',
+      openPhone: 'MIT-licensed CLI · no sign-up',
+      setup:
+        "Run it in your app's folder to see the proposed AWS stack and its estimated monthly cost. Nothing deploys yet.",
+      hint: 'Preview your AWS setup and monthly cost from your app’s folder. Nothing deploys.'
+    };
 ---
 
-<section class="h5" aria-labelledby="h5-title">
+<section class:list={['h5', touches.map((touch) => `h5--${touch}`)]} aria-labelledby="h5-title">
   <div class="h5__top">
-    <h1 id="h5-title" class="h5__title">
-      <span>AWS DevOps,</span>
-      <span class="h5__tape">fully automated.</span>
-    </h1>
+    {
+      headline ? (
+        <h1 id="h5-title" class:list={['h5__title', 'h5__title--split', `h5__title--${headline}`]}>
+          {headlines[headline].map((line, index) => (
+            <Fragment>
+              {index > 0 && ' '}
+              <span class:list={['h5__line', { h5__tape: line.tape, 'h5__line--small': line.small }]}>
+                {line.parts.map((part, partIndex) => (
+                  <Fragment>
+                    {partIndex > 0 && ' '}
+                    <span class="h5__part">{part}</span>
+                  </Fragment>
+                ))}
+              </span>
+            </Fragment>
+          ))}
+        </h1>
+      ) : (
+        <h1 id="h5-title" class="h5__title">
+          <span>AWS DevOps,</span>
+          <span class="h5__tape">fully automated.</span>
+        </h1>
+      )
+    }
     <div class="h5__words">
-      <p class="h5__lead">{subheadline}</p>
+      <p class="h5__lead">{words.lead}</p>
       <p class="h5__open">
         <span class="h5__label">Open source</span>
-        <span class="home-wide">The CLI is MIT-licensed and deploys straight to your AWS account. No sign-up needed.</span>
-        <span class="home-phone">MIT-licensed CLI · no sign-up</span>
+        <span class="home-wide">{words.open}</span>
+        <span class="home-phone">{words.openPhone}</span>
       </p>
     </div>
     <section class="h5__setup" id="install" aria-label="Run the setup wizard">
@@ -26,15 +79,14 @@ const subheadline =
           ><path d="M4 5h16v14H4zM8 10l2.5 2L8 14M12.5 14H16"></path></svg
         >Run the setup wizard
       </h2>
-      <p class="h5__setup-text home-wide">
-        Run it in your app's folder to see the proposed AWS stack and its estimated monthly cost. Nothing deploys yet.
-      </p>
+      <p class="h5__setup-text home-wide">{words.setup}</p>
       <div class="home-wide">
         <CommandBox client:media="(width > 40rem)" preselect={false} />
+        {headline && <p class="h5__note">No sign-up or AWS keys required.</p>}
       </div>
       <div class="home-phone" data-phone-install>
         <MobileCommand />
-        <p class="h5__hint">Preview your AWS setup and monthly cost from your app’s folder. Nothing deploys.</p>
+        <p class="h5__hint">{words.hint}</p>
       </div>
     </section>
     <p class="h5__proof home-phone">Hear from <a href="#b-proof-title">Receipts, Lastmyle and Trigger.dev</a></p>
@@ -47,6 +99,44 @@ const subheadline =
 
 <style>
   .h5 {
+    /* The headline tape's small teeth: sixteen on each end. */
+    --h5-tooth: 0.055em;
+    --h5-teeth: polygon(
+      calc(100% - var(--h5-tooth)) 0%,
+      100% 6.25%,
+      calc(100% - var(--h5-tooth)) 12.50%,
+      100% 18.75%,
+      calc(100% - var(--h5-tooth)) 25%,
+      100% 31.25%,
+      calc(100% - var(--h5-tooth)) 37.50%,
+      100% 43.75%,
+      calc(100% - var(--h5-tooth)) 50%,
+      100% 56.25%,
+      calc(100% - var(--h5-tooth)) 62.50%,
+      100% 68.75%,
+      calc(100% - var(--h5-tooth)) 75%,
+      100% 81.25%,
+      calc(100% - var(--h5-tooth)) 87.50%,
+      100% 93.75%,
+      calc(100% - var(--h5-tooth)) 100%,
+      var(--h5-tooth) 100%,
+      0% 93.75%,
+      var(--h5-tooth) 87.50%,
+      0% 81.25%,
+      var(--h5-tooth) 75%,
+      0% 68.75%,
+      var(--h5-tooth) 62.50%,
+      0% 56.25%,
+      var(--h5-tooth) 50%,
+      0% 43.75%,
+      var(--h5-tooth) 37.50%,
+      0% 31.25%,
+      var(--h5-tooth) 25%,
+      0% 18.75%,
+      var(--h5-tooth) 12.50%,
+      0% 6.25%,
+      var(--h5-tooth) 0%
+    );
     --h5-soft: color-mix(in srgb, var(--brand-text), transparent 22%);
     /* The site header's content width, so the hero lines up with the logo and the header's links. */
     --h5-frame: min(var(--site-width, 76rem), 100% - 2 * var(--brand-space-5));
@@ -100,49 +190,65 @@ const subheadline =
   }
 
   .h5__tape {
-    --h5-headline-tooth: 0.055em;
     margin-inline-start: -0.12em;
     padding: 0.02em 0.2em 0.08em 0.12em;
     background: var(--brand-primary);
     box-shadow: var(--brand-edge-primary);
     color: var(--brand-on-teal);
     white-space: nowrap;
-    clip-path: polygon(
-      calc(100% - var(--h5-headline-tooth)) 0%,
-      100% 6.25%,
-      calc(100% - var(--h5-headline-tooth)) 12.50%,
-      100% 18.75%,
-      calc(100% - var(--h5-headline-tooth)) 25%,
-      100% 31.25%,
-      calc(100% - var(--h5-headline-tooth)) 37.50%,
-      100% 43.75%,
-      calc(100% - var(--h5-headline-tooth)) 50%,
-      100% 56.25%,
-      calc(100% - var(--h5-headline-tooth)) 62.50%,
-      100% 68.75%,
-      calc(100% - var(--h5-headline-tooth)) 75%,
-      100% 81.25%,
-      calc(100% - var(--h5-headline-tooth)) 87.50%,
-      100% 93.75%,
-      calc(100% - var(--h5-headline-tooth)) 100%,
-      var(--h5-headline-tooth) 100%,
-      0% 93.75%,
-      var(--h5-headline-tooth) 87.50%,
-      0% 81.25%,
-      var(--h5-headline-tooth) 75%,
-      0% 68.75%,
-      var(--h5-headline-tooth) 62.50%,
-      0% 56.25%,
-      var(--h5-headline-tooth) 50%,
-      0% 43.75%,
-      var(--h5-headline-tooth) 37.50%,
-      0% 31.25%,
-      var(--h5-headline-tooth) 25%,
-      0% 18.75%,
-      var(--h5-headline-tooth) 12.50%,
-      0% 6.25%,
-      var(--h5-headline-tooth) 0%
-    );
+    clip-path: var(--h5-teeth);
+  }
+
+  /*
+   * The startup headline is ten words, so each line stays on one line and the whole headline is sized to its longest
+   * line: "for startups and small teams." on its tape is about 14.6 times the font size, so 6.6cqi keeps it inside the
+   * column with the same gutter before the card as the live headline. Setting c gives the first four words two big
+   * lines of their own and sets the tape line under them at that smaller size.
+   */
+  .h5__title--split {
+    --h5-fit: 6.6cqi;
+  }
+
+  .h5__title--c {
+    --h5-fit: 14.5cqi;
+  }
+
+  .h5__title--split > .h5__line {
+    font-size: min(7rem, var(--h5-fit));
+    letter-spacing: -0.045em;
+    white-space: nowrap;
+  }
+
+  .h5__title--split > .h5__line--small {
+    margin-block-start: 0.2em;
+    font-size: 6.6cqi;
+  }
+
+  /* Tilt: the headline's tape sits a fraction of a degree off level, as if applied by hand. */
+  .h5--tilt .h5__title--split > .h5__tape {
+    transform: rotate(-0.8deg);
+  }
+
+  /*
+   * Edge: the tape comes in from the left edge of the screen, as if pulled from a roll, and ends in its teeth after
+   * the last word. The text stays where it is; the hero clips the part beyond the screen.
+   */
+  .h5--edge {
+    overflow-x: clip;
+  }
+
+  .h5--edge .h5__title--split > .h5__tape {
+    margin-inline-start: calc(-0.12em - 100vw);
+    padding-inline-start: calc(0.12em + 100vw);
+    /* With both touches, the long strip turns about its words rather than about its middle off screen. */
+    transform-origin: calc(100% - 7em) 50%;
+  }
+
+  .h5__note {
+    margin: var(--brand-space-3) 0 0;
+    color: var(--brand-muted);
+    font-size: var(--brand-type-xs);
+    line-height: 1.5;
   }
 
   .h5__words {
@@ -251,6 +357,55 @@ const subheadline =
 
     .h5__title {
       font-size: 2.45rem;
+    }
+
+    /*
+     * On a phone each line of the startup headline breaks in two, and a taped line becomes two strips of tape, so the
+     * headline keeps the live size. Setting c keeps its tape lines smaller, under the big words.
+     */
+    .h5__title--split {
+      --h5-fit: 11cqi;
+    }
+
+    .h5__title--c {
+      --h5-fit: 14cqi;
+    }
+
+    .h5__title--split > .h5__line {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.06em;
+    }
+
+    .h5__title--split > .h5__line--small {
+      font-size: 8cqi;
+    }
+
+    .h5__title--split > .h5__tape {
+      margin: 0;
+      padding: 0;
+      background: none;
+      box-shadow: none;
+      clip-path: none;
+    }
+
+    .h5__title--split > .h5__tape > .h5__part {
+      margin-inline-start: -0.12em;
+      padding: 0.02em 0.2em 0.08em 0.12em;
+      background: var(--brand-primary);
+      box-shadow: var(--brand-edge-primary);
+      clip-path: var(--h5-teeth);
+    }
+
+    .h5--edge .h5__title--split > .h5__tape {
+      margin: 0;
+      padding: 0;
+    }
+
+    .h5--edge .h5__title--split > .h5__tape > .h5__part {
+      margin-inline-start: calc(-0.12em - 100vw);
+      padding-inline-start: calc(0.12em + 100vw);
     }
 
     .h5__lead {
