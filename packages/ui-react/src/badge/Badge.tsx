@@ -51,10 +51,9 @@ export function Badge({
 
 /**
  * How loud a count is: `danger` for something failing now, `warning` for something that needs a look, `neutral` for a
- * number of things waiting in a list. `success` is good news waiting for a yes, such as savings ready to approve: it asks
- * for a click without reading as a problem.
+ * number of things waiting in a list.
  */
-export type CountBadgeTone = 'danger' | 'warning' | 'success' | 'neutral';
+export type CountBadgeTone = 'danger' | 'warning' | 'neutral';
 
 /**
  * The one count badge: how many things need attention. `dot` is its form where there is no room for a number, such as
