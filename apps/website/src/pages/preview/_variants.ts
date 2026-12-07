@@ -29,6 +29,12 @@ export const variants: { slug: string; headline: Headline; touches: Touch[]; des
     description: 'Setting a, its tape pulled in from the left edge of the screen.'
   },
   {
+    slug: 'c-tilt',
+    headline: 'c',
+    touches: ['tilt'],
+    description: 'Setting c, its tape about 0.8° off level.'
+  },
+  {
     slug: 'all',
     headline: 'a',
     touches: ['tilt'],
