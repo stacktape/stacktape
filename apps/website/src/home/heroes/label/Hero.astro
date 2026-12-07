@@ -8,8 +8,9 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
  * on the thing it names:
  *
  * - two teal labels on the headline say who the white words are for, one laid over the other (a stack of tape);
- * - one teal label on the corner of the start card says what the card is;
- * - grey label tape marks what is selected (the way to start, the command's runner) and the "Open source" fact.
+ * - two labels on the corner of the start card are the two ways to start. The teal one names what the card shows now;
+ *   the other is a blank piece of the same tape, and a click swaps them;
+ * - grey label tape marks the command's selected runner and the "Open source" fact.
  *
  * Teal tape names a thing, grey tape marks a state, and no piece is larger than the words printed on it.
  */
@@ -37,13 +38,11 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
         </p>
       </div>
       <section class="lb__card" id="install" aria-labelledby="lb-start">
-        <div class="lb__head">
-          <h2 id="lb-start" class="lb__name">Get started</h2>
-          <!-- Without scripting "Start locally" shows and "Sign up" is a plain link to the Console. -->
-          <div class="lb__ways" data-ways>
-            <button type="button" class="lb__way" data-way="local" data-on>Start locally</button>
-            <a class="lb__way" data-way="signup" href="https://console.stacktape.com">Sign up</a>
-          </div>
+        <h2 id="lb-start" class="sr-only">Get started</h2>
+        <!-- Without scripting the local wizard shows and "Start on web" is a plain link to the Console. -->
+        <div class="lb__ways" data-ways>
+          <button type="button" class="lb__way" data-way="local" data-on>Local setup wizard</button>
+          <a class="lb__way" data-way="web" href="https://console.stacktape.com">Start on web</a>
         </div>
         <div class="lb__panels">
           <div class="lb__panel" id="lb-way-local" data-panel="local">
@@ -74,7 +73,7 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
               No sign-up or AWS keys required.
             </p>
           </div>
-          <div class="lb__panel" id="lb-way-signup" data-panel="signup" inert>
+          <div class="lb__panel" id="lb-way-web" data-panel="web" inert>
             <p class="lb__text">Create an account for your team. The Console takes you through your first deploy.</p>
             <a class="lb__signup" href="https://console.stacktape.com">Sign up</a>
           </div>
@@ -133,7 +132,7 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
         panel.setAttribute('aria-labelledby', tab.id);
       }
       tab.addEventListener('click', (event) => {
-        // "Sign up" is a link, so a modified click still opens the Console in a new tab.
+        // "Start on web" is a link, so a modified click still opens the Console in a new tab.
         if (event.metaKey || event.ctrlKey || event.shiftKey) return;
         event.preventDefault();
         select(tab);
@@ -210,8 +209,8 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
   .lb__title {
     margin: 0;
     color: var(--brand-text);
-    font: 800 clamp(2.75rem, 7.3cqi, 6.5rem) / 1 var(--brand-font-heading);
-    letter-spacing: -0.045em;
+    font: 800 clamp(2.75rem, 5.2cqi, 4.5rem) / 1.02 var(--brand-font-heading);
+    letter-spacing: -0.04em;
   }
 
   .lb__line {
@@ -226,13 +225,13 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
   .lb__stack {
     display: grid;
     justify-items: start;
-    margin-block-start: 0.17em;
-    font-size: 0.48em;
+    margin-block-start: 0.54em;
+    font-size: 0.54em;
     letter-spacing: -0.035em;
   }
 
   .lb__tape,
-  .lb__name,
+  .lb__way,
   .lb__fact {
     --lb-tooth: 0.17em;
     position: relative;
@@ -242,7 +241,8 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
 
   /* One piece of the logo's tape: flat teal, a one-pixel light upper edge, four small teeth on each short end. */
   .lb__tape::before,
-  .lb__name::before,
+  .lb__way::before,
+  .lb__way::after,
   .lb__fact::before {
     position: absolute;
     z-index: -1;
@@ -344,110 +344,72 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
       0 32px 64px -24px rgb(0 0 0 / 70%);
   }
 
-  .lb__head {
+  /*
+   * The two ways to start: two labels of the logo's tape, stuck side by side on the card's corner so that the first
+   * reaches past the card's edge. The label of the way that shows is the logo's teal and lies on top. The other is the
+   * same piece with no colour on it. Each keeps its place and its angle; a click only moves the colour.
+   */
+  .lb__ways {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    gap: var(--brand-space-4);
     min-block-size: 5.25rem;
     padding-inline: var(--lb-pad);
     border-block-end: 1px solid var(--lb-line);
+    font: 700 clamp(1rem, 1.55cqi, 1.3125rem) / 1.15 var(--brand-font-heading);
+    letter-spacing: -0.02em;
   }
 
-  /*
-   * The card's name, as in the logo: a label of the logo's tape, stuck on the card's corner so that its end reaches
-   * past the card's edge.
-   */
-  .lb__name {
-    margin: 0 0 0 calc(-1 * var(--lb-pad) - 0.875rem);
-    padding: 0.3em 0.78em 0.36em;
-    color: var(--brand-on-teal);
-    font: 750 clamp(1.25rem, 1.72cqi, 1.5rem) / 1.15 var(--brand-font-heading);
-    letter-spacing: -0.025em;
+  .lb__way {
+    --lb-stuck: drop-shadow(0 1px 0.5px rgb(0 0 0 / 0%)) drop-shadow(0 0.3em 0.45em rgb(0 0 0 / 0%));
+    flex: none;
+    padding: 0.42em 0.85em 0.48em;
+    border: 0;
+    background: none;
+    color: color-mix(in srgb, var(--brand-text), transparent 20%);
+    font: inherit;
+    letter-spacing: inherit;
+    text-decoration: none;
     white-space: nowrap;
+    cursor: pointer;
+    transition:
+      color 140ms,
+      filter 140ms;
+  }
+
+  .lb__way:first-child {
+    margin-inline-start: calc(-1 * var(--lb-pad) - 0.875rem);
     rotate: -2deg;
     transform-origin: 60% 50%;
   }
 
-  /*
-   * The two ways to start: one strip of the grey label tape torn in two, in a sunk well. The piece of the selected way
-   * is there; the other way is its words alone.
-   */
-  .lb__ways {
-    --lb-tear: 4px;
-    display: flex;
-    flex: none;
-    padding: 2px;
-    background: rgb(0 0 0 / 28%);
-    box-shadow:
-      inset 0 1px 3px rgb(0 0 0 / 38%),
-      0 1px 0 rgb(255 255 255 / 5%);
-    font: 500 clamp(0.875rem, 1.08cqi, 0.9375rem) / 1 var(--brand-font-heading);
+  /* The second label is stuck a little lower and the other way off level, its end under the first one's teeth. */
+  .lb__way:last-child {
+    margin-inline-start: -0.14em;
+    translate: 0 0.12em;
+    rotate: 0.9deg;
   }
 
-  .lb__way {
-    position: relative;
-    isolation: isolate;
-    display: grid;
-    align-items: center;
-    block-size: 2.375rem;
-    padding: 0 clamp(0.75rem, 1.22cqi, 1.0625rem) 1px;
-    border: 0;
-    background: none;
-    color: var(--lb-soft);
-    font: inherit;
-    text-decoration: none;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
+  /* The blank piece: tape with no colour, a shade above the card. */
   .lb__way::before {
-    position: absolute;
-    z-index: -1;
-    inset: 0;
-    content: '';
+    background: linear-gradient(180deg, #2f3838, #293131);
+    box-shadow: var(--brand-edge);
   }
 
-  /* The left piece is cut straight at the strip's end and torn where it met the right piece, and the reverse. */
-  .lb__way:first-child::before {
-    clip-path: polygon(
-      0 0,
-      100% 0,
-      calc(100% - var(--lb-tear)) 12.5%,
-      100% 25%,
-      calc(100% - var(--lb-tear)) 37.5%,
-      100% 50%,
-      calc(100% - var(--lb-tear)) 62.5%,
-      100% 75%,
-      calc(100% - var(--lb-tear)) 87.5%,
-      100% 100%,
-      0 100%
-    );
-  }
-
-  .lb__way:last-child::before {
-    clip-path: polygon(
-      var(--lb-tear) 0,
-      100% 0,
-      100% 100%,
-      var(--lb-tear) 100%,
-      0 87.5%,
-      var(--lb-tear) 75%,
-      0 62.5%,
-      var(--lb-tear) 50%,
-      0 37.5%,
-      var(--lb-tear) 25%,
-      0 12.5%
-    );
+  /* The teal lies over the blank piece and shows on the selected way. */
+  .lb__way::after {
+    opacity: 0;
+    transition: opacity 140ms;
   }
 
   .lb__way[data-on] {
-    color: var(--brand-text);
+    --lb-stuck: drop-shadow(0 1px 0.5px rgb(0 0 0 / 50%)) drop-shadow(0 0.3em 0.45em rgb(0 0 0 / 30%));
+    z-index: 1;
+    color: var(--brand-on-teal);
+    cursor: default;
   }
 
-  .lb__way[data-on]::before {
-    background: var(--brand-control);
-    box-shadow: var(--brand-edge);
+  .lb__way[data-on]::after {
+    opacity: 1;
   }
 
   .lb__way:hover:not([data-on]) {
@@ -455,13 +417,19 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
   }
 
   .lb__way:hover:not([data-on])::before {
-    background: rgb(255 255 255 / 4.5%);
+    background: linear-gradient(180deg, #394343, #323b3b);
   }
 
   .lb__way:focus-visible {
-    z-index: 1;
     outline: 2px solid var(--brand-focus);
-    outline-offset: -2px;
+    outline-offset: 3px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .lb__way,
+    .lb__way::after {
+      transition: none;
+    }
   }
 
   /* Both panels share one cell, so the card keeps its height and nothing moves when the way changes. */
@@ -575,14 +543,22 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
   }
 
   /*
-   * "Sign up" is the Sign up way's one teal control, as Copy is the command's. It stands on the command's row, under
-   * the room the command's small tabs take, so the teal control stays in one place when the way changes.
+   * The web way has two things to show, so they stand together in the middle of the room the wizard's panel takes:
+   * the card keeps its size and no hole is left under the button.
    */
+  .lb__panel[data-panel='web'] {
+    display: grid;
+    align-content: center;
+    justify-items: start;
+    row-gap: 1.5rem;
+    padding-block-end: calc(var(--lb-pad) - 0.375rem);
+  }
+
+  /* "Sign up" is the web way's one teal control, as Copy is the command's. */
   .lb__signup {
     display: inline-flex;
     align-items: center;
     block-size: var(--lb-control);
-    margin-block-start: calc(1.25rem + 1.625rem + 0.375rem + 1px);
     padding-inline: 1.5rem;
     background: var(--brand-primary);
     box-shadow: var(--brand-edge-primary);
@@ -723,7 +699,7 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
     }
 
     .lb__title {
-      font-size: clamp(2.75rem, 11.5cqi, 6rem);
+      font-size: clamp(2.75rem, 8.5cqi, 4.5rem);
     }
 
     .lb__card {
@@ -731,17 +707,12 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
       max-inline-size: 36rem;
     }
 
-    .lb__name {
-      margin-inline-start: calc(-1 * var(--lb-pad) - 0.625rem);
-      font-size: 1.5rem;
-    }
-
     .lb__ways {
-      font-size: 0.9375rem;
+      font-size: 1.3125rem;
     }
 
-    .lb__way {
-      padding-inline: 1.0625rem;
+    .lb__way:first-child {
+      margin-inline-start: calc(-1 * var(--lb-pad) - 0.625rem);
     }
   }
 
@@ -756,11 +727,11 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
     }
 
     .lb__title {
-      font-size: min(3.5rem, 13.4cqi);
+      font-size: min(3.25rem, 12cqi);
     }
 
     .lb__stack {
-      margin-block-start: 0.22em;
+      margin-block-start: 0.44em;
       font-size: 0.6em;
     }
 
@@ -795,24 +766,17 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
       gap: 0;
     }
 
-    .lb__head {
-      min-block-size: 3.5rem;
-      gap: var(--brand-space-2);
-    }
-
-    .lb__name {
-      margin-inline-start: calc(-1 * var(--lb-pad) - 0.5rem);
-      font-size: 1.0625rem;
-    }
-
     .lb__ways {
-      --lb-tear: 3.5px;
-      font-size: 0.8125rem;
+      min-block-size: 3.75rem;
+      font-size: min(1.0625rem, 4.5cqi);
     }
 
     .lb__way {
-      block-size: 2.25rem;
-      padding-inline: 0.7rem;
+      padding-inline: 0.7em;
+    }
+
+    .lb__way:first-child {
+      margin-inline-start: calc(-1 * var(--lb-pad) - 0.5rem);
     }
 
     .lb__panels {
@@ -838,8 +802,12 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
       font-size: 0.8125rem;
     }
 
+    .lb__panel[data-panel='web'] {
+      row-gap: 1rem;
+      padding-block-end: 1rem;
+    }
+
     .lb__signup {
-      margin-block-start: 0.75rem;
       font-size: 0.9375rem;
     }
 
@@ -857,19 +825,27 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
     }
   }
 
-  /* The narrowest phones: the card's name, the ways and the command one step smaller, so each row stays one row. */
+  /* The narrowest phones: the command one step smaller, so it stays one row. */
   @media (max-width: 24rem) {
-    .lb__name {
-      font-size: 0.9375rem;
-    }
-
-    .lb__way {
-      padding-inline: 0.5rem;
+    .lb :global(.brand-command__field) {
+      gap: var(--brand-space-2);
+      padding-inline-start: 0.625rem;
     }
 
     .lb :global(.brand-command__words) {
       gap: 0.5ch;
       font-size: 0.8125rem;
+    }
+
+    .lb :global(.brand-command .brand-button.brand-command__copy) {
+      --stp-button-padding-x: 0.625rem;
+    }
+  }
+
+  /* 320px: Copy without its icon, so the whole command shows. */
+  @media (max-width: 22rem) {
+    .lb :global(.brand-command__icon) {
+      display: none;
     }
   }
 </style>

@@ -37,7 +37,7 @@ if (card && hero) {
     const link = (event.target as Element).closest<HTMLAnchorElement>('a[href$="#install"]');
     if (!link || new URL(link.href).pathname !== location.pathname) return;
     event.preventDefault();
-    // The command belongs to "Start locally": a jump to the card shows that way.
+    // The command belongs to the local setup wizard: a jump to the card shows that way.
     card.querySelector<HTMLElement>('[data-way="local"]:not([data-on])')?.click();
     if (!inView(card)) (besideHeadline.matches ? hero : card).scrollIntoView({ block: 'start' });
     history.replaceState(null, '', '#install');
