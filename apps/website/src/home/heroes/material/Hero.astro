@@ -1,0 +1,350 @@
+---
+import { CommandBox } from '../../../brand/CommandBox';
+import MobileCommand from '../../../brand/MobileCommand.astro';
+
+/*
+ * Hero concept "material": the hero is the logo at the scale of the page. The logo is a white word followed by a word
+ * printed on a piece of teal tape; here the headline is the white word, and the setup wizard is printed on a piece of
+ * the same tape, cut with the logo's four teeth and running off the right edge of the screen as if still on the roll.
+ * Two more pieces lie under it, so the picture is a stack of tape. The section keeps the h5 class so the shared
+ * "Get started" script finds the setup card.
+ */
+---
+
+<section class="h5 mt" aria-labelledby="mt-title">
+  <div class="mt__frame">
+    <div class="mt__words">
+      <h1 id="mt-title" class="mt__title">
+        <span>The best way</span>
+        <span>to use AWS</span>
+        <span>for startups and</span>
+        <span>small teams.</span>
+      </h1>
+      <p class="mt__lead">
+        AWS is the best cloud there is. It just wasn't built for a team your size. <span>Stacktape fixes that.</span>
+      </p>
+    </div>
+    <section class="mt__setup" id="install" aria-label="Run the setup wizard">
+      <span class="mt__piece mt__piece--gray" aria-hidden="true"><i></i></span>
+      <span class="mt__piece mt__piece--deep" aria-hidden="true"><i></i></span>
+      <span class="mt__piece mt__piece--top" aria-hidden="true"><i></i></span>
+      <div class="mt__print">
+        <h2 class="mt__setup-title">Run the setup wizard</h2>
+        <p class="mt__setup-text">
+          It reads your repo and proposes your AWS setup with its monthly cost. Nothing deploys yet.
+        </p>
+        <div class="home-wide">
+          <CommandBox client:media="(width > 40rem)" preselect={false} />
+        </div>
+        <div class="home-phone" data-phone-install>
+          <MobileCommand />
+        </div>
+        <p class="mt__note">No sign-up or AWS keys required.</p>
+      </div>
+    </section>
+  </div>
+</section>
+
+<script>
+  import '../h5/get-started';
+</script>
+
+<style>
+  .mt {
+    /* The site header's content width, so the hero lines up with the logo and the header's links. */
+    --mt-frame: min(var(--site-width, 76rem), 100% - 2 * var(--brand-space-5));
+    /* The height of the tape the wizard is printed on. Every other size of the stack is a share of it. */
+    --mt-tape: clamp(27rem, 40vw, 42rem);
+    /* The logo's label is 1380 units tall and its teeth are 160 deep. */
+    --mt-tooth: calc(var(--mt-tape) * 0.116);
+    /* From the tips of the top piece's teeth to the words printed on it. */
+    --mt-lead: calc(var(--mt-tooth) + clamp(1.25rem, 2vw, 2.25rem));
+    /* How far the lowest piece of the stack sticks out past the top piece's teeth. */
+    --mt-spread: calc(var(--mt-tape) * 0.15);
+    --mt-ink: #0a1c1c;
+    overflow: clip;
+    padding-block: clamp(3.5rem, 5.5vw, 6.5rem);
+    border-block-end: 1px solid rgb(255 255 255 / 8%);
+    background: color-mix(in oklab, var(--brand-page), #000 24%);
+  }
+
+  .mt__frame {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(28rem, 37vw, 36rem);
+    align-items: center;
+    /* The teeth of the three pieces take up the first part of the gap; the rest is air before the headline. */
+    column-gap: calc(var(--mt-lead) + var(--mt-spread) + clamp(2rem, 4vw, 5rem));
+    inline-size: var(--mt-frame);
+    margin: 0 auto;
+  }
+
+  /*
+   * The headline is the logo's white word: the logo's typeface and weight, four lines, sized against its own column
+   * so the longest line ("for startups and", about 7.95 times the font size) always fits.
+   */
+  .mt__words {
+    container-type: inline-size;
+  }
+
+  .mt__title {
+    margin: 0;
+    color: var(--brand-text);
+    font: 800 min(5.75rem, 12.4cqi) / 1.01 var(--brand-font-heading);
+    letter-spacing: -0.045em;
+  }
+
+  .mt__title span {
+    display: block;
+    white-space: nowrap;
+  }
+
+  .mt__lead {
+    max-inline-size: 33rem;
+    margin: clamp(1.5rem, 2.2vw, 2.5rem) 0 0;
+    color: color-mix(in srgb, var(--brand-text), transparent 30%);
+    font-size: clamp(1.05rem, 0.9rem + 0.42vw, 1.3rem);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .mt__lead span {
+    color: var(--brand-text);
+  }
+
+  /* The setup wizard: the words and the command, printed on the top piece of the stack. */
+  .mt__setup {
+    position: relative;
+    display: grid;
+    align-content: center;
+    min-block-size: var(--mt-tape);
+    scroll-margin-block-start: var(--brand-space-4);
+    /* Focus rings on teal tape are white: the brand's teal ring would not show. */
+    --brand-focus: #fff;
+  }
+
+  /*
+   * One piece of the logo's tape: its left end is the logo's four teeth, and it runs past the right edge of the
+   * screen. The piece itself is the <i>, cut by the clip path; the wrapper carries the shadow the piece casts on what
+   * lies under it, which a clipped element cannot show.
+   */
+  .mt__piece {
+    position: absolute;
+    inset-block: 0;
+    inset-inline: calc(-1 * var(--mt-lead)) -100vw;
+    filter: drop-shadow(0 1px 1px rgb(0 0 0 / 30%)) drop-shadow(0 0.6rem 1.2rem rgb(0 0 0 / 36%));
+    transform-origin: 0 50%;
+  }
+
+  .mt__piece i {
+    position: absolute;
+    inset: 0;
+    background: var(--brand-primary);
+    box-shadow: var(--brand-edge-primary);
+    clip-path: polygon(
+      var(--mt-tooth) 0,
+      100% 0,
+      100% 100%,
+      var(--mt-tooth) 100%,
+      0 87.5%,
+      var(--mt-tooth) 75%,
+      0 62.5%,
+      var(--mt-tooth) 50%,
+      0 37.5%,
+      var(--mt-tooth) 25%,
+      0 12.5%
+    );
+  }
+
+  /* The piece under the top one: the same tape in the top piece's shade, laid a little off level. */
+  .mt__piece--deep {
+    transform: translate(calc(var(--mt-spread) * -0.44), calc(var(--mt-tape) * 0.034)) rotate(-2.6deg);
+  }
+
+  .mt__piece--deep i {
+    background: linear-gradient(180deg, #167470, #0f5a58);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%);
+  }
+
+  /* The lowest piece: the brand's grey tape, turned the other way. */
+  .mt__piece--gray {
+    transform: translate(calc(var(--mt-spread) * -1), calc(var(--mt-tape) * -0.04)) rotate(2deg);
+  }
+
+  .mt__piece--gray i {
+    background: var(--brand-control);
+    box-shadow: var(--brand-edge);
+  }
+
+  .mt__print {
+    position: relative;
+    color: var(--brand-on-teal);
+  }
+
+  .mt__setup-title {
+    margin: 0;
+    font: 750 clamp(1.75rem, 0.2rem + 2.9vw, 3.1rem) / 1.05 var(--brand-font-heading);
+    letter-spacing: -0.035em;
+  }
+
+  .mt__setup-text {
+    max-inline-size: 31rem;
+    margin: clamp(0.75rem, 1.1vw, 1.1rem) 0 clamp(1.75rem, 2.8vw, 2.75rem);
+    font-size: clamp(1.05rem, 0.9rem + 0.4vw, 1.25rem);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .mt__note {
+    margin: var(--brand-space-3) 0 0;
+    font-size: var(--brand-type-sm);
+    line-height: 1.5;
+  }
+
+  /*
+   * The command box on tape. The tabs lose their dark well and sit on the tape as printed words, the selected one on a
+   * dark piece; the command is a dark slot in the tape; Copy is the one white control, so it is the first thing the eye
+   * finds on the teal.
+   */
+  .mt :global(.brand-command) {
+    gap: var(--brand-space-3);
+  }
+
+  .mt :global(.brand-tabs.stp-ui-tabs--segmented) {
+    --stp-tabs-background: rgb(0 0 0 / 16%);
+    --stp-tab-height: 2rem;
+    --stp-tab-padding-x: 0.7rem;
+    --stp-tabs-shadow: none;
+    --stp-tab-text: var(--brand-on-teal);
+    --stp-tab-text-hover: var(--brand-on-teal);
+    --stp-tab-text-active: var(--brand-on-teal);
+  }
+
+  .mt :global(.brand-tabs .stp-ui-tab--active::before) {
+    background: var(--mt-ink);
+    box-shadow: none;
+  }
+
+  .mt :global(.brand-tabs .stp-ui-tab:hover:not(:disabled, .stp-ui-tab--active)::before) {
+    background: rgb(0 0 0 / 16%);
+  }
+
+  .mt :global(.brand-tabs .stp-ui-tabs__divider) {
+    background: rgb(255 255 255 / 28%);
+  }
+
+  .mt :global(.brand-command__field) {
+    padding-inline-start: 1.15rem;
+    border-color: transparent;
+    background: var(--mt-ink);
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
+  }
+
+  .mt :global(.brand-command__words) {
+    font-size: 1.2rem;
+  }
+
+  .mt :global(.brand-command__words--long) {
+    font-size: 0.8125rem;
+  }
+
+  .mt :global(.brand-command__prompt) {
+    color: rgb(255 255 255 / 45%);
+  }
+
+  .mt :global(.brand-command__word) {
+    color: rgb(255 255 255 / 66%);
+  }
+
+  .mt :global(.brand-command .brand-button.brand-command__copy) {
+    --stp-control-height: 3.5rem;
+    --stp-button-padding-x: 1.4rem;
+    font-size: var(--brand-type-base);
+    --stp-button-primary-text: #0b2a29;
+    --stp-button-primary-surface: var(--brand-text);
+    --stp-button-primary-shadow: none;
+    --stp-button-primary-shadow-hover: inset 0 0 0 100px rgb(10 28 28 / 8%);
+    --stp-button-primary-shadow-active: inset 0 0 0 100px rgb(10 28 28 / 16%);
+    font-weight: 600;
+  }
+
+  /* One column: the words, then the stack of tape across the screen, its teeth just inside the left edge. */
+  @media (max-width: 70rem) {
+    .mt {
+      --mt-tape: 25rem;
+      --mt-lead: calc(var(--mt-tooth) + 1.5rem);
+    }
+
+    .mt__frame {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: calc(var(--mt-tape) * 0.06 + 2.5rem);
+    }
+
+    .mt__title {
+      font-size: min(5rem, 12.4cqi);
+    }
+
+    .mt__setup {
+      max-inline-size: 36rem;
+      margin-inline-start: calc(var(--mt-lead) + var(--mt-spread) * 0.4);
+    }
+  }
+
+  @media (max-width: 40rem) {
+    .mt {
+      --mt-frame: calc(100% - 2 * var(--site-gutter));
+      --mt-tape: 17.5rem;
+      --mt-lead: calc(var(--mt-tooth) + 0.9rem);
+      padding-block: var(--brand-space-5) calc(var(--brand-space-6) + var(--brand-space-2));
+    }
+
+    .mt__frame {
+      row-gap: calc(var(--mt-tape) * 0.06 + 1.75rem);
+    }
+
+    .mt__lead {
+      margin-block-start: var(--brand-space-4);
+      font-size: var(--brand-type-base);
+    }
+
+    /* The top piece's teeth start a few pixels inside the screen; the pieces under it run off the left edge. */
+    .mt__setup {
+      margin-inline-start: calc(var(--mt-lead) - var(--site-gutter) + 0.4rem);
+    }
+
+    .mt__setup-title {
+      font-size: 1.5rem;
+    }
+
+    .mt__setup-text {
+      margin-block: var(--brand-space-2) var(--brand-space-4);
+      font-size: 0.9375rem;
+    }
+
+    .mt__note {
+      margin-block-start: var(--brand-space-2);
+      font-size: var(--home-caption);
+    }
+
+    .mt :global(.brand-command__field) {
+      padding-inline-start: var(--brand-space-3);
+    }
+
+    .mt :global(.brand-command__words) {
+      font-size: 0.9375rem;
+    }
+
+    .mt :global(.brand-command .brand-button.brand-command__copy) {
+      --stp-control-height: 2.75rem;
+      --stp-button-padding-x: var(--brand-space-3);
+      font-size: var(--brand-type-sm);
+    }
+  }
+
+  /* The narrowest phones: the command one step smaller, so it fits beside Copy without scrolling. */
+  @media (max-width: 24rem) {
+    .mt :global(.brand-command__words) {
+      gap: 0.5ch;
+      font-size: 0.8125rem;
+    }
+  }
+</style>
