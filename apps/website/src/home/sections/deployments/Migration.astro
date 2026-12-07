@@ -1,0 +1,245 @@
+---
+import Label from '../infrastructure/Label.astro';
+import { MIGRATION } from './deployments';
+
+/*
+ * One deploy on a time line, two versions one above the other. The upper lane is the version that serves: a mark for
+ * each stretch of requests, from the left edge to the right without a gap. The lower lane is the new version: its
+ * release command runs in a one-off task, shown as the task's own output, and ends in red where the migration fails.
+ * After that the lane is empty, because the version never gets traffic. Two lines mark the moments, and a grey label
+ * marks each lane's state.
+ */
+const { serving, next, marks } = MIGRATION;
+const summary = `A deploy of ${MIGRATION.stage}. ${serving.version} ${serving.state.toLowerCase()} the whole time. ${next.version} runs ${next.command} in a one-off task. It fails with ${next.exit}, the rollout stops, and ${next.version} ${next.after}.`;
+---
+
+<article class="dplm">
+  <h3 class="dpl-point__title">{MIGRATION.title}</h3>
+  <p class="dpl-point__line">{MIGRATION.line}</p>
+  <figure class="dplm__lanes" role="img" aria-label={summary}>
+    <p class="dplm__marks">
+      <span class="dplm__mark dplm__mark--start">{marks.start}</span>
+      <span class="dplm__mark dplm__mark--fail">{marks.fail}</span>
+    </p>
+    <div class="dplm__lane dplm__lane--serving">
+      <i class="dplm__requests"></i>
+      <Label tone="teal" tilt={-1.6} class="dplm__version">{serving.version}</Label>
+      <Label tilt={1.2} class="dplm__state dplm__state--serving">{serving.state}</Label>
+    </div>
+    <div class="dplm__lane dplm__lane--next">
+      <div class="dplm__task">
+        <Label tone="teal" tilt={-1.4} class="dplm__version">{next.version}</Label>
+        <p class="dplm__what">{next.task}</p>
+        <pre class="dplm__output"><span class="dplm__command"><i>$</i>{next.command}</span>
+{next.error.map((line) => <span>{line}</span>)}
+<b>{next.exit}</b></pre>
+      </div>
+      <p class="dplm__after">
+        <Label tilt={-1.3} class="dplm__state">{next.state}</Label>
+        <span class="dplm__none">{next.version} {next.after}</span>
+      </p>
+    </div>
+  </figure>
+</article>
+
+<style>
+  .dplm {
+    container-type: inline-size;
+  }
+
+  /* The time line: where the deploy starts and where the migration fails, as shares of its width. */
+  .dplm__lanes {
+    --dplm-start: 12%;
+    --dplm-fail: 66%;
+    position: relative;
+    display: grid;
+    margin-block-start: clamp(1.75rem, 5cqi, 2.5rem);
+    padding-block-end: 0.25rem;
+  }
+
+  /* The two moments: a line down both lanes, named at its top. */
+  .dplm__lanes::before,
+  .dplm__lanes::after {
+    position: absolute;
+    inset-block: 1.375rem 0;
+    inline-size: 1px;
+    content: '';
+  }
+
+  .dplm__lanes::before {
+    inset-inline-start: var(--dplm-start);
+    background: repeating-linear-gradient(180deg, rgb(255 255 255 / 30%) 0 3px, transparent 3px 6px);
+  }
+
+  .dplm__lanes::after {
+    z-index: 2;
+    inset-inline-start: calc(var(--dplm-fail) - 1px);
+    inline-size: 2px;
+    background: var(--dpl-fail);
+  }
+
+  .dplm__marks {
+    position: relative;
+    block-size: 1.375rem;
+    color: var(--dpl-quiet);
+    font-size: 0.8125rem;
+    line-height: 1;
+  }
+
+  .dplm__mark {
+    position: absolute;
+    inset-block-start: 0;
+    white-space: nowrap;
+  }
+
+  .dplm__mark--start {
+    inset-inline-start: var(--dplm-start);
+    translate: -0.125rem 0;
+  }
+
+  .dplm__mark--fail {
+    inset-inline-end: calc(100% - var(--dplm-fail));
+    color: var(--dpl-fail);
+    font-weight: 500;
+    translate: 0.125rem 0;
+  }
+
+  .dplm__lane {
+    position: relative;
+  }
+
+  /* The version that serves: requests, one stretch after another, with no gap anywhere. */
+  .dplm__lane--serving {
+    margin-block-start: 1.125rem;
+  }
+
+  .dplm__requests {
+    display: block;
+    block-size: 5.25rem;
+    border-block-end: 1px solid #465050;
+    background: repeating-linear-gradient(90deg, #36bebe 0 2px, transparent 2px 5px);
+  }
+
+  /* A version's name on the teal tape, on its lane's upper left corner. */
+  .dplm :global(.dplm__version) {
+    position: absolute;
+    z-index: 3;
+    inset-block-start: 0;
+    inset-inline-start: -0.5rem;
+    translate: 0 -55%;
+    padding: 0.26em 0.74em 0.32em;
+    font: 600 0.8125rem / 1.3 var(--dpl-mono);
+    transform-origin: 20% 50%;
+  }
+
+  /* A lane's state, on the grey tape. */
+  .dplm :global(.dplm__state) {
+    font-size: 0.8125rem;
+  }
+
+  .dplm :global(.dplm__state--serving) {
+    position: absolute;
+    z-index: 3;
+    inset-block-start: 50%;
+    inset-inline-end: -0.5rem;
+    translate: 0 -50%;
+    transform-origin: 100% 50%;
+  }
+
+  /* The new version: nothing before the deploy, the task while it runs, and nothing after it fails. */
+  .dplm__lane--next {
+    display: grid;
+    grid-template-columns: var(--dplm-start) calc(var(--dplm-fail) - var(--dplm-start)) minmax(0, 1fr);
+    margin-block-start: 3.25rem;
+  }
+
+  .dplm__task {
+    position: relative;
+    grid-column: 2;
+    min-inline-size: 0;
+    padding: 1.75rem 1.125rem 1.5rem;
+    border: 1px solid rgb(255 255 255 / 8%);
+    border-inline-end: 0;
+    background: var(--dpl-well);
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
+  }
+
+  .dplm__task :global(.dplm__version) {
+    inset-inline-start: 0.5rem;
+  }
+
+  .dplm__what {
+    color: var(--dpl-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .dplm__output {
+    display: grid;
+    margin-block-start: 0.4375rem;
+    overflow: hidden;
+    color: var(--dpl-quiet);
+    font: 0.8125rem / 1.75 var(--dpl-mono);
+    font-variant-ligatures: none;
+    white-space: pre-wrap;
+  }
+
+  .dplm__command {
+    color: var(--brand-text);
+  }
+
+  .dplm__command i {
+    margin-inline-end: 0.75em;
+    color: var(--dpl-faint);
+    font-style: normal;
+    user-select: none;
+  }
+
+  .dplm__output b {
+    color: var(--dpl-fail);
+    font-weight: 600;
+  }
+
+  /* After the failure: an empty floor where the version's requests would have been. */
+  .dplm__after {
+    display: grid;
+    grid-column: 3;
+    align-content: center;
+    justify-items: start;
+    gap: 0.5rem;
+    padding-inline-start: 0.875rem;
+    border-block-end: 1px dashed #465050;
+    color: var(--dpl-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .dplm__none {
+    font-family: var(--dpl-mono);
+    font-size: 0.75rem;
+  }
+
+  /* A phone: the task needs most of the line for its command. */
+  @container (max-width: 30rem) {
+    .dplm__lanes {
+      --dplm-start: 3%;
+      --dplm-fail: 64%;
+    }
+
+    .dplm__task {
+      padding-inline: 0.625rem;
+    }
+
+    .dplm__output {
+      font-size: 0.6875rem;
+    }
+
+    .dplm__after {
+      padding-inline-start: 0.5rem;
+    }
+
+    .dplm :global(.dplm__state) {
+      font-size: 0.75rem;
+    }
+  }
+</style>

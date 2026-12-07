@@ -1,0 +1,169 @@
+---
+import Label from '../infrastructure/Label.astro';
+import { seconds, type BenchmarkRow } from './deployments';
+
+/**
+ * One measured group as bars, fastest first, as its rows arrive. Every bar starts on the same line and is as long as
+ * its seconds; charts that pass the same `ceiling` share a scale. Stacktape's bar is teal and its time is the large
+ * figure. A `note` is stuck beside that figure on a grey label: the condition it was measured under.
+ */
+type Props = {
+  rows: BenchmarkRow[];
+  /** The seconds a bar as long as the chart stands for. */
+  ceiling: number;
+  note?: string | null;
+  /** The lead's chart: taller rows and a larger figure. */
+  lead?: boolean;
+};
+
+const { rows, ceiling, note = null, lead = false } = Astro.props;
+---
+
+<ol class:list={['dplb', { 'dplb--lead': lead }]}>
+  {
+    rows.map((row) => (
+      <li class:list={['dplb__row', { 'is-own': row.own }]}>
+        <span class="dplb__name">{row.name}</span>
+        <span class="dplb__track">
+          <i class="dplb__bar" style={`--dplb-share: ${(row.seconds / ceiling).toFixed(4)}`} />
+          <span class="dplb__value">
+            <b>{seconds(row.seconds)}</b> s
+          </span>
+          {row.own && note ? (
+            <Label tilt={-1.6} class="dplb__note">
+              {note}
+            </Label>
+          ) : null}
+        </span>
+      </li>
+    ))
+  }
+</ol>
+
+<style>
+  .dplb {
+    --dplb-name: 5.75rem;
+    --dplb-room: 3.75rem;
+    --dplb-thick: 0.625rem;
+    --dplb-row: 0.375rem;
+    display: grid;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .dplb__row {
+    display: grid;
+    grid-template-columns: var(--dplb-name) minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .dplb__name {
+    color: var(--dpl-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.3;
+    white-space: nowrap;
+  }
+
+  /* The line every bar starts on runs down the whole chart. */
+  .dplb__track {
+    display: flex;
+    align-items: center;
+    gap: 0.5625rem;
+    min-inline-size: 0;
+    padding-block: var(--dplb-row);
+    border-inline-start: 1px solid rgb(255 255 255 / 18%);
+  }
+
+  /* A bar leaves room after the longest one for its seconds. */
+  .dplb__bar {
+    flex: none;
+    inline-size: calc((100% - var(--dplb-room)) * var(--dplb-share));
+    block-size: var(--dplb-thick);
+    background: var(--dpl-other);
+  }
+
+  .dplb__value {
+    flex: none;
+    color: var(--dpl-quiet);
+    font-size: 0.8125rem;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .dplb__value b {
+    color: var(--dpl-soft);
+    font-weight: 500;
+  }
+
+  /* Stacktape's row: its name bright, its bar teal and its seconds the figure of the chart. */
+  .dplb__row.is-own .dplb__name {
+    color: var(--brand-text);
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .dplb__row.is-own .dplb__track {
+    padding-block: 0.25rem 0.5rem;
+  }
+
+  .dplb__row.is-own .dplb__bar {
+    background: var(--dpl-own);
+  }
+
+  .dplb__row.is-own .dplb__value {
+    color: var(--dpl-soft);
+    font-size: 0.875rem;
+  }
+
+  .dplb__row.is-own .dplb__value b {
+    margin-inline-end: 0.04em;
+    color: var(--brand-text);
+    font: 800 1.5rem / 1 var(--brand-font-heading);
+    letter-spacing: -0.04em;
+  }
+
+  .dplb :global(.dplb__note) {
+    flex: none;
+    padding-inline: 0.6em;
+    font-size: 0.75rem;
+    transform-origin: 0 50%;
+  }
+
+  .dplb--lead {
+    --dplb-name: 6.5rem;
+    --dplb-room: 4.25rem;
+    --dplb-thick: 1rem;
+    --dplb-row: 0.625rem;
+  }
+
+  .dplb--lead .dplb__name {
+    font-size: 0.9375rem;
+  }
+
+  .dplb--lead .dplb__value {
+    font-size: 0.9375rem;
+  }
+
+  .dplb--lead .dplb__row.is-own .dplb__name {
+    font-size: 1rem;
+  }
+
+  .dplb--lead .dplb__row.is-own .dplb__track {
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+    padding-block: 0.375rem 0.875rem;
+  }
+
+  .dplb--lead .dplb__row.is-own .dplb__value {
+    font-size: 1.125rem;
+  }
+
+  .dplb--lead .dplb__row.is-own .dplb__value b {
+    font-size: clamp(2.25rem, 1.6rem + 2.8cqi, 3.5rem);
+    line-height: 0.9;
+    letter-spacing: -0.05em;
+  }
+
+  .dplb--lead :global(.dplb__note) {
+    font-size: 0.8125rem;
+  }
+</style>

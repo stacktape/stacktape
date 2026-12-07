@@ -1,0 +1,419 @@
+---
+import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
+import { getResourceVisual } from '@stacktape/ui-react/resource-icon/catalog';
+import Label from '../infrastructure/Label.astro';
+import Bars from './Bars.astro';
+import { GIT_PUSH, seconds } from './deployments';
+
+/*
+ * A push on its way: the command, then the build runner in the customer's AWS account with the project's five
+ * services (the three that changed are built, the other two are left alone), then the measured time from push to
+ * live against the two platforms measured the same way. Grey labels mark the two facts a pipeline of one's own would
+ * not have: there is no pipeline file, and the runner stops when idle.
+ */
+const { push, runner, bars } = GIT_PUSH;
+const ceiling = Math.max(...bars.groups.flatMap(({ rows }) => rows.map((row) => row.seconds)));
+const built = runner.services.filter(({ changed }) => changed);
+const tone = `var(--stp-aws-category-${getResourceVisual('web-service')?.category ?? 'compute'})`;
+const flowSummary = `${push.command} to ${push.repository}, with no pipeline file. A ${runner.machine} build runner in your AWS account builds ${built.length} of ${runner.services.length} services: ${built.map(({ name }) => name).join(', ')}. The others are unchanged. The runner stops after 15 idle minutes.`;
+const barsSummary = `${bars.caption}. ${bars.condition} ${bars.groups
+  .map(({ name, rows }) => `${name}: ${rows.map((row) => `${row.name} ${seconds(row.seconds)}`).join(', ')}`)
+  .join('. ')}.`;
+---
+
+<article class="dplg">
+  <h3 class="dpl-point__title">{GIT_PUSH.title}</h3>
+  <p class="dpl-point__line">{GIT_PUSH.line}</p>
+  <div class="dplg__flow">
+    <div class="dplg__steps" role="img" aria-label={flowSummary}>
+      <div class="dplg__push">
+        <p class="dplg__command"><i>$</i>{push.command}</p>
+        <p class="dplg__repo">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+            <path
+              d="M5 3.5v9M5 5.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm6-5a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0 0c0 2-2.5 2.2-6 2.5"
+              stroke="currentColor"
+              stroke-width="1.2"></path>
+          </svg>
+          {push.repository}
+        </p>
+        <Label tilt={-1.5} class="dplg__fact dplg__fact--push">{push.fact}</Label>
+      </div>
+      <i class="dplg__link"></i>
+      <div class="dplg__runner">
+        <Label tone="teal" tilt={-1.6} class="dplg__name">{runner.name}</Label>
+        <p class="dplg__machine">
+          <code>{runner.machine}</code>
+          <span>{runner.cache}</span>
+        </p>
+        <p class="dplg__count">
+          <b>{built.length} of {runner.services.length}</b> services {runner.built}
+        </p>
+        <ul class="dplg__services">
+          {
+            runner.services.map((service) => (
+              <li class:list={['dplg__service', { 'is-built': service.changed }]}>
+                <i class="dplg__tile" style={`--dplg-tone: ${tone}`}>
+                  <ResourceIcon resourceType="web-service" size={13} />
+                </i>
+                <code>{service.name}</code>
+                <small>{service.changed ? runner.built : runner.skipped}</small>
+              </li>
+            ))
+          }
+        </ul>
+        <Label tilt={1.3} class="dplg__fact dplg__fact--runner">{runner.fact}</Label>
+      </div>
+      <i class="dplg__link dplg__link--live"><b>{GIT_PUSH.live}</b></i>
+    </div>
+    <div class="dplg__bars" role="img" aria-label={barsSummary}>
+      <p class="dplg__caption">
+        <b>{bars.caption}</b>
+        <span>{bars.condition}</span>
+      </p>
+      {
+        bars.groups.map((group) => (
+          <div class="dplg__group">
+            <p class="dplg__what">{group.name}</p>
+            <Bars rows={group.rows} ceiling={ceiling} />
+          </div>
+        ))
+      }
+    </div>
+  </div>
+</article>
+
+<style>
+  .dplg {
+    margin-block: clamp(3.5rem, 6.5cqi, 6rem);
+  }
+
+  /* The push, the runner and the times in a row, a line from each to the next. */
+  .dplg__flow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 29rem);
+    align-items: center;
+    margin-block-start: clamp(2.5rem, 4.4cqi, 3.25rem);
+  }
+
+  .dplg__steps {
+    display: grid;
+    grid-template-columns: auto minmax(2rem, 1fr) minmax(0, 25rem) minmax(4.5rem, 1fr);
+    align-items: center;
+  }
+
+  /* The push: the command in the hero's command slot, and where it goes. */
+  .dplg__push {
+    position: relative;
+    display: grid;
+    gap: 0.625rem;
+  }
+
+  .dplg__command {
+    padding: 0.8125rem 1.125rem;
+    border: 1px solid rgb(255 255 255 / 8%);
+    background: var(--dpl-well);
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
+    color: var(--brand-text);
+    font: 0.875rem / 1.5 var(--dpl-mono);
+    font-variant-ligatures: none;
+    white-space: nowrap;
+  }
+
+  .dplg__command i {
+    margin-inline-end: 0.75em;
+    color: var(--dpl-faint);
+    font-style: normal;
+    user-select: none;
+  }
+
+  .dplg__repo {
+    position: absolute;
+    inset-block-start: calc(100% + 0.625rem);
+    inset-inline-start: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.4375rem;
+    color: var(--dpl-quiet);
+    font: 0.8125rem / 1.3 var(--dpl-mono);
+  }
+
+  .dplg__repo svg {
+    flex: none;
+    color: var(--dpl-faint);
+  }
+
+  /* A fact, stuck on the corner of what it is true of. */
+  .dplg :global(.dplg__fact) {
+    position: absolute;
+    z-index: 1;
+    font-size: 0.8125rem;
+  }
+
+  .dplg :global(.dplg__fact--push) {
+    inset-block-start: 0;
+    inset-inline-end: -0.5rem;
+    translate: 0 -62%;
+    transform-origin: 100% 50%;
+  }
+
+  .dplg :global(.dplg__fact--runner) {
+    inset-block-end: 0;
+    inset-inline-end: -0.5rem;
+    translate: 0 52%;
+    transform-origin: 100% 50%;
+  }
+
+  /* A line from one step to the next, with its arrowhead. */
+  .dplg__link {
+    position: relative;
+    block-size: 1px;
+    background: rgb(255 255 255 / 26%);
+  }
+
+  .dplg__link::after {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-end: 0;
+    inline-size: 0.375rem;
+    block-size: 0.375rem;
+    border: solid rgb(255 255 255 / 50%);
+    border-width: 1px 1px 0 0;
+    content: '';
+    translate: 0 -50%;
+    rotate: 45deg;
+  }
+
+  /* The last line carries where the push arrives. */
+  .dplg__link--live::after {
+    content: none;
+  }
+
+  .dplg__link--live b {
+    position: absolute;
+    inset-block-end: 0.5rem;
+    inset-inline: 0;
+    color: var(--dpl-soft);
+    font-size: 0.8125rem;
+    font-style: normal;
+    font-weight: 500;
+    line-height: 1;
+    text-align: center;
+  }
+
+  /* The runner: a machine in the customer's account, on the card's surface, named by a teal label. */
+  .dplg__runner {
+    position: relative;
+    padding: 1.5rem 1.25rem 1.375rem;
+    border: 1px solid var(--dpl-card-border);
+    background: var(--dpl-card);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 5%),
+      0 1px 1px rgb(0 0 0 / 40%),
+      0 24px 48px -24px rgb(0 0 0 / 60%);
+  }
+
+  .dplg :global(.dplg__name) {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 0;
+    inset-inline-start: -0.5rem;
+    translate: 0 -55%;
+    padding: 0.26em 0.74em 0.32em;
+    font-size: 0.875rem;
+    letter-spacing: -0.01em;
+    transform-origin: 20% 50%;
+  }
+
+  .dplg__machine {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.625rem;
+    color: var(--dpl-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+  }
+
+  .dplg__machine code {
+    color: var(--dpl-soft);
+    font: 0.8125rem / 1.5 var(--dpl-mono);
+  }
+
+  .dplg__count {
+    margin-block-start: 0.875rem;
+    color: var(--dpl-soft);
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .dplg__count b {
+    color: var(--brand-text);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The project's services, a row each: what changed is built, the rest is left as it is. */
+  .dplg__services {
+    display: grid;
+    margin-block-start: 0.5rem;
+  }
+
+  .dplg__service {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.625rem;
+    padding-block: 0.375rem;
+    border-block-start: 1px solid var(--dpl-line);
+    color: var(--dpl-faint);
+  }
+
+  .dplg__tile {
+    display: grid;
+    place-items: center;
+    inline-size: 1.375rem;
+    block-size: 1.375rem;
+    border: 1px dashed rgb(255 255 255 / 14%);
+    color: var(--dpl-faint);
+  }
+
+  .dplg__service code {
+    font: 0.8125rem / 1.4 var(--dpl-mono);
+  }
+
+  .dplg__service small {
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .dplg__service.is-built small {
+    color: var(--brand-teal);
+    font-weight: 500;
+  }
+
+  .dplg__service.is-built .dplg__tile {
+    border: 1px solid color-mix(in srgb, var(--dplg-tone), transparent 62%);
+    background: color-mix(in srgb, var(--dplg-tone), transparent 88%);
+    color: var(--dplg-tone);
+  }
+
+  .dplg__service.is-built code {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  /* The times the push was measured at, behind a rule where the line arrives. */
+  .dplg__bars {
+    display: grid;
+    gap: 1.25rem;
+    padding-block: 0.25rem;
+    padding-inline-start: clamp(1.25rem, 2cqi, 1.75rem);
+    border-inline-start: 1px solid rgb(255 255 255 / 26%);
+  }
+
+  .dplg__caption {
+    display: grid;
+    gap: 0.125rem;
+    color: var(--dpl-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .dplg__caption b {
+    color: var(--brand-text);
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  .dplg__what {
+    margin-block-end: 0.375rem;
+    color: var(--dpl-soft);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.4;
+  }
+
+  /* The steps over the times, the last line pointing down. */
+  @container (max-width: 72rem) {
+    .dplg__flow {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .dplg__steps {
+      grid-template-columns: auto minmax(2rem, 6rem) minmax(0, 25rem);
+      justify-content: start;
+    }
+
+    .dplg__link--live {
+      grid-column: 3;
+      justify-self: start;
+      inline-size: 1px;
+      block-size: 3rem;
+      margin-inline: 2rem 0;
+    }
+
+    .dplg__link--live::after {
+      inset-block: auto 0;
+      inset-inline-end: 50%;
+      content: '';
+      translate: 50% 0;
+      rotate: 135deg;
+    }
+
+    .dplg__link--live b {
+      inset-block-end: 50%;
+      inset-inline: 0.875rem auto;
+      translate: 0 50%;
+    }
+
+    .dplg__bars {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 1.125rem clamp(1.5rem, 4cqi, 3rem);
+      margin-block-start: 1rem;
+      padding: 0;
+      border: 0;
+    }
+
+    .dplg__caption {
+      grid-column: 1 / -1;
+    }
+  }
+
+  /* A phone: the push over the runner, one group of times over the other. */
+  @container (max-width: 44rem) {
+    .dplg__steps {
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: start;
+    }
+
+    .dplg__repo {
+      position: static;
+    }
+
+    .dplg__link {
+      inline-size: 1px;
+      block-size: 2.25rem;
+      margin-inline-start: 2rem;
+    }
+
+    .dplg__link::after {
+      inset-block: auto 0;
+      inset-inline-end: 50%;
+      translate: 50% 0;
+      rotate: 135deg;
+    }
+
+    .dplg__runner {
+      justify-self: stretch;
+    }
+
+    .dplg__link--live {
+      grid-column: 1;
+    }
+
+    .dplg__bars {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

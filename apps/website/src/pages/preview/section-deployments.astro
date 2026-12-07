@@ -1,0 +1,31 @@
+---
+import BrandHead from '../../brand/BrandHead.astro';
+import SiteFooter from '../../brand/SiteFooter.astro';
+import SiteHeader from '../../brand/SiteHeader.astro';
+import Deployments from '../../home/sections/deployments/Deployments.astro';
+import '../../home/structures/b/mobile.css';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+---
+
+<!-- The home page's deployments section alone, under the layout of `preview/home.astro`. A noindex design preview, not linked from the site and left out of the sitemap. -->
+<BaseLayout
+  title="Stacktape: fastest deployments and CI"
+  description="The deployments section of the new home page, shown alone."
+  htmlClass="brand s-b"
+  noindex
+>
+  <BrandHead slot="head" />
+  <SiteHeader startHref="/#install" />
+  <main>
+    <div data-home-section="deployments"><Deployments /></div>
+  </main>
+  <SiteFooter />
+</BaseLayout>
+
+<style is:global>
+  /* The frame the label hero was designed in (`structures/b/Page.astro`). */
+  .s-b {
+    --site-width: 88rem;
+    scroll-padding-top: 5rem;
+  }
+</style>
