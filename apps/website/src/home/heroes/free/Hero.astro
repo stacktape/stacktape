@@ -1,0 +1,322 @@
+---
+import { CommandBox } from '../../../brand/CommandBox';
+import MobileCommand from '../../../brand/MobileCommand.astro';
+import { AWS_SERVICES, TAPED } from './services';
+import WallWord from './WallWord.astro';
+
+/*
+ * Hero concept "free": the AWS catalogue as a wall. Behind and below the headline, rows of AWS service names run off
+ * both edges of the page in dim type, and the few services a small team's app needs carry a strip of the logo's teal
+ * tape with their name written on it, the way people label the switches they actually use. The wizard on the right is
+ * how those labels get chosen. The section keeps the h5 class so the shared "Get started" script finds the setup card.
+ */
+
+/** Where a tape sits: its row counted from the hero's bottom edge, and its place in that row from the centre word. */
+type Spot = { row: number; slot: number };
+type Taped = { name: (typeof TAPED)[number]; tilt: number; wide: Spot; phone?: Spot };
+
+/* The wide layout spreads the tapes across the band. A phone or tablet shows only the middle of the wall, so five
+   tapes move there. */
+const TAPES: Taped[] = [
+  { name: 'Route 53', tilt: 1.5, wide: { row: 10, slot: 4 } },
+  { name: 'CloudFront', tilt: -2.5, wide: { row: 9, slot: -1 }, phone: { row: 8, slot: 0 } },
+  { name: 'Lambda', tilt: -1.5, wide: { row: 7, slot: -4 } },
+  { name: 'Fargate', tilt: 1, wide: { row: 6, slot: 1 }, phone: { row: 6, slot: 1 } },
+  { name: 'RDS', tilt: -2, wide: { row: 5, slot: -2 }, phone: { row: 5, slot: -1 } },
+  { name: 'EventBridge', tilt: 1.5, wide: { row: 8, slot: 3 } },
+  { name: 'S3', tilt: 2.5, wide: { row: 3, slot: 3 }, phone: { row: 3, slot: 0 } },
+  { name: 'SQS', tilt: -1, wide: { row: 2, slot: -2 }, phone: { row: 2, slot: 1 } },
+];
+
+const ROWS = 52;
+/** Words on each side of a row's centre word: enough to run past both edges of a 2560-pixel screen. */
+const SIDE = 14;
+
+/** A fixed shuffle (mulberry32), so the wall is the same on every build. */
+const shuffled = (items: string[], seed: number) => {
+  const list = [...items];
+  let state = seed;
+  const random = () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let value = Math.imul(state ^ (state >>> 15), 1 | state);
+    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+    return ((value ^ (value >>> 14)) >>> 0) / 4_294_967_296;
+  };
+  for (let index = list.length - 1; index > 0; index -= 1) {
+    const other = Math.floor(random() * (index + 1));
+    [list[index], list[other]] = [list[other], list[index]];
+  }
+  return list;
+};
+
+const pool = AWS_SERVICES.filter((name) => !(TAPED as readonly string[]).includes(name));
+
+/** One word of the wall. `wide` and `phone` differ only where a tape sits in one layout and not the other. */
+type Word = { name: string; tape?: Taped };
+type Cell = { wide: Word; phone: Word };
+
+const at = (spot: Spot | undefined, row: number, slot: number) => spot?.row === row && spot.slot === slot;
+
+const rows = Array.from({ length: ROWS }, (_, index) => {
+  const row = ROWS - 1 - index;
+  /* Each row draws its own words, so no run of names repeats from one row to the next. */
+  const words = shuffled(pool, 20_261_207 + index * 7919);
+  const cells: Cell[] = Array.from({ length: 2 * SIDE + 1 }, (_, position) => {
+    const slot = position - SIDE;
+    const plain = { name: words[position] };
+    const wide = TAPES.find((tape) => at(tape.wide, row, slot));
+    const phone = TAPES.find((tape) => at(tape.phone, row, slot));
+    return {
+      wide: wide ? { name: wide.name, tape: wide } : plain,
+      phone: phone ? { name: phone.name, tape: phone } : plain,
+    };
+  });
+  return { left: cells.slice(0, SIDE), centre: cells[SIDE], right: cells.slice(SIDE + 1) };
+});
+---
+
+<section class="h5 free" aria-labelledby="free-title">
+  <div class="free__wall" aria-hidden="true">
+    {
+      rows.map((row) => (
+        <div class="free__row">
+          <span class="free__side free__side--left">{row.left.map((cell) => <WallWord {...cell} />)}</span>
+          <WallWord {...row.centre} />
+          <span class="free__side">{row.right.map((cell) => <WallWord {...cell} />)}</span>
+        </div>
+      ))
+    }
+  </div>
+
+  <div class="free__top">
+    <div class="free__words">
+      <h1 id="free-title" class="free__title">The best way to use AWS for startups and small teams.</h1>
+      <p class="free__lead">
+        AWS is the best cloud there is. It just wasn't built for a team your size. Stacktape fixes that.
+      </p>
+    </div>
+    <section class="free__setup" id="install" aria-label="Run the setup wizard">
+      <h2 class="free__setup-title home-wide">
+        <svg viewBox="0 0 24 24" aria-hidden="true"
+          ><path d="M4 5h16v14H4zM8 10l2.5 2L8 14M12.5 14H16"></path></svg
+        >Run the setup wizard
+      </h2>
+      <p class="free__setup-text home-wide">
+        It reads your repo and proposes your AWS setup with its monthly cost. Nothing deploys yet.
+      </p>
+      <div class="home-wide">
+        <CommandBox client:media="(width > 40rem)" preselect={false} />
+        <p class="free__note">No sign-up or AWS keys required.</p>
+      </div>
+      <div class="home-phone" data-phone-install>
+        <MobileCommand />
+        <p class="free__note">Proposes your AWS setup and its monthly cost. Nothing deploys.</p>
+      </div>
+    </section>
+  </div>
+  <div class="free__band"></div>
+</section>
+
+<script>
+  import '../h5/get-started';
+</script>
+
+<style>
+  .free {
+    /* The wall's type: one size sets the rows, the band of taped rows below the words and the tapes themselves. */
+    --wall-size: clamp(0.8125rem, 0.45rem + 0.62vw, 1.375rem);
+    --wall-leading: 2.05;
+    --wall-row: calc(var(--wall-size) * var(--wall-leading));
+    --wall-gap: 1.7em;
+    /* The taped rows (the band) are the hero's last rows; the highest tape sits in row 10 from the bottom. */
+    --band-rows: 11.5;
+    --free-frame: min(var(--site-width, 76rem), 100% - 2 * var(--brand-space-5));
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-template-rows: 1fr auto;
+    min-block-size: min(calc(100svh - 4.25rem), 82rem);
+    overflow: clip;
+    border-block-end: 1px solid rgb(255 255 255 / 8%);
+    background: #101414;
+  }
+
+  /*
+   * The wall. Rows stack from the hero's bottom edge, so the taped rows are always the band below the words, and each
+   * row is centred, so a tape's place depends only on its slot. Above the band the wall fades, so the words read first.
+   */
+  .free__wall {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    color: rgb(241 246 246 / 17%);
+    font: 600 var(--wall-size) / var(--wall-leading) var(--brand-font-heading);
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    user-select: none;
+    mask-image: linear-gradient(
+      to top,
+      #000 calc(var(--band-rows) * var(--wall-row)),
+      rgb(0 0 0 / 24%) calc(var(--band-rows) * var(--wall-row) + 6rem),
+      rgb(0 0 0 / 8%)
+    );
+  }
+
+  /* A row's centre word sits on the page's centre line, so a tape's place depends only on its slot and the words. */
+  .free__row {
+    display: grid;
+    flex: none;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: var(--wall-gap);
+    inline-size: 100%;
+    block-size: var(--wall-row);
+  }
+
+  .free__side {
+    display: flex;
+    align-items: center;
+    gap: var(--wall-gap);
+    min-inline-size: 0;
+  }
+
+  .free__side--left {
+    justify-content: flex-end;
+  }
+
+  .free__top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(29rem, 34vw, 38rem);
+    align-items: center;
+    gap: clamp(3rem, 6vw, 9rem);
+    inline-size: var(--free-frame);
+    margin: 0 auto;
+    padding-block: clamp(3.5rem, 5.5vw, 8rem) clamp(2rem, 3vw, 4rem);
+  }
+
+  .free__title {
+    max-inline-size: 15ch;
+    margin: 0;
+    color: var(--brand-text);
+    font: 800 clamp(2.6rem, 1.2rem + 3.6vw, 5.5rem) / 1.02 var(--brand-font-heading);
+    letter-spacing: -0.045em;
+    text-wrap: balance;
+  }
+
+  .free__lead {
+    max-inline-size: 34rem;
+    margin: clamp(1.25rem, 2vw, 2.25rem) 0 0;
+    color: color-mix(in srgb, var(--brand-text), transparent 18%);
+    font-size: clamp(1.05rem, 0.92rem + 0.4vw, 1.4rem);
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+
+  /* The setup side: a solid panel set into the wall. */
+  .free__setup {
+    scroll-margin-block-start: var(--brand-space-4);
+    padding: clamp(2rem, 2.6vw, 3.25rem);
+    border: 1px solid rgb(255 255 255 / 9%);
+    background: var(--brand-surface);
+    box-shadow: 0 30px 80px rgb(0 0 0 / 55%);
+  }
+
+  .free__setup-title {
+    display: flex;
+    align-items: center;
+    gap: var(--brand-space-3);
+    margin: 0;
+    color: var(--brand-text);
+    font: 700 clamp(1.15rem, 1rem + 0.35vw, 1.45rem) / 1.2 var(--brand-font-heading);
+    letter-spacing: -0.015em;
+  }
+
+  .free__setup-title svg {
+    flex: none;
+    inline-size: 1.35em;
+    block-size: 1.35em;
+    fill: none;
+    stroke: var(--brand-teal);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.6;
+  }
+
+  .free__setup-text {
+    margin: var(--brand-space-3) 0 var(--brand-space-6);
+    color: var(--brand-muted);
+    font-size: var(--brand-type-sm);
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+
+  .free__note {
+    margin: var(--brand-space-3) 0 0;
+    color: var(--brand-muted);
+    font-size: var(--brand-type-xs);
+    line-height: 1.5;
+  }
+
+  .free__band {
+    block-size: calc(var(--band-rows) * var(--wall-row));
+  }
+
+  @media (max-width: 64rem) {
+    .free {
+      min-block-size: 0;
+    }
+
+    .free__top {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .free__setup {
+      max-inline-size: 40rem;
+    }
+  }
+
+  @media (max-width: 40rem) {
+    .free__wall {
+      mask-image: linear-gradient(
+        to top,
+        #000 calc(var(--band-rows) * var(--wall-row)),
+        rgb(0 0 0 / 7%) calc(var(--band-rows) * var(--wall-row) + 3rem)
+      );
+    }
+
+    .free {
+      --free-frame: calc(100% - 2 * var(--site-gutter));
+      --wall-size: 0.8125rem;
+      --band-rows: 9.5;
+    }
+
+    .free__top {
+      gap: var(--brand-space-5);
+      padding-block: calc(var(--brand-space-5)) var(--brand-space-4);
+    }
+
+    .free__title {
+      font-size: 2.35rem;
+    }
+
+    .free__lead {
+      font-size: var(--brand-type-base);
+      line-height: 1.5;
+    }
+
+    .free__setup {
+      margin-inline: calc(-1 * var(--site-gutter));
+      padding: var(--brand-space-4) var(--site-gutter);
+      border-inline: 0;
+      box-shadow: none;
+    }
+
+    .free__note {
+      font-size: var(--home-caption);
+    }
+  }
+</style>
