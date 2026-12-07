@@ -1,0 +1,180 @@
+---
+import Label from '../infrastructure/Label.astro';
+import Requests from './Requests.astro';
+import Thread from './Thread.astro';
+import { HEADLINE, OPENER, PLANS_NOTE } from './help';
+
+/*
+ * The home page's support section, in the language of the label hero and of the sections above it: a quiet dark page,
+ * dark surfaces, and small pieces of the logo's tape stuck slightly off level on the things they name. Teal tape names
+ * a thing, grey tape marks a state or a fact. Every word and number is in `help.ts`.
+ *
+ * Two pictures, each of its own kind: a question and its answer in a shared Slack channel (the lead, on the section's
+ * one card), and the roadmap as a queue with the customer's request at its front. The card stands on the left, as tall
+ * as the two points beside it.
+ */
+---
+
+<section class="hlp" id="help" aria-labelledby="hlp-title">
+  <div class="hlp__frame">
+    <header class="hlp__head">
+      <h2 id="hlp-title" class="hlp__title">
+        {HEADLINE.plain}
+        <Label tone="teal" tilt={-1.4} class="hlp__claim">{HEADLINE.taped}</Label>
+      </h2>
+      <p class="hlp__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
+    </header>
+    <div class="hlp__body">
+      <Thread />
+      <Requests />
+    </div>
+    <p class="hlp__note">{PLANS_NOTE}</p>
+  </div>
+</section>
+
+<style is:global>
+  /* The hero's text face and its mono face, as sections 1 and 2 load them. */
+  @font-face {
+    font-family: 'Label Geist';
+    src: url('../../heroes/label/fonts/geist-latin.woff2') format('woff2');
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+  }
+
+  @font-face {
+    font-family: 'Label Geist Mono';
+    src: url('../../heroes/label/fonts/geist-mono-latin.woff2') format('woff2');
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+  }
+
+  /* Section 1's page, text tones, card and well, value for value. */
+  .hlp {
+    --hlp-gutter: var(--site-gutter, var(--brand-space-5));
+    --hlp-font: 'Label Geist', var(--brand-font-body);
+    --hlp-mono: 'Label Geist Mono', var(--brand-font-mono);
+    --hlp-soft: color-mix(in srgb, var(--brand-text), transparent 28%);
+    --hlp-quiet: color-mix(in srgb, var(--brand-text), transparent 46%);
+    --hlp-faint: color-mix(in srgb, var(--brand-text), transparent 62%);
+    --hlp-line: rgb(255 255 255 / 8%);
+    --hlp-card: linear-gradient(180deg, #1c2222, #171c1c);
+    --hlp-card-border: rgb(255 255 255 / 9%);
+    --hlp-card-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 5%), 0 1px 1px rgb(0 0 0 / 40%), 0 32px 64px -24px rgb(0 0 0 / 70%);
+    --hlp-well: #0b0f0f;
+    /* A removed line of a config, as section 2 draws it. */
+    --hlp-cut: #e0897b;
+    border-block-start: 1px solid var(--hlp-line);
+    background: #0c1010;
+    color: var(--brand-text);
+    font-family: var(--hlp-font);
+    text-rendering: geometricPrecision;
+  }
+
+  .hlp :is(h2, h3, p, ul, ol, figure, pre) {
+    margin: 0;
+    padding: 0;
+  }
+
+  .hlp :is(ul, ol) {
+    list-style: none;
+  }
+
+  /* A point's title and its one line, as in sections 1 and 2. */
+  .hlp .hlp-point__title {
+    color: var(--brand-text);
+    font: 700 clamp(1.3125rem, 1.1rem + 0.6vw, 1.625rem) / 1.2 var(--brand-font-heading);
+    letter-spacing: -0.028em;
+    text-wrap: balance;
+  }
+
+  .hlp .hlp-point__line {
+    max-inline-size: 34em;
+    margin-block-start: 0.625rem;
+    color: var(--hlp-soft);
+    font-size: 1.0625rem;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  @media (max-width: 40rem) {
+    .hlp .hlp-point__line {
+      font-size: 1rem;
+    }
+  }
+</style>
+
+<style>
+  .hlp__frame {
+    container-type: inline-size;
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--hlp-gutter));
+    margin-inline: auto;
+    padding-block: clamp(4rem, 8vw, 7.5rem);
+  }
+
+  /* The logo's white words, with the claim on a piece of the logo's tape after them. */
+  .hlp__title {
+    color: var(--brand-text);
+    font: 800 clamp(2.125rem, 4.5cqi, 3.875rem) / 1.12 var(--brand-font-heading);
+    letter-spacing: -0.042em;
+  }
+
+  .hlp :global(.hlp__claim) {
+    margin-inline: 0.1em 0;
+    padding: 0.05em 0.3em 0.12em;
+    font-weight: 800;
+    line-height: 1.12;
+  }
+
+  .hlp__opener {
+    max-inline-size: 37em;
+    margin-block-start: clamp(1.125rem, 2cqi, 1.75rem);
+    color: var(--hlp-soft);
+    font-size: clamp(1.0625rem, 1.45cqi, 1.3125rem);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .hlp__opener span {
+    color: var(--brand-text);
+  }
+
+  .hlp__head {
+    margin-block-end: clamp(2.75rem, 5.5cqi, 4.75rem);
+  }
+
+  /*
+   * The card on the left, both rows tall. Beside it the lead's words, and under a hairline the second point. The
+   * pictures place themselves by these names.
+   */
+  .hlp__body {
+    display: grid;
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      'card words'
+      'card requests';
+    column-gap: clamp(2.5rem, 6cqi, 6rem);
+  }
+
+  .hlp__note {
+    margin-block-start: clamp(2rem, 4cqi, 3rem);
+    color: var(--hlp-faint);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  /* The words over the card, and the second point under it. */
+  @container (max-width: 66rem) {
+    .hlp__body {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: none;
+      grid-template-areas:
+        'words'
+        'card'
+        'requests';
+    }
+  }
+</style>
