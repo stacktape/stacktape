@@ -1,0 +1,194 @@
+---
+import Label from '../infrastructure/Label.astro';
+import { BEFORE_DEPLOY } from './section2';
+
+/*
+ * A terminal: `stacktape diff` after one change to the config, cut down to the change and the cost part of the
+ * estimate, in the CLI's own words. It stands in a well like the hero's command, named by a teal label. The one bright
+ * figure is what the change adds to the month.
+ */
+const { change, estimate } = BEFORE_DEPLOY;
+/** The point's line, with what stands between backticks set as code. */
+const line = BEFORE_DEPLOY.line.split('`');
+const summary = `Terminal: ${BEFORE_DEPLOY.command}. ${change.name} ${change.property} changes from ${change.from} to ${change.to}. ${estimate.heading} in ${estimate.region}: fixed ${estimate.fixed}, change from the deployed version ${estimate.version} ${estimate.delta}. ${estimate.resource.name} ${estimate.resource.from} to ${estimate.resource.to}.`;
+---
+
+<article class="bd">
+  <h3 class="s2-point__title">{BEFORE_DEPLOY.title}</h3>
+  <p class="s2-point__line">{line.map((part, index) => (index % 2 ? <code>{part}</code> : part))}</p>
+  <figure class="bd__terminal">
+    <Label tone="teal" tilt={-1.6} class="bd__name">{BEFORE_DEPLOY.label}</Label>
+    <div class="bd__screen" role="img" aria-label={summary}>
+      <p class="bd__command"><i>$</i>{BEFORE_DEPLOY.command}</p>
+      <p class="bd__change">
+        <i>~</i>
+        <b>{change.name}</b>
+        <span>{change.property}</span>
+        <span class="bd__values">{change.from} <i>→</i> <b>{change.to}</b></span>
+      </p>
+      <p class="bd__heading">{estimate.heading} <span class="bd__wide">in {estimate.region}</span></p>
+      <dl class="bd__costs">
+        <div>
+          <dt><span>Fixed</span></dt>
+          <dd>{estimate.fixed}</dd>
+        </div>
+        <div class="bd__delta">
+          <dt>
+            <span>Change from <span class="bd__wide">the deployed version</span> {estimate.version}</span>
+          </dt>
+          <dd>{estimate.delta}</dd>
+        </div>
+        <div class="bd__resource">
+          <dt><span>{estimate.resource.name}</span></dt>
+          <dd>{estimate.resource.from} <i>→</i> {estimate.resource.to}</dd>
+        </div>
+      </dl>
+    </div>
+  </figure>
+</article>
+
+<style>
+  .bd {
+    container-type: inline-size;
+  }
+
+  .bd__terminal {
+    position: relative;
+    margin-block-start: clamp(2.25rem, 6cqi, 2.75rem);
+  }
+
+  /* The command's name on a teal label stuck over the well's corner, as on section 1's snippets. */
+  .bd :global(.bd__name) {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 0;
+    inset-inline-start: -0.5rem;
+    translate: 0 -55%;
+    padding: 0.26em 0.74em 0.32em;
+    font-size: 0.875rem;
+    letter-spacing: -0.01em;
+    transform-origin: 20% 50%;
+  }
+
+  /* The hero's command slot. */
+  .bd__screen {
+    display: grid;
+    padding: 1.75rem 1.25rem 1.375rem;
+    border: 1px solid rgb(255 255 255 / 8%);
+    background: var(--s2-well);
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
+    color: var(--s2-quiet);
+    font: 0.8125rem / 1.75 var(--s2-mono);
+    font-variant-ligatures: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .bd__screen i {
+    color: var(--s2-faint);
+    font-style: normal;
+  }
+
+  .bd__command {
+    color: var(--brand-text);
+  }
+
+  .bd__command i {
+    margin-inline-end: 0.75em;
+    user-select: none;
+  }
+
+  /* The change: the resource, the property and its two values. */
+  .bd__change {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1.25em;
+    margin-block-start: 1.125rem;
+  }
+
+  .bd__change > i {
+    margin-inline-end: -0.5em;
+    color: #d6b656;
+  }
+
+  .bd__change b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  .bd__heading {
+    margin-block-start: 1.125rem;
+    padding-block-start: 1rem;
+    border-block-start: 1px dashed rgb(255 255 255 / 10%);
+  }
+
+  /* The estimate: what it is on the left, the amount at the right edge and a dotted line from the one to the other. */
+  .bd__costs {
+    display: grid;
+    margin: 0;
+  }
+
+  .bd__costs div {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75em;
+  }
+
+  .bd__costs :is(dt, dd) {
+    margin: 0;
+  }
+
+  .bd__costs dt {
+    display: flex;
+    flex: 1;
+    align-items: baseline;
+    gap: 0.75em;
+    min-inline-size: 0;
+  }
+
+  .bd__costs dt::after {
+    flex: 1;
+    min-inline-size: 1em;
+    border-block-end: 1px dotted rgb(255 255 255 / 16%);
+    content: '';
+  }
+
+  .bd__costs dd {
+    flex: none;
+    color: var(--s2-soft);
+  }
+
+  .bd__delta dt {
+    color: var(--s2-soft);
+  }
+
+  /* The one figure the picture is about. */
+  .bd__costs .bd__delta dd {
+    color: var(--s2-up);
+    font-weight: 600;
+  }
+
+  .bd__resource dt {
+    padding-inline-start: 1.25em;
+  }
+
+  @container (max-width: 31rem) {
+    .bd__screen {
+      padding-inline: 0.875rem;
+      font-size: 0.75rem;
+    }
+
+    .bd__change {
+      column-gap: 0.875em;
+    }
+
+    /* The values on their own line, under the resource's name; the estimate's lines without what a phone has no room for. */
+    .bd__values {
+      flex-basis: 100%;
+      padding-inline-start: 1.375em;
+    }
+
+    .bd__wide {
+      display: none;
+    }
+  }
+</style>

@@ -1,0 +1,185 @@
+---
+import Label from '../infrastructure/Label.astro';
+import BeforeDeploy from './BeforeDeploy.astro';
+import Savings from './Savings.astro';
+import Sleep from './Sleep.astro';
+import Spend from './Spend.astro';
+import { HEADLINE, OPENER } from './section2';
+
+/*
+ * The home page's second section, in the language of the label hero and of section 1 (`sections/infrastructure`): a
+ * quiet dark page, dark surfaces, and small pieces of the logo's tape stuck slightly off level on the things they name.
+ * Teal tape names a thing, grey tape marks a state or a fact. Every word and number is in `section2.ts`.
+ *
+ * Four pictures, each of its own kind: the weekly savings message in Slack (the lead, on the section's one card), a
+ * week of a staging stage hour by hour, the cost part of a `stacktape diff` in a terminal, and two weeks of daily spend
+ * with one day opened.
+ */
+---
+
+<section class="s2" id="costs" aria-labelledby="s2-title">
+  <div class="s2__frame">
+    <header class="s2__head">
+      <h2 id="s2-title" class="s2__title">
+        {HEADLINE.before}
+        <Label tone="teal" tilt={-1.4} class="s2__claim">{HEADLINE.taped}</Label>
+        {HEADLINE.plain}
+      </h2>
+      <p class="s2__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
+    </header>
+    <Savings />
+    <Sleep />
+    <div class="s2__pair">
+      <BeforeDeploy />
+      <Spend />
+    </div>
+  </div>
+</section>
+
+<style is:global>
+  /* The hero's text face and its mono face, as section 1 loads them. */
+  @font-face {
+    font-family: 'Label Geist';
+    src: url('../../heroes/label/fonts/geist-latin.woff2') format('woff2');
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+  }
+
+  @font-face {
+    font-family: 'Label Geist Mono';
+    src: url('../../heroes/label/fonts/geist-mono-latin.woff2') format('woff2');
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+  }
+
+  /* Section 1's page, text tones, card and well, value for value. */
+  .s2 {
+    --s2-gutter: var(--site-gutter, var(--brand-space-5));
+    --s2-font: 'Label Geist', var(--brand-font-body);
+    --s2-mono: 'Label Geist Mono', var(--brand-font-mono);
+    --s2-soft: color-mix(in srgb, var(--brand-text), transparent 28%);
+    --s2-quiet: color-mix(in srgb, var(--brand-text), transparent 46%);
+    --s2-faint: color-mix(in srgb, var(--brand-text), transparent 62%);
+    --s2-line: rgb(255 255 255 / 8%);
+    --s2-card: linear-gradient(180deg, #1c2222, #171c1c);
+    --s2-card-border: rgb(255 255 255 / 9%);
+    --s2-card-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 5%), 0 1px 1px rgb(0 0 0 / 40%), 0 32px 64px -24px rgb(0 0 0 / 70%);
+    --s2-well: #0b0f0f;
+    /* What rises and what falls: a removed line and a cost that goes up, an added line and a cost that goes down. */
+    --s2-up: #e0897b;
+    --s2-down: var(--brand-teal);
+    border-block-start: 1px solid var(--s2-line);
+    background: #0c1010;
+    color: var(--brand-text);
+    font-family: var(--s2-font);
+    text-rendering: geometricPrecision;
+  }
+
+  .s2 :is(h2, h3, p, ul, ol, figure, pre) {
+    margin: 0;
+    padding: 0;
+  }
+
+  .s2 :is(ul, ol) {
+    list-style: none;
+  }
+
+  /* A point's title and its one line, as in section 1. */
+  .s2 .s2-point__title {
+    color: var(--brand-text);
+    font: 700 clamp(1.3125rem, 1.1rem + 0.6vw, 1.625rem) / 1.2 var(--brand-font-heading);
+    letter-spacing: -0.028em;
+    text-wrap: balance;
+  }
+
+  .s2 .s2-point__line {
+    max-inline-size: 34em;
+    margin-block-start: 0.625rem;
+    color: var(--s2-soft);
+    font-size: 1.0625rem;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .s2 .s2-point__line code {
+    color: var(--brand-text);
+    font: 0.9em var(--s2-mono);
+  }
+
+  @media (max-width: 40rem) {
+    .s2 .s2-point__line {
+      font-size: 1rem;
+    }
+  }
+</style>
+
+<style>
+  .s2__frame {
+    container-type: inline-size;
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--s2-gutter));
+    margin-inline: auto;
+    padding-block: clamp(4rem, 8vw, 7.5rem);
+  }
+
+  /* The logo's white words, with the claim on a piece of the logo's tape among them. */
+  .s2__title {
+    color: var(--brand-text);
+    font: 800 clamp(2.125rem, 4.5cqi, 3.875rem) / 1.12 var(--brand-font-heading);
+    letter-spacing: -0.042em;
+  }
+
+  .s2 :global(.s2__claim) {
+    margin-inline: 0.14em 0.16em;
+    padding: 0.05em 0.3em 0.12em;
+    font-weight: 800;
+    line-height: 1.12;
+  }
+
+  .s2__opener {
+    max-inline-size: 37em;
+    margin-block-start: clamp(1.125rem, 2cqi, 1.75rem);
+    color: var(--s2-soft);
+    font-size: clamp(1.0625rem, 1.45cqi, 1.3125rem);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .s2__opener span {
+    color: var(--brand-text);
+  }
+
+  .s2__head {
+    margin-block-end: clamp(2.75rem, 5.5cqi, 4.75rem);
+  }
+
+  /* The terminal and the spend chart share a row, a hairline between them. */
+  .s2__pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .s2__pair > :global(*) {
+    padding-inline-end: clamp(1.75rem, 3.6cqi, 3.5rem);
+  }
+
+  .s2__pair > :global(* + *) {
+    padding-inline: clamp(1.75rem, 3.6cqi, 3.5rem) 0;
+    border-inline-start: 1px solid var(--s2-line);
+  }
+
+  @container (max-width: 66rem) {
+    .s2__pair {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: clamp(3rem, 8cqi, 4rem);
+    }
+
+    .s2__pair > :global(*),
+    .s2__pair > :global(* + *) {
+      padding-inline: 0;
+      border: 0;
+    }
+  }
+</style>

@@ -1,0 +1,358 @@
+---
+import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
+import { getResourceVisual } from '@stacktape/ui-react/resource-icon/catalog';
+import Label from '../infrastructure/Label.astro';
+import { SPEND, SPEND_DAYS, SPEND_STAGES } from './section2';
+
+/*
+ * Two weeks of daily spend, a bar for each day, stacked by stage: staging is teal, as in the week above, and is gone
+ * at weekends. The newest day's production part is opened into its resources beside the chart, a line from the one to
+ * the other, and the largest row is called out with its amount on a grey label.
+ */
+const totals = SPEND_DAYS.map((day) => SPEND_STAGES.reduce((sum, { key }) => sum + day[key], 0));
+const ceiling = Math.max(...totals);
+const opened = SPEND_DAYS[SPEND_DAYS.length - 1];
+const openedAmount = opened[SPEND.opened.stage];
+const widest = Math.max(...SPEND.rows.map(({ amount }) => amount));
+/** A resource's colour: its AWS category's, as section 1 paints it. */
+const tone = (type: string) => `var(--stp-aws-category-${getResourceVisual(type)?.category ?? 'compute'})`;
+const usd = (amount: number) => `$${amount.toFixed(2)}`;
+/** A day's label without its weekday: "24 Nov". */
+const date = (day: string) => day.slice(day.indexOf(' ') + 1);
+const summary = `Daily AWS spend of ${SPEND.project} over 14 days, by stage: ${SPEND_STAGES.map(({ name }) => name).join(', ')}. On ${opened.day}, ${SPEND.opened.stage} cost ${usd(openedAmount)}: ${SPEND.rows.map(({ name, amount }) => `${name} ${usd(amount)}`).join(', ')}.`;
+---
+
+<article class="sp">
+  <h3 class="s2-point__title">{SPEND.title}</h3>
+  <p class="s2-point__line">{SPEND.line}</p>
+  <figure class="sp__figure" role="img" aria-label={summary}>
+    <div class="sp__chart">
+      <p class="sp__head">
+        <b>{SPEND.project}</b>
+        <span>{SPEND.range}</span>
+      </p>
+      <ol class="sp__days" style={`--sp-ceiling: ${ceiling}`}>
+        {
+          SPEND_DAYS.map((day, index) => (
+            <li class:list={['sp__day', { 'is-opened': index === SPEND_DAYS.length - 1 }]}>
+              {SPEND_STAGES.map(({ key }) => (
+                <i class={`sp__part sp__part--${key}`} style={`--sp-amount: ${day[key]}`} />
+              ))}
+            </li>
+          ))
+        }
+      </ol>
+      <p class="sp__axis">
+        <span>{date(SPEND_DAYS[0].day)}</span>
+        <span>{date(opened.day)}</span>
+      </p>
+      <ul class="sp__legend">
+        {
+          SPEND_STAGES.map(({ key, name }) => (
+            <li>
+              <i class={`sp__part--${key}`} />
+              {name}
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+    <div class="sp__opened">
+      <p class="sp__which">
+        <span>
+          {opened.day}
+          <b>{SPEND.opened.stage}</b>
+        </span>
+        <span>{usd(openedAmount)}</span>
+      </p>
+      <ul class="sp__rows">
+        {
+          SPEND.rows.map((row) => (
+            <li class:list={['sp__row', { 'is-marked': row.marked }]}>
+              <span class="sp__name">
+                {row.type ? (
+                  <i class="sp__tile" style={`--sp-tone: ${tone(row.type)}`}>
+                    <ResourceIcon resourceType={row.type} size={13} />
+                  </i>
+                ) : (
+                  <i class="sp__tile" />
+                )}
+                {row.type ? <code>{row.name}</code> : <small>{row.name}</small>}
+              </span>
+              <span class="sp__bar">
+                <i style={`inline-size: ${(row.amount / widest) * 100}%`} />
+              </span>
+              {row.marked ? (
+                <Label tilt={-1.4} class="sp__amount">
+                  {usd(row.amount)}
+                </Label>
+              ) : (
+                <span class="sp__amount">{usd(row.amount)}</span>
+              )}
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </figure>
+</article>
+
+<style>
+  .sp {
+    container-type: inline-size;
+  }
+
+  /* The chart, and beside it the opened day. */
+  .sp__figure {
+    --sp-between: clamp(1.5rem, 5cqi, 2.25rem);
+    --sp-production: #788383;
+    --sp-staging: var(--brand-teal);
+    --sp-previews: #4a5656;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+    column-gap: var(--sp-between);
+    margin-block-start: clamp(1.75rem, 5cqi, 2.5rem);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sp__chart {
+    display: grid;
+    grid-template-rows: auto 1fr auto auto;
+  }
+
+  .sp__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.625rem;
+    color: var(--s2-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .sp__head b {
+    color: var(--brand-text);
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  /* Fourteen days on one floor. */
+  .sp__days {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    align-items: end;
+    gap: clamp(3px, 1.2cqi, 6px);
+    min-block-size: 9rem;
+    margin-block-start: 1rem;
+    border-block-end: 1px solid rgb(255 255 255 / 16%);
+  }
+
+  .sp__day {
+    position: relative;
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 1px;
+    block-size: 100%;
+  }
+
+  .sp__part {
+    flex: none;
+    block-size: calc(var(--sp-amount) / var(--sp-ceiling) * 100%);
+  }
+
+  .sp__part--production {
+    background: var(--sp-production);
+  }
+
+  .sp__part--staging {
+    background: var(--sp-staging);
+  }
+
+  .sp__part--previews {
+    background: var(--sp-previews);
+  }
+
+  /* The opened part of the newest day, and the line from it to its rows. */
+  .sp__day.is-opened .sp__part--production {
+    position: relative;
+    background: #b7c0c0;
+  }
+
+  .sp__day.is-opened .sp__part--production::after {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: 100%;
+    inline-size: var(--sp-between);
+    block-size: 1px;
+    content: '';
+    background: rgb(255 255 255 / 30%);
+  }
+
+  .sp__axis {
+    display: flex;
+    justify-content: space-between;
+    margin-block-start: 0.4375rem;
+    color: var(--s2-faint);
+    font-size: 0.75rem;
+    line-height: 1.3;
+  }
+
+  .sp__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    margin-block-start: 0.875rem;
+    color: var(--s2-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.3;
+  }
+
+  .sp__legend li {
+    display: flex;
+    align-items: center;
+    gap: 0.4375rem;
+  }
+
+  .sp__legend i {
+    inline-size: 0.5625rem;
+    block-size: 0.5625rem;
+  }
+
+  /* The opened day: a rule where the line arrives, and a row for each resource. */
+  .sp__opened {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    padding-inline-start: 1.125rem;
+    border-inline-start: 1px solid rgb(255 255 255 / 30%);
+  }
+
+  .sp__which {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding-block-end: 0.625rem;
+    color: var(--s2-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .sp__which b {
+    margin-inline-start: 0.375rem;
+    color: var(--brand-text);
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .sp__which span:last-child {
+    color: var(--brand-text);
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .sp__rows {
+    display: grid;
+    align-content: space-between;
+  }
+
+  .sp__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(2.5rem, 16cqi, 5.5rem) 3.25rem;
+    align-items: center;
+    gap: 0.75rem;
+    padding-block: 0.4375rem;
+    border-block-start: 1px solid var(--s2-line);
+  }
+
+  .sp__name {
+    display: flex;
+    align-items: center;
+    gap: 0.5625rem;
+    min-inline-size: 0;
+  }
+
+  /* The resource's icon in its AWS category's colour, as in section 1. */
+  .sp__tile {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 1.375rem;
+    block-size: 1.375rem;
+  }
+
+  .sp__tile:not(:empty) {
+    border: 1px solid color-mix(in srgb, var(--sp-tone), transparent 62%);
+    background: color-mix(in srgb, var(--sp-tone), transparent 88%);
+    color: var(--sp-tone);
+  }
+
+  .sp__name code {
+    color: var(--s2-soft);
+    font: 0.8125rem / 1.4 var(--s2-mono);
+  }
+
+  .sp__name small {
+    color: var(--s2-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+
+  .sp__bar {
+    display: block;
+    block-size: 0.375rem;
+  }
+
+  .sp__bar i {
+    display: block;
+    block-size: 100%;
+    background: #4b5555;
+  }
+
+  .sp :global(.sp__amount) {
+    justify-self: end;
+    color: var(--s2-soft);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  /* The row the picture is about: bright, with its amount on a label. */
+  .sp__row.is-marked code {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  .sp__row.is-marked .sp__bar i {
+    background: #b7c0c0;
+  }
+
+  .sp :global(.s1-label.sp__amount) {
+    margin-inline-end: -0.5rem;
+    padding-inline: 0.55em;
+    color: var(--brand-text);
+    font-size: 0.8125rem;
+    transform-origin: 100% 50%;
+  }
+
+  /* A narrow column: the opened day under the chart, without the line between them. */
+  @container (max-width: 31rem) {
+    .sp__figure {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 1.75rem;
+    }
+
+    .sp__day.is-opened .sp__part--production::after {
+      content: none;
+    }
+
+    .sp__opened {
+      padding-inline-start: 0;
+      border: 0;
+    }
+
+    .sp__row {
+      grid-template-columns: minmax(0, 1fr) 5.5rem 3.25rem;
+    }
+  }
+</style>
