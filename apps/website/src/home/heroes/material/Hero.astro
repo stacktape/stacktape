@@ -3,43 +3,86 @@ import { CommandBox } from '../../../brand/CommandBox';
 import MobileCommand from '../../../brand/MobileCommand.astro';
 
 /*
- * Hero concept "material": the hero is the logo at the scale of the page. The logo is a white word followed by a word
- * printed on a piece of teal tape; here the headline is the white word, and the setup wizard is printed on a piece of
- * the same tape, cut with the logo's four teeth and running off the right edge of the screen as if still on the roll.
- * Two more pieces lie under it, so the picture is a stack of tape. The section keeps the h5 class so the shared
- * "Get started" script finds the setup card.
+ * Hero concept "material": the hero is the logo at the scale of the page. The logo is a white word beside a word
+ * printed on a piece of teal tape; here the headline is the white word, and the two ways to start are printed on a
+ * piece of the same tape, cut with the logo's four teeth. Beside the headline the piece runs off the right edge of the
+ * screen; under the headline, on a tablet or a phone, the whole piece shows, both ends cut like the logo's.
+ *
+ * `pieces` is the one open question, judged on two preview pages: `stack` lays two more pieces under the printed one,
+ * `one` shows the printed piece alone. The section keeps the h5 class so the shared "Get started" script finds the
+ * card.
  */
+type Props = { pieces?: 'stack' | 'one' };
+
+const { pieces = 'stack' } = Astro.props;
 ---
 
-<section class="h5 mt" aria-labelledby="mt-title">
+<section class:list={['h5', 'mt', `mt--${pieces}`]} aria-labelledby="mt-title">
   <div class="mt__frame">
     <div class="mt__words">
       <h1 id="mt-title" class="mt__title">
         <span>The best way</span>
         <span>to use AWS</span>
-        <span>for startups and</span>
-        <span>small teams.</span>
+        <span>for startups</span>
+        <span>and small teams.</span>
       </h1>
       <p class="mt__lead">
         AWS is the best cloud there is. It just wasn't built for a team your size. <span>Stacktape fixes that.</span>
       </p>
+      <p class="mt__open">
+        <span class="mt__label">Open source</span>
+        <span class="home-wide">MIT-licensed CLI. Everything runs in your own AWS account.</span>
+        <span class="home-phone">MIT-licensed CLI · runs in your AWS account</span>
+      </p>
     </div>
-    <section class="mt__setup" id="install" aria-label="Run the setup wizard">
-      <span class="mt__piece mt__piece--gray" aria-hidden="true"><i></i></span>
-      <span class="mt__piece mt__piece--deep" aria-hidden="true"><i></i></span>
-      <span class="mt__piece mt__piece--top" aria-hidden="true"><i></i></span>
+    <section class="mt__setup" id="install" aria-labelledby="mt-start">
+      {
+        pieces === 'stack' && (
+          <Fragment>
+            <span class="mt__piece mt__piece--gray" aria-hidden="true" />
+            <span class="mt__piece mt__piece--deep" aria-hidden="true" />
+          </Fragment>
+        )
+      }
+      <span class="mt__piece" aria-hidden="true"></span>
       <div class="mt__print">
-        <h2 class="mt__setup-title">Run the setup wizard</h2>
-        <p class="mt__setup-text">
-          It reads your repo and proposes your AWS setup with its monthly cost. Nothing deploys yet.
-        </p>
-        <div class="home-wide">
-          <CommandBox client:media="(width > 40rem)" preselect={false} />
+        <div class="mt__head">
+          <h2 id="mt-start" class="mt__start">Get started</h2>
+          <!-- Without scripting "Start locally" shows and "Sign up" is a plain link to the Console. -->
+          <div class="mt__ways" data-ways>
+            <button type="button" class="mt__way" data-way="local" data-label="Start locally" data-on>Start locally</button>
+            <a class="mt__way" data-way="signup" data-label="Sign up" href="https://console.stacktape.com">Sign up</a>
+          </div>
         </div>
-        <div class="home-phone" data-phone-install>
-          <MobileCommand />
+        <div class="mt__panels">
+          <div class="mt__panel" id="mt-way-local" data-panel="local">
+            <div class="home-wide">
+              <CommandBox client:media="(width > 40rem)" preselect={false} />
+            </div>
+            <div class="home-phone" data-phone-install>
+              <MobileCommand />
+            </div>
+            <p class="mt__agent">
+              <button type="button" data-agent-prompt aria-label="Copy a setup prompt for your coding agent">
+                <span data-agent-label="idle">or <u>copy a setup prompt for your coding agent</u></span>
+                <span data-agent-label="copied" aria-hidden="true">Copied</span>
+                <span data-agent-label="failed" aria-hidden="true">Could not copy</span>
+              </button>
+              <span class="sr-only" aria-live="polite"></span>
+            </p>
+            <p class="mt__text">
+              Runs the setup wizard. It reads your repo and proposes your AWS setup with its monthly cost. Nothing
+              deploys yet.
+            </p>
+            <p class="mt__note">No sign-up or AWS keys required.</p>
+          </div>
+          <div class="mt__panel" id="mt-way-signup" data-panel="signup" inert>
+            <a class="mt__signup" href="https://console.stacktape.com">Sign up</a>
+            <p class="mt__text">
+              Create an account for your team. The Console takes you through your first deploy.
+            </p>
+          </div>
         </div>
-        <p class="mt__note">No sign-up or AWS keys required.</p>
       </div>
     </section>
   </div>
@@ -47,49 +90,144 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
 
 <script>
   import '../h5/get-started';
+  import { AGENT_SETUP_PROMPT } from './agent-prompt';
+
+  // "or copy a setup prompt for your coding agent": the prompt goes to the clipboard and the line says so in place.
+  for (const button of document.querySelectorAll<HTMLElement>('[data-agent-prompt]')) {
+    const status = button.parentElement?.querySelector('[aria-live]');
+    let timer: number | undefined;
+    button.addEventListener('click', async () => {
+      const copied = await navigator.clipboard.writeText(AGENT_SETUP_PROMPT).then(
+        () => true,
+        () => false
+      );
+      button.dataset.state = copied ? 'copied' : 'failed';
+      if (status) status.textContent = copied ? 'Setup prompt copied to clipboard' : 'Clipboard unavailable';
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        delete button.dataset.state;
+        if (status) status.textContent = '';
+      }, 1800);
+    });
+  }
+
+  // The two ways to start become tabs: a click or an arrow key shows the other way's panel.
+  const panelOf = (tab: HTMLElement) => document.getElementById(`mt-way-${tab.dataset.way}`);
+  for (const list of document.querySelectorAll<HTMLElement>('[data-ways]')) {
+    const tabs = [...list.querySelectorAll<HTMLElement>('[data-way]')];
+    const select = (chosen: HTMLElement) => {
+      for (const tab of tabs) {
+        const on = tab === chosen;
+        tab.toggleAttribute('data-on', on);
+        tab.setAttribute('aria-selected', String(on));
+        tab.tabIndex = on ? 0 : -1;
+        panelOf(tab)?.toggleAttribute('inert', !on);
+      }
+    };
+
+    list.setAttribute('role', 'tablist');
+    list.setAttribute('aria-label', 'How to start');
+    for (const tab of tabs) {
+      const panel = panelOf(tab);
+      tab.id = `mt-tab-${tab.dataset.way}`;
+      tab.setAttribute('role', 'tab');
+      if (panel) {
+        tab.setAttribute('aria-controls', panel.id);
+        panel.setAttribute('role', 'tabpanel');
+        panel.setAttribute('aria-labelledby', tab.id);
+      }
+      tab.addEventListener('click', (event) => {
+        // "Sign up" is a link, so a modified click still opens the Console in a new tab.
+        if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+        event.preventDefault();
+        select(tab);
+      });
+    }
+    select(tabs.find((tab) => tab.hasAttribute('data-on')) ?? tabs[0]);
+
+    list.addEventListener('keydown', (event) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      const at = tabs.indexOf(event.target as HTMLElement);
+      if (!step || at < 0) return;
+      event.preventDefault();
+      const next = tabs[(at + step + tabs.length) % tabs.length];
+      select(next);
+      next.focus();
+    });
+  }
 </script>
 
 <style>
   .mt {
-    /* The site header's content width, so the hero lines up with the logo and the header's links. */
-    --mt-frame: min(var(--site-width, 76rem), 100% - 2 * var(--brand-space-5));
-    /* The height of the tape the wizard is printed on. Every other size of the stack is a share of it. */
-    --mt-tape: clamp(27rem, 40vw, 42rem);
+    --mt-gutter: var(--site-gutter, var(--brand-space-5));
+    /* The hero starts at the site header's left edge, so the headline lines up with the logo. */
+    --mt-left: max(var(--mt-gutter), (100% - var(--site-width, 76rem)) / 2);
+    /*
+     * The width of the composition: from that edge to the right gutter, up to 120rem. On a screen wider than the site
+     * frame it grows past the frame's right edge, towards the edge the tape runs off. One hundredth of it is the unit
+     * every size beside the headline is a share of, so the hero is the same picture at 1100 and at 2560 pixels.
+     */
+    --mt-w: min(
+      100vw - max(var(--mt-gutter), (100vw - var(--site-width, 76rem)) / 2) - var(--mt-gutter),
+      120rem
+    );
+    --mt-u: calc(var(--mt-w) / 100);
+    /* The height of the piece of tape, and the width of what is printed on it. */
+    --mt-tape: max(26rem, 33 * var(--mt-u));
+    --mt-card: max(26rem, 41 * var(--mt-u));
     /* The logo's label is 1380 units tall and its teeth are 160 deep. */
     --mt-tooth: calc(var(--mt-tape) * 0.116);
-    /* From the tips of the top piece's teeth to the words printed on it. */
-    --mt-lead: calc(var(--mt-tooth) + clamp(1.25rem, 2vw, 2.25rem));
-    /* How far the lowest piece of the stack sticks out past the top piece's teeth. */
-    --mt-spread: calc(var(--mt-tape) * 0.15);
+    /* From the roots of the teeth to the print, and from the tips of the teeth to the print. */
+    --mt-pad: calc(2.6 * var(--mt-u));
+    --mt-lead: calc(var(--mt-tooth) + var(--mt-pad));
+    /* How far the lowest piece of a stack sticks out past the printed piece's teeth. */
+    --mt-spread: 0px;
     --mt-ink: #0a1c1c;
+    /* On a tall, wide screen the hero takes most of the first screen and the picture sits in its middle. */
+    display: grid;
+    align-content: center;
+    min-block-size: min(72svh, 58 * var(--mt-u));
     overflow: clip;
-    padding-block: clamp(3.5rem, 5.5vw, 6.5rem);
+    padding-block: clamp(3.5rem, 7.2 * var(--mt-u), 9.5rem);
     border-block-end: 1px solid rgb(255 255 255 / 8%);
     background: color-mix(in oklab, var(--brand-page), #000 24%);
   }
 
-  .mt__frame {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) clamp(28rem, 37vw, 36rem);
-    align-items: center;
-    /* The teeth of the three pieces take up the first part of the gap; the rest is air before the headline. */
-    column-gap: calc(var(--mt-lead) + var(--mt-spread) + clamp(2rem, 4vw, 5rem));
-    inline-size: var(--mt-frame);
-    margin: 0 auto;
+  .mt--stack {
+    --mt-spread: calc(var(--mt-tooth) * 0.9);
   }
 
   /*
-   * The headline is the logo's white word: the logo's typeface and weight, four lines, sized against its own column
-   * so the longest line ("for startups and", about 7.95 times the font size) always fits.
+   * The logo at the scale of the page: the words, a gap as wide as one tooth (the gap between "stack" and its label),
+   * then the tape. Both halves are the height of the tape.
+   */
+  .mt__frame {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--mt-card);
+    column-gap: calc(var(--mt-tooth) + var(--mt-spread) + var(--mt-lead));
+    inline-size: min(100% - var(--mt-left) - var(--mt-gutter), 120rem);
+    margin-inline-start: var(--mt-left);
+  }
+
+  /*
+   * The words span the tape's height: the tops of the headline's capitals are level with the tape's upper edge, and
+   * the open-source line stands on its lower edge.
    */
   .mt__words {
     container-type: inline-size;
+    display: flex;
+    flex-direction: column;
   }
 
+  /*
+   * The headline is the logo's white word: the logo's typeface and weight, four lines, sized against its own column so
+   * the longest line ("and small teams.", about 8.3 times the font size) always fits. The negative margin lifts the
+   * first line box so its capitals, not its line box, start at the top.
+   */
   .mt__title {
-    margin: 0;
+    margin: -0.15em 0 0;
     color: var(--brand-text);
-    font: 800 min(5.75rem, 12.4cqi) / 1.01 var(--brand-font-heading);
+    font: 800 min(7rem, 12cqi) / 1.01 var(--brand-font-heading);
     letter-spacing: -0.045em;
   }
 
@@ -99,10 +237,10 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
   }
 
   .mt__lead {
-    max-inline-size: 33rem;
-    margin: clamp(1.5rem, 2.2vw, 2.5rem) 0 0;
-    color: color-mix(in srgb, var(--brand-text), transparent 30%);
-    font-size: clamp(1.05rem, 0.9rem + 0.42vw, 1.3rem);
+    max-inline-size: 30em;
+    margin: calc(2.3 * var(--mt-u)) 0 0;
+    color: color-mix(in srgb, var(--brand-text), transparent 26%);
+    font-size: clamp(1.05rem, 1.42 * var(--mt-u), 1.5rem);
     line-height: 1.5;
     text-wrap: pretty;
   }
@@ -111,7 +249,28 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
     color: var(--brand-text);
   }
 
-  /* The setup wizard: the words and the command, printed on the top piece of the stack. */
+  /* "Open source" on grey label tape, then one line, as on the live hero. */
+  .mt__open {
+    margin: auto 0 0;
+    padding-block-start: var(--brand-space-5);
+    color: var(--brand-muted);
+    font-size: clamp(0.875rem, 1.02 * var(--mt-u), 1.0625rem);
+    line-height: 1.6;
+    text-wrap: balance;
+  }
+
+  .mt__label {
+    display: inline-block;
+    margin-inline-end: var(--brand-space-2);
+    padding: 0.2em 0.7em 0.25em;
+    background: var(--brand-control);
+    box-shadow: var(--brand-edge);
+    color: var(--brand-text);
+    font: 600 0.86em / 1.3 var(--brand-font-heading);
+    clip-path: var(--brand-tape-clip);
+  }
+
+  /* The two ways to start, printed on the tape. It is the header's "Get started" target. */
   .mt__setup {
     position: relative;
     display: grid;
@@ -123,27 +282,26 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
   }
 
   /*
-   * One piece of the logo's tape: its left end is the logo's four teeth, and it runs past the right edge of the
-   * screen. The piece itself is the <i>, cut by the clip path; the wrapper carries the shadow the piece casts on what
-   * lies under it, which a clipped element cannot show.
+   * One piece of the logo's tape, flat like the logo: the brand's teal with its one-pixel light upper edge, and the
+   * logo's four teeth on each short end. Beside the headline its right end is past the edge of the screen.
    */
   .mt__piece {
     position: absolute;
     inset-block: 0;
     inset-inline: calc(-1 * var(--mt-lead)) -100vw;
-    filter: drop-shadow(0 1px 1px rgb(0 0 0 / 30%)) drop-shadow(0 0.6rem 1.2rem rgb(0 0 0 / 36%));
-    transform-origin: 0 50%;
-  }
-
-  .mt__piece i {
-    position: absolute;
-    inset: 0;
     background: var(--brand-primary);
     box-shadow: var(--brand-edge-primary);
     clip-path: polygon(
       var(--mt-tooth) 0,
-      100% 0,
-      100% 100%,
+      calc(100% - var(--mt-tooth)) 0,
+      100% 12.5%,
+      calc(100% - var(--mt-tooth)) 25%,
+      100% 37.5%,
+      calc(100% - var(--mt-tooth)) 50%,
+      100% 62.5%,
+      calc(100% - var(--mt-tooth)) 75%,
+      100% 87.5%,
+      calc(100% - var(--mt-tooth)) 100%,
       var(--mt-tooth) 100%,
       0 87.5%,
       var(--mt-tooth) 75%,
@@ -155,24 +313,23 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
     );
   }
 
-  /* The piece under the top one: the same tape in the top piece's shade, laid a little off level. */
+  /*
+   * The stack: two more pieces under the printed one, each laid a little further left and a degree off level, the way
+   * strips stuck on top of each other never line up. The middle one is the same teal in shade, the lowest is the
+   * brand's grey tape.
+   */
   .mt__piece--deep {
-    transform: translate(calc(var(--mt-spread) * -0.44), calc(var(--mt-tape) * 0.034)) rotate(-2.6deg);
+    background: linear-gradient(180deg, #146b68, #0e5553);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%);
+    transform: translate(calc(var(--mt-spread) * -0.5), calc(var(--mt-tape) * 0.036)) rotate(-1deg);
+    transform-origin: 0 50%;
   }
 
-  .mt__piece--deep i {
-    background: linear-gradient(180deg, #167470, #0f5a58);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%);
-  }
-
-  /* The lowest piece: the brand's grey tape, turned the other way. */
   .mt__piece--gray {
-    transform: translate(calc(var(--mt-spread) * -1), calc(var(--mt-tape) * -0.04)) rotate(2deg);
-  }
-
-  .mt__piece--gray i {
     background: var(--brand-control);
     box-shadow: var(--brand-edge);
+    transform: translate(calc(var(--mt-spread) * -1), calc(var(--mt-tape) * -0.032)) rotate(0.9deg);
+    transform-origin: 0 50%;
   }
 
   .mt__print {
@@ -180,43 +337,231 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
     color: var(--brand-on-teal);
   }
 
-  .mt__setup-title {
+  /*
+   * The first choice, in the card's heading row: the title on the left, the two ways as words on the right, the
+   * selected one bold on a white rule that sits on the row's hairline.
+   */
+  .mt__head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    column-gap: var(--brand-space-4);
+    border-block-end: 1px solid rgb(255 255 255 / 32%);
+  }
+
+  .mt__start {
     margin: 0;
-    font: 750 clamp(1.75rem, 0.2rem + 2.9vw, 3.1rem) / 1.05 var(--brand-font-heading);
+    font: 750 clamp(1.6rem, 2.9 * var(--mt-u), 3.5rem) / 1 var(--brand-font-heading);
     letter-spacing: -0.035em;
   }
 
-  .mt__setup-text {
-    max-inline-size: 31rem;
-    margin: clamp(0.75rem, 1.1vw, 1.1rem) 0 clamp(1.75rem, 2.8vw, 2.75rem);
-    font-size: clamp(1.05rem, 0.9rem + 0.4vw, 1.25rem);
+  .mt__ways {
+    display: flex;
+    gap: clamp(1.1rem, 1.8 * var(--mt-u), 2rem);
+    font: 500 clamp(0.9375rem, 1.14 * var(--mt-u), 1.3rem) / 1.2 var(--brand-font-heading);
+  }
+
+  .mt__way {
+    position: relative;
+    display: inline-grid;
+    padding: 0.5em 0 0.95em;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .mt__way[data-on] {
+    font-weight: 700;
+  }
+
+  /*
+   * Each way keeps the width of its bold words, so the row does not move when the selection changes. The spare copy
+   * goes under the words, so the way's baseline stays the baseline of its words.
+   */
+  .mt__way::before {
+    grid-row: 2;
+    block-size: 0;
+    overflow: hidden;
+    content: attr(data-label);
+    font-weight: 700;
+    visibility: hidden;
+  }
+
+  /* The rule under the selected way, and a faint one under the other while the pointer is on it. */
+  .mt__way::after {
+    position: absolute;
+    inset: auto 0 -1px;
+    block-size: 3px;
+    content: '';
+  }
+
+  .mt__way[data-on]::after {
+    background: var(--brand-on-teal);
+  }
+
+  .mt__way:hover:not([data-on])::after {
+    background: rgb(255 255 255 / 45%);
+  }
+
+  .mt__way:focus-visible {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 2px;
+  }
+
+  /* Both panels share one cell, so the card keeps its height and nothing moves when the way changes. */
+  .mt__panels {
+    display: grid;
+    margin-block-start: clamp(1.1rem, 1.7 * var(--mt-u), 1.9rem);
+  }
+
+  .mt__panel {
+    grid-area: 1 / 1;
+    min-inline-size: 0;
+  }
+
+  /* The other way's panel keeps its room but cannot be seen, focused or read out. */
+  .mt__panel[inert] {
+    visibility: hidden;
+  }
+
+  /*
+   * The agent line: the quietest words on the tape. The smallest type in the card, regular weight, no icon and no
+   * surface, set at the right under Copy, so it reads as "Copy, or copy a prompt" and stays out of the column the eye
+   * reads down. Its three labels share one cell, so "Copied" takes the line's place without moving anything.
+   */
+  .mt__agent {
+    display: flex;
+    justify-content: flex-end;
+    margin: var(--brand-space-1) 0 0;
+    font-size: clamp(0.8125rem, 0.94 * var(--mt-u), 1rem);
+    line-height: 1.4;
+  }
+
+  .mt__agent button {
+    display: inline-grid;
+    justify-items: end;
+    padding: 0.35em 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .mt__agent [data-agent-label] {
+    grid-area: 1 / 1;
+  }
+
+  .mt__agent u {
+    text-decoration-color: rgb(255 255 255 / 45%);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.25em;
+  }
+
+  .mt__agent button:hover u {
+    text-decoration-color: currentcolor;
+  }
+
+  .mt__agent button:focus-visible {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 2px;
+  }
+
+  .mt__agent button:not([data-state]) [data-agent-label]:not([data-agent-label='idle']),
+  .mt__agent [data-state='copied'] [data-agent-label]:not([data-agent-label='copied']),
+  .mt__agent [data-state='failed'] [data-agent-label]:not([data-agent-label='failed']) {
+    visibility: hidden;
+  }
+
+  /* Copying needs scripting; without it the line keeps its room and shows nothing. */
+  @media (scripting: none) {
+    .mt__agent {
+      visibility: hidden;
+    }
+  }
+
+  .mt__text {
+    margin: clamp(0.5rem, 0.8 * var(--mt-u), 1rem) 0 0;
+    font-size: clamp(1rem, 1.24 * var(--mt-u), 1.35rem);
     line-height: 1.5;
     text-wrap: pretty;
   }
 
   .mt__note {
-    margin: var(--brand-space-3) 0 0;
-    font-size: var(--brand-type-sm);
+    margin: var(--brand-space-2) 0 0;
+    font-size: clamp(0.875rem, 1.02 * var(--mt-u), 1.0625rem);
     line-height: 1.5;
   }
 
   /*
-   * The command box on tape. The tabs lose their dark well and sit on the tape as printed words, the selected one on a
-   * dark piece; the command is a dark slot in the tape; Copy is the one white control, so it is the first thing the eye
-   * finds on the teal.
+   * "Sign up" is the Sign up way's one white control, as Copy is the command's. It sits on the command's row, under
+   * the room the command's small tabs take, so the white control stays on one line when the way changes.
    */
+  .mt__panel[data-panel='signup'] {
+    padding-block-start: var(--mt-tab);
+  }
+
+  .mt__signup {
+    display: inline-flex;
+    align-items: center;
+    block-size: var(--mt-control);
+    padding-inline: calc(var(--mt-control) * 0.6);
+    background: var(--brand-text);
+    color: #0b2a29;
+    font: 650 clamp(1rem, 1.24 * var(--mt-u), 1.35rem) / 1 var(--brand-font-heading);
+    text-decoration: none;
+  }
+
+  .mt__signup:hover {
+    box-shadow: inset 0 0 0 100px rgb(10 28 28 / 8%);
+  }
+
+  .mt__signup:active {
+    box-shadow: inset 0 0 0 100px rgb(10 28 28 / 16%);
+  }
+
+  .mt__signup:focus-visible {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 2px;
+  }
+
+  /*
+   * The command on tape: a dark slot cut in the tape. The second choice, how to run the CLI, is part of that slot:
+   * small plain words above it, the selected one on a tab of the slot's own dark, so it reads as the command's label
+   * and not as a second row of controls. Copy is the one white control, the first thing the eye finds on the teal.
+   */
+  .mt__setup {
+    --mt-control: clamp(3.25rem, 4.1 * var(--mt-u), 4.75rem);
+    --mt-tab: clamp(1.875rem, 2.35 * var(--mt-u), 2.5rem);
+  }
+
   .mt :global(.brand-command) {
-    gap: var(--brand-space-3);
+    gap: 0;
   }
 
   .mt :global(.brand-tabs.stp-ui-tabs--segmented) {
-    --stp-tabs-background: rgb(0 0 0 / 16%);
-    --stp-tab-height: 2rem;
-    --stp-tab-padding-x: 0.7rem;
+    --stp-tabs-background: transparent;
+    --stp-tabs-padding: 0px;
+    --stp-tabs-gap: 0px;
     --stp-tabs-shadow: none;
+    --stp-tab-height: var(--mt-tab);
+    --stp-tab-padding-x: clamp(0.65rem, 0.9 * var(--mt-u), 1rem);
+    --stp-tab-font-size: clamp(0.8125rem, 0.98 * var(--mt-u), 1.0625rem);
     --stp-tab-text: var(--brand-on-teal);
     --stp-tab-text-hover: var(--brand-on-teal);
     --stp-tab-text-active: var(--brand-on-teal);
+  }
+
+  .mt :global(.brand-tabs .stp-ui-tabs__list) {
+    backdrop-filter: none;
+  }
+
+  .mt :global(.brand-command .brand-tabs .stp-ui-tab::before) {
+    clip-path: none;
   }
 
   .mt :global(.brand-tabs .stp-ui-tab--active::before) {
@@ -225,26 +570,27 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
   }
 
   .mt :global(.brand-tabs .stp-ui-tab:hover:not(:disabled, .stp-ui-tab--active)::before) {
-    background: rgb(0 0 0 / 16%);
+    background: rgb(0 0 0 / 14%);
   }
 
   .mt :global(.brand-tabs .stp-ui-tabs__divider) {
-    background: rgb(255 255 255 / 28%);
+    margin-block: 0.5rem;
+    background: rgb(255 255 255 / 32%);
   }
 
   .mt :global(.brand-command__field) {
-    padding-inline-start: 1.15rem;
-    border-color: transparent;
+    padding-inline-start: calc(var(--mt-control) * 0.34);
+    border: 0;
     background: var(--mt-ink);
-    box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
+    box-shadow: none;
   }
 
   .mt :global(.brand-command__words) {
-    font-size: 1.2rem;
+    font-size: clamp(1.05rem, 1.42 * var(--mt-u), 1.6rem);
   }
 
   .mt :global(.brand-command__words--long) {
-    font-size: 0.8125rem;
+    font-size: clamp(0.8125rem, 0.94 * var(--mt-u), 1rem);
   }
 
   .mt :global(.brand-command__prompt) {
@@ -256,73 +602,141 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
   }
 
   .mt :global(.brand-command .brand-button.brand-command__copy) {
-    --stp-control-height: 3.5rem;
-    --stp-button-padding-x: 1.4rem;
-    font-size: var(--brand-type-base);
+    --stp-control-height: var(--mt-control);
+    --stp-button-padding-x: calc(var(--mt-control) * 0.42);
     --stp-button-primary-text: #0b2a29;
     --stp-button-primary-surface: var(--brand-text);
     --stp-button-primary-shadow: none;
     --stp-button-primary-shadow-hover: inset 0 0 0 100px rgb(10 28 28 / 8%);
     --stp-button-primary-shadow-active: inset 0 0 0 100px rgb(10 28 28 / 16%);
+    font-size: clamp(1rem, 1.18 * var(--mt-u), 1.3rem);
     font-weight: 600;
   }
 
-  /* One column: the words, then the stack of tape across the screen, its teeth just inside the left edge. */
-  @media (max-width: 70rem) {
+  /*
+   * One column: the words, then the whole piece of tape, both ends cut like the logo's label. In a stack the pieces
+   * under it turn about its middle, so they show on every side and none is cut off by the screen.
+   */
+  @media (max-width: 64rem) {
     .mt {
-      --mt-tape: 25rem;
-      --mt-lead: calc(var(--mt-tooth) + 1.5rem);
+      --mt-tape: 21rem;
+      --mt-pad: 1.75rem;
+      min-block-size: 0;
+      padding-block: var(--brand-space-7) var(--brand-space-8);
     }
 
     .mt__frame {
       grid-template-columns: minmax(0, 1fr);
-      row-gap: calc(var(--mt-tape) * 0.06 + 2.5rem);
+      row-gap: var(--brand-space-7);
     }
 
     .mt__title {
-      font-size: min(5rem, 12.4cqi);
-    }
-
-    .mt__setup {
-      max-inline-size: 36rem;
-      margin-inline-start: calc(var(--mt-lead) + var(--mt-spread) * 0.4);
-    }
-  }
-
-  @media (max-width: 40rem) {
-    .mt {
-      --mt-frame: calc(100% - 2 * var(--site-gutter));
-      --mt-tape: 17.5rem;
-      --mt-lead: calc(var(--mt-tooth) + 0.9rem);
-      padding-block: var(--brand-space-5) calc(var(--brand-space-6) + var(--brand-space-2));
-    }
-
-    .mt__frame {
-      row-gap: calc(var(--mt-tape) * 0.06 + 1.75rem);
+      font-size: min(5.5rem, 12cqi);
     }
 
     .mt__lead {
-      margin-block-start: var(--brand-space-4);
+      margin-block-start: var(--brand-space-5);
+    }
+
+    .mt__setup {
+      max-inline-size: 44rem;
+      padding-inline: var(--mt-lead);
+    }
+
+    .mt__piece {
+      inset-inline: 0;
+    }
+
+    .mt__piece--deep {
+      transform: translate(-0.3rem, 0.35rem) rotate(-1.5deg);
+      transform-origin: 50% 50%;
+    }
+
+    .mt__piece--gray {
+      transform: translate(0.3rem, -0.3rem) rotate(1.3deg);
+      transform-origin: 50% 50%;
+    }
+  }
+
+  /* A phone: the piece of tape spans the screen, a few pixels inside each edge. */
+  @media (max-width: 40rem) {
+    .mt {
+      --mt-tape: 15.75rem;
+      --mt-pad: 0.5rem;
+      --mt-control: 2.75rem;
+      padding-block: var(--brand-space-5) var(--brand-space-7);
+    }
+
+    .mt__frame {
+      row-gap: calc(var(--brand-space-5) + var(--brand-space-1));
+    }
+
+    .mt__lead {
+      margin-block-start: var(--brand-space-3);
       font-size: var(--brand-type-base);
     }
 
-    /* The top piece's teeth start a few pixels inside the screen; the pieces under it run off the left edge. */
+    .mt__open {
+      padding-block-start: var(--brand-space-3);
+      font-size: var(--home-caption);
+    }
+
+    /* The label and its line do not fit one row of a phone, so the label stands above the line. */
+    .mt__label {
+      display: block;
+      inline-size: fit-content;
+      margin-block-end: var(--brand-space-1);
+    }
+
     .mt__setup {
-      margin-inline-start: calc(var(--mt-lead) - var(--site-gutter) + 0.4rem);
+      --mt-control: 2.75rem;
+      margin-inline: calc(0.375rem - var(--mt-gutter));
+      padding-block: var(--brand-space-4);
     }
 
-    .mt__setup-title {
-      font-size: 1.5rem;
+    .mt__start {
+      font-size: 1.1875rem;
     }
 
-    .mt__setup-text {
-      margin-block: var(--brand-space-2) var(--brand-space-4);
-      font-size: 0.9375rem;
+    .mt__ways {
+      gap: var(--brand-space-4);
+      font-size: 0.875rem;
+    }
+
+    /* The words are small, so each way is at least 44 pixels tall under a thumb. */
+    .mt__way {
+      align-content: center;
+      min-block-size: 2.75rem;
+      padding-block: 0.4em 0.5em;
+    }
+
+    .mt__panels {
+      margin-block-start: var(--brand-space-3);
+    }
+
+    .mt__agent {
+      font-size: 0.78rem;
+      text-wrap: balance;
+    }
+
+    .mt__text {
+      margin-block-start: var(--brand-space-1);
+      font-size: 0.875rem;
+      line-height: 1.45;
     }
 
     .mt__note {
-      margin-block-start: var(--brand-space-2);
+      margin-block-start: var(--brand-space-1);
       font-size: var(--home-caption);
+    }
+
+    /* A phone's command has no small tabs above it. */
+    .mt__panel[data-panel='signup'] {
+      padding-block-start: 0;
+    }
+
+    .mt__signup {
+      font-size: var(--brand-type-base);
     }
 
     .mt :global(.brand-command__field) {
@@ -330,18 +744,26 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
     }
 
     .mt :global(.brand-command__words) {
-      font-size: 0.9375rem;
+      font-size: 0.875rem;
     }
 
     .mt :global(.brand-command .brand-button.brand-command__copy) {
-      --stp-control-height: 2.75rem;
       --stp-button-padding-x: var(--brand-space-3);
       font-size: var(--brand-type-sm);
     }
   }
 
-  /* The narrowest phones: the command one step smaller, so it fits beside Copy without scrolling. */
+  /* The narrowest phones: the title, the ways and the command one step smaller, so each row stays one row. */
   @media (max-width: 24rem) {
+    .mt__start {
+      font-size: 1.0625rem;
+    }
+
+    .mt__ways {
+      gap: var(--brand-space-3);
+      font-size: 0.8125rem;
+    }
+
     .mt :global(.brand-command__words) {
       gap: 0.5ch;
       font-size: 0.8125rem;
