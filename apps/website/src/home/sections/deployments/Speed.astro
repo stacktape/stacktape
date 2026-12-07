@@ -1,0 +1,153 @@
+---
+import Label from '../infrastructure/Label.astro';
+import Bars from './Bars.astro';
+import { seconds, SOURCE, SPEED } from './deployments';
+
+/*
+ * The section's lead: the measured time of a code change, to a container on the left and to 25 functions on the
+ * right, against every tool that was measured, fastest first. Both charts share one scale, so a bar on the left
+ * compares with a bar on the right. Under the card, one quiet line says when the times were measured and links to the
+ * method and the raw data.
+ */
+const ceiling = Math.max(...SPEED.charts.flatMap(({ rows }) => rows.map((row) => row.seconds)));
+const summaryOf = ({ name, what, note, rows }: (typeof SPEED.charts)[number]) =>
+  `${name}: ${what}. Seconds until the changed code serves: ${rows
+    .map((row) => `${row.name}${row.own && note ? ` ${note}` : ''} ${seconds(row.seconds)}`)
+    .join(', ')}.`;
+---
+
+<article class="dpls">
+  <h3 class="dpl-point__title">{SPEED.title}</h3>
+  <p class="dpl-point__line dpls__line">{SPEED.line}</p>
+  <figure class="dpls__card">
+    <Label tone="teal" tilt={-1.8} class="dpls__name" as="strong">{SPEED.label}</Label>
+    <div class="dpls__charts">
+      {
+        SPEED.charts.map((chart) => (
+          <div class="dpls__chart" role="img" aria-label={summaryOf(chart)}>
+            <p class="dpls__head">
+              <b>{chart.name}</b>
+              <span>{chart.what}</span>
+            </p>
+            <Bars rows={chart.rows} ceiling={ceiling} note={chart.note} lead />
+          </div>
+        ))
+      }
+    </div>
+  </figure>
+  <p class="dpls__source">
+    <span>{SOURCE.text}</span>
+    <a href={SOURCE.href} rel="noopener">
+      {SOURCE.link}
+      <svg viewBox="0 0 12 12" width="11" height="11" fill="none" aria-hidden="true">
+        <path d="M3.5 8.5 8.5 3.5M4.5 3.5h4v4" stroke="currentColor" stroke-width="1.4"></path>
+      </svg>
+    </a>
+  </p>
+</article>
+
+<style>
+  .dpls .dpls__line {
+    max-inline-size: 44em;
+  }
+
+  /* The hero's start card, with its name on a label of the logo's tape on its corner. */
+  .dpls__card {
+    position: relative;
+    container-type: inline-size;
+    margin-block-start: clamp(2.5rem, 4.4cqi, 3.25rem);
+    border: 1px solid var(--dpl-card-border);
+    background: var(--dpl-card);
+    box-shadow: var(--dpl-card-shadow);
+  }
+
+  .dpls :global(.dpls__name) {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 0;
+    inset-inline-start: -0.875rem;
+    translate: 0 -52%;
+    padding: 0.3em 0.78em 0.36em;
+    font-size: clamp(1rem, 1.3cqi, 1.1875rem);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    transform-origin: 30% 50%;
+  }
+
+  /* The two charts, a hairline between them. */
+  .dpls__charts {
+    --dpls-pad: clamp(1.25rem, 3.4cqi, 3rem);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .dpls__chart {
+    container-type: inline-size;
+    padding: clamp(2.25rem, 3.6cqi, 3rem) var(--dpls-pad) clamp(1.5rem, 3cqi, 2.5rem);
+  }
+
+  .dpls__chart + .dpls__chart {
+    border-inline-start: 1px solid var(--dpl-line);
+  }
+
+  /* What was deployed: its kind, and what exactly. */
+  .dpls__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.125rem 0.75rem;
+    margin-block-end: clamp(1.25rem, 4cqi, 1.75rem);
+    color: var(--dpl-quiet);
+    font-size: 0.9375rem;
+    line-height: 1.4;
+  }
+
+  .dpls__head b {
+    color: var(--brand-text);
+    font: 700 1.25rem / 1.25 var(--brand-font-heading);
+    letter-spacing: -0.024em;
+  }
+
+  .dpls__source {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+    margin-block-start: 1.125rem;
+    color: var(--dpl-quiet);
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  .dpls__source a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3125rem;
+    color: var(--dpl-soft);
+    text-decoration: underline;
+    text-decoration-color: rgb(255 255 255 / 28%);
+    text-underline-offset: 0.2em;
+  }
+
+  .dpls__source a:hover {
+    color: var(--brand-text);
+    text-decoration-color: currentColor;
+  }
+
+  /* One chart over the other. */
+  @container (max-width: 52rem) {
+    .dpls__charts {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .dpls__chart + .dpls__chart {
+      padding-block-start: clamp(1.5rem, 3cqi, 2.5rem);
+      border-inline-start: 0;
+      border-block-start: 1px solid var(--dpl-line);
+    }
+
+    .dpls :global(.dpls__name) {
+      inset-inline-start: -0.5rem;
+    }
+  }
+</style>
