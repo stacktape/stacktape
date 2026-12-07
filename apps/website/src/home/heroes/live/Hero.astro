@@ -1,0 +1,652 @@
+---
+import { CommandBox } from '../../../brand/CommandBox';
+import MobileCommand from '../../../brand/MobileCommand.astro';
+
+/*
+ * Hero direction "live": the hero on stacktape.com today, carried over to the settled layout and words. The graphite
+ * page, the headline set like the logo (white words, then words printed on the logo's teal tape with its small torn
+ * teeth), and the Console's dark card for the two ways to start.
+ */
+---
+
+<section class="lv" aria-labelledby="lv-title">
+  <div class="lv__frame">
+    <div class="lv__words">
+      <h1 id="lv-title" class="lv__title">
+        <span class="lv__big">The best way</span>
+        {' '}
+        <span class="lv__big">to use AWS</span>
+        {' '}
+        <span class="lv__tape"><span class="lv__part">for startups</span> <span class="lv__part">and small teams.</span></span>
+      </h1>
+      <p class="lv__lead">
+        AWS is the best cloud there is. It just wasn't built for a team your size. <span>Stacktape fixes that.</span>
+      </p>
+      <p class="lv__open">
+        <span class="lv__label">Open source</span>
+        <span class="home-wide">MIT-licensed CLI. Everything runs in your own AWS account.</span>
+        <span class="home-phone">MIT-licensed CLI · runs in your AWS account</span>
+      </p>
+    </div>
+    <section class="lv__card" id="install" aria-labelledby="lv-start">
+      <div class="lv__head">
+        <h2 id="lv-start" class="lv__start">Get started</h2>
+        <!-- Without scripting "Start locally" shows and "Sign up" is a plain link to the Console. -->
+        <div class="lv__ways" data-ways>
+          <button type="button" class="lv__way" data-way="local" data-label="Start locally" data-on>Start locally</button>
+          <a class="lv__way" data-way="signup" data-label="Sign up" href="https://console.stacktape.com">Sign up</a>
+        </div>
+      </div>
+      <div class="lv__panels">
+        <div class="lv__panel" id="lv-way-local" data-panel="local">
+          <p class="lv__text">
+            Runs the setup wizard. It reads your repo and proposes your AWS setup with its monthly cost. Nothing deploys
+            yet.
+          </p>
+          <div class="lv__command">
+            <div class="home-wide">
+              <CommandBox client:media="(width > 40rem)" preselect={false} />
+            </div>
+            <div class="home-phone" data-phone-install>
+              <MobileCommand />
+            </div>
+          </div>
+          <p class="lv__agent">
+            <button type="button" data-agent-prompt aria-label="Copy a setup prompt for your coding agent">
+              <span data-agent-label="idle">or <u>copy a setup prompt for your coding agent</u></span>
+              <span data-agent-label="copied" aria-hidden="true">Copied</span>
+              <span data-agent-label="failed" aria-hidden="true">Could not copy</span>
+            </button>
+            <span class="sr-only" aria-live="polite"></span>
+          </p>
+          <p class="lv__note">No sign-up or AWS keys required.</p>
+        </div>
+        <div class="lv__panel" id="lv-way-signup" data-panel="signup" inert>
+          <p class="lv__text">Create an account for your team. The Console takes you through your first deploy.</p>
+          <div class="lv__command">
+            <a class="lv__signup" href="https://console.stacktape.com">Sign up</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</section>
+
+<script>
+  import './get-started';
+  import { AGENT_SETUP_PROMPT } from './agent-prompt';
+
+  // "or copy a setup prompt for your coding agent": the prompt goes to the clipboard and the line says so in place.
+  for (const button of document.querySelectorAll<HTMLElement>('[data-agent-prompt]')) {
+    const status = button.parentElement?.querySelector('[aria-live]');
+    let timer: number | undefined;
+    button.addEventListener('click', async () => {
+      const copied = await navigator.clipboard.writeText(AGENT_SETUP_PROMPT).then(
+        () => true,
+        () => false
+      );
+      button.dataset.state = copied ? 'copied' : 'failed';
+      if (status) status.textContent = copied ? 'Setup prompt copied to clipboard' : 'Clipboard unavailable';
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        delete button.dataset.state;
+        if (status) status.textContent = '';
+      }, 1800);
+    });
+  }
+
+  // The two ways to start become tabs: a click or an arrow key shows the other way's panel.
+  const panelOf = (tab: HTMLElement) => document.getElementById(`lv-way-${tab.dataset.way}`);
+  for (const list of document.querySelectorAll<HTMLElement>('[data-ways]')) {
+    const tabs = [...list.querySelectorAll<HTMLElement>('[data-way]')];
+    const select = (chosen: HTMLElement) => {
+      for (const tab of tabs) {
+        const on = tab === chosen;
+        tab.toggleAttribute('data-on', on);
+        tab.setAttribute('aria-selected', String(on));
+        tab.tabIndex = on ? 0 : -1;
+        panelOf(tab)?.toggleAttribute('inert', !on);
+      }
+    };
+
+    list.setAttribute('role', 'tablist');
+    list.setAttribute('aria-label', 'How to start');
+    for (const tab of tabs) {
+      const panel = panelOf(tab);
+      tab.id = `lv-tab-${tab.dataset.way}`;
+      tab.setAttribute('role', 'tab');
+      if (panel) {
+        tab.setAttribute('aria-controls', panel.id);
+        panel.setAttribute('role', 'tabpanel');
+        panel.setAttribute('aria-labelledby', tab.id);
+      }
+      tab.addEventListener('click', (event) => {
+        // "Sign up" is a link, so a modified click still opens the Console in a new tab.
+        if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+        event.preventDefault();
+        select(tab);
+      });
+    }
+    select(tabs.find((tab) => tab.hasAttribute('data-on')) ?? tabs[0]);
+
+    list.addEventListener('keydown', (event) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      const at = tabs.indexOf(event.target as HTMLElement);
+      if (!step || at < 0) return;
+      event.preventDefault();
+      const next = tabs[(at + step + tabs.length) % tabs.length];
+      select(next);
+      next.focus();
+    });
+  }
+</script>
+
+<style>
+  .lv {
+    /* The headline tape's small teeth, as on the live hero: sixteen on each end. */
+    --lv-tooth: 0.055em;
+    --lv-teeth: polygon(
+      calc(100% - var(--lv-tooth)) 0%,
+      100% 6.25%,
+      calc(100% - var(--lv-tooth)) 12.5%,
+      100% 18.75%,
+      calc(100% - var(--lv-tooth)) 25%,
+      100% 31.25%,
+      calc(100% - var(--lv-tooth)) 37.5%,
+      100% 43.75%,
+      calc(100% - var(--lv-tooth)) 50%,
+      100% 56.25%,
+      calc(100% - var(--lv-tooth)) 62.5%,
+      100% 68.75%,
+      calc(100% - var(--lv-tooth)) 75%,
+      100% 81.25%,
+      calc(100% - var(--lv-tooth)) 87.5%,
+      100% 93.75%,
+      calc(100% - var(--lv-tooth)) 100%,
+      var(--lv-tooth) 100%,
+      0% 93.75%,
+      var(--lv-tooth) 87.5%,
+      0% 81.25%,
+      var(--lv-tooth) 75%,
+      0% 68.75%,
+      var(--lv-tooth) 62.5%,
+      0% 56.25%,
+      var(--lv-tooth) 50%,
+      0% 43.75%,
+      var(--lv-tooth) 37.5%,
+      0% 31.25%,
+      var(--lv-tooth) 25%,
+      0% 18.75%,
+      var(--lv-tooth) 12.5%,
+      0% 6.25%,
+      var(--lv-tooth) 0%
+    );
+    --lv-soft: color-mix(in srgb, var(--brand-text), transparent 24%);
+    --lv-gutter: var(--site-gutter, var(--brand-space-5));
+    display: grid;
+    align-content: center;
+    min-block-size: min(70svh, 54rem);
+    padding-block: clamp(4rem, 9vh, 8rem) clamp(4.5rem, 10vh, 9rem);
+    border-block-end: 1px solid rgb(255 255 255 / 8%);
+    /* Near flat, as on the live hero: the page's graphite, turning a shade towards the logo's teal at the lower edge. */
+    background: linear-gradient(
+      180deg,
+      var(--brand-page) 40%,
+      color-mix(in oklab, var(--brand-page), var(--brand-primary-bottom) 11%)
+    );
+  }
+
+  /* The site header's frame, so the headline starts under the logo and the card ends under "Get started". */
+  .lv__frame {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(26.5rem, 33vw, 31rem);
+    align-items: center;
+    column-gap: clamp(3rem, 6vw, 6.5rem);
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--lv-gutter));
+    margin-inline: auto;
+  }
+
+  .lv__words {
+    container-type: inline-size;
+    min-inline-size: 0;
+  }
+
+  /*
+   * Two lines of large white words, then the third line printed on the logo's tape, a step smaller. The tape line is
+   * the widest: about 14.7 times its own font size with the tape's ends, so 6.7cqi keeps it inside the column. The
+   * white lines are sized from the same column, so the two sizes keep their ratio at every width.
+   */
+  .lv__title {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    margin: 0;
+    color: var(--brand-text);
+    font-family: var(--brand-font-heading);
+    font-weight: 800;
+  }
+
+  .lv__big {
+    font-size: min(7.25rem, 11cqi);
+    line-height: 1.02;
+    letter-spacing: -0.045em;
+    white-space: nowrap;
+  }
+
+  .lv__tape {
+    margin: 0.2em 0 0 -0.12em;
+    padding: 0.04em 0.24em 0.1em 0.12em;
+    background: var(--brand-primary);
+    box-shadow: var(--brand-edge-primary);
+    color: var(--brand-on-teal);
+    font-size: min(4.5rem, 6.7cqi);
+    line-height: 1.1;
+    letter-spacing: -0.04em;
+    white-space: nowrap;
+    clip-path: var(--lv-teeth);
+  }
+
+  .lv__lead {
+    max-inline-size: 34rem;
+    margin: clamp(1.75rem, 2.6vw, 2.75rem) 0 0;
+    color: var(--lv-soft);
+    font-size: clamp(1.0625rem, 0.95rem + 0.35vw, 1.375rem);
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+
+  .lv__lead span {
+    color: var(--brand-text);
+  }
+
+  /* "Open source" on grey label tape, then one line, as on the live hero. */
+  .lv__open {
+    margin: clamp(1.5rem, 2.2vw, 2.5rem) 0 0;
+    color: var(--brand-muted);
+    font-size: clamp(0.875rem, 0.8rem + 0.15vw, 1rem);
+    line-height: 1.6;
+    text-wrap: pretty;
+  }
+
+  .lv__label {
+    display: inline-block;
+    margin-inline-end: var(--brand-space-2);
+    padding: 0.2em 0.7em 0.25em;
+    background: var(--brand-control);
+    box-shadow: var(--brand-edge);
+    color: var(--brand-text);
+    font: 600 0.86em / 1.3 var(--brand-font-heading);
+    clip-path: var(--brand-tape-clip);
+  }
+
+  /*
+   * The Console's card, as on the live hero: its raised graphite surface, a hairline border, a light upper edge and a
+   * soft shadow. It is the header's "Get started" target.
+   */
+  .lv__card {
+    --lv-pad: clamp(1.75rem, 2.4vw, 2.75rem);
+    --lv-control: 2.75rem;
+    scroll-margin-block-start: var(--brand-space-4);
+    padding: calc(var(--lv-pad) * 0.8) var(--lv-pad) var(--lv-pad);
+    border: 1px solid rgb(255 255 255 / 7%);
+    background: var(--brand-surface);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 5%),
+      0 28px 64px rgb(0 0 0 / 38%);
+  }
+
+  /* The title and the two ways in one row on a hairline; the selected way stands on a teal rule. */
+  .lv__head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    column-gap: var(--brand-space-5);
+    border-block-end: 1px solid rgb(255 255 255 / 9%);
+  }
+
+  .lv__start {
+    margin: 0;
+    color: var(--brand-text);
+    font: 700 clamp(1.25rem, 1.05rem + 0.45vw, 1.625rem) / 1.2 var(--brand-font-heading);
+    letter-spacing: -0.02em;
+  }
+
+  .lv__ways {
+    display: flex;
+    gap: var(--brand-space-5);
+    font: 600 clamp(0.875rem, 0.8rem + 0.15vw, 1rem) / 1.2 var(--brand-font-heading);
+  }
+
+  .lv__way {
+    position: relative;
+    display: inline-grid;
+    padding: 1.15em 0 1em;
+    border: 0;
+    background: none;
+    color: var(--brand-muted);
+    font: inherit;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .lv__way:hover,
+  .lv__way[data-on] {
+    color: var(--brand-text);
+  }
+
+  /* Each way keeps the width of its words, so the row does not move when the selection changes. */
+  .lv__way::before {
+    grid-row: 2;
+    block-size: 0;
+    overflow: hidden;
+    content: attr(data-label);
+    visibility: hidden;
+  }
+
+  .lv__way::after {
+    position: absolute;
+    inset: auto 0 -1px;
+    block-size: 2px;
+    content: '';
+  }
+
+  .lv__way[data-on]::after {
+    background: var(--brand-teal);
+  }
+
+  .lv__way:focus-visible {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 2px;
+  }
+
+  /*
+   * Both panels share one grid, row for row: the sentence, the command, the agent line, the note. The card keeps its
+   * height when the way changes, and "Sign up" starts where the command starts.
+   */
+  .lv__panels {
+    display: grid;
+    grid-template-rows: repeat(4, auto);
+    margin-block-start: clamp(1.25rem, 1.6vw, 1.75rem);
+  }
+
+  .lv__panel {
+    display: grid;
+    grid-row: 1 / -1;
+    grid-column: 1;
+    grid-template-rows: subgrid;
+    min-inline-size: 0;
+  }
+
+  .lv__panel[inert] {
+    visibility: hidden;
+  }
+
+  .lv__text {
+    margin: 0;
+    color: var(--brand-muted);
+    font-size: clamp(0.9375rem, 0.88rem + 0.15vw, 1.0625rem);
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+
+  .lv__command {
+    display: grid;
+    align-content: end;
+    min-inline-size: 0;
+    margin-block-start: clamp(1.25rem, 1.7vw, 1.75rem);
+  }
+
+  /* The quietest words in the card, at the right under Copy: "Copy, or copy a prompt for your agent". */
+  .lv__agent {
+    display: flex;
+    justify-content: flex-end;
+    margin: var(--brand-space-2) 0 0;
+    color: var(--brand-subtle);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .lv__agent button {
+    display: inline-grid;
+    justify-items: end;
+    padding: 0.25em 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .lv__agent [data-agent-label] {
+    grid-area: 1 / 1;
+  }
+
+  .lv__agent u {
+    text-decoration-color: rgb(255 255 255 / 22%);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.25em;
+  }
+
+  .lv__agent button:hover {
+    color: var(--brand-text);
+  }
+
+  .lv__agent button:hover u {
+    text-decoration-color: currentcolor;
+  }
+
+  .lv__agent button:focus-visible {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 2px;
+  }
+
+  .lv__agent button:not([data-state]) [data-agent-label]:not([data-agent-label='idle']),
+  .lv__agent [data-state='copied'] [data-agent-label]:not([data-agent-label='copied']),
+  .lv__agent [data-state='failed'] [data-agent-label]:not([data-agent-label='failed']) {
+    visibility: hidden;
+  }
+
+  /* Copying needs scripting; without it the line keeps its room and shows nothing. */
+  @media (scripting: none) {
+    .lv__agent {
+      visibility: hidden;
+    }
+  }
+
+  .lv__note {
+    margin: var(--brand-space-4) 0 0;
+    color: var(--brand-subtle);
+    font-size: var(--brand-type-xs);
+    line-height: 1.5;
+  }
+
+  /* "Sign up" is the Sign up way's one teal control, as Copy is the command's, and follows its sentence. */
+  .lv__panel[data-panel='signup'] .lv__command {
+    align-content: start;
+  }
+
+  .lv__signup {
+    display: inline-flex;
+    justify-self: start;
+    align-items: center;
+    block-size: var(--lv-control);
+    padding-inline: 1.5rem;
+    background: var(--brand-primary);
+    box-shadow: var(--brand-edge-primary);
+    color: var(--brand-on-teal);
+    font: 600 var(--brand-type-base) / 1 var(--brand-font-heading);
+    text-decoration: none;
+  }
+
+  .lv__signup:hover {
+    box-shadow:
+      var(--brand-edge-primary),
+      inset 0 0 0 100px rgb(255 255 255 / 6%);
+  }
+
+  .lv__signup:active {
+    box-shadow: inset 0 0 0 100px rgb(0 0 0 / 12%);
+  }
+
+  .lv__signup:focus-visible {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 2px;
+  }
+
+  /* The command a step larger than the kit's default, so it carries the card. */
+  .lv :global(.brand-command) {
+    gap: var(--brand-space-2);
+  }
+
+  .lv :global(.brand-command .brand-button.brand-command__copy) {
+    --stp-control-height: var(--lv-control);
+    --stp-button-padding-x: 1.125rem;
+    font-size: var(--brand-type-base);
+    font-weight: 600;
+  }
+
+  .lv :global(.brand-command__words) {
+    font-size: 1.0625rem;
+  }
+
+  .lv :global(.brand-command__words--long) {
+    font-size: 0.8125rem;
+  }
+
+  /* A tablet: the words, then the card under them. */
+  @media (max-width: 64rem) {
+    .lv {
+      min-block-size: 0;
+      padding-block: var(--brand-space-8) var(--brand-space-8);
+    }
+
+    .lv__frame {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: var(--brand-space-7);
+    }
+
+    .lv__card {
+      max-inline-size: 40rem;
+    }
+  }
+
+  /*
+   * A phone: the tape line breaks into two strips, so the headline keeps a large size; the card spans the screen, as
+   * the live hero's does, and the command is on the first screen.
+   */
+  @media (max-width: 40rem) {
+    .lv {
+      padding-block: var(--brand-space-5) var(--brand-space-6);
+      background: var(--brand-page);
+    }
+
+    .lv__frame {
+      row-gap: var(--brand-space-5);
+    }
+
+    .lv__big {
+      font-size: 14cqi;
+    }
+
+    .lv__tape {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.08em;
+      margin: 0.18em 0 0;
+      padding: 0;
+      background: none;
+      box-shadow: none;
+      font-size: 10.5cqi;
+      clip-path: none;
+    }
+
+    .lv__part {
+      margin-inline-start: -0.12em;
+      padding: 0.04em 0.24em 0.1em 0.12em;
+      background: var(--brand-primary);
+      box-shadow: var(--brand-edge-primary);
+      clip-path: var(--lv-teeth);
+    }
+
+    .lv__lead {
+      margin-block-start: var(--brand-space-4);
+      font-size: var(--brand-type-base);
+      line-height: 1.5;
+    }
+
+    .lv__open {
+      margin-block-start: var(--brand-space-3);
+      font-size: var(--home-caption);
+    }
+
+    /* The label and its line do not fit one row of a phone, so the label stands above the line. */
+    .lv__label {
+      display: block;
+      inline-size: fit-content;
+      margin-block-end: var(--brand-space-1);
+    }
+
+    .lv__card {
+      --lv-pad: var(--lv-gutter);
+      margin-inline: calc(-1 * var(--lv-gutter));
+      padding: 0 var(--lv-pad) var(--brand-space-5);
+      border-inline: 0;
+      box-shadow: inset 0 1px 0 rgb(255 255 255 / 5%);
+    }
+
+    .lv__start {
+      font-size: 1.125rem;
+    }
+
+    .lv__ways {
+      gap: var(--brand-space-4);
+      font-size: 0.875rem;
+    }
+
+    /* Each way is at least 44 pixels tall under a thumb. */
+    .lv__way {
+      align-content: center;
+      min-block-size: 2.75rem;
+      padding-block: 0.5em;
+    }
+
+    .lv__panels {
+      margin-block-start: var(--brand-space-3);
+    }
+
+    .lv__text {
+      font-size: var(--brand-type-sm);
+      line-height: 1.5;
+    }
+
+    .lv__command {
+      margin-block-start: var(--brand-space-3);
+    }
+
+    .lv__agent {
+      margin-block-start: var(--brand-space-1);
+      font-size: 0.78rem;
+    }
+
+    .lv__note {
+      margin-block-start: var(--brand-space-2);
+    }
+
+    .lv__signup {
+      block-size: var(--brand-control-height);
+      font-size: var(--brand-type-sm);
+    }
+
+    .lv :global(.brand-command .brand-button.brand-command__copy) {
+      --stp-control-height: var(--brand-control-height);
+      --stp-button-padding-x: var(--brand-space-4);
+      font-size: var(--brand-type-sm);
+    }
+
+    .lv :global(.brand-command__words) {
+      font-size: 0.875rem;
+    }
+  }
+</style>

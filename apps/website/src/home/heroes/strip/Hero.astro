@@ -1,0 +1,843 @@
+---
+import { CommandBox } from '../../../brand/CommandBox';
+import MobileCommand from '../../../brand/MobileCommand.astro';
+
+/*
+ * Hero direction "strip": tape is a strip, not a block. The start card is a calm dark panel, and the one strong thing
+ * in the hero is a single strip of the logo's teal tape stuck across it. The strip is the command row: the command is
+ * printed on the tape the way "tape" is printed on the logo's label, and Copy is the one white control on it.
+ *
+ * The strip starts in the gap between the headline and the card, with the logo's four teeth, crosses the card's edge
+ * and runs off the right edge of the screen. So one end always shows that it is tape, and the eye follows it from the
+ * headline to the command and Copy.
+ */
+---
+
+<section class="sp" aria-labelledby="sp-title">
+  <div class="sp__frame">
+    <div class="sp__words">
+      <h1 id="sp-title" class="sp__title">
+        <span>The best way</span>
+        <span>to use AWS</span>
+        <span>for startups</span>
+        <span>and small teams.</span>
+      </h1>
+      <p class="sp__lead">
+        AWS is the best cloud there is. It just wasn't built for a team your size. <span>Stacktape fixes that.</span>
+      </p>
+      <p class="sp__open">
+        <span class="sp__label">Open source</span>
+        <span class="home-wide">MIT-licensed CLI. Everything runs in your own AWS account.</span>
+        <span class="home-phone">MIT-licensed CLI · runs in your AWS account</span>
+      </p>
+    </div>
+    <section class="sp__card" id="install" aria-labelledby="sp-start">
+      <div class="sp__head">
+        <h2 id="sp-start" class="sp__start">Get started</h2>
+        <!-- Without scripting "Start locally" shows and "Sign up" is a plain link to the Console. -->
+        <div class="sp__ways" data-ways>
+          <button type="button" class="sp__way" data-way="local" data-label="Start locally" data-on>Start locally</button>
+          <a class="sp__way" data-way="signup" data-label="Sign up" href="https://console.stacktape.com">Sign up</a>
+        </div>
+      </div>
+      <div class="sp__panels">
+        <div class="sp__panel" id="sp-way-local" data-panel="local">
+          <p class="sp__text">
+            Runs the setup wizard. It reads your repo and proposes your AWS setup with its monthly cost. Nothing deploys
+            yet.
+          </p>
+          <div class="sp__command">
+            <div class="home-wide">
+              <CommandBox client:media="(width > 40rem)" preselect={false} />
+            </div>
+            <div class="home-phone" data-phone-install>
+              <MobileCommand />
+            </div>
+          </div>
+          <p class="sp__agent">
+            <button type="button" data-agent-prompt aria-label="Copy a setup prompt for your coding agent">
+              <span data-agent-label="idle">or <u>copy a setup prompt for your coding agent</u></span>
+              <span data-agent-label="copied" aria-hidden="true">Copied</span>
+              <span data-agent-label="failed" aria-hidden="true">Could not copy</span>
+            </button>
+            <span class="sr-only" aria-live="polite"></span>
+          </p>
+          <p class="sp__note">No sign-up or AWS keys required.</p>
+        </div>
+        <div class="sp__panel" id="sp-way-signup" data-panel="signup" inert>
+          <p class="sp__text">Create an account for your team. The Console takes you through your first deploy.</p>
+          <div class="sp__command">
+            <!-- The same strip with the Console's address printed where the command is, and Sign up where Copy is. -->
+            <div class="sp__go">
+              <span class="sp__address" aria-hidden="true">console.stacktape.com</span>
+              <a class="sp__signup" href="https://console.stacktape.com">Sign up</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</section>
+
+<script>
+  import './get-started';
+  import { AGENT_SETUP_PROMPT } from './agent-prompt';
+
+  // "or copy a setup prompt for your coding agent": the prompt goes to the clipboard and the line says so in place.
+  for (const button of document.querySelectorAll<HTMLElement>('[data-agent-prompt]')) {
+    const status = button.parentElement?.querySelector('[aria-live]');
+    let timer: number | undefined;
+    button.addEventListener('click', async () => {
+      const copied = await navigator.clipboard.writeText(AGENT_SETUP_PROMPT).then(
+        () => true,
+        () => false
+      );
+      button.dataset.state = copied ? 'copied' : 'failed';
+      if (status) status.textContent = copied ? 'Setup prompt copied to clipboard' : 'Clipboard unavailable';
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        delete button.dataset.state;
+        if (status) status.textContent = '';
+      }, 1800);
+    });
+  }
+
+  // The two ways to start become tabs: a click or an arrow key shows the other way's panel.
+  const panelOf = (tab: HTMLElement) => document.getElementById(`sp-way-${tab.dataset.way}`);
+  for (const list of document.querySelectorAll<HTMLElement>('[data-ways]')) {
+    const tabs = [...list.querySelectorAll<HTMLElement>('[data-way]')];
+    const select = (chosen: HTMLElement) => {
+      for (const tab of tabs) {
+        const on = tab === chosen;
+        tab.toggleAttribute('data-on', on);
+        tab.setAttribute('aria-selected', String(on));
+        tab.tabIndex = on ? 0 : -1;
+        panelOf(tab)?.toggleAttribute('inert', !on);
+      }
+    };
+
+    list.setAttribute('role', 'tablist');
+    list.setAttribute('aria-label', 'How to start');
+    for (const tab of tabs) {
+      const panel = panelOf(tab);
+      tab.id = `sp-tab-${tab.dataset.way}`;
+      tab.setAttribute('role', 'tab');
+      if (panel) {
+        tab.setAttribute('aria-controls', panel.id);
+        panel.setAttribute('role', 'tabpanel');
+        panel.setAttribute('aria-labelledby', tab.id);
+      }
+      tab.addEventListener('click', (event) => {
+        // "Sign up" is a link, so a modified click still opens the Console in a new tab.
+        if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+        event.preventDefault();
+        select(tab);
+      });
+    }
+    select(tabs.find((tab) => tab.hasAttribute('data-on')) ?? tabs[0]);
+
+    list.addEventListener('keydown', (event) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      const at = tabs.indexOf(event.target as HTMLElement);
+      if (!step || at < 0) return;
+      event.preventDefault();
+      const next = tabs[(at + step + tabs.length) % tabs.length];
+      select(next);
+      next.focus();
+    });
+  }
+</script>
+
+<style>
+  .sp {
+    --sp-gutter: var(--site-gutter, var(--brand-space-5));
+    /* The hero starts at the site header's left edge, so the headline lines up with the logo. */
+    --sp-left: max(var(--sp-gutter), (100% - var(--site-width, 76rem)) / 2);
+    /*
+     * The width of the composition: from that edge to the right gutter, up to 120rem. On a screen wider than the site
+     * frame it grows past the frame's right edge, towards the edge the strip runs off. One hundredth of it is the unit
+     * every size beside the headline is a share of, so the hero is the same picture at 1100 and at 2560 pixels.
+     */
+    --sp-w: min(
+      100vw - max(var(--sp-gutter), (100vw - var(--site-width, 76rem)) / 2) - var(--sp-gutter),
+      120rem
+    );
+    --sp-u: calc(var(--sp-w) / 100);
+    --sp-card: max(27rem, 40 * var(--sp-u));
+    --sp-gap: calc(7.5 * var(--sp-u));
+    /*
+     * The headline's size, a share of its own column, so its longest line ("and small teams.", about 8.3 times the
+     * font size) ends a little before the strip's torn end.
+     */
+    --sp-h1: min(7.25rem, 0.115 * (var(--sp-w) - var(--sp-card) - var(--sp-gap)));
+    /* From the top of the words to the middle of the headline's last line: the strip's middle is on this line. */
+    --sp-line: calc(3.52 * var(--sp-h1));
+    /* The card's side padding: the strip's print starts and ends on the column the card's words stand in. */
+    --sp-pad: calc(2.9 * var(--sp-u));
+    /* The strip's height. The logo's label is 1380 units tall and its teeth are 160 deep. */
+    --sp-strip: clamp(4.25rem, 5.5 * var(--sp-u), 6.75rem);
+    --sp-tooth: calc(var(--sp-strip) * 0.116);
+    /* How far the strip's torn end reaches out of the card, into the gap beside the headline. */
+    --sp-out: calc(5.2 * var(--sp-u));
+    /* The room between the strip's edges and the white control on it. */
+    --sp-inset: calc(var(--sp-strip) * 0.16);
+    --sp-control: calc(var(--sp-strip) - 2 * var(--sp-inset));
+    /* The small installer choice above the strip, and the room between the two. */
+    --sp-tab: clamp(1.75rem, 2.2 * var(--sp-u), 2.5rem);
+    --sp-tab-gap: calc(0.45 * var(--sp-u));
+    /* The card's heading row, the room under it, and the room between the sentence and the installer choice. */
+    --sp-head: calc(5.2 * var(--sp-u));
+    --sp-top: calc(2.5 * var(--sp-u));
+    --sp-mid: calc(1.2 * var(--sp-u));
+    /*
+     * The strip's middle is on the headline's last line. Above that middle the card has its edge, the heading row, the
+     * sentence, the installer choice and half the strip. Where the headline's line is further down than those need,
+     * the sentence takes the spare room; where it is not (a narrow screen, a small headline), the words start lower.
+     */
+    --sp-text: clamp(1rem, 1.16 * var(--sp-u), 1.4rem);
+    --sp-fixed: calc(
+      1px + var(--sp-head) + var(--sp-top) + var(--sp-mid) + var(--sp-tab) + var(--sp-tab-gap) + var(--sp-strip) / 2
+    );
+    --sp-sentence: max(3 * 1.55 * var(--sp-text), var(--sp-line) - var(--sp-fixed));
+    --sp-drop: max(0px, var(--sp-fixed) + 3 * 1.55 * var(--sp-text) - var(--sp-line));
+    --sp-soft: color-mix(in srgb, var(--brand-text), transparent 24%);
+    --sp-quiet: #8b9494;
+    --sp-ink: #0b2a29;
+    display: grid;
+    align-content: center;
+    min-block-size: min(72svh, 58 * var(--sp-u));
+    /* The strip runs off the right edge of the screen: the hero cuts it there. */
+    overflow: clip;
+    padding-block: clamp(3.5rem, 7.2 * var(--sp-u), 9.5rem);
+    border-block-end: 1px solid rgb(255 255 255 / 8%);
+    background: color-mix(in oklab, var(--brand-page), #000 30%);
+    font-family: var(--brand-font-heading);
+  }
+
+  .sp__frame {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--sp-card);
+    column-gap: var(--sp-gap);
+    inline-size: min(100% - var(--sp-left) - var(--sp-gutter), 120rem);
+    margin-inline-start: var(--sp-left);
+  }
+
+  /*
+   * The words span the card's height: the tops of the headline's capitals are level with the card's upper edge, and the
+   * open-source line stands on its lower edge.
+   */
+  .sp__words {
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    padding-block-start: var(--sp-drop);
+  }
+
+  /*
+   * The headline is the logo's white word: the logo's typeface at its weight, four lines. Its last line and the strip
+   * are on one line, as "stack" and its label are in the logo. The negative margin lifts the first line box so its
+   * capitals, not its line box, start at the card's upper edge.
+   */
+  .sp__title {
+    margin: -0.15em 0 0;
+    color: var(--brand-text);
+    font: 800 var(--sp-h1) / 1.02 var(--brand-font-heading);
+    letter-spacing: -0.045em;
+  }
+
+  .sp__title span {
+    display: block;
+    white-space: nowrap;
+  }
+
+  .sp__lead {
+    max-inline-size: 31em;
+    margin: calc(2.5 * var(--sp-u)) 0 0;
+    color: var(--sp-soft);
+    font-size: clamp(1.05rem, 1.36 * var(--sp-u), 1.45rem);
+    font-weight: 450;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .sp__lead span {
+    color: var(--brand-text);
+  }
+
+  /* "Open source" on the brand's grey label tape, then one line. */
+  .sp__open {
+    margin: auto 0 0;
+    padding-block-start: var(--brand-space-5);
+    color: var(--brand-muted);
+    font-size: clamp(0.875rem, 0.98 * var(--sp-u), 1.0625rem);
+    font-weight: 450;
+    line-height: 1.6;
+    text-wrap: balance;
+  }
+
+  .sp__label {
+    display: inline-block;
+    margin-inline-end: var(--brand-space-2);
+    padding: 0.2em 0.7em 0.25em;
+    background: var(--brand-control);
+    box-shadow: var(--brand-edge);
+    color: var(--brand-text);
+    font: 600 0.86em / 1.3 var(--brand-font-heading);
+    clip-path: var(--brand-tape-clip);
+  }
+
+  /*
+   * The start card: a quiet dark panel, a step lighter than the page, with a hairline edge. Nothing on it is coloured
+   * but the strip. It is the header's "Get started" target.
+   */
+  .sp__card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    scroll-margin-block-start: var(--brand-space-4);
+    border: 1px solid rgb(255 255 255 / 9%);
+    /* The edge is a little lighter at the top, where light would catch it. */
+    border-image: linear-gradient(180deg, rgb(255 255 255 / 15%), rgb(255 255 255 / 6%)) 1;
+    background: linear-gradient(180deg, #181e1e, #141a1a);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 4%),
+      0 24px 60px -24px rgb(0 0 0 / 70%);
+  }
+
+  /*
+   * The card's heading row: the title on the left, the two ways as words on the right, the selected one on a white
+   * rule that sits on the row's hairline. The hairline spans the card.
+   */
+  .sp__head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    align-content: end;
+    column-gap: var(--brand-space-4);
+    block-size: var(--sp-head);
+    padding-inline: var(--sp-pad);
+    border-block-end: 1px solid rgb(255 255 255 / 9%);
+  }
+
+  .sp__start {
+    margin: 0;
+    color: var(--brand-text);
+    font: 700 clamp(1.3rem, 1.9 * var(--sp-u), 2.4rem) / 1 var(--brand-font-heading);
+    letter-spacing: -0.03em;
+  }
+
+  .sp__ways {
+    display: flex;
+    gap: clamp(1.1rem, 1.8 * var(--sp-u), 2rem);
+    font: 500 clamp(0.9375rem, 1.06 * var(--sp-u), 1.25rem) / 1.2 var(--brand-font-heading);
+  }
+
+  .sp__way {
+    position: relative;
+    display: inline-grid;
+    padding: 0.7em 0 1.15em;
+    border: 0;
+    background: none;
+    color: var(--sp-quiet);
+    font: inherit;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .sp__way:hover,
+  .sp__way[data-on] {
+    color: var(--brand-text);
+  }
+
+  .sp__way[data-on] {
+    font-weight: 650;
+  }
+
+  /*
+   * Each way keeps the width of its bold words, so the row does not move when the selection changes. The spare copy
+   * goes under the words, so the way's baseline stays the baseline of its words.
+   */
+  .sp__way::before {
+    grid-row: 2;
+    block-size: 0;
+    overflow: hidden;
+    content: attr(data-label);
+    font-weight: 650;
+    visibility: hidden;
+  }
+
+  .sp__way::after {
+    position: absolute;
+    inset: auto 0 -1px;
+    block-size: 2px;
+    content: '';
+  }
+
+  .sp__way[data-on]::after {
+    background: var(--brand-text);
+  }
+
+  .sp__way:hover:not([data-on])::after {
+    background: rgb(255 255 255 / 28%);
+  }
+
+  .sp__way:focus-visible {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 2px;
+  }
+
+  /*
+   * Both ways' panels share the same rows: the sentence, the strip, the agent line and the note. So the strip is at the
+   * same height whichever way is selected, and the card does not move.
+   */
+  .sp__panels {
+    flex: 1;
+    display: grid;
+    grid-template-rows: auto auto 1fr auto;
+    padding: var(--sp-top) var(--sp-pad) 0;
+  }
+
+  .sp__panel {
+    grid-area: 1 / 1 / -1 / 1;
+    display: grid;
+    grid-template-rows: subgrid;
+    min-inline-size: 0;
+  }
+
+  /* The other way's panel keeps its room but cannot be seen, focused or read out. */
+  .sp__panel[inert] {
+    visibility: hidden;
+  }
+
+  .sp__text {
+    min-block-size: var(--sp-sentence);
+    margin: 0;
+    color: var(--sp-soft);
+    font-size: var(--sp-text);
+    font-weight: 450;
+    line-height: 1.55;
+    text-wrap: balance;
+  }
+
+  .sp__command {
+    margin-block-start: var(--sp-mid);
+  }
+
+  /*
+   * The strip. One piece of the logo's tape, flat like the logo: the brand's teal with its one-pixel light upper edge
+   * and the logo's four teeth on its left end. It starts outside the card, lies across the card's edge and runs past
+   * the right edge of the screen. The command row and the Sign up row are each drawn on it.
+   */
+  .sp :global(.brand-command__field),
+  .sp__go {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--brand-space-4);
+    block-size: var(--sp-strip);
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    /* The strip lies on the card: a thin dark line under it and a soft shadow. */
+    filter: drop-shadow(0 1px 0 rgb(0 0 0 / 45%)) drop-shadow(0 0.6rem 1rem rgb(0 0 0 / 38%));
+    /* Focus rings on teal tape are white: the brand's teal ring would not show. */
+    --brand-focus: #fff;
+  }
+
+  .sp :global(.brand-command__field::before),
+  .sp__go::before {
+    position: absolute;
+    z-index: -1;
+    inset-block: 0;
+    inset-inline: calc(-1 * (var(--sp-pad) + var(--sp-out))) -100vw;
+    content: '';
+    background: var(--brand-primary);
+    box-shadow: var(--brand-edge-primary);
+    clip-path: polygon(
+      var(--sp-tooth) 0,
+      100% 0,
+      100% 100%,
+      var(--sp-tooth) 100%,
+      0 87.5%,
+      var(--sp-tooth) 75%,
+      0 62.5%,
+      var(--sp-tooth) 50%,
+      0 37.5%,
+      var(--sp-tooth) 25%,
+      0 12.5%
+    );
+  }
+
+  .sp :global(.brand-command__field ::selection),
+  .sp__go ::selection {
+    background: var(--sp-ink);
+    color: #fff;
+  }
+
+  /* The print: white on the tape, as "tape" is on the logo's label. */
+  .sp :global(.brand-command__words),
+  .sp__address {
+    font: 400 clamp(1.1rem, 1.52 * var(--sp-u), 1.85rem) / 1.5 var(--brand-font-mono);
+  }
+
+  .sp :global(.brand-command__words--long) {
+    font-size: clamp(0.8125rem, 0.94 * var(--sp-u), 1.05rem);
+  }
+
+  .sp :global(.brand-command__prompt) {
+    color: rgb(255 255 255 / 55%);
+  }
+
+  .sp :global(.brand-command__word) {
+    color: rgb(255 255 255 / 80%);
+  }
+
+  .sp :global(.brand-command__word--bright),
+  .sp__address {
+    color: #fff;
+    font-weight: 700;
+  }
+
+  .sp__address {
+    white-space: nowrap;
+  }
+
+  /* Copy: the one white control, on the strip. */
+  .sp :global(.brand-command .brand-button.brand-command__copy) {
+    --stp-control-height: var(--sp-control);
+    --stp-button-padding-x: calc(var(--sp-control) * 0.42);
+    --stp-button-primary-text: var(--sp-ink);
+    --stp-button-primary-surface: var(--brand-text);
+    --stp-button-primary-shadow: 0 1px 2px rgb(0 0 0 / 25%);
+    --stp-button-primary-shadow-hover: 0 1px 2px rgb(0 0 0 / 25%), inset 0 0 0 100px rgb(10 28 28 / 8%);
+    --stp-button-primary-shadow-active: inset 0 0 0 100px rgb(10 28 28 / 16%);
+    font: 600 clamp(0.95rem, 1.1 * var(--sp-u), 1.3rem) / 1 var(--brand-font-heading);
+  }
+
+  .sp :global(.brand-command .brand-button.brand-command__copy:focus-visible) {
+    outline-color: #fff;
+  }
+
+  /* "Sign up" stands where Copy does, the same size, so the white control does not move when the way changes. */
+  .sp__signup {
+    display: inline-flex;
+    align-items: center;
+    block-size: var(--sp-control);
+    padding-inline: calc(var(--sp-control) * 0.5);
+    background: var(--brand-text);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 25%);
+    color: var(--sp-ink);
+    font: 600 clamp(0.95rem, 1.1 * var(--sp-u), 1.3rem) / 1 var(--brand-font-heading);
+    text-decoration: none;
+  }
+
+  .sp__signup:hover {
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 25%),
+      inset 0 0 0 100px rgb(10 28 28 / 8%);
+  }
+
+  .sp__signup:active {
+    box-shadow: inset 0 0 0 100px rgb(10 28 28 / 16%);
+  }
+
+  .sp__signup:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+  }
+
+  /* The Sign up strip sits under the room the installer choice takes, level with the command's strip. */
+  .sp__go {
+    margin-block-start: calc(var(--sp-tab) + var(--sp-tab-gap));
+  }
+
+  /*
+   * The installer choice: small plain words above the strip, the selected one white. No well and no surface, so the
+   * strip under them stays the only strong thing in the card.
+   */
+  .sp :global(.brand-command) {
+    container-type: normal;
+    gap: var(--sp-tab-gap);
+  }
+
+  .sp :global(.brand-command .brand-command__tabs.stp-ui-tabs) {
+    --stp-tabs-background: transparent;
+    --stp-tabs-padding: 0px;
+    --stp-tabs-gap: 0px;
+    --stp-tabs-shadow: none;
+    --stp-tab-height: var(--sp-tab);
+    --stp-tab-padding-x: clamp(0.5rem, 0.72 * var(--sp-u), 0.9rem);
+    --stp-tab-font-size: clamp(0.8125rem, 0.94 * var(--sp-u), 1.05rem);
+    --stp-tab-font-weight: 500;
+    --stp-tab-text: var(--sp-quiet);
+    --stp-tab-text-hover: var(--brand-text);
+    --stp-tab-text-active: var(--brand-text);
+    /* The first word starts on the card's text column, not a tab's padding inside it. */
+    margin-inline-start: calc(-1 * var(--stp-tab-padding-x));
+  }
+
+  .sp :global(.brand-tabs .stp-ui-tabs__list) {
+    backdrop-filter: none;
+  }
+
+  .sp :global(.brand-command .brand-tabs .stp-ui-tab::before) {
+    display: none;
+  }
+
+  .sp :global(.brand-tabs .stp-ui-tabs__divider) {
+    margin: 0.55rem clamp(0.3rem, 0.5 * var(--sp-u), 0.6rem);
+    background: rgb(255 255 255 / 16%);
+  }
+
+  /*
+   * The agent line: the quietest words in the card. The smallest type, no icon and no surface, set at the right under
+   * Copy, so it reads as "Copy, or copy a prompt". Its three labels share one cell, so "Copied" takes the line's place
+   * without moving anything.
+   */
+  .sp__agent {
+    display: flex;
+    justify-content: flex-end;
+    align-self: start;
+    margin: calc(1 * var(--sp-u)) 0 0;
+    color: var(--sp-quiet);
+    font-size: clamp(0.8125rem, 0.9 * var(--sp-u), 1rem);
+    font-weight: 450;
+    line-height: 1.4;
+  }
+
+  .sp__agent button {
+    display: inline-grid;
+    justify-items: end;
+    padding: 0.35em 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .sp__agent button:hover,
+  .sp__agent button[data-state] {
+    color: var(--brand-text);
+  }
+
+  .sp__agent [data-agent-label] {
+    grid-area: 1 / 1;
+  }
+
+  .sp__agent u {
+    text-decoration-color: rgb(255 255 255 / 28%);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.28em;
+  }
+
+  .sp__agent button:hover u {
+    text-decoration-color: currentcolor;
+  }
+
+  .sp__agent button:focus-visible {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 2px;
+  }
+
+  .sp__agent button:not([data-state]) [data-agent-label]:not([data-agent-label='idle']),
+  .sp__agent [data-state='copied'] [data-agent-label]:not([data-agent-label='copied']),
+  .sp__agent [data-state='failed'] [data-agent-label]:not([data-agent-label='failed']) {
+    visibility: hidden;
+  }
+
+  /* Copying needs scripting; without it the line keeps its room and shows nothing. */
+  @media (scripting: none) {
+    .sp__agent {
+      visibility: hidden;
+    }
+  }
+
+  /* The note is the card's last row, under a hairline that spans the card like the heading row's. */
+  .sp__note {
+    margin: calc(1.1 * var(--sp-u)) calc(-1 * var(--sp-pad)) 0;
+    padding: calc(1.25 * var(--sp-u)) var(--sp-pad) calc(1.35 * var(--sp-u));
+    border-block-start: 1px solid rgb(255 255 255 / 9%);
+    color: var(--brand-muted);
+    font-size: clamp(0.875rem, 0.98 * var(--sp-u), 1.0625rem);
+    font-weight: 450;
+    line-height: 1.5;
+  }
+
+  /* A finger needs taller words to choose an installer. */
+  @media (pointer: coarse) {
+    .sp {
+      --sp-tab: 2.5rem;
+    }
+  }
+
+  /*
+   * One column: the words, then the card. The strip's torn end shows in the left gutter and the strip still runs off
+   * the right edge of the screen.
+   */
+  @media (max-width: 60rem) {
+    .sp {
+      --sp-drop: 0px;
+      --sp-sentence: 0px;
+      --sp-pad: 2rem;
+      --sp-strip: 4.5rem;
+      --sp-out: calc(var(--sp-gutter) - 0.375rem);
+      --sp-head: 4rem;
+      --sp-top: var(--brand-space-5);
+      --sp-mid: var(--brand-space-4);
+      min-block-size: 0;
+      padding-block: var(--brand-space-7) var(--brand-space-8);
+    }
+
+    .sp__frame {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: var(--brand-space-7);
+    }
+
+    .sp__title {
+      font-size: min(4.75rem, 12cqi);
+    }
+
+    .sp__lead {
+      margin-block-start: var(--brand-space-5);
+    }
+
+    .sp__card {
+      max-inline-size: 40rem;
+    }
+
+    .sp__agent {
+      margin-block-start: var(--brand-space-2);
+    }
+
+    .sp__note {
+      margin-block-start: var(--brand-space-3);
+      padding-block: var(--brand-space-3) var(--brand-space-4);
+    }
+  }
+
+  /* A phone: the card spans the screen inside the gutters, and the command and Copy are on the first screen. */
+  @media (max-width: 40rem) {
+    .sp {
+      --sp-pad: 1rem;
+      --sp-strip: 3.5rem;
+      --sp-inset: 0.375rem;
+      --sp-head: 3rem;
+      --sp-top: var(--brand-space-3);
+      --sp-mid: var(--brand-space-3);
+      padding-block: var(--brand-space-5) var(--brand-space-7);
+    }
+
+    .sp__frame {
+      row-gap: var(--brand-space-5);
+    }
+
+    .sp__lead {
+      margin-block-start: var(--brand-space-3);
+      font-size: var(--brand-type-base);
+    }
+
+    .sp__open {
+      padding-block-start: var(--brand-space-3);
+      font-size: var(--home-caption);
+    }
+
+    /* The label and its line do not fit one row of a phone, so the label stands above the line. */
+    .sp__label {
+      display: block;
+      inline-size: fit-content;
+      margin-block-end: var(--brand-space-1);
+    }
+
+    .sp__start {
+      font-size: 1.125rem;
+    }
+
+    .sp__ways {
+      gap: var(--brand-space-4);
+      font-size: 0.875rem;
+    }
+
+    /* The words are small, so each way is at least 44 pixels tall under a thumb. */
+    .sp__way {
+      align-content: center;
+      min-block-size: 2.75rem;
+      padding-block: 0.4em 0.5em;
+    }
+
+    .sp__text {
+      font-size: 0.875rem;
+      line-height: 1.5;
+    }
+
+    /* A phone's command has no installer choice above it. */
+    .sp__go {
+      margin-block-start: 0;
+    }
+
+    .sp :global(.brand-command__field),
+    .sp__go {
+      gap: var(--brand-space-2);
+    }
+
+    .sp :global(.brand-command__words),
+    .sp__address {
+      font-size: 0.9375rem;
+    }
+
+    .sp :global(.brand-command .brand-button.brand-command__copy),
+    .sp__signup {
+      font-size: var(--brand-type-sm);
+    }
+
+    .sp :global(.brand-command .brand-button.brand-command__copy) {
+      --stp-control-height: var(--sp-control);
+      --stp-button-padding-x: var(--brand-space-3);
+    }
+
+    .sp__signup {
+      padding-inline: var(--brand-space-4);
+    }
+
+    .sp__agent {
+      font-size: 0.78rem;
+      text-wrap: balance;
+    }
+
+    .sp__note {
+      margin-block-start: var(--brand-space-2);
+      padding-block: var(--brand-space-2) var(--brand-space-3);
+      font-size: var(--home-caption);
+    }
+  }
+
+  /* The narrowest phones: the title, the ways and the command one step smaller, so each row stays one row. */
+  @media (max-width: 24rem) {
+    .sp__start {
+      font-size: 1.0625rem;
+    }
+
+    .sp__ways {
+      gap: var(--brand-space-3);
+      font-size: 0.8125rem;
+    }
+
+    .sp :global(.brand-command__words),
+    .sp__address {
+      gap: 0.5ch;
+      font-size: 0.8125rem;
+    }
+  }
+
+  /* A 320-pixel phone: the title and the two ways do not fit one row, so the ways go under the title. */
+  @media (max-width: 21.5rem) {
+    .sp__head {
+      block-size: auto;
+      padding-block-start: var(--brand-space-3);
+    }
+  }
+</style>
