@@ -1,0 +1,218 @@
+---
+import { ADDED, ADDED_TOTAL, HEAVY_LIFTING, LINES, NAMED } from './section1';
+
+/*
+ * A unit chart: one square for each entry of the generated CloudFormation template. The six the config names are teal
+ * and stand above the line; under it are the ones Stacktape adds, a row for each group. Every square has the same
+ * size, so the proportion shows before a word is read.
+ */
+const summary = `${NAMED.length} resources are named in the config. Stacktape creates ${ADDED_TOTAL} more: ${ADDED.map(({ name, count }) => `${name} ${count}`).join(', ')}.`;
+---
+
+<article class="hl">
+  <h3 class="s1-point__title">{HEAVY_LIFTING.title}</h3>
+  <p class="s1-point__line">{HEAVY_LIFTING.line}</p>
+  <div class="hl__chart" role="img" aria-label={summary}>
+    <p class="hl__sum hl__sum--named"><b>{NAMED.length}</b>{HEAVY_LIFTING.named}</p>
+    <div class="hl__rows hl__rows--named">
+      <div class="hl__row">
+        <p class="hl__what"><code>{NAMED.join(', ')}</code></p>
+        <p class="hl__bar"><i class="hl__units" style={`--hl-n: ${NAMED.length}`}></i></p>
+      </div>
+    </div>
+    <p class="hl__sum hl__sum--added"><b>{ADDED_TOTAL}</b>{HEAVY_LIFTING.added}</p>
+    <div class="hl__rows hl__rows--added">
+      {
+        ADDED.map((group) => (
+          <div class="hl__row">
+            <p class="hl__what">
+              <strong>{group.name}</strong>
+              <small>{group.holds}</small>
+            </p>
+            <p class="hl__bar">
+              <i class="hl__units" style={`--hl-n: ${group.count}`} />
+              <span class="hl__count">{group.count}</span>
+            </p>
+          </div>
+        ))
+      }
+    </div>
+  </div>
+  <p class="hl__lines">
+    A <b>{LINES.config}-line</b> config becomes <b>{LINES.template.toLocaleString('en-US')} lines</b> of CloudFormation.
+  </p>
+</article>
+
+<style>
+  .hl {
+    container-type: inline-size;
+  }
+
+  /*
+   * Two columns: a band's sum, and its rows. A square is as large as the longest row allows, in whole pixels, so every
+   * square is sharp and the longest row ends where the column does.
+   */
+  .hl__chart {
+    --hl-sum: 5.75rem;
+    --hl-between: 1.25rem;
+    --hl-count: 2.25rem;
+    --hl-gap: 4px;
+    --hl-most: 22;
+    --hl-unit: 12px;
+    --hl-unit: min(
+      16px,
+      round(
+        down,
+        (100cqi - var(--hl-sum) - var(--hl-between) - var(--hl-count) - (var(--hl-most) - 1) * var(--hl-gap)) /
+          var(--hl-most),
+        1px
+      )
+    );
+    display: grid;
+    grid-template-columns: calc(var(--hl-sum) + var(--hl-between)) minmax(0, 1fr);
+    margin-block-start: clamp(1.75rem, 5cqi, 2.5rem);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* A band's sum: the figure, and under it whose resources they are. */
+  .hl__sum {
+    display: grid;
+    align-content: start;
+    gap: 0.3125rem;
+    padding-inline-end: var(--hl-between);
+    color: var(--s1-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.3;
+  }
+
+  .hl__sum b {
+    color: var(--brand-text);
+    font: 800 2.75rem / 0.86 var(--brand-font-heading);
+    letter-spacing: -0.045em;
+  }
+
+  .hl__rows {
+    display: grid;
+    gap: 1rem;
+  }
+
+  /* The line between what the config names and what Stacktape adds. */
+  .hl__sum--named,
+  .hl__rows--named {
+    padding-block-end: 1.375rem;
+  }
+
+  .hl__sum--added,
+  .hl__rows--added {
+    padding-block-start: 1.375rem;
+    border-block-start: 1px solid rgb(255 255 255 / 16%);
+  }
+
+  .hl__row {
+    display: grid;
+    gap: 0.4375rem;
+  }
+
+  .hl__what {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.625rem;
+    line-height: 1.4;
+  }
+
+  .hl__what strong {
+    color: var(--brand-text);
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  .hl__what small {
+    color: var(--s1-quiet);
+    font-size: 0.8125rem;
+  }
+
+  .hl__what code {
+    color: var(--s1-soft);
+    font: 0.8125rem / 1.4 var(--s1-mono);
+  }
+
+  .hl__bar {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+  }
+
+  /* A row of squares, one for each resource. */
+  .hl__units {
+    flex: none;
+    inline-size: calc(var(--hl-n) * (var(--hl-unit) + var(--hl-gap)) - var(--hl-gap));
+    block-size: var(--hl-unit);
+    background: repeating-linear-gradient(
+      90deg,
+      var(--hl-ink, #434c4c) 0 var(--hl-unit),
+      transparent var(--hl-unit) calc(var(--hl-unit) + var(--hl-gap))
+    );
+  }
+
+  .hl__rows--named .hl__units {
+    --hl-ink: var(--brand-teal);
+  }
+
+  .hl__count {
+    color: var(--s1-soft);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  /* The same proportion in lines of text. */
+  .hl__lines {
+    margin-block-start: 1.5rem;
+    padding-block-start: 1rem;
+    border-block-start: 1px solid var(--s1-line);
+    color: var(--s1-quiet);
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  .hl__lines b {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  /* A narrow column: each sum stands over its rows, and the squares take the column's whole width. */
+  @container (max-width: 31rem) {
+    .hl__chart {
+      --hl-sum: 0rem;
+      --hl-between: 0rem;
+      --hl-gap: 3px;
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .hl__sum {
+      grid-template-columns: auto 1fr;
+      align-items: baseline;
+      gap: 0.625rem;
+    }
+
+    .hl__sum b {
+      font-size: 2.25rem;
+    }
+
+    .hl__sum--named {
+      padding-block-end: 0.75rem;
+    }
+
+    .hl__what {
+      display: grid;
+      gap: 0.0625rem;
+    }
+
+    .hl__rows--added {
+      padding-block-start: 0.875rem;
+      border: 0;
+    }
+
+  }
+</style>

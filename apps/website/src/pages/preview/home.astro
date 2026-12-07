@@ -1,0 +1,33 @@
+---
+import BrandHead from '../../brand/BrandHead.astro';
+import SiteFooter from '../../brand/SiteFooter.astro';
+import SiteHeader from '../../brand/SiteHeader.astro';
+import Hero from '../../home/heroes/label/Hero.astro';
+import Infrastructure from '../../home/sections/infrastructure/Infrastructure.astro';
+import '../../home/structures/b/mobile.css';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+---
+
+<!-- The new home page as it is built section by section: the label hero, then the sections in its language. A noindex design preview, not linked from the site and left out of the sitemap. -->
+<BaseLayout
+  title="Stacktape: the best way to use AWS for startups and small teams"
+  description="Stacktape reads your repository, designs the AWS infrastructure, deploys it to your own AWS account and keeps it running."
+  htmlClass="brand s-b"
+  noindex
+>
+  <BrandHead slot="head" />
+  <SiteHeader startHref="#install" />
+  <main>
+    <Hero />
+    <Infrastructure />
+  </main>
+  <SiteFooter />
+</BaseLayout>
+
+<style is:global>
+  /* The frame the label hero was designed in (`structures/b/Page.astro`). */
+  .s-b {
+    --site-width: 88rem;
+    scroll-padding-top: 5rem;
+  }
+</style>
