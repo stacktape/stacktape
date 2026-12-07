@@ -1,0 +1,62 @@
+---
+import type { HTMLAttributes } from 'astro/types';
+
+/**
+ * A laptop seen from the front: a screen, and the edge of its base under it. Whatever stands on the screen runs on the
+ * developer's machine. The section draws it large in the lead and small wherever a laptop appears again, so the shape
+ * means the same thing each time.
+ */
+type Props = HTMLAttributes<'div'>;
+
+const { class: className, ...attrs } = Astro.props;
+---
+
+<div {...attrs} class:list={['ld-laptop', className]}>
+  <div class="ld-laptop__screen"><slot /></div>
+  <i class="ld-laptop__base" aria-hidden="true"></i>
+</div>
+
+<style>
+  .ld-laptop {
+    --ld-laptop-bezel: 0.375rem;
+    --ld-laptop-base: 0.6875rem;
+    display: grid;
+    min-inline-size: 0;
+    filter: drop-shadow(0 1.5rem 1.75rem rgb(0 0 0 / 45%));
+  }
+
+  /* The screen: a dark panel inside a bezel a step lighter than the page. */
+  .ld-laptop__screen {
+    min-inline-size: 0;
+    border: var(--ld-laptop-bezel) solid #222a2a;
+    background: var(--ld-well);
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 9%),
+      inset 0 0 0 1px rgb(0 0 0 / 60%);
+  }
+
+  /* The base's front edge: as wide as the screen, its lower corners cut, with the notch a lid is opened by. */
+  .ld-laptop__base {
+    position: relative;
+    block-size: var(--ld-laptop-base);
+    margin-block-start: 1px;
+    background: linear-gradient(180deg, #343d3d, #1d2424);
+    clip-path: polygon(
+      0 0,
+      100% 0,
+      calc(100% - var(--ld-laptop-base) * 0.9) 100%,
+      calc(var(--ld-laptop-base) * 0.9) 100%
+    );
+  }
+
+  .ld-laptop__base::after {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 50%;
+    inline-size: min(18%, 5.5rem);
+    block-size: 34%;
+    content: '';
+    background: #0f1414;
+    translate: -50% 0;
+  }
+</style>
