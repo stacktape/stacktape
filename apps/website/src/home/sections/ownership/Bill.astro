@@ -1,0 +1,213 @@
+---
+import Label from '../infrastructure/Label.astro';
+import { BILL } from './ownership';
+
+/*
+ * One month as the two invoices it comes to: the one AWS sends for the infrastructure, and the one Stacktape sends for
+ * the Console. They are two sheets, one a step lower than the other, because they are two separate bills. The grey
+ * label is stuck on the only line AWS credits pay. The Free plan stands under the first sheet.
+ */
+const summary = `${BILL.month}, two invoices. ${BILL.invoices
+  .map(
+    (invoice) =>
+      `From ${invoice.from}, total ${invoice.total}: ${invoice.rows.map((row) => `${row.what}, ${row.amount ?? row.mark}`).join('; ')}`
+  )
+  .join('. ')}. ${BILL.free.name}: ${BILL.free.amount} ${BILL.free.rest}`;
+---
+
+<article class="bl">
+  <h3 class="own-point__title">{BILL.title}</h3>
+  <p class="own-point__line">{BILL.line}</p>
+  <figure class="bl__picture" role="img" aria-label={summary}>
+    {
+      BILL.invoices.map((invoice) => (
+        <div class="bl__sheet">
+          <p class="bl__from">
+            <span>Invoice from</span>
+            <b>{invoice.from}</b>
+            <i>{BILL.month}</i>
+          </p>
+          <dl class="bl__rows">
+            {invoice.rows.map((row) => (
+              <div>
+                <dt>{row.what}</dt>
+                <dd>
+                  {row.mark ? (
+                    <Label tilt={-1.5} class="bl__mark">
+                      {row.mark}
+                    </Label>
+                  ) : (
+                    row.amount
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p class="bl__total">
+            <span>Total</span>
+            <b>{invoice.total}</b>
+          </p>
+        </div>
+      ))
+    }
+    <p class="bl__free">
+      <b>{BILL.free.name}: {BILL.free.amount}</b>{' '}
+      {BILL.free.rest}
+    </p>
+  </figure>
+</article>
+
+<style>
+  .bl {
+    container-type: inline-size;
+  }
+
+  /* Two sheets side by side, the second a step lower; the Free plan in the room under the first. */
+  .bl__picture {
+    --bl-step: 2.5rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    align-items: start;
+    column-gap: 0.875rem;
+    margin-block-start: clamp(1.75rem, 5cqi, 2.25rem);
+  }
+
+  /* A sheet: who it is from, its lines, and what it comes to. */
+  .bl__sheet {
+    display: grid;
+    gap: 0.875rem;
+    padding: 1.125rem 1.125rem 1rem;
+    border: 1px solid rgb(255 255 255 / 10%);
+    background: var(--own-card);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 5%),
+      0 1px 1px rgb(0 0 0 / 40%),
+      0 20px 40px -20px rgb(0 0 0 / 70%);
+  }
+
+  .bl__sheet + .bl__sheet {
+    grid-area: 1 / 2 / span 2;
+    margin-block-start: var(--bl-step);
+  }
+
+  .bl__from {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    column-gap: 0.75rem;
+    color: var(--own-quiet);
+    font-size: 0.75rem;
+    line-height: 1.3;
+  }
+
+  .bl__from span {
+    grid-column: 1 / -1;
+  }
+
+  .bl__from b {
+    margin-block-start: 0.125rem;
+    color: var(--brand-text);
+    font: 700 1.125rem / 1.25 var(--brand-font-heading);
+    letter-spacing: -0.02em;
+  }
+
+  .bl__from i {
+    font-style: normal;
+  }
+
+  .bl__rows {
+    display: grid;
+    gap: 0.4375rem;
+    padding-block: 0.8125rem;
+    border-block: 1px solid var(--own-line);
+    color: var(--own-soft);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .bl__rows div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .bl__rows dt {
+    text-wrap: balance;
+  }
+
+  .bl__rows dd {
+    flex: none;
+    color: var(--brand-text);
+    font-family: var(--own-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The one fact of this sheet, stuck on its line and a little past the sheet's edge. */
+  .bl :global(.bl__mark) {
+    margin-inline-end: -1.375rem;
+    font-size: 0.8125rem;
+    transform-origin: 100% 50%;
+  }
+
+  .bl__total {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    color: var(--own-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.3;
+  }
+
+  .bl__total b {
+    color: var(--brand-text);
+    font: 800 clamp(1.5rem, 6cqi, 2rem) / 1 var(--brand-font-heading);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.04em;
+  }
+
+  .bl__free {
+    grid-area: 2 / 1;
+    max-inline-size: 19em;
+    margin-block-start: 1.125rem;
+    color: var(--own-quiet);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .bl__free b {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  /* A phone: one sheet under the other, the second a step to the right. */
+  @container (max-width: 30rem) {
+    .bl__picture {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 0.875rem;
+    }
+
+    .bl__sheet {
+      margin-inline-end: 1.5rem;
+    }
+
+    .bl__sheet + .bl__sheet {
+      grid-area: auto;
+      margin-block-start: 0;
+      margin-inline: 1.5rem 0;
+    }
+
+    .bl :global(.bl__mark) {
+      margin-inline-end: -1.5rem;
+    }
+
+    .bl__free {
+      grid-area: auto;
+      max-inline-size: none;
+      margin-block-start: 0.25rem;
+    }
+  }
+</style>
