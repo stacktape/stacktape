@@ -1,0 +1,300 @@
+---
+import Label from '../infrastructure/Label.astro';
+import { INCIDENT } from './data';
+
+/*
+ * The incident's card in Slack, redrawn and cut down: three signals held together by one bar, the release that was
+ * live, the AI assessment and the card's actions. A rollback asks for a confirmation inside the card before it starts,
+ * which the grey label on its button says.
+ */
+const { release, assessment, rollback } = INCIDENT;
+const summary = `A message from ${INCIDENT.sender} in the Slack channel ${INCIDENT.channel}: an open incident on ${INCIDENT.stack}, ${INCIDENT.heading}. Its signals: ${INCIDENT.signals.map(({ name, evidence }) => `${name}, ${evidence}`).join('; ')}. ${release.label}: ${release.version}, commit ${release.commit}, ${release.deployed}. ${assessment.label}, ${assessment.after}: ${assessment.text} Buttons: ${[...INCIDENT.actions, rollback.action].join(', ')}. The rollback asks for a confirmation first.`;
+---
+
+<article class="ic">
+  <h3 class="ob-point__title">{INCIDENT.title}</h3>
+  <p class="ob-point__line">{INCIDENT.line}</p>
+  <figure class="ic__card" role="img" aria-label={summary}>
+    <p class="ic__channel"><i>#</i>{INCIDENT.channel}</p>
+    <div class="ic__message">
+      <img class="ic__avatar" src="/brand/logo-icon.svg" alt="" width="36" height="36" loading="lazy" />
+      <p class="ic__from">
+        <b>{INCIDENT.sender}</b>
+        <i>APP</i>
+        <span>{INCIDENT.sent}</span>
+      </p>
+      <div class="ic__body">
+        <p class="ic__heading"><b>{INCIDENT.status}</b>{INCIDENT.heading}</p>
+        <p class="ic__stack">{INCIDENT.stack}</p>
+        <ul class="ic__signals">
+          {
+            INCIDENT.signals.map((signal) => (
+              <li>
+                <svg viewBox="0 0 12 12" width="11" height="11" fill="none" aria-hidden="true">
+                  <path d="m2.5 2.5 7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.6" />
+                </svg>
+                <b>{signal.name}</b>
+                <span>{signal.evidence}</span>
+              </li>
+            ))
+          }
+        </ul>
+        <p class="ic__release">
+          {release.label}
+          <b>{release.version}</b>
+          <code>{release.commit}</code>
+          <span>{release.deployed}</span>
+        </p>
+        <p class="ic__assessment">
+          <span><b>{assessment.label}</b>{assessment.after}</span>
+          {assessment.text}
+        </p>
+        <ul class="ic__actions">
+          {INCIDENT.actions.map((action, index) => <li class:list={{ 'is-primary': index === 0 }}>{action}</li>)}
+          <li class="ic__rollback">
+            {rollback.action}
+            <Label tilt={2} class="ic__fact">{rollback.fact}</Label>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </figure>
+</article>
+
+<style>
+  .ic {
+    container-type: inline-size;
+  }
+
+  /* The hero's card. */
+  .ic__card {
+    --ic-pad: clamp(1rem, 4cqi, 1.5rem);
+    margin-block-start: clamp(1.75rem, 5cqi, 2.5rem);
+    border: 1px solid var(--ob-card-border);
+    background: var(--ob-card);
+    box-shadow: var(--ob-card-shadow);
+  }
+
+  .ic__channel {
+    display: flex;
+    align-items: baseline;
+    gap: 0.3125rem;
+    padding: 0.8125rem var(--ic-pad) 0.75rem;
+    border-block-end: 1px solid var(--ob-line);
+    color: var(--ob-soft);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .ic__channel i {
+    color: var(--ob-faint);
+    font-style: normal;
+    font-weight: 400;
+  }
+
+  /* A Slack message: the sender's picture, then everything else in the column beside it. */
+  .ic__message {
+    display: grid;
+    grid-template-columns: 2.25rem minmax(0, 1fr);
+    column-gap: 0.75rem;
+    padding: 1.125rem var(--ic-pad) 1.375rem;
+  }
+
+  .ic__avatar {
+    grid-row: 1 / span 2;
+    inline-size: 2.25rem;
+    block-size: 2.25rem;
+    /* The icon is drawn with clear space around its tape; as a picture of the sender it fills its square. */
+    scale: 1.2;
+  }
+
+  .ic__from {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4375rem;
+    color: var(--ob-faint);
+    font-size: 0.75rem;
+    line-height: 1.3;
+  }
+
+  .ic__from b {
+    color: var(--brand-text);
+    font-size: 0.9375rem;
+    font-weight: 700;
+  }
+
+  .ic__from i {
+    padding: 0.08em 0.3em;
+    background: rgb(255 255 255 / 9%);
+    color: var(--ob-quiet);
+    font-size: 0.625rem;
+    font-style: normal;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    translate: 0 -0.08em;
+  }
+
+  .ic__body {
+    grid-column: 2;
+    min-inline-size: 0;
+  }
+
+  .ic__heading {
+    margin-block-start: 0.1875rem;
+    color: var(--brand-text);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+
+  .ic__heading b {
+    margin-inline-end: 0.5rem;
+    color: var(--ob-bad);
+    font-weight: 700;
+  }
+
+  .ic__stack {
+    color: var(--ob-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+  }
+
+  /* Three signals, one incident: a bar down their side holds them together. */
+  .ic__signals {
+    display: grid;
+    gap: 0.4375rem;
+    margin-block-start: 0.875rem;
+    padding: 0.125rem 0 0.125rem 0.875rem;
+    border-inline-start: 2px solid var(--ob-bad);
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .ic__signals li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.5rem;
+    color: var(--ob-quiet);
+  }
+
+  .ic__signals svg {
+    flex: none;
+    align-self: center;
+    color: var(--ob-bad);
+  }
+
+  .ic__signals b {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  .ic__release {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.4375rem;
+    margin-block-start: 0.875rem;
+    color: var(--ob-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+  }
+
+  .ic__release b {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  .ic__release code {
+    padding: 0.05em 0.35em;
+    background: rgb(255 255 255 / 7%);
+    color: var(--ob-soft);
+    font: 0.75rem var(--ob-mono);
+  }
+
+  /* The briefing: what the stored evidence says, in a sentence. */
+  .ic__assessment {
+    display: grid;
+    gap: 0.125rem;
+    margin-block-start: 0.875rem;
+    padding-block-start: 0.8125rem;
+    border-block-start: 1px solid var(--ob-line);
+    color: var(--ob-soft);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .ic__assessment span {
+    color: var(--ob-faint);
+    font-size: 0.75rem;
+  }
+
+  .ic__assessment b {
+    margin-inline-end: 0.5rem;
+    color: var(--ob-soft);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+
+  /* Slack's buttons, not tape. */
+  .ic__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-block-start: 1.125rem;
+  }
+
+  .ic__actions li {
+    position: relative;
+    padding: 0.375rem 0.75rem;
+    border: 1px solid rgb(255 255 255 / 20%);
+    color: var(--brand-text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+  }
+
+  .ic__actions .is-primary {
+    border-color: transparent;
+    background: var(--brand-primary);
+    box-shadow: var(--brand-edge-primary);
+    color: var(--brand-on-teal);
+  }
+
+  /* What the rollback does before it starts, stuck on its button's corner. */
+  .ic :global(.ic__fact) {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 50%;
+    inset-inline-start: calc(100% - 0.4375rem);
+    translate: 0 -62%;
+    font-size: 0.75rem;
+    transform-origin: 0 50%;
+  }
+
+  /* A phone: the message under its sender, across the card. */
+  @container (max-width: 30rem) {
+    .ic__message {
+      grid-template-columns: 2rem minmax(0, 1fr);
+      column-gap: 0.625rem;
+    }
+
+    .ic__avatar {
+      inline-size: 2rem;
+      block-size: 2rem;
+    }
+
+    .ic__body {
+      grid-column: 1 / -1;
+      margin-block-start: 0.625rem;
+    }
+
+    .ic__actions {
+      margin-block-start: 1.25rem;
+    }
+  }
+</style>
