@@ -50,12 +50,11 @@ export function Badge({
 }
 
 /**
- * How loud a count is. Only a count of incidents nobody has taken is coloured, by the worst one: `danger` when one is
- * critical, `warning` otherwise, the colours of a project's status dot. Every other count is `neutral`, a number of
- * things waiting in a list (open errors, firing alarms, findings to fix): each has its own severity on its row, and a
- * second colour beside the incident that a firing alarm already opened leaves people guessing which one matters.
+ * How loud a count is: `danger` for something failing now, `warning` for something that needs a look, `neutral` for a
+ * number of things waiting in a list. `success` is good news waiting for a yes, such as savings ready to approve: it asks
+ * for a click without reading as a problem.
  */
-export type CountBadgeTone = 'danger' | 'warning' | 'neutral';
+export type CountBadgeTone = 'danger' | 'warning' | 'success' | 'neutral';
 
 /**
  * The one count badge: how many things need attention. `dot` is its form where there is no room for a number, such as
