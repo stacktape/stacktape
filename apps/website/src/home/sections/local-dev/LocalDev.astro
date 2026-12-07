@@ -1,0 +1,183 @@
+---
+import Label from '../infrastructure/Label.astro';
+import Cost from './Cost.astro';
+import { HEADLINE, OPENER } from './local-dev';
+import Loops from './Loops.astro';
+import PublicUrl from './PublicUrl.astro';
+import Split from './Split.astro';
+
+/*
+ * The home page's local development section, in the language of the label hero and of sections 1 and 2
+ * (`sections/infrastructure`, `sections/costs`): a quiet dark page, dark surfaces, and small pieces of the logo's tape
+ * stuck slightly off level on the things they name. Teal tape names a thing, grey tape marks a state or a fact. Every
+ * word and sample value is in `local-dev.ts`.
+ *
+ * Four pictures, each of its own kind: the stack split between a laptop and the AWS account (the lead), two loops by
+ * their steps with what a database reset keeps, a team's parts as squares that are lit where AWS bills them, and the
+ * route of a request through a public URL. The laptop of the lead picture comes back small in the last two, so the
+ * shape means "runs on your machine" each time.
+ */
+---
+
+<section class="ld" id="local-dev" aria-labelledby="ld-title">
+  <div class="ld__frame">
+    <header class="ld__head">
+      <h2 id="ld-title" class="ld__title">
+        {HEADLINE.before}
+        <Label tone="teal" tilt={-1.4} class="ld__claim">{HEADLINE.taped}</Label>
+      </h2>
+      <p class="ld__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
+    </header>
+    <Split />
+    <div class="ld__pair">
+      <Loops />
+      <Cost />
+    </div>
+    <PublicUrl />
+  </div>
+</section>
+
+<style is:global>
+  /* The hero's text face and its mono face, as sections 1 and 2 load them. */
+  @font-face {
+    font-family: 'Label Geist';
+    src: url('../../heroes/label/fonts/geist-latin.woff2') format('woff2');
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+  }
+
+  @font-face {
+    font-family: 'Label Geist Mono';
+    src: url('../../heroes/label/fonts/geist-mono-latin.woff2') format('woff2');
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+  }
+
+  /* Section 2's page, text tones, card and well, value for value. */
+  .ld {
+    --ld-gutter: var(--site-gutter, var(--brand-space-5));
+    --ld-font: 'Label Geist', var(--brand-font-body);
+    --ld-mono: 'Label Geist Mono', var(--brand-font-mono);
+    --ld-soft: color-mix(in srgb, var(--brand-text), transparent 28%);
+    --ld-quiet: color-mix(in srgb, var(--brand-text), transparent 46%);
+    --ld-faint: color-mix(in srgb, var(--brand-text), transparent 62%);
+    --ld-line: rgb(255 255 255 / 8%);
+    --ld-page: #0c1010;
+    --ld-well: #0b0f0f;
+    /* What AWS bills by the hour, in section 2's colour of a cost that rises. */
+    --ld-up: #e0897b;
+    border-block-start: 1px solid var(--ld-line);
+    background: var(--ld-page);
+    color: var(--brand-text);
+    font-family: var(--ld-font);
+    text-rendering: geometricPrecision;
+  }
+
+  .ld :is(h2, h3, p, ul, ol, dl, figure, pre) {
+    margin: 0;
+    padding: 0;
+  }
+
+  .ld :is(ul, ol) {
+    list-style: none;
+  }
+
+  /* A point's title and its one line, as in sections 1 and 2. */
+  .ld .ld-point__title {
+    color: var(--brand-text);
+    font: 700 clamp(1.3125rem, 1.1rem + 0.6vw, 1.625rem) / 1.2 var(--brand-font-heading);
+    letter-spacing: -0.028em;
+    text-wrap: balance;
+  }
+
+  .ld .ld-point__line {
+    max-inline-size: 34em;
+    margin-block-start: 0.625rem;
+    color: var(--ld-soft);
+    font-size: 1.0625rem;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .ld .ld-point__line code {
+    color: var(--brand-text);
+    font: 0.9em var(--ld-mono);
+  }
+
+  @media (max-width: 40rem) {
+    .ld .ld-point__line {
+      font-size: 1rem;
+    }
+  }
+</style>
+
+<style>
+  .ld__frame {
+    container-type: inline-size;
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--ld-gutter));
+    margin-inline: auto;
+    padding-block: clamp(4rem, 8vw, 7.5rem);
+  }
+
+  /* The logo's white words, with the claim on a piece of the logo's tape after them. */
+  .ld__title {
+    color: var(--brand-text);
+    font: 800 clamp(2.125rem, 4.5cqi, 3.875rem) / 1.12 var(--brand-font-heading);
+    letter-spacing: -0.042em;
+  }
+
+  .ld :global(.ld__claim) {
+    margin-inline: 0.14em 0;
+    padding: 0.05em 0.3em 0.12em;
+    font-weight: 800;
+    line-height: 1.12;
+  }
+
+  .ld__opener {
+    max-inline-size: 37em;
+    margin-block-start: clamp(1.125rem, 2cqi, 1.75rem);
+    color: var(--ld-soft);
+    font-size: clamp(1.0625rem, 1.45cqi, 1.3125rem);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .ld__opener span {
+    color: var(--brand-text);
+  }
+
+  .ld__head {
+    margin-block-end: clamp(2.75rem, 5.5cqi, 4.75rem);
+  }
+
+  /* The loops and the team's cost share a row, a hairline between them. */
+  .ld__pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    margin-block-start: clamp(3.5rem, 6.5cqi, 6rem);
+  }
+
+  .ld__pair > :global(*) {
+    padding-inline-end: clamp(1.75rem, 3.6cqi, 3.5rem);
+  }
+
+  .ld__pair > :global(* + *) {
+    padding-inline: clamp(1.75rem, 3.6cqi, 3.5rem) 0;
+    border-inline-start: 1px solid var(--ld-line);
+  }
+
+  @container (max-width: 66rem) {
+    .ld__pair {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: clamp(3rem, 8cqi, 4rem);
+    }
+
+    .ld__pair > :global(*),
+    .ld__pair > :global(* + *) {
+      padding-inline: 0;
+      border: 0;
+    }
+  }
+</style>

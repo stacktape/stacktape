@@ -1,0 +1,309 @@
+---
+import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
+import Label from '../infrastructure/Label.astro';
+import Laptop from './Laptop.astro';
+import { COST } from './local-dev';
+
+/*
+ * A team of four, twice. Above, a dev stack in AWS for each developer, in the lead picture's dashed outline: every
+ * container and database is a lit square, because each bills around the clock. Below, the same parts on four laptops,
+ * unlit, and the one lit square that is left: the dev box the team shares. A lit square is something AWS bills by the
+ * hour, so the comparison is sixteen against one. The left side has no price, because none is published.
+ */
+const { inAws, local } = COST;
+const developers = Array.from({ length: COST.developers });
+const summary = `${COST.team}. ${inAws.label}: ${inAws.count} ${inAws.what}, ${inAws.state.toLowerCase()}. With ${local.label}: ${local.price} ${local.what}, and ${local.devBox.price} ${local.devBox.per}. ${local.devBox.stopped}.`;
+---
+
+<article class="ct">
+  <h3 class="ld-point__title">{COST.title}</h3>
+  <p class="ld-point__line">{COST.line}</p>
+  <div class="ct__chart" role="img" aria-label={summary}>
+    <div class="ct__side ct__side--aws">
+      <Label tilt={1.3} class="ct__name">{inAws.label}</Label>
+      <ul class="ct__units">
+        {
+          developers.map(() => (
+            <li class="ct__stack">
+              {COST.parts.map((part) => (
+                <span class="ct__part is-billed">
+                  <ResourceIcon resourceType={part.type} size={14} />
+                </span>
+              ))}
+            </li>
+          ))
+        }
+      </ul>
+      <p class="ct__sum">
+        <b>{inAws.count}</b>
+        <span>{inAws.what}</span>
+        <Label tilt={-1.2} class="ct__state">{inAws.state}</Label>
+      </p>
+    </div>
+    <div class="ct__side ct__side--local">
+      <Label tone="teal" tilt={-1.5} class="ct__name">{local.label}</Label>
+      <ul class="ct__units">
+        {
+          developers.map(() => (
+            <li>
+              <Laptop class="ct__laptop">
+                <span class="ct__screen">
+                  {COST.parts.map((part) => (
+                    <span class="ct__part">
+                      <ResourceIcon resourceType={part.type} size={14} />
+                    </span>
+                  ))}
+                </span>
+              </Laptop>
+            </li>
+          ))
+        }
+        <li class="ct__shared">
+          <span class="ct__stack ct__stack--one">
+            <span class="ct__part is-billed">
+              <ResourceIcon resourceType={local.devBox.type} size={14} />
+            </span>
+          </span>
+          <small>{local.devBox.name}</small>
+        </li>
+      </ul>
+      <div class="ct__sums">
+        <p class="ct__sum">
+          <b>{local.price}</b>
+          <span>{local.what}</span>
+        </p>
+        <p class="ct__sum ct__sum--box">
+          <Label tilt={1.4} class="ct__price">{local.devBox.price}</Label>
+          <span class="ct__per">{local.devBox.per}</span>
+          <small>{local.devBox.stopped}</small>
+        </p>
+      </div>
+    </div>
+  </div>
+  <p class="ct__note">{COST.note}</p>
+</article>
+
+<style>
+  .ct {
+    container-type: inline-size;
+  }
+
+  /* Two sides, one under the other: what stands there on the left, what it comes to on the right. */
+  .ct__chart {
+    --ct-part: 1.625rem;
+    --ct-gap: 0.25rem;
+    --ct-pad: 0.4375rem;
+    --ct-billed: var(--ld-up);
+    --ct-between: 0.625rem;
+    /* The lower side's row of four laptops and the dev box; the upper side's sum starts where the lower one's does. */
+    --ct-units: calc(
+      4 * (2 * var(--ct-part) + var(--ct-gap) + 2 * var(--ct-pad) + 2px) + 4 * var(--ct-between) + 0.5rem +
+        var(--ct-part) + 2 * var(--ct-pad) + 2px
+    );
+    display: grid;
+    margin-block-start: clamp(2.25rem, 6cqi, 2.75rem);
+  }
+
+  .ct__side {
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--ct-units) minmax(0, 1fr);
+    align-items: center;
+    gap: 1.25rem clamp(1.25rem, 4.5cqi, 2rem);
+    padding-block: 2.125rem 1.75rem;
+  }
+
+  .ct__side--local {
+    align-items: start;
+    padding-block-start: 2.5rem;
+    border-block-start: 1px solid rgb(255 255 255 / 16%);
+  }
+
+  /* The laptops stand level with the figure beside them. */
+  .ct__side--local .ct__units {
+    margin-block-start: 0.125rem;
+  }
+
+  .ct :global(.ct__name) {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 0;
+    inset-inline-start: -0.375rem;
+    font-size: 0.8125rem;
+    transform-origin: 0 50%;
+  }
+
+  .ct__side--aws :global(.ct__name) {
+    translate: 0 -0.25rem;
+  }
+
+  .ct__side--local :global(.ct__name) {
+    translate: 0 -50%;
+  }
+
+  .ct__units {
+    display: flex;
+    gap: var(--ct-between);
+  }
+
+  /* A developer's stack in AWS, in the outline the lead picture draws the AWS account with. */
+  .ct__stack,
+  .ct__screen {
+    display: grid;
+    grid-template-columns: repeat(2, var(--ct-part));
+    gap: var(--ct-gap);
+    padding: var(--ct-pad);
+  }
+
+  .ct__stack {
+    border: 1px dashed rgb(255 255 255 / 26%);
+    background: rgb(255 255 255 / 1.8%);
+  }
+
+  .ct :global(.ct__laptop) {
+    --ld-laptop-bezel: 0.1875rem;
+    --ld-laptop-base: 0.3125rem;
+    filter: none;
+  }
+
+  /* On a laptop's screen the outline's pixel is the bezel's, so both kinds of unit are equally wide. */
+  .ct__screen {
+    padding: calc(var(--ct-pad) + 1px - 0.1875rem);
+  }
+
+  /* A part: unlit while it runs on a laptop, lit while AWS bills it by the hour. */
+  .ct__part {
+    display: grid;
+    place-items: center;
+    inline-size: var(--ct-part);
+    block-size: var(--ct-part);
+    border: 1px solid rgb(255 255 255 / 9%);
+    background: rgb(255 255 255 / 3%);
+  }
+
+  .ct__part :global(.stp-ui-resource-icon) {
+    --stp-resource-icon-color: #6a7575 !important;
+    filter: grayscale(1) opacity(0.7);
+  }
+
+  .ct__part.is-billed {
+    border-color: color-mix(in srgb, var(--ct-billed), transparent 45%);
+    background: color-mix(in srgb, var(--ct-billed), transparent 80%);
+  }
+
+  .ct__part.is-billed :global(.stp-ui-resource-icon) {
+    --stp-resource-icon-color: color-mix(in srgb, var(--ct-billed), white 30%) !important;
+    filter: grayscale(1) sepia(1) hue-rotate(-28deg) saturate(1.6) brightness(1.15);
+  }
+
+  /* What a side comes to: the figure, and what it counts. */
+  .ct__sum {
+    display: grid;
+    justify-items: start;
+    gap: 0.3125rem;
+    color: var(--ld-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.35;
+  }
+
+  .ct__sum > b {
+    color: var(--brand-text);
+    font: 800 2.75rem / 0.86 var(--brand-font-heading);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.045em;
+  }
+
+  .ct :global(.ct__state) {
+    margin-block-start: 0.375rem;
+    margin-inline-start: -0.25rem;
+    font-size: 0.8125rem;
+    transform-origin: 0 50%;
+  }
+
+  /* The dev box: the one square of the lower side that is lit, after the laptops. */
+  .ct__shared {
+    position: relative;
+    display: grid;
+    align-content: center;
+    margin-inline-start: 0.5rem;
+  }
+
+  .ct__stack--one {
+    grid-template-columns: var(--ct-part);
+  }
+
+  .ct__shared small {
+    position: absolute;
+    inset-block-start: calc(50% + var(--ct-part) / 2 + var(--ct-pad) + 0.4375rem);
+    inset-inline-start: 50%;
+    color: var(--ld-quiet);
+    font: 0.6875rem / 1.2 var(--ld-mono);
+    white-space: nowrap;
+    translate: -50% 0;
+  }
+
+  .ct__sums {
+    display: grid;
+    gap: 1.125rem;
+  }
+
+  /* Its price, a grey price label as in section 1. */
+  .ct :global(.ct__price) {
+    margin-inline-start: -0.25rem;
+    padding: 0.14em 0.5em 0.2em;
+    font-size: 1.125rem;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.15;
+    transform-origin: 0 50%;
+  }
+
+  .ct__per {
+    color: var(--ld-soft);
+  }
+
+  .ct__sum--box small {
+    font-size: 0.75rem;
+  }
+
+  .ct__note {
+    margin-block-start: 0.25rem;
+    padding-block-start: 1rem;
+    border-block-start: 1px solid var(--ld-line);
+    color: var(--ld-quiet);
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  /* A narrow column: each sum under what it counts. */
+  @container (max-width: 31rem) {
+    .ct__chart {
+      --ct-part: 1.5rem;
+      --ct-pad: 0.375rem;
+      --ct-between: 0.5rem;
+    }
+
+    .ct__side {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 1rem;
+    }
+
+    .ct__sum:not(.ct__sum--box) {
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: baseline;
+      column-gap: 0.625rem;
+    }
+
+    .ct__sum > b {
+      font-size: 2.25rem;
+    }
+
+    .ct :global(.ct__state) {
+      grid-column: 1 / -1;
+    }
+
+    .ct__side--local {
+      row-gap: 2rem;
+    }
+  }
+</style>

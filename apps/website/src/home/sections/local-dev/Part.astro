@@ -1,0 +1,78 @@
+---
+import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
+import { getResourceVisual } from '@stacktape/ui-react/resource-icon/catalog';
+import type { HTMLAttributes } from 'astro/types';
+
+/**
+ * One part of the sample stack, as section 1's cross-section draws a part: its icon in its AWS category's colour, its
+ * name as the config spells it, and how it runs.
+ */
+type Props = HTMLAttributes<'div'> & {
+  name: string;
+  /** The Stacktape resource type, for the icon. */
+  type: string;
+  runs?: string;
+};
+
+const { name, type, runs, class: className, ...attrs } = Astro.props;
+const tone = `var(--stp-aws-category-${getResourceVisual(type)?.category ?? 'compute'})`;
+---
+
+<div {...attrs} class:list={['ld-part', className]} style={`--ld-tone: ${tone}`}>
+  <span class="ld-part__tile"><ResourceIcon resourceType={type} size={16} /></span>
+  <strong>{name}</strong>
+  {runs ? <small>{runs}</small> : null}
+</div>
+
+<style>
+  .ld-part {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
+    align-items: center;
+    column-gap: 0.625rem;
+    min-inline-size: 0;
+    padding: 0.625rem 0.75rem;
+    border: 1px solid rgb(255 255 255 / 10%);
+    background: linear-gradient(180deg, #1c2222, #171c1c);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 5%),
+      0 1px 1px rgb(0 0 0 / 40%);
+  }
+
+  .ld-part__tile {
+    display: grid;
+    grid-row: 1 / span 2;
+    place-items: center;
+    inline-size: 1.875rem;
+    block-size: 1.875rem;
+    border: 1px solid color-mix(in srgb, var(--ld-tone), transparent 62%);
+    background: color-mix(in srgb, var(--ld-tone), transparent 88%);
+    color: var(--ld-tone);
+  }
+
+  .ld-part strong {
+    align-self: end;
+    overflow: hidden;
+    color: var(--brand-text);
+    font: 500 0.8125rem / 1.35 var(--ld-mono);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ld-part small {
+    align-self: start;
+    overflow: hidden;
+    color: var(--ld-quiet);
+    font-size: 0.75rem;
+    line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* A part with nothing under its name: the name stands at the icon's middle. */
+  .ld-part strong:last-child {
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+</style>
