@@ -57,13 +57,6 @@ export const BENCHMARKS: BenchmarkData = raw;
 
 export const toolName = (data: BenchmarkData, tool: string) => data.tools[tool as ToolId] ?? tool;
 
-/** The README section of one run in the public benchmark repository, where its method and results are. */
-export const runReadme = (date: string) => {
-  const run = BENCHMARKS.runs.find((candidate) => candidate.date === date);
-  if (!run) throw new Error(`The benchmark data has no run of ${date}`);
-  return run.readme;
-};
-
 export const findGroup = (comparisonId: string, viewId: string, app: string) => {
   const comparison = BENCHMARKS.comparisons.find((candidate) => candidate.id === comparisonId);
   const view = comparison?.views.find((candidate) => candidate.id === viewId);

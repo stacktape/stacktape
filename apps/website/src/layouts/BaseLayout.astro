@@ -15,9 +15,11 @@ type Props = {
   noindex?: boolean;
   /** Class applied to <html>, for page-level theming hooks. */
   htmlClass?: string;
+  /** The colour a phone's browser paints its own bars in: the page's header colour. */
+  themeColor?: string;
 };
 
-const { title, description, noindex = true, htmlClass } = Astro.props;
+const { title, description, noindex = true, htmlClass, themeColor = '#161c1c' } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site ?? 'https://stacktape.com').href;
 ---
 
@@ -35,7 +37,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site ?? 'https://stacktape.c
     <meta property="og:site_name" content="Stacktape" />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#161c1c" />
+    <meta name="theme-color" content={themeColor} />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <slot name="head" />
