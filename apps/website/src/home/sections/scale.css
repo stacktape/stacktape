@@ -3,8 +3,8 @@
  * file and sets its headline, opener, point titles, spacing and largest numerals from these values instead of its own.
  */
 :root {
-  /* Space above and below a section. */
-  --home-section-pad: clamp(3rem, 5vw, 5rem);
+  /* Space above and below a section. Two sections meet with twice this between them. */
+  --home-section-pad: clamp(5rem, 11vw, 11rem);
   /* The section headline, its opener, and the gap to the first picture. */
   --home-title-size: clamp(1.75rem, 1.2rem + 1.8vw, 2.5rem);
   --home-opener-size: clamp(1rem, 0.95rem + 0.25vw, 1.125rem);
