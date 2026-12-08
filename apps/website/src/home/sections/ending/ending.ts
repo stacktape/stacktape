@@ -1,6 +1,6 @@
 /**
  * Every word of the end of the home page: what customers have said, the questions a buyer still has, and the closing
- * call to action. All of it comes from the live home page (`structures/b/Proof.astro`, `Questions.astro` and
+ * call to action. All of it comes from the home page this one replaced (its `Proof.astro`, `Questions.astro` and
  * `Closing.astro`) and from the label hero; nothing is added.
  */
 

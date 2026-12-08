@@ -1,8 +1,44 @@
 ---
-import Hero from '../home/heroes/h5/Hero.astro';
-import Page from '../home/structures/b/Page.astro';
+import BrandHead from '../brand/BrandHead.astro';
+import SiteFooter from '../brand/SiteFooter.astro';
+import SiteHeader from '../brand/SiteHeader.astro';
+import Hero from '../home/heroes/label/Hero.astro';
+import '../home/page.css';
+import Agents from '../home/sections/agents/Agents.astro';
+import Costs from '../home/sections/costs/Costs.astro';
+import Deployments from '../home/sections/deployments/Deployments.astro';
+import Ending from '../home/sections/ending/Ending.astro';
+import Help from '../home/sections/help/Help.astro';
+import Infrastructure from '../home/sections/infrastructure/Infrastructure.astro';
+import LocalDev from '../home/sections/local-dev/LocalDev.astro';
+import Observability from '../home/sections/observability/Observability.astro';
+import Ownership from '../home/sections/ownership/Ownership.astro';
+import Security from '../home/sections/security/Security.astro';
+import BaseLayout from '../layouts/BaseLayout.astro';
 ---
 
-<Page>
-  <Hero slot="hero" />
-</Page>
+<!-- The home page: the label hero, nine sections in its language, then the ending. `home/page.css` is its frame. -->
+<BaseLayout
+  title="Stacktape: the best way to use AWS for startups and small teams"
+  description="Stacktape reads your repository, designs the AWS infrastructure, deploys it to your own AWS account and keeps it running."
+  htmlClass="brand home-page"
+  themeColor="#0f1414"
+  noindex={false}
+>
+  <BrandHead slot="head" />
+  <SiteHeader startHref="#install" />
+  <main>
+    <Hero />
+    <div data-home-section="infrastructure"><Infrastructure /></div>
+    <div data-home-section="costs"><Costs /></div>
+    <div data-home-section="deployments"><Deployments /></div>
+    <div data-home-section="observability"><Observability /></div>
+    <div data-home-section="local-dev"><LocalDev /></div>
+    <div data-home-section="agents"><Agents /></div>
+    <div data-home-section="security"><Security /></div>
+    <div data-home-section="ownership"><Ownership /></div>
+    <div data-home-section="help"><Help /></div>
+    <Ending />
+  </main>
+  <SiteFooter />
+</BaseLayout>

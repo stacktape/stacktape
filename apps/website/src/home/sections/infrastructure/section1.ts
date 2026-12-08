@@ -1,7 +1,7 @@
 /**
  * Every word and number of the home page's first section, "Optimal AWS infrastructure".
  *
- * The sample is acme-shop, the stack `stacktape init` proposes in the main picture (`structures/b/ui/Designs.astro`
+ * The sample is acme-shop, the stack `stacktape init` proposes in the main picture (`diagram.css`
  * documents the config and how each price is computed). The resource counts are measured on the CloudFormation template
  * the CLI generates for exactly that config (public repository at f44eec092, a new `acme-shop-prod` stack in us-east-1,
  * connected to the Console): 82 entries under `Resources`, one for each of the six named resources and 76 more. Replace

@@ -2,14 +2,14 @@
 import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
 import { getResourceVisual } from '@stacktape/ui-react/resource-icon/catalog';
 import { codeParts } from '../../code-text';
-import '../../structures/b/ui/designs/diagram.css';
-import phoneDiagramSource from '../../structures/b/ui/designs/diagram-phone.svg?raw';
-import diagramSource from '../../structures/b/ui/designs/diagram.svg?raw';
+import './diagram.css';
+import phoneDiagramSource from './diagram-phone.svg?raw';
+import diagramSource from './diagram.svg?raw';
 import { PROPOSAL, RESOURCES } from './section1';
 
 /*
  * The section's first picture: the stack `stacktape init` proposes for acme-shop, as one card. The diagram is the live
- * page's (`structures/b/ui/Designs.astro` says how it was rendered and how each price is computed). Beside it stand the
+ * page's (`diagram.css` says how it was rendered and how each price is computed). Beside it stand the
  * estimate and a row for each resource with the line of code it was detected from.
  *
  * The card is calm: no tape and no glow. The diagram's colours are the only colour, and each row's icon repeats its

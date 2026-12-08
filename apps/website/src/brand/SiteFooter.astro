@@ -10,7 +10,7 @@ const columns = [
   {
     label: 'Product',
     links: [
-      ['How it works', '/#designs'],
+      ['How it works', '/#infrastructure'],
       ['Pricing', '/pricing'],
       ['Starter projects', `${docs}/getting-started/starter-projects`],
       ['Changelog', `${github}/releases`],
@@ -83,10 +83,11 @@ const columns = [
 <style>
   .brand-footer {
     padding-block: var(--brand-space-7) var(--brand-space-5);
-    border-block-start: 1px solid var(--brand-border);
-    background: var(--brand-page);
+    /* A page whose own surface differs from the site's sets these, as the home page does (`home/page.css`). */
+    border-block-start: 1px solid var(--site-bar-line, var(--brand-border));
+    background: var(--site-footer-surface, var(--brand-page));
     color: var(--brand-muted);
-    font: var(--brand-type-sm) / var(--brand-leading-body) var(--brand-font-body);
+    font: var(--brand-type-sm) / var(--brand-leading-body) var(--site-bar-font, var(--brand-font-body));
   }
 
   .footer-main {
@@ -127,7 +128,7 @@ const columns = [
     flex-wrap: wrap;
     gap: var(--brand-space-2) var(--brand-space-5);
     padding-block-start: var(--brand-space-5);
-    border-block-start: 1px solid var(--brand-border);
+    border-block-start: 1px solid var(--site-bar-line, var(--brand-border));
   }
 
   .footer-end a:last-child {
@@ -152,58 +153,58 @@ const columns = [
     }
   }
   @media (max-width: 40rem) {
-    :global(.s-b) .brand-footer {
+    :global(.home-page) .brand-footer {
       padding-block: var(--brand-space-6) var(--brand-space-5);
       font-size: var(--home-caption);
     }
 
-    :global(.s-b) .footer-main {
+    :global(.home-page) .footer-main {
       gap: var(--brand-space-5);
       padding-block-end: var(--brand-space-5);
     }
 
-    :global(.s-b) nav {
+    :global(.home-page) nav {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       grid-template-areas: 'product company' 'docs legal';
       gap: var(--brand-space-4) var(--brand-space-5);
     }
 
-    :global(.s-b) nav p {
+    :global(.home-page) nav p {
       margin-block-end: var(--brand-space-2);
     }
 
-    :global(.s-b) nav ul {
+    :global(.home-page) nav ul {
       gap: var(--brand-space-1);
     }
 
-    :global(.s-b) [data-column='Product'] {
+    :global(.home-page) [data-column='Product'] {
       grid-area: product;
     }
 
-    :global(.s-b) [data-column='Docs'] {
+    :global(.home-page) [data-column='Docs'] {
       grid-area: docs;
     }
 
-    :global(.s-b) [data-column='Company'] {
+    :global(.home-page) [data-column='Company'] {
       grid-area: company;
     }
 
-    :global(.s-b) [data-column='Legal'] {
+    :global(.home-page) [data-column='Legal'] {
       grid-area: legal;
     }
 
-    :global(.s-b) .footer-wide {
+    :global(.home-page) .footer-wide {
       display: none;
     }
 
-    :global(.s-b) .footer-end {
+    :global(.home-page) .footer-end {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: var(--brand-space-2) var(--brand-space-5);
       padding-top: var(--brand-space-4);
     }
 
-    :global(.s-b) .footer-end a:last-child {
+    :global(.home-page) .footer-end a:last-child {
       margin-inline-start: 0;
     }
   }
