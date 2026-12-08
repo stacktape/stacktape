@@ -26,7 +26,7 @@ const REGION = 'us-east-1';
  */
 export const SPLIT = {
   title: 'Same config, laptop to AWS',
-  line: '`stacktape dev` reads your production config and runs containers, frontends and databases locally, the rest in AWS.',
+  line: '`stacktape dev` uses your production config. Containers, frontends and databases run locally. The rest is in AWS.',
   laptop: {
     name: 'Your laptop',
     command: 'stacktape dev --stage dev',
@@ -55,7 +55,7 @@ export const SPLIT = {
   back: { label: 'Encrypted tunnel', rest: 'The function reads your local database' },
   /** One variable of `mainDb`, and its value in each place. The name is the same; only the value changes. */
   variable: {
-    lead: 'Your code reads the same variables in both places',
+    lead: 'Same environment variable in both places',
     name: 'STP_MAIN_DB_CONNECTION_STRING',
     local: { where: 'On your laptop', value: 'postgres://…@localhost:5432/shop' },
     deployed: { where: 'Deployed', value: 'postgres://…@….rds.amazonaws.com:5432/shop' }

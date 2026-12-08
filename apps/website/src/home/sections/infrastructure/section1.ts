@@ -76,7 +76,7 @@ export const RESOURCES = [
 export const PROPOSAL = {
   title: 'Proposed by the setup wizard',
   /** Backticks mark code. */
-  line: 'Run `stacktape init` locally to see your proposed AWS stack, monthly cost, and matching code.',
+  line: 'Run `stacktape init` locally to see your AWS stack, monthly cost, and why each part is there.',
   project: 'acme-shop',
   /** The sum of the monthly prices above, at AWS list prices in this region. */
   monthly: RESOURCES.reduce((sum, { monthly }) => sum + monthly, 0),
@@ -102,7 +102,7 @@ export const NAMED = [
  * decision is true of the stack the wizard proposes for production (`acme-shop-prod`), not of a bare CLI config.
  */
 export const SET_UP = [
-  { decision: 'VPC across 3 availability zones', plain: 'The database is reachable only from inside it.', count: 22 },
+  { decision: 'VPC across 3 availability zones', plain: 'Database is reachable only inside the VPC.', count: 22 },
   { decision: 'HTTPS gateway and CDN in front', plain: 'Containers accept traffic only from the gateway.', count: 17 },
   {
     decision: 'Own IAM role per service',
@@ -121,7 +121,7 @@ export const SET_UP = [
   }
 ] as const;
 
-export const SET_UP_REST = { what: 'Parameter groups and helpers', count: 5 };
+export const SET_UP_REST = { what: 'Config and helper resources', count: 5 };
 
 export const SET_UP_TOTAL = SET_UP.reduce((sum, { count }) => sum + count, SET_UP_REST.count);
 

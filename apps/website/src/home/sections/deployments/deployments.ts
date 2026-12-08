@@ -45,7 +45,7 @@ export const SOURCE = {
  */
 export const SPEED = {
   title: 'Containers and functions in seconds',
-  line: 'Seconds from starting the deploy until the changed code serves. Median of 10 runs.',
+  line: 'Seconds from deploy start until your changed code is live. Median of 10 runs.',
   charts: [
     {
       key: 'container',
@@ -79,7 +79,7 @@ export const GIT_PUSH = {
   runner: {
     where: 'Build runner in your AWS account',
     machine: 'c7a.2xlarge',
-    facts: 'Its build cache stays on its disk. It stops after 15 idle minutes.',
+    facts: 'Build cache stays on disk. Stops after 15 idle minutes.',
     built: 'built',
     skipped: 'unchanged',
     services: [
@@ -144,7 +144,7 @@ export const PREVIEWS = {
     label: 'What this preview cost',
     kind: 'projection',
     amount: usd(PROJECTED),
-    detail: `It existed for ${LIFETIME.hours} hours and slept for ${LIFETIME.asleep} of them.`
+    detail: `Lasted ${LIFETIME.hours} hours, asleep for ${LIFETIME.asleep} of them.`
   }
 };
 

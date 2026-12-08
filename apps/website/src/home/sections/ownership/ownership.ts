@@ -81,12 +81,12 @@ export const BILL = {
           amount: dollars((MANAGED_SPEND * FLEXIBLE_RATE) / 100),
           mark: null
         },
-        { what: 'Seats, unlimited', amount: '$0', mark: null },
-        { what: 'AWS that Stacktape does not manage', amount: '$0', mark: null }
+        { what: 'Unlimited seats', amount: '$0', mark: null },
+        { what: 'AWS spend outside Stacktape', amount: '$0', mark: null }
       ]
     }
   ],
-  free: { name: 'Free plan', amount: '$0', rest: `while managed AWS spend is up to ${dollars(FREE_LIMIT)} a month.` }
+  free: { name: 'Free plan', amount: '$0', rest: `up to ${dollars(FREE_LIMIT)} a month of managed AWS spend.` }
 } as const;
 
 /**
@@ -100,6 +100,6 @@ export const PATH = {
   stops: [
     { command: 'stacktape deploy', fact: 'No account', key: false },
     { command: 'stacktape connect', fact: 'Nothing redeployed or renamed', key: true },
-    { command: 'stacktape logout', fact: 'Workloads untouched', key: false }
+    { command: 'stacktape logout', fact: 'App stays untouched', key: false }
   ]
 } as const;

@@ -27,7 +27,7 @@ const PROJECT = 'acme-shop';
  */
 export const SAVINGS = {
   title: 'Automatic savings from real AWS usage',
-  line: 'Every day Stacktape checks your last 14 days of AWS usage. Safe savings go to your Slack.',
+  line: 'Stacktape checks your last 14 days of AWS usage daily. Safe ways to save go to Slack.',
   found: 'Found automatically',
   channel: 'aws-costs',
   sender: 'Stacktape',
@@ -101,7 +101,7 @@ export const SLEEP = {
  */
 export const CHEAP = {
   title: 'Engineered cheap from day one',
-  line: 'No load balancer or NAT Gateway unless you ask for one. EC2 or ARM is one config line.',
+  line: 'No load balancer or NAT Gateway unless you ask. Switch to EC2 or ARM in one line.',
   columns: { part: 'What you need', usual: 'Typical AWS setup', ours: 'Stacktape' },
   rows: [
     {

@@ -154,7 +154,7 @@ export const INCIDENT = {
     label: 'Live release',
     version: RELEASE.version,
     commit: RELEASE.commit,
-    deployed: 'deployed 14 min before it opened'
+    deployed: 'deployed 14 min earlier'
   },
   assessment: {
     label: 'AI assessment',

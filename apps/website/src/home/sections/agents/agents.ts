@@ -11,7 +11,7 @@ export const HEADLINE = { before: 'Built for', taped: 'coding agents' };
 
 export const OPENER = {
   frame: "Most cloud MCP servers dump dozens of tools and raw logs into your agent's context.",
-  claim: 'Stacktape exposes six typed tools with offline docs and safe local testing.'
+  claim: 'Your agent gets six typed tools, offline docs, and safe local testing.'
 };
 
 const PROJECT = 'acme-shop';
@@ -32,10 +32,10 @@ export const TOOLS = {
   prefix: 'stacktape_',
   tools: [
     { name: 'project', does: 'reads your repo and config' },
-    { name: 'docs', does: 'searches the bundled docs' },
+    { name: 'docs', does: 'searches offline docs' },
     { name: 'cli', does: 'plans and runs commands' },
     { name: 'dev', does: 'runs and tests dev mode' },
-    { name: 'incident', does: "fetches an incident's context" },
+    { name: 'incident', does: 'reads incident context' },
     { name: 'sign_in', does: 'signs in through your browser' }
   ]
 } as const;
@@ -63,7 +63,7 @@ export const LOOP = {
  */
 export const GATES = {
   title: 'Deletes need a human',
-  line: 'Secrets come back as `<<OMITTED>>`. Deleting a stack or a secret waits for your own confirmation.',
+  line: 'Secrets come back as `<<OMITTED>>`. Deleting a stack or secret waits for you to confirm.',
   tiers: [
     {
       level: 'Reads',
@@ -101,7 +101,7 @@ export const GATES = {
  */
 export const DOCS = {
   title: 'Offline docs pinned to CLI',
-  line: 'Your agent searches bundled docs and the exact config schema offline, instead of guessing stale syntax.',
+  line: 'Your agent searches offline docs and the exact config schema instead of guessing old syntax.',
   tool: 'stacktape_docs',
   call: { action: 'get', resourceType: 'relational-database', propertyName: 'accessibilityMode' },
   result: {

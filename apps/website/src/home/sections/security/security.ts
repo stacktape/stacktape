@@ -57,7 +57,7 @@ export const GUARDRAILS = {
  */
 export const TIMELINE = {
   title: 'New CVEs in old deploys',
-  line: 'Each deploy saves a list of its packages. Stacktape checks it against OSV.dev again every night.',
+  line: 'Every deploy saves its package list. Stacktape re-checks it against OSV.dev every night.',
   days: ['Mon', 'Tue', 'Wed', 'Thu'],
   deploy: { day: 0, at: 0.3, label: 'Deploy', resource: 'api', fact: 'Package list saved in your S3' },
   /** A check falls on the night before each day. */
@@ -103,7 +103,7 @@ export const FINDINGS = {
     stage: `${PROJECT} / ${STAGE}`,
     rows: [
       { name: 'api', type: 'web-service', reach: 'Anyone on the internet', note: 'Firewall on', flagged: false },
-      { name: 'mainDb', type: 'relational-database', reach: 'Only your own workloads', note: null, flagged: false },
+      { name: 'mainDb', type: 'relational-database', reach: 'Only your own app', note: null, flagged: false },
       { name: 'uploads', type: 'bucket', reach: 'Anyone can read', note: 'Flagged', flagged: true }
     ]
   }
@@ -115,13 +115,13 @@ export const FINDINGS = {
  */
 export const TRUST = {
   title: 'Inspectable AWS role, scoped team',
-  line: 'Delete one CloudFormation stack to revoke the role. Two-factor sign-in can be required; SSO is on Flexible.',
+  line: 'Delete one CloudFormation stack to revoke access. Require two-factor sign-in; SSO is on the Flexible plan.',
   member: { name: 'Alice', role: 'Developer', fact: 'Chosen projects only' },
   console: { name: 'Stacktape Console', fact: 'Audit log, 400 days' },
   step: 'assumes',
   account: {
     label: 'Your AWS account',
-    cap: 'Cap it with your AWS SCPs',
+    cap: 'Limit access via AWS SCPs',
     role: { name: 'IAM role', note: 'One role, created by a stack you can read' },
     parts: [
       { name: 'Secrets Manager', fact: 'Secrets stay here' },

@@ -10,8 +10,7 @@ export const HEADLINE = { plain: 'Support that answers', taped: 'in minutes' };
 
 export const OPENER = {
   frame: 'Skip the ticket queue and the support bot.',
-  claim:
-    'Ask in a shared Slack channel and get an answer from the engineers who built Stacktape in 12 minutes on average.'
+  claim: 'Ask in a shared Slack channel. The engineers who built Stacktape answer in 12 minutes on average.'
 };
 
 /** The plans both points come with, said once under the section. */
@@ -51,7 +50,7 @@ export const THREAD = {
  */
 export const REQUESTS = {
   title: 'Your feature requests come first',
-  line: 'Need an AWS option that is not wrapped yet? Customer requests go to the front of the roadmap.',
+  line: 'Need an AWS option not supported yet? Customer requests go to the front of the roadmap.',
   label: 'Roadmap',
   request: { title: 'Node.js 26 for functions', from: 'Asked in #acme-stacktape', state: 'Shipped' },
   queued: ['Planned work', 'Planned work'],

@@ -59,7 +59,7 @@ export const QUESTIONS: { title: string; list: Question[] } = {
   list: [
     {
       q: 'What does it cost?',
-      a: 'The CLI is free. The Console is free up to $200 a month of managed AWS spend. Above that, Flexible costs 19–29% of it, and the rate drops as spend grows.',
+      a: 'The CLI is free. The Console is free up to $200 a month of managed AWS spend. Above that, the Flexible plan is 19–29%, and the rate drops as spend grows.',
       link: { label: 'See pricing', href: '/pricing' }
     },
     {
@@ -76,7 +76,7 @@ export const QUESTIONS: { title: string; list: Question[] } = {
     },
     {
       q: 'How does it compare to Terraform, CDK or SST?',
-      a: 'Those give you building blocks to maintain yourself. Stacktape proposes your stack from your code. The Console adds Git deploys, monitoring, security, incidents and costs.'
+      a: 'They give you building blocks to maintain. Stacktape proposes your stack from code. The Console adds Git deploys, monitoring, security, incident alerts and cost tracking.'
     },
     {
       q: 'What data leaves our AWS account?',
