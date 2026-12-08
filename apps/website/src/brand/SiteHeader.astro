@@ -78,8 +78,9 @@ const current = (href: string) => (path === href ? 'page' : path.startsWith(`${h
     position: sticky;
     z-index: 20;
     inset-block-start: 0;
-    background: var(--brand-page);
-    border-block-end: 1px solid var(--brand-border);
+    /* A page whose own surface differs from the site's sets these, as the home page does (`home/page.css`). */
+    background: var(--site-header-surface, var(--brand-page));
+    border-block-end: 1px solid var(--site-bar-line, var(--brand-border));
   }
 
   .header-inner {
@@ -87,9 +88,14 @@ const current = (href: string) => (path === href ? 'page' : path.startsWith(`${h
     align-items: center;
     gap: var(--brand-space-5);
     min-height: 4.25rem;
-    font-family: var(--brand-font-body);
+    font-family: var(--site-bar-font, var(--brand-font-body));
     font-size: var(--brand-type-sm);
     white-space: nowrap;
+  }
+
+  /* The button is set in the header's typeface, whichever the page gives it. */
+  .header-inner :global(.brand-button) {
+    font-family: inherit;
   }
 
   .home {
@@ -175,30 +181,30 @@ const current = (href: string) => (path === href ? 'page' : path.startsWith(`${h
     }
   }
   @media (max-width: 40rem) {
-    :global(.s-b) .header-inner {
+    :global(.home-page) .header-inner {
       min-height: calc(3.5rem - 1px);
     }
 
-    :global(.s-b) .brand-header:not([data-past-install]) :global(.brand-button) {
+    :global(.home-page) .brand-header:not([data-past-install]) :global(.brand-button) {
       display: none;
     }
 
-    :global(.s-b) .menu {
+    :global(.home-page) .menu {
       position: static;
     }
 
-    :global(.s-b) .menu summary {
+    :global(.home-page) .menu summary {
       border: 0;
     }
 
-    :global(.s-b) .menu[open]::before {
+    :global(.home-page) .menu[open]::before {
       position: fixed;
       inset: 3.5rem 0 0;
       background: color-mix(in srgb, var(--brand-inset), transparent 25%);
       content: '';
     }
 
-    :global(.s-b) .menu nav {
+    :global(.home-page) .menu nav {
       inset: 100% 0 auto;
       max-height: calc(100dvh - 3.5rem);
       min-width: 0;
@@ -208,7 +214,7 @@ const current = (href: string) => (path === href ? 'page' : path.startsWith(`${h
       font-size: 1.0625rem;
     }
 
-    :global(.s-b) .menu nav a {
+    :global(.home-page) .menu nav a {
       display: flex;
       align-items: center;
       min-height: 3.25rem;
@@ -217,7 +223,7 @@ const current = (href: string) => (path === href ? 'page' : path.startsWith(`${h
       color: var(--brand-text);
     }
 
-    :global(.s-b) .menu nav a:last-child {
+    :global(.home-page) .menu nav a:last-child {
       justify-content: center;
       margin-top: var(--brand-space-4);
       border: 1px solid var(--brand-muted);

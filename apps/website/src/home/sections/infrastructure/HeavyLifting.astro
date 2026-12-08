@@ -1,0 +1,271 @@
+---
+import Label from './Label.astro';
+import { HEAVY_LIFTING, NAMED, SET_UP, SET_UP_REST, SET_UP_TOTAL } from './section1';
+
+/*
+ * A before and after: the six resources the reader writes, as a short list, beside the checked list of what Stacktape
+ * sets up around them. Each checked row is one decision a team would otherwise make and build itself, with the number
+ * of AWS resources behind it.
+ *
+ * Six against 76 is the section's one loud thing: the two figures are the largest in the section, and the 76 stands on
+ * the section's only piece of grey tape.
+ */
+const summary = `You write ${NAMED.length} resources. Stacktape sets up ${SET_UP_TOTAL} more AWS resources: ${[...SET_UP.map(({ decision, count }) => `${decision} (${count})`), `${SET_UP_REST.what} (${SET_UP_REST.count})`].join(', ')}.`;
+---
+
+<article class="hl" data-home-point="p2">
+  <div class="s1-point__words">
+    <h3 class="s1-point__title">{HEAVY_LIFTING.title}</h3>
+    <p class="s1-point__line">{HEAVY_LIFTING.line}</p>
+  </div>
+  <div class="hl__picture" role="group" aria-label={summary}>
+    <div class="hl__panel hl__panel--named">
+      <p class="hl__sum">
+        <b class="hl__figure">{NAMED.length}</b>
+        <span>
+          <strong>{HEAVY_LIFTING.named.what}</strong>
+          <small>{HEAVY_LIFTING.named.lines}</small>
+        </span>
+      </p>
+      <ul class="hl__names">
+        {
+          NAMED.map(({ name, what }) => (
+            <li>
+              <code>{name}</code>
+              <span>{what}</span>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+    <div class="hl__panel hl__panel--setup">
+      <p class="hl__sum">
+        <Label tilt={-1.4} class="hl__figure" as="b">{SET_UP_TOTAL}</Label>
+        <span>
+          <strong>{HEAVY_LIFTING.setUp.what}</strong>
+          <small>{HEAVY_LIFTING.setUp.lines}</small>
+        </span>
+      </p>
+      <ul class="hl__checks">
+        {
+          SET_UP.map(({ decision, plain, count }) => (
+            <li>
+              <svg class="hl__check" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                <path d="M3 8.5l3.2 3.2L13 4.8" />
+              </svg>
+              <strong>{decision}</strong>
+              <span>{plain}</span>
+              <small>{count} resources</small>
+            </li>
+          ))
+        }
+        <li class="hl__rest">
+          <span>{SET_UP_REST.what}</span>
+          <small>{SET_UP_REST.count} resources</small>
+        </li>
+      </ul>
+    </div>
+  </div>
+</article>
+
+<style>
+  /* The short list is as narrow as its words; the checked list takes the rest. */
+  .hl__picture {
+    display: grid;
+    grid-template-columns: clamp(16rem, 23cqi, 19.5rem) minmax(0, 1fr);
+    gap: clamp(0.75rem, 1.2cqi, 1rem);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hl__panel {
+    --hl-pad: clamp(1rem, 1.7cqi, 1.5rem);
+    display: grid;
+    grid-template-rows: auto 1fr;
+    min-inline-size: 0;
+    padding: var(--hl-pad) var(--hl-pad) calc(var(--hl-pad) - 0.5rem);
+    border: 1px solid var(--s1-line);
+  }
+
+  /* What the reader writes is a quiet well, like a file. What Stacktape sets up is the card that stands out. */
+  .hl__panel--named {
+    background: var(--s1-well);
+  }
+
+  .hl__panel--setup {
+    border-color: var(--s1-card-border);
+    background: var(--s1-card);
+    box-shadow: var(--s1-card-shadow);
+  }
+
+  /* A panel's sum: the figure, and beside it what is counted over the same thing in lines of text. */
+  .hl__sum {
+    display: flex;
+    align-items: center;
+    gap: 0.875rem;
+    min-block-size: calc(var(--home-figure-size) * 1.3);
+    padding-block-end: calc(var(--hl-pad) - 0.25rem);
+  }
+
+  .hl :global(.hl__figure) {
+    flex: none;
+    color: var(--brand-text);
+    font: 800 var(--home-figure-size) / 1 var(--brand-font-heading);
+    letter-spacing: -0.04em;
+  }
+
+  .hl :global(.s1-label.hl__figure) {
+    padding: 0.1em 0.34em 0.14em;
+  }
+
+  .hl__sum span {
+    display: grid;
+    gap: 0.0625rem;
+    min-inline-size: 0;
+  }
+
+  .hl__sum strong {
+    color: var(--brand-text);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  .hl__sum small {
+    color: var(--s1-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  /* The six names as the config spells them, and what each is. */
+  .hl__names {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: space-between;
+    column-gap: 1rem;
+  }
+
+  .hl__names li {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: baseline;
+    padding-block: 0.3125rem;
+    border-block-start: 1px solid var(--s1-line);
+    color: var(--s1-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .hl__names code {
+    color: var(--s1-soft);
+    font: 0.8125rem / 1.4 var(--s1-mono);
+  }
+
+  /* A checked row: the decision, what it means in plain words, and how many AWS resources it takes. */
+  .hl__checks {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    align-content: space-between;
+    column-gap: 0.75rem;
+  }
+
+  .hl__checks li {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: baseline;
+    padding-block: 0.4375rem;
+    border-block-start: 1px solid var(--s1-line);
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .hl__check {
+    align-self: center;
+    fill: none;
+    stroke: var(--brand-teal);
+    stroke-linecap: square;
+    stroke-width: 1.75;
+  }
+
+  .hl__checks strong {
+    padding-inline-end: 0.75rem;
+    color: var(--brand-text);
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  .hl__checks span {
+    color: var(--s1-quiet);
+  }
+
+  .hl__checks small {
+    color: var(--s1-faint);
+    font-size: 0.8125rem;
+    text-align: end;
+    white-space: nowrap;
+  }
+
+  /* The resources that belong to none of the five decisions, so the counts add up. */
+  .hl__checks .hl__rest {
+    padding-block: 0.375rem;
+    font-size: 0.8125rem;
+  }
+
+  .hl__checks .hl__rest > span {
+    grid-area: 1 / 2 / auto / 4;
+    color: var(--s1-faint);
+  }
+
+  .hl__checks .hl__rest > small {
+    grid-column: -2 / -1;
+  }
+
+  /* A narrower frame: what a decision means goes under it. */
+  @container (max-width: 68rem) {
+    .hl__checks {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+
+    .hl__checks li {
+      padding-block: 0.5rem;
+    }
+
+    .hl__checks strong {
+      padding: 0;
+    }
+
+    .hl__checks li > span {
+      grid-area: 2 / 2;
+    }
+
+    .hl__check {
+      align-self: baseline;
+      translate: 0 0.1875rem;
+    }
+
+    .hl__checks .hl__rest > span {
+      grid-area: 1 / 2;
+    }
+  }
+
+  /* A phone: the short list over the checked list, and a row's count under its words. */
+  @container (max-width: 44rem) {
+    .hl__picture {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .hl__checks {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    .hl__checks li > small {
+      grid-area: auto / 2;
+      text-align: start;
+    }
+
+    .hl__checks .hl__rest > small {
+      grid-area: 2 / 2;
+    }
+  }
+</style>

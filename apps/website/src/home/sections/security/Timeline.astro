@@ -1,0 +1,261 @@
+---
+import { TIMELINE } from './security';
+
+/*
+ * Four days of one deploy as a week in a calendar. The deploy is the entry that spans the week, as a calendar draws
+ * anything that lasts several days: it starts on Monday and is still there on Thursday. Under it each day holds what
+ * happened that day. Nothing is deployed after Monday, a CVE is published on Wednesday, and Thursday's nightly check
+ * finds it. The alert that check sends stands under the week as the message it is.
+ *
+ * A narrow column shows the days one under the other, as a calendar's agenda does.
+ */
+const { days, deploy, checks, advisory, alert } = TIMELINE;
+
+type Entry = { at: number; kind: 'saved' | 'check' | 'found' | 'cve'; text: string; note?: string };
+/** What each day holds, in the order it happened. A check runs in the night before its day. */
+const week = days.map((name, day) => {
+  const entries: Entry[] = [];
+  const check = checks.find((item) => item.day === day);
+  if (check) {
+    entries.push({
+      at: 0,
+      kind: check.found ? 'found' : 'check',
+      text: TIMELINE.checkLabel,
+      note: check.found ? TIMELINE.found : TIMELINE.clean
+    });
+  }
+  if (deploy.day === day) entries.push({ at: deploy.at, kind: 'saved', text: deploy.fact });
+  if (advisory.day === day) entries.push({ at: advisory.at, kind: 'cve', text: advisory.label, note: advisory.source });
+  return { name, entries: entries.toSorted((a, b) => a.at - b.at) };
+});
+const found = checks.find((check) => check.found);
+const summary = `${days[deploy.day]}: ${deploy.label} ${deploy.resource}. ${deploy.fact}. ${TIMELINE.checkLabel} on ${checks
+  .filter((check) => !check.found)
+  .map((check) => days[check.day])
+  .join(' and ')}: ${TIMELINE.clean}. ${days[advisory.day]}: ${advisory.label} on ${advisory.source}. ${TIMELINE.checkLabel} on ${days[found?.day ?? 0]}: ${alert.text}, ${alert.workload}, ${alert.fix}. ${TIMELINE.running}.`;
+---
+
+<article class="tl" data-home-point="p2">
+  <h3 class="home-point__title">{TIMELINE.title}</h3>
+  <p class="home-point__line">{TIMELINE.line}</p>
+  <figure class="tl__figure" role="img" aria-label={summary}>
+    <div class="tl__week" style={`--tl-days: ${days.length}`}>
+      {week.map((day, index) => <p class="tl__day" style={`--tl-at: ${index + 1}`}>{day.name}</p>)}
+      <p class="tl__span" style={`--tl-from: ${deploy.day + 1}`}>
+        <span>{deploy.label} <code>{deploy.resource}</code></span>
+        <span>{TIMELINE.running}</span>
+      </p>
+      {
+        week.map((day, index) => (
+          <ul class:list={['tl__entries', index === 0 && 'tl__entries--first']} style={`--tl-at: ${index + 1}`}>
+            {day.entries.map((entry) => (
+              <li class={`tl__entry tl__entry--${entry.kind}`}>
+                {entry.text}
+                {entry.note ? <small>{entry.note}</small> : null}
+              </li>
+            ))}
+          </ul>
+        ))
+      }
+    </div>
+    <div class="tl__alert">
+      <img class="tl__avatar" src="/brand/logo-icon.svg" alt="" width="24" height="24" loading="lazy" />
+      <p class="tl__text">{alert.text}</p>
+      <p class="tl__meta">
+        <code>{alert.workload}</code>
+        <span class="sec-severity">{alert.severity}</span>
+        <span>{alert.fix}</span>
+      </p>
+    </div>
+  </figure>
+</article>
+
+<style>
+  .tl {
+    container-type: inline-size;
+  }
+
+  .tl__figure {
+    margin-block-start: 1.25rem;
+  }
+
+  /* A week view: a column a day, hairlines between the days. */
+  .tl__week {
+    display: grid;
+    grid-template-columns: repeat(var(--tl-days), minmax(0, 1fr));
+    grid-template-rows: auto auto 1fr;
+    border: 1px solid var(--sec-line);
+    background: rgb(255 255 255 / 1.5%);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .tl__day {
+    grid-area: 1 / var(--tl-at);
+    padding: 0.4375rem 0.625rem;
+    border-block-end: 1px solid var(--sec-line);
+    color: var(--sec-quiet);
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+
+  .tl__day:not(:first-child),
+  .tl__entries:not(.tl__entries--first) {
+    border-inline-start: 1px solid var(--sec-line);
+  }
+
+  /* The deploy: one entry across the days it lasts, as a calendar draws them. */
+  .tl__span {
+    display: flex;
+    grid-area: 2 / var(--tl-from) / auto / -1;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin: 0.4375rem 0 0 0.375rem;
+    padding: 0.25rem 0.625rem;
+    border-inline-start: 2px solid var(--sec-good);
+    background: color-mix(in srgb, var(--sec-good), transparent 88%);
+    color: var(--brand-text);
+    font-weight: 500;
+    /* It runs on past the week's last day. */
+    mask-image: linear-gradient(90deg, #000 calc(100% - 2rem), transparent);
+  }
+
+  .tl__span code {
+    font: 500 0.9375em var(--sec-mono);
+  }
+
+  .tl__span span + span {
+    padding-inline-end: 1.25rem;
+    color: var(--sec-soft);
+    font-size: 0.75rem;
+    font-weight: 400;
+  }
+
+  /* What one day holds. */
+  .tl__entries {
+    display: grid;
+    grid-area: 3 / var(--tl-at);
+    align-content: start;
+    gap: 0.375rem;
+    min-block-size: 5.75rem;
+    padding: 0.4375rem 0.375rem 0.625rem;
+  }
+
+  .tl__entry {
+    display: grid;
+    padding: 0.1875rem 0.5rem 0.25rem;
+    border-inline-start: 2px solid rgb(255 255 255 / 16%);
+    color: var(--sec-soft);
+    text-wrap: balance;
+  }
+
+  .tl__entry small {
+    color: var(--sec-quiet);
+    font-size: 0.75rem;
+  }
+
+  /* A check that found nothing: its result in the logo's teal. */
+  .tl__entry--check small {
+    color: var(--sec-good);
+  }
+
+  /* What is wrong, in its tone: the advisory, and the check that finds it. */
+  .tl__entry--cve,
+  .tl__entry--found {
+    border-inline-start-color: var(--sec-bad);
+    background: color-mix(in srgb, var(--sec-bad), transparent 91%);
+    color: var(--brand-text);
+  }
+
+  .tl__entry--found small {
+    color: var(--sec-bad);
+    font-weight: 600;
+  }
+
+  /* What the last check sends: the hero's card at the size of a message, under the day it is sent on. */
+  .tl__alert {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 0.75rem;
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    margin-block-start: 0.75rem;
+    margin-inline-start: auto;
+    padding: 0.6875rem 1rem 0.75rem 0.875rem;
+    border: 1px solid var(--sec-card-border);
+    background: var(--sec-card);
+    box-shadow: var(--sec-card-shadow);
+  }
+
+  .tl__avatar {
+    grid-row: 1 / span 2;
+    inline-size: 1.5rem;
+    block-size: 1.5rem;
+  }
+
+  .tl__text {
+    color: var(--brand-text);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .tl__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.75rem;
+    color: var(--sec-soft);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+  }
+
+  .tl__meta code {
+    font: 0.8125rem var(--sec-mono);
+  }
+
+  /* A narrow column: the days one under the other, each day's name beside what it holds. */
+  @container (max-width: 30rem) {
+    .tl__week {
+      grid-template-columns: 3rem minmax(0, 1fr);
+      grid-template-rows: none;
+    }
+
+    .tl__span {
+      grid-area: 1 / 1 / auto / -1;
+      margin: 0.375rem;
+      mask-image: none;
+    }
+
+    .tl__span span + span {
+      padding-inline-end: 0;
+    }
+
+    .tl__day {
+      grid-area: calc(var(--tl-at) + 1) / 1;
+      padding: 0.625rem 0.625rem;
+      border-block: 1px solid var(--sec-line) 0;
+    }
+
+    .tl__day:not(:first-child),
+    .tl__entries:not(.tl__entries--first) {
+      border-inline-start: 0;
+    }
+
+    .tl__entries {
+      grid-area: calc(var(--tl-at) + 1) / 2;
+      min-block-size: 0;
+      padding: 0.4375rem 0.375rem 0.4375rem 0;
+      border-block-start: 1px solid var(--sec-line);
+    }
+
+    .tl__entry {
+      grid-template-columns: auto auto;
+      justify-content: start;
+      column-gap: 0.5rem;
+      align-items: baseline;
+    }
+  }
+</style>

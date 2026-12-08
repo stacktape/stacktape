@@ -73,8 +73,17 @@ test('the former README and benchmarks addresses redirect to the homepage', () =
   }
 });
 
+test('the home page is indexable and has the places the header and footer link to', () => {
+  const html = readFileSync(join(directory, 'index.html'), 'utf8');
+  assert.match(html, /<link rel="canonical" href="https:\/\/stacktape\.com\/">/);
+  assert.doesNotMatch(html, /<meta name="robots"/);
+  const inPage = [...html.matchAll(/href="\/?#([a-z-]+)"/g)].map(([, id]) => id);
+  assert.ok(inPage.includes('install') && inPage.includes('infrastructure'), inPage.join(', '));
+  for (const id of inPage) assert.match(html, new RegExp(` id="${id}"`), id);
+});
+
 test('the release excludes studies and publishes crawlable site files', () => {
-  for (const excluded of ['d', 'hire', 'lens', 'session', 'sheet', 'stack', 'status', 'studies']) {
+  for (const excluded of ['d', 'hire', 'lens', 'preview', 'session', 'sheet', 'stack', 'status', 'studies']) {
     assert.ok(!existsSync(join(directory, excluded)), excluded);
     assert.ok(!existsSync(join(directory, `${excluded}.html`)), excluded);
   }
@@ -82,7 +91,7 @@ test('the release excludes studies and publishes crawlable site files', () => {
   for (const page of ['/', '/pricing', '/blog', '/privacy-policy', '/terms-of-use']) {
     assert.match(sitemap, new RegExp(`<loc>https://stacktape\\.com${page === '/' ? '/' : page + '/?'}<\\/loc>`));
   }
-  assert.doesNotMatch(sitemap, /\/(?:d|hire|lens|session|sheet|stack|status|studies|404)(?:\/|<)/);
+  assert.doesNotMatch(sitemap, /\/(?:d|hire|lens|preview|session|sheet|stack|status|studies|404)(?:\/|<)/);
   assert.match(readFileSync(join(directory, 'robots.txt'), 'utf8'), /Sitemap: https:\/\/stacktape\.com\/sitemap\.xml/);
   assert.match(readFileSync(join(directory, '404.html'), 'utf8'), /Page not found/);
 });
