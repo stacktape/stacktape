@@ -5,6 +5,7 @@ import SiteHeader from '../../brand/SiteHeader.astro';
 import Hero from '../../home/heroes/label/Hero.astro';
 import Agents from '../../home/sections/agents/Agents.astro';
 import Costs from '../../home/sections/costs/Costs.astro';
+import Ending from '../../home/sections/ending/Ending.astro';
 import Deployments from '../../home/sections/deployments/Deployments.astro';
 import Help from '../../home/sections/help/Help.astro';
 import Infrastructure from '../../home/sections/infrastructure/Infrastructure.astro';
@@ -36,6 +37,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
     <div data-home-section="security"><Security /></div>
     <div data-home-section="ownership"><Ownership /></div>
     <div data-home-section="help"><Help /></div>
+    <Ending />
   </main>
   <SiteFooter />
 </BaseLayout>
