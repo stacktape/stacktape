@@ -1,167 +1,147 @@
 /**
  * Every word and number of the home page's second section, "The most advanced cost optimization".
  *
- * The sample is the production and staging stages of acme-shop in us-east-1. Its numbers are illustrations at AWS list
- * prices, not measurements, and each picture computes what it shows from the figures here:
+ * The sample is acme-shop in us-east-1. Its numbers are illustrations at AWS list prices for 720 hours a month, not
+ * measurements:
  *
- * - Fargate: $0.04048 per vCPU-hour and $0.004445 per GB-hour, 730 hours a month.
- * - RDS PostgreSQL: db.t4g.micro $0.016 an hour, db.t4g.small $0.032 an hour, 20 GB of gp3 storage $2.30 a month.
- * - ElastiCache: cache.t4g.micro $0.016 an hour.
+ * - RDS PostgreSQL: db.t4g.medium $0.065 an hour, db.t4g.small $0.032 an hour.
+ * - Fargate x86: $0.04048 per vCPU-hour and $0.004445 per GB-hour. A public IPv4 address: $0.005 an hour.
+ * - NAT Gateway: $0.045 an hour per zone. EC2: t4g.nano $0.0042 an hour, c6g.large $0.068 an hour.
  */
 
 export const HEADLINE = { before: 'The', taped: 'most advanced', plain: 'cost optimization' };
 
 export const OPENER = {
   frame: 'Cost dashboards show charts.',
-  claim: 'Stacktape sends your team the exact config edit that safely cuts your AWS bill.'
+  claim: 'Stacktape finds the savings in your real AWS usage and sends them to your team.'
 };
 
 const PROJECT = 'acme-shop';
-const REGION = 'us-east-1';
 
 /**
- * The lead: the weekly report as it arrives in Slack. Each amount is its own estimate, so the message has no sum, and
- * the edit is made in the repository: the only link opens the Console.
+ * The lead: the weekly savings report as it arrives in Slack. Each amount is its own estimate, so the message has no
+ * sum. The config edit is not in the message: its one link opens the Console, where the edit is.
+ *
+ * The line of evidence under each finding is drawn ahead of the product: the Console's Savings page shows it today,
+ * the Slack card does not print it yet.
  */
 export const SAVINGS = {
-  title: 'Savings with the config edit',
-  facts: [
-    { label: 'Every day', rest: 'Stacktape checks your real AWS usage.' },
-    { label: 'Every week', rest: 'New savings arrive in Slack, each with its exact config change.' }
-  ],
-  label: 'Weekly savings report',
+  title: 'Automatic savings from real AWS usage',
+  line: 'Every day Stacktape checks your last 14 days of AWS usage. Safe savings go to your Slack.',
+  found: 'Found automatically',
   channel: 'aws-costs',
   sender: 'Stacktape',
-  sent: 'Monday 08:00',
+  sent: 'Monday 08:00 UTC',
   heading: '2 new ways to save',
   context: ['Costs', '30 Nov – 6 Dec', 'estimates from list prices'],
   findings: [
     {
-      title: 'Run api on 0.25 vCPU instead of 0.5',
-      stage: `${PROJECT} / production`,
-      /** 0.25 vCPU less for 730 hours. */
-      monthly: '7.39',
-      evidence: 'Peak in 14 days: 0.11 vCPU',
-      diff: [
-        { text: 'api:' },
-        { text: '  resources:' },
-        { sign: '-', text: '    cpu: 0.5' },
-        { sign: '+', text: '    cpu: 0.25' }
-      ]
+      title: 'Let staging sleep outside 08:00–18:00 UTC (Mon–Fri)',
+      stage: `${PROJECT} / staging`,
+      monthly: '41.00',
+      evidence: '0 requests outside those hours in 14 days'
     },
     {
-      title: 'Let staging sleep outside 08:00–18:00',
-      stage: `${PROJECT} / staging`,
-      monthly: '41',
-      evidence: '98% of requests in 14 days came in those hours',
-      diff: [
-        { text: 'stackConfig:' },
-        { sign: '+', text: '  sleep:' },
-        { sign: '+', text: '    awakeHours:' },
-        { sign: '+', text: '      timezone: UTC' },
-        { sign: '+', text: "      from: '08:00'" },
-        { sign: '+', text: "      to: '18:00'" }
-      ]
+      title: 'Move mainDb from db.t4g.medium to db.t4g.small',
+      stage: `${PROJECT} / production`,
+      /** $0.065 − $0.032 an hour, for 720 hours. */
+      monthly: '23.76',
+      evidence: 'Peak CPU 18% in 14 days, 62% of memory free'
     }
   ],
   link: 'Open Costs in Console'
 } as const;
 
 /**
- * `stacktape diff` after `mainDb` goes from db.t4g.micro to db.t4g.small, in the words of the CLI's estimate. Whole
- * dollars, as the CLI prints them: mainDb $13.98 → $25.66, the stage's fixed cost $52.69 → $64.37.
- */
-export const BEFORE_DEPLOY = {
-  title: 'Cost before you deploy',
-  line: '`stacktape diff` shows what a change costs per month before anything is created. Each pull request preview gets its cost in a comment.',
-  label: 'stacktape diff',
-  command: 'stacktape diff --stage production',
-  change: { name: 'mainDb', property: 'instanceSize', from: 'db.t4g.micro', to: 'db.t4g.small' },
-  estimate: {
-    heading: 'Monthly cost estimate at AWS list prices',
-    region: REGION,
-    fixed: '$64/mo',
-    version: 'v000041',
-    delta: '+$12/mo',
-    resource: { name: 'mainDb', from: '$14/mo', to: '$26/mo' }
-  }
-} as const;
-
-/**
- * One week of the staging stage, hour by hour: awake from 08:00 to 18:00 on working days, and once on Saturday, when a
+ * One week of the staging stage as a calendar: awake from 08:00 to 18:00 on working days, and once on Saturday, when a
  * visit woke it. The share of the week it sleeps is computed from these hours.
  */
-const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
-const AWAKE = { from: 8, to: 18, days: 5 };
-const VISIT = { day: 5, from: 14, to: 17 };
+const AWAKE = { from: 8, to: 18 };
+const VISIT = { from: 14, to: 17 };
+const WEEK = [
+  { name: 'Mon', date: 30, awake: AWAKE, visit: false },
+  { name: 'Tue', date: 1, awake: AWAKE, visit: false },
+  { name: 'Wed', date: 2, awake: AWAKE, visit: false },
+  { name: 'Thu', date: 3, awake: AWAKE, visit: false },
+  { name: 'Fri', date: 4, awake: AWAKE, visit: false },
+  { name: 'Sat', date: 5, awake: VISIT, visit: true },
+  { name: 'Sun', date: 6, awake: null, visit: false }
+] as const;
 
-export const SLEEP_WEEK = WEEK_DAYS.map((name, day) => ({
-  name,
-  /** One entry for each hour of the day: is the stage awake? */
-  hours: Array.from({ length: 24 }, (_, hour) =>
-    day < AWAKE.days
-      ? hour >= AWAKE.from && hour < AWAKE.to
-      : day === VISIT.day && hour >= VISIT.from && hour < VISIT.to
-  )
-}));
+const WEEK_HOURS = WEEK.length * 24;
+const AWAKE_HOURS = WEEK.reduce((sum, { awake }) => sum + (awake ? awake.to - awake.from : 0), 0);
 
-const HOURS = SLEEP_WEEK.flatMap(({ hours }) => hours);
-const ASLEEP_HOURS = HOURS.filter((awake) => !awake).length;
+const clock = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
 
 export const SLEEP = {
   title: 'Stages that sleep',
-  line: 'Staging and preview stages sleep when idle, databases included, and wake on the next visit.',
+  line: 'Staging and previews stop their containers and databases off-hours, and wake on the next visit.',
   stage: 'staging',
-  share: Math.round((ASLEEP_HOURS / HOURS.length) * 100),
-  measure: 'container and database hours',
-  detail: `asleep ${ASLEEP_HOURS} of ${HOURS.length} hours`,
-  awake: `Awake ${String(AWAKE.from).padStart(2, '0')}:00–${AWAKE.to}:00`,
+  range: '30 Nov – 6 Dec',
+  /** The hours named on the calendar's edge. */
+  marks: [AWAKE.from, AWAKE.to].map((hour) => ({ hour, label: clock(hour) })),
+  days: WEEK,
+  awake: 'Awake',
   asleep: 'Asleep',
-  visit: { day: VISIT.day, hour: VISIT.from, label: 'Woke on a visit' }
+  visit: 'Woke on a visit',
+  share: `${Math.round(((WEEK_HOURS - AWAKE_HOURS) / WEEK_HOURS) * 100)}% of the week`,
+  never: 'Production never sleeps.',
+  summary: `Awake ${clock(AWAKE.from)} to ${clock(AWAKE.to)} from Monday to Friday and for three hours on Saturday after a visit. Asleep ${WEEK_HOURS - AWAKE_HOURS} of ${WEEK_HOURS} hours.`
 };
 
 /**
- * Two weeks of daily spend in dollars, by stage. Production steps up on the day `mainDb` is resized, staging is awake
- * on working days only, and previews come and go with pull requests.
+ * What the usual AWS setup costs against what Stacktape uses, part by part. `how` says whether Stacktape does it
+ * without being asked or after one line of config. The rows are separate cases and are never added up.
+ *
+ * - Load balancer: $0.0225 an hour plus two public IPv4 addresses. An HTTP API Gateway has no hourly price.
+ * - NAT in two zones: two NAT Gateways against two t4g.nano instances, each with a public IPv4 address.
+ * - Six non-production stages: a NAT Gateway each against one shared t4g.nano.
+ * - A 2 vCPU, 4 GB service: Fargate x86 against one c6g.large, both with a public IPv4 address. The instance's disk
+ *   (about $2.40 a month for 30 GB) is not in its price.
  */
-export const SPEND_STAGES = [
-  { key: 'production', name: 'production' },
-  { key: 'staging', name: 'staging' },
-  { key: 'previews', name: 'previews' }
-] as const;
-
-export const SPEND_DAYS = [
-  { day: 'Tue 24 Nov', production: 1.95, staging: 1.1, previews: 0.62 },
-  { day: 'Wed 25 Nov', production: 1.93, staging: 1.14, previews: 0.71 },
-  { day: 'Thu 26 Nov', production: 1.97, staging: 1.09, previews: 0.44 },
-  { day: 'Fri 27 Nov', production: 1.94, staging: 1.11, previews: 0.28 },
-  { day: 'Sat 28 Nov', production: 1.88, staging: 0.24, previews: 0 },
-  { day: 'Sun 29 Nov', production: 1.87, staging: 0.24, previews: 0 },
-  { day: 'Mon 30 Nov', production: 1.93, staging: 1.13, previews: 0.52 },
-  { day: 'Tue 1 Dec', production: 1.96, staging: 1.1, previews: 0.83 },
-  { day: 'Wed 2 Dec', production: 2.33, staging: 1.12, previews: 0.9 },
-  { day: 'Thu 3 Dec', production: 2.3, staging: 1.15, previews: 0.57 },
-  { day: 'Fri 4 Dec', production: 2.34, staging: 1.1, previews: 0.36 },
-  { day: 'Sat 5 Dec', production: 2.27, staging: 0.36, previews: 0 },
-  { day: 'Sun 6 Dec', production: 2.26, staging: 0.24, previews: 0 },
-  { day: 'Mon 7 Dec', production: 2.31, staging: 1.12, previews: 0.47 }
-] as const;
+export const CHEAP = {
+  title: 'Engineered cheap from day one',
+  line: 'No load balancer or NAT Gateway unless you ask for one. EC2 or ARM is one config line.',
+  columns: { part: 'What you need', usual: 'Typical AWS setup', ours: 'Stacktape' },
+  rows: [
+    {
+      part: 'Public HTTPS endpoint',
+      usual: { name: 'Load balancer', price: '~$23/mo' },
+      ours: { name: 'HTTP API Gateway', price: '$0/mo', how: 'default' }
+    },
+    {
+      part: 'Outbound internet, 2 zones',
+      usual: { name: '2 NAT Gateways', price: '~$64/mo' },
+      ours: { name: '2 small EC2 instances', price: '~$14/mo', how: 'one config line' }
+    },
+    {
+      part: 'Network for 6 test stages',
+      usual: { name: '6 VPCs, 6 NAT Gateways', price: '~$32/mo each' },
+      ours: { name: '1 shared VPC and NAT', price: '~$7.70/mo in total', how: 'default' }
+    },
+    {
+      part: 'Service with 2 vCPU, 4 GB',
+      usual: { name: 'Fargate', price: '~$75/mo' },
+      ours: { name: 'EC2 instance', price: '~$53/mo + disk', how: 'one config line' }
+    }
+  ],
+  note: 'Fixed prices before usage. AWS list prices, us-east-1.'
+} as const;
 
 /**
- * The newest day, opened: what its production stage spent by resource. The rows add up to that part of the day's bar,
- * and `mainDb` is the row the picture calls out.
+ * Where the tasks of each stage run. A block is one running task. Production keeps one task on on-demand capacity and
+ * runs the rest on Fargate Spot; staging and previews run on Spot only. "Up to 70%" is the bound AWS states for
+ * Fargate Spot: it has no fixed price, so the picture shows no dollar amounts.
  */
-export const SPEND = {
-  title: 'Spend by project, stage and resource',
-  line: 'Daily AWS spend, split the way your team thinks about it. Budget alerts go to Slack.',
-  project: PROJECT,
-  range: 'Daily spend, last 14 days',
-  opened: { stage: 'production' },
-  rows: [
-    { name: 'mainDb', type: 'relational-database', amount: 0.84, marked: true },
-    { name: 'api', type: 'web-service', amount: 0.67, marked: false },
-    { name: 'cache', type: 'redis', amount: 0.38, marked: false },
-    { name: 'worker', type: 'worker-service', amount: 0.3, marked: false },
-    { name: 'logs, data transfer', type: null, amount: 0.12, marked: false }
+export const SPOT = {
+  title: 'Mix on-demand with Spot compute',
+  line: 'Production keeps an on-demand base. Extra tasks, staging and previews run on Spot.',
+  discount: 'Spot: up to 70% off',
+  unit: 'One block is one running task',
+  kinds: { onDemand: 'On-demand', spot: 'Spot' },
+  stages: [
+    { name: 'production', onDemand: 1, spot: 3, note: 'Stays up if AWS takes Spot back' },
+    { name: 'staging', onDemand: 0, spot: 4, note: 'One config line' },
+    { name: 'pr-142', onDemand: 0, spot: 2, note: 'On by default for previews' }
   ]
 } as const;
