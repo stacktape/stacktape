@@ -11,10 +11,10 @@ import { HEADLINE, OPENER } from './section2';
  * The home page's second section, in the language of the label hero and at the sections' shared scale (`scale.css`).
  * Every word and number is in `section2.ts`.
  *
- * One thing is loud: the weekly savings message in Slack, on the section's only card. The other three pictures are
- * drawn flat on the page in thin lines and soft text, each of a kind people already know: a week in a calendar, a
- * price comparison sheet, and rows of blocks. Teal tape is on the headline only, and each picture has at most one
- * grey label, on its one most important fact.
+ * One thing is loud: the weekly savings message in Slack, on the section's only raised card. The other three pictures
+ * are quiet, in thin lines and soft text, each of a kind people already know: a week in a small calendar with a
+ * hairline around it, a price comparison sheet, and rows of blocks. Teal tape is on the headline only, and each picture
+ * has at most one grey label, on its one most important fact.
  */
 ---
 
@@ -166,11 +166,14 @@ import { HEADLINE, OPENER } from './section2';
     margin-block-end: calc(var(--home-head-gap) - var(--home-point-gap));
   }
 
-  /* The calendar and the comparison sheet share a row. */
+  /*
+   * The calendar and the comparison sheet share a row, in the same two columns as the rows above and below: the small
+   * calendar under its words in the words column, the sheet where the other pictures start.
+   */
   .s2__pair {
     display: grid;
-    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr);
-    gap: var(--home-point-gap) clamp(2.5rem, 5cqi, 4.5rem);
+    grid-template-columns: var(--s2-words);
+    gap: var(--home-point-gap) var(--s2-words-gap);
   }
 
   @container (max-width: 62rem) {

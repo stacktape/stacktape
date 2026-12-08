@@ -53,19 +53,19 @@ export const SAVINGS = {
 } as const;
 
 /**
- * One week of the staging stage as a calendar: awake from 08:00 to 18:00 on working days, and once on Saturday, when a
+ * One week of the staging stage as a calendar of seven day rows: awake from 08:00 to 18:00 on working days, and once on Saturday, when a
  * visit woke it. The share of the week it sleeps is computed from these hours.
  */
 const AWAKE = { from: 8, to: 18 };
-const VISIT = { from: 14, to: 17 };
+const VISIT = { from: 13, to: 16 };
 const WEEK = [
-  { name: 'Mon', date: 30, awake: AWAKE, visit: false },
-  { name: 'Tue', date: 1, awake: AWAKE, visit: false },
-  { name: 'Wed', date: 2, awake: AWAKE, visit: false },
-  { name: 'Thu', date: 3, awake: AWAKE, visit: false },
-  { name: 'Fri', date: 4, awake: AWAKE, visit: false },
-  { name: 'Sat', date: 5, awake: VISIT, visit: true },
-  { name: 'Sun', date: 6, awake: null, visit: false }
+  { name: 'Mon', awake: AWAKE, visit: false },
+  { name: 'Tue', awake: AWAKE, visit: false },
+  { name: 'Wed', awake: AWAKE, visit: false },
+  { name: 'Thu', awake: AWAKE, visit: false },
+  { name: 'Fri', awake: AWAKE, visit: false },
+  { name: 'Sat', awake: VISIT, visit: true },
+  { name: 'Sun', awake: null, visit: false }
 ] as const;
 
 const WEEK_HOURS = WEEK.length * 24;
@@ -78,8 +78,8 @@ export const SLEEP = {
   line: 'Staging and previews stop their containers and databases off-hours, and wake on the next visit.',
   stage: 'staging',
   range: '30 Nov – 6 Dec',
-  /** The hours named on the calendar's edge. */
-  marks: [AWAKE.from, AWAKE.to].map((hour) => ({ hour, label: clock(hour) })),
+  /** The hours named under the calendar: the day's two ends, and the two the working day runs between. */
+  marks: [0, AWAKE.from, AWAKE.to, 24].map((hour) => ({ hour, label: clock(hour) })),
   days: WEEK,
   awake: 'Awake',
   asleep: 'Asleep',

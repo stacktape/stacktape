@@ -3,59 +3,77 @@ import Label from '../infrastructure/Label.astro';
 import { SLEEP } from './section2';
 
 /*
- * One week of the staging stage, drawn as the week view of a calendar app: seven day columns under their dates, the
- * day running from midnight at the top to midnight at the bottom. The hours the stage is awake are events in the
- * calendar; everything else is the empty calendar, which each day names "Asleep" where it begins. Two hours are named
- * on the edge, the ones the working day starts and ends at.
+ * One week of the staging stage as a small, roughly square calendar card: seven rows, Monday to Sunday, each a track
+ * for the 24 hours of that day. The hours the stage is awake are filled in; the rest of the track is the stage asleep.
+ * Monday names both, so the card needs no legend, and Saturday's short block says what woke the stage.
  *
- * The one grey label says how much of the week that is.
+ * Four hours are named under the tracks: the start and end of the day, and the two the working day runs between. The
+ * one grey label says how much of the week the stage sleeps.
  */
 const HOURS = 24;
 ---
 
 <article class="sl" data-home-point="p2">
-  <h3 class="s2-point__title">{SLEEP.title}</h3>
-  <p class="s2-point__line">{SLEEP.line}</p>
-  <figure class="sl__cal" role="img" aria-label={`One week of the ${SLEEP.stage} stage. ${SLEEP.summary} ${SLEEP.never}`}>
+  <div class="sl__words">
+    <h3 class="s2-point__title">{SLEEP.title}</h3>
+    <p class="s2-point__line">{SLEEP.line}</p>
+  </div>
+  <figure class="sl__card" role="img" aria-label={`One week of the ${SLEEP.stage} stage. ${SLEEP.summary} ${SLEEP.never}`}>
     <p class="sl__head s2-note">
-      <span><b>{SLEEP.stage}</b> · {SLEEP.range}</span>
+      <span>
+        <b>{SLEEP.stage}</b><span class="sl__range"> · {SLEEP.range}</span>
+      </span>
       <Label tilt={1.3} class="sl__share s2-fact">{`${SLEEP.asleep} ${SLEEP.share}`}</Label>
     </p>
-    <div class="sl__week" style={`--sl-hours: ${HOURS}`}>
-      <ol class="sl__marks">
-        {SLEEP.marks.map(({ hour, label }) => <li style={`--sl-at: ${hour}`}>{label}</li>)}
-      </ol>
-      <ol class="sl__days">
+    <ol class="sl__week" style={`--sl-hours: ${HOURS}`}>
+      {
+        SLEEP.days.map((day, index) => (
+          <li class="sl__day">
+            <span class="sl__name">{day.name}</span>
+            <span class="sl__track">
+              {index === 0 ? <span class="sl__asleep">{SLEEP.asleep}</span> : null}
+              {day.awake ? (
+                <span
+                  class:list={['sl__awake', day.visit && 'sl__awake--visit']}
+                  style={`--sl-from: ${day.awake.from}; --sl-to: ${day.awake.to}`}
+                >
+                  {index === 0 || day.visit ? <span>{day.visit ? SLEEP.visit : SLEEP.awake}</span> : null}
+                </span>
+              ) : null}
+            </span>
+          </li>
+        ))
+      }
+      <li class="sl__scale">
         {
-          SLEEP.days.map((day) => (
-            <li class="sl__day">
-              <p class="sl__date">
-                {day.name} <b>{day.date}</b>
-              </p>
-              <div class="sl__hours">
-                <p class="sl__asleep">{SLEEP.asleep}</p>
-                {day.awake ? (
-                  <p
-                    class:list={['sl__event', day.visit && 'sl__event--visit']}
-                    style={`--sl-from: ${day.awake.from}; --sl-to: ${day.awake.to}`}
-                  >
-                    <span>{day.visit ? SLEEP.visit : SLEEP.awake}</span>
-                  </p>
-                ) : null}
-              </div>
-            </li>
+          SLEEP.marks.map(({ hour, label }) => (
+            <span
+              class:list={[hour === 0 && 'sl__mark--first', hour === HOURS && 'sl__mark--last']}
+              style={`--sl-at: ${hour}`}
+            >
+              {label}
+            </span>
           ))
         }
-      </ol>
-    </div>
+      </li>
+    </ol>
     <p class="sl__foot s2-note">{SLEEP.never}</p>
   </figure>
 </article>
 
 <style>
-  .sl__cal {
+  /* The card is as wide as a small calendar, however wide its column is, and its words wrap to the same width. */
+  .sl__words {
+    max-inline-size: 24rem;
+  }
+
+  .sl__card {
     container-type: inline-size;
+    max-inline-size: 24rem;
     margin-block-start: 1.5rem;
+    padding: 1rem 1.125rem 0.9375rem;
+    border: 1px solid var(--s2-card-border);
+    background: rgb(255 255 255 / 2%);
   }
 
   /* Whose week it is, and how much of it the stage sleeps. */
@@ -67,153 +85,122 @@ const HOURS = 24;
     gap: 0.5rem 1rem;
   }
 
-  /* The hours' edge, then the seven days. An hour is a fixed height, so the day is a calendar's long column. */
+  /* Seven rows: the day's name, then its 24 hours from left to right. */
   .sl__week {
-    --sl-hour: 0.5625rem;
-    --sl-date: 1.75rem;
+    --sl-name: 2.375rem;
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    column-gap: 0.625rem;
-    margin-block-start: 0.875rem;
-  }
-
-  .sl__marks {
-    position: relative;
-    inline-size: 2.25rem;
-    margin-block-start: var(--sl-date);
-    color: var(--s2-quiet);
-    font-size: 0.6875rem;
-    font-variant-numeric: tabular-nums;
-    line-height: 1;
-  }
-
-  .sl__marks li {
-    position: absolute;
-    inset-block-start: calc(var(--sl-at) * var(--sl-hour));
-    inset-inline-end: 0;
-    translate: 0 -50%;
-  }
-
-  .sl__days {
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    border-inline-start: 1px solid var(--s2-line);
+    row-gap: 0.375rem;
+    margin-block-start: 0.9375rem;
   }
 
   .sl__day {
-    border-inline-end: 1px solid var(--s2-line);
+    display: grid;
+    grid-template-columns: var(--sl-name) minmax(0, 1fr);
+    align-items: center;
   }
 
-  .sl__date {
-    block-size: var(--sl-date);
-    border-block-end: 1px solid var(--s2-line);
+  .sl__name {
     color: var(--s2-quiet);
     font-size: 0.75rem;
-    line-height: 1.3;
-    text-align: center;
+    line-height: 1;
   }
 
-  .sl__date b {
-    color: var(--s2-soft);
-    font-weight: 500;
-  }
-
-  /* A day: the two named hours as hairlines across it, as a calendar rules its hours. */
-  .sl__hours {
+  /* A day asleep: an empty track. */
+  .sl__track {
     position: relative;
-    block-size: calc(var(--sl-hours) * var(--sl-hour));
-    border-block-end: 1px solid var(--s2-line);
-    background: linear-gradient(var(--s2-line), var(--s2-line)) 0 calc(8 * var(--sl-hour)) / 100% 1px no-repeat,
-      linear-gradient(var(--s2-line), var(--s2-line)) 0 calc(18 * var(--sl-hour)) / 100% 1px no-repeat;
+    block-size: 1.25rem;
+    background: rgb(255 255 255 / 5%);
   }
 
-  /* The hours awake: an event in the calendar, from its first hour to its last. */
-  .sl__event {
+  /* The hours awake, filled in from the first to the last. */
+  .sl__awake {
     position: absolute;
-    inset-block: calc(var(--sl-from) * var(--sl-hour)) calc((var(--sl-hours) - var(--sl-to)) * var(--sl-hour));
-    inset-inline: 2px 3px;
-    padding: 0.3125rem 0.3125rem;
+    inset-block: 0;
+    inset-inline-start: calc(var(--sl-from) / var(--sl-hours) * 100%);
+    inline-size: calc((var(--sl-to) - var(--sl-from)) / var(--sl-hours) * 100%);
     background: var(--s2-on);
-    color: var(--brand-on-teal);
-    font-size: 0.75rem;
-    font-weight: 600;
-    line-height: 1.2;
   }
 
-  /* A short event has no room for its name, which stands under it instead. */
-  .sl__event--visit {
-    padding: 0;
-  }
-
-  .sl__event--visit span {
-    position: absolute;
-    inset-block-start: calc(100% + 0.3125rem);
-    inset-inline-start: 0;
-    inline-size: max-content;
-    max-inline-size: calc(100% + 3px);
-    color: var(--s2-soft);
-    font-size: 0.6875rem;
-    font-weight: 500;
-  }
-
-  /* The empty calendar is the stage asleep, and each day says so where it begins. */
+  /* Monday names its two states, each on its own part of the track. */
+  .sl__awake span,
   .sl__asleep {
-    padding: 0.4375rem 0.4375rem 0;
-    color: var(--s2-faint);
-    font-size: 0.75rem;
-    line-height: 1.2;
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0.5rem;
+    display: flex;
+    align-items: center;
+    font-size: 0.6875rem;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .sl__awake span {
+    color: var(--brand-on-teal);
+    font-weight: 600;
+  }
+
+  .sl__asleep {
+    color: var(--s2-quiet);
+  }
+
+  /* A short block has no room for its words, which stand after it on the track. */
+  .sl__awake--visit span {
+    inset-inline-start: calc(100% + 0.4375rem);
+    color: var(--s2-soft);
+    font-weight: 400;
+  }
+
+  /* The four named hours, each under its place on the tracks. */
+  .sl__scale {
+    position: relative;
+    block-size: 0.75rem;
+    margin-inline-start: var(--sl-name);
+    color: var(--s2-quiet);
+    font-size: 0.6875rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 0.75rem;
+  }
+
+  .sl__scale span {
+    position: absolute;
+    inset-inline-start: calc(var(--sl-at) / var(--sl-hours) * 100%);
+    translate: -50% 0;
+  }
+
+  .sl__scale .sl__mark--first {
+    translate: 0 0;
+  }
+
+  .sl__scale .sl__mark--last {
+    translate: -100% 0;
   }
 
   .sl__foot {
-    margin-block-start: 0.625rem;
-    margin-inline-start: 2.875rem;
+    margin-block-start: 0.875rem;
   }
 
-  /* A phone: narrow columns, so the dates lose their day number and the names get smaller. */
-  @container (max-width: 26rem) {
-    .sl__week {
-      column-gap: 0.4375rem;
-    }
-
-    .sl__marks {
-      inline-size: 2rem;
-      font-size: 0.625rem;
-    }
-
-    .sl__date {
-      font-size: 0.6875rem;
-    }
-
-    .sl__date b {
+  /* A phone: the week's dates go, so the stage's name and the label stay on one line. */
+  @container (max-width: 21rem) {
+    .sl__range {
       display: none;
     }
+  }
 
-    .sl__event {
-      padding: 0.25rem 0.1875rem;
-      font-size: 0.625rem;
+  /* One column of points, wide enough for two: the words stand beside the card instead of over it. */
+  @container (min-width: 44rem) and (max-width: 62rem) {
+    .sl {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
+      align-items: center;
+      column-gap: var(--s2-words-gap);
     }
 
-    .sl__asleep {
-      padding: 0.375rem 0.1875rem 0;
-      font-size: 0.625rem;
+    .sl__words {
+      max-inline-size: none;
     }
 
-    .sl__event--visit span {
-      font-size: 0.625rem;
-    }
-
-    .sl__event--visit {
-      padding: 0;
-    }
-
-    /* The name of the short event has Sunday's empty column to run into. */
-    .sl__event--visit span {
-      max-inline-size: 200%;
-      text-wrap: balance;
-    }
-
-    .sl__foot {
-      margin-inline-start: 2.4375rem;
+    .sl__card {
+      margin-block-start: 0;
     }
   }
 </style>
