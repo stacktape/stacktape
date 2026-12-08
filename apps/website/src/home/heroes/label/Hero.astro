@@ -2,8 +2,9 @@
 import { CommandBox } from '../../../brand/CommandBox';
 import CommandField from '../../../brand/CommandField.astro';
 import { COMMANDS } from '../../../brand/install-commands';
+import { signUpHref } from '../../../brand/sign-up';
 import '../../start-command.css';
-import { AGENT_MARKS } from './agent-marks';
+import AgentMarks from './AgentMarks.astro';
 import { WayTabs } from './WayTabs';
 
 /*
@@ -17,6 +18,10 @@ import { WayTabs } from './WayTabs';
  * Teal tape names a thing, grey tape marks a state, and no piece is larger than the words printed on it. The logo and
  * the headline's two labels are the only teal tape: the start card carries none, and its two ways to start are the
  * site's ordinary tabs.
+ *
+ * A phone cannot run the setup wizard, but it can hand a prompt to a coding agent in the cloud or on the visitor's own
+ * computer. So on a phone the card has one thing to do, "Sign up": the Console gives that prompt. The wizard's command
+ * stays under it for later, at the computer.
  */
 ---
 
@@ -44,10 +49,30 @@ import { WayTabs } from './WayTabs';
       <section class="lb__card" id="install" aria-labelledby="lb-start">
         <h2 id="lb-start" class="sr-only">Get started</h2>
         <!-- Without scripting the local wizard shows and "Start on web" is a plain link to the Console. -->
-        <div class="lb__head">
-          <WayTabs client:load />
+        <div class="lb__head home-wide">
+          <WayTabs client:media="(width > 40rem)" />
         </div>
-        <div class="lb__panels">
+        <div class="lb__phone home-phone" data-phone-start>
+          <p class="lb__phone-title">
+            Deploy with your coding agent
+            <AgentMarks />
+          </p>
+          <p class="lb__text">
+            Sign up, copy the prompt and send it to your agent. It sets up your app and deploys it to your AWS account.
+          </p>
+          <a class="lb__signup" href={signUpHref('home-hero')}>Sign up</a>
+          <p class="lb__free">Free to start. No credit card.</p>
+          <div class="lb__computer">
+            <p>Or on your computer, with no sign-up:</p>
+            <CommandField
+              command={COMMANDS[0].command}
+              label={`${COMMANDS[0].label} command`}
+              variant="secondary"
+              runner
+            />
+          </div>
+        </div>
+        <div class="lb__panels home-wide">
           <div
             class="lb__panel"
             id="lb-way-local"
@@ -60,12 +85,7 @@ import { WayTabs } from './WayTabs';
               deploys yet.
             </p>
             <div class="lb__command">
-              <div class="home-wide">
-                <CommandBox client:media="(width > 40rem)" preselect={false} />
-              </div>
-              <div class="home-phone" data-phone-install>
-                <CommandField command={COMMANDS[0].command} label={`${COMMANDS[0].label} command`} runner />
-              </div>
+              <CommandBox client:media="(width > 40rem)" preselect={false} />
             </div>
             <p class="lb__agent">
               <button type="button" data-agent-prompt aria-label="Copy a setup prompt for your coding agent">
@@ -73,16 +93,7 @@ import { WayTabs } from './WayTabs';
                 <span data-agent-label="copied" aria-hidden="true">Copied</span>
                 <span data-agent-label="failed" aria-hidden="true">Could not copy</span>
               </button>
-              <span class="lb__marks">
-                {
-                  AGENT_MARKS.map((mark) => (
-                    <svg viewBox="0 0 24 24" role="img" aria-label={mark.name} style={`--lb-mark: ${mark.size}`}>
-                      <title>{mark.name}</title>
-                      <path d={mark.path} />
-                    </svg>
-                  ))
-                }
-              </span>
+              <AgentMarks />
               <span class="sr-only" aria-live="polite"></span>
             </p>
             <p class="lb__note">
@@ -101,7 +112,7 @@ import { WayTabs } from './WayTabs';
             inert
           >
             <p class="lb__text">Create an account for your team. The Console takes you through your first deploy.</p>
-            <a class="lb__signup" href="https://console.stacktape.com">Sign up</a>
+            <a class="lb__signup" href={signUpHref('home-hero')}>Sign up</a>
           </div>
         </div>
       </section>
@@ -435,24 +446,6 @@ import { WayTabs } from './WayTabs';
     visibility: hidden;
   }
 
-  /*
-   * Whose agents the prompt is for: four marks at the height of the line's letters, in the line's own grey and a step
-   * quieter. They explain the line and are not controls.
-   */
-  .lb__marks {
-    display: flex;
-    align-items: center;
-    gap: 0.6em;
-    opacity: 0.8;
-  }
-
-  .lb__marks svg {
-    flex: none;
-    block-size: calc(var(--lb-mark) * 1em);
-    inline-size: auto;
-    fill: currentcolor;
-  }
-
   /* Copying needs scripting; without it the line keeps its room and shows nothing. */
   @media (scripting: none) {
     .lb__agent {
@@ -608,42 +601,63 @@ import { WayTabs } from './WayTabs';
       gap: 0;
     }
 
-    .lb__head {
-      padding-block: 0.625rem;
+    /* The phone's card: what to do here, the one teal button, and what it costs to press it. */
+    .lb__phone {
+      padding: 1.125rem var(--lb-pad) 0;
     }
 
-    .lb__panels {
-      padding-block-start: 0.75rem;
+    .lb__phone-title {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.375rem 0.75em;
+      margin: 0;
+      color: var(--brand-text);
+      font: 700 1.0625rem / 1.3 var(--brand-font-heading);
+      letter-spacing: -0.02em;
+    }
+
+    .lb__phone-title :global(.lb-marks) {
+      color: var(--lb-quiet);
+      font-size: 0.875rem;
     }
 
     .lb__text {
-      font-size: 0.875rem;
+      margin-block-start: 0.5rem;
+      font-size: 0.9375rem;
       line-height: 1.5;
     }
 
-    .lb__command {
-      margin-block-start: 0.75rem;
-    }
-
-    .lb__agent {
-      font-size: 0.78rem;
-    }
-
-    .lb__note {
-      margin-block-start: 0.5rem;
-      padding-block: 0.75rem 0.8125rem;
-      font-size: 0.8125rem;
-    }
-
-    .lb__panel[data-panel='web'] {
-      row-gap: 1rem;
-      padding-block-end: 1rem;
-    }
-
+    /* The page's main control on a phone: as wide as the card and a full finger tall. */
     .lb__signup {
-      font-size: 0.9375rem;
+      display: flex;
+      justify-content: center;
+      block-size: 3rem;
+      margin-block-start: 1rem;
+      font-size: 1rem;
     }
 
+    .lb__free {
+      margin: 0.625rem 0 0;
+      color: var(--lb-quiet);
+      font-size: 0.8125rem;
+      line-height: 1.4;
+      text-align: center;
+    }
+
+    /* The wizard's command closes the card under a hairline, quiet: it is for later, at the computer. */
+    .lb__computer {
+      margin: 1rem calc(-1 * var(--lb-pad)) 0;
+      padding: 0.875rem var(--lb-pad) 1rem;
+      border-block-start: 1px solid var(--lb-line);
+    }
+
+    .lb__computer p {
+      margin: 0 0 0.5rem;
+      color: var(--lb-quiet);
+      font-size: 0.8125rem;
+      line-height: 1.4;
+    }
   }
 
   /* 320px: Copy without its icon, so the whole command shows. */

@@ -1,0 +1,35 @@
+---
+import { AGENT_MARKS } from './agent-marks';
+
+/*
+ * Whose agents the words beside it mean: four marks at the height of the line's letters, in the line's own colour and
+ * a step quieter. They explain the line and are not controls.
+ */
+---
+
+<span class="lb-marks">
+  {
+    AGENT_MARKS.map((mark) => (
+      <svg viewBox="0 0 24 24" role="img" aria-label={mark.name} style={`--lb-mark: ${mark.size}`}>
+        <title>{mark.name}</title>
+        <path d={mark.path} />
+      </svg>
+    ))
+  }
+</span>
+
+<style>
+  .lb-marks {
+    display: flex;
+    align-items: center;
+    gap: 0.6em;
+    opacity: 0.8;
+  }
+
+  .lb-marks svg {
+    flex: none;
+    block-size: calc(var(--lb-mark) * 1em);
+    inline-size: auto;
+    fill: currentcolor;
+  }
+</style>
