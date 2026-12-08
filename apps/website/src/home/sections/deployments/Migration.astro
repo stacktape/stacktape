@@ -13,7 +13,7 @@ const { serving, next, marks } = MIGRATION;
 const summary = `A deploy of ${MIGRATION.stage}. ${serving.version} ${serving.state.toLowerCase()} the whole time. ${next.version} runs ${next.command} in a one-off task. It fails with ${next.exit}, the rollout stops, and ${next.version} ${next.after}.`;
 ---
 
-<article class="dplm">
+<article class="dplm" data-home-point="p4">
   <h3 class="dpl-point__title">{MIGRATION.title}</h3>
   <p class="dpl-point__line">{MIGRATION.line}</p>
   <figure class="dplm__lanes" role="img" aria-label={summary}>

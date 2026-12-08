@@ -13,7 +13,7 @@ const line = BEFORE_DEPLOY.line.split('`');
 const summary = `Terminal: ${BEFORE_DEPLOY.command}. ${change.name} ${change.property} changes from ${change.from} to ${change.to}. ${estimate.heading} in ${estimate.region}: fixed ${estimate.fixed}, change from the deployed version ${estimate.version} ${estimate.delta}. ${estimate.resource.name} ${estimate.resource.from} to ${estimate.resource.to}.`;
 ---
 
-<article class="bd">
+<article class="bd" data-home-point="p3">
   <h3 class="s2-point__title">{BEFORE_DEPLOY.title}</h3>
   <p class="s2-point__line">{line.map((part, index) => (index % 2 ? <code>{part}</code> : part))}</p>
   <figure class="bd__terminal">

@@ -11,7 +11,7 @@ const TILTS = [-1.3, 1.2, -1];
 const summary = `${PATH.stops.map((stop) => `${stop.command}: ${stop.fact.toLowerCase()}`).join('. ')}. ${PATH.console} is connected between the second and the third command. ${PATH.stack} runs unchanged from the first command on.`;
 ---
 
-<article class="pt">
+<article class="pt" data-home-point="p3">
   <h3 class="own-point__title">{PATH.title}</h3>
   <p class="own-point__line">{PATH.line}</p>
   <figure class="pt__picture" role="img" aria-label={summary}>

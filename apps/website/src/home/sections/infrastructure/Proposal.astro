@@ -18,7 +18,7 @@ const tone = (type: string) => `var(--stp-aws-category-${getResourceVisual(type)
 const summary = `The setup wizard proposes ${RESOURCES.length} resources for ${PROPOSAL.project}: ${RESOURCES.map(({ title }) => title).join(', ')}. The estimate is $${PROPOSAL.monthly} a month plus usage.`;
 ---
 
-<figure class="pp">
+<figure class="pp" data-home-point="p1">
   <Label tone="teal" tilt={-2} class="pp__name" as="strong">{PROPOSAL.label}</Label>
   <div class="pp__diagram" role="img" aria-label={summary}>
     <div class="pp__canvas pp__canvas--wide" inert>

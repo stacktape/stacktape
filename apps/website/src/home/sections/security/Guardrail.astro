@@ -13,7 +13,7 @@ const message = terminal.message.map((sentence) => sentence.split('`'));
 const summary = `Terminal: ${terminal.command}. ${terminal.error}. ${terminal.before} "${GUARDRAILS.guardrail}". ${terminal.message.join(' ').replaceAll('`', '')} ${terminal.state}.`;
 ---
 
-<article class="gr">
+<article class="gr" data-home-point="p1">
   <div class="gr__side">
     <h3 class="sec-point__title">{GUARDRAILS.title}</h3>
     <p class="sec-point__line">{GUARDRAILS.line}</p>

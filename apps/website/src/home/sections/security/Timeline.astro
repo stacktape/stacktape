@@ -17,7 +17,7 @@ const summary = `${days[deploy.day]}: ${deploy.label} ${deploy.resource}. ${depl
   .join(' and ')}: clean. ${days[advisory.day]}: ${advisory.label} on ${advisory.source}. ${TIMELINE.checkLabel} on ${days[found?.day ?? 0]}: ${alert.text}, ${alert.workload}, ${alert.fix}. ${TIMELINE.running}.`;
 ---
 
-<article class="tl">
+<article class="tl" data-home-point="p2">
   <h3 class="sec-point__title">{TIMELINE.title}</h3>
   <p class="sec-point__line">{TIMELINE.line}</p>
   <figure class="tl__figure" role="img" aria-label={summary}>

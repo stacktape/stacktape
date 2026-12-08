@@ -11,7 +11,7 @@ const { issue } = ERRORS;
 const summary = `${ERRORS.source} of ${issue.where[2]}: request lines, and among them, again and again, ${issue.type}: ${issue.message} at ${issue.bundled}. They become one issue: ${issue.type}, ${issue.message}, at ${issue.source}, ${issue.events} events ${issue.since}, on ${issue.where.join(', ')}. ${ERRORS.fact}.`;
 ---
 
-<article class="er">
+<article class="er" data-home-point="p2">
   <h3 class="ob-point__title">{ERRORS.title}</h3>
   <p class="ob-point__line">{ERRORS.line}</p>
   <figure class="er__figure" role="img" aria-label={summary}>

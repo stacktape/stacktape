@@ -19,7 +19,7 @@ const names = (parts: readonly { name: string }[]) => parts.map(({ name }) => na
 const summary = `On your laptop, ${laptop.command} runs ${names([...laptop.services, ...laptop.stores])}. In your AWS account: ${names([...aws.called, aws.devBox, aws.fn])}. The local services call the real queue and bucket. The function ${aws.fn.name} reads the local database ${laptop.stores[1].name} through the dev box, over an encrypted tunnel.`;
 ---
 
-<article class="sp">
+<article class="sp" data-home-point="p1">
   <h3 class="ld-point__title">{SPLIT.title}</h3>
   <p class="ld-point__line">{line.map((part, index) => (index % 2 ? <code>{part}</code> : part))}</p>
   <figure class="sp__picture">

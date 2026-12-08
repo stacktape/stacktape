@@ -15,7 +15,7 @@ const summary = `${BILL.month}, two invoices. ${BILL.invoices
   .join('. ')}. ${BILL.free.name}: ${BILL.free.amount} ${BILL.free.rest}`;
 ---
 
-<article class="bl">
+<article class="bl" data-home-point="p2">
   <h3 class="own-point__title">{BILL.title}</h3>
   <p class="own-point__line">{BILL.line}</p>
   <figure class="bl__picture" role="img" aria-label={summary}>

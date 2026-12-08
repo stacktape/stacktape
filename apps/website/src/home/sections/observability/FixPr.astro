@@ -12,7 +12,7 @@ const { incident, run, pullRequest } = FIX;
 const summary = `${incident.time}: an incident opens on ${incident.stack}, ${incident.title}, with release ${incident.release} at commit ${incident.commit} live. ${run.time}: someone clicks ${incident.action}. ${run.agent} works ${run.where} in ${run.place.toLowerCase()}, with ${run.fact.toLowerCase()}: ${run.steps.map(({ does, detail }) => `${does.toLowerCase()} (${detail})`).join(', ')}. ${pullRequest.time}: draft pull request #${pullRequest.number} opens in ${pullRequest.repository}, ${pullRequest.title}, from ${pullRequest.branch} into ${pullRequest.base}. ${pullRequest.fact}. ${FIX.next}.`;
 ---
 
-<article class="fx">
+<article class="fx" data-home-point="p1">
   <h3 class="ob-point__title">{FIX.title}</h3>
   <p class="ob-point__line">{FIX.line}</p>
   <figure class="fx__figure" role="img" aria-label={summary}>

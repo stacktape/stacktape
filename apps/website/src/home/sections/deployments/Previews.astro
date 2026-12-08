@@ -14,7 +14,7 @@ const FACT_TILTS = [1.4, -1.2];
 const summary = `Pull request ${pullRequest.number} of ${pullRequest.repository}, ${pullRequest.title}. ${PREVIEWS.author} comments: ${deployed.heading}, stage ${PREVIEWS.stage}, ${deployed.resource} at ${deployed.url}. ${deployed.estimate.label}: ${deployed.estimate.awake.amount} ${deployed.estimate.awake.when}, ${deployed.estimate.asleep.amount} ${deployed.estimate.asleep.when}. ${PREVIEWS.facts.join('. ')}. After the pull request is merged, ${PREVIEWS.author} comments: ${deleted.heading}. ${deleted.label} (${deleted.kind}): about ${deleted.amount}. ${deleted.detail}`;
 ---
 
-<article class="dplp">
+<article class="dplp" data-home-point="p3">
   <h3 class="dpl-point__title">{PREVIEWS.title}</h3>
   <p class="dpl-point__line">{PREVIEWS.line}</p>
   <figure class="dplp__thread" role="img" aria-label={summary}>

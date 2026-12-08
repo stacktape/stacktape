@@ -19,7 +19,7 @@ const summary = GATES.tiers
   .join(' ');
 ---
 
-<article class="gt">
+<article class="gt" data-home-point="p3">
   <h3 class="ag-point__title">{GATES.title}</h3>
   <p class="ag-point__line">{line.map((part, index) => (index % 2 ? <code>{part}</code> : part))}</p>
   <figure class="gt__figure" role="img" aria-label={summary}>

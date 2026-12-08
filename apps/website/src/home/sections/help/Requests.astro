@@ -11,7 +11,7 @@ const { request, meanwhile } = REQUESTS;
 const summary = `${REQUESTS.label}. First: ${request.title}. ${request.from}. ${request.state}. Behind it: ${REQUESTS.queued.join(', ')}.`;
 ---
 
-<article class="rq">
+<article class="rq" data-home-point="p2">
   <h3 class="hlp-point__title">{REQUESTS.title}</h3>
   <p class="hlp-point__line">{REQUESTS.line}</p>
   <figure class="rq__picture">

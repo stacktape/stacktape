@@ -13,7 +13,7 @@ const failedAt = test.steps.length - 1;
 const summary = `Two monitors at the same minute. ${uptime.kind}, ${uptime.target}: ${uptime.status}, ${uptime.verdict.toLowerCase()} in ${uptime.regions.map(({ name, latency }) => `${name} (${latency})`).join(', ')}. ${test.kind} ${test.name}, ${test.schedule}: ${test.verdict.toLowerCase()} at the step ${test.steps[failedAt]}, ${test.error}. Its screenshot, ${screenshot.file}, shows the checkout page with the message ${screenshot.page.banner}. ${screenshot.fact}.`;
 ---
 
-<article class="ck">
+<article class="ck" data-home-point="p4">
   <div class="ck__words">
     <h3 class="ob-point__title">{CHECKS.title}</h3>
     <p class="ob-point__line">{CHECKS.line}</p>

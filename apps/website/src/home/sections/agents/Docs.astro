@@ -11,7 +11,7 @@ const { result } = DOCS;
 const summary = `${DOCS.tool} call: ${DOCS.call.map(({ key, value }) => `${key} ${value}`).join(', ')}. It returns the definition of ${result.property}: ${result.values.join(', ')}, ${result.comment}. ${DOCS.facts.join('. ')}.`;
 ---
 
-<article class="dc">
+<article class="dc" data-home-point="p4">
   <h3 class="ag-point__title">{DOCS.title}</h3>
   <p class="ag-point__line">{DOCS.line}</p>
   <figure class="dc__figure">

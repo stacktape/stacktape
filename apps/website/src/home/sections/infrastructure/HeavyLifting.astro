@@ -9,7 +9,7 @@ import { ADDED, ADDED_TOTAL, HEAVY_LIFTING, LINES, NAMED } from './section1';
 const summary = `${NAMED.length} resources are named in the config. Stacktape creates ${ADDED_TOTAL} more: ${ADDED.map(({ name, count }) => `${name} ${count}`).join(', ')}.`;
 ---
 
-<article class="hl">
+<article class="hl" data-home-point="p2">
   <h3 class="s1-point__title">{HEAVY_LIFTING.title}</h3>
   <p class="s1-point__line">{HEAVY_LIFTING.line}</p>
   <div class="hl__chart" role="img" aria-label={summary}>

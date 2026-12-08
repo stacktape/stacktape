@@ -15,7 +15,7 @@ const developers = Array.from({ length: COST.developers });
 const summary = `${COST.team}. ${inAws.label}: ${inAws.count} ${inAws.what}, ${inAws.state.toLowerCase()}. With ${local.label}: ${local.price} ${local.what}, and ${local.devBox.price} ${local.devBox.per}. ${local.devBox.stopped}.`;
 ---
 
-<article class="ct">
+<article class="ct" data-home-point="p3">
   <h3 class="ld-point__title">{COST.title}</h3>
   <p class="ld-point__line">{COST.line}</p>
   <div class="ct__chart" role="img" aria-label={summary}>

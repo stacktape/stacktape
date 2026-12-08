@@ -22,7 +22,7 @@ const date = (day: string) => day.slice(day.indexOf(' ') + 1);
 const summary = `Daily AWS spend of ${SPEND.project} over 14 days, by stage: ${SPEND_STAGES.map(({ name }) => name).join(', ')}. On ${opened.day}, ${SPEND.opened.stage} cost ${usd(openedAmount)}: ${SPEND.rows.map(({ name, amount }) => `${name} ${usd(amount)}`).join(', ')}.`;
 ---
 
-<article class="sp">
+<article class="sp" data-home-point="p4">
   <h3 class="s2-point__title">{SPEND.title}</h3>
   <p class="s2-point__line">{SPEND.line}</p>
   <figure class="sp__figure" role="img" aria-label={summary}>

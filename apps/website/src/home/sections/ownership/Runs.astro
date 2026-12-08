@@ -15,7 +15,7 @@ const tone = (type: string) => `var(--stp-aws-category-${getResourceVisual(type)
 const summary = `${consoleBox.name}: ${consoleBox.state.toLowerCase()}. ${consoleBox.lost.join(', ')} go with it. ${account.name}: ${account.state.toLowerCase()}. The ${account.stackKind} ${account.stack} answers on ${account.entry.title}, with ${account.service.title} on ${account.service.note}, ${account.stores.map(({ title, note }) => `${title} on ${note}`).join(' and ')}. ${cli.name}, ${cli.license} licensed: ${cli.commands.join(' and ')} still work with no account and your AWS keys.`;
 ---
 
-<article class="rn">
+<article class="rn" data-home-point="p1">
   <h3 class="own-point__title">{RUNS.title}</h3>
   <p class="own-point__line">{RUNS.line}</p>
   <figure class="rn__picture" role="img" aria-label={summary}>

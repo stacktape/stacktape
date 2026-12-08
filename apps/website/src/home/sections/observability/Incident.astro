@@ -11,7 +11,7 @@ const { release, assessment, rollback } = INCIDENT;
 const summary = `A message from ${INCIDENT.sender} in the Slack channel ${INCIDENT.channel}: an open incident on ${INCIDENT.stack}, ${INCIDENT.heading}. Its signals: ${INCIDENT.signals.map(({ name, evidence }) => `${name}, ${evidence}`).join('; ')}. ${release.label}: ${release.version}, commit ${release.commit}, ${release.deployed}. ${assessment.label}, ${assessment.after}: ${assessment.text} Buttons: ${[...INCIDENT.actions, rollback.action].join(', ')}. The rollback asks for a confirmation first.`;
 ---
 
-<article class="ic">
+<article class="ic" data-home-point="p3">
   <h3 class="ob-point__title">{INCIDENT.title}</h3>
   <p class="ob-point__line">{INCIDENT.line}</p>
   <figure class="ic__card" role="img" aria-label={summary}>
