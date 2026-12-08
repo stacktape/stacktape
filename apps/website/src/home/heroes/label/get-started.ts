@@ -4,6 +4,8 @@
  * card sits beside the headline, the page scrolls to the hero so the headline stays in view; on a phone, where the
  * card follows the words, the page scrolls to the card.
  */
+import { WAY_TABS_ID } from './way-tabs-id';
+
 const card = document.getElementById('install');
 const hero = card?.closest('section.lb');
 
@@ -38,12 +40,10 @@ if (card && hero) {
     if (!link || new URL(link.href).pathname !== location.pathname) return;
     event.preventDefault();
     // The command belongs to the local setup wizard: a jump to the card shows that way.
-    card.querySelector<HTMLElement>('[data-way="local"]:not([data-on])')?.click();
+    card.querySelector<HTMLElement>(`#${WAY_TABS_ID}-tab-local[aria-selected="false"]`)?.click();
     if (!inView(card)) (besideHeadline.matches ? hero : card).scrollIntoView({ block: 'start' });
     history.replaceState(null, '', '#install');
-    focusInstaller();
+    // The tabs show the local pane on their next render; until then nothing inside it can take the focus.
+    requestAnimationFrame(focusInstaller);
   });
 }
-
-// A module of its own: the h5 hero has a script with the same top-level names.
-export {};

@@ -1,6 +1,8 @@
 ---
 import { CommandBox } from '../../../brand/CommandBox';
 import MobileCommand from '../../../brand/MobileCommand.astro';
+import { AGENT_MARKS } from './agent-marks';
+import { WayTabs } from './WayTabs';
 
 /*
  * Hero direction "label": the logo's tape at the logo's own scale and in the logo's own role. In the logo a white word
@@ -8,11 +10,11 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
  * on the thing it names:
  *
  * - two teal labels on the headline say who the white words are for, one laid over the other (a stack of tape);
- * - two labels on the corner of the start card are the two ways to start. The teal one names what the card shows now;
- *   the other is a blank piece of the same tape, and a click swaps them;
  * - grey label tape marks the command's selected runner and the "Open source" fact.
  *
- * Teal tape names a thing, grey tape marks a state, and no piece is larger than the words printed on it.
+ * Teal tape names a thing, grey tape marks a state, and no piece is larger than the words printed on it. The logo and
+ * the headline's two labels are the only teal tape: the start card carries none, and its two ways to start are the
+ * site's ordinary tabs.
  */
 ---
 
@@ -40,12 +42,17 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
       <section class="lb__card" id="install" aria-labelledby="lb-start">
         <h2 id="lb-start" class="sr-only">Get started</h2>
         <!-- Without scripting the local wizard shows and "Start on web" is a plain link to the Console. -->
-        <div class="lb__ways" data-ways>
-          <button type="button" class="lb__way" data-way="local" data-on>Local setup wizard</button>
-          <a class="lb__way" data-way="web" href="https://console.stacktape.com">Start on web</a>
+        <div class="lb__head">
+          <WayTabs client:load />
         </div>
         <div class="lb__panels">
-          <div class="lb__panel" id="lb-way-local" data-panel="local">
+          <div
+            class="lb__panel"
+            id="lb-way-local"
+            data-panel="local"
+            role="tabpanel"
+            aria-labelledby="lb-ways-tab-local"
+          >
             <p class="lb__text">
               Runs the setup wizard. It reads your repo and proposes your AWS setup with its monthly cost. Nothing
               deploys yet.
@@ -64,6 +71,16 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
                 <span data-agent-label="copied" aria-hidden="true">Copied</span>
                 <span data-agent-label="failed" aria-hidden="true">Could not copy</span>
               </button>
+              <span class="lb__marks">
+                {
+                  AGENT_MARKS.map((mark) => (
+                    <svg viewBox="0 0 24 24" role="img" aria-label={mark.name} style={`--lb-mark: ${mark.size}`}>
+                      <title>{mark.name}</title>
+                      <path d={mark.path} />
+                    </svg>
+                  ))
+                }
+              </span>
               <span class="sr-only" aria-live="polite"></span>
             </p>
             <p class="lb__note">
@@ -73,7 +90,14 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
               No sign-up or AWS keys required.
             </p>
           </div>
-          <div class="lb__panel" id="lb-way-web" data-panel="web" inert>
+          <div
+            class="lb__panel"
+            id="lb-way-web"
+            data-panel="web"
+            role="tabpanel"
+            aria-labelledby="lb-ways-tab-web"
+            inert
+          >
             <p class="lb__text">Create an account for your team. The Console takes you through your first deploy.</p>
             <a class="lb__signup" href="https://console.stacktape.com">Sign up</a>
           </div>
@@ -103,51 +127,6 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
         delete button.dataset.state;
         if (status) status.textContent = '';
       }, 1800);
-    });
-  }
-
-  // The two ways to start become tabs: a click or an arrow key shows the other way's panel.
-  const panelOf = (tab: HTMLElement) => document.getElementById(`lb-way-${tab.dataset.way}`);
-  for (const list of document.querySelectorAll<HTMLElement>('.lb [data-ways]')) {
-    const tabs = [...list.querySelectorAll<HTMLElement>('[data-way]')];
-    const select = (chosen: HTMLElement) => {
-      for (const tab of tabs) {
-        const on = tab === chosen;
-        tab.toggleAttribute('data-on', on);
-        tab.setAttribute('aria-selected', String(on));
-        tab.tabIndex = on ? 0 : -1;
-        panelOf(tab)?.toggleAttribute('inert', !on);
-      }
-    };
-
-    list.setAttribute('role', 'tablist');
-    list.setAttribute('aria-label', 'How to start');
-    for (const tab of tabs) {
-      const panel = panelOf(tab);
-      tab.id = `lb-tab-${tab.dataset.way}`;
-      tab.setAttribute('role', 'tab');
-      if (panel) {
-        tab.setAttribute('aria-controls', panel.id);
-        panel.setAttribute('role', 'tabpanel');
-        panel.setAttribute('aria-labelledby', tab.id);
-      }
-      tab.addEventListener('click', (event) => {
-        // "Start on web" is a link, so a modified click still opens the Console in a new tab.
-        if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-        event.preventDefault();
-        select(tab);
-      });
-    }
-    select(tabs.find((tab) => tab.hasAttribute('data-on')) ?? tabs[0]);
-
-    list.addEventListener('keydown', (event) => {
-      const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
-      const at = tabs.indexOf(event.target as HTMLElement);
-      if (!step || at < 0) return;
-      event.preventDefault();
-      const next = tabs[(at + step + tabs.length) % tabs.length];
-      select(next);
-      next.focus();
     });
   }
 </script>
@@ -231,7 +210,6 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
   }
 
   .lb__tape,
-  .lb__way,
   .lb__fact {
     --lb-tooth: 0.17em;
     position: relative;
@@ -241,8 +219,6 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
 
   /* One piece of the logo's tape: flat teal, a one-pixel light upper edge, four small teeth on each short end. */
   .lb__tape::before,
-  .lb__way::before,
-  .lb__way::after,
   .lb__fact::before {
     position: absolute;
     z-index: -1;
@@ -345,90 +321,27 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
   }
 
   /*
-   * The two ways to start: two labels of the logo's tape, stuck side by side on the card's corner so that the first
-   * reaches past the card's edge. The label of the way that shows is the logo's teal and lies on top. The other is the
-   * same piece with no colour on it. Each keeps its place and its angle; a click only moves the colour.
+   * The two ways to start are the site's ordinary tabs, the ones the command's package managers use: quiet words at the
+   * top of the card, the selected one on the grey piece. The hairline under them separates the choice from its pane.
    */
-  .lb__ways {
+  .lb__head {
     display: flex;
-    align-items: center;
-    min-block-size: 5.25rem;
-    padding-inline: var(--lb-pad);
+    padding: 0.875rem var(--lb-pad);
     border-block-end: 1px solid var(--lb-line);
-    font: 700 clamp(1rem, 1.55cqi, 1.3125rem) / 1.15 var(--brand-font-heading);
-    letter-spacing: -0.02em;
   }
 
-  .lb__way {
-    --lb-stuck: drop-shadow(0 1px 0.5px rgb(0 0 0 / 0%)) drop-shadow(0 0.3em 0.45em rgb(0 0 0 / 0%));
-    flex: none;
-    padding: 0.42em 0.85em 0.48em;
-    border: 0;
-    background: none;
-    color: color-mix(in srgb, var(--brand-text), transparent 20%);
-    font: inherit;
-    letter-spacing: inherit;
-    text-decoration: none;
-    white-space: nowrap;
-    cursor: pointer;
-    transition:
-      color 140ms,
-      filter 140ms;
+  .lb__head :global(.stp-ui-tabs) {
+    --stp-tab-height: 1.875rem;
+    --stp-tab-padding-x: 0.875rem;
+    --stp-tab-font-size: 0.875rem;
+    --stp-tab-text: var(--lb-soft);
+    --stp-tab-text-active: var(--brand-text);
   }
 
-  .lb__way:first-child {
-    margin-inline-start: calc(-1 * var(--lb-pad) - 0.875rem);
-    rotate: -2deg;
-    transform-origin: 60% 50%;
-  }
-
-  /* The second label is stuck a little lower and the other way off level, its end under the first one's teeth. */
-  .lb__way:last-child {
-    margin-inline-start: -0.14em;
-    translate: 0 0.12em;
-    rotate: 0.9deg;
-  }
-
-  /* The blank piece: tape with no colour, a shade above the card. */
-  .lb__way::before {
-    background: linear-gradient(180deg, #2f3838, #293131);
-    box-shadow: var(--brand-edge);
-  }
-
-  /* The teal lies over the blank piece and shows on the selected way. */
-  .lb__way::after {
-    opacity: 0;
-    transition: opacity 140ms;
-  }
-
-  .lb__way[data-on] {
-    --lb-stuck: drop-shadow(0 1px 0.5px rgb(0 0 0 / 50%)) drop-shadow(0 0.3em 0.45em rgb(0 0 0 / 30%));
-    z-index: 1;
-    color: var(--brand-on-teal);
-    cursor: default;
-  }
-
-  .lb__way[data-on]::after {
-    opacity: 1;
-  }
-
-  .lb__way:hover:not([data-on]) {
-    color: var(--brand-text);
-  }
-
-  .lb__way:hover:not([data-on])::before {
-    background: linear-gradient(180deg, #394343, #323b3b);
-  }
-
-  .lb__way:focus-visible {
-    outline: 2px solid var(--brand-focus);
-    outline-offset: 3px;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .lb__way,
-    .lb__way::after {
-      transition: none;
+  /* A finger needs a little more height than a mouse, as on the command's own tabs. */
+  @media (pointer: coarse) {
+    .lb__head :global(.stp-ui-tabs) {
+      --stp-tab-height: 2.125rem;
     }
   }
 
@@ -466,7 +379,10 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
    */
   .lb__agent {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: flex-end;
+    column-gap: 0.75em;
     margin: 0.375rem 0 0;
     color: var(--lb-quiet);
     font-size: 0.8125rem;
@@ -515,6 +431,24 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
   .lb__agent [data-state='copied'] [data-agent-label]:not([data-agent-label='copied']),
   .lb__agent [data-state='failed'] [data-agent-label]:not([data-agent-label='failed']) {
     visibility: hidden;
+  }
+
+  /*
+   * Whose agents the prompt is for: four marks at the height of the line's letters, in the line's own grey and a step
+   * quieter. They explain the line and are not controls.
+   */
+  .lb__marks {
+    display: flex;
+    align-items: center;
+    gap: 0.6em;
+    opacity: 0.8;
+  }
+
+  .lb__marks svg {
+    flex: none;
+    block-size: calc(var(--lb-mark) * 1em);
+    inline-size: auto;
+    fill: currentcolor;
   }
 
   /* Copying needs scripting; without it the line keeps its room and shows nothing. */
@@ -706,14 +640,6 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
       --lb-pad: 2rem;
       max-inline-size: 36rem;
     }
-
-    .lb__ways {
-      font-size: 1.3125rem;
-    }
-
-    .lb__way:first-child {
-      margin-inline-start: calc(-1 * var(--lb-pad) - 0.625rem);
-    }
   }
 
   /* A phone: the card spans the screen's frame and the command is on the first screen. */
@@ -766,17 +692,8 @@ import MobileCommand from '../../../brand/MobileCommand.astro';
       gap: 0;
     }
 
-    .lb__ways {
-      min-block-size: 3.75rem;
-      font-size: min(1.0625rem, 4.5cqi);
-    }
-
-    .lb__way {
-      padding-inline: 0.7em;
-    }
-
-    .lb__way:first-child {
-      margin-inline-start: calc(-1 * var(--lb-pad) - 0.5rem);
+    .lb__head {
+      padding-block: 0.625rem;
     }
 
     .lb__panels {
