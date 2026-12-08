@@ -1,20 +1,18 @@
 ---
-import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
-import { getResourceVisual } from '@stacktape/ui-react/resource-icon/catalog';
 import Label from '../infrastructure/Label.astro';
 import Laptop from './Laptop.astro';
 import { PUBLIC_URL } from './local-dev';
 
 /*
  * A route, read from left to right: who calls, the one address they call, and where the request lands. The address is
- * the picture's subject, so it gets the room: a browser's address field with the fact about it on a grey label. The
- * request lands on the small laptop of the lead picture. The two flags stand under the address they change.
+ * the picture's subject, so it gets the room: a browser's address field, with the picture's grey label on the fact
+ * about it. The request lands on the small laptop of the lead picture. The two flags stand under the address they
+ * change.
  */
 const { url, target } = PUBLIC_URL;
 /** The point's line, with what stands between backticks set as code. */
 const line = PUBLIC_URL.line.split('`');
-const tone = (type: string) => `var(--stp-aws-category-${getResourceVisual(type)?.category ?? 'compute'})`;
-const summary = `${PUBLIC_URL.senders.map(({ name, what }) => `${name} (${what})`).join(' and ')} call ${url.scheme}${url.host}. The requests reach ${target.name} at ${target.address} on your laptop. ${PUBLIC_URL.fixed}.`;
+const summary = `${PUBLIC_URL.senders.map(({ name, what }) => `${name} (${what})`).join(' and ')} call ${url.scheme}${url.host}. The requests reach ${target.name} at ${target.address} on your laptop. ${PUBLIC_URL.fixed}. ${PUBLIC_URL.flags.map(({ flag, does }) => `${flag} ${does}`).join(', ')}.`;
 ---
 
 <article class="pu" data-home-point="p4">
@@ -26,28 +24,17 @@ const summary = `${PUBLIC_URL.senders.map(({ name, what }) => `${name} (${what})
     <ul class="pu__senders">
       {
         PUBLIC_URL.senders.map((sender) => (
-          <li class="pu__sender">
-            {sender.type ? (
-              <span class="pu__tile" style={`--pu-tone: ${tone(sender.type)}`}>
-                <ResourceIcon resourceType={sender.type} size={16} />
-              </span>
-            ) : (
-              <span class="pu__tile">
-                <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
-                  <path d="M2 8h9M8 4.5 11.5 8 8 11.5M13.5 3v10" stroke="currentColor" stroke-width="1.3" />
-                </svg>
-              </span>
-            )}
+          <li>
             <strong>{sender.name}</strong>
             <small>{sender.what}</small>
           </li>
         ))
       }
     </ul>
-    <i class="pu__wire pu__wire--join"></i>
+    <i class="pu__wire"></i>
     <div class="pu__address">
       <p class="pu__field">
-        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true">
           <path d="M3.5 7.25h9v6h-9zM5.5 7.25V5a2.5 2.5 0 0 1 5 0v2.25" stroke="currentColor" stroke-width="1.25"></path>
         </svg>
         <span class="pu__url"><i>{url.scheme}</i>{url.host}</span>
@@ -64,7 +51,7 @@ const summary = `${PUBLIC_URL.senders.map(({ name, what }) => `${name} (${what})
         }
       </ul>
     </div>
-    <i class="pu__wire pu__wire--on"></i>
+    <i class="pu__wire"></i>
     <div class="pu__target">
       <Laptop class="pu__laptop">
         <p class="pu__local">
@@ -78,71 +65,45 @@ const summary = `${PUBLIC_URL.senders.map(({ name, what }) => `${name} (${what})
 </article>
 
 <style>
-  /* The words on the left, as tall as the picture; the route on the right. */
+  /* The words on the left, the route beside them. */
   .pu {
     display: grid;
-    grid-template-columns: minmax(0, 0.4fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 0.38fr) minmax(0, 1fr);
     align-items: center;
-    column-gap: clamp(2.5rem, 4.5cqi, 4.5rem);
-    margin-block-start: clamp(3.5rem, 6.5cqi, 6rem);
+    column-gap: clamp(2rem, 4.5cqi, 4.5rem);
   }
 
   /* Callers, a wire, the address, a wire, the laptop: all on the address field's middle line. */
   .pu__route {
-    --pu-wire: color-mix(in srgb, var(--brand-teal), transparent 25%);
-    --pu-sender: 3.5rem;
-    --pu-between: 0.75rem;
+    --pu-wire: rgb(255 255 255 / 34%);
     container-type: inline-size;
     display: grid;
-    grid-template-columns: auto 3rem minmax(0, 1fr) 3rem auto;
+    grid-template-columns: auto 2.5rem minmax(0, 1fr) 2.5rem auto;
     align-items: center;
     min-inline-size: 0;
+    padding-block-end: 1.5rem;
+    font-size: 0.8125rem;
+    line-height: 1.35;
   }
 
-  /* Who calls: one over the other, each a part as the lead picture draws one. */
+  /* Who calls: one over the other, in plain words. */
   .pu__senders {
     display: grid;
-    gap: var(--pu-between);
+    gap: 0.5rem;
   }
 
-  .pu__sender {
+  .pu__senders li {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-content: center;
-    align-items: center;
-    column-gap: 0.625rem;
-    block-size: var(--pu-sender);
-    padding-inline: 0.75rem 1rem;
-    border: 1px solid rgb(255 255 255 / 10%);
-    background: linear-gradient(180deg, #1c2222, #171c1c);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 5%),
-      0 1px 1px rgb(0 0 0 / 40%);
   }
 
-  .pu__tile {
-    --pu-tone: #9aa5a5;
-    display: grid;
-    grid-row: 1 / span 2;
-    place-items: center;
-    inline-size: 1.875rem;
-    block-size: 1.875rem;
-    border: 1px solid color-mix(in srgb, var(--pu-tone), transparent 62%);
-    background: color-mix(in srgb, var(--pu-tone), transparent 88%);
-    color: var(--pu-tone);
-  }
-
-  .pu__sender strong {
-    align-self: end;
-    color: var(--brand-text);
+  .pu__senders strong {
+    color: var(--ld-soft);
     font: 500 0.8125rem / 1.35 var(--ld-mono);
   }
 
-  .pu__sender small {
-    align-self: start;
+  .pu__senders small {
     color: var(--ld-quiet);
     font-size: 0.75rem;
-    line-height: 1.35;
     white-space: nowrap;
   }
 
@@ -150,6 +111,7 @@ const summary = `${PUBLIC_URL.senders.map(({ name, what }) => `${name} (${what})
   .pu__wire {
     position: relative;
     block-size: 1px;
+    margin-inline: 0.5rem;
     background: var(--pu-wire);
   }
 
@@ -157,32 +119,16 @@ const summary = `${PUBLIC_URL.senders.map(({ name, what }) => `${name} (${what})
     position: absolute;
     inset-block-start: 50%;
     inset-inline-end: 1px;
-    inline-size: 7px;
-    block-size: 7px;
-    border: solid var(--brand-teal);
+    inline-size: 6px;
+    block-size: 6px;
+    border: solid rgb(255 255 255 / 60%);
     border-width: 1px 1px 0 0;
     content: '';
     translate: 0 -50%;
     rotate: 45deg;
   }
 
-  /* The two callers' wires join: a bracket from the one's middle to the other's, and on from its own middle. */
-  .pu__wire--join {
-    margin-inline-start: 50%;
-  }
-
-  .pu__wire--join::before {
-    position: absolute;
-    inset-block-start: calc(-0.5 * (var(--pu-sender) + var(--pu-between)));
-    inset-inline-end: 100%;
-    inline-size: 100%;
-    block-size: calc(var(--pu-sender) + var(--pu-between));
-    border: solid var(--pu-wire);
-    border-width: 1px 1px 1px 0;
-    content: '';
-  }
-
-  /* The address, in a browser's address field: the hero's command slot. What is under it hangs below the line. */
+  /* The address, in a browser's address field. What is under it hangs below the line. */
   .pu__address {
     position: relative;
     min-inline-size: 0;
@@ -192,22 +138,21 @@ const summary = `${PUBLIC_URL.senders.map(({ name, what }) => `${name} (${what})
     position: relative;
     display: flex;
     align-items: center;
-    gap: 0.75rem;
-    padding: 1rem 1.125rem;
+    gap: 0.625rem;
+    padding: 0.5625rem 0.875rem;
     border: 1px solid rgb(255 255 255 / 10%);
     background: var(--ld-well);
-    box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
   }
 
   .pu__field svg {
     flex: none;
-    color: var(--brand-teal);
+    color: var(--ld-quiet);
   }
 
   .pu__url {
     overflow: hidden;
     color: var(--brand-text);
-    font: clamp(0.8125rem, 2.1cqi, 0.9375rem) / 1.4 var(--ld-mono);
+    font: clamp(0.75rem, 2.2cqi, 0.875rem) / 1.4 var(--ld-mono);
     font-variant-ligatures: none;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -222,37 +167,33 @@ const summary = `${PUBLIC_URL.senders.map(({ name, what }) => `${name} (${what})
     position: absolute;
     z-index: 1;
     inset-block-start: 0;
-    inset-inline-end: 0.875rem;
-    translate: 0 -64%;
-    font-size: 0.8125rem;
+    inset-inline-end: 0.75rem;
+    translate: 0 -62%;
+    font-size: 0.75rem;
   }
 
   /* The flags, under the address they change. */
   .pu__flags {
     position: absolute;
-    inset-block-start: calc(100% + 0.875rem);
+    inset-block-start: calc(100% + 0.5rem);
     inset-inline: 0;
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem 1.5rem;
+    gap: 0.25rem 1.25rem;
     color: var(--ld-quiet);
-    font-size: 0.8125rem;
-    line-height: 1.4;
+    font-size: 0.75rem;
   }
 
   .pu__flags li {
     display: flex;
     align-items: baseline;
-    gap: 0.5rem;
+    gap: 0.4375rem;
     white-space: nowrap;
   }
 
   .pu__flags code {
-    padding: 0.1em 0.45em 0.15em;
-    border: 1px solid rgb(255 255 255 / 12%);
-    background: rgb(255 255 255 / 3%);
     color: var(--ld-soft);
-    font: 0.75rem / 1.4 var(--ld-mono);
+    font: 1em / 1.4 var(--ld-mono);
   }
 
   /* Where the request lands: the lead picture's laptop, small, and under it where that is. */
@@ -261,34 +202,33 @@ const summary = `${PUBLIC_URL.senders.map(({ name, what }) => `${name} (${what})
   }
 
   .pu :global(.pu__laptop) {
-    --ld-laptop-bezel: 0.25rem;
-    --ld-laptop-base: 0.5625rem;
+    --ld-laptop-bezel: 0.1875rem;
+    --ld-laptop-base: 0.4375rem;
+    filter: none;
   }
 
   .pu__local {
     display: grid;
-    gap: 0.1875rem;
-    padding: 1.125rem 1.5rem 1rem;
+    padding: 0.5rem 1rem;
     text-align: center;
   }
 
   .pu__local strong {
     color: var(--brand-text);
-    font: 500 0.875rem / 1.35 var(--ld-mono);
+    font: 500 0.8125rem / 1.35 var(--ld-mono);
   }
 
   .pu__local code {
-    color: var(--brand-teal);
-    font: 0.8125rem / 1.35 var(--ld-mono);
+    color: var(--ld-soft);
+    font: 0.75rem / 1.35 var(--ld-mono);
   }
 
   .pu__target small {
     position: absolute;
-    inset-block-start: calc(100% + 0.625rem);
+    inset-block-start: calc(100% + 0.375rem);
     inset-inline: 0;
     color: var(--ld-quiet);
     font-size: 0.75rem;
-    line-height: 1.3;
     text-align: center;
   }
 
@@ -296,42 +236,29 @@ const summary = `${PUBLIC_URL.senders.map(({ name, what }) => `${name} (${what})
   @container (max-width: 66rem) {
     .pu {
       grid-template-columns: minmax(0, 1fr);
-      row-gap: 3rem;
-    }
-
-    .pu__route {
-      padding-block-end: 2.5rem;
+      row-gap: 1.75rem;
     }
   }
 
   /* A narrow column: the route from top to bottom. */
-  @container (max-width: 52rem) {
+  @container (max-width: 44rem) {
     .pu__route {
       grid-template-columns: minmax(0, 1fr);
       justify-items: center;
-      padding-block-end: 1.5rem;
+      padding-block-end: 0;
     }
 
     .pu__senders {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      justify-self: stretch;
+      grid-template-columns: auto auto;
+      column-gap: 2rem;
+      text-align: center;
     }
 
-    .pu__sender {
-      padding-inline: 0.5rem;
-      column-gap: 0.5rem;
-    }
-
-    .pu__sender small {
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    /* Upright wires: from both callers down to the address, and from the address down to the laptop. */
+    /* Upright wires: from the callers down to the address, and from the address down to the laptop. */
     .pu__wire {
       inline-size: 1px;
-      block-size: 2.25rem;
-      margin: 0;
+      block-size: 1.5rem;
+      margin: 0.375rem 0;
     }
 
     .pu__wire::after {
@@ -341,20 +268,6 @@ const summary = `${PUBLIC_URL.senders.map(({ name, what }) => `${name} (${what})
       rotate: 135deg;
     }
 
-    .pu__wire--join {
-      block-size: 1.375rem;
-      margin-block-start: 1rem;
-    }
-
-    .pu__wire--join::before {
-      inset-block: auto 100%;
-      inset-inline: auto;
-      inline-size: calc(50cqi + var(--pu-between) / 2);
-      block-size: 1rem;
-      border-width: 0 1px 1px;
-      translate: -50% 0;
-    }
-
     /* The address's parts stand in the route themselves, so the flags can go under the laptop. */
     .pu__address {
       display: contents;
@@ -362,7 +275,7 @@ const summary = `${PUBLIC_URL.senders.map(({ name, what }) => `${name} (${what})
 
     .pu__field {
       justify-self: stretch;
-      padding: 0.875rem 0.75rem;
+      padding-inline: 0.625rem;
       gap: 0.5rem;
     }
 
@@ -371,7 +284,7 @@ const summary = `${PUBLIC_URL.senders.map(({ name, what }) => `${name} (${what})
     }
 
     .pu__target {
-      margin-block-end: 2rem;
+      margin-block-end: 1.5rem;
     }
 
     .pu__flags {
@@ -379,7 +292,7 @@ const summary = `${PUBLIC_URL.senders.map(({ name, what }) => `${name} (${what})
       display: grid;
       order: 1;
       justify-self: start;
-      margin-block-start: 1.25rem;
+      margin-block-start: 0.75rem;
     }
   }
 </style>

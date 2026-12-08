@@ -3,37 +3,33 @@ import Label from '../infrastructure/Label.astro';
 import { ERROR_LOGS, ERRORS } from './data';
 
 /*
- * A funnel: the log lines of `api` as CloudWatch holds them, the error and its bundled stack frame among the requests,
- * narrowing into the one issue they become. The issue shows where the source map puts the frame, next to where the
- * bundle said it was, and how many events it stands for. The grey label is the fact the picture is about.
+ * Before and after, one over the other: a few of the log lines of `api` as CloudWatch holds them, the error and its
+ * bundled stack frame among the requests, fading out because there are many more; then the one issue they become.
+ * The issue shows where the source map puts the frame, next to where the bundle said it was. The picture's grey label
+ * is how many log events the one issue stands for.
  */
 const { issue } = ERRORS;
-const summary = `${ERRORS.source} of ${issue.where[2]}: request lines, and among them, again and again, ${issue.type}: ${issue.message} at ${issue.bundled}. They become one issue: ${issue.type}, ${issue.message}, at ${issue.source}, ${issue.events} events ${issue.since}, on ${issue.where.join(', ')}. ${ERRORS.fact}.`;
+const shown = ERROR_LOGS.slice(0, 7);
+const summary = `${ERRORS.source} of ${issue.where[2]}: request lines, and among them, again and again, ${issue.type}: ${issue.message} at ${issue.bundled}. They become one issue: ${issue.type}, ${issue.message}, at ${issue.source}, ${issue.events} ${issue.counted} ${issue.since}, on ${issue.where.join(', ')}.`;
 ---
 
 <article class="er" data-home-point="p2">
   <h3 class="ob-point__title">{ERRORS.title}</h3>
   <p class="ob-point__line">{ERRORS.line}</p>
   <figure class="er__figure" role="img" aria-label={summary}>
-    <div class="er__logs">
-      <Label tone="teal" tilt={-1.6} class="er__name">{ERRORS.source}</Label>
-      <pre class="er__lines">{ERROR_LOGS.map((line) => (
-        <span class:list={['er__row', { 'is-error': line.error }]}><time>{line.time}</time><b>{line.level}</b>{line.text}</span>
-      ))}</pre>
-    </div>
+    <p class="ob-tag er__source">{ERRORS.source}</p>
+    <pre class="er__lines">{shown.map((line) => (
+      <span class:list={['er__row', { 'is-error': line.error }]}><time>{line.time}</time><b>{line.level}</b>{line.text}</span>
+    ))}</pre>
     <i class="er__funnel"></i>
     <div class="er__issue">
-      <Label tilt={1.5} class="er__fact">{ERRORS.fact}</Label>
+      <Label tilt={1.5} class="er__count">{`${issue.events} ${issue.counted}`}</Label>
       <p class="er__type"><i></i>{issue.type}</p>
       <p class="er__message">{issue.message}</p>
       <p class="er__frame">
         <s>{issue.bundled}</s>
         <i>→</i>
         <code>{issue.source}</code>
-      </p>
-      <p class="er__count">
-        <b>{issue.events}</b>
-        <span>events</span>
       </p>
       <p class="er__where">{issue.where.join('  ·  ')}</p>
     </div>
@@ -46,45 +42,33 @@ const summary = `${ERRORS.source} of ${issue.where[2]}: request lines, and among
   }
 
   .er__figure {
-    --er-neck: 9%;
+    --er-neck: 7%;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    margin-block-start: clamp(2.25rem, 6cqi, 2.75rem);
+    margin-block-start: 1rem;
   }
 
-  .er__logs {
-    position: relative;
+  .er__source {
+    margin-block-end: 0.375rem;
   }
 
-  /* What the well holds, on a teal label over its corner, as on section 2's terminal. */
-  .er :global(.er__name) {
-    position: absolute;
-    z-index: 1;
-    inset-block-start: 0;
-    inset-inline-start: -0.5rem;
-    translate: 0 -55%;
-    padding: 0.26em 0.74em 0.32em;
-    font-size: 0.875rem;
-    letter-spacing: -0.01em;
-    transform-origin: 20% 50%;
-  }
-
-  /* The hero's command slot, full of small lines: too many to read, which is the point. */
+  /* A terminal's well, full of small lines that fade out: too many to read, which is the point. */
   .er__lines {
-    padding: 1.375rem 0 0.75rem;
+    padding-block: 0.5rem 0.25rem;
     overflow: hidden;
-    border: 1px solid rgb(255 255 255 / 8%);
+    border: 1px solid rgb(255 255 255 / 6%);
+    border-block-end: 0;
     background: var(--ob-well);
-    box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
     color: var(--ob-faint);
-    font: 0.6875rem / 1.62 var(--ob-mono);
+    font: 0.6875rem / 1.6 var(--ob-mono);
     font-variant-ligatures: none;
     font-variant-numeric: tabular-nums;
+    mask-image: linear-gradient(180deg, #000 55%, rgb(0 0 0 / 25%));
   }
 
   .er__row {
     display: block;
-    padding-inline: 1rem;
+    padding-inline: 0.875rem;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: pre;
@@ -103,42 +87,35 @@ const summary = `${ERRORS.source} of ${issue.where[2]}: request lines, and among
 
   /* The lines that are the error. */
   .er__row.is-error {
-    background: color-mix(in srgb, var(--ob-bad), transparent 93%);
-    color: color-mix(in srgb, var(--ob-bad), transparent 12%);
+    color: color-mix(in srgb, var(--ob-bad), transparent 25%);
   }
 
   /* The narrowing between the many lines and the one issue. */
   .er__funnel {
-    block-size: clamp(1.75rem, 6cqi, 2.5rem);
-    background: linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--ob-bad), transparent 80%),
-      color-mix(in srgb, var(--ob-bad), transparent 93%)
-    );
+    block-size: 0.875rem;
+    background: rgb(255 255 255 / 5%);
     clip-path: polygon(0 0, 100% 0, calc(100% - var(--er-neck)) 100%, var(--er-neck) 100%);
   }
 
-  /* The issue, on the hero's card: what was thrown, where in the source, how often. */
+  /* The issue, on the flat surface of a quiet picture: what was thrown and where in the source. */
   .er__issue {
     position: relative;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    column-gap: 1.25rem;
     margin-inline: var(--er-neck);
-    padding: 1rem 1.25rem 1.0625rem;
-    border: 1px solid var(--ob-card-border);
-    background: var(--ob-card);
-    box-shadow: var(--ob-card-shadow);
+    padding: 0.6875rem 0.9375rem 0.75rem;
+    border: 1px solid var(--ob-line);
+    background: var(--ob-surface);
+    font-size: 0.8125rem;
+    line-height: 1.45;
   }
 
-  .er :global(.er__fact) {
+  .er :global(.er__count) {
     position: absolute;
     z-index: 1;
     inset-block-start: 0;
-    inset-inline-end: -0.625rem;
-    translate: 0 -58%;
-    font-size: 0.8125rem;
+    inset-inline-end: -0.5rem;
+    translate: 0 -45%;
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
     transform-origin: 100% 50%;
   }
 
@@ -147,24 +124,20 @@ const summary = `${ERRORS.source} of ${issue.where[2]}: request lines, and among
     align-items: center;
     gap: 0.4375rem;
     color: var(--ob-bad);
-    font-size: 0.8125rem;
     font-weight: 600;
-    line-height: 1.3;
   }
 
   .er__type i {
-    inline-size: 0.4375rem;
-    block-size: 0.4375rem;
+    inline-size: 0.375rem;
+    block-size: 0.375rem;
     background: currentColor;
   }
 
   .er__message {
-    grid-column: 1;
-    margin-block-start: 0.3125rem;
+    margin-block-start: 0.1875rem;
     color: var(--brand-text);
-    font-size: 0.9375rem;
+    font-size: 0.875rem;
     font-weight: 600;
-    line-height: 1.4;
     text-wrap: pretty;
   }
 
@@ -172,10 +145,9 @@ const summary = `${ERRORS.source} of ${issue.where[2]}: request lines, and among
   .er__frame {
     display: flex;
     flex-wrap: wrap;
-    grid-column: 1;
     align-items: baseline;
     gap: 0 0.5rem;
-    margin-block-start: 0.5rem;
+    margin-block-start: 0.25rem;
     color: var(--ob-quiet);
     font: 0.75rem / 1.6 var(--ob-mono);
     font-variant-ligatures: none;
@@ -191,38 +163,16 @@ const summary = `${ERRORS.source} of ${issue.where[2]}: request lines, and among
     font-size: 0.8125rem;
   }
 
-  .er__count {
-    display: grid;
-    grid-area: 1 / 2 / span 3;
-    justify-items: end;
-    gap: 0.25rem;
-    color: var(--ob-quiet);
-    font-size: 0.8125rem;
-    line-height: 1.3;
-  }
-
-  .er__count b {
-    color: var(--brand-text);
-    font: 800 clamp(2.25rem, 8cqi, 3rem) / 0.86 var(--brand-font-heading);
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -0.045em;
-  }
-
   .er__where {
-    grid-column: 1 / -1;
-    margin-block-start: 0.75rem;
-    padding-block-start: 0.625rem;
-    border-block-start: 1px solid var(--ob-line);
+    margin-block-start: 0.375rem;
     color: var(--ob-quiet);
-    font-size: 0.8125rem;
-    line-height: 1.4;
     white-space: pre-wrap;
   }
 
-  /* A phone: the issue as wide as the logs, and its count under its message. */
+  /* A phone: the issue nearly as wide as the logs. */
   @container (max-width: 30rem) {
     .er__figure {
-      --er-neck: 4%;
+      --er-neck: 3%;
     }
 
     .er__lines {
@@ -230,25 +180,7 @@ const summary = `${ERRORS.source} of ${issue.where[2]}: request lines, and among
     }
 
     .er__row {
-      padding-inline: 0.75rem;
-    }
-
-    .er__issue {
-      grid-template-columns: minmax(0, 1fr);
-      padding-inline: 1rem;
-    }
-
-    .er :global(.er__fact) {
-      inset-inline-end: -0.375rem;
-    }
-
-    .er__count {
-      grid-area: auto;
-      grid-template-columns: auto 1fr;
-      align-items: baseline;
-      justify-items: start;
-      gap: 0.5rem;
-      margin-block-start: 0.875rem;
+      padding-inline: 0.625rem;
     }
   }
 </style>

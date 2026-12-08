@@ -3,59 +3,54 @@ import Label from '../infrastructure/Label.astro';
 import { FIX } from './data';
 
 /*
- * The section's lead: the way from an incident to a draft pull request, drawn as one line with the time of each stop
- * on it. The incident is where a person asks for the fix. The agent's run is inside the outline of the customer's AWS
- * account, as a list of what it does, and it is the widest stop because it is most of the way. The pull request is
- * the result, and the line goes on, dashed, to the step that is the reader's own: the review.
+ * The section's lead: a timeline of three moments, each with its time. The incident and what the agent does are
+ * plain and quiet: the incident as its page names it, the agent's run as a checklist. The draft pull request the
+ * timeline ends in is the section's one loud thing, on the only card, with the change itself. The picture's grey
+ * label is on what did not happen: nothing was deployed.
  */
 const { incident, run, pullRequest } = FIX;
-const summary = `${incident.time}: an incident opens on ${incident.stack}, ${incident.title}, with release ${incident.release} at commit ${incident.commit} live. ${run.time}: someone clicks ${incident.action}. ${run.agent} works ${run.where} in ${run.place.toLowerCase()}, with ${run.fact.toLowerCase()}: ${run.steps.map(({ does, detail }) => `${does.toLowerCase()} (${detail})`).join(', ')}. ${pullRequest.time}: draft pull request #${pullRequest.number} opens in ${pullRequest.repository}, ${pullRequest.title}, from ${pullRequest.branch} into ${pullRequest.base}. ${pullRequest.fact}. ${FIX.next}.`;
+const summary = `${incident.time}: an incident opens on ${incident.stack}, ${incident.title}, with release ${incident.release} at commit ${incident.commit} live. ${run.time}: someone clicks ${incident.action}. ${run.agent} works ${run.where}, ${run.place.toLowerCase()}, with ${run.fact.toLowerCase()}: ${run.steps.map(({ does, detail }) => `${does.toLowerCase()} (${detail})`).join(', ')}. ${pullRequest.time}: draft pull request #${pullRequest.number} opens in ${pullRequest.repository}, ${pullRequest.title}, from ${pullRequest.branch} into ${pullRequest.base}. ${pullRequest.fact}. ${FIX.next}.`;
 ---
 
 <article class="fx" data-home-point="p1">
   <h3 class="ob-point__title">{FIX.title}</h3>
-  <p class="ob-point__line">{FIX.line}</p>
+  <p class="ob-point__line fx__line">{FIX.line}</p>
   <figure class="fx__figure" role="img" aria-label={summary}>
     <ol class="fx__path">
       <li class="fx__stop fx__stop--incident">
         <p class="fx__when"><time>{incident.time}</time>{incident.label}</p>
-        <div class="fx__incident">
-          <p class="fx__status"><i></i>{incident.status}</p>
-          <p class="fx__error">{incident.title}</p>
-          <p class="fx__meta">
-            {incident.stack}
-            <span>{incident.release} <code>{incident.commit}</code></span>
-          </p>
-          <p class="fx__button">{incident.action}</p>
-        </div>
+        <p class="fx__status"><i></i>{incident.status}</p>
+        <p class="fx__error">{incident.title}</p>
+        <p class="fx__meta">
+          {incident.stack}
+          <span>{incident.release} <code>{incident.commit}</code></span>
+        </p>
+        <p class="fx__button">{incident.action}</p>
       </li>
       <li class="fx__stop fx__stop--run">
         <p class="fx__when"><time>{run.time}</time>{run.label}</p>
-        <div class="fx__aws">
-          <p class="fx__place">{run.place}</p>
-          <Label tilt={1.4} class="fx__fact">{run.fact}</Label>
-          <p class="fx__agent">
-            <Label tone="teal" tilt={-1.6} class="fx__name" as="strong">{run.agent}</Label>
-            {run.where}
-          </p>
-          <ol class="fx__steps">
-            {
-              run.steps.map((step) => (
-                <li class:list={{ 'is-passed': step.passed }}>
-                  <span>{step.does}</span>
-                  {step.code ? <code>{step.detail}</code> : <em>{step.detail}</em>}
-                </li>
-              ))
-            }
-          </ol>
-        </div>
+        <p class="fx__agent"><b>{run.agent}</b> {run.where}</p>
+        <ol class="fx__steps">
+          {
+            run.steps.map((step) => (
+              <li>
+                <svg viewBox="0 0 12 12" width="11" height="11" fill="none" aria-hidden="true">
+                  <path d="m2 6.5 2.75 2.75L10 3.5" stroke="currentColor" stroke-width="1.6" />
+                </svg>
+                <span>{step.does}</span>
+                {step.code ? <code>{step.detail}</code> : <em>{step.detail}</em>}
+              </li>
+            ))
+          }
+        </ol>
+        <p class="fx__place">{run.place}. {run.fact}.</p>
       </li>
       <li class="fx__stop fx__stop--pr">
         <p class="fx__when"><time>{pullRequest.time}</time>{pullRequest.label}</p>
         <div class="fx__pr">
           <p class="fx__state">
             <b>
-              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true">
+              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
                 <circle cx="4" cy="12.25" r="1.75" stroke="currentColor" stroke-width="1.3"></circle>
                 <circle cx="4" cy="3.75" r="1.75" stroke="currentColor" stroke-width="1.3"></circle>
                 <circle cx="12" cy="12.25" r="1.75" stroke="currentColor" stroke-width="1.3"></circle>
@@ -70,118 +65,25 @@ const summary = `${incident.time}: an incident opens on ${incident.stack}, ${inc
           <pre class="fx__diff"><span class="fx__file">{pullRequest.file}</span>{pullRequest.diff.map((line) => (
             <span class:list={['fx__row', line.sign === '+' ? 'fx__row--add' : 'fx__row--cut']}><i>{line.sign === '-' ? '−' : '+'}</i>{line.text}</span>
           ))}</pre>
-          <Label tilt={-1.5} class="fx__deployed">{pullRequest.fact}</Label>
+          <p class="fx__foot">
+            <Label tilt={-1.5} class="fx__deployed">{pullRequest.fact}</Label>
+            <span>{FIX.next}</span>
+          </p>
         </div>
-        <p class="fx__next">{FIX.next}</p>
       </li>
     </ol>
   </figure>
 </article>
 
 <style>
+  .fx .fx__line {
+    max-inline-size: 46em;
+  }
+
   .fx__figure {
-    margin-block-start: clamp(2rem, 3.4cqi, 2.75rem);
-  }
-
-  /*
-   * One line across the three stops. A stop's mark sits on the line where the stop begins, and its line runs on to
-   * the next stop's mark, across the room between them.
-   */
-  .fx__path {
-    --fx-gap: clamp(1.5rem, 2.6cqi, 2.5rem);
-    --fx-mark: 0.625rem;
-    --fx-rail: rgb(255 255 255 / 26%);
-    display: grid;
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) minmax(0, 1fr);
-    align-items: start;
-    column-gap: var(--fx-gap);
-  }
-
-  .fx__stop {
-    position: relative;
-    display: grid;
-    grid-template-rows: auto 1fr;
-    padding-block-start: calc(var(--fx-mark) + 0.75rem);
-  }
-
-  .fx__stop::before,
-  .fx__next::before {
-    position: absolute;
-    z-index: 1;
-    inset-block-start: 0;
-    inset-inline-start: 0;
-    inline-size: var(--fx-mark);
-    block-size: var(--fx-mark);
-    content: '';
-    background: var(--brand-text);
-  }
-
-  .fx__stop::after {
-    position: absolute;
-    inset-block-start: calc(var(--fx-mark) / 2 - 1px);
-    inset-inline: 0 calc(-1 * var(--fx-gap));
-    block-size: 2px;
-    content: '';
-    background: var(--fx-rail);
-  }
-
-  /* Red where it breaks, teal while the agent works and where its result is. */
-  .fx__stop--incident::before {
-    background: var(--ob-bad);
-  }
-
-  /* The incident is the short stop; the run and its result end on one line. */
-  .fx__stop:not(.fx__stop--incident) {
-    align-self: stretch;
-  }
-
-  .fx__stop--run::after {
-    background: var(--brand-teal);
-  }
-
-  .fx__stop--pr::before {
-    background: var(--brand-teal);
-  }
-
-  /* After the pull request the line is dashed, up to a hollow mark: the step that has not happened yet. */
-  .fx__stop--pr::after {
-    inset-inline-end: 0;
-    background: repeating-linear-gradient(90deg, var(--fx-rail) 0 4px, transparent 4px 8px);
-  }
-
-  .fx__next {
-    position: absolute;
-    inset-block-start: 0;
-    inset-inline-end: 0;
-    padding-block-start: calc(var(--fx-mark) + 0.75rem);
-    color: var(--ob-quiet);
-    font-size: 0.875rem;
-    line-height: 1.3;
-  }
-
-  .fx__next::before {
-    inset-inline: auto 0;
-    border: 1px solid var(--ob-quiet);
-    background: #0c1010;
-  }
-
-  /* When, and what happened. */
-  .fx__when {
-    display: flex;
-    align-items: baseline;
-    gap: 0.5rem;
-    padding-block-end: 1.125rem;
-    color: var(--brand-text);
-    font-size: 1rem;
-    font-weight: 600;
-    line-height: 1.3;
-    white-space: nowrap;
-  }
-
-  .fx__when time {
-    color: var(--ob-quiet);
-    font: 400 0.875rem / 1.3 var(--ob-mono);
-    font-variant-numeric: tabular-nums;
+    margin-block-start: 1.5rem;
+    font-size: 0.8125rem;
+    line-height: 1.45;
   }
 
   .fx code {
@@ -189,201 +91,170 @@ const summary = `${incident.time}: an incident opens on ${incident.stack}, ${inc
     font-variant-ligatures: none;
   }
 
-  /* The incident, as its page in the Console names it, and the button a person clicks. */
-  .fx__incident,
-  .fx__pr {
-    position: relative;
+  /* The timeline: one line across the three moments, a mark on it where each begins. */
+  .fx__path {
+    --fx-gap: clamp(1.5rem, 3cqi, 3rem);
+    --fx-rail: rgb(255 255 255 / 16%);
     display: grid;
-    align-content: start;
-    padding: 1.375rem 1.5rem 1.5rem;
-    border: 1px solid var(--ob-card-border);
-    background: var(--ob-card);
-    box-shadow: var(--ob-card-shadow);
+    grid-template-columns: minmax(0, 0.82fr) minmax(0, 1fr) minmax(0, 1.18fr);
+    column-gap: var(--fx-gap);
+    border-block-start: 1px solid var(--fx-rail);
   }
 
+  .fx__stop {
+    position: relative;
+    padding-block-start: 0.875rem;
+  }
+
+  .fx__stop::before {
+    position: absolute;
+    inset-block-start: -0.25rem;
+    inset-inline-start: 0;
+    inline-size: 0.4375rem;
+    block-size: 0.4375rem;
+    content: '';
+    background: var(--ob-quiet);
+  }
+
+  /* Red where it breaks, teal where the result is. */
+  .fx__stop--incident::before {
+    background: var(--ob-bad);
+  }
+
+  .fx__stop--pr::before {
+    background: var(--ob-ok);
+  }
+
+  /* When, and what happened. */
+  .fx__when {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    margin-block-end: 0.75rem;
+    color: var(--ob-soft);
+    font-size: 0.875rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .fx__when time {
+    color: var(--ob-quiet);
+    font: 400 0.8125rem / 1.3 var(--ob-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The incident, as its page in the Console names it, and the button a person clicks. */
   .fx__status {
     display: flex;
     align-items: center;
     gap: 0.4375rem;
     color: var(--ob-bad);
-    font-size: 0.8125rem;
     font-weight: 600;
-    line-height: 1.3;
   }
 
   .fx__status i {
-    inline-size: 0.4375rem;
-    block-size: 0.4375rem;
+    inline-size: 0.375rem;
+    block-size: 0.375rem;
     background: currentColor;
   }
 
   .fx__error {
-    margin-block-start: 0.5rem;
-    color: var(--brand-text);
-    font-size: 1.0625rem;
+    margin-block-start: 0.25rem;
+    color: var(--ob-soft);
+    font-size: 0.875rem;
     font-weight: 600;
-    line-height: 1.4;
     text-wrap: pretty;
   }
 
   .fx__meta {
-    display: grid;
-    margin-block-start: 0.625rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.625rem;
+    margin-block-start: 0.25rem;
     color: var(--ob-quiet);
-    font-size: 0.875rem;
-    line-height: 1.5;
   }
 
   .fx__meta code {
-    margin-inline-start: 0.25rem;
-    color: var(--ob-soft);
     font-size: 0.75rem;
   }
 
-  /* A button of the Console, not tape. */
+  /* A button of the Console, drawn quiet: the picture's weight is on what the click leads to. */
   .fx__button {
-    justify-self: start;
-    margin-block-start: 1.25rem;
-    padding: 0.5rem 1rem;
-    background: var(--brand-primary);
-    box-shadow: var(--brand-edge-primary);
-    color: var(--brand-on-teal);
+    inline-size: fit-content;
+    margin-block-start: 0.75rem;
+    padding: 0.3125rem 0.75rem;
+    border: 1px solid rgb(255 255 255 / 22%);
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  /* The agent's run, as a checklist. */
+  .fx__agent {
+    color: var(--ob-quiet);
+  }
+
+  .fx__agent b {
+    color: var(--ob-soft);
     font-size: 0.875rem;
     font-weight: 600;
-    line-height: 1.3;
   }
 
-  /* The customer's AWS account: a dashed outline, its name in the outline, as section 1 draws the VPC. */
-  .fx__aws {
-    position: relative;
-    display: grid;
-    grid-template-rows: auto 1fr;
-    padding: 1.75rem 1.5rem 1rem;
-    border: 1px dashed rgb(255 255 255 / 22%);
-    background: rgb(255 255 255 / 1.5%);
-  }
-
-  .fx__place {
-    position: absolute;
-    inset-block-start: 0;
-    inset-inline-start: 0.875rem;
-    translate: 0 -55%;
-    padding-inline: 0.4em;
-    background: #0c1010;
-    color: var(--ob-quiet);
-    font-size: 0.75rem;
-    line-height: 1.3;
-  }
-
-  /* What the agent does not have, stuck on the account's outline. */
-  .fx :global(.fx__fact) {
-    position: absolute;
-    z-index: 1;
-    inset-block-start: 0;
-    inset-inline-end: 0.875rem;
-    translate: 0 -55%;
-    font-size: 0.8125rem;
-    transform-origin: 100% 50%;
-  }
-
-  .fx__agent {
-    display: flex;
-    align-items: center;
-    gap: 0.625rem;
-    color: var(--ob-quiet);
-    font-size: 0.9375rem;
-    line-height: 1.3;
-  }
-
-  .fx :global(.fx__name) {
-    margin-inline-start: -0.375rem;
-    padding: 0.24em 0.72em 0.3em;
-    font-size: 1.0625rem;
-    font-weight: 700;
-    letter-spacing: -0.015em;
-    transform-origin: 20% 50%;
-  }
-
-  /* What it does, in order: the line goes on down the list. */
   .fx__steps {
-    --fx-row: 0.75rem;
     display: grid;
-    align-content: space-evenly;
-    margin-block-start: 1rem;
+    margin-block-start: 0.375rem;
   }
 
   .fx__steps li {
-    position: relative;
-    display: flex;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: baseline;
-    justify-content: space-between;
-    gap: 0.25rem 1rem;
-    padding: var(--fx-row) 0 var(--fx-row) 1.5rem;
-    color: var(--brand-text);
-    font-size: 1rem;
-    line-height: 1.4;
+    column-gap: 0.5rem;
+    padding-block: 0.25rem;
+    color: var(--ob-soft);
   }
 
   .fx__steps li + li {
     border-block-start: 1px solid var(--ob-line);
   }
 
-  .fx__steps li::before {
-    position: absolute;
-    inset-block-start: calc(var(--fx-row) + 0.7em - 2.5px);
-    inset-inline-start: 0;
-    inline-size: 5px;
-    block-size: 5px;
-    content: '';
-    background: color-mix(in srgb, var(--brand-teal), transparent 20%);
-  }
-
-  .fx__steps li:not(:last-child)::after {
-    position: absolute;
-    inset-block: calc(var(--fx-row) + 0.7em + 5px) calc(-1 * var(--fx-row) - 0.7em + 5px);
-    inset-inline-start: 2px;
-    inline-size: 1px;
-    content: '';
-    background: color-mix(in srgb, var(--brand-teal), transparent 62%);
+  .fx__steps svg {
+    align-self: center;
+    color: var(--ob-quiet);
   }
 
   .fx__steps :is(code, em) {
-    flex: none;
     color: var(--ob-quiet);
-    font-size: 0.875rem;
+    font-size: 0.75rem;
     font-style: normal;
   }
 
-  .fx__steps code {
-    color: var(--ob-soft);
-    font-size: 0.8125rem;
+  .fx__place {
+    margin-block-start: 0.5rem;
+    color: var(--ob-quiet);
   }
 
-  .fx__steps .is-passed em {
-    color: var(--ob-ok);
-    font-weight: 600;
+  /* The pull request, as GitHub lists it: a draft. The section's one card. */
+  .fx__pr {
+    padding: 0.875rem 1rem 0.9375rem;
+    border: 1px solid rgb(255 255 255 / 10%);
+    background: linear-gradient(180deg, #1a2020, #161b1b);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 4%),
+      0 16px 32px -20px rgb(0 0 0 / 60%);
   }
 
-  .fx__steps .is-passed em::before {
-    margin-inline-end: 0.375rem;
-    content: '✓';
-  }
-
-  /* The pull request, as GitHub lists it: a draft. */
   .fx__state {
     display: flex;
     align-items: center;
-    gap: 0.625rem;
+    gap: 0.5rem;
     color: var(--ob-quiet);
-    font-size: 0.8125rem;
-    line-height: 1.3;
   }
 
   .fx__state b {
     display: flex;
     align-items: center;
     gap: 0.3125rem;
-    padding: 0.1875rem 0.5rem 0.1875rem 0.4375rem;
+    padding: 0.0625rem 0.4375rem 0.0625rem 0.375rem;
     background: rgb(255 255 255 / 9%);
     color: var(--ob-soft);
     font-size: 0.75rem;
@@ -391,36 +262,31 @@ const summary = `${incident.time}: an incident opens on ${incident.stack}, ${inc
   }
 
   .fx__title {
-    margin-block-start: 0.75rem;
+    margin-block-start: 0.4375rem;
     color: var(--brand-text);
-    font-size: 1.0625rem;
+    font-size: 1rem;
     font-weight: 600;
-    line-height: 1.4;
+    line-height: 1.35;
     text-wrap: pretty;
   }
 
   .fx__branch {
-    margin-block-start: 0.25rem;
-    color: var(--ob-faint);
-    font-size: 0.8125rem;
-    line-height: 1.5;
+    color: var(--ob-quiet);
   }
 
   .fx__branch code {
-    color: var(--ob-quiet);
     font-size: 0.75rem;
   }
 
-  /* The change, in the hero's command slot, as section 2 sets an edit. */
+  /* The change. */
   .fx__diff {
-    margin-block-start: 1rem;
-    padding-block: 0.5625rem;
+    margin-block-start: 0.625rem;
+    padding-block: 0.375rem;
     overflow: hidden;
-    border: 1px solid rgb(255 255 255 / 8%);
+    border: 1px solid rgb(255 255 255 / 7%);
     background: var(--ob-well);
-    box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
     color: var(--ob-quiet);
-    font: 0.8125rem / 1.7 var(--ob-mono);
+    font: 0.8125rem / 1.65 var(--ob-mono);
     font-variant-ligatures: none;
   }
 
@@ -444,89 +310,71 @@ const summary = `${incident.time}: an incident opens on ${incident.stack}, ${inc
   }
 
   .fx__row--cut {
-    background: color-mix(in srgb, var(--ob-bad), transparent 90%);
+    background: color-mix(in srgb, var(--ob-bad), transparent 91%);
     color: var(--ob-bad);
   }
 
   .fx__row--add {
-    background: color-mix(in srgb, var(--brand-teal), transparent 89%);
+    background: color-mix(in srgb, var(--brand-teal), transparent 90%);
     color: color-mix(in srgb, var(--brand-teal), white 30%);
   }
 
-  /* What did not happen, stuck over the card's lower corner. */
-  .fx :global(.fx__deployed) {
-    position: absolute;
-    z-index: 1;
-    inset-block-end: 0;
-    inset-inline-end: -0.5rem;
-    translate: 0 50%;
-    font-size: 0.8125rem;
-    transform-origin: 100% 50%;
+  /* What did not happen, and whose step is next. */
+  .fx__foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem 0.75rem;
+    margin-block-start: 0.75rem;
+    color: var(--ob-soft);
   }
 
-  /* A narrow column: the line runs down the left side, a stop under a stop. */
-  @container (max-width: 76rem) {
+  .fx :global(.fx__deployed) {
+    margin-inline-start: -0.25rem;
+    font-size: 0.8125rem;
+    transform-origin: 0 50%;
+  }
+
+  /* A narrow column: the line runs down the left side, a moment under a moment. */
+  @container (max-width: 62rem) {
     .fx__path {
-      --fx-gap: 2.25rem;
       grid-template-columns: minmax(0, 1fr);
-      row-gap: var(--fx-gap);
+      row-gap: 1.5rem;
+      border-block-start: 0;
+      border-inline-start: 1px solid var(--fx-rail);
     }
 
     .fx__stop {
       padding-block-start: 0;
-      padding-inline-start: 1.625rem;
+      padding-inline-start: 1.125rem;
     }
 
-    .fx__stop::before,
-    .fx__next::before {
-      inset-block-start: 0.3125rem;
+    .fx__stop::before {
+      inset-block-start: 0.375rem;
+      inset-inline-start: -0.25rem;
     }
 
-    .fx__stop::after {
-      inset-block: 0.3125rem calc(-1 * var(--fx-gap) - 0.3125rem);
-      inset-inline: calc(var(--fx-mark) / 2 - 1px) auto;
-      inline-size: 2px;
-      block-size: auto;
-    }
-
-    .fx__stop--pr::after {
-      inset-block-end: 0.5rem;
-      background: repeating-linear-gradient(180deg, var(--fx-rail) 0 4px, transparent 4px 8px);
-    }
-
-    .fx__next {
-      position: static;
-      margin-block-start: 2rem;
-      padding: 0;
-    }
-
-    .fx__next::before {
-      inset-block: auto 0.25rem;
-      inset-inline: 0 auto;
+    .fx__stop--run {
+      max-inline-size: 30rem;
     }
   }
 
   /* A phone: a step's detail under what the step does. */
   @container (max-width: 30rem) {
-    .fx__incident,
-    .fx__pr {
-      padding: 1.125rem 1.125rem 1.25rem;
-    }
-
-    .fx__aws {
-      padding-inline: 1.125rem;
-    }
-
     .fx__diff {
-      font-size: 0.75rem;
+      font-size: 0.6875rem;
+    }
+
+    .fx__row i {
+      inline-size: 1.25rem;
     }
 
     .fx__steps li {
-      flex-wrap: wrap;
+      grid-template-columns: auto minmax(0, 1fr);
     }
 
-    .fx :global(.fx__deployed) {
-      inset-inline-end: -0.25rem;
+    .fx__steps :is(code, em) {
+      grid-column: 2;
     }
   }
 </style>

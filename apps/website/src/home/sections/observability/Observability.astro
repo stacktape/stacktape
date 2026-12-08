@@ -1,5 +1,6 @@
 ---
 import Label from '../infrastructure/Label.astro';
+import '../scale.css';
 import Checks from './Checks.astro';
 import Errors from './Errors.astro';
 import FixPr from './FixPr.astro';
@@ -7,13 +8,14 @@ import Incident from './Incident.astro';
 import { HEADLINE, OPENER } from './data';
 
 /*
- * The home page's observability section, in the language of the label hero and of sections 1 and 2
- * (`sections/infrastructure`, `sections/costs`): a quiet dark page, dark surfaces, and small pieces of the logo's tape
- * stuck slightly off level on the things they name. Teal tape names a thing, grey tape marks a state or a fact. Every
+ * The home page's observability section, in the language of the label hero: a quiet dark page and the logo's tape.
+ * Its sizes come from the page's shared scale (`sections/scale.css`). Teal tape appears once, on the words the
+ * headline ends in; a point has at most one piece of grey tape, on the fact that matters most in its picture. Every
  * word and number is in `data.ts`, and the four pictures tell one afternoon of one stage.
  *
- * Four pictures, each of its own kind: the way from an incident to a draft pull request (the lead, three stops on one
- * line), log lines funnelled into one issue, the incident's card in Slack, and one minute seen by two monitors.
+ * One thing is loud: the draft pull request the lead ends in. Four pictures, each of its own kind: a timeline from
+ * the incident to that pull request, log lines that become one issue, the incident's message in Slack, and two
+ * monitors side by side.
  */
 ---
 
@@ -26,12 +28,14 @@ import { HEADLINE, OPENER } from './data';
       </h2>
       <p class="ob__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
     </header>
-    <FixPr />
-    <div class="ob__pair">
-      <Errors />
-      <Incident />
+    <div class="ob__points">
+      <FixPr />
+      <div class="ob__pair">
+        <Errors />
+        <Incident />
+      </div>
+      <Checks />
     </div>
-    <Checks />
   </div>
 </section>
 
@@ -53,7 +57,7 @@ import { HEADLINE, OPENER } from './data';
     font-display: swap;
   }
 
-  /* The page, text tones, card and well of sections 1 and 2, value for value. */
+  /* The page, its text tones and its two surfaces: a flat one for a quiet picture, a well for what a terminal prints. */
   .ob {
     --ob-gutter: var(--site-gutter, var(--brand-space-5));
     --ob-font: 'Label Geist', var(--brand-font-body);
@@ -62,12 +66,9 @@ import { HEADLINE, OPENER } from './data';
     --ob-quiet: color-mix(in srgb, var(--brand-text), transparent 46%);
     --ob-faint: color-mix(in srgb, var(--brand-text), transparent 62%);
     --ob-line: rgb(255 255 255 / 8%);
-    --ob-card: linear-gradient(180deg, #1c2222, #171c1c);
-    --ob-card-border: rgb(255 255 255 / 9%);
-    --ob-card-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 5%), 0 1px 1px rgb(0 0 0 / 40%), 0 32px 64px -24px rgb(0 0 0 / 70%);
+    --ob-surface: #141919;
     --ob-well: #0b0f0f;
-    /* What is broken and what is fine: section 2's colour of a rising cost, and the logo's teal. */
+    /* What is broken, and what is fine or Stacktape's own. */
     --ob-bad: #e0897b;
     --ob-ok: var(--brand-teal);
     border-block-start: 1px solid var(--ob-line);
@@ -86,27 +87,28 @@ import { HEADLINE, OPENER } from './data';
     list-style: none;
   }
 
-  /* A point's title and its one line, as in sections 1 and 2. */
+  /* A point's title and its one line, at the page's shared sizes. */
   .ob .ob-point__title {
     color: var(--brand-text);
-    font: 700 clamp(1.3125rem, 1.1rem + 0.6vw, 1.625rem) / 1.2 var(--brand-font-heading);
-    letter-spacing: -0.028em;
+    font: 700 var(--home-point-title-size) / 1.25 var(--brand-font-heading);
+    letter-spacing: -0.022em;
     text-wrap: balance;
   }
 
   .ob .ob-point__line {
-    max-inline-size: 34em;
-    margin-block-start: 0.625rem;
+    max-inline-size: 36em;
+    margin-block-start: 0.375rem;
     color: var(--ob-soft);
-    font-size: 1.0625rem;
+    font-size: var(--home-point-line-size);
     line-height: 1.5;
     text-wrap: pretty;
   }
 
-  @media (max-width: 40rem) {
-    .ob .ob-point__line {
-      font-size: 1rem;
-    }
+  /* A quiet name over a picture or over a part of one. */
+  .ob .ob-tag {
+    color: var(--ob-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.4;
   }
 </style>
 
@@ -115,14 +117,14 @@ import { HEADLINE, OPENER } from './data';
     container-type: inline-size;
     inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--ob-gutter));
     margin-inline: auto;
-    padding-block: clamp(4rem, 8vw, 7.5rem);
+    padding-block: var(--home-section-pad);
   }
 
-  /* The logo's white words, with what the section ends in on a piece of the logo's tape. */
+  /* The logo's white words, with the claim on the section's one piece of teal tape. */
   .ob__title {
     color: var(--brand-text);
-    font: 800 clamp(2.125rem, 4.5cqi, 3.875rem) / 1.12 var(--brand-font-heading);
-    letter-spacing: -0.042em;
+    font: 800 var(--home-title-size) / 1.12 var(--brand-font-heading);
+    letter-spacing: -0.035em;
   }
 
   .ob :global(.ob__claim) {
@@ -133,10 +135,10 @@ import { HEADLINE, OPENER } from './data';
   }
 
   .ob__opener {
-    max-inline-size: 37em;
-    margin-block-start: clamp(1.125rem, 2cqi, 1.75rem);
+    max-inline-size: 40em;
+    margin-block-start: 0.875rem;
     color: var(--ob-soft);
-    font-size: clamp(1.0625rem, 1.45cqi, 1.3125rem);
+    font-size: var(--home-opener-size);
     line-height: 1.5;
     text-wrap: pretty;
   }
@@ -146,35 +148,26 @@ import { HEADLINE, OPENER } from './data';
   }
 
   .ob__head {
-    margin-block-end: clamp(2.75rem, 5.5cqi, 4.75rem);
+    margin-block-end: var(--home-head-gap);
   }
 
-  /* The funnel and the Slack card share a row, a hairline between them. */
+  .ob__points {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--home-point-gap);
+  }
+
+  /* The grouped error and the Slack card share a row. */
   .ob__pair {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    margin-block: clamp(3.5rem, 6.5cqi, 6rem);
+    column-gap: clamp(2.5rem, 6cqi, 5.5rem);
   }
 
-  .ob__pair > :global(*) {
-    padding-inline-end: clamp(1.75rem, 3.6cqi, 3.5rem);
-  }
-
-  .ob__pair > :global(* + *) {
-    padding-inline: clamp(1.75rem, 3.6cqi, 3.5rem) 0;
-    border-inline-start: 1px solid var(--ob-line);
-  }
-
-  @container (max-width: 66rem) {
+  @container (max-width: 60rem) {
     .ob__pair {
       grid-template-columns: minmax(0, 1fr);
-      row-gap: clamp(3rem, 8cqi, 4rem);
-    }
-
-    .ob__pair > :global(*),
-    .ob__pair > :global(* + *) {
-      padding-inline: 0;
-      border: 0;
+      row-gap: var(--home-point-gap);
     }
   }
 </style>

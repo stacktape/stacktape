@@ -1,5 +1,6 @@
 ---
 import Label from '../infrastructure/Label.astro';
+import '../scale.css';
 import Cost from './Cost.astro';
 import { HEADLINE, OPENER } from './local-dev';
 import Loops from './Loops.astro';
@@ -7,15 +8,14 @@ import PublicUrl from './PublicUrl.astro';
 import Split from './Split.astro';
 
 /*
- * The home page's local development section, in the language of the label hero and of sections 1 and 2
- * (`sections/infrastructure`, `sections/costs`): a quiet dark page, dark surfaces, and small pieces of the logo's tape
- * stuck slightly off level on the things they name. Teal tape names a thing, grey tape marks a state or a fact. Every
+ * The home page's local development section, in the language of the label hero: a quiet dark page and the logo's
+ * tape. Its sizes come from the page's shared scale (`sections/scale.css`). Teal tape appears once, on the claim the
+ * headline ends in; a point has at most one piece of grey tape, on the fact that matters most in its picture. Every
  * word and sample value is in `local-dev.ts`.
  *
- * Four pictures, each of its own kind: the stack split between a laptop and the AWS account (the lead), two loops by
- * their steps with what a database reset keeps, a team's parts as squares that are lit where AWS bills them, and the
- * route of a request through a public URL. The laptop of the lead picture comes back small in the last two, so the
- * shape means "runs on your machine" each time.
+ * One thing is loud: the laptop of the lead picture, with the command and what it runs. Four pictures, each of its own
+ * kind: the stack split between that laptop and the AWS account, two loops as their steps in a row with what a
+ * database reset keeps, a team's month as a bill, and the route of a request through a public URL.
  */
 ---
 
@@ -28,12 +28,14 @@ import Split from './Split.astro';
       </h2>
       <p class="ld__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
     </header>
-    <Split />
-    <div class="ld__pair">
-      <Loops />
-      <Cost />
+    <div class="ld__points">
+      <Split />
+      <div class="ld__pair">
+        <Loops />
+        <Cost />
+      </div>
+      <PublicUrl />
     </div>
-    <PublicUrl />
   </div>
 </section>
 
@@ -55,7 +57,7 @@ import Split from './Split.astro';
     font-display: swap;
   }
 
-  /* Section 2's page, text tones, card and well, value for value. */
+  /* The page, its text tones and its two surfaces: a flat one for a quiet picture, a well for what a terminal prints. */
   .ld {
     --ld-gutter: var(--site-gutter, var(--brand-space-5));
     --ld-font: 'Label Geist', var(--brand-font-body);
@@ -64,10 +66,9 @@ import Split from './Split.astro';
     --ld-quiet: color-mix(in srgb, var(--brand-text), transparent 46%);
     --ld-faint: color-mix(in srgb, var(--brand-text), transparent 62%);
     --ld-line: rgb(255 255 255 / 8%);
-    --ld-page: #0c1010;
+    --ld-surface: #141919;
     --ld-well: #0b0f0f;
-    /* What AWS bills by the hour, in section 2's colour of a cost that rises. */
-    --ld-up: #e0897b;
+    --ld-page: #0c1010;
     border-block-start: 1px solid var(--ld-line);
     background: var(--ld-page);
     color: var(--brand-text);
@@ -75,7 +76,7 @@ import Split from './Split.astro';
     text-rendering: geometricPrecision;
   }
 
-  .ld :is(h2, h3, p, ul, ol, dl, figure, pre) {
+  .ld :is(h2, h3, p, ul, ol, dl, dt, dd, figure, pre) {
     margin: 0;
     padding: 0;
   }
@@ -84,19 +85,19 @@ import Split from './Split.astro';
     list-style: none;
   }
 
-  /* A point's title and its one line, as in sections 1 and 2. */
+  /* A point's title and its one line, at the page's shared sizes. */
   .ld .ld-point__title {
     color: var(--brand-text);
-    font: 700 clamp(1.3125rem, 1.1rem + 0.6vw, 1.625rem) / 1.2 var(--brand-font-heading);
-    letter-spacing: -0.028em;
+    font: 700 var(--home-point-title-size) / 1.25 var(--brand-font-heading);
+    letter-spacing: -0.022em;
     text-wrap: balance;
   }
 
   .ld .ld-point__line {
-    max-inline-size: 34em;
-    margin-block-start: 0.625rem;
+    max-inline-size: 36em;
+    margin-block-start: 0.375rem;
     color: var(--ld-soft);
-    font-size: 1.0625rem;
+    font-size: var(--home-point-line-size);
     line-height: 1.5;
     text-wrap: pretty;
   }
@@ -106,10 +107,11 @@ import Split from './Split.astro';
     font: 0.9em var(--ld-mono);
   }
 
-  @media (max-width: 40rem) {
-    .ld .ld-point__line {
-      font-size: 1rem;
-    }
+  /* A quiet name over a picture or over a part of one. */
+  .ld .ld-tag {
+    color: var(--ld-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.4;
   }
 </style>
 
@@ -118,14 +120,14 @@ import Split from './Split.astro';
     container-type: inline-size;
     inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--ld-gutter));
     margin-inline: auto;
-    padding-block: clamp(4rem, 8vw, 7.5rem);
+    padding-block: var(--home-section-pad);
   }
 
-  /* The logo's white words, with the claim on a piece of the logo's tape after them. */
+  /* The logo's white words, with the claim on the section's one piece of teal tape. */
   .ld__title {
     color: var(--brand-text);
-    font: 800 clamp(2.125rem, 4.5cqi, 3.875rem) / 1.12 var(--brand-font-heading);
-    letter-spacing: -0.042em;
+    font: 800 var(--home-title-size) / 1.12 var(--brand-font-heading);
+    letter-spacing: -0.035em;
   }
 
   .ld :global(.ld__claim) {
@@ -136,10 +138,10 @@ import Split from './Split.astro';
   }
 
   .ld__opener {
-    max-inline-size: 37em;
-    margin-block-start: clamp(1.125rem, 2cqi, 1.75rem);
+    max-inline-size: 40em;
+    margin-block-start: 0.875rem;
     color: var(--ld-soft);
-    font-size: clamp(1.0625rem, 1.45cqi, 1.3125rem);
+    font-size: var(--home-opener-size);
     line-height: 1.5;
     text-wrap: pretty;
   }
@@ -149,35 +151,26 @@ import Split from './Split.astro';
   }
 
   .ld__head {
-    margin-block-end: clamp(2.75rem, 5.5cqi, 4.75rem);
+    margin-block-end: var(--home-head-gap);
   }
 
-  /* The loops and the team's cost share a row, a hairline between them. */
+  .ld__points {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--home-point-gap);
+  }
+
+  /* The two loops and the team's bill share a row. */
   .ld__pair {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    margin-block-start: clamp(3.5rem, 6.5cqi, 6rem);
+    column-gap: clamp(2.5rem, 6cqi, 5.5rem);
   }
 
-  .ld__pair > :global(*) {
-    padding-inline-end: clamp(1.75rem, 3.6cqi, 3.5rem);
-  }
-
-  .ld__pair > :global(* + *) {
-    padding-inline: clamp(1.75rem, 3.6cqi, 3.5rem) 0;
-    border-inline-start: 1px solid var(--ld-line);
-  }
-
-  @container (max-width: 66rem) {
+  @container (max-width: 60rem) {
     .ld__pair {
       grid-template-columns: minmax(0, 1fr);
-      row-gap: clamp(3rem, 8cqi, 4rem);
-    }
-
-    .ld__pair > :global(*),
-    .ld__pair > :global(* + *) {
-      padding-inline: 0;
-      border: 0;
+      row-gap: var(--home-point-gap);
     }
   }
 </style>
