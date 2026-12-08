@@ -27,7 +27,7 @@ export const RESOURCES = [
     where: 'api/src/server.ts:9'
   },
   {
-    name: 'database',
+    name: 'mainDb',
     type: 'relational-database',
     title: 'Postgres database',
     monthly: 55,
@@ -74,67 +74,80 @@ export const RESOURCES = [
 ] as const;
 
 export const PROPOSAL = {
-  label: 'Proposed by the setup wizard',
+  title: 'Proposed by the setup wizard',
+  /** Backticks mark code. */
+  line: 'Run `stacktape init` locally to see your proposed AWS stack, monthly cost, and matching code.',
   project: 'acme-shop',
   /** The sum of the monthly prices above, at AWS list prices in this region. */
   monthly: RESOURCES.reduce((sum, { monthly }) => sum + monthly, 0),
   region: 'us-east-1'
 };
 
-/** The names as the config spells them, in the order of the diagram: the request's way through the stack. */
-export const NAMED = ['web', 'api', 'worker', 'database', 'cache', 'jobQueue'] as const;
-
 /**
- * What the generated template holds beyond the six named resources, largest group first. The counts are entries of the
- * template, by CloudFormation type; `holds` names the ones a reader recognises.
+ * The six resources as the config names them, in the order of the diagram: the request's way through the stack. This is
+ * all the reader writes.
  */
-export const ADDED = [
-  { name: 'Network', count: 22, holds: 'VPC, 3 subnets in 3 zones, route tables, 5 security groups' },
-  { name: 'Routing and certificates', count: 17, holds: 'HTTPS gateway, CDN, certificates, DNS' },
-  { name: 'Logs and alarms', count: 12, holds: '6 log groups, alarms, event rules' },
-  { name: 'Permissions', count: 11, holds: '6 IAM roles, bucket policy, CDN access identity' },
-  { name: 'Deployment and scaling', count: 9, holds: 'Clusters, task definitions, scaling policies' },
-  { name: 'Other', count: 5, holds: 'Parameter groups, helper function' }
+export const NAMED = [
+  { name: 'web', what: 'Static site' },
+  { name: 'api', what: 'Web service, 2–4 tasks' },
+  { name: 'worker', what: 'Worker service, 2 tasks' },
+  { name: 'mainDb', what: 'Postgres 16' },
+  { name: 'cache', what: 'Redis' },
+  { name: 'jobQueue', what: 'SQS queue' }
 ] as const;
 
-export const ADDED_TOTAL = ADDED.reduce((sum, { count }) => sum + count, 0);
+/**
+ * What the generated template holds beyond the six named resources: five decisions a team would otherwise make and
+ * build itself, each with the number of template entries behind it, and the entries that belong to none of them. Every
+ * decision is true of the stack the wizard proposes for production (`acme-shop-prod`), not of a bare CLI config.
+ */
+export const SET_UP = [
+  { decision: 'VPC across 3 availability zones', plain: 'The database is reachable only from inside it.', count: 22 },
+  { decision: 'HTTPS gateway and CDN in front', plain: 'Containers accept traffic only from the gateway.', count: 17 },
+  {
+    decision: 'Own IAM role per service',
+    plain: 'Postgres and Redis encrypted. Passwords in Secrets Manager.',
+    count: 11
+  },
+  {
+    decision: 'Rolling deploys and autoscaling',
+    plain: 'Failed deploys roll back. Database deletion is blocked.',
+    count: 9
+  },
+  {
+    decision: 'Logs and alarms from day one',
+    plain: 'Alarms for slow responses and low database storage.',
+    count: 12
+  }
+] as const;
+
+export const SET_UP_REST = { what: 'Parameter groups and helpers', count: 5 };
+
+export const SET_UP_TOTAL = SET_UP.reduce((sum, { count }) => sum + count, SET_UP_REST.count);
 
 /** The same sample as text: lines of YAML config, and lines of the CloudFormation template it becomes. */
 export const LINES = { config: 98, template: 4048 };
 
-const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
-const inWords = (count: number) => NUMBER_WORDS[count] ?? String(count);
-
 export const HEAVY_LIFTING = {
-  title: 'The heavy lifting is done',
-  line: `You name ${inWords(NAMED.length)} resources. Stacktape creates the other ${ADDED_TOTAL}.`,
-  named: 'You name',
-  added: 'Stacktape creates'
+  title: 'The AWS heavy lifting, done right',
+  line: `You name ${NAMED.length} app resources, and Stacktape wires ${SET_UP_TOTAL} more like a senior AWS engineer.`,
+  named: { what: 'resources you write', lines: `${LINES.config} lines of config` },
+  setUp: {
+    what: 'AWS resources Stacktape sets up for you',
+    lines: `${LINES.template.toLocaleString('en-US')} lines of CloudFormation`
+  }
 };
 
 /**
- * What is true today of the stack the wizard proposes. Each fact is a label stuck on the part of the small stack it is
- * about, and the rest of the sentence beside it. `on` is that part: the gateway, the two services or the two stores.
- */
-export const SAFEGUARDS = {
-  title: 'Set up the way a senior AWS engineer would',
-  facts: [
-    { on: 'gateway', label: 'The only way in', rest: 'The containers accept traffic only from the HTTPS gateway.' },
-    { on: 'services', label: 'Own IAM role', rest: 'One per service, limited to what it connects to.' },
-    { on: 'services', label: 'Rolling deploys', rest: 'No drop in capacity. Rollback on failure.' },
-    { on: 'stores', label: 'No public IP', rest: 'The database is reachable only inside your VPC.' },
-    { on: 'stores', label: 'Encrypted', rest: 'Postgres and Redis. Passwords live in AWS Secrets Manager.' }
-  ]
-} as const;
-
-/**
- * Two snippets in the TypeScript config form. The first sets one engine parameter on the parameter group Stacktape
- * generates for `database` (its logical ID in the measured template is `DatabaseDbParameterGroup`); the dotted path
- * keeps the parameters Stacktape set. The second adds a resource Stacktape has no type for.
+ * Two snippets in the TypeScript config form, as they stood before this sample's database was renamed `mainDb`. The
+ * first sets one engine parameter on the parameter group Stacktape generates for a database named `database` (its
+ * logical ID in the measured template is `DatabaseDbParameterGroup`); the dotted path keeps the parameters Stacktape
+ * set. The second adds a resource Stacktape has no type for. `file` is the config file both are part of.
  */
 export const EXTEND = {
   title: 'Override or extend anything',
   line: 'Everything Stacktape creates is plain CloudFormation. Change any property, or add resources of your own.',
+  file: 'stacktape.ts',
   snippets: [
     {
       name: 'overrides',
