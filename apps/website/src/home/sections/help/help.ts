@@ -3,7 +3,7 @@
  *
  * The sample is a Slack channel the acme team shares with Stacktape. The shared channel and the priority for feature
  * requests come with the Flexible and Enterprise plans (`apps/docs/content/stacktape-console/billing-and-subscription.mdx`);
- * priority has no delivery dates. The 12-minute average is the owner's figure.
+ * priority has no delivery dates. The 12-minute average in the opener is the owner's figure.
  */
 
 export const HEADLINE = { plain: 'Support that answers', taped: 'in minutes' };
@@ -29,7 +29,6 @@ export const THREAD = {
   label: 'Shared Slack channel',
   channel: 'acme-stacktape',
   members: 'acme and Stacktape',
-  average: '12 min average reply',
   question: { name: 'Nina', initial: 'N', time: '09:14', text: 'Why did staging wake twice last night?' },
   gap: '9 minutes later',
   answer: {
@@ -39,17 +38,9 @@ export const THREAD = {
     time: '09:23',
     text: [
       'Two retries of the failed `sync-orders` job reached `jobQueue`, at 01:12 and 03:12. With `whenIdle`, a queue message wakes the stage.',
-      'If retries can wait until 08:00, remove it:'
+      'If retries can wait until the morning, remove it:'
     ],
-    diff: [
-      { text: 'stackConfig:' },
-      { text: '  sleep:' },
-      { text: '    awakeHours:' },
-      { text: '      timezone: UTC' },
-      { text: "      from: '08:00'" },
-      { text: "      to: '18:00'" },
-      { sign: '-', text: '    whenIdle: true' }
-    ]
+    diff: [{ text: 'stackConfig:' }, { text: '  sleep:' }, { sign: '-', text: '    whenIdle: true' }]
   }
 } as const;
 

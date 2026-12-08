@@ -1,5 +1,6 @@
 ---
 import Label from '../infrastructure/Label.astro';
+import '../scale.css';
 import Findings from './Findings.astro';
 import Guardrail from './Guardrail.astro';
 import Timeline from './Timeline.astro';
@@ -7,13 +8,13 @@ import Trust from './Trust.astro';
 import { HEADLINE, OPENER } from './security';
 
 /*
- * The home page's security section, in the language of the label hero and of sections 1 and 2: a quiet dark page, dark
- * surfaces, and small pieces of the logo's tape stuck slightly off level on the things they name. Teal tape names a
- * thing, grey tape marks a state or a fact. Every word and sample value is in `security.ts`.
+ * The home page's security section, in the language of the label hero: a quiet dark page and dark surfaces. The logo's
+ * teal tape appears once, on the headline. Sizes and spacing come from the sections' shared scale (`../scale.css`).
+ * Every word and sample value is in `security.ts`.
  *
- * Four pictures, each of its own kind: a deploy stopped in a terminal beside the finding whose rule stopped it (the
- * lead, on the section's one card), four days of one deploy on a time line, a finding with what the internet can reach
- * drawn as paths, and the chain from a team member to the AWS account.
+ * Four pictures, each of its own kind. The lead is a deploy stopped in a terminal, and the sentence that stops it is
+ * the one bright thing in the section. Then a week in a calendar, a finding as a one-line edit with a list of what the
+ * internet reaches, and the short chain from a team member to the AWS account.
  */
 ---
 
@@ -65,7 +66,7 @@ import { HEADLINE, OPENER } from './security';
     --sec-card: linear-gradient(180deg, #1c2222, #171c1c);
     --sec-card-border: rgb(255 255 255 / 9%);
     --sec-card-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 5%), 0 1px 1px rgb(0 0 0 / 40%), 0 32px 64px -24px rgb(0 0 0 / 70%);
+      inset 0 1px 0 rgb(255 255 255 / 5%), 0 1px 1px rgb(0 0 0 / 40%), 0 24px 48px -24px rgb(0 0 0 / 70%);
     --sec-well: #0b0f0f;
     /* What is wrong or open: section 2's tone for a removed line and a cost that rises. */
     --sec-bad: #e0897b;
@@ -86,19 +87,19 @@ import { HEADLINE, OPENER } from './security';
     list-style: none;
   }
 
-  /* A point's title and its one line, as in sections 1 and 2. */
+  /* A point's title and its one line, at the sections' shared sizes. */
   .sec .sec-point__title {
     color: var(--brand-text);
-    font: 700 clamp(1.3125rem, 1.1rem + 0.6vw, 1.625rem) / 1.2 var(--brand-font-heading);
-    letter-spacing: -0.028em;
+    font: 700 var(--home-point-title-size) / 1.25 var(--brand-font-heading);
+    letter-spacing: -0.022em;
     text-wrap: balance;
   }
 
   .sec .sec-point__line {
-    max-inline-size: 34em;
-    margin-block-start: 0.625rem;
+    max-inline-size: 32em;
+    margin-block-start: 0.375rem;
     color: var(--sec-soft);
-    font-size: 1.0625rem;
+    font-size: var(--home-point-line-size);
     line-height: 1.5;
     text-wrap: pretty;
   }
@@ -107,9 +108,9 @@ import { HEADLINE, OPENER } from './security';
   .sec .sec-severity {
     display: inline-flex;
     align-items: center;
-    gap: 0.4375rem;
+    gap: 0.375rem;
     color: var(--sec-bad);
-    font-size: 0.75rem;
+    font-size: 0.6875rem;
     font-weight: 600;
     letter-spacing: 0.04em;
     line-height: 1.3;
@@ -117,16 +118,10 @@ import { HEADLINE, OPENER } from './security';
   }
 
   .sec .sec-severity::before {
-    inline-size: 0.4375rem;
-    block-size: 0.4375rem;
+    inline-size: 0.375rem;
+    block-size: 0.375rem;
     content: '';
     background: currentColor;
-  }
-
-  @media (max-width: 40rem) {
-    .sec .sec-point__line {
-      font-size: 1rem;
-    }
   }
 </style>
 
@@ -135,28 +130,28 @@ import { HEADLINE, OPENER } from './security';
     container-type: inline-size;
     inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--sec-gutter));
     margin-inline: auto;
-    padding-block: clamp(4rem, 8vw, 7.5rem);
+    padding-block: var(--home-section-pad);
   }
 
-  /* The logo's white words, with the claim's last two on a piece of the logo's tape. */
+  /* The logo's white words, with the claim's last two on the section's one piece of teal tape. */
   .sec__title {
     color: var(--brand-text);
-    font: 800 clamp(2.125rem, 4.5cqi, 3.875rem) / 1.12 var(--brand-font-heading);
-    letter-spacing: -0.042em;
+    font: 800 var(--home-title-size) / 1.15 var(--brand-font-heading);
+    letter-spacing: -0.035em;
   }
 
   .sec :global(.sec__claim) {
     margin-inline: 0.14em 0;
     padding: 0.05em 0.3em 0.12em;
     font-weight: 800;
-    line-height: 1.12;
+    line-height: 1.15;
   }
 
   .sec__opener {
-    max-inline-size: 37em;
-    margin-block-start: clamp(1.125rem, 2cqi, 1.75rem);
+    max-inline-size: 38em;
+    margin-block-start: 0.875rem;
     color: var(--sec-soft);
-    font-size: clamp(1.0625rem, 1.45cqi, 1.3125rem);
+    font-size: var(--home-opener-size);
     line-height: 1.5;
     text-wrap: pretty;
   }
@@ -166,35 +161,21 @@ import { HEADLINE, OPENER } from './security';
   }
 
   .sec__head {
-    margin-block-end: clamp(2.75rem, 5.5cqi, 4.75rem);
+    margin-block-end: var(--home-head-gap);
   }
 
-  /* The time line and the findings share a row, a hairline between them. */
+  /* The week and the findings share a row. */
   .sec__pair {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    margin-block: clamp(3.5rem, 6.5cqi, 6rem);
-  }
-
-  .sec__pair > :global(*) {
-    padding-inline-end: clamp(1.75rem, 3.6cqi, 3.5rem);
-  }
-
-  .sec__pair > :global(* + *) {
-    padding-inline: clamp(1.75rem, 3.6cqi, 3.5rem) 0;
-    border-inline-start: 1px solid var(--sec-line);
+    column-gap: clamp(2.5rem, 5cqi, 5rem);
+    margin-block: var(--home-point-gap);
   }
 
   @container (max-width: 66rem) {
     .sec__pair {
-      grid-template-columns: minmax(0, 1fr);
-      row-gap: clamp(3rem, 8cqi, 4rem);
-    }
-
-    .sec__pair > :global(*),
-    .sec__pair > :global(* + *) {
-      padding-inline: 0;
-      border: 0;
+      grid-template-columns: minmax(0, 40rem);
+      row-gap: var(--home-point-gap);
     }
   }
 </style>

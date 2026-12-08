@@ -3,9 +3,9 @@ import Label from '../infrastructure/Label.astro';
 import { REQUESTS } from './help';
 
 /*
- * The roadmap as a short queue. The customer's request stands in its first place, lit, with where it was asked and a
- * grey label for its state. The places behind it are dimmed. The line under the queue names what works before an
- * option exists.
+ * The roadmap as a short queue. The customer's request stands in its first place, on the card's surface, with where it
+ * was asked and the point's one grey label for its state. The places behind it are dim outlines. The line under the
+ * queue names what works before an option exists.
  */
 const { request, meanwhile } = REQUESTS;
 const summary = `${REQUESTS.label}. First: ${request.title}. ${request.from}. ${request.state}. Behind it: ${REQUESTS.queued.join(', ')}.`;
@@ -15,6 +15,7 @@ const summary = `${REQUESTS.label}. First: ${request.title}. ${request.from}. ${
   <h3 class="hlp-point__title">{REQUESTS.title}</h3>
   <p class="hlp-point__line">{REQUESTS.line}</p>
   <figure class="rq__picture">
+    <p class="rq__label">{REQUESTS.label}</p>
     <ol class="rq__queue" role="img" aria-label={summary}>
       <li class="rq__first">
         <i>1</i>
@@ -22,7 +23,7 @@ const summary = `${REQUESTS.label}. First: ${request.title}. ${request.from}. ${
           <b>{request.title}</b>
           <span>{request.from}</span>
         </p>
-        <Label tilt={-1.6} class="rq__state">{request.state}</Label>
+        <Label tilt={-1.4} class="rq__state">{request.state}</Label>
       </li>
       {
         REQUESTS.queued.map((item, index) => (
@@ -42,34 +43,15 @@ const summary = `${REQUESTS.label}. First: ${request.title}. ${request.from}. ${
 </article>
 
 <style>
-  /*
-   * Under the lead's words, a hairline between the two points. The card beside them can be taller than both, and the
-   * room that leaves is shared evenly over and under the hairline.
-   */
-  .rq {
-    display: flex;
-    flex-direction: column;
-    grid-area: requests;
-  }
-
-  .rq::before,
-  .rq::after {
-    flex: 1;
-    min-block-size: clamp(1.75rem, 2.6cqi, 2.25rem);
-    content: '';
-  }
-
-  .rq::before {
-    order: -2;
-    border-block-end: 1px solid var(--hlp-line);
-  }
-
-  .rq::after {
-    order: -1;
-  }
-
   .rq__picture {
-    margin-block-start: clamp(1.5rem, 2.4cqi, 1.875rem);
+    margin-block-start: 1.25rem;
+  }
+
+  .rq__label {
+    margin-block-end: 0.4375rem;
+    color: var(--hlp-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.3;
   }
 
   .rq__queue {
@@ -77,29 +59,28 @@ const summary = `${REQUESTS.label}. First: ${request.title}. ${request.from}. ${
     gap: 0.3125rem;
   }
 
-  /* A place in the queue: its number, then what stands in it. Every place but the first is dimmed. */
+  /* A place in the queue: its number, then what stands in it. Every place but the first is a dim outline. */
   .rq__queue li {
     display: grid;
-    grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+    grid-template-columns: 1.125rem minmax(0, 1fr) auto;
     align-items: center;
     column-gap: 0.625rem;
-    padding: 0.5625rem 0.875rem;
-    border: 1px dashed rgb(255 255 255 / 9%);
+    padding: 0.4375rem 0.875rem;
+    border: 1px dashed rgb(255 255 255 / 8%);
     color: var(--hlp-faint);
     font-size: 0.8125rem;
     line-height: 1.35;
   }
 
   .rq__queue i {
-    font: 0.8125rem var(--hlp-mono);
+    font: 0.75rem var(--hlp-mono);
     font-style: normal;
   }
 
   /* The first place: a part of the page's card surface, with the request's state stuck past its edge. */
   .rq__queue .rq__first {
-    position: relative;
-    padding-block: 0.8125rem;
-    border: 1px solid rgb(255 255 255 / 10%);
+    padding-block: 0.6875rem;
+    border: 1px solid var(--hlp-card-border);
     background: var(--hlp-card);
     box-shadow:
       inset 0 1px 0 rgb(255 255 255 / 5%),
@@ -107,12 +88,12 @@ const summary = `${REQUESTS.label}. First: ${request.title}. ${request.from}. ${
   }
 
   .rq__first i {
-    color: var(--brand-teal);
+    color: var(--hlp-soft);
   }
 
   .rq__first p {
     display: grid;
-    gap: 0.125rem;
+    gap: 0.0625rem;
   }
 
   .rq__first b {
@@ -127,47 +108,32 @@ const summary = `${REQUESTS.label}. First: ${request.title}. ${request.from}. ${
   }
 
   .rq :global(.rq__state) {
-    margin-inline-end: -1.5rem;
+    margin-inline-end: -1.375rem;
     font-size: 0.8125rem;
     transform-origin: 100% 50%;
   }
 
   .rq__meanwhile {
-    margin-block-start: 1rem;
+    margin-block-start: 0.875rem;
     color: var(--hlp-quiet);
-    font-size: 0.875rem;
+    font-size: 0.8125rem;
     line-height: 1.5;
     text-wrap: pretty;
   }
 
   .rq__meanwhile a {
-    color: var(--brand-teal);
+    color: var(--hlp-soft);
     text-decoration: underline;
-    text-decoration-color: color-mix(in srgb, var(--brand-teal), transparent 55%);
+    text-decoration-color: color-mix(in srgb, var(--brand-text), transparent 62%);
     text-underline-offset: 0.2em;
   }
 
   .rq__meanwhile a:hover {
+    color: var(--brand-text);
     text-decoration-color: currentcolor;
   }
 
   .rq__meanwhile code {
     font: 0.8125rem var(--hlp-mono);
-  }
-
-  /* One column: the second point under the card, without the hairline. */
-  @container (max-width: 66rem) {
-    .rq {
-      margin-block-start: clamp(3rem, 8cqi, 4rem);
-    }
-
-    .rq::before,
-    .rq::after {
-      content: none;
-    }
-
-    .rq :global(.rq__state) {
-      margin-inline-end: -1.25rem;
-    }
   }
 </style>

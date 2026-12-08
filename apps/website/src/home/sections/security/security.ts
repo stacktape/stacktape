@@ -19,28 +19,25 @@ export const OPENER = {
 const PROJECT = 'acme-shop';
 const STAGE = 'production';
 const GUARDRAIL = 'Keep SQL and OpenSearch private';
+/** How many guardrails the catalog has (`GUARDRAIL_TITLES`). */
+const GUARDRAIL_COUNT = 18;
+/** Three of them, by the catalog's names, the one the deploy breaks first. */
+const SHOWN_GUARDRAILS = [GUARDRAIL, 'Region restriction', 'Protect databases from deletion'];
 
 /**
- * The lead: a finding in the Console, the button that turns its rule into a guardrail for the whole organization, and
- * the next deploy that breaks the rule, stopped by the CLI before it changes anything.
+ * The lead: a deploy that breaks a guardrail of the organization, stopped by the CLI before it changes anything.
+ * Beside it are three of the rules that are switched on.
  */
 export const GUARDRAILS = {
   title: 'Guardrails block unsafe deploys',
-  line: '18 organization-wide rules stop a public database or an unapproved region before anything changes in AWS.',
+  line: `${GUARDRAIL_COUNT} organization-wide rules stop a public database or an unapproved region before anything changes in AWS.`,
   guardrail: GUARDRAIL,
-  finding: {
-    label: 'Finding in the Console',
-    severity: 'High',
-    title: 'Database reachable from the internet',
-    resource: 'mainDb',
-    stage: `${PROJECT} / ${STAGE}`,
-    fact: 'Guardrail',
-    state: 'Off: such deploys go ahead',
-    button: 'Enforce as guardrail',
-    scope: 'One click, for the whole organization.'
+  rules: {
+    label: 'On for the whole organization',
+    names: SHOWN_GUARDRAILS,
+    more: `${GUARDRAIL_COUNT - SHOWN_GUARDRAILS.length} more rules`
   },
   terminal: {
-    label: 'stacktape deploy',
     command: `stacktape deploy --stage ${STAGE}`,
     error: 'Guardrail Error',
     before: 'Blocked by the organization guardrail',
@@ -49,14 +46,14 @@ export const GUARDRAILS = {
       'Database `mainDb` uses accessibility mode `internet`.',
       'It must use `vpc` or `scoping-workloads-in-vpc`.'
     ],
-    hint: 'Change the configuration, or ask an organization admin to change the guardrail in the Stacktape Console.',
     state: 'Nothing changed in AWS'
   }
 } as const;
 
 /**
- * Four days of one deploy. Nothing is deployed after Monday: the package list saved then is checked again each night,
- * and the check after a new advisory finds it.
+ * Four days of one deploy as a week in a calendar. Nothing is deployed after Monday: the package list saved then is
+ * checked again each night, and the check after a new advisory finds it. `at` is the part of the day an entry falls
+ * in, which only orders the entries of one day.
  */
 export const TIMELINE = {
   title: 'New CVEs in old deploys',
@@ -70,6 +67,8 @@ export const TIMELINE = {
     { day: 3, found: true }
   ],
   checkLabel: 'Nightly check',
+  clean: 'clean',
+  found: 'found',
   advisory: { day: 2, at: 0.55, label: 'New CVE published', source: 'OSV.dev' },
   running: 'Same deploy, still running',
   alert: {
@@ -102,18 +101,17 @@ export const FINDINGS = {
   exposure: {
     label: 'Exposure',
     stage: `${PROJECT} / ${STAGE}`,
-    source: 'Internet',
     rows: [
-      { name: 'api', type: 'web-service', reach: 'Anyone on the internet', note: 'Firewall on', path: 'guarded' },
-      { name: 'mainDb', type: 'relational-database', reach: 'Only your own workloads', note: null, path: 'closed' },
-      { name: 'uploads', type: 'bucket', reach: 'Anyone can read', note: 'Flagged', path: 'open' }
+      { name: 'api', type: 'web-service', reach: 'Anyone on the internet', note: 'Firewall on', flagged: false },
+      { name: 'mainDb', type: 'relational-database', reach: 'Only your own workloads', note: null, flagged: false },
+      { name: 'uploads', type: 'bucket', reach: 'Anyone can read', note: 'Flagged', flagged: true }
     ]
   }
 } as const;
 
 /**
- * Who can do what: a Developer reaches the projects and AWS accounts chosen for them, the Console acts in an account through one IAM
- * role, and both sides keep a record.
+ * Who can do what: a Developer reaches the projects and AWS accounts chosen for them, the Console acts in an account
+ * through one IAM role, and both sides keep a record.
  */
 export const TRUST = {
   title: 'Inspectable AWS role, scoped team',
