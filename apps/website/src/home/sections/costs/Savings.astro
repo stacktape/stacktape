@@ -3,40 +3,29 @@ import Label from '../infrastructure/Label.astro';
 import { SAVINGS } from './section2';
 
 /*
- * The section's lead: the weekly savings report as it arrives in Slack, redrawn on the hero's card. Each finding is a
- * sentence, the stage it is about, what was measured and the edit to the config as a diff. Its amount is a grey price
- * label stuck beside it. Every amount is its own estimate, so the message shows no sum, and its one link opens the
- * Console: the edit is made in the repository.
+ * The section's lead and its one loud thing: the weekly savings report as it arrives in Slack, on the section's only
+ * card. Each finding says what to change, on which stage, what Stacktape measured, and what it saves a month. The
+ * amounts are the brightest thing in the section. Every amount is its own estimate, so the message shows no sum, and
+ * its one link opens the Console, where the config edit is.
+ *
+ * The one grey label, on the card's corner, says where the findings came from: nobody asked for them.
  */
-const FACT_TILTS = [-1.3, 1.1];
-const AMOUNT_TILTS = [1.4, -1.1];
 const summary = `A message from ${SAVINGS.sender} in the Slack channel ${SAVINGS.channel}: ${SAVINGS.heading}. ${SAVINGS.findings
-  .map(({ title, stage, monthly }) => `${title}, ${stage}, about $${monthly} a month`)
-  .join('. ')}. Each comes with its config edit.`;
+  .map(({ title, stage, evidence, monthly }) => `${title}, ${stage}: ${evidence}. About $${monthly} a month`)
+  .join('. ')}.`;
 ---
 
 <article class="sv" data-home-point="p1">
   <div class="sv__words">
     <h3 class="s2-point__title">{SAVINGS.title}</h3>
-    <ul class="sv__facts">
-      {
-        SAVINGS.facts.map((fact, index) => (
-          <li>
-            <Label tilt={FACT_TILTS[index]} class="sv__when">
-              {fact.label}
-            </Label>
-            <span>{fact.rest}</span>
-          </li>
-        ))
-      }
-    </ul>
+    <p class="s2-point__line">{SAVINGS.line}</p>
   </div>
   <figure class="sv__card">
-    <Label tone="teal" tilt={-1.8} class="sv__name" as="strong">{SAVINGS.label}</Label>
+    <Label tilt={-1.6} class="sv__found s2-fact">{SAVINGS.found}</Label>
     <div class="sv__slack" role="img" aria-label={summary}>
       <p class="sv__channel"><i>#</i>{SAVINGS.channel}</p>
       <div class="sv__message">
-        <img class="sv__avatar" src="/brand/logo-icon.svg" alt="" width="40" height="40" loading="lazy" />
+        <img class="sv__avatar" src="/brand/logo-icon.svg" alt="" width="36" height="36" loading="lazy" />
         <p class="sv__from">
           <b>{SAVINGS.sender}</b>
           <i>APP</i>
@@ -47,19 +36,19 @@ const summary = `A message from ${SAVINGS.sender} in the Slack channel ${SAVINGS
           <p class="sv__context">{SAVINGS.context.join('  ·  ')}</p>
           <ol class="sv__findings">
             {
-              SAVINGS.findings.map((finding, index) => (
+              SAVINGS.findings.map((finding) => (
                 <li class="sv__finding">
                   <p class="sv__title">{finding.title}</p>
-                  <p class="sv__meta">
-                    <b>{finding.stage}</b>
-                    <span>{finding.evidence}</span>
+                  <p class="sv__stage">{finding.stage}</p>
+                  <p class="sv__evidence">
+                    <svg viewBox="0 0 12 12" width="11" height="11" fill="none" aria-hidden="true">
+                      <path d="m2.5 6.4 2.3 2.3 4.7-5.2" stroke="currentColor" stroke-width="1.5" />
+                    </svg>
+                    {finding.evidence}
                   </p>
-                  <Label tilt={AMOUNT_TILTS[index]} class="sv__amount">
+                  <p class="sv__amount">
                     about <b>${finding.monthly}</b> a month
-                  </Label>
-                  <pre class="sv__diff">{finding.diff.map((line) => (
-                    <span class:list={['sv__row', 'sign' in line && (line.sign === '+' ? 'sv__row--add' : 'sv__row--cut')]}><i>{'sign' in line ? (line.sign === '-' ? '−' : '+') : ' '}</i>{line.text}</span>
-                  ))}</pre>
+                  </p>
                 </li>
               ))
             }
@@ -67,7 +56,7 @@ const summary = `A message from ${SAVINGS.sender} in the Slack channel ${SAVINGS
           <p class="sv__link">
             {SAVINGS.link}
             <svg viewBox="0 0 12 12" width="11" height="11" fill="none" aria-hidden="true">
-              <path d="M3.5 8.5 8.5 3.5M4.5 3.5h4v4" stroke="currentColor" stroke-width="1.4" />
+              <path d="M3.5 8.5 8.5 3.5M4.5 3.5h4v4" stroke="currentColor" stroke-width="1.4"></path>
             </svg>
           </p>
         </div>
@@ -77,39 +66,15 @@ const summary = `A message from ${SAVINGS.sender} in the Slack channel ${SAVINGS
 </article>
 
 <style>
-  /* The words beside the card, as tall as it: the title and its two facts stand at the card's middle. */
+  /* The words beside the card, at its middle. */
   .sv {
     display: grid;
-    grid-template-columns: minmax(0, 0.64fr) minmax(0, 1fr);
+    grid-template-columns: var(--s2-words);
     align-items: center;
-    column-gap: clamp(2.5rem, 6cqi, 6rem);
+    column-gap: var(--s2-words-gap);
   }
 
-  /* When it happens on a grey label, and what happens beside it. */
-  .sv__facts {
-    display: grid;
-    gap: 1.125rem;
-    margin-block-start: clamp(1.25rem, 2.2cqi, 1.75rem);
-    color: var(--s2-soft);
-    font-size: 1.0625rem;
-    line-height: 1.5;
-  }
-
-  .sv__facts li {
-    display: grid;
-    justify-items: start;
-    gap: 0.4375rem;
-    max-inline-size: 26em;
-    text-wrap: pretty;
-  }
-
-  .sv :global(.sv__when) {
-    margin-inline-start: -0.25rem;
-    font-size: 0.8125rem;
-    transform-origin: 0 50%;
-  }
-
-  /* The hero's start card. */
+  /* The hero's start card: the one raised surface in the section. */
   .sv__card {
     position: relative;
     container-type: inline-size;
@@ -119,19 +84,17 @@ const summary = `A message from ${SAVINGS.sender} in the Slack channel ${SAVINGS
     box-shadow: var(--s2-card-shadow);
   }
 
-  /* The card's name on a label of the logo's tape on its corner, its end past the card's edge. */
-  .sv :global(.sv__name) {
+  /* Where the findings came from, on a grey label on the card's corner, its end past the card's edge. */
+  .sv :global(.sv__found) {
     position: absolute;
     z-index: 1;
     inset-block-start: 0;
-    inset-inline-start: -0.875rem;
+    inset-inline-end: 1.25rem;
     translate: 0 -52%;
-    padding: 0.3em 0.78em 0.36em;
-    font-size: clamp(1rem, 1.3cqi, 1.1875rem);
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    line-height: 1.15;
-    transform-origin: 30% 50%;
+  }
+
+  .sv__slack {
+    --sv-pad: clamp(1rem, 4cqi, 1.5rem);
   }
 
   /* The channel's bar, then the message. */
@@ -139,10 +102,10 @@ const summary = `A message from ${SAVINGS.sender} in the Slack channel ${SAVINGS
     display: flex;
     align-items: baseline;
     gap: 0.3125rem;
-    padding: 1.5rem var(--sv-pad) 0.8125rem;
+    padding: 0.75rem var(--sv-pad) 0.6875rem;
     border-block-end: 1px solid var(--s2-line);
     color: var(--s2-soft);
-    font-size: 0.875rem;
+    font-size: 0.8125rem;
     font-weight: 600;
     line-height: 1.3;
   }
@@ -153,16 +116,12 @@ const summary = `A message from ${SAVINGS.sender} in the Slack channel ${SAVINGS
     font-weight: 400;
   }
 
-  .sv__slack {
-    --sv-pad: clamp(1.125rem, 4cqi, 1.75rem);
-  }
-
   /* A Slack message: the sender's picture, then everything else in the column beside it. */
   .sv__message {
     display: grid;
     grid-template-columns: 2.25rem minmax(0, 1fr);
     column-gap: 0.75rem;
-    padding: 1.125rem var(--sv-pad) 1.25rem;
+    padding: 1rem var(--sv-pad) 1.125rem;
   }
 
   .sv__avatar {
@@ -219,128 +178,96 @@ const summary = `A message from ${SAVINGS.sender} in the Slack channel ${SAVINGS
     white-space: pre-wrap;
   }
 
+  /* The findings, between hairlines. */
   .sv__findings {
-    display: grid;
-    gap: 1.25rem;
-    margin-block-start: 1rem;
+    margin-block-start: 0.75rem;
+    border-block-end: 1px solid var(--s2-line);
   }
 
-  /* A finding: what to change and where, its amount stuck beside it, and the edit under both. */
+  /* A finding: what to change, where, and what was measured, with what it saves beside all three. */
   .sv__finding {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    column-gap: 1rem;
+    column-gap: 1.5rem;
+    padding-block: 0.8125rem;
+    border-block-start: 1px solid var(--s2-line);
+  }
+
+  .sv__finding > :not(.sv__amount) {
+    grid-column: 1;
   }
 
   .sv__title {
-    grid-column: 1;
     color: var(--brand-text);
     font-size: 0.9375rem;
     font-weight: 600;
     line-height: 1.4;
+    text-wrap: balance;
   }
 
-  .sv__meta {
-    display: flex;
-    flex-wrap: wrap;
-    grid-column: 1;
-    gap: 0 0.625rem;
+  .sv__stage {
     color: var(--s2-quiet);
     font-size: 0.8125rem;
     line-height: 1.5;
   }
 
-  .sv__meta b {
-    color: var(--s2-soft);
-    font-weight: 500;
-  }
-
-  .sv__meta span::before {
-    margin-inline-end: 0.625rem;
-    content: '·';
-    color: var(--s2-faint);
-  }
-
-  .sv :global(.sv__amount) {
-    grid-area: 1 / 2 / span 2;
+  /* What Stacktape measured: the reason the saving is safe, so it carries a small teal tick. */
+  .sv__evidence {
+    display: flex;
+    align-items: baseline;
+    gap: 0.375rem;
     color: var(--s2-soft);
     font-size: 0.8125rem;
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
+    line-height: 1.5;
   }
 
-  .sv :global(.sv__amount b) {
-    color: var(--brand-text);
-    font-size: 1.0625rem;
-    font-weight: 700;
-    letter-spacing: -0.02em;
+  .sv__evidence svg {
+    flex: none;
+    color: var(--brand-teal);
+    translate: 0 0.0625rem;
   }
 
-  /* The edit, in the hero's command slot. A removed line and an added line carry their sign in the margin. */
-  .sv__diff {
-    grid-column: 1 / -1;
-    margin-block-start: 0.6875rem;
-    padding-block: 0.5625rem;
-    overflow: hidden;
-    border: 1px solid rgb(255 255 255 / 8%);
-    background: var(--s2-well);
-    box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
+  /* The saving: the loudest thing in the section, and good news, so it is teal. */
+  .sv__finding > .sv__amount {
+    grid-area: 1 / 2 / span 3;
     color: var(--s2-quiet);
-    font: 0.8125rem / 1.7 var(--s2-mono);
-    font-variant-ligatures: none;
+    font-size: 0.8125rem;
+    line-height: 1.2;
+    white-space: nowrap;
   }
 
-  .sv__row {
-    display: block;
-    padding-inline: 0 0.875rem;
-  }
-
-  .sv__row i {
-    display: inline-block;
-    inline-size: 2.125rem;
-    font-style: normal;
-    text-align: center;
-  }
-
-  .sv__row--cut {
-    background: color-mix(in srgb, var(--s2-up), transparent 90%);
-    color: var(--s2-up);
-  }
-
-  .sv__row--add {
-    background: color-mix(in srgb, var(--s2-down), transparent 89%);
-    color: color-mix(in srgb, var(--s2-down), white 30%);
+  .sv__amount b {
+    margin-inline: 0.15em;
+    color: var(--brand-teal);
+    font: 700 1.5rem / 1 var(--brand-font-heading);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.03em;
   }
 
   .sv__link {
     display: flex;
     align-items: center;
     gap: 0.3125rem;
-    margin-block-start: 1.125rem;
-    color: var(--brand-teal);
+    margin-block-start: 0.875rem;
+    color: var(--s2-soft);
     font-size: 0.8125rem;
     font-weight: 500;
     line-height: 1.4;
   }
 
   /* The words over the card. */
-  @container (max-width: 66rem) {
+  @container (max-width: 62rem) {
     .sv {
       grid-template-columns: minmax(0, 1fr);
-      row-gap: 2.75rem;
-    }
-
-    .sv__facts li {
-      max-inline-size: 34em;
+      row-gap: 2rem;
     }
   }
 
-  /* A phone: the amount under its finding, and the edit across the card. */
-  @container (max-width: 34rem) {
-    .sv :global(.sv__name) {
-      inset-inline-start: -0.5rem;
-      font-size: 0.9375rem;
+  /* A phone: the message under the sender, and each saving under its finding. */
+  @container (max-width: 32rem) {
+    .sv :global(.sv__found) {
+      inset-inline-end: 0.75rem;
     }
 
     .sv__message {
@@ -355,34 +282,20 @@ const summary = `A message from ${SAVINGS.sender} in the Slack channel ${SAVINGS
 
     .sv__body {
       grid-column: 1 / -1;
-      margin-block-start: 0.75rem;
+      margin-block-start: 0.625rem;
     }
 
     .sv__finding {
       grid-template-columns: minmax(0, 1fr);
-      justify-items: start;
     }
 
-    .sv__meta {
-      display: grid;
-    }
-
-    .sv__meta span::before {
-      content: none;
-    }
-
-    .sv :global(.sv__amount) {
+    .sv__finding > .sv__amount {
       grid-area: auto;
       margin-block-start: 0.5rem;
     }
 
-    .sv__diff {
-      justify-self: stretch;
-      font-size: 0.75rem;
-    }
-
-    .sv__row i {
-      inline-size: 1.5rem;
+    .sv__amount b {
+      font-size: 1.25rem;
     }
   }
 </style>
