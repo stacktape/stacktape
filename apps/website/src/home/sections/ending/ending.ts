@@ -99,7 +99,7 @@ export const CLOSING = {
   note: 'No sign-up or AWS keys required.',
   web: { before: 'Or start on the web', label: 'Sign up', href: signUpHref('home-closing') },
   phone: {
-    line: 'Sign up, copy the prompt and send it to your coding agent. It sets up your app and deploys it to your AWS account.',
+    line: 'Sign up and send the setup prompt to your coding agent. From your phone now, or later on your computer.',
     free: 'Free to start. No credit card.',
     computer: 'Or on your computer, with no sign-up:'
   }
