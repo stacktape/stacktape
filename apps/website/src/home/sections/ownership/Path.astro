@@ -3,217 +3,105 @@ import Label from '../infrastructure/Label.astro';
 import { PATH } from './ownership';
 
 /*
- * One stack through three commands, on a timeline with two lanes. The stack's lane is one unbroken teal bar from the
- * first deploy on. The Console's lane is a grey bar that begins at `stacktape connect` and ends at `stacktape logout`.
- * Each command stands on its moment with one fact on a grey label. A narrow column turns the timeline upright.
+ * One stack through three commands, as three numbered steps down a line: each command, and the one fact about it. The
+ * step the point is about carries the point's one grey label.
  */
-const TILTS = [-1.3, 1.2, -1];
-const summary = `${PATH.stops.map((stop) => `${stop.command}: ${stop.fact.toLowerCase()}`).join('. ')}. ${PATH.console} is connected between the second and the third command. ${PATH.stack} runs unchanged from the first command on.`;
+const summary = `${PATH.stops.map((stop, index) => `${index + 1}. ${stop.command}: ${stop.fact.toLowerCase()}`).join('. ')}.`;
 ---
 
 <article class="pt" data-home-point="p3">
   <h3 class="own-point__title">{PATH.title}</h3>
   <p class="own-point__line">{PATH.line}</p>
   <figure class="pt__picture" role="img" aria-label={summary}>
-    <ol class="pt__stops">
+    <ol class="pt__steps">
       {
         PATH.stops.map((stop, index) => (
-          <li style={`--pt-at: ${index + 1}`}>
+          <li>
+            <b>{index + 1}</b>
             <code>
               <i>$</i>
               {stop.command}
             </code>
-            <Label tilt={TILTS[index]} class="pt__fact">
-              {stop.fact}
-            </Label>
+            {stop.key ? (
+              <Label tilt={-1.2} class="pt__fact">
+                {stop.fact}
+              </Label>
+            ) : (
+              <span class="pt__fact">{stop.fact}</span>
+            )}
           </li>
         ))
       }
     </ol>
-    <p class="pt__lane pt__lane--console">
-      <span>{PATH.console}</span>
-      <i></i>
-    </p>
-    <p class="pt__lane pt__lane--stack">
-      <span>{PATH.stack}</span>
-      <i></i>
-    </p>
   </figure>
 </article>
 
 <style>
-  .pt {
-    container-type: inline-size;
-  }
-
-  /* Time runs to the right: a column for what follows each command, the commands over the two lanes. */
   .pt__picture {
-    --pt-lane: 4rem;
-    --pt-tick: rgb(255 255 255 / 20%);
-    --pt-stack: linear-gradient(180deg, #3cc8c8, #2aa9a9);
-    --pt-console: #56605f;
-    display: grid;
-    grid-template-columns: 31fr 41fr 28fr;
-    margin-block-start: clamp(1.75rem, 5cqi, 2.25rem);
+    margin-block-start: 1.375rem;
   }
 
-  .pt__stops {
-    display: contents;
-  }
-
-  /* A command on its moment: a line down through both lanes, the command and its fact beside the line's upper end. */
-  .pt__stops li {
+  /* A step: its number on the line that runs down through all three, the command, and its fact under the command. */
+  .pt__steps li {
     position: relative;
     display: grid;
-    grid-area: 1 / var(--pt-at);
-    justify-items: start;
-    align-content: start;
-    gap: 0.5rem;
-    padding: 0 0.5rem 2rem 0.75rem;
+    grid-template-columns: 1.625rem minmax(0, 1fr);
+    column-gap: 0.875rem;
+    padding-block-end: 1.125rem;
   }
 
-  .pt__stops li::before {
+  .pt__steps li:last-child {
+    padding-block-end: 0;
+  }
+
+  .pt__steps li:not(:last-child)::before {
     position: absolute;
-    inset-block: 0.25rem calc(-2 * var(--pt-lane));
-    inset-inline-start: 0;
+    inset-block: 1.625rem 0;
+    inset-inline-start: calc(0.8125rem - 0.5px);
     inline-size: 1px;
     content: '';
-    background: var(--pt-tick);
+    background: rgb(255 255 255 / 12%);
   }
 
-  .pt__stops code {
+  .pt__steps b {
+    display: grid;
+    grid-row: 1 / span 2;
+    place-items: center;
+    align-self: start;
+    inline-size: 1.625rem;
+    block-size: 1.625rem;
+    border: 1px solid rgb(255 255 255 / 14%);
+    color: var(--own-soft);
+    font: 500 0.75rem / 1 var(--own-mono);
+  }
+
+  .pt__steps code {
     color: var(--brand-text);
-    font: 0.8125rem / 1.5 var(--own-mono);
+    font: 0.875rem / 1.625rem var(--own-mono);
     font-variant-ligatures: none;
     white-space: nowrap;
   }
 
-  .pt__stops code i {
+  .pt__steps code i {
     margin-inline-end: 0.625em;
     color: var(--own-faint);
     font-style: normal;
     user-select: none;
   }
 
-  .pt :global(.pt__fact) {
-    margin-inline-start: -0.25rem;
-    font-size: 0.75rem;
-    transform-origin: 0 50%;
-  }
-
-  /* A lane: what it is, and under the words a bar for as long as it is there. */
-  .pt__lane {
-    position: relative;
-    display: grid;
-    align-content: end;
-    gap: 0.375rem;
-    block-size: var(--pt-lane);
-    padding-block-end: 0.5rem;
+  .pt__fact {
+    grid-column: 2;
+    justify-self: start;
     color: var(--own-quiet);
     font-size: 0.8125rem;
-    line-height: 1.3;
+    line-height: 1.4;
   }
 
-  .pt__lane span {
-    padding-inline-start: 0.75rem;
-    white-space: nowrap;
-  }
-
-  .pt__lane i {
-    block-size: 0.75rem;
-  }
-
-  .pt__lane--console {
-    grid-area: 2 / 2;
-  }
-
-  .pt__lane--console i {
-    background: var(--pt-console);
-  }
-
-  /* The stack's bar runs on past the last command. */
-  .pt__lane--stack {
-    grid-area: 3 / 1 / auto / -1;
-  }
-
-  .pt__lane--stack i {
-    background: var(--pt-stack);
-    mask-image: linear-gradient(90deg, #000 calc(100% - 3rem), transparent);
-  }
-
-  /* A narrow column: time runs down. The two bars stand on the left, the commands beside them. */
-  @container (max-width: 31rem) {
-    .pt__picture {
-      --pt-bar: 0.75rem;
-      --pt-at-line: 0.625rem;
-      grid-template-columns: var(--pt-bar) 0.3125rem var(--pt-bar) 1rem minmax(0, 1fr);
-      grid-template-rows: auto auto auto 1.5rem auto auto;
-    }
-
-    .pt__stops li {
-      grid-area: var(--pt-at) / 5;
-      padding: 0 0 2rem;
-    }
-
-    /* The line from a command back to the bars. */
-    .pt__stops li::before {
-      inset-block: var(--pt-at-line) auto;
-      inset-inline-start: calc(-1rem - 2 * var(--pt-bar) - 0.3125rem);
-      inline-size: calc(0.625rem + 2 * var(--pt-bar) + 0.3125rem);
-      block-size: 1px;
-    }
-
-    .pt__lane {
-      display: contents;
-    }
-
-    .pt__lane i {
-      inline-size: var(--pt-bar);
-      block-size: auto;
-      translate: 0 var(--pt-at-line);
-    }
-
-    .pt__lane--stack i {
-      grid-area: 1 / 1 / 5;
-      background: linear-gradient(90deg, #3cc8c8, #2aa9a9);
-      mask-image: linear-gradient(180deg, #000 calc(100% - 2rem), transparent);
-    }
-
-    .pt__lane--console i {
-      grid-area: 2 / 3 / 3;
-    }
-
-    /* What each bar is, under the timeline, beside a square of the bar's colour. */
-    .pt__lane span {
-      display: flex;
-      flex-wrap: wrap;
-      grid-column: 1 / -1;
-      align-items: baseline;
-      padding-inline-start: 0;
-      white-space: normal;
-    }
-
-    .pt__lane span::before {
-      flex: none;
-      inline-size: var(--pt-bar);
-      block-size: var(--pt-bar);
-      margin-inline-end: 0.625rem;
-      content: '';
-      background: var(--pt-console);
-    }
-
-    .pt__lane--stack span {
-      grid-row: 5;
-      margin-block-start: 0.75rem;
-    }
-
-    .pt__lane--stack span::before {
-      background: var(--pt-stack);
-    }
-
-    .pt__lane--console span {
-      grid-row: 6;
-      margin-block-start: 0.375rem;
-    }
+  .pt :global(.s1-label.pt__fact) {
+    margin-block-start: 0.1875rem;
+    margin-inline-start: -0.25rem;
+    color: var(--brand-text);
+    font-size: 0.8125rem;
+    transform-origin: 0 50%;
   }
 </style>

@@ -34,9 +34,9 @@ export const RUNS = {
     state: 'Still serving',
     stack: `${PROJECT}-${STAGE}`,
     stackKind: 'CloudFormation stack',
-    entry: { type: 'http-api-gateway', title: 'shop.acme.com', note: 'Your domain' },
-    service: { type: 'web-service', title: 'api', note: 'ECS Fargate' },
-    stores: [
+    parts: [
+      { type: 'http-api-gateway', title: 'shop.acme.com', note: 'Your domain' },
+      { type: 'web-service', title: 'api', note: 'ECS Fargate' },
       { type: 'relational-database', title: 'mainDb', note: 'RDS Postgres' },
       { type: 'redis', title: 'cache', note: 'ElastiCache' }
     ]
@@ -90,17 +90,16 @@ export const BILL = {
 } as const;
 
 /**
- * The same stack through three commands. `stacktape connect` never redeploys, renames or replaces anything, and after
- * `stacktape logout` nothing that was deployed changes.
+ * The same stack through three commands, as three numbered steps. `stacktape connect` never redeploys, renames or
+ * replaces anything, and after `stacktape logout` nothing that was deployed changes. `key` marks the step the point is
+ * about.
  */
 export const PATH = {
   title: 'Add Console with zero redeploy',
   line: 'Start with the CLI alone, connect the Console later, and log out anytime.',
-  stack: 'Your stack on AWS',
-  console: 'Stacktape Console',
   stops: [
-    { command: 'stacktape deploy', fact: 'No account' },
-    { command: 'stacktape connect', fact: 'Nothing redeployed or renamed' },
-    { command: 'stacktape logout', fact: 'Workloads untouched' }
+    { command: 'stacktape deploy', fact: 'No account', key: false },
+    { command: 'stacktape connect', fact: 'Nothing redeployed or renamed', key: true },
+    { command: 'stacktape logout', fact: 'Workloads untouched', key: false }
   ]
 } as const;

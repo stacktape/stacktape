@@ -1,5 +1,6 @@
 ---
 import Label from '../infrastructure/Label.astro';
+import '../scale.css';
 import { HEADLINE, OPENER } from './agents';
 import Docs from './Docs.astro';
 import Gates from './Gates.astro';
@@ -7,14 +8,13 @@ import Loop from './Loop.astro';
 import Tools from './Tools.astro';
 
 /*
- * The home page's "Built for coding agents" section, in the language of the label hero and of sections 1 and 2
- * (`sections/infrastructure`, `sections/costs`): a quiet dark page, dark surfaces, and small pieces of the logo's tape
- * stuck slightly off level on the things they name. Teal tape names a thing, grey tape marks a state or a fact. Every
- * word and sample value is in `agents.ts`.
+ * The home page's "Built for coding agents" section, in the language of the label hero: a quiet dark page and dark
+ * surfaces. The logo's teal tape appears once, on the headline. Sizes and spacing come from the sections' shared scale
+ * (`../scale.css`). Every word and sample value is in `agents.ts`.
  *
- * Four pictures, each of its own kind: a crowd of nameless tools against the six named ones (the lead, on the
- * section's one card), one agent run as a strip of tool calls over the session's `ready` state, the three gates a
- * command passes, and one docs call with what it returns.
+ * Four pictures, each of its own kind. The lead is a crowd of nameless tools beside the six named ones, and the six
+ * names are the one bright thing in the section. Under it, in one row: an agent's run as a transcript, the form a
+ * person confirms a delete in, and one docs lookup as a definition.
  */
 ---
 
@@ -28,8 +28,8 @@ import Tools from './Tools.astro';
       <p class="ag__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
     </header>
     <Tools />
-    <Loop />
-    <div class="ag__pair">
+    <div class="ag__trio">
+      <Loop />
       <Gates />
       <Docs />
     </div>
@@ -66,9 +66,9 @@ import Tools from './Tools.astro';
     --ag-card: linear-gradient(180deg, #1c2222, #171c1c);
     --ag-card-border: rgb(255 255 255 / 9%);
     --ag-card-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 5%), 0 1px 1px rgb(0 0 0 / 40%), 0 32px 64px -24px rgb(0 0 0 / 70%);
+      inset 0 1px 0 rgb(255 255 255 / 5%), 0 1px 1px rgb(0 0 0 / 40%), 0 24px 48px -24px rgb(0 0 0 / 70%);
     --ag-well: #0b0f0f;
-    /* What failed or is refused, in section 2's red; what is ready, in the logo's teal. */
+    /* What failed, in section 2's red; what worked, in the logo's teal. */
     --ag-bad: #e0897b;
     --ag-good: var(--brand-teal);
     border-block-start: 1px solid var(--ag-line);
@@ -87,33 +87,27 @@ import Tools from './Tools.astro';
     list-style: none;
   }
 
-  /* A point's title and its one line, as in sections 1 and 2. */
+  /* A point's title and its one line, at the sections' shared sizes. */
   .ag .ag-point__title {
     color: var(--brand-text);
-    font: 700 clamp(1.3125rem, 1.1rem + 0.6vw, 1.625rem) / 1.2 var(--brand-font-heading);
-    letter-spacing: -0.028em;
+    font: 700 var(--home-point-title-size) / 1.25 var(--brand-font-heading);
+    letter-spacing: -0.022em;
     text-wrap: balance;
   }
 
   .ag .ag-point__line {
-    max-inline-size: 34em;
-    margin-block-start: 0.625rem;
+    max-inline-size: 32em;
+    margin-block-start: 0.375rem;
     color: var(--ag-soft);
-    font-size: 1.0625rem;
+    font-size: var(--home-point-line-size);
     line-height: 1.5;
     text-wrap: pretty;
   }
 
   .ag .ag-point__line code {
     color: var(--brand-text);
-    font: 0.9em var(--ag-mono);
+    font: 0.875em var(--ag-mono);
     white-space: nowrap;
-  }
-
-  @media (max-width: 40rem) {
-    .ag .ag-point__line {
-      font-size: 1rem;
-    }
   }
 </style>
 
@@ -122,28 +116,28 @@ import Tools from './Tools.astro';
     container-type: inline-size;
     inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--ag-gutter));
     margin-inline: auto;
-    padding-block: clamp(4rem, 8vw, 7.5rem);
+    padding-block: var(--home-section-pad);
   }
 
-  /* The logo's white words, with who the section is for on a piece of the logo's tape beside them. */
+  /* The logo's white words, with who the section is for on the section's one piece of teal tape. */
   .ag__title {
     color: var(--brand-text);
-    font: 800 clamp(2.125rem, 4.5cqi, 3.875rem) / 1.12 var(--brand-font-heading);
-    letter-spacing: -0.042em;
+    font: 800 var(--home-title-size) / 1.15 var(--brand-font-heading);
+    letter-spacing: -0.035em;
   }
 
   .ag :global(.ag__claim) {
     margin-inline: 0.14em 0;
     padding: 0.05em 0.3em 0.12em;
     font-weight: 800;
-    line-height: 1.12;
+    line-height: 1.15;
   }
 
   .ag__opener {
-    max-inline-size: 37em;
-    margin-block-start: clamp(1.125rem, 2cqi, 1.75rem);
+    max-inline-size: 38em;
+    margin-block-start: 0.875rem;
     color: var(--ag-soft);
-    font-size: clamp(1.0625rem, 1.45cqi, 1.3125rem);
+    font-size: var(--home-opener-size);
     line-height: 1.5;
     text-wrap: pretty;
   }
@@ -153,34 +147,21 @@ import Tools from './Tools.astro';
   }
 
   .ag__head {
-    margin-block-end: clamp(2.75rem, 5.5cqi, 4.75rem);
+    margin-block-end: var(--home-head-gap);
   }
 
-  /* The gates and the docs call share a row, a hairline between them. */
-  .ag__pair {
+  /* The three smaller points share a row. */
+  .ag__trio {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-
-  .ag__pair > :global(*) {
-    padding-inline-end: clamp(1.75rem, 3.6cqi, 3.5rem);
-  }
-
-  .ag__pair > :global(* + *) {
-    padding-inline: clamp(1.75rem, 3.6cqi, 3.5rem) 0;
-    border-inline-start: 1px solid var(--ag-line);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: clamp(2rem, 3.6cqi, 3.5rem);
+    margin-block-start: var(--home-point-gap);
   }
 
   @container (max-width: 66rem) {
-    .ag__pair {
-      grid-template-columns: minmax(0, 1fr);
-      row-gap: clamp(3rem, 8cqi, 4rem);
-    }
-
-    .ag__pair > :global(*),
-    .ag__pair > :global(* + *) {
-      padding-inline: 0;
-      border: 0;
+    .ag__trio {
+      grid-template-columns: minmax(0, 34rem);
+      row-gap: var(--home-point-gap);
     }
   }
 </style>

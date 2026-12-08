@@ -1,23 +1,19 @@
 ---
-import Label from '../infrastructure/Label.astro';
 import { TOOLS } from './agents';
 import Command from './Command.astro';
 
 /*
- * The section's lead, on the hero's card: what lands in an agent's context from a typical cloud MCP server and from
- * Stacktape's. The other server is a crowd of tools without names and a terminal dump without words, sunk into the
- * card: no comparison has been measured, so the picture gives it no numbers. Ours is six tools, each named on a piece
- * of teal tape, and the result every call returns, with its cap on a grey label.
+ * The section's lead, on the hero's card: what an agent loads from a typical cloud MCP server and from Stacktape's.
+ * The other server is a crowd of tools without names, sunk into the card and dim: no comparison has been measured, so
+ * the picture gives it no numbers. Ours is six tools, each with its name and what it is for. The six names are the
+ * brightest thing in the section.
  */
 
 /** Widths of the nameless tools, in rem: the same crowd on every build. */
-const CROWD = Array.from({ length: 46 }, (_, index) => 2.5 + ((index * 37 + 11) % 9) * 0.5);
-/** Lengths of the dump's lines, in percent of its width. */
-const DUMP = [92, 64, 100, 78, 96, 41, 88, 100, 57, 94, 72, 100];
-const TILTS = [-1.4, 1.1, -0.9, 1.5, -1.2, 0.8];
-const summary = `${TOOLS.other.name}: ${TOOLS.other.tools.toLowerCase()} and ${TOOLS.other.result.toLowerCase()}. ${TOOLS.ours.name}: six tools, ${TOOLS.tools
+const CROWD = Array.from({ length: 40 }, (_, index) => 2.25 + ((index * 37 + 11) % 9) * 0.4375);
+const summary = `${TOOLS.other.name}: ${TOOLS.other.sum.join(', ').toLowerCase()}. ${TOOLS.ours.name}: ${TOOLS.tools
   .map(({ name, does }) => `${TOOLS.prefix}${name} ${does}`)
-  .join(', ')}. Every call returns typed JSON with ${TOOLS.result.map(({ key }) => key).join(', ')}, ${TOOLS.cap}.`;
+  .join(', ')}. ${TOOLS.ours.sum.join('. ')}.`;
 ---
 
 <article class="tl" data-home-point="p1">
@@ -27,69 +23,51 @@ const summary = `${TOOLS.other.name}: ${TOOLS.other.tools.toLowerCase()} and ${T
     <div class="tl__setup"><Command /></div>
   </div>
   <figure class="tl__card">
-    <Label tone="teal" tilt={-1.8} class="tl__label" as="strong">{TOOLS.label}</Label>
     <div class="tl__sides" role="img" aria-label={summary}>
       <div class="tl__side tl__side--other">
         <p class="tl__who">{TOOLS.other.name}</p>
-        <p class="tl__what">{TOOLS.other.tools}</p>
         <div class="tl__crowd">{CROWD.map((width) => <i style={`inline-size: ${width}rem`} />)}</div>
-        <p class="tl__what">{TOOLS.other.result}</p>
-        <div class="tl__dump">{DUMP.map((length) => <i style={`inline-size: ${length}%`} />)}</div>
+        <p class="tl__sum">{TOOLS.other.sum.map((part) => <span>{part}</span>)}</p>
       </div>
       <div class="tl__side tl__side--ours">
-        <p class="tl__who">{TOOLS.ours.name}</p>
-        <p class="tl__what">{TOOLS.ours.tools}</p>
+        <p class="tl__who">
+          <img src="/brand/logo-icon.svg" alt="" width="18" height="18" loading="lazy" />
+          {TOOLS.ours.name}
+        </p>
         <ul class="tl__tools">
           {
-            TOOLS.tools.map((tool, index) => (
+            TOOLS.tools.map((tool) => (
               <li>
-                <span class="tl__tool">
-                  <code>{TOOLS.prefix}</code>
-                  <Label tone="teal" tilt={TILTS[index]} class="tl__name">
-                    {tool.name}
-                  </Label>
-                </span>
-                <span class="tl__does">{tool.does}</span>
+                <code>
+                  <i>{TOOLS.prefix}</i>
+                  {tool.name}
+                </code>
+                <span>{tool.does}</span>
               </li>
             ))
           }
         </ul>
-        <p class="tl__what">{TOOLS.ours.result}</p>
-        <div class="tl__result">
-          <div class="tl__json">
-            <p>{'{'}</p>
-            {
-              TOOLS.result.map(({ key, value }, index) => (
-                <p class="tl__field">
-                  <i>"{key}":</i> {value + (index === TOOLS.result.length - 1 ? '' : ',')}
-                </p>
-              ))
-            }
-            <p>{'}'}</p>
-          </div>
-          <Label tilt={1.3} class="tl__cap">{TOOLS.cap}</Label>
-        </div>
+        <p class="tl__sum">{TOOLS.ours.sum.map((part) => <span>{part}</span>)}</p>
       </div>
     </div>
   </figure>
 </article>
 
 <style>
-  /* The words beside the card, at its middle, as in section 2. */
+  /* The words beside the card, at its middle. */
   .tl {
     display: grid;
-    grid-template-columns: minmax(0, 0.56fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 0.52fr) minmax(0, 1fr);
     align-items: center;
-    column-gap: clamp(2.5rem, 5cqi, 5rem);
+    column-gap: clamp(2rem, 4.5cqi, 4.5rem);
   }
 
   .tl__setup {
-    margin-block-start: clamp(2.25rem, 3.4cqi, 2.75rem);
+    margin-block-start: 1.375rem;
   }
 
   /* The hero's start card. */
   .tl__card {
-    position: relative;
     container-type: inline-size;
     min-inline-size: 0;
     border: 1px solid var(--ag-card-border);
@@ -97,34 +75,20 @@ const summary = `${TOOLS.other.name}: ${TOOLS.other.tools.toLowerCase()} and ${T
     box-shadow: var(--ag-card-shadow);
   }
 
-  /* The card's name on a label of the logo's tape on its corner, its end past the card's edge. */
-  .tl :global(.tl__label) {
-    position: absolute;
-    z-index: 1;
-    inset-block-start: 0;
-    inset-inline-start: -0.875rem;
-    translate: 0 -52%;
-    padding: 0.3em 0.78em 0.36em;
-    font-size: clamp(1rem, 1.3cqi, 1.1875rem);
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    line-height: 1.15;
-    transform-origin: 30% 50%;
-  }
-
-  /* Two servers side by side, their rows level: whose it is, the tools, what a call returns. */
+  /* Two servers side by side, their rows level: whose it is, its tools, and what they come to. */
   .tl__sides {
-    --tl-pad: clamp(1.125rem, 4cqi, 1.75rem);
+    --tl-pad: clamp(1rem, 3.4cqi, 1.5rem);
     display: grid;
-    grid-template-columns: minmax(0, 0.86fr) minmax(0, 1fr);
-    grid-template-rows: auto auto 1fr auto auto;
+    grid-template-columns: minmax(0, 0.6fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
   }
 
   .tl__side {
     display: grid;
     grid-row: 1 / -1;
     grid-template-rows: subgrid;
-    padding: calc(var(--tl-pad) + 0.5rem) var(--tl-pad) var(--tl-pad);
+    row-gap: 0.875rem;
+    padding: var(--tl-pad);
   }
 
   /* The other server: sunk into the card, and nothing in it is named. */
@@ -135,24 +99,22 @@ const summary = `${TOOLS.other.name}: ${TOOLS.other.tools.toLowerCase()} and ${T
   }
 
   .tl__who {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
     color: var(--ag-quiet);
-    font: 600 0.9375rem / 1.3 var(--brand-font-heading);
-    letter-spacing: -0.015em;
+    font: 600 0.875rem / 1.3 var(--brand-font-heading);
+    letter-spacing: -0.012em;
   }
 
   .tl__side--ours .tl__who {
     color: var(--brand-text);
   }
 
-  .tl__what {
-    margin-block-start: 1.375rem;
-    color: var(--ag-faint);
-    font-size: 0.8125rem;
-    line-height: 1.3;
-  }
-
-  .tl__side--ours .tl__what {
-    color: var(--ag-quiet);
+  .tl__who img {
+    flex: none;
+    inline-size: 1.125rem;
+    block-size: 1.125rem;
   }
 
   /* Tools without names: flat grey chips, more of them than the room shows. */
@@ -160,110 +122,82 @@ const summary = `${TOOLS.other.name}: ${TOOLS.other.tools.toLowerCase()} and ${T
     display: flex;
     flex-wrap: wrap;
     align-content: flex-start;
-    gap: 0.375rem;
-    max-block-size: 16.5rem;
-    margin-block-start: 0.75rem;
+    gap: 0.3125rem;
+    block-size: 0;
+    min-block-size: 100%;
     overflow: hidden;
-    mask-image: linear-gradient(180deg, #000 62%, transparent);
+    mask-image: linear-gradient(180deg, #000 55%, transparent);
   }
 
   .tl__crowd i {
     flex: none;
-    block-size: 1.375rem;
-    background: rgb(255 255 255 / 7.5%);
+    block-size: 1.125rem;
+    background: rgb(255 255 255 / 6.5%);
   }
 
-  /* A terminal dump without words: lines that run on past the room. */
-  .tl__dump {
-    display: grid;
-    gap: 0.4375rem;
-    max-block-size: 7.25rem;
-    margin-block-start: 0.875rem;
-    overflow: hidden;
-    mask-image: linear-gradient(180deg, #000 45%, transparent);
+  /* What a side comes to, in quiet words under it. */
+  .tl__sum {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+    color: var(--ag-faint);
+    font-size: 0.8125rem;
+    line-height: 1.45;
   }
 
-  .tl__dump i {
-    block-size: 0.3125rem;
-    background: rgb(255 255 255 / 11%);
+  .tl__side--ours .tl__sum {
+    color: var(--ag-quiet);
   }
 
-  /* The six: the shared start of the name in the mono face, the rest on the logo's tape, and what the tool is for. */
+  .tl__sum span + span::before {
+    margin-inline-end: 0.5rem;
+    content: '·';
+  }
+
+  /* The six: each tool's name in the mono face, bright, and what the tool is for. */
   .tl__tools {
     display: grid;
     align-content: start;
-    gap: 0.9375rem;
-    margin-block-start: 0.875rem;
+    gap: 0.4375rem;
   }
 
   .tl__tools li {
     display: grid;
-    grid-template-columns: 10.5rem minmax(0, 1fr);
-    align-items: center;
+    grid-template-columns: 11rem minmax(0, 1fr);
+    align-items: baseline;
     column-gap: 0.75rem;
-  }
-
-  .tl__tool {
-    display: flex;
-    align-items: center;
-  }
-
-  .tl__tool code {
-    color: var(--ag-faint);
-    font: 0.8125rem / 1.3 var(--ag-mono);
-  }
-
-  .tl :global(.tl__name) {
-    font-size: 0.9375rem;
-    letter-spacing: -0.01em;
-    transform-origin: 0 50%;
-  }
-
-  .tl__does {
     color: var(--ag-soft);
     font-size: 0.875rem;
-    line-height: 1.35;
-    text-wrap: balance;
+    line-height: 1.4;
   }
 
-  /* What every call returns, with its cap stuck on it. */
-  .tl__result {
-    position: relative;
-    margin-block-start: 0.75rem;
-  }
-
-  .tl__json {
-    color: var(--ag-soft);
-    font: 0.8125rem / 1.7 var(--ag-mono);
+  .tl__tools code {
+    color: var(--brand-text);
+    font: 600 1rem / 1.4 var(--ag-mono);
     font-variant-ligatures: none;
+    white-space: nowrap;
   }
 
-  .tl__field {
-    padding-inline-start: 2ch;
-  }
-
-  .tl__json i {
-    color: var(--ag-quiet);
+  .tl__tools i {
+    color: var(--ag-faint);
     font-style: normal;
-  }
-
-  .tl :global(.tl__cap) {
-    position: absolute;
-    inset-block-end: 0.625rem;
-    inset-inline-end: -0.25rem;
-    font-size: 0.8125rem;
+    font-weight: 400;
   }
 
   /* The words over the card. */
   @container (max-width: 66rem) {
     .tl {
       grid-template-columns: minmax(0, 1fr);
-      row-gap: 2.75rem;
+      row-gap: 1.75rem;
+    }
+
+    .tl__card {
+      max-inline-size: 44rem;
     }
   }
 
-  /* A narrow card: the other server above ours, its crowd and its dump cut short. */
-  @container (max-width: 36rem) {
+  /* A narrow card: the other server above ours, its crowd cut short. */
+  @container (max-width: 34rem) {
     .tl__sides {
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: none;
@@ -280,26 +214,17 @@ const summary = `${TOOLS.other.name}: ${TOOLS.other.tools.toLowerCase()} and ${T
     }
 
     .tl__crowd {
-      max-block-size: 7.5rem;
-    }
-
-    .tl__dump {
-      max-block-size: 4rem;
+      block-size: 3.75rem;
+      min-block-size: 0;
     }
 
     .tl__tools li {
-      grid-template-columns: 10.5rem minmax(0, 1fr);
-      column-gap: 0.625rem;
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 0;
     }
 
-    .tl :global(.tl__label) {
-      inset-inline-start: -0.5rem;
-      font-size: 0.9375rem;
-    }
-
-    .tl :global(.tl__cap) {
-      position: static;
-      margin-block-start: 0.625rem;
+    .tl__tools {
+      gap: 0.5625rem;
     }
   }
 </style>

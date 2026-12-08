@@ -1,17 +1,19 @@
 ---
 import Label from '../infrastructure/Label.astro';
+import '../scale.css';
 import Bill from './Bill.astro';
 import Path from './Path.astro';
 import Runs from './Runs.astro';
 import { HEADLINE, OPENER } from './ownership';
 
 /*
- * The home page's ownership section, in the language of the label hero and of sections 1 and 2: a quiet dark page,
- * dark surfaces, and small pieces of the logo's tape stuck slightly off level on the things they name. Teal tape names
- * a thing, grey tape marks a state or a fact. Every word and number is in `ownership.ts`.
+ * The home page's ownership section, in the language of the label hero: a quiet dark page and dark surfaces. The
+ * logo's teal tape appears once, on the headline. Sizes and spacing come from the sections' shared scale
+ * (`../scale.css`). Every word and number is in `ownership.ts`.
  *
- * Three pictures, each of its own kind: the Console disconnected beside an AWS account that still serves (the lead, a
- * diagram), one month as two invoices, and one stack through three commands (two lanes on a timeline).
+ * Three pictures, each of its own kind. The lead is three boxes in a row: the Console disconnected, the AWS account
+ * still serving, the CLI still deploying. "Still serving" is the one bright thing in the section. Under it, one month
+ * as two invoices and one stack through three numbered commands.
  */
 ---
 
@@ -62,7 +64,7 @@ import { HEADLINE, OPENER } from './ownership';
     --own-card: linear-gradient(180deg, #1c2222, #171c1c);
     --own-card-border: rgb(255 255 255 / 9%);
     --own-card-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 5%), 0 1px 1px rgb(0 0 0 / 40%), 0 32px 64px -24px rgb(0 0 0 / 70%);
+      inset 0 1px 0 rgb(255 255 255 / 5%), 0 1px 1px rgb(0 0 0 / 40%), 0 24px 48px -24px rgb(0 0 0 / 70%);
     --own-well: #0b0f0f;
     border-block-start: 1px solid var(--own-line);
     background: #0c1010;
@@ -80,27 +82,21 @@ import { HEADLINE, OPENER } from './ownership';
     list-style: none;
   }
 
-  /* A point's title and its one line, as in sections 1 and 2. */
+  /* A point's title and its one line, at the sections' shared sizes. */
   .own .own-point__title {
     color: var(--brand-text);
-    font: 700 clamp(1.3125rem, 1.1rem + 0.6vw, 1.625rem) / 1.2 var(--brand-font-heading);
-    letter-spacing: -0.028em;
+    font: 700 var(--home-point-title-size) / 1.25 var(--brand-font-heading);
+    letter-spacing: -0.022em;
     text-wrap: balance;
   }
 
   .own .own-point__line {
-    max-inline-size: 34em;
-    margin-block-start: 0.625rem;
+    max-inline-size: 32em;
+    margin-block-start: 0.375rem;
     color: var(--own-soft);
-    font-size: 1.0625rem;
+    font-size: var(--home-point-line-size);
     line-height: 1.5;
     text-wrap: pretty;
-  }
-
-  @media (max-width: 40rem) {
-    .own .own-point__line {
-      font-size: 1rem;
-    }
   }
 </style>
 
@@ -109,28 +105,28 @@ import { HEADLINE, OPENER } from './ownership';
     container-type: inline-size;
     inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--own-gutter));
     margin-inline: auto;
-    padding-block: clamp(4rem, 8vw, 7.5rem);
+    padding-block: var(--home-section-pad);
   }
 
-  /* The logo's white words, with the claim on a piece of the logo's tape after them. */
+  /* The logo's white words, with the claim on the section's one piece of teal tape after them. */
   .own__title {
     color: var(--brand-text);
-    font: 800 clamp(2.125rem, 4.5cqi, 3.875rem) / 1.12 var(--brand-font-heading);
-    letter-spacing: -0.042em;
+    font: 800 var(--home-title-size) / 1.15 var(--brand-font-heading);
+    letter-spacing: -0.035em;
   }
 
   .own :global(.own__claim) {
     margin-inline: 0.1em 0;
     padding: 0.05em 0.3em 0.12em;
     font-weight: 800;
-    line-height: 1.12;
+    line-height: 1.15;
   }
 
   .own__opener {
-    max-inline-size: 37em;
-    margin-block-start: clamp(1.125rem, 2cqi, 1.75rem);
+    max-inline-size: 38em;
+    margin-block-start: 0.875rem;
     color: var(--own-soft);
-    font-size: clamp(1.0625rem, 1.45cqi, 1.3125rem);
+    font-size: var(--home-opener-size);
     line-height: 1.5;
     text-wrap: pretty;
   }
@@ -140,35 +136,21 @@ import { HEADLINE, OPENER } from './ownership';
   }
 
   .own__head {
-    margin-block-end: clamp(2.75rem, 5.5cqi, 4.75rem);
+    margin-block-end: var(--home-head-gap);
   }
 
-  /* The invoices and the timeline share a row, a hairline between them. */
+  /* The invoices and the steps share a row. */
   .own__pair {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    margin-block-start: clamp(3.5rem, 6.5cqi, 6rem);
-  }
-
-  .own__pair > :global(*) {
-    padding-inline-end: clamp(1.75rem, 3.6cqi, 3.5rem);
-  }
-
-  .own__pair > :global(* + *) {
-    padding-inline: clamp(1.75rem, 3.6cqi, 3.5rem) 0;
-    border-inline-start: 1px solid var(--own-line);
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+    column-gap: clamp(2.5rem, 5cqi, 5rem);
+    margin-block-start: var(--home-point-gap);
   }
 
   @container (max-width: 66rem) {
     .own__pair {
-      grid-template-columns: minmax(0, 1fr);
-      row-gap: clamp(3rem, 8cqi, 4rem);
-    }
-
-    .own__pair > :global(*),
-    .own__pair > :global(* + *) {
-      padding-inline: 0;
-      border: 0;
+      grid-template-columns: minmax(0, 40rem);
+      row-gap: var(--home-point-gap);
     }
   }
 </style>
