@@ -54,9 +54,9 @@ export const FIX = {
   run: {
     time: '14:06',
     label: 'You click Fix with AI',
-    place: 'Your AWS account',
     agent: 'Claude Code',
     where: 'on your runner',
+    place: 'In your AWS account',
     fact: 'No AWS keys',
     steps: [
       { does: 'Checks out the live commit', detail: RELEASE.commit, code: true, passed: false },
@@ -104,7 +104,10 @@ const REQUESTS = [
 
 type LogLine = { time: string; level: string; text: string; error: boolean };
 
-/** A request line, then the error and its frame, five times over, a second or two apart from 13:51:07. */
+/**
+ * A request line, then the error and its frame, a second or two apart from 13:51:07. The picture shows the first
+ * few of these lines and fades out: there are 214 such errors.
+ */
 export const ERROR_LOGS = REQUESTS.flatMap((request, index) => {
   const seconds = 7 + index * 3;
   const at = (offset: number) => `13:51:${String(seconds + offset).padStart(2, '0')}`;
@@ -124,9 +127,9 @@ export const ERRORS = {
     source: `${ERROR.file}:${ERROR.line}`,
     where: [PROJECT, STAGE, SERVICE],
     events: ERROR.events,
+    counted: 'events',
     since: 'since 24m ago'
-  },
-  fact: '0 SDKs installed'
+  }
 } as const;
 
 /**
@@ -175,8 +178,6 @@ export const CHECKS = {
     status: '200',
     verdict: 'Up',
     fact: 'Up in 3 regions',
-    /** How many of the last probes each row shows. */
-    probes: 24,
     regions: [
       { name: 'us-east-1', latency: '41 ms' },
       { name: 'eu-west-1', latency: '118 ms' },

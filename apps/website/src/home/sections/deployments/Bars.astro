@@ -1,18 +1,18 @@
 ---
-import Label from '../infrastructure/Label.astro';
 import { seconds, type BenchmarkRow } from './deployments';
 
 /**
  * One measured group as bars, fastest first, as its rows arrive. Every bar starts on the same line and is as long as
- * its seconds; charts that pass the same `ceiling` share a scale. Stacktape's bar is teal and its time is the large
- * figure. A `note` is stuck beside that figure on a grey label: the condition it was measured under.
+ * its seconds; charts that pass the same `ceiling` share a scale. Stacktape's bar is the only teal one. In the lead
+ * chart its seconds are the section's one large figure. A `note` follows that figure as plain text: the condition it
+ * was measured under.
  */
 type Props = {
   rows: BenchmarkRow[];
   /** The seconds a bar as long as the chart stands for. */
   ceiling: number;
   note?: string | null;
-  /** The lead's chart: taller rows and a larger figure. */
+  /** The lead's chart: Stacktape's seconds at the section's figure size. */
   lead?: boolean;
 };
 
@@ -29,11 +29,7 @@ const { rows, ceiling, note = null, lead = false } = Astro.props;
           <span class="dplb__value">
             <b>{seconds(row.seconds)}</b> s
           </span>
-          {row.own && note ? (
-            <Label tilt={-1.6} class="dplb__note">
-              {note}
-            </Label>
-          ) : null}
+          {row.own && note ? <small class="dplb__note">{note}</small> : null}
         </span>
       </li>
     ))
@@ -43,9 +39,9 @@ const { rows, ceiling, note = null, lead = false } = Astro.props;
 <style>
   .dplb {
     --dplb-name: 5.75rem;
-    --dplb-room: 3.75rem;
-    --dplb-thick: 0.625rem;
-    --dplb-row: 0.375rem;
+    --dplb-room: 3.5rem;
+    --dplb-thick: 0.5rem;
+    --dplb-row: 0.25rem;
     display: grid;
     font-variant-numeric: tabular-nums;
   }
@@ -67,10 +63,10 @@ const { rows, ceiling, note = null, lead = false } = Astro.props;
   .dplb__track {
     display: flex;
     align-items: center;
-    gap: 0.5625rem;
+    gap: 0.5rem;
     min-inline-size: 0;
     padding-block: var(--dplb-row);
-    border-inline-start: 1px solid rgb(255 255 255 / 18%);
+    border-inline-start: 1px solid rgb(255 255 255 / 14%);
   }
 
   /* A bar leaves room after the longest one for its seconds. */
@@ -90,80 +86,57 @@ const { rows, ceiling, note = null, lead = false } = Astro.props;
   }
 
   .dplb__value b {
-    color: var(--dpl-soft);
-    font-weight: 500;
+    font-weight: 400;
   }
 
-  /* Stacktape's row: its name bright, its bar teal and its seconds the figure of the chart. */
+  /* Stacktape's row: its name bright, its bar teal, its seconds bold. */
   .dplb__row.is-own .dplb__name {
     color: var(--brand-text);
-    font-size: 0.875rem;
     font-weight: 600;
   }
 
-  .dplb__row.is-own .dplb__track {
-    padding-block: 0.25rem 0.5rem;
-  }
-
   .dplb__row.is-own .dplb__bar {
-    background: var(--dpl-own);
+    background: var(--brand-teal);
   }
 
   .dplb__row.is-own .dplb__value {
     color: var(--dpl-soft);
-    font-size: 0.875rem;
   }
 
   .dplb__row.is-own .dplb__value b {
-    margin-inline-end: 0.04em;
     color: var(--brand-text);
-    font: 800 1.5rem / 1 var(--brand-font-heading);
-    letter-spacing: -0.04em;
+    font-size: 0.9375rem;
+    font-weight: 700;
   }
 
-  .dplb :global(.dplb__note) {
-    flex: none;
-    padding-inline: 0.6em;
-    font-size: 0.75rem;
-    transform-origin: 0 50%;
+  .dplb__note {
+    color: var(--dpl-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.3;
   }
 
   .dplb--lead {
-    --dplb-name: 6.5rem;
-    --dplb-room: 4.25rem;
-    --dplb-thick: 1rem;
-    --dplb-row: 0.625rem;
+    --dplb-name: 6.25rem;
+    --dplb-room: 4rem;
+    --dplb-thick: 0.625rem;
+    --dplb-row: 0.3125rem;
   }
 
-  .dplb--lead .dplb__name {
-    font-size: 0.9375rem;
-  }
-
+  .dplb--lead .dplb__name,
   .dplb--lead .dplb__value {
-    font-size: 0.9375rem;
-  }
-
-  .dplb--lead .dplb__row.is-own .dplb__name {
-    font-size: 1rem;
+    font-size: 0.875rem;
   }
 
   .dplb--lead .dplb__row.is-own .dplb__track {
     flex-wrap: wrap;
-    gap: 0.5rem 0.75rem;
-    padding-block: 0.375rem 0.875rem;
+    gap: 0.25rem 0.625rem;
+    padding-block: 0.125rem 0.5rem;
   }
 
-  .dplb--lead .dplb__row.is-own .dplb__value {
-    font-size: 1.125rem;
-  }
-
+  /* The section's one loud thing. */
   .dplb--lead .dplb__row.is-own .dplb__value b {
-    font-size: clamp(2.25rem, 1.6rem + 2.8cqi, 3.5rem);
-    line-height: 0.9;
-    letter-spacing: -0.05em;
-  }
-
-  .dplb--lead :global(.dplb__note) {
-    font-size: 0.8125rem;
+    margin-inline-end: 0.04em;
+    font: 800 var(--home-figure-size) / 1 var(--brand-font-heading);
+    letter-spacing: -0.04em;
   }
 </style>

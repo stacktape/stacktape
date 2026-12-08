@@ -30,24 +30,21 @@ const tone = `var(--stp-aws-category-${getResourceVisual(type)?.category ?? 'com
     grid-template-columns: auto minmax(0, 1fr);
     align-content: center;
     align-items: center;
-    column-gap: 0.625rem;
+    column-gap: 0.5625rem;
     min-inline-size: 0;
-    padding: 0.625rem 0.75rem;
-    border: 1px solid rgb(255 255 255 / 10%);
-    background: linear-gradient(180deg, #1c2222, #171c1c);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 5%),
-      0 1px 1px rgb(0 0 0 / 40%);
+    padding: 0.4375rem 0.625rem;
+    border: 1px solid rgb(255 255 255 / 9%);
+    background: #161b1b;
   }
 
   .ld-part__tile {
     display: grid;
     grid-row: 1 / span 2;
     place-items: center;
-    inline-size: 1.875rem;
-    block-size: 1.875rem;
-    border: 1px solid color-mix(in srgb, var(--ld-tone), transparent 62%);
-    background: color-mix(in srgb, var(--ld-tone), transparent 88%);
+    inline-size: 1.625rem;
+    block-size: 1.625rem;
+    border: 1px solid color-mix(in srgb, var(--ld-tone), transparent 70%);
+    background: color-mix(in srgb, var(--ld-tone), transparent 91%);
     color: var(--ld-tone);
   }
 

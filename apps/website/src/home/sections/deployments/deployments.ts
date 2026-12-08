@@ -41,12 +41,11 @@ export const SOURCE = {
 
 /**
  * The lead: a code change to one container and to 25 functions, against every tool measured. The container comes
- * first. Its Stacktape time was measured with `codeSwap: true`, which is off by default, so the bar says so.
+ * first. Its Stacktape time was measured with `codeSwap: true`, which is off by default, so the row says so.
  */
 export const SPEED = {
   title: 'Containers and functions in seconds',
   line: 'Seconds from starting the deploy until the changed code serves. Median of 10 runs.',
-  label: 'Deploy a code change',
   charts: [
     {
       key: 'container',
@@ -70,18 +69,17 @@ const PUSH_ONE = rowsOf('git-push', 'warm', 'container-node');
 
 /**
  * A push to the repository: the runner in the customer's AWS account builds the three services that changed and
- * leaves the other two. The times are warm pushes (the runner was already running) with code swap on.
+ * leaves the other two. The times are warm pushes (the runner was already running) with code swap on. The picture
+ * draws the push it shows, five services of which three changed; the push of one service is a line of text under it.
  */
 export const GIT_PUSH = {
   title: `Git push live in ${Math.round(PUSH_ONE[0].seconds)} s`,
   line: 'Push to GitHub, GitLab or Bitbucket. A runner in your AWS account builds only what changed.',
   push: { command: 'git push origin main', repository: 'acme/shop', fact: 'No pipeline file' },
   runner: {
-    boundary: 'Your AWS account',
-    name: 'Build runner',
+    where: 'Build runner in your AWS account',
     machine: 'c7a.2xlarge',
-    cache: 'build cache stays on its disk',
-    fact: 'Stops after 15 idle minutes',
+    facts: 'Its build cache stays on its disk. It stops after 15 idle minutes.',
     built: 'built',
     skipped: 'unchanged',
     services: [
@@ -92,14 +90,11 @@ export const GIT_PUSH = {
       { name: 'emails', changed: false }
     ]
   },
-  live: 'Live',
   bars: {
     caption: 'Seconds from git push to live',
     condition: 'Runner already running, code swap on.',
-    groups: [
-      { name: 'Five services, three changed', rows: PUSH_ALL },
-      { name: 'One Node.js service', rows: PUSH_ONE }
-    ]
+    shown: { name: 'Five services, three changed', rows: PUSH_ALL },
+    also: { name: 'One Node.js service', rows: PUSH_ONE }
   }
 };
 
@@ -131,21 +126,21 @@ export const PREVIEWS = {
   stage: 'pr-142',
   deployed: {
     heading: 'Deployment successful',
-    when: 'on Monday',
+    when: 'Monday',
     resource: 'api',
     url: 'https://pr-142.acme-shop.com',
     estimate: {
       label: 'Estimated cost',
       awake: { amount: usd(AWAKE_MONTHLY), when: 'a month awake' },
-      asleep: { amount: usd(ASLEEP_MONTHLY), when: 'a month asleep' },
-      note: 'Fixed charges at AWS list prices. Usage is billed on top.'
+      asleep: { amount: usd(ASLEEP_MONTHLY), when: 'a month asleep' }
     }
   },
-  facts: ['Fargate Spot', 'Sleeps after 30 min idle'],
+  /** How a preview runs. The comments do not say it, so it stands under them. */
+  runs: 'Previews run on Fargate Spot and sleep after 30 idle minutes.',
   closed: { who: 'maria', what: 'merged the pull request' },
   deleted: {
     heading: 'Deletion successful',
-    when: 'on Wednesday',
+    when: 'Wednesday',
     label: 'What this preview cost',
     kind: 'projection',
     amount: usd(PROJECTED),
@@ -161,15 +156,14 @@ export const MIGRATION = {
   title: 'Failed migrations never hit users',
   line: 'Your migration runs in a one-off task before traffic moves. If it fails, the old version keeps serving.',
   stage: 'production',
-  serving: { version: 'v000041', state: 'Serves 100% of requests' },
   next: {
     version: 'v000042',
+    state: 'Migration failed',
     task: 'One-off task',
     command: 'npx prisma migrate deploy',
     error: ['Error: P3018', 'A migration failed to apply.'],
     exit: 'exit code 1',
-    state: 'Rollout stopped',
-    after: 'gets no traffic'
+    after: 'Rollout stopped. v000042 gets no traffic.'
   },
-  marks: { start: 'Deploy starts', fail: 'Migration fails' }
+  serving: { version: 'v000041', state: 'Live', fact: 'Serves 100% of requests' }
 };

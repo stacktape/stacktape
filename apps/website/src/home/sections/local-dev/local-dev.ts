@@ -63,13 +63,12 @@ export const SPLIT = {
 } as const;
 
 /**
- * Two loops by their steps. No timing is published for either, so the picture counts steps and shows none. `between`
- * marks the steps that stand between an edit and its test.
+ * Two loops by their steps, each a row. No timing is published for either, so the picture counts steps and shows
+ * none. `between` marks the steps that stand between an edit and its test.
  */
 export const LOOPS = {
   title: 'Rebuild locally, reset in milliseconds',
   line: 'Watch mode rebuilds only the service you edited. A database reset takes milliseconds and keeps your migrations.',
-  again: 'Every edit',
   loops: [
     {
       key: 'deploy',
@@ -107,40 +106,30 @@ export const LOOPS = {
 } as const;
 
 /**
- * A team of four for a month. The left side has no price: no measured cost of a full dev stack is published, so it
- * shows what runs, and bills, around the clock. The right side's figures are the docs' own.
+ * A team of four, as two bills. The first has no price: no measured cost of a full dev stack is published, so it says
+ * what runs, and bills, around the clock. The second bill's figures are the docs' own.
  */
 const DEVELOPERS = 4;
-const PER_DEVELOPER = [
-  { name: 'api', type: 'web-service' },
-  { name: 'worker', type: 'worker-service' },
-  { name: 'mainDb', type: 'relational-database' },
-  { name: 'cache', type: 'redis' }
-] as const;
+const PER_DEVELOPER = ['api', 'worker', 'mainDb', 'cache'] as const;
+const PARTS = DEVELOPERS * PER_DEVELOPER.length;
 
 export const COST = {
   title: 'About a cent an hour',
   line: 'Local containers and databases cost $0 on AWS. The shared dev box stops itself after 30 idle minutes.',
   team: `${DEVELOPERS} developers`,
-  developers: DEVELOPERS,
   parts: PER_DEVELOPER,
   inAws: {
     label: 'One AWS dev stack per developer',
-    count: DEVELOPERS * PER_DEVELOPER.length,
-    what: 'containers and databases',
+    what: `${PARTS} containers and databases`,
     state: 'Billed 24 hours a day'
   },
   local: {
     label: 'stacktape dev',
-    price: '$0',
-    what: 'on AWS for what runs on the laptops',
-    devBox: {
-      name: 'dev box',
-      type: 'bastion',
-      price: 'about $0.01',
-      per: 'an hour for the shared dev box, while someone works',
-      stopped: 'Stopped: about $0.75 a month'
-    }
+    rows: [
+      { what: `The same ${PARTS}, on ${DEVELOPERS} laptops`, price: '$0', per: 'on AWS', taped: false },
+      { what: 'Shared dev box, while someone works', price: 'about $0.01', per: 'an hour', taped: true },
+      { what: 'Shared dev box, stopped', price: 'about $0.75', per: 'a month', taped: false }
+    ]
   },
   note: 'AWS still bills what the dev stack uses, such as Lambda invocations.'
 } as const;
@@ -150,8 +139,8 @@ export const PUBLIC_URL = {
   title: 'Fixed HTTPS URLs for webhooks',
   line: '`--public` gives a local service a fixed HTTPS URL, so webhooks and deployed Lambdas reach `localhost`.',
   senders: [
-    { name: 'Stripe', what: 'Webhook', type: null },
-    { name: 'reports', what: 'Deployed Lambda', type: 'function' }
+    { name: 'Stripe', what: 'Webhook' },
+    { name: 'reports', what: 'Deployed Lambda' }
   ],
   url: { scheme: 'https://', host: `k3vq…2mfa.lambda-url.${REGION}.on.aws` },
   fixed: 'Never changes',
