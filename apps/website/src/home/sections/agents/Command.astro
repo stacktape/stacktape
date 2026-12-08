@@ -1,8 +1,5 @@
 ---
-import { Button } from '@stacktape/ui-react/button';
-import '../../../brand/command-box.css';
-import '../../../brand/controls.css';
-import { COPY_ICON } from '../../../brand/copy-command';
+import CommandField from '../../../brand/CommandField.astro';
 import { SETUP } from './agents';
 
 /*
@@ -12,53 +9,21 @@ import { SETUP } from './agents';
  */
 ---
 
-<div class="brand-command ag-command" data-agents-command data-state="idle">
+<CommandField
+  class="ag-command"
+  command={SETUP.command}
+  label="Command that connects your coding agents"
+  variant="secondary"
+>
   <p class="ag-command__when">{SETUP.label}</p>
-  <div class="brand-command__field" role="group" aria-label="Command that connects your coding agents">
-    <code class="brand-command__words">
-      <span class="brand-command__prompt" aria-hidden="true">$</span>
-      <span class="brand-command__text" data-cmd><span class="brand-command__word--bright">{SETUP.command}</span></span>
-    </code>
-    <Button aria-label={`Copy: ${SETUP.command}`} className="brand-button brand-command__copy" variant="secondary">
-      <span class="brand-command__icon" slot="icon" aria-hidden="true">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          {Object.entries(COPY_ICON).map(([state, path]) => <path data-icon={state} d={path} />)}
-        </svg>
-      </span>
-      <span class="brand-command__labels" aria-hidden="true">
-        <span data-copy-label="idle">Copy</span>
-        <span data-copy-label="copied">Copied</span>
-      </span>
-    </Button>
-  </div>
-  <p aria-live="polite" class="sr-only"></p>
-</div>
-
-<script>
-  import { copyCommand } from '../../../brand/copy-command';
-
-  for (const box of document.querySelectorAll<HTMLElement>('[data-agents-command]')) {
-    const text = box.querySelector('[data-cmd]');
-    const button = box.querySelector('button');
-    const status = box.querySelector('[aria-live]');
-    if (!text || !button || !status) continue;
-
-    let timer: number | undefined;
-    button.addEventListener('click', async () => {
-      const { state, message, duration } = await copyCommand(text.textContent, text);
-      box.dataset.state = state;
-      status.textContent = message;
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        box.dataset.state = 'idle';
-        status.textContent = '';
-      }, duration);
-    });
-  }
-</script>
+</CommandField>
 
 <style>
-  .ag-command {
+  /*
+   * The box is the command field's, so its parts are reached as global classes. Both of the box's classes keep these
+   * rules ahead of the home page's phone sizes for every command box (`../../page.css`).
+   */
+  :global(.brand-command.ag-command) {
     max-inline-size: 22rem;
   }
 
@@ -70,50 +35,29 @@ import { SETUP } from './agents';
   }
 
   /* The hero's command slot and its Copy. */
-  .ag-command .brand-command__field {
+  :global(.brand-command.ag-command .brand-command__field) {
     padding-inline-start: 1rem;
     border: 1px solid rgb(255 255 255 / 8%);
     background: var(--ag-well);
     box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
   }
 
-  .ag-command .brand-command__words {
+  :global(.brand-command.ag-command .brand-command__words) {
     font: 400 0.9375rem / 1.5rem var(--ag-mono);
   }
 
-  .ag-command .brand-command__prompt {
+  :global(.brand-command.ag-command .brand-command__prompt) {
     color: rgb(255 255 255 / 34%);
   }
 
-  .ag-command .brand-command__word--bright {
+  :global(.brand-command.ag-command .brand-command__word--bright) {
     font-weight: 500;
   }
 
-  .ag-command :global(.brand-button.brand-command__copy) {
+  :global(.brand-command.ag-command .brand-button.brand-command__copy) {
     --stp-control-height: 2.75rem;
     --stp-button-padding-x: 1rem;
     font-size: 0.9375rem;
     font-weight: 600;
-  }
-
-  [data-agents-command]:not([data-state='copied']) [data-copy-label='copied'],
-  [data-state='copied'] [data-copy-label='idle'] {
-    visibility: hidden;
-  }
-
-  [data-icon] {
-    opacity: 0;
-  }
-
-  [data-state='idle'] [data-icon='idle'],
-  [data-state='copied'] [data-icon='copied'],
-  [data-state='failed'] [data-icon='failed'] {
-    opacity: 1;
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    [data-icon] {
-      transition: opacity 120ms ease-out;
-    }
   }
 </style>

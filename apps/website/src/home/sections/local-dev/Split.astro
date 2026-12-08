@@ -21,8 +21,8 @@ const summary = `On your laptop, ${laptop.command} runs ${names([...laptop.servi
 ---
 
 <article class="sp" data-home-point="p1">
-  <h3 class="ld-point__title">{SPLIT.title}</h3>
-  <p class="ld-point__line sp__line">{line.map((part, index) => (index % 2 ? <code>{part}</code> : part))}</p>
+  <h3 class="home-point__title">{SPLIT.title}</h3>
+  <p class="home-point__line sp__line">{line.map((part, index) => (index % 2 ? <code>{part}</code> : part))}</p>
   <figure class="sp__picture">
     <div class="sp__stage" role="img" aria-label={summary}>
       <div class="sp__zone sp__zone--laptop">

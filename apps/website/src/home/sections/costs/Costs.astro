@@ -1,5 +1,6 @@
 ---
 import '../scale.css';
+import '../section.css';
 import Label from '../infrastructure/Label.astro';
 import Cheap from './Cheap.astro';
 import Savings from './Savings.astro';
@@ -18,7 +19,7 @@ import { HEADLINE, OPENER } from './section2';
  */
 ---
 
-<section class="s2" id="costs" aria-labelledby="s2-title">
+<section class="s2 home-section" id="costs" aria-labelledby="s2-title">
   <div class="s2__frame">
     <header class="s2__head">
       <h2 id="s2-title" class="s2__title">
@@ -38,72 +39,25 @@ import { HEADLINE, OPENER } from './section2';
 </section>
 
 <style is:global>
-  /* The hero's text face and its mono face, as section 1 loads them. */
-  @font-face {
-    font-family: 'Label Geist';
-    src: url('../../heroes/label/fonts/geist-latin.woff2') format('woff2');
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-  }
-
-  @font-face {
-    font-family: 'Label Geist Mono';
-    src: url('../../heroes/label/fonts/geist-mono-latin.woff2') format('woff2');
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-  }
-
-  /* Section 1's page, text tones and card, value for value. */
+  /* The shared section values (`../section.css`) under this section's names, and its own. */
   .s2 {
-    --s2-gutter: var(--site-gutter, var(--brand-space-5));
-    --s2-font: 'Label Geist', var(--brand-font-body);
-    --s2-mono: 'Label Geist Mono', var(--brand-font-mono);
-    --s2-soft: color-mix(in srgb, var(--brand-text), transparent 28%);
-    --s2-quiet: color-mix(in srgb, var(--brand-text), transparent 46%);
-    --s2-faint: color-mix(in srgb, var(--brand-text), transparent 62%);
-    --s2-line: rgb(255 255 255 / 8%);
-    --s2-card: linear-gradient(180deg, #1c2222, #171c1c);
-    --s2-card-border: rgb(255 255 255 / 9%);
-    --s2-card-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 5%), 0 1px 1px rgb(0 0 0 / 40%), 0 24px 48px -24px rgb(0 0 0 / 70%);
+    --s2-gutter: var(--home-gutter);
+    --s2-font: var(--home-font);
+    --s2-mono: var(--home-mono);
+    --s2-soft: var(--home-soft);
+    --s2-quiet: var(--home-quiet);
+    --s2-faint: var(--home-faint);
+    --s2-line: var(--home-line);
+    --s2-card: var(--home-card);
+    --s2-card-border: var(--home-card-border);
+    --s2-card-shadow: var(--home-card-shadow);
     /* Something that is on, and is ours: an hour awake, a task on Spot. A flat fill, quieter than the headline's tape. */
     --s2-on: #1f8f8f;
     /* The words column of the two rows that have one, so their pictures start on the same line. */
     --s2-words: minmax(0, 0.62fr) minmax(0, 1fr);
     --s2-words-gap: clamp(2.5rem, 6cqi, 5.5rem);
+    --home-point-line-gap: 0.5rem;
     border-block-start: 1px solid var(--s2-line);
-    background: #0c1010;
-    color: var(--brand-text);
-    font-family: var(--s2-font);
-    text-rendering: geometricPrecision;
-  }
-
-  .s2 :is(h2, h3, p, ul, ol, figure) {
-    margin: 0;
-    padding: 0;
-  }
-
-  .s2 :is(ul, ol) {
-    list-style: none;
-  }
-
-  /* A point's title and its one line. */
-  .s2 .s2-point__title {
-    color: var(--brand-text);
-    font: 700 var(--home-point-title-size) / 1.25 var(--brand-font-heading);
-    letter-spacing: -0.022em;
-    text-wrap: balance;
-  }
-
-  .s2 .s2-point__line {
-    max-inline-size: 32em;
-    margin-block-start: 0.5rem;
-    color: var(--s2-soft);
-    font-size: var(--home-point-line-size);
-    line-height: 1.5;
-    text-wrap: pretty;
   }
 
   /* What a picture is of, and a note under it: small quiet words, never tape. */

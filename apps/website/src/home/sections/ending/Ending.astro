@@ -1,5 +1,6 @@
 ---
 import '../scale.css';
+import '../section.css';
 import Closing from './Closing.astro';
 import Proof from './Proof.astro';
 import Questions from './Questions.astro';
@@ -14,51 +15,21 @@ import Questions from './Questions.astro';
  */
 ---
 
-<div class="end">
+<div class="end home-section">
   <div data-home-section="proof"><Proof /></div>
   <div data-home-section="questions"><Questions /></div>
   <div data-home-section="closing"><Closing /></div>
 </div>
 
 <style is:global>
-  /* The hero's text face and its mono face, as the sections above load them. */
-  @font-face {
-    font-family: 'Label Geist';
-    src: url('../../heroes/label/fonts/geist-latin.woff2') format('woff2');
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-  }
-
-  @font-face {
-    font-family: 'Label Geist Mono';
-    src: url('../../heroes/label/fonts/geist-mono-latin.woff2') format('woff2');
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-  }
-
-  /* The sections' page, text tones and card, value for value. */
+  /* The shared section values (`../section.css`) under this section's names, and its own. */
   .end {
-    --end-gutter: var(--site-gutter, var(--brand-space-5));
-    --end-font: 'Label Geist', var(--brand-font-body);
-    --end-mono: 'Label Geist Mono', var(--brand-font-mono);
-    --end-soft: color-mix(in srgb, var(--brand-text), transparent 28%);
-    --end-quiet: color-mix(in srgb, var(--brand-text), transparent 46%);
-    --end-line: rgb(255 255 255 / 8%);
-    background: #0c1010;
-    color: var(--brand-text);
-    font-family: var(--end-font);
-    text-rendering: geometricPrecision;
-  }
-
-  .end :is(h2, h3, p, ul, blockquote, figure) {
-    margin: 0;
-    padding: 0;
-  }
-
-  .end ul {
-    list-style: none;
+    --end-gutter: var(--home-gutter);
+    --end-font: var(--home-font);
+    --end-mono: var(--home-mono);
+    --end-soft: var(--home-soft);
+    --end-quiet: var(--home-quiet);
+    --end-line: var(--home-line);
   }
 
   /* Each part stands in the site's frame under a hairline, with the sections' space above and below. */

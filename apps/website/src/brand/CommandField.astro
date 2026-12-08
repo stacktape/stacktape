@@ -1,21 +1,38 @@
 ---
 import { Button } from '@stacktape/ui-react/button';
 import { COPY_ICON } from './copy-command';
-import { COMMANDS } from './install-commands';
 import './command-box.css';
 import './controls.css';
 
-const { label, command } = COMMANDS[0];
-const runnerEnd = command.indexOf(' ');
+/*
+ * One command in the command box's sunken field, with Copy at its end, rendered without React: the install command on
+ * a phone, and the command that connects coding agents. Whatever is passed as children stands above the field.
+ */
+interface Props {
+  command: string;
+  /** The field's accessible name. */
+  label: string;
+  /** The teal Copy, or the page's grey control where something else on the page is the brightest thing. */
+  variant?: 'primary' | 'secondary';
+  /** The command's first word is a package runner (`npx`), set quieter than the rest. */
+  runner?: boolean;
+  class?: string;
+}
+
+const { command, label, variant = 'primary', runner: hasRunner = false, class: className } = Astro.props;
+const runnerEnd = hasRunner ? command.indexOf(' ') : -1;
+const runner = runnerEnd > 0 ? command.slice(0, runnerEnd) : '';
+const bright = runner ? command.slice(runnerEnd + 1) : command;
 ---
 
-<div class="brand-command" data-mobile-command data-state="idle">
-  <div class="brand-command__field" role="group" aria-label={`${label} command`}>
+<div class:list={['brand-command', className]} data-command-field data-state="idle">
+  <slot />
+  <div class="brand-command__field" role="group" aria-label={label}>
     <code class="brand-command__words">
       <span class="brand-command__prompt" aria-hidden="true">$</span>
-      <span class="brand-command__text" data-cmd><span class="brand-command__word">{command.slice(0, runnerEnd)}</span>{' '}<span class="brand-command__word--bright">{command.slice(runnerEnd + 1)}</span></span>
+      <span class="brand-command__text" data-cmd>{runner && <Fragment><span class="brand-command__word">{runner}</span>{' '}</Fragment>}<span class="brand-command__word--bright">{bright}</span></span>
     </code>
-    <Button aria-label={`Copy: ${command}`} className="brand-button brand-command__copy" variant="primary">
+    <Button aria-label={`Copy: ${command}`} className="brand-button brand-command__copy" variant={variant}>
       <span class="brand-command__icon" slot="icon" aria-hidden="true">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           {Object.entries(COPY_ICON).map(([state, path]) => <path data-icon={state} d={path} />)}
@@ -33,7 +50,7 @@ const runnerEnd = command.indexOf(' ');
 <script>
   import { copyCommand } from './copy-command';
 
-  for (const box of document.querySelectorAll<HTMLElement>('[data-mobile-command]')) {
+  for (const box of document.querySelectorAll<HTMLElement>('[data-command-field]')) {
     const text = box.querySelector('[data-cmd]');
     const button = box.querySelector('button');
     const status = box.querySelector('[aria-live]');
@@ -54,7 +71,7 @@ const runnerEnd = command.indexOf(' ');
 </script>
 
 <style>
-  [data-mobile-command]:not([data-state='copied']) [data-copy-label='copied'],
+  [data-command-field]:not([data-state='copied']) [data-copy-label='copied'],
   [data-state='copied'] [data-copy-label='idle'] {
     visibility: hidden;
   }

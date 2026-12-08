@@ -1,6 +1,7 @@
 ---
 import Label from '../infrastructure/Label.astro';
 import '../scale.css';
+import '../section.css';
 import Cost from './Cost.astro';
 import { HEADLINE, OPENER } from './local-dev';
 import Loops from './Loops.astro';
@@ -19,7 +20,7 @@ import Split from './Split.astro';
  */
 ---
 
-<section class="ld" id="local-dev" aria-labelledby="ld-title">
+<section class="ld home-section" id="local-dev" aria-labelledby="ld-title">
   <div class="ld__frame">
     <header class="ld__head">
       <h2 id="ld-title" class="ld__title">
@@ -40,69 +41,23 @@ import Split from './Split.astro';
 </section>
 
 <style is:global>
-  /* The hero's text face and its mono face, as sections 1 and 2 load them. */
-  @font-face {
-    font-family: 'Label Geist';
-    src: url('../../heroes/label/fonts/geist-latin.woff2') format('woff2');
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-  }
-
-  @font-face {
-    font-family: 'Label Geist Mono';
-    src: url('../../heroes/label/fonts/geist-mono-latin.woff2') format('woff2');
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-  }
-
-  /* The page, its text tones and its two surfaces: a flat one for a quiet picture, a well for what a terminal prints. */
+  /* The shared section values (`../section.css`) under this section's names, and its own. */
   .ld {
-    --ld-gutter: var(--site-gutter, var(--brand-space-5));
-    --ld-font: 'Label Geist', var(--brand-font-body);
-    --ld-mono: 'Label Geist Mono', var(--brand-font-mono);
-    --ld-soft: color-mix(in srgb, var(--brand-text), transparent 28%);
-    --ld-quiet: color-mix(in srgb, var(--brand-text), transparent 46%);
-    --ld-faint: color-mix(in srgb, var(--brand-text), transparent 62%);
-    --ld-line: rgb(255 255 255 / 8%);
-    --ld-surface: #141919;
-    --ld-well: #0b0f0f;
+    --ld-gutter: var(--home-gutter);
+    --ld-font: var(--home-font);
+    --ld-mono: var(--home-mono);
+    --ld-soft: var(--home-soft);
+    --ld-quiet: var(--home-quiet);
+    --ld-faint: var(--home-faint);
+    --ld-line: var(--home-line);
+    --ld-surface: var(--home-surface);
+    --ld-well: var(--home-well);
     --ld-page: #0c1010;
+    --home-point-measure: 36em;
     border-block-start: 1px solid var(--ld-line);
-    background: var(--ld-page);
-    color: var(--brand-text);
-    font-family: var(--ld-font);
-    text-rendering: geometricPrecision;
   }
 
-  .ld :is(h2, h3, p, ul, ol, dl, dt, dd, figure, pre) {
-    margin: 0;
-    padding: 0;
-  }
-
-  .ld :is(ul, ol) {
-    list-style: none;
-  }
-
-  /* A point's title and its one line, at the page's shared sizes. */
-  .ld .ld-point__title {
-    color: var(--brand-text);
-    font: 700 var(--home-point-title-size) / 1.25 var(--brand-font-heading);
-    letter-spacing: -0.022em;
-    text-wrap: balance;
-  }
-
-  .ld .ld-point__line {
-    max-inline-size: 36em;
-    margin-block-start: 0.375rem;
-    color: var(--ld-soft);
-    font-size: var(--home-point-line-size);
-    line-height: 1.5;
-    text-wrap: pretty;
-  }
-
-  .ld .ld-point__line code {
+  .ld .home-point__line code {
     color: var(--brand-text);
     font: 0.9em var(--ld-mono);
   }

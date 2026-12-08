@@ -36,8 +36,8 @@ const summary = `${days[deploy.day]}: ${deploy.label} ${deploy.resource}. ${depl
 ---
 
 <article class="tl" data-home-point="p2">
-  <h3 class="sec-point__title">{TIMELINE.title}</h3>
-  <p class="sec-point__line">{TIMELINE.line}</p>
+  <h3 class="home-point__title">{TIMELINE.title}</h3>
+  <p class="home-point__line">{TIMELINE.line}</p>
   <figure class="tl__figure" role="img" aria-label={summary}>
     <div class="tl__week" style={`--tl-days: ${days.length}`}>
       {week.map((day, index) => <p class="tl__day" style={`--tl-at: ${index + 1}`}>{day.name}</p>)}

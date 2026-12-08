@@ -1,6 +1,7 @@
 ---
 import Label from '../infrastructure/Label.astro';
 import '../scale.css';
+import '../section.css';
 import Checks from './Checks.astro';
 import Errors from './Errors.astro';
 import FixPr from './FixPr.astro';
@@ -19,7 +20,7 @@ import { HEADLINE, OPENER } from './data';
  */
 ---
 
-<section class="ob" id="observability" aria-labelledby="ob-title">
+<section class="ob home-section" id="observability" aria-labelledby="ob-title">
   <div class="ob__frame">
     <header class="ob__head">
       <h2 id="ob-title" class="ob__title">
@@ -40,68 +41,22 @@ import { HEADLINE, OPENER } from './data';
 </section>
 
 <style is:global>
-  /* The hero's text face and its mono face, as sections 1 and 2 load them. */
-  @font-face {
-    font-family: 'Label Geist';
-    src: url('../../heroes/label/fonts/geist-latin.woff2') format('woff2');
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-  }
-
-  @font-face {
-    font-family: 'Label Geist Mono';
-    src: url('../../heroes/label/fonts/geist-mono-latin.woff2') format('woff2');
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-  }
-
-  /* The page, its text tones and its two surfaces: a flat one for a quiet picture, a well for what a terminal prints. */
+  /* The shared section values (`../section.css`) under this section's names, and its own. */
   .ob {
-    --ob-gutter: var(--site-gutter, var(--brand-space-5));
-    --ob-font: 'Label Geist', var(--brand-font-body);
-    --ob-mono: 'Label Geist Mono', var(--brand-font-mono);
-    --ob-soft: color-mix(in srgb, var(--brand-text), transparent 28%);
-    --ob-quiet: color-mix(in srgb, var(--brand-text), transparent 46%);
-    --ob-faint: color-mix(in srgb, var(--brand-text), transparent 62%);
-    --ob-line: rgb(255 255 255 / 8%);
-    --ob-surface: #141919;
-    --ob-well: #0b0f0f;
-    /* What is broken, and what is fine or Stacktape's own. */
-    --ob-bad: #e0897b;
+    --ob-gutter: var(--home-gutter);
+    --ob-font: var(--home-font);
+    --ob-mono: var(--home-mono);
+    --ob-soft: var(--home-soft);
+    --ob-quiet: var(--home-quiet);
+    --ob-faint: var(--home-faint);
+    --ob-line: var(--home-line);
+    --ob-surface: var(--home-surface);
+    --ob-well: var(--home-well);
+    --ob-bad: var(--home-bad);
+    /* What is fine or Stacktape's own. */
     --ob-ok: var(--brand-teal);
+    --home-point-measure: 36em;
     border-block-start: 1px solid var(--ob-line);
-    background: #0c1010;
-    color: var(--brand-text);
-    font-family: var(--ob-font);
-    text-rendering: geometricPrecision;
-  }
-
-  .ob :is(h2, h3, p, ul, ol, figure, pre) {
-    margin: 0;
-    padding: 0;
-  }
-
-  .ob :is(ul, ol) {
-    list-style: none;
-  }
-
-  /* A point's title and its one line, at the page's shared sizes. */
-  .ob .ob-point__title {
-    color: var(--brand-text);
-    font: 700 var(--home-point-title-size) / 1.25 var(--brand-font-heading);
-    letter-spacing: -0.022em;
-    text-wrap: balance;
-  }
-
-  .ob .ob-point__line {
-    max-inline-size: 36em;
-    margin-block-start: 0.375rem;
-    color: var(--ob-soft);
-    font-size: var(--home-point-line-size);
-    line-height: 1.5;
-    text-wrap: pretty;
   }
 
   /* A quiet name over a picture or over a part of one. */

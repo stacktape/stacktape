@@ -1,6 +1,8 @@
 ---
 import { CommandBox } from '../../../brand/CommandBox';
-import MobileCommand from '../../../brand/MobileCommand.astro';
+import CommandField from '../../../brand/CommandField.astro';
+import { COMMANDS } from '../../../brand/install-commands';
+import '../../start-command.css';
 import { AGENT_MARKS } from './agent-marks';
 import { WayTabs } from './WayTabs';
 
@@ -18,7 +20,7 @@ import { WayTabs } from './WayTabs';
  */
 ---
 
-<section class="lb" aria-labelledby="lb-title">
+<section class="lb home-command" aria-labelledby="lb-title">
   <div class="lb__frame">
     <div class="lb__grid">
       <div class="lb__words">
@@ -62,7 +64,7 @@ import { WayTabs } from './WayTabs';
                 <CommandBox client:media="(width > 40rem)" preselect={false} />
               </div>
               <div class="home-phone" data-phone-install>
-                <MobileCommand />
+                <CommandField command={COMMANDS[0].command} label={`${COMMANDS[0].label} command`} runner />
               </div>
             </div>
             <p class="lb__agent">
@@ -514,104 +516,18 @@ import { WayTabs } from './WayTabs';
     outline-offset: 2px;
   }
 
-  /*
-   * The command: a dark slot in the card with the teal Copy at its end. The ways to run the CLI are small plain words
-   * standing on the slot, and the selected one is on a grey label. The box measures itself, so in a narrow card the
-   * words, the command and Copy take a little less room and each row stays one row.
-   */
+  /* The command: the home page's start command (`../../start-command.css`) with the teal Copy at its end. */
+  .lb {
+    --home-command-quiet: var(--lb-quiet);
+    --home-command-mono: var(--lb-mono);
+    --home-command-size: clamp(0.9375rem, 3.57cqi, 1.125rem);
+    --home-command-copy-padding: clamp(0.875rem, 4.4cqi, 1.375rem);
+    --home-command-copy-size: 1rem;
+  }
+
   .lb__card {
     --lb-control: 3.5rem;
-  }
-
-  .lb :global(.brand-command) {
-    gap: 0.375rem;
-  }
-
-  .lb :global(.brand-command .brand-command__tabs.stp-ui-tabs) {
-    --stp-tabs-background: transparent;
-    --stp-tabs-padding: 0px;
-    --stp-tabs-gap: 0px;
-    --stp-tabs-shadow: none;
-    --stp-tab-height: 1.625rem;
-    --stp-tab-padding-x: clamp(0.3125rem, 2.2cqi, 0.7rem);
-    --stp-tab-font-size: 0.8125rem;
-    --stp-tab-font-weight: 500;
-    --stp-tab-text: var(--lb-quiet);
-    --stp-tab-text-hover: var(--brand-text);
-    --stp-tab-text-active: var(--brand-text);
-  }
-
-  .lb :global(.brand-tabs .stp-ui-tabs__list) {
-    backdrop-filter: none;
-  }
-
-  .lb :global(.brand-command .brand-tabs .stp-ui-tab::before) {
-    background: none;
-    clip-path: polygon(
-      3px 0,
-      calc(100% - 3px) 0,
-      100% 12.5%,
-      calc(100% - 3px) 25%,
-      100% 37.5%,
-      calc(100% - 3px) 50%,
-      100% 62.5%,
-      calc(100% - 3px) 75%,
-      100% 87.5%,
-      calc(100% - 3px) 100%,
-      3px 100%,
-      0 87.5%,
-      3px 75%,
-      0 62.5%,
-      3px 50%,
-      0 37.5%,
-      3px 25%,
-      0 12.5%
-    );
-  }
-
-  .lb :global(.brand-command .brand-tabs .stp-ui-tab--active::before) {
-    background: var(--brand-control);
-    box-shadow: var(--brand-edge);
-  }
-
-  .lb :global(.brand-tabs .stp-ui-tabs__divider) {
-    margin-block: 0.4rem;
-    margin-inline: 0.35rem;
-    background: rgb(255 255 255 / 12%);
-  }
-
-  .lb :global(.brand-command__field) {
-    padding-inline-start: 1.125rem;
-    border: 1px solid rgb(255 255 255 / 8%);
-    background: #0b0f0f;
-    box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
-  }
-
-  .lb :global(.brand-command__words) {
-    font: 400 clamp(0.9375rem, 3.57cqi, 1.125rem) / 1.5rem var(--lb-mono);
-  }
-
-  .lb :global(.brand-command__words--long) {
-    font-size: 0.8125rem;
-  }
-
-  .lb :global(.brand-command__prompt) {
-    color: rgb(255 255 255 / 34%);
-  }
-
-  .lb :global(.brand-command__word) {
-    color: rgb(255 255 255 / 58%);
-  }
-
-  .lb :global(.brand-command__word--bright) {
-    font-weight: 600;
-  }
-
-  .lb :global(.brand-command .brand-button.brand-command__copy) {
-    --stp-control-height: var(--lb-control);
-    --stp-button-padding-x: clamp(0.875rem, 4.4cqi, 1.375rem);
-    font-size: 1rem;
-    font-weight: 600;
+    --home-command-control: var(--lb-control);
   }
 
   /* One column: the words, then the card under them, no wider than it is beside the headline. */
@@ -728,35 +644,6 @@ import { WayTabs } from './WayTabs';
       font-size: 0.9375rem;
     }
 
-    .lb :global(.brand-command__field) {
-      padding-inline-start: var(--brand-space-3);
-    }
-
-    .lb :global(.brand-command__words) {
-      font-size: 0.9375rem;
-    }
-
-    .lb :global(.brand-command .brand-button.brand-command__copy) {
-      --stp-button-padding-x: var(--brand-space-3);
-      font-size: var(--brand-type-sm);
-    }
-  }
-
-  /* The narrowest phones: the command one step smaller, so it stays one row. */
-  @media (max-width: 24rem) {
-    .lb :global(.brand-command__field) {
-      gap: var(--brand-space-2);
-      padding-inline-start: 0.625rem;
-    }
-
-    .lb :global(.brand-command__words) {
-      gap: 0.5ch;
-      font-size: 0.8125rem;
-    }
-
-    .lb :global(.brand-command .brand-button.brand-command__copy) {
-      --stp-button-padding-x: 0.625rem;
-    }
   }
 
   /* 320px: Copy without its icon, so the whole command shows. */

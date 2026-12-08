@@ -1,6 +1,7 @@
 ---
 import Label from '../infrastructure/Label.astro';
 import '../scale.css';
+import '../section.css';
 import GitPush from './GitPush.astro';
 import Migration from './Migration.astro';
 import Previews from './Previews.astro';
@@ -19,7 +20,7 @@ import { HEADLINE, OPENER } from './deployments';
  */
 ---
 
-<section class="dpl" id="deployments" aria-labelledby="dpl-title">
+<section class="dpl home-section" id="deployments" aria-labelledby="dpl-title">
   <div class="dpl__frame">
     <header class="dpl__head">
       <h2 id="dpl-title" class="dpl__title">
@@ -40,68 +41,22 @@ import { HEADLINE, OPENER } from './deployments';
 </section>
 
 <style is:global>
-  /* The hero's text face and its mono face, as sections 1 and 2 load them. */
-  @font-face {
-    font-family: 'Label Geist';
-    src: url('../../heroes/label/fonts/geist-latin.woff2') format('woff2');
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-  }
-
-  @font-face {
-    font-family: 'Label Geist Mono';
-    src: url('../../heroes/label/fonts/geist-mono-latin.woff2') format('woff2');
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-  }
-
-  /* The page, its text tones and its two surfaces: a flat one for a quiet picture, a well for what a terminal prints. */
+  /* The shared section values (`../section.css`) under this section's names, and its own. */
   .dpl {
-    --dpl-gutter: var(--site-gutter, var(--brand-space-5));
-    --dpl-font: 'Label Geist', var(--brand-font-body);
-    --dpl-mono: 'Label Geist Mono', var(--brand-font-mono);
-    --dpl-soft: color-mix(in srgb, var(--brand-text), transparent 28%);
-    --dpl-quiet: color-mix(in srgb, var(--brand-text), transparent 46%);
-    --dpl-faint: color-mix(in srgb, var(--brand-text), transparent 62%);
-    --dpl-line: rgb(255 255 255 / 8%);
-    --dpl-surface: #141919;
-    --dpl-well: #0b0f0f;
+    --dpl-gutter: var(--home-gutter);
+    --dpl-font: var(--home-font);
+    --dpl-mono: var(--home-mono);
+    --dpl-soft: var(--home-soft);
+    --dpl-quiet: var(--home-quiet);
+    --dpl-faint: var(--home-faint);
+    --dpl-line: var(--home-line);
+    --dpl-surface: var(--home-surface);
+    --dpl-well: var(--home-well);
     /* Every other tool's bar, and what failed. Teal is Stacktape's own. */
     --dpl-other: #3a4343;
-    --dpl-fail: #e0897b;
+    --dpl-fail: var(--home-bad);
+    --home-point-measure: 36em;
     border-block-start: 1px solid var(--dpl-line);
-    background: #0c1010;
-    color: var(--brand-text);
-    font-family: var(--dpl-font);
-    text-rendering: geometricPrecision;
-  }
-
-  .dpl :is(h2, h3, p, ul, ol, figure, pre, dl, dt, dd) {
-    margin: 0;
-    padding: 0;
-  }
-
-  .dpl :is(ul, ol) {
-    list-style: none;
-  }
-
-  /* A point's title and its one line, at the page's shared sizes. */
-  .dpl .dpl-point__title {
-    color: var(--brand-text);
-    font: 700 var(--home-point-title-size) / 1.25 var(--brand-font-heading);
-    letter-spacing: -0.022em;
-    text-wrap: balance;
-  }
-
-  .dpl .dpl-point__line {
-    max-inline-size: 36em;
-    margin-block-start: 0.375rem;
-    color: var(--dpl-soft);
-    font-size: var(--home-point-line-size);
-    line-height: 1.5;
-    text-wrap: pretty;
   }
 
   /* A quiet name over a picture or over a part of one. */

@@ -1,6 +1,7 @@
 ---
 import Label from '../infrastructure/Label.astro';
 import '../scale.css';
+import '../section.css';
 import { HEADLINE, OPENER } from './agents';
 import Docs from './Docs.astro';
 import Gates from './Gates.astro';
@@ -18,7 +19,7 @@ import Tools from './Tools.astro';
  */
 ---
 
-<section class="ag" id="agents" aria-labelledby="ag-title">
+<section class="ag home-section" id="agents" aria-labelledby="ag-title">
   <div class="ag__frame">
     <header class="ag__head">
       <h2 id="ag-title" class="ag__title">
@@ -37,74 +38,26 @@ import Tools from './Tools.astro';
 </section>
 
 <style is:global>
-  /* The hero's text face and its mono face, as sections 1 and 2 load them. */
-  @font-face {
-    font-family: 'Label Geist';
-    src: url('../../heroes/label/fonts/geist-latin.woff2') format('woff2');
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-  }
-
-  @font-face {
-    font-family: 'Label Geist Mono';
-    src: url('../../heroes/label/fonts/geist-mono-latin.woff2') format('woff2');
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-  }
-
-  /* Section 1's page, text tones, card and well, value for value. */
+  /* The shared section values (`../section.css`) under this section's names, and its own. */
   .ag {
-    --ag-gutter: var(--site-gutter, var(--brand-space-5));
-    --ag-font: 'Label Geist', var(--brand-font-body);
-    --ag-mono: 'Label Geist Mono', var(--brand-font-mono);
-    --ag-soft: color-mix(in srgb, var(--brand-text), transparent 28%);
-    --ag-quiet: color-mix(in srgb, var(--brand-text), transparent 46%);
-    --ag-faint: color-mix(in srgb, var(--brand-text), transparent 62%);
-    --ag-line: rgb(255 255 255 / 8%);
-    --ag-card: linear-gradient(180deg, #1c2222, #171c1c);
-    --ag-card-border: rgb(255 255 255 / 9%);
-    --ag-card-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 5%), 0 1px 1px rgb(0 0 0 / 40%), 0 24px 48px -24px rgb(0 0 0 / 70%);
-    --ag-well: #0b0f0f;
-    /* What failed, in section 2's red; what worked, in the logo's teal. */
-    --ag-bad: #e0897b;
+    --ag-gutter: var(--home-gutter);
+    --ag-font: var(--home-font);
+    --ag-mono: var(--home-mono);
+    --ag-soft: var(--home-soft);
+    --ag-quiet: var(--home-quiet);
+    --ag-faint: var(--home-faint);
+    --ag-line: var(--home-line);
+    --ag-card: var(--home-card);
+    --ag-card-border: var(--home-card-border);
+    --ag-card-shadow: var(--home-card-shadow);
+    --ag-well: var(--home-well);
+    --ag-bad: var(--home-bad);
+    /* What worked, in the logo's teal. */
     --ag-good: var(--brand-teal);
     border-block-start: 1px solid var(--ag-line);
-    background: #0c1010;
-    color: var(--brand-text);
-    font-family: var(--ag-font);
-    text-rendering: geometricPrecision;
   }
 
-  .ag :is(h2, h3, p, ul, ol, dl, dd, figure, pre) {
-    margin: 0;
-    padding: 0;
-  }
-
-  .ag :is(ul, ol) {
-    list-style: none;
-  }
-
-  /* A point's title and its one line, at the sections' shared sizes. */
-  .ag .ag-point__title {
-    color: var(--brand-text);
-    font: 700 var(--home-point-title-size) / 1.25 var(--brand-font-heading);
-    letter-spacing: -0.022em;
-    text-wrap: balance;
-  }
-
-  .ag .ag-point__line {
-    max-inline-size: 32em;
-    margin-block-start: 0.375rem;
-    color: var(--ag-soft);
-    font-size: var(--home-point-line-size);
-    line-height: 1.5;
-    text-wrap: pretty;
-  }
-
-  .ag .ag-point__line code {
+  .ag .home-point__line code {
     color: var(--brand-text);
     font: 0.875em var(--ag-mono);
     white-space: nowrap;

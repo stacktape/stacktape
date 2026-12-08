@@ -1,6 +1,7 @@
 ---
 import Label from '../infrastructure/Label.astro';
 import '../scale.css';
+import '../section.css';
 import Requests from './Requests.astro';
 import Thread from './Thread.astro';
 import { HEADLINE, OPENER, PLANS_NOTE } from './help';
@@ -16,7 +17,7 @@ import { HEADLINE, OPENER, PLANS_NOTE } from './help';
  */
 ---
 
-<section class="hlp" id="help" aria-labelledby="hlp-title">
+<section class="hlp home-section" id="help" aria-labelledby="hlp-title">
   <div class="hlp__frame">
     <header class="hlp__head">
       <h2 id="hlp-title" class="hlp__title">
@@ -34,68 +35,20 @@ import { HEADLINE, OPENER, PLANS_NOTE } from './help';
 </section>
 
 <style is:global>
-  /* The hero's text face and its mono face, as sections 1 and 2 load them. */
-  @font-face {
-    font-family: 'Label Geist';
-    src: url('../../heroes/label/fonts/geist-latin.woff2') format('woff2');
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-  }
-
-  @font-face {
-    font-family: 'Label Geist Mono';
-    src: url('../../heroes/label/fonts/geist-mono-latin.woff2') format('woff2');
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-  }
-
-  /* Section 1's page, text tones, card and well, value for value. */
+  /* The shared section values (`../section.css`) under this section's names, and its own. */
   .hlp {
-    --hlp-gutter: var(--site-gutter, var(--brand-space-5));
-    --hlp-font: 'Label Geist', var(--brand-font-body);
-    --hlp-mono: 'Label Geist Mono', var(--brand-font-mono);
-    --hlp-soft: color-mix(in srgb, var(--brand-text), transparent 28%);
-    --hlp-quiet: color-mix(in srgb, var(--brand-text), transparent 46%);
-    --hlp-faint: color-mix(in srgb, var(--brand-text), transparent 62%);
-    --hlp-line: rgb(255 255 255 / 8%);
-    --hlp-card: linear-gradient(180deg, #1c2222, #171c1c);
-    --hlp-card-border: rgb(255 255 255 / 9%);
-    --hlp-card-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 5%), 0 1px 1px rgb(0 0 0 / 40%), 0 24px 48px -24px rgb(0 0 0 / 70%);
-    --hlp-well: #0b0f0f;
+    --hlp-gutter: var(--home-gutter);
+    --hlp-font: var(--home-font);
+    --hlp-mono: var(--home-mono);
+    --hlp-soft: var(--home-soft);
+    --hlp-quiet: var(--home-quiet);
+    --hlp-faint: var(--home-faint);
+    --hlp-line: var(--home-line);
+    --hlp-card: var(--home-card);
+    --hlp-card-border: var(--home-card-border);
+    --hlp-card-shadow: var(--home-card-shadow);
+    --hlp-well: var(--home-well);
     border-block-start: 1px solid var(--hlp-line);
-    background: #0c1010;
-    color: var(--brand-text);
-    font-family: var(--hlp-font);
-    text-rendering: geometricPrecision;
-  }
-
-  .hlp :is(h2, h3, p, ul, ol, figure, pre) {
-    margin: 0;
-    padding: 0;
-  }
-
-  .hlp :is(ul, ol) {
-    list-style: none;
-  }
-
-  /* A point's title and its one line, at the sections' shared sizes. */
-  .hlp .hlp-point__title {
-    color: var(--brand-text);
-    font: 700 var(--home-point-title-size) / 1.25 var(--brand-font-heading);
-    letter-spacing: -0.022em;
-    text-wrap: balance;
-  }
-
-  .hlp .hlp-point__line {
-    max-inline-size: 32em;
-    margin-block-start: 0.375rem;
-    color: var(--hlp-soft);
-    font-size: var(--home-point-line-size);
-    line-height: 1.5;
-    text-wrap: pretty;
   }
 </style>
 
