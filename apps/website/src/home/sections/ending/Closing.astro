@@ -11,8 +11,11 @@ import { CLOSING } from './ending';
  * right, its right edge under the hero card's. The headline carries the ending's one piece of teal tape, and the teal
  * Copy button is the one bright control. Signing up on the web is a grey button under the words, apart from the card,
  * whose last line says that the command needs no sign-up.
+ *
+ * On a phone the card is the hero's phone card again: a teal "Sign up" as wide as the card, and the command under it
+ * with a grey Copy.
  */
-const { headline, line, commandLabel, note, web } = CLOSING;
+const { headline, line, commandLabel, note, web, phone } = CLOSING;
 ---
 
 <section class="end__part end-cl home-command" id="closing" aria-labelledby="end-cl-title">
@@ -23,7 +26,10 @@ const { headline, line, commandLabel, note, web } = CLOSING;
           {headline.plain}
           <Label tone="teal" tilt={-1.4} class="end-cl__claim">{headline.taped}</Label>
         </h2>
-        <p class="end-cl__line">{line}</p>
+        <p class="end-cl__line">
+          <span class="end-wide">{line}</span>
+          <span class="end-phone">{phone.line}</span>
+        </p>
       </div>
       <div class="end-cl__card">
         <div class="end-cl__command">
@@ -31,17 +37,27 @@ const { headline, line, commandLabel, note, web } = CLOSING;
             <CommandBox client:media="(width > 40rem)" label={commandLabel} preselect={false} />
           </div>
           <div class="end-phone">
-            <CommandField command={COMMANDS[0].command} label={`${COMMANDS[0].label} command`} runner />
+            <a class="end-cl__signup" href={web.href}>{web.label}</a>
+            <p class="end-cl__free">{phone.free}</p>
           </div>
         </div>
-        <p class="end-cl__note">
+        <div class="end-cl__computer end-phone">
+          <p>{phone.computer}</p>
+          <CommandField
+            command={COMMANDS[0].command}
+            label={`${COMMANDS[0].label} command`}
+            variant="secondary"
+            runner
+          />
+        </div>
+        <p class="end-cl__note end-wide">
           <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
             <path d="M3.5 8.5l3 3 6-6.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="square"></path>
           </svg>
           {note}
         </p>
       </div>
-      <p class="end-cl__web">
+      <p class="end-cl__web end-wide">
         <span>{web.before}</span>
         <a href={web.href}>{web.label}</a>
       </p>
@@ -189,15 +205,53 @@ const { headline, line, commandLabel, note, web } = CLOSING;
     }
   }
 
-  /* A phone: the short command with Copy, and the two lines of the foot one under the other. */
+  /* A phone: "Sign up" is the card's one teal control, and the command stands under a hairline with a grey Copy. */
   @media (max-width: 40rem) {
     .end-cl__card {
       --end-pad: 1rem;
       --end-control: 2.75rem;
+      margin-block-start: 1.5rem;
     }
 
-    .end-cl__card {
-      margin-block-start: 1.5rem;
+    .end-cl__signup {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      block-size: 3rem;
+      background: var(--brand-primary);
+      box-shadow: var(--brand-edge-primary);
+      color: var(--brand-on-teal);
+      font: 600 1rem / 1 var(--brand-font-heading);
+      text-decoration: none;
+    }
+
+    .end-cl__signup:active {
+      box-shadow: var(--brand-edge-primary), var(--brand-control-active);
+    }
+
+    .end-cl__signup:focus-visible {
+      outline: 2px solid var(--brand-focus);
+      outline-offset: 2px;
+    }
+
+    .end-cl__free {
+      margin-block-start: 0.625rem;
+      color: var(--end-quiet);
+      font-size: 0.8125rem;
+      line-height: 1.4;
+      text-align: center;
+    }
+
+    .end-cl__computer {
+      padding: 0.875rem var(--end-pad) 1rem;
+      border-block-start: 1px solid var(--end-line);
+    }
+
+    .end-cl__computer p {
+      margin-block-end: 0.5rem;
+      color: var(--end-quiet);
+      font-size: 0.8125rem;
+      line-height: 1.4;
     }
   }
 </style>

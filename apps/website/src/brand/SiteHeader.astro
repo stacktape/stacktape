@@ -1,6 +1,7 @@
 ---
 import { ButtonLink } from '@stacktape/ui-react/button';
 import Logo from './Logo.astro';
+import { signUpHref } from './sign-up';
 import './site.css';
 
 type Props = {
@@ -30,7 +31,9 @@ const current = (href: string) => (path === href ? 'page' : path.startsWith(`${h
         ))
       }
     </nav>
-    <ButtonLink href={startHref} variant="primary" className="brand-button">Get started</ButtonLink>
+    <!-- A phone cannot run the install command, so its button goes to the Console's sign-up instead. -->
+    <ButtonLink href={startHref} variant="primary" className="brand-button start-wide">Get started</ButtonLink>
+    <ButtonLink href={signUpHref('header')} variant="primary" className="brand-button start-phone">Sign up</ButtonLink>
     <details class="menu">
       <summary aria-label="Menu">
         <svg viewBox="0 0 20 20" width="20" height="20" fill="none" aria-hidden="true">
@@ -101,6 +104,12 @@ const current = (href: string) => (path === href ? 'page' : path.startsWith(`${h
   .home {
     display: flex;
     flex: none;
+  }
+
+  @media (width > 40rem) {
+    .header-inner :global(.start-phone) {
+      display: none;
+    }
   }
 
   .desktop-nav {
@@ -181,6 +190,10 @@ const current = (href: string) => (path === href ? 'page' : path.startsWith(`${h
     }
   }
   @media (max-width: 40rem) {
+    .header-inner :global(.start-wide) {
+      display: none;
+    }
+
     :global(.home-page) .header-inner {
       min-height: calc(3.5rem - 1px);
     }

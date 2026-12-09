@@ -1,3 +1,5 @@
+import { signUpHref } from '../../../brand/sign-up';
+
 /**
  * Every word of the end of the home page: what customers have said, the questions a buyer still has, and the closing
  * call to action. All of it comes from the home page this one replaced (its `Proof.astro`, `Questions.astro` and
@@ -87,12 +89,18 @@ export const QUESTIONS: { title: string; list: Question[] } = {
 
 /**
  * The hero's call to action again: the setup wizard's command and the way to sign up on the web. The line and the
- * note are the hero's own words.
+ * note are the hero's own words. A phone cannot run the wizard, so there signing up comes first (`phone`), as in the
+ * hero.
  */
 export const CLOSING = {
   headline: { plain: 'See what Stacktape builds', taped: 'for your app' },
   line: 'The setup wizard reads your repo and proposes your AWS setup with its monthly cost. Nothing deploys yet.',
   commandLabel: 'Run in your project',
   note: 'No sign-up or AWS keys required.',
-  web: { before: 'Or start on the web', label: 'Sign up', href: 'https://console.stacktape.com' }
+  web: { before: 'Or start on the web', label: 'Sign up', href: signUpHref('home-closing') },
+  phone: {
+    line: 'Sign up and send the setup prompt to your coding agent. From your phone now, or later on your computer.',
+    free: 'Free to start. No credit card.',
+    computer: 'Or on your computer, with no sign-up:'
+  }
 } as const;

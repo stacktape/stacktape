@@ -1,5 +1,6 @@
 ---
 import { ButtonLink } from '@stacktape/ui-react/button';
+import { signUpHref } from '../brand/sign-up';
 import Tape from '../brand/Tape.astro';
 import PlainPage from '../components/PlainPage.astro';
 
@@ -46,7 +47,7 @@ const PLANS: Plan[] = [
     ],
     action: {
       label: 'Create a free account',
-      href: 'https://console.stacktape.com/sign-up?utm_source=website&utm_content=pricing'
+      href: signUpHref('pricing')
     }
   },
   {
