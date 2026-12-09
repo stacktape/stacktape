@@ -292,6 +292,32 @@ describe('security posture through authored configuration', () => {
       expect.arrayContaining(['gateway', 'hosted'])
     );
   });
+  test('the largest function and container sizes are reported for the limit guardrails', () => {
+    const functionWith = (properties: { memory?: number; timeout?: number }) => ({
+      type: 'function' as const,
+      properties: {
+        packaging: { type: 'js-bundle' as const, properties: { entryfilePath: 'index.ts' } },
+        ...properties
+      }
+    });
+    expect(
+      assess(
+        {
+          small: functionWith({ memory: 512, timeout: 60 }),
+          byDefault: functionWith({}),
+          api: {
+            type: 'web-service',
+            properties: {
+              packaging: { type: 'prebuilt-image', properties: { image: 'example.invalid/api:1' } },
+              resources: { cpu: 2, memory: 4096 }
+            }
+          }
+        },
+        { stage: 'dev' }
+      ).resourceSizes
+    ).toEqual({ functionMemoryMB: 1024, functionTimeoutSeconds: 60, containerMemoryMB: 4096, containerCpu: 2 });
+    expect(assess({}, { stage: 'dev' }).resourceSizes).toEqual({});
+  });
   test('a fresh init configuration with a public database has no high finding outside production', () => {
     // The configuration `stacktape init` writes for a web app with Postgres, when the database stays public.
     const { config } = composeConfig({

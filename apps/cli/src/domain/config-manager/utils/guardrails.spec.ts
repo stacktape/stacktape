@@ -75,6 +75,31 @@ const managerFor = (config: StacktapeConfig, guardrails: GuardrailDefinition[] =
   return manager;
 };
 
+test('a guardrail for production stages stops only those, and a config cannot declare itself out of it', () => {
+  const unprotected = (stageType?: 'production' | 'non-production') => {
+    const config = protectedConfig();
+    config.deploymentConfig.terminationProtection = false;
+    return { ...config, ...(stageType && { stackConfig: { stageType } }) };
+  };
+  const blocks = (stage: string, stageType?: 'production' | 'non-production') => {
+    const manager = managerFor(unprotected(stageType), [
+      { type: 'require-stack-termination-protection', scope: 'PRODUCTION_STAGES', properties: { enabled: true } }
+    ]);
+    manager.setStackContext({ ...context, stage });
+    try {
+      manager.validateGuardrails({ hasConfig: true });
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  expect(blocks('production')).toBe(true);
+  expect(blocks('staging')).toBe(false);
+  expect(blocks('acme')).toBe(false);
+  expect(blocks('acme', 'production')).toBe(true);
+  expect(blocks('production', 'non-production')).toBe(true);
+});
+
 test('an authored production stack satisfies its policy; removing each protection rejects the normalized config', () => {
   const safe = managerFor(protectedConfig());
   expect(() => safe.validateGuardrails({ hasConfig: true })).not.toThrow();

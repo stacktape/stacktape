@@ -52,7 +52,7 @@ import type { StpWorkerService } from '@domain-services/config-manager/resolved-
 import type { StpWebSocketApiGateway } from '@domain-services/config-manager/resolved-types/websocket-api-gateways';
 import type { AlarmDefinition } from '@stacktape/config/alarms';
 import type { NotificationChannel } from '@stacktape/config/notification-channels';
-import { guardrailDefinitionSchema } from '@stacktape/console-api/guardrails';
+import { guardrailDefinitionSchema, isProductionForGuardrails } from '@stacktape/console-api/guardrails';
 import type { FinalTransform, ResourceTransform as CfResourceTransform } from '@stacktape/config-authoring/tooling';
 import type { DefaultedResource, ResourceDefinitionOf, StacktapeResourceType } from './normalized-resource';
 import { isAbsolute, join } from 'node:path';
@@ -493,7 +493,12 @@ export class ConfigManager {
       configManager: this,
       guardrails: this.guardrails,
       hasConfig,
-      stackContext: this.stackContext
+      stackContext: this.stackContext,
+      isProduction: isProductionForGuardrails({
+        stageName: this.stackContext.stage,
+        configStageType: this.config?.stackConfig?.stageType,
+        consoleStageType: this.consoleStageType
+      })
     });
 
   /** The organization's alarms, notifications and guardrails; there are none without the Console. */
