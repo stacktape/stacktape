@@ -31,7 +31,7 @@ export const API_KEY_SCOPE_AREA_INFO: Record<
     label: 'Deploys and stages',
     noun: 'deploys and stages',
     read: 'Projects, stages, deploy history and stack details.',
-    write: 'Deploy and delete stages, create and delete projects, set up Git deploys.',
+    write: 'Deploy and delete stages, create and delete projects, set up Git deployments.',
     canRead: 'read deploys',
     canWrite: 'deploy and delete stages'
   },
@@ -223,7 +223,7 @@ export const API_KEY_SCOPE_PRESETS: ReadonlyArray<{
   },
   {
     id: 'read-only',
-    label: 'Read only',
+    label: 'Read-only',
     description: 'Read deploys, incidents, errors and the organization.',
     scopes: { deploys: 'READ', incidents: 'READ', organization: 'READ' }
   }
