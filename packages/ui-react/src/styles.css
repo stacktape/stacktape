@@ -727,6 +727,19 @@
     outline-offset: var(--stp-focus-outline-offset);
   }
 
+  /* A list that scrolls sideways fades at each end with more tabs past it (`Tabs` sets the attributes). */
+  .stp-ui-tabs__list[data-more-after] {
+    mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  }
+
+  .stp-ui-tabs__list[data-more-before] {
+    mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+  }
+
+  .stp-ui-tabs__list[data-more-before][data-more-after] {
+    mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+  }
+
   .stp-ui-tab:disabled,
   .stp-ui-tabs--disabled {
     cursor: not-allowed;
