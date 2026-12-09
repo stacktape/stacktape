@@ -110,6 +110,7 @@ const COST_NOTHING_WHILE_DELETED = new Set([
  */
 const STACKTAPE_CUSTOM_RESOURCES_WITHOUT_COST = new Set([
   'defaultDomain',
+  'generatedSecret',
   'defaultDomainCert',
   'edgeLambda',
   'edgeFunctions',

@@ -1896,35 +1896,6 @@
       ]
     },
     {
-      "id": "config-reference:AstroWebDevConfig",
-      "title": "AstroWebDevConfig API Reference",
-      "route": "/config-reference/astro-web",
-      "sourcePath": "packages/config/src/astro-web.ts",
-      "outputPath": "config-reference/astro-web/astrowebdevconfig.md",
-      "docKind": "config-reference",
-      "resourceType": "astro-web",
-      "definitionNames": [
-        "AstroWebDevConfig"
-      ],
-      "tags": [
-        "config-reference",
-        "AstroWebDevConfig",
-        "command",
-        "workingDirectory",
-        "astro-web"
-      ],
-      "chunks": [
-        "config-reference:AstroWebDevConfig#astrowebdevconfig-api-reference",
-        "config-reference:AstroWebDevConfig#typescript-definition",
-        "config-reference:AstroWebDevConfig#property-command",
-        "config-reference:AstroWebDevConfig#example-1-yaml",
-        "config-reference:AstroWebDevConfig#example-2-typescript",
-        "config-reference:AstroWebDevConfig#property-workingdirectory",
-        "config-reference:AstroWebDevConfig#example-1-yaml-2",
-        "config-reference:AstroWebDevConfig#example-2-typescript-2"
-      ]
-    },
-    {
       "id": "config-reference:AstroWebProps",
       "title": "AstroWebProps API Reference",
       "route": "/config-reference/astro-web",
@@ -1989,43 +1960,6 @@
         "config-reference:AstroWebProps#property-usefirewall",
         "config-reference:AstroWebProps#example-1-yaml-11",
         "config-reference:AstroWebProps#example-2-typescript-11"
-      ]
-    },
-    {
-      "id": "config-reference:AstroWebServerLambdaConfig",
-      "title": "AstroWebServerLambdaConfig API Reference",
-      "route": "/config-reference/astro-web",
-      "sourcePath": "packages/config/src/astro-web.ts",
-      "outputPath": "config-reference/astro-web/astrowebserverlambdaconfig.md",
-      "docKind": "config-reference",
-      "resourceType": "astro-web",
-      "definitionNames": [
-        "AstroWebServerLambdaConfig"
-      ],
-      "tags": [
-        "config-reference",
-        "AstroWebServerLambdaConfig",
-        "joinDefaultVpc",
-        "logging",
-        "memory",
-        "timeout",
-        "astro-web"
-      ],
-      "chunks": [
-        "config-reference:AstroWebServerLambdaConfig#astrowebserverlambdaconfig-api-reference",
-        "config-reference:AstroWebServerLambdaConfig#typescript-definition",
-        "config-reference:AstroWebServerLambdaConfig#property-joindefaultvpc",
-        "config-reference:AstroWebServerLambdaConfig#example-1-yaml",
-        "config-reference:AstroWebServerLambdaConfig#example-2-typescript",
-        "config-reference:AstroWebServerLambdaConfig#property-logging",
-        "config-reference:AstroWebServerLambdaConfig#example-1-yaml-2",
-        "config-reference:AstroWebServerLambdaConfig#example-2-typescript-2",
-        "config-reference:AstroWebServerLambdaConfig#property-memory",
-        "config-reference:AstroWebServerLambdaConfig#example-1-yaml-3",
-        "config-reference:AstroWebServerLambdaConfig#example-2-typescript-3",
-        "config-reference:AstroWebServerLambdaConfig#property-timeout",
-        "config-reference:AstroWebServerLambdaConfig#example-1-yaml-4",
-        "config-reference:AstroWebServerLambdaConfig#example-2-typescript-4"
       ]
     },
     {
@@ -10568,6 +10502,8 @@
         "joinDefaultVpc",
         "logging",
         "memory",
+        "reservedConcurrency",
+        "runtime",
         "timeout",
         "nextjs-web"
       ],
@@ -10583,9 +10519,15 @@
         "config-reference:NextjsServerLambdaProperties#property-memory",
         "config-reference:NextjsServerLambdaProperties#example-1-yaml-3",
         "config-reference:NextjsServerLambdaProperties#example-2-typescript-3",
-        "config-reference:NextjsServerLambdaProperties#property-timeout",
+        "config-reference:NextjsServerLambdaProperties#property-reservedconcurrency",
         "config-reference:NextjsServerLambdaProperties#example-1-yaml-4",
-        "config-reference:NextjsServerLambdaProperties#example-2-typescript-4"
+        "config-reference:NextjsServerLambdaProperties#example-2-typescript-4",
+        "config-reference:NextjsServerLambdaProperties#property-runtime",
+        "config-reference:NextjsServerLambdaProperties#example-1-yaml-5",
+        "config-reference:NextjsServerLambdaProperties#example-2-typescript-5",
+        "config-reference:NextjsServerLambdaProperties#property-timeout",
+        "config-reference:NextjsServerLambdaProperties#example-1-yaml-6",
+        "config-reference:NextjsServerLambdaProperties#example-2-typescript-6"
       ]
     },
     {
@@ -12918,7 +12860,9 @@
         "SsrWebCdnConfig",
         "defaultCachingOptions",
         "disableInvalidationAfterDeploy",
-        "pathCachingOverrides"
+        "pathCachingOverrides",
+        "responseHeadersPolicyId",
+        "securityHeaders"
       ],
       "chunks": [
         "config-reference:SsrWebCdnConfig#ssrwebcdnconfig-api-reference",
@@ -12931,7 +12875,13 @@
         "config-reference:SsrWebCdnConfig#example-2-typescript-2",
         "config-reference:SsrWebCdnConfig#property-pathcachingoverrides",
         "config-reference:SsrWebCdnConfig#example-1-yaml-3",
-        "config-reference:SsrWebCdnConfig#example-2-typescript-3"
+        "config-reference:SsrWebCdnConfig#example-2-typescript-3",
+        "config-reference:SsrWebCdnConfig#property-responseheaderspolicyid",
+        "config-reference:SsrWebCdnConfig#example-1-yaml-4",
+        "config-reference:SsrWebCdnConfig#example-2-typescript-4",
+        "config-reference:SsrWebCdnConfig#property-securityheaders",
+        "config-reference:SsrWebCdnConfig#example-1-yaml-5",
+        "config-reference:SsrWebCdnConfig#example-2-typescript-5"
       ]
     },
     {
@@ -13004,6 +12954,8 @@
         "joinDefaultVpc",
         "logging",
         "memory",
+        "reservedConcurrency",
+        "runtime",
         "timeout"
       ],
       "chunks": [
@@ -13018,9 +12970,15 @@
         "config-reference:SsrWebServerLambdaConfig#property-memory",
         "config-reference:SsrWebServerLambdaConfig#example-1-yaml-3",
         "config-reference:SsrWebServerLambdaConfig#example-2-typescript-3",
-        "config-reference:SsrWebServerLambdaConfig#property-timeout",
+        "config-reference:SsrWebServerLambdaConfig#property-reservedconcurrency",
         "config-reference:SsrWebServerLambdaConfig#example-1-yaml-4",
-        "config-reference:SsrWebServerLambdaConfig#example-2-typescript-4"
+        "config-reference:SsrWebServerLambdaConfig#example-2-typescript-4",
+        "config-reference:SsrWebServerLambdaConfig#property-runtime",
+        "config-reference:SsrWebServerLambdaConfig#example-1-yaml-5",
+        "config-reference:SsrWebServerLambdaConfig#example-2-typescript-5",
+        "config-reference:SsrWebServerLambdaConfig#property-timeout",
+        "config-reference:SsrWebServerLambdaConfig#example-1-yaml-6",
+        "config-reference:SsrWebServerLambdaConfig#example-2-typescript-6"
       ]
     },
     {
@@ -22114,6 +22072,7 @@
         "page:/resources/frontend/astro#when-to-use",
         "page:/resources/frontend/astro#when-not-to-use",
         "page:/resources/frontend/astro#basic-example",
+        "page:/resources/frontend/astro#how-requests-are-served",
         "page:/resources/frontend/astro#project-directory",
         "page:/resources/frontend/astro#server-lambda",
         "page:/resources/frontend/astro#custom-domains",
@@ -22177,6 +22136,7 @@
         "page:/resources/frontend/nextjs#how-does-response-streaming-help-next-js-ssr",
         "page:/resources/frontend/nextjs#how-much-does-hosting-next-js-on-lambda-and-cloudfront-cost",
         "page:/resources/frontend/nextjs#when-should-i-use-static-hosting-instead-of-next-js",
+        "page:/resources/frontend/nextjs#request-routing-and-security",
         "page:/resources/frontend/nextjs#api-reference",
         "page:/resources/frontend/nextjs#definition-nextjswebprops"
       ]
@@ -22221,6 +22181,7 @@
         "page:/resources/frontend/nuxt#how-much-does-hosting-nuxt-on-lambda-and-cloudfront-cost",
         "page:/resources/frontend/nuxt#when-should-i-use-static-hosting-instead-of-the-nuxt-resource",
         "page:/resources/frontend/nuxt#why-can-t-the-ssr-function-reach-my-database-or-redis-cache",
+        "page:/resources/frontend/nuxt#request-routing-and-security",
         "page:/resources/frontend/nuxt#api-reference",
         "page:/resources/frontend/nuxt#definition-nuxtwebprops"
       ]
@@ -22262,6 +22223,7 @@
         "page:/resources/frontend/remix#does-the-remix-resource-expose-edge-lambda-or-response-streaming-options",
         "page:/resources/frontend/remix#how-much-does-hosting-remix-on-lambda-and-cloudfront-cost",
         "page:/resources/frontend/remix#when-should-i-use-static-hosting-instead-of-the-remix-resource",
+        "page:/resources/frontend/remix#request-routing-and-security",
         "page:/resources/frontend/remix#api-reference",
         "page:/resources/frontend/remix#definition-remixwebprops"
       ]
@@ -22303,6 +22265,7 @@
         "page:/resources/frontend/solidstart#how-much-does-hosting-solidstart-on-lambda-and-cloudfront-cost",
         "page:/resources/frontend/solidstart#when-should-i-use-static-hosting-instead-of-the-solidstart-resource",
         "page:/resources/frontend/solidstart#when-should-i-use-a-web-service-instead-of-the-solidstart-resource",
+        "page:/resources/frontend/solidstart#request-routing-and-security",
         "page:/resources/frontend/solidstart#api-reference",
         "page:/resources/frontend/solidstart#definition-solidstartwebprops"
       ]
@@ -22393,6 +22356,7 @@
         "page:/resources/frontend/sveltekit#how-do-i-configure-sveltekitweb-in-a-monorepo",
         "page:/resources/frontend/sveltekit#referenceable-parameters",
         "page:/resources/frontend/sveltekit#referenceable-parameters-sveltekit-web",
+        "page:/resources/frontend/sveltekit#request-routing-and-security",
         "page:/resources/frontend/sveltekit#api-reference",
         "page:/resources/frontend/sveltekit#definition-sveltekitwebprops"
       ]
@@ -22434,6 +22398,7 @@
         "page:/resources/frontend/tanstack-start#how-much-does-hosting-tanstack-start-on-lambda-and-cloudfront-cost",
         "page:/resources/frontend/tanstack-start#how-do-lambda-cold-starts-affect-tanstack-start-ssr",
         "page:/resources/frontend/tanstack-start#when-should-i-use-static-hosting-instead-of-tanstack-start",
+        "page:/resources/frontend/tanstack-start#request-routing-and-security",
         "page:/resources/frontend/tanstack-start#api-reference",
         "page:/resources/frontend/tanstack-start#definition-tanstackwebprops"
       ]

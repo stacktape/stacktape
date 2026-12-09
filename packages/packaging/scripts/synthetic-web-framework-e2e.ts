@@ -214,8 +214,18 @@ try {
       createProgressLogger: () => progressLogger,
       buildConfig: {
         buildCommand: 'astro build',
-        bundledApplicationPackages: ['astro', '@astrojs/node'],
-        copyStaticAssetsToServerDirectory: 'client',
+        // The CLI's astro-web settings.
+        buildOnlyPackages: ['vite', 'rolldown', '@rolldown/*', 'esbuild', '@esbuild/*', 'astro', '@astrojs/*'],
+        serverStaticFiles: {
+          directory: 'client',
+          include: [
+            '404.html',
+            '404/index.html',
+            '500.html',
+            '500/index.html',
+            '_astro/**/*.{png,jpg,jpeg,webp,avif,svg}'
+          ]
+        },
         workingDir: astroRoot,
         serverOutputPath: 'dist/server',
         staticOutputPath: 'dist/client',

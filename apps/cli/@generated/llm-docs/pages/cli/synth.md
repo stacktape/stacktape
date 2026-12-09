@@ -44,10 +44,11 @@ stacktape synth --stage dev --region eu-west-1 --out ./infra/template.yaml
 
 ### --out
 
-Controls where the synthesized template is saved. Defaults to `compiled-template.yaml`. Use this when you want the template in a specific location for CI artifacts, version control, or external tooling.
+Controls where the synthesized template is saved. Defaults to `compiled-template.yaml`. Use this when you want the template in a specific location for CI artifacts, version control, or external tooling. A path ending in `.json` gets a JSON template; any other path gets YAML.
 
 ```bash
 stacktape synth --stage prod --region us-east-1 --out ./output/prod-template.yaml
+stacktape synth --stage prod --region us-east-1 --out ./output/prod-template.json
 ```
 
 ### --config
@@ -124,7 +125,7 @@ Stacktape needs both values before synthesis so it can resolve a concrete stack 
 
 ### Can I feed the synthesized template into CloudFormation linting or policy tools?
 
-Yes — that is a primary use case. The output is a finalized CloudFormation YAML template, so you can pass it to any tool that accepts CloudFormation: linters, policy-as-code scanners, or your own scripts. A common CI pattern is to run `synth` and then run a scanner against the output. In non-TTY environments output is plain text automatically; pass `--output-format plain` to force it, or `--agent` for JSONL.
+Yes — that is a primary use case. The output is a finalized CloudFormation template (YAML, or JSON with `--out template.json`), so you can pass it to any tool that accepts CloudFormation: linters, policy-as-code scanners, or your own scripts. A common CI pattern is to run `synth` and then run a scanner against the output. In non-TTY environments output is plain text automatically; pass `--output-format plain` to force it, or `--agent` for JSONL.
 
 ### When should I use synth vs validate vs diff?
 

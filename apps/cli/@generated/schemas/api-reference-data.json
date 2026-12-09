@@ -6581,60 +6581,6 @@
     },
     "typeDeclaration": "import type { AstroWebProps } from 'stacktape';\n\n// [!code focus-start]\ntype AstroWeb = {\n  properties: AstroWebProps;\n  /** Escape hatch to modify the underlying CloudFormation resources Stacktape creates. */\n  overrides?: unknown;\n};\n// [!code focus-end]"
   },
-  "AstroWebDevConfig": {
-    "definitionName": "AstroWebDevConfig",
-    "properties": [
-      {
-        "name": "command",
-        "required": false,
-        "shortDescription": "<p> Override the default <code>astro dev</code> command (e.g., <code>npm run dev</code>).</p>",
-        "longDescription": "",
-        "typeInfo": {
-          "kind": "primitive",
-          "types": [
-            "string"
-          ]
-        },
-        "examples": [
-          {
-            "lang": "yaml",
-            "code": "resources:\n  web:\n    type: astro-web\n    properties:\n      dev:\n        # [!code focus-start]\n        command: npm run dev\n        # [!code focus-end]"
-          },
-          {
-            "lang": "typescript",
-            "code": "import { AstroWeb, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const web = new AstroWeb({\n    dev: {\n      // [!code focus-start]\n      command: 'npm run dev'\n      // [!code focus-end]\n    }\n  });\n  return { resources: { web } };\n});"
-          }
-        ]
-      },
-      {
-        "name": "workingDirectory",
-        "required": false,
-        "shortDescription": "<p> Working directory for the dev command, relative to project root.</p>",
-        "longDescription": "",
-        "typeInfo": {
-          "kind": "primitive",
-          "types": [
-            "string"
-          ]
-        },
-        "examples": [
-          {
-            "lang": "yaml",
-            "code": "resources:\n  web:\n    type: astro-web\n    properties:\n      dev:\n        command: astro dev\n        # [!code focus-start]\n        workingDirectory: packages/storefront\n        # [!code focus-end]"
-          },
-          {
-            "lang": "typescript",
-            "code": "import { AstroWeb, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const web = new AstroWeb({\n    dev: {\n      command: 'astro dev',\n      // [!code focus-start]\n      workingDirectory: 'packages/storefront'\n      // [!code focus-end]\n    }\n  });\n  return { resources: { web } };\n});"
-          }
-        ]
-      }
-    ],
-    "stats": {
-      "requiredCount": 0,
-      "optionalCount": 2
-    },
-    "typeDeclaration": "// [!code focus-start]\ntype AstroWebDevConfig = {\n  /** Override the default `astro dev` command (e.g., `npm run dev`). */\n  command?: string;\n  /** Working directory for the dev command, relative to project root. */\n  workingDirectory?: string;\n};\n// [!code focus-end]"
-  },
   "AstroWebProps": {
     "definitionName": "AstroWebProps",
     "properties": [
@@ -6758,7 +6704,7 @@
         "longDescription": "",
         "typeInfo": {
           "kind": "reference",
-          "typeName": "AstroWebDevConfig"
+          "typeName": "SsrWebDevConfig"
         },
         "examples": [
           {
@@ -6922,7 +6868,7 @@
         "longDescription": "",
         "typeInfo": {
           "kind": "reference",
-          "typeName": "AstroWebServerLambdaConfig"
+          "typeName": "SsrWebServerLambdaConfig"
         },
         "examples": [
           {
@@ -6962,105 +6908,7 @@
       "requiredCount": 0,
       "optionalCount": 12
     },
-    "typeDeclaration": "import type { AstroWebDevConfig, AstroWebServerLambdaConfig, DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, StpIamRoleStatement } from 'stacktape';\n\n// [!code focus-start]\ntype AstroWebProps = {\n  /** Directory containing your `astro.config.mjs`. For monorepos, point to the Astro workspace. */\n  appDirectory?: string;\n  /** Override the default `astro build` command. */\n  buildCommand?: string;\n  /** CDN cache controls for SSR routes and specific path patterns. */\n  cdn?: SsrWebCdnConfig;\n  /** Give this resource access to other resources in your stack. */\n  connectTo?: Array<string>;\n  /** Attach custom domains with auto-managed DNS records and TLS certificates. */\n  customDomains?: Array<DomainConfiguration>;\n  /** Dev server config for `stacktape dev`. Defaults to `astro dev`. */\n  dev?: AstroWebDevConfig;\n  /** Environment variables for the SSR function. Use `$ResourceParam()` or `$Secret()` for dynamic values. */\n  environment?: Array<EnvironmentVar>;\n  /** Set custom headers (e.g., `Cache-Control`) for static files matching a pattern. */\n  fileOptions?: Array<DirectoryUploadFilter>;\n  /** Raw IAM policy statements for permissions not covered by `connectTo`. */\n  iamRoleStatements?: Array<StpIamRoleStatement>;\n  /** Run a command once on each deploy, inside the VPC, before any workload gets the new code. */\n  releaseCommand?: AstroWebReleaseCommand;\n  /** Customize the SSR Lambda function (memory, timeout, VPC, logging). */\n  serverLambda?: AstroWebServerLambdaConfig;\n  /** Name of a `web-app-firewall` resource to protect this app. Firewall `scope` must be `cdn`. */\n  useFirewall?: string;\n};\n\n/** Union choices used by the properties above. */\ntype AstroWebReleaseCommand =\n  | ReleaseCommand\n  | \"option-2\";\n// [!code focus-end]"
-  },
-  "AstroWebServerLambdaConfig": {
-    "definitionName": "AstroWebServerLambdaConfig",
-    "properties": [
-      {
-        "name": "joinDefaultVpc",
-        "required": false,
-        "shortDescription": "<p> Connect to VPC resources (databases, Redis). <strong>Warning:</strong> function loses direct internet access.</p>",
-        "longDescription": "",
-        "typeInfo": {
-          "kind": "primitive",
-          "types": [
-            "boolean"
-          ]
-        },
-        "examples": [
-          {
-            "lang": "yaml",
-            "code": "resources:\n  cache:\n    type: redis\n    properties:\n      defaultUserPassword: $Secret('redis', 'password')\n      engine:\n        type: valkey-serverless\n  web:\n    type: astro-web\n    properties:\n      connectTo:\n        - cache\n      serverLambda:\n        # [!code focus-start]\n        joinDefaultVpc: true\n        # [!code focus-end]"
-          },
-          {
-            "lang": "typescript",
-            "code": "import { AstroWeb, Redis, defineConfig, $Secret } from 'stacktape';\n\nexport default defineConfig(() => {\n  const cache = new Redis({\n    defaultUserPassword: $Secret('redis', 'password'),\n    engine: { type: 'valkey-serverless' }\n  });\n  const web = new AstroWeb({\n    connectTo: ['cache'],\n    serverLambda: {\n      // [!code focus-start]\n      joinDefaultVpc: true\n      // [!code focus-end]\n    }\n  });\n  return { resources: { cache, web } };\n});"
-          }
-        ]
-      },
-      {
-        "name": "logging",
-        "required": false,
-        "shortDescription": "<p> Logging config. Logs are sent to CloudWatch. View with <code>stacktape logs</code> or in the AWS console.</p>",
-        "longDescription": "",
-        "typeInfo": {
-          "kind": "reference",
-          "typeName": "LambdaFunctionLogging"
-        },
-        "examples": [
-          {
-            "lang": "yaml",
-            "code": "resources:\n  web:\n    type: astro-web\n    properties:\n      serverLambda:\n        # [!code focus-start]\n        logging:\n          retentionDays: 90\n        # [!code focus-end]"
-          },
-          {
-            "lang": "typescript",
-            "code": "import { AstroWeb, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const web = new AstroWeb({\n    serverLambda: {\n      // [!code focus-start]\n      logging: {\n        retentionDays: 90\n      }\n      // [!code focus-end]\n    }\n  });\n  return { resources: { web } };\n});"
-          }
-        ]
-      },
-      {
-        "name": "memory",
-        "required": false,
-        "shortDescription": "<p> Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU.</p>",
-        "longDescription": "",
-        "defaultValue": "1024",
-        "typeInfo": {
-          "kind": "primitive",
-          "types": [
-            "number"
-          ]
-        },
-        "examples": [
-          {
-            "lang": "yaml",
-            "code": "resources:\n  web:\n    type: astro-web\n    properties:\n      serverLambda:\n        # [!code focus-start]\n        memory: 3008\n        # [!code focus-end]\n        timeout: 30"
-          },
-          {
-            "lang": "typescript",
-            "code": "import { AstroWeb, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const web = new AstroWeb({\n    serverLambda: {\n      // [!code focus-start]\n      memory: 3008,\n      // [!code focus-end]\n      timeout: 30\n    }\n  });\n  return { resources: { web } };\n});"
-          }
-        ]
-      },
-      {
-        "name": "timeout",
-        "required": false,
-        "shortDescription": "<p> Max execution time in seconds. Max: 30.</p>",
-        "longDescription": "",
-        "defaultValue": "30",
-        "typeInfo": {
-          "kind": "primitive",
-          "types": [
-            "number"
-          ]
-        },
-        "examples": [
-          {
-            "lang": "yaml",
-            "code": "resources:\n  web:\n    type: astro-web\n    properties:\n      serverLambda:\n        memory: 1024\n        # [!code focus-start]\n        timeout: 25\n        # [!code focus-end]"
-          },
-          {
-            "lang": "typescript",
-            "code": "import { AstroWeb, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const web = new AstroWeb({\n    serverLambda: {\n      memory: 1024,\n      // [!code focus-start]\n      timeout: 25\n      // [!code focus-end]\n    }\n  });\n  return { resources: { web } };\n});"
-          }
-        ]
-      }
-    ],
-    "stats": {
-      "requiredCount": 0,
-      "optionalCount": 4
-    },
-    "typeDeclaration": "import type { LambdaFunctionLogging } from 'stacktape';\n\n// [!code focus-start]\ntype AstroWebServerLambdaConfig = {\n  /** Connect to VPC resources (databases, Redis). **Warning:** function loses direct internet access. */\n  joinDefaultVpc?: boolean;\n  /** Logging config. Logs are sent to CloudWatch. View with `stacktape logs` or in the AWS console. */\n  logging?: LambdaFunctionLogging;\n  /** Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU. */\n  memory?: number;\n  /** Max execution time in seconds. Max: 30. */\n  timeout?: number;\n};\n// [!code focus-end]"
+    "typeDeclaration": "import type { DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, SsrWebDevConfig, SsrWebServerLambdaConfig, StpIamRoleStatement } from 'stacktape';\n\n// [!code focus-start]\ntype AstroWebProps = {\n  /** Directory containing your `astro.config.mjs`. For monorepos, point to the Astro workspace. */\n  appDirectory?: string;\n  /** Override the default `astro build` command. */\n  buildCommand?: string;\n  /** CDN cache controls for SSR routes and specific path patterns. */\n  cdn?: SsrWebCdnConfig;\n  /** Give this resource access to other resources in your stack. */\n  connectTo?: Array<string>;\n  /** Attach custom domains with auto-managed DNS records and TLS certificates. */\n  customDomains?: Array<DomainConfiguration>;\n  /** Dev server config for `stacktape dev`. Defaults to `astro dev`. */\n  dev?: SsrWebDevConfig;\n  /** Environment variables for the SSR function. Use `$ResourceParam()` or `$Secret()` for dynamic values. */\n  environment?: Array<EnvironmentVar>;\n  /** Set custom headers (e.g., `Cache-Control`) for static files matching a pattern. */\n  fileOptions?: Array<DirectoryUploadFilter>;\n  /** Raw IAM policy statements for permissions not covered by `connectTo`. */\n  iamRoleStatements?: Array<StpIamRoleStatement>;\n  /** Run a command once on each deploy, inside the VPC, before any workload gets the new code. */\n  releaseCommand?: AstroWebReleaseCommand;\n  /** Customize the SSR Lambda function (memory, timeout, VPC, logging). */\n  serverLambda?: SsrWebServerLambdaConfig;\n  /** Name of a `web-app-firewall` resource to protect this app. Firewall `scope` must be `cdn`. */\n  useFirewall?: string;\n};\n\n/** Union choices used by the properties above. */\ntype AstroWebReleaseCommand =\n  | ReleaseCommand\n  | \"option-2\";\n// [!code focus-end]"
   },
   "AttributeSchema": {
     "definitionName": "AttributeSchema",
@@ -45770,6 +45618,56 @@
         ]
       },
       {
+        "name": "reservedConcurrency",
+        "required": false,
+        "shortDescription": "<p> Maximum number of server function instances that can run at the same time.</p>",
+        "longDescription": "<p>Requests above the limit fail with HTTP 429 (CloudFront returns 502 or 503) instead of scaling further. The limit\nalso reserves that many instances from the account&#39;s concurrency quota, so other functions can&#39;t use them.\nLeave it unset to scale up to the account limit.</p>",
+        "typeInfo": {
+          "kind": "primitive",
+          "types": [
+            "number"
+          ]
+        },
+        "examples": [
+          {
+            "lang": "yaml",
+            "code": "resources:\n  webApp:\n    type: nuxt-web\n    properties:\n      appDirectory: .\n      serverLambda:\n        # [!code focus-start]\n        reservedConcurrency: 25\n        # [!code focus-end]"
+          },
+          {
+            "lang": "typescript",
+            "code": "import { NuxtWeb, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const webApp = new NuxtWeb({\n    appDirectory: '.',\n    serverLambda: {\n      // [!code focus-start]\n      reservedConcurrency: 25\n      // [!code focus-end]\n    }\n  });\n\n  return { resources: { webApp } };\n});"
+          }
+        ]
+      },
+      {
+        "name": "runtime",
+        "required": false,
+        "shortDescription": "<p> Node.js version of the server function.</p>",
+        "longDescription": "",
+        "defaultValue": "nodejs24.x",
+        "typeInfo": {
+          "kind": "primitive",
+          "types": [
+            "string"
+          ],
+          "enumValues": [
+            "nodejs22.x",
+            "nodejs24.x",
+            "nodejs26.x"
+          ]
+        },
+        "examples": [
+          {
+            "lang": "yaml",
+            "code": "resources:\n  webApp:\n    type: nuxt-web\n    properties:\n      appDirectory: .\n      serverLambda:\n        # [!code focus-start]\n        runtime: nodejs26.x\n        # [!code focus-end]"
+          },
+          {
+            "lang": "typescript",
+            "code": "import { NuxtWeb, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const webApp = new NuxtWeb({\n    appDirectory: '.',\n    serverLambda: {\n      // [!code focus-start]\n      runtime: 'nodejs26.x'\n      // [!code focus-end]\n    }\n  });\n\n  return { resources: { webApp } };\n});"
+          }
+        ]
+      },
+      {
         "name": "timeout",
         "required": false,
         "shortDescription": "<p> Max execution time in seconds. Max: 30.</p>",
@@ -45795,9 +45693,9 @@
     ],
     "stats": {
       "requiredCount": 0,
-      "optionalCount": 4
+      "optionalCount": 6
     },
-    "typeDeclaration": "import type { LambdaFunctionLogging } from 'stacktape';\n\n// [!code focus-start]\ntype NextjsServerLambdaProperties = {\n  /** Connect to VPC resources (databases, Redis). **Warning:** function loses direct internet access. */\n  joinDefaultVpc?: boolean;\n  /** Logging config. Logs are sent to CloudWatch. View with `stacktape logs` or in the AWS console. */\n  logging?: LambdaFunctionLogging;\n  /** Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU. */\n  memory?: number;\n  /** Max execution time in seconds. Max: 30. */\n  timeout?: number;\n};\n// [!code focus-end]"
+    "typeDeclaration": "import type { LambdaFunctionLogging } from 'stacktape';\n\n// [!code focus-start]\ntype NextjsServerLambdaProperties = {\n  /** Connect to VPC resources (databases, Redis). **Warning:** function loses direct internet access. */\n  joinDefaultVpc?: boolean;\n  /** Logging config. Logs are sent to CloudWatch. View with `stacktape logs` or in the AWS console. */\n  logging?: LambdaFunctionLogging;\n  /** Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU. */\n  memory?: number;\n  /** Maximum number of server function instances that can run at the same time. */\n  reservedConcurrency?: number;\n  /** Node.js version of the server function. */\n  runtime?: \"nodejs22.x\" | \"nodejs24.x\" | \"nodejs26.x\";\n  /** Max execution time in seconds. Max: 30. */\n  timeout?: number;\n};\n// [!code focus-end]"
   },
   "NextjsWeb": {
     "definitionName": "NextjsWeb",
@@ -59179,13 +59077,58 @@
             "code": "import { NuxtWeb, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const webApp = new NuxtWeb({\n    appDirectory: '.',\n    cdn: {\n      // [!code focus-start]\n      pathCachingOverrides: [\n        {\n          path: '/_server-islands/*',\n          cachingOptions: { minTTL: 0, defaultTTL: 0, maxTTL: 0 }\n        },\n        {\n          path: '/api/*',\n          cachingOptions: { cacheMethods: ['GET', 'HEAD', 'OPTIONS'], defaultTTL: 30 }\n        }\n      ]\n      // [!code focus-end]\n    }\n  });\n\n  return { resources: { webApp } };\n});"
           }
         ]
+      },
+      {
+        "name": "responseHeadersPolicyId",
+        "required": false,
+        "shortDescription": "<p> ID of a CloudFront response headers policy to attach to every response.</p>",
+        "longDescription": "<p>Use a policy you created, or an AWS managed policy such as <code>e61eb60c-9c35-4d20-a928-2b84e02af89c</code>\n(<code>CORS-and-SecurityHeadersPolicy</code>). Can&#39;t be combined with <code>securityHeaders</code>.</p>",
+        "typeInfo": {
+          "kind": "primitive",
+          "types": [
+            "string"
+          ]
+        },
+        "examples": [
+          {
+            "lang": "yaml",
+            "code": "resources:\n  webApp:\n    type: nuxt-web\n    properties:\n      appDirectory: .\n      cdn:\n        # [!code focus-start]\n        responseHeadersPolicyId: e61eb60c-9c35-4d20-a928-2b84e02af89c\n        # [!code focus-end]"
+          },
+          {
+            "lang": "typescript",
+            "code": "import { NuxtWeb, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const webApp = new NuxtWeb({\n    appDirectory: '.',\n    cdn: {\n      // [!code focus-start]\n      responseHeadersPolicyId: 'e61eb60c-9c35-4d20-a928-2b84e02af89c'\n      // [!code focus-end]\n    }\n  });\n\n  return { resources: { webApp } };\n});"
+          }
+        ]
+      },
+      {
+        "name": "securityHeaders",
+        "required": false,
+        "shortDescription": "<p> Add common security headers to every response.</p>",
+        "longDescription": "<p>Attaches the AWS managed <code>SecurityHeadersPolicy</code> to the CDN: <code>Strict-Transport-Security</code> (one year),\n<code>X-Content-Type-Options: nosniff</code>, <code>X-Frame-Options: SAMEORIGIN</code>, <code>Referrer-Policy: strict-origin-when-cross-origin</code>\nand <code>X-XSS-Protection: 1; mode=block</code>. Headers your app already sets are kept. <code>X-Frame-Options</code> stops other sites\nfrom embedding your pages in a frame. Use <code>responseHeadersPolicyId</code> instead for your own policy, for example one\nwith a <code>Content-Security-Policy</code>.</p>",
+        "defaultValue": "false",
+        "typeInfo": {
+          "kind": "primitive",
+          "types": [
+            "boolean"
+          ]
+        },
+        "examples": [
+          {
+            "lang": "yaml",
+            "code": "resources:\n  webApp:\n    type: nuxt-web\n    properties:\n      appDirectory: .\n      cdn:\n        # [!code focus-start]\n        securityHeaders: true\n        # [!code focus-end]"
+          },
+          {
+            "lang": "typescript",
+            "code": "import { NuxtWeb, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const webApp = new NuxtWeb({\n    appDirectory: '.',\n    cdn: {\n      // [!code focus-start]\n      securityHeaders: true\n      // [!code focus-end]\n    }\n  });\n\n  return { resources: { webApp } };\n});"
+          }
+        ]
       }
     ],
     "stats": {
       "requiredCount": 0,
-      "optionalCount": 3
+      "optionalCount": 5
     },
-    "typeDeclaration": "import type { CdnCachingOptions, SsrWebPathCachingOverride } from 'stacktape';\n\n// [!code focus-start]\ntype SsrWebCdnConfig = {\n  /** Override default SSR caching behavior for all routes handled by the server. */\n  defaultCachingOptions?: CdnCachingOptions;\n  /** Skip clearing the CDN cache after each deploy. */\n  disableInvalidationAfterDeploy?: boolean;\n  /** Override caching for specific CDN path patterns. */\n  pathCachingOverrides?: Array<SsrWebPathCachingOverride>;\n};\n// [!code focus-end]"
+    "typeDeclaration": "import type { CdnCachingOptions, SsrWebPathCachingOverride } from 'stacktape';\n\n// [!code focus-start]\ntype SsrWebCdnConfig = {\n  /** Override default SSR caching behavior for all routes handled by the server. */\n  defaultCachingOptions?: CdnCachingOptions;\n  /** Skip clearing the CDN cache after each deploy. */\n  disableInvalidationAfterDeploy?: boolean;\n  /** Override caching for specific CDN path patterns. */\n  pathCachingOverrides?: Array<SsrWebPathCachingOverride>;\n  /** ID of a CloudFront response headers policy to attach to every response. */\n  responseHeadersPolicyId?: string;\n  /** Add common security headers to every response. */\n  securityHeaders?: boolean;\n};\n// [!code focus-end]"
   },
   "SsrWebDevConfig": {
     "definitionName": "SsrWebDevConfig",
@@ -59364,6 +59307,56 @@
         ]
       },
       {
+        "name": "reservedConcurrency",
+        "required": false,
+        "shortDescription": "<p> Maximum number of server function instances that can run at the same time.</p>",
+        "longDescription": "<p>Requests above the limit fail with HTTP 429 (CloudFront returns 502 or 503) instead of scaling further. The limit\nalso reserves that many instances from the account&#39;s concurrency quota, so other functions can&#39;t use them.\nLeave it unset to scale up to the account limit.</p>",
+        "typeInfo": {
+          "kind": "primitive",
+          "types": [
+            "number"
+          ]
+        },
+        "examples": [
+          {
+            "lang": "yaml",
+            "code": "resources:\n  webApp:\n    type: nuxt-web\n    properties:\n      appDirectory: .\n      serverLambda:\n        # [!code focus-start]\n        reservedConcurrency: 25\n        # [!code focus-end]"
+          },
+          {
+            "lang": "typescript",
+            "code": "import { NuxtWeb, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const webApp = new NuxtWeb({\n    appDirectory: '.',\n    serverLambda: {\n      // [!code focus-start]\n      reservedConcurrency: 25\n      // [!code focus-end]\n    }\n  });\n\n  return { resources: { webApp } };\n});"
+          }
+        ]
+      },
+      {
+        "name": "runtime",
+        "required": false,
+        "shortDescription": "<p> Node.js version of the server function.</p>",
+        "longDescription": "",
+        "defaultValue": "nodejs24.x",
+        "typeInfo": {
+          "kind": "primitive",
+          "types": [
+            "string"
+          ],
+          "enumValues": [
+            "nodejs22.x",
+            "nodejs24.x",
+            "nodejs26.x"
+          ]
+        },
+        "examples": [
+          {
+            "lang": "yaml",
+            "code": "resources:\n  webApp:\n    type: nuxt-web\n    properties:\n      appDirectory: .\n      serverLambda:\n        # [!code focus-start]\n        runtime: nodejs26.x\n        # [!code focus-end]"
+          },
+          {
+            "lang": "typescript",
+            "code": "import { NuxtWeb, defineConfig } from 'stacktape';\n\nexport default defineConfig(() => {\n  const webApp = new NuxtWeb({\n    appDirectory: '.',\n    serverLambda: {\n      // [!code focus-start]\n      runtime: 'nodejs26.x'\n      // [!code focus-end]\n    }\n  });\n\n  return { resources: { webApp } };\n});"
+          }
+        ]
+      },
+      {
         "name": "timeout",
         "required": false,
         "shortDescription": "<p> Max execution time in seconds. Max: 30.</p>",
@@ -59389,9 +59382,9 @@
     ],
     "stats": {
       "requiredCount": 0,
-      "optionalCount": 4
+      "optionalCount": 6
     },
-    "typeDeclaration": "import type { LambdaFunctionLogging } from 'stacktape';\n\n// [!code focus-start]\ntype SsrWebServerLambdaConfig = {\n  /** Connect to VPC resources (databases, Redis). **Warning:** function loses direct internet access. */\n  joinDefaultVpc?: boolean;\n  /** Logging config. Logs are sent to CloudWatch. View with `stacktape logs` or in the AWS console. */\n  logging?: LambdaFunctionLogging;\n  /** Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU. */\n  memory?: number;\n  /** Max execution time in seconds. Max: 30. */\n  timeout?: number;\n};\n// [!code focus-end]"
+    "typeDeclaration": "import type { LambdaFunctionLogging } from 'stacktape';\n\n// [!code focus-start]\ntype SsrWebServerLambdaConfig = {\n  /** Connect to VPC resources (databases, Redis). **Warning:** function loses direct internet access. */\n  joinDefaultVpc?: boolean;\n  /** Logging config. Logs are sent to CloudWatch. View with `stacktape logs` or in the AWS console. */\n  logging?: LambdaFunctionLogging;\n  /** Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU. */\n  memory?: number;\n  /** Maximum number of server function instances that can run at the same time. */\n  reservedConcurrency?: number;\n  /** Node.js version of the server function. */\n  runtime?: \"nodejs22.x\" | \"nodejs24.x\" | \"nodejs26.x\";\n  /** Max execution time in seconds. Max: 30. */\n  timeout?: number;\n};\n// [!code focus-end]"
   },
   "StackConfig": {
     "definitionName": "StackConfig",

@@ -116,7 +116,7 @@ const packageApp = (
       staticOutputPath: 'output/public',
       handlerFileName: 'entry.mjs',
       requiredAdapterPackages: ['adapter'],
-      bundledApplicationPackages: ['bundled'],
+      buildOnlyPackages: ['bundled'],
       adapterConfigurationHint: 'Use the Node server adapter.',
       staticAssetPrefix: '',
       wrapperType: 'node-http',
@@ -269,7 +269,7 @@ test('the SSR artifact preserves server-relative client files required by Astro'
         serverOutputPath: 'output/server',
         staticOutputPath: 'output/client',
         preserveServerOutputDirectory: true,
-        copyStaticAssetsToServerDirectory: 'client'
+        serverStaticFiles: { directory: 'client', include: ['asset.txt'] }
       }
     );
     const { response } = await invokeArtifact(output[0]!.artifactPath!);

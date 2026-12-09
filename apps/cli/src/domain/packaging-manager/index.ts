@@ -1616,8 +1616,9 @@ export class PackagingManager {
         operationReporter.createChildLogger({ instanceId, label: instanceId, parentEventType: 'PACKAGE_ARTIFACTS' }),
       buildConfig: {
         buildCommand: resource.buildCommand || frameworkConfig.defaultBuildCommand,
-        bundledApplicationPackages: frameworkConfig.bundledApplicationPackages,
-        copyStaticAssetsToServerDirectory: frameworkConfig.copyStaticAssetsToServerDirectory,
+        buildOnlyPackages: frameworkConfig.buildOnlyPackages,
+        serverStaticFiles: frameworkConfig.serverStaticFiles,
+        prerenderedOutputPath: frameworkConfig.prerenderedOutputPath,
         workingDir,
         serverOutputPath: frameworkConfig.serverOutputPath,
         staticOutputPath: frameworkConfig.staticOutputPath,
@@ -1651,7 +1652,11 @@ export class PackagingManager {
         fsPaths.absoluteBuildFolderPath({ invocationId: globalStateManager.invocationId }),
         '_bin-install'
       ),
-      dockerBuildOutputArchitecture: 'linux/amd64'
+      dockerBuildOutputArchitecture: 'linux/amd64',
+      lambdaRuntimeVersion: resolveNodeVersion({
+        runtime: resource._nestedResources.serverFunction.runtime,
+        target: 'lambda'
+      })
     });
 
     packagingOutputs.forEach((result) => this.#recordPackagedJob(result));

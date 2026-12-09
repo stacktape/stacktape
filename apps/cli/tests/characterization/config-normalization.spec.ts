@@ -990,7 +990,7 @@ describe('single-server-Lambda SSR web materialization', () => {
     SSR_WEB_FRAMEWORKS.forEach((framework) => {
       const serverFunction = serverFunctionOf(framework);
 
-      expect(serverFunction.runtime).toBe('nodejs22.x');
+      expect(serverFunction.runtime).toBe('nodejs24.x');
       expect(serverFunction.memory).toBe(1024);
       expect(serverFunction.timeout).toBe(30);
       expect(serverFunction.joinDefaultVpc).toBeUndefined();
