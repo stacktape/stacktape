@@ -106,6 +106,7 @@ test('the release publishes auth.md, which sends agents to the CLI sign-in', () 
 
 const blogPage = (slug: string) => readFileSync(join(directory, 'blog', slug, 'index.html'), 'utf8');
 const DRAFTS = ['stacktape-v4', 'kitchen-sink'];
+const PUBLISHED = ['stacktape-4-2-0'];
 const LEGACY = ['ecs-enhanced-deployment', 'why-i-do-not-use-load-balancer'];
 
 test('blog posts keep their URLs, and drafts are reachable but hidden from search, the index, the feed and the sitemap', () => {
@@ -121,6 +122,11 @@ test('blog posts keep their URLs, and drafts are reachable but hidden from searc
     assert.doesNotMatch(feed, new RegExp(`/blog/${slug}/`), slug);
     assert.doesNotMatch(sitemap, new RegExp(`/blog/${slug}/`), slug);
   }
+  for (const slug of PUBLISHED) {
+    assert.match(index, new RegExp(`href="/blog/${slug}"`), slug);
+    assert.match(feed, new RegExp(`/blog/${slug}/`), slug);
+    assert.match(sitemap, new RegExp(`/blog/${slug}/`), slug);
+  }
   // Newest first: the August 2024 post before the February one.
   assert.ok(index.indexOf(`/blog/${LEGACY[1]}`) < index.indexOf(`/blog/${LEGACY[0]}`));
   assert.match(
@@ -133,16 +139,16 @@ test('the feed lists the published posts with absolute links, dates and authors'
   const feed = readFileSync(join(directory, 'blog', 'rss.xml'), 'utf8');
   assert.match(feed, /^<\?xml version="1\.0" encoding="UTF-8"\?><rss version="2\.0"/);
   const items = [...feed.matchAll(/<item>([\s\S]*?)<\/item>/g)].map(([, item]) => item ?? '');
-  assert.equal(items.length, LEGACY.length);
+  assert.equal(items.length, PUBLISHED.length + LEGACY.length);
   for (const item of items) {
     assert.match(item, /<link>https:\/\/stacktape\.com\/blog\/[a-z0-9-]+\/<\/link>/);
     assert.match(item, /<pubDate>\w{3}, \d{2} \w{3} \d{4} 00:00:00 GMT<\/pubDate>/);
-    assert.match(item, /<dc:creator>Šimon Obetko<\/dc:creator>/);
+    assert.match(item, /<dc:creator>(?:Matúš Čongrády|Šimon Obetko)<\/dc:creator>/);
   }
 });
 
 test('every post has its own 1200 × 630 Open Graph image, and other pages keep the shared one', () => {
-  for (const slug of [...LEGACY, ...DRAFTS]) {
+  for (const slug of [...PUBLISHED, ...LEGACY, ...DRAFTS]) {
     const png = readFileSync(join(directory, 'blog', slug, 'og.png'));
     assert.equal(png.subarray(1, 4).toString(), 'PNG', slug);
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630], slug);
