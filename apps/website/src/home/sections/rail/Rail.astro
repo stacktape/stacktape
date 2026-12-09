@@ -1,0 +1,60 @@
+---
+import './rail.css';
+
+/*
+ * A section's points as a rail: the index row (every point's short name and the two buttons), then one row of cards
+ * that scrolls sideways. The cards are the slot: one `Card.astro` for each entry of `points`, in the same order.
+ * `rail.css` explains the look and `rail.ts` the behaviour. Without the script the row still scrolls and snaps.
+ */
+type Props = {
+  /** What the cards are about, for assistive technology: the section's headline. */
+  label: string;
+  /** The points in the order of the cards: each card's `point`, and the short name the index shows for it. */
+  points: readonly { id: string; name: string }[];
+};
+
+const { label, points } = Astro.props;
+const STEPS = [
+  { by: -1, name: 'Previous', path: 'M9.5 3.5 5 8l4.5 4.5' },
+  { by: 1, name: 'Next', path: 'M6.5 3.5 11 8l-4.5 4.5' }
+];
+---
+
+<div class="rail" data-rail role="group" aria-roledescription="carousel" aria-label={label}>
+  <div class="rail__bar">
+    <nav class="rail__index" aria-label={`${label}: points`}>
+      <ol class="rail__names">
+        {
+          points.map(({ id, name }) => (
+            <li>
+              <button type="button" class="rail__name" data-rail-to={id}>
+                {name}
+              </button>
+            </li>
+          ))
+        }
+      </ol>
+      <span class="rail__thumb" aria-hidden="true"></span>
+    </nav>
+    <div class="rail__steps">
+      {
+        STEPS.map(({ by, name, path }) => (
+          <button type="button" class="rail__step" data-rail-step={by} aria-label={name} disabled={by < 0}>
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path d={path} />
+            </svg>
+          </button>
+        ))
+      }
+    </div>
+  </div>
+  <div class="rail__track" data-rail-track>
+    <div class="rail__cards"><slot /></div>
+  </div>
+</div>
+
+<script>
+  import { mountRails } from './rail';
+
+  mountRails();
+</script>

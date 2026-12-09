@@ -1,0 +1,221 @@
+---
+import Card from '../rail/Card.astro';
+import { DOCKER_CHECK } from './section1';
+
+/*
+ * The wizard's check before a deploy, as the rows of a pipeline: each service is built and then started in Docker.
+ * `api` passes both steps. `worker` builds and does not start, so its row ends in the error and the deploy under the
+ * rows is held.
+ *
+ * Passed steps carry the picture's teal; the one failed step is the page's red, and nothing else is coloured. While
+ * the card plays, the steps run in order and the deploy button goes from ready to held.
+ */
+const { name, steps, services, deploy, held } = DOCKER_CHECK;
+const MARKS = { passed: 'M3 8.5l3.2 3.2L13 4.8', failed: 'M4 4l8 8M12 4l-8 8' };
+const summary = `${name}: ${services.map((service) => `${service.name} ${service.result.toLowerCase()}${service.error ? ` (${service.error})` : ''}`).join(', ')}. ${deploy}: ${held.toLowerCase()}.`;
+---
+
+<Card point="a3" title={DOCKER_CHECK.title} line={DOCKER_CHECK.line} motion={3200}>
+  <div class="dk rail-sheet" role="img" aria-label={summary}>
+    <p class="rail-sheet__bar">{name}</p>
+    <ul>
+      {
+        services.map((service, at) => (
+          <li class:list={['dk__service', service.error && 'dk__service--failed']} style={`--dk-at: ${at}`}>
+            <b class="rail-mono">{service.name}</b>
+            <ol class="dk__steps">
+              {steps.map((step, index) => (
+                <li class:list={[index >= service.passed && 'dk__step--failed']} style={`--dk-step: ${index}`}>
+                  <svg class="rail-mark" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                    <path d={index < service.passed ? MARKS.passed : MARKS.failed} />
+                  </svg>
+                  {step}
+                </li>
+              ))}
+            </ol>
+            <span class="dk__result">{service.result}</span>
+            {service.error ? <p class="dk__error rail-mono">{service.error}</p> : null}
+          </li>
+        ))
+      }
+    </ul>
+    <p class="dk__deploy">
+      <span class="dk__button">
+        <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+          <path d="M4 7.5h8v6H4zM5.75 7.5V5a2.25 2.25 0 0 1 4.5 0v2.5" />
+        </svg>
+        {deploy}
+      </span>
+      <span class="dk__held">{held}</span>
+    </p>
+  </div>
+</Card>
+
+<style>
+  /* A service's row: its name, its two steps joined by a line, and how the check ended. */
+  .dk__service {
+    --dk-link: 1.5rem;
+    display: grid;
+    grid-template-columns: 3.75rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 0.75rem;
+    padding: 0.8125rem 1rem;
+    border-block-end: 1px solid var(--rail-hair);
+  }
+
+  .dk__service b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  .dk__steps {
+    display: flex;
+    align-items: center;
+  }
+
+  .dk__steps li {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.1875rem 0.5625rem 0.1875rem 0.4375rem;
+    border: 1px solid var(--rail-teal-line);
+    background: var(--rail-teal-ground);
+    color: var(--brand-text);
+    font-size: 0.75rem;
+    line-height: 1.3;
+  }
+
+  .dk__steps li + li {
+    margin-inline-start: var(--dk-link);
+  }
+
+  /* The line from one step to the next. */
+  .dk__steps li + li::before {
+    position: absolute;
+    inline-size: var(--dk-link);
+    block-size: 1px;
+    background: var(--rail-border-lit);
+    content: '';
+    translate: calc(-100% - 0.4375rem - 1px) 0;
+  }
+
+  .dk__steps .dk__step--failed {
+    border-color: color-mix(in srgb, var(--home-bad), transparent 50%);
+    background: color-mix(in srgb, var(--home-bad), transparent 88%);
+  }
+
+  .dk__step--failed :global(.rail-mark) {
+    stroke: var(--home-bad);
+  }
+
+  .dk__result {
+    color: var(--s1-soft);
+    font-size: 0.75rem;
+  }
+
+  .dk__service--failed .dk__result {
+    color: var(--home-bad);
+  }
+
+  /* What the container printed when it did not start. */
+  .dk__error {
+    grid-column: 2 / -1;
+    margin-block-start: 0.5rem;
+    overflow: hidden;
+    color: var(--s1-quiet);
+    font-size: 0.6875rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The deploy button, held: grey, with a lock. */
+  .dk__deploy {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.8125rem 1rem;
+    color: var(--s1-quiet);
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .dk__button {
+    display: flex;
+    align-items: center;
+    gap: 0.4375rem;
+    padding: 0.375rem 0.75rem 0.375rem 0.625rem;
+    border: 1px solid var(--rail-sheet-border);
+    background: rgb(255 255 255 / 3%);
+    color: var(--s1-quiet);
+    font-size: 0.8125rem;
+    font-weight: 500;
+  }
+
+  .dk__button svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+  }
+
+  /* A phone: the same rows with less air between their parts. */
+  @container rail-stage (max-width: 22.5rem) {
+    .dk__service {
+      --dk-link: 1rem;
+      grid-template-columns: 3.25rem minmax(0, 1fr) auto;
+      gap: 0 0.5rem;
+      padding-inline: 0.75rem;
+    }
+
+    .dk__deploy {
+      gap: 0.5rem;
+      padding-inline: 0.75rem;
+      font-size: 0.6875rem;
+    }
+
+    .dk__button {
+      padding-inline: 0.5rem;
+    }
+  }
+
+  /* The steps run in order, service by service; then the deploy is held. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .dk__steps li {
+      animation: dk-step 0.3s calc(var(--dk-at) * 1.05s + var(--dk-step) * 0.5s + 0.3s) both;
+    }
+
+    :global(.rail-card[data-play]) :is(.dk__result, .dk__error) {
+      animation: dk-show 0.3s calc(var(--dk-at) * 1.05s + 1.1s) both;
+    }
+
+    :global(.rail-card[data-play]) .dk__button {
+      animation: dk-hold 0.35s 2.5s both;
+    }
+
+    :global(.rail-card[data-play]) .dk__button svg,
+    :global(.rail-card[data-play]) .dk__held {
+      animation: dk-show 0.35s 2.5s both;
+    }
+  }
+
+  @keyframes dk-step {
+    from {
+      border-color: var(--rail-sheet-border);
+      background: none;
+      color: var(--s1-faint);
+      stroke-opacity: 0;
+    }
+  }
+
+  @keyframes dk-show {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes dk-hold {
+    from {
+      border-color: var(--rail-border-lit);
+      color: var(--brand-text);
+    }
+  }
+</style>

@@ -16,45 +16,51 @@ export const OPENER = {
   claim: 'Stacktape finds the savings in your real AWS usage and sends them to your team.'
 };
 
+/** The section's points in the order of the rail's cards, each with the short name the index shows for it. */
+export const POINTS = [
+  { id: 'p1', name: 'Automatic savings' },
+  { id: 'p2', name: 'Sleeping stages' },
+  { id: 'p3', name: 'Cheap by design' },
+  { id: 'p4', name: 'Spot' },
+  { id: 'a4', name: 'Spend breakdown' },
+  { id: 'a1', name: 'Runaway queues' }
+] as const;
+
 const PROJECT = 'acme-shop';
 
 /**
- * The lead: the weekly savings report as it arrives in Slack. Each amount is its own estimate, so the message has no
- * sum. The config edit is not in the message: its one link opens the Console, where the edit is.
- *
- * The line of evidence under each finding is drawn ahead of the product: the Console's Savings page shows it today,
- * the Slack card does not print it yet.
+ * The lead: the weekly savings report as it arrives in Slack, in a channel of the team's workspace. A finding says what
+ * to change, on which stage, and what it saves a month. Each amount is its own estimate, so the message has no sum. The
+ * config edit and the usage behind a finding are not in the message: its one link opens the Console, where they are.
  */
 export const SAVINGS = {
   title: 'Automatic savings from real AWS usage',
   line: 'Stacktape checks your last 14 days of AWS usage daily. Safe ways to save go to Slack.',
-  found: 'Found automatically',
+  workspace: 'Acme',
+  channels: ['general', 'deploys', 'aws-costs', 'incidents', 'support'],
   channel: 'aws-costs',
   sender: 'Stacktape',
-  sent: 'Monday 08:00 UTC',
+  sent: 'Monday 08:00',
   heading: '2 new ways to save',
-  context: ['Costs', '30 Nov – 6 Dec', 'estimates from list prices'],
   findings: [
     {
       title: 'Let staging sleep outside 08:00–18:00 UTC (Mon–Fri)',
       stage: `${PROJECT} / staging`,
-      monthly: '41.00',
-      evidence: '0 requests outside those hours in 14 days'
+      monthly: '41.00'
     },
     {
       title: 'Move mainDb from db.t4g.medium to db.t4g.small',
       stage: `${PROJECT} / production`,
       /** $0.065 − $0.032 an hour, for 720 hours. */
-      monthly: '23.76',
-      evidence: 'Peak CPU 18% in 14 days, 62% of memory free'
+      monthly: '23.76'
     }
   ],
   link: 'Open Costs in Console'
 } as const;
 
 /**
- * One week of the staging stage as a calendar of seven day rows: awake from 08:00 to 18:00 on working days, and once on Saturday, when a
- * visit woke it. The share of the week it sleeps is computed from these hours.
+ * One week of the staging stage as a calendar of seven day rows: awake from 08:00 to 18:00 on working days, and once on
+ * Saturday, when a visit woke it. The share of the week it sleeps is computed from these hours.
  */
 const AWAKE = { from: 8, to: 18 };
 const VISIT = { from: 13, to: 16 };
@@ -85,13 +91,14 @@ export const SLEEP = {
   asleep: 'Asleep',
   visit: 'Woke on a visit',
   share: `${Math.round(((WEEK_HOURS - AWAKE_HOURS) / WEEK_HOURS) * 100)}% of the week`,
-  never: 'Production never sleeps.',
-  summary: `Awake ${clock(AWAKE.from)} to ${clock(AWAKE.to)} from Monday to Friday and for three hours on Saturday after a visit. Asleep ${WEEK_HOURS - AWAKE_HOURS} of ${WEEK_HOURS} hours.`
+  summary: `Awake ${clock(AWAKE.from)} to ${clock(AWAKE.to)} from Monday to Friday and for three hours on Saturday after a visit. Asleep ${WEEK_HOURS - AWAKE_HOURS} of ${WEEK_HOURS} hours. Production never sleeps.`
 };
 
 /**
- * What the usual AWS setup costs against what Stacktape uses, part by part. `how` says whether Stacktape does it
- * without being asked or after one line of config. The rows are separate cases and are never added up.
+ * What the usual AWS setup costs against what Stacktape uses, part by part. `part` names the row for assistive
+ * technology; the picture shows the two sides. `how` says whether Stacktape does it
+ * without being asked or after one line of config. The rows are separate cases and are never added up. The prices are
+ * fixed monthly prices before usage, at AWS list prices.
  *
  * - Load balancer: $0.0225 an hour plus two public IPv4 addresses. An HTTP API Gateway has no hourly price.
  * - NAT in two zones: two NAT Gateways against two t4g.nano instances, each with a public IPv4 address.
@@ -102,7 +109,7 @@ export const SLEEP = {
 export const CHEAP = {
   title: 'Engineered cheap from day one',
   line: 'No load balancer or NAT Gateway unless you ask. Switch to EC2 or ARM in one line.',
-  columns: { part: 'What you need', usual: 'Typical AWS setup', ours: 'Stacktape' },
+  columns: { usual: 'Typical AWS', ours: 'Stacktape' },
   rows: [
     {
       part: 'Public HTTPS endpoint',
@@ -111,8 +118,8 @@ export const CHEAP = {
     },
     {
       part: 'Outbound internet, 2 zones',
-      usual: { name: '2 NAT Gateways', price: '~$64/mo' },
-      ours: { name: '2 small EC2 instances', price: '~$14/mo', how: 'one config line' }
+      usual: { name: 'NAT Gateways, 2 zones', price: '~$64/mo' },
+      ours: { name: '2 small EC2 instances', price: '~$14/mo', how: 'one line' }
     },
     {
       part: 'Network for 6 test stages',
@@ -121,27 +128,76 @@ export const CHEAP = {
     },
     {
       part: 'Service with 2 vCPU, 4 GB',
-      usual: { name: 'Fargate', price: '~$75/mo' },
-      ours: { name: 'EC2 instance', price: '~$53/mo + disk', how: 'one config line' }
+      usual: { name: 'Fargate, 2 vCPU, 4 GB', price: '~$75/mo' },
+      ours: { name: 'EC2 instance', price: '~$53/mo + disk', how: 'one line' }
     }
-  ],
-  note: 'Fixed prices before usage. AWS list prices, us-east-1.'
+  ]
 } as const;
 
 /**
  * Where the tasks of each stage run. A block is one running task. Production keeps one task on on-demand capacity and
  * runs the rest on Fargate Spot; staging and previews run on Spot only. "Up to 70%" is the bound AWS states for
- * Fargate Spot: it has no fixed price, so the picture shows no dollar amounts.
+ * Fargate Spot: it has no fixed price, so the picture shows no dollar amounts. `reclaimed` is the number of
+ * production's Spot tasks that AWS takes back while the card plays; they return before it ends.
  */
 export const SPOT = {
   title: 'Mix on-demand with Spot compute',
   line: 'Production keeps an on-demand base. Extra tasks, staging and previews run on Spot.',
-  discount: 'Spot: up to 70% off',
-  unit: 'One block is one running task',
-  kinds: { onDemand: 'On-demand', spot: 'Spot' },
+  kinds: { onDemand: 'On-demand', spot: 'Spot, up to 70% off' },
   stages: [
-    { name: 'production', onDemand: 1, spot: 3, note: 'Stays up if AWS takes Spot back' },
-    { name: 'staging', onDemand: 0, spot: 4, note: 'One config line' },
-    { name: 'pr-142', onDemand: 0, spot: 2, note: 'On by default for previews' }
+    { name: 'production', onDemand: 1, spot: 3, reclaimed: 2, note: 'Stays up if AWS takes Spot back' },
+    { name: 'staging', onDemand: 0, spot: 4, reclaimed: 0, note: 'One config line' },
+    { name: 'pr-142', onDemand: 0, spot: 2, reclaimed: 0, note: 'On by default for previews' }
   ]
+} as const;
+
+/**
+ * November's AWS bill of the sample as the Console splits it: the project, its stages, and the resources of the stage
+ * that is open. The amounts are illustrations of what AWS billed, usage included, so production is a little above the
+ * list-price estimate of the first section. A stage's total is the sum of its lines.
+ */
+const BILLED = [
+  { name: 'api', cost: 81.2 },
+  { name: 'mainDb', cost: 55.9 },
+  { name: 'worker', cost: 42.75 },
+  { name: 'cache', cost: 18.43 },
+  { name: 'web', cost: 2.86 },
+  { name: 'jobQueue', cost: 0.42 }
+];
+const BILL_STAGES = [
+  { name: 'production', cost: BILLED.reduce((sum, { cost }) => sum + cost, 0), resources: BILLED },
+  { name: 'staging', cost: 57.78, resources: [] },
+  { name: 'pr-142', cost: 12.6, resources: [] }
+];
+const dollars = (amount: number) => `$${amount.toFixed(2)}`;
+
+export const BILL = {
+  title: 'Spend by project, stage and resource',
+  line: 'Daily AWS spend, split by project, stage and resource.',
+  project: PROJECT,
+  month: 'November 2026',
+  total: dollars(BILL_STAGES.reduce((sum, { cost }) => sum + cost, 0)),
+  stages: BILL_STAGES.map(({ name, cost, resources }) => ({
+    name,
+    cost: dollars(cost),
+    resources: resources.map((resource) => ({ name: resource.name, cost: dollars(resource.cost) }))
+  }))
+};
+
+/**
+ * Spend protection on a staging stage: a function that only one SQS queue invokes spends far above its normal, so its
+ * queue trigger is paused and the messages wait in the queue. The function and its queue are not part of the sample's
+ * six resources: the sample's queue feeds a container service, which spend protection only alerts on.
+ *
+ * The pause is a setting the team turns on, it applies to functions whose only way in is one queue, and it ends by
+ * itself after at most 24 hours. It is not a limit on the bill.
+ */
+export const RUNAWAY = {
+  title: 'Stop runaway queues in minutes',
+  line: 'An opt-in check pauses a runaway SQS-triggered function and keeps its messages in the queue.',
+  alert: { what: 'sendEmail spends 40× its normal', rate: '$4.80/h' },
+  queue: { name: 'emailQueue', kept: 120, says: 'messages kept' },
+  trigger: 'Trigger paused',
+  fn: { name: 'sendEmail', says: 'Not invoked' },
+  ends: 'Resumes by itself within 24 hours.'
 } as const;

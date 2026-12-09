@@ -1,22 +1,27 @@
 ---
 import '../scale.css';
 import '../section.css';
+import Rail from '../rail/Rail.astro';
+import DockerCheck from './DockerCheck.astro';
 import Extend from './Extend.astro';
 import HeavyLifting from './HeavyLifting.astro';
+import Import from './Import.astro';
 import Label from './Label.astro';
 import Proposal from './Proposal.astro';
-import { HEADLINE, OPENER } from './section1';
+import Workflow from './Workflow.astro';
+import { HEADLINE, OPENER, POINTS } from './section1';
 
 /*
  * The home page's first section, in the label hero's language (`heroes/label/Hero.astro`): a quiet dark page and dark
  * surfaces. Its sizes come from the sections' shared scale (`../scale.css`). Every word and number is in `section1.ts`.
  *
- * Three points, each a title and one line over a picture of its own kind: the stack the wizard proposes (a diagram
- * with its prices), what Stacktape sets up beyond the six named resources (a short list beside a checked list) and how
- * to change it (two editor cards).
+ * The head, then the section's six points as a rail of cards (`../rail/`): a card is a picture over a title and one
+ * line. Each picture is a different familiar thing: the stack the wizard proposes with its prices, a checked list, a
+ * config file over the template it changes, a deployment file beside what it becomes, a check that holds a deploy, and
+ * the steps of a workflow run.
  *
- * The section is calm on purpose. Teal tape is used once, on the headline's first word, and grey tape once, on the 76
- * resources Stacktape sets up: six against 76 is what a visitor should take from the section.
+ * The section is calm on purpose. Teal tape is used once, on the headline's first word. Inside the cards teal marks
+ * only the one thing a card is about.
  */
 ---
 
@@ -29,65 +34,33 @@ import { HEADLINE, OPENER } from './section1';
       </h2>
       <p class="s1__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
     </header>
-    <div class="s1__points">
-      <Proposal />
-      <HeavyLifting />
-      <Extend />
-    </div>
   </div>
+  <Rail label={`${HEADLINE.taped} ${HEADLINE.plain}`} points={POINTS}>
+    <Proposal />
+    <HeavyLifting />
+    <Extend />
+    <Import />
+    <DockerCheck />
+    <Workflow />
+  </Rail>
 </section>
 
 <style is:global>
-  /* The shared section values (`../section.css`) under this section's names, and its own. */
+  /* The shared section values (`../section.css`) under this section's names, for the pictures in its cards. */
   .s1 {
-    --s1-gutter: var(--home-gutter);
-    --s1-font: var(--home-font);
     --s1-mono: var(--home-mono);
     --s1-soft: var(--home-soft);
     --s1-quiet: var(--home-quiet);
     --s1-faint: var(--home-faint);
-    --s1-line: var(--home-line);
-    --s1-card: var(--home-card);
-    --s1-card-border: var(--home-card-border);
-    /* The hero's start card without its long shadow. */
-    --s1-card-shadow: inset 0 1px 0 rgb(255 255 255 / 5%), 0 1px 1px rgb(0 0 0 / 40%);
-    --s1-well: var(--home-well);
-  }
-
-  /* A point's title and its one line stand over its picture: side by side when the frame is wide, stacked otherwise. */
-  .s1 .s1-point__words {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.25rem 1.5rem;
-    margin-block-end: clamp(0.875rem, 1.3cqi, 1.125rem);
-  }
-
-  .s1 .s1-point__title {
-    color: var(--brand-text);
-    font: 700 var(--home-point-title-size) / 1.25 var(--brand-font-heading);
-    letter-spacing: -0.022em;
-  }
-
-  .s1 .s1-point__line {
-    color: var(--s1-quiet);
-    font-size: var(--home-point-line-size);
-    line-height: 1.5;
-    text-wrap: pretty;
-  }
-
-  .s1 .s1-point__line code {
-    color: var(--s1-soft);
-    font: 0.875em var(--s1-mono);
+    padding-block: var(--home-section-pad);
   }
 </style>
 
 <style>
   .s1__frame {
     container-type: inline-size;
-    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--s1-gutter));
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--home-gutter));
     margin-inline: auto;
-    padding-block: var(--home-section-pad);
   }
 
   /* The logo's white word, with the claim on a piece of the logo's tape beside it, as in the logo itself. */
@@ -121,11 +94,5 @@ import { HEADLINE, OPENER } from './section1';
 
   .s1__head {
     margin-block-end: var(--home-head-gap);
-  }
-
-  .s1__points {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: var(--home-point-gap);
   }
 </style>

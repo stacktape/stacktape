@@ -1,0 +1,250 @@
+---
+import Card from '../rail/Card.astro';
+import { RUNAWAY } from './section2';
+
+/*
+ * A queue, a pause, a function. On top the alert: the function spends many times its normal. Under it the queue with
+ * its waiting messages, the paused trigger between the two, and the function that is no longer invoked. The pause is
+ * the picture's one teal thing.
+ *
+ * While the card plays, the runaway happens first: messages rush from the queue into the function. Then the alert
+ * arrives, the trigger is paused, and the messages collect in the queue instead.
+ */
+const { alert, queue, trigger, fn, ends } = RUNAWAY;
+/** The messages drawn in the queue, and those drawn on their way to the function while the card plays. */
+const KEPT = 12;
+const RUSHING = 3;
+const summary = `${alert.what}, ${alert.rate}. ${trigger}: ${queue.kept} ${queue.says} in ${queue.name}, ${fn.name} is not invoked. ${ends}`;
+---
+
+<Card point="a1" title={RUNAWAY.title} line={RUNAWAY.line} motion={3200}>
+  <div class="rw" role="img" aria-label={summary}>
+    <p class="rw__alert rail-sheet">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <path d="M8 2.5 14 13H2zM8 6.5v3M8 11v.5" />
+      </svg>
+      <span>{alert.what}</span>
+      <b>{alert.rate}</b>
+    </p>
+    <div class="rw__flow">
+      <p class="rw__box rw__queue rail-sheet">
+        <b class="rail-mono">{queue.name}</b>
+        <span class="rw__messages">{Array.from({ length: KEPT }, (_, at) => <i style={`--rw-at: ${at}`} />)}</span>
+        <small>{`${queue.kept} ${queue.says}`}</small>
+      </p>
+      <p class="rw__trigger">
+        <span class="rw__rush">{Array.from({ length: RUSHING }, (_, at) => <i style={`--rw-at: ${at}`} />)}</span>
+        <i class="rw__pause">
+          <svg class="rail-mark" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+            <path d="M6 4.5v7M10 4.5v7" />
+          </svg>
+        </i>
+        <small>{trigger}</small>
+      </p>
+      <p class="rw__box rw__fn rail-sheet">
+        <b class="rail-mono">{fn.name}</b>
+        <small>{fn.says}</small>
+      </p>
+    </div>
+    <p class="rw__ends">{ends}</p>
+  </div>
+</Card>
+
+<style>
+  .rw {
+    display: grid;
+    gap: 1.25rem;
+  }
+
+  /* The alert: what spends, how far above its normal, and at what rate. */
+  .rw__alert {
+    display: flex;
+    align-items: center;
+    gap: 0.5625rem;
+    padding: 0.625rem 0.875rem;
+    color: var(--brand-text);
+  }
+
+  .rw__alert svg {
+    flex: none;
+    fill: none;
+    stroke: var(--home-bad);
+    stroke-linecap: square;
+    stroke-width: 1.4;
+  }
+
+  .rw__alert span {
+    flex: 1;
+  }
+
+  .rw__alert b {
+    color: var(--s2-soft);
+    font-weight: 500;
+  }
+
+  /* The queue, the trigger between, the function. */
+  .rw__flow {
+    display: grid;
+    --rw-trigger: 6.75rem;
+    grid-template-columns: minmax(0, 1fr) var(--rw-trigger) 6.5rem;
+    align-items: stretch;
+  }
+
+  .rw__box {
+    display: grid;
+    align-content: start;
+    gap: 0.5625rem;
+    padding: 0.875rem 0.875rem 0.9375rem;
+  }
+
+  .rw__box b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  .rw small {
+    color: var(--s2-quiet);
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  /* The messages that wait: two rows of small blocks. */
+  .rw__messages {
+    display: grid;
+    grid-template-columns: repeat(6, 0.75rem);
+    gap: 0.1875rem;
+  }
+
+  .rw__messages i {
+    block-size: 0.75rem;
+    background: #4a5454;
+  }
+
+  /* The function is not invoked: a step dimmer than the queue. */
+  .rw__fn {
+    box-shadow: none;
+  }
+
+  .rw__fn b {
+    color: var(--s2-soft);
+  }
+
+  /* The trigger: a line from the queue to the function, with the pause on it. */
+  .rw__trigger {
+    position: relative;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 0.4375rem;
+    background: linear-gradient(var(--rail-border-lit), var(--rail-border-lit)) 0 calc(50% - 0.6875rem) / 100% 1px no-repeat;
+  }
+
+  .rw__pause {
+    display: grid;
+    place-items: center;
+    inline-size: 1.5rem;
+    block-size: 1.5rem;
+    border: 1px solid var(--brand-teal);
+    background: #12201f;
+  }
+
+  .rw__trigger small {
+    color: var(--brand-teal);
+    font-weight: 500;
+  }
+
+  /* Messages on their way to the function: only while the card plays. */
+  .rw__rush i {
+    position: absolute;
+    inset-block-start: calc(50% - 0.6875rem - 0.25rem);
+    inset-inline-start: 0;
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    background: var(--home-bad);
+    opacity: 0;
+  }
+
+  .rw__ends {
+    color: var(--s2-quiet);
+    font-size: 0.75rem;
+  }
+
+  /* A phone: a smaller alert and narrower boxes, so the three parts stay side by side. */
+  @container rail-stage (max-width: 22.5rem) {
+    .rw__alert {
+      padding-inline: 0.625rem;
+      font-size: 0.75rem;
+    }
+
+    .rw__flow {
+      --rw-trigger: 5.5rem;
+      grid-template-columns: minmax(0, 1fr) var(--rw-trigger) 5.375rem;
+    }
+
+    .rw__box {
+      padding-inline: 0.625rem;
+    }
+
+    .rw small {
+      font-size: 0.6875rem;
+    }
+  }
+
+  /* The runaway, then the alert, the pause, and the messages collecting in the queue. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .rw__rush i {
+      animation: rw-rush 0.42s calc(var(--rw-at) * 0.14s + 0.1s) linear 3;
+    }
+
+    :global(.rail-card[data-play]) .rw__alert {
+      animation: rw-arrive 0.35s 0.9s both;
+    }
+
+    :global(.rail-card[data-play]) :is(.rw__pause, .rw__trigger small, .rw__fn small, .rw__ends) {
+      animation: rw-arrive 0.3s 1.55s both;
+    }
+
+    :global(.rail-card[data-play]) .rw__fn {
+      animation: rw-burn 1.6s both;
+    }
+
+    :global(.rail-card[data-play]) .rw__messages i {
+      animation: rw-kept 0.25s calc(var(--rw-at) * 0.09s + 1.75s) both;
+    }
+
+    :global(.rail-card[data-play]) .rw__queue small {
+      animation: rw-arrive 0.3s 2.8s both;
+    }
+  }
+
+  @keyframes rw-rush {
+    from {
+      opacity: 1;
+      translate: 0 0;
+    }
+
+    to {
+      opacity: 1;
+      translate: calc(var(--rw-trigger) - 0.5rem) 0;
+    }
+  }
+
+  @keyframes rw-arrive {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes rw-burn {
+    0%,
+    90% {
+      border-color: color-mix(in srgb, var(--home-bad), transparent 35%);
+    }
+  }
+
+  @keyframes rw-kept {
+    from {
+      opacity: 0.12;
+    }
+  }
+</style>

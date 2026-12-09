@@ -2,20 +2,25 @@
 import '../scale.css';
 import '../section.css';
 import Label from '../infrastructure/Label.astro';
+import Rail from '../rail/Rail.astro';
+import Bill from './Bill.astro';
 import Cheap from './Cheap.astro';
+import Runaway from './Runaway.astro';
 import Savings from './Savings.astro';
 import Sleep from './Sleep.astro';
 import Spot from './Spot.astro';
-import { HEADLINE, OPENER } from './section2';
+import { HEADLINE, OPENER, POINTS } from './section2';
 
 /*
  * The home page's second section, in the language of the label hero and at the sections' shared scale (`scale.css`).
  * Every word and number is in `section2.ts`.
  *
- * One thing is loud: the weekly savings message in Slack, on the section's only raised card. The other three pictures
- * are quiet, in thin lines and soft text, each of a kind people already know: a week in a small calendar with a
- * hairline around it, a price comparison sheet, and rows of blocks. Teal tape is on the headline only, and each picture
- * has at most one grey label, on its one most important fact.
+ * The head, then the section's six points as a rail of cards (`../rail/`): a card is a picture over a title and one
+ * line. Each picture is of a kind people already know: a message in Slack, a week in a small calendar, a price
+ * comparison, rows of blocks, a bill, and a queue with a pause on it.
+ *
+ * Teal tape is on the headline only. Inside the cards teal marks the one thing a card is about: an amount saved, an
+ * hour awake, a task on Spot, a paused trigger.
  */
 ---
 
@@ -29,63 +34,35 @@ import { HEADLINE, OPENER } from './section2';
       </h2>
       <p class="s2__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
     </header>
-    <Savings />
-    <div class="s2__pair">
-      <Sleep />
-      <Cheap />
-    </div>
-    <Spot />
   </div>
+  <Rail label={`${HEADLINE.before} ${HEADLINE.taped} ${HEADLINE.plain}`} points={POINTS}>
+    <Savings />
+    <Sleep />
+    <Cheap />
+    <Spot />
+    <Bill />
+    <Runaway />
+  </Rail>
 </section>
 
 <style is:global>
-  /* The shared section values (`../section.css`) under this section's names, and its own. */
+  /* The shared section values (`../section.css`) under this section's names, for the pictures in its cards. */
   .s2 {
-    --s2-gutter: var(--home-gutter);
-    --s2-font: var(--home-font);
     --s2-mono: var(--home-mono);
     --s2-soft: var(--home-soft);
     --s2-quiet: var(--home-quiet);
     --s2-faint: var(--home-faint);
-    --s2-line: var(--home-line);
-    --s2-card: var(--home-card);
-    --s2-card-border: var(--home-card-border);
-    --s2-card-shadow: var(--home-card-shadow);
-    /* Something that is on, and is ours: an hour awake, a task on Spot. A flat fill, quieter than the headline's tape. */
+    /* Something that is on, and is ours: an hour awake. A flat fill, quieter than the headline's tape. */
     --s2-on: #1f8f8f;
-    /* The words column of the two rows that have one, so their pictures start on the same line. */
-    --s2-words: minmax(0, 0.62fr) minmax(0, 1fr);
-    --s2-words-gap: clamp(2.5rem, 6cqi, 5.5rem);
-    --home-point-line-gap: 0.5rem;
-    border-block-start: 1px solid var(--s2-line);
-  }
-
-  /* What a picture is of, and a note under it: small quiet words, never tape. */
-  .s2 .s2-note {
-    color: var(--s2-quiet);
-    font-size: 0.8125rem;
-    line-height: 1.4;
-  }
-
-  .s2 .s2-note b {
-    color: var(--s2-soft);
-    font-weight: 500;
-  }
-
-  /* A picture's one grey label. */
-  .s2 .s2-fact {
-    font-size: 0.8125rem;
+    padding-block: var(--home-section-pad);
+    border-block-start: 1px solid var(--home-line);
   }
 </style>
 
 <style>
   .s2__frame {
-    container-type: inline-size;
-    display: grid;
-    row-gap: var(--home-point-gap);
-    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--s2-gutter));
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--home-gutter));
     margin-inline: auto;
-    padding-block: var(--home-section-pad);
   }
 
   /* The logo's white words, with the claim on the section's one piece of teal tape. */
@@ -115,24 +92,7 @@ import { HEADLINE, OPENER } from './section2';
     color: var(--brand-text);
   }
 
-  /* The frame's own gap stands between the head and the first picture too; the rest of the head's gap is added here. */
   .s2__head {
-    margin-block-end: calc(var(--home-head-gap) - var(--home-point-gap));
-  }
-
-  /*
-   * The calendar and the comparison sheet share a row, in the same two columns as the rows above and below: the small
-   * calendar under its words in the words column, the sheet where the other pictures start.
-   */
-  .s2__pair {
-    display: grid;
-    grid-template-columns: var(--s2-words);
-    gap: var(--home-point-gap) var(--s2-words-gap);
-  }
-
-  @container (max-width: 62rem) {
-    .s2__pair {
-      grid-template-columns: minmax(0, 1fr);
-    }
+    margin-block-end: var(--home-head-gap);
   }
 </style>

@@ -1,5 +1,5 @@
 /*
- * The styles of the two diagrams of acme-shop beside this file, the stack `stacktape init` proposes in the section's
+ * The styles of the diagram of acme-shop beside this file, the stack `stacktape init` proposes in the section's
  * first picture.
  *
  * `diagram.svg` is the real IsometricDiagram from @stacktape/ui-react, rendered once with `renderToStaticMarkup` under
@@ -9,9 +9,6 @@
  *   database, cache, jobQueue · worker: worker-service, js-bundle, 0.5 vCPU, 1 GB, 2 instances, connectTo jobQueue,
  *   database, cache · jobQueue: sqs-queue · database: relational-database, postgres 16, db.t4g.medium, 40 GB,
  *   accessibilityMode vpc · cache: redis, valkey, cache.t4g.small
- *
- * On phones, `diagram-phone.svg` uses the same node artwork on a 320 × 229 canvas. Each node has a separate label so
- * its text stays readable at the smallest width, and connector strokes keep their CSS-pixel thickness.
  *
  * The prices in `section1.ts` are what the wizard's estimator (packages/pricing/src/internal/pricing.ts) computes for
  * this config from AWS list prices in us-east-1: hourly rates × 720 hours, a $0.005 public IPv4 address per Fargate

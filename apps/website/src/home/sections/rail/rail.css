@@ -1,0 +1,363 @@
+/*
+ * The rail: a home page section's points as one row of cards that scrolls sideways. `Rail.astro` draws the index row
+ * and the scrolling row, `Card.astro` draws a card, and `rail.ts` wires the index, the two buttons, dragging with a
+ * mouse, the arrow keys and the cards' animations.
+ *
+ * Three levels are meant to be told apart at a glance: the section (its large headline), a card (a bounded surface
+ * with a picture, a title and one line, always in the same places) and the picture (a calm fragment in the page's
+ * greys, with teal on the one thing the card is about).
+ *
+ * A section sets nothing here. It writes its head, then `<Rail>` with one `<Card>` per point, and styles only the
+ * pictures inside its cards. A picture can use the parts at the end of this file: a sheet, mono text, a count that
+ * runs up while the card plays.
+ */
+@property --rail-count {
+  syntax: '<integer>';
+  initial-value: 0;
+  inherits: false;
+}
+
+.rail {
+  /* Where the page's frame starts, measured from the window's edge: the rail's first card starts there too. */
+  --rail-inset: max(var(--home-gutter), (100% - var(--site-width, 76rem)) / 2);
+  --rail-gap: 1rem;
+  --rail-card: min(26rem, 86vw);
+  --rail-stage: 17rem;
+  --rail-pad: 1.5rem;
+  /* A card is one step above the page; a sheet inside a picture is one step above the card. */
+  --rail-surface: #111616;
+  --rail-border: rgb(255 255 255 / 8%);
+  --rail-border-lit: rgb(255 255 255 / 18%);
+  --rail-sheet: #171d1d;
+  --rail-sheet-border: rgb(255 255 255 / 9%);
+  --rail-sheet-shadow: inset 0 1px 0 rgb(255 255 255 / 4%), 0 18px 32px -18px rgb(0 0 0 / 70%);
+  --rail-hair: rgb(255 255 255 / 7%);
+  /* Teal as a quiet ground, and as a line around something that is on. */
+  --rail-teal-ground: color-mix(in srgb, var(--brand-teal), transparent 88%);
+  --rail-teal-line: color-mix(in srgb, var(--brand-teal), transparent 55%);
+}
+
+/* The index row: the points' short names, with the two buttons at its end. It is as wide as the page's frame. */
+.rail__bar {
+  display: flex;
+  align-items: stretch;
+  gap: 1.5rem;
+  margin-inline: var(--rail-inset);
+  box-shadow: inset 0 -1px 0 var(--home-line);
+}
+
+.rail__index {
+  position: relative;
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.rail .rail__names {
+  display: flex;
+  gap: clamp(1.25rem, 2.2vw, 2rem);
+}
+
+.rail__name {
+  padding: 0.75rem 0 0.8125rem;
+  border: 0;
+  background: none;
+  color: var(--home-quiet);
+  font: 500 0.875rem / 1.3 var(--home-font);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.rail__name:hover {
+  color: var(--home-soft);
+}
+
+.rail__name[data-in-view] {
+  color: var(--brand-text);
+}
+
+.rail__name:focus-visible,
+.rail__step:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+}
+
+/* The thin teal line under the names of the cards in view. It slides and stretches as the rail scrolls. */
+.rail__thumb {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-start: 0;
+  inline-size: var(--rail-thumb-size, 0);
+  block-size: 2px;
+  background: var(--brand-teal);
+  translate: var(--rail-thumb-at, 0) 0;
+  transition:
+    translate 0.3s cubic-bezier(0.3, 0.7, 0.2, 1),
+    inline-size 0.3s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+.rail__steps {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding-block-end: 0.5rem;
+}
+
+.rail__step {
+  display: grid;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border: 1px solid var(--rail-border);
+  background: none;
+  color: var(--home-soft);
+  cursor: pointer;
+  transition:
+    border-color 0.2s,
+    color 0.2s,
+    opacity 0.2s;
+}
+
+.rail__step:hover:not(:disabled) {
+  border-color: var(--rail-border-lit);
+  color: var(--brand-text);
+}
+
+.rail__step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.rail__step svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: square;
+  stroke-width: 1.5;
+}
+
+/*
+ * The scrolling row. It is as wide as the window: its cards start at the frame's left edge and run to the window's
+ * right edge, where the next card is cut. Native scrolling, snapping to a card's left edge, no scrollbar.
+ */
+.rail__track {
+  margin-block-start: 1.25rem;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline-start: var(--rail-inset);
+  scrollbar-width: none;
+}
+
+.rail__track::-webkit-scrollbar {
+  display: none;
+}
+
+.rail__track:focus-visible {
+  outline: none;
+}
+
+.rail__cards {
+  display: flex;
+  gap: var(--rail-gap);
+  inline-size: max-content;
+  padding-inline: var(--rail-inset);
+}
+
+/* While the row is dragged with a mouse it follows the pointer exactly, and nothing in it is selected. */
+.rail[data-dragging] .rail__track {
+  scroll-snap-type: none;
+  cursor: grabbing;
+  user-select: none;
+}
+
+/*
+ * A card: the picture's stage on top, at one height in every card, then the title and one line. Its border gets a
+ * little brighter under the pointer; nothing lifts, scales or glows.
+ */
+.rail-card {
+  display: grid;
+  grid-template-rows: var(--rail-stage) auto;
+  flex: none;
+  inline-size: var(--rail-card);
+  border: 1px solid var(--rail-border);
+  background: var(--rail-surface);
+  scroll-snap-align: start;
+  transition: border-color 0.25s;
+}
+
+.rail-card--wide {
+  inline-size: calc(2 * var(--rail-card) + var(--rail-gap));
+}
+
+.rail-card:hover {
+  border-color: var(--rail-border-lit);
+}
+
+.rail-card:focus-visible {
+  border-color: var(--rail-border-lit);
+  outline: 2px solid var(--brand-focus);
+  outline-offset: -2px;
+}
+
+.rail-card__stage {
+  position: relative;
+  container: rail-stage / inline-size;
+  min-inline-size: 0;
+  padding: var(--rail-pad) var(--rail-pad) 0;
+  overflow: hidden;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+/* A picture that is a fragment of something larger leaves its stage through a fade, `--rail-fade` long. */
+.rail-card__stage[data-fade='bottom'] {
+  mask-image: linear-gradient(#000 calc(100% - var(--rail-fade, 4rem)), transparent);
+}
+
+.rail-card__stage[data-fade='corner'] {
+  mask-image:
+    linear-gradient(#000 calc(100% - var(--rail-fade, 4rem)), transparent),
+    linear-gradient(90deg, #000 calc(100% - var(--rail-fade, 4rem)), transparent);
+  mask-composite: intersect;
+}
+
+.rail-card__words {
+  padding: 1.125rem var(--rail-pad) 1.625rem;
+}
+
+.rail .rail-card__title {
+  color: var(--brand-text);
+  font: 600 1.25rem / 1.3 var(--brand-font-heading);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.rail .rail-card__line {
+  max-inline-size: 34em;
+  margin-block-start: 0.4375rem;
+  color: var(--home-soft);
+  font-size: 1rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.rail-card__line code {
+  color: var(--brand-text);
+  font: 0.875em var(--home-mono);
+}
+
+/*
+ * Parts a picture can use. The rules for a paragraph, a list or a heading name `.rail` as well, because the sections'
+ * reset of those elements is stronger than one class.
+ *
+ * A sheet: a window, a file or a message, one step above the card.
+ */
+.rail-sheet {
+  border: 1px solid var(--rail-sheet-border);
+  background: var(--rail-sheet);
+  box-shadow: var(--rail-sheet-shadow);
+}
+
+/* The strip along a sheet's top that says what the sheet is. */
+.rail .rail-sheet__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-block-size: 2rem;
+  padding-inline: 0.875rem;
+  border-block-end: 1px solid var(--rail-hair);
+  color: var(--home-quiet);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.rail-mono {
+  font-family: var(--home-mono);
+  font-size: 0.75rem;
+  font-variant-ligatures: none;
+}
+
+/* A small tick or cross drawn with a square pen. */
+.rail-mark {
+  flex: none;
+  fill: none;
+  stroke: var(--brand-teal);
+  stroke-linecap: square;
+  stroke-width: 1.75;
+}
+
+/*
+ * A number that runs up while its card plays. The number itself stays in the page as text; while the card plays, a
+ * counter is drawn over it, and the picture's own keyframes move `--rail-count` to the number.
+ */
+.rail-card[data-play] .rail-count {
+  position: relative;
+  color: transparent;
+  counter-reset: rail-count var(--rail-count);
+}
+
+.rail-card[data-play] .rail-count::after {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  color: var(--rail-count-ink, var(--brand-text));
+  content: counter(rail-count);
+}
+
+/* Below a desktop's width the wide card is a standard one; its picture changes with a container query. */
+@media (max-width: 64rem) {
+  .rail-card--wide {
+    inline-size: var(--rail-card);
+  }
+}
+
+/* A phone: the names scroll sideways under a fade, the buttons go, and a swipe moves the row. */
+@media (max-width: 40rem) {
+  .rail {
+    --rail-stage: 16.25rem;
+    --rail-pad: 1.25rem;
+    --rail-gap: 0.75rem;
+  }
+
+  .rail__steps {
+    display: none;
+  }
+
+  .rail__index {
+    overflow: auto hidden;
+    scrollbar-width: none;
+    mask-image: linear-gradient(90deg, #000 calc(100% - 2.5rem), transparent);
+  }
+
+  .rail__index::-webkit-scrollbar {
+    display: none;
+  }
+
+  .rail__names {
+    inline-size: max-content;
+    padding-inline-end: 2.5rem;
+  }
+
+  .rail__track {
+    margin-block-start: 1rem;
+  }
+
+  .rail-card__title {
+    font-size: 1.125rem;
+  }
+
+  .rail-card__line {
+    font-size: 0.9375rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail__thumb,
+  .rail-card,
+  .rail__name,
+  .rail__step {
+    transition: none;
+  }
+}
