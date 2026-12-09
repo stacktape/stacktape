@@ -22397,6 +22397,7 @@
         "page:/resources/frontend/tanstack-start#how-do-i-connect-a-database-to-a-tanstack-start-app",
         "page:/resources/frontend/tanstack-start#how-much-does-hosting-tanstack-start-on-lambda-and-cloudfront-cost",
         "page:/resources/frontend/tanstack-start#how-do-lambda-cold-starts-affect-tanstack-start-ssr",
+        "page:/resources/frontend/tanstack-start#how-do-i-prerender-pages",
         "page:/resources/frontend/tanstack-start#when-should-i-use-static-hosting-instead-of-tanstack-start",
         "page:/resources/frontend/tanstack-start#request-routing-and-security",
         "page:/resources/frontend/tanstack-start#api-reference",

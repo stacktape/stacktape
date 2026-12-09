@@ -4,10 +4,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   fitSsrWebRoutingFunctionCode,
+  getSsrWebDefaultCommand,
   getSsrWebRoutingFunctionCode,
   getSsrWebStaticRouting,
   getStaticAssetCachePathPatterns
 } from './ssr-web-shared';
+import { getSsrWebHashedAssetDirectory } from '@domain-services/config-manager/utils/ssr-webs';
 
 const temporaryDirectories: string[] = [];
 
@@ -161,4 +163,26 @@ test('sites built as page.html files use that format by default', async () => {
   expect(runRoutingFunction(code, { uri: '/docs/intro' }).uri).toBe('/docs/intro.html');
   expect(runRoutingFunction(code, { uri: '/docs' }).uri).toBe('/docs/index.html');
   expect(runRoutingFunction(code, { uri: '/docs/' }).uri).toBe('/docs/index.html');
+});
+
+// Current SolidStart and TanStack Start build with plain Vite; apps still configured through Vinxi's `app.config.ts`
+// (SolidStart 1, the Stacktape starters) keep the Vinxi commands, and TanStack's Vinxi build keeps `_build`.
+test('SolidStart and TanStack Start build with Vite unless the app still has a Vinxi app config', async () => {
+  const viteApp = await mkdtemp(join(tmpdir(), 'stacktape-vite-app-'));
+  const vinxiApp = await mkdtemp(join(tmpdir(), 'stacktape-vinxi-app-'));
+  temporaryDirectories.push(viteApp, vinxiApp);
+  await writeFile(join(vinxiApp, 'app.config.ts'), 'export default {};');
+
+  for (const resourceType of ['solidstart-web', 'tanstack-web'] as const) {
+    expect(getSsrWebDefaultCommand({ resourceType, appDirectoryPath: viteApp, kind: 'build' })).toBe('vite build');
+    expect(getSsrWebDefaultCommand({ resourceType, appDirectoryPath: viteApp, kind: 'dev' })).toBe('vite dev');
+    expect(getSsrWebDefaultCommand({ resourceType, appDirectoryPath: vinxiApp, kind: 'build' })).toBe('vinxi build');
+    expect(getSsrWebDefaultCommand({ resourceType, appDirectoryPath: vinxiApp, kind: 'dev' })).toBe('vinxi dev');
+  }
+  expect(getSsrWebDefaultCommand({ resourceType: 'nuxt-web', appDirectoryPath: vinxiApp, kind: 'build' })).toBe(
+    'nuxt build'
+  );
+  expect(getSsrWebHashedAssetDirectory({ resourceType: 'tanstack-web', appDirectoryPath: viteApp })).toBe('assets');
+  expect(getSsrWebHashedAssetDirectory({ resourceType: 'tanstack-web', appDirectoryPath: vinxiApp })).toBe('_build');
+  expect(getSsrWebHashedAssetDirectory({ resourceType: 'solidstart-web', appDirectoryPath: viteApp })).toBe('_build');
 });

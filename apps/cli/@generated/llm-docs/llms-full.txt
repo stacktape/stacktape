@@ -40788,7 +40788,7 @@ Yes. Set `useFirewall` to the name of a [web application firewall](/resources/se
 
 ### Does the Remix resource expose edge Lambda or response streaming options?
 
-The Remix resource is Lambda-based SSR behind CloudFront, and its config surface does not expose edge Lambda or response streaming configuration. If you need direct control over a custom server process — for example, to run a streaming server — use a [web-service](/resources/compute/web-service) with a container.
+The Remix resource is Lambda-based SSR behind CloudFront. Responses always stream, so there is no streaming setting, and there is no edge Lambda option. If you need direct control over a custom server process, use a [web-service](/resources/compute/web-service) with a container.
 
 ### How much does hosting Remix on Lambda and CloudFront cost?
 
@@ -40843,12 +40843,12 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 Source: `apps/docs/content/resources/frontend/solidstart.mdx`
 Route: `/resources/frontend/solidstart`
 
-A Stacktape SolidStart resource deploys a SolidStart app with SSR on AWS Lambda, static assets on S3, and a CloudFront CDN. Set `appDirectory` to the directory containing `app.config.ts`, and Stacktape handles the Vinxi build, SSR function, asset bucket, CloudFront CDN, and optional custom domains. Use `environment` or `connectTo` to pass values into the SSR Lambda.
+A Stacktape SolidStart resource deploys a SolidStart app with SSR on AWS Lambda, static assets on S3, and a CloudFront CDN. Set `appDirectory` to the app's directory, and Stacktape handles the build, SSR function, asset bucket, CloudFront CDN, and optional custom domains. Use `environment` or `connectTo` to pass values into the SSR Lambda.
 
 ## When to use
 
 - **Server-rendered apps** — dashboards, portals, and content sites that need dynamic pages instead of only static files
-- **SolidStart monorepos** — set `appDirectory` to the workspace containing `app.config.ts`, rather than the repository root
+- **SolidStart monorepos** — set `appDirectory` to the SolidStart workspace, rather than the repository root
 - **SSR without manual wiring** — SolidStart apps that need SSR can use the dedicated SolidStart resource instead of manually wiring a Lambda function, S3 bucket, and CloudFront CDN
 
 ## When NOT to use
@@ -40860,7 +40860,7 @@ A Stacktape SolidStart resource deploys a SolidStart app with SSR on AWS Lambda,
 
 ## Basic example
 
-The smallest useful SolidStart config points Stacktape at the directory containing `app.config.ts`. In a single-app repository that is often the repository root (the default `"."`); in a monorepo it is the package or workspace directory for the SolidStart app.
+The smallest useful SolidStart config points Stacktape at the SolidStart app's directory. In a single-app repository that is often the repository root (the default `"."`); in a monorepo it is the package or workspace directory for the SolidStart app.
 
 
 Example (TypeScript):
@@ -40879,13 +40879,13 @@ export default defineConfig(() => {
 ```
 
 
-`appDirectory` defaults to `"."` and must point to the directory containing `app.config.ts`. Stacktape deploys a SolidStart SSR app with Lambda for server rendering, S3 for static assets, and a CloudFront CDN.
+`appDirectory` defaults to `"."` and must point to the SolidStart app's directory. Stacktape deploys a SolidStart SSR app with Lambda for server rendering, S3 for static assets, and a CloudFront CDN.
 
 ## Build and dev
 
-Stacktape runs `vinxi build` from `appDirectory` by default. `buildCommand` lets teams replace this when the repository has a custom build script — for example, a monorepo using `pnpm --filter web build` or an app that needs a prebuild step. Leave `buildCommand` unset when a standard Vinxi build works from `appDirectory`; fewer custom commands make CI and local behavior easier to reason about.
+Stacktape runs `vite build` from `appDirectory` by default. SolidStart 1 apps, which have an `app.config.ts` and build with Vinxi, get `vinxi build` instead. `buildCommand` lets teams replace this when the repository has a custom build script — for example, a monorepo using `pnpm --filter web build` or an app that needs a prebuild step. Leave `buildCommand` unset when the standard build works from `appDirectory`; fewer custom commands make CI and local behavior easier to reason about.
 
-`dev` configures the local dev server used by [`stacktape dev`](/local-development/dev-mode-overview), defaulting to `vinxi dev`.
+`dev` configures the local dev server used by [`stacktape dev`](/local-development/dev-mode-overview), defaulting to `vite dev` (`vinxi dev` for SolidStart 1).
 
 
 Example (TypeScript):
@@ -41099,7 +41099,7 @@ Prefer `connectTo` for Stacktape-managed resources because it handles both permi
 
 ### Where should `appDirectory` point?
 
-Set `appDirectory` to the directory containing `app.config.ts`. It defaults to `"."`, the repository root. In a monorepo, set it to the SolidStart workspace (e.g. `./apps/web`) rather than the root. Use `buildCommand` when the default `vinxi build` is not the command you want Stacktape to run.
+Set `appDirectory` to the SolidStart app's directory. It defaults to `"."`, the repository root. In a monorepo, set it to the SolidStart workspace (e.g. `./apps/web`) rather than the root. Use `buildCommand` when the default `vite build` is not the command you want Stacktape to run.
 
 ### Can I use a custom domain with SolidStart?
 
@@ -41486,7 +41486,7 @@ A Stacktape SvelteKitWeb resource is not the best fit when the app does not need
 
 ## Basic example
 
-A minimal Stacktape SvelteKitWeb config points Stacktape at the directory containing `svelte.config.js`. If the Stacktape config file already lives at the SvelteKit app root, omit `appDirectory`; the default is `.`. In a monorepo, set `appDirectory` to the SvelteKit workspace directory.
+A minimal Stacktape SvelteKitWeb config points Stacktape at the SvelteKit app's directory, the one with its `package.json` and Vite config. If the Stacktape config file already lives at the SvelteKit app root, omit `appDirectory`; the default is `.`. In a monorepo, set `appDirectory` to the SvelteKit workspace directory.
 
 
 Example (TypeScript):
@@ -41509,7 +41509,19 @@ The `frontend` resource builds the SvelteKit app from `./apps/web`, uses S3 for 
 
 Stacktape's Lambda packaging requires `@sveltejs/adapter-node`. The `@sveltejs/adapter-auto` used by the standard
 scaffold does not emit the `build/handler.js` server output Stacktape deploys. Install the Node adapter and select it in
-the SvelteKit app:
+the SvelteKit app. SvelteKit 3 takes its options in the Vite config:
+
+```js title="vite.config.js"
+import adapter from "@sveltejs/adapter-node";
+import { sveltekit } from "@sveltejs/kit/vite";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  plugins: [sveltekit({ adapter: adapter() })],
+});
+```
+
+SvelteKit 2 reads them from `svelte.config.js`:
 
 ```js title="svelte.config.js"
 import adapter from "@sveltejs/adapter-node";
@@ -41526,7 +41538,7 @@ server output is missing.
 
 ## Project directory
 
-The `appDirectory` property tells Stacktape where the SvelteKit project lives. Stacktape expects that directory to contain `svelte.config.js`; for monorepos, point `appDirectory` at the package or workspace that owns the SvelteKit app instead of the repository root.
+The `appDirectory` property tells Stacktape where the SvelteKit project lives. Stacktape expects that directory to contain the app's `package.json` and Vite config; for monorepos, point `appDirectory` at the package or workspace that owns the SvelteKit app instead of the repository root.
 
 Keep `appDirectory` boring. Most teams should set it once and leave it alone. If your repository has multiple frontend apps, define one frontend resource per app so each Stacktape resource has a clear build directory, custom domain set, and runtime configuration.
 
@@ -41672,7 +41684,7 @@ Use SvelteKitWeb when you want Stacktape to deploy the SvelteKit SSR app through
 
 ### How do I configure SvelteKitWeb in a monorepo?
 
-Set `appDirectory` to the directory containing the SvelteKit app's `svelte.config.js`, such as `./apps/web`. Keep framework-specific build scripts inside that workspace, then override `buildCommand` only when the default `vite build` command is not the right command for that workspace.
+Set `appDirectory` to the SvelteKit app's directory, such as `./apps/web`. Keep framework-specific build scripts inside that workspace, then override `buildCommand` only when the default `vite build` command is not the right command for that workspace.
 
 ## Referenceable parameters
 
@@ -41734,12 +41746,12 @@ A Stacktape TanStack Start resource deploys a TanStack Start SSR app on AWS Lamb
 
 ## When to use
 
-The TanStack Start resource is the right choice when your frontend is a TanStack Start app that needs server rendering. The resource is designed around the TanStack Start build output: point `appDirectory` at the directory containing `app.config.ts`, and Stacktape wires the SSR function, static asset bucket, and CDN.
+The TanStack Start resource is the right choice when your frontend is a TanStack Start app that needs server rendering. The resource is designed around the TanStack Start build output: point `appDirectory` at the app's directory, and Stacktape wires the SSR function, static asset bucket, and CDN.
 
 Common use cases:
 
-- **Server-rendered TanStack Start apps** — dashboards, portals, and content sites that need SSR via Vinxi and Nitro
-- **TanStack Start in a monorepo** — set `appDirectory` to the workspace containing `app.config.ts` rather than the repository root
+- **Server-rendered TanStack Start apps** — dashboards, portals, and content sites that need SSR through Nitro
+- **TanStack Start in a monorepo** — set `appDirectory` to the TanStack Start workspace rather than the repository root
 - **SSR apps that need CDN, custom domains, or WAF protection** — configure all three on a single resource
 
 ## When NOT to use
@@ -41751,7 +41763,7 @@ Common use cases:
 
 ## Basic example
 
-The smallest useful TanStack Start config points Stacktape at the app directory containing `app.config.ts`. In a single-app repository that directory is usually the repository root (the default `"."`); in a monorepo it is the package or workspace directory.
+The smallest useful TanStack Start config points Stacktape at the TanStack Start app's directory. In a single-app repository that directory is usually the repository root (the default `"."`); in a monorepo it is the package or workspace directory.
 
 
 Example (TypeScript):
@@ -41770,11 +41782,11 @@ export default defineConfig(() => {
 ```
 
 
-Stacktape runs `vinxi build` by default, deploys the server output as a Lambda function, uploads static assets to S3, and routes traffic through CloudFront.
+Stacktape runs `vite build` by default (`vinxi build` for older apps that still have an `app.config.ts`), deploys the server output as a Lambda function, uploads static assets to S3, and routes traffic through CloudFront.
 
 ## Build and dev
 
-The `buildCommand` property overrides the default `vinxi build` command. Use it when your TanStack Start app needs a workspace-aware command such as `pnpm --filter web build` or when the app must run a prebuild step. Leave `buildCommand` unset when a normal Vinxi build works from `appDirectory` — fewer custom commands make CI and local behavior easier to reason about.
+The `buildCommand` property overrides the default `vite build` command. Use it when your TanStack Start app needs a workspace-aware command such as `pnpm --filter web build` or when the app must run a prebuild step. Leave `buildCommand` unset when the normal build works from `appDirectory` — fewer custom commands make CI and local behavior easier to reason about.
 
 
 Example (TypeScript):
@@ -41792,7 +41804,7 @@ export default defineConfig(() => {
 ```
 
 
-The `dev` property configures the local development server used by [`stacktape dev`](/cli/dev). It defaults to `vinxi dev`. Override it when your repository needs a different local dev command — it does not affect the deployed build. See the [API Reference](#api-reference) for `dev` configuration options.
+The `dev` property configures the local development server used by [`stacktape dev`](/cli/dev). It defaults to `vite dev`. Override it when your repository needs a different local dev command — it does not affect the deployed build. See the [API Reference](#api-reference) for `dev` configuration options.
 
 ## Server Lambda
 
@@ -41965,7 +41977,7 @@ A Stacktape TanStack Start resource uses CloudFront CDN to serve the app. Its do
 
 ### Where should `appDirectory` point?
 
-Set `appDirectory` to the directory containing your `app.config.ts` file. The default is `"."` (the repository root). In a monorepo, point it to the TanStack Start workspace — for example, `./apps/web` or `./packages/frontend`. Stacktape runs `vinxi build` from this directory unless you override `buildCommand`.
+Set `appDirectory` to the TanStack Start app's directory. The default is `"."` (the repository root). In a monorepo, point it to the TanStack Start workspace — for example, `./apps/web` or `./packages/frontend`. Stacktape runs `vite build` from this directory unless you override `buildCommand`.
 
 ### How do I connect a database to a TanStack Start app?
 
@@ -41979,13 +41991,29 @@ AWS bills the underlying services separately: Lambda invocations and duration fo
 
 The SSR function runs on AWS Lambda, so the first request after a period of inactivity incurs a cold start. Cold start duration depends on bundle size and memory allocation. Increasing `serverLambda.memory` reduces initialization time because AWS Lambda allocates CPU proportionally. CloudFront caching also reduces cold start frequency by serving cached SSR responses from the edge instead of invoking the Lambda. See [Lambda functions](/resources/compute/lambda-function) for more on cold start behavior.
 
+### How do I prerender pages?
+
+Prerender with Nitro's `prerender` option. TanStack Start's own `prerender` option fails with the AWS Lambda build
+preset that Stacktape sets (`Failed to fetch /`).
+
+```ts title="vite.config.ts"
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import viteReact from "@vitejs/plugin-react";
+import { nitro } from "nitro/vite";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  plugins: [tanstackStart(), nitro({ prerender: { routes: ["/", "/about"] } }), viteReact()],
+});
+```
+
 ### When should I use static hosting instead of TanStack Start?
 
 Use [static hosting](/resources/frontend/static-hosting) when the site can be fully built into static files at deploy time and does not need runtime server rendering or server functions. Static hosting has fewer moving parts, no Lambda cold starts, and lower cost. Use the TanStack Start resource when server-rendered pages, server functions, or runtime data loading are part of the product.
 
 ## Request routing and security
 
-- **Static files** — prerendered pages, `public/` files and the hashed files in `_build/` are uploaded to S3 and
+- **Static files** — prerendered pages, `public/` files and the hashed files in `assets/` are uploaded to S3 and
   cached by CloudFront; a request for `/about` is served from `about/index.html` or `about.html`, as the page was built. The Lambda function is not invoked for
   them. When a server route shares a directory with static files, CloudFront asks S3 first and falls back to the
   function. Every request other than `GET` or `HEAD` goes to the function. On paths that use your own cache policy, only files come from S3 and pages are rendered by the function.
@@ -120986,9 +121014,9 @@ Resource type: `solidstart-web`
 import type { DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, SsrWebDevConfig, SsrWebServerLambdaConfig, StpIamRoleStatement } from 'stacktape';
 
 type SolidStartWebProps = {
-  /** Directory containing your `app.config.ts`. For monorepos, point to the SolidStart workspace. */
+  /** Directory of your SolidStart app, the one with its `package.json` and Vite config. For monorepos, point to the SolidStart workspace. */
   appDirectory?: string;
-  /** Override the default `vinxi build` command. */
+  /** Override the default build command: `vite build`, or `vinxi build` when the app has an `app.config.*` file. */
   buildCommand?: string;
   /** CDN cache controls for SSR routes and specific path patterns. */
   cdn?: SsrWebCdnConfig;
@@ -120996,7 +121024,7 @@ type SolidStartWebProps = {
   connectTo?: Array<string>;
   /** Attach custom domains with auto-managed DNS records and TLS certificates. */
   customDomains?: Array<DomainConfiguration>;
-  /** Dev server config for `stacktape dev`. Defaults to `vinxi dev`. */
+  /** Dev server config for `stacktape dev`. Defaults to `vite dev`, or `vinxi dev` when the app has an `app.config.*` file. */
   dev?: SsrWebDevConfig;
   /** Environment variables for the SSR function. Use `$ResourceParam()` or `$Secret()` for dynamic values. */
   environment?: Array<EnvironmentVar>;
@@ -121024,7 +121052,7 @@ type SolidStartWebReleaseCommand =
 - Type: `string`
 - Default: `.`
 
-Directory containing your `app.config.ts`. For monorepos, point to the SolidStart workspace.
+Directory of your SolidStart app, the one with its `package.json` and Vite config. For monorepos, point to the SolidStart workspace.
 
 ### Example 1 (yaml)
 
@@ -121058,7 +121086,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `string`
 
-Override the default `vinxi build` command.
+Override the default build command: `vite build`, or `vinxi build` when the app has an `app.config.*` file.
 
 ### Example 1 (yaml)
 
@@ -121279,7 +121307,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `SsrWebDevConfig`
 
-Dev server config for `stacktape dev`. Defaults to `vinxi dev`.
+Dev server config for `stacktape dev`. Defaults to `vite dev`, or `vinxi dev` when the app has an `app.config.*` file.
 
 ### Example 1 (yaml)
 
@@ -125592,7 +125620,7 @@ Resource type: `sveltekit-web`
 import type { DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, SsrWebDevConfig, SsrWebServerLambdaConfig, StpIamRoleStatement } from 'stacktape';
 
 type SvelteKitWebProps = {
-  /** Directory containing your `svelte.config.js`. For monorepos, point to the SvelteKit workspace. */
+  /** Directory of your SvelteKit app, the one with its `package.json` and Vite config. For monorepos, point to the SvelteKit workspace. */
   appDirectory?: string;
   /** Override the default `vite build` command. */
   buildCommand?: string;
@@ -125630,7 +125658,7 @@ type SvelteKitWebReleaseCommand =
 - Type: `string`
 - Default: `.`
 
-Directory containing your `svelte.config.js`. For monorepos, point to the SvelteKit workspace.
+Directory of your SvelteKit app, the one with its `package.json` and Vite config. For monorepos, point to the SvelteKit workspace.
 
 ### Example 1 (yaml)
 
@@ -126800,9 +126828,9 @@ Resource type: `tanstack-web`
 import type { DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, SsrWebDevConfig, SsrWebServerLambdaConfig, StpIamRoleStatement } from 'stacktape';
 
 type TanStackWebProps = {
-  /** Directory containing your `app.config.ts`. For monorepos, point to the TanStack Start workspace. */
+  /** Directory of your TanStack Start app, the one with its `package.json` and Vite config. For monorepos, point to the TanStack Start workspace. */
   appDirectory?: string;
-  /** Override the default `vinxi build` command. */
+  /** Override the default build command: `vite build`, or `vinxi build` when the app has an `app.config.*` file. */
   buildCommand?: string;
   /** CDN cache controls for SSR routes and specific path patterns. */
   cdn?: SsrWebCdnConfig;
@@ -126810,7 +126838,7 @@ type TanStackWebProps = {
   connectTo?: Array<string>;
   /** Attach custom domains with auto-managed DNS records and TLS certificates. */
   customDomains?: Array<DomainConfiguration>;
-  /** Dev server config for `stacktape dev`. Defaults to `vinxi dev`. */
+  /** Dev server config for `stacktape dev`. Defaults to `vite dev`, or `vinxi dev` when the app has an `app.config.*` file. */
   dev?: SsrWebDevConfig;
   /** Environment variables for the SSR function. Use `$ResourceParam()` or `$Secret()` for dynamic values. */
   environment?: Array<EnvironmentVar>;
@@ -126838,7 +126866,7 @@ type TanStackWebReleaseCommand =
 - Type: `string`
 - Default: `.`
 
-Directory containing your `app.config.ts`. For monorepos, point to the TanStack Start workspace.
+Directory of your TanStack Start app, the one with its `package.json` and Vite config. For monorepos, point to the TanStack Start workspace.
 
 ### Example 1 (yaml)
 
@@ -126874,7 +126902,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `string`
 
-Override the default `vinxi build` command.
+Override the default build command: `vite build`, or `vinxi build` when the app has an `app.config.*` file.
 
 ### Example 1 (yaml)
 
@@ -127092,7 +127120,7 @@ export default defineConfig(() => {
 - Required: no
 - Type: `SsrWebDevConfig`
 
-Dev server config for `stacktape dev`. Defaults to `vinxi dev`.
+Dev server config for `stacktape dev`. Defaults to `vite dev`, or `vinxi dev` when the app has an `app.config.*` file.
 
 ### Example 1 (yaml)
 

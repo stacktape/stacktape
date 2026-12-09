@@ -17,6 +17,7 @@ import { cfnResource, type KnownCloudFormationResource } from '@stacktape/cloudf
 import { readdir as readdirRecursive } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tuiManager } from '@application-services/tui-manager';
+import { usesVinxiAppConfig } from '@domain-services/config-manager/utils/ssr-webs';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { templateManager } from '@domain-services/template-manager';
 import { getAtt } from '@stacktape/cloudformation/intrinsics';
@@ -504,6 +505,16 @@ export const getSsrWebDistributionTemplateOverride =
       routingFunctionCfLogicalName
     ] as KnownCloudFormationResource<'AWS::CloudFront::Function'>;
     routingFunction.Properties.FunctionCode = code;
+    // CloudFormation publishes a CloudFront function in place, before the distribution changes. The routing function
+    // can send a server path to the bucket first, and the server then gets the bucket key and the original path in a
+    // header. Only the current server code reads that header, so the function changes after the server does: when a
+    // stack upgrades, an older server would otherwise answer these paths, `/` among them, with 404.
+    const serverDependencies = [
+      cfLogicalNames.lambda(serverFunctionName),
+      cfLogicalNames.lambdaUrl(serverFunctionName)
+    ];
+    const existingDependencies = [routingFunction.DependsOn ?? []].flat();
+    routingFunction.DependsOn = [...new Set([...existingDependencies, ...serverDependencies])];
 
     applyWebDistributionSettings({
       distributions,
@@ -538,6 +549,11 @@ export type SsrWebFrameworkConfig = {
   defaultDevCommand: string;
   /** Default build command */
   defaultBuildCommand: string;
+  /**
+   * Commands for an app that still builds with Vinxi from an `app.config.*` file (SolidStart 1, TanStack Start before
+   * its move to Vite). Current versions configure Vite directly and use the defaults above.
+   */
+  vinxiCommands?: { dev: string; build: string };
   /**
    * Packages, or `@scope/*` patterns, the framework needs only to build. They reach the server function only when the
    * server output imports them, whoever else depends on them.
@@ -628,8 +644,9 @@ export const SSR_WEB_FRAMEWORK_CONFIGS: Record<SsrWebResourceType, SsrWebFramewo
   },
   'solidstart-web': {
     displayName: 'SolidStart',
-    defaultDevCommand: 'vinxi dev',
-    defaultBuildCommand: 'vinxi build',
+    defaultDevCommand: 'vite dev',
+    defaultBuildCommand: 'vite build',
+    vinxiCommands: { dev: 'vinxi dev', build: 'vinxi build' },
     serverOutputPath: '.output/server',
     staticOutputPath: '.output/public',
     staticAssetPrefix: '_build',
@@ -640,11 +657,12 @@ export const SSR_WEB_FRAMEWORK_CONFIGS: Record<SsrWebResourceType, SsrWebFramewo
   },
   'tanstack-web': {
     displayName: 'TanStack Start',
-    defaultDevCommand: 'vinxi dev',
-    defaultBuildCommand: 'vinxi build',
+    defaultDevCommand: 'vite dev',
+    defaultBuildCommand: 'vite build',
+    vinxiCommands: { dev: 'vinxi dev', build: 'vinxi build' },
     serverOutputPath: '.output/server',
     staticOutputPath: '.output/public',
-    staticAssetPrefix: '_build',
+    staticAssetPrefix: 'assets',
     handlerPath: 'index.mjs',
     presetEnvVar: 'NITRO_PRESET',
     presetValue: 'aws-lambda',
@@ -663,7 +681,7 @@ export const SSR_WEB_FRAMEWORK_CONFIGS: Record<SsrWebResourceType, SsrWebFramewo
     prerenderedOutputPath: 'build/prerendered',
     requiredAdapterPackages: ['@sveltejs/adapter-node'],
     adapterConfigurationHint:
-      'Configure svelte.config.js to use @sveltejs/adapter-node instead of @sveltejs/adapter-auto.'
+      'Use @sveltejs/adapter-node instead of @sveltejs/adapter-auto: pass adapter() to sveltekit() in vite.config.js (SvelteKit 3) or set kit.adapter in svelte.config.js (SvelteKit 2).'
   },
   'remix-web': {
     displayName: 'Remix',
@@ -673,7 +691,8 @@ export const SSR_WEB_FRAMEWORK_CONFIGS: Record<SsrWebResourceType, SsrWebFramewo
     staticOutputPath: 'build/client',
     staticAssetPrefix: 'assets',
     handlerPath: 'index.js',
-    buildOnlyPackages: [...VITE_TOOLCHAIN_PACKAGES, '@remix-run/dev'],
+    // `@remix-run/serve` is the template's Express server; the Lambda wrapper calls the build directly.
+    buildOnlyPackages: [...VITE_TOOLCHAIN_PACKAGES, '@remix-run/dev', '@remix-run/serve'],
     wrapperType: 'web-fetch'
   }
 };
@@ -702,4 +721,19 @@ export const getWebsiteUrlParams = ({
     url: { showDuringPrint: true, value: urls[0] },
     customDomainUrls: { showDuringPrint: urls.length > 1, value: urls.join(', ') }
   };
+};
+
+/** The command a framework builds or runs its dev server with when the user sets none. */
+export const getSsrWebDefaultCommand = ({
+  resourceType,
+  appDirectoryPath,
+  kind
+}: {
+  resourceType: SsrWebResourceType;
+  appDirectoryPath: string;
+  kind: 'build' | 'dev';
+}) => {
+  const { vinxiCommands, defaultBuildCommand, defaultDevCommand } = SSR_WEB_FRAMEWORK_CONFIGS[resourceType];
+  if (vinxiCommands && usesVinxiAppConfig(appDirectoryPath)) return vinxiCommands[kind];
+  return kind === 'build' ? defaultBuildCommand : defaultDevCommand;
 };

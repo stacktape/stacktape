@@ -242,7 +242,8 @@ const stpStreamingHandler = async (event, responseStream) => {
     return;
   }
   const { statusCode, headers, cookies, body } = await stpRespond(event);
-  const compressor = body ? stpCompressor(event, statusCode, headers) : undefined;
+  const isRedirect = statusCode >= 300 && statusCode < 400;
+  const compressor = body && !isRedirect ? stpCompressor(event, statusCode, headers) : undefined;
   if (compressor) {
     headers["content-encoding"] = compressor.encoding;
     const vary = Object.keys(headers).find((name) => name.toLowerCase() === "vary");
@@ -250,13 +251,14 @@ const stpStreamingHandler = async (event, responseStream) => {
     else if (!/accept-encoding|\\*/i.test(headers[vary])) headers[vary] += ", accept-encoding";
   }
   const stream = awslambda.HttpResponseStream.from(responseStream, { statusCode, headers, cookies });
+  // Lambda sends the status and headers with the first write. A body can be present yet empty (a redirect), so an
+  // empty write goes first; without it such a response arrives as an empty 200, or as a 502 when nothing is written.
+  stream.write("");
   if (compressor) {
     await stpPipeline(StpReadable.fromWeb(body), compressor.stream, stream);
   } else if (body) {
     await stpPipeline(StpReadable.fromWeb(body), stream);
   } else {
-    // An empty write sends the status and headers; without any write Lambda answers 502.
-    stream.write("");
     stream.end();
   }
 };
@@ -360,11 +362,19 @@ export const getPassthroughWrapperSource = ({
 }) => {
   const head = `${prelude}
 import { Buffer } from "node:buffer";
-${requestGuardSource}`;
+${requestGuardSource}
+// The function URL's own host arrives in Host; CloudFront's viewer-request function puts the site's host in
+// x-forwarded-host. The wrapped handler builds request URLs from Host, so it gets the site's host.
+const stpUsePublicHost = (event) => {
+  const publicHost = event?.headers?.["x-forwarded-host"];
+  if (publicHost) event.headers.host = publicHost;
+};
+`;
   if (!streaming) {
     return `${head}
 export const handler = async (event, context) => {
   if (!stpAcceptRequest(event)) return STP_FORBIDDEN;
+  stpUsePublicHost(event);
   const { handler: rawHandler } = await import("./${handlerFileName}");
   return rawHandler(event, context);
 };
@@ -381,6 +391,7 @@ const stpStreamingPassthrough = async (event, responseStream, context) => {
     stream.end();
     return;
   }
+  stpUsePublicHost(event);
   const { handler: rawHandler } = await import("./${handlerFileName}");
   return rawHandler(event, responseStream, context);
 };

@@ -614,16 +614,19 @@ export const buildNextjsWebNestedResources = ({
                 handler: 'index.mjs:handler'
               }
             },
+            // The OpenNext 3 warmer reads which functions to warm, and how many instances of each, from WARM_PARAMS.
             environment: [
               {
-                name: 'FUNCTION_NAME',
-                value: ref(
-                  cfLogicalNames.lambda(nestedResourceInfo.serverFunction.stpResourceName)
-                ) as unknown as string
-              },
-              {
-                name: 'CONCURRENCY',
-                value: warmServerInstances
+                name: 'WARM_PARAMS',
+                value: JSON.stringify([
+                  {
+                    function: awsResourceNames.lambda(
+                      nestedResourceInfo.serverFunction.stpResourceName,
+                      stackContext.stackName
+                    ),
+                    concurrency: warmServerInstances
+                  }
+                ])
               }
             ],
             handler: 'index.handler',

@@ -4,6 +4,7 @@ import type { StpRemixWeb } from '@domain-services/config-manager/resolved-types
 import type { StpSolidStartWeb } from '@domain-services/config-manager/resolved-types/solidstart-web';
 import type { StpSvelteKitWeb } from '@domain-services/config-manager/resolved-types/sveltekit-web';
 import type { StpTanStackWeb } from '@domain-services/config-manager/resolved-types/tanstack-web';
+import { join } from 'node:path';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { configManager } from '@domain-services/config-manager';
 import { templateManager } from '@domain-services/template-manager';
@@ -11,6 +12,7 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { fsPaths } from 'src/config/runtime-paths';
 import { filterResourcesForDevMode } from '@domain-services/config-manager/dev-mode';
+import { getSsrWebHashedAssetDirectory } from '@domain-services/config-manager/utils/ssr-webs';
 import { resolveBucket } from '../buckets';
 import { resolveFunction } from '../functions';
 import {
@@ -19,7 +21,6 @@ import {
   getSsrWebDistributionTemplateOverride,
   getSsrWebRoutingCloudfrontFunction,
   getWebsiteUrlParams,
-  SSR_WEB_FRAMEWORK_CONFIGS,
   type SsrWebResourceType
 } from '../_utils/ssr-web-shared';
 
@@ -28,7 +29,6 @@ type SsrWebResource = StpAstroWeb | StpNuxtWeb | StpSvelteKitWeb | StpSolidStart
 const resolveSsrWeb = (ssrWeb: SsrWebResource, resourceType: SsrWebResourceType) => {
   const { _nestedResources } = ssrWeb;
   const { bucket, serverFunction } = _nestedResources;
-  const frameworkConfig = SSR_WEB_FRAMEWORK_CONFIGS[resourceType];
 
   resolveBucket({ definition: bucket });
   resolveFunction({ lambdaProps: serverFunction });
@@ -59,7 +59,10 @@ const resolveSsrWeb = (ssrWeb: SsrWebResource, resourceType: SsrWebResourceType)
       resourceName: ssrWeb.name,
       routingFunctionCfLogicalName,
       serverFunctionName: serverFunction.name,
-      hashedAssetDirectory: frameworkConfig.staticAssetPrefix,
+      hashedAssetDirectory: getSsrWebHashedAssetDirectory({
+        resourceType,
+        appDirectoryPath: join(calculatedStackOverviewManager.context.workingDir, ssrWeb.appDirectory || '.')
+      }),
       bucketContentPath: `${buildPath}/bucket-content`,
       responseHeadersPolicyId: getResponseHeadersPolicyId(ssrWeb.cdn)
     })

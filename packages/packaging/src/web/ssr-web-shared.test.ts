@@ -41,6 +41,13 @@ const echoApplications = {
             response.statusCode = 204;
             return response.end();
           }
+          if (request.url.startsWith("/redirect")) {
+            response.statusCode = 303;
+            response.setHeader("location", "/signed-in");
+            response.setHeader("content-type", "text/html");
+            response.setHeader("set-cookie", "session=new; Path=/; HttpOnly");
+            return response.end();
+          }
           if (request.url === "/pixel") {
             response.setHeader("content-type", "image/png");
             return response.end(Buffer.from(${JSON.stringify([...pixel])}));
@@ -365,6 +372,23 @@ describe('SSR response streaming', () => {
     expect(responses[1]!.sent).toBe(true);
   });
 
+  test('a redirect with an empty body keeps its status, location and cookies', async () => {
+    const responses = installLambdaStreamingRuntime();
+    const root = await createRoot();
+    await writeEchoApplication(root);
+    const { handler } = await importWithEnvironment(join(root, 'server-function', 'index-wrap.mjs'), {});
+    await handler(withHeaders(httpApiEvent('POST', '/redirect'), { 'accept-encoding': 'br, gzip' }), new PassThrough());
+    await responses[0]!.ended;
+    expect(responses[0]!.metadata).toMatchObject({
+      statusCode: 303,
+      headers: { location: '/signed-in' },
+      cookies: ['session=new; Path=/; HttpOnly']
+    });
+    expect((responses[0]!.metadata as { headers: Record<string, string> }).headers['content-encoding']).toBeUndefined();
+    expect(responses[0]!.sent).toBe(true);
+    expect(Buffer.concat(responses[0]!.chunks).length).toBe(0);
+  });
+
   // CloudFront compresses only responses with a known length, so the wrapper compresses streamed text itself.
   test('streamed text is compressed in the encoding the CDN asks for, binary responses are not', async () => {
     const responses = installLambdaStreamingRuntime();
@@ -395,6 +419,15 @@ describe('SSR response streaming', () => {
     expect(JSON.parse(streamedBody(plain).toString()).url).toEndWith('/plain?q=red%20apple');
     expect((image.metadata as { headers: Record<string, string> }).headers['content-encoding']).toBeUndefined();
     expect(streamedBody(image)).toEqual(pixel);
+  });
+
+  // Nitro builds the request URL from Host, which holds the function URL's host.
+  test('a passthrough wrapper hands the wrapped handler the public host', async () => {
+    const root = await createRoot();
+    await writeFile(join(root, 'index.mjs'), 'export const handler = async (event) => ({ host: event.headers.host });');
+    await writeFile(join(root, 'index-wrap.mjs'), getPassthroughWrapperSource({ handlerFileName: 'index.mjs' }));
+    const { handler } = await importWithEnvironment(join(root, 'index-wrap.mjs'), {});
+    expect(await handler(httpApiEvent('GET', '/'))).toEqual({ host: 'public.example.com' });
   });
 
   test('invocations that are not HTTP requests, such as a warmer, skip the origin check', async () => {

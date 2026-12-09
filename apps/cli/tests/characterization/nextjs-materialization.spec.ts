@@ -561,10 +561,12 @@ describe('Next.js web materialization', () => {
       'a warmer function'
     );
 
-    // The concurrency is passed through as the authored number, not stringified.
-    expect(asCloudformationValue(warmerFunction.environment)).toEqual([
-      { name: 'FUNCTION_NAME', value: { Ref: cfLogicalNames.lambda('siteServerFunction') } },
-      { name: 'CONCURRENCY', value: 2 }
+    // OpenNext 3's warmer reads one variable, WARM_PARAMS: a JSON list of the functions to warm and how many instances
+    // of each. Without it the warmer fails on every run and warms nothing.
+    const [warmParams] = warmerFunction.environment ?? [];
+    expect(warmParams?.name).toBe('WARM_PARAMS');
+    expect(JSON.parse(String(warmParams?.value))).toEqual([
+      { function: expect.stringContaining('siteServerFunction'), concurrency: 2 }
     ]);
     expect(warmerFunction.events).toEqual([{ type: 'schedule', properties: { scheduleRate: 'rate(5 minutes)' } }]);
   });
