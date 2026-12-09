@@ -357,12 +357,6 @@
     width: 100%;
   }
 
-  /* Loading hides the label rather than removing it: the accessible name survives and the control
-   * keeps its width. */
-  .stp-ui-button__content--busy {
-    opacity: 0;
-  }
-
   .stp-ui-button__label {
     min-width: 0;
     margin: 0;
@@ -384,13 +378,9 @@
     justify-content: center;
   }
 
+  /* In the icon's place, or before the label, so a saving "Export" still says what it is doing. */
   .stp-ui-button__spinner {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    flex: none;
   }
 
   /* ── Variants ─────────────────────────────────────────────────────────────────────────────────
