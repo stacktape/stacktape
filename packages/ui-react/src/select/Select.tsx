@@ -15,7 +15,7 @@ import type {
 } from 'react-select';
 import ReactSelect, { components, createFilter } from 'react-select';
 import { createContext, useContext, useMemo } from 'react';
-import { BiCheck } from 'react-icons/bi';
+import { BiCheck, BiSearch } from 'react-icons/bi';
 import { useKeyboardFocus } from '../focus/keyboard-focus';
 import { Tooltip } from '../tooltip/Tooltip';
 
@@ -150,7 +150,8 @@ function SelectControl<Value>(controlProps: ControlProps<SelectOption<Value>, bo
  * The list, with the field's name over it. A list that drops under its field needs no title, so the title is hidden
  * (`.stp-ui-select__sheet-title`) until an application shows it where the list opens as a sheet away from its field (a
  * phone's screen). While the list is filtered, the title says by what: the field that holds the typed text sits under
- * the sheet's dimmed page.
+ * the sheet's dimmed page. The search row mirrors the one real combobox input; the menu's pointer handler focuses
+ * that input, and its keystrokes continue to use React Select's option filtering and keyboard navigation.
  */
 function SelectMenu<Value>(menuProps: MenuProps<SelectOption<Value>, boolean>) {
   const { label } = useContext(SelectPresentationContext);
@@ -160,9 +161,21 @@ function SelectMenu<Value>(menuProps: MenuProps<SelectOption<Value>, boolean>) {
       {label ? (
         <div className="stp-ui-select__sheet-title">
           <span className="stp-ui-select__sheet-label">{label}</span>
-          {query ? <span className="stp-ui-select__sheet-query">“{query}”</span> : null}
+          {query && !menuProps.selectProps.isSearchable ? (
+            <span className="stp-ui-select__sheet-query">“{query}”</span>
+          ) : null}
         </div>
       ) : null}
+      {menuProps.selectProps.isSearchable && (
+        <div
+          className="stp-ui-select__menu-search"
+          aria-hidden="true"
+          onPointerDown={() => document.getElementById(menuProps.selectProps.inputId ?? '')?.focus()}
+        >
+          <BiSearch size={16} />
+          <span className={query ? 'stp-ui-select__menu-search-value' : undefined}>{query || 'Search options'}</span>
+        </div>
+      )}
       {menuProps.children}
     </components.Menu>
   );
