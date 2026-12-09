@@ -207,11 +207,19 @@ const poll = async ({
  * tab from the person's click.
  */
 export const startDeviceSignIn = async ({
-  endpoint = STACKTAPE_TRPC_API_ENDPOINT
-}: { endpoint?: string } = {}): Promise<DeviceSignIn | DeviceSignInFailure> => {
+  endpoint = STACKTAPE_TRPC_API_ENDPOINT,
+  organizationId
+}: {
+  endpoint?: string;
+  /** The organization the command named. Without one, the Console asks for it when the account has several. */
+  organizationId?: string;
+} = {}): Promise<DeviceSignIn | DeviceSignInFailure> => {
   let answer: Awaited<ReturnType<typeof post>>;
   try {
-    answer = await post(authUrl(endpoint, '/device/code'), { client_id: STACKTAPE_CLI_CLIENT_ID });
+    answer = await post(authUrl(endpoint, '/device/code'), {
+      client_id: STACKTAPE_CLI_CLIENT_ID,
+      scope: organizationId === undefined ? 'choose-organization' : `organization:${organizationId}`
+    });
   } catch (error) {
     return isNetworkFailure(error)
       ? { ok: false, reason: 'network' }
