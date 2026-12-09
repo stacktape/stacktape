@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import { PublicApiClient, publicApiClient } from '@stacktape-api/public';
 
 export type ApiKeyResult = { success: boolean; apiKey?: string; error?: string };
@@ -48,7 +49,11 @@ export const startApiKeyExchange = async (
 
   const organizations = organizationResult.organizations;
   const complete = async (organizationId: string): Promise<ApiKeyResult> => {
-    const exchangeResult = await client.exchangeTokenForApiKey({ sessionToken, organizationId });
+    const exchangeResult = await client.exchangeTokenForApiKey({
+      sessionToken,
+      organizationId,
+      machineName: hostname()
+    });
 
     if (!exchangeResult.success || !exchangeResult.apiKeys?.[0]) {
       return { success: false, error: exchangeResult.error || 'Authentication failed. No API key found.' };

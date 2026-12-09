@@ -20,7 +20,14 @@ export const exchangeTokenForApiKeyInputSchema = z
     sessionToken: z.string().min(1).max(SESSION_TOKEN_MAX_LENGTH).optional(),
     idToken: z.string().min(1).max(COGNITO_ID_TOKEN_MAX_LENGTH).optional(),
     organizationId: z.string().optional(),
-    listOrganizationsOnly: z.boolean().optional()
+    listOrganizationsOnly: z.boolean().optional(),
+    /** The computer that signs in, which names the key in the Console. A name the Console cannot show is left out. */
+    machineName: z
+      .string()
+      .trim()
+      .regex(/^[\p{L}\p{N}._' -]{1,64}$/u)
+      .optional()
+      .catch(undefined)
   })
   .refine((input) => (input.sessionToken === undefined) !== (input.idToken === undefined), {
     message: 'Send either sessionToken or idToken.'

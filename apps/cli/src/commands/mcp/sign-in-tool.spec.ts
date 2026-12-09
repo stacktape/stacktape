@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import { afterEach, expect, test } from 'bun:test';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import {
@@ -254,7 +255,7 @@ test('an account in several organizations is signed in to the one the user chose
     server.api.calls.filter(({ procedure }) => procedure === 'exchangeTokenForApiKey').map(({ input }) => input)
   ).toEqual([
     { sessionToken: LOOPBACK_SESSION_TOKEN, listOrganizationsOnly: true },
-    { sessionToken: LOOPBACK_SESSION_TOKEN, organizationId: 'org_acme' }
+    { sessionToken: LOOPBACK_SESSION_TOKEN, organizationId: 'org_acme', machineName: hostname() }
   ]);
   expectNoSecrets(server.outputs);
 });
