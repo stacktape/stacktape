@@ -5093,6 +5093,7 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/scripts/domains-ministack.test.ts',
       'apps/console/ui/e2e/isolated-domains.test.ts',
       'apps/cli/tests/synthesis-families/endpoints.spec.ts',
+      'apps/cli/tests/synthesis-families/child-resource-names.spec.ts',
       'apps/cli/scripts/real-aws/appsync-endpoint-canary.ts'
     ],
     lanes: [
@@ -5459,6 +5460,9 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/aws/fetch-handler.spec.ts',
       'apps/cli/scripts/operations/log-collector.spec.ts',
       'apps/cli/src/commands/logs/infrequent-access.spec.ts',
+      'apps/cli/src/commands/logs/log-group.spec.ts',
+      'apps/cli/src/commands/metrics/target.spec.ts',
+      'apps/cli/src/commands/synth/serialize.spec.ts',
       'apps/cli/src/commands/aws-call/stack-without-outputs.spec.ts',
       'apps/cli/src/commands/aws-call/get-template.spec.ts',
       'apps/cli/src/utils/lambda-log-lines.spec.ts',
@@ -6497,7 +6501,8 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Overview/deployed-urls.test.ts',
       'packages/stack-info/src/metric-targets.test.ts',
       'packages/stack-info/src/normalize.test.ts',
-      'packages/stack-info/src/selectors.test.ts'
+      'packages/stack-info/src/selectors.test.ts',
+      'packages/stack-info/src/resource-lookup.test.ts'
     ],
     lanes: [
       'cli-target-arguments',
