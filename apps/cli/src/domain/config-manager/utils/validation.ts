@@ -23,7 +23,7 @@ import {
 } from '@config';
 import { isDirAccessible, isFileAccessible } from '@utils/fs-utils';
 import { capitalizeFirstLetter, getUniqueDuplicates, isAlphanumeric } from '@utils/misc';
-import { GUARDRAIL_TITLES } from '@stacktape/console-api/guardrails';
+import { GUARDRAIL_TITLES, guardrailScope } from '@stacktape/console-api/guardrails';
 import { CliError } from '@utils/errors';
 import { isGravitonInstanceSize } from './nat';
 import { resolveAutoRollback } from '@domain-services/cloudformation-stack-manager/auto-rollback';
@@ -500,14 +500,17 @@ export const validateGuardrails = ({
   guardrails,
   hasConfig,
   configManager,
-  stackContext
+  stackContext,
+  isProduction
 }: {
   guardrails: GuardrailDefinition[];
   hasConfig: boolean;
   configManager: ConfigManager;
   stackContext: StackContext;
+  isProduction: boolean;
 }) => {
   for (const guardrail of guardrails || []) {
+    if (guardrailScope(guardrail) === 'PRODUCTION_STAGES' && !isProduction) continue;
     switch (guardrail.type) {
       case 'stage-restriction': {
         const { allowedStages } = guardrail.properties;
