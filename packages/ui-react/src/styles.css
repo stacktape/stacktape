@@ -1371,6 +1371,15 @@
     white-space: nowrap;
   }
 
+  /* A list taller than its room is cut through a row. While more rows follow, its bottom edge fades out, so the cut
+   * reads as "more below"; scrolled to the end, the last row shows whole. A list that fits never scrolls, its scroll
+   * timeline stays inactive and nothing fades. */
+  .stp-select__menu-list {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - var(--stp-ui-select-list-fade)), transparent);
+    animation: stp-ui-select-list-fade linear both;
+    animation-timeline: scroll(self block);
+  }
+
   .stp-ui-select__option-description {
     display: -webkit-box;
     overflow: hidden;
@@ -1889,5 +1898,23 @@
 
   100% {
     transform: translateX(-95%);
+  }
+}
+
+/* The bottom fade of a select's list, by how far it is scrolled (`.stp-select__menu-list`). */
+@property --stp-ui-select-list-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes stp-ui-select-list-fade {
+  0%,
+  92% {
+    --stp-ui-select-list-fade: 28px;
+  }
+
+  100% {
+    --stp-ui-select-list-fade: 0px;
   }
 }
