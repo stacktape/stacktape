@@ -4,6 +4,7 @@ import type {
   ClearIndicatorProps,
   ControlProps,
   MenuProps,
+  MenuListProps,
   MultiValueGenericProps,
   SingleValueProps,
   InputActionMeta,
@@ -166,18 +167,28 @@ function SelectMenu<Value>(menuProps: MenuProps<SelectOption<Value>, boolean>) {
           ) : null}
         </div>
       ) : null}
-      {menuProps.selectProps.isSearchable && (
+      {menuProps.children}
+    </components.Menu>
+  );
+}
+
+/** The search row belongs inside the actual menu list, including its touch-dismiss boundary. */
+function SelectMenuList<Value>(listProps: MenuListProps<SelectOption<Value>, boolean>) {
+  const query = listProps.selectProps.inputValue;
+  return (
+    <components.MenuList {...listProps}>
+      {listProps.selectProps.isSearchable && (
         <div
           className="stp-ui-select__menu-search"
           aria-hidden="true"
-          onPointerDown={() => document.getElementById(menuProps.selectProps.inputId ?? '')?.focus()}
+          onPointerDown={() => document.getElementById(listProps.selectProps.inputId ?? '')?.focus()}
         >
           <BiSearch size={16} />
           <span className={query ? 'stp-ui-select__menu-search-value' : undefined}>{query || 'Search options'}</span>
         </div>
       )}
-      {menuProps.children}
-    </components.Menu>
+      {listProps.children}
+    </components.MenuList>
   );
 }
 
@@ -299,6 +310,7 @@ export function Select<Value>({
       ClearIndicator: SelectClearIndicator<Value>,
       Control: SelectControl<Value>,
       Menu: SelectMenu<Value>,
+      MenuList: SelectMenuList<Value>,
       MultiValueLabel: SelectMultiValueLabel<Value>,
       Option: SelectOptionComponent<Value>,
       SingleValue: SelectSingleValue<Value>
