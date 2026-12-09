@@ -116,7 +116,7 @@ export type AssignableRole = (typeof ASSIGNABLE_ROLES)[number];
 /** What each role can do, as the role menus say it. Keep it true to `ROLE_PERMISSIONS` and the Owner-only checks. */
 export const ROLE_DESCRIPTIONS: Record<AssignableRole, string> = {
   OWNER: 'Everything. Only Owners delete the organization, set up SSO and make others Owners.',
-  ADMIN: 'Everything except deleting the organization, SSO and changing Owners.',
+  ADMIN: 'All projects, AWS accounts and settings, except deleting the organization, SSO and changing Owners.',
   DEVELOPER: 'Deploys, rolls back and deletes non-production stages. Manages secrets and incidents.',
   VIEWER: 'Read-only: projects, deploys, logs, metrics and incidents.'
 };
