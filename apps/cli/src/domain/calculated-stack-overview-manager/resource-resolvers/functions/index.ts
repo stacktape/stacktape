@@ -508,7 +508,7 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
     // vanish without a single error line (verified live: instrumented function, zero spans).
     Object.assign(lambdaFunctionResource.Properties, { TracingConfig: { Mode: 'Active' } });
   }
-  if (reservedConcurrency) {
+  if (reservedConcurrency !== undefined) {
     Object.assign(lambdaFunctionResource.Properties, { ReservedConcurrentExecutions: reservedConcurrency });
   }
   // Provisioned concurrency requires an alias pointing to a specific version.

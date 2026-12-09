@@ -1,8 +1,13 @@
 import { afterEach, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { getStaticAssetCachePathPatterns } from './ssr-web-shared';
+import { dirname, join } from 'node:path';
+import {
+  fitSsrWebRoutingFunctionCode,
+  getSsrWebRoutingFunctionCode,
+  getSsrWebStaticRouting,
+  getStaticAssetCachePathPatterns
+} from './ssr-web-shared';
 
 const temporaryDirectories: string[] = [];
 
@@ -21,4 +26,139 @@ test('directories become wildcard cache behaviours and files stay exact', async 
   await writeFile(join(assetsDirectory, 'favicon.ico'), 'icon');
 
   expect((await getStaticAssetCachePathPatterns(assetsDirectory)).sort()).toEqual(['_next/*', 'favicon.ico']);
+});
+
+const runRoutingFunction = (
+  code: string,
+  request: { method?: string; uri: string; headers?: Record<string, string> }
+) => {
+  const originGroups: unknown[] = [];
+  const cf = { createRequestOriginGroup: (group: unknown) => originGroups.push(group) };
+  const handler = new Function('cf', `${code.replace("import cf from 'cloudfront';", '')}\nreturn handler;`)(cf) as (
+    event: unknown
+  ) => { uri: string; headers: Record<string, { value: string }> };
+  const headers = Object.fromEntries(
+    Object.entries({ host: 'example.com', ...request.headers }).map(([name, value]) => [name, { value }])
+  );
+  const result = handler({ request: { method: request.method ?? 'GET', uri: request.uri, headers } });
+  return {
+    uri: result.uri,
+    originalUri: result.headers['x-stacktape-original-uri']?.value,
+    triesBucket: originGroups.length === 1
+  };
+};
+
+const writeBucket = async (files: string[]) => {
+  const bucketContentPath = await mkdtemp(join(tmpdir(), 'stacktape-ssr-bucket-'));
+  temporaryDirectories.push(bucketContentPath);
+  for (const file of files) {
+    await mkdir(join(bucketContentPath, dirname(file)), { recursive: true });
+    await writeFile(join(bucketContentPath, file), file);
+  }
+  return bucketContentPath;
+};
+
+const routingCode = async (files: string[], filesOnlyPathPatterns: string[] = []) =>
+  getSsrWebRoutingFunctionCode({
+    routing: await getSsrWebStaticRouting({
+      bucketContentPath: await writeBucket(files),
+      hashedAssetDirectory: '_astro'
+    }),
+    bucketOriginId: 'bucket',
+    serverOriginId: 'server',
+    filesOnlyPathPatterns
+  });
+
+test('pages map to the bucket keys they were built as, whatever the majority format', async () => {
+  const code = await routingCode([
+    'index.html',
+    'about/index.html',
+    'products/featured/index.html',
+    'pricing.html',
+    'LICENSE',
+    'robots.txt',
+    '404.html',
+    '_astro/app.123.js'
+  ]);
+  expect(runRoutingFunction(code, { uri: '/' })).toEqual({ uri: '/index.html', originalUri: '/', triesBucket: true });
+  expect(runRoutingFunction(code, { uri: '/about' }).uri).toBe('/about/index.html');
+  expect(runRoutingFunction(code, { uri: '/about/' }).uri).toBe('/about/index.html');
+  expect(runRoutingFunction(code, { uri: '/pricing' }).uri).toBe('/pricing.html');
+  expect(runRoutingFunction(code, { uri: '/pricing/' }).uri).toBe('/pricing.html');
+  expect(runRoutingFunction(code, { uri: '/LICENSE' }).uri).toBe('/LICENSE');
+  expect(runRoutingFunction(code, { uri: '/robots.txt' }).uri).toBe('/robots.txt');
+  // An on-demand route under a prerendered directory tries the bucket and falls back to the server.
+  expect(runRoutingFunction(code, { uri: '/products/42' })).toEqual({
+    uri: '/products/42/index.html',
+    originalUri: '/products/42',
+    triesBucket: true
+  });
+});
+
+test('paths outside the bucket, writes and normalized paths go to the server unchanged', async () => {
+  const code = await routingCode(['index.html', 'about/index.html']);
+  expect(runRoutingFunction(code, { uri: '/search' })).toEqual({
+    uri: '/search',
+    originalUri: undefined,
+    triesBucket: false
+  });
+  expect(runRoutingFunction(code, { method: 'POST', uri: '/about' }).triesBucket).toBe(false);
+  expect(runRoutingFunction(code, { uri: '/about//' }).triesBucket).toBe(false);
+  expect(runRoutingFunction(code, { uri: '/about/../admin' }).triesBucket).toBe(false);
+  expect(runRoutingFunction(code, { uri: '/about/%2e%2e/admin' }).triesBucket).toBe(false);
+  // A viewer can't choose the path the server renders.
+  expect(
+    runRoutingFunction(code, { uri: '/search', headers: { 'x-stacktape-original-uri': '/admin' } }).originalUri
+  ).toBeUndefined();
+});
+
+test('behaviors with a cache policy that cannot key on the original path serve only files from the bucket', async () => {
+  const code = await routingCode(['index.html', 'about/index.html', 'robots.txt', 'LICENSE', 'docs/index.html'], ['*']);
+  expect(runRoutingFunction(code, { uri: '/about' })).toEqual({
+    uri: '/about',
+    originalUri: undefined,
+    triesBucket: false
+  });
+  expect(runRoutingFunction(code, { uri: '/' }).triesBucket).toBe(false);
+  expect(runRoutingFunction(code, { uri: '/robots.txt' })).toEqual({
+    uri: '/robots.txt',
+    originalUri: undefined,
+    triesBucket: true
+  });
+  expect(runRoutingFunction(code, { uri: '/LICENSE' }).triesBucket).toBe(true);
+
+  const docsOnly = await routingCode(['index.html', 'about/index.html', 'docs/index.html'], ['/docs*']);
+  expect(runRoutingFunction(docsOnly, { uri: '/docs/' }).triesBucket).toBe(false);
+  expect(runRoutingFunction(docsOnly, { uri: '/about/' }).uri).toBe('/about/index.html');
+});
+
+test('pages whose name contains a dot are not taken for files', async () => {
+  const code = await routingCode(['index.html', 'docs/v1.2/index.html', 'notes/1.0.html', 'docs/app.js']);
+  expect(runRoutingFunction(code, { uri: '/docs/v1.2' }).uri).toBe('/docs/v1.2/index.html');
+  expect(runRoutingFunction(code, { uri: '/notes/1.0' }).uri).toBe('/notes/1.0.html');
+  expect(runRoutingFunction(code, { uri: '/docs/app.js' }).uri).toBe('/docs/app.js');
+});
+
+test('the routing function stays within the CloudFront Functions size limit', async () => {
+  const files = ['index.html', ...Array.from({ length: 200 }, (_, index) => `${'文'.repeat(20)}${index}`)];
+  const { code, dropped } = fitSsrWebRoutingFunctionCode({
+    routing: await getSsrWebStaticRouting({
+      bucketContentPath: await writeBucket(files),
+      hashedAssetDirectory: '_astro'
+    }),
+    bucketOriginId: 'bucket',
+    serverOriginId: 'server'
+  });
+  expect(Buffer.byteLength(code)).toBeLessThanOrEqual(10_000);
+  expect(dropped.length).toBeGreaterThan(0);
+  expect(dropped.length).toBeLessThan(200);
+  expect(runRoutingFunction(code, { uri: '/about' }).uri).toBe('/about/index.html');
+});
+
+test('sites built as page.html files use that format by default', async () => {
+  const code = await routingCode(['index.html', 'about.html', 'blog.html', 'docs/index.html', 'docs/intro.html']);
+  expect(runRoutingFunction(code, { uri: '/about' }).uri).toBe('/about.html');
+  expect(runRoutingFunction(code, { uri: '/docs/intro' }).uri).toBe('/docs/intro.html');
+  expect(runRoutingFunction(code, { uri: '/docs' }).uri).toBe('/docs/index.html');
+  expect(runRoutingFunction(code, { uri: '/docs/' }).uri).toBe('/docs/index.html');
 });

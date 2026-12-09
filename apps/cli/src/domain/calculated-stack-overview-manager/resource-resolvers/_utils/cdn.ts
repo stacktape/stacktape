@@ -934,7 +934,7 @@ export const getCloudfrontDistributionResource = ({
     Origins: getOriginsForDistribution(cdnCompatibleResource),
     PriceClass: cdnCompatibleResource.cdn.cloudfrontPriceClass,
     ViewerCertificate: {
-      MinimumProtocolVersion: certificateArn && 'TLSv1.2_2018',
+      MinimumProtocolVersion: certificateArn && 'TLSv1.2_2021',
       AcmCertificateArn: certificateArn,
       CloudFrontDefaultCertificate: !certificateArn ? true : undefined,
       SslSupportMethod: certificateArn && 'sni-only'

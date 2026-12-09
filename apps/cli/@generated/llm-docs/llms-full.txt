@@ -6264,6 +6264,13 @@ In Insights mode with `--agent`, the log record's JSON message payload includes 
 
 The command initializes the deployed stack and resolves the CloudWatch log group for the resource name you pass as the first argument. The optional `--container` flag is forwarded to the resolver so it can target the intended container when the resource has multiple containers.
 
+For a web framework resource (`nextjs-web`, `astro-web`, `nuxt-web`, `sveltekit-web`, `solidstart-web`, `tanstack-web` or `remix-web`), the resource name shows the logs of its server function. Name a nested function as `<resource>.<function>`, for example `web.serverFunction` or, for `nextjs-web`, `web.imageFunction` and `web.revalidationFunction`. The name Stacktape uses in AWS, such as `webServerFunction`, works too. When a `nextjs-web` resource has other functions, the command names them before the logs.
+
+```bash
+stacktape logs web --stage prod --region eu-west-1
+stacktape logs web.imageFunction --stage prod --region eu-west-1
+```
+
 The resolver works with compute resources that write to CloudWatch Logs. For container resources with multiple containers, pass `--container` so the resolver can identify the correct log group.
 
 ## Examples
@@ -6616,14 +6623,20 @@ The command sends a CloudWatch `GetMetricData` query with the chosen statistic a
 
 ## Supported resource types and metrics
 
-The `metrics` command supports four resource types. Each type exposes a fixed set of CloudWatch metrics. Passing a resource whose deployed type is not in this list produces an error listing the supported types.
+Each supported resource type exposes a fixed set of CloudWatch metrics. Passing a resource whose deployed type is not in this list produces an error listing the supported types.
 
 | Resource type | Metrics |
 |---|---|
 | Lambda function (`function`) | `Invocations`, `Errors`, `Duration`, `Throttles`, `ConcurrentExecutions` |
-| Multi-container workload (`multi-container-workload`) | `CPUUtilization`, `MemoryUtilization` |
+| Web, private and worker services, multi-container workloads | `CPUUtilization`, `MemoryUtilization` |
 | Relational database (`relational-database`) | `CPUUtilization`, `DatabaseConnections`, `FreeStorageSpace`, `ReadLatency`, `WriteLatency` |
-| HTTP API Gateway (`http-api-gateway`) | `Count`, `4XXError`, `5XXError`, `Latency`, `IntegrationLatency` |
+| HTTP API Gateway (`http-api-gateway`) | `Count`, `4xx`, `5xx`, `Latency`, `IntegrationLatency` |
+
+A web framework resource (`nextjs-web`, `astro-web`, `nuxt-web`, `sveltekit-web`, `solidstart-web`, `tanstack-web` or `remix-web`) shows the Lambda metrics of its server function. Name a nested function as `<resource>.<function>`, for example `web.serverFunction` or, for `nextjs-web`, `web.imageFunction`. The name Stacktape uses in AWS, such as `webServerFunction`, works too.
+
+```bash
+stacktape metrics web Invocations --stage prod --region eu-west-1 --stat Sum
+```
 
 For a supported resource type, passing an invalid metric name returns an error with a remediation line such as `Available metrics: ...` listing the valid metric names. For an unsupported resource type, the error lists the supported resource-type keys instead.
 
@@ -6714,7 +6727,7 @@ stacktape metrics myApi Duration --stage prod --region eu-west-1 --agent
 
 ### What resource types support metrics?
 
-The `stacktape metrics` command supports four deployed resource types: `function` (Lambda functions), `multi-container-workload`, `relational-database`, and `http-api-gateway`. If you pass a resource whose deployed type is not one of these, the command returns an error listing the supported type keys. Other Stacktape resource types such as [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), and [worker services](/resources/compute/worker-service) are not currently listed in the command's metric configuration.
+The `stacktape metrics` command supports `function` (Lambda functions), [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), `multi-container-workload`, `relational-database`, and `http-api-gateway`. Web framework resources such as `nextjs-web` and `astro-web` show the metrics of their server function. If you pass a resource of another type, the command returns an error listing the supported type keys.
 
 ### What is the default time range and aggregation period?
 
@@ -8923,10 +8936,11 @@ stacktape synth --stage dev --region eu-west-1 --out ./infra/template.yaml
 
 ### --out
 
-Controls where the synthesized template is saved. Defaults to `compiled-template.yaml`. Use this when you want the template in a specific location for CI artifacts, version control, or external tooling.
+Controls where the synthesized template is saved. Defaults to `compiled-template.yaml`. Use this when you want the template in a specific location for CI artifacts, version control, or external tooling. A path ending in `.json` gets a JSON template; any other path gets YAML.
 
 ```bash
 stacktape synth --stage prod --region us-east-1 --out ./output/prod-template.yaml
+stacktape synth --stage prod --region us-east-1 --out ./output/prod-template.json
 ```
 
 ### --config
@@ -9003,7 +9017,7 @@ Stacktape needs both values before synthesis so it can resolve a concrete stack 
 
 ### Can I feed the synthesized template into CloudFormation linting or policy tools?
 
-Yes — that is a primary use case. The output is a finalized CloudFormation YAML template, so you can pass it to any tool that accepts CloudFormation: linters, policy-as-code scanners, or your own scripts. A common CI pattern is to run `synth` and then run a scanner against the output. In non-TTY environments output is plain text automatically; pass `--output-format plain` to force it, or `--agent` for JSONL.
+Yes — that is a primary use case. The output is a finalized CloudFormation template (YAML, or JSON with `--out template.json`), so you can pass it to any tool that accepts CloudFormation: linters, policy-as-code scanners, or your own scripts. A common CI pattern is to run `synth` and then run a scanner against the output. In non-TTY environments output is plain text automatically; pass `--output-format plain` to force it, or `--agent` for JSONL.
 
 ### When should I use synth vs validate vs diff?
 
@@ -39553,8 +39567,8 @@ resources: { site }
 
 Use `appDirectory` when `astro.config.mjs` lives outside the default `.` app directory, such as an Astro workspace in a monorepo. Use `buildCommand` only when the project should not run the default Astro build command, for example when a package manager script wraps the build.
 
-Stacktape's Astro resource requires Astro's Node adapter in middleware mode; the default static Astro scaffold does not
-produce the server entrypoint used by the Lambda wrapper. Install `@astrojs/node`, then configure the app itself:
+Stacktape's Astro resource needs Astro's Node adapter, in `middleware` or `standalone` mode. Install `@astrojs/node`,
+then configure the app itself:
 
 ```js title="astro.config.mjs"
 import node from "@astrojs/node";
@@ -39566,8 +39580,35 @@ export default defineConfig({
 });
 ```
 
-Packaging fails early with an actionable error when the adapter is not declared, instead of producing an unusable
-Lambda artifact. Static Astro projects should use the hosting-bucket path described above.
+`output: "static"` with some on-demand routes (`export const prerender = false`) works too: prerendered pages are
+served from S3 and the on-demand routes from the Lambda function. Packaging fails early with an actionable error when
+the adapter is not declared, instead of producing an unusable Lambda artifact. Fully static Astro projects should use
+the hosting-bucket path described above.
+
+### How requests are served
+
+- **Static files** — prerendered pages, `public/` files and the hashed files in `_astro/` are uploaded to S3 and
+  cached by CloudFront. A request for `/about` is served from `about/index.html` (or `about.html` with
+  `build.format: "file"`), as the page was built. The Lambda function is not invoked for them.
+- **On-demand routes** — everything else, and every request other than `GET` or `HEAD` (form posts, Actions), goes to
+  the Lambda function. When an on-demand route shares a directory with prerendered pages, CloudFront asks S3 first and
+  falls back to the function. On paths that use your own cache policy, only files come from S3 and pages are
+  rendered by the function.
+- **Responses stream** — the function streams HTML as Astro renders it, so a response can exceed Lambda's 6 MB limit.
+  An app deployed before streaming existed switches over in its next deployment; requests that arrive in the few
+  seconds between the function update and the function URL update can fail.
+- **The function only answers the CDN** — CloudFront sends a secret header that the function checks, so requests sent
+  straight to the function URL get `403`. The secret is generated per stack at the first deployment; nothing needs to
+  be configured. This keeps the firewall and CDN settings from being bypassed.
+
+`Astro.url` uses the viewer's host only for hosts listed in Astro's
+[`security.allowedDomains`](https://docs.astro.build/en/reference/configuration-reference/#securityalloweddomains);
+for other hosts Astro falls back to `localhost`. List your domains there when pages build absolute URLs from
+`Astro.url`.
+
+The Lambda package contains only what the server output imports at run time, plus the prerendered error pages and the
+source images the `/_image` endpoint reads. Build tools such as Vite, Rolldown and esbuild are left out even when an
+integration depends on them.
 
 ## Project directory
 
@@ -39594,7 +39635,7 @@ return { resources: { site } };
 
 ## Server Lambda
 
-The Astro resource renders SSR routes with a Lambda function that can be tuned through `serverLambda`. The source exposes memory, timeout, VPC joining, and logging controls. Default memory is `1024` MB, default timeout is `30` seconds, and the timeout cannot exceed `30` seconds.
+The Astro resource renders SSR routes with a Lambda function that can be tuned through `serverLambda`: memory, timeout, Node.js runtime, reserved concurrency, VPC joining and logging. Default memory is `1024` MB, default timeout is `30` seconds, the timeout cannot exceed `30` seconds, and the default runtime is `nodejs24.x`.
 
 
 Example (TypeScript):
@@ -39606,7 +39647,9 @@ export default defineConfig(() => {
   const site = new AstroWeb({
     serverLambda: {
       memory: 2048,
-      timeout: 20
+      timeout: 20,
+      runtime: 'nodejs24.x',
+      reservedConcurrency: 50
     }
   });
 
@@ -39614,6 +39657,9 @@ return { resources: { site } };
 });
 ```
 
+
+`reservedConcurrency` caps how many requests the function handles at once, which also caps what a traffic spike can
+cost. Requests above the cap are throttled with `429`.
 
 Increase `memory` when SSR routes do meaningful server-side work, because Lambda CPU scales with memory and the source notes that `1,769` MB corresponds to `1` vCPU. Lowering `timeout` can fail slow requests earlier; leave it at the default `30` seconds when routes may need the full allowed execution window.
 
@@ -39672,6 +39718,12 @@ return { resources: { firewall, site } };
 });
 ```
 
+
+Set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS, `X-Content-Type-Options`,
+`X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId` to attach your own CloudFront
+response headers policy, for example one with a `Content-Security-Policy`. On custom domains the CDN accepts TLS 1.2
+or newer (`TLSv1.2_2021`). The distribution's own `*.cloudfront.net` address uses CloudFront's default certificate,
+whose TLS policy can't be changed.
 
 The `fileOptions` array sets custom HTTP headers for static files whose path matches an `includePattern` glob (for example, `assets/**`). Each entry accepts `includePattern`, an optional `excludePattern`, and a `headers` array of key-value pairs. Use `fileOptions` to set `Cache-Control` or other headers on fingerprinted build assets. For SSR route caching and path-specific CDN cache behavior, use the separate `cdn` property. See the API reference below for the exact shape of each entry.
 
@@ -39778,12 +39830,12 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `cdn` | no | `SsrWebCdnConfig` | - |
 | `connectTo` | no | `Array<string>` | - |
 | `customDomains` | no | `Array<DomainConfiguration>` | - |
-| `dev` | no | `AstroWebDevConfig` | - |
+| `dev` | no | `SsrWebDevConfig` | - |
 | `environment` | no | `Array<EnvironmentVar>` | - |
 | `fileOptions` | no | `Array<DirectoryUploadFilter>` | - |
 | `iamRoleStatements` | no | `Array<StpIamRoleStatement>` | - |
 | `releaseCommand` | no | `ReleaseCommand \| option-2` | - |
-| `serverLambda` | no | `AstroWebServerLambdaConfig` | - |
+| `serverLambda` | no | `SsrWebServerLambdaConfig` | - |
 | `useFirewall` | no | `string` | - |
 
 ---
@@ -40129,6 +40181,18 @@ AWS bills the underlying services separately: Lambda invocations and duration fo
 
 Use [static hosting](/resources/frontend/static-hosting) when the site can be built into static files and does not need SSR, middleware, ISR, or Next.js image optimization at runtime. Use the Next.js resource when runtime Next.js behavior is part of the product. Static hosting is simpler and usually has fewer moving parts.
 
+## Request routing and security
+
+- **The functions only answer the CDN** — CloudFront sends a secret header that the server and image functions check,
+  so requests sent straight to their function URLs get `403`. The secret is generated per stack at the first
+  deployment; nothing needs to be configured.
+- **Streaming** — with `streamingEnabled`, the server function URL streams responses.
+- **Security headers** — set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS,
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId`
+  to attach your own CloudFront response headers policy. On custom domains the CDN accepts TLS 1.2 or newer (`TLSv1.2_2021`).
+- **Runtime and concurrency** — `serverLambda.runtime` selects the Node.js version of the regional server function
+  (default `nodejs24.x`), and `serverLambda.reservedConcurrency` caps how many requests it handles at once.
+
 ## API Reference
 
 
@@ -40445,6 +40509,21 @@ Use [static hosting](/resources/frontend/static-hosting) with `hostingContentTyp
 
 By default the Nuxt SSR Lambda is not in your VPC, so it cannot reach VPC-protected resources such as [relational databases](/resources/databases/relational-database) or [Redis caches](/resources/databases/redis). Set `joinDefaultVpc: true` in `serverLambda` to let it connect (use `connectTo` to also grant IAM permissions and open resource-side access). Note that joining a VPC can affect the function's direct internet access — see the [Lambda function](/resources/compute/lambda-function) page for the tradeoffs.
 
+## Request routing and security
+
+- **Static files** — prerendered pages, `public/` files and the hashed files in `_nuxt/` are uploaded to S3 and
+  cached by CloudFront; a request for `/about` is served from `about/index.html` or `about.html`, as the page was built. The Lambda function is not invoked for
+  them. When a server route shares a directory with static files, CloudFront asks S3 first and falls back to the
+  function. Every request other than `GET` or `HEAD` goes to the function. On paths that use your own cache policy, only files come from S3 and pages are rendered by the function.
+- **The function only answers the CDN** — CloudFront sends a secret header that the function checks, so requests sent
+  straight to the function URL get `403`. The secret is generated per stack at the first deployment; nothing needs to
+  be configured.
+- **Security headers** — set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS,
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId`
+  to attach your own CloudFront response headers policy. On custom domains the CDN accepts TLS 1.2 or newer (`TLSv1.2_2021`).
+- **Runtime and concurrency** — `serverLambda.runtime` selects the Node.js version (default `nodejs24.x`), and
+  `serverLambda.reservedConcurrency` caps how many requests the function handles at once.
+
 ## API Reference
 
 
@@ -40718,6 +40797,22 @@ AWS bills the underlying services separately: Lambda invocations and duration fo
 ### When should I use static hosting instead of the Remix resource?
 
 Use [static hosting](/resources/frontend/static-hosting) when the site can be built into static files and does not need SSR, loaders, actions, or server-side data fetching. Static hosting has no Lambda cost and fewer moving parts. Use the Remix resource when runtime Remix behavior — loaders, actions, server rendering — is part of the product.
+
+## Request routing and security
+
+- **Static files** — prerendered pages, `public/` files and the hashed files in `assets/` are uploaded to S3 and
+  cached by CloudFront; a request for `/about` is served from `about/index.html` or `about.html`, as the page was built. The Lambda function is not invoked for
+  them. When a server route shares a directory with static files, CloudFront asks S3 first and falls back to the
+  function. Every request other than `GET` or `HEAD` goes to the function. On paths that use your own cache policy, only files come from S3 and pages are rendered by the function.
+- **Responses stream** — the function streams HTML as it renders, so a response can exceed Lambda's 6 MB limit.
+- **The function only answers the CDN** — CloudFront sends a secret header that the function checks, so requests sent
+  straight to the function URL get `403`. The secret is generated per stack at the first deployment; nothing needs to
+  be configured.
+- **Security headers** — set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS,
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId`
+  to attach your own CloudFront response headers policy. On custom domains the CDN accepts TLS 1.2 or newer (`TLSv1.2_2021`).
+- **Runtime and concurrency** — `serverLambda.runtime` selects the Node.js version (default `nodejs24.x`), and
+  `serverLambda.reservedConcurrency` caps how many requests the function handles at once.
 
 ## API Reference
 
@@ -41025,6 +41120,21 @@ Use [static hosting](/resources/frontend/static-hosting) when the site builds to
 ### When should I use a web service instead of the SolidStart resource?
 
 Use a [web-service](/resources/compute/web-service) when you need a persistent HTTP server, long-running WebSocket connections, or a framework not modeled by the frontend resources. Web services run in containers and offer more control over the server process. The SolidStart resource is purpose-built for the standard SolidStart build output and manages SSR, static assets, and CloudFront CDN without requiring a container.
+
+## Request routing and security
+
+- **Static files** — prerendered pages, `public/` files and the hashed files in `_build/` are uploaded to S3 and
+  cached by CloudFront; a request for `/about` is served from `about/index.html` or `about.html`, as the page was built. The Lambda function is not invoked for
+  them. When a server route shares a directory with static files, CloudFront asks S3 first and falls back to the
+  function. Every request other than `GET` or `HEAD` goes to the function. On paths that use your own cache policy, only files come from S3 and pages are rendered by the function.
+- **The function only answers the CDN** — CloudFront sends a secret header that the function checks, so requests sent
+  straight to the function URL get `403`. The secret is generated per stack at the first deployment; nothing needs to
+  be configured.
+- **Security headers** — set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS,
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId`
+  to attach your own CloudFront response headers policy. On custom domains the CDN accepts TLS 1.2 or newer (`TLSv1.2_2021`).
+- **Runtime and concurrency** — `serverLambda.runtime` selects the Node.js version (default `nodejs24.x`), and
+  `serverLambda.reservedConcurrency` caps how many requests the function handles at once.
 
 ## API Reference
 
@@ -41575,6 +41685,22 @@ These values can be referenced with `$ResourceParam("<<resource-name>>", "<<para
 | `url` | Website URL | `$ResourceParam("<<resource-name>>", "url")` |
 
 
+## Request routing and security
+
+- **Static files** — prerendered pages, `public/` files and the hashed files in `_app/` are uploaded to S3 and
+  cached by CloudFront; a request for `/about` is served from `about/index.html` or `about.html`, as the page was built. The Lambda function is not invoked for
+  them. When a server route shares a directory with static files, CloudFront asks S3 first and falls back to the
+  function. Every request other than `GET` or `HEAD` goes to the function. On paths that use your own cache policy, only files come from S3 and pages are rendered by the function.
+- **Responses stream** — the function streams HTML as it renders, so a response can exceed Lambda's 6 MB limit.
+- **The function only answers the CDN** — CloudFront sends a secret header that the function checks, so requests sent
+  straight to the function URL get `403`. The secret is generated per stack at the first deployment; nothing needs to
+  be configured.
+- **Security headers** — set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS,
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId`
+  to attach your own CloudFront response headers policy. On custom domains the CDN accepts TLS 1.2 or newer (`TLSv1.2_2021`).
+- **Runtime and concurrency** — `serverLambda.runtime` selects the Node.js version (default `nodejs24.x`), and
+  `serverLambda.reservedConcurrency` caps how many requests the function handles at once.
+
 ## API Reference
 
 
@@ -41856,6 +41982,21 @@ The SSR function runs on AWS Lambda, so the first request after a period of inac
 ### When should I use static hosting instead of TanStack Start?
 
 Use [static hosting](/resources/frontend/static-hosting) when the site can be fully built into static files at deploy time and does not need runtime server rendering or server functions. Static hosting has fewer moving parts, no Lambda cold starts, and lower cost. Use the TanStack Start resource when server-rendered pages, server functions, or runtime data loading are part of the product.
+
+## Request routing and security
+
+- **Static files** — prerendered pages, `public/` files and the hashed files in `_build/` are uploaded to S3 and
+  cached by CloudFront; a request for `/about` is served from `about/index.html` or `about.html`, as the page was built. The Lambda function is not invoked for
+  them. When a server route shares a directory with static files, CloudFront asks S3 first and falls back to the
+  function. Every request other than `GET` or `HEAD` goes to the function. On paths that use your own cache policy, only files come from S3 and pages are rendered by the function.
+- **The function only answers the CDN** — CloudFront sends a secret header that the function checks, so requests sent
+  straight to the function URL get `403`. The secret is generated per stack at the first deployment; nothing needs to
+  be configured.
+- **Security headers** — set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS,
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId`
+  to attach your own CloudFront response headers policy. On custom domains the CDN accepts TLS 1.2 or newer (`TLSv1.2_2021`).
+- **Runtime and concurrency** — `serverLambda.runtime` selects the Node.js version (default `nodejs24.x`), and
+  `serverLambda.reservedConcurrency` caps how many requests the function handles at once.
 
 ## API Reference
 
@@ -64979,94 +65120,6 @@ export default defineConfig(() => {
 
 ---
 
-# AstroWebDevConfig API Reference
-
-Source: `packages/config/src/astro-web.ts`
-Route: `/config-reference/astro-web`
-
-Resource type: `astro-web`
-
-## TypeScript definition
-
-```typescript
-type AstroWebDevConfig = {
-  /** Override the default `astro dev` command (e.g., `npm run dev`). */
-  command?: string;
-  /** Working directory for the dev command, relative to project root. */
-  workingDirectory?: string;
-};
-```
-
-## Property: `command`
-
-- Required: no
-- Type: `string`
-
-Override the default `astro dev` command (e.g., `npm run dev`).
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  web:
-    type: astro-web
-    properties:
-      dev:
-        command: npm run dev
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { AstroWeb, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const web = new AstroWeb({
-    dev: {
-      command: 'npm run dev'
-    }
-  });
-  return { resources: { web } };
-});
-```
-
-## Property: `workingDirectory`
-
-- Required: no
-- Type: `string`
-
-Working directory for the dev command, relative to project root.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  web:
-    type: astro-web
-    properties:
-      dev:
-        command: astro dev
-        workingDirectory: packages/storefront
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { AstroWeb, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const web = new AstroWeb({
-    dev: {
-      command: 'astro dev',
-      workingDirectory: 'packages/storefront'
-    }
-  });
-  return { resources: { web } };
-});
-```
-
----
-
 # AstroWebProps API Reference
 
 Source: `packages/config/src/astro-web.ts`
@@ -65077,7 +65130,7 @@ Resource type: `astro-web`
 ## TypeScript definition
 
 ```typescript
-import type { AstroWebDevConfig, AstroWebServerLambdaConfig, DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, StpIamRoleStatement } from 'stacktape';
+import type { DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, SsrWebDevConfig, SsrWebServerLambdaConfig, StpIamRoleStatement } from 'stacktape';
 
 type AstroWebProps = {
   /** Directory containing your `astro.config.mjs`. For monorepos, point to the Astro workspace. */
@@ -65091,7 +65144,7 @@ type AstroWebProps = {
   /** Attach custom domains with auto-managed DNS records and TLS certificates. */
   customDomains?: Array<DomainConfiguration>;
   /** Dev server config for `stacktape dev`. Defaults to `astro dev`. */
-  dev?: AstroWebDevConfig;
+  dev?: SsrWebDevConfig;
   /** Environment variables for the SSR function. Use `$ResourceParam()` or `$Secret()` for dynamic values. */
   environment?: Array<EnvironmentVar>;
   /** Set custom headers (e.g., `Cache-Control`) for static files matching a pattern. */
@@ -65101,7 +65154,7 @@ type AstroWebProps = {
   /** Run a command once on each deploy, inside the VPC, before any workload gets the new code. */
   releaseCommand?: AstroWebReleaseCommand;
   /** Customize the SSR Lambda function (memory, timeout, VPC, logging). */
-  serverLambda?: AstroWebServerLambdaConfig;
+  serverLambda?: SsrWebServerLambdaConfig;
   /** Name of a `web-app-firewall` resource to protect this app. Firewall `scope` must be `cdn`. */
   useFirewall?: string;
 };
@@ -65363,7 +65416,7 @@ export default defineConfig(() => {
 ## Property: `dev`
 
 - Required: no
-- Type: `AstroWebDevConfig`
+- Type: `SsrWebDevConfig`
 
 Dev server config for `stacktape dev`. Defaults to `astro dev`.
 
@@ -65576,7 +65629,7 @@ Choices:
 ## Property: `serverLambda`
 
 - Required: no
-- Type: `AstroWebServerLambdaConfig`
+- Type: `SsrWebServerLambdaConfig`
 
 Customize the SSR Lambda function (memory, timeout, VPC, logging).
 
@@ -65640,186 +65693,6 @@ export default defineConfig(() => {
     useFirewall: 'storefrontFirewall'
   });
   return { resources: { storefrontFirewall, web } };
-});
-```
-
----
-
-# AstroWebServerLambdaConfig API Reference
-
-Source: `packages/config/src/astro-web.ts`
-Route: `/config-reference/astro-web`
-
-Resource type: `astro-web`
-
-## TypeScript definition
-
-```typescript
-import type { LambdaFunctionLogging } from 'stacktape';
-
-type AstroWebServerLambdaConfig = {
-  /** Connect to VPC resources (databases, Redis). **Warning:** function loses direct internet access. */
-  joinDefaultVpc?: boolean;
-  /** Logging config. Logs are sent to CloudWatch. View with `stacktape logs` or in the AWS console. */
-  logging?: LambdaFunctionLogging;
-  /** Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU. */
-  memory?: number;
-  /** Max execution time in seconds. Max: 30. */
-  timeout?: number;
-};
-```
-
-## Property: `joinDefaultVpc`
-
-- Required: no
-- Type: `boolean`
-
-Connect to VPC resources (databases, Redis). **Warning:** function loses direct internet access.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  cache:
-    type: redis
-    properties:
-      defaultUserPassword: $Secret('redis', 'password')
-      engine:
-        type: valkey-serverless
-  web:
-    type: astro-web
-    properties:
-      connectTo:
-        - cache
-      serverLambda:
-        joinDefaultVpc: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { AstroWeb, Redis, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-  const cache = new Redis({
-    defaultUserPassword: $Secret('redis', 'password'),
-    engine: { type: 'valkey-serverless' }
-  });
-  const web = new AstroWeb({
-    connectTo: ['cache'],
-    serverLambda: {
-      joinDefaultVpc: true
-    }
-  });
-  return { resources: { cache, web } };
-});
-```
-
-## Property: `logging`
-
-- Required: no
-- Type: `LambdaFunctionLogging`
-
-Logging config. Logs are sent to CloudWatch. View with `stacktape logs` or in the AWS console.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  web:
-    type: astro-web
-    properties:
-      serverLambda:
-        logging:
-          retentionDays: 90
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { AstroWeb, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const web = new AstroWeb({
-    serverLambda: {
-      logging: {
-        retentionDays: 90
-      }
-    }
-  });
-  return { resources: { web } };
-});
-```
-
-## Property: `memory`
-
-- Required: no
-- Type: `number`
-- Default: `1024`
-
-Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  web:
-    type: astro-web
-    properties:
-      serverLambda:
-        memory: 3008
-        timeout: 30
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { AstroWeb, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const web = new AstroWeb({
-    serverLambda: {
-      memory: 3008,
-      timeout: 30
-    }
-  });
-  return { resources: { web } };
-});
-```
-
-## Property: `timeout`
-
-- Required: no
-- Type: `number`
-- Default: `30`
-
-Max execution time in seconds. Max: 30.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  web:
-    type: astro-web
-    properties:
-      serverLambda:
-        memory: 1024
-        timeout: 25
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { AstroWeb, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const web = new AstroWeb({
-    serverLambda: {
-      memory: 1024,
-      timeout: 25
-    }
-  });
-  return { resources: { web } };
 });
 ```
 
@@ -109843,6 +109716,10 @@ type NextjsServerLambdaProperties = {
   logging?: LambdaFunctionLogging;
   /** Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU. */
   memory?: number;
+  /** Maximum number of server function instances that can run at the same time. */
+  reservedConcurrency?: number;
+  /** Node.js version of the server function. */
+  runtime?: "nodejs22.x" | "nodejs24.x" | "nodejs26.x";
   /** Max execution time in seconds. Max: 30. */
   timeout?: number;
 };
@@ -109980,6 +109857,83 @@ export default defineConfig(() => {
     }
   });
   return { resources: { web } };
+});
+```
+
+## Property: `reservedConcurrency`
+
+- Required: no
+- Type: `number`
+
+Maximum number of server function instances that can run at the same time.
+
+Requests above the limit fail with HTTP 429 (CloudFront returns 502 or 503) instead of scaling further. The limit
+also reserves that many instances from the account's concurrency quota, so other functions can't use them.
+Leave it unset to scale up to the account limit.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  webApp:
+    type: nuxt-web
+    properties:
+      appDirectory: .
+      serverLambda:
+        reservedConcurrency: 25
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { NuxtWeb, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const webApp = new NuxtWeb({
+    appDirectory: '.',
+    serverLambda: {
+      reservedConcurrency: 25
+    }
+  });
+
+  return { resources: { webApp } };
+});
+```
+
+## Property: `runtime`
+
+- Required: no
+- Type: `string: "nodejs22.x" | "nodejs24.x" | "nodejs26.x"`
+- Default: `nodejs24.x`
+
+Node.js version of the server function.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  webApp:
+    type: nuxt-web
+    properties:
+      appDirectory: .
+      serverLambda:
+        runtime: nodejs26.x
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { NuxtWeb, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const webApp = new NuxtWeb({
+    appDirectory: '.',
+    serverLambda: {
+      runtime: 'nodejs26.x'
+    }
+  });
+
+  return { resources: { webApp } };
 });
 ```
 
@@ -123457,6 +123411,10 @@ type SsrWebCdnConfig = {
   disableInvalidationAfterDeploy?: boolean;
   /** Override caching for specific CDN path patterns. */
   pathCachingOverrides?: Array<SsrWebPathCachingOverride>;
+  /** ID of a CloudFront response headers policy to attach to every response. */
+  responseHeadersPolicyId?: string;
+  /** Add common security headers to every response. */
+  securityHeaders?: boolean;
 };
 ```
 
@@ -123607,6 +123565,88 @@ export default defineConfig(() => {
           cachingOptions: { cacheMethods: ['GET', 'HEAD', 'OPTIONS'], defaultTTL: 30 }
         }
       ]
+    }
+  });
+
+  return { resources: { webApp } };
+});
+```
+
+## Property: `responseHeadersPolicyId`
+
+- Required: no
+- Type: `string`
+
+ID of a CloudFront response headers policy to attach to every response.
+
+Use a policy you created, or an AWS managed policy such as `e61eb60c-9c35-4d20-a928-2b84e02af89c`
+(`CORS-and-SecurityHeadersPolicy`). Can't be combined with `securityHeaders`.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  webApp:
+    type: nuxt-web
+    properties:
+      appDirectory: .
+      cdn:
+        responseHeadersPolicyId: e61eb60c-9c35-4d20-a928-2b84e02af89c
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { NuxtWeb, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const webApp = new NuxtWeb({
+    appDirectory: '.',
+    cdn: {
+      responseHeadersPolicyId: 'e61eb60c-9c35-4d20-a928-2b84e02af89c'
+    }
+  });
+
+  return { resources: { webApp } };
+});
+```
+
+## Property: `securityHeaders`
+
+- Required: no
+- Type: `boolean`
+- Default: `false`
+
+Add common security headers to every response.
+
+Attaches the AWS managed `SecurityHeadersPolicy` to the CDN: `Strict-Transport-Security` (one year),
+`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`
+and `X-XSS-Protection: 1; mode=block`. Headers your app already sets are kept. `X-Frame-Options` stops other sites
+from embedding your pages in a frame. Use `responseHeadersPolicyId` instead for your own policy, for example one
+with a `Content-Security-Policy`.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  webApp:
+    type: nuxt-web
+    properties:
+      appDirectory: .
+      cdn:
+        securityHeaders: true
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { NuxtWeb, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const webApp = new NuxtWeb({
+    appDirectory: '.',
+    cdn: {
+      securityHeaders: true
     }
   });
 
@@ -123858,6 +123898,10 @@ type SsrWebServerLambdaConfig = {
   logging?: LambdaFunctionLogging;
   /** Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU. */
   memory?: number;
+  /** Maximum number of server function instances that can run at the same time. */
+  reservedConcurrency?: number;
+  /** Node.js version of the server function. */
+  runtime?: "nodejs22.x" | "nodejs24.x" | "nodejs26.x";
   /** Max execution time in seconds. Max: 30. */
   timeout?: number;
 };
@@ -124007,6 +124051,83 @@ export default defineConfig(() => {
     serverLambda: {
       memory: 2048,
       timeout: 20
+    }
+  });
+
+  return { resources: { webApp } };
+});
+```
+
+## Property: `reservedConcurrency`
+
+- Required: no
+- Type: `number`
+
+Maximum number of server function instances that can run at the same time.
+
+Requests above the limit fail with HTTP 429 (CloudFront returns 502 or 503) instead of scaling further. The limit
+also reserves that many instances from the account's concurrency quota, so other functions can't use them.
+Leave it unset to scale up to the account limit.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  webApp:
+    type: nuxt-web
+    properties:
+      appDirectory: .
+      serverLambda:
+        reservedConcurrency: 25
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { NuxtWeb, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const webApp = new NuxtWeb({
+    appDirectory: '.',
+    serverLambda: {
+      reservedConcurrency: 25
+    }
+  });
+
+  return { resources: { webApp } };
+});
+```
+
+## Property: `runtime`
+
+- Required: no
+- Type: `string: "nodejs22.x" | "nodejs24.x" | "nodejs26.x"`
+- Default: `nodejs24.x`
+
+Node.js version of the server function.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  webApp:
+    type: nuxt-web
+    properties:
+      appDirectory: .
+      serverLambda:
+        runtime: nodejs26.x
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { NuxtWeb, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const webApp = new NuxtWeb({
+    appDirectory: '.',
+    serverLambda: {
+      runtime: 'nodejs26.x'
     }
   });
 

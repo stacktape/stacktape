@@ -14,9 +14,10 @@ import { filterResourcesForDevMode } from '@domain-services/config-manager/dev-m
 import { resolveBucket } from '../buckets';
 import { resolveFunction } from '../functions';
 import {
-  getHostHeaderRewriteCloudfrontFunction,
-  getDistributionRootObjectTemplateOverride,
-  getStaticAssetsCacheBehaviorTemplateOverride,
+  ensureCdnOriginSecret,
+  getResponseHeadersPolicyId,
+  getSsrWebDistributionTemplateOverride,
+  getSsrWebRoutingCloudfrontFunction,
   getWebsiteUrlParams,
   SSR_WEB_FRAMEWORK_CONFIGS,
   type SsrWebResourceType
@@ -32,30 +33,35 @@ const resolveSsrWeb = (ssrWeb: SsrWebResource, resourceType: SsrWebResourceType)
   resolveBucket({ definition: bucket });
   resolveFunction({ lambdaProps: serverFunction });
 
-  // Add CloudFront function for host header rewrite
+  // The viewer-request function that routes static paths to the bucket; its code is finished in the override below.
+  const routingFunctionCfLogicalName = cfLogicalNames.ssrWebHostHeaderRewriteFunction(ssrWeb.name, resourceType);
   calculatedStackOverviewManager.addCfChildResource({
-    cfLogicalName: cfLogicalNames.ssrWebHostHeaderRewriteFunction(ssrWeb.name, resourceType),
+    cfLogicalName: routingFunctionCfLogicalName,
     nameChain: ssrWeb.nameChain,
-    resource: getHostHeaderRewriteCloudfrontFunction(ssrWeb.name, (name, stackName, _region) =>
-      awsResourceNames.ssrWebHostHeaderRewriteFunction(name, stackName, resourceType)
+    resource: getSsrWebRoutingCloudfrontFunction(
+      ssrWeb.name,
+      awsResourceNames.ssrWebHostHeaderRewriteFunction(
+        ssrWeb.name,
+        calculatedStackOverviewManager.context.stackName,
+        resourceType
+      )
     )
   });
+  ensureCdnOriginSecret();
 
-  // Add template override to set distribution root object to empty string
-  templateManager.addFinalTemplateOverrideFn(getDistributionRootObjectTemplateOverride(serverFunction.name));
-
-  // Add template override for static assets cache behaviors
   const buildPath = fsPaths.absoluteSsrWebBuiltProjectFolderPath({
     invocationId: calculatedStackOverviewManager.context.invocationId,
     stpResourceName: ssrWeb.name,
     resourceType
   });
-
   templateManager.addFinalTemplateOverrideFn(
-    getStaticAssetsCacheBehaviorTemplateOverride({
-      resourceName: serverFunction.name,
-      assetsDirectoryPath: `${buildPath}/bucket-content`,
-      staticPathPrefix: frameworkConfig.staticAssetPrefix
+    getSsrWebDistributionTemplateOverride({
+      resourceName: ssrWeb.name,
+      routingFunctionCfLogicalName,
+      serverFunctionName: serverFunction.name,
+      hashedAssetDirectory: frameworkConfig.staticAssetPrefix,
+      bucketContentPath: `${buildPath}/bucket-content`,
+      responseHeadersPolicyId: getResponseHeadersPolicyId(ssrWeb.cdn)
     })
   );
 

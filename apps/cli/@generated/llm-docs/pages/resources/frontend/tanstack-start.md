@@ -253,6 +253,21 @@ The SSR function runs on AWS Lambda, so the first request after a period of inac
 
 Use [static hosting](/resources/frontend/static-hosting) when the site can be fully built into static files at deploy time and does not need runtime server rendering or server functions. Static hosting has fewer moving parts, no Lambda cold starts, and lower cost. Use the TanStack Start resource when server-rendered pages, server functions, or runtime data loading are part of the product.
 
+## Request routing and security
+
+- **Static files** — prerendered pages, `public/` files and the hashed files in `_build/` are uploaded to S3 and
+  cached by CloudFront; a request for `/about` is served from `about/index.html` or `about.html`, as the page was built. The Lambda function is not invoked for
+  them. When a server route shares a directory with static files, CloudFront asks S3 first and falls back to the
+  function. Every request other than `GET` or `HEAD` goes to the function. On paths that use your own cache policy, only files come from S3 and pages are rendered by the function.
+- **The function only answers the CDN** — CloudFront sends a secret header that the function checks, so requests sent
+  straight to the function URL get `403`. The secret is generated per stack at the first deployment; nothing needs to
+  be configured.
+- **Security headers** — set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS,
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId`
+  to attach your own CloudFront response headers policy. On custom domains the CDN accepts TLS 1.2 or newer (`TLSv1.2_2021`).
+- **Runtime and concurrency** — `serverLambda.runtime` selects the Node.js version (default `nodejs24.x`), and
+  `serverLambda.reservedConcurrency` caps how many requests the function handles at once.
+
 ## API Reference
 
 

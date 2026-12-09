@@ -166,6 +166,13 @@ In Insights mode with `--agent`, the log record's JSON message payload includes 
 
 The command initializes the deployed stack and resolves the CloudWatch log group for the resource name you pass as the first argument. The optional `--container` flag is forwarded to the resolver so it can target the intended container when the resource has multiple containers.
 
+For a web framework resource (`nextjs-web`, `astro-web`, `nuxt-web`, `sveltekit-web`, `solidstart-web`, `tanstack-web` or `remix-web`), the resource name shows the logs of its server function. Name a nested function as `<resource>.<function>`, for example `web.serverFunction` or, for `nextjs-web`, `web.imageFunction` and `web.revalidationFunction`. The name Stacktape uses in AWS, such as `webServerFunction`, works too. When a `nextjs-web` resource has other functions, the command names them before the logs.
+
+```bash
+stacktape logs web --stage prod --region eu-west-1
+stacktape logs web.imageFunction --stage prod --region eu-west-1
+```
+
 The resolver works with compute resources that write to CloudWatch Logs. For container resources with multiple containers, pass `--container` so the resolver can identify the correct log group.
 
 ## Examples

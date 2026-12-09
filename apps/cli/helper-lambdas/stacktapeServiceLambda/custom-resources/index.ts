@@ -14,6 +14,7 @@ import { edgeLambda } from './resolvers/edge-lambda';
 import { edgeLambdaBucket } from './resolvers/edge-lambda-bucket';
 import { eventsRule } from './resolvers/events-rule';
 import { forceDeleteAsg } from './resolvers/force-delete-asg';
+import { generatedSecret } from './resolvers/generated-secret';
 import { instanceProfile } from './resolvers/instance-profile';
 import { openSearch } from './resolvers/open-search';
 import { publishLambdaVersion } from './resolvers/publish-lambda-version';
@@ -36,6 +37,7 @@ const resolversMap: {
   [_customResourceType in keyof StpServiceCustomResourceProperties]: ServiceLambdaResolver<any>;
 } = {
   s3Events,
+  generatedSecret,
   // @ deprecated - use edgeLambda instead
   edgeFunctions,
   acceptVpcPeeringConnections,
@@ -72,6 +74,7 @@ const handler: CloudFormationCustomResourceHandler = async (event, context) => {
   let physicalResourceId: string;
   let chainInvocation = false;
   let chainState: Record<string, unknown> | undefined;
+  let noEcho: boolean | undefined;
   const { attempt = 1, chainState: previousChainState } = event as CloudFormationCustomResourceUpdateEvent & {
     attempt?: number;
     chainState?: Record<string, unknown>;
@@ -114,7 +117,7 @@ const handler: CloudFormationCustomResourceHandler = async (event, context) => {
       throw new Error(`Missing current properties for Stacktape custom-resource resolver "${resolverName}".`);
     }
 
-    ({ data, physicalResourceId, chainInvocation, chainState } = await resolver(
+    ({ data, physicalResourceId, chainInvocation, chainState, noEcho } = await resolver(
       currentResolverProperties,
       previousResourceProperties?.[resolverName],
       event.RequestType,
@@ -159,6 +162,7 @@ const handler: CloudFormationCustomResourceHandler = async (event, context) => {
     event,
     logGroupName: context.logGroupName,
     data,
+    noEcho,
     physicalResourceId,
     error
   });

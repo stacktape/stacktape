@@ -37,6 +37,9 @@ export const validateSsrWebConfig = ({ resource, workingDir }: { resource: SsrWe
       resolvedPath: absoluteAppDirectory
     });
   }
+  if (resource.cdn?.securityHeaders && resource.cdn.responseHeadersPolicyId) {
+    throw configErrors.responseHeadersPolicyConflict({ stpResourceName: resource.name });
+  }
 };
 
 const normalizeCdnPath = ({ path }: { path: string }) => path.replace(/^\//, '');
@@ -107,6 +110,9 @@ export type SingleLambdaSsrWebType = SsrWebResource['type'];
  * revalidates. Changing an entry changes which requests reach the server function, so these are framework facts, not
  * preferences. `solidstart-web` and `tanstack-web` really do share `_build`: both are Vite defaults.
  */
+/** Frameworks deployed through Nitro's AWS Lambda preset, whose handler returns a buffered result. */
+const NITRO_RESOURCE_TYPES = new Set<SingleLambdaSsrWebType>(['nuxt-web', 'solidstart-web', 'tanstack-web']);
+
 const HASHED_ASSET_DIRECTORY_BY_TYPE = {
   'astro-web': '_astro',
   'nuxt-web': '_nuxt',
@@ -277,7 +283,11 @@ export const buildSsrWebNestedResources = ({
       memory: serverLambda?.memory || 1024,
       joinDefaultVpc: serverLambda?.joinDefaultVpc,
       timeout: serverLambda?.timeout || 30,
-      runtime: 'nodejs22.x',
+      runtime: serverLambda?.runtime || 'nodejs24.x',
+      reservedConcurrency: serverLambda?.reservedConcurrency,
+      // The Node HTTP and Fetch wrappers stream responses (HTML streaming, bodies over 6 MB). Nitro's AWS Lambda
+      // preset returns a buffered result.
+      url: { enabled: true, responseStreamEnabled: !NITRO_RESOURCE_TYPES.has(resourceType) },
       cdn: cdnConfiguration
     }
   };

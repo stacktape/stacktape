@@ -12,14 +12,20 @@ The command sends a CloudWatch `GetMetricData` query with the chosen statistic a
 
 ## Supported resource types and metrics
 
-The `metrics` command supports four resource types. Each type exposes a fixed set of CloudWatch metrics. Passing a resource whose deployed type is not in this list produces an error listing the supported types.
+Each supported resource type exposes a fixed set of CloudWatch metrics. Passing a resource whose deployed type is not in this list produces an error listing the supported types.
 
 | Resource type | Metrics |
 |---|---|
 | Lambda function (`function`) | `Invocations`, `Errors`, `Duration`, `Throttles`, `ConcurrentExecutions` |
-| Multi-container workload (`multi-container-workload`) | `CPUUtilization`, `MemoryUtilization` |
+| Web, private and worker services, multi-container workloads | `CPUUtilization`, `MemoryUtilization` |
 | Relational database (`relational-database`) | `CPUUtilization`, `DatabaseConnections`, `FreeStorageSpace`, `ReadLatency`, `WriteLatency` |
-| HTTP API Gateway (`http-api-gateway`) | `Count`, `4XXError`, `5XXError`, `Latency`, `IntegrationLatency` |
+| HTTP API Gateway (`http-api-gateway`) | `Count`, `4xx`, `5xx`, `Latency`, `IntegrationLatency` |
+
+A web framework resource (`nextjs-web`, `astro-web`, `nuxt-web`, `sveltekit-web`, `solidstart-web`, `tanstack-web` or `remix-web`) shows the Lambda metrics of its server function. Name a nested function as `<resource>.<function>`, for example `web.serverFunction` or, for `nextjs-web`, `web.imageFunction`. The name Stacktape uses in AWS, such as `webServerFunction`, works too.
+
+```bash
+stacktape metrics web Invocations --stage prod --region eu-west-1 --stat Sum
+```
 
 For a supported resource type, passing an invalid metric name returns an error with a remediation line such as `Available metrics: ...` listing the valid metric names. For an unsupported resource type, the error lists the supported resource-type keys instead.
 
@@ -110,7 +116,7 @@ stacktape metrics myApi Duration --stage prod --region eu-west-1 --agent
 
 ### What resource types support metrics?
 
-The `stacktape metrics` command supports four deployed resource types: `function` (Lambda functions), `multi-container-workload`, `relational-database`, and `http-api-gateway`. If you pass a resource whose deployed type is not one of these, the command returns an error listing the supported type keys. Other Stacktape resource types such as [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), and [worker services](/resources/compute/worker-service) are not currently listed in the command's metric configuration.
+The `stacktape metrics` command supports `function` (Lambda functions), [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), `multi-container-workload`, `relational-database`, and `http-api-gateway`. Web framework resources such as `nextjs-web` and `astro-web` show the metrics of their server function. If you pass a resource of another type, the command returns an error listing the supported type keys.
 
 ### What is the default time range and aggregation period?
 

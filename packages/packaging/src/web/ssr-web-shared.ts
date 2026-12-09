@@ -7,6 +7,13 @@ import type {
 import { basename, join } from 'node:path';
 import { hostBuildEnvironment } from '../runtime-helpers';
 import { copy, emptyDir, ensureDir, outputFile, pathExists, readFile, remove, writeFile } from 'fs-extra';
+import glob from 'fast-glob';
+import {
+  SSR_ORIGIN_GRACE_UNTIL_ENV,
+  SSR_ORIGIN_SECRET_ENV,
+  SSR_ORIGIN_VERIFY_HEADER,
+  SSR_ORIGINAL_URI_HEADER
+} from './constants';
 import { buildUsingCustomArtifact } from '../artifact/custom-artifact';
 import type { EnvironmentVar } from '@stacktape/config/shared';
 import { runWebBuildExclusive } from './build-coordinator';
@@ -26,10 +33,19 @@ export type SsrWebBuildConfig = {
   adapterConfigurationHint?: string | undefined;
   /** Build command to execute */
   buildCommand: string;
-  /** Declared framework packages whose runtime is already bundled into the emitted server output. */
-  bundledApplicationPackages?: string[] | undefined;
-  /** Static output directory also required beside the server output at runtime. */
-  copyStaticAssetsToServerDirectory?: string | undefined;
+  /**
+   * Packages, or `@scope/*` patterns, the framework needs only to build. They reach the function only when the server
+   * output imports them.
+   */
+  buildOnlyPackages?: string[] | undefined;
+  /**
+   * Static output files the server itself reads at run time, such as prerendered error pages and the source images
+   * of an on-demand image endpoint: copied to `directory` beside the server output. Everything else of the static
+   * output is served from the bucket.
+   */
+  serverStaticFiles?: { directory: string; include: string[] } | undefined;
+  /** Prerendered pages the framework writes outside the static output (SvelteKit), uploaded to the bucket too. */
+  prerenderedOutputPath?: string | undefined;
   /** Working directory for the build */
   workingDir: string;
   /** Path to server output after build */
@@ -71,6 +87,8 @@ export type SsrWebPackagingProps = {
   runDocker?: RunDocker | undefined;
   nativeDependencyInstallationRootPath?: string | undefined;
   dockerBuildOutputArchitecture?: DockerBuildOutputArchitecture | undefined;
+  /** Node.js major version of the server function, for native dependencies built in Docker. */
+  lambdaRuntimeVersion?: number | undefined;
 };
 
 type ApplicationManifest = {
@@ -98,6 +116,370 @@ export const getMissingRequiredAdapterPackages = async ({
 };
 
 /**
+ * Code shared by every wrapper. `stpAcceptRequest` lets a request through only when it carries the stack's origin
+ * secret, which CloudFront adds to every request it sends to the function, so a request sent straight to the function
+ * URL skips neither the CDN nor its firewall. While a deployed stack switches to verification, CloudFront edges still
+ * running the previous configuration send no secret; until the grace period ends, a request without one is let
+ * through. A request with a wrong secret never is. Without a configured secret (a local test) every request is let
+ * through.
+ *
+ * When CloudFront tried the request against the bucket first, it rewrote the path to the bucket key (`/about/` became
+ * `/about/index.html`) and kept the original path in a header; the original path is restored here.
+ */
+const requestGuardSource = `
+import { timingSafeEqual as stpTimingSafeEqual } from "node:crypto";
+
+const STP_ORIGIN_SECRET = process.env.${SSR_ORIGIN_SECRET_ENV} || "";
+const STP_ORIGIN_GRACE_UNTIL = Number(process.env.${SSR_ORIGIN_GRACE_UNTIL_ENV} || 0);
+
+const stpTakeHeader = (event, name) => {
+  let value;
+  for (const headers of [event.headers, event.multiValueHeaders]) {
+    if (!headers) continue;
+    for (const key of Object.keys(headers)) {
+      if (key.toLowerCase() !== name) continue;
+      const headerValue = headers[key];
+      if (value === undefined) value = Array.isArray(headerValue) ? headerValue[0] : headerValue;
+      delete headers[key];
+    }
+  }
+  return value;
+};
+
+const stpIsSecretValid = (provided) => {
+  const expected = Buffer.from(STP_ORIGIN_SECRET);
+  const actual = Buffer.from(String(provided));
+  return actual.length === expected.length && stpTimingSafeEqual(actual, expected);
+};
+
+export const stpAcceptRequest = (event) => {
+  // Only function URL requests carry HTTP headers. Other invocations, such as OpenNext's warmer, need IAM permission to
+  // invoke the function and are let through.
+  if (!event?.headers && !event?.multiValueHeaders && !event?.requestContext) return true;
+  const provided = stpTakeHeader(event, "${SSR_ORIGIN_VERIFY_HEADER}");
+  const originalUri = stpTakeHeader(event, "${SSR_ORIGINAL_URI_HEADER}");
+  if (STP_ORIGIN_SECRET) {
+    if (provided === undefined ? Date.now() >= STP_ORIGIN_GRACE_UNTIL : !stpIsSecretValid(provided)) return false;
+  }
+  if (typeof originalUri === "string" && originalUri.startsWith("/")) {
+    event.rawPath = originalUri;
+    if (event.requestContext?.http) event.requestContext.http.path = originalUri;
+    if (event.path !== undefined) event.path = originalUri;
+  }
+  return true;
+};
+
+const STP_FORBIDDEN = {
+  statusCode: 403,
+  headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+  body: "Forbidden: requests must come through the site's CDN.\\n"
+};
+`;
+
+/**
+ * Turns a framework's answer into the function URL's answer. With response streaming (`awslambda.streamifyResponse`,
+ * present in the Lambda runtime) the body is passed on as the framework writes it, so HTML streaming keeps working and
+ * a response may exceed the 6 MB buffered limit. Elsewhere, such as in tests, the whole body is buffered.
+ */
+const streamingHandlerSource = `
+import { Readable as StpReadable } from "node:stream";
+import { pipeline as stpPipeline } from "node:stream/promises";
+import stpZlib from "node:zlib";
+
+// CloudFront compresses only responses with a known length, so streamed responses are compressed here. Each chunk is
+// flushed, so the browser still receives HTML as it renders. The CDN's cache policy keys on the normalized
+// Accept-Encoding header, so compressed and uncompressed responses are cached apart.
+const stpCompressor = (event, statusCode, headers) => {
+  if (statusCode === 204 || statusCode === 304 || headers["content-encoding"]) return undefined;
+  if (!/^(text\\/|application\\/(json|javascript|xml|[a-z.+-]+\\+(json|xml))|image\\/svg\\+xml)/i.test(headers["content-type"] || "")) {
+    return undefined;
+  }
+  const acceptEncoding = String(event.headers?.["accept-encoding"] || "");
+  if (/\\bbr\\b/.test(acceptEncoding)) {
+    return {
+      encoding: "br",
+      stream: stpZlib.createBrotliCompress({
+        flush: stpZlib.constants.BROTLI_OPERATION_FLUSH,
+        params: { [stpZlib.constants.BROTLI_PARAM_QUALITY]: 4 }
+      })
+    };
+  }
+  if (/\\bgzip\\b/.test(acceptEncoding)) {
+    return { encoding: "gzip", stream: stpZlib.createGzip({ flush: stpZlib.constants.Z_SYNC_FLUSH }) };
+  }
+  return undefined;
+};
+
+const stpIsText = (contentType, contentEncoding) =>
+  !contentEncoding && /text\\/|application\\/json|application\\/xml|application\\/javascript|charset=/i.test(contentType || "");
+
+const stpBufferedHandler = async (event) => {
+  if (!stpAcceptRequest(event)) return STP_FORBIDDEN;
+  const { statusCode, headers, cookies, body } = await stpRespond(event);
+  const buffer = body ? Buffer.from(await new Response(body).arrayBuffer()) : Buffer.alloc(0);
+  const isText = stpIsText(headers["content-type"], headers["content-encoding"]);
+  return {
+    statusCode,
+    headers,
+    ...(cookies.length > 0
+      ? event.requestContext?.http || event.version === "2.0"
+        ? { cookies }
+        : { multiValueHeaders: { "set-cookie": cookies } }
+      : {}),
+    body: isText ? buffer.toString("utf-8") : buffer.toString("base64"),
+    isBase64Encoded: !isText
+  };
+};
+
+const stpStreamingHandler = async (event, responseStream) => {
+  if (!stpAcceptRequest(event)) {
+    const stream = awslambda.HttpResponseStream.from(responseStream, {
+      statusCode: STP_FORBIDDEN.statusCode,
+      headers: STP_FORBIDDEN.headers
+    });
+    stream.write(STP_FORBIDDEN.body);
+    stream.end();
+    return;
+  }
+  const { statusCode, headers, cookies, body } = await stpRespond(event);
+  const compressor = body ? stpCompressor(event, statusCode, headers) : undefined;
+  if (compressor) {
+    headers["content-encoding"] = compressor.encoding;
+    const vary = Object.keys(headers).find((name) => name.toLowerCase() === "vary");
+    if (!vary) headers.vary = "accept-encoding";
+    else if (!/accept-encoding|\\*/i.test(headers[vary])) headers[vary] += ", accept-encoding";
+  }
+  const stream = awslambda.HttpResponseStream.from(responseStream, { statusCode, headers, cookies });
+  if (compressor) {
+    await stpPipeline(StpReadable.fromWeb(body), compressor.stream, stream);
+  } else if (body) {
+    await stpPipeline(StpReadable.fromWeb(body), stream);
+  } else {
+    // An empty write sends the status and headers; without any write Lambda answers 502.
+    stream.write("");
+    stream.end();
+  }
+};
+
+export const handler =
+  typeof globalThis.awslambda?.streamifyResponse === "function"
+    ? globalThis.awslambda.streamifyResponse(stpStreamingHandler)
+    : stpBufferedHandler;
+`;
+
+/** Rebuilds the request of an HTTP API or function URL event, in both payload versions. */
+const requestPartsSource = `
+const stpRequestParts = (event) => {
+  const {
+    requestContext,
+    headers: eventHeaders = {},
+    rawPath,
+    rawQueryString,
+    path: requestPath,
+    queryStringParameters,
+    multiValueQueryStringParameters = {},
+    multiValueHeaders = {},
+    body: eventBody,
+    isBase64Encoded,
+    cookies
+  } = event;
+  const method = requestContext?.http?.method || event.httpMethod || "GET";
+  const query = rawQueryString !== undefined
+    ? rawQueryString
+    : (() => {
+        const params = new URLSearchParams();
+        const multiValueKeys = new Set(Object.keys(multiValueQueryStringParameters));
+        for (const [key, values] of Object.entries(multiValueQueryStringParameters)) {
+          for (const value of values || []) params.append(key, String(value));
+        }
+        for (const [key, value] of Object.entries(queryStringParameters || {})) {
+          if (!multiValueKeys.has(key) && value !== undefined) params.append(key, String(value));
+        }
+        return params.toString();
+      })();
+  const pathWithQuery = (rawPath || requestPath || "/") + (query ? "?" + query : "");
+  const headers = new Headers();
+  const multiValueHeaderNames = new Set(Object.keys(multiValueHeaders).map((key) => key.toLowerCase()));
+  for (const [key, value] of Object.entries(eventHeaders)) {
+    if (value !== undefined && !multiValueHeaderNames.has(key.toLowerCase())) headers.set(key, String(value));
+  }
+  for (const [key, values] of Object.entries(multiValueHeaders)) {
+    for (const value of values || []) headers.append(key, String(value));
+  }
+  if (cookies && cookies.length > 0) {
+    headers.set("cookie", cookies.join("; "));
+  }
+  const firstHeader = (name) => {
+    for (const [key, value] of Object.entries(eventHeaders)) {
+      if (key.toLowerCase() === name && value !== undefined) return value;
+    }
+    for (const [key, values] of Object.entries(multiValueHeaders)) {
+      if (key.toLowerCase() === name && values?.length) return values[0];
+    }
+    return undefined;
+  };
+  const body = eventBody && method !== "GET" && method !== "HEAD"
+    ? isBase64Encoded ? Buffer.from(eventBody, "base64") : eventBody
+    : undefined;
+  return { method, pathWithQuery, headers, firstHeader, body };
+};
+
+const STP_DROPPED_RESPONSE_HEADERS = new Set([
+  "connection", "content-length", "keep-alive", "proxy-authenticate", "proxy-authorization",
+  "te", "trailer", "transfer-encoding", "upgrade"
+]);
+
+const stpResponseParts = (response, { dropContentEncoding }) => {
+  const headers = {};
+  const cookies = typeof response.headers.getSetCookie === "function" ? [...response.headers.getSetCookie()] : [];
+  response.headers.forEach((value, key) => {
+    const name = key.toLowerCase();
+    if (name === "set-cookie") {
+      if (cookies.length === 0) cookies.push(value);
+    } else if (!STP_DROPPED_RESPONSE_HEADERS.has(name) && !(dropContentEncoding && name === "content-encoding")) {
+      headers[key] = value;
+    }
+  });
+  return { statusCode: response.status, headers, cookies, body: response.body };
+};
+`;
+
+/**
+ * The source of a wrapper that checks the request and then calls a Lambda handler that already speaks the function URL
+ * protocol. With `streaming`, the wrapped handler is a response-streaming handler (`awslambda.streamifyResponse`) and
+ * the wrapper is one too. `prelude` runs before the wrapped handler is imported.
+ */
+export const getPassthroughWrapperSource = ({
+  handlerFileName,
+  streaming = false,
+  prelude = ''
+}: {
+  handlerFileName: string;
+  streaming?: boolean;
+  prelude?: string;
+}) => {
+  const head = `${prelude}
+import { Buffer } from "node:buffer";
+${requestGuardSource}`;
+  if (!streaming) {
+    return `${head}
+export const handler = async (event, context) => {
+  if (!stpAcceptRequest(event)) return STP_FORBIDDEN;
+  const { handler: rawHandler } = await import("./${handlerFileName}");
+  return rawHandler(event, context);
+};
+`;
+  }
+  return `${head}
+const stpStreamingPassthrough = async (event, responseStream, context) => {
+  if (!stpAcceptRequest(event)) {
+    const stream = awslambda.HttpResponseStream.from(responseStream, {
+      statusCode: STP_FORBIDDEN.statusCode,
+      headers: STP_FORBIDDEN.headers
+    });
+    stream.write(STP_FORBIDDEN.body);
+    stream.end();
+    return;
+  }
+  const { handler: rawHandler } = await import("./${handlerFileName}");
+  return rawHandler(event, responseStream, context);
+};
+
+export const handler =
+  typeof globalThis.awslambda?.streamifyResponse === "function"
+    ? globalThis.awslambda.streamifyResponse(stpStreamingPassthrough)
+    : stpStreamingPassthrough;
+`;
+};
+
+/** The source of `index-wrap.mjs`, the server function's handler. */
+export const getServerWrapperSource = ({
+  handlerFileName,
+  wrapperType
+}: {
+  handlerFileName: string;
+  wrapperType: 'passthrough' | 'node-http' | 'web-fetch';
+}) => {
+  if (wrapperType === 'passthrough') {
+    return getPassthroughWrapperSource({ handlerFileName });
+  }
+  if (wrapperType === 'node-http') {
+    // The framework's Node.js request listener runs on a local HTTP server; each Lambda event is sent to it with fetch.
+    // Astro's standalone mode starts its own server when imported unless told not to.
+    return `import { Buffer } from "node:buffer";
+import { createServer } from "node:http";
+${requestGuardSource}${requestPartsSource}
+process.env.ASTRO_NODE_AUTOSTART ??= "disabled";
+
+let stpBaseUrl;
+
+const stpEnsureServer = async () => {
+  if (stpBaseUrl) return stpBaseUrl;
+  const mod = await import("./${handlerFileName}");
+  const listener = mod.handler || mod.default?.handler || mod.default;
+  if (typeof listener !== "function") {
+    throw new Error("Could not find request handler in ${handlerFileName}. Expected a (req, res) function export.");
+  }
+  stpBaseUrl = await new Promise((resolve, reject) => {
+    const server = createServer((request, response) => {
+      const publicHost = request.headers["x-stacktape-public-host"];
+      if (typeof publicHost === "string" && publicHost) {
+        request.headers.host = publicHost;
+      }
+      const publicProtocol = request.headers["x-stacktape-public-protocol"];
+      if (publicProtocol === "https") {
+        Object.defineProperty(request.socket, "encrypted", { configurable: true, value: true });
+      }
+      delete request.headers["x-stacktape-public-host"];
+      delete request.headers["x-stacktape-public-protocol"];
+      return listener(request, response);
+    });
+    server.listen(0, "127.0.0.1", () => {
+      server.unref?.();
+      resolve("http://127.0.0.1:" + server.address().port);
+    });
+    server.on("error", reject);
+  });
+  return stpBaseUrl;
+};
+
+const stpRespond = async (event) => {
+  const baseUrl = await stpEnsureServer();
+  const { method, pathWithQuery, headers, firstHeader, body } = stpRequestParts(event);
+  // CloudFront's viewer-request function copies the viewer's Host into x-forwarded-host.
+  const publicHost = firstHeader("x-forwarded-host") || firstHeader("host");
+  if (publicHost) headers.set("x-stacktape-public-host", String(publicHost));
+  headers.set(
+    "x-stacktape-public-protocol",
+    String(firstHeader("x-forwarded-proto") || "https").split(",", 1)[0].trim().toLowerCase()
+  );
+  const response = await fetch(baseUrl + pathWithQuery, { method, headers, body, redirect: "manual" });
+  // fetch decodes compressed bodies, so their content-encoding no longer applies.
+  return stpResponseParts(response, { dropContentEncoding: Boolean(response.headers.get("content-encoding")) });
+};
+${streamingHandlerSource}`;
+  }
+  // web-fetch: the server build exports a Web Fetch API handler (Remix), served through createRequestHandler.
+  return `import { Buffer } from "node:buffer";
+import { createRequestHandler } from "@remix-run/node";
+${requestGuardSource}${requestPartsSource}
+let stpRequestHandler;
+
+const stpRespond = async (event) => {
+  if (!stpRequestHandler) {
+    const build = await import("./${handlerFileName}");
+    stpRequestHandler = createRequestHandler(build, "production");
+  }
+  const { method, pathWithQuery, headers, firstHeader, body } = stpRequestParts(event);
+  const host = firstHeader("x-forwarded-host") || firstHeader("host") || "localhost";
+  const protocol = firstHeader("x-forwarded-proto") || "https";
+  const request = new Request(protocol + "://" + host + pathWithQuery, { method, headers, body });
+  return stpResponseParts(await stpRequestHandler(request), { dropContentEncoding: false });
+};
+${streamingHandlerSource}`;
+};
+
+/**
  * Creates the Lambda handler wrapper for SSR web resources.
  * Three types:
  * - 'passthrough': for Nitro-based frameworks that already output a Lambda handler
@@ -113,261 +495,10 @@ export const createServerWrapper = async ({
   handlerFileName: string;
   wrapperType: 'passthrough' | 'node-http' | 'web-fetch';
 }) => {
-  const serverFunctionPath = join(distFolderPath, 'server-function');
-  const wrapperPath = join(serverFunctionPath, 'index-wrap.mjs');
-
-  if (wrapperType === 'passthrough') {
-    const wrapperContent = `
-export const handler = async (event, context) => {
-  const { handler: rawHandler } = await import("./${handlerFileName}");
-  return rawHandler(event, context);
-};
-`;
-    await outputFile(wrapperPath, wrapperContent);
-  } else if (wrapperType === 'node-http') {
-    // node-http wrapper: starts a local HTTP server on a random port, proxies the Lambda event
-    // to it via fetch, and returns the response. Handles Astro, SvelteKit.
-    const wrapperContent = `
-import { createServer } from "node:http";
-import { Buffer } from "node:buffer";
-
-let _server;
-let _baseUrl;
-
-async function ensureServer() {
-  if (_server) return _baseUrl;
-
-  const mod = await import("./${handlerFileName}");
-  const h = mod.handler || mod.default?.handler || mod.default;
-  if (typeof h !== "function") {
-    throw new Error("Could not find request handler in ${handlerFileName}. Expected a (req, res) function export.");
-  }
-
-  return new Promise((resolve, reject) => {
-    _server = createServer((request, response) => {
-      const publicHost = request.headers["x-stacktape-public-host"];
-      if (typeof publicHost === "string" && publicHost) {
-        request.headers.host = publicHost;
-      }
-      const publicProtocol = request.headers["x-stacktape-public-protocol"];
-      if (publicProtocol === "https") {
-        Object.defineProperty(request.socket, "encrypted", { configurable: true, value: true });
-      }
-      delete request.headers["x-stacktape-public-host"];
-      delete request.headers["x-stacktape-public-protocol"];
-      return h(request, response);
-    });
-    _server.listen(0, "127.0.0.1", () => {
-      const addr = _server.address();
-      _baseUrl = "http://127.0.0.1:" + addr.port;
-      _server.unref?.();
-      resolve(_baseUrl);
-    });
-    _server.on("error", reject);
-  });
-}
-
-export const handler = async (event) => {
-  const baseUrl = await ensureServer();
-
-  const {
-    requestContext,
-    headers: eventHeaders = {},
-    rawPath,
-    rawQueryString,
-    path: requestPath,
-    queryStringParameters,
-    multiValueQueryStringParameters = {},
-    multiValueHeaders = {},
-    body: eventBody,
-    isBase64Encoded,
-    cookies
-  } = event;
-
-  const method = requestContext?.http?.method || event.httpMethod || "GET";
-  const requestQuery = rawQueryString !== undefined
-    ? rawQueryString
-    : (() => {
-        const params = new URLSearchParams();
-        const multiValueKeys = new Set(Object.keys(multiValueQueryStringParameters));
-        for (const [key, values] of Object.entries(multiValueQueryStringParameters)) {
-          for (const value of values || []) params.append(key, String(value));
-        }
-        for (const [key, value] of Object.entries(queryStringParameters || {})) {
-          if (!multiValueKeys.has(key) && value !== undefined) params.append(key, String(value));
-        }
-        return params.toString();
-      })();
-  const url = baseUrl + (rawPath || requestPath || "/") + (requestQuery ? "?" + requestQuery : "");
-
-  // Build headers
-  const headers = new Headers();
-  const multiValueHeaderNames = new Set(Object.keys(multiValueHeaders).map((key) => key.toLowerCase()));
-  for (const [key, value] of Object.entries(eventHeaders)) {
-    if (value !== undefined && !multiValueHeaderNames.has(key.toLowerCase())) headers.set(key, String(value));
-  }
-  for (const [key, values] of Object.entries(multiValueHeaders)) {
-    for (const value of values || []) headers.append(key, String(value));
-  }
-  if (cookies && cookies.length > 0) {
-    headers.set("cookie", cookies.join("; "));
-  }
-  const publicHost = eventHeaders["x-forwarded-host"] || eventHeaders["X-Forwarded-Host"] || eventHeaders.host || eventHeaders.Host;
-  if (publicHost) headers.set("x-stacktape-public-host", String(publicHost));
-  const publicProtocol = eventHeaders["x-forwarded-proto"] || eventHeaders["X-Forwarded-Proto"] || "https";
-  headers.set("x-stacktape-public-protocol", String(publicProtocol).split(",", 1)[0].trim().toLowerCase());
-
-  // Build body
-  let reqBody = undefined;
-  if (eventBody && method !== "GET" && method !== "HEAD") {
-    reqBody = isBase64Encoded ? Buffer.from(eventBody, "base64") : eventBody;
-  }
-
-  const response = await fetch(url, { method, headers, body: reqBody, redirect: "manual" });
-
-  // Convert response
-  const respHeaders = {};
-  const setCookies = typeof response.headers.getSetCookie === "function" ? response.headers.getSetCookie() : [];
-  const contentEncoding = response.headers.get("content-encoding");
-  const droppedResponseHeaders = new Set([
-    "connection", "content-length", "keep-alive", "proxy-authenticate", "proxy-authorization",
-    "te", "trailer", "transfer-encoding", "upgrade",
-    ...(contentEncoding ? ["content-encoding"] : [])
-  ]);
-  response.headers.forEach((value, key) => {
-    if (key.toLowerCase() === "set-cookie" && setCookies.length === 0) {
-      setCookies.push(value);
-    } else if (key.toLowerCase() !== "set-cookie" && !droppedResponseHeaders.has(key.toLowerCase())) {
-      respHeaders[key] = value;
-    }
-  });
-
-  const contentType = response.headers.get("content-type") || "";
-  const isText = /text\\/|application\\/json|application\\/xml|application\\/javascript|charset=/i.test(contentType);
-  const respBuffer = Buffer.from(await response.arrayBuffer());
-
-  return {
-    statusCode: response.status,
-    headers: respHeaders,
-    ...(setCookies.length > 0
-      ? requestContext?.http || event.version === "2.0"
-        ? { cookies: setCookies }
-        : { multiValueHeaders: { "set-cookie": setCookies } }
-      : {}),
-    body: isText ? respBuffer.toString("utf-8") : respBuffer.toString("base64"),
-    isBase64Encoded: !isText
-  };
-};
-`;
-    await outputFile(wrapperPath, wrapperContent);
-  } else if (wrapperType === 'web-fetch') {
-    // web-fetch wrapper: converts Lambda events to Web Fetch API Request/Response.
-    // Used by Remix which exports a server build module that needs createRequestHandler.
-    const wrapperContent = `
-import { Buffer } from "node:buffer";
-import { createRequestHandler } from "@remix-run/node";
-
-let requestHandler;
-
-async function getHandler() {
-  if (requestHandler) return requestHandler;
-  const build = await import("./${handlerFileName}");
-  requestHandler = createRequestHandler(build, "production");
-  return requestHandler;
-}
-
-export const handler = async (event) => {
-  const app = await getHandler();
-
-  const {
-    requestContext,
-    headers: eventHeaders = {},
-    rawPath,
-    rawQueryString,
-    path: requestPath,
-    queryStringParameters,
-    multiValueQueryStringParameters = {},
-    multiValueHeaders = {},
-    body: eventBody,
-    isBase64Encoded,
-    cookies
-  } = event;
-
-  const method = requestContext?.http?.method || event.httpMethod || "GET";
-  const host = eventHeaders["x-forwarded-host"] || eventHeaders["X-Forwarded-Host"] || multiValueHeaders["x-forwarded-host"]?.[0] || eventHeaders["host"] || eventHeaders["Host"] || multiValueHeaders["host"]?.[0] || "localhost";
-  const protocol = eventHeaders["x-forwarded-proto"] || multiValueHeaders["x-forwarded-proto"]?.[0] || "https";
-  const requestQuery = rawQueryString !== undefined
-    ? rawQueryString
-    : (() => {
-        const params = new URLSearchParams();
-        const multiValueKeys = new Set(Object.keys(multiValueQueryStringParameters));
-        for (const [key, values] of Object.entries(multiValueQueryStringParameters)) {
-          for (const value of values || []) params.append(key, String(value));
-        }
-        for (const [key, value] of Object.entries(queryStringParameters || {})) {
-          if (!multiValueKeys.has(key) && value !== undefined) params.append(key, String(value));
-        }
-        return params.toString();
-      })();
-  const url = protocol + "://" + host + (rawPath || requestPath || "/") + (requestQuery ? "?" + requestQuery : "");
-
-  // Build headers
-  const headers = new Headers();
-  const multiValueHeaderNames = new Set(Object.keys(multiValueHeaders).map((key) => key.toLowerCase()));
-  for (const [key, value] of Object.entries(eventHeaders)) {
-    if (value !== undefined && !multiValueHeaderNames.has(key.toLowerCase())) headers.set(key, String(value));
-  }
-  for (const [key, values] of Object.entries(multiValueHeaders)) {
-    for (const value of values || []) headers.append(key, String(value));
-  }
-  if (cookies && cookies.length > 0) {
-    headers.set("cookie", cookies.join("; "));
-  }
-
-  // Build body
-  let reqBody = undefined;
-  if (eventBody && method !== "GET" && method !== "HEAD") {
-    reqBody = isBase64Encoded ? Buffer.from(eventBody, "base64") : eventBody;
-  }
-
-  const request = new Request(url, { method, headers, body: reqBody });
-  const response = await app(request);
-
-  // Convert Web Response to Lambda response
-  const respHeaders = {};
-  const setCookies = typeof response.headers.getSetCookie === "function" ? response.headers.getSetCookie() : [];
-  const droppedResponseHeaders = new Set([
-    "connection", "content-length", "keep-alive", "proxy-authenticate", "proxy-authorization",
-    "te", "trailer", "transfer-encoding", "upgrade"
-  ]);
-  response.headers.forEach((value, key) => {
-    if (key.toLowerCase() === "set-cookie" && setCookies.length === 0) {
-      setCookies.push(value);
-    } else if (key.toLowerCase() !== "set-cookie" && !droppedResponseHeaders.has(key.toLowerCase())) {
-      respHeaders[key] = value;
-    }
-  });
-
-  const contentType = response.headers.get("content-type") || "";
-  const contentEncoding = response.headers.get("content-encoding");
-  const isText = !contentEncoding && /text\\/|application\\/json|application\\/xml|application\\/javascript|charset=/i.test(contentType);
-  const respBuffer = Buffer.from(await response.arrayBuffer());
-
-  return {
-    statusCode: response.status,
-    headers: respHeaders,
-    ...(setCookies.length > 0
-      ? requestContext?.http || event.version === "2.0"
-        ? { cookies: setCookies }
-        : { multiValueHeaders: { "set-cookie": setCookies } }
-      : {}),
-    body: isText ? respBuffer.toString("utf-8") : respBuffer.toString("base64"),
-    isBase64Encoded: !isText
-  };
-};
-`;
-    await outputFile(wrapperPath, wrapperContent);
-  }
+  await outputFile(
+    join(distFolderPath, 'server-function', 'index-wrap.mjs'),
+    getServerWrapperSource({ handlerFileName, wrapperType })
+  );
 };
 
 /**
@@ -448,7 +579,7 @@ export const reorganizeBuildOutput = async ({
     );
     if (await pathExists(originalEntrypointPath)) {
       await copyTracedNodeRuntimeFiles({
-        bundledApplicationPackages: buildConfig.bundledApplicationPackages,
+        buildOnlyPackages: buildConfig.buildOnlyPackages,
         entrypointPath: originalEntrypointPath,
         serverFunctionPath,
         traceBasePath: buildConfig.traceBasePath ?? buildConfig.workingDir,
@@ -467,10 +598,31 @@ export const reorganizeBuildOutput = async ({
     );
   }
 
-  if (buildConfig.copyStaticAssetsToServerDirectory) {
+  if (buildConfig.prerenderedOutputPath) {
+    const prerenderedSourcePath = join(distFolderPath, 'build-output', buildConfig.prerenderedOutputPath);
+    if (await pathExists(prerenderedSourcePath)) {
+      await copy(prerenderedSourcePath, bucketContentPath, { ...copyOpts, overwrite: false });
+    }
+  }
+
+  if (buildConfig.serverStaticFiles) {
     const staticSourcePath = join(distFolderPath, 'build-output', buildConfig.staticOutputPath);
     if (await pathExists(staticSourcePath)) {
-      await copy(staticSourcePath, join(serverFunctionPath, buildConfig.copyStaticAssetsToServerDirectory), copyOpts);
+      const files = await glob(buildConfig.serverStaticFiles.include, {
+        cwd: staticSourcePath,
+        onlyFiles: true,
+        dot: true,
+        caseSensitiveMatch: false
+      });
+      await Promise.all(
+        files.map((file) =>
+          copy(
+            join(staticSourcePath, file),
+            join(serverFunctionPath, buildConfig.serverStaticFiles!.directory, file),
+            copyOpts
+          )
+        )
+      );
     }
   }
 };
@@ -495,7 +647,8 @@ export const createSsrWebArtifacts = async ({
   executeProcess,
   runDocker,
   nativeDependencyInstallationRootPath,
-  dockerBuildOutputArchitecture
+  dockerBuildOutputArchitecture,
+  lambdaRuntimeVersion = 24
 }: SsrWebPackagingProps) => {
   const missingAdapterPackages = await getMissingRequiredAdapterPackages(buildConfig);
   if (missingAdapterPackages.length > 0) {
@@ -652,7 +805,7 @@ export const createSsrWebArtifacts = async ({
       plan,
       nodeModulesPath: join(distFolderPath, 'server-function', 'node_modules'),
       installationRootPath: nativeDependencyInstallationRootPath ?? '',
-      lambdaRuntimeVersion: 24,
+      lambdaRuntimeVersion,
       runDocker: (commands) => runDocker!(commands),
       // The framework bundle may inline the package's JavaScript, which then loads its dependencies from the bundle.
       linkDependenciesAtTopLevel: true

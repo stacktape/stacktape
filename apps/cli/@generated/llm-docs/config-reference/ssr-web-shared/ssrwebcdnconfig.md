@@ -14,6 +14,10 @@ type SsrWebCdnConfig = {
   disableInvalidationAfterDeploy?: boolean;
   /** Override caching for specific CDN path patterns. */
   pathCachingOverrides?: Array<SsrWebPathCachingOverride>;
+  /** ID of a CloudFront response headers policy to attach to every response. */
+  responseHeadersPolicyId?: string;
+  /** Add common security headers to every response. */
+  securityHeaders?: boolean;
 };
 ```
 
@@ -164,6 +168,88 @@ export default defineConfig(() => {
           cachingOptions: { cacheMethods: ['GET', 'HEAD', 'OPTIONS'], defaultTTL: 30 }
         }
       ]
+    }
+  });
+
+  return { resources: { webApp } };
+});
+```
+
+## Property: `responseHeadersPolicyId`
+
+- Required: no
+- Type: `string`
+
+ID of a CloudFront response headers policy to attach to every response.
+
+Use a policy you created, or an AWS managed policy such as `e61eb60c-9c35-4d20-a928-2b84e02af89c`
+(`CORS-and-SecurityHeadersPolicy`). Can't be combined with `securityHeaders`.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  webApp:
+    type: nuxt-web
+    properties:
+      appDirectory: .
+      cdn:
+        responseHeadersPolicyId: e61eb60c-9c35-4d20-a928-2b84e02af89c
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { NuxtWeb, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const webApp = new NuxtWeb({
+    appDirectory: '.',
+    cdn: {
+      responseHeadersPolicyId: 'e61eb60c-9c35-4d20-a928-2b84e02af89c'
+    }
+  });
+
+  return { resources: { webApp } };
+});
+```
+
+## Property: `securityHeaders`
+
+- Required: no
+- Type: `boolean`
+- Default: `false`
+
+Add common security headers to every response.
+
+Attaches the AWS managed `SecurityHeadersPolicy` to the CDN: `Strict-Transport-Security` (one year),
+`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`
+and `X-XSS-Protection: 1; mode=block`. Headers your app already sets are kept. `X-Frame-Options` stops other sites
+from embedding your pages in a frame. Use `responseHeadersPolicyId` instead for your own policy, for example one
+with a `Content-Security-Policy`.
+
+### Example 1 (yaml)
+
+```yaml
+resources:
+  webApp:
+    type: nuxt-web
+    properties:
+      appDirectory: .
+      cdn:
+        securityHeaders: true
+```
+
+### Example 2 (typescript)
+
+```typescript
+import { NuxtWeb, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const webApp = new NuxtWeb({
+    appDirectory: '.',
+    cdn: {
+      securityHeaders: true
     }
   });
 
