@@ -1,0 +1,143 @@
+---
+import Card from '../rail/Card.astro';
+import { KEYS } from './security';
+
+/*
+ * A form: the Console's dialog for a new organization key, filled in for a deploy pipeline. A label and a field to a
+ * row, the dialog's button last, which runs off the stage.
+ *
+ * The three fields that limit the key carry the picture's teal: the project, the AWS account and the expiry. While
+ * the card plays, the form is filled in from the top.
+ */
+const summary = `${KEYS.form}: ${KEYS.fields.map(({ label, value }) => `${label} ${value}`).join(', ')}.`;
+---
+
+<Card point="a2" title={KEYS.title} line={KEYS.line} motion={2400} fade="bottom">
+  <div class="ky rail-sheet" role="img" aria-label={summary}>
+    <p class="rail-sheet__bar"><b>{KEYS.form}</b></p>
+    <ul class="ky__fields">
+      {
+        KEYS.fields.map(({ label, value, kind }, at) => (
+          <li style={`--ky-at: ${at}`}>
+            <span class="ky__label">{label}</span>
+            <span class:list={['ky__field', `ky__field--${kind}`]}>
+              <b class:list={[kind === 'text' && 'rail-mono']}>{value}</b>
+              {kind === 'choice' || kind === 'expiry' ? (
+                <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
+                  <path d="M2.5 4.5 6 8l3.5-3.5" />
+                </svg>
+              ) : null}
+            </span>
+          </li>
+        ))
+      }
+    </ul>
+    <p class="ky__create"><span>{KEYS.button}</span></p>
+  </div>
+</Card>
+
+<style>
+  :global(.rail-card__stage):has(.ky) {
+    --rail-fade: 2rem;
+  }
+
+  .ky .rail-sheet__bar b {
+    color: var(--brand-text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+
+  .ky__fields {
+    display: grid;
+    gap: 0.375rem;
+    padding: 0.75rem 0.875rem 0;
+  }
+
+  .ky__fields li {
+    display: grid;
+    grid-template-columns: 5.75rem minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .ky__label {
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+  }
+
+  /* A field: a well with its value, and an arrow where the value is one of a few. */
+  .ky__field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-block-size: 1.75rem;
+    padding-inline: 0.5625rem;
+    border: 1px solid var(--rail-sheet-border);
+    background: rgb(0 0 0 / 22%);
+    color: var(--brand-text);
+  }
+
+  .ky__field b {
+    font-weight: 400;
+  }
+
+  .ky__field svg {
+    fill: none;
+    stroke: var(--home-quiet);
+    stroke-linecap: square;
+    stroke-width: 1.5;
+  }
+
+  /* What limits the key: a tag for each project and account it reaches, and the day it ends. */
+  .ky__field--limit {
+    padding-inline: 0.25rem;
+  }
+
+  .ky__field--limit b {
+    padding: 0.0625rem 0.4375rem;
+    border: 1px solid var(--rail-teal-line);
+    background: var(--rail-teal-ground);
+    font-family: var(--home-mono);
+    font-size: 0.75rem;
+  }
+
+  .ky__field--expiry {
+    border-color: var(--rail-teal-line);
+  }
+
+  .ky__create {
+    display: flex;
+    justify-content: flex-end;
+    padding: 0.75rem 0.875rem 0.875rem;
+  }
+
+  .ky__create span {
+    padding: 0.3125rem 0.75rem;
+    background: rgb(255 255 255 / 9%);
+    color: var(--home-soft);
+    font-weight: 500;
+  }
+
+  /* The form is filled in from the top, a field after the other. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .ky__field > * {
+      animation: ky-fill 0.3s calc(var(--ky-at) * 0.36s + 0.25s) both;
+    }
+
+    :global(.rail-card[data-play]) .ky__field--expiry {
+      animation: ky-set 0.3s calc(var(--ky-at) * 0.36s + 0.25s) both;
+    }
+  }
+
+  @keyframes ky-fill {
+    from {
+      opacity: 0;
+      translate: -0.25rem 0;
+    }
+  }
+
+  @keyframes ky-set {
+    from {
+      border-color: var(--rail-sheet-border);
+    }
+  }
+</style>

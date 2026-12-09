@@ -1,0 +1,148 @@
+---
+import Card from '../rail/Card.astro';
+import { BOUNDARY } from './ownership';
+
+/*
+ * Two lists, one above the other, with the account's edge between them. Above: what stays in the AWS account, each
+ * item under a lock. Below: what goes to the Console, each item on an arrow that points out of the account. The
+ * lower list runs off the stage.
+ *
+ * The locks are the picture's teal. While the card plays, the three things that go arrive one by one.
+ */
+const { stays, goes } = BOUNDARY;
+const summary = `${stays.label}: ${stays.items.join(', ')}. ${goes.label}: ${goes.items.map(({ name, note }) => (note ? `${name} (${note.toLowerCase()})` : name)).join(', ')}.`;
+---
+
+<Card point="a3" title={BOUNDARY.title} line={BOUNDARY.line} motion={2000} fade="bottom">
+  <div class="bd" role="img" aria-label={summary}>
+    <div class="bd__stays rail-sheet">
+      <p class="rail-sheet__bar"><b>{stays.label}</b></p>
+      <ul>
+        {
+          stays.items.map((item) => (
+            <li>
+              <svg class="rail-mark" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                <path d="M4 7.5h8v6H4zM5.75 7.5V5a2.25 2.25 0 0 1 4.5 0v2.5" />
+              </svg>
+              {item}
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+    <div class="bd__goes">
+      <p class="bd__label">{goes.label}</p>
+      <ul>
+        {
+          goes.items.map(({ name, note }, at) => (
+            <li style={`--bd-at: ${at}`}>
+              <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                <path d="M8 2v10.5M4 9l4 4 4-4" />
+              </svg>
+              <b>{name}</b>
+              {note ? <small>{note}</small> : null}
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </div>
+</Card>
+
+<style>
+  :global(.rail-card__stage):has(.bd) {
+    --rail-fade: 1.75rem;
+  }
+
+  .bd .rail-sheet__bar b {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  /* What stays: two columns of locked items. */
+  .bd__stays ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5625rem 0.75rem;
+    padding: 0.75rem 0.875rem 0.875rem;
+  }
+
+  .bd__stays li {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--brand-text);
+    white-space: nowrap;
+  }
+
+  /* What goes, under the account's lower edge: the list hangs from that edge by a dashed frame. */
+  .bd__goes {
+    margin-inline: 0.875rem;
+    padding: 0.75rem 0.875rem 1rem;
+    border: 1px dashed rgb(255 255 255 / 17%);
+    border-block-start: 0;
+  }
+
+  .bd__label {
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+  }
+
+  .bd__goes ul {
+    display: grid;
+    gap: 0.375rem;
+    margin-block-start: 0.5rem;
+  }
+
+  .bd__goes li {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--home-soft);
+    white-space: nowrap;
+  }
+
+  .bd__goes svg {
+    flex: none;
+    fill: none;
+    stroke: var(--home-quiet);
+    stroke-linecap: square;
+    stroke-width: 1.5;
+  }
+
+  .bd__goes b {
+    font-weight: 500;
+  }
+
+  .bd__goes small {
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+  }
+
+  /* A phone: less room around both lists. */
+  @container rail-stage (max-width: 19rem) {
+    .bd__stays ul {
+      column-gap: 0.25rem;
+      padding-inline: 0.75rem;
+    }
+
+    .bd__goes {
+      margin-inline: 0.5rem;
+      padding-inline: 0.75rem;
+    }
+  }
+
+  /* The things that go arrive one by one. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .bd__goes li {
+      animation: bd-arrive 0.5s calc(var(--bd-at) * 0.4s + 0.25s) cubic-bezier(0.3, 0.6, 0.3, 1) both;
+    }
+  }
+
+  @keyframes bd-arrive {
+    from {
+      opacity: 0;
+      translate: 0 -0.875rem;
+    }
+  }
+</style>

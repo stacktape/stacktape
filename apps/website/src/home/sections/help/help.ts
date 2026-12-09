@@ -2,8 +2,9 @@
  * Every word and number of the home page's support section, "Support that answers in minutes".
  *
  * The sample is a Slack channel the acme team shares with Stacktape. The shared channel and the priority for feature
- * requests come with the Flexible and Enterprise plans (`apps/docs/content/stacktape-console/billing-and-subscription.mdx`);
- * priority has no delivery dates. The 12-minute average in the opener is the owner's figure.
+ * requests come with the Flexible and Enterprise plans (`apps/docs/content/stacktape-console/billing-and-subscription.mdx`),
+ * which the two pictures say on their bars; priority has no delivery dates. The 12-minute average in the opener is
+ * the owner's figure.
  */
 
 export const HEADLINE = { plain: 'Support that answers', taped: 'in minutes' };
@@ -13,21 +14,23 @@ export const OPENER = {
   claim: 'Ask in a shared Slack channel. The engineers who built Stacktape answer in 12 minutes on average.'
 };
 
-/** The plans both points come with, said once under the section. */
-export const PLANS_NOTE = 'Both come with the Flexible and Enterprise plans.';
+/** The plans the shared channel and the request priority come with, said on the bar of each of the two pictures. */
+const PLANS = 'Flexible and Enterprise';
+const CHANNEL = 'acme-stacktape';
 
 /**
- * The lead: one question and its answer, nine minutes apart. What the answer says is how a sleeping stage behaves
- * (`apps/docs/content/managing-costs/sleeping-stages.mdx`): with `whenIdle`, a message in a queue that a sleeping
- * service reads wakes the stage, and without it the stage sleeps outside its awake hours and the message waits.
- * In `text`, what stands between backticks is set as code.
+ * The lead: one question and its answer in the team's Slack, nine minutes apart. What the answer says is how a
+ * sleeping stage behaves (`apps/docs/content/managing-costs/sleeping-stages.mdx`): with `whenIdle`, a message in a
+ * queue that a sleeping service reads wakes the stage, and without it the stage sleeps outside its awake hours and the
+ * message waits. In `text`, what stands between backticks is set as code.
  */
 export const THREAD = {
   title: 'Engineers in your Slack',
   line: 'Ask AWS networking, sizing or deploy questions in a channel shared with your team.',
-  label: 'Shared Slack channel',
-  channel: 'acme-stacktape',
-  members: 'acme and Stacktape',
+  workspace: 'Acme',
+  channels: ['general', 'deploys', 'aws-costs', 'incidents', CHANNEL],
+  channel: CHANNEL,
+  plans: PLANS,
   question: { name: 'Nina', initial: 'N', time: '09:14', text: 'Why did staging wake twice last night?' },
   gap: '9 minutes later',
   answer: {
@@ -35,29 +38,60 @@ export const THREAD = {
     initial: 'A',
     role: 'Stacktape engineer',
     time: '09:23',
-    text: [
-      'Two retries of the failed `sync-orders` job reached `jobQueue`, at 01:12 and 03:12. With `whenIdle`, a queue message wakes the stage.',
-      'If retries can wait until the morning, remove it:'
-    ],
-    diff: [{ text: 'stackConfig:' }, { text: '  sleep:' }, { sign: '-', text: '    whenIdle: true' }]
+    text: 'Two retries of the failed `sync-orders` job reached `jobQueue`. With `whenIdle`, a queue message wakes the stage. If retries can wait until the morning, remove it:',
+    diff: [{ text: 'sleep:' }, { sign: '-', text: '  whenIdle: true' }]
   }
 } as const;
 
 /**
  * The roadmap as a queue with the customer's request at its front. Node.js 26 for functions is a runtime Stacktape
- * has today (`nodejs26.x`). The line under the queue names the way to set a CloudFormation property before an option
- * for it exists.
+ * has today (`nodejs26.x`). The work behind it is drawn as bars: what it is does not matter here. `width` is how long
+ * each bar is, as a share of its row.
  */
 export const REQUESTS = {
   title: 'Your feature requests come first',
   line: 'Need an AWS option not supported yet? Customer requests go to the front of the roadmap.',
   label: 'Roadmap',
-  request: { title: 'Node.js 26 for functions', from: 'Asked in #acme-stacktape', state: 'Shipped' },
-  queued: ['Planned work', 'Planned work'],
-  meanwhile: {
-    before: 'Until an option ships,',
-    code: 'overrides',
-    after: 'sets any CloudFormation property.',
-    href: 'https://docs.stacktape.com/configuration/overrides-and-escape-hatches'
-  }
+  plans: PLANS,
+  request: { title: 'Node.js 26 for functions', from: `Asked in #${CHANNEL}`, state: 'Shipped' },
+  planned: [{ width: 0.62 }, { width: 0.44 }, { width: 0.7 }]
+} as const;
+
+/**
+ * A config error as the CLI prints it (`apps/cli/src/app/tui-manager/format/errors.ts` and
+ * `domain/config-manager/utils/zod-validator.ts`): the kind of error, the file, the resource, the line with what is
+ * wrong on it, a hint with the fix, and the lines of the file around it. `frame` is those lines, the wrong one marked.
+ */
+export const ERRORS = {
+  title: 'Errors that print the fix',
+  line: 'Errors say what failed and where, with a hint on how to fix it.',
+  command: 'stacktape deploy',
+  label: 'Config Validation Error',
+  file: 'stacktape.yml',
+  resource: 'api',
+  lineNumber: 14,
+  problem: { says: 'Unknown property:', what: 'memmory' },
+  hint: { says: 'Hint: Did you mean', what: 'memory' },
+  frame: [
+    { number: 13, code: '  cpu: 0.5', wrong: false },
+    { number: 14, code: '  memmory: 1024', wrong: true }
+  ]
+} as const;
+
+/**
+ * A row of the starter gallery and one starter opened. The tiles are starter projects in
+ * `apps/cli/starter-projects`, each by the stack it sets up; the first is the one picked, and `files` is what its
+ * folder holds: the app's code and the Stacktape config beside it.
+ */
+export const STARTERS = {
+  title: '60+ working starter projects',
+  line: 'Complete apps with code and config. Start from one with `stacktape init --starter-id`.',
+  picked: 'nextjs-serverless',
+  projects: ['Next.js', 'Hono API', 'FastAPI + Postgres', 'SvelteKit', 'Django + Postgres'],
+  files: [
+    { name: 'src/', note: 'App code', config: false },
+    { name: 'next.config.ts', note: null, config: false },
+    { name: 'package.json', note: null, config: false },
+    { name: 'stacktape.ts', note: 'Config', config: true }
+  ]
 } as const;

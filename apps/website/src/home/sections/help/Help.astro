@@ -1,19 +1,24 @@
 ---
 import Label from '../infrastructure/Label.astro';
+import Rail from '../rail/Rail.astro';
 import '../scale.css';
 import '../section.css';
+import Errors from './Errors.astro';
 import Requests from './Requests.astro';
+import Starters from './Starters.astro';
 import Thread from './Thread.astro';
-import { HEADLINE, OPENER, PLANS_NOTE } from './help';
+import { HEADLINE, OPENER } from './help';
 
 /*
- * The home page's support section, in the language of the label hero: a quiet dark page and dark surfaces. The logo's
- * teal tape appears once, on the headline. Sizes and spacing come from the sections' shared scale (`../scale.css`).
- * Every word and number is in `help.ts`.
+ * The home page's support section, in the language of the label hero and at the sections' shared scale
+ * (`../scale.css`). Every word and number is in `help.ts`.
  *
- * Two points side by side, each with a picture of its own kind: a question and its answer in a shared Slack channel
- * (the lead), and the roadmap as a queue with the customer's request at its front. The time between the question and
- * the answer is the one bright thing in the section.
+ * The head, then the section's four points as a rail of cards (`../rail/`): a card is a picture over a title and one
+ * line. Each picture is of a kind people already know: a question and its answer in Slack, a roadmap as a queue, an
+ * error in a terminal, and a gallery of projects to start from.
+ *
+ * Teal tape is on the headline only. Inside the cards teal marks the one thing a card is about: the minutes to the
+ * answer, the request that shipped, the hint, the project picked.
  */
 ---
 
@@ -26,38 +31,26 @@ import { HEADLINE, OPENER, PLANS_NOTE } from './help';
       </h2>
       <p class="hlp__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
     </header>
-    <div class="hlp__body">
-      <Thread />
-      <Requests />
-    </div>
-    <p class="hlp__note">{PLANS_NOTE}</p>
   </div>
+  <Rail label={`${HEADLINE.plain} ${HEADLINE.taped}`}>
+    <Thread />
+    <Requests />
+    <Errors />
+    <Starters />
+  </Rail>
 </section>
 
 <style is:global>
-  /* The shared section values (`../section.css`) under this section's names, and its own. */
   .hlp {
-    --hlp-gutter: var(--home-gutter);
-    --hlp-font: var(--home-font);
-    --hlp-mono: var(--home-mono);
-    --hlp-soft: var(--home-soft);
-    --hlp-quiet: var(--home-quiet);
-    --hlp-faint: var(--home-faint);
-    --hlp-line: var(--home-line);
-    --hlp-card: var(--home-card);
-    --hlp-card-border: var(--home-card-border);
-    --hlp-card-shadow: var(--home-card-shadow);
-    --hlp-well: var(--home-well);
-    border-block-start: 1px solid var(--hlp-line);
+    padding-block: var(--home-section-pad);
+    border-block-start: 1px solid var(--home-line);
   }
 </style>
 
 <style>
   .hlp__frame {
-    container-type: inline-size;
-    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--hlp-gutter));
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--home-gutter));
     margin-inline: auto;
-    padding-block: var(--home-section-pad);
   }
 
   /* The logo's white words, with the claim on the section's one piece of teal tape after them. */
@@ -77,7 +70,7 @@ import { HEADLINE, OPENER, PLANS_NOTE } from './help';
   .hlp__opener {
     max-inline-size: 38em;
     margin-block-start: 0.875rem;
-    color: var(--hlp-soft);
+    color: var(--home-soft);
     font-size: var(--home-opener-size);
     line-height: 1.5;
     text-wrap: pretty;
@@ -89,26 +82,5 @@ import { HEADLINE, OPENER, PLANS_NOTE } from './help';
 
   .hlp__head {
     margin-block-end: var(--home-head-gap);
-  }
-
-  /* The two points side by side, the lead the wider one. */
-  .hlp__body {
-    display: grid;
-    grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
-    column-gap: clamp(2.5rem, 5cqi, 5rem);
-  }
-
-  .hlp__note {
-    margin-block-start: 1.5rem;
-    color: var(--hlp-faint);
-    font-size: 0.8125rem;
-    line-height: 1.4;
-  }
-
-  @container (max-width: 66rem) {
-    .hlp__body {
-      grid-template-columns: minmax(0, 40rem);
-      row-gap: var(--home-point-gap);
-    }
   }
 </style>
