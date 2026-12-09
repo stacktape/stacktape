@@ -1,0 +1,168 @@
+---
+import Card from '../rail/Card.astro';
+import { RESIZE } from './deployments';
+
+/*
+ * One change of size on two timelines of the same length. On top the resize with Stacktape: the database's line runs
+ * from the old size to the new one with a break too short to see without its label. Under it a plain resize: the same
+ * line with minutes missing. A break's length is its share of the timeline.
+ *
+ * Stacktape's line is the picture's teal. While the card plays, time passes on both timelines at once, so the long
+ * break takes long.
+ */
+const { database, sizes, ours, plain } = RESIZE;
+const ways = [
+  { ...ours, own: true },
+  { ...plain, own: false }
+];
+const summary = `${database} from ${sizes.from} to ${sizes.to}. ${ways.map(({ name, says, range }) => `${name}: ${says.toLowerCase()} ${range}`).join('. ')}.`;
+---
+
+<Card point="a1" title={RESIZE.title} line={RESIZE.line} motion={2800}>
+  <div class="rs rail-sheet" role="img" aria-label={summary}>
+    <p class="rail-sheet__bar">
+      <b class="rail-mono">{database}</b>
+      <span class="rail-mono">{sizes.from} <i>→</i> {sizes.to}</span>
+    </p>
+    {
+      ways.map((way) => (
+        <div class:list={['rs__way', way.own && 'rs__way--own']} style={`--rs-from: ${way.from}; --rs-to: ${way.to}`}>
+          <p class="rs__name">{way.name}</p>
+          <p class="rs__line">
+            <i />
+            <i />
+          </p>
+          <p class="rs__pause">
+            <span>
+              {way.says} <b>{way.range}</b>
+            </span>
+          </p>
+        </div>
+      ))
+    }
+  </div>
+</Card>
+
+<style>
+  .rs .rail-sheet__bar b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  .rs .rail-sheet__bar i {
+    color: var(--home-faint);
+    font-style: normal;
+  }
+
+  /* A way to resize: its name, the database's line with its break, and what the break is. */
+  .rs__way {
+    padding: 0.75rem 0.875rem 0.8125rem;
+  }
+
+  .rs__way + .rs__way {
+    border-block-start: 1px solid var(--rail-hair);
+  }
+
+  .rs__name {
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+  }
+
+  .rs__way--own .rs__name {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  /* The line: the database serving, before the break and after it. */
+  .rs__line {
+    position: relative;
+    block-size: 0.5rem;
+    margin-block: 0.5rem 0.375rem;
+    background: repeating-linear-gradient(90deg, var(--rail-border-lit) 0 2px, transparent 2px 5px) 0 50% / 100% 1px no-repeat;
+  }
+
+  .rs__line i {
+    position: absolute;
+    inset-block: 0;
+    inset-inline: 0 calc(100% - var(--rs-from) * 100%);
+    background: #3a4343;
+  }
+
+  .rs__line i + i {
+    inset-inline: calc(var(--rs-to) * 100%) 0;
+  }
+
+  .rs__way--own .rs__line i {
+    background: #1f8f8f;
+  }
+
+  /* What the break is, under where it starts. */
+  .rs__pause {
+    display: flex;
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .rs__pause::before {
+    flex: 0 1 calc(var(--rs-from) * 100%);
+    content: '';
+  }
+
+  .rs__pause span {
+    flex: none;
+    padding-inline-start: 0.375rem;
+    border-inline-start: 1px solid var(--home-faint);
+    line-height: 1.25;
+  }
+
+  .rs__pause b {
+    color: var(--home-soft);
+    font-weight: 500;
+  }
+
+  .rs__way--own .rs__pause span {
+    border-inline-start-color: var(--brand-teal);
+    color: var(--home-soft);
+  }
+
+  .rs__way--own .rs__pause b {
+    color: var(--brand-text);
+    font: 700 0.9375rem / 1 var(--brand-font-heading);
+    letter-spacing: -0.02em;
+  }
+
+  /* A phone: the two sizes alone. */
+  @container rail-stage (max-width: 19.5rem) {
+    .rs .rail-sheet__bar b {
+      display: none;
+    }
+  }
+
+  /* Time passes on both timelines at once, so the long break takes long. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .rs__line {
+      animation: rs-pass 2.2s 0.2s linear both;
+    }
+
+    :global(.rail-card[data-play]) .rs__pause {
+      animation: rs-say 0.3s calc(var(--rs-from) * 2.2s + 0.2s) both;
+    }
+  }
+
+  @keyframes rs-pass {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+
+    to {
+      clip-path: inset(0);
+    }
+  }
+
+  @keyframes rs-say {
+    from {
+      opacity: 0;
+    }
+  }
+</style>

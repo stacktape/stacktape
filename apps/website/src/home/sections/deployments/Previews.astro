@@ -1,320 +1,251 @@
 ---
-import Label from '../infrastructure/Label.astro';
+import Card from '../rail/Card.astro';
 import { PREVIEWS } from './deployments';
 
 /*
- * A pull request's conversation, cut down to what Stacktape writes in it: the comment after the preview is deployed
- * (its stage, its address and what it costs a month awake and asleep), and the comment after the pull request is
- * closed, with what the preview cost. That amount is the Console's projection, so the comment calls it one, and it
- * stands on the picture's one grey label. How a preview runs is a quiet line under the conversation.
+ * A pull request's conversation, cut down to what happens to its preview: Stacktape deploys it, it sleeps for most of
+ * its life, the pull request is merged, and Stacktape's last comment says what the preview cost. A line down the left
+ * joins the events, as in a pull request, and only that comment carries the sender's picture.
+ *
+ * The hours the preview was awake are the picture's teal, on a track of its whole life, as in the costs section's
+ * week. The amount is the brightest thing. It is the Console's projection, and the comment calls it one.
+ *
+ * While the card plays, the conversation happens: the events arrive in order and the awake hours fill in.
  */
-const { pullRequest, deployed, deleted, closed } = PREVIEWS;
-const summary = `Pull request ${pullRequest.number} of ${pullRequest.repository}, ${pullRequest.title}. ${PREVIEWS.author} comments on ${deployed.when}: ${deployed.heading}, stage ${PREVIEWS.stage}, ${deployed.resource} at ${deployed.url}. ${deployed.estimate.label}: ${deployed.estimate.awake.amount} ${deployed.estimate.awake.when}, ${deployed.estimate.asleep.amount} ${deployed.estimate.asleep.when}. After the pull request is merged, ${PREVIEWS.author} comments on ${deleted.when}: ${deleted.heading}. ${deleted.label} (${deleted.kind}): about ${deleted.amount}. ${deleted.detail} ${PREVIEWS.runs}`;
+const { pullRequest, author, stage, deployed, slept, merged, receipt } = PREVIEWS;
+const summary = `Pull request ${pullRequest.number} of ${pullRequest.repository}, ${pullRequest.title}. ${author} ${deployed.does} ${stage}, at ${deployed.url}. ${slept.says}. ${merged.who} ${merged.does}. ${author} comments: ${receipt.label} (${receipt.kind}), ${receipt.amount}.`;
 ---
 
-<article class="dplp" data-home-point="p3">
-  <h3 class="home-point__title">{PREVIEWS.title}</h3>
-  <p class="home-point__line">{PREVIEWS.line}</p>
-  <figure class="dplp__thread" role="img" aria-label={summary}>
-    <p class="dplp__pr">
-      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
-        <path
-          d="M4 5.5v5m0-5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Zm0 8.5a1.75 1.75 0 1 0 0-3.5A1.75 1.75 0 0 0 4 14Zm8 0a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Zm0-3.5V6.25A2.25 2.25 0 0 0 9.75 4H8m1.5-1.75L7.75 4 9.5 5.75"
-          stroke="currentColor"
-          stroke-width="1.2"></path>
+<Card point="p3" title={PREVIEWS.title} line={PREVIEWS.line} motion={3000}>
+  <div class="pv" role="img" aria-label={summary}>
+    <p class="pv__pr">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <path d="M4 5.5v5M2.25 2h3.5v3.5h-3.5zM2.25 10.5h3.5V14h-3.5zM10.25 10.5h3.5V14h-3.5zM12 10.5V6.25A2.25 2.25 0 0 0 9.75 4H8" />
       </svg>
       <b>{pullRequest.title}</b>
       <span>#{pullRequest.number}</span>
-      <code>{pullRequest.repository}</code>
+      <small class="rail-mono">{pullRequest.repository}</small>
     </p>
-    <ol class="dplp__events">
-      <li class="dplp__comment">
-        <p class="dplp__from">
-          <img src="/brand/logo-icon.svg" alt="" width="18" height="18" loading="lazy" />
-          <b>{PREVIEWS.author}</b>
-          <i>bot</i>
-          <span>{deployed.when}</span>
-        </p>
-        <p class="dplp__heading">
-          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
-            <circle cx="8" cy="8" r="6.4" stroke="currentColor" stroke-width="1.3"></circle>
-            <path d="m5.2 8.2 1.9 1.9 3.7-4" stroke="currentColor" stroke-width="1.4"></path>
+    <ol class="pv__events">
+      <li class="pv__event" style="--pv-at: 0">
+        <i class="pv__node">
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+            <path d="M8 11V3.5M5 6.5l3-3 3 3M3.5 13h9" />
           </svg>
-          {deployed.heading}
-          <code>{PREVIEWS.stage}</code>
+        </i>
+        <p>
+          <b>{author}</b>
+          {deployed.does}
+          <span class="rail-mono">{stage}</span>
+          <time>{deployed.when}</time>
         </p>
-        <dl class="dplp__rows">
-          <div>
-            <dt><code>{deployed.resource}</code></dt>
-            <dd class="dplp__url">{deployed.url}</dd>
-          </div>
-          <div>
-            <dt>{deployed.estimate.label}</dt>
-            <dd class="dplp__estimate">
-              <span><b>{deployed.estimate.awake.amount}</b> {deployed.estimate.awake.when}</span>
-              <span><b>{deployed.estimate.asleep.amount}</b> {deployed.estimate.asleep.when}</span>
-            </dd>
-          </div>
-        </dl>
+        <p class="pv__url rail-mono">{deployed.url}</p>
       </li>
-      <li class="dplp__event"><b>{closed.who}</b> {closed.what}</li>
-      <li class="dplp__comment">
-        <p class="dplp__from">
-          <img src="/brand/logo-icon.svg" alt="" width="18" height="18" loading="lazy" />
-          <b>{PREVIEWS.author}</b>
-          <i>bot</i>
-          <span>{deleted.when}</span>
-        </p>
-        <p class="dplp__heading">
-          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
-            <circle cx="8" cy="8" r="6.4" stroke="currentColor" stroke-width="1.3"></circle>
-            <path d="m5.2 8.2 1.9 1.9 3.7-4" stroke="currentColor" stroke-width="1.4"></path>
+      <li class="pv__event pv__event--slept" style="--pv-at: 1">
+        <i class="pv__node">
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+            <path d="M12.5 9.5A5 5 0 0 1 6.5 3.5 5 5 0 1 0 12.5 9.5Z" />
           </svg>
-          {deleted.heading}
-          <code>{PREVIEWS.stage}</code>
+        </i>
+        <p>{slept.says}</p>
+        <span class="pv__hours" style={`--pv-hours: ${slept.hours}`}>
+          {slept.awake.map(({ from, to }, at) => <i style={`--pv-from: ${from}; --pv-to: ${to}; --pv-nth: ${at}`} />)}
+        </span>
+      </li>
+      <li class="pv__event" style="--pv-at: 2">
+        <i class="pv__node">
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+            <path d="M4.5 4.5v7M4.5 4.5c0 4 2.5 5 6 5M3 2.5h3v3H3zM3 10.5h3v3H3zM10 8h3v3h-3z" />
+          </svg>
+        </i>
+        <p>
+          <b>{merged.who}</b>
+          {merged.does}
+          <time>{merged.when}</time>
         </p>
-        <div class="dplp__receipt">
-          <p class="dplp__cost">
-            <span>{deleted.label} <small>({deleted.kind})</small></span>
-            <span class="dplp__detail">{deleted.detail}</span>
-          </p>
-          <Label tilt={-1.5} class="dplp__amount" as="b">
-            <small>about</small>
-            {deleted.amount}
-          </Label>
-        </div>
+      </li>
+      <li class="pv__event pv__event--receipt" style="--pv-at: 3">
+        <img class="pv__node" src="/brand/logo-icon.svg" alt="" width="20" height="20" loading="lazy" />
+        <p class="pv__receipt rail-sheet">
+          <span>{receipt.label} <small>({receipt.kind})</small></span>
+          <b>{receipt.amount}</b>
+        </p>
       </li>
     </ol>
-    <figcaption class="dplp__runs">{PREVIEWS.runs}</figcaption>
-  </figure>
-</article>
+  </div>
+</Card>
 
 <style>
-  .dplp {
-    container-type: inline-size;
-  }
-
-  .dplp__thread {
-    margin-block-start: 1rem;
-    font-size: 0.8125rem;
-    line-height: 1.45;
-  }
-
-  .dplp code {
-    font-family: var(--dpl-mono);
-    font-variant-ligatures: none;
-  }
-
   /* Whose conversation it is. */
-  .dplp__pr {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0 0.4375rem;
-    color: var(--dpl-quiet);
-    font-size: 0.875rem;
-  }
-
-  .dplp__pr svg {
-    align-self: center;
-    color: var(--dpl-quiet);
-  }
-
-  .dplp__pr b {
-    color: var(--brand-text);
-    font-weight: 600;
-  }
-
-  .dplp__pr code {
-    margin-inline-start: auto;
-    color: var(--dpl-faint);
-    font-size: 0.8125rem;
-  }
-
-  .dplp__events {
-    display: grid;
-    gap: 0.4375rem;
-    margin-block-start: 0.5rem;
-  }
-
-  /* A comment, on the flat surface of a quiet picture. */
-  .dplp__comment {
-    padding: 0.5rem 0.875rem 0.5625rem;
-    border: 1px solid var(--dpl-line);
-    background: var(--dpl-surface);
-  }
-
-  .dplp__from {
+  .pv__pr {
     display: flex;
     align-items: center;
     gap: 0.4375rem;
-    color: var(--dpl-faint);
-    font-size: 0.75rem;
+    color: var(--home-quiet);
+    white-space: nowrap;
   }
 
-  .dplp__from b {
-    color: var(--dpl-soft);
-    font-size: 0.8125rem;
-    font-weight: 600;
-  }
-
-  .dplp__from i {
-    padding-inline: 0.45em;
-    border: 1px solid rgb(255 255 255 / 12%);
-    border-radius: 1em;
-    font-size: 0.6875rem;
-    font-style: normal;
-    line-height: 1.35;
-  }
-
-  .dplp__from span {
-    margin-inline-start: auto;
-  }
-
-  .dplp__heading {
-    display: flex;
-    align-items: center;
-    gap: 0.4375rem;
-    margin-block-start: 0.3125rem;
-    color: var(--brand-text);
-    font-size: 0.875rem;
-    font-weight: 600;
-  }
-
-  .dplp__heading svg {
+  .pv svg {
     flex: none;
-    color: var(--brand-teal);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.3;
   }
 
-  /* The stage the comment is about. */
-  .dplp__heading code {
-    color: var(--dpl-quiet);
-    font-size: 0.8125rem;
-    font-weight: 400;
+  .pv__pr b {
+    color: var(--brand-text);
+    font-size: 0.875rem;
+    font-weight: 600;
   }
 
-  /* The comment's table: what, and its value. */
-  .dplp__rows {
+  .pv__pr small {
+    margin-inline-start: auto;
+    color: var(--home-faint);
+  }
+
+  /* The events, each beside its mark on the conversation's line. */
+  .pv__events {
+    --pv-node: 1.25rem;
     display: grid;
-    gap: 0.125rem;
-    margin-block-start: 0.375rem;
+    gap: 0.8125rem;
+    margin-block-start: 0.875rem;
   }
 
-  .dplp__rows div {
+  .pv__event {
+    position: relative;
     display: grid;
-    grid-template-columns: 6.75rem minmax(0, 1fr);
-    align-items: baseline;
-    column-gap: 0.75rem;
+    grid-template-columns: var(--pv-node) minmax(0, 1fr);
+    align-items: center;
+    column-gap: 0.625rem;
+    color: var(--home-soft);
   }
 
-  .dplp__rows dt {
-    color: var(--dpl-quiet);
+  .pv__event > :not(.pv__node) {
+    grid-column: 2;
   }
 
-  .dplp__rows dd {
-    min-inline-size: 0;
-    color: var(--dpl-soft);
+  .pv__event + .pv__event::before {
+    position: absolute;
+    inset-block: calc(-0.8125rem - 50%) 50%;
+    inset-inline-start: calc(var(--pv-node) / 2 - 0.5px);
+    border-inline-start: 1px solid var(--rail-border-lit);
+    content: '';
   }
 
-  .dplp__url {
-    overflow-wrap: anywhere;
+  .pv__node {
+    position: relative;
+    display: grid;
+    grid-row: 1;
+    place-items: center;
+    inline-size: var(--pv-node);
+    block-size: var(--pv-node);
+    border: 1px solid var(--rail-sheet-border);
+    background: var(--rail-surface);
+    color: var(--home-quiet);
   }
 
-  .dplp__estimate {
+  /* The logo's icon is drawn with clear space around its tape; as a picture of the sender it fills its square. */
+  img.pv__node {
+    border: 0;
+    object-fit: cover;
+  }
+
+  .pv__event p {
     display: flex;
-    flex-wrap: wrap;
-    gap: 0 1rem;
-    font-variant-numeric: tabular-nums;
+    align-items: baseline;
+    gap: 0.3125rem;
+    white-space: nowrap;
   }
 
-  .dplp__estimate b {
+  .pv__event b {
     color: var(--brand-text);
     font-weight: 600;
   }
 
-  /* What happened between the comments. */
-  .dplp__event {
-    padding-inline-start: 0.875rem;
-    color: var(--dpl-quiet);
+  .pv__event p span {
+    color: var(--brand-text);
+  }
+
+  .pv__event time {
+    margin-inline-start: auto;
+    color: var(--home-faint);
     font-size: 0.75rem;
   }
 
-  .dplp__event b {
-    color: var(--dpl-soft);
-    font-weight: 600;
+  .pv__event .pv__url {
+    color: var(--home-quiet);
+    line-height: 1.3;
   }
 
-  /* The receipt: what the preview cost, the amount on the picture's one grey label. */
-  .dplp__receipt {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem 1rem;
+  /* The preview's whole life as a track, with the hours it was awake filled in. */
+  .pv__hours {
+    position: relative;
+    block-size: 0.5rem;
     margin-block-start: 0.375rem;
+    background: rgb(255 255 255 / 6%);
   }
 
-  .dplp__cost {
-    display: grid;
-    color: var(--dpl-soft);
+  .pv__hours i {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(var(--pv-from) / var(--pv-hours) * 100%);
+    inline-size: calc((var(--pv-to) - var(--pv-from)) / var(--pv-hours) * 100%);
+    background: #1f8f8f;
+    transform-origin: 0 50%;
   }
 
-  .dplp__cost small {
-    color: var(--dpl-quiet);
+  /* Stacktape's last comment: what the preview cost. */
+  .pv__event .pv__receipt {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.125rem 0.75rem;
+    padding: 0.5625rem 0.75rem 0.625rem;
+    white-space: normal;
+  }
+
+  .pv__event .pv__receipt span {
+    color: var(--home-soft);
+  }
+
+  .pv__receipt small {
+    color: var(--home-quiet);
     font-size: 1em;
   }
 
-  .dplp__detail {
-    color: var(--dpl-quiet);
+  .pv__event .pv__receipt b {
+    font: 700 1.0625rem / 1.2 var(--brand-font-heading);
+    letter-spacing: -0.03em;
+    white-space: nowrap;
   }
 
-  .dplp :global(.dplp__amount) {
-    flex: none;
-    margin-inline-end: -1.25rem;
-    padding: 0.16em 0.55em 0.22em;
-    color: var(--brand-text);
-    font-size: 1.125rem;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -0.02em;
-    line-height: 1.2;
-    transform-origin: 100% 50%;
-  }
-
-  .dplp :global(.dplp__amount small) {
-    margin-inline-end: 0.3em;
-    color: var(--dpl-soft);
-    font-family: var(--dpl-font);
-    font-size: 0.75rem;
-    font-weight: 500;
-    letter-spacing: 0;
-  }
-
-  .dplp__runs {
-    margin-block-start: 0.5rem;
-    color: var(--dpl-quiet);
-    font-size: 0.75rem;
-  }
-
-  /* A phone: a value under its name, the amount under its sentence. */
-  @container (max-width: 26rem) {
-    .dplp__pr code {
+  /* A phone: the repository goes, and the pull request keeps its title and number. */
+  @container rail-stage (max-width: 19.5rem) {
+    .pv__pr small {
       display: none;
     }
+  }
 
-    .dplp__rows {
-      gap: 0.25rem;
+  /* The conversation happens: the events arrive in order, and the awake hours fill in. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .pv__event {
+      animation: pv-arrive 0.35s calc(var(--pv-at) * 0.6s + 0.2s) both;
     }
 
-    .dplp__rows div {
-      grid-template-columns: minmax(0, 1fr);
+    :global(.rail-card[data-play]) .pv__hours i {
+      animation: pv-fill 0.3s calc(var(--pv-nth) * 0.2s + 0.9s) both;
     }
+  }
 
-    .dplp__receipt {
-      flex-wrap: wrap;
+  @keyframes pv-arrive {
+    from {
+      opacity: 0;
+      translate: 0 0.375rem;
     }
+  }
 
-    .dplp :global(.dplp__amount) {
-      margin-inline-end: 0;
+  @keyframes pv-fill {
+    from {
+      scale: 0 1;
     }
   }
 </style>

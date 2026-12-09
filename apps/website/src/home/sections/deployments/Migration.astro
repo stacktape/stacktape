@@ -1,181 +1,178 @@
 ---
-import Label from '../infrastructure/Label.astro';
+import Card from '../rail/Card.astro';
 import { MIGRATION } from './deployments';
 
 /*
- * The stage's releases as a list, newest first, the way a deploy history reads. The new version's row is the failure:
- * its release command ran in a one-off task, shown as the task's own output, and the rollout stopped. The row under it
- * is the version that was live before and still is. The picture's one grey label says what that means for users.
+ * Two things at the same moment. On top the new version's one-off task, as its output: the migration command, the
+ * error it ended with and its exit code, in the page's red. Under it the version that was live before and still is,
+ * with the picture's one teal thing: its live mark.
+ *
+ * While the card plays, the task runs and fails line by line, and the live mark keeps beating the whole time: the
+ * old version never stops serving.
  */
-const { serving, next } = MIGRATION;
-const summary = `Releases of ${MIGRATION.stage}. ${next.version}: ${next.state.toLowerCase()}. Its ${next.task.toLowerCase()} ran ${next.command} and ended with ${next.exit}. ${next.after} ${serving.version}: ${serving.state.toLowerCase()}. ${serving.fact}.`;
+const { next, serving } = MIGRATION;
+const summary = `${next.version}, ${next.task.toLowerCase()}: ${next.command} ended with ${next.error.join(' ')} and ${next.exit}. ${next.after} ${serving.version}: ${serving.state.toLowerCase()}. ${serving.fact}.`;
 ---
 
-<article class="dplm" data-home-point="p4">
-  <h3 class="home-point__title">{MIGRATION.title}</h3>
-  <p class="home-point__line">{MIGRATION.line}</p>
-  <figure class="dplm__figure" role="img" aria-label={summary}>
-    <p class="dpl-tag dplm__stage"><code>{MIGRATION.stage}</code></p>
-    <ol class="dplm__releases">
-      <li class="dplm__release dplm__release--failed">
-        <p class="dplm__row">
-          <code>{next.version}</code>
-          <b>
-            <svg viewBox="0 0 12 12" width="11" height="11" fill="none" aria-hidden="true">
-              <path d="m2.5 2.5 7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.6"></path>
-            </svg>
-            {next.state}
-          </b>
-        </p>
-        <div class="dplm__task">
-          <p class="dpl-tag">{next.task}</p>
-          <pre class="dplm__output"><span class="dplm__command"><i>$</i>{next.command}</span>
-{next.error.map((line) => <span>{line}</span>)}
-<b>{next.exit}</b></pre>
-        </div>
-        <p class="dplm__after">{next.after}</p>
-      </li>
-      <li class="dplm__release dplm__release--live">
-        <p class="dplm__row">
-          <code>{serving.version}</code>
-          <b><i></i>{serving.state}</b>
-          <Label tilt={-1.4} class="dplm__fact">{serving.fact}</Label>
-        </p>
-      </li>
-    </ol>
-  </figure>
-</article>
+<Card point="p4" title={MIGRATION.title} line={MIGRATION.line} motion={3200}>
+  <div class="mg" role="img" aria-label={summary}>
+    <div class="mg__task rail-sheet">
+      <p class="rail-sheet__bar">
+        <span><b class="rail-mono">{next.version}</b> · {next.task}</span>
+        <span class="mg__failed">
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8" />
+          </svg>
+          {next.state}
+        </span>
+      </p>
+      <p class="mg__output rail-mono">
+        <span style="--mg-at: 0"><i>$</i>{next.command}</span>
+        {next.error.map((line) => <span style="--mg-at: 1">{line}</span>)}
+        <b style="--mg-at: 2">{next.exit}</b>
+      </p>
+      <p class="mg__after">{next.after}</p>
+    </div>
+    <p class="mg__live rail-sheet">
+      <i></i>
+      <b class="rail-mono">{serving.version}</b>
+      <span>{serving.state}</span>
+      <small>{serving.fact}</small>
+    </p>
+  </div>
+</Card>
 
 <style>
-  .dplm {
-    container-type: inline-size;
-  }
-
-  .dplm__figure {
-    margin-block-start: 1rem;
-    font-size: 0.8125rem;
-    line-height: 1.45;
-  }
-
-  .dplm code {
-    font-family: var(--dpl-mono);
-    font-variant-ligatures: none;
-  }
-
-  .dplm__stage {
-    margin-block-end: 0.5rem;
-  }
-
-  /* The list, on the flat surface of a quiet picture: a release a row. */
-  .dplm__releases {
-    border: 1px solid var(--dpl-line);
-    background: var(--dpl-surface);
-  }
-
-  .dplm__release {
-    position: relative;
-    padding: 0.6875rem 0.875rem;
-  }
-
-  .dplm__release + .dplm__release {
-    border-block-start: 1px solid var(--dpl-line);
-  }
-
-  /* A release: its version, then its state. */
-  .dplm__row {
-    display: flex;
-    align-items: center;
-    gap: 0.875rem;
-  }
-
-  .dplm__row code {
-    color: var(--brand-text);
-    font-size: 0.8125rem;
-  }
-
-  .dplm__row b {
-    display: flex;
-    align-items: center;
-    gap: 0.375rem;
-    font-size: 0.875rem;
-    font-weight: 600;
-  }
-
-  .dplm__release--failed .dplm__row b {
-    color: var(--dpl-fail);
-  }
-
-  .dplm__release--live .dplm__row b {
-    color: var(--brand-text);
-  }
-
-  .dplm__release--live .dplm__row i {
-    inline-size: 0.4375rem;
-    block-size: 0.4375rem;
-    border-radius: 50%;
-    background: var(--brand-teal);
-  }
-
-  /* What it means for users, stuck on the live release's row, its end past the edge. */
-  .dplm :global(.dplm__fact) {
-    margin-inline: auto -1.375rem;
-    font-size: 0.8125rem;
-    transform-origin: 100% 50%;
-  }
-
-  /* The task that failed, as a terminal printed it. */
-  .dplm__task {
-    margin-block-start: 0.5rem;
-    padding: 0.5rem 0.75rem 0.5625rem;
-    border: 1px solid rgb(255 255 255 / 6%);
-    background: var(--dpl-well);
-  }
-
-  .dplm__task .dpl-tag {
-    font-size: 0.75rem;
-  }
-
-  .dplm__output {
+  .mg {
     display: grid;
-    margin-block-start: 0.1875rem;
-    overflow: hidden;
-    color: var(--dpl-quiet);
-    font: 0.75rem / 1.6 var(--dpl-mono);
-    font-variant-ligatures: none;
-    white-space: pre-wrap;
+    gap: 0.75rem;
   }
 
-  .dplm__command {
-    color: var(--dpl-soft);
-  }
-
-  .dplm__command i {
-    margin-inline-end: 0.75em;
-    color: var(--dpl-faint);
-    font-style: normal;
-    user-select: none;
-  }
-
-  .dplm__output b {
-    color: var(--dpl-fail);
+  .mg .rail-sheet__bar b {
+    color: var(--brand-text);
     font-weight: 500;
   }
 
-  .dplm__after {
-    margin-block-start: 0.5rem;
-    color: var(--dpl-quiet);
+  .mg__failed {
+    display: flex;
+    align-items: center;
+    gap: 0.3125rem;
+    color: var(--home-bad);
+    font-weight: 500;
   }
 
-  /* A phone: the fact under the release it is true of. */
-  @container (max-width: 26rem) {
-    .dplm__release--live .dplm__row {
+  .mg__failed svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: square;
+    stroke-width: 1.75;
+  }
+
+  /* What the task printed. */
+  .mg__output {
+    display: grid;
+    padding: 0.5625rem 0.875rem 0.625rem;
+    background: rgb(0 0 0 / 22%);
+    color: var(--home-quiet);
+    line-height: 1.1875rem;
+    white-space: nowrap;
+  }
+
+  .mg__output span:first-child {
+    color: var(--home-soft);
+  }
+
+  .mg__output i {
+    margin-inline-end: 0.625rem;
+    color: var(--home-faint);
+    font-style: normal;
+  }
+
+  .mg__output b {
+    color: var(--home-bad);
+    font-weight: 500;
+  }
+
+  .mg__after {
+    padding: 0.4375rem 0.875rem 0.5rem;
+    border-block-start: 1px solid var(--rail-hair);
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+  }
+
+  /* The version that was live before, and still is. */
+  .mg__live {
+    display: flex;
+    align-items: center;
+    gap: 0.5625rem;
+    padding: 0.6875rem 0.875rem;
+    color: var(--brand-text);
+    white-space: nowrap;
+  }
+
+  .mg__live i {
+    flex: none;
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    background: var(--brand-teal);
+  }
+
+  .mg__live b {
+    font-weight: 500;
+  }
+
+  .mg__live span {
+    color: var(--brand-teal);
+    font-weight: 500;
+  }
+
+  .mg__live small {
+    margin-inline-start: auto;
+    color: var(--home-soft);
+    font-size: 0.75rem;
+  }
+
+  /* A phone: what the live version does goes under its name. */
+  @container rail-stage (max-width: 19.5rem) {
+    .mg__live {
       flex-wrap: wrap;
-      row-gap: 0.5rem;
+      row-gap: 0.125rem;
     }
 
-    .dplm :global(.dplm__fact) {
-      margin-inline: 0 auto;
-      transform-origin: 0 50%;
+    .mg__live small {
+      flex: 0 0 100%;
+      padding-inline-start: 1.0625rem;
+    }
+  }
+
+  /* The task runs and fails line by line, while the live version's mark keeps beating. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .mg__output > * {
+      animation: mg-print 0.2s calc(var(--mg-at) * 0.75s + 0.25s) both;
+    }
+
+    :global(.rail-card[data-play]) :is(.mg__failed, .mg__after) {
+      animation: mg-print 0.3s 2.05s both;
+    }
+
+    :global(.rail-card[data-play]) .mg__live i {
+      animation: mg-beat 1s 3;
+    }
+  }
+
+  @keyframes mg-print {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes mg-beat {
+    from {
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand-teal), transparent 40%);
+    }
+
+    to {
+      box-shadow: 0 0 0 0.5rem transparent;
     }
   }
 </style>

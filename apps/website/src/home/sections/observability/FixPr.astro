@@ -1,253 +1,162 @@
 ---
-import Label from '../infrastructure/Label.astro';
+import Card from '../rail/Card.astro';
 import { FIX } from './data';
 
 /*
- * The section's lead: a timeline of three moments, each with its time. The incident and what the agent does are
- * plain and quiet: the incident as its page names it, the agent's run as a checklist. The draft pull request the
- * timeline ends in is the section's one loud thing, on the only card, with the change itself. The picture's grey
- * label is on what did not happen: nothing was deployed.
+ * The section's lead, from top to bottom and left to right: the incident along the sheet's top with the button a
+ * person clicks, the agent's run as a checklist, and the draft pull request it ends in, with the change itself. The
+ * change runs off the stage and fades out.
+ *
+ * The added lines of the fix are the picture's teal; the incident's mark and the removed line are the page's red.
+ * While the card plays, the run's steps are ticked off one by one, then the pull request opens and its change is
+ * written line by line.
+ *
+ * As a standard card (a narrow window) the run goes and the pull request stands under the incident.
  */
 const { incident, run, pullRequest } = FIX;
-const summary = `${incident.time}: an incident opens on ${incident.stack}, ${incident.title}, with release ${incident.release} at commit ${incident.commit} live. ${run.time}: someone clicks ${incident.action}. ${run.agent} works ${run.where}, ${run.place.toLowerCase()}, with ${run.fact.toLowerCase()}: ${run.steps.map(({ does, detail }) => `${does.toLowerCase()} (${detail})`).join(', ')}. ${pullRequest.time}: draft pull request #${pullRequest.number} opens in ${pullRequest.repository}, ${pullRequest.title}, from ${pullRequest.branch} into ${pullRequest.base}. ${pullRequest.fact}. ${FIX.next}.`;
+const SIGNS = { ' ': '', '-': '−', '+': '+' };
+const summary = `Incident: ${incident.title}. Someone clicks ${incident.action}. ${run.agent} ${run.where}: ${run.steps.map(({ does, detail }) => `${does.toLowerCase()}${detail ? ` (${detail})` : ''}`).join(', ')}. A draft pull request opens, number ${pullRequest.number} in ${pullRequest.repository}: ${pullRequest.title}. It changes ${pullRequest.file}.`;
 ---
 
-<article class="fx" data-home-point="p1">
-  <h3 class="home-point__title">{FIX.title}</h3>
-  <p class="home-point__line fx__line">{FIX.line}</p>
-  <figure class="fx__figure" role="img" aria-label={summary}>
-    <ol class="fx__path">
-      <li class="fx__stop fx__stop--incident">
-        <p class="fx__when"><time>{incident.time}</time>{incident.label}</p>
-        <p class="fx__status"><i></i>{incident.status}</p>
-        <p class="fx__error">{incident.title}</p>
-        <p class="fx__meta">
-          {incident.stack}
-          <span>{incident.release} <code>{incident.commit}</code></span>
-        </p>
-        <p class="fx__button">{incident.action}</p>
-      </li>
-      <li class="fx__stop fx__stop--run">
-        <p class="fx__when"><time>{run.time}</time>{run.label}</p>
-        <p class="fx__agent"><b>{run.agent}</b> {run.where}</p>
-        <ol class="fx__steps">
-          {
-            run.steps.map((step) => (
-              <li>
-                <svg viewBox="0 0 12 12" width="11" height="11" fill="none" aria-hidden="true">
-                  <path d="m2 6.5 2.75 2.75L10 3.5" stroke="currentColor" stroke-width="1.6" />
-                </svg>
-                <span>{step.does}</span>
-                {step.code ? <code>{step.detail}</code> : <em>{step.detail}</em>}
-              </li>
-            ))
-          }
-        </ol>
-        <p class="fx__place">{run.place}. {run.fact}.</p>
-      </li>
-      <li class="fx__stop fx__stop--pr">
-        <p class="fx__when"><time>{pullRequest.time}</time>{pullRequest.label}</p>
-        <div class="fx__pr">
-          <p class="fx__state">
-            <b>
-              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
-                <circle cx="4" cy="12.25" r="1.75" stroke="currentColor" stroke-width="1.3"></circle>
-                <circle cx="4" cy="3.75" r="1.75" stroke="currentColor" stroke-width="1.3"></circle>
-                <circle cx="12" cy="12.25" r="1.75" stroke="currentColor" stroke-width="1.3"></circle>
-                <path d="M4 5.5v5M12 10.5V9M12 6.75V5.5M12 3.25V2" stroke="currentColor" stroke-width="1.3"></path>
+<Card point="p1" title={FIX.title} line={FIX.line} wide motion={3800} fade="bottom">
+  <div class="fx rail-sheet" role="img" aria-label={summary}>
+    <p class="rail-sheet__bar">
+      <span class="fx__incident"><i></i><span>{incident.title}</span></span>
+      <span class="fx__action">{incident.action}</span>
+    </p>
+    <div class="fx__run">
+      <p class="fx__agent"><b>{run.agent}</b> {run.where}</p>
+      <ol>
+        {
+          run.steps.map((step, at) => (
+            <li style={`--fx-at: ${at}`}>
+              <svg class="rail-mark" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                <path d="M3 8.5l3.2 3.2L13 4.8" />
               </svg>
-              {pullRequest.state}
-            </b>
-            <span>{pullRequest.repository} #{pullRequest.number}</span>
-          </p>
-          <p class="fx__title">{pullRequest.title}</p>
-          <p class="fx__branch"><code>{pullRequest.branch}</code> into <code>{pullRequest.base}</code></p>
-          <pre class="fx__diff"><span class="fx__file">{pullRequest.file}</span>{pullRequest.diff.map((line) => (
-            <span class:list={['fx__row', line.sign === '+' ? 'fx__row--add' : 'fx__row--cut']}><i>{line.sign === '-' ? '−' : '+'}</i>{line.text}</span>
-          ))}</pre>
-          <p class="fx__foot">
-            <Label tilt={-1.5} class="fx__deployed">{pullRequest.fact}</Label>
-            <span>{FIX.next}</span>
-          </p>
-        </div>
-      </li>
-    </ol>
-  </figure>
-</article>
+              <span>{step.does}</span>
+              <small>{step.detail}</small>
+            </li>
+          ))
+        }
+      </ol>
+    </div>
+    <div class="fx__pr">
+      <p class="fx__state">
+        <b>
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+            <path d="M4 5.5v5M2.25 2h3.5v3.5h-3.5zM2.25 10.5h3.5V14h-3.5zM10.25 10.5h3.5V14h-3.5zM12 9V7.5M12 5.5V4" />
+          </svg>
+          {pullRequest.state}
+        </b>
+        <span>{pullRequest.repository} #{pullRequest.number}</span>
+      </p>
+      <p class="fx__title">{pullRequest.title}</p>
+      <p class="fx__diff rail-mono">
+        <span class="fx__file">{pullRequest.file}</span>
+        {
+          pullRequest.diff.map((line, at) => (
+            <span class:list={['fx__row', line.sign === '+' && 'fx__row--add', line.sign === '-' && 'fx__row--cut']} style={`--fx-row: ${at}`}>
+              <i>{SIGNS[line.sign]}</i>
+              {line.text}
+            </span>
+          ))
+        }
+      </p>
+    </div>
+  </div>
+</Card>
 
 <style>
-  .fx .fx__line {
-    max-inline-size: 46em;
+  :global(.rail-card__stage):has(.fx) {
+    --rail-fade: 2.25rem;
   }
 
-  .fx__figure {
-    margin-block-start: 1.5rem;
-    font-size: 0.8125rem;
-    line-height: 1.45;
-  }
-
-  .fx code {
-    font-family: var(--ob-mono);
-    font-variant-ligatures: none;
-  }
-
-  /* The timeline: one line across the three moments, a mark on it where each begins. */
-  .fx__path {
-    --fx-gap: clamp(1.5rem, 3cqi, 3rem);
-    --fx-rail: rgb(255 255 255 / 16%);
+  /* The incident along the top, then the run beside the pull request. The sheet runs off the stage's lower edge. */
+  .fx {
     display: grid;
-    grid-template-columns: minmax(0, 0.82fr) minmax(0, 1fr) minmax(0, 1.18fr);
-    column-gap: var(--fx-gap);
-    border-block-start: 1px solid var(--fx-rail);
+    grid-template-columns: 17rem minmax(0, 1fr);
+    grid-template-rows: auto 15rem;
   }
 
-  .fx__stop {
-    position: relative;
-    padding-block-start: 0.875rem;
+  .fx > .rail-sheet__bar {
+    grid-column: 1 / -1;
   }
 
-  .fx__stop::before {
-    position: absolute;
-    inset-block-start: -0.25rem;
-    inset-inline-start: 0;
-    inline-size: 0.4375rem;
-    block-size: 0.4375rem;
-    content: '';
-    background: var(--ob-quiet);
-  }
-
-  /* Red where it breaks, teal where the result is. */
-  .fx__stop--incident::before {
-    background: var(--ob-bad);
-  }
-
-  .fx__stop--pr::before {
-    background: var(--ob-ok);
-  }
-
-  /* When, and what happened. */
-  .fx__when {
-    display: flex;
-    align-items: baseline;
-    gap: 0.5rem;
-    margin-block-end: 0.75rem;
-    color: var(--ob-soft);
-    font-size: 0.875rem;
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
-  .fx__when time {
-    color: var(--ob-quiet);
-    font: 400 0.8125rem / 1.3 var(--ob-mono);
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* The incident, as its page in the Console names it, and the button a person clicks. */
-  .fx__status {
+  .fx__incident {
     display: flex;
     align-items: center;
-    gap: 0.4375rem;
-    color: var(--ob-bad);
-    font-weight: 600;
+    gap: 0.5rem;
+    min-inline-size: 0;
+    color: var(--brand-text);
+    font-weight: 500;
   }
 
-  .fx__status i {
-    inline-size: 0.375rem;
-    block-size: 0.375rem;
-    background: currentColor;
+  .fx__incident span {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
-  .fx__error {
-    margin-block-start: 0.25rem;
-    color: var(--ob-soft);
-    font-size: 0.875rem;
-    font-weight: 600;
-    text-wrap: pretty;
+  .fx__incident i {
+    flex: none;
+    inline-size: 0.4375rem;
+    block-size: 0.4375rem;
+    background: var(--home-bad);
   }
 
-  .fx__meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 0.625rem;
-    margin-block-start: 0.25rem;
-    color: var(--ob-quiet);
+  /* The Console's button, drawn quiet: the picture's weight is on what the click leads to. */
+  .fx__action {
+    padding: 0.125rem 0.5rem;
+    border: 1px solid var(--rail-border-lit);
+    color: var(--home-soft);
+    font-weight: 500;
   }
 
-  .fx__meta code {
-    font-size: 0.75rem;
+  /* The agent's run, as a checklist. */
+  .fx__run {
+    padding: 0.8125rem 1rem 0;
+    border-inline-end: 1px solid var(--rail-hair);
   }
 
-  /* A button of the Console, drawn quiet: the picture's weight is on what the click leads to. */
-  .fx__button {
-    inline-size: fit-content;
-    margin-block-start: 0.75rem;
-    padding: 0.3125rem 0.75rem;
-    border: 1px solid rgb(255 255 255 / 22%);
+  .fx__agent {
+    color: var(--home-quiet);
+  }
+
+  .fx__agent b {
     color: var(--brand-text);
     font-weight: 600;
   }
 
-  /* The agent's run, as a checklist. */
-  .fx__agent {
-    color: var(--ob-quiet);
+  .fx__run ol {
+    margin-block-start: 0.4375rem;
   }
 
-  .fx__agent b {
-    color: var(--ob-soft);
-    font-size: 0.875rem;
-    font-weight: 600;
-  }
-
-  .fx__steps {
-    display: grid;
-    margin-block-start: 0.375rem;
-  }
-
-  .fx__steps li {
+  .fx__run li {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: baseline;
-    column-gap: 0.5rem;
-    padding-block: 0.25rem;
-    color: var(--ob-soft);
+    align-items: center;
+    gap: 0.5625rem;
+    padding-block: 0.4375rem;
+    border-block-start: 1px solid var(--rail-hair);
+    color: var(--brand-text);
+    white-space: nowrap;
   }
 
-  .fx__steps li + li {
-    border-block-start: 1px solid var(--ob-line);
+  .fx__run small {
+    color: var(--home-quiet);
   }
 
-  .fx__steps svg {
-    align-self: center;
-    color: var(--ob-quiet);
-  }
-
-  .fx__steps :is(code, em) {
-    color: var(--ob-quiet);
-    font-size: 0.75rem;
-    font-style: normal;
-  }
-
-  .fx__place {
-    margin-block-start: 0.5rem;
-    color: var(--ob-quiet);
-  }
-
-  /* The pull request, as GitHub lists it: a draft. The section's one card. */
+  /* The pull request, as GitHub lists it: a draft, then its title and its change. */
   .fx__pr {
-    padding: 0.875rem 1rem 0.9375rem;
-    border: 1px solid rgb(255 255 255 / 10%);
-    background: linear-gradient(180deg, #1a2020, #161b1b);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 4%),
-      0 16px 32px -20px rgb(0 0 0 / 60%);
+    min-inline-size: 0;
+    padding: 0.8125rem 1rem 0;
   }
 
   .fx__state {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    color: var(--ob-quiet);
+    color: var(--home-quiet);
+    font-size: 0.75rem;
   }
 
   .fx__state b {
@@ -256,111 +165,78 @@ const summary = `${incident.time}: an incident opens on ${incident.stack}, ${inc
     gap: 0.3125rem;
     padding: 0.0625rem 0.4375rem 0.0625rem 0.375rem;
     background: rgb(255 255 255 / 9%);
-    color: var(--ob-soft);
-    font-size: 0.75rem;
+    color: var(--home-soft);
     font-weight: 600;
+  }
+
+  .fx__state svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.3;
   }
 
   .fx__title {
-    margin-block-start: 0.4375rem;
+    margin-block-start: 0.375rem;
     color: var(--brand-text);
-    font-size: 1rem;
+    font-size: 0.9375rem;
     font-weight: 600;
     line-height: 1.35;
-    text-wrap: pretty;
+    text-wrap: balance;
   }
 
-  .fx__branch {
-    color: var(--ob-quiet);
-  }
-
-  .fx__branch code {
-    font-size: 0.75rem;
-  }
-
-  /* The change. */
+  /* The change: the file, then its lines. Long lines leave through a fade on the right. */
   .fx__diff {
+    display: grid;
     margin-block-start: 0.625rem;
-    padding-block: 0.375rem;
+    padding-block: 0.3125rem 1rem;
     overflow: hidden;
-    border: 1px solid rgb(255 255 255 / 7%);
-    background: var(--ob-well);
-    color: var(--ob-quiet);
-    font: 0.8125rem / 1.65 var(--ob-mono);
-    font-variant-ligatures: none;
+    border: 1px solid var(--rail-hair);
+    background: rgb(0 0 0 / 22%);
+    color: var(--home-quiet);
+    line-height: 1.3125rem;
+    white-space: pre;
+    mask-image: linear-gradient(90deg, #000 calc(100% - 2.5rem), transparent);
   }
 
   .fx__file {
-    display: block;
     padding-inline: 0.75rem;
-    color: var(--ob-faint);
-  }
-
-  .fx__row {
-    display: block;
-    padding-inline-end: 0.75rem;
-    white-space: nowrap;
+    color: var(--home-faint);
   }
 
   .fx__row i {
     display: inline-block;
-    inline-size: 1.75rem;
+    inline-size: 1.625rem;
     font-style: normal;
     text-align: center;
   }
 
   .fx__row--cut {
-    background: color-mix(in srgb, var(--ob-bad), transparent 91%);
-    color: var(--ob-bad);
+    background: color-mix(in srgb, var(--home-bad), transparent 91%);
+    color: color-mix(in srgb, var(--home-bad), transparent 15%);
   }
 
   .fx__row--add {
-    background: color-mix(in srgb, var(--brand-teal), transparent 90%);
-    color: color-mix(in srgb, var(--brand-teal), white 30%);
+    background: var(--rail-teal-ground);
+    color: color-mix(in srgb, var(--brand-teal), white 35%);
   }
 
-  /* What did not happen, and whose step is next. */
-  .fx__foot {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.375rem 0.75rem;
-    margin-block-start: 0.75rem;
-    color: var(--ob-soft);
-  }
+  /* The standard card: the pull request alone, under the incident. */
+  @container rail-stage (max-width: 36rem) {
+    .fx {
+      --fx-wait: 0.3s;
 
-  .fx :global(.fx__deployed) {
-    margin-inline-start: -0.25rem;
-    font-size: 0.8125rem;
-    transform-origin: 0 50%;
-  }
-
-  /* A narrow column: the line runs down the left side, a moment under a moment. */
-  @container (max-width: 62rem) {
-    .fx__path {
       grid-template-columns: minmax(0, 1fr);
-      row-gap: 1.5rem;
-      border-block-start: 0;
-      border-inline-start: 1px solid var(--fx-rail);
     }
 
-    .fx__stop {
-      padding-block-start: 0;
-      padding-inline-start: 1.125rem;
+    .fx__run,
+    .fx__action {
+      display: none;
     }
 
-    .fx__stop::before {
-      inset-block-start: 0.375rem;
-      inset-inline-start: -0.25rem;
+    .fx__pr {
+      padding-inline: 0.875rem;
     }
 
-    .fx__stop--run {
-      max-inline-size: 30rem;
-    }
-  }
-
-  /* A phone: a step's detail under what the step does. */
-  @container (max-width: 30rem) {
     .fx__diff {
       font-size: 0.6875rem;
     }
@@ -368,13 +244,51 @@ const summary = `${incident.time}: an incident opens on ${incident.stack}, ${inc
     .fx__row i {
       inline-size: 1.25rem;
     }
+  }
 
-    .fx__steps li {
-      grid-template-columns: auto minmax(0, 1fr);
+  /* The run's steps are ticked off, then the pull request opens and its change is written. The narrow form has no
+     steps, so there the pull request opens at once. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .fx__run li {
+      animation: fx-step 0.3s calc(var(--fx-at) * 0.4s + 0.25s) both;
     }
 
-    .fx__steps :is(code, em) {
-      grid-column: 2;
+    :global(.rail-card[data-play]) .fx__run :global(.rail-mark) {
+      stroke-dasharray: 16;
+      animation: fx-tick 0.3s calc(var(--fx-at) * 0.4s + 0.35s) both;
+    }
+
+    :global(.rail-card[data-play]) :is(.fx__state, .fx__title, .fx__file) {
+      animation: fx-open 0.35s var(--fx-wait, 2.2s) both;
+    }
+
+    :global(.rail-card[data-play]) .fx__row {
+      animation: fx-write 0.3s calc(var(--fx-row) * 0.2s + var(--fx-wait, 2.2s) + 0.3s) both;
+    }
+  }
+
+  @keyframes fx-step {
+    from {
+      color: var(--home-faint);
+    }
+  }
+
+  @keyframes fx-tick {
+    from {
+      stroke-dashoffset: 16;
+    }
+  }
+
+  @keyframes fx-open {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes fx-write {
+    from {
+      opacity: 0;
+      translate: -0.375rem 0;
     }
   }
 </style>
