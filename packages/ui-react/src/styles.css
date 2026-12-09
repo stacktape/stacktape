@@ -1568,6 +1568,8 @@
   /* Every dialog opens the same way: what it makes or changes, then at most one sentence on what that means, in the
    * body's size so it reads as the dialog's first line, not as a caption. */
   .stp-ui-dialog__title {
+    /* A name without spaces (an alarm's, a resource's) breaks at the edge instead of running under the close button. */
+    overflow-wrap: anywhere;
     font-size: 1.15rem;
     font-weight: 600;
     line-height: 1.35;
