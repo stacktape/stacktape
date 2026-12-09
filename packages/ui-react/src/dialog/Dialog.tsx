@@ -18,6 +18,11 @@ export type DialogProps = {
    * Escape nor a click outside closes it.
    */
   dismissible?: boolean;
+  /**
+   * `dialog` for one whose fields are choices to look over, not a form to fill in (a sheet of filters): the dialog
+   * itself takes the focus, so it opens without a field in focus and, on a phone, without the keyboard.
+   */
+  initialFocus?: 'first-field' | 'dialog';
   ariaLabel?: string;
   className?: string;
   overlayClassName?: string;
@@ -52,6 +57,7 @@ export function Dialog({
   className,
   closeOnOverlayClick = true,
   dismissible = true,
+  initialFocus = 'first-field',
   onClose,
   onOpenChange,
   open,
@@ -173,7 +179,10 @@ export function Dialog({
       // first field is a picker of a fixed list, which already shows a chosen value; a field further down is not
       // taken instead, because focusing it would scroll a long dialog past what comes first. Tab then reaches the
       // first control.
-      const firstField = dialog?.querySelector<HTMLElement>(`.stp-ui-dialog__body :is(${fieldSelector})`);
+      const firstField =
+        initialFocus === 'first-field'
+          ? dialog?.querySelector<HTMLElement>(`.stp-ui-dialog__body :is(${fieldSelector})`)
+          : null;
       (firstField && !firstField.matches(fixedPickerSelector) ? firstField : dialog)?.focus();
     });
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -217,7 +226,8 @@ export function Dialog({
       document.removeEventListener('focusin', handleFocusIn);
       if (previouslyFocusedRef.current?.isConnected) previouslyFocusedRef.current.focus();
     };
-  }, [open]);
+    // `initialFocus` is fixed for a call site; it is listed only because the effect reads it.
+  }, [open, initialFocus]);
 
   if (!open || typeof document === 'undefined') return null;
 
