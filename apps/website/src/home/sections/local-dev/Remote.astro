@@ -1,0 +1,173 @@
+---
+import Card from '../rail/Card.astro';
+import { REMOTE } from './local-dev';
+
+/*
+ * A switch for each database of the sample: in Docker, or in AWS. The command over them carries the flag that moves
+ * one switch. `mainDb` is the one it names, so its switch is on AWS and is the picture's one teal thing; `cache` stays
+ * where every database starts.
+ *
+ * While the card plays, the flag is typed and `mainDb`'s switch moves from Docker to AWS.
+ */
+const { places, databases } = REMOTE;
+const summary = `${REMOTE.command} ${REMOTE.flag}: ${databases
+  .map(({ name, engine, remote }) => `${name} (${engine}) runs ${places[remote ? 1 : 0].toLowerCase()}`)
+  .join(', ')}.`;
+---
+
+<Card point="a1" title={REMOTE.title} line={REMOTE.line} motion={2000}>
+  <div class="rm rail-sheet" role="img" aria-label={summary}>
+    <p class="rail-sheet__bar rail-mono">
+      <span><span class="rm__command">{REMOTE.command} </span><b>{REMOTE.flag}</b></span>
+    </p>
+    <ul>
+      {
+        databases.map((database) => (
+          <li class:list={['rm__database', database.remote && 'rm__database--remote']}>
+            <p class="rm__name">
+              <b class="rail-mono">{database.name}</b>
+              <span>{database.engine}</span>
+            </p>
+            <p class="rm__switch">
+              {places.map((place, at) => (
+                <span class:list={[at === Number(database.remote) && 'rm__on']}>{place}</span>
+              ))}
+            </p>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</Card>
+
+<style>
+  .rm .rail-sheet__bar {
+    justify-content: flex-start;
+  }
+
+  .rm .rail-sheet__bar b {
+    display: inline-block;
+    color: var(--brand-text);
+    font-weight: 500;
+    vertical-align: bottom;
+  }
+
+  /* A database: its name and engine, then its switch across the row. */
+  .rm__database {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.75rem 0.875rem 0.875rem;
+  }
+
+  .rm__database + .rm__database {
+    border-block-start: 1px solid var(--rail-hair);
+  }
+
+  .rm__name {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    color: var(--ld-quiet);
+    font-size: 0.75rem;
+  }
+
+  .rm__name b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  /* The switch: two places side by side in a well, and a thumb under the one that is on. */
+  .rm__switch {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 2px;
+    border: 1px solid var(--rail-sheet-border);
+    background: rgb(0 0 0 / 22%);
+    color: var(--ld-quiet);
+    font-size: 0.75rem;
+    font-weight: 500;
+    text-align: center;
+  }
+
+  .rm__switch::before {
+    position: absolute;
+    inset-block: 2px;
+    inset-inline-start: 2px;
+    inline-size: calc(50% - 2px);
+    border: 1px solid var(--rail-border-lit);
+    background: rgb(255 255 255 / 7%);
+    content: '';
+  }
+
+  .rm__database--remote .rm__switch::before {
+    border-color: var(--rail-teal-line);
+    background: var(--rail-teal-ground);
+    translate: 100% 0;
+  }
+
+  .rm__switch span {
+    position: relative;
+    padding-block: 0.375rem;
+  }
+
+  .rm__switch .rm__on {
+    color: var(--brand-text);
+  }
+
+  /* A phone: the flag alone, without the command before it. */
+  @container rail-stage (max-width: 18rem) {
+    .rm__command {
+      display: none;
+    }
+  }
+
+  /* The flag is typed; then the switch of the database it names moves from Docker to AWS. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .rm .rail-sheet__bar b {
+      animation: rm-type 0.75s 0.2s steps(25, end) both;
+    }
+
+    :global(.rail-card[data-play]) .rm__database--remote .rm__switch::before {
+      animation: rm-move 0.45s 1.15s cubic-bezier(0.3, 0.7, 0.2, 1) both;
+    }
+
+    :global(.rail-card[data-play]) .rm__database--remote .rm__switch span {
+      animation: rm-turn 0.3s 1.15s both;
+    }
+
+    :global(.rail-card[data-play]) .rm__database--remote .rm__switch .rm__on {
+      animation-name: rm-turn-on;
+    }
+  }
+
+  @keyframes rm-type {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+
+    to {
+      clip-path: inset(0);
+    }
+  }
+
+  @keyframes rm-move {
+    from {
+      border-color: var(--rail-border-lit);
+      background: rgb(255 255 255 / 7%);
+      translate: 0 0;
+    }
+  }
+
+  @keyframes rm-turn {
+    from {
+      color: var(--brand-text);
+    }
+  }
+
+  @keyframes rm-turn-on {
+    from {
+      color: var(--ld-quiet);
+    }
+  }
+</style>
