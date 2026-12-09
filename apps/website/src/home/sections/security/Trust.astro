@@ -1,300 +1,196 @@
 ---
+import Card from '../rail/Card.astro';
 import { TRUST } from './security';
 
 /*
- * Who can do what, as one short chain read from the left: a team member, the Console, and the one IAM role the Console
- * assumes inside the outline of the customer's AWS account. The role is the bright part. One fact stands in quiet words
- * under each stop, and what else stays in the account is a short list under the role.
+ * The chain from a person to the AWS account, top to bottom: a team member with her role, the Console, and inside
+ * the account's dashed frame the one IAM role the Console assumes. What the account keeps to itself follows the role
+ * and runs off the stage.
+ *
+ * The role is the picture's one teal thing. While the card plays, a request passes down the chain, link by link.
  */
-const { member, console: app, account } = TRUST;
-const summary = `${member.name}, ${member.role}: ${member.fact}. ${app.name}: ${app.fact}. The Console ${TRUST.step} one ${account.role.name} in ${account.label}: ${account.role.note}. ${account.cap}. ${account.parts
-  .map(({ name, fact }) => `${name}: ${fact}`)
-  .join('. ')}.`;
+const { member, console: stacktape, account } = TRUST;
+const summary = `${member.name}, ${member.role}: ${member.fact.toLowerCase()}. ${stacktape.name}: ${stacktape.fact.toLowerCase()}. It ${TRUST.step} the ${account.role.name} in ${account.label.toLowerCase()}: ${account.role.note.toLowerCase()}. ${account.kept.name}: ${account.kept.fact.toLowerCase()}.`;
 ---
 
-<article class="tr" data-home-point="p4">
-  <div class="tr__words">
-    <h3 class="home-point__title">{TRUST.title}</h3>
-    <p class="home-point__line">{TRUST.line}</p>
-  </div>
-  <figure class="tr__chain" role="img" aria-label={summary}>
-    <div class="tr__stop">
-      <div class="tr__node">
-        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
-          <circle cx="10" cy="7" r="3.25" stroke="currentColor" stroke-width="1.4"></circle>
-          <path d="M3.5 17c.6-3.2 3.2-5 6.5-5s5.9 1.8 6.5 5" stroke="currentColor" stroke-width="1.4"></path>
+<Card point="p4" title={TRUST.title} line={TRUST.line} motion={2200} fade="bottom">
+  <div class="tr" role="img" aria-label={summary}>
+    <p class="tr__link rail-sheet" style="--tr-at: 0">
+      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+        <path d="M6 2.5h4v4H6zM3.5 13.5V10h9v3.5"></path>
+      </svg>
+      <span><b>{member.name}</b> <i>{member.role}</i></span>
+      <small>{member.fact}</small>
+    </p>
+    <p class="tr__link rail-sheet" style="--tr-at: 1">
+      <img src="/brand/logo-icon.svg" alt="" width="18" height="18" loading="lazy" />
+      <span><b>{stacktape.name}</b></span>
+      <small>{stacktape.fact}</small>
+    </p>
+    <div class="tr__account" style="--tr-at: 2">
+      <p class="tr__step">{TRUST.step}</p>
+      <p class="tr__label">{account.label}</p>
+      <p class="tr__link tr__link--role rail-sheet">
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+          <path d="M2.5 6h5v4h-5zM7.5 8h6M11 8v2.5M13.5 8v2"></path>
         </svg>
-        <strong>{member.name}</strong>
-        <small>{member.role}</small>
-      </div>
-      <p class="tr__fact">{member.fact}</p>
-    </div>
-    <i class="tr__link"></i>
-    <div class="tr__stop">
-      <div class="tr__node">
-        <img src="/brand/logo-icon.svg" alt="" width="18" height="18" loading="lazy" />
-        <strong>{app.name}</strong>
-      </div>
-      <p class="tr__fact">{app.fact}</p>
-    </div>
-    <i class="tr__link tr__link--assume"><em>{TRUST.step}</em></i>
-    <div class="tr__account">
-      <p class="tr__name">{account.label}</p>
-      <div class="tr__node tr__role">
-        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
-          <circle cx="5.75" cy="10" r="3.25" stroke="currentColor" stroke-width="1.4"></circle>
-          <path d="M9 10h8.5M14.25 10v3.25M17.5 10v2.25" stroke="currentColor" stroke-width="1.4"></path>
-        </svg>
-        <strong>{account.role.name}</strong>
+        <span><b>{account.role.name}</b></span>
         <small>{account.role.note}</small>
-      </div>
-      <ul class="tr__parts">
-        {
-          account.parts.map((part) => (
-            <li>
-              <b>{part.name}</b>
-              {part.fact}
-            </li>
-          ))
-        }
-        <li>{account.cap}</li>
-      </ul>
+      </p>
+      <p class="tr__kept"><b>{account.kept.name}</b> {account.kept.fact}</p>
     </div>
-  </figure>
-</article>
+  </div>
+</Card>
 
 <style>
-  /* The words on the left and the chain on the right. */
+  :global(.rail-card__stage):has(.tr) {
+    --rail-fade: 2.5rem;
+  }
+
+  /* The chain: each link hangs from the one above by a short line at its icon. */
   .tr {
+    --tr-gap: 0.875rem;
+    --tr-icon: 1.1875rem;
     display: grid;
-    grid-template-columns: minmax(0, 0.62fr) minmax(0, 1fr);
+    gap: var(--tr-gap);
+  }
+
+  /* A link: its icon, its name, and under the name the one fact about it. */
+  .tr__link {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
-    column-gap: clamp(2rem, 4.5cqi, 4.5rem);
-  }
-
-  /* One row, read from the left. Everything outside the account stands level with the role inside it. */
-  .tr__chain {
-    --tr-node: 2.875rem;
-    --tr-top: 1.125rem;
-    display: grid;
-    grid-template-columns: auto minmax(1.25rem, 2.5rem) auto minmax(4.75rem, 5.5rem) minmax(0, 1fr);
-    align-items: start;
-    min-inline-size: 0;
-    font-size: 0.8125rem;
-    line-height: 1.4;
-  }
-
-  .tr__stop {
-    margin-block-start: var(--tr-top);
-  }
-
-  /* A stop of the chain: its sign, its name and, under the name, what it is. */
-  .tr__node {
-    display: grid;
-    grid-template-columns: auto auto;
-    align-content: center;
-    align-items: center;
-    justify-content: start;
     column-gap: 0.625rem;
-    box-sizing: border-box;
-    block-size: var(--tr-node);
-    padding-inline: 0.75rem 0.9375rem;
-    border: 1px solid rgb(255 255 255 / 9%);
-    background: rgb(255 255 255 / 2.5%);
-    line-height: 1.3;
+    padding: 0.4375rem 0.75rem 0.5rem;
+    line-height: 1.35;
   }
 
-  .tr__node :is(svg, img) {
+  .tr__link > :is(svg, img) {
     grid-row: 1 / span 2;
-    color: var(--sec-quiet);
   }
 
-  .tr__node strong {
-    color: var(--sec-soft);
-    font: 600 0.875rem / 1.3 var(--brand-font-heading);
-    letter-spacing: -0.01em;
-    white-space: nowrap;
+  .tr__link svg {
+    fill: none;
+    stroke: var(--home-soft);
+    stroke-linecap: square;
+    stroke-width: 1.4;
   }
 
-  .tr__node small {
-    color: var(--sec-quiet);
+  .tr__link b {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  .tr__link i {
+    margin-inline-start: 0.25rem;
+    color: var(--home-quiet);
+    font-style: normal;
+  }
+
+  .tr__link small {
+    grid-column: 2;
+    color: var(--home-quiet);
     font-size: 0.75rem;
   }
 
-  /* The fact about a stop, in quiet words under it. */
-  .tr__fact {
-    margin-block-start: 0.4375rem;
-    color: var(--sec-quiet);
-  }
-
-  /* From one stop to the next: a thin line at the height of the stops' middle, an arrow head at its end. */
-  .tr__link {
-    position: relative;
-    block-size: 1px;
-    margin-block-start: calc(var(--tr-top) + var(--tr-node) / 2);
-    background: var(--sec-faint);
-    font-style: normal;
+  /* The line down to the next link. */
+  .tr__link:not(.tr__link--role)::after,
+  .tr__account::before {
+    position: absolute;
+    inset-inline-start: var(--tr-icon);
+    inline-size: 1px;
+    block-size: var(--tr-gap);
+    content: '';
+    background: var(--rail-border-lit);
   }
 
   .tr__link::after {
-    position: absolute;
-    inset-block-start: 50%;
-    inset-inline-end: 0;
-    inline-size: 0.375rem;
-    block-size: 0.375rem;
-    border: solid var(--sec-quiet);
-    border-width: 1px 1px 0 0;
-    content: '';
-    translate: 0 -50%;
-    rotate: 45deg;
+    inset-block-start: 100%;
   }
 
-  .tr__link em {
-    position: absolute;
-    inset-block-end: 0.375rem;
-    inset-inline: 0;
-    color: var(--sec-quiet);
-    font: 0.75rem var(--sec-mono);
-    font-style: normal;
-    text-align: center;
-  }
-
-  /* The outline of the customer's account, named on its upper edge. The role is its one door, on its left edge. */
+  /* The AWS account: a dashed frame around the role, with its name on the frame. */
   .tr__account {
     position: relative;
-    display: grid;
-    justify-items: start;
-    padding: var(--tr-top) 1rem 0.875rem 0;
-    border: 1px solid rgb(255 255 255 / 14%);
+    margin-block-start: 0.625rem;
+    padding: 0.9375rem 0.5625rem 0.625rem;
+    border: 1px dashed rgb(255 255 255 / 17%);
   }
 
-  .tr__name {
+  .tr__account::before {
+    inset-block-end: calc(100% - 0.9375rem);
+    inset-inline-start: var(--tr-icon);
+    block-size: calc(var(--tr-gap) + 1.5625rem);
+  }
+
+  .tr__label,
+  .tr__step {
     position: absolute;
     inset-block-start: 0;
-    inset-inline-start: 0.75rem;
-    padding-inline: 0.4375rem;
-    background: #0c1010;
-    color: var(--sec-soft);
-    font: 600 0.8125rem / 1.2 var(--brand-font-heading);
-    letter-spacing: -0.01em;
-    translate: 0 -55%;
+    padding-inline: 0.375rem;
+    background: var(--rail-surface);
+    color: var(--home-quiet);
+    font-size: 0.6875rem;
+    line-height: 1;
+    translate: 0 -50%;
   }
 
-  /* The role: the picture's one bright part, outlined in the logo's teal because it is the door Stacktape uses. */
-  .tr__role {
-    grid-template-columns: auto minmax(0, 1fr);
-    max-inline-size: 100%;
-    margin-inline-start: -1px;
-    border-color: color-mix(in srgb, var(--brand-teal), transparent 40%);
-    background: #101616;
+  .tr__label {
+    inset-inline-end: 0.5rem;
+    color: var(--home-soft);
   }
 
-  .tr__role svg {
-    color: var(--brand-teal);
+  .tr__step {
+    inset-block-start: -0.875rem;
+    inset-inline-start: calc(var(--tr-icon) + 0.5rem);
+    font-family: var(--home-mono);
   }
 
-  .tr__role strong {
-    color: var(--brand-text);
+  /* The one role: the thing to inspect, and to delete. */
+  .tr__link--role {
+    border-color: var(--rail-teal-line);
+    background: #12201f;
   }
 
-  .tr__role small {
-    color: var(--sec-soft);
+  .tr__link--role svg {
+    stroke: var(--brand-teal);
   }
 
-  /* What else is in the account. */
-  .tr__parts {
-    display: grid;
-    gap: 0.1875rem;
-    margin-block-start: 0.75rem;
-    padding-inline-start: 0.9375rem;
-    color: var(--sec-quiet);
+  .tr__kept {
+    padding: 0.625rem 0.75rem 0;
+    color: var(--home-quiet);
+    font-size: 0.75rem;
   }
 
-  .tr__parts b {
-    margin-inline-end: 0.5rem;
-    color: var(--sec-soft);
+  .tr__kept b {
+    margin-inline-end: 0.375rem;
+    color: var(--home-soft);
     font-weight: 500;
   }
 
-  /* The words over the chain. */
-  @container (max-width: 66rem) {
-    .tr {
-      grid-template-columns: minmax(0, 1fr);
-      row-gap: 1.5rem;
+  /* A request passes down the chain: each link lights up in turn, the role last. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .tr > .tr__link {
+      animation: tr-pass 0.7s calc(var(--tr-at) * 0.45s + 0.15s) both;
     }
 
-    .tr__chain {
-      max-inline-size: 48rem;
+    :global(.rail-card[data-play]) .tr__link--role {
+      animation: tr-reach 0.9s 1.05s both;
     }
   }
 
-  /* A narrow column: the chain runs down, each fact beside its stop. */
-  @container (max-width: 46rem) {
-    .tr__chain {
-      --tr-top: 0rem;
-      grid-template-columns: minmax(0, 1fr);
-      justify-items: start;
+  @keyframes tr-pass {
+    0%,
+    55% {
+      border-color: rgb(255 255 255 / 40%);
     }
+  }
 
-    .tr__stop {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 0.375rem 0.75rem;
-    }
-
-    .tr__fact {
-      margin: 0;
-    }
-
-    .tr__link {
-      inline-size: 1px;
-      block-size: 1.5rem;
-      margin: 0 0 0 1.25rem;
-    }
-
-    .tr__link::after {
-      inset-block: auto 0;
-      inset-inline: 50% auto;
-      translate: -50% 0;
-      rotate: 135deg;
-    }
-
-    .tr__link em {
-      inset-block: 50% auto;
-      inset-inline: 0.875rem auto;
-      translate: 0 -50%;
-    }
-
-    /* The last step goes through the account's outline, down to the role. */
-    .tr__link--assume {
-      z-index: 1;
-      block-size: 3.25rem;
-      margin-block-end: -1.25rem;
-    }
-
-    .tr__link--assume em {
-      inset-block-start: 1rem;
-    }
-
-    .tr__name {
-      inset-inline: auto 0.75rem;
-    }
-
-    .tr__account {
-      box-sizing: border-box;
-      inline-size: min(100%, 26rem);
-      padding: 1.25rem 0.875rem 0.875rem 0;
-    }
-
-    .tr__node {
-      block-size: auto;
-      min-block-size: var(--tr-node);
-      padding-block: 0.375rem;
-    }
-
-    .tr__node small {
-      white-space: normal;
+  @keyframes tr-reach {
+    0%,
+    60% {
+      border-color: var(--brand-teal);
+      background: color-mix(in srgb, var(--brand-teal), #12201f 78%);
     }
   }
 </style>

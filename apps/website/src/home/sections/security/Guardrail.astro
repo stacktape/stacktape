@@ -1,186 +1,277 @@
 ---
-import Label from '../infrastructure/Label.astro';
+import { codeParts } from '../../code-text';
+import Card from '../rail/Card.astro';
 import { GUARDRAILS } from './security';
 
 /*
- * The section's lead: a deploy stopped in a terminal, in the CLI's own words. The sentence that stops it, with the
- * guardrail's name in it, is the brightest thing in the section, and the point's one grey label says what state the
- * stage is left in. Beside the terminal, under the words, three of the rules stand as a ticked list.
+ * The section's lead: a deploy stopped in a terminal. The command, the CLI's error with the name of the rule it
+ * broke, and under it what the stop cost: nothing changed in AWS. Beside the terminal are the organization's rules
+ * as a list of switches, the broken one first and marked.
+ *
+ * The error is the page's red. The switches that are on and the tick on the last line are the picture's teal. While
+ * the card plays, the command is typed, the rule it runs into lights up and the error prints.
+ *
+ * As a standard card (a narrow window) the terminal stands alone.
  */
-const { rules, terminal } = GUARDRAILS;
-/** The CLI's message, with what stands between backticks set apart. */
-const message = terminal.message.map((sentence) => sentence.split('`'));
-const summary = `Terminal: ${terminal.command}. ${terminal.error}. ${terminal.before} "${GUARDRAILS.guardrail}". ${terminal.message.join(' ').replaceAll('`', '')} ${terminal.state}.`;
+const { terminal, rules, guardrail } = GUARDRAILS;
+const summary = `${terminal.command} ${terminal.flags}: ${terminal.error}. ${terminal.before} "${guardrail}". ${terminal.message.replaceAll('`', '')} ${terminal.state}. ${rules.label}, ${rules.scope.toLowerCase()}: ${rules.names.join(', ')} and ${rules.more}.`;
 ---
 
-<article class="gr" data-home-point="p1">
-  <div class="gr__side">
-    <h3 class="home-point__title">{GUARDRAILS.title}</h3>
-    <p class="home-point__line">{GUARDRAILS.line}</p>
-    <div class="gr__rules">
-      <p>{rules.label}</p>
+<Card point="p1" title={GUARDRAILS.title} line={GUARDRAILS.line} wide motion={3200} fade="bottom">
+  <div class="gr" role="img" aria-label={summary}>
+    <div class="gr__terminal rail-sheet">
+      <p class="rail-sheet__bar"><span class="gr__dots"><i></i><i></i><i></i></span></p>
+      <div class="gr__out rail-mono">
+        <p class="gr__command">
+          <i>$</i>
+          <span style={`--gr-chars: ${terminal.command.length + terminal.flags.length + 1}`}>
+            {terminal.command}<span class="gr__flags"> {terminal.flags}</span>
+          </span>
+        </p>
+        <p class="gr__error">[x] {terminal.error}</p>
+        <p class="gr__why">{terminal.before} <b>"{guardrail}"</b></p>
+        <p class="gr__message">
+          {codeParts(terminal.message).map(({ part, code }) => (code ? <b>{part}</b> : part))}
+        </p>
+        <p class="gr__state">
+          <svg class="rail-mark" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+            <path d="M3 8.5l3.2 3.2L13 4.8"></path>
+          </svg>
+          {terminal.state}
+        </p>
+      </div>
+    </div>
+    <div class="gr__rules rail-sheet">
+      <p class="rail-sheet__bar"><b>{rules.label}</b><span>{rules.scope}</span></p>
       <ul>
-        {rules.names.map((name) => <li>{name}</li>)}
+        {
+          rules.names.map((name) => (
+            <li class:list={[name === guardrail && 'gr__rule--broken']}>
+              <i class="gr__switch" />
+              {name}
+            </li>
+          ))
+        }
         <li class="gr__more">{rules.more}</li>
       </ul>
     </div>
   </div>
-  <figure class="gr__terminal" role="img" aria-label={summary}>
-    <p class="gr__command"><i>$</i>{terminal.command}</p>
-    <p class="gr__error">[x] {terminal.error}</p>
-    <p class="gr__blocked">{terminal.before} <span>"{GUARDRAILS.guardrail}"</span></p>
-    <p class="gr__message">
-      {message.map((sentence) => <span>{sentence.map((part, index) => (index % 2 ? <b>{part}</b> : part))}</span>)}
-    </p>
-    <Label tilt={1.3} class="gr__state">{terminal.state}</Label>
-  </figure>
-</article>
+</Card>
 
 <style>
-  /* The words and the rules on the left; the terminal on the right. */
+  :global(.rail-card__stage):has(.gr) {
+    --rail-fade: 2.25rem;
+  }
+
+  /* The terminal, and beside it the rules, a little lower: both run off the stage's lower edge. */
   .gr {
     display: grid;
-    grid-template-columns: minmax(0, 0.62fr) minmax(0, 1fr);
-    align-items: center;
-    column-gap: clamp(2rem, 4.5cqi, 4.5rem);
+    grid-template-columns: minmax(0, 1fr) 17.5rem;
+    align-items: start;
+    gap: 1rem;
   }
 
-  .gr__side {
-    min-inline-size: 0;
+  .gr__terminal {
+    min-block-size: 16rem;
+    background: var(--home-well);
   }
 
-  /* Three of the rules, ticked, and how many more there are. */
-  .gr__rules {
-    margin-block-start: 1.375rem;
-    color: var(--sec-quiet);
-    font-size: 0.8125rem;
-    line-height: 1.4;
+  /* A window's three buttons, square as everything of the brand. */
+  .gr__dots {
+    display: flex;
+    gap: 0.375rem;
   }
 
-  .gr__rules ul {
+  .gr__dots i {
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    background: rgb(255 255 255 / 14%);
+  }
+
+  .gr__out {
     display: grid;
-    gap: 0.3125rem;
-    margin-block-start: 0.5rem;
-    color: var(--sec-soft);
-    font-size: 0.875rem;
+    gap: 0.375rem;
+    padding: 1rem 1.125rem;
+    color: var(--home-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.55;
+  }
+
+  .gr__command {
+    display: flex;
+    gap: 0.625rem;
+    margin-block-end: 0.5rem;
+    color: var(--brand-text);
+    white-space: nowrap;
+  }
+
+  .gr i {
+    font-style: normal;
+  }
+
+  .gr__command i {
+    color: var(--home-faint);
+  }
+
+  .gr__error {
+    color: var(--home-bad);
+    font-weight: 600;
+  }
+
+  /* The sentence that stops the deploy: the terminal's brightest line. */
+  .gr__why {
+    color: var(--brand-text);
+    font-size: 0.9375rem;
+    font-weight: 500;
+    line-height: 1.45;
+    text-wrap: balance;
+  }
+
+  .gr__why b {
+    font-weight: 600;
+  }
+
+  .gr__message b {
+    color: var(--home-soft);
+    font-weight: 500;
+  }
+
+  .gr__state {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-block-start: 0.625rem;
+    color: var(--brand-text);
+    font-family: var(--home-font);
+    font-weight: 500;
+  }
+
+  /* The organization's rules: a switch and a name to a row. */
+  .gr__rules {
+    margin-block-start: 1.75rem;
+  }
+
+  .gr__rules .rail-sheet__bar b {
+    color: var(--brand-text);
+    font-weight: 600;
   }
 
   .gr__rules li {
     display: flex;
-    align-items: baseline;
-    gap: 0.5625rem;
+    align-items: center;
+    gap: 0.6875rem;
+    padding: 0.5625rem 0.875rem;
+    border-block-end: 1px solid var(--rail-hair);
+    color: var(--home-soft);
   }
 
-  .gr__rules li::before {
+  /* A switch that is on: its knob at the right end. */
+  .gr__switch {
     flex: none;
-    inline-size: 0.875rem;
-    color: var(--sec-good);
-    content: '✓';
+    inline-size: 1.625rem;
+    block-size: 0.875rem;
+    padding: 2px;
+    border: 1px solid var(--rail-teal-line);
+    background: var(--rail-teal-ground);
   }
 
-  .gr__rules .gr__more {
-    color: var(--sec-quiet);
+  .gr__switch::after {
+    display: block;
+    inline-size: 0.5rem;
+    block-size: 100%;
+    margin-inline-start: auto;
+    content: '';
+    background: var(--brand-teal);
   }
 
-  .gr__rules .gr__more::before {
-    color: var(--sec-faint);
-    content: '+';
-  }
-
-  /* The hero's command slot at the size of a window: the deploy, and the place it stopped. */
-  .gr__terminal {
-    position: relative;
-    display: grid;
-    align-content: start;
-    min-inline-size: 0;
-    padding: clamp(1.125rem, 2.2cqi, 1.75rem) clamp(1.125rem, 2.4cqi, 2rem) clamp(2.25rem, 3.4cqi, 2.75rem);
-    border: 1px solid rgb(255 255 255 / 8%);
-    background: var(--sec-well);
-    box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
-    color: var(--sec-quiet);
-    font: 0.8125rem / 1.65 var(--sec-mono);
-    font-variant-ligatures: none;
-  }
-
-  .gr__terminal i {
-    margin-inline-end: 0.75em;
-    color: var(--sec-faint);
-    font-style: normal;
-    user-select: none;
-  }
-
-  .gr__command {
-    color: var(--sec-soft);
-  }
-
-  .gr__error {
-    margin-block-start: 1rem;
-    color: var(--sec-bad);
-    font-weight: 600;
-  }
-
-  /* The sentence the picture is about: a step larger than the terminal's text, and white. */
-  .gr__blocked {
-    margin-block-start: 0.25rem;
+  .gr__rules .gr__rule--broken {
+    background: rgb(255 255 255 / 4%);
     color: var(--brand-text);
-    font: 600 clamp(1.0625rem, 1.7cqi, 1.3125rem) / 1.35 var(--sec-mono);
-    letter-spacing: -0.02em;
-    text-wrap: balance;
-  }
-
-  .gr__blocked span {
-    display: block;
-  }
-
-  .gr__message {
-    margin-block-start: 0.75rem;
-    color: var(--sec-quiet);
-  }
-
-  .gr__message span {
-    display: block;
-  }
-
-  .gr__message b {
-    color: var(--sec-soft);
     font-weight: 500;
   }
 
-  /* The state the stage is left in, on a grey label stuck over the terminal's lower edge. */
-  .gr :global(.gr__state) {
-    position: absolute;
-    inset-block-end: 0;
-    inset-inline-end: clamp(1rem, 2.4cqi, 2rem);
-    translate: 0 45%;
-    padding: 0.26em 0.74em 0.32em;
-    font-size: 0.9375rem;
-    font-weight: 600;
-    letter-spacing: -0.012em;
+  .gr__rules .gr__more {
+    border: 0;
+    color: var(--home-quiet);
+    font-size: 0.75rem;
   }
 
-  /* The words and the rules over the terminal. */
-  @container (max-width: 66rem) {
+  /* A standard card: the terminal alone, its lines a step smaller and the error without its detail. */
+  @container rail-stage (max-width: 40rem) {
     .gr {
       grid-template-columns: minmax(0, 1fr);
-      row-gap: 1.75rem;
     }
 
-    .gr__terminal {
-      max-inline-size: 44rem;
+    .gr__rules,
+    .gr__message {
+      display: none;
     }
-  }
 
-  @container (max-width: 34rem) {
-    .gr__terminal {
+    .gr__out {
+      padding-inline: 0.875rem;
       font-size: 0.75rem;
     }
 
-    .gr__blocked {
-      font-size: 1rem;
+    .gr__why {
+      font-size: 0.875rem;
+    }
+  }
+
+  /* A phone: the command without its flags, which would run off the terminal. */
+  @container rail-stage (max-width: 19rem) {
+    .gr__flags {
+      display: none;
+    }
+  }
+
+  /* The command is typed, the rule it runs into lights up, and the error prints line by line. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .gr__command span {
+      animation: gr-type 0.85s 0.15s steps(var(--gr-chars)) both;
     }
 
-    .gr :global(.gr__state) {
-      font-size: 0.875rem;
+    :global(.rail-card[data-play]) .gr__rule--broken {
+      animation: gr-trip 0.9s 1.05s both;
+    }
+
+    :global(.rail-card[data-play]) .gr__error {
+      animation: gr-print 0.2s 1.3s both;
+    }
+
+    :global(.rail-card[data-play]) .gr__why {
+      animation: gr-print 0.2s 1.5s both;
+    }
+
+    :global(.rail-card[data-play]) .gr__message {
+      animation: gr-print 0.2s 1.7s both;
+    }
+
+    :global(.rail-card[data-play]) .gr__state {
+      animation: gr-print 0.35s 2.35s both;
+    }
+  }
+
+  @keyframes gr-type {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+
+    to {
+      clip-path: inset(0);
+    }
+  }
+
+  @keyframes gr-trip {
+    0%,
+    60% {
+      background: var(--rail-teal-ground);
+      box-shadow: inset 2px 0 var(--brand-teal);
+    }
+  }
+
+  @keyframes gr-print {
+    from {
+      opacity: 0;
     }
   }
 </style>

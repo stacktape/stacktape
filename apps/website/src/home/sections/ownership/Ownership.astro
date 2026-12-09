@@ -1,20 +1,25 @@
 ---
 import Label from '../infrastructure/Label.astro';
+import Rail from '../rail/Rail.astro';
 import '../scale.css';
 import '../section.css';
 import Bill from './Bill.astro';
+import Boundary from './Boundary.astro';
 import Path from './Path.astro';
+import Pipeline from './Pipeline.astro';
 import Runs from './Runs.astro';
 import { HEADLINE, OPENER } from './ownership';
 
 /*
- * The home page's ownership section, in the language of the label hero: a quiet dark page and dark surfaces. The
- * logo's teal tape appears once, on the headline. Sizes and spacing come from the sections' shared scale
+ * The home page's ownership section, in the language of the label hero and at the sections' shared scale
  * (`../scale.css`). Every word and number is in `ownership.ts`.
  *
- * Three pictures, each of its own kind. The lead is three boxes in a row: the Console disconnected, the AWS account
- * still serving, the CLI still deploying. "Still serving" is the one bright thing in the section. Under it, one month
- * as two invoices and one stack through three numbered commands.
+ * The head, then the section's five points as a rail of cards (`../rail/`): a card is a picture over a title and one
+ * line. Each picture is of a kind people already know: an app's status with the Console switched off, two invoices,
+ * three commands in a terminal, the log of a CI job, and a list of what stays and what goes.
+ *
+ * Teal tape is on the headline only. Inside the cards teal marks the one thing a card is about: still serving,
+ * credits, nothing redeployed, steps that passed, what stays.
  */
 ---
 
@@ -27,38 +32,27 @@ import { HEADLINE, OPENER } from './ownership';
       </h2>
       <p class="own__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
     </header>
-    <Runs />
-    <div class="own__pair">
-      <Bill />
-      <Path />
-    </div>
   </div>
+  <Rail label={`${HEADLINE.plain} ${HEADLINE.taped}`}>
+    <Runs />
+    <Bill />
+    <Path />
+    <Pipeline />
+    <Boundary />
+  </Rail>
 </section>
 
 <style is:global>
-  /* The shared section values (`../section.css`) under this section's names, and its own. */
   .own {
-    --own-gutter: var(--home-gutter);
-    --own-font: var(--home-font);
-    --own-mono: var(--home-mono);
-    --own-soft: var(--home-soft);
-    --own-quiet: var(--home-quiet);
-    --own-faint: var(--home-faint);
-    --own-line: var(--home-line);
-    --own-card: var(--home-card);
-    --own-card-border: var(--home-card-border);
-    --own-card-shadow: var(--home-card-shadow);
-    --own-well: var(--home-well);
-    border-block-start: 1px solid var(--own-line);
+    padding-block: var(--home-section-pad);
+    border-block-start: 1px solid var(--home-line);
   }
 </style>
 
 <style>
   .own__frame {
-    container-type: inline-size;
-    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--own-gutter));
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--home-gutter));
     margin-inline: auto;
-    padding-block: var(--home-section-pad);
   }
 
   /* The logo's white words, with the claim on the section's one piece of teal tape after them. */
@@ -78,7 +72,7 @@ import { HEADLINE, OPENER } from './ownership';
   .own__opener {
     max-inline-size: 38em;
     margin-block-start: 0.875rem;
-    color: var(--own-soft);
+    color: var(--home-soft);
     font-size: var(--home-opener-size);
     line-height: 1.5;
     text-wrap: pretty;
@@ -90,20 +84,5 @@ import { HEADLINE, OPENER } from './ownership';
 
   .own__head {
     margin-block-end: var(--home-head-gap);
-  }
-
-  /* The invoices and the steps share a row. */
-  .own__pair {
-    display: grid;
-    grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
-    column-gap: clamp(2.5rem, 5cqi, 5rem);
-    margin-block-start: var(--home-point-gap);
-  }
-
-  @container (max-width: 66rem) {
-    .own__pair {
-      grid-template-columns: minmax(0, 40rem);
-      row-gap: var(--home-point-gap);
-    }
   }
 </style>

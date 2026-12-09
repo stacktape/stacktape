@@ -2,7 +2,8 @@
  * Every word and number of the home page's ownership section, "Your AWS account, no lock-in".
  *
  * The sample is the production stage of acme-shop. What each picture says comes from the documentation page
- * "Use the CLI Without an Account" (`apps/docs/content/getting-started/open-source-cli.mdx`) and from the pricing page.
+ * "Use the CLI Without an Account" (`apps/docs/content/getting-started/open-source-cli.mdx`), from the pricing page
+ * and from the documentation's "What leaves your AWS account" sections.
  */
 
 export const HEADLINE = { plain: 'Your AWS account,', taped: 'no lock-in' };
@@ -17,52 +18,43 @@ const STAGE = 'production';
 
 /**
  * The lead: the Console disconnected, the stack still serving, and the CLI still deploying with the AWS credentials on
- * the machine. `lost` is what goes away with the Console, in the documentation's words. The domain is the team's own:
- * a default `*.stacktape-app.com` domain needs the Console.
+ * the machine. The domain is the team's own: a default `*.stacktape-app.com` domain needs the Console.
  */
 export const RUNS = {
   title: 'Keeps running without us',
-  line: 'Plain CloudFormation in your AWS account. Disconnect the Console and keep deploying with the MIT-licensed CLI.',
-  console: {
-    name: 'Stacktape Console',
-    state: 'Disconnected',
-    lostLabel: 'What you lose',
-    lost: ['Git deployments', 'Error tracking', 'Guardrails']
-  },
+  line: 'Plain CloudFormation in your AWS account. Disconnect the Console and the MIT CLI keeps deploying.',
+  console: { name: 'Stacktape Console', state: 'Disconnected', was: 'Connected' },
+  cli: { name: 'Stacktape CLI', license: 'MIT', note: 'Deploys with your AWS keys' },
   account: {
     name: 'Your AWS account',
     state: 'Still serving',
     stack: `${PROJECT}-${STAGE}`,
     stackKind: 'CloudFormation stack',
+    /** The account's uptime as a strip of bars, and how far along the strip the Console was disconnected. */
+    uptime: { bars: 30, cutAt: 18, cut: 'Console disconnected' },
     parts: [
       { type: 'http-api-gateway', title: 'shop.acme.com', note: 'Your domain' },
       { type: 'web-service', title: 'api', note: 'ECS Fargate' },
       { type: 'relational-database', title: 'mainDb', note: 'RDS Postgres' },
       { type: 'redis', title: 'cache', note: 'ElastiCache' }
     ]
-  },
-  cli: {
-    name: 'Stacktape CLI',
-    license: 'MIT',
-    note: 'No account. Your AWS keys.',
-    commands: [`stacktape deploy --stage ${STAGE}`, `stacktape rollback --stage ${STAGE}`]
   }
 } as const;
 
 /**
  * One month as two invoices. The Flexible rate is the pricing page's first band (`FLEXIBLE_BANDS` in
  * `src/pages/pricing.astro`, a copy of `FEE_BANDS` in `packages/console-api/src/billing.ts`): 29% of managed AWS spend
- * up to $1,000 a month. The Free plan covers managed spend up to $200 a month. AWS credits pay AWS charges only.
+ * up to $1,000 a month. AWS credits pay AWS charges only.
  */
 const MANAGED_SPEND = 1_000;
 const FLEXIBLE_RATE = 29;
-const FREE_LIMIT = 200;
 const dollars = (amount: number) => `$${amount.toLocaleString('en-US')}`;
 
 export const BILL = {
   title: 'AWS bills you, credits apply',
   line: 'AWS bills you directly, so startup credits apply. Seats are always unlimited.',
   month: 'November',
+  to: 'Acme, Inc.',
   invoices: [
     {
       from: 'AWS',
@@ -81,18 +73,16 @@ export const BILL = {
           amount: dollars((MANAGED_SPEND * FLEXIBLE_RATE) / 100),
           mark: null
         },
-        { what: 'Unlimited seats', amount: '$0', mark: null },
-        { what: 'AWS spend outside Stacktape', amount: '$0', mark: null }
+        { what: 'Unlimited seats', amount: '$0', mark: null }
       ]
     }
-  ],
-  free: { name: 'Free plan', amount: '$0', rest: `up to ${dollars(FREE_LIMIT)} a month of managed AWS spend.` }
+  ]
 } as const;
 
 /**
- * The same stack through three commands, as three numbered steps. `stacktape connect` never redeploys, renames or
- * replaces anything, and after `stacktape logout` nothing that was deployed changes. `key` marks the step the point is
- * about.
+ * The same stack through three commands in a terminal, each with what it means for the stack as a comment.
+ * `stacktape connect` never redeploys, renames or replaces anything, and after `stacktape logout` nothing that was
+ * deployed changes. `key` marks the command the point is about.
  */
 export const PATH = {
   title: 'Add Console with zero redeploy',
@@ -102,4 +92,41 @@ export const PATH = {
     { command: 'stacktape connect', fact: 'Nothing redeployed or renamed', key: true },
     { command: 'stacktape logout', fact: 'App stays untouched', key: false }
   ]
+} as const;
+
+/**
+ * A deploy job in GitHub Actions, as its log: the steps of the documentation's workflow. The job gets AWS credentials
+ * by assuming an IAM role through GitHub's OIDC provider and then runs the CLI. No Stacktape API key is involved, and
+ * the CLI does not call the Stacktape API.
+ */
+export const PIPELINE = {
+  title: 'Run CI pipelines with AWS OIDC',
+  line: 'Deploy from GitHub Actions with AWS OIDC and the MIT CLI alone. No Stacktape API key.',
+  file: 'deploy.yml',
+  trigger: 'push to main',
+  steps: [
+    { name: 'Checkout', log: null, flags: null },
+    { name: 'Configure AWS credentials', log: 'IAM role assumed with OIDC', flags: null },
+    { name: 'Deploy', log: 'npx stacktape deploy', flags: `--stage ${STAGE}` }
+  ],
+  secret: { name: 'STACKTAPE_API_KEY', state: 'Not needed' }
+} as const;
+
+/**
+ * What stays in the AWS account and what goes to the Console once one is connected, as the documentation states it:
+ * infrastructure and application data, logs, secrets and package lists stay; error events, check results and security
+ * findings go, with known-shape sensitive data masked first.
+ */
+export const BOUNDARY = {
+  title: 'Clear on what leaves AWS',
+  line: 'Data, logs and secrets stay in your AWS account. Error events and check results go to the Console.',
+  stays: { label: 'Stays in your AWS account', items: ['App data', 'Logs', 'Secrets', 'Package lists'] },
+  goes: {
+    label: 'Goes to the Console',
+    items: [
+      { name: 'Error events', note: 'Secrets masked' },
+      { name: 'Check results', note: null },
+      { name: 'Security findings', note: null }
+    ]
+  }
 } as const;
