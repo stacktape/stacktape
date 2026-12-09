@@ -5094,6 +5094,7 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/e2e/isolated-domains.test.ts',
       'apps/cli/tests/synthesis-families/endpoints.spec.ts',
       'apps/cli/tests/synthesis-families/child-resource-names.spec.ts',
+      'apps/cli/tests/synthesis-families/ssr-web-update-order.spec.ts',
       'apps/cli/scripts/real-aws/appsync-endpoint-canary.ts'
     ],
     lanes: [

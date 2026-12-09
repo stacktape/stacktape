@@ -59,6 +59,7 @@ import { buildHostingBucket } from '@stacktape/packaging/web/hosting-bucket-buil
 import { createNextjsWebArtifacts } from '@stacktape/packaging/web/nextjs-web';
 import { createSsrWebArtifacts } from '@stacktape/packaging/web/ssr-web-shared';
 import {
+  getSsrWebDefaultCommand,
   SSR_WEB_FRAMEWORK_CONFIGS,
   type SsrWebResourceType
 } from '@domain-services/calculated-stack-overview-manager/resource-resolvers/_utils/ssr-web-shared';
@@ -1615,7 +1616,9 @@ export class PackagingManager {
       createProgressLogger: (instanceId) =>
         operationReporter.createChildLogger({ instanceId, label: instanceId, parentEventType: 'PACKAGE_ARTIFACTS' }),
       buildConfig: {
-        buildCommand: resource.buildCommand || frameworkConfig.defaultBuildCommand,
+        buildCommand:
+          resource.buildCommand ||
+          getSsrWebDefaultCommand({ resourceType, appDirectoryPath: workingDir, kind: 'build' }),
         buildOnlyPackages: frameworkConfig.buildOnlyPackages,
         serverStaticFiles: frameworkConfig.serverStaticFiles,
         prerenderedOutputPath: frameworkConfig.prerenderedOutputPath,

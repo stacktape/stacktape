@@ -235,7 +235,7 @@ Yes. Set `useFirewall` to the name of a [web application firewall](/resources/se
 
 ### Does the Remix resource expose edge Lambda or response streaming options?
 
-The Remix resource is Lambda-based SSR behind CloudFront, and its config surface does not expose edge Lambda or response streaming configuration. If you need direct control over a custom server process — for example, to run a streaming server — use a [web-service](/resources/compute/web-service) with a container.
+The Remix resource is Lambda-based SSR behind CloudFront. Responses always stream, so there is no streaming setting, and there is no edge Lambda option. If you need direct control over a custom server process, use a [web-service](/resources/compute/web-service) with a container.
 
 ### How much does hosting Remix on Lambda and CloudFront cost?
 

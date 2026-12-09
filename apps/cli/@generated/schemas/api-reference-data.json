@@ -57211,7 +57211,7 @@
       {
         "name": "appDirectory",
         "required": false,
-        "shortDescription": "<p> Directory containing your <code>app.config.ts</code>. For monorepos, point to the SolidStart workspace.</p>",
+        "shortDescription": "<p> Directory of your SolidStart app, the one with its <code>package.json</code> and Vite config. For monorepos, point to the SolidStart workspace.</p>",
         "longDescription": "",
         "defaultValue": ".",
         "typeInfo": {
@@ -57234,7 +57234,7 @@
       {
         "name": "buildCommand",
         "required": false,
-        "shortDescription": "<p> Override the default <code>vinxi build</code> command.</p>",
+        "shortDescription": "<p> Override the default build command: <code>vite build</code>, or <code>vinxi build</code> when the app has an <code>app.config.*</code> file.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "primitive",
@@ -57324,7 +57324,7 @@
       {
         "name": "dev",
         "required": false,
-        "shortDescription": "<p> Dev server config for <code>stacktape dev</code>. Defaults to <code>vinxi dev</code>.</p>",
+        "shortDescription": "<p> Dev server config for <code>stacktape dev</code>. Defaults to <code>vite dev</code>, or <code>vinxi dev</code> when the app has an <code>app.config.*</code> file.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "reference",
@@ -57532,7 +57532,7 @@
       "requiredCount": 0,
       "optionalCount": 12
     },
-    "typeDeclaration": "import type { DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, SsrWebDevConfig, SsrWebServerLambdaConfig, StpIamRoleStatement } from 'stacktape';\n\n// [!code focus-start]\ntype SolidStartWebProps = {\n  /** Directory containing your `app.config.ts`. For monorepos, point to the SolidStart workspace. */\n  appDirectory?: string;\n  /** Override the default `vinxi build` command. */\n  buildCommand?: string;\n  /** CDN cache controls for SSR routes and specific path patterns. */\n  cdn?: SsrWebCdnConfig;\n  /** Give this resource access to other resources in your stack. */\n  connectTo?: Array<string>;\n  /** Attach custom domains with auto-managed DNS records and TLS certificates. */\n  customDomains?: Array<DomainConfiguration>;\n  /** Dev server config for `stacktape dev`. Defaults to `vinxi dev`. */\n  dev?: SsrWebDevConfig;\n  /** Environment variables for the SSR function. Use `$ResourceParam()` or `$Secret()` for dynamic values. */\n  environment?: Array<EnvironmentVar>;\n  /** Set custom headers (e.g., `Cache-Control`) for static files matching a pattern. */\n  fileOptions?: Array<DirectoryUploadFilter>;\n  /** Raw IAM policy statements for permissions not covered by `connectTo`. */\n  iamRoleStatements?: Array<StpIamRoleStatement>;\n  /** Run a command once on each deploy, inside the VPC, before any workload gets the new code. */\n  releaseCommand?: SolidStartWebReleaseCommand;\n  /** Customize the SSR Lambda function (memory, timeout, VPC, logging). */\n  serverLambda?: SsrWebServerLambdaConfig;\n  /** Name of a `web-app-firewall` resource to protect this app. Firewall `scope` must be `cdn`. */\n  useFirewall?: string;\n};\n\n/** Union choices used by the properties above. */\ntype SolidStartWebReleaseCommand =\n  | ReleaseCommand\n  | \"option-2\";\n// [!code focus-end]"
+    "typeDeclaration": "import type { DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, SsrWebDevConfig, SsrWebServerLambdaConfig, StpIamRoleStatement } from 'stacktape';\n\n// [!code focus-start]\ntype SolidStartWebProps = {\n  /** Directory of your SolidStart app, the one with its `package.json` and Vite config. For monorepos, point to the SolidStart workspace. */\n  appDirectory?: string;\n  /** Override the default build command: `vite build`, or `vinxi build` when the app has an `app.config.*` file. */\n  buildCommand?: string;\n  /** CDN cache controls for SSR routes and specific path patterns. */\n  cdn?: SsrWebCdnConfig;\n  /** Give this resource access to other resources in your stack. */\n  connectTo?: Array<string>;\n  /** Attach custom domains with auto-managed DNS records and TLS certificates. */\n  customDomains?: Array<DomainConfiguration>;\n  /** Dev server config for `stacktape dev`. Defaults to `vite dev`, or `vinxi dev` when the app has an `app.config.*` file. */\n  dev?: SsrWebDevConfig;\n  /** Environment variables for the SSR function. Use `$ResourceParam()` or `$Secret()` for dynamic values. */\n  environment?: Array<EnvironmentVar>;\n  /** Set custom headers (e.g., `Cache-Control`) for static files matching a pattern. */\n  fileOptions?: Array<DirectoryUploadFilter>;\n  /** Raw IAM policy statements for permissions not covered by `connectTo`. */\n  iamRoleStatements?: Array<StpIamRoleStatement>;\n  /** Run a command once on each deploy, inside the VPC, before any workload gets the new code. */\n  releaseCommand?: SolidStartWebReleaseCommand;\n  /** Customize the SSR Lambda function (memory, timeout, VPC, logging). */\n  serverLambda?: SsrWebServerLambdaConfig;\n  /** Name of a `web-app-firewall` resource to protect this app. Firewall `scope` must be `cdn`. */\n  useFirewall?: string;\n};\n\n/** Union choices used by the properties above. */\ntype SolidStartWebReleaseCommand =\n  | ReleaseCommand\n  | \"option-2\";\n// [!code focus-end]"
   },
   "SpendProtection": {
     "definitionName": "SpendProtection",
@@ -61609,7 +61609,7 @@
       {
         "name": "appDirectory",
         "required": false,
-        "shortDescription": "<p> Directory containing your <code>svelte.config.js</code>. For monorepos, point to the SvelteKit workspace.</p>",
+        "shortDescription": "<p> Directory of your SvelteKit app, the one with its <code>package.json</code> and Vite config. For monorepos, point to the SvelteKit workspace.</p>",
         "longDescription": "",
         "defaultValue": ".",
         "typeInfo": {
@@ -61930,7 +61930,7 @@
       "requiredCount": 0,
       "optionalCount": 12
     },
-    "typeDeclaration": "import type { DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, SsrWebDevConfig, SsrWebServerLambdaConfig, StpIamRoleStatement } from 'stacktape';\n\n// [!code focus-start]\ntype SvelteKitWebProps = {\n  /** Directory containing your `svelte.config.js`. For monorepos, point to the SvelteKit workspace. */\n  appDirectory?: string;\n  /** Override the default `vite build` command. */\n  buildCommand?: string;\n  /** CDN cache controls for SSR routes and specific path patterns. */\n  cdn?: SsrWebCdnConfig;\n  /** Give this resource access to other resources in your stack. */\n  connectTo?: Array<string>;\n  /** Attach custom domains with auto-managed DNS records and TLS certificates. */\n  customDomains?: Array<DomainConfiguration>;\n  /** Dev server config for `stacktape dev`. Defaults to `vite dev`. */\n  dev?: SsrWebDevConfig;\n  /** Environment variables for the SSR function. Use `$ResourceParam()` or `$Secret()` for dynamic values. */\n  environment?: Array<EnvironmentVar>;\n  /** Set custom headers (e.g., `Cache-Control`) for static files matching a pattern. */\n  fileOptions?: Array<DirectoryUploadFilter>;\n  /** Raw IAM policy statements for permissions not covered by `connectTo`. */\n  iamRoleStatements?: Array<StpIamRoleStatement>;\n  /** Run a command once on each deploy, inside the VPC, before any workload gets the new code. */\n  releaseCommand?: SvelteKitWebReleaseCommand;\n  /** Customize the SSR Lambda function (memory, timeout, VPC, logging). */\n  serverLambda?: SsrWebServerLambdaConfig;\n  /** Name of a `web-app-firewall` resource to protect this app. Firewall `scope` must be `cdn`. */\n  useFirewall?: string;\n};\n\n/** Union choices used by the properties above. */\ntype SvelteKitWebReleaseCommand =\n  | ReleaseCommand\n  | \"option-2\";\n// [!code focus-end]"
+    "typeDeclaration": "import type { DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, SsrWebDevConfig, SsrWebServerLambdaConfig, StpIamRoleStatement } from 'stacktape';\n\n// [!code focus-start]\ntype SvelteKitWebProps = {\n  /** Directory of your SvelteKit app, the one with its `package.json` and Vite config. For monorepos, point to the SvelteKit workspace. */\n  appDirectory?: string;\n  /** Override the default `vite build` command. */\n  buildCommand?: string;\n  /** CDN cache controls for SSR routes and specific path patterns. */\n  cdn?: SsrWebCdnConfig;\n  /** Give this resource access to other resources in your stack. */\n  connectTo?: Array<string>;\n  /** Attach custom domains with auto-managed DNS records and TLS certificates. */\n  customDomains?: Array<DomainConfiguration>;\n  /** Dev server config for `stacktape dev`. Defaults to `vite dev`. */\n  dev?: SsrWebDevConfig;\n  /** Environment variables for the SSR function. Use `$ResourceParam()` or `$Secret()` for dynamic values. */\n  environment?: Array<EnvironmentVar>;\n  /** Set custom headers (e.g., `Cache-Control`) for static files matching a pattern. */\n  fileOptions?: Array<DirectoryUploadFilter>;\n  /** Raw IAM policy statements for permissions not covered by `connectTo`. */\n  iamRoleStatements?: Array<StpIamRoleStatement>;\n  /** Run a command once on each deploy, inside the VPC, before any workload gets the new code. */\n  releaseCommand?: SvelteKitWebReleaseCommand;\n  /** Customize the SSR Lambda function (memory, timeout, VPC, logging). */\n  serverLambda?: SsrWebServerLambdaConfig;\n  /** Name of a `web-app-firewall` resource to protect this app. Firewall `scope` must be `cdn`. */\n  useFirewall?: string;\n};\n\n/** Union choices used by the properties above. */\ntype SvelteKitWebReleaseCommand =\n  | ReleaseCommand\n  | \"option-2\";\n// [!code focus-end]"
   },
   "SyntheticApiTest": {
     "definitionName": "SyntheticApiTest",
@@ -62550,7 +62550,7 @@
       {
         "name": "appDirectory",
         "required": false,
-        "shortDescription": "<p> Directory containing your <code>app.config.ts</code>. For monorepos, point to the TanStack Start workspace.</p>",
+        "shortDescription": "<p> Directory of your TanStack Start app, the one with its <code>package.json</code> and Vite config. For monorepos, point to the TanStack Start workspace.</p>",
         "longDescription": "",
         "defaultValue": ".",
         "typeInfo": {
@@ -62573,7 +62573,7 @@
       {
         "name": "buildCommand",
         "required": false,
-        "shortDescription": "<p> Override the default <code>vinxi build</code> command.</p>",
+        "shortDescription": "<p> Override the default build command: <code>vite build</code>, or <code>vinxi build</code> when the app has an <code>app.config.*</code> file.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "primitive",
@@ -62663,7 +62663,7 @@
       {
         "name": "dev",
         "required": false,
-        "shortDescription": "<p> Dev server config for <code>stacktape dev</code>. Defaults to <code>vinxi dev</code>.</p>",
+        "shortDescription": "<p> Dev server config for <code>stacktape dev</code>. Defaults to <code>vite dev</code>, or <code>vinxi dev</code> when the app has an <code>app.config.*</code> file.</p>",
         "longDescription": "",
         "typeInfo": {
           "kind": "reference",
@@ -62871,7 +62871,7 @@
       "requiredCount": 0,
       "optionalCount": 12
     },
-    "typeDeclaration": "import type { DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, SsrWebDevConfig, SsrWebServerLambdaConfig, StpIamRoleStatement } from 'stacktape';\n\n// [!code focus-start]\ntype TanStackWebProps = {\n  /** Directory containing your `app.config.ts`. For monorepos, point to the TanStack Start workspace. */\n  appDirectory?: string;\n  /** Override the default `vinxi build` command. */\n  buildCommand?: string;\n  /** CDN cache controls for SSR routes and specific path patterns. */\n  cdn?: SsrWebCdnConfig;\n  /** Give this resource access to other resources in your stack. */\n  connectTo?: Array<string>;\n  /** Attach custom domains with auto-managed DNS records and TLS certificates. */\n  customDomains?: Array<DomainConfiguration>;\n  /** Dev server config for `stacktape dev`. Defaults to `vinxi dev`. */\n  dev?: SsrWebDevConfig;\n  /** Environment variables for the SSR function. Use `$ResourceParam()` or `$Secret()` for dynamic values. */\n  environment?: Array<EnvironmentVar>;\n  /** Set custom headers (e.g., `Cache-Control`) for static files matching a pattern. */\n  fileOptions?: Array<DirectoryUploadFilter>;\n  /** Raw IAM policy statements for permissions not covered by `connectTo`. */\n  iamRoleStatements?: Array<StpIamRoleStatement>;\n  /** Run a command once on each deploy, inside the VPC, before any workload gets the new code. */\n  releaseCommand?: TanStackWebReleaseCommand;\n  /** Customize the SSR Lambda function (memory, timeout, VPC, logging). */\n  serverLambda?: SsrWebServerLambdaConfig;\n  /** Name of a `web-app-firewall` resource to protect this app. Firewall `scope` must be `cdn`. */\n  useFirewall?: string;\n};\n\n/** Union choices used by the properties above. */\ntype TanStackWebReleaseCommand =\n  | ReleaseCommand\n  | \"option-2\";\n// [!code focus-end]"
+    "typeDeclaration": "import type { DirectoryUploadFilter, DomainConfiguration, EnvironmentVar, ReleaseCommand, SsrWebCdnConfig, SsrWebDevConfig, SsrWebServerLambdaConfig, StpIamRoleStatement } from 'stacktape';\n\n// [!code focus-start]\ntype TanStackWebProps = {\n  /** Directory of your TanStack Start app, the one with its `package.json` and Vite config. For monorepos, point to the TanStack Start workspace. */\n  appDirectory?: string;\n  /** Override the default build command: `vite build`, or `vinxi build` when the app has an `app.config.*` file. */\n  buildCommand?: string;\n  /** CDN cache controls for SSR routes and specific path patterns. */\n  cdn?: SsrWebCdnConfig;\n  /** Give this resource access to other resources in your stack. */\n  connectTo?: Array<string>;\n  /** Attach custom domains with auto-managed DNS records and TLS certificates. */\n  customDomains?: Array<DomainConfiguration>;\n  /** Dev server config for `stacktape dev`. Defaults to `vite dev`, or `vinxi dev` when the app has an `app.config.*` file. */\n  dev?: SsrWebDevConfig;\n  /** Environment variables for the SSR function. Use `$ResourceParam()` or `$Secret()` for dynamic values. */\n  environment?: Array<EnvironmentVar>;\n  /** Set custom headers (e.g., `Cache-Control`) for static files matching a pattern. */\n  fileOptions?: Array<DirectoryUploadFilter>;\n  /** Raw IAM policy statements for permissions not covered by `connectTo`. */\n  iamRoleStatements?: Array<StpIamRoleStatement>;\n  /** Run a command once on each deploy, inside the VPC, before any workload gets the new code. */\n  releaseCommand?: TanStackWebReleaseCommand;\n  /** Customize the SSR Lambda function (memory, timeout, VPC, logging). */\n  serverLambda?: SsrWebServerLambdaConfig;\n  /** Name of a `web-app-firewall` resource to protect this app. Firewall `scope` must be `cdn`. */\n  useFirewall?: string;\n};\n\n/** Union choices used by the properties above. */\ntype TanStackWebReleaseCommand =\n  | ReleaseCommand\n  | \"option-2\";\n// [!code focus-end]"
   },
   "Task": {
     "definitionName": "Task",

@@ -1,11 +1,11 @@
 # SolidStart
 
-A Stacktape SolidStart resource deploys a SolidStart app with SSR on AWS Lambda, static assets on S3, and a CloudFront CDN. Set `appDirectory` to the directory containing `app.config.ts`, and Stacktape handles the Vinxi build, SSR function, asset bucket, CloudFront CDN, and optional custom domains. Use `environment` or `connectTo` to pass values into the SSR Lambda.
+A Stacktape SolidStart resource deploys a SolidStart app with SSR on AWS Lambda, static assets on S3, and a CloudFront CDN. Set `appDirectory` to the app's directory, and Stacktape handles the build, SSR function, asset bucket, CloudFront CDN, and optional custom domains. Use `environment` or `connectTo` to pass values into the SSR Lambda.
 
 ## When to use
 
 - **Server-rendered apps** — dashboards, portals, and content sites that need dynamic pages instead of only static files
-- **SolidStart monorepos** — set `appDirectory` to the workspace containing `app.config.ts`, rather than the repository root
+- **SolidStart monorepos** — set `appDirectory` to the SolidStart workspace, rather than the repository root
 - **SSR without manual wiring** — SolidStart apps that need SSR can use the dedicated SolidStart resource instead of manually wiring a Lambda function, S3 bucket, and CloudFront CDN
 
 ## When NOT to use
@@ -17,7 +17,7 @@ A Stacktape SolidStart resource deploys a SolidStart app with SSR on AWS Lambda,
 
 ## Basic example
 
-The smallest useful SolidStart config points Stacktape at the directory containing `app.config.ts`. In a single-app repository that is often the repository root (the default `"."`); in a monorepo it is the package or workspace directory for the SolidStart app.
+The smallest useful SolidStart config points Stacktape at the SolidStart app's directory. In a single-app repository that is often the repository root (the default `"."`); in a monorepo it is the package or workspace directory for the SolidStart app.
 
 
 Example (TypeScript):
@@ -36,13 +36,13 @@ export default defineConfig(() => {
 ```
 
 
-`appDirectory` defaults to `"."` and must point to the directory containing `app.config.ts`. Stacktape deploys a SolidStart SSR app with Lambda for server rendering, S3 for static assets, and a CloudFront CDN.
+`appDirectory` defaults to `"."` and must point to the SolidStart app's directory. Stacktape deploys a SolidStart SSR app with Lambda for server rendering, S3 for static assets, and a CloudFront CDN.
 
 ## Build and dev
 
-Stacktape runs `vinxi build` from `appDirectory` by default. `buildCommand` lets teams replace this when the repository has a custom build script — for example, a monorepo using `pnpm --filter web build` or an app that needs a prebuild step. Leave `buildCommand` unset when a standard Vinxi build works from `appDirectory`; fewer custom commands make CI and local behavior easier to reason about.
+Stacktape runs `vite build` from `appDirectory` by default. SolidStart 1 apps, which have an `app.config.ts` and build with Vinxi, get `vinxi build` instead. `buildCommand` lets teams replace this when the repository has a custom build script — for example, a monorepo using `pnpm --filter web build` or an app that needs a prebuild step. Leave `buildCommand` unset when the standard build works from `appDirectory`; fewer custom commands make CI and local behavior easier to reason about.
 
-`dev` configures the local dev server used by [`stacktape dev`](/local-development/dev-mode-overview), defaulting to `vinxi dev`.
+`dev` configures the local dev server used by [`stacktape dev`](/local-development/dev-mode-overview), defaulting to `vite dev` (`vinxi dev` for SolidStart 1).
 
 
 Example (TypeScript):
@@ -256,7 +256,7 @@ Prefer `connectTo` for Stacktape-managed resources because it handles both permi
 
 ### Where should `appDirectory` point?
 
-Set `appDirectory` to the directory containing `app.config.ts`. It defaults to `"."`, the repository root. In a monorepo, set it to the SolidStart workspace (e.g. `./apps/web`) rather than the root. Use `buildCommand` when the default `vinxi build` is not the command you want Stacktape to run.
+Set `appDirectory` to the SolidStart app's directory. It defaults to `"."`, the repository root. In a monorepo, set it to the SolidStart workspace (e.g. `./apps/web`) rather than the root. Use `buildCommand` when the default `vite build` is not the command you want Stacktape to run.
 
 ### Can I use a custom domain with SolidStart?
 

@@ -457,6 +457,7 @@ const engineVersionConfigurationData = [
   { family: 'mysql5.7', majorVersion: '5.7' },
   { family: 'mysql8.0', majorVersion: '8.0' },
   { family: 'mysql8.4', majorVersion: '8.4' },
+  { family: 'mysql9.7', majorVersion: '9.7' },
   { family: 'oracle-ee-19', majorVersion: '19' },
   { family: 'oracle-ee-21', majorVersion: '21' },
   { family: 'oracle-se2-19', majorVersion: '19' },

@@ -4,12 +4,12 @@ A Stacktape TanStack Start resource deploys a TanStack Start SSR app on AWS Lamb
 
 ## When to use
 
-The TanStack Start resource is the right choice when your frontend is a TanStack Start app that needs server rendering. The resource is designed around the TanStack Start build output: point `appDirectory` at the directory containing `app.config.ts`, and Stacktape wires the SSR function, static asset bucket, and CDN.
+The TanStack Start resource is the right choice when your frontend is a TanStack Start app that needs server rendering. The resource is designed around the TanStack Start build output: point `appDirectory` at the app's directory, and Stacktape wires the SSR function, static asset bucket, and CDN.
 
 Common use cases:
 
-- **Server-rendered TanStack Start apps** — dashboards, portals, and content sites that need SSR via Vinxi and Nitro
-- **TanStack Start in a monorepo** — set `appDirectory` to the workspace containing `app.config.ts` rather than the repository root
+- **Server-rendered TanStack Start apps** — dashboards, portals, and content sites that need SSR through Nitro
+- **TanStack Start in a monorepo** — set `appDirectory` to the TanStack Start workspace rather than the repository root
 - **SSR apps that need CDN, custom domains, or WAF protection** — configure all three on a single resource
 
 ## When NOT to use
@@ -21,7 +21,7 @@ Common use cases:
 
 ## Basic example
 
-The smallest useful TanStack Start config points Stacktape at the app directory containing `app.config.ts`. In a single-app repository that directory is usually the repository root (the default `"."`); in a monorepo it is the package or workspace directory.
+The smallest useful TanStack Start config points Stacktape at the TanStack Start app's directory. In a single-app repository that directory is usually the repository root (the default `"."`); in a monorepo it is the package or workspace directory.
 
 
 Example (TypeScript):
@@ -40,11 +40,11 @@ export default defineConfig(() => {
 ```
 
 
-Stacktape runs `vinxi build` by default, deploys the server output as a Lambda function, uploads static assets to S3, and routes traffic through CloudFront.
+Stacktape runs `vite build` by default (`vinxi build` for older apps that still have an `app.config.ts`), deploys the server output as a Lambda function, uploads static assets to S3, and routes traffic through CloudFront.
 
 ## Build and dev
 
-The `buildCommand` property overrides the default `vinxi build` command. Use it when your TanStack Start app needs a workspace-aware command such as `pnpm --filter web build` or when the app must run a prebuild step. Leave `buildCommand` unset when a normal Vinxi build works from `appDirectory` — fewer custom commands make CI and local behavior easier to reason about.
+The `buildCommand` property overrides the default `vite build` command. Use it when your TanStack Start app needs a workspace-aware command such as `pnpm --filter web build` or when the app must run a prebuild step. Leave `buildCommand` unset when the normal build works from `appDirectory` — fewer custom commands make CI and local behavior easier to reason about.
 
 
 Example (TypeScript):
@@ -62,7 +62,7 @@ export default defineConfig(() => {
 ```
 
 
-The `dev` property configures the local development server used by [`stacktape dev`](/cli/dev). It defaults to `vinxi dev`. Override it when your repository needs a different local dev command — it does not affect the deployed build. See the [API Reference](#api-reference) for `dev` configuration options.
+The `dev` property configures the local development server used by [`stacktape dev`](/cli/dev). It defaults to `vite dev`. Override it when your repository needs a different local dev command — it does not affect the deployed build. See the [API Reference](#api-reference) for `dev` configuration options.
 
 ## Server Lambda
 
@@ -235,7 +235,7 @@ A Stacktape TanStack Start resource uses CloudFront CDN to serve the app. Its do
 
 ### Where should `appDirectory` point?
 
-Set `appDirectory` to the directory containing your `app.config.ts` file. The default is `"."` (the repository root). In a monorepo, point it to the TanStack Start workspace — for example, `./apps/web` or `./packages/frontend`. Stacktape runs `vinxi build` from this directory unless you override `buildCommand`.
+Set `appDirectory` to the TanStack Start app's directory. The default is `"."` (the repository root). In a monorepo, point it to the TanStack Start workspace — for example, `./apps/web` or `./packages/frontend`. Stacktape runs `vite build` from this directory unless you override `buildCommand`.
 
 ### How do I connect a database to a TanStack Start app?
 
@@ -249,13 +249,29 @@ AWS bills the underlying services separately: Lambda invocations and duration fo
 
 The SSR function runs on AWS Lambda, so the first request after a period of inactivity incurs a cold start. Cold start duration depends on bundle size and memory allocation. Increasing `serverLambda.memory` reduces initialization time because AWS Lambda allocates CPU proportionally. CloudFront caching also reduces cold start frequency by serving cached SSR responses from the edge instead of invoking the Lambda. See [Lambda functions](/resources/compute/lambda-function) for more on cold start behavior.
 
+### How do I prerender pages?
+
+Prerender with Nitro's `prerender` option. TanStack Start's own `prerender` option fails with the AWS Lambda build
+preset that Stacktape sets (`Failed to fetch /`).
+
+```ts title="vite.config.ts"
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import viteReact from "@vitejs/plugin-react";
+import { nitro } from "nitro/vite";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  plugins: [tanstackStart(), nitro({ prerender: { routes: ["/", "/about"] } }), viteReact()],
+});
+```
+
 ### When should I use static hosting instead of TanStack Start?
 
 Use [static hosting](/resources/frontend/static-hosting) when the site can be fully built into static files at deploy time and does not need runtime server rendering or server functions. Static hosting has fewer moving parts, no Lambda cold starts, and lower cost. Use the TanStack Start resource when server-rendered pages, server functions, or runtime data loading are part of the product.
 
 ## Request routing and security
 
-- **Static files** — prerendered pages, `public/` files and the hashed files in `_build/` are uploaded to S3 and
+- **Static files** — prerendered pages, `public/` files and the hashed files in `assets/` are uploaded to S3 and
   cached by CloudFront; a request for `/about` is served from `about/index.html` or `about.html`, as the page was built. The Lambda function is not invoked for
   them. When a server route shares a directory with static files, CloudFront asks S3 first and falls back to the
   function. Every request other than `GET` or `HEAD` goes to the function. On paths that use your own cache policy, only files come from S3 and pages are rendered by the function.
