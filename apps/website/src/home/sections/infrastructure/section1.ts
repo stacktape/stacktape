@@ -167,7 +167,7 @@ export const EXTEND = {
 export const IMPORT = {
   title: 'Import Render, Fly, or Compose',
   /** Backticks mark code. */
-  line: 'Point `stacktape init` at `render.yaml`, `fly.toml` or `docker-compose.yml` and get the AWS equivalent.',
+  line: '`stacktape init` turns your `render.yaml`, `fly.toml` or Compose file into AWS.',
   files: ['render.yaml', 'fly.toml', 'docker-compose.yml'],
   groups: [
     {
@@ -205,7 +205,7 @@ export const DOCKER_CHECK = {
  */
 export const WORKFLOW = {
   title: 'Durable workflows, zero idle compute',
-  line: 'Run multi-step jobs, 366-day waits, and human approvals in TypeScript on AWS Lambda durable functions.',
+  line: 'Multi-step jobs, long waits and human approvals in TypeScript, on AWS Lambda.',
   name: 'orderFollowUp',
   run: 'Run for order 1042',
   steps: [
