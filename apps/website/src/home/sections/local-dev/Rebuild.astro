@@ -1,0 +1,246 @@
+---
+import Card from '../rail/Card.astro';
+import { REBUILD } from './local-dev';
+
+/*
+ * Two small windows, one for each half of the title. On top, watch mode after one file was saved: three services, and
+ * only `api` was rebuilt. It is the picture's one teal thing. Under it, the local database after a reset, as a list of
+ * its tables: the migration history kept its rows, the other tables went to zero. The list runs off the stage.
+ *
+ * While the card plays, `api` rebuilds while the other two keep running, then the tables are emptied.
+ */
+const { watch, reset } = REBUILD;
+const count = (rows: number) => rows.toLocaleString('en-US');
+const summary = `${watch.command}, ${watch.saved}: ${watch.services
+  .map(({ name, state }) => `${name} ${state.toLowerCase()}`)
+  .join(', ')}. ${reset.database} ${reset.label}, ${reset.took}: ${reset.tables
+  .map(({ name, rows, kept }) => `${name} ${kept ? `keeps its ${rows} rows` : `goes from ${count(rows)} rows to 0`}`)
+  .join(', ')}.`;
+---
+
+<Card point="p2" title={REBUILD.title} line={REBUILD.line} motion={2800} fade="bottom">
+  <div class="rb" role="img" aria-label={summary}>
+    <div class="rail-sheet">
+      <p class="rail-sheet__bar">
+        <b class="rail-mono">{watch.command}</b>
+        <span class="rb__saved">{watch.saved}</span>
+      </p>
+      <ul>
+        {
+          watch.services.map((service) => (
+            <li class:list={['rb__service', service.rebuilt && 'rb__service--rebuilt']}>
+              <b class="rail-mono">{service.name}</b>
+              <span class="rb__state">
+                {service.rebuilt ? (
+                  <svg class="rail-mark" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                    <path d="M3 8.5l3.2 3.2L13 4.8" />
+                  </svg>
+                ) : null}
+                {service.state}
+              </span>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+    <div class="rail-sheet">
+      <p class="rail-sheet__bar">
+        <span><b class="rail-mono">{reset.database}</b> {reset.label}</span>
+        <span>{reset.took}</span>
+      </p>
+      <ul>
+        {
+          reset.tables.map((table, at) => (
+            <li class:list={['rb__table', table.kept && 'rb__table--kept']} style={`--rb-at: ${at}`}>
+              <b class="rail-mono">{table.name}</b>
+              <span class="rb__rows">{count(table.rows)} rows</span>
+              <span class="rb__after">{table.kept ? reset.kept : '→ 0'}</span>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </div>
+</Card>
+
+<style>
+  :global(.rail-card__stage):has(.rb) {
+    --rail-fade: 2.5rem;
+  }
+
+  .rb {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+
+  .rb .rail-sheet__bar b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  /* A service: its name, and what watch mode did with it. */
+  .rb__service {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    block-size: 1.875rem;
+    padding-inline: 0.875rem;
+    color: var(--ld-quiet);
+    font-size: 0.75rem;
+  }
+
+  .rb__service + .rb__service {
+    border-block-start: 1px solid var(--rail-hair);
+  }
+
+  .rb__service b {
+    color: var(--ld-soft);
+    font-weight: 500;
+  }
+
+  .rb__state {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  /* The one that was rebuilt. */
+  .rb__service--rebuilt {
+    background: var(--rail-teal-ground);
+    box-shadow: inset 2px 0 var(--brand-teal);
+    color: var(--brand-text);
+  }
+
+  .rb__service--rebuilt b {
+    color: var(--brand-text);
+  }
+
+  /* The rebuild in progress: a line that runs along the row's lower edge while the card plays. */
+  .rb__service--rebuilt::after {
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline: 0;
+    block-size: 1px;
+    background: var(--brand-teal);
+    content: '';
+    opacity: 0;
+    transform-origin: 0 50%;
+  }
+
+  /* A table: its name, the rows it had, and what the reset left. */
+  .rb__table {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto 2.5rem;
+    align-items: center;
+    column-gap: 0.75rem;
+    block-size: 1.75rem;
+    padding-inline: 0.875rem;
+    color: var(--ld-quiet);
+    font-size: 0.75rem;
+  }
+
+  .rb__table + .rb__table {
+    border-block-start: 1px solid var(--rail-hair);
+  }
+
+  .rb__table b {
+    overflow: hidden;
+    color: var(--ld-soft);
+    font-weight: 400;
+    text-overflow: ellipsis;
+  }
+
+  .rb__after {
+    color: var(--ld-soft);
+    text-align: end;
+  }
+
+  /* The rows that went are struck out; the table that stayed is the bright one. */
+  .rb__table:not(.rb__table--kept) .rb__rows {
+    text-decoration: line-through;
+    text-decoration-color: rgb(255 255 255 / 35%);
+  }
+
+  .rb__table--kept :is(b, .rb__rows, .rb__after) {
+    color: var(--brand-text);
+  }
+
+  .rb__table--kept .rb__after {
+    font-weight: 600;
+  }
+
+  /* A phone: the command alone names the window, and the tables are in smaller type so their names fit. */
+  @container rail-stage (max-width: 18rem) {
+    .rb__saved {
+      display: none;
+    }
+
+    .rb__table {
+      grid-template-columns: minmax(0, 1fr) auto 2rem;
+      column-gap: 0.5rem;
+      font-size: 0.6875rem;
+    }
+  }
+
+  /* `api` rebuilds while the others keep running; then the tables are emptied one by one. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .rb__service--rebuilt {
+      animation: rb-rebuilt 0.3s 1.15s both;
+    }
+
+    :global(.rail-card[data-play]) .rb__service--rebuilt::after {
+      animation: rb-build 0.95s 0.2s ease-in-out both;
+    }
+
+    :global(.rail-card[data-play]) .rb__service--rebuilt .rb__state {
+      animation: rb-show 0.3s 1.15s both;
+    }
+
+    :global(.rail-card[data-play]) .rb__table:not(.rb__table--kept) .rb__rows {
+      animation: rb-strike 0.3s calc(var(--rb-at) * 0.22s + 1.45s) both;
+    }
+
+    :global(.rail-card[data-play]) .rb__table:not(.rb__table--kept) .rb__after {
+      animation: rb-show 0.3s calc(var(--rb-at) * 0.22s + 1.45s) both;
+    }
+  }
+
+  @keyframes rb-rebuilt {
+    from {
+      background: none;
+      box-shadow: inset 2px 0 transparent;
+    }
+  }
+
+  @keyframes rb-build {
+    from {
+      opacity: 1;
+      scale: 0 1;
+    }
+
+    90% {
+      opacity: 1;
+      scale: 1 1;
+    }
+
+    to {
+      opacity: 0;
+      scale: 1 1;
+    }
+  }
+
+  @keyframes rb-show {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes rb-strike {
+    from {
+      color: var(--brand-text);
+      text-decoration-color: transparent;
+    }
+  }
+</style>

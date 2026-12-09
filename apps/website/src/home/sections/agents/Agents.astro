@@ -1,23 +1,30 @@
 ---
 import Label from '../infrastructure/Label.astro';
+import Rail from '../rail/Rail.astro';
 import '../scale.css';
 import '../section.css';
+import Add from './Add.astro';
 import { HEADLINE, OPENER } from './agents';
 import Docs from './Docs.astro';
 import Gates from './Gates.astro';
 import Loop from './Loop.astro';
 import Tools from './Tools.astro';
+import Worktrees from './Worktrees.astro';
 
 /*
  * The home page's "Built for coding agents" section, in the language of the label hero: a quiet dark page and dark
- * surfaces. The logo's teal tape appears once, on the headline. Sizes and spacing come from the sections' shared scale
- * (`../scale.css`). Every word and sample value is in `agents.ts`.
+ * surfaces. Sizes and spacing come from the sections' shared scale (`../scale.css`). Every word and sample value is in
+ * `agents.ts`.
  *
- * Four pictures, each of its own kind. The lead is a crowd of nameless tools beside the six named ones, and the six
- * names are the one bright thing in the section. Under it, in one row: an agent's run as a transcript, the form a
- * person confirms a delete in, and one docs lookup as a definition.
+ * The head, then the section's six points as a rail of cards (`../rail/`): a card is a picture over a title and one
+ * line. Each picture is a different familiar thing: an agent's list of tools beside one call's result, a transcript of
+ * an agent run, a confirmation form, an entry of a reference, the agents found on a machine, and two worktrees with a
+ * line between them.
+ *
+ * The logo's teal tape appears once, on the headline. Inside the cards teal marks only the one thing a card is about.
  */
 ---
+
 
 <section class="ag home-section" id="agents" aria-labelledby="ag-title">
   <div class="ag__frame">
@@ -28,48 +35,32 @@ import Tools from './Tools.astro';
       </h2>
       <p class="ag__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
     </header>
-    <Tools />
-    <div class="ag__trio">
-      <Loop />
-      <Gates />
-      <Docs />
-    </div>
   </div>
+  <Rail label={`${HEADLINE.before} ${HEADLINE.taped}`}>
+    <Tools />
+    <Loop />
+    <Gates />
+    <Docs />
+    <Add />
+    <Worktrees />
+  </Rail>
 </section>
 
 <style is:global>
-  /* The shared section values (`../section.css`) under this section's names, and its own. */
+  /* The shared section values (`../section.css`) under this section's names, for the pictures in its cards. */
   .ag {
-    --ag-gutter: var(--home-gutter);
-    --ag-font: var(--home-font);
-    --ag-mono: var(--home-mono);
     --ag-soft: var(--home-soft);
     --ag-quiet: var(--home-quiet);
     --ag-faint: var(--home-faint);
-    --ag-line: var(--home-line);
-    --ag-card: var(--home-card);
-    --ag-card-border: var(--home-card-border);
-    --ag-card-shadow: var(--home-card-shadow);
-    --ag-well: var(--home-well);
-    --ag-bad: var(--home-bad);
-    /* What worked, in the logo's teal. */
-    --ag-good: var(--brand-teal);
-    border-block-start: 1px solid var(--ag-line);
-  }
-
-  .ag .home-point__line code {
-    color: var(--brand-text);
-    font: 0.875em var(--ag-mono);
-    white-space: nowrap;
+    padding-block: var(--home-section-pad);
+    border-block-start: 1px solid var(--home-line);
   }
 </style>
 
 <style>
   .ag__frame {
-    container-type: inline-size;
-    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--ag-gutter));
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--home-gutter));
     margin-inline: auto;
-    padding-block: var(--home-section-pad);
   }
 
   /* The logo's white words, with who the section is for on the section's one piece of teal tape. */
@@ -101,20 +92,5 @@ import Tools from './Tools.astro';
 
   .ag__head {
     margin-block-end: var(--home-head-gap);
-  }
-
-  /* The three smaller points share a row. */
-  .ag__trio {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    column-gap: clamp(2rem, 3.6cqi, 3.5rem);
-    margin-block-start: var(--home-point-gap);
-  }
-
-  @container (max-width: 66rem) {
-    .ag__trio {
-      grid-template-columns: minmax(0, 34rem);
-      row-gap: var(--home-point-gap);
-    }
   }
 </style>

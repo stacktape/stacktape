@@ -1,75 +1,73 @@
 ---
 import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
-import { getResourceVisual } from '@stacktape/ui-react/resource-icon/catalog';
-import type { HTMLAttributes } from 'astro/types';
 
 /**
- * One part of the sample stack, as section 1's cross-section draws a part: its icon in its AWS category's colour, its
- * name as the config spells it, and how it runs.
+ * One part of the sample stack as a row of the lead picture: its icon in grey, its name as the config spells it, and
+ * how dev mode runs it. A part that runs on the laptop ends in a small teal square: it is on, and it is local.
  */
-type Props = HTMLAttributes<'div'> & {
+type Props = {
   name: string;
   /** The Stacktape resource type, for the icon. */
   type: string;
-  runs?: string;
+  runs: string;
+  local?: boolean;
+  /** The part's place in its list, for the order the parts start in while the card plays. */
+  at: number;
 };
 
-const { name, type, runs, class: className, ...attrs } = Astro.props;
-const tone = `var(--stp-aws-category-${getResourceVisual(type)?.category ?? 'compute'})`;
+const { name, type, runs, local = false, at } = Astro.props;
 ---
 
-<div {...attrs} class:list={['ld-part', className]} style={`--ld-tone: ${tone}`}>
-  <span class="ld-part__tile"><ResourceIcon resourceType={type} size={16} /></span>
-  <strong>{name}</strong>
-  {runs ? <small>{runs}</small> : null}
-</div>
+<li class:list={['ld-part', local && 'ld-part--local']} style={`--ld-part-at: ${at}`}>
+  <span class="ld-part__tile"><ResourceIcon resourceType={type} size={14} /></span>
+  <b class="rail-mono">{name}</b>
+  <span class="ld-part__runs">{runs}</span>
+  {local ? <i class="ld-part__on" /> : null}
+</li>
 
 <style>
   .ld-part {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-content: center;
+    grid-template-columns: 1.375rem 4rem minmax(0, 1fr) auto;
     align-items: center;
     column-gap: 0.5625rem;
-    min-inline-size: 0;
-    padding: 0.4375rem 0.625rem;
-    border: 1px solid rgb(255 255 255 / 9%);
-    background: #161b1b;
+    block-size: var(--ld-part-size, 1.875rem);
+    padding-inline: 0.75rem;
+  }
+
+  .ld-part + .ld-part {
+    border-block-start: 1px solid var(--rail-hair);
   }
 
   .ld-part__tile {
     display: grid;
-    grid-row: 1 / span 2;
     place-items: center;
-    inline-size: 1.625rem;
-    block-size: 1.625rem;
-    border: 1px solid color-mix(in srgb, var(--ld-tone), transparent 70%);
-    background: color-mix(in srgb, var(--ld-tone), transparent 91%);
-    color: var(--ld-tone);
+    inline-size: 1.375rem;
+    block-size: 1.375rem;
+    border: 1px solid var(--rail-sheet-border);
+    filter: grayscale(1) brightness(1.5);
   }
 
-  .ld-part strong {
-    align-self: end;
-    overflow: hidden;
+  .ld-part b {
+    color: var(--ld-soft);
+    font-weight: 500;
+  }
+
+  .ld-part--local b {
     color: var(--brand-text);
-    font: 500 0.8125rem / 1.35 var(--ld-mono);
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
-  .ld-part small {
-    align-self: start;
+  .ld-part__runs {
     overflow: hidden;
     color: var(--ld-quiet);
     font-size: 0.75rem;
-    line-height: 1.35;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  /* A part with nothing under its name: the name stands at the icon's middle. */
-  .ld-part strong:last-child {
-    grid-row: 1 / span 2;
-    align-self: center;
+  .ld-part__on {
+    inline-size: 0.4375rem;
+    block-size: 0.4375rem;
+    background: var(--brand-teal);
   }
 </style>

@@ -1,24 +1,31 @@
 ---
 import Label from '../infrastructure/Label.astro';
+import Rail from '../rail/Rail.astro';
 import '../scale.css';
 import '../section.css';
-import Cost from './Cost.astro';
+import DevBox from './DevBox.astro';
 import { HEADLINE, OPENER } from './local-dev';
-import Loops from './Loops.astro';
 import PublicUrl from './PublicUrl.astro';
+import Rebuild from './Rebuild.astro';
+import Remote from './Remote.astro';
 import Split from './Split.astro';
+import Tunnel from './Tunnel.astro';
 
 /*
  * The home page's local development section, in the language of the label hero: a quiet dark page and the logo's
- * tape. Its sizes come from the page's shared scale (`sections/scale.css`). Teal tape appears once, on the claim the
- * headline ends in; a point has at most one piece of grey tape, on the fact that matters most in its picture. Every
- * word and sample value is in `local-dev.ts`.
+ * tape. Its sizes come from the page's shared scale (`sections/scale.css`). Every word and sample value is in
+ * `local-dev.ts`.
  *
- * One thing is loud: the laptop of the lead picture, with the command and what it runs. Four pictures, each of its own
- * kind: the stack split between that laptop and the AWS account, two loops as their steps in a row with what a
- * database reset keeps, a team's month as a bill, and the route of a request through a public URL.
+ * The head, then the section's six points as a rail of cards (`../rail/`): a card is a picture over a title and one
+ * line. Each picture is a different familiar thing: a laptop beside the corner of an AWS account, two small windows
+ * of watch mode and a database reset, a machine with its two states and prices, a webhook's address over the laptop it
+ * leads to, a switch for each database, and a terminal over a database client.
+ *
+ * Teal tape appears once, on the claim the headline ends in. Inside the cards teal marks only the one thing a card is
+ * about.
  */
 ---
+
 
 <section class="ld home-section" id="local-dev" aria-labelledby="ld-title">
   <div class="ld__frame">
@@ -29,53 +36,32 @@ import Split from './Split.astro';
       </h2>
       <p class="ld__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
     </header>
-    <div class="ld__points">
-      <Split />
-      <div class="ld__pair">
-        <Loops />
-        <Cost />
-      </div>
-      <PublicUrl />
-    </div>
   </div>
+  <Rail label={`${HEADLINE.before} ${HEADLINE.taped}`}>
+    <Split />
+    <Rebuild />
+    <DevBox />
+    <PublicUrl />
+    <Remote />
+    <Tunnel />
+  </Rail>
 </section>
 
 <style is:global>
-  /* The shared section values (`../section.css`) under this section's names, and its own. */
+  /* The shared section values (`../section.css`) under this section's names, for the pictures in its cards. */
   .ld {
-    --ld-gutter: var(--home-gutter);
-    --ld-font: var(--home-font);
-    --ld-mono: var(--home-mono);
     --ld-soft: var(--home-soft);
     --ld-quiet: var(--home-quiet);
     --ld-faint: var(--home-faint);
-    --ld-line: var(--home-line);
-    --ld-surface: var(--home-surface);
-    --ld-well: var(--home-well);
-    --ld-page: #0c1010;
-    --home-point-measure: 36em;
-    border-block-start: 1px solid var(--ld-line);
-  }
-
-  .ld .home-point__line code {
-    color: var(--brand-text);
-    font: 0.9em var(--ld-mono);
-  }
-
-  /* A quiet name over a picture or over a part of one. */
-  .ld .ld-tag {
-    color: var(--ld-quiet);
-    font-size: 0.8125rem;
-    line-height: 1.4;
+    padding-block: var(--home-section-pad);
+    border-block-start: 1px solid var(--home-line);
   }
 </style>
 
 <style>
   .ld__frame {
-    container-type: inline-size;
-    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--ld-gutter));
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--home-gutter));
     margin-inline: auto;
-    padding-block: var(--home-section-pad);
   }
 
   /* The logo's white words, with the claim on the section's one piece of teal tape. */
@@ -107,25 +93,5 @@ import Split from './Split.astro';
 
   .ld__head {
     margin-block-end: var(--home-head-gap);
-  }
-
-  .ld__points {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: var(--home-point-gap);
-  }
-
-  /* The two loops and the team's bill share a row. */
-  .ld__pair {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    column-gap: clamp(2.5rem, 6cqi, 5.5rem);
-  }
-
-  @container (max-width: 60rem) {
-    .ld__pair {
-      grid-template-columns: minmax(0, 1fr);
-      row-gap: var(--home-point-gap);
-    }
   }
 </style>
