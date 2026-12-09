@@ -1,8 +1,10 @@
 /**
  * What a rail (`Rail.astro`) does beyond scrolling, which the browser does by itself:
  *
- * - The index names the cards in view (bright, over a thin teal line), and a click on a name brings its card to the
- *   frame's left edge. The two buttons move one card and are disabled at the row's ends.
+ * - It tells the styles how far the row has scrolled and how far it still can. From that the cards fade out at an
+ *   edge the row goes on past, the two buttons show only where they lead somewhere, and the line under the row shows
+ *   the part in view. The buttons move one card.
+ * - The first time the row comes into view, its cards arrive from the right.
  * - A mouse can drag the row. Touch, trackpads and the wheel use native scrolling, and vertical page scrolling is
  *   never intercepted.
  * - With a card focused, the left and right arrow keys move to its neighbour.
@@ -10,8 +12,8 @@
  *   when it comes into view. Nothing plays for someone who asked for reduced motion.
  */
 
-/** The share of a card's width that has to be inside the window for the index to count it as in view. */
-const IN_VIEW = 0.6;
+/** How many cards arrive one after another when the row first comes into view; the rest arrive with the last. */
+const ARRIVE_IN_TURN = 4;
 /** How far the mouse moves with its button down before the row follows it. */
 const DRAG_START = 5;
 /** How far past a card's edge a drag has to end to settle on the next card, as a share of a card's width. */
@@ -21,46 +23,33 @@ const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').match
 
 function mount(rail: HTMLElement) {
   const track = rail.querySelector<HTMLElement>('[data-rail-track]');
-  const index = rail.querySelector<HTMLElement>('.rail__index');
+  const thumb = rail.querySelector<HTMLElement>('.rail__thumb');
   const cards = [...rail.querySelectorAll<HTMLElement>('[data-rail-card]')];
-  const names = [...rail.querySelectorAll<HTMLButtonElement>('[data-rail-to]')];
   const steps = [...rail.querySelectorAll<HTMLButtonElement>('[data-rail-step]')];
   const first = cards[0];
-  if (!track || !index || !first) return;
+  if (!track || !first) return;
 
   const end = () => track.scrollWidth - track.clientWidth;
-  /** Where the row stands with each card at the frame's left edge, or as near to it as the row scrolls. */
-  const stops = () => cards.map((card) => Math.min(card.offsetLeft - first.offsetLeft, end()));
+  /** How far right of the frame's edge a card stops once the row has scrolled: `--rail-lead` in `rail.css`. */
+  const lead = () => Math.max(0, parseFloat(getComputedStyle(rail).getPropertyValue('--rail-edge')) - first.offsetLeft);
+  /** Where the row stands with each card in front, or as near to it as the row scrolls. */
+  const stops = () => {
+    const [room, by] = [end(), first.offsetLeft + lead()];
+    return cards.map((card) => Math.min(Math.max(card.offsetLeft - by, 0), room));
+  };
   const nearestStop = (left: number) =>
     stops().reduce((best, stop) => (Math.abs(stop - left) < Math.abs(best - left) ? stop : best));
   const go = (left: number) => track.scrollTo({ left, behavior: reducedMotion() ? 'auto' : 'smooth' });
 
-  let lead = -1;
   const sync = () => {
-    const view = track.getBoundingClientRect();
-    const inView = cards.map((card) => {
-      const box = card.getBoundingClientRect();
-      return (Math.min(box.right, view.right) - Math.max(box.left, view.left)) / box.width >= IN_VIEW;
-    });
-    const from = inView.indexOf(true);
-    const to = inView.lastIndexOf(true);
-    for (const [at, name] of names.entries()) {
-      name.toggleAttribute('data-in-view', inView[at] === true);
-      if (at === from) name.setAttribute('aria-current', 'true');
-      else name.removeAttribute('aria-current');
-    }
-    const [start, last] = [names[from], names[to]];
-    if (start && last) {
-      index.style.setProperty('--rail-thumb-at', `${start.offsetLeft}px`);
-      index.style.setProperty('--rail-thumb-size', `${last.offsetLeft + last.offsetWidth - start.offsetLeft}px`);
-      // On a phone the names scroll too: the first name in view stays in sight.
-      if (from !== lead && index.scrollWidth > index.clientWidth) {
-        index.scrollTo({ left: start.offsetLeft - 20, behavior: lead < 0 || reducedMotion() ? 'auto' : 'smooth' });
-      }
-      lead = from;
-    }
+    const [left, room] = [track.scrollLeft, end()];
+    track.style.setProperty('--rail-scrolled', `${Math.max(left, 0)}px`);
+    track.style.setProperty('--rail-ahead', `${Math.max(room - left, 0)}px`);
+    thumb?.style.setProperty('--rail-seen', String(track.clientWidth / track.scrollWidth));
+    thumb?.style.setProperty('--rail-at', String(room > 0 ? Math.min(Math.max(left / room, 0), 1) : 0));
+    rail.toggleAttribute('data-rail-fits', room <= 1);
     for (const button of steps) {
-      button.disabled = Number(button.dataset.railStep) < 0 ? track.scrollLeft <= 1 : track.scrollLeft >= end() - 1;
+      button.disabled = Number(button.dataset.railStep) < 0 ? left <= 1 : left >= room - 1;
     }
   };
 
@@ -74,9 +63,6 @@ function mount(rail: HTMLElement) {
   void document.fonts.ready.then(syncSoon);
   sync();
 
-  for (const [at, name] of names.entries()) {
-    name.addEventListener('click', () => go(stops()[at] ?? 0));
-  }
   for (const button of steps) {
     button.addEventListener('click', () => {
       const here = track.scrollLeft;
@@ -86,6 +72,21 @@ function mount(rail: HTMLElement) {
           : stops().findLast((stop) => stop < here - 1);
       if (next !== undefined) go(next);
     });
+  }
+
+  if (!reducedMotion() && track.getBoundingClientRect().top > innerHeight) {
+    for (const [at, card] of cards.entries())
+      card.style.setProperty('--rail-nth', String(Math.min(at, ARRIVE_IN_TURN)));
+    rail.toggleAttribute('data-rail-wait', true);
+    const arrive = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        arrive.disconnect();
+        rail.removeAttribute('data-rail-wait');
+      },
+      { threshold: 0.3 }
+    );
+    arrive.observe(track);
   }
 
   track.addEventListener('keydown', (event) => {

@@ -15,16 +15,6 @@ export const OPENER = {
   claim: 'Stacktape reads your code and designs your infrastructure like a senior DevOps team would.'
 };
 
-/** The section's points in the order of the rail's cards, each with the short name the index shows for it. */
-export const POINTS = [
-  { id: 'p1', name: 'Setup wizard' },
-  { id: 'p2', name: 'Heavy lifting' },
-  { id: 'p3', name: 'Override' },
-  { id: 'a2', name: 'Import' },
-  { id: 'a3', name: 'Docker check' },
-  { id: 'a4', name: 'Durable workflows' }
-] as const;
-
 /**
  * The six resources of the sample, in the order of the cost list: what each is, the AWS service behind it, what it costs and
  * where it was found.

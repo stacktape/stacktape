@@ -9,7 +9,7 @@ import Runaway from './Runaway.astro';
 import Savings from './Savings.astro';
 import Sleep from './Sleep.astro';
 import Spot from './Spot.astro';
-import { HEADLINE, OPENER, POINTS } from './section2';
+import { HEADLINE, OPENER } from './section2';
 
 /*
  * The home page's second section, in the language of the label hero and at the sections' shared scale (`scale.css`).
@@ -35,7 +35,7 @@ import { HEADLINE, OPENER, POINTS } from './section2';
       <p class="s2__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
     </header>
   </div>
-  <Rail label={`${HEADLINE.before} ${HEADLINE.taped} ${HEADLINE.plain}`} points={POINTS}>
+  <Rail label={`${HEADLINE.before} ${HEADLINE.taped} ${HEADLINE.plain}`}>
     <Savings />
     <Sleep />
     <Cheap />

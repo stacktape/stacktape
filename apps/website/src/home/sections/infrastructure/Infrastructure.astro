@@ -9,7 +9,7 @@ import Import from './Import.astro';
 import Label from './Label.astro';
 import Proposal from './Proposal.astro';
 import Workflow from './Workflow.astro';
-import { HEADLINE, OPENER, POINTS } from './section1';
+import { HEADLINE, OPENER } from './section1';
 
 /*
  * The home page's first section, in the label hero's language (`heroes/label/Hero.astro`): a quiet dark page and dark
@@ -35,7 +35,7 @@ import { HEADLINE, OPENER, POINTS } from './section1';
       <p class="s1__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
     </header>
   </div>
-  <Rail label={`${HEADLINE.taped} ${HEADLINE.plain}`} points={POINTS}>
+  <Rail label={`${HEADLINE.taped} ${HEADLINE.plain}`}>
     <Proposal />
     <HeavyLifting />
     <Extend />

@@ -16,16 +16,6 @@ export const OPENER = {
   claim: 'Stacktape finds the savings in your real AWS usage and sends them to your team.'
 };
 
-/** The section's points in the order of the rail's cards, each with the short name the index shows for it. */
-export const POINTS = [
-  { id: 'p1', name: 'Automatic savings' },
-  { id: 'p2', name: 'Sleeping stages' },
-  { id: 'p3', name: 'Cheap by design' },
-  { id: 'p4', name: 'Spot' },
-  { id: 'a4', name: 'Spend breakdown' },
-  { id: 'a1', name: 'Runaway queues' }
-] as const;
-
 const PROJECT = 'acme-shop';
 
 /**
