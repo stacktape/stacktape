@@ -1,6 +1,19 @@
 import type { CloudformationChildResourceOverview, NormalizedStackInfoMap } from './contracts';
 
-export const getUserResourcesFromStackInfoMap = (stackInfoMap: NormalizedStackInfoMap | null) => {
+/**
+ * A resource Stacktape adds to a stage for a feature of its own, such as the spend stop workflow (`stp_spendStop`). It
+ * is not one the developer wrote, so the lists of a stage's resources leave it out; it still costs money and still runs.
+ */
+export const isStacktapeOwnResource = (name: string) => name.startsWith('stp_');
+
+/**
+ * The resources the developer's config declares, with their nested children flattened. Stacktape's own resources stay
+ * out unless `includeStacktapeOwn` asks for them: a cost list keeps them, so its rows still add up to the stage's total.
+ */
+export const getUserResourcesFromStackInfoMap = (
+  stackInfoMap: NormalizedStackInfoMap | null,
+  { includeStacktapeOwn = false }: { includeStacktapeOwn?: boolean } = {}
+) => {
   if (!stackInfoMap) {
     return [];
   }
@@ -17,7 +30,8 @@ export const getUserResourcesFromStackInfoMap = (stackInfoMap: NormalizedStackIn
       ({ name, resourceType }) =>
         name !== 'stacktapeServiceLambda' &&
         resourceType !== 'CUSTOM_CLOUDFORMATION' &&
-        resourceType !== 'SHARED_GLOBAL'
+        resourceType !== 'SHARED_GLOBAL' &&
+        (includeStacktapeOwn || !isStacktapeOwnResource(name))
     )
     .map((resource) => {
       let nestedCloudformationResources: {
