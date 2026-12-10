@@ -43,6 +43,9 @@ export type DevBoxState = {
   state: string;
   publicIp?: string;
   privateIp?: string;
+  /** The private DNS name, which a CloudFront VPC origin addresses the box by. */
+  privateDnsName?: string;
+  securityGroupIds?: string[];
   launchTime?: Date;
   /** Whether an instance profile is attached or being attached. */
   hasInstanceProfile?: boolean;
@@ -85,6 +88,8 @@ const toBoxState = (instance: Instance | undefined): DevBoxState | undefined =>
         state: instance.State.Name,
         publicIp: instance.PublicIpAddress,
         privateIp: instance.PrivateIpAddress,
+        privateDnsName: instance.PrivateDnsName || undefined,
+        securityGroupIds: instance.SecurityGroups?.flatMap(({ GroupId }) => (GroupId ? [GroupId] : [])),
         launchTime: instance.LaunchTime,
         hasInstanceProfile: Boolean(instance.IamInstanceProfile)
       }
@@ -650,10 +655,20 @@ export const waitForDevBoxOnline = async ({
     category: 'AWS',
     code: 'DEV_BOX_SSM_TIMEOUT',
     message: `The dev box ${instanceId} runs, but its SSM agent did not connect within ${Math.round(timeoutMs / 60_000)} minutes.`,
-    hints:
-      'The box needs outbound internet for SSM. Check the instance in the EC2 console, then run `stacktape dev` again.'
+    hints: [
+      'The box needs outbound internet for SSM. Check the instance in the EC2 console, then run `stacktape dev` again.',
+      ...REPLACE_DEV_NETWORK_HINTS
+    ]
   });
 };
+
+/**
+ * What to do with a box that never connects to SSM, for instance one of a network created before the box installed
+ * nftables without dnf, which ran out of memory there: a new network gets a healthy box.
+ */
+export const REPLACE_DEV_NETWORK_HINTS = [
+  'When it keeps failing, replace the dev network. Delete the dev stages that use it (`stacktape delete --stage <stage>`) and its `stacktape tunnel --websockets` tunnels (`stacktape tunnel list`, then `stacktape tunnel delete --name <name>`; they get new addresses), then run `stacktape dev network delete`. The next `stacktape dev` or `stacktape tunnel --websockets` creates a new network in about 5 minutes.'
+];
 
 /**
  * Installs the relay of the network's relay parameter on the running box and restarts the relay service (see
@@ -687,6 +702,7 @@ export const deleteDevNetwork = async ({
   network,
   force = false,
   findLiveSessions,
+  beforeDelete,
   onWaiting,
   pollIntervalMs = 5000,
   timeoutMs = DEV_NETWORK_DELETE_TIMEOUT_MS
@@ -696,6 +712,8 @@ export const deleteDevNetwork = async ({
   force?: boolean;
   /** Lists the sessions through the relay of a running box; rejects when it cannot. */
   findLiveSessions: (network: DevNetwork) => Promise<LiveDevSession[]>;
+  /** Runs once the checks passed, right before the network's stack is deleted: removes what depends on the network. */
+  beforeDelete?: () => Promise<void>;
   onWaiting?: (progress: DevNetworkDeletionProgress) => void;
   pollIntervalMs?: number;
   timeoutMs?: number;
@@ -752,6 +770,7 @@ export const deleteDevNetwork = async ({
         hints: 'Delete the dev stages they belong to first, with `stacktape delete --stage <stage>`.'
       });
     }
+    await beforeDelete?.();
     // A session may have started creating or updating the network while the checks above ran.
     stack = await assertNotBeingChanged();
     await aws.stacks.delete(network.stackName);

@@ -2,6 +2,7 @@ import { codeSwapRollbackComplete } from '@domain-services/code-swap/runtime';
 import { codeSwapBeginMutation, codeSwapOperation } from '@domain-services/code-swap/lifecycle-hooks';
 import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
 import { holdStackLock } from '@domain-services/stack-operation-lock';
+import { refuseOverUnfinishedResize } from '../database-resize/deploy-hook';
 import { stpErrors } from '@errors';
 import { configManager } from '@domain-services/config-manager';
 import { stackMetadataNames } from '@stacktape/naming/stack-metadata-names';
@@ -9,8 +10,31 @@ import { getNumericVersion } from '@utils/versioning';
 
 import { initializeRollbackOperation } from '../_utils/initialization';
 import { recordSourceMapActivation, recordSourceMapsBeforeSwitch } from '../_utils/source-map-manifest';
+import { readWorkflowVersionsBeforeSwitch, recordPublishedWorkflowVersions } from '../_utils/workflow-versions';
 import { deleteSupersededSharedLayerVersions } from '../_utils/fn-deployment';
+import { potentiallyPromptBeforeEndingWorkflowRuns } from '../_utils/common';
+import {
+  endInternalWorkflowRuns,
+  featuresOfRelease,
+  nameStageReleaseBeforeUpdate,
+  reconcileStageBeforeOperation,
+  settleStageAfterUpdate
+} from '../_utils/stage-features';
 import { getSharedLayersOfTemplate } from '@domain-services/deployment-artifact-manager/shared-layers';
+import {
+  findAllSpotServices,
+  keepFargateCapacityProvidersForRollback,
+  validateFargateCapacityTransitions
+} from '@domain-services/template-manager/fargate-capacity';
+import { stageTypeForAutomaticActions } from '@stacktape/console-api/stages';
+import { getStpTemplateS3Key } from '@domain-services/deployment-artifact-manager/artifact-names';
+import { readStoredConfig } from '@domain-services/price-estimate/deploy-price';
+import { featuresOfTemplate } from '@domain-services/stacktape-features/reconcile';
+import { assertRollbackMaySleep } from '@domain-services/stacktape-features/stage-power-feature';
+import { stageStateStore } from '@domain-services/stacktape-features/stage-records';
+import { readStageState } from '@helper-lambdas/stage-runtime/stage-state';
+import { awsSdkManager } from '@utils/aws-sdk-manager';
+import { CliError } from '@utils/errors';
 
 type RollbackOperation = Awaited<ReturnType<typeof initializeRollbackOperation>>;
 
@@ -20,6 +44,12 @@ type RollbackSpinner = {
 };
 
 type RollbackExecutionOperation = {
+  /** Asks before the target release deletes or replaces durable workflows with runs in progress. */
+  confirmWorkflowRuns?: (targetVersion: string) => Promise<{ abort: boolean }>;
+  /** Refuses a target release that breaks the capacity rules (`checkRollbackCapacity`). Must not change anything. */
+  checkSpotCapacity?: (targetVersion: string) => Promise<void>;
+  /** Shares the stack lock the rollback took when it started. */
+  holdLock?: typeof holdStackLock;
   args: Pick<RollbackOperation['args'], 'listVersions' | 'rollbackSteps' | 'targetVersion'>;
   deployedStackOverview: Pick<RollbackOperation['deployedStackOverview'], 'getStackMetadata'>;
   deploymentArtifacts: Pick<
@@ -170,6 +200,7 @@ export const commandRollback = async () => {
   const { args, deployedStackOverview, deploymentArtifacts, progress, stack, stackContext, tui } = operation;
 
   return executeRollbackOperation({
+    checkSpotCapacity: checkRollbackCapacity({ stageName: stackContext.stage, deployedVersion: stack.lastVersion }),
     args,
     deployedStackOverview,
     deploymentArtifacts,
@@ -180,7 +211,122 @@ export const commandRollback = async () => {
   });
 };
 
+/**
+ * The capacity rules every template change follows, applied to the release a rollback restores. It reads the target
+ * and deployed templates and changes nothing, so it runs before the rollback verifies or copies any artifact.
+ *
+ * - The release gets the same rewrite `prepareRollbackTemplate` applies: a service that used Spot stays on a capacity
+ *   provider strategy, then the transition rules of a deploy (`validateFargateCapacityTransitions`) apply.
+ * - A release can run every instance of a service on Spot, which a deploy allows only on a positively non-production
+ *   stage. The stage may have become production since, so the rollback decides with the current classification.
+ * - The same for a release with `sleep`: its settings say the stage is non-production, and the stage check would
+ *   trust them (`assertRollbackMaySleep`). Without a config the stage type comes from the config stored with the
+ *   deployed release, which is the stage's current word. A production mark in the state record (a failed deploy made
+ *   the stage production) refuses it unless the config on disk says `non-production`.
+ */
+export const checkRollbackCapacity =
+  ({
+    stageName,
+    deployedVersion,
+    readDeployedStageType = readStageTypeOfRelease,
+    readProductionMark = readProductionMarkOfStage
+  }: {
+    stageName: string;
+    deployedVersion: string | undefined;
+    readDeployedStageType?: (version: string) => Promise<string | undefined>;
+    readProductionMark?: () => Promise<{ since: string; why: string } | undefined>;
+  }) =>
+  async (targetVersion: string) => {
+    if (!deploymentArtifactManager.availablePreviousVersions.includes(targetVersion)) return;
+    const target = await deploymentArtifactManager.getTemplate({ version: targetVersion });
+    const deployed =
+      deployedVersion && deployedVersion !== targetVersion
+        ? await deploymentArtifactManager.getTemplate({ version: deployedVersion })
+        : undefined;
+    keepFargateCapacityProvidersForRollback({ rollbackTemplate: target, deployedTemplate: deployed });
+    validateFargateCapacityTransitions({ previousTemplate: deployed, candidateTemplate: target });
+    if (featuresOfTemplate(target).includes('stage-power')) {
+      assertRollbackMaySleep({
+        targetVersion,
+        productionMark: await readProductionMark(),
+        configStageType: configManager.config?.stackConfig?.stageType,
+        stageName,
+        explicitStageType:
+          configManager.config?.stackConfig?.stageType ??
+          (deployedVersion && deployedVersion !== targetVersion
+            ? await readDeployedStageType(deployedVersion)
+            : undefined),
+        consoleStageType: configManager.consoleStageType
+      });
+    }
+    const allSpot = findAllSpotServices(target);
+    if (!allSpot.length) return;
+    const { type } = stageTypeForAutomaticActions({
+      stageName,
+      explicitStageType: configManager.config?.stackConfig?.stageType,
+      consoleStageType: configManager.consoleStageType
+    });
+    if (type === 'non-production') return;
+    throw new CliError({
+      category: 'CONFIG_VALIDATION',
+      code: 'ROLLBACK_SPOT_ON_PRODUCTION_STAGE',
+      message: `Release ${targetVersion} can run every instance of ${allSpot.map((id) => `\`${id}\``).join(', ')} on Spot capacity, which AWS can take back at any time. Stage \`${stageName}\` is not known to be non-production, so the rollback stops before it changes anything.`,
+      hints: [
+        'If this stage is not production, set `stackConfig.stageType: non-production` in the config and run the rollback from the project directory.',
+        'Otherwise deploy the old code with `resources.useSpotInstances: { onDemandInstances: 1 }` instead of rolling back.'
+      ]
+    });
+  };
+
+/** The stage's production mark (`StageStateRecord.production`): a deploy or a rollback recorded it as production. */
+const readProductionMarkOfStage = async () => {
+  try {
+    const stored = await readStageState(stageStateStore(deploymentArtifactManager.deploymentBucketName));
+    return stored?.record.production;
+  } catch {
+    // An unreadable record is the reconcile's to restore; the stage's classification still decides.
+    return undefined;
+  }
+};
+
+/** `stackConfig.stageType` of the config a release was deployed with, when it is stored and readable. */
+const readStageTypeOfRelease = async (version: string): Promise<string | undefined> => {
+  const stored = await awsSdkManager.s3
+    .getObjectIfExists({
+      bucketName: deploymentArtifactManager.deploymentBucketName,
+      s3Key: getStpTemplateS3Key(version)
+    })
+    .catch(() => undefined);
+  const config = stored?.body ? readStoredConfig(stored.body) : undefined;
+  const stageType = typeof config === 'object' ? config.stackConfig?.stageType : undefined;
+  return typeof stageType === 'string' ? stageType : undefined;
+};
+
+/** Checks the target release's template against the deployed one, before the rollback copies anything for it. */
+const confirmWorkflowRunsBeforeRollback = async (targetVersion: string) => {
+  const newTemplate = await deploymentArtifactManager.getTemplate({ version: targetVersion });
+  const confirmation = await potentiallyPromptBeforeEndingWorkflowRuns({ newTemplate });
+  if (confirmation.abort) return confirmation;
+  // CloudFormation must not change a database while a resize swaps its instances.
+  await refuseOverUnfinishedResize({
+    bucketName: deploymentArtifactManager.deploymentBucketName,
+    operation: 'rollback'
+  });
+  // What a feature changed at run time (a sleeping stage, a stop by spend protection) is brought back before the
+  // rollback changes anything. The release it restores may be from before a feature was turned on.
+  await reconcileStageBeforeOperation({
+    operation: 'rollback',
+    featuresAfterOperation: featuresOfRelease(newTemplate),
+    releaseAfterOperation: newTemplate
+  });
+  await endInternalWorkflowRuns(confirmation.internalWorkflowsEnded);
+  return confirmation;
+};
+
 export const executeRollbackOperation = async ({
+  confirmWorkflowRuns = confirmWorkflowRunsBeforeRollback,
+  checkSpotCapacity,
+  holdLock = holdStackLock,
   args,
   deployedStackOverview,
   deploymentArtifacts,
@@ -195,7 +341,7 @@ export const executeRollbackOperation = async ({
   }
 
   // The rollback took the lock when it started, before it read the stack. This shares it.
-  const lock = await holdStackLock({
+  const lock = await holdLock({
     bucketName: deploymentArtifactManager.deploymentBucketName,
     operation: 'rollback'
   });
@@ -212,8 +358,15 @@ export const executeRollbackOperation = async ({
 
   tui.info(`Rolling back from ${currentVersion || 'unknown'} to ${targetVersion}`);
 
+  // Before anything is verified or copied: verifying a release can copy a missing image into the repository.
+  await checkSpotCapacity?.(targetVersion);
+
   // Verify target version artifacts exist
   await verifyArtifactsExist({ deploymentArtifacts, targetVersion, tui });
+
+  // The target release may predate a durable workflow, or replace its function: its runs in progress would fail.
+  const { abort } = await confirmWorkflowRuns(targetVersion);
+  if (abort) return null;
 
   // Check rollback safety and warn
   const { warnings } = checkRollbackSafety({ deployedStackOverview });
@@ -239,19 +392,28 @@ export const executeRollbackOperation = async ({
 
   // Preparing copies artifacts and can take long. A paused rollback that lost the lock must not overwrite the newer one.
   await lock.confirm();
+  const workflowVersionsBefore = await readWorkflowVersionsBeforeSwitch(template);
   try {
     codeSwapBeginMutation();
+    // The release the rollback restores is the one in effect from here on: its functions read its own settings.
+    await nameStageReleaseBeforeUpdate({ rollbackTo: template });
     await stack.deployStackForRollback(templateUrl);
+    await settleStageAfterUpdate({ rolledBack: false });
     await deploymentArtifacts.tagRestoredFunctions();
     spinner.success({ text: `Stack rolled back to ${targetVersion} (deployed as ${newVersion})` });
     // The restored template's layers are CloudFormation's; versions fast deployments published may now be unused.
     await deleteSupersededSharedLayerVersions({ layers: getSharedLayersOfTemplate(template) });
   } catch (err) {
     spinner.error(`Rollback deployment failed`);
+    // CloudFormation went back to the release that was deployed before this command.
+    await settleStageAfterUpdate({ rolledBack: true });
     throw err;
   } finally {
-    // Records what the rollback switched, also when it failed partway. It never throws.
-    await recordSourceMapActivation(sourceMapManifest);
+    // Records what the rollback switched, also when it failed partway. Neither throws.
+    await Promise.all([
+      recordSourceMapActivation(sourceMapManifest),
+      recordPublishedWorkflowVersions(workflowVersionsBefore)
+    ]);
   }
 
   await codeSwapRollbackComplete(newVersion, targetVersion, Boolean(template.Resources.StacktapeCodeSwapTable));

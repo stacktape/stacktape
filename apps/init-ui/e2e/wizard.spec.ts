@@ -736,6 +736,14 @@ test('signed out, it deploys without an account, then offers the Console and con
   await expect(live).toContainText('Site');
   await expect(live).toContainText('Region eu-west-1');
 
+  // The database is protected on production stages only, so `dev` is removed with one delete.
+  const manage = page.getByRole('region', { name: 'Manage this deployment' });
+  await expect(manage).toContainText('Deletes everything this deploy created, including the database and its data.');
+  await expect(manage).not.toContainText('Deletion protection is on');
+  await manage.getByRole('button', { name: 'Delete command' }).click();
+  await expect(manage.getByText(/^stacktape delete --config stacktape\.yml/)).toBeVisible();
+  await manage.getByRole('button', { name: 'Delete command' }).click();
+
   const offer = page.getByRole('region', { name: 'Stacktape Console' });
   await expect(offer).toContainText('Free while your AWS spend stays under $200/month');
   const consoleTab = page.waitForEvent('popup');

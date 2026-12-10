@@ -294,7 +294,7 @@ const getSubnet = ({
     return mode === 'vpc' || mode === 'scoping-workloads-in-vpc' ? 'public' : null;
   }
 
-  if ((type === 'function' || type === 'deployment-script') && props.joinDefaultVpc) {
+  if ((type === 'function' || type === 'durable-workflow' || type === 'deployment-script') && props.joinDefaultVpc) {
     return vpcFunctionsUsePrivateSubnets ? 'private' : 'public';
   }
 
@@ -452,6 +452,7 @@ const ENGINE_NAMES: Record<string, string> = {
 
 const TYPE_LABELS: Record<string, string> = {
   function: 'Function',
+  'durable-workflow': 'Durable workflow',
   'deployment-script': 'Deployment script',
   'batch-job': 'Batch job',
   bastion: 'Bastion host',
@@ -1665,15 +1666,15 @@ export const buildDiagramTopology = ({
       addFirewallEdge({ ...graph, firewallName: props.useFirewall, protectedId: node.id });
     }
 
-    // ── Function / batch-job events ──
-    if (type === 'function' || type === 'batch-job') {
+    // ── Function / durable workflow / batch-job events ──
+    if (type === 'function' || type === 'durable-workflow' || type === 'batch-job') {
       addEventEdges({
         ...graph,
         nodeId: node.id,
         events: getField(resource, 'events'),
         // Batch jobs are started, not answered; a function's request edge needs no label.
         requestLabel: type === 'batch-job' ? 'start' : undefined,
-        targetKind: type
+        targetKind: type === 'batch-job' ? 'batch-job' : 'function'
       });
     }
 
@@ -1878,7 +1879,13 @@ export const buildDiagramTopology = ({
 
   // Phase 6: Declared triggers the diagram cannot draw. Grouping tells functions apart by them, and the panel lists them.
   for (const node of userNodes) {
-    if (node.resourceType !== 'function' && node.resourceType !== 'batch-job') continue;
+    if (
+      node.resourceType !== 'function' &&
+      node.resourceType !== 'durable-workflow' &&
+      node.resourceType !== 'batch-job'
+    ) {
+      continue;
+    }
     const events = getField(resources[node.id], 'events');
     const undrawn = (Array.isArray(events) ? events : [])
       .map(describeDeclaredTrigger)

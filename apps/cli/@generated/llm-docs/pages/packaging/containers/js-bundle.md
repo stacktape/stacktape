@@ -121,7 +121,7 @@ export default defineConfig(() => {
 
 ### Node.js version
 
-`nodeVersion` selects the Node.js major version of the image. Supported values are `16` to `24`. The default is `24`.
+`nodeVersion` selects the Node.js major version of the image. Supported values are `16` to `26`. The default is `24`.
 
 ### Bun and Deno
 
@@ -319,7 +319,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `includeFiles` | no | `Array<string>` | - |
 | `minify` | no | `boolean` | `true` |
 | `minifyIdentifiers` | no | `boolean` | `false` |
-| `nodeVersion` | no | `number: 16 \| 17 \| 18 \| 19 \| 20 \| 21 \| 22 \| 23 \| 24` | - |
+| `nodeVersion` | no | `number: 16 \| 17 \| 18 \| 19 \| 20 \| 21 \| 22 \| 23 \| 24 \| 25 \| 26` | - |
 | `outputModuleFormat` | no | `string: "cjs" \| "esm"` | - |
 | `outputSourceMapsTo` | no | `string` | - |
 | `requiresGlibcBinaries` | no | `boolean` | - |

@@ -36,11 +36,11 @@ export const declaredSizing = (
   const megabytes = declaredNumber(memory, scope);
   return {
     settings: {
-      ...(typeof seconds !== 'number' || seconds < 1 || seconds > 900 ? {} : { functionTimeoutSeconds: seconds }),
+      ...(typeof seconds !== 'number' || seconds < 1 || seconds > 1800 ? {} : { functionTimeoutSeconds: seconds }),
       ...(typeof megabytes !== 'number' || megabytes < 128 || megabytes > 10240 ? {} : { functionMemoryMb: megabytes })
     },
     unresolved: [
-      ...(seconds === UNRESOLVED || (typeof seconds === 'number' && (seconds < 1 || seconds > 900))
+      ...(seconds === UNRESOLVED || (typeof seconds === 'number' && (seconds < 1 || seconds > 1800))
         ? (['timeout'] as const)
         : []),
       ...(megabytes === UNRESOLVED || (typeof megabytes === 'number' && (megabytes < 128 || megabytes > 10240))

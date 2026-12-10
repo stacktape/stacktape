@@ -1,0 +1,192 @@
+---
+import Label from '../infrastructure/Label.astro';
+import { GATES } from './agents';
+
+/*
+ * What `stacktape_cli` does with a command, as three plain rows: a read runs, a change runs once the agent confirms
+ * it, a delete waits for a person. Under the last row is what that person sees: the form the agent's client shows,
+ * redrawn with the server's own words. The point's one grey label is on where a delete ends.
+ */
+const { form } = GATES;
+/** The point's line, with what stands between backticks set as code. */
+const line = GATES.line.split('`');
+const summary = GATES.tiers
+  .map((tier) => `${tier.level} (${tier.commands.join(', ')}): ${tier.outcome.toLowerCase()}. ${tier.detail}`)
+  .concat(`${form.label}: ${form.message}. Target: ${form.target}. ${form.field}. ${form.decline} or ${form.accept}.`)
+  .join(' ');
+---
+
+<article class="gt" data-home-point="p3">
+  <h3 class="home-point__title">{GATES.title}</h3>
+  <p class="home-point__line">{line.map((part, index) => (index % 2 ? <code>{part}</code> : part))}</p>
+  <figure class="gt__figure" role="img" aria-label={summary}>
+    <ul class="gt__tiers">
+      {
+        GATES.tiers.map((tier) => (
+          <li class:list={['gt__tier', 'human' in tier && 'gt__tier--human']}>
+            <b>{tier.level}</b>
+            <span class="gt__commands">
+              {tier.commands.map((command) => (
+                <code>{command}</code>
+              ))}
+            </span>
+            {'human' in tier ? (
+              <Label tilt={-1.3} class="gt__outcome">
+                {tier.outcome}
+              </Label>
+            ) : (
+              <span class="gt__outcome">{tier.outcome}</span>
+            )}
+          </li>
+        ))
+      }
+    </ul>
+    <div class="gt__form">
+      <p class="gt__message">{form.message}</p>
+      <p class="gt__target">Target: {form.target}</p>
+      <p class="gt__field">
+        <i></i>
+        {form.field}
+      </p>
+      <p class="gt__buttons">
+        <span>{form.decline}</span>
+        <span>{form.accept}</span>
+      </p>
+    </div>
+  </figure>
+</article>
+
+<style>
+  .gt {
+    container-type: inline-size;
+  }
+
+  .gt__figure {
+    margin-block-start: 1.25rem;
+  }
+
+  /* A row: what the command can do, the commands, and what happens to them. */
+  .gt__tier {
+    display: grid;
+    grid-template-columns: 4.25rem minmax(0, 1fr);
+    align-items: baseline;
+    gap: 0 0.75rem;
+    padding-block: 0.5rem;
+    border-block-start: 1px solid var(--ag-line);
+    color: var(--ag-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.45;
+  }
+
+  .gt__tier:first-child {
+    border-block-start: 0;
+    padding-block-start: 0;
+  }
+
+  .gt__tier b {
+    grid-row: 1 / span 2;
+    color: var(--ag-soft);
+    font-weight: 600;
+  }
+
+  .gt__commands {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.75rem;
+    font-family: var(--ag-mono);
+    font-variant-ligatures: none;
+  }
+
+  .gt__commands code {
+    font: inherit;
+    white-space: nowrap;
+  }
+
+  .gt__outcome {
+    grid-column: 2;
+    color: var(--ag-soft);
+  }
+
+  /* The one row that ends at a person. */
+  .gt__tier--human {
+    align-items: center;
+    padding-block-end: 0.75rem;
+    color: var(--ag-soft);
+  }
+
+  .gt__tier--human b {
+    color: var(--brand-text);
+  }
+
+  .gt :global(.s1-label.gt__outcome) {
+    justify-self: start;
+    margin-block-start: 0.3125rem;
+    font-size: 0.8125rem;
+    transform-origin: 0 50%;
+  }
+
+  /* What the person sees: the form their agent's client shows, on the hero's card. */
+  .gt__form {
+    padding: 0.875rem 1rem;
+    border: 1px solid var(--ag-card-border);
+    background: var(--ag-card);
+    box-shadow: var(--ag-card-shadow);
+  }
+
+  .gt__message {
+    color: var(--brand-text);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .gt__target {
+    margin-block-start: 0.125rem;
+    color: var(--ag-quiet);
+    font: 0.75rem / 1.5 var(--ag-mono);
+    font-variant-ligatures: none;
+    overflow-wrap: anywhere;
+  }
+
+  .gt__field {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-block-start: 0.625rem;
+    color: var(--ag-soft);
+    font-size: 0.8125rem;
+    line-height: 1.3;
+  }
+
+  /* The box only the person can tick. */
+  .gt__field i {
+    flex: none;
+    inline-size: 0.875rem;
+    block-size: 0.875rem;
+    border: 1px solid rgb(255 255 255 / 34%);
+    background: var(--ag-well);
+  }
+
+  .gt__buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-block-start: 0.625rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.3;
+  }
+
+  .gt__buttons span {
+    padding: 0.3125rem 0.75rem;
+    border: 1px solid rgb(255 255 255 / 12%);
+    color: var(--ag-soft);
+  }
+
+  .gt__buttons span + span {
+    border-color: transparent;
+    background: var(--brand-control);
+    box-shadow: var(--brand-edge);
+    color: var(--brand-text);
+  }
+</style>

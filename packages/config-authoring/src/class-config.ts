@@ -71,6 +71,7 @@ const STANDARD_COMPUTE_CONNECTION_TARGET_CLASSES = [
   'SnsTopic',
   'KinesisStream',
   'StateMachine',
+  'DurableWorkflow',
   'OpenSearchDomain',
   'EfsFilesystem'
 ] as const satisfies readonly ResourceClassName[];
@@ -93,6 +94,7 @@ const VPC_COMPUTE_CONNECTION_TARGET_CLASSES = [
   'SnsTopic',
   'KinesisStream',
   'StateMachine',
+  'DurableWorkflow',
   'OpenSearchDomain',
   'EfsFilesystem'
 ] as const satisfies readonly ResourceClassName[];
@@ -200,6 +202,22 @@ export const RESOURCES_CONVERTIBLE_TO_CLASSES = [
     propsType: 'LambdaFunctionProps',
     interfaceName: 'LambdaFunction',
     sourceFile: 'functions.d.ts',
+    hasAugmentedProps: true,
+    canConnectTo: [
+      ...VPC_SERVICE_CONNECTION_TARGET_CLASSES,
+      'PrivateService',
+      'WebService',
+      'LambdaFunction',
+      'BatchJob',
+      'UserAuthPool'
+    ]
+  },
+  {
+    className: 'DurableWorkflow',
+    resourceType: 'durable-workflow',
+    propsType: 'DurableWorkflowProps',
+    interfaceName: 'DurableWorkflow',
+    sourceFile: 'durable-workflows.d.ts',
     hasAugmentedProps: true,
     canConnectTo: [
       ...VPC_SERVICE_CONNECTION_TARGET_CLASSES,
@@ -1139,6 +1157,24 @@ export const MISC_TYPES_CONVERTIBLE_TO_CLASSES = [
     jsdoc: 'Triggers an alarm when the number of messages received from an SQS queue crosses the threshold.'
   },
   {
+    className: 'DurableWorkflowFailedRunsTrigger',
+    typeValue: 'durable-workflow-failed-runs',
+    propsType: 'DurableWorkflowFailedRunsTrigger',
+    interfaceName: 'DurableWorkflowFailedRunsTrigger',
+    sourceFile: 'alarms.d.ts',
+    typeOnly: true,
+    jsdoc: 'Triggers an alarm when a run of a durable workflow fails.'
+  },
+  {
+    className: 'DurableWorkflowTimedOutRunsTrigger',
+    typeValue: 'durable-workflow-timed-out-runs',
+    propsType: 'DurableWorkflowTimedOutRunsTrigger',
+    interfaceName: 'DurableWorkflowTimedOutRunsTrigger',
+    sourceFile: 'alarms.d.ts',
+    typeOnly: true,
+    jsdoc: 'Triggers an alarm when a run of a durable workflow exceeds its run timeout.'
+  },
+  {
     className: 'SqsQueueNotEmptyTrigger',
     typeValue: 'sqs-queue-not-empty',
     propsType: 'SqsQueueNotEmptyTrigger',
@@ -1236,6 +1272,7 @@ export const CONTAINER_PACKAGING_TYPE_TO_CLASS: Record<string, string> = Object.
 /** Resource types whose `packaging` is a Lambda packaging. Every other packaging-bearing resource holds a container. */
 export const LAMBDA_PACKAGING_RESOURCE_TYPES: ReadonlySet<string> = new Set([
   'function',
+  'durable-workflow',
   'edge-lambda-function',
   'deployment-script',
   'custom-resource-definition'

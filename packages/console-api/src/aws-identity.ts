@@ -41,7 +41,12 @@ export const reportAlarmEventInputSchema = z.object({
       properties: z.unknown()
     })
   ),
-  details: z.record(z.string(), z.unknown()).optional()
+  details: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * The alarm Lambda read the stage's live state record and sends only what fired while the stage was awake (CLI 4.1
+   * and later). The Console then applies no sleep check of its own, because its copy of that state can be minutes old.
+   */
+  sleepChecked: z.boolean().optional()
 });
 
 /** The most occurrences one aggregated report may carry; the detector caps at this so a larger storm still counts. */
@@ -96,6 +101,11 @@ export const reportUptimeResultsInputSchema = z.object({
         /** 0 for the on-the-minute probe, 1 for the +30s probe of 30-second checks. */
         probeOrdinal: z.number().int().min(0).max(1),
         status: z.enum(['up', 'down']),
+        /**
+         * The answer came from the waker of a sleeping or waking stage (`x-stacktape-stage`). The Console counts it
+         * neither as a failure nor as a success. A Console from before this field drops it and counts the `status`.
+         */
+        stageAsleep: z.boolean().optional(),
         httpStatus: z.number().int().optional(),
         latencyMs: z.number().min(0).optional(),
         timings: z
@@ -113,12 +123,32 @@ export const reportUptimeResultsInputSchema = z.object({
     .max(500)
 });
 
+/**
+ * The stage check's report of a stage's Stacktape-owned workflows (sleep, database resize, spend stops): which workflows
+ * the stack has, and its state record as the check read it. The Console keeps only the fields its pages show. Sent when
+ * the record changed, and at least hourly.
+ */
+export const reportStageFeatureStateInputSchema = z.object({
+  stackName: z.string().min(1).max(128),
+  region: z.string().min(1).max(32),
+  /** When the check read the state record (ISO). An older report never replaces a newer one. */
+  readAt: z.string().max(40),
+  workflows: z.array(z.object({ feature: z.string().min(1).max(40), functionName: z.string().min(1).max(64) })).max(10),
+  /**
+   * The state record without what a sleep changed (`before`) and what only the workflows use. Null when the record is
+   * missing or cannot be read, with `recordProblem` saying which.
+   */
+  record: z.record(z.string(), z.unknown()).nullable(),
+  recordProblem: z.enum(['missing', 'unreadable']).optional()
+});
+
 export type ValidateCertificateParams = z.input<typeof validateCertificateInputSchema>;
 export type UpsertDefaultDomainDnsRecordParams = z.input<typeof defaultDomainDnsRecordInputSchema>;
 export type DeleteDefaultDomainDnsRecordParams = z.input<typeof defaultDomainDnsRecordInputSchema>;
 export type ReportAlarmEventParams = z.input<typeof reportAlarmEventInputSchema>;
 export type ReportIssueEventParams = z.input<typeof reportIssueEventInputSchema>;
 export type ReportUptimeResultsParams = z.input<typeof reportUptimeResultsInputSchema>;
+export type ReportStageFeatureStateParams = z.input<typeof reportStageFeatureStateInputSchema>;
 
 /**
  * The id of the issue the report was recorded against, or null when the reporting organization has issue
@@ -145,5 +175,8 @@ export type AwsIdentityTrpcClient = {
   };
   reportUptimeResults: {
     mutate: (args: ReportUptimeResultsParams) => Promise<void>;
+  };
+  reportStageFeatureState: {
+    mutate: (args: ReportStageFeatureStateParams) => Promise<void>;
   };
 };

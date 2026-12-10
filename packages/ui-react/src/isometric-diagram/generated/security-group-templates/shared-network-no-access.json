@@ -549,6 +549,7 @@
       "Properties": {
         "DBInstanceClass": "db.t4g.micro",
         "DBInstanceIdentifier": "security-fixture-orders",
+        "MultiAZ": false,
         "AutoMinorVersionUpgrade": true,
         "DBName": "defdb",
         "Engine": "postgres",

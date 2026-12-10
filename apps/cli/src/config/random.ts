@@ -41,14 +41,16 @@ export const possiblySupportedLangExtensions = [
 export const lambdaRuntimesForFileExtension: {
   [_ext in (typeof possiblySupportedLangExtensions)[number]]: string[];
 } = {
-  js: ['nodejs24.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
-  ts: ['nodejs24.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
-  mjs: ['nodejs24.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
-  mts: ['nodejs24.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
-  cjs: ['nodejs24.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
-  cts: ['nodejs24.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
-  jsx: ['nodejs24.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
-  tsx: ['nodejs24.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
+  // Node.js 24 stays the default: Node.js 26 reached Lambda in November 2026, and native modules often publish
+  // prebuilt binaries for a new major months later.
+  js: ['nodejs24.x', 'nodejs26.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
+  ts: ['nodejs24.x', 'nodejs26.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
+  mjs: ['nodejs24.x', 'nodejs26.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
+  mts: ['nodejs24.x', 'nodejs26.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
+  cjs: ['nodejs24.x', 'nodejs26.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
+  cts: ['nodejs24.x', 'nodejs26.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
+  jsx: ['nodejs24.x', 'nodejs26.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
+  tsx: ['nodejs24.x', 'nodejs26.x', 'nodejs22.x', 'nodejs20.x', 'nodejs18.x'],
   // The first entry is the default runtime, and the build uses the same version. Python's native wheels are built per
   // minor version: many packages pinned before late 2025 (psycopg-binary 3.2.3, pydantic-core 2.27, numpy 2.2) have
   // wheels for 3.13 but not for 3.14, so a 3.14 default would fail their install. 3.13 is also v3's default runtime.
@@ -191,6 +193,12 @@ export const RESOURCE_DEFAULTS = {
     memory: 128,
     timeout: 3
   },
+  'durable-workflow': {
+    memory: 1024,
+    timeout: 300,
+    runTimeout: 31622400,
+    historyRetentionDays: 14
+  },
   'application-load-balancer': {},
   'custom-resource-instance': {},
   'custom-resource-definition': {},
@@ -297,7 +305,14 @@ export const HELPER_LAMBDA_NAMES = [
   'stacktapeServiceLambda',
   'cdnOriginRequestLambda',
   'cdnOriginResponseLambda',
-  'uptimeProber'
+  'uptimeProber',
+  // Functions of the features that act inside a stack. A stack gets them only when it uses such a feature. Their
+  // artifacts are named like the functions (`names.ts`), which no user resource can be named.
+  'stp_stageCheck',
+  'stp_example',
+  'stp_stagePower',
+  'stp_stageWaker',
+  'stp_spendStop'
 ] as const;
 
 export type HelperLambdaName = (typeof HELPER_LAMBDA_NAMES)[number];
@@ -361,7 +376,12 @@ export const HELPER_LAMBDAS = [
   'cdnOriginRequestLambda',
   'cdnOriginResponseLambda',
   'stacktapeServiceLambda',
-  'uptimeProber'
+  'uptimeProber',
+  'stp_stageCheck',
+  'stp_example',
+  'stp_stagePower',
+  'stp_stageWaker',
+  'stp_spendStop'
 ] as const satisfies readonly HelperLambdaName[];
 
 // The console API/table still use the legacy "StackOperation" name, but these
@@ -377,3 +397,22 @@ export const RECORDED_STACKTAPE_COMMANDS = [
 ] as const satisfies readonly StacktapeCommand[];
 
 export type StacktapeRecordedCommand = (typeof RECORDED_STACKTAPE_COMMANDS)[number];
+
+/**
+ * Commands recorded as operations (who changed which run of which workflow, and whether it worked) without their
+ * output: their output can hold run payloads, which never go to Stacktape or to the operation log. The record keeps
+ * only the flags `recordedCommandArgs` allows (stage, region, resource name), never payloads, answers, reasons or
+ * callback IDs.
+ */
+export const RECORDED_COMMANDS_WITHOUT_LOGS = [
+  'workflow:start',
+  'workflow:stop',
+  'workflow:resume',
+  'workflow:rerun',
+  'workflow:approve',
+  'workflow:reject'
+] as const satisfies readonly StacktapeCommand[];
+
+export const isRecordedCommand = (command: string) =>
+  (RECORDED_STACKTAPE_COMMANDS as readonly string[]).includes(command) ||
+  (RECORDED_COMMANDS_WITHOUT_LOGS as readonly string[]).includes(command);

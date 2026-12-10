@@ -1,0 +1,186 @@
+---
+import Label from '../infrastructure/Label.astro';
+import { ERROR_LOGS, ERRORS } from './data';
+
+/*
+ * Before and after, one over the other: a few of the log lines of `api` as CloudWatch holds them, the error and its
+ * bundled stack frame among the requests, fading out because there are many more; then the one issue they become.
+ * The issue shows where the source map puts the frame, next to where the bundle said it was. The picture's grey label
+ * is how many log events the one issue stands for.
+ */
+const { issue } = ERRORS;
+const shown = ERROR_LOGS.slice(0, 7);
+const summary = `${ERRORS.source} of ${issue.where[2]}: request lines, and among them, again and again, ${issue.type}: ${issue.message} at ${issue.bundled}. They become one issue: ${issue.type}, ${issue.message}, at ${issue.source}, ${issue.events} ${issue.counted} ${issue.since}, on ${issue.where.join(', ')}.`;
+---
+
+<article class="er" data-home-point="p2">
+  <h3 class="home-point__title">{ERRORS.title}</h3>
+  <p class="home-point__line">{ERRORS.line}</p>
+  <figure class="er__figure" role="img" aria-label={summary}>
+    <p class="ob-tag er__source">{ERRORS.source}</p>
+    <pre class="er__lines">{shown.map((line) => (
+      <span class:list={['er__row', { 'is-error': line.error }]}><time>{line.time}</time><b>{line.level}</b>{line.text}</span>
+    ))}</pre>
+    <i class="er__funnel"></i>
+    <div class="er__issue">
+      <Label tilt={1.5} class="er__count">{`${issue.events} ${issue.counted}`}</Label>
+      <p class="er__type"><i></i>{issue.type}</p>
+      <p class="er__message">{issue.message}</p>
+      <p class="er__frame">
+        <s>{issue.bundled}</s>
+        <i>→</i>
+        <code>{issue.source}</code>
+      </p>
+      <p class="er__where">{issue.where.join('  ·  ')}</p>
+    </div>
+  </figure>
+</article>
+
+<style>
+  .er {
+    container-type: inline-size;
+  }
+
+  .er__figure {
+    --er-neck: 7%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    margin-block-start: 1rem;
+  }
+
+  .er__source {
+    margin-block-end: 0.375rem;
+  }
+
+  /* A terminal's well, full of small lines that fade out: too many to read, which is the point. */
+  .er__lines {
+    padding-block: 0.5rem 0.25rem;
+    overflow: hidden;
+    border: 1px solid rgb(255 255 255 / 6%);
+    border-block-end: 0;
+    background: var(--ob-well);
+    color: var(--ob-faint);
+    font: 0.6875rem / 1.6 var(--ob-mono);
+    font-variant-ligatures: none;
+    font-variant-numeric: tabular-nums;
+    mask-image: linear-gradient(180deg, #000 55%, rgb(0 0 0 / 25%));
+  }
+
+  .er__row {
+    display: block;
+    padding-inline: 0.875rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: pre;
+  }
+
+  .er__row time {
+    margin-inline-end: 1em;
+    opacity: 0.7;
+  }
+
+  .er__row b {
+    display: inline-block;
+    inline-size: 3.6em;
+    font-weight: 400;
+  }
+
+  /* The lines that are the error. */
+  .er__row.is-error {
+    color: color-mix(in srgb, var(--ob-bad), transparent 25%);
+  }
+
+  /* The narrowing between the many lines and the one issue. */
+  .er__funnel {
+    block-size: 0.875rem;
+    background: rgb(255 255 255 / 5%);
+    clip-path: polygon(0 0, 100% 0, calc(100% - var(--er-neck)) 100%, var(--er-neck) 100%);
+  }
+
+  /* The issue, on the flat surface of a quiet picture: what was thrown and where in the source. */
+  .er__issue {
+    position: relative;
+    margin-inline: var(--er-neck);
+    padding: 0.6875rem 0.9375rem 0.75rem;
+    border: 1px solid var(--ob-line);
+    background: var(--ob-surface);
+    font-size: 0.8125rem;
+    line-height: 1.45;
+  }
+
+  .er :global(.er__count) {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 0;
+    inset-inline-end: -0.5rem;
+    translate: 0 -45%;
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+    transform-origin: 100% 50%;
+  }
+
+  .er__type {
+    display: flex;
+    align-items: center;
+    gap: 0.4375rem;
+    color: var(--ob-bad);
+    font-weight: 600;
+  }
+
+  .er__type i {
+    inline-size: 0.375rem;
+    block-size: 0.375rem;
+    background: currentColor;
+  }
+
+  .er__message {
+    margin-block-start: 0.1875rem;
+    color: var(--brand-text);
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-wrap: pretty;
+  }
+
+  /* Where the bundle said it was thrown, and where it was. */
+  .er__frame {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.5rem;
+    margin-block-start: 0.25rem;
+    color: var(--ob-quiet);
+    font: 0.75rem / 1.6 var(--ob-mono);
+    font-variant-ligatures: none;
+  }
+
+  .er__frame i {
+    font-style: normal;
+  }
+
+  .er__frame code {
+    color: var(--brand-text);
+    font: inherit;
+    font-size: 0.8125rem;
+  }
+
+  .er__where {
+    margin-block-start: 0.375rem;
+    color: var(--ob-quiet);
+    white-space: pre-wrap;
+  }
+
+  /* A phone: the issue nearly as wide as the logs. */
+  @container (max-width: 30rem) {
+    .er__figure {
+      --er-neck: 3%;
+    }
+
+    .er__lines {
+      font-size: 0.625rem;
+    }
+
+    .er__row {
+      padding-inline: 0.625rem;
+    }
+  }
+</style>

@@ -1,0 +1,186 @@
+---
+import Label from '../infrastructure/Label.astro';
+import { GUARDRAILS } from './security';
+
+/*
+ * The section's lead: a deploy stopped in a terminal, in the CLI's own words. The sentence that stops it, with the
+ * guardrail's name in it, is the brightest thing in the section, and the point's one grey label says what state the
+ * stage is left in. Beside the terminal, under the words, three of the rules stand as a ticked list.
+ */
+const { rules, terminal } = GUARDRAILS;
+/** The CLI's message, with what stands between backticks set apart. */
+const message = terminal.message.map((sentence) => sentence.split('`'));
+const summary = `Terminal: ${terminal.command}. ${terminal.error}. ${terminal.before} "${GUARDRAILS.guardrail}". ${terminal.message.join(' ').replaceAll('`', '')} ${terminal.state}.`;
+---
+
+<article class="gr" data-home-point="p1">
+  <div class="gr__side">
+    <h3 class="home-point__title">{GUARDRAILS.title}</h3>
+    <p class="home-point__line">{GUARDRAILS.line}</p>
+    <div class="gr__rules">
+      <p>{rules.label}</p>
+      <ul>
+        {rules.names.map((name) => <li>{name}</li>)}
+        <li class="gr__more">{rules.more}</li>
+      </ul>
+    </div>
+  </div>
+  <figure class="gr__terminal" role="img" aria-label={summary}>
+    <p class="gr__command"><i>$</i>{terminal.command}</p>
+    <p class="gr__error">[x] {terminal.error}</p>
+    <p class="gr__blocked">{terminal.before} <span>"{GUARDRAILS.guardrail}"</span></p>
+    <p class="gr__message">
+      {message.map((sentence) => <span>{sentence.map((part, index) => (index % 2 ? <b>{part}</b> : part))}</span>)}
+    </p>
+    <Label tilt={1.3} class="gr__state">{terminal.state}</Label>
+  </figure>
+</article>
+
+<style>
+  /* The words and the rules on the left; the terminal on the right. */
+  .gr {
+    display: grid;
+    grid-template-columns: minmax(0, 0.62fr) minmax(0, 1fr);
+    align-items: center;
+    column-gap: clamp(2rem, 4.5cqi, 4.5rem);
+  }
+
+  .gr__side {
+    min-inline-size: 0;
+  }
+
+  /* Three of the rules, ticked, and how many more there are. */
+  .gr__rules {
+    margin-block-start: 1.375rem;
+    color: var(--sec-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .gr__rules ul {
+    display: grid;
+    gap: 0.3125rem;
+    margin-block-start: 0.5rem;
+    color: var(--sec-soft);
+    font-size: 0.875rem;
+  }
+
+  .gr__rules li {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5625rem;
+  }
+
+  .gr__rules li::before {
+    flex: none;
+    inline-size: 0.875rem;
+    color: var(--sec-good);
+    content: '✓';
+  }
+
+  .gr__rules .gr__more {
+    color: var(--sec-quiet);
+  }
+
+  .gr__rules .gr__more::before {
+    color: var(--sec-faint);
+    content: '+';
+  }
+
+  /* The hero's command slot at the size of a window: the deploy, and the place it stopped. */
+  .gr__terminal {
+    position: relative;
+    display: grid;
+    align-content: start;
+    min-inline-size: 0;
+    padding: clamp(1.125rem, 2.2cqi, 1.75rem) clamp(1.125rem, 2.4cqi, 2rem) clamp(2.25rem, 3.4cqi, 2.75rem);
+    border: 1px solid rgb(255 255 255 / 8%);
+    background: var(--sec-well);
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
+    color: var(--sec-quiet);
+    font: 0.8125rem / 1.65 var(--sec-mono);
+    font-variant-ligatures: none;
+  }
+
+  .gr__terminal i {
+    margin-inline-end: 0.75em;
+    color: var(--sec-faint);
+    font-style: normal;
+    user-select: none;
+  }
+
+  .gr__command {
+    color: var(--sec-soft);
+  }
+
+  .gr__error {
+    margin-block-start: 1rem;
+    color: var(--sec-bad);
+    font-weight: 600;
+  }
+
+  /* The sentence the picture is about: a step larger than the terminal's text, and white. */
+  .gr__blocked {
+    margin-block-start: 0.25rem;
+    color: var(--brand-text);
+    font: 600 clamp(1.0625rem, 1.7cqi, 1.3125rem) / 1.35 var(--sec-mono);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  .gr__blocked span {
+    display: block;
+  }
+
+  .gr__message {
+    margin-block-start: 0.75rem;
+    color: var(--sec-quiet);
+  }
+
+  .gr__message span {
+    display: block;
+  }
+
+  .gr__message b {
+    color: var(--sec-soft);
+    font-weight: 500;
+  }
+
+  /* The state the stage is left in, on a grey label stuck over the terminal's lower edge. */
+  .gr :global(.gr__state) {
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline-end: clamp(1rem, 2.4cqi, 2rem);
+    translate: 0 45%;
+    padding: 0.26em 0.74em 0.32em;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    letter-spacing: -0.012em;
+  }
+
+  /* The words and the rules over the terminal. */
+  @container (max-width: 66rem) {
+    .gr {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 1.75rem;
+    }
+
+    .gr__terminal {
+      max-inline-size: 44rem;
+    }
+  }
+
+  @container (max-width: 34rem) {
+    .gr__terminal {
+      font-size: 0.75rem;
+    }
+
+    .gr__blocked {
+      font-size: 1rem;
+    }
+
+    .gr :global(.gr__state) {
+      font-size: 0.875rem;
+    }
+  }
+</style>

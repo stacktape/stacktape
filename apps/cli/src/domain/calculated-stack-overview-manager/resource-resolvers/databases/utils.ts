@@ -457,6 +457,7 @@ const engineVersionConfigurationData = [
   { family: 'mysql5.7', majorVersion: '5.7' },
   { family: 'mysql8.0', majorVersion: '8.0' },
   { family: 'mysql8.4', majorVersion: '8.4' },
+  { family: 'mysql9.7', majorVersion: '9.7' },
   { family: 'oracle-ee-19', majorVersion: '19' },
   { family: 'oracle-ee-21', majorVersion: '21' },
   { family: 'oracle-se2-19', majorVersion: '19' },
@@ -512,7 +513,7 @@ export const getBasicRdsInstance = ({
   resource: StpRelationalDatabase;
   replicaNum?: number;
   instanceSize: string;
-  multiAz: boolean;
+  multiAz: boolean | undefined;
 }) => {
   const logExports = resolveCloudwatchLogExports({ resource });
   const instance = cfnResource('AWS::RDS::DBInstance', {
@@ -525,7 +526,9 @@ export const getBasicRdsInstance = ({
             calculatedStackOverviewManager.context.stackName,
             replicaNum
           ),
-    MultiAZ: multiAz,
+    // Explicit even when off: CloudFormation leaves a property as it is when it disappears from the template, so
+    // removing `multiAz: true` would keep the standby and its cost.
+    MultiAZ: multiAz ?? false,
     AutoMinorVersionUpgrade: !resource.engine.properties.disableAutoMinorVersionUpgrade,
     DBName: replicaNum === undefined ? getDatabaseName({ resource }) : undefined,
     Engine: replicaNum === undefined ? resource.engine.type : undefined,
@@ -539,8 +542,13 @@ export const getBasicRdsInstance = ({
         : undefined,
     EnableCloudwatchLogsExports: logExports.length ? logExports : undefined,
     DBParameterGroupName: ref(cfLogicalNames.dbInstanceParameterGroup(stpResourceName)),
+    // RDS sells Oracle Enterprise Edition only with your own Oracle license; Standard Edition 2 can include it.
     LicenseModel:
-      resource.engine.type === 'oracle-ee' || resource.engine.type === 'oracle-se2' ? 'license-included' : undefined,
+      resource.engine.type === 'oracle-ee'
+        ? 'bring-your-own-license'
+        : resource.engine.type === 'oracle-se2'
+          ? 'license-included'
+          : undefined,
     Port: `${resolveDatabasePort({ definition: resource })}`,
     BackupRetentionPeriod: replicaNum === undefined ? resource.automatedBackupRetentionDays : undefined,
     MasterUsername: replicaNum === undefined ? getDbMasterUserName({ resource }) : undefined,
@@ -757,10 +765,9 @@ export const getDatabaseName = ({ resource }: { resource: StpRelationalDatabase 
     return undefined;
   }
   if (
-    resource.engine.type === 'oracle-ee' ||
-    (resource.engine.type === 'oracle-se2' &&
-      resource.engine.properties?.dbName &&
-      resource.engine.properties.dbName.length > 8)
+    (resource.engine.type === 'oracle-ee' || resource.engine.type === 'oracle-se2') &&
+    resource.engine.properties?.dbName &&
+    resource.engine.properties.dbName.length > 8
   ) {
     throw new ExpectedError(
       'CONFIG_VALIDATION',

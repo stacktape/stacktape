@@ -210,7 +210,8 @@ export const lanes: readonly Lane[] = [
       'scripts/workspace/check-docs.test.ts',
       'scripts/workspace/test-registry.test.ts',
       'scripts/workspace/test-ci.test.ts',
-      'scripts/workspace/workspace-build.test.ts'
+      'scripts/workspace/workspace-build.test.ts',
+      'scripts/release-notes/collect.test.ts'
     ],
     requires: [],
     release: 'every-candidate',
@@ -308,6 +309,78 @@ export const lanes: readonly Lane[] = [
     requires: [],
     release: 'every-candidate',
     proves: 'CLI deployment target names remain strings; missing stage values cannot select a saved default.'
+  },
+  {
+    id: 'durable-workflow-runs',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'src/domain/durable-workflows/run-history.spec.ts',
+      'src/domain/durable-workflows/run-output.spec.ts',
+      'src/domain/durable-workflows/run-rules.spec.ts',
+      'src/aws/durable-executions.spec.ts',
+      'src/app/global-state-manager/project-must-exist.spec.ts',
+      'src/commands/_utils/workflow-versions.test.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'apps/cli/src/domain/durable-workflows/run-history.spec.ts',
+      'apps/cli/src/domain/durable-workflows/run-output.spec.ts',
+      'apps/cli/src/domain/durable-workflows/run-rules.spec.ts',
+      'apps/cli/src/aws/durable-executions.spec.ts',
+      'apps/cli/src/app/global-state-manager/project-must-exist.spec.ts',
+      'apps/cli/src/commands/_utils/workflow-versions.test.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'Durable workflow histories recorded on AWS become ordered, nested steps; run output never shows callback IDs; runs outside the workflow are refused; starts tell a repeat from a new run; rerun ids are stable per run; deploys report the workflow versions they published; AWS errors never carry run data; workflow commands never create a Console project.'
+  },
+  {
+    id: 'workflows-package',
+    command: ['pnpm', '--filter', '@stacktape/workflows', 'test'],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'packages/workflows/src/index.test.ts',
+      'packages/workflows/src/payload.test.ts',
+      'packages/workflows/src/rerun.test.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'The start helper invokes the alias with the run id, refuses $LATEST and unqualified ARNs, compares payloads as JSON without losing number digits, separates list and read failures, and answers callbacks.',
+    selections: ['workflows-package']
+  },
+  {
+    id: 'starter-own-tests',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:starter-tests'],
+    level: 'process',
+    tier: 'change',
+    tests: [
+      'apps/cli/scripts/starter-projects/run-starter-tests.ts',
+      'apps/cli/starter-projects/durable-workflow-onboarding/src/workflows/onboarding.test.ts'
+    ],
+    requires: ['network'],
+    release: 'every-candidate',
+    proves:
+      'Starters that ship tests pass npm test and npm run lint as users get them, with unpublished workspace packages packed from source.'
+  },
+  {
+    id: 'workflows-package-2',
+    command: ['pnpm', '--filter', '@stacktape/workflows', 'typecheck'],
+    level: 'focused',
+    tier: 'pr',
+    tests: ['packages/workflows/src/index.type-test.ts'],
+    requires: [],
+    release: 'every-candidate',
+    proves: 'The payload type of start comes from the workflow function, and a wrapped handler is refused with a hint.',
+    selections: ['workflows-package']
   },
   {
     id: 'naming',
@@ -523,6 +596,47 @@ export const lanes: readonly Lane[] = [
     selections: ['synthesis-families']
   },
   {
+    // Its own process: the spec replaces the CLI's singletons (terminal output, stack, config) with module mocks, which
+    // Bun keeps for every later file of the same run.
+    id: 'database-resize-deploy-hook',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'src/commands/database-resize/deploy-hook.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: ['apps/cli/src/commands/database-resize/deploy-hook.spec.ts'],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'A deploy that changes a database size asks or follows --database-resize, never starts the short pause on --yes alone where the stage may be production, resizes before CloudFormation only after its last confirmation, stops on an unfinished resize, says which size a database has after a failed deploy, and deletes a stack without RDS resources without any RDS call.'
+  },
+  {
+    // Its own process, like the deploy hook's spec: module mocks of the CLI's singletons stay for later files.
+    id: 'database-resize-command',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'src/commands/database-resize/index.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: ['apps/cli/src/commands/database-resize/index.spec.ts'],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      "`stacktape database resize` asks before resizing a stage the runtime marked production, even when the restored config says non-production, and refuses without --yes when the stage's record cannot be read."
+  },
+  {
     id: 'deployment-rules',
     command: [
       'pnpm',
@@ -553,7 +667,13 @@ export const lanes: readonly Lane[] = [
       'tests/characterization/cloudformation-stack-operations.spec.ts',
       'tests/characterization/cloudformation-stack-monitoring.spec.ts',
       'tests/characterization/cloudformation-stack-delete.spec.ts',
-      'tests/characterization/stack-event-pagination.spec.ts'
+      'tests/characterization/stack-event-pagination.spec.ts',
+      'src/commands/rollback/index.spec.ts',
+      'src/domain/database-resize/aurora.spec.ts',
+      'src/domain/database-resize/blue-green.spec.ts',
+      'src/domain/database-resize/eligibility.spec.ts',
+      'src/commands/database-resize/plan.spec.ts',
+      'src/domain/database-resize/recorded.spec.ts'
     ],
     level: 'focused',
     tier: 'pr',
@@ -580,7 +700,13 @@ export const lanes: readonly Lane[] = [
       'apps/cli/tests/characterization/cloudformation-stack-operations.spec.ts',
       'apps/cli/tests/characterization/cloudformation-stack-monitoring.spec.ts',
       'apps/cli/tests/characterization/cloudformation-stack-delete.spec.ts',
-      'apps/cli/tests/characterization/stack-event-pagination.spec.ts'
+      'apps/cli/tests/characterization/stack-event-pagination.spec.ts',
+      'apps/cli/src/commands/rollback/index.spec.ts',
+      'apps/cli/src/domain/database-resize/aurora.spec.ts',
+      'apps/cli/src/domain/database-resize/blue-green.spec.ts',
+      'apps/cli/src/domain/database-resize/eligibility.spec.ts',
+      'apps/cli/src/commands/database-resize/plan.spec.ts',
+      'apps/cli/src/domain/database-resize/recorded.spec.ts'
     ],
     requires: [],
     release: 'every-candidate',
@@ -950,7 +1076,7 @@ export const lanes: readonly Lane[] = [
     requires: ['aws', 'network'],
     release: 'affected-external-contract',
     proves:
-      'A VPC function reaches the internet through NAT instances, a killed instance fails over to the other zone and back, a rolling replacement and an unchanged redeploy behave, and deletion leaves nothing; the nat-kind-switch scenario of the same runner covers gateway → ha-ec2 → ec2 with a broken instance.'
+      'A VPC function reaches the internet through NAT instances, a killed instance fails over to the other zone and back, a rolling replacement and an unchanged redeploy behave, and deletion leaves nothing; the nat-kind-switch scenario of the same runner covers gateway → ha-ec2 → ec2 with a broken instance, and nat-single-default boots one instance of the default size and replaces it.'
   },
   {
     id: 'scoped-access-live',
@@ -997,6 +1123,346 @@ export const lanes: readonly Lane[] = [
       "A batch job deploys on Amazon Linux 2023 compute environments that AWS Batch accepts, runs for a message of its SQS queue with the launch template's 100 GB root volume, a deploy that CloudFormation's pre-deployment validation rejects names the resource, property path and reason, and deletion leaves no compute environment, job queue or other resource."
   },
   {
+    id: 'tunnel',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'src/domain/tunnel/protocol.spec.ts',
+      'src/domain/tunnel/ingress.spec.ts',
+      'src/domain/tunnel/template.spec.ts',
+      'src/domain/tunnel/dev-endpoints.spec.ts',
+      'src/domain/tunnel/client.spec.ts',
+      'src/domain/tunnel/gateway.spec.ts',
+      'src/domain/tunnel/gateway-install.spec.ts',
+      'src/domain/tunnel/gateway-template.spec.ts',
+      'src/domain/tunnel/relay-transport.spec.ts',
+      'src/commands/tunnel/index.spec.ts',
+      'src/aws/client-instrumentation.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'apps/cli/src/domain/tunnel/protocol.spec.ts',
+      'apps/cli/src/domain/tunnel/ingress.spec.ts',
+      'apps/cli/src/domain/tunnel/template.spec.ts',
+      'apps/cli/src/domain/tunnel/dev-endpoints.spec.ts',
+      'apps/cli/src/domain/tunnel/client.spec.ts',
+      'apps/cli/src/domain/tunnel/gateway.spec.ts',
+      'apps/cli/src/domain/tunnel/gateway-install.spec.ts',
+      'apps/cli/src/domain/tunnel/gateway-template.spec.ts',
+      'apps/cli/src/domain/tunnel/relay-transport.spec.ts',
+      'apps/cli/src/commands/tunnel/index.spec.ts',
+      'apps/cli/src/aws/client-instrumentation.spec.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      "A tunnel request and its response survive the trip through SQS and DynamoDB byte for byte: large bodies split into ordered parts, a request delivered twice runs once, hop-by-hop headers are removed and the app sees its own host and the visitor; only a live lease serves, a password is checked before the app, and the endpoint template keeps the logical ids and names its stable address depends on, with both function URL permissions; the lease uses AWS time from the first write, stop() never lets a renewal rewrite a released lease, delete refuses when it cannot read the lease, and debug logs name the AWS requests of a tunnel without their inputs. A dev stack keeps one endpoint per public local web service or frontend under logical ids and function names that never change, reads them back from its outputs, and resolves their URL and host for deployed resources. The --websockets gateway runs as a real Python process with the real relay and passes HTTP both ways with streamed and 50 MB bodies to a slow reader in bounded memory, WebSockets with text, binary and close codes, and 100 requests with 20 WebSockets at once; it refuses bad, expired and foreign tickets, serves one session per address with take-over and status, holds a relay presence, and survives a dropped connection and a gateway restart. Its starter installs it from as many standard parameters as it takes, or runs the one installed before when a part is missing; requests of a dropped connection are cancelled and never answer a later connection's streams, a visitor who leaves mid-upload or a local WebSocket that fails ends its stream, the gateway confirms a take-over at once and answers 503 beyond its stream limit; its stacks admit only CloudFront's VPC origin group, answer a stopped box with the offline page, and the CLI creates the gateway in two steps, starts a stopped box, installs or updates the gateway once, and never gives a relay tunnel the serverless template."
+  },
+  {
+    id: 'tunnel-ministack',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:tunnel:ministack'],
+    level: 'process',
+    tier: 'change',
+    tests: ['apps/cli/tests/ministack/tunnel.spec.ts'],
+    requires: ['docker'],
+    release: 'every-candidate',
+    proves:
+      'The deployed ingress source and the real tunnel client pass GET, POST, bodies larger than one message or chunk in both directions, server-sent events as they are written, cookies, redirects, HEAD, 204 and 304, and 100 concurrent requests through MiniStack SQS and DynamoDB to an app on the IPv6 loopback; duplicate delivery runs a request once, a request queued for an earlier session never runs, a cut-off compressed response and one that reaches the time limit end, a stopped, crashed or replaced session gives the offline page, a new session serves within seconds, --take-over ends the first session, and the password and a stopped app give 401 and 502.'
+  },
+  {
+    id: 'tunnel-live',
+    command: ['pnpm', 'test:aws', '--aws-scenario=tunnel-public-endpoint'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/tunnel-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'The source CLI without a Stacktape account creates a tunnel endpoint, serves a local app through a real function URL with streamed server-sent events, a 5 MB response and 100 concurrent requests, refuses a second session, hands over with --take-over, goes offline on Ctrl+C and after a crash, keeps its URL across restarts and an in-place update of an older endpoint, reports the AWS requests of 1,000 requests, and deletes every resource.'
+  },
+  {
+    id: 'tunnel-websockets-live',
+    command: ['pnpm', 'test:aws', '--aws-scenario=tunnel-websockets'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/tunnel-websockets-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'In its own dev network, the source CLI without a Stacktape account creates a --websockets tunnel and measures the setup, passes HTTP through a real CloudFront VPC origin with the app seeing localhost and the forwarded headers, holds a WebSocket both ways with binary messages and close codes, moves 50 MB each way, moves the tunnel with --take-over, protects pages, scripts and WebSocket handshakes with the password, goes offline on Ctrl+C, answers a stopped box with the offline page within seconds, keeps its address across restarts and a stopped box, and deletes the tunnel, the gateway, the network and their parameters.'
+  },
+  {
+    id: 'dev-public-live',
+    command: ['pnpm', 'test:aws', '--aws-scenario=dev-public-urls'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/dev-public-canary.ts'],
+    requires: ['aws', 'network', 'docker'],
+    release: 'affected-external-contract',
+    proves:
+      'Through the real `stacktape dev` without a Stacktape account, a reference of the dev stack to a local web service fails and names --public; --public creates an endpoint per public resource, a request to its URL reaches the local container, a deployed function reaches the container at the URL, and a frontend gets the URL injected; dev stop takes the URLs offline at once; a start without --public keeps the endpoints without a stack update and warns about the functions that call them; the next --public start serves the same URLs, and deleting the stage removes every resource.'
+  },
+  {
+    id: 'dev-public-websockets-live',
+    command: ['pnpm', 'test:aws', '--aws-scenario=dev-public-websockets'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/dev-public-canary.ts'],
+    requires: ['aws', 'network', 'docker'],
+    release: 'affected-external-contract',
+    proves:
+      'In its own dev network, `stacktape dev --public --websockets` without a Stacktape account creates CloudFront distributions in the dev stack and measures the setup; a WebSocket reaches the local container both ways, a deployed function reaches it at its address, and the frontend hot reload socket connects; a crashed dev server gives the not-running page; restarts with and without the flag and after a stopped box keep the addresses without a stack update; a second session is refused and --take-over stops the first; the password guards WebSocket handshakes; changing the kind asks for confirmation and gives a new address both ways; and the stage and network delete cleanly.'
+  },
+  {
+    id: 'stage-features',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'src/commands/_utils/stage-features.spec.ts',
+      'src/commands/cf-rollback/index.spec.ts',
+      'src/domain/stacktape-features/stage-records.spec.ts',
+      'src/domain/stacktape-features/names.spec.ts',
+      'src/domain/stacktape-features/reconcile.spec.ts',
+      'src/domain/stacktape-features/role-statements.spec.ts',
+      'helper-lambdas/stage-runtime/owned-resources.test.ts',
+      'helper-lambdas/stage-runtime/runtime-writer.test.ts',
+      'helper-lambdas/stage-runtime/stage-settings.test.ts',
+      'helper-lambdas/stage-runtime/stage-state.test.ts',
+      'helper-lambdas/stageCheck/dispatch.test.ts',
+      'helper-lambdas/stageCheck/console-state.test.ts',
+      'tests/synthesis-families/stacktape-features.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'apps/cli/src/commands/_utils/stage-features.spec.ts',
+      'apps/cli/src/commands/cf-rollback/index.spec.ts',
+      'apps/cli/src/domain/stacktape-features/stage-records.spec.ts',
+      'apps/cli/src/domain/stacktape-features/names.spec.ts',
+      'apps/cli/src/domain/stacktape-features/reconcile.spec.ts',
+      'apps/cli/src/domain/stacktape-features/role-statements.spec.ts',
+      'apps/cli/helper-lambdas/stage-runtime/owned-resources.test.ts',
+      'apps/cli/helper-lambdas/stage-runtime/runtime-writer.test.ts',
+      'apps/cli/helper-lambdas/stage-runtime/stage-settings.test.ts',
+      'apps/cli/helper-lambdas/stage-runtime/stage-state.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/dispatch.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/console-state.test.ts',
+      'apps/cli/tests/synthesis-families/stacktape-features.spec.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'A stack with a feature that acts inside it gets the feature workflow, the stage check and its rule, with roles that cannot reach outside the stack or invoke its service function, and a stack without one gets nothing; a run-time writer stops when a deploy holds the lease, moved the generation or changed the release, when CloudFormation changes the stack, and after another writer held its lease; a call that changes a resource gets 15 seconds with its retries, and after one without a clear answer the writer stops and leaves its lease to end, so nobody acts on the stack before AWS applied or dropped the call; a state write whose answer was lost is applied once; a late, early or foreign tick is dropped; a failed operation is reported once and closed on evidence; the reconcile stops an operation when the state is lost, a feature is unknown to this version, or a reconciler fails or runs out of time; cf:rollback reconciles before it rolls back.'
+  },
+  {
+    id: 'stage-sleep',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'helper-lambdas/stagePower/schedule.test.ts',
+      'helper-lambdas/stagePower/decide.test.ts',
+      'helper-lambdas/stagePower/transition.test.ts',
+      'helper-lambdas/stagePower/workflow.test.ts',
+      'helper-lambdas/stageCheck/checks/power.test.ts',
+      'src/domain/stacktape-features/stage-power-reconciler.spec.ts',
+      'src/commands/stage/status.spec.ts',
+      'src/commands/stage/amounts.spec.ts',
+      'src/commands/_utils/sleeping-stage.spec.ts',
+      'tests/synthesis-families/stage-sleep.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'apps/cli/helper-lambdas/stagePower/schedule.test.ts',
+      'apps/cli/helper-lambdas/stagePower/decide.test.ts',
+      'apps/cli/helper-lambdas/stagePower/transition.test.ts',
+      'apps/cli/helper-lambdas/stagePower/workflow.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/power.test.ts',
+      'apps/cli/src/domain/stacktape-features/stage-power-reconciler.spec.ts',
+      'apps/cli/src/commands/stage/status.spec.ts',
+      'apps/cli/src/commands/stage/amounts.spec.ts',
+      'apps/cli/src/commands/_utils/sleeping-stage.spec.ts',
+      'apps/cli/tests/synthesis-families/stage-sleep.spec.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      "Awake hours give the right moments across midnight and both daylight-saving changes; a wake or sleep by hand, a deploy and the schedule take precedence as documented; a sleep records what it changes before it changes it, and a wake puts back only values that are still the sleep's; a run that died half-way is continued; a run started for an earlier state of the stack does nothing; a production stage is never put to sleep."
+  },
+  {
+    id: 'stage-sleep-live',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-stage-sleep-canary'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/stage-sleep-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'On real AWS, a stage sleeps by schedule and by command (no tasks, a stopped or paused database, no NAT instance or bastion) and wakes with the values from before; two checks at once start one run; a sleep run stopped half-way is finished by the next check; a deploy and a delete of a sleeping stage wake what they need first; the workflow is refused on another stack, also one whose name starts with its own; a released CLI from before the feature is refused; deletion leaves nothing.'
+  },
+  {
+    id: 'stage-sleep-idle',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'helper-lambdas/stagePower/swap.test.ts',
+      'helper-lambdas/stageCheck/checks/power-idle.test.ts',
+      'helper-lambdas/stageWaker/waker.test.ts',
+      'src/domain/stacktape-features/stage-power-reconciler-when-idle.spec.ts',
+      'src/commands/stage/status-when-idle.spec.ts',
+      'tests/synthesis-families/stage-sleep-idle.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'apps/cli/helper-lambdas/stagePower/swap.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/power-idle.test.ts',
+      'apps/cli/helper-lambdas/stageWaker/waker.test.ts',
+      'apps/cli/src/domain/stacktape-features/stage-power-reconciler-when-idle.spec.ts',
+      'apps/cli/src/commands/stage/status-when-idle.spec.ts',
+      'apps/cli/tests/synthesis-families/stage-sleep-idle.spec.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'A stage with sleep.whenIdle sleeps only after a whole window without requests beyond its own uptime probes at any HTTP API, load balancer, function URL or CDN, without queued or handled queue work and without a deploy or a wake, and never on missing data, in production, inside its awake hours or during a hold; a queue message wakes a sleeping stage at the next check, whenever it arrives, and stops a sleep in progress; a sleep points the routes at the waker before any task stops, keeps running a service whose route it could not swap, and a wake points them back only after the services are healthy and only where they still lead to the waker; a deploy finds the routes back; what functions connect to keeps running and the deploy says so; a worker queue with less than an hour of retention is refused; twenty visits at once record one request and start one run, and a visit after a failed wake starts the next attempt; the waker answers with a 503 that no cache keeps, serves the waking page to a GET without Accept, wakes for an internal load balancer and never for monitors, bots, HEAD or an IP address; a stack without whenIdle gets no waker.'
+  },
+  {
+    id: 'preview-defaults',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'tests/synthesis-families/preview-defaults.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: ['apps/cli/tests/synthesis-families/preview-defaults.spec.ts'],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'Only --preview or STACKTAPE_PREVIEW makes a deploy a preview, never the stage name; a preview gets sleep.whenIdle and Spot for its container services wherever the config leaves them out, and the stored configuration says so; the config wins with sleep: false, useSpotInstances: false or its own whenIdle; a stage that counts as production gets neither and its template is unchanged; a default that cannot work is left out with the reason in one line.'
+  },
+  {
+    id: 'preview-defaults-live',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-preview-defaults-canary'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/preview-defaults-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'On real AWS, deploy --preview of a pr- stage whose config says nothing about sleep or Spot runs its service on Fargate Spot and sleeps after 30 minutes without use; a whenIdle of the config wins, and the next deploy holds the stage awake for the deployed afterMinutes, not two hours; the stage falls asleep by itself and its sleep metric records it; a visit wakes it onto Spot again; the delete leaves nothing and the report carries the receipt inputs.'
+  },
+  {
+    id: 'stage-sleep-idle-live',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-stage-sleep-idle-canary'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/stage-sleep-idle-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'On real AWS, a stage with whenIdle falls asleep without traffic, a visit gets the waking page and then the application, twenty requests at once start one wake run, a POST during sleep gets a 503 and is never applied, a queue message during sleep wakes the stage and is processed, a visit during the sleep wakes it, a deploy during sleep finds the original route, the same works behind a load balancer and with a CDN in front, and the waker is refused on another stack. The review scenario: API calls every 30 seconds keep a stage awake, a database a function connects to keeps running and the function route keeps answering while the stage sleeps, a call through an internal load balancer wakes the stage, and a worker queue with short retention is refused at deploy.'
+  },
+  {
+    id: 'stage-features-live',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-stage-features-canary'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/stage-features-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'On real AWS, the example internal workflow and the stage check deploy and run on schedule; a run backs off while the lease is held; its role is refused on another stack; deploys and a delete with a run in progress need no confirmation; a stopped run is cleaned up by the next deploy; turning the feature off leaves no trace; deletion leaves no function, role or bucket.'
+  },
+  {
+    id: 'spend-protection',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'helper-lambdas/stageCheck/checks/spend/meters.test.ts',
+      'helper-lambdas/stageCheck/checks/spend/decide.test.ts',
+      'helper-lambdas/stageCheck/checks/spend/spend.test.ts',
+      'helper-lambdas/spendStop/run.test.ts',
+      'helper-lambdas/spendStop/levers.test.ts',
+      'src/domain/stacktape-features/spend-protection/reconciler.spec.ts',
+      'tests/synthesis-families/spend-protection.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/meters.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/decide.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/spend.test.ts',
+      'apps/cli/helper-lambdas/spendStop/run.test.ts',
+      'apps/cli/helper-lambdas/spendStop/levers.test.ts',
+      'apps/cli/src/domain/stacktape-features/spend-protection/reconciler.spec.ts',
+      'apps/cli/tests/synthesis-families/spend-protection.spec.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      "Spend protection prices each meter with its own formula on complete windows only, needs a day of history from first sight before it compares with a normal, stops nothing in the grace period after a deploy finishes, stops without a person only the queue trigger of a function whose one way in is that queue, approves, refuses and undoes only through the run's own callbacks for the exact plan, voids a plan whose release, resource or policy changed, ends a disabled trigger by its own schedule before messages expire, changes resources only through mutate and stops after an unknown outcome, restores item by item, never prunes a live stop, and ends every stop and proposal before a deploy, rollback or delete."
+  },
+  {
+    id: 'spend-protection-live',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-spend-protection-canary'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/spend-protection-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      "On real AWS, independent queue traffic makes the scheduled check alert on every worker; a function whose only way in is its queue is stopped by itself after the deploy grace, with messages waiting and an end schedule; the same function with an HTTP route only gets a proposal that waits for a person; plain invokes approve and undo nothing; with the check and the run stopped the end schedule alone re-enables the trigger; the CLI approves and undoes through the run's callbacks; a redeploy voids a proposal and a late callback acts on nothing; each workflow role is refused on the other stack; and deletion leaves nothing."
+  },
+  {
+    id: 'durable-workflow-cli-live',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-durable-cli-canary'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/durable-workflow-cli-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'On real AWS, the workflow commands start a run once per ID, list, show, approve, reject, stop and rerun runs, start --wait returns the output, @stacktape/workflows starts and approves runs through connectTo, and deletion leaves no function or role.'
+  },
+  {
+    id: 'cost-command-live',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:real-aws-cost-canary'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/cost-command-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'On real AWS, stacktape cost reads the stage type from the deployed config, estimates the stage as deploy does and names what it did not measure, proposes Spot with its edit and no saving, stays silent where a week of history is needed, never prints an environment value, and with history prices the CPU resize, prices the NAT gateways as NAT instances only when their peaks were read for every hour, offers sleep only with an edit the schema accepts, and reprices overlapping changes together.'
+  },
+  {
     id: 'v3-upgrade-live',
     command: ['pnpm', 'test:aws', '--aws-scenario=v3-upgrade-customer-shapes'],
     level: 'live-aws',
@@ -1017,6 +1483,28 @@ export const lanes: readonly Lane[] = [
     release: 'affected-external-contract',
     proves:
       'A code-only container deploy behind an ALB and an HTTP API finishes once the new release serves, with no failed request during the rollout, reports a per-phase timeline, and deletion leaves nothing.'
+  },
+  {
+    id: 'fargate-spot-live',
+    command: ['pnpm', 'test:aws', '--aws-scenario=fargate-spot-switch'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/fargate-spot-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'A web service behind its HTTP API switches to Fargate Spot, to an on-demand base and back with ordinary deploys, keeping the same ECS service and serving every probe request within the tolerance, with its tasks on the expected capacity; deletion leaves nothing.'
+  },
+  {
+    id: 'database-resize-live',
+    command: ['pnpm', 'test:aws', '--aws-scenario=database-resize-short-pause'],
+    level: 'live-aws',
+    tier: 'release',
+    tests: ['apps/cli/scripts/real-aws/database-resize-canary.ts'],
+    requires: ['aws', 'network'],
+    release: 'affected-external-contract',
+    proves:
+      'An Aurora PostgreSQL cluster (fixed size to Serverless v2 and back) and RDS instances (PostgreSQL single-AZ, Multi-AZ and with a read replica, and MySQL) change size through a deploy with a pause of seconds while a probe writes: no acknowledged write is lost, one healthy writer remains, deletion protection and tags stay, the previous RDS instance is kept and a restore to a time before the switch works from its retained backups, and the following deploy does not touch the database. The CLI is killed after every step at least once and the next deploy or `database resize` continues. Deletion leaves no instance, snapshot, retained backup or Blue/Green deployment.'
   },
   {
     id: 'release-command-live',
@@ -1305,7 +1793,8 @@ export const lanes: readonly Lane[] = [
       'apps/cli/scripts/install-scripts/installers.spec.ts',
       'apps/cli/src/commands/upgrade/upgrade.spec.ts',
       'apps/cli/scripts/release/dispatch.spec.ts',
-      'apps/cli/scripts/release/npm-package/bin/stacktape.spec.ts'
+      'apps/cli/scripts/release/npm-package/bin/stacktape.spec.ts',
+      'apps/cli/scripts/release/pypi-package/launcher.spec.ts'
     ],
     requires: [],
     release: 'every-candidate',
@@ -1362,6 +1851,7 @@ export const lanes: readonly Lane[] = [
       'apps/cli/scripts/platform-runtime.spec.ts',
       'apps/cli/scripts/release/dispatch.spec.ts',
       'apps/cli/scripts/release/npm-package/bin/stacktape.spec.ts',
+      'apps/cli/scripts/release/pypi-package/launcher.spec.ts',
       'apps/cli/scripts/install-scripts/checksums.spec.ts'
     ],
     requires: [],
@@ -1608,6 +2098,7 @@ export const lanes: readonly Lane[] = [
       '../../cli/scripts/network-guard-preload.ts',
       '--isolate',
       'src/messages/email-messages.test.ts',
+      'src/messages/spend-alert.test.ts',
       'src/model-helpers/index.test.ts',
       'src/services/alert-channel-test.test.ts',
       'src/services/slack-app/actions.test.ts',
@@ -1622,6 +2113,7 @@ export const lanes: readonly Lane[] = [
     tier: 'pr',
     tests: [
       'apps/console/api/src/messages/email-messages.test.ts',
+      'apps/console/api/src/messages/spend-alert.test.ts',
       'apps/console/api/src/model-helpers/index.test.ts',
       'apps/console/api/src/services/alert-channel-test.test.ts',
       'apps/console/api/src/services/slack-app/actions.test.ts',
@@ -1650,6 +2142,7 @@ export const lanes: readonly Lane[] = [
       '--isolate',
       'helper-lambdas/stacktapeServiceLambda/alarm-notifications/index.test.ts',
       'helper-lambdas/uptimeProber/manifest.spec.ts',
+      'helper-lambdas/uptimeProber/probe.test.ts',
       'src/domain/config-manager/utils/uptime-checks.spec.ts'
     ],
     level: 'focused',
@@ -1657,6 +2150,7 @@ export const lanes: readonly Lane[] = [
     tests: [
       'apps/cli/helper-lambdas/stacktapeServiceLambda/alarm-notifications/index.test.ts',
       'apps/cli/helper-lambdas/uptimeProber/manifest.spec.ts',
+      'apps/cli/helper-lambdas/uptimeProber/probe.test.ts',
       'apps/cli/src/domain/config-manager/utils/uptime-checks.spec.ts'
     ],
     requires: [],
@@ -1744,6 +2238,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/api/scripts/console-access-database.test.ts',
       'apps/console/api/scripts/error-contract-database.test.ts',
       'apps/console/api/scripts/v3-cli-database.test.ts',
+      'apps/console/api/scripts/old-cli-sleep-database.test.ts',
       'apps/console/api/scripts/console-tenancy-database.test.ts',
       'apps/console/api/scripts/auth-audit-database.test.ts',
       'apps/console/api/scripts/audit-coverage-database.test.ts',
@@ -1896,6 +2391,18 @@ export const lanes: readonly Lane[] = [
     selections: ['console-database-runner']
   },
   {
+    id: 'console-database-previews',
+    command: ['pnpm', '--filter', '@stacktape/console-api-app', 'test:db', '--previews'],
+    level: 'api-db',
+    tier: 'change',
+    tests: ['apps/console/api/scripts/preview-lifecycle-database.test.ts'],
+    requires: ['console', 'docker'],
+    release: 'every-candidate',
+    proves:
+      'Pull-request previews of GitHub, GitLab and Bitbucket through webhook processing, the CLI report and PostgreSQL: one receipt or failure alert per delete, retries, reopen.',
+    selections: ['console-database-previews']
+  },
+  {
     id: 'console-database-bitbucket-pairing',
     command: ['pnpm', '--filter', '@stacktape/console-api-app', 'test:db', '--bitbucket-pairing'],
     level: 'api-db',
@@ -1958,6 +2465,18 @@ export const lanes: readonly Lane[] = [
     release: 'every-candidate',
     proves: 'Real security services and persistence through the isolated PostgreSQL feature suite.',
     selections: ['console-database-security']
+  },
+  {
+    id: 'console-database-costs',
+    command: ['pnpm', '--filter', '@stacktape/console-api-app', 'test:db', '--costs'],
+    level: 'api-db',
+    tier: 'change',
+    tests: ['apps/console/api/scripts/costs-database.test.ts'],
+    requires: ['console', 'docker', 'network'],
+    release: 'every-candidate',
+    proves:
+      'The daily cost analysis queue, the findings lifecycle and its dismissals, applied changes with their before and after, the three numbers, the weekly report, and the stage state the stage check reports (stored, newest wins, silent stages not shown, read with no AWS call) through HTTP/PostgreSQL, scoped per member.',
+    selections: ['console-database-costs']
   },
   {
     id: 'console-database-security-settings',
@@ -2141,6 +2660,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/src/components/Logs/newest-lines.test.ts',
       'apps/console/ui/src/pages/AuditLogPage/audit-log-format.test.ts',
       'apps/console/ui/src/pages/CostsAndUsagePage/cost-view.test.ts',
+      'apps/console/ui/src/pages/SavingsPage/savings-model.test.ts',
       'apps/console/ui/src/pages/DeployNewProject/starter-projects.test.ts',
       'apps/console/ui/src/pages/DeployNewProject/agent-prompt.test.ts',
       'apps/console/ui/src/pages/CostsAndUsagePage/cost-month.test.ts',
@@ -2161,6 +2681,11 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Overview/resource-tabs.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/EventBus/event-bus.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Executions/executions.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-history.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/run-lines.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/attempt-log-line.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-polling.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-summary.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Users/users.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Database/slow-statements.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Cdn/cdn-paths.test.ts',
@@ -2188,6 +2713,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/src/pages/MetricsPage/org-metrics.test.ts',
       'apps/console/ui/src/pages/IssuesPage/issue-presentation.test.ts',
       'apps/console/ui/src/pages/IncidentsPage/incidents-presentation.test.ts',
+      'apps/console/ui/src/pages/IncidentsPage/run-alarm-count.test.ts',
       'apps/console/ui/src/pages/SyntheticsPage/synthetics-presentation.test.ts',
       'apps/console/ui/src/pages/TracesPage/traces-presentation.test.ts',
       'apps/console/ui/src/components/FeatureSetup/feature-setups.test.ts',
@@ -2241,6 +2767,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/src/services/plan-change.test.ts',
       'apps/console/ui/src/services/queryClient.test.ts',
       'apps/console/ui/src/finished-operations.test.ts',
+      'apps/console/ui/src/phone-routes.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/stage-polling.test.ts',
       'apps/console/ui/src/pages/AwsAccountsPage/pending-connection-poll.test.ts',
       'apps/console/ui/src/pages/GitIntegrations/git-connections.test.ts',
@@ -2373,6 +2900,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/e2e/isolated-organization-pages.test.ts',
       'apps/console/ui/e2e/isolated-integrations.test.ts',
       'apps/console/ui/e2e/isolated-money-pages.test.ts',
+      'apps/console/ui/e2e/isolated-savings.test.ts',
       'apps/console/ui/e2e/isolated-budgets.test.ts',
       'apps/console/ui/e2e/isolated-free-plan.test.ts',
       'apps/console/ui/e2e/isolated-existing-stacks.test.ts',
@@ -2382,10 +2910,14 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/e2e/isolated-overview.test.ts',
       'apps/console/ui/e2e/isolated-first-run-links.test.ts',
       'apps/console/ui/e2e/isolated-shell.test.ts',
+      'apps/console/ui/e2e/isolated-phone-shell.test.ts',
+      'apps/console/ui/e2e/isolated-phone-logs.test.ts',
+      'apps/console/ui/e2e/isolated-phone-floors.test.ts',
       'apps/console/ui/e2e/isolated-projects-volume.test.ts',
       'apps/console/ui/e2e/isolated-secrets.test.ts',
       'apps/console/ui/e2e/isolated-observability-volume.test.ts',
       'apps/console/ui/e2e/isolated-incident-page.test.ts',
+      'apps/console/ui/e2e/isolated-incident-links.test.ts',
       'apps/console/ui/e2e/isolated-monitoring-pages.test.ts',
       'apps/console/ui/e2e/isolated-traces.test.ts',
       'apps/console/ui/e2e/isolated-setup-states.test.ts',
@@ -2394,6 +2926,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/e2e/isolated-resource-pages.test.ts',
       'apps/console/ui/e2e/isolated-resource-actions.test.ts',
       'apps/console/ui/e2e/isolated-resource-types.test.ts',
+      'apps/console/ui/e2e/isolated-workflow-runs.test.ts',
       'apps/console/ui/e2e/isolated-errors.test.ts',
       'apps/console/ui/e2e/isolated-audit-log.test.ts',
       'apps/console/ui/e2e/isolated-config-refusal.test.ts'
@@ -2612,6 +3145,7 @@ export const lanes: readonly Lane[] = [
       'apps/cli/scripts/real-aws/packaging-canary.spec.ts',
       'apps/cli/scripts/release-workflow.spec.ts',
       'apps/cli/scripts/release/npm-package/bin/stacktape.spec.ts',
+      'apps/cli/scripts/release/pypi-package/launcher.spec.ts',
       'apps/cli/scripts/release/pnpm-pack.spec.ts',
       'apps/cli/scripts/release/validate-release-input.spec.ts',
       'apps/cli/scripts/release/verify-published-release.spec.ts',
@@ -2679,10 +3213,12 @@ export const lanes: readonly Lane[] = [
       'apps/cli/src/commands/mcp/tool-output.spec.ts',
       'apps/cli/src/commands/mcp/mcp-server-stdio-eras.spec.ts',
       'apps/cli/src/commands/mcp/cli-run-tool.spec.ts',
+      'apps/cli/src/commands/mcp/sign-in-tool.spec.ts',
       'apps/cli/src/domain/coding-agent-setup/config-files.spec.ts',
       'apps/cli/src/domain/coding-agent-setup/setup.spec.ts',
       'apps/cli/src/commands/script-run/stdio.spec.ts',
       'apps/cli/src/config/local-state-paths.spec.ts',
+      'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/_utils/cdn.spec.ts',
       'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/_utils/configuration-errors.spec.ts',
       'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/_utils/connect-to-helper.spec.ts',
       'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/_utils/log-groups.spec.ts',
@@ -2690,7 +3226,9 @@ export const lanes: readonly Lane[] = [
       'apps/cli/src/domain/api-gateway-account/index.spec.ts',
       'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/agentcore/index.spec.ts',
       'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/functions/events/kafka-topic/index.spec.ts',
+      'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/functions/utils.spec.ts',
       'apps/cli/src/domain/config-manager/utils/agentcore.spec.ts',
+      'apps/cli/src/domain/config-manager/utils/alarms.spec.ts',
       'apps/cli/src/domain/config-manager/utils/appsync-apis.spec.ts',
       'apps/cli/src/domain/config-manager/utils/email-senders.spec.ts',
       'apps/cli/src/domain/config-manager/utils/guardrails.spec.ts',
@@ -2862,6 +3400,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/api/src/services/secret-usage.test.ts',
       'apps/console/api/src/aws/context.test.ts',
       'apps/console/api/src/billing/fees.test.ts',
+      'apps/console/api/src/billing/cost-row-match.test.ts',
       'apps/console/api/src/billing/cost-months.test.ts',
       'apps/console/api/src/billing/free-plan-limit.test.ts',
       'apps/console/api/src/billing/paddle-signature.test.ts',
@@ -2963,6 +3502,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/e2e/isolated-organization-pages.test.ts',
       'apps/console/ui/e2e/isolated-integrations.test.ts',
       'apps/console/ui/e2e/isolated-money-pages.test.ts',
+      'apps/console/ui/e2e/isolated-savings.test.ts',
       'apps/console/ui/e2e/isolated-free-plan.test.ts',
       'apps/console/ui/e2e/isolated-existing-stacks.test.ts',
       'apps/console/ui/e2e/isolated-domains.test.ts',
@@ -2971,11 +3511,15 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/e2e/isolated-overview.test.ts',
       'apps/console/ui/e2e/isolated-first-run-links.test.ts',
       'apps/console/ui/e2e/isolated-shell.test.ts',
+      'apps/console/ui/e2e/isolated-phone-shell.test.ts',
+      'apps/console/ui/e2e/isolated-phone-logs.test.ts',
+      'apps/console/ui/e2e/isolated-phone-floors.test.ts',
       'apps/console/ui/e2e/isolated-errors.test.ts',
       'apps/console/ui/e2e/isolated-projects-volume.test.ts',
       'apps/console/ui/e2e/isolated-secrets.test.ts',
       'apps/console/ui/e2e/isolated-observability-volume.test.ts',
       'apps/console/ui/e2e/isolated-incident-page.test.ts',
+      'apps/console/ui/e2e/isolated-incident-links.test.ts',
       'apps/console/ui/e2e/isolated-monitoring-pages.test.ts',
       'apps/console/ui/e2e/isolated-traces.test.ts',
       'apps/console/ui/e2e/isolated-setup-states.test.ts',
@@ -2984,6 +3528,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/e2e/isolated-resource-pages.test.ts',
       'apps/console/ui/e2e/isolated-resource-actions.test.ts',
       'apps/console/ui/e2e/isolated-resource-types.test.ts',
+      'apps/console/ui/e2e/isolated-workflow-runs.test.ts',
       'apps/console/ui/e2e/isolated-budgets.test.ts',
       'apps/console/ui/e2e/isolated-security-settings.test.ts',
       'apps/console/ui/e2e/issues.spec.ts',
@@ -2991,6 +3536,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/e2e/project-access.spec.ts',
       'apps/console/ui/e2e/region-select-ui.spec.ts',
       'apps/console/ui/e2e/resolved-config-ui.spec.ts',
+      'apps/console/ui/src/phone-routes.test.ts',
       'apps/console/ui/e2e/runners-live.spec.ts',
       'apps/console/ui/e2e/runners.spec.ts',
       'apps/console/ui/e2e/security.spec.ts',
@@ -3015,6 +3561,11 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Overview/resource-tabs.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/EventBus/event-bus.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Executions/executions.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-history.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/run-lines.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/attempt-log-line.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-polling.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-summary.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Users/users.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Database/restore-commands.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/AwsResources/aws-resource-properties.test.ts',
@@ -3068,6 +3619,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/src/pages/MetricsPage/org-metrics.test.ts',
       'apps/console/ui/src/pages/IssuesPage/issue-presentation.test.ts',
       'apps/console/ui/src/pages/IncidentsPage/incidents-presentation.test.ts',
+      'apps/console/ui/src/pages/IncidentsPage/run-alarm-count.test.ts',
       'apps/console/ui/src/pages/SyntheticsPage/synthetics-presentation.test.ts',
       'apps/console/ui/src/pages/TracesPage/traces-presentation.test.ts',
       'apps/console/ui/src/components/FeatureSetup/feature-setups.test.ts',
@@ -3084,6 +3636,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/src/utils/yaml.test.ts',
       'apps/docs/tests/api-reference-data.test.ts',
       'apps/docs/tests/cdn-redirects.test.ts',
+      'apps/docs/tests/cli-command-examples.test.ts',
       'apps/docs/tests/config-conversion.test.ts',
       'apps/docs/tests/mdx-components.test.ts',
       'apps/docs/tests/routes.test.ts',
@@ -3124,6 +3677,7 @@ export const lanes: readonly Lane[] = [
       'packages/config/tests/aws-regions.test.ts',
       'packages/config/tests/config-import.test.ts',
       'packages/config/tests/leaf-capabilities.test.ts',
+      'packages/console-api/src/api-key-scopes.test.ts',
       'packages/console-api/src/api-key.test.ts',
       'packages/console-api/src/billing.test.ts',
       'packages/console-api/src/failure-explanations.test.ts',
@@ -3146,6 +3700,7 @@ export const lanes: readonly Lane[] = [
       'packages/packaging/src/artifact/archive-entries.test.ts',
       'packages/packaging/src/artifact/file-selection.test.ts',
       'packages/packaging/src/artifact/docker-context.test.ts',
+      'packages/packaging/src/artifact/docker-context-deleted-entry.test.ts',
       'packages/packaging/src/buildpacks/dotnet-lambda-buildpack.test.ts',
       'packages/packaging/src/buildpacks/java-lambda-buildpack.test.ts',
       'packages/packaging/src/buildpacks/js-bundle-image.test.ts',
@@ -3284,6 +3839,17 @@ export const lanes: readonly Lane[] = [
     selections: ['website']
   },
   {
+    id: 'website-release',
+    command: ['pnpm', '--filter', '@stacktape/website', 'test'],
+    level: 'process',
+    tier: 'change',
+    tests: ['apps/website/tests/site-release.test.ts'],
+    requires: [],
+    release: 'every-candidate',
+    proves: 'The release build and CDN preserve legacy addresses and exclude review pages.',
+    selections: ['website']
+  },
+  {
     id: 'docs',
     command: ['pnpm', '--filter', '@stacktape/docs', 'typecheck'],
     level: 'focused',
@@ -3324,17 +3890,6 @@ export const lanes: readonly Lane[] = [
     tests: ['packages/pricing/src'],
     requires: [],
     release: 'every-candidate'
-  },
-  {
-    id: 'pricing-ministack',
-    command: ['pnpm', '--filter', '@stacktape/pricing', 'run', 'test:ministack'],
-    level: 'process',
-    tier: 'change',
-    tests: ['packages/pricing/scripts/pricing-ministack.test.ts'],
-    requires: ['docker', 'network'],
-    release: 'every-candidate',
-    proves:
-      'Pinned AWS CSV refreshes persist in MiniStack DynamoDB and yield complete or explicitly incomplete regional USD estimates, including bounded throttling retries.'
   },
   {
     id: 'docs-test',
@@ -3380,6 +3935,61 @@ export const lanes: readonly Lane[] = [
     tests: ['packages/stack-info/src'],
     requires: [],
     release: 'every-candidate'
+  },
+  {
+    id: 'cost-package',
+    command: ['pnpm', '--filter', '@stacktape/cost', 'run', 'test'],
+    level: 'focused',
+    tier: 'pr',
+    tests: ['packages/cost/src'],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'Finding keys never collide across accounts, regions or recreated stacks; rules stay silent without enough data; overlapping findings are repriced together instead of summed.'
+  },
+  {
+    id: 'cost-command',
+    command: [
+      'pnpm',
+      '--filter',
+      '@stacktape/cli',
+      'exec',
+      'bun',
+      'test',
+      'src/domain/cost/stage-facts.spec.ts',
+      'src/domain/cost/config-options.spec.ts',
+      'src/domain/cost/basis.spec.ts',
+      'src/domain/cost/read-only-guard.spec.ts',
+      'src/domain/cost/fee.spec.ts',
+      'src/domain/cost/report.spec.ts',
+      'src/domain/cost/resize-pause.spec.ts'
+    ],
+    level: 'focused',
+    tier: 'pr',
+    tests: [
+      'apps/cli/src/domain/cost/stage-facts.spec.ts',
+      'apps/cli/src/domain/cost/config-options.spec.ts',
+      'apps/cli/src/domain/cost/basis.spec.ts',
+      'apps/cli/src/domain/cost/read-only-guard.spec.ts',
+      'apps/cli/src/domain/cost/fee.spec.ts',
+      'apps/cli/src/domain/cost/report.spec.ts',
+      'apps/cli/src/domain/cost/resize-pause.spec.ts'
+    ],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'stacktape cost copies only sizes, counts and dates from describe calls (never environment values, secrets or tags), prints nothing from a deployed config, refuses any AWS call that is not a read, offers only options the installed config schema accepts, counts an unreadable stage type as production, withholds totals and the fee when a price is missing, and computes the fee what-if on both sides with the published helpers.'
+  },
+  {
+    id: 'cost-command-process',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'exec', 'bun', 'test', 'tests/cli-process/cost-read-only.spec.ts'],
+    level: 'process',
+    tier: 'pr',
+    tests: ['apps/cli/tests/cli-process/cost-read-only.spec.ts'],
+    requires: [],
+    release: 'every-candidate',
+    proves:
+      'The source CLI runs stacktape cost, signed in without a connected AWS account, with local credentials; it sends AWS nothing but reads and calls no Console procedure except the read of stage types.'
   },
   {
     id: 'cli-setup-token',
@@ -3920,13 +4530,28 @@ export const lanes: readonly Lane[] = [
       'bun',
       'test',
       'src/billing',
+      'src/costs',
       'src/security/cvss.test.ts',
       'src/security/inventory-grading.test.ts'
     ],
     level: 'focused',
     tier: 'pr',
     tests: [
+      'apps/console/api/src/costs/daily-costs.test.ts',
+      'apps/console/api/src/costs/daily-series.test.ts',
+      'apps/console/api/src/costs/analysis.test.ts',
+      'apps/console/api/src/costs/config-schema.test.ts',
+      'apps/console/api/src/costs/stage-totals.test.ts',
+      'apps/console/api/src/costs/applied-edits.test.ts',
+      'apps/console/api/src/costs/applied-deploy.test.ts',
+      'apps/console/api/src/costs/stage-controls.test.ts',
+      'apps/console/api/src/costs/feature-decisions.test.ts',
+      'apps/console/api/src/costs/sleep-cli-version.test.ts',
+      'apps/console/api/src/costs/savings-stages.test.ts',
+      'apps/console/api/src/costs/sleep-projection.test.ts',
+      'apps/console/api/src/costs/weekly-report.test.ts',
       'apps/console/api/src/billing/fees.test.ts',
+      'apps/console/api/src/billing/cost-row-match.test.ts',
       'apps/console/api/src/billing/cost-months.test.ts',
       'apps/console/api/src/billing/free-plan-limit.test.ts',
       'apps/console/api/src/billing/paddle-signature.test.ts',
@@ -4368,6 +4993,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/email-sender-manager/template.ts'
     ],
     tests: [
+      'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/_utils/cdn.spec.ts',
       'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/_utils/configuration-errors.spec.ts',
       'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/_utils/connect-to-helper.spec.ts',
       'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/_utils/log-groups.spec.ts',
@@ -4375,7 +5001,9 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/api-gateway-account/index.spec.ts',
       'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/agentcore/index.spec.ts',
       'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/functions/events/kafka-topic/index.spec.ts',
+      'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/functions/utils.spec.ts',
       'apps/cli/src/domain/config-manager/utils/agentcore.spec.ts',
+      'apps/cli/src/domain/config-manager/utils/alarms.spec.ts',
       'apps/cli/src/domain/config-manager/utils/email-senders.spec.ts',
       'apps/cli/src/domain/config-manager/utils/kafka-events.spec.ts',
       'apps/cli/src/domain/config-manager/utils/lambdas.spec.ts',
@@ -4398,6 +5026,9 @@ export const slices: readonly Slice[] = [
       'apps/cli/tests/characterization/template-finalization-idempotence.spec.ts',
       'apps/cli/tests/synthesis-families/families.spec.ts',
       'apps/cli/tests/synthesis-families/compute-events.spec.ts',
+      'apps/cli/tests/synthesis-families/durable-workflows.spec.ts',
+      'apps/cli/src/commands/_utils/durable-workflow-guard.spec.ts',
+      'apps/cli/helper-lambdas/stacktapeServiceLambda/durable-workflow-runs/index.test.ts',
       'apps/cli/tests/synthesis-families/documented-overrides.spec.ts',
       'apps/cli/tests/characterization/service-lambda-environment.spec.ts'
     ],
@@ -4489,6 +5120,8 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/scripts/domains-ministack.test.ts',
       'apps/console/ui/e2e/isolated-domains.test.ts',
       'apps/cli/tests/synthesis-families/endpoints.spec.ts',
+      'apps/cli/tests/synthesis-families/child-resource-names.spec.ts',
+      'apps/cli/tests/synthesis-families/ssr-web-update-order.spec.ts',
       'apps/cli/scripts/real-aws/appsync-endpoint-canary.ts'
     ],
     lanes: [
@@ -4566,6 +5199,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/scripts/network-guard-preload.ts',
       'apps/cli/src/commands/_utils/cw-deployment.ts',
       'apps/cli/scripts/real-aws/container-fast-deploy-canary.ts',
+      'apps/cli/scripts/real-aws/fargate-spot-canary.ts',
       'apps/cli/_test-stacks/container-fast-deploy/**',
       'apps/cli/src/domain/release-command/**',
       'apps/cli/src/domain/stack-operation-lock/**',
@@ -4576,13 +5210,18 @@ export const slices: readonly Slice[] = [
       'apps/cli/_test-stacks/release-command/**',
       'apps/cli/_test-stacks/release-command-variants/**',
       'apps/cli/_test-stacks/release-command-extras/**',
-      'apps/cli/_test-stacks/stack-lock/**'
+      'apps/cli/_test-stacks/stack-lock/**',
+      'apps/cli/src/domain/database-resize/**',
+      'apps/cli/src/commands/database-resize/**',
+      'apps/cli/scripts/real-aws/database-resize-canary.ts',
+      'apps/cli/scripts/real-aws/database-write-probe.ts'
     ],
     tests: [
       'apps/cli/src/domain/cloudformation-stack-manager/progress-plan.spec.ts',
       'apps/cli/src/domain/cloudformation-stack-manager/deployment-mode.spec.ts',
       'apps/cli/src/domain/cloudformation-stack-manager/auto-rollback.spec.ts',
       'apps/cli/src/domain/cloudformation-stack-manager/replace-in-failed-stack.spec.ts',
+      'apps/cli/src/domain/cloudformation-stack-manager/replacements.spec.ts',
       'apps/cli/src/aws/cloudformation.spec.ts',
       'apps/cli/src/aws/ecs-contracts.spec.ts',
       'apps/cli/src/commands/deploy/ec2-runner-config-path.spec.ts',
@@ -4607,17 +5246,29 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/deployment-artifact-manager/shared-layer-transition.test.ts',
       'apps/cli/src/domain/deployment-artifact-manager/shared-layer-compatibility.test.ts',
       'apps/cli/scripts/real-aws/container-fast-deploy-canary.ts',
+      'apps/cli/scripts/real-aws/fargate-spot-canary.ts',
       'apps/cli/scripts/real-aws/release-command-canary.ts',
       'apps/cli/src/aws/ecs-release-task.spec.ts',
       'apps/cli/src/domain/release-command/hash-path.spec.ts',
+      'apps/cli/src/domain/release-command/logs.spec.ts',
       'apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/release-command.spec.ts',
       'apps/cli/src/domain/stack-operation-lock/lock.spec.ts',
       'apps/cli/src/domain/stack-operation-lock/index.spec.ts',
       'apps/cli/src/domain/deployment-artifact-manager/release-since-start.spec.ts',
-      'apps/cli/tests/synthesis-families/release-command.spec.ts'
+      'apps/cli/tests/synthesis-families/release-command.spec.ts',
+      'apps/cli/src/domain/database-resize/aurora.spec.ts',
+      'apps/cli/src/domain/database-resize/blue-green.spec.ts',
+      'apps/cli/src/domain/database-resize/eligibility.spec.ts',
+      'apps/cli/src/commands/database-resize/plan.spec.ts',
+      'apps/cli/src/commands/database-resize/deploy-hook.spec.ts',
+      'apps/cli/src/commands/database-resize/index.spec.ts',
+      'apps/cli/src/domain/database-resize/recorded.spec.ts',
+      'apps/cli/scripts/real-aws/database-resize-canary.ts'
     ],
     lanes: [
       'deployment-rules',
+      'database-resize-deploy-hook',
+      'database-resize-command',
       'synthesis',
       'synthesis-2',
       'data-safety',
@@ -4628,7 +5279,10 @@ export const slices: readonly Slice[] = [
       'live-aws',
       'cli-test-real-aws-alias-canary',
       'container-fast-deploy-live',
-      'release-command-live'
+      'fargate-spot-live',
+      'release-command-live',
+      'release-command-live',
+      'database-resize-live'
     ],
     contributors: ['S03', 'S46']
   },
@@ -4660,7 +5314,8 @@ export const slices: readonly Slice[] = [
       'apps/cli/tests/characterization/cdn-edge-lambdas.spec.ts',
       'apps/cli/tests/characterization/cdn-selectors.spec.ts',
       'apps/cli/src/domain/config-manager/utils/cdn.spec.ts',
-      'apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/edge-functions.spec.ts'
+      'apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/edge-functions.spec.ts',
+      'apps/cli/src/commands/rollback/index.spec.ts'
     ],
     lanes: [
       'deployment-rules',
@@ -4833,6 +5488,9 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/aws/fetch-handler.spec.ts',
       'apps/cli/scripts/operations/log-collector.spec.ts',
       'apps/cli/src/commands/logs/infrequent-access.spec.ts',
+      'apps/cli/src/commands/logs/log-group.spec.ts',
+      'apps/cli/src/commands/metrics/target.spec.ts',
+      'apps/cli/src/commands/synth/serialize.spec.ts',
       'apps/cli/src/commands/aws-call/stack-without-outputs.spec.ts',
       'apps/cli/src/commands/aws-call/get-template.spec.ts',
       'apps/cli/src/utils/lambda-log-lines.spec.ts',
@@ -4911,6 +5569,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/config/params.spec.ts',
       'apps/cli/src/utils/aws-config.spec.ts',
       'apps/cli/tests/characterization/trpc-auth-surfaces.spec.ts',
+      'packages/console-api/src/api-key-scopes.test.ts',
       'packages/console-api/src/api-key.test.ts',
       'packages/console-api/src/billing.test.ts',
       'packages/console-api/src/failure-explanations.test.ts',
@@ -5335,6 +5994,7 @@ export const slices: readonly Slice[] = [
       'packages/packaging/src/artifact/archive-entries.test.ts',
       'packages/packaging/src/artifact/file-selection.test.ts',
       'packages/packaging/src/artifact/docker-context.test.ts',
+      'packages/packaging/src/artifact/docker-context-deleted-entry.test.ts',
       'packages/packaging/src/fs/files-hashing.test.ts',
       'packages/packaging/src/fs/temporary-file.test.ts',
       'apps/cli/scripts/packaging-archives/helper-lambda-sdk.spec.ts'
@@ -5407,6 +6067,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/scripts/platform-runtime.spec.ts',
       'apps/cli/scripts/release/dispatch.spec.ts',
       'apps/cli/scripts/release/npm-package/bin/stacktape.spec.ts',
+      'apps/cli/scripts/release/pypi-package/launcher.spec.ts',
       'apps/cli/scripts/release/pnpm-pack.spec.ts',
       'apps/cli/scripts/release/validate-release-input.spec.ts',
       'apps/cli/scripts/release/verify-published-release.spec.ts',
@@ -5451,9 +6112,11 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/commands/mcp/tool-output.spec.ts',
       'apps/cli/src/commands/mcp/mcp-server-stdio-eras.spec.ts',
       'apps/cli/src/commands/mcp/cli-run-tool.spec.ts',
+      'apps/cli/src/commands/mcp/sign-in-tool.spec.ts',
       'apps/cli/src/domain/coding-agent-setup/config-files.spec.ts',
       'apps/cli/src/domain/coding-agent-setup/setup.spec.ts',
-      'apps/cli/tests/cli-process/mcp-stdout.spec.ts'
+      'apps/cli/tests/cli-process/mcp-stdout.spec.ts',
+      'apps/cli/tests/cli-process/mcp-sign-in.spec.ts'
     ],
     lanes: ['mcp-executable', 'mcp-corpus', 'cli-test-mcp-docs', 'cli-test-llm-docs', 'cli-stack-operations']
   },
@@ -5482,6 +6145,7 @@ export const slices: readonly Slice[] = [
       'apps/docs/scripts/test-build-contracts.ts',
       'apps/docs/tests/api-reference-data.test.ts',
       'apps/docs/tests/cdn-redirects.test.ts',
+      'apps/docs/tests/cli-command-examples.test.ts',
       'apps/docs/tests/config-conversion.test.ts',
       'apps/docs/tests/mdx-components.test.ts',
       'apps/docs/tests/routes.test.ts',
@@ -5496,8 +6160,8 @@ export const slices: readonly Slice[] = [
     status: 'active',
     journeys: ['J12'],
     paths: ['apps/website/**'],
-    tests: [],
-    lanes: ['website', 'website-2']
+    tests: ['apps/website/tests/site-release.test.ts'],
+    lanes: ['website', 'website-2', 'website-release']
   },
   {
     id: 'S39',
@@ -5610,13 +6274,22 @@ export const slices: readonly Slice[] = [
     promise: 'Pricing calculations use consistent catalog units and assumptions.',
     status: 'active',
     journeys: ['J10'],
-    paths: ['packages/pricing/**', 'apps/cli/src/init/pricing.ts'],
+    paths: ['packages/pricing/**', 'apps/cli/src/init/pricing.ts', 'apps/cli/src/domain/price-estimate/**'],
     tests: [
+      'apps/cli/src/domain/price-estimate/deploy-price.spec.ts',
+      'apps/cli/src/domain/price-estimate/sleep-price.spec.ts',
+      'apps/cli/src/domain/price-estimate/stack-price.spec.ts',
       'apps/cli/src/init/pricing.spec.ts',
+      'packages/pricing/src/bundled.test.ts',
+      'packages/pricing/src/reserved-rows.test.ts',
+      'packages/pricing/src/estimate.test.ts',
+      'packages/pricing/src/pinned-catalog.test.ts',
       'packages/pricing/src/pricing.test.ts',
-      'packages/pricing/scripts/pricing-ministack.test.ts'
+      'packages/pricing/src/products.test.ts',
+      'packages/pricing/src/snapshot.test.ts',
+      'packages/pricing/src/summary.test.ts'
     ],
-    lanes: ['pricing-test', 'pricing-ministack', 'cli', 'cli-2', 'cli-3', 'console-database-insights'],
+    lanes: ['pricing-test', 'cli', 'cli-2', 'cli-3', 'console-database-insights'],
     contributors: ['S66']
   },
   {
@@ -5637,6 +6310,7 @@ export const slices: readonly Slice[] = [
       'apps/console/api/scripts/console-access-database.test.ts',
       'apps/console/api/scripts/error-contract-database.test.ts',
       'apps/console/api/scripts/v3-cli-database.test.ts',
+      'apps/console/api/scripts/old-cli-sleep-database.test.ts',
       'apps/console/api/scripts/sign-up-database.test.ts',
       'apps/console/api/src/lambdas/sign-up-user-name.test.ts',
       'apps/console/api/src/services/api-key-security.test.ts',
@@ -5822,6 +6496,7 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/e2e/isolated-resource-pages.test.ts',
       'apps/console/ui/e2e/isolated-resource-actions.test.ts',
       'apps/console/ui/e2e/isolated-resource-types.test.ts',
+      'apps/console/ui/e2e/isolated-workflow-runs.test.ts',
       'apps/console/ui/e2e/isolated-secrets.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/cloudformation-resources.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Overview/queue-verdict.test.ts',
@@ -5839,6 +6514,11 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Overview/resource-tabs.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/EventBus/event-bus.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Executions/executions.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-history.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/run-lines.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/attempt-log-line.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-polling.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Workflows/workflow-summary.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Users/users.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Database/slow-statements.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Cdn/cdn-paths.test.ts',
@@ -5853,7 +6533,8 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/Overview/deployed-urls.test.ts',
       'packages/stack-info/src/metric-targets.test.ts',
       'packages/stack-info/src/normalize.test.ts',
-      'packages/stack-info/src/selectors.test.ts'
+      'packages/stack-info/src/selectors.test.ts',
+      'packages/stack-info/src/resource-lookup.test.ts'
     ],
     lanes: [
       'cli-target-arguments',
@@ -5975,6 +6656,7 @@ export const slices: readonly Slice[] = [
     paths: [
       'apps/console/api/src/integrations/git/**',
       'apps/console/api/src/controllers/git-providers.ts',
+      'apps/console/api/src/previews/**',
       'apps/console/api/src/lambdas/github-app/**',
       'apps/console/api/src/services/github*.ts',
       'apps/console/api/src/services/github-app-client.ts',
@@ -6001,12 +6683,17 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/e2e/git-provider-writes-live.spec.ts',
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/repository-option.test.tsx',
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/stage-order.test.ts',
+      'apps/console/api/src/previews/receipt.test.ts',
+      'apps/console/api/src/previews/asleep-rate.test.ts',
+      'apps/console/api/src/previews/sleep-metric.test.ts',
+      'apps/console/api/scripts/preview-lifecycle-database.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/git-deployments-summary.test.ts'
     ],
     lanes: [
       'console-github-actions-cleanup',
       'console-api',
       'console-api-2',
+      'console-database-previews',
       'console-database-git-deploy',
       'console-browser-local-api',
       'console-browser-git-provider-writes-live-2',
@@ -6151,6 +6838,7 @@ export const slices: readonly Slice[] = [
     tests: [
       'apps/console/api/scripts/billing-database.test.ts',
       'apps/console/api/src/billing/fees.test.ts',
+      'apps/console/api/src/billing/cost-row-match.test.ts',
       'apps/console/api/src/billing/cost-months.test.ts',
       'apps/console/api/src/billing/free-plan-limit.test.ts',
       'apps/console/api/src/billing/paddle-signature.test.ts',
@@ -6230,7 +6918,8 @@ export const slices: readonly Slice[] = [
       'apps/console/api/scripts/incidents-database.test.ts',
       'apps/console/api/src/services/incident-stored-details.test.ts',
       'apps/console/ui/e2e/isolated-incident-triage.test.ts',
-      'apps/console/ui/e2e/isolated-incident-page.test.ts'
+      'apps/console/ui/e2e/isolated-incident-page.test.ts',
+      'apps/console/ui/e2e/isolated-incident-links.test.ts'
     ],
     lanes: [
       'cli-issue-incident-rules',
@@ -6434,6 +7123,7 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/src/components/Monitoring/alert-source.test.ts',
       'apps/console/api/scripts/smoke-test-slack-secret-notifications.ts',
       'apps/console/api/src/messages/email-messages.test.ts',
+      'apps/console/api/src/messages/spend-alert.test.ts',
       'apps/console/api/src/model-helpers/index.test.ts',
       'apps/console/api/src/services/alert-channel-test.test.ts',
       'apps/console/api/src/services/alert-event-details.test.ts',
@@ -6485,6 +7175,7 @@ export const slices: readonly Slice[] = [
     ],
     tests: [
       'apps/console/ui/scripts/observability-readers.test.ts',
+      'apps/console/ui/e2e/isolated-phone-logs.test.ts',
       'apps/console/ui/src/aws/logs-commands.test.ts',
       'apps/console/ui/src/aws/logs.test.ts',
       'apps/console/ui/src/aws/traces-commands.test.ts',
@@ -6515,6 +7206,7 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/src/pages/MetricsPage/org-metrics.test.ts',
       'apps/console/ui/src/pages/IssuesPage/issue-presentation.test.ts',
       'apps/console/ui/src/pages/IncidentsPage/incidents-presentation.test.ts',
+      'apps/console/ui/src/pages/IncidentsPage/run-alarm-count.test.ts',
       'apps/console/ui/src/pages/SyntheticsPage/synthetics-presentation.test.ts',
       'apps/console/ui/src/pages/TracesPage/traces-presentation.test.ts',
       'apps/console/ui/src/components/FeatureSetup/feature-setups.test.ts',
@@ -6565,6 +7257,7 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/services/uptime-access.test.ts',
       'apps/cli/helper-lambdas/stacktapeServiceLambda/alarm-notifications/index.test.ts',
       'apps/cli/helper-lambdas/uptimeProber/manifest.spec.ts',
+      'apps/cli/helper-lambdas/uptimeProber/probe.test.ts',
       'apps/cli/src/domain/config-manager/utils/uptime-checks.spec.ts',
       'apps/console/api/src/services/alarm-event-counts.test.ts',
       'apps/console/ui/src/pages/AlarmsPage/cloudwatch-alarms.test.ts',
@@ -6705,6 +7398,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/utils/telemetry.ts',
       'apps/cli/src/utils/telemetry-completion.fixture.ts',
       'apps/cli/src/utils/telemetry-signed-in.fixture.ts',
+      'apps/cli/src/aws/durable-executions-privacy.fixture.ts',
       'apps/cli/src/utils/telemetry-allowlist.ts',
       'apps/cli/src/utils/telemetry-notice.ts',
       'apps/cli/src/utils/file-error-stacks.ts',
@@ -6741,6 +7435,9 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/src/components/Misc/ConfirmationModal.tsx',
       'apps/console/ui/src/components/Filters/**',
       'apps/console/ui/src/components/Navigation/**',
+      'apps/console/ui/src/components/Phone/**',
+      'apps/console/ui/src/phone-routes.ts',
+      'apps/console/ui/src/utils/phone-layout.ts',
       'apps/console/ui/src/components/Header/Header.tsx',
       'apps/console/ui/src/components/Misc/SummaryStrip.tsx',
       'apps/console/ui/src/components/Misc/ProjectStage.tsx',
@@ -6762,7 +7459,10 @@ export const slices: readonly Slice[] = [
       'packages/design-tokens/src/tokens.test.ts',
       'apps/console/ui/e2e/isolated-consistency.test.ts',
       'apps/console/ui/e2e/isolated-shell.test.ts',
+      'apps/console/ui/e2e/isolated-phone-shell.test.ts',
+      'apps/console/ui/e2e/isolated-phone-floors.test.ts',
       'apps/console/ui/e2e/isolated-errors.test.ts',
+      'apps/console/ui/src/phone-routes.test.ts',
       'apps/console/ui/src/services/request-errors.test.ts',
       'apps/console/ui/src/services/queryClient.test.ts',
       'apps/console/ui/src/finished-operations.test.ts'
@@ -6972,6 +7672,307 @@ export const slices: readonly Slice[] = [
       'apps/cli/scripts/real-aws/nat-instance-canary.ts'
     ],
     lanes: ['nat-instances', 'nat-instances-live']
+  },
+  {
+    id: 'stage-features',
+    promise:
+      'Features that act inside a customer stack (sleep, spend protection) share one foundation that cannot race a deploy or reach another stack, and cost nothing in a stack that does not use them.',
+    status: 'active',
+    journeys: ['J2'],
+    paths: [
+      'apps/cli/src/domain/stacktape-features/**',
+      'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/stacktape-features/**',
+      'apps/cli/src/commands/_utils/stage-features.ts',
+      'apps/cli/src/commands/_utils/stage-features.spec.ts',
+      'apps/cli/src/commands/cf-rollback/**',
+      'apps/cli/helper-lambdas/stage-runtime/**',
+      'apps/cli/helper-lambdas/stageCheck/**',
+      'apps/cli/helper-lambdas/exampleInternalWorkflow/**',
+      'apps/cli/scripts/real-aws/stage-features-canary.ts',
+      'apps/cli/_test-stacks/stage-features/**'
+    ],
+    tests: [
+      'apps/cli/src/commands/_utils/stage-features.spec.ts',
+      'apps/cli/src/commands/cf-rollback/index.spec.ts',
+      'apps/cli/src/domain/stacktape-features/stage-records.spec.ts',
+      'apps/cli/src/domain/stacktape-features/names.spec.ts',
+      'apps/cli/src/domain/stacktape-features/reconcile.spec.ts',
+      'apps/cli/src/domain/stacktape-features/role-statements.spec.ts',
+      'apps/cli/helper-lambdas/stage-runtime/owned-resources.test.ts',
+      'apps/cli/helper-lambdas/stage-runtime/runtime-writer.test.ts',
+      'apps/cli/helper-lambdas/stage-runtime/stage-settings.test.ts',
+      'apps/cli/helper-lambdas/stage-runtime/stage-state.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/dispatch.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/console-state.test.ts',
+      'apps/cli/tests/synthesis-families/stacktape-features.spec.ts',
+      'apps/cli/scripts/real-aws/stage-features-canary.ts'
+    ],
+    lanes: ['stage-features', 'stage-features-live', 'cli-test-helper-lambdas', 'synthesis-families']
+  },
+  {
+    id: 'tunnel',
+    promise:
+      "stacktape tunnel gives a local port a stable public HTTPS address on the developer's own AWS account that costs nothing while idle, passes HTTP requests and streamed responses unchanged (and WebSockets with --websockets), is served by one session at a time, and goes offline as soon as that session ends.",
+    status: 'active',
+    journeys: ['J4'],
+    paths: [
+      'apps/cli/src/commands/tunnel/**',
+      'apps/cli/src/domain/tunnel/**',
+      'apps/cli/tests/ministack/tunnel.spec.ts',
+      'apps/cli/scripts/real-aws/tunnel-canary.ts',
+      'apps/cli/scripts/real-aws/tunnel-websockets-canary.ts',
+      'apps/cli/src/commands/dev/public-urls.ts',
+      'apps/cli/scripts/real-aws/dev-public-canary.ts',
+      'apps/cli/_test-stacks/dev-public/**'
+    ],
+    tests: [
+      'apps/cli/src/domain/tunnel/protocol.spec.ts',
+      'apps/cli/src/domain/tunnel/ingress.spec.ts',
+      'apps/cli/src/domain/tunnel/template.spec.ts',
+      'apps/cli/src/domain/tunnel/dev-endpoints.spec.ts',
+      'apps/cli/src/domain/tunnel/client.spec.ts',
+      'apps/cli/src/domain/tunnel/gateway.spec.ts',
+      'apps/cli/src/domain/tunnel/gateway-install.spec.ts',
+      'apps/cli/src/domain/tunnel/gateway-template.spec.ts',
+      'apps/cli/src/domain/tunnel/relay-transport.spec.ts',
+      'apps/cli/src/commands/tunnel/index.spec.ts',
+      'apps/cli/src/aws/client-instrumentation.spec.ts',
+      'apps/cli/src/commands/dev/public-urls.spec.ts',
+      'apps/cli/tests/ministack/tunnel.spec.ts',
+      'apps/cli/scripts/real-aws/tunnel-canary.ts',
+      'apps/cli/scripts/real-aws/tunnel-websockets-canary.ts',
+      'apps/cli/scripts/real-aws/dev-public-canary.ts'
+    ],
+    lanes: [
+      'tunnel',
+      'tunnel-ministack',
+      'tunnel-live',
+      'tunnel-websockets-live',
+      'dev-public-live',
+      'dev-public-websockets-live',
+      'cli'
+    ]
+  },
+  {
+    id: 'stage-sleep',
+    promise:
+      'A non-production stage stops outside its awake hours or on command and comes back as it was; it is never stuck asleep, a deploy never runs over a half-asleep stage, and a sleeping stage can be deleted.',
+    status: 'active',
+    journeys: ['J2'],
+    paths: [
+      'apps/cli/helper-lambdas/stagePower/**',
+      'apps/cli/helper-lambdas/stageCheck/checks/power.ts',
+      'apps/cli/src/domain/stacktape-features/stage-power-feature.ts',
+      'apps/cli/src/domain/stacktape-features/stage-power-reconciler.ts',
+      'apps/cli/src/commands/stage/**',
+      'apps/cli/src/commands/_utils/sleeping-stage.ts',
+      'apps/cli/scripts/real-aws/stage-sleep-canary.ts'
+    ],
+    tests: [
+      'apps/cli/helper-lambdas/stagePower/schedule.test.ts',
+      'apps/cli/helper-lambdas/stagePower/decide.test.ts',
+      'apps/cli/helper-lambdas/stagePower/transition.test.ts',
+      'apps/cli/helper-lambdas/stagePower/workflow.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/power.test.ts',
+      'apps/cli/src/domain/stacktape-features/stage-power-reconciler.spec.ts',
+      'apps/cli/src/commands/stage/status.spec.ts',
+      'apps/cli/src/commands/stage/amounts.spec.ts',
+      'apps/cli/src/commands/_utils/sleeping-stage.spec.ts',
+      'apps/cli/tests/synthesis-families/stage-sleep.spec.ts',
+      'apps/cli/scripts/real-aws/stage-sleep-canary.ts'
+    ],
+    lanes: ['stage-sleep', 'stage-sleep-live', 'cli-test-helper-lambdas', 'synthesis-families']
+  },
+  {
+    id: 'stage-sleep-idle',
+    promise:
+      'A non-production stage with whenIdle sleeps when nobody uses it and wakes when someone opens it or work arrives; a visitor sees a waking page, no request is replayed, no queued message expires because the stage slept, and a deploy never finds a route swapped.',
+    status: 'active',
+    journeys: ['J2'],
+    paths: [
+      'apps/cli/helper-lambdas/stageWaker/**',
+      'apps/cli/helper-lambdas/stageCheck/checks/power-idle.ts',
+      'apps/cli/src/domain/stacktape-features/stage-power-idle.ts',
+      'apps/cli/src/domain/stacktape-features/stage-waker.ts',
+      'apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/stacktape-features/stage-waker.ts',
+      'apps/cli/scripts/real-aws/stage-sleep-idle-canary.ts',
+      'packages/cost/src/sleep-plan.ts'
+    ],
+    tests: [
+      'packages/cost/src/sleep-plan.test.ts',
+      'apps/cli/helper-lambdas/stagePower/swap.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/power-idle.test.ts',
+      'apps/cli/helper-lambdas/stageWaker/waker.test.ts',
+      'apps/cli/src/domain/stacktape-features/stage-power-reconciler-when-idle.spec.ts',
+      'apps/cli/src/commands/stage/status-when-idle.spec.ts',
+      'apps/cli/tests/synthesis-families/stage-sleep-idle.spec.ts',
+      'apps/cli/scripts/real-aws/stage-sleep-idle-canary.ts'
+    ],
+    lanes: [
+      'stage-sleep-idle',
+      'stage-sleep-idle-live',
+      'cli-test-helper-lambdas',
+      'synthesis-families',
+      'cost-package'
+    ]
+  },
+  {
+    id: 'preview-defaults',
+    promise:
+      'A deploy its caller marks as a preview sleeps when unused and runs its container services on Spot unless the config says otherwise; the stage name alone never does it, and a production stage never gets it.',
+    status: 'active',
+    journeys: ['J2'],
+    paths: [
+      'apps/cli/src/domain/config-manager/utils/preview-defaults.ts',
+      'apps/cli/scripts/real-aws/preview-defaults-canary.ts'
+    ],
+    tests: [
+      'apps/cli/tests/synthesis-families/preview-defaults.spec.ts',
+      'apps/cli/scripts/real-aws/preview-defaults-canary.ts'
+    ],
+    lanes: ['preview-defaults', 'preview-defaults-live', 'synthesis-families']
+  },
+  {
+    id: 'spend-protection',
+    promise:
+      'An alert when a resource spends far above its own normal, usually within 10 to 20 minutes, and a stop that keeps work waiting for causes that can be stopped safely, undone exactly; never a bound on the bill.',
+    status: 'active',
+    journeys: ['J2'],
+    paths: [
+      'apps/cli/helper-lambdas/spendStop/**',
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/**',
+      'apps/cli/src/domain/stacktape-features/spend-protection/**',
+      'apps/cli/src/commands/spend/**',
+      'apps/cli/scripts/real-aws/spend-protection-canary.ts',
+      'apps/cli/_test-stacks/spend-protection/**'
+    ],
+    tests: [
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/meters.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/decide.test.ts',
+      'apps/cli/helper-lambdas/stageCheck/checks/spend/spend.test.ts',
+      'apps/cli/helper-lambdas/spendStop/run.test.ts',
+      'apps/cli/helper-lambdas/spendStop/levers.test.ts',
+      'apps/cli/src/domain/stacktape-features/spend-protection/reconciler.spec.ts',
+      'apps/cli/tests/synthesis-families/spend-protection.spec.ts',
+      'apps/cli/scripts/real-aws/spend-protection-canary.ts'
+    ],
+    lanes: ['spend-protection', 'spend-protection-live', 'stage-features', 'synthesis-families']
+  },
+  {
+    id: 'durable-workflow-runs',
+    promise:
+      'Developers start, read, stop, rerun and answer durable workflow runs from the CLI, MCP and their app code with stable output.',
+    status: 'active',
+    journeys: ['J2'],
+    paths: [
+      'apps/cli/src/aws/durable-executions.ts',
+      'apps/cli/src/domain/durable-workflows/**',
+      'apps/cli/src/commands/workflow/**',
+      'apps/cli/src/commands/_utils/workflow-versions.ts',
+      'apps/cli/scripts/real-aws/durable-workflow-cli-canary.ts',
+      'apps/cli/_test-stacks/durable-workflow-cli/**',
+      'apps/cli/starter-projects/durable-workflow-onboarding/**',
+      'apps/cli/scripts/starter-projects/run-starter-tests.ts',
+      'packages/workflows/**'
+    ],
+    tests: [
+      'apps/cli/src/domain/durable-workflows/run-history.spec.ts',
+      'apps/cli/src/domain/durable-workflows/run-output.spec.ts',
+      'apps/cli/src/domain/durable-workflows/run-rules.spec.ts',
+      'apps/cli/src/aws/durable-executions.spec.ts',
+      'apps/cli/src/app/global-state-manager/project-must-exist.spec.ts',
+      'packages/workflows/src/index.test.ts',
+      'packages/workflows/src/payload.test.ts',
+      'packages/workflows/src/rerun.test.ts',
+      'packages/workflows/src/index.type-test.ts',
+      'apps/cli/src/commands/_utils/workflow-versions.test.ts',
+      'apps/cli/scripts/real-aws/durable-workflow-cli-canary.ts',
+      'apps/cli/scripts/starter-projects/run-starter-tests.ts',
+      'apps/cli/starter-projects/durable-workflow-onboarding/src/workflows/onboarding.test.ts'
+    ],
+    lanes: [
+      'durable-workflow-runs',
+      'workflows-package',
+      'workflows-package-2',
+      'durable-workflow-cli-live',
+      'starter-own-tests'
+    ]
+  },
+  {
+    id: 'console-cost-data',
+    promise:
+      'The Costs area keeps daily costs per resource lifetime apart from billing, one whole delivery at a time, refreshes findings only from completed scans, credits the deploy that made a change, keeps "never show again" across rescans, shows the fee monthly billing charges, measures what an applied change did to the bill only from whole days at the setup before, says "cannot be separated" or "not measured yet" whenever it cannot, and runs Stacktape-owned workflows only through their fixed actions.',
+    status: 'active',
+    journeys: ['J11'],
+    paths: [
+      'apps/console/api/src/costs/**',
+      'apps/console/api/src/lambdas/cost-analysis-worker.ts',
+      'apps/console/api/src/lambdas/cost-daily-costs.ts',
+      'apps/console/api/src/lambdas/cost-weekly-report.ts',
+      'apps/console/api/src/services/slack-app/cost-report-card.ts',
+      'apps/console/ui/e2e/ui-capture/cost-review.ts',
+      'apps/console/ui/src/pages/SavingsPage/**'
+    ],
+    tests: [
+      'apps/console/api/scripts/costs-database.test.ts',
+      'apps/console/api/src/costs/daily-costs.test.ts',
+      'apps/console/api/src/costs/daily-series.test.ts',
+      'apps/console/api/src/costs/analysis.test.ts',
+      'apps/console/api/src/costs/config-schema.test.ts',
+      'apps/console/api/src/costs/stage-totals.test.ts',
+      'apps/console/api/src/costs/applied-edits.test.ts',
+      'apps/console/api/src/costs/applied-deploy.test.ts',
+      'apps/console/api/src/costs/stage-controls.test.ts',
+      'apps/console/api/src/costs/feature-decisions.test.ts',
+      'apps/console/api/src/costs/sleep-cli-version.test.ts',
+      'apps/console/api/src/costs/savings-stages.test.ts',
+      'apps/console/api/src/costs/sleep-projection.test.ts',
+      'apps/console/api/src/costs/weekly-report.test.ts',
+      'apps/console/ui/src/pages/SavingsPage/savings-model.test.ts',
+      'apps/console/ui/e2e/isolated-savings.test.ts'
+    ],
+    lanes: [
+      'console-fast-rules',
+      'console-api',
+      'console-ui',
+      'console-database-costs',
+      'console-database-billing',
+      'console-browser-isolated'
+    ]
+  },
+  {
+    id: 'cost-findings',
+    promise:
+      'stacktape cost reads a deployed stage without changing it, and its findings are keyed per account, region and stack, carry only allowlisted evidence, never claim a saving they cannot price, and total without double counting.',
+    status: 'active',
+    journeys: ['J10'],
+    paths: [
+      'packages/cost/**',
+      'apps/cli/src/domain/cost/**',
+      'apps/cli/src/commands/cost/**',
+      'apps/cli/tests/cli-process/cost-read-only.spec.ts',
+      'apps/cli/scripts/real-aws/cost-command-canary.ts',
+      'apps/cli/_test-stacks/cost-command/**'
+    ],
+    tests: [
+      'packages/cost/src/cost-lines.test.ts',
+      'packages/cost/src/findings.test.ts',
+      'packages/cost/src/rules.test.ts',
+      'packages/cost/src/scenario.test.ts',
+      'packages/cost/src/stage-reads.test.ts',
+      'packages/cost/src/stage-scan.test.ts',
+      'packages/cost/src/stage-condition.test.ts',
+      'apps/cli/src/domain/cost/stage-facts.spec.ts',
+      'apps/cli/src/domain/cost/config-options.spec.ts',
+      'apps/cli/src/domain/cost/basis.spec.ts',
+      'apps/cli/src/domain/cost/read-only-guard.spec.ts',
+      'apps/cli/src/domain/cost/fee.spec.ts',
+      'apps/cli/src/domain/cost/report.spec.ts',
+      'apps/cli/src/domain/cost/resize-pause.spec.ts',
+      'apps/cli/tests/cli-process/cost-read-only.spec.ts',
+      'apps/cli/scripts/real-aws/cost-command-canary.ts'
+    ],
+    lanes: ['cost-package', 'cost-command', 'cost-command-process', 'cost-command-live']
   }
 ];
 
@@ -7031,6 +8032,7 @@ export const toolingTests: readonly string[] = [
   'apps/console/ui/e2e/privacy-probe.spec.ts',
   'apps/console/ui/scripts/browser-sessions.test.ts',
   'packages/packaging/src/process/command.test.ts',
+  'scripts/release-notes/collect.test.ts',
   'scripts/workspace/check-architecture.test.ts',
   'scripts/workspace/check-docs.test.ts',
   'scripts/workspace/check-staged-secrets.test.ts',

@@ -27,6 +27,8 @@ import {
   sharedLayerIdentity
 } from '@domain-services/deployment-artifact-manager/shared-layers';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
+import { CliError } from '@utils/errors';
+import { getPublishedVersionDescription } from '@domain-services/calculated-stack-overview-manager/resource-resolvers/functions/versioned-configuration';
 
 /** The code a deployed function runs, by the digest and shared layers its tags record. */
 const getDeployedLambdaCode = (lambdaProps: StpLambdaFunction) => {
@@ -117,7 +119,7 @@ export const buildAndUpdateFunctionCode = async (
     };
   }
 
-  const { artifactInfo, lambdaResourceName, aliasName } = getLambdaFunctionHotswapInformation({
+  const { artifactInfo, lambdaResourceName, aliasName, durable } = getLambdaFunctionHotswapInformation({
     lambdaProps,
     sharedLayers: []
   });
@@ -158,6 +160,7 @@ export const buildAndUpdateFunctionCode = async (
     lambdaResourceName,
     artifactInfo,
     aliasName,
+    durable,
     devMode
   });
 
@@ -257,7 +260,9 @@ export const getLambdaFunctionHotswapInformation = ({
     layers,
     changedLayers,
     needsUpdate: codeChanged || changedLayers.length > 0,
-    aliasName
+    aliasName,
+    /** A durable workflow: each update must publish a version and move the alias, never leave the code on `$LATEST`. */
+    durable: Boolean(lambdaProps.durableConfig)
   };
 };
 
@@ -381,6 +386,7 @@ export const updateFunctionCode = async ({
   cfLogicalName,
   artifactInfo: { s3Key, digest },
   aliasName,
+  durable = false,
   codeChanged = true,
   layers,
   layerArns,
@@ -394,6 +400,8 @@ export const updateFunctionCode = async ({
   cfLogicalName?: string;
   artifactInfo: { s3Key: string; digest: string };
   aliasName?: string;
+  /** A durable workflow. Its runs start only on the alias, so an update without one would never reach them. */
+  durable?: boolean;
   /** False when only the function's shared layers changed; the code is then left alone. */
   codeChanged?: boolean;
   /** The shared layers the function uses after this update, for its tag. Omitted by `dev`, which leaves layers alone. */
@@ -408,6 +416,14 @@ export const updateFunctionCode = async ({
   deferFinalTags?: boolean;
   devMode?: boolean;
 }) => {
+  if (durable && !aliasName) {
+    throw new CliError({
+      category: 'DEPLOYMENT',
+      code: 'DURABLE_WORKFLOW_ALIAS_MISSING',
+      message: `Durable workflow \`${workloadName}\` has no \`${awsResourceNames.lambdaStpAlias()}\` alias in the deployed stack, so its code cannot be updated directly.`,
+      hints: 'Deploy the stack with `stacktape deploy --full-deploy`. It recreates the alias.'
+    });
+  }
   const updateWorkloadLogger = devMode
     ? null
     : operationReporter.createChildLogger({
@@ -485,7 +501,10 @@ export const updateFunctionCode = async ({
   }
   if (!layerFirst) await attachFinalLayers();
   if (aliasName) {
-    const { Version: version } = await awsSdkManager.lambda.publishVersion({ lambdaResourceName });
+    const { Version: version } = await awsSdkManager.lambda.publishVersion({
+      lambdaResourceName,
+      description: durable ? getPublishedVersionDescription(globalStateManager.invocationId) : undefined
+    });
     await awsSdkManager.lambda.updateAlias({ lambdaResourceName, aliasName, version });
   }
   // Written last: the next deployment skips a function whose digest tag already matches its code. Without the tag the

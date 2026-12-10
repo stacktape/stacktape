@@ -13,7 +13,7 @@ import { basename, extname, isAbsolute, join, relative, resolve } from 'node:pat
 import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
 import { VALID_CONFIG_PATHS } from '@config';
 import { CliError } from '@utils/errors';
-import { parseYaml } from '@utils/yaml';
+import { parseYamlQuietly } from '@utils/yaml';
 import type { StacktapeCommand } from '../../config/cli/commands';
 import { getAllowedArgs } from '../../config/cli/utils';
 
@@ -45,7 +45,13 @@ const COMMANDS_WITHOUT_PROJECT_SETTINGS = new Set<string>([
 ]);
 
 /** Account-wide lists use `projectName` as a filter. A filter stays explicit; only the region comes from the config. */
-const COMMANDS_FILTERING_BY_PROJECT = new Set<string>(['incidents', 'errors:list', 'info:operations', 'info:stacks']);
+const COMMANDS_FILTERING_BY_PROJECT = new Set<string>([
+  'incidents',
+  'errors:list',
+  'info:operations',
+  'info:stacks',
+  'cost'
+]);
 
 /** The settings a command takes from the project config: only arguments it accepts, and never for excluded commands. */
 export const projectSettingsForCommand = (command: StacktapeCommand): readonly ProjectSettingName[] => {
@@ -349,7 +355,8 @@ export const readProjectSettingsFile = async (filePath: string): Promise<Project
     const text = await readFile(filePath, 'utf8');
     let document: unknown;
     try {
-      document = extension === '.json' ? JSON.parse(text) : parseYaml(text);
+      // Quietly: the parser's own warnings quote config lines, which can hold secrets.
+      document = extension === '.json' ? JSON.parse(text) : parseYamlQuietly(text);
     } catch (error) {
       throw new CliError({
         category: 'CONFIG_VALIDATION',

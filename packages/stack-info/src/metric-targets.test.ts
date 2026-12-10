@@ -33,6 +33,31 @@ const physical = (
 });
 
 describe('getMetricTargets', () => {
+  test('an Astro web yields its server function and its distribution', () => {
+    const stackInfoMap = mapOf({
+      web: resourceOf(
+        'astro-web',
+        { WebCdnDistribution0: { cloudformationResourceType: 'AWS::CloudFront::Distribution' } },
+        {
+          serverFunction: resourceOf('function', {
+            WebServerFunctionFunction: { cloudformationResourceType: 'AWS::Lambda::Function' }
+          })
+        }
+      )
+    });
+    const targets = getMetricTargets({
+      stackInfoMap,
+      physicalResources: [
+        physical('WebCdnDistribution0', 'E123ABC', 'AWS::CloudFront::Distribution'),
+        physical('WebServerFunctionFunction', 'app-dev-webServerFunction', 'AWS::Lambda::Function')
+      ]
+    });
+    expect(targets.find(({ resourceName }) => resourceName === 'web')?.targets).toEqual([
+      { type: 'lambda', primaryResourceIdentifier: 'app-dev-webServerFunction' },
+      { type: 'cloudfront', primaryResourceIdentifier: 'E123ABC' }
+    ]);
+  });
+
   test('web service fronted by an HTTP API gateway yields ecs and apigateway targets with the right ids', () => {
     const stackInfoMap = mapOf({
       api: resourceOf(

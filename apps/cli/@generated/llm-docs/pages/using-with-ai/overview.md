@@ -14,7 +14,7 @@ For most users, the shortest path is:
 stacktape mcp add
 ```
 
-It connects the coding agents installed on your machine (Claude Code, Codex, Cursor, VS Code, Copilot CLI, Windsurf and OpenCode) to Stacktape: it adds the Stacktape MCP server to each one you pick, then checks that the server starts. Start a new session in your agent and ask it to “use Stacktape to show what this project deploys.” The agent gets five tools: `stacktape_incident`, `stacktape_docs`, `stacktape_project`, `stacktape_cli` and `stacktape_dev`. See [MCP server setup](/using-with-ai/mcp-server-setup) for what it changes, manual setup and troubleshooting.
+It connects the coding agents installed on your machine (Claude Code, Codex, Cursor, VS Code, Copilot CLI, Windsurf and OpenCode) to Stacktape: it adds the Stacktape MCP server to each one you pick, then checks that the server starts. Start a new session in your agent and ask it to “use Stacktape to show what this project deploys.” The agent gets six tools: `stacktape_incident`, `stacktape_docs`, `stacktape_project`, `stacktape_cli`, `stacktape_dev` and `stacktape_sign_in`. See [MCP server setup](/using-with-ai/mcp-server-setup) for what it changes, manual setup and troubleshooting.
 
 ## The AI-assisted development workflow
 
@@ -35,7 +35,7 @@ The assistant writes or edits the config in step 1 using Stacktape docs for refe
 
 The Stacktape MCP server gives AI coding assistants direct access to Stacktape operations through the [Model Context Protocol](https://modelcontextprotocol.io). Instead of asking the assistant to run raw shell commands itself, the MCP server plans and runs Stacktape CLI operations through structured tools with validation, safety gates, and credential handling. The server runs locally via stdio transport and reuses your existing Stacktape CLI authentication.
 
-The server exposes five tools:
+The server exposes six tools:
 
 | Tool | Purpose | Typical use |
 |---|---|---|
@@ -44,6 +44,7 @@ The server exposes five tools:
 | `stacktape_project` | Inspect a local Stacktape project | Discover config files, parse package.json scripts, infer CLI defaults |
 | `stacktape_cli` | List, describe, plan, and run CLI commands | Deploy, preview changes, read logs, query databases, manage secrets |
 | `stacktape_dev` | Control dev mode lifecycle | Start, stop, check status, read logs, rebuild workloads |
+| `stacktape_sign_in` | Sign this machine in to the Console | Returns a link and a code that you approve in your browser when a command needs the Console |
 
 ### How assistants use the MCP server
 
@@ -63,10 +64,10 @@ The MCP server categorizes every CLI command by safety level and enforces approp
 
 | Safety level | Behavior | Examples |
 |---|---|---|
-| `readOnly` | Runs without confirmation | `status`, `stack list`, `logs`, `metrics` |
+| `readOnly` | Runs without confirmation | `status`, `stack list`, `logs`, `metrics`, `workflow show` |
 | `diagnostic` | Runs without confirmation | `query sql`, `query dynamodb`, `query redis`, `query opensearch` |
 | `local` | Runs without confirmation | `synth`, `validate`, `package` |
-| `mutating` | Requires explicit user approval (`confirm: true`) | `deploy`, `secret set`, `domain add` |
+| `mutating` | Requires explicit user approval (`confirm: true`) | `deploy`, `secret set`, `domain add`, `workflow start` |
 | `destructive` | Requires direct user confirmation for the exact command and target | `delete`, `secret delete` |
 | `interactive` | Rejected — must use user's terminal or `stacktape_dev` | `dev`, `init` |
 
@@ -79,6 +80,17 @@ Interactive commands like [`stacktape dev`](/cli/dev) and [`stacktape init`](/cl
 The MCP server rejects raw Stacktape credential arguments passed through the AI assistant, masks sensitive output (secrets, passwords, API keys, connection strings) before returning results, and instructs assistants not to read credential files or ask for API keys in chat. The MCP server reuses the Stacktape CLI authentication state. If execution fails with an auth error, the server directs the user to run [`stacktape login`](/cli/login) in their own terminal. For CI, configure a dedicated `STACKTAPE_API_KEY` secret outside the conversation rather than passing credentials through chat or MCP arguments.
 
 For full setup instructions, see the [MCP server setup guide](/using-with-ai/mcp-server-setup).
+
+### Testing durable workflows
+
+An assistant can test a [durable workflow](/resources/compute/durable-workflow) without a person watching the run:
+
+1. Run the local tests, which use AWS's `LocalDurableTestRunner` with `skipTime` to skip waits.
+2. Deploy to a dev stage.
+3. Start a run with `stacktape workflow start <workflow> --wait`. The command fails when the run fails.
+4. Read the failing step with `stacktape workflow show <workflow> <run-id> --agent`: each step's status, attempts and errors, and the request ID of each invocation for `stacktape logs`.
+
+`workflow runs` and `workflow show` run without confirmation. Starting, stopping, rerunning and answering runs need your go-ahead. See [how a coding agent tests a workflow](/resources/orchestration/durable-workflows-guide#how-a-coding-agent-tests-a-workflow).
 
 ## Agent mode
 
@@ -151,7 +163,7 @@ Standard [dev mode](/local-development/dev-mode-overview) runs an interactive te
 
 ### Does the MCP server require separate authentication?
 
-No. The MCP server reuses the Stacktape CLI authentication state. If execution fails with an auth error, run [`stacktape login`](/cli/login) in your own terminal. For CI, configure a dedicated `STACKTAPE_API_KEY` secret outside the conversation rather than passing credentials through chat. The MCP server rejects raw credential arguments passed through the AI assistant and instructs assistants not to ask for API keys in chat.
+No. The MCP server reuses the Stacktape CLI authentication state. If a command needs the Stacktape Console and this machine is not signed in, the assistant can start a browser sign-in with `stacktape_sign_in`: it shows you a link and a code, you approve in your browser, and the key is stored on your machine without passing through the conversation. You can also run [`stacktape login`](/cli/login) in your own terminal. For CI, configure a dedicated `STACKTAPE_API_KEY` secret outside the conversation rather than passing credentials through chat. The MCP server rejects raw credential arguments passed through the AI assistant and instructs assistants not to ask for API keys in chat.
 
 ### What databases can AI assistants query through agent mode?
 

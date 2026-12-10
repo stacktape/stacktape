@@ -184,6 +184,17 @@ export interface RelationalDatabaseProps {
  *
  * ---
  *
+ * - `true`: protected on every stage.
+ * - `production`: protected on production stages only, so previews, dev and test stages can be deleted. A stage is
+ *   left unprotected only when Stacktape knows it is not production: `stackConfig.stageType: non-production`, a
+ *   non-production type chosen in the Stacktape Console, or a name such as `dev`, `staging`, `test`, `preview` or
+ *   `pr-12`. A stage whose name says neither (`main`, `acme`) is protected. A name alone never removes protection
+ *   from a database that is already protected: that takes `stackConfig.stageType` or the type chosen in the Console.
+ * - `false`: not protected.
+ *
+ * `stacktape delete` refuses to start while a database is protected. It names the database and the command that
+ * turns the protection off.
+ *
  * **Example (YAML):**
  *
  * ```yaml
@@ -229,7 +240,7 @@ export interface RelationalDatabaseProps {
    *
    * @default false
    */
-  deletionProtection?: boolean;
+  deletionProtection?: boolean | 'production';
   /**
    * #### Days to keep automated daily backups (0-35). Set to 0 to disable (RDS only).
    *
@@ -2238,11 +2249,13 @@ export interface AuroraServerlessV2EngineProperties extends SharedEngineProperti
    */
   dbName?: string;
   /**
-   * #### Minimum ACUs (0.5-128 in 0.5 increments). ~1 ACU ≈ 2 GB RAM.
+   * #### Minimum ACUs (0-128 in 0.5 increments). 0 pauses the database when it is idle. ~1 ACU ≈ 2 GB RAM.
    *
    * ---
    *
-   * Set low (0.5) for dev/staging to minimize cost. The database scales up instantly under load.
+   * With the default 0, the database pauses after about 5 idle minutes and costs nothing for compute while paused; the
+   * first connection after a pause waits about 15 seconds for it to resume. Set 0.5 or more to keep it running. The
+   * database scales up instantly under load.
    *
  *
  * **Example (YAML):**
@@ -2287,7 +2300,7 @@ export interface AuroraServerlessV2EngineProperties extends SharedEngineProperti
  * });
  * ```
    *
-   * @default 0.5
+   * @default 0
    */
   minCapacity?: number;
   /**

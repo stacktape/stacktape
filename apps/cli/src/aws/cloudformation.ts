@@ -39,12 +39,14 @@ export const respondToCloudformation = async ({
   error,
   physicalResourceId,
   data,
+  noEcho,
   logGroupName
 }: {
   event: CloudFormationCustomResourceEvent;
   error?: Error;
   physicalResourceId?: string;
   data?: CloudFormationCustomResourceResponse['Data'];
+  noEcho?: boolean | undefined;
   logGroupName: string;
 }) => {
   const body: CloudFormationCustomResourceResponse = {
@@ -60,7 +62,8 @@ export const respondToCloudformation = async ({
           logGroupName
         )}`
       : 'Custom resource success',
-    Data: data || {}
+    Data: data || {},
+    ...(noEcho ? { NoEcho: true } : {})
   };
 
   const stringifiedBody = JSON.stringify(body);

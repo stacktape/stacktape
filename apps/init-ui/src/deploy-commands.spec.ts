@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { secretCommand, stackCommand } from './deploy-commands';
+import { deletionProtectedResources, secretCommand, stackCommand } from './deploy-commands';
 
 describe('stackCommand', () => {
   it('makes every stack target explicit for deploy and delete', () => {
@@ -51,5 +51,23 @@ describe('secretCommand', () => {
     expect(secretCommand('rmq_url', 'eu-west-1', 'Development Account')).toBe(
       'stacktape secret set rmq_url --region eu-west-1 --aws-account "Development Account"'
     );
+  });
+});
+
+describe('deletionProtectedResources', () => {
+  const resources = {
+    db: { type: 'relational-database', properties: { deletionProtection: true } },
+    cache: { type: 'redis-cluster', properties: {} },
+    oldDb: { type: 'relational-database', properties: { deletionProtection: false } },
+    mainDb: { type: 'relational-database', properties: { deletionProtection: 'production' } },
+    api: { type: 'web-service', properties: {} }
+  };
+
+  it('names only the resources that delete would refuse on that stage', () => {
+    expect(deletionProtectedResources(resources, 'dev')).toEqual(['db']);
+    expect(deletionProtectedResources(resources, 'pr-12')).toEqual(['db']);
+    expect(deletionProtectedResources(resources, 'production')).toEqual(['db', 'mainDb']);
+    // A name that says neither counts as production, as in the CLI.
+    expect(deletionProtectedResources(resources, 'main')).toEqual(['db', 'mainDb']);
   });
 });

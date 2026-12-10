@@ -1,0 +1,26 @@
+/*
+ * The styles of the two diagrams of acme-shop beside this file, the stack `stacktape init` proposes in the section's
+ * first picture.
+ *
+ * `diagram.svg` is the real IsometricDiagram from @stacktape/ui-react, rendered once with `renderToStaticMarkup` under
+ * Bun for this config and cropped to its content, so the page ships no script for it:
+ *
+ *   web: hosting-bucket (single-page app) · api: web-service, js-bundle, 1 vCPU, 2 GB, 2–4 instances, connectTo
+ *   database, cache, jobQueue · worker: worker-service, js-bundle, 0.5 vCPU, 1 GB, 2 instances, connectTo jobQueue,
+ *   database, cache · jobQueue: sqs-queue · database: relational-database, postgres 16, db.t4g.medium, 40 GB,
+ *   accessibilityMode vpc · cache: redis, valkey, cache.t4g.small
+ *
+ * On phones, `diagram-phone.svg` uses the same node artwork on a 320 × 229 canvas. Each node has a separate label so
+ * its text stays readable at the smallest width, and connector strokes keep their CSS-pixel thickness.
+ *
+ * The prices in `section1.ts` are what the wizard's estimator (packages/pricing/src/internal/pricing.ts) computes for
+ * this config from AWS list prices in us-east-1: hourly rates × 720 hours, a $0.005 public IPv4 address per Fargate
+ * task and per database instance, Valkey at 0.8 × the Redis node.
+ *   API: 2 × 1 vCPU × $0.04048 + 2 × 2 GB × $0.004445 + 2 × $0.005, × 720 = $78.29, + HTTP API requests by use
+ *   Postgres: db.t4g.medium $0.065 + $0.005 IPv4, × 720 = $50.40, + 40 GB × $0.115 = $55.00
+ *   worker: 2 × 0.5 vCPU × $0.04048 + 2 × 1 GB × $0.004445 + 2 × $0.005, × 720 = $42.75
+ *   cache: cache.t4g.small $0.032 × 0.8 × 720 = $18.43
+ *   Website and SQS queue: by use only. Total: $194.47 a month + usage; the rounded rows add up to the same $194.
+ */
+@import '../../../styles/layers.css';
+@import '@stacktape/ui-react/isometric-diagram.css';

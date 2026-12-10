@@ -132,6 +132,22 @@ describe('MCP tool output', () => {
     expect(JSON.stringify(output)).toContain('rediss://<REDACTED>@cache.example.com:6379');
   });
 
+  test('never keeps a failed workflow command in a log file: its output can hold run payloads', () => {
+    const output = buildCliRunOutput({
+      command: 'workflow:start',
+      policy: { category: 'deployment', safety: 'mutating', runData: true },
+      result: {
+        ok: false,
+        code: 'WORKFLOW_RUN_FAILED',
+        message: 'Run r-1 of jobs ended with status Failed.',
+        cliReportedResult: true,
+        rawTail: 'Error: OrderError: order o_1 of customer c_9 was declined'
+      }
+    });
+    expect(output.data?.outputLog).toBeUndefined();
+    expect(output.rawTail).toContain('order o_1');
+  });
+
   test("keeps the CLI's <<OMITTED>> placeholder readable under a masked key", () => {
     const output = buildCliRunOutput({
       command: 'secret:get',

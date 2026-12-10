@@ -1,0 +1,168 @@
+---
+title: 'Stacktape 4.2.0: static files from S3 and locked function URLs for SSR apps'
+description:
+  Stacktape 4.2.0 moves SSR static files to S3, adds response streaming for Astro, SvelteKit and Remix, locks SSR
+  function URLs to CloudFront, and adds runtime and header settings.
+date: 2026-12-09
+author: matus
+kind: release
+version: 4.2.0
+---
+
+Stacktape 4.2.0 moves SSR static files to S3, locks every SSR function URL to CloudFront, and adds runtime, concurrency
+and header settings. If you run Astro, Nuxt, SvelteKit, SolidStart, TanStack Start, Remix or Next.js on Stacktape,
+review the breaking changes below before you deploy.
+
+- [Static files from S3 and streamed responses](#static-files-from-s3-and-streamed-responses)
+- [Function URLs that answer only the CDN](#function-urls-that-answer-only-the-cdn)
+- [Runtime, concurrency and security header settings](#runtime-concurrency-and-security-header-settings)
+
+```bash
+$ npm install -g stacktape@4.2.0
+```
+
+Run `stacktape diff` before your first deploy because `overrides` and `transforms` on SSR webs now take effect.
+
+## Static files from S3 and streamed responses
+
+<Badge of="cli" />
+
+Before 4.2.0, every request to an SSR web went to Lambda, including prerendered pages and `public/` files. In Astro's
+`middleware` mode, those files returned `404`, and function packages carried build tools and client files.
+
+Prerendered pages, `public/` files and hashed assets now come from S3 through CloudFront without invoking Lambda. A
+CloudFront viewer-request function routes each path and falls back to the server when the bucket has no file. Astro
+`output: 'static'` with on-demand routes works in both `middleware` and `standalone` mode.
+
+Astro, SvelteKit and Remix now stream responses, so HTML arrives as it renders and can exceed Lambda's 6 MB buffered
+limit. The function compresses streamed text with brotli or gzip because CloudFront skips compression without a known
+length. Build tools and S3 files stay out of the function package.
+
+<Callout kind="limits">
+
+- Nuxt, SolidStart and TanStack Start stay buffered. Next.js streams only with `streamingEnabled`.
+- The routing function has CloudFront's 10 KB limit. If top-level paths exceed it, deploy warns and the server answers
+  the rest.
+- Paths with a managed or custom cache policy serve only files from S3; pages go to the server.
+- Astro builds `Astro.url` from the request host. To get your site's host there, list your domains in Astro's
+  `security.allowedDomains`.
+
+</Callout>
+
+See [How requests are served in the Astro docs](https://docs.stacktape.com/resources/frontend/astro).
+
+## Function URLs that answer only the CDN
+
+<Badge of="cli" />
+
+Before 4.2.0, an SSR function URL answered direct requests, bypassing CloudFront.
+
+CloudFront now sends a stack-generated secret header, and direct requests without it get `403`. This covers all seven
+SSR types, including both the server and image functions on Next.js.
+
+New stacks enforce this at once. Existing stacks allow direct requests for a one-hour grace period on the first 4.2.0
+deploy before returning `403`. Point health checks, services and any second CDN at CloudFront or your custom domain.
+
+<Callout kind="limits">
+
+- The function URL stays a public URL with auth type `NONE` and does not use IAM authentication.
+- There is no setting to turn the check off.
+
+</Callout>
+
+See the [Astro docs](https://docs.stacktape.com/resources/frontend/astro).
+
+## Runtime, concurrency and security header settings
+
+<Badge of="cli" />
+
+Before 4.2.0, SSR web and Next.js resources had no settings for runtime, concurrency or security headers.
+
+Every SSR web and Next.js now supports `serverLambda.runtime` (`nodejs22.x`, `nodejs24.x` or `nodejs26.x`, defaulting to
+`nodejs24.x`), `serverLambda.reservedConcurrency`, `cdn.securityHeaders` (the AWS managed `SecurityHeadersPolicy`) and
+`cdn.responseHeadersPolicyId`.
+
+```ts
+import { AstroWeb, defineConfig } from 'stacktape';
+
+export default defineConfig(() => {
+  const web = new AstroWeb({
+    serverLambda: { runtime: 'nodejs24.x', reservedConcurrency: 50 },
+    cdn: { securityHeaders: true }
+  });
+  return { resources: { web } };
+});
+```
+
+<Callout kind="limits">
+
+- `reservedConcurrency` draws from your account quota, and requests above it get `429`.
+- `securityHeaders` and `responseHeadersPolicyId` cannot be combined.
+- Next.js with `useEdgeLambda` accepts neither `reservedConcurrency` nor `nodejs26.x`.
+
+</Callout>
+
+See the [Astro docs](https://docs.stacktape.com/resources/frontend/astro).
+
+## Smaller improvements
+
+- **Logs and metrics for SSR webs.** `stacktape logs` and `stacktape metrics` accept `web`, `web.serverFunction` or
+  `webServerFunction`, plus `web.imageFunction` and `web.revalidationFunction` for Next.js. Metrics now use the right
+  dimension. See the [logs](https://docs.stacktape.com/cli/logs) and [metrics](https://docs.stacktape.com/cli/metrics)
+  docs.
+- **`stacktape help`.** `stacktape help` now lists every public command, including `tunnel`, `workflow`, `database`,
+  `cost`, `stage` and `spend`.
+- **Release command output.** Output shows in the deploy dashboard while commands run, and failures use "Release Command
+  Error".
+- **Site host header.** Nuxt, SolidStart and TanStack Start now receive your site's host instead of the function URL's.
+- **Next.js warmer.** `warmServerInstances` used to warm nothing. It now keeps that many server instances warm.
+- **MySQL 9.7.** MySQL 9.7 databases now use `mysql9.7` instead of failing with "Cannot find parameter group family".
+- **Account connection retries.** Connecting an AWS account waits up to 2 minutes for AWS to accept the new role.
+
+## Pricing
+
+The Flexible plan now uses 11 fee bands from 29% to 19%, starting with November 2026. One rate applies to the whole
+month of managed AWS spend rather than marginal tiers, and below $5,000 a month the rate is higher than before. Free,
+Enterprise and custom terms are unchanged.
+
+| Managed AWS spend per month | Rate |
+| --------------------------- | ---- |
+| up to $1,000                | 29%  |
+| up to $2,000                | 28%  |
+| up to $3,000                | 27%  |
+| up to $4,000                | 26%  |
+| up to $5,000                | 25%  |
+| up to $7,500                | 24%  |
+| up to $10,000               | 23%  |
+| up to $15,000               | 22%  |
+| up to $20,000               | 21%  |
+| up to $25,000               | 20%  |
+| over $25,000                | 19%  |
+
+`stacktape cost` uses these bands. See the
+[billing docs](https://docs.stacktape.com/stacktape-console/billing-and-subscription).
+
+## Before you upgrade
+
+| What changes                                                                                                                           | What to do                                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `AstroWebServerLambdaConfig` and `AstroWebDevConfig` are removed.                                                                      | Import `SsrWebServerLambdaConfig` and `SsrWebDevConfig` instead.                      |
+| SSR server and Next.js image, revalidation and warmer functions move to `nodejs24.x`. The Next.js edge function stays on `nodejs22.x`. | Set `serverLambda: { runtime: 'nodejs22.x' }` to stay on Node.js 22.                  |
+| SSR function URLs return `403` without the secret header after a one-hour grace period.                                                | Point health checks, services and any second CDN at CloudFront or your custom domain. |
+| Prerendered pages and `public/` files move to S3, so middleware no longer runs for them and runtime code cannot read them from disk.   | Update middleware or runtime code that relied on those files.                         |
+| Existing Astro, SvelteKit and Remix stacks can fail requests for a few seconds during the first streaming switch-over.                 | Deploy the upgrade at a quiet time.                                                   |
+| `overrides` and `transforms` on SSR webs now apply.                                                                                    | Run `stacktape diff` before your first deploy.                                        |
+| Custom domains on every CDN move from `TLSv1.2_2018` to `TLSv1.2_2021`.                                                                | Confirm your clients support `TLSv1.2_2021`.                                          |
+| `reservedConcurrency: 0` now stops invocations on every Lambda.                                                                        | Remove `0` or set a positive value on active functions.                               |
+| `stacktape synth --out <file>.json` now writes JSON instead of YAML.                                                                   | Update scripts expecting YAML, or use another extension.                              |
+| Failed `--agent` release commands use `RELEASE_COMMAND_ERROR`, and log lines become `output` records.                                  | Update parsers reading `--agent` release records.                                     |
+| Fast deploys stop printing a cost estimate, though the result still carries `price`.                                                   | Read `price` from the command result if needed.                                       |
+| SolidStart and TanStack Start apps without `app.config.*` now build with `vite build`.                                                 | Set `buildCommand` to keep another command.                                           |
+
+## Known issues
+
+Next.js 16.5 does not build with Stacktape yet, and `next/image` returns `500` on Next.js 16.3 and newer. Both come from
+OpenNext 3.10.4 and will be fixed by an OpenNext update in a later release. Next.js 16.2 works, including images.
+
+See the [Stacktape 4.2.0 release on GitHub](https://github.com/stacktape/stacktape/releases/tag/4.2.0) for the full list
+of changes.

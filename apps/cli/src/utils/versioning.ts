@@ -25,12 +25,48 @@ export const getStacktapeVersion = (): string => {
   // @ts-expect-error - injected using define
   return STACKTAPE_VERSION;
 };
+/** The major version this source tree builds, for builds that carry no published version. */
+const CURRENT_MAJOR_VERSION = 4;
+
+/**
+ * The `stacktape` package range a new project depends on.
+ *
+ * A published release (`4.1.0`, `4.0.0-preview.12`) depends on its own version. A build that was never published
+ * (`dev`, `4.0.0-dev.0`) or a script without an injected version depends on any release of its major version, previews
+ * included (`^4.0.0-0`), so the project never names a version npm does not have.
+ */
+export const stacktapePackageRange = (version: string | undefined = injectedStacktapeVersion()): string => {
+  if (version !== undefined && /^\d+\.\d+\.\d+(-preview\.\d+)?$/.test(version)) return `^${version}`;
+  return `^${coerce(version ?? '')?.major ?? CURRENT_MAJOR_VERSION}.0.0-0`;
+};
+
+const injectedStacktapeVersion = (): string | undefined => {
+  try {
+    return getStacktapeVersion();
+  } catch {
+    // Only the dev and release bundlers inject STACKTAPE_VERSION; scripts and source tests run without it.
+    return undefined;
+  }
+};
+
 const STABLE_INSTALLS_URL = 'https://installs.stacktape.com';
 const PREVIEW_INSTALLS_URL = 'https://installs-preview.stacktape.com';
 
 /** Each channel's installers default to its newest release, but install any version given in `STACKTAPE_VERSION`. */
 export const getInstallsUrl = (version: string) =>
   version.includes('-preview') ? PREVIEW_INSTALLS_URL : STABLE_INSTALLS_URL;
+
+/**
+ * The PyPI version of the `stacktape` launcher package for a CLI release. PEP 440 spells `4.1.0-preview.3` as
+ * `4.1.0rc3`, which installers treat as a prerelease too.
+ */
+export const toPythonPackageVersion = (version: string) => {
+  const match = /^(\d+\.\d+\.\d+)(?:-preview\.(\d+))?$/.exec(version);
+  if (!match) {
+    throw new Error(`Stacktape version ${version} has no Python package version.`);
+  }
+  return match[2] === undefined ? match[1] : `${match[1]}rc${match[2]}`;
+};
 
 export type StacktapeRelease = { version: string; installsUrl: string };
 

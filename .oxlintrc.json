@@ -72,6 +72,13 @@
       }
     },
     {
+      "files": ["packages/cost/src/stage-reads.ts"],
+      "rules": {
+        "eslint/no-await-in-loop": "off",
+        "eslint/no-underscore-dangle": "off"
+      }
+    },
+    {
       "files": [
         "apps/console/api/scripts/print-customer-stack-operations.ts",
         "apps/console/api/scripts/print-spend.ts",

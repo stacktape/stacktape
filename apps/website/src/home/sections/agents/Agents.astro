@@ -1,0 +1,120 @@
+---
+import Label from '../infrastructure/Label.astro';
+import '../scale.css';
+import '../section.css';
+import { HEADLINE, OPENER } from './agents';
+import Docs from './Docs.astro';
+import Gates from './Gates.astro';
+import Loop from './Loop.astro';
+import Tools from './Tools.astro';
+
+/*
+ * The home page's "Built for coding agents" section, in the language of the label hero: a quiet dark page and dark
+ * surfaces. The logo's teal tape appears once, on the headline. Sizes and spacing come from the sections' shared scale
+ * (`../scale.css`). Every word and sample value is in `agents.ts`.
+ *
+ * Four pictures, each of its own kind. The lead is a crowd of nameless tools beside the six named ones, and the six
+ * names are the one bright thing in the section. Under it, in one row: an agent's run as a transcript, the form a
+ * person confirms a delete in, and one docs lookup as a definition.
+ */
+---
+
+<section class="ag home-section" id="agents" aria-labelledby="ag-title">
+  <div class="ag__frame">
+    <header class="ag__head">
+      <h2 id="ag-title" class="ag__title">
+        {HEADLINE.before}
+        <Label tone="teal" tilt={-1.5} class="ag__claim">{HEADLINE.taped}</Label>
+      </h2>
+      <p class="ag__opener">{OPENER.frame} <span>{OPENER.claim}</span></p>
+    </header>
+    <Tools />
+    <div class="ag__trio">
+      <Loop />
+      <Gates />
+      <Docs />
+    </div>
+  </div>
+</section>
+
+<style is:global>
+  /* The shared section values (`../section.css`) under this section's names, and its own. */
+  .ag {
+    --ag-gutter: var(--home-gutter);
+    --ag-font: var(--home-font);
+    --ag-mono: var(--home-mono);
+    --ag-soft: var(--home-soft);
+    --ag-quiet: var(--home-quiet);
+    --ag-faint: var(--home-faint);
+    --ag-line: var(--home-line);
+    --ag-card: var(--home-card);
+    --ag-card-border: var(--home-card-border);
+    --ag-card-shadow: var(--home-card-shadow);
+    --ag-well: var(--home-well);
+    --ag-bad: var(--home-bad);
+    /* What worked, in the logo's teal. */
+    --ag-good: var(--brand-teal);
+    border-block-start: 1px solid var(--ag-line);
+  }
+
+  .ag .home-point__line code {
+    color: var(--brand-text);
+    font: 0.875em var(--ag-mono);
+    white-space: nowrap;
+  }
+</style>
+
+<style>
+  .ag__frame {
+    container-type: inline-size;
+    inline-size: min(var(--site-width, 76rem), 100% - 2 * var(--ag-gutter));
+    margin-inline: auto;
+    padding-block: var(--home-section-pad);
+  }
+
+  /* The logo's white words, with who the section is for on the section's one piece of teal tape. */
+  .ag__title {
+    color: var(--brand-text);
+    font: 800 var(--home-title-size) / 1.15 var(--brand-font-heading);
+    letter-spacing: -0.035em;
+  }
+
+  .ag :global(.ag__claim) {
+    margin-inline: 0.14em 0;
+    padding: 0.05em 0.3em 0.12em;
+    font-weight: 800;
+    line-height: 1.15;
+  }
+
+  .ag__opener {
+    max-inline-size: 38em;
+    margin-block-start: 0.875rem;
+    color: var(--ag-soft);
+    font-size: var(--home-opener-size);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .ag__opener span {
+    color: var(--brand-text);
+  }
+
+  .ag__head {
+    margin-block-end: var(--home-head-gap);
+  }
+
+  /* The three smaller points share a row. */
+  .ag__trio {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: clamp(2rem, 3.6cqi, 3.5rem);
+    margin-block-start: var(--home-point-gap);
+  }
+
+  @container (max-width: 66rem) {
+    .ag__trio {
+      grid-template-columns: minmax(0, 34rem);
+      row-gap: var(--home-point-gap);
+    }
+  }
+</style>

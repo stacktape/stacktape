@@ -12,7 +12,10 @@ type LambdaUrlCorsConfig = {
   allowCredentials?: boolean;
   /** Allowed request headers (e.g., `Content-Type`, `Authorization`). */
   allowedHeaders?: Array<string>;
-  /** Allowed HTTP methods (e.g., `GET`, `POST`). */
+  /** Allowed HTTP methods (e.g., `GET`, `POST`).
+
+Function URLs answer CORS preflight (`OPTIONS`) requests themselves, so you don't need to list `OPTIONS`.
+AWS doesn't accept it here, and Stacktape leaves it out if you list it. */
   allowedMethods?: Array<"*" | "DELETE" | "GET" | "HEAD" | "OPTIONS" | "PATCH" | "POST" | "PUT">;
   /** Allowed origins (e.g., `https://example.com`). Use `*` for any origin. */
   allowedOrigins?: Array<string>;
@@ -171,6 +174,9 @@ export default defineConfig(() => {
 
 Allowed HTTP methods (e.g., `GET`, `POST`).
 
+Function URLs answer CORS preflight (`OPTIONS`) requests themselves, so you don't need to list `OPTIONS`.
+AWS doesn't accept it here, and Stacktape leaves it out if you list it.
+
 ### Example 1 (yaml)
 
 ```yaml
@@ -191,7 +197,6 @@ resources:
           allowedMethods:
             - GET
             - POST
-            - OPTIONS
 ```
 
 ### Example 2 (typescript)
@@ -207,7 +212,7 @@ export default defineConfig(() => {
       cors: {
         enabled: true,
         allowedOrigins: ['https://app.example.com'],
-        allowedMethods: ['GET', 'POST', 'OPTIONS']
+        allowedMethods: ['GET', 'POST']
       }
     }
   });

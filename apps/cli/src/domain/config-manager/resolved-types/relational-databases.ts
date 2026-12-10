@@ -1,7 +1,11 @@
 import type { Convex } from '@stacktape/config/convex';
 import type { RelationalDatabase } from '@stacktape/config/relational-databases';
 
-export type StpRelationalDatabase = RelationalDatabase['properties'] & {
+export type StpRelationalDatabase = Omit<RelationalDatabase['properties'], 'deletionProtection'> & {
+  /** Resolved for the stage: `'production'` is `true` on a production stage (`resolveDatabaseDeletionProtection`). */
+  deletionProtection?: boolean;
+  /** The config's own value, before it was resolved for the stage. */
+  deletionProtectionSetting?: boolean | 'production';
   name: string;
   type: RelationalDatabase['type'];
   configParentResourceType: RelationalDatabase['type'] | Convex['type'];

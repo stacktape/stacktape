@@ -93,6 +93,8 @@ export const validateCommand = ({ rawCommands }: { rawCommands: StacktapeCommand
 // Commands documented on another command's page.
 const commandDocsPage: Record<string, string> = {
   'dev:network:delete': 'cli/dev-network',
+  'tunnel:list': 'cli/tunnel',
+  'tunnel:delete': 'cli/tunnel',
   'alarms:export': 'observability/alarms'
 };
 

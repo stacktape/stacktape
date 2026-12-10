@@ -406,7 +406,8 @@ test('account-free telemetry shows its notice first, sends only allowlisted fiel
     STP_DISABLE_TELEMETRY: '0',
     POSTHOG_PROJECT_TOKEN: 'account-free-spec',
     POSTHOG_HOST: posthog.host,
-    CI: ''
+    CI: '',
+    TZ: 'Europe/Prague'
   };
   const versionArgs = { home, cwd: project, args: ['version'], apiEndpoint: api.endpoint, awsEndpoint: aws.endpoint };
 
@@ -440,10 +441,13 @@ test('account-free telemetry shows its notice first, sends only allowlisted fiel
       'is_ci',
       'outcome',
       'platform',
-      'schema_version'
+      'schema_version',
+      'timezone'
     ].toSorted()
   );
-  expect(properties).toMatchObject({ command: 'version', outcome: 'success', is_ci: false });
+  expect(properties).toMatchObject({ command: 'version', outcome: 'success', is_ci: false, timezone: 'Europe/Prague' });
+  // PostHog derives the country and city from the sender's IP address before it discards the address.
+  expect(properties).not.toHaveProperty('$geoip_disable');
 
   // Shown once per machine.
   const second = await runCli({ ...versionArgs, environment: telemetry, output: ['--outputFormat', 'plain'] });

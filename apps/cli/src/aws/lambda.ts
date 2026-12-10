@@ -1,8 +1,9 @@
 import { pRateLimit } from 'p-ratelimit';
-import type { LambdaClient, Runtime } from '@aws-sdk/client-lambda';
+import type { ExecutionStatus, LambdaClient, Runtime } from '@aws-sdk/client-lambda';
 import {
   DeleteFunctionUrlConfigCommand,
   DeleteLayerVersionCommand,
+  GetAccountSettingsCommand,
   GetAliasCommand,
   GetFunctionCommand,
   GetLayerVersionByArnCommand,
@@ -10,6 +11,7 @@ import {
   GetFunctionUrlConfigCommand,
   GetProvisionedConcurrencyConfigCommand,
   InvokeCommand,
+  ListDurableExecutionsByFunctionCommand,
   ListFunctionsCommand,
   ListLayerVersionsCommand,
   ListTagsCommand,
@@ -30,6 +32,9 @@ export type InvokeLambdaReturnValue = Omit<import('@aws-sdk/client-lambda').Invo
   Payload: string;
 };
 
+/** The statuses of a durable run that has not ended. A paused run resumes on its original function and role. */
+export const OPEN_DURABLE_EXECUTION_STATUSES = ['RUNNING', 'PAUSING', 'PAUSED'] as const;
+
 export class AwsLambda {
   /**
    * Status reads of all functions a deployment waits for share one budget, well below Lambda's GetFunction quota of 100
@@ -49,6 +54,15 @@ export class AwsLambda {
     this.#createClient = createClient;
     this.#getErrorHandler = getErrorHandler;
   }
+
+  /** The account's concurrency in this region: its quota, and how much of it no function has reserved. */
+  getAccountConcurrency = async () => {
+    const { AccountLimit } = await this.#createClient().send(new GetAccountSettingsCommand({}));
+    return {
+      limit: AccountLimit?.ConcurrentExecutions ?? 0,
+      unreserved: AccountLimit?.UnreservedConcurrentExecutions ?? 0
+    };
+  };
 
   /** Whether the function URL still exists. A deleted function has no URL. */
   functionUrlExists = async ({ functionName, qualifier }: { functionName: string; qualifier?: string }) => {
@@ -194,6 +208,26 @@ export class AwsLambda {
       .catch(errorHandler);
   };
 
+  /**
+   * The environment variables of a function, or `null` when the function does not exist. Every other failure (a
+   * throttled or refused call) is thrown: "could not be read" must never be taken for "is not there".
+   */
+  getFunctionEnvironmentIfExists = async ({
+    lambdaResourceName
+  }: {
+    lambdaResourceName: string;
+  }): Promise<Record<string, string> | null> => {
+    try {
+      const { Environment } = await this.#createClient().send(
+        new GetFunctionConfigurationCommand({ FunctionName: lambdaResourceName })
+      );
+      return Environment?.Variables ?? {};
+    } catch (error) {
+      if (error instanceof Error && error.name === 'ResourceNotFoundException') return null;
+      throw error;
+    }
+  };
+
   getFunction = async ({ lambdaResourceName, qualifier }: { lambdaResourceName: string; qualifier?: string }) => {
     const errorHandler = this.#getErrorHandler(`Failed to get configuration of function ${lambdaResourceName}.`);
     return this.#createClient()
@@ -303,13 +337,46 @@ export class AwsLambda {
     }
   };
 
-  publishVersion = async ({ lambdaResourceName }: { lambdaResourceName: string }) => {
+  publishVersion = async ({
+    lambdaResourceName,
+    description
+  }: {
+    lambdaResourceName: string;
+    description?: string;
+  }) => {
     const errorHandler = this.#getErrorHandler(
       `Failure when publishing lambda function ${lambdaResourceName} version.`
     );
     return this.#createClient()
-      .send(new PublishVersionCommand({ FunctionName: lambdaResourceName }))
+      .send(new PublishVersionCommand({ FunctionName: lambdaResourceName, Description: description }))
       .catch(errorHandler);
+  };
+
+  /**
+   * Runs of a durable function that have not ended: running, pausing or paused, up to `maxItems` of each. AWS filters by
+   * one status per call, so each status is listed on its own and a run seen twice (it changed status in between) counts
+   * once. A function that does not exist has none. Any other failure rejects, so the caller can treat the count as
+   * unknown.
+   */
+  listOpenDurableExecutions = async ({ functionName, maxItems }: { functionName: string; maxItems: number }) => {
+    const errorHandler = this.#getErrorHandler(`Failed to list the runs in progress of ${functionName}.`);
+    const client = this.#createClient();
+    const pages = await Promise.all(
+      OPEN_DURABLE_EXECUTION_STATUSES.map((status) =>
+        client
+          .send(
+            new ListDurableExecutionsByFunctionCommand({
+              FunctionName: functionName,
+              // The pinned SDK predates pause and resume, so its type does not list PAUSING and PAUSED yet.
+              Statuses: [status as ExecutionStatus],
+              MaxItems: maxItems
+            })
+          )
+          .then(({ DurableExecutions }) => DurableExecutions ?? [])
+      )
+    ).catch((error) => (error?.name === 'ResourceNotFoundException' ? [] : errorHandler(error)));
+    const byArn = new Map(pages.flat().map((execution) => [execution.DurableExecutionArn, execution]));
+    return [...byArn.values()];
   };
 
   getAlias = async ({ lambdaResourceName, aliasName }: { lambdaResourceName: string; aliasName: string }) => {
@@ -318,6 +385,16 @@ export class AwsLambda {
       .send(new GetAliasCommand({ FunctionName: lambdaResourceName, Name: aliasName }))
       .catch(errorHandler);
   };
+
+  /** The version an alias serves, or `null` when the function or the alias does not exist. */
+  getAliasVersion = async ({ lambdaResourceName, aliasName }: { lambdaResourceName: string; aliasName: string }) =>
+    this.#createClient()
+      .send(new GetAliasCommand({ FunctionName: lambdaResourceName, Name: aliasName }))
+      .then(({ FunctionVersion }) => FunctionVersion ?? null)
+      .catch((error) => {
+        if (error instanceof Error && error.name === 'ResourceNotFoundException') return null;
+        return this.#getErrorHandler(`Failed to get alias ${aliasName} of function ${lambdaResourceName}.`)(error);
+      });
 
   updateAlias = async ({
     lambdaResourceName,

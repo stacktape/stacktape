@@ -44,3 +44,26 @@ describe('resource names', () => {
     expect(awsResourceNames.ec2RunnerLogGroupName()).toBe('/stacktape/ec2-runner');
   });
 });
+
+describe('dev public endpoint function names', () => {
+  test('keep the stack and resource name and fit the 64 characters of a Lambda function', () => {
+    expect(awsResourceNames.devPublicEndpointFunction('shop-dev', 'api')).toBe('shop-dev-api-public');
+    const long = awsResourceNames.devPublicEndpointFunction(
+      'a-very-long-project-name-for-testing-dev',
+      'aVeryLongWebServiceName'
+    );
+    expect(long).toHaveLength(64);
+    expect(long).toMatch(/^a-very-long-project-name-for-testing-dev-aVeryLongWebSe-[0-9a-f]{8}$/);
+    // The same input always gives the same name, and two resources that share the start get different ones.
+    expect(
+      awsResourceNames.devPublicEndpointFunction('a-very-long-project-name-for-testing-dev', 'aVeryLongWebServiceName')
+    ).toBe(long);
+    expect(
+      awsResourceNames.devPublicEndpointFunction(
+        'a-very-long-project-name-for-testing-dev',
+        'aVeryLongWebServiceNameTwo'
+      )
+    ).not.toBe(long);
+    expect(obfuscatedNamesStateHolder.usingObfuscateNames).toBe(false);
+  });
+});

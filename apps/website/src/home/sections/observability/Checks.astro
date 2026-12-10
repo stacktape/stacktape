@@ -1,0 +1,292 @@
+---
+import { CHECKS } from './data';
+
+/*
+ * Two monitors of the same minute, side by side, each as a status and a checklist. On the left the uptime check of
+ * `/health`: answered from three regions, a tick each. On the right the scheduled Playwright test of the checkout:
+ * three steps ticked, the last one failed, with the screenshot of the page the test saw (a redrawn thumbnail, not a
+ * real one). The two verdicts are the picture's only colour: teal for up, red for failed.
+ */
+const { uptime, test } = CHECKS;
+const { screenshot } = test;
+const failedAt = test.steps.length - 1;
+const summary = `Two monitors at the same minute. ${uptime.kind}, ${uptime.target}: ${uptime.status}, ${uptime.verdict.toLowerCase()} in ${uptime.regions.map(({ name, latency }) => `${name} (${latency})`).join(', ')}. ${test.kind} ${test.name}, ${test.schedule}: ${test.verdict.toLowerCase()} at the step ${test.steps[failedAt]}, ${test.error}. Its screenshot, ${screenshot.file}, shows the checkout page with the message ${screenshot.page.banner}. ${screenshot.fact}.`;
+---
+
+<article class="ck" data-home-point="p4">
+  <div class="ck__words">
+    <h3 class="home-point__title">{CHECKS.title}</h3>
+    <p class="home-point__line">{CHECKS.line}</p>
+  </div>
+  <figure class="ck__card" role="img" aria-label={summary}>
+    <div class="ck__half ck__half--up">
+      <p class="ob-tag">{uptime.kind} <code>{uptime.target}</code></p>
+      <p class="ck__verdict"><b>{uptime.status}</b>{uptime.fact}</p>
+      <ul class="ck__list">
+        {
+          uptime.regions.map((region) => (
+            <li>
+              <svg viewBox="0 0 12 12" width="11" height="11" fill="none" aria-hidden="true">
+                <path d="m2 6.5 2.75 2.75L10 3.5" stroke="currentColor" stroke-width="1.6" />
+              </svg>
+              <code>{region.name}</code>
+              <em>{region.latency}</em>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+    <div class="ck__half ck__half--down">
+      <div class="ck__run">
+        <p class="ob-tag">{test.kind} <code>{test.name}</code> {test.schedule}</p>
+        <p class="ck__verdict"><b>{test.verdict}</b></p>
+        <ol class="ck__list">
+          {
+            test.steps.map((step, index) => (
+              <li class:list={{ 'is-failed': index === failedAt }}>
+                {index === failedAt ? (
+                  <svg viewBox="0 0 12 12" width="11" height="11" fill="none" aria-hidden="true">
+                    <path d="m2.5 2.5 7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.6" />
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 12 12" width="11" height="11" fill="none" aria-hidden="true">
+                    <path d="m2 6.5 2.75 2.75L10 3.5" stroke="currentColor" stroke-width="1.6" />
+                  </svg>
+                )}
+                <span>{step}</span>
+                {index === failedAt ? <small>{test.error}</small> : null}
+              </li>
+            ))
+          }
+        </ol>
+      </div>
+      <div class="ck__shot">
+        <div class="ck__page">
+          <p class="ck__shop"><b>{screenshot.page.shop}</b><i></i></p>
+          <p class="ck__heading">{screenshot.page.heading}</p>
+          {
+            screenshot.page.items.map((item) => (
+              <p class="ck__item">
+                <span>{item.name}</span>
+                <span>{item.price}</span>
+              </p>
+            ))
+          }
+          <p class="ck__item ck__item--total"><span>Total</span><span>{screenshot.page.total}</span></p>
+          <p class="ck__banner">{screenshot.page.banner}</p>
+          <p class="ck__place">{screenshot.page.button}</p>
+        </div>
+        <p class="ck__file">{screenshot.fact}</p>
+      </div>
+    </div>
+  </figure>
+</article>
+
+<style>
+  /* The words on the left, the two monitors beside them. */
+  .ck {
+    display: grid;
+    grid-template-columns: minmax(0, 0.38fr) minmax(0, 1fr);
+    align-items: center;
+    column-gap: clamp(2rem, 4.5cqi, 4.5rem);
+  }
+
+  .ck code {
+    font-family: var(--ob-mono);
+    font-variant-ligatures: none;
+  }
+
+  /* One flat surface in two halves, a hairline between them. */
+  .ck__card {
+    container-type: inline-size;
+    display: grid;
+    grid-template-columns: minmax(0, 0.7fr) minmax(0, 1fr);
+    min-inline-size: 0;
+    border: 1px solid var(--ob-line);
+    background: var(--ob-surface);
+    font-size: 0.8125rem;
+    line-height: 1.45;
+  }
+
+  .ck__half {
+    --ck-tone: var(--ob-ok);
+    padding: 0.8125rem 1.125rem 0.9375rem;
+  }
+
+  /* The failed test: its words on the left, the screenshot beside them. */
+  .ck__half--down {
+    --ck-tone: var(--ob-bad);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 1.25rem;
+    border-inline-start: 1px solid var(--ob-line);
+  }
+
+  .ck__half .ob-tag code {
+    margin-inline: 0.25rem;
+    color: var(--ob-soft);
+  }
+
+  /* What the monitor says. */
+  .ck__verdict {
+    display: flex;
+    align-items: baseline;
+    gap: 0.625rem;
+    margin-block-start: 0.25rem;
+    color: var(--ob-soft);
+  }
+
+  .ck__verdict b {
+    color: var(--ck-tone);
+    font: 800 1.375rem / 1.2 var(--brand-font-heading);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.03em;
+  }
+
+  /* A region and how long it took, or a step of the run. */
+  .ck__list {
+    display: grid;
+    gap: 0.125rem;
+    margin-block-start: 0.4375rem;
+  }
+
+  .ck__list li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 0.5625rem;
+    color: var(--ob-soft);
+  }
+
+  .ck__list svg {
+    color: var(--ob-quiet);
+  }
+
+  .ck__list code {
+    font-size: 0.75rem;
+  }
+
+  .ck__list em {
+    color: var(--ob-quiet);
+    font-style: normal;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ck__list .is-failed {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  .ck__list .is-failed svg {
+    color: var(--ob-bad);
+  }
+
+  .ck__list small {
+    grid-column: 2 / -1;
+    color: var(--ob-bad);
+    font-size: 1em;
+    font-weight: 400;
+  }
+
+  .ck__shot {
+    inline-size: 8.75rem;
+  }
+
+  /* The screenshot: a small light page, dimmed to sit in a dark picture, its error the only colour. */
+  .ck__page {
+    display: grid;
+    gap: 0.125rem;
+    padding: 0 0.5rem 0.5rem;
+    background: #c9cfcf;
+    color: #2a3232;
+    font-size: 0.5rem;
+    line-height: 1.4;
+  }
+
+  .ck__shop {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-inline: -0.5rem;
+    padding: 0.1875rem 0.5rem;
+    background: #dde2e2;
+  }
+
+  .ck__shop i {
+    inline-size: 0.4375rem;
+    block-size: 0.4375rem;
+    border: 1px solid #8a9393;
+  }
+
+  .ck__heading {
+    margin-block-start: 0.1875rem;
+    font-size: 0.5625rem;
+    font-weight: 700;
+  }
+
+  .ck__item {
+    display: flex;
+    justify-content: space-between;
+    color: #4f5959;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ck__item--total {
+    padding-block-start: 0.125rem;
+    border-block-start: 1px solid #aab2b2;
+    color: #2a3232;
+    font-weight: 700;
+  }
+
+  .ck__banner {
+    margin-block-start: 0.1875rem;
+    padding: 0.1875rem 0.3125rem;
+    border-inline-start: 2px solid #c8402f;
+    background: #ecc4bd;
+    color: #8f2417;
+    font-weight: 600;
+  }
+
+  .ck__place {
+    padding: 0.1875rem;
+    background: #98a1a1;
+    color: #eef1f1;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .ck__file {
+    margin-block-start: 0.375rem;
+    color: var(--ob-quiet);
+    font-size: 0.75rem;
+  }
+
+  /* The words over the card. */
+  @container (max-width: 66rem) {
+    .ck {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 1.25rem;
+    }
+  }
+
+  /* A narrow card: the failed test under the uptime check. */
+  @container (max-width: 40rem) {
+    .ck__card {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .ck__half--down {
+      border-inline-start: 0;
+      border-block-start: 1px solid var(--ob-line);
+    }
+  }
+
+  /* A phone: the screenshot under the steps. */
+  @container (max-width: 24rem) {
+    .ck__half--down {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 0.875rem;
+    }
+  }
+</style>

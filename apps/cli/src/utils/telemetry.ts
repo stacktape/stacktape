@@ -8,6 +8,7 @@ import {
   POSTHOG_PRODUCTION_PROJECT_TOKEN
 } from '@stacktape/analytics/posthog';
 import {
+  redactErrorTelemetryText,
   sanitizeErrorForTelemetry,
   sanitizeExceptionTelemetryValue,
   sanitizeTelemetryValue
@@ -18,7 +19,8 @@ import { IS_DEV, IS_TELEMETRY_DISABLED } from '@config';
 import { getTimeSinceProcessStart } from '@utils/misc';
 import { canHandOffTelemetry, handOffTelemetryRequest } from '@utils/telemetry-sender';
 import { getStacktapeVersion } from '@utils/versioning';
-import { isCiEnvironment, toAccountFreeTelemetryProperties } from '@utils/telemetry-allowlist';
+import { getTimeZone, isCiEnvironment, toAccountFreeTelemetryProperties } from '@utils/telemetry-allowlist';
+import { getRunContextProperties, hasReportableErrorMessage, toTelemetryErrorMessage } from '@utils/telemetry-context';
 
 const explicitProjectToken = process.env.POSTHOG_PROJECT_TOKEN || process.env.STP_POSTHOG_PROJECT_TOKEN;
 const version = (() => {
@@ -59,6 +61,9 @@ const posthogOptions: ConstructorParameters<typeof PostHog>[1] = {
   flushAt: 1,
   flushInterval: 0,
   requestTimeout: 1500,
+  // posthog-node turns GeoIP off by default. The project derives the country and city from the IP address and then
+  // discards the address.
+  disableGeoip: false,
   before_send: (event) =>
     event
       ? ({
@@ -170,12 +175,18 @@ export const flushPostHog = async () => {
  */
 export const reportTelemetryEvent = async ({
   outcome,
+  error,
   args,
   command,
   invocationId,
   waitForDelivery = false
 }: {
   outcome: string;
+  /**
+   * The failure the user saw. Sent only for a signed-in user, masked like a crash report, and only for categories that
+   * do not quote the user's configuration, code or command output.
+   */
+  error?: { category: string; message: string };
   args: StacktapeArgs;
   command: StacktapeCommand;
   invocationId: string;
@@ -199,8 +210,17 @@ export const reportTelemetryEvent = async ({
             duration_ms: getTimeSinceProcessStart(),
             outcome: normalizedOutcome,
             ...(normalizedOutcome === 'error' ? { error_code: outcome } : {}),
+            ...(normalizedOutcome === 'error' && error
+              ? {
+                  error_category: error.category,
+                  ...(hasReportableErrorMessage(error.category)
+                    ? { error_message: toTelemetryErrorMessage(redactErrorTelemetryText(error.message)) }
+                    : {})
+                }
+              : {}),
+            ...getRunContextProperties(),
             locale: Intl.DateTimeFormat().resolvedOptions().locale,
-            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            timezone: getTimeZone(),
             platform: process.platform,
             invocation_id: invocationId,
             ...(groups ? { $groups: groups } : {})
@@ -239,11 +259,11 @@ const accountFreeCompletionMessage = ({
       ...(outcome === 'error' ? { error_code: errorCode } : {}),
       platform: process.platform,
       arch: process.arch,
-      is_ci: isCiEnvironment()
+      is_ci: isCiEnvironment(),
+      timezone: getTimeZone()
     }),
-    $process_person_profile: false,
-    // No location derived from the sender's IP address.
-    $geoip_disable: true
+    // PostHog adds the country and city it derives from the sender's IP address, then discards the address.
+    $process_person_profile: false
   }
 });
 
@@ -265,11 +285,13 @@ const registerErrorTrackingChunk = () => {
 
 export const reportErrorToPostHog = async ({
   error,
+  args,
   command,
   invocationId,
   mechanism
 }: {
   error: unknown;
+  args?: StacktapeArgs | null;
   command?: StacktapeCommand;
   invocationId?: string;
   mechanism: 'command_handler' | 'uncaught_exception' | 'unhandled_rejection';
@@ -288,9 +310,9 @@ export const reportErrorToPostHog = async ({
       command,
       invocation_id: invocationId,
       platform: process.platform,
-      arch: process.arch,
       runtime_version: process.versions.bun ? `bun ${process.versions.bun}` : `node ${process.versions.node}`,
-      is_ci: Boolean(process.env.CI),
+      ...getRunContextProperties(),
+      ...(args ? { args_keys: Object.keys(args).sort() } : {}),
       ...(groups ? { $groups: groups } : {}),
       ...(!hasIdentifiedUser ? { $process_person_profile: false } : {})
     });

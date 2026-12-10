@@ -1,0 +1,75 @@
+/*
+ * What every home page section shares, as the label hero sets it: its text face and mono face, a quiet dark page, text
+ * tones, a card a step above the page, a flat surface and a well sunk into it, and a point's title and its one line.
+ * Each section's root carries the `home-section` class, imports this file, and keeps only its own values. A section
+ * that names these values with its own prefix (`--ag-soft`) points that name at the shared one.
+ */
+@font-face {
+  font-family: 'Label Geist';
+  src: url('../heroes/label/fonts/geist-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Label Geist Mono';
+  src: url('../heroes/label/fonts/geist-mono-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+.home-section {
+  --home-gutter: var(--site-gutter, var(--brand-space-5));
+  --home-font: 'Label Geist', var(--brand-font-body);
+  --home-mono: 'Label Geist Mono', var(--brand-font-mono);
+  --home-soft: color-mix(in srgb, var(--brand-text), transparent 28%);
+  --home-quiet: color-mix(in srgb, var(--brand-text), transparent 46%);
+  --home-faint: color-mix(in srgb, var(--brand-text), transparent 62%);
+  --home-line: rgb(255 255 255 / 8%);
+  /* The hero's start card: a dark panel a step above the page, lit along its upper edge. */
+  --home-card: linear-gradient(180deg, #1c2222, #171c1c);
+  --home-card-border: rgb(255 255 255 / 9%);
+  --home-card-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 5%), 0 1px 1px rgb(0 0 0 / 40%), 0 24px 48px -24px rgb(0 0 0 / 70%);
+  /* A flat surface for a quiet picture, and the hero's command slot, a well for what a terminal prints. */
+  --home-surface: #141919;
+  --home-well: #0b0f0f;
+  /* What failed or is wrong. */
+  --home-bad: #e0897b;
+  background: #0c1010;
+  color: var(--brand-text);
+  font-family: var(--home-font);
+  /* Small Geist is set by its outlines: hinted advances open gaps inside words such as "HTTPS" on Linux. */
+  text-rendering: geometricPrecision;
+}
+
+.home-section :is(h2, h3, p, ul, ol, dl, dt, dd, blockquote, figure, pre) {
+  margin: 0;
+  padding: 0;
+}
+
+.home-section :is(ul, ol) {
+  list-style: none;
+}
+
+/*
+ * A point's title and its one line, at the sections' shared sizes. A section can set the line's measure
+ * (`--home-point-measure`) and its distance from the title (`--home-point-line-gap`).
+ */
+.home-section .home-point__title {
+  color: var(--brand-text);
+  font: 700 var(--home-point-title-size) / 1.25 var(--brand-font-heading);
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+
+.home-section .home-point__line {
+  max-inline-size: var(--home-point-measure, 32em);
+  margin-block-start: var(--home-point-line-gap, 0.375rem);
+  color: var(--home-soft);
+  font-size: var(--home-point-line-size);
+  line-height: 1.5;
+  text-wrap: pretty;
+}

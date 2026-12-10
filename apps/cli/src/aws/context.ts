@@ -37,16 +37,20 @@ export const awsClientConfig = (
   {
     endpoint = context.endpoint,
     region = context.region,
-    requestTimeout
+    requestTimeout,
+    maxAttempts
   }: {
     endpoint?: string;
     region?: string;
     requestTimeout?: number;
+    /** `1` for a client whose call must not be sent twice: an answer to a retry says nothing about the first try. */
+    maxAttempts?: number;
   } = {}
 ) => ({
   credentials: context.credentials,
   ...(endpoint ? { endpoint } : {}),
   region,
+  ...(maxAttempts !== undefined && { maxAttempts }),
   requestHandler: createFetchHandler(requestTimeout === undefined ? {} : { requestTimeout })
 });
 

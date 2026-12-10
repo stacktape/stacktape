@@ -6,9 +6,9 @@
  * would spend money is scripted: the scan replays facts recorded from a real repository (`projects/*.json`), with the
  * files it read recorded beside them (`projects/*.files.json`, written into the fixture's repository so the page can
  * show them, with the rest of the recorded tree as empty files), and the
- * coding agent, AWS identity, Stacktape sign-in, price estimate, target check, deploy child and
- * `stacktape connect` answer
- * from the scenario below. Every network request that is not loopback is refused (run with the network guard).
+ * coding agent, AWS identity, Stacktape sign-in, target check, deploy child and `stacktape connect` answer
+ * from the scenario below. Prices are the real local estimate from the copy bundled with the CLI. Every network
+ * request that is not loopback is refused (run with the network guard).
  *
  *   bun --preload scripts/network-guard-preload.ts scripts/init-wizard-fixture/server.ts '<scenario JSON>'
  *
@@ -23,7 +23,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { ProjectFacts } from '@stacktape/config-inference/facts';
-import type { StackPriceEstimationResponse } from '@stacktape/console-api/anonymous';
 import { replayDeploy } from './deploy-replay';
 
 export type WizardFixtureScenario = {
@@ -41,7 +40,7 @@ export type WizardFixtureScenario = {
   existingConfig?: boolean;
   aws?: 'available' | 'no-credentials' | 'rejected';
   account?: 'signed-in' | 'signed-out' | 'no-page-sign-in';
-  /** Whether the price API answers. */
+  /** `false`: the configuration cannot be priced, so the page shows no price. */
   price?: boolean;
   target?: 'absent' | 'updateable' | 'blocked';
   /**
@@ -95,191 +94,14 @@ const main = async () => {
 
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  /**
-   * AWS list prices for us-east-1 (USD), close to what the real estimator returns, by the product names it uses. Hourly
-   * prices become monthly at 730 hours, as the estimator counts them.
-   */
-  const HOURS = 730;
-  const RDS_HOURLY: Readonly<Record<string, number>> = {
-    'db.t4g.micro': 0.016,
-    'db.t4g.small': 0.032,
-    'db.t4g.medium': 0.065,
-    'db.t4g.large': 0.129,
-    'db.t4g.xlarge': 0.258,
-    'db.m7g.large': 0.168,
-    'db.m7g.xlarge': 0.336,
-    'db.r7g.large': 0.239,
-    'db.r7g.xlarge': 0.478,
-    'db.m6g.2xlarge': 0.616
-  };
-  const CACHE_HOURLY: Readonly<Record<string, number>> = {
-    'cache.t4g.micro': 0.016,
-    'cache.t4g.small': 0.032,
-    'cache.t4g.medium': 0.065,
-    'cache.m7g.large': 0.158,
-    'cache.r7g.large': 0.219
-  };
-  const EC2_HOURLY: Readonly<Record<string, number>> = { 't3.micro': 0.0104, 't3.small': 0.0208 };
-  const PUBLIC_IP_HOURLY = 0.005;
-  const GP2_GB_MONTH = 0.115;
-  const FARGATE_VCPU_HOURLY = 0.04048;
-  const FARGATE_GB_HOURLY = 0.004445;
-
-  type Line = NonNullable<
-    StackPriceEstimationResponse['costs']
-  >['resourcesBreakdown'][string]['priceInfo']['costBreakdown'][number];
-  const flatLine = (name: string, description: string, hourly: number, multiplier = 1, unit = 'Hrs'): Line => ({
-    name,
-    description,
-    priceModel: 'flat',
-    pricePerUnit: hourly,
-    unit,
-    multiplier,
-    pricePerMonth: Math.round((unit === 'Hrs' ? hourly * HOURS : hourly) * multiplier * 100) / 100
-  });
-  const usageLine = (name: string, description: string, pricePerUnit: number, unit: string, multiplier = 1): Line => ({
-    name,
-    description,
-    priceModel: 'pay-per-use',
-    pricePerUnit,
-    unit,
-    multiplier,
-    pricePerMonth: false
-  });
-
-  /** What one resource costs, line by line, the way the estimator breaks it down. */
-  const linesFor = (resource: { type: string; properties?: Record<string, any> }): Line[] | undefined => {
-    const properties = resource.properties ?? {};
-    switch (resource.type) {
-      case 'relational-database': {
-        const engine = properties.engine?.properties ?? {};
-        const size = engine.primaryInstance?.instanceSize ?? 'db.t4g.micro';
-        const copies = engine.primaryInstance?.multiAz === true ? 2 : 1;
-        const storage = engine.storage?.initialSize ?? 20;
-        const replicas: Array<{ instanceSize?: string }> = Array.isArray(engine.readReplicas)
-          ? engine.readReplicas
-          : [];
-        const publicIp = properties.accessibility?.forceDisablePublicIp !== true;
-        const engineType = properties.engine?.type ?? 'postgres';
-        return [
-          flatLine(
-            `RDS-instance-${size}-${engineType}`,
-            'Price for database instance',
-            RDS_HOURLY[size] ?? 0.1,
-            copies
-          ),
-          ...(publicIp ? [flatLine('EC2-public-ip', 'Price for a public IP address', PUBLIC_IP_HOURLY)] : []),
-          flatLine(
-            `RDS-gp2-storage-${engineType}`,
-            'Price for database storage',
-            GP2_GB_MONTH,
-            copies * storage,
-            'GB-Mo'
-          ),
-          ...replicas.flatMap((replica) => [
-            flatLine(
-              `RDS-instance-${replica.instanceSize ?? size}-${engineType}`,
-              'Price for database instance',
-              RDS_HOURLY[replica.instanceSize ?? size] ?? 0.1
-            ),
-            ...(publicIp ? [flatLine('EC2-public-ip', 'Price for a public IP address', PUBLIC_IP_HOURLY)] : []),
-            flatLine(`RDS-gp2-storage-${engineType}`, 'Price for database storage', GP2_GB_MONTH, storage, 'GB-Mo')
-          ])
-        ];
-      }
-      case 'web-service':
-      case 'worker-service':
-      case 'private-service': {
-        const copies = properties.scaling?.minInstances ?? 1;
-        const cpu = properties.resources?.cpu ?? 0.25;
-        const memory = (properties.resources?.memory ?? 512) / 1024;
-        return [
-          flatLine('ECS-cpu-AMD64-Linux', 'Price for Fargate vCPUs', FARGATE_VCPU_HOURLY, cpu * copies),
-          flatLine('ECS-memory-AMD64-Linux', 'Price for Fargate memory', FARGATE_GB_HOURLY, memory * copies),
-          ...(resource.type === 'web-service'
-            ? [usageLine('ApiGateway-http-api-requests', 'Price per request', 1, '1M requests')]
-            : [])
-        ];
-      }
-      case 'bastion':
-        return [
-          flatLine('EC2-public-ip', 'Price for a public IP address', PUBLIC_IP_HOURLY),
-          flatLine(
-            `EC2-instance-${properties.instanceSize ?? 't3.micro'}-Linux`,
-            'Price for EC2 instances',
-            EC2_HOURLY[properties.instanceSize ?? 't3.micro'] ?? 0.0104
-          )
-        ];
-      case 'redis': {
-        const size = properties.engine?.properties?.instanceSize ?? 'cache.t4g.micro';
-        const nodes = 1 + (properties.engine?.properties?.numReplicaNodes ?? 0);
-        return [
-          flatLine(
-            `ElastiCache-instance-${size}`,
-            'Price for Redis(ElastiCache) instances',
-            CACHE_HOURLY[size] ?? 0.05,
-            nodes
-          )
-        ];
-      }
-      case 'function':
-      case 'nextjs-web':
-      case 'nuxt-web':
-      case 'sveltekit-web':
-      case 'astro-web':
-      case 'remix-web':
-      case 'solidstart-web':
-      case 'tanstack-web': {
-        const memory = (resource.type === 'function' ? properties.memory : properties.serverLambda?.memory) ?? 1024;
-        const edge = properties.useEdgeLambda === true;
-        return [
-          ...(resource.type === 'function'
-            ? []
-            : [
-                usageLine('S3-storage', 'Price for amount of data stored', 0.023, 'GB-Mo'),
-                usageLine('CloudFront-price-per-10000-req', 'Price per 10,000 requests', 0.01, '10K requests')
-              ]),
-          usageLine(
-            edge ? 'Lambda-edge-execution-time' : 'Lambda-execution-time',
-            'Price for one second of invocation duration of the function',
-            edge ? 0.00005001 : 0.0000166667,
-            'Lambda-GB-Second',
-            memory / 1024
-          ),
-          usageLine(
-            edge ? 'Lambda-edge-price-per-request' : 'Lambda-price-per-request',
-            'Price for each request (invocation)',
-            edge ? 0.6 : 0.2,
-            '1M requests'
-          )
-        ];
-      }
-      case 'hosting-bucket':
-        return [
-          usageLine('S3-storage', 'Price for amount of data stored', 0.023, 'GB-Mo'),
-          usageLine('CloudFront-price-per-10000-req', 'Price per 10,000 requests', 0.01, '10K requests')
-        ];
-      case 'bucket':
-        return [
-          usageLine('S3-storage', 'Price for amount of data stored', 0.023, 'GB-Mo'),
-          usageLine('S3-put-requests', 'Price for 1000 PUT, COPY, POST, or LIST requests', 0.005, '1K requests'),
-          usageLine('S3-get-requests', 'Price for 10000 GET and all other requests', 0.004, '10K requests')
-        ];
-      case 'efs-filesystem':
-        return [usageLine('EFS-storage', 'Price for EFS storage', 0.3, 'GB-Mo')];
-      default:
-        return undefined;
-    }
-  };
-
   /** The device sign-in the stand-in API is waiting on: approved from its `/device` page. */
   const deviceSignIn = { userCode: 'WDJB-MJHT', approved: false };
 
   /**
-   * The Stacktape API's anonymous surface as the wizard uses it: the price estimate, Better Auth's device routes
+   * The Stacktape API's anonymous surface as the wizard uses it: Better Auth's device routes
    * (`/auth/device/*`) and the key exchange. `/device` stands in for the Console's approval page.
    */
-  const startPriceApi = async () => {
+  const startStacktapeApi = async () => {
     const server = createServer(async (request, response) => {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk as Buffer);
@@ -358,66 +180,18 @@ const main = async () => {
         ]);
         return;
       }
-      if (
-        request.method !== 'POST' ||
-        procedures.some((procedure) => procedure !== 'stackPriceEstimation') ||
-        scenario.price === false
-      ) {
-        response.writeHead(404, { 'content-type': 'application/json' });
-        response.end('[]');
-        return;
-      }
-      const inputs = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<
-        string,
-        { stackConfig: string; region: string }
-      >;
-      const { parse } = await import('yaml');
-      const estimateFor = ({ stackConfig, region }: { stackConfig: string; region: string }) => {
-        const resources =
-          (parse(stackConfig) as { resources?: Record<string, { type: string; properties?: Record<string, any> }> })
-            .resources ?? {};
-        // The real estimator's shape, product by product, so sizes, copies, a standby, storage and the region all count.
-        const regionFactor = region === 'us-east-1' ? 1 : 1.1;
-        const resourcesBreakdown: NonNullable<StackPriceEstimationResponse['costs']>['resourcesBreakdown'] = {};
-        let flatMonthlyCost = 0;
-        for (const [name, resource] of Object.entries(resources)) {
-          const lines = (linesFor(resource) ?? [usageLine('Requests', 'Billed per request', 0.4, '1M requests')]).map(
-            (line) =>
-              typeof line.pricePerMonth === 'number'
-                ? { ...line, pricePerMonth: Math.round(line.pricePerMonth * regionFactor * 100) / 100 }
-                : line
-          );
-          const flat =
-            Math.round(
-              lines.reduce((sum, line) => sum + (typeof line.pricePerMonth === 'number' ? line.pricePerMonth : 0), 0) *
-                100
-            ) / 100;
-          flatMonthlyCost += flat;
-          resourcesBreakdown[name] = { priceInfo: { totalMonthlyFlat: flat, incomplete: false, costBreakdown: lines } };
-        }
-        const estimate: StackPriceEstimationResponse = {
-          success: true,
-          costs: {
-            flatMonthlyCost: Math.round(flatMonthlyCost * 100) / 100,
-            incomplete: false,
-            unpricedResources: [],
-            resourcesBreakdown
-          }
-        };
-        return { result: { data: estimate } };
-      };
-      response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(JSON.stringify(procedures.map((_, index) => estimateFor(inputs[String(index)]!))));
+      response.writeHead(404, { 'content-type': 'application/json' });
+      response.end('[]');
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
-    if (address === null || typeof address === 'string') throw new Error('The price API stand-in has no port.');
+    if (address === null || typeof address === 'string') throw new Error('The Stacktape API stand-in has no port.');
     return { url: `http://127.0.0.1:${address.port}`, close: () => server.close() };
   };
 
-  const priceApi = await startPriceApi();
+  const stacktapeApi = await startStacktapeApi();
   // Read once at module load by the API client, so it is set before anything below imports it.
-  process.env.STP_CUSTOM_TRPC_API_ENDPOINT = priceApi.url;
+  process.env.STP_CUSTOM_TRPC_API_ENDPOINT = stacktapeApi.url;
 
   const { startWizardSession } = await import('../../src/init/server/wizard-session');
   const { createWizardSignInDependencies } = await import('../../src/commands/init/wizard-sign-in');
@@ -550,6 +324,7 @@ const main = async () => {
     repositoryPath,
     repositoryRoot,
     ...(scenario.existingConfig === true ? { existingConfig: 'stacktape.yml' } : {}),
+    ...(scenario.price === false ? { estimateCost: async () => undefined } : {}),
     agents: agents.map((agent, index) =>
       index === 0 ? { ...agent, recommended: true } : { ...agent, recommended: undefined }
     ),
@@ -795,11 +570,11 @@ const main = async () => {
   });
 
   // The stand-in API also serves the stand-in Console device page, which the sign-in opens in a new tab.
-  console.log(JSON.stringify({ url: session.server.url, consoleOrigin: priceApi.url }));
+  console.log(JSON.stringify({ url: session.server.url, consoleOrigin: stacktapeApi.url }));
 
   const shutDown = async () => {
     await session.close();
-    priceApi.close();
+    stacktapeApi.close();
     await rm(repositoryRoot, { recursive: true, force: true });
     process.exit(0);
   };

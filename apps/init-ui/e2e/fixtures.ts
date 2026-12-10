@@ -9,13 +9,14 @@ import { test as base } from '@playwright/test';
  * `apps/cli/scripts/init-wizard-fixture/server.ts`, which documents each field.
  */
 export type WizardScenario = {
-  project: 'saas-starter' | 'epic-stack' | 'go-clean-template' | 'full-stack-fastapi' | 'empty';
+  project: 'saas-starter' | 'epic-stack' | 'go-clean-template' | 'full-stack-fastapi' | 'compose-app' | 'empty';
   agents?: Array<'claude-code' | 'codex'>;
   /** Tests read instantly unless they ask for `paced`, the twelve-second scan a person sees. */
   scan?: 'paced' | 'instant' | 'held' | 'fail';
   existingConfig?: boolean;
   aws?: 'available' | 'no-credentials' | 'rejected';
   account?: 'signed-in' | 'signed-out' | 'no-page-sign-in';
+  /** `false`: the configuration cannot be priced. */
   price?: boolean;
   target?: 'absent' | 'updateable' | 'blocked';
   deploy?: 'succeed' | 'fail' | 'held';

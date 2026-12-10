@@ -85,6 +85,25 @@ export class AwsCloudFront {
     }
   };
 
+  /** Distributions with an origin in the VPC origin, with their comments: what keeps CloudFront from deleting it. */
+  findDistributionsForVpcOrigin = async ({ vpcOriginId }: { vpcOriginId: string }) => {
+    const errorHandler = this.#getErrorHandler('Failed to list CloudFront distributions.');
+    const found: { id: string; comment: string }[] = [];
+    let Marker: string | undefined;
+    do {
+      const { DistributionList } = await this.#createClient()
+        .send(new ListDistributionsCommand({ Marker }))
+        .catch(errorHandler);
+      for (const item of DistributionList?.Items ?? []) {
+        if (item.Origins?.Items?.some(({ VpcOriginConfig }) => VpcOriginConfig?.VpcOriginId === vpcOriginId)) {
+          found.push({ id: item.Id!, comment: item.Comment ?? '' });
+        }
+      }
+      Marker = DistributionList?.NextMarker;
+    } while (Marker);
+    return found;
+  };
+
   findDistributionsForBucket = async ({ bucketName }: { bucketName: string }) => {
     const bucketDomainName = resourceURIs.bucket({ bucketName, region: this.#region });
     const errorHandler = this.#getErrorHandler('Failed to fetch CloudFront distribution ids.');

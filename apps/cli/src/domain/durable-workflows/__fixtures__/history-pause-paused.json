@@ -1,0 +1,99 @@
+{
+  "Events": [
+    {
+      "EventType": "ExecutionStarted",
+      "EventId": 1,
+      "Id": "1e357c30-8cc7-3bf0-8175-fdd8e01368e9",
+      "Name": "pause-2",
+      "EventTimestamp": "2026-11-30T01:21:25.871Z",
+      "ExecutionStartedDetails": {
+        "Input": {
+          "Payload": "{\"case\":\"pause\",\"param\":\"/stp-dw-spike-01499/gate\"}",
+          "Truncated": false
+        },
+        "ExecutionTimeout": 3600
+      }
+    },
+    {
+      "EventType": "StepStarted",
+      "SubType": "Step",
+      "EventId": 2,
+      "Id": "c4ca4238a0b92382",
+      "Name": "before-gate",
+      "EventTimestamp": "2026-11-30T01:21:27.305Z",
+      "StepStartedDetails": {}
+    },
+    {
+      "EventType": "StepSucceeded",
+      "SubType": "Step",
+      "EventId": 3,
+      "Id": "c4ca4238a0b92382",
+      "Name": "before-gate",
+      "EventTimestamp": "2026-11-30T01:21:27.305Z",
+      "StepSucceededDetails": {
+        "Result": {
+          "Payload": "{\"code\":\"v1\"}",
+          "Truncated": false
+        },
+        "RetryDetails": {
+          "CurrentAttempt": 1
+        }
+      }
+    },
+    {
+      "EventType": "StepStarted",
+      "SubType": "Step",
+      "EventId": 4,
+      "Id": "c81e728d9d4c2f63",
+      "Name": "gate",
+      "EventTimestamp": "2026-11-30T01:21:27.431Z",
+      "StepStartedDetails": {}
+    },
+    {
+      "EventType": "StepFailed",
+      "SubType": "Step",
+      "EventId": 5,
+      "Id": "c81e728d9d4c2f63",
+      "Name": "gate",
+      "EventTimestamp": "2026-11-30T01:21:27.470Z",
+      "StepFailedDetails": {
+        "Error": {
+          "Payload": {
+            "ErrorMessage": "UnknownError",
+            "ErrorType": "ParameterNotFound"
+          },
+          "Truncated": false
+        },
+        "RetryDetails": {
+          "CurrentAttempt": 1,
+          "NextAttemptDelaySeconds": 2
+        }
+      }
+    },
+    {
+      "EventType": "InvocationCompleted",
+      "EventId": 6,
+      "EventTimestamp": "2026-11-30T01:21:27.543Z",
+      "InvocationCompletedDetails": {
+        "StartTimestamp": "2026-11-30T01:21:25.907Z",
+        "EndTimestamp": "2026-11-30T01:21:27.539Z",
+        "RequestId": "b1e1aba0-2f26-4535-83e0-3f77e163febe"
+      }
+    },
+    {
+      "EventType": "ExecutionPaused",
+      "EventId": 7,
+      "Id": "1e357c30-8cc7-3bf0-8175-fdd8e01368e9",
+      "Name": "pause-2",
+      "EventTimestamp": "2026-11-30T01:21:27.567Z",
+      "ExecutionPausedDetails": {
+        "PauseRequestTimestamp": "2026-11-30T01:21:27.528Z",
+        "ExecutionTimeoutPaused": true,
+        "Reason": {
+          "Payload": "Step \"gate\" failed attempt 1",
+          "Truncated": false
+        }
+      }
+    }
+  ]
+}

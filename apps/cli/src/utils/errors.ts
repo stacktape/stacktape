@@ -24,6 +24,7 @@ export type ErrorCategory =
   | 'SOURCE_CODE'
   | 'LOGIN'
   | 'QUOTA'
+  | 'RELEASE_COMMAND'
   | 'DIRECTIVE'
   | 'PARAMETER'
   | 'HOOK'
@@ -134,13 +135,41 @@ export class ExpectedError extends CliError {
   }
 }
 
+/**
+ * The message of `error`, or, when it has none, what else tells what failed: its name and code, the messages of the
+ * errors it wraps (an `AggregateError` of a connection to several addresses has no message of its own), and where it
+ * was thrown. A failure must never be reported as an unknown error while the error says more.
+ */
+export const describeErrorWithoutMessage = (error: Error): string => {
+  if (error.message) return error.message;
+  const code = (error as NodeJS.ErrnoException).code;
+  const inner = [
+    ...((error as Partial<AggregateError>).errors ?? []),
+    ...(error.cause !== undefined ? [error.cause] : [])
+  ]
+    .map((item) => (item instanceof Error ? describeErrorWithoutMessage(item) : String(item)))
+    .filter(Boolean);
+  const frame = error.stack
+    ?.split('\n')
+    .map((line) => line.trim())
+    .find((line) => line.startsWith('at '));
+  return [
+    `${error.name || 'Error'}${code ? ` (${code})` : ''} without a message`,
+    inner.length ? `: ${[...new Set(inner)].join('; ')}` : '',
+    frame ? `, thrown ${frame}` : ''
+  ].join('');
+};
+
 export class UnexpectedError extends Error {
   readonly isExpected = false;
   details?: ErrorDetails;
 
   constructor({ error, customMessage }: { error?: unknown; customMessage?: string }) {
     const originalError = error instanceof Error ? error : error === undefined ? undefined : new Error(String(error));
-    const message = [customMessage?.trimEnd(), originalError?.message].filter(Boolean).join('\n') || 'Unknown error';
+    const message =
+      [customMessage?.trimEnd(), originalError && describeErrorWithoutMessage(originalError)]
+        .filter(Boolean)
+        .join('\n') || 'Unknown error';
     super(message, originalError ? { cause: originalError } : undefined);
     this.name = originalError?.name || 'UnexpectedError';
     if (originalError) {

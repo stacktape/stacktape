@@ -101,7 +101,7 @@ export const readDevAgentToken = (port: number): string | undefined => {
 export const requestDevAgent = (
   agent: { port: number },
   path: string,
-  { method = 'GET', timeoutMs }: { method?: 'GET' | 'POST'; timeoutMs: number }
+  { method = 'GET', timeoutMs, body = {} }: { method?: 'GET' | 'POST'; timeoutMs: number; body?: unknown }
 ): Promise<Response> => {
   const token = readDevAgentToken(agent.port);
   return fetch(`http://127.0.0.1:${agent.port}${path}`, {
@@ -110,7 +110,7 @@ export const requestDevAgent = (
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...(method === 'POST' ? { 'content-type': 'application/json' } : {})
     },
-    ...(method === 'POST' ? { body: '{}' } : {}),
+    ...(method === 'POST' ? { body: JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(timeoutMs)
   });
 };
@@ -623,7 +623,7 @@ type AgentReadyPayload = {
   projectName: string;
   stage?: string;
   region?: string;
-  workloads?: { name: string; type: string; url?: string }[];
+  workloads?: { name: string; type: string; url?: string; publicUrl?: string; publicUrlWebSockets?: boolean }[];
   databases?: { name: string; type: string; port?: number }[];
   logFile?: string;
   tokenFile?: string;
@@ -722,7 +722,8 @@ const isCompiledBinary = (): boolean => {
   return !execPath.endsWith('bun') && !execPath.endsWith('bun.exe');
 };
 
-const DAEMON_PARENT_ONLY_ARGS = new Set(['agent', 'agentPort', 'agentChild']);
+/** `password` reaches the daemon in its environment, so it is never in the process list (`spawnAgentDaemon`). */
+const DAEMON_PARENT_ONLY_ARGS = new Set(['agent', 'agentPort', 'agentChild', 'password']);
 
 /**
  * The daemon's command line, rebuilt from the parsed arguments rather than copied from this process: the child starts
@@ -943,6 +944,7 @@ export const spawnAgentDaemon = async (args: {
           STACKTAPE_AGENT_DAEMON: '1',
           STACKTAPE_AGENT_PORT_AUTOMATIC: automaticAgentPort ? '1' : '0',
           STACKTAPE_AGENT_DAEMON_OUTPUT_FILES: JSON.stringify(outputFiles),
+          ...(typeof explicitArgs.password === 'string' ? { STACKTAPE_TUNNEL_PASSWORD: explicitArgs.password } : {}),
           STP_DISABLE_CONSOLE_INTERCEPT: 'true'
         },
         cwd: command?.cwd ?? childCwd
@@ -1090,7 +1092,7 @@ export const buildAgentReadyPayload = (data: {
   projectName: string;
   stage: string;
   region: string;
-  workloads: { name: string; type: string; url?: string }[];
+  workloads: { name: string; type: string; url?: string; publicUrl?: string; publicUrlWebSockets?: boolean }[];
   databases: { name: string; type: string; port?: number }[];
   logFile: string;
   sessionId?: string;
@@ -1101,7 +1103,13 @@ export const buildAgentReadyPayload = (data: {
   projectName: data.projectName,
   stage: data.stage,
   region: data.region,
-  workloads: data.workloads.map((w) => ({ name: w.name, type: w.type, url: w.url })),
+  workloads: data.workloads.map((w) => ({
+    name: w.name,
+    type: w.type,
+    url: w.url,
+    ...(w.publicUrl ? { publicUrl: w.publicUrl } : {}),
+    ...(w.publicUrl && w.publicUrlWebSockets ? { publicUrlWebSockets: true } : {})
+  })),
   databases: data.databases.map((d) => ({ name: d.name, type: d.type, port: d.port })),
   logFile: data.logFile,
   tokenFile: localStatePaths.devAgentTokenFile({ port: data.port }),

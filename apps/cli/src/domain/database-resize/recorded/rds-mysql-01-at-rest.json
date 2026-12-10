@@ -1,0 +1,98 @@
+{
+  "source": "database resize canary, run 2, rds-mysql, 2026-12-01T01:54:35.718Z",
+  "moment": "A single-AZ MySQL 8.4 instance before anything was changed.",
+  "plan": {
+    "kind": "rds",
+    "resourceName": "db",
+    "instanceId": "stp-dbr-b4ar2-my-main-db",
+    "targetClass": "db.t4g.small",
+    "replicas": []
+  },
+  "now": "2026-12-01T01:54:35.718Z",
+  "aws": {
+    "instances": [
+      {
+        "DBInstanceIdentifier": "stp-dbr-b4ar2-my-main-db",
+        "DBInstanceClass": "db.t4g.micro",
+        "DBInstanceStatus": "available",
+        "DbiResourceId": "db-YG5ZOPIG7QRGBYVSOIC5HZ4TGE",
+        "DBInstanceArn": "arn:aws:rds:eu-west-1:123456789012:db:stp-dbr-b4ar2-my-main-db",
+        "Engine": "mysql",
+        "EngineVersion": "8.4.11",
+        "TagList": [
+          {
+            "Key": "owner",
+            "Value": "cost-b4a-database-resize"
+          },
+          {
+            "Key": "stp:stage",
+            "Value": "main"
+          },
+          {
+            "Key": "aws:cloudformation:stack-name",
+            "Value": "stp-dbr-b4ar2-my-main"
+          },
+          {
+            "Key": "stacktape-canary-owner",
+            "Value": "canary-owner"
+          },
+          {
+            "Key": "stp:stack-name",
+            "Value": "stp-dbr-b4ar2-my-main"
+          },
+          {
+            "Key": "aws:cloudformation:stack-id",
+            "Value": "arn:aws:cloudformation:eu-west-1:123456789012:stack/stp-dbr-b4ar2-my-main/85bc7030-ed28-11f1-930f-0affffa1875f"
+          },
+          {
+            "Key": "aws:cloudformation:logical-id",
+            "Value": "DbDbInstance"
+          },
+          {
+            "Key": "stp:project-name",
+            "Value": "stp-dbr-b4ar2-my"
+          },
+          {
+            "Key": "stp:globally-unique-stack-hash",
+            "Value": "5ff7f158"
+          }
+        ],
+        "DBParameterGroups": [
+          {
+            "DBParameterGroupName": "stp-dbr-b4ar2-my-main-dbdbparametergroup-ky2yaxwauiki",
+            "ParameterApplyStatus": "in-sync"
+          }
+        ],
+        "OptionGroupMemberships": [
+          {
+            "OptionGroupName": "stp-dbr-b4ar2-my-main-dboptiongroup-7gjo3srcrp0h",
+            "Status": "in-sync"
+          }
+        ],
+        "MultiAZ": false,
+        "StorageType": "gp3",
+        "AllocatedStorage": 20,
+        "BackupRetentionPeriod": 1,
+        "DeletionProtection": true,
+        "PubliclyAccessible": true,
+        "CACertificateIdentifier": "rds-ca-rsa2048-g1",
+        "LicenseModel": "general-public-license",
+        "AutoMinorVersionUpgrade": true,
+        "PendingModifiedValues": {}
+      }
+    ],
+    "blueGreen": []
+  },
+  "expect": {
+    "type": "create-blue-green"
+  },
+  "eligibility": {
+    "eligible": true,
+    "path": "rds-blue-green",
+    "facts": {
+      "engine": "mysql",
+      "multiAz": false,
+      "pendingModifications": []
+    }
+  }
+}

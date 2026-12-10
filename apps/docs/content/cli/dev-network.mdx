@@ -50,6 +50,7 @@ The command also refuses while someone else depends on the network:
 
 - While a `stacktape dev` session uses it. The command asks the running dev box for its sessions and lists them. A box that has just started may not answer for about a minute; the command then refuses too. `--force` deletes the network anyway, and those sessions lose their connection.
 - While a `stacktape dev` session creates or updates the network. Run the command again when CloudFormation has finished.
+- While [`stacktape tunnel --websockets`](/cli/tunnel#websockets) tunnels use it: delete them first with `stacktape tunnel delete`. Their tunnel gateway, CloudFront's connection to the dev box, is then deleted before the network, which adds about 8 minutes.
 
 A `stacktape dev` that starts while the network is being deleted waits for the deletion to finish and then creates a new network.
 

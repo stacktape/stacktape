@@ -1,36 +1,15 @@
 import type { StacktapeCliArgs } from 'src/config/cli/types';
 import { tuiManager } from '@application-services/tui-manager';
 import type { MetricDataQuery } from '@aws-sdk/client-cloudwatch';
+import { stackManager } from '@domain-services/cloudformation-stack-manager';
 import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { CliError } from '@utils/errors';
 import { isAgentMode } from '../_utils/agent-mode';
 import { printMetricsChart } from '../_utils/debug-formatters';
+import { resolveDeployedEcsService } from '../_utils/deployed-ecs-service';
 import { initializeStackServicesForWorkingWithDeployedStack } from '../_utils/initialization';
-
-// Metric configurations by resource type
-const METRIC_CONFIGS: Record<string, { namespace: string; dimensionName: string; metrics: string[] }> = {
-  function: {
-    namespace: 'AWS/Lambda',
-    dimensionName: 'FunctionName',
-    metrics: ['Invocations', 'Errors', 'Duration', 'Throttles', 'ConcurrentExecutions']
-  },
-  'multi-container-workload': {
-    namespace: 'AWS/ECS',
-    dimensionName: 'ServiceName',
-    metrics: ['CPUUtilization', 'MemoryUtilization']
-  },
-  'relational-database': {
-    namespace: 'AWS/RDS',
-    dimensionName: 'DBInstanceIdentifier',
-    metrics: ['CPUUtilization', 'DatabaseConnections', 'FreeStorageSpace', 'ReadLatency', 'WriteLatency']
-  },
-  'http-api-gateway': {
-    namespace: 'AWS/ApiGateway',
-    dimensionName: 'ApiId',
-    metrics: ['Count', '4XXError', '5XXError', 'Latency', 'IntegrationLatency']
-  }
-};
+import { CONTAINER_METRICS, resolveMetricsTarget } from './target';
 
 export const commandMetrics = async () => {
   const { args: capturedArgs, stackContext } = await initializeStackServicesForWorkingWithDeployedStack({
@@ -48,27 +27,19 @@ export const commandMetrics = async () => {
   const { resourceName, metric, period = 300, stat = 'Average' } = args;
   const stackName = stackContext.stackName;
 
-  // Get resource info
-  const resource = deployedStackOverviewManager.getStpResource({ nameChain: resourceName });
-  if (!resource) {
-    throw new CliError({
-      category: 'NON_EXISTING_RESOURCE',
-      code: 'METRICS_RESOURCE_NOT_FOUND',
-      message: `No resource named \`${resourceName}\` was found in the stack.`
+  const { resource, resourceType, metricConfig, lambdaFunctionName, functionName, otherFunctionNames, nameChain } =
+    resolveMetricsTarget({
+      stackInfoResources: deployedStackOverviewManager.stackInfoMap?.resources,
+      stackResources: stackManager.existingStackResources,
+      stackName,
+      resourceName
     });
-  }
-
-  const resourceType = resource.resourceType as string;
-  const metricConfig = METRIC_CONFIGS[resourceType];
-  if (!metricConfig) {
-    throw new CliError({
-      category: 'UNSUPPORTED_RESOURCE',
-      code: 'METRICS_RESOURCE_TYPE_UNSUPPORTED',
-      message: `Metrics are not supported for resource type \`${resourceType}\`.`,
-      hints: `Supported resource types: ${Object.keys(METRIC_CONFIGS)
-        .map((type) => `\`${type}\``)
+  if (functionName && otherFunctionNames.length && !isAgentMode()) {
+    tuiManager.info(
+      `Showing the metrics of ${tuiManager.makeBold(functionName)}. ${tuiManager.makeBold(resourceName)} also has ${otherFunctionNames
+        .map((name) => tuiManager.makeBold(name))
         .join(', ')}.`
-    });
+    );
   }
 
   if (!metricConfig.metrics.includes(metric)) {
@@ -80,19 +51,26 @@ export const commandMetrics = async () => {
     });
   }
 
-  // Determine dimension value (AWS resource name)
+  // Determine dimensions (AWS resource names)
   const params = resource.referencableParams as Record<string, { value?: string }> | undefined;
-  let dimensionValue: string;
-  if (resourceType === 'function') {
-    dimensionValue = `${stackName}-${resourceName}`;
-  } else if (resourceType === 'multi-container-workload') {
-    dimensionValue = `${stackName}-${resourceName}`;
-  } else if (resourceType === 'relational-database') {
-    dimensionValue = params?.instanceId?.value || `${stackName}-${resourceName}`;
-  } else if (resourceType === 'http-api-gateway') {
-    dimensionValue = params?.apiId?.value || '';
+  let dimensions: { Name: string; Value: string }[];
+  if (metricConfig === CONTAINER_METRICS) {
+    // ECS publishes service metrics per cluster, so a query needs both dimensions.
+    const { clusterName, serviceName } = resolveDeployedEcsService(nameChain[0]!);
+    dimensions = [
+      { Name: 'ClusterName', Value: clusterName },
+      { Name: 'ServiceName', Value: serviceName }
+    ];
   } else {
-    dimensionValue = `${stackName}-${resourceName}`;
+    let dimensionValue: string;
+    if (resourceType === 'relational-database') {
+      dimensionValue = params?.instanceId?.value || `${stackName}-${resourceName}`;
+    } else if (resourceType === 'http-api-gateway') {
+      dimensionValue = params?.apiId?.value || '';
+    } else {
+      dimensionValue = lambdaFunctionName || `${stackName}-${resourceName}`;
+    }
+    dimensions = [{ Name: metricConfig.dimensionName, Value: dimensionValue }];
   }
 
   // Parse time range
@@ -119,7 +97,7 @@ export const commandMetrics = async () => {
       Metric: {
         Namespace: metricConfig.namespace,
         MetricName: metric,
-        Dimensions: [{ Name: metricConfig.dimensionName, Value: dimensionValue }]
+        Dimensions: dimensions
       },
       Period: period,
       Stat: stat

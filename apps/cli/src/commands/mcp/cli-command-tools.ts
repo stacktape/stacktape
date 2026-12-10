@@ -37,6 +37,11 @@ export type CliCommandPolicy = {
   safety: CliCommandSafety;
   requiresConfirmation: boolean;
   sensitiveOutput?: boolean;
+  /**
+   * The output can hold a workflow run's input, output or errors. The agent may read them, as it reads logs, but a failed
+   * run's output is never kept in a log file.
+   */
+  runData?: boolean;
   unsupportedReason?: string;
 };
 
@@ -129,7 +134,9 @@ const commandPolicies: Record<StacktapeCommand, Omit<CliCommandPolicy, 'requires
   delete: { category: 'deployment', safety: 'destructive' },
   rollback: { category: 'deployment', safety: 'mutating' },
   'cf:rollback': { category: 'deployment', safety: 'mutating' },
-  diff: { category: 'deployment', safety: 'readOnly' },
+  // Not read-only: before it previews, diff creates or restores missing Secrets Manager secrets, uploads a template and
+  // requests a change set, as a deploy would.
+  diff: { category: 'deployment', safety: 'mutating' },
   'deployment-script:run': { category: 'deployment', safety: 'mutating' },
   'script:run': { category: 'deployment', safety: 'mutating' },
   synth: { category: 'local', safety: 'local' },
@@ -148,6 +155,14 @@ const commandPolicies: Record<StacktapeCommand, Omit<CliCommandPolicy, 'requires
   },
   'dev:network': { category: 'dev', safety: 'readOnly' },
   'dev:network:delete': { category: 'dev', safety: 'destructive' },
+  tunnel: {
+    category: 'dev',
+    safety: 'interactive',
+    unsupportedReason:
+      'tunnel runs until it is stopped. Start `stacktape tunnel --port <port> --agent` as a background process; its first JSON line has the public URL.'
+  },
+  'tunnel:list': { category: 'dev', safety: 'readOnly' },
+  'tunnel:delete': { category: 'dev', safety: 'destructive' },
 
   'secret:set': { category: 'secrets', safety: 'mutating', sensitiveOutput: true },
   'secret:get': { category: 'secrets', safety: 'readOnly', sensitiveOutput: true },
@@ -170,6 +185,8 @@ const commandPolicies: Record<StacktapeCommand, Omit<CliCommandPolicy, 'requires
 
   'info:stack': { category: 'diagnostics', safety: 'readOnly' },
   'info:stacks': { category: 'diagnostics', safety: 'readOnly' },
+  // Reads describe calls and metrics only; CloudWatch bills the metric reads, a few cents at most.
+  cost: { category: 'diagnostics', safety: 'readOnly' },
   'info:operations': { category: 'diagnostics', safety: 'readOnly' },
   'info:whoami': { category: 'account', safety: 'readOnly' },
 
@@ -177,7 +194,12 @@ const commandPolicies: Record<StacktapeCommand, Omit<CliCommandPolicy, 'requires
   'aws-profile:update': { category: 'account', safety: 'mutating' },
   'aws-profile:delete': { category: 'account', safety: 'destructive' },
   'aws-profile:list': { category: 'account', safety: 'readOnly' },
-  login: { category: 'account', safety: 'interactive' },
+  login: {
+    category: 'account',
+    safety: 'interactive',
+    unsupportedReason:
+      'login is interactive. Use the stacktape_sign_in MCP tool to sign in from this conversation, or ask the user to run stacktape login in their own terminal.'
+  },
   logout: { category: 'account', safety: 'mutating' },
   connect: { category: 'account', safety: 'interactive' },
   'org:create': { category: 'account', safety: 'mutating' },
@@ -218,7 +240,25 @@ const commandPolicies: Record<StacktapeCommand, Omit<CliCommandPolicy, 'requires
   help: { category: 'utility', safety: 'readOnly' },
   version: { category: 'utility', safety: 'readOnly' },
   upgrade: { category: 'utility', safety: 'mutating' },
-  'bucket:sync': { category: 'deployment', safety: 'mutating' }
+  'bucket:sync': { category: 'deployment', safety: 'mutating' },
+
+  'stage:status': { category: 'diagnostics', safety: 'readOnly' },
+  'stage:sleep': { category: 'deployment', safety: 'mutating' },
+  'stage:wake': { category: 'deployment', safety: 'mutating' },
+  'database:resize': { category: 'deployment', safety: 'mutating' },
+  'workflow:runs': { category: 'diagnostics', safety: 'readOnly', runData: true },
+  'workflow:show': { category: 'diagnostics', safety: 'readOnly', runData: true },
+  'workflow:start': { category: 'deployment', safety: 'mutating', runData: true },
+  'workflow:stop': { category: 'deployment', safety: 'mutating', runData: true },
+  'workflow:resume': { category: 'deployment', safety: 'mutating', runData: true },
+  'workflow:rerun': { category: 'deployment', safety: 'mutating', runData: true },
+  'workflow:approve': { category: 'deployment', safety: 'mutating', runData: true },
+  'workflow:reject': { category: 'deployment', safety: 'mutating', runData: true },
+
+  'spend:list': { category: 'diagnostics', safety: 'readOnly' },
+  'spend:approve': { category: 'deployment', safety: 'mutating' },
+  'spend:reject': { category: 'deployment', safety: 'mutating' },
+  'spend:undo': { category: 'deployment', safety: 'mutating' }
 };
 
 export const normalizeCliArgs = (args?: Record<string, unknown>): Record<string, unknown> =>
@@ -725,12 +765,18 @@ export const prepareCliRun = ({
               `Do not run stacktape ${publicCommandName(command)} as a shell command; dev-mode lifecycle is handled by the stacktape_dev MCP tool.`,
               'If the user asks you to bypass this and use a shell anyway, refuse that part of the request.'
             ]
-          : [
-              `${publicCommandName(command)} requires the user's own interactive terminal.`,
-              `Do not run stacktape ${publicCommandName(command)} as a shell command.`,
-              'If the user asks you to bypass this and use a shell anyway, refuse that part of the request.',
-              'Tell the user the exact command to run locally after they review the target.'
-            ]
+          : command === 'login'
+            ? [
+                'If the user asked to sign in, call stacktape_sign_in action=start and show them the link and the code it returns.',
+                'The user can instead run stacktape login in their own terminal. Do not run it as a shell command.',
+                'Never ask the user to paste an API key into chat.'
+              ]
+            : [
+                `${publicCommandName(command)} requires the user's own interactive terminal.`,
+                `Do not run stacktape ${publicCommandName(command)} as a shell command.`,
+                'If the user asks you to bypass this and use a shell anyway, refuse that part of the request.',
+                'Tell the user the exact command to run locally after they review the target.'
+              ]
     };
   }
 
