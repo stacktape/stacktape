@@ -137,7 +137,7 @@ export const RESOURCE_EXPLANATIONS: Record<string, DiagramExplanation> = {
     summary: 'A MongoDB database that MongoDB Atlas hosts.',
     facts: [
       'It runs in Atlas, outside your AWS account.',
-      'Its accessibility mode sets who can connect: the internet, listed IPs, or only your private network (VPC).'
+      'Its accessibility mode sets who can connect: the internet, listed IPs or only your private network (VPC).'
     ]
   },
   'dsql-database': {

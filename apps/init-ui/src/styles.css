@@ -1375,6 +1375,17 @@
     -webkit-line-clamp: 1;
   }
 
+  /* A narrower panel gives the sentence its second line, and keeps it free when the sentence is short. */
+  @media (max-width: 1240px) {
+    .w-run-what {
+      min-height: 68px;
+    }
+
+    .w-run-op-detail {
+      -webkit-line-clamp: 2;
+    }
+  }
+
   .w-run-time {
     margin: 12px 0 10px;
     color: var(--w-muted);
@@ -2485,6 +2496,12 @@
 
     .w-next-icon {
       display: none;
+    }
+
+    .w-next-actions {
+      flex-direction: row;
+      align-items: center;
+      gap: 20px;
     }
 
     .w-next-head {

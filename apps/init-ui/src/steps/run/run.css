@@ -1309,6 +1309,10 @@
       padding-inline: 14px;
     }
 
+    .r-phase-label {
+      white-space: normal;
+    }
+
     .r-phase:not(:last-child)::before {
       left: 24px;
     }
