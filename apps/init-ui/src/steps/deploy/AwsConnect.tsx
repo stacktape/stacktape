@@ -328,7 +328,10 @@ function KeysForm({
     state.awsKeys?.status === 'saved' && identity.reason === 'rejected' && identity.profile === state.awsKeys.profile
       ? `The key is saved on this machine, but AWS does not accept it. Check in IAM that it is active.`
       : undefined;
-  const attempt = isEdited || isSaving ? undefined : (failure ?? state.awsKeys?.detail ?? refused);
+  const attempt =
+    isEdited || isSaving
+      ? undefined
+      : (failure ?? (state.awsKeys?.status === 'saved' ? refused : state.awsKeys?.detail));
   const secretProblem = problems.secret ?? attempt;
   return (
     <form
