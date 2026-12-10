@@ -853,7 +853,7 @@ test('a stack that is already there is named with what the update changes; delet
   await summary.locator('.w-update-consent label').first().click();
   await expect(consent).toBeChecked();
   await page.getByRole('button', { name: 'Update dev' }).click();
-  await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: 'Your app is updated' })).toBeVisible({ timeout: 15_000 });
 });
 
 test('a secret that is in AWS already is kept; only Replace writes over it', async ({ page, startWizard }) => {
@@ -877,6 +877,26 @@ test('a secret that is in AWS already is kept; only Replace writes over it', asy
   await deployButton(page).click();
   await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
   expect(saved).toEqual([]);
+});
+
+test('a stack that changed after the page looked is not deployed to, and a phone says so at the button', async ({
+  page,
+  startWizard
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const wizard = await startWizard({
+    project: 'saas-starter',
+    target: 'appears',
+    existingSecrets: ['stripe_secret_key', 'auth_secret']
+  });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await deployButton(page).click();
+  await expect(page.locator('.w-bar')).toContainText('Nothing was deployed: the stack changed since you looked.');
+  await expect(page).toHaveURL(/#deploy$/);
+  await expect(page.getByRole('button', { name: 'Update dev' })).toBeEnabled();
 });
 
 test('a deploy the CLI does not answer says so beside the button, and can be pressed again', async ({
