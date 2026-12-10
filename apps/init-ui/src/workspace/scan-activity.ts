@@ -22,7 +22,7 @@ export const scanActivity = (label: string): { text: string; subject?: string } 
     case 'get_project_brief':
       return { text: 'is getting an overview of the project' };
     case 'submit_facts':
-      return { text: 'is writing down what it found' };
+      return { text: 'is summarizing what it found' };
     default:
       return { text: 'is reading the project' };
   }

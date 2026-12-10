@@ -699,15 +699,25 @@ test('an empty folder offers app folders below it and starter projects; a failed
   const empty = await startWizard({ project: 'empty', agents: [] });
   await page.goto(empty.url);
   await page.getByRole('button', { name: 'Analyze my project' }).click();
-  await expect(page.getByRole('heading', { name: 'No app in this folder' })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText('cd services/api && stacktape init')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No app in this folder' })).toBeVisible({
+    timeout: 15_000
+  });
   await expect(page.getByText('stacktape init --starterId fullstack-nextjs-drizzle')).toBeVisible();
+  // Picking the folder goes on in this page, at Start, for that folder.
+  await page.getByRole('button', { name: 'Open services/api' }).click();
+  await expect(page.getByRole('button', { name: 'Analyze my project' })).toBeEnabled({
+    timeout: 15_000
+  });
+  await expect(page.getByRole('heading', { name: /saas-starter/ })).toBeVisible();
+  expect(new URL(page.url()).origin).toBe(new URL(empty.url).origin);
 
   const failing = await startWizard({ project: 'saas-starter', scan: 'fail' });
   await page.goto(failing.url);
   await page.getByRole('button', { name: 'Analyze my project' }).click();
   // The reason leads, and the way that works right now is the primary action.
-  await expect(page.getByRole('heading', { name: 'Claude Code ran out of credit' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: 'Claude Code may be out of credit' })).toBeVisible({
+    timeout: 15_000
+  });
   await expect(page.getByText(/Credit balance is too low/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Analyze without AI' })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Try Claude Code again' })).toBeEnabled();

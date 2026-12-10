@@ -3160,35 +3160,20 @@
     color: var(--w-muted);
   }
 
-  /* Each way on: its button, and what it does in one column beside it, the same column for every row. */
+  /* The ways on after a failed scan, the one that works now first. */
   .w-ways {
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
   }
 
-  .w-way {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
-    align-items: center;
-    gap: 8px 20px;
-    padding: 18px 20px;
-  }
-
-  .w-way + .w-way {
-    border-top: 1px solid var(--w-line);
-  }
-
-  .w-way .stp-ui-button {
-    justify-self: stretch;
-  }
-
-  .w-way > p {
-    margin: 0;
+  .w-ways-note {
+    max-width: var(--w-measure);
+    margin: 14px 0 0;
     color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
   }
-
-  /* Superseded by the failure rows above; the analysis failure in AnalyzeStep still prints these. */
 
   /* ── Motion ────────────────────────────────────────────────────────────────────────────────── */
 
@@ -3742,13 +3727,8 @@
       flex-wrap: wrap;
     }
 
-    .w-ways,
-    .w-way {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .w-way .stp-ui-button {
-      justify-self: start;
+    .w-ways .stp-ui-button {
+      flex: 1 1 100%;
     }
 
     .w-fail-row {

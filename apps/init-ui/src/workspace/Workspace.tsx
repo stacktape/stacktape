@@ -685,7 +685,7 @@ export function Workspace({
             </>
           ) : phase === 'reveal' ? (
             <>
-              <h1 className="ws-title">Writing stacktape.yml</h1>
+              <h1 className="ws-title">Drafting stacktape.yml</h1>
               {focusedStory !== undefined && (
                 <Finding
                   citation={focusedCitation}
@@ -821,10 +821,7 @@ export function Workspace({
                 </span>
               ) : (
                 phase === 'reveal' && (
-                  <span
-                    className="ws-editor-estimate"
-                    title="What the file written so far costs per month, at AWS list prices"
-                  >
+                  <span className="ws-editor-estimate" title="Estimated monthly cost of this draft, at AWS list prices">
                     {price.text === 'estimating…' ? (
                       <span className="ws-editor-estimate-label">Estimating…</span>
                     ) : (

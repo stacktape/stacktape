@@ -423,6 +423,8 @@ export type Session = {
   start: (agentId: string, modelId: string, again?: boolean) => Promise<WizardState>;
   /** Stop the analysis that runs. */
   stopAnalysis: () => Promise<WizardState>;
+  /** Go on in an app folder below this one: the CLI starts a wizard for it, and this page loads it. */
+  openFolder: (folder: string) => Promise<void>;
   /** Change one explicit infrastructure choice. The configuration and price are rebuilt from it. */
   setPreference: (change: DeploymentPreferenceChange) => Promise<WizardState>;
   /** Change one setting of one resource: its size, a standby copy, a domain. The CLI checks it against what it offers. */
@@ -547,7 +549,7 @@ export const connect = async (): Promise<Session> => {
         body: JSON.stringify({ agentId, modelId, ...(again ? { again } : {}) })
       });
       if (!started.ok) {
-        throw new SessionError('That analysis could not be started.');
+        throw new SessionError("Couldn't start the analysis. Check your terminal and try again.");
       }
       const next = (await started.json()) as WizardState;
       publish(next);
@@ -626,10 +628,26 @@ export const connect = async (): Promise<Session> => {
       return current;
     },
     stopAnalysis: async () => {
-      const stopped = await fetch('/api/stop-analysis', { method: 'POST', headers: { 'x-csrf-token': csrfToken } });
-      if (!stopped.ok) throw new SessionError('The analysis could not be stopped.');
+      const stopped = await fetch('/api/stop-analysis', {
+        method: 'POST',
+        headers: { 'x-csrf-token': csrfToken }
+      });
+      if (!stopped.ok) throw new SessionError("Couldn't stop the analysis. Check your terminal and try again.");
       publish((await stopped.json()) as WizardState);
       return current;
+    },
+    openFolder: async (folder) => {
+      const opened = await fetch('/api/open-folder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrfToken },
+        body: JSON.stringify({ folder })
+      });
+      if (!opened.ok) throw new SessionError("Couldn't open the folder. Check your terminal and try again.");
+      const { hash } = (await opened.json()) as { hash: string };
+      window.history.replaceState(null, '', `/${hash}`);
+      window.location.reload();
+      // Nothing here is current any more, so what was clicked stays busy until the folder's page replaces this one.
+      await new Promise(() => {});
     },
     recheck: async () => {
       const checked = await fetch('/api/recheck', {
@@ -759,7 +777,7 @@ export const connect = async (): Promise<Session> => {
       const read = await fetch(`/api/file?path=${encodeURIComponent(path)}`, {
         headers: { 'x-csrf-token': csrfToken }
       });
-      if (!read.ok) throw new SessionError('The file could not be read.');
+      if (!read.ok) throw new SessionError("Couldn't read the file. Check your terminal and try again.");
       return (await read.json()) as FileView;
     },
     readTemplate: async () => {
@@ -769,7 +787,7 @@ export const connect = async (): Promise<Session> => {
     },
     readTree: async () => {
       const read = await fetch('/api/tree', { headers: { 'x-csrf-token': csrfToken } });
-      if (!read.ok) throw new SessionError('The file tree could not be read.');
+      if (!read.ok) throw new SessionError("Couldn't read the project files. Check your terminal and try again.");
       return (await read.json()) as RepositoryTree;
     },
     readEnvironmentValues: async () => {

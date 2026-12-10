@@ -37,12 +37,14 @@ export function AnalyzeFailedStep({
   state,
   busy,
   onRetry,
-  onWithoutAi
+  onWithoutAi,
+  onWithAgent
 }: {
   state: WizardState;
   busy: string | undefined;
   onRetry: () => void;
   onWithoutAi: () => void;
+  onWithAgent: (agentId: string) => void;
 }) {
   const agent = state.agents?.find((option) => option.id === state.choice?.agentId);
   const usesAi = agent !== undefined && agent.id !== 'none';
@@ -56,45 +58,59 @@ export function AnalyzeFailedStep({
   const saysMore = said !== firstLine || exitCode !== undefined;
   const [showDetails, setShowDetails] = useState(false);
   const title = outOfCredit
-    ? `${agent.label} ran out of credit`
+    ? `${agent.label} may be out of credit`
     : usesAi
       ? `${agent.label} stopped before it finished`
       : 'The analysis stopped';
 
-  const withoutAi = (
-    <div className="w-way">
+  // After a failed scan without AI, the agent on this machine is the other way on.
+  const otherAgent = usesAi
+    ? undefined
+    : state.agents?.find((option) => option.id !== 'none' && option.installed !== false);
+
+  const other = usesAi ? (
+    <Button
+      className="w-big"
+      disabled={busy !== undefined}
+      isLoading={busy === 'start-plain'}
+      key="other"
+      onClick={onWithoutAi}
+      variant={outOfCredit ? 'primary' : 'secondary'}
+    >
+      Analyze without AI
+    </Button>
+  ) : (
+    otherAgent !== undefined && (
       <Button
         className="w-big"
         disabled={busy !== undefined}
-        isLoading={busy === 'start-plain'}
-        onClick={onWithoutAi}
-        variant={outOfCredit ? 'primary' : 'secondary'}
+        isLoading={busy === 'start-agent'}
+        key="other"
+        onClick={() => onWithAgent(otherAgent.id)}
+        variant="secondary"
       >
-        Analyze without AI
+        Analyze with {otherAgent.label}
       </Button>
-      <p>Reads manifests and config files to draft your setup.</p>
-    </div>
+    )
   );
   const retry = (
-    <div className="w-way">
-      <Button
-        className="w-big"
-        disabled={busy !== undefined}
-        isLoading={busy === 'start'}
-        onClick={onRetry}
-        variant={outOfCredit ? 'secondary' : 'primary'}
-      >
-        {usesAi ? `Try ${agent.label} again` : 'Try again'}
-      </Button>
-      <p>
-        {outOfCredit
-          ? `Add credit to your ${CREDIT_ACCOUNT[agent.id] ?? `${agent.label} account`} first.`
-          : usesAi
-            ? 'It may have been a one-off.'
-            : `If it keeps stopping, run ${cli('init --headless')} in a terminal to see the full output.`}
-      </p>
-    </div>
+    <Button
+      className="w-big"
+      disabled={busy !== undefined}
+      isLoading={busy === 'start'}
+      key="retry"
+      onClick={onRetry}
+      variant={outOfCredit ? 'secondary' : 'primary'}
+    >
+      {usesAi ? `Try ${agent.label} again` : 'Try again'}
+    </Button>
   );
+  /** What to do before trying again, when there is something. */
+  const first = outOfCredit
+    ? `To try again, check or add credit to your ${CREDIT_ACCOUNT[agent.id] ?? `${agent.label} account`} first.`
+    : usesAi
+      ? undefined
+      : `If it keeps stopping, run ${cli('init --headless')} in a terminal to see the full output.`;
 
   return (
     <div className="w-enter">
@@ -105,7 +121,7 @@ export function AnalyzeFailedStep({
             'It stopped before it reported anything.'
           ) : quoted ? (
             <>
-              {agent.label} said: “{sentence(firstLine)}”
+              {agent.label} said: &quot;{sentence(firstLine)}&quot;
             </>
           ) : (
             sentence(firstLine)
@@ -114,19 +130,8 @@ export function AnalyzeFailedStep({
         <p className="w-lede w-lede-next">Nothing was written and nothing was created on AWS.</p>
       </header>
 
-      <div className="w-card w-ways">
-        {outOfCredit || !usesAi ? (
-          <>
-            {usesAi && withoutAi}
-            {retry}
-          </>
-        ) : (
-          <>
-            {retry}
-            {withoutAi}
-          </>
-        )}
-      </div>
+      <div className="w-ways">{outOfCredit ? [other, retry] : [retry, other]}</div>
+      {first !== undefined && <p className="w-ways-note">{first}</p>}
 
       {raw !== '' && saysMore && (
         <div className="w-terminal">

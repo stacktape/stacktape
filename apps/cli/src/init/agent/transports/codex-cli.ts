@@ -89,7 +89,7 @@ export const parseCodexStream = (lines: readonly string[]): CodexStreamResult =>
   const events: AgentEvent[] = [];
   const usage: TokenUsage = { inputTokens: 0, outputTokens: 0 };
   let stopReason: CodexStreamResult['stopReason'] = 'error';
-  let errorMessage: string | undefined = 'Codex produced no conclusion.';
+  let errorMessage: string | undefined = 'Codex produced no result.';
   let sawConclusion = false;
 
   for (const line of lines) {
