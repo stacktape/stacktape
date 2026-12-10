@@ -83,6 +83,7 @@ export function Workspace({
   isLocked,
   isStopped,
   format,
+  openAtLine,
   onFormatChange,
   onSetting,
   onDecision,
@@ -100,6 +101,8 @@ export function Workspace({
   /** The CLI has stopped: the analysis is not going on. */
   isStopped: boolean;
   format: 'yaml' | 'typescript';
+  /** Review opens on the file, at this line: where a failed deploy says to look. */
+  openAtLine: number | undefined;
   onFormatChange: (format: 'yaml' | 'typescript') => void;
   onSetting: (change: SettingChange) => void;
   onDecision: (id: string, value: string) => void;
@@ -501,9 +504,11 @@ export function Workspace({
   // ── Review: selection ───────────────────────────────────────────────────────────────────────────
   const [selected, setSelected] = useState<string | undefined>(undefined);
   /** Stacked screens show the picture, the file or its template, one at a time. */
-  const [showsPicture, setShowsPicture] = useState(true);
+  const [showsPicture, setShowsPicture] = useState(openAtLine === undefined);
   const [configView, setConfigView] = useState<ConfigView>('file');
-  const [jump, setJump] = useState<{ line: number | undefined } | undefined>(undefined);
+  const [jump, setJump] = useState<{ line: number | undefined } | undefined>(
+    openAtLine === undefined ? undefined : { line: openAtLine }
+  );
   const select = useCallback(
     (name: string) => setSelected((current) => (current === name || resources[name] === undefined ? undefined : name)),
     [resources]

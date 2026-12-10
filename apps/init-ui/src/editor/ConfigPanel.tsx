@@ -156,9 +156,13 @@ export function ConfigPanel({
   };
   const goToLineRef = useRef(goToLine);
   goToLineRef.current = goToLine;
+  const jumped = useRef<typeof jump>(undefined);
   useEffect(() => {
-    if (jump !== undefined) goToLineRef.current(jump.line);
-  }, [jump]);
+    // Asked for before the editor is up (Review opened at a line), it waits for it.
+    if (jump === undefined || jumped.current === jump || handle === undefined) return;
+    jumped.current = jump;
+    goToLineRef.current(jump.line);
+  }, [jump, handle]);
 
   // Compiled while it is shown, from a file that works; a broken one leaves the last template, out of date.
   const cf = useCloudFormation({
