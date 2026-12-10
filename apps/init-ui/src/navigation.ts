@@ -100,7 +100,9 @@ export const pathFor = (
       ? 'working'
       : (reached === 0 && state.phase === 'failed') || (reached === 2 && deployed === 'failed')
         ? 'failed'
-        : 'current';
+        : deployed === 'succeeded'
+          ? 'done'
+          : 'current';
   // Deploy's stop opens its progress once it has started, and nothing once the app is live (Live says what it did).
   const targets: ReadonlyArray<Step | undefined> = [
     deployed === undefined ? 'analyze' : undefined,

@@ -100,6 +100,8 @@ test('once the CLI stops, the page freezes and says what is true for its step', 
   const bar = page.locator('.w-stopped');
   await expect(bar).toContainText('stacktape init has stopped. stacktape.yml is saved.', { timeout: 2_000 });
   await expect(bar.getByRole('button', { name: 'Copy deploy command' })).toBeEnabled();
+  // Said once: not in the header too.
+  await expect(page.getByRole('banner')).not.toContainText('has stopped');
   await expect(page.locator('main')).toHaveAttribute('inert', '');
   await expect(page).toHaveTitle('Stopped · saas-starter');
 });
@@ -153,10 +155,26 @@ test('an analysis can be stopped, and given up on for one without AI once it tak
   await page.clock.fastForward('01:05');
   await expect(page.locator('.ws-elapsed')).toContainText('longer than usual');
   await withoutAi.click();
-  await expect(page.locator('.ws-status')).toContainText('Stacktape is reading manifests and config files');
+  await expect(page.locator('.ws-status')).toContainText('Manifests and config files, without AI');
   await expect(withoutAi).toHaveCount(0);
   wizard.release('scan');
   await page.getByRole('button', { name: /^Skip/ }).click({ timeout: 15_000 });
   await expect(reviewHeading(page)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Analyzed without AI')).toBeVisible();
+});
+
+test('a pressed button keeps its width, so nothing beside it moves', async ({ page, startWizard }) => {
+  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
+  await page.goto(wizard.url);
+  const analyze = page.getByRole('button', { name: 'Analyze my project' });
+  const select = page.locator('.w-analyzer-select');
+  await expect(analyze).toBeVisible();
+  const places = async () =>
+    [await analyze.boundingBox(), await select.boundingBox()].map((box) => ({ x: box?.x, width: box?.width }));
+  const idle = await places();
+  // The request is never answered: the button stays busy.
+  await page.route('**/api/start', () => {});
+  await analyze.click();
+  await expect(analyze).toHaveAttribute('aria-busy', 'true');
+  expect(await places()).toEqual(idle);
 });

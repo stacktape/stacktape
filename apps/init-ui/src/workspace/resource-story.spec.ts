@@ -295,10 +295,13 @@ describe('the price while the file is written', () => {
       { priceLabel: '$18/mo', monthly: 18.07 },
       { priceLabel: '$3.80/mo', monthly: 3.8 }
     ];
-    expect(runningPrice(parts, '$52.53/mo + pay-per-use costs')).toEqual({ text: '$52.53/mo + usage', amount: 52.53 });
-    expect(runningPrice(parts, '$31/mo')).toEqual({ text: '$31/mo', amount: 31 });
-    // A total that is not an amount leaves the running sum.
-    expect(runningPrice(parts, 'pay-per-use costs').text).toBe('$53/mo');
+    expect(runningPrice(parts, { total: 54, totalText: '$54', usage: true })).toEqual({
+      text: '$54/mo + usage',
+      amount: 54
+    });
+    expect(runningPrice(parts, { total: 54, totalText: 'From $54', usage: false }).text).toBe('From $54/mo');
+    // No estimate leaves the running sum.
+    expect(runningPrice(parts).text).toBe('$53/mo');
   });
 
   it.each([

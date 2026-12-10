@@ -2522,7 +2522,9 @@ const writeIntoText = (yaml: string, resourceName: string, writes: readonly Sett
   for (const write of writes) {
     const path = [...base, ...write.path];
     if (write.value !== undefined) {
-      document.setIn(path, document.createNode(write.value));
+      // A plain value goes into the node that is there, which keeps the comment after it.
+      const isPlain = write.value === null || typeof write.value !== 'object';
+      document.setIn(path, isPlain ? write.value : document.createNode(write.value));
       continue;
     }
     document.deleteIn(path);

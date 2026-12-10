@@ -247,6 +247,7 @@ export function App() {
         isStopped && screen !== 'empty' ? <Stopped go={go} screen={screen} stage={stage} state={state} /> : undefined
       }
       connection={connection}
+      isStopSaid={screen !== 'empty' && screen !== 'failed' && screen !== 'live'}
       // The deploy's own screens say what a stopped CLI means for them, and stay readable.
       isFrozen={isStopped && step !== 'run' && screen !== 'empty'}
       layout={LAYOUT[screen]}
@@ -261,6 +262,7 @@ export function App() {
       path={pathFor(state, step, isStopped ? undefined : go, isRevealing)}
       projectName={state.projectName}
       repositoryPath={state.repositoryPath}
+      stage={step === 'run' ? state.deployment?.stage : undefined}
     >
       {screen === 'start' && (
         <StartStep

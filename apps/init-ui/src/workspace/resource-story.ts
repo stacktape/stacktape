@@ -7,7 +7,8 @@
  */
 
 import type { FileView, WizardState } from '../session';
-import { resourceTitle, splitMonthly, technologyOf } from '../steps/review-model';
+import type { Estimate } from '../steps/review-costs';
+import { resourceTitle, technologyOf } from '../steps/review-model';
 
 type Resources = Record<string, { type: string; properties: Record<string, unknown> }>;
 type Service = NonNullable<WizardState['facts']>['services'][number];
@@ -243,18 +244,15 @@ export const storyOf = (state: WizardState, name: string, resource: Resources[st
 /**
  * What stacktape.yml written so far costs, for the editor's header while the reveal writes it ("Estimate so far ·
  * $31/mo + usage"): "estimating…" until every resource written has a price (never "$0" beside a database), then the
- * fixed amount, with "+ usage" once something is billed by use. Once every
- * resource is told, it is the estimate's own total (`whole`, "$31/mo + pay-per-use costs"), so the reveal ends on
- * Review's number rather than on a sum of rounded parts.
+ * fixed amount, with "+ usage" once something is billed by use. Once every resource is told, it is the whole estimate
+ * with the secrets in it, so the reveal ends on Review's number rather than on a sum of rounded parts.
  */
 export const runningPrice = (
   written: ReadonlyArray<Pick<ResourceStory, 'priceLabel' | 'monthly'>>,
-  whole?: string
+  whole?: Pick<Estimate, 'total' | 'totalText' | 'usage'>
 ): { text: string; amount?: number } => {
-  const total = whole === undefined ? undefined : splitMonthly(whole);
-  const totalAmount = total?.amount === undefined ? undefined : Number(total.amount.slice(1).replaceAll(',', ''));
-  if (total !== undefined && totalAmount !== undefined && Number.isFinite(totalAmount)) {
-    return { text: `${total.amount}/mo${total.usage ? ' + usage' : ''}`, amount: totalAmount };
+  if (whole !== undefined) {
+    return { text: `${whole.totalText}/mo${whole.usage ? ' + usage' : ''}`, amount: whole.total };
   }
   if (written.length === 0 || written.some((story) => story.monthly === undefined)) return { text: 'estimating…' };
   const amount = written.reduce((sum, story) => sum + (story.monthly ?? 0), 0);

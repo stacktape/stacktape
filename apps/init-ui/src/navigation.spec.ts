@@ -80,7 +80,7 @@ test('the header shows how far the run is, and every step that can be opened is 
   expect(statuses(deployment('running'), 'review')).toBe('done done working* pending');
   // A failed deploy stays red, and reachable.
   expect(statuses(deployment('failed'), 'review')).toBe('done done failed* pending');
-  expect(statuses(deployment('succeeded'), 'run')).toBe('done done* done current');
+  expect(statuses(deployment('succeeded'), 'run')).toBe('done done* done done');
   expect(pathFor(deployment('running'), 'review', () => {}).shown).toBe(1);
 });
 

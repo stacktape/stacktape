@@ -114,7 +114,7 @@ export const commandInit = async () => {
 
   if (outcome.nothingToDeploy !== undefined) throw outcome.nothingToDeploy;
 
-  const { configFile, result, price, deployCommand } = outcome;
+  const { configFile, result, price, nextSteps } = outcome;
   if (!isAgentMode() || configFile === undefined || result === undefined) return null;
   const { projectName, resources } = result.composition.config;
   return {
@@ -129,6 +129,7 @@ export const commandInit = async () => {
     })),
     monthlyPrice: price?.monthly,
     requiredSecrets: requiredSecrets(resources),
-    nextCommand: deployCommand
+    // In this order, in this folder: the deploy comes last, and fails until the secrets are set.
+    ...nextSteps
   };
 };

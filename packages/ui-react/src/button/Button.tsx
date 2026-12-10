@@ -120,13 +120,7 @@ export function ButtonContent({
   ) : null;
 
   return (
-    <span
-      className={
-        isLoading
-          ? `stp-ui-button__content stp-ui-button__content--busy${icon ? '' : ' stp-ui-button__content--bare'}`
-          : 'stp-ui-button__content'
-      }
-    >
+    <span className={isLoading ? 'stp-ui-button__content stp-ui-button__content--busy' : 'stp-ui-button__content'}>
       {iconPosition === 'end' ? null : iconElement}
       <span className="stp-ui-button__label">{children}</span>
       {iconPosition === 'end' ? iconElement : null}

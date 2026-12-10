@@ -26,7 +26,7 @@ import {
 } from './failure';
 import { addressLabels } from './live';
 import { isUpdate } from './run-state';
-import { agentNameOf, capitalize, CodeNames, LabelledCommand, stackTarget, StackLink, StoppedMark } from './target';
+import { agentNameOf, capitalize, CodeNames, LabelledCommand, stackTarget, StackLink } from './target';
 
 type Deployment = NonNullable<WizardState['deployment']>;
 
@@ -183,19 +183,13 @@ export function DeployFailedStep({
           {aftermathText(aftermath, deployment, update, !update && (state.secrets?.set.length ?? 0) === 0)}
           {aftermath === 'restored' && migrates ? ' Database changes from your migrations stay.' : ''}
         </p>
-        <p className="r-failed-when">
-          Stage <span className="w-code">{deployment.stage}</span>
-          {Number.isFinite(ran) && Number.isFinite(started) && ran > started && (
-            <>
-              {' · '}
-              {retries > 0 ? `Attempt ${retries + 1} ` : ''}
-              {interrupted ? (retries > 0 ? 'stopped' : 'Stopped') : retries > 0 ? 'failed' : 'Failed'} at{' '}
-              {new Date(ran).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}, after{' '}
-              {spokenDuration(ran - started)}
-            </>
-          )}
-        </p>
-        {isStopped && <StoppedMark />}
+        {Number.isFinite(ran) && Number.isFinite(started) && ran > started && (
+          <p className="r-failed-when">
+            {retries > 0 ? `Attempt ${retries + 1} stopped` : 'Stopped'} at{' '}
+            {new Date(ran).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}, after{' '}
+            {spokenDuration(ran - started)}
+          </p>
+        )}
         {aftermath === 'unknown' && (
           <div className="r-stopped-link">
             <StackLink state={state}>Open the stack in the AWS console</StackLink>

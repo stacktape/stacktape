@@ -149,11 +149,14 @@ const groupIcon = (
 export function TemplateGroupSelect({
   cf,
   stories,
-  placement = 'head'
+  placement = 'head',
+  opensTowards = placement === 'head' ? 'left' : 'right'
 }: {
   cf: CloudFormation;
   stories: Readonly<Record<string, ResourceStory>>;
   placement?: 'head' | 'bar';
+  /** Where the list has room to be wider than the closed select. */
+  opensTowards?: 'left' | 'right';
 }) {
   if (cf.layout === undefined) return null;
   const option = (
@@ -188,7 +191,7 @@ export function TemplateGroupSelect({
       className={`ws-cf-select is-${placement}`}
       hideLabel
       label="Show AWS resources for"
-      menuAlignment={placement === 'head' ? 'end' : 'start'}
+      menuAlignment={opensTowards === 'left' ? 'end' : 'start'}
       name={`template-group-${placement}`}
       onChange={(selected) => {
         if (selected !== null && !Array.isArray(selected)) cf.setGroup((selected as SelectOption<string>).value);

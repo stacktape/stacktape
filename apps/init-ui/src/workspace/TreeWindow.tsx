@@ -39,6 +39,7 @@ export function TreeWindow({
   isScanning,
   reducedMotion,
   budget: fixedBudget,
+  onBudget,
   compact = false,
   reserve = EXCERPT_HEIGHT,
   hasRunway = false,
@@ -61,6 +62,8 @@ export function TreeWindow({
   reducedMotion: boolean;
   /** Rows to fit, instead of as many as the window's height has room for. */
   budget?: number;
+  /** The rows the window's height has room for. */
+  onBudget?: (rows: number) => void;
   compact?: boolean;
   /**
    * Pixels kept free of rows: for a focused file's lines, and for whatever arrives under the window later, so the tree
@@ -87,6 +90,9 @@ export function TreeWindow({
     return () => observer.disconnect();
   }, [bodyRef, fixedBudget]);
   const budget = Math.max(6, fixedBudget === undefined ? measured : fixedBudget - Math.ceil(reserve / TREE_ROW));
+  useLayoutEffect(() => {
+    if (fixedBudget === undefined && measured > 0) onBudget?.(budget);
+  }, [fixedBudget, measured, budget, onBudget]);
   const rows = useMemo(
     () => (tree === undefined || (fixedBudget === undefined && measured <= 0) ? [] : fitTree(tree, { pinned, budget })),
     [tree, pinned, budget, fixedBudget, measured]
@@ -156,22 +162,21 @@ export function TreeWindow({
       >
         {tree === undefined ? (
           <GhostRows />
+        ) : tree.fileCount === 0 ? (
+          <p className="ws-tree-empty">No files to show</p>
         ) : (
-          // A project without files shows none: the page says so in a moment.
-          tree.fileCount > 0 && (
-            <div className="ws-tree" role="tree" aria-label="Project files">
-              {rows.map((row) => (
-                <Row
-                  focus={focus}
-                  key={row.key}
-                  mark={rowMarks.get(row.key)}
-                  note={row.kind === 'file' ? notes?.get(row.path) : undefined}
-                  row={row}
-                />
-              ))}
-              {hasRunway && <div aria-hidden className="ws-window-runway" />}
-            </div>
-          )
+          <div className="ws-tree" role="tree" aria-label="Project files">
+            {rows.map((row) => (
+              <Row
+                focus={focus}
+                key={row.key}
+                mark={rowMarks.get(row.key)}
+                note={row.kind === 'file' ? notes?.get(row.path) : undefined}
+                row={row}
+              />
+            ))}
+            {hasRunway && <div aria-hidden className="ws-window-runway" />}
+          </div>
         )}
         {isScanning && !reducedMotion && rows.length > 0 && <div aria-hidden className="ws-beam ws-tree-beam" />}
         {isCut && <div aria-hidden className="ws-window-more" />}

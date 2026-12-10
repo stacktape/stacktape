@@ -156,6 +156,10 @@
     gap: 8px 14px;
   }
 
+  .w-deploy .w-disclosure {
+    text-align: left;
+  }
+
   .w-check-again > .w-quiet:empty {
     display: none;
   }
@@ -464,6 +468,16 @@
     line-height: 18px;
   }
 
+  /* A choice that cannot be made is dim, but not the line that says why. */
+  .w-choice-card.is-disabled .stp-ui-radio {
+    opacity: 1;
+  }
+
+  .w-choice-card.is-disabled .stp-ui-radio__control,
+  .w-choice-card.is-disabled .w-choice-label {
+    opacity: 0.55;
+  }
+
   .w-choice-label {
     display: inline-flex;
     flex-wrap: wrap;
@@ -504,6 +518,11 @@
     padding: 9px 0;
     border-bottom: 1px solid var(--w-line);
     scroll-margin: 96px;
+  }
+
+  /* In AWS already: no field, and two things to do instead of one. The names stay lined up with the other rows. */
+  .w-secret.is-kept {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 248px) 104px;
   }
 
   .w-secret-more {
@@ -595,6 +614,12 @@
     color: var(--w-muted);
     font-size: 12px;
     line-height: 16px;
+  }
+
+  .w-secret-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 20px;
   }
 
   .w-secret-action {
@@ -981,8 +1006,19 @@
     white-space: normal;
   }
 
+  /* Wide enough for "Saving secrets…" and its dots, so the button stays where it is while it works. */
   .w-bar.is-deploy .w-deploy-button {
-    min-width: 148px;
+    min-width: 184px;
+  }
+
+  /* The last word and the help mark after it go to the next line together. */
+  .w-keep {
+    white-space: nowrap;
+  }
+
+  /* A field the Deploy button goes to comes up between the header and the bar, not under them. */
+  html:has(.w-deploy) {
+    scroll-padding: calc(var(--w-header-h) + 16px) 0 calc(var(--w-bar-space, 0px) + 16px);
   }
 
   /* ── Narrow windows ──────────────────────────────────────────────────────────────────────── */
@@ -1054,7 +1090,8 @@
     }
 
     /* The name and what can be done share the first line; the value takes the whole width under them. */
-    .w-secret {
+    .w-secret,
+    .w-secret.is-kept {
       grid-template-columns: minmax(0, 1fr) auto;
       gap: 4px 8px;
     }
@@ -1064,7 +1101,8 @@
       grid-column: 1;
     }
 
-    .w-secret-action {
+    .w-secret-actions,
+    .w-secret > .w-secret-action {
       grid-row: 1;
       grid-column: 2;
     }
@@ -1096,6 +1134,7 @@
       grid-row: 1;
       grid-column: 1 / -1;
       max-width: none;
+      min-height: 32px;
       text-align: left;
     }
 

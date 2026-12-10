@@ -645,16 +645,29 @@
     line-height: 16px;
   }
 
+  /* How the list is used, beside its name: said once, over nothing. */
+  .rv-group-hint {
+    margin-left: auto;
+    font-size: 12px;
+    font-weight: 400;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
   /* Under the rows: how many such choices there are, and the way to them. */
   .rv-attention {
     display: flex;
     align-items: center;
     gap: 8px;
     width: 100%;
+    /* In a list that scrolls it stays at the lower edge, whole. */
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
     margin: -4px 0 10px;
     padding: 8px 10px;
     border: 0;
-    background: var(--w-warn-soft);
+    background: linear-gradient(var(--w-warn-soft), var(--w-warn-soft)), rgb(29, 35, 35);
     color: var(--w-warn);
     font: inherit;
     font-size: 13px;
@@ -668,7 +681,11 @@
   }
 
   .rv-attention:hover {
-    background: color-mix(in srgb, var(--w-warn) 16%, transparent);
+    background: color-mix(in srgb, var(--w-warn) 16%, rgb(29, 35, 35));
+  }
+
+  .rv-list-panel:has(.rv-attention)::after {
+    display: none;
   }
 
   .rv-attention:focus-visible {

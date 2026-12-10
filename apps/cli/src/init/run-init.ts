@@ -63,11 +63,12 @@ import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate } from 
 import { reportInitTelemetry } from './telemetry';
 import {
   agentStepLine,
-  deployedLines,
+  deployedLine,
   deployFailedLines,
   deployingLine,
   describeResult,
-  headlessDeployCommand,
+  devDependencyLine,
+  headlessNextSteps,
   nothingToDeployHints,
   readingLine,
   readLine,
@@ -75,7 +76,8 @@ import {
   savedLine,
   sshForwardCommand,
   wizardEnding,
-  wizardStartLines
+  wizardStartLines,
+  type DeployProgress
 } from './terminal-output';
 import {
   findExistingConfig,
@@ -210,7 +212,7 @@ export const agentOptions = (
   {
     id: 'none',
     label: 'Stacktape, without AI',
-    description: 'Reads manifests and config files. Your code stays on this machine',
+    description: 'Reads manifests and config files. Your code stays on this machine.',
     models: [{ id: 'default', label: 'No model', description: 'Nothing is sent to a model.' }],
     ...(recommended === undefined ? { recommended: true } : {})
   },
@@ -278,13 +280,13 @@ export type InitOutcome = {
   configFile?: WriteConfigResult;
   /** Present when a run without a browser found nothing to deploy and so wrote no file: how the command ends. */
   nothingToDeploy?: CliError;
-  /** Present when a run without a browser wrote a file: what it would cost, and the command that deploys it. */
+  /** Present when a run without a browser wrote a file: what it would cost, and the commands that come next. */
   price?: PriceEstimate;
-  deployCommand?: string;
+  nextSteps?: ReturnType<typeof headlessNextSteps>;
   /** Present only for the browser presentation; the caller keeps the process alive while it is open. */
   wizardUrl?: string;
   wizardServer?: WizardServer;
-  /** What to print when the session ends now, whether its work was done, and whether a deploy is being cut short. */
+  /** Ends the session: what to print, whether its work was done, and whether a deploy is being cut short. */
   ending?: () => { lines: string[]; finished: boolean; stopsDeploy: boolean };
   close?: () => Promise<void>;
   /**
@@ -355,7 +357,9 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   // announcing one here would be announcing a decision they have not made.
   if (presentation === 'terminal') {
     if (options.presentation === undefined && process.env.CI === undefined) {
-      say(`No display found; running in terminal. To start the wizard: ${cliCommand()} init --no-browser`);
+      say(
+        `No display found, so init runs in this terminal. To use the wizard instead, run ${cliCommand()} init --no-browser and open the link it prints.`
+      );
     }
     if (agent !== undefined) {
       say(readingLine(AGENT_COPY[agent.id]!.label));
@@ -415,7 +419,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         nothingToDeploy: new CliError({
           category: 'CONFIG_GENERATION',
           code: 'INIT_NOTHING_TO_DEPLOY',
-          message: 'No deployable resources found in this folder.',
+          message: 'No deployable resources found in this folder. Nothing was saved.',
           hints: nothingToDeployHints({
             nearbyApps: nearby.map((app) => app.path),
             gaps: result.composition.gaps.map((gap) => gap.message),
@@ -444,18 +448,23 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       ...(options.configFormat === 'typescript' ? { stacktapeVersion: getStacktapeVersion() } : {}),
       region
     });
-    const accountOption = options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount };
+    const { resources } = result.composition.config;
+    const nextSteps = headlessNextSteps({
+      configFile,
+      resources,
+      cli: cliCommand(),
+      canPrompt: options.interactive ?? true,
+      region,
+      ...directoryOption,
+      ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount })
+    });
     sayAll(
       savedConfigLines({
         configFile,
         projectName,
         regionChoice: describeRegionChoice(region, options.machineRegion, options.machineRegionSource),
-        resources: result.composition.config.resources,
-        cli: cliCommand(),
-        canPrompt: options.interactive ?? true,
-        region,
-        ...directoryOption,
-        ...accountOption
+        resources,
+        nextSteps
       })
     );
 
@@ -489,7 +498,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       result,
       configFile,
       ...(price === undefined ? {} : { price }),
-      deployCommand: headlessDeployCommand({ configFile, cli: cliCommand(), ...directoryOption, ...accountOption })
+      nextSteps
     };
   }
 
@@ -517,8 +526,11 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   /** Set once the session is ending: a deploy cut short then is not reported as one that failed. */
   let closing = false;
   /** What the running deploy has done so far, for the last words if it is cut short. */
-  let deployReachedAws = false;
+  let deployProgress: DeployProgress = 'preparing';
+  let isFirstDeploy = false;
   const createdStacks = new Set<string>();
+  /** The secrets this session wrote to AWS. */
+  const savedSecrets = new Set<string>();
   /** The file the terminal last named, so saving the same one again prints nothing. */
   let namedConfigPath: string | undefined;
   /** The child must not outlive an explicit Ctrl+C/termination of the wizard. */
@@ -601,9 +613,8 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       if (written.path !== namedConfigPath) {
         namedConfigPath = written.path;
         say(savedLine(written));
-        if (written.devDependency !== undefined) {
-          say(`Added ${written.devDependency.specifier} to package.json. Run: ${written.devDependency.installCommand}`);
-        }
+        const dependency = devDependencyLine(written);
+        if (dependency !== undefined) say(`${dependency} Run: ${written.devDependency!.installCommand}`);
       }
       return written;
     },
@@ -763,8 +774,9 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         ...(keepPartialProgress === true ? { keepPartialProgress: true } : {})
       };
       onCommand(deployCommandLine(deployRequest));
-      deployReachedAws = false;
-      if (targetExpectation?.expected === 'create') createdStacks.add(`${stage} ${region}`);
+      deployProgress = 'preparing';
+      isFirstDeploy = targetExpectation?.expected === 'create';
+      if (isFirstDeploy) createdStacks.add(`${stage} ${region}`);
       say(deployingLine({ projectName, stage, region }));
 
       // The CLI ends its stream with exactly one result event, and that is the authority on what
@@ -786,9 +798,8 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
                   };
           }
           // From this phase on CloudFormation does the work, and it carries on if this process stops.
-          if (event.type === 'event' && (event.phase === 'DEPLOY' || event.phase === 'POST_DEPLOY')) {
-            deployReachedAws = true;
-          }
+          if (event.type === 'event' && event.phase === 'DEPLOY') deployProgress = 'deploying';
+          if (event.type === 'event' && event.phase === 'POST_DEPLOY') deployProgress = 'finishing';
           onEvent(event);
         },
         onLine
@@ -834,22 +845,25 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       const byUrl = new Map<string, string[]>();
       for (const { resourceName, url } of urls) byUrl.set(url, [...(byUrl.get(url) ?? []), resourceName]);
       const addresses = [...byUrl].map(([url, names]) => ({ resourceName: names.join(' and '), url }));
-      if (outcome.ok) sayAll(deployedLines(deployMs, addresses));
+      if (outcome.ok) say(deployedLine(deployMs));
       return { ...outcome, urls: addresses };
     },
     ...(bundle === undefined ? {} : { staticRoot: bundle }),
     ...(configSchemaPath === undefined ? {} : { configSchemaPath }),
     // The CloudFormation view: this CLI compiles each template in a child of its own, offline.
     templatePreview: (request) => compileTemplatePreview(request, resolveSelfCommand()),
-    setSecret: ({ name, value, region, replace, profile }) =>
-      setSecretWithCli({
+    setSecret: async ({ name, value, region, replace, profile }) => {
+      const stored = await setSecretWithCli({
         name,
         value,
         region,
         replace,
         ...((profile ?? options.awsProfile) === undefined ? {} : { profile: profile ?? options.awsProfile }),
         ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount })
-      }),
+      });
+      if (stored.ok) savedSecrets.add(name);
+      return stored;
+    },
     // A connected account (`--aws-account`) is reached through Stacktape's own credentials, which this does not have.
     ...(options.awsAccount === undefined
       ? {
@@ -980,14 +994,18 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     }),
     ending: () => {
       if (openedFolder !== undefined) return openedFolder.ending!();
+      // From here on a deploy that ends was cut short: Ctrl+C reaches its process at the same moment as this one.
+      closing = true;
       const state = session.server.current();
       return {
         ...wizardEnding({
           state,
           cli: cliCommand(),
-          deployReachedAws,
+          deployProgress,
+          isFirstDeploy,
+          savedSecrets: [...savedSecrets],
           ...directoryOption,
-          createsStack: createdStacks.has(`${state.deployment?.stage} ${state.deployment?.region}`)
+          createdStack: createdStacks.has(`${state.deployment?.stage} ${state.deployment?.region}`)
         }),
         stopsDeploy: activeDeploy !== undefined
       };

@@ -8,7 +8,6 @@ import { addressLabels, pendingMigration } from './run/live';
 import { LivePanel } from './run/LivePanel';
 import { RunParts } from './run/RunParts';
 import { isRollingBack, isUpdate, partStatuses, type PartStatus } from './run/run-state';
-import { StoppedMark } from './run/target';
 import { useNow } from './run/use-now';
 import './run/run.css';
 
@@ -102,7 +101,6 @@ export function RunStep({
               { label: 'Stage', value: deployment.stage }
             ]}
           />
-          {isLive && isStopped && <StoppedMark />}
         </header>
         <RunParts
           caption={caption}

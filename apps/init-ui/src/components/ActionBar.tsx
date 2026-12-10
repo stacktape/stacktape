@@ -79,7 +79,7 @@ export function BarPrice({
   if (amount === undefined) {
     return (
       <span className="w-bar-amount">
-        <small>{pending ? 'Pricing…' : 'No estimate for this file'}</small>
+        <small>{pending ? 'Pricing…' : 'Price estimate unavailable'}</small>
       </span>
     );
   }
@@ -99,9 +99,12 @@ const perMonth = (usage: boolean) => `/month${usage ? ' + usage' : ''}`;
  */
 export function MonthlyPrice({
   state,
+  more,
   suffix = perMonth
 }: {
   state: WizardState;
+  /** One more sentence behind the help mark. */
+  more?: string;
   suffix?: (usage: boolean) => string;
 }) {
   const price = state.composition?.price;
@@ -126,6 +129,7 @@ export function MonthlyPrice({
             : `, with ${estimate.secrets.count} stored ${estimate.secrets.count === 1 ? 'secret' : 'secrets'}`}
           .{estimate.usage ? ' Requests and data sent to visitors are billed on top, by use.' : ''}
           {estimate.unpriced.length > 0 ? ` Without ${estimate.unpriced.join(', ')}, which has no price.` : ''}
+          {more === undefined ? '' : ` ${more}`}
         </>
       }
       suffix={suffix(estimate.usage)}

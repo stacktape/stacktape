@@ -12,6 +12,7 @@ import { ConfigPanel, EditedDot, type ConfigView } from '../editor/ConfigPanel';
 import { useConfigDraft } from '../editor/use-config-draft';
 import type { ConfigTextEdit, FileView, RepositoryTree, Session, WizardState } from '../session';
 import { ReviewPane } from '../steps/ReviewStep';
+import { estimateOf } from '../steps/review-costs';
 import { filenameFor, monthlySuffix, summarise } from '../steps/review-model';
 import { useNow } from '../steps/run/use-now';
 import { buildTree, fileCountLabel } from './file-tree';
@@ -42,8 +43,6 @@ type Phase = 'scan' | 'reveal' | 'review';
 const STACKED = '(max-width: 1020px)';
 /** Matches the editor's line height (`monaco-setup.ts`). */
 const LINE_HEIGHT = 20;
-/** The phone's reveal fits the tree in this many rows, under the finding and over its YAML. */
-const PHONE_REVEAL_ROWS = 12;
 
 /** The reveal's pace: lining a block up with its code, and the pause after it is written (`stepDuration` holds both). */
 const ALIGN_MS = 260;
@@ -599,14 +598,19 @@ export function Workspace({
     }
     return new Map([...all].map(([path, names]) => [path, names.join(', ')]));
   }, [phase, step]);
-  const phoneRevealPinned = useMemo(() => new Set(evidenceFiles), [evidenceFiles]);
+  /** How many rows the scan's tree had, for the phone's reveal to have the same ones. */
+  const treeRows = useRef(12);
+  const keepTreeRows = useCallback((rows: number) => {
+    treeRows.current = rows;
+  }, []);
   const treeTitle = state.repositoryPath?.split(/[/\\]/).findLast((segment) => segment !== '') ?? state.projectName;
   const treeCount =
     listing === undefined || listing.files.length === 0
       ? undefined
       : fileCountLabel(listing.files.length, listing.truncated);
   const chips = phase === 'scan' ? [] : allChips(plan.current).slice(0, chipCount(plan.current, step));
-  const filename = filenameFor(phase === 'review' ? draft.shown : 'yaml', state.existingConfig !== undefined);
+  const hasExisting = state.existingConfig !== undefined;
+  const filename = filenameFor(phase === 'review' ? draft.shown : 'yaml', hasExisting);
   const isBlocked = phase === 'review' && draft.gate === 'blocked';
   const brokenLine = draft.problems[0]?.line;
   // Pressed while the file is being checked, Continue waits for the answer.
@@ -620,7 +624,7 @@ export function Workspace({
   }, [isContinuing, draft.gate]);
   // One beat per resource: when its block is written, its own price shows beside it and the estimate takes it in. The
   // last one brings the estimate's own total, the number Review's bar shows.
-  const wholePrice = state.composition?.price?.monthly;
+  const wholePrice = useMemo(() => estimateOf(state), [state]);
   const price = useMemo(() => {
     const steps = plan.current?.steps ?? [];
     const sofar = steps.slice(0, written).map((entry) => stories[entry.story.name] ?? entry.story);
@@ -647,6 +651,11 @@ export function Workspace({
     </button>
   ) : (
     `Saves ${filename}${draft.shown === 'typescript' && state.hasPackageJson === true ? ', updates package.json' : ''}`
+  );
+  // A phone's bar has room for the price and the button only: what the click does is said above it. Beside a file the
+  // project already has, which of the two is written comes first on the page.
+  const saveNote = phase === 'review' && stacked && onReturn === undefined && !isBlocked && (
+    <p className="ws-save-note">{barNote}</p>
   );
   const showFile = !stacked || phase !== 'review' || !showsPicture;
   const showLeft = !stacked || phase !== 'review' || showsPicture;
@@ -742,7 +751,8 @@ export function Workspace({
               { value: 'architecture' as const, label: 'Architecture' },
               {
                 value: 'file' as const,
-                label: filename.replace('.generated', ''),
+                // `stacktape.generated.yml` does not fit beside two more names; the line under the tabs says it whole.
+                label: hasExisting ? 'Config file' : filename,
                 ...(isEdited ? { suffix: <EditedDot isBroken={isBlocked} /> } : {})
               },
               { value: 'template' as const, label: 'CloudFormation' }
@@ -751,6 +761,7 @@ export function Workspace({
             width="fill"
           />
         )}
+        {hasExisting && saveNote}
 
         <div className="ws-left" hidden={!showLeft}>
           {(phase !== 'review' || leaving) && (
@@ -762,14 +773,16 @@ export function Workspace({
                   story={stories[focusedStory.name] ?? focusedStory}
                   tree={
                     <TreeWindow
-                      budget={PHONE_REVEAL_ROWS}
+                      budget={treeRows.current}
                       compact
                       focus={treeFocus}
                       isScanning={false}
                       marks={marks}
-                      // Only the files resources came from: the phone's tree is short.
-                      pinned={phoneRevealPinned}
+                      meta={treeCount}
+                      pinned={pinned}
                       reducedMotion={reducedMotion}
+                      // The scan's rows, in a shorter window: nothing regroups when the findings begin.
+                      reserve={0}
                       title={treeTitle}
                       tree={tree}
                     />
@@ -787,6 +800,7 @@ export function Workspace({
                   marks={marks}
                   notes={notes}
                   meta={treeCount}
+                  onBudget={keepTreeRows}
                   pinned={pinned}
                   reducedMotion={reducedMotion}
                   // The phone's scan tree is never focused: the reveal shows its own, under the finding.
@@ -844,6 +858,7 @@ export function Workspace({
             draft={draft}
             filename={filename}
             hasOuterTabs={stacked}
+            isDeployed={state.deployment?.status === 'succeeded'}
             isLocked={isLocked}
             isTouch={isTouch}
             jump={jump}
@@ -877,10 +892,7 @@ export function Workspace({
             }
           />
         </section>
-        {/* A phone's bar has room for the price and the button only: what the click does is said above it. */}
-        {phase === 'review' && stacked && onReturn === undefined && !isBlocked && (
-          <p className="ws-save-note">{barNote}</p>
-        )}
+        {!hasExisting && saveNote}
       </div>
 
       {stacked && actions !== null && (
@@ -969,7 +981,7 @@ function ScanStatus({
       <span aria-hidden className="ws-pulse" />
       <span aria-live="polite" className="ws-status-text">
         {agentLabel === undefined ? (
-          'Stacktape is reading manifests and config files'
+          `Manifests and config files${usesAgent ? '' : ', without AI'}`
         ) : activity === undefined ? (
           `${agentLabel} is reading the code`
         ) : (
@@ -1086,8 +1098,8 @@ function PhoneFinding({
   const typedLines = typed.split('\n');
   const yaml = Array.from({ length: PHONE_YAML_ROWS }, (_, index) => typedLines[index] ?? '');
   return (
-    <div className="ws-phone-finding" key={story.name}>
-      <div className="ws-phone-finding-text">
+    <div className="ws-phone-finding">
+      <div className="ws-phone-finding-text" key={story.name}>
         <p className="ws-phone-finding-head">
           <ResourceIcon resourceType={story.type} size={16} />
           <strong>{story.plainName}</strong>

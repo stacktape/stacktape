@@ -1053,22 +1053,6 @@
     opacity: 0.6;
   }
 
-  /* The header says it where it has the room. */
-  .r-stopped-mark {
-    display: none;
-    align-items: center;
-    gap: 8px;
-    margin: 8px 0 0;
-    color: var(--w-warn);
-    font-size: 13px;
-    line-height: 20px;
-  }
-
-  .r-stopped-mark .w-top-dot {
-    flex: none;
-    background: var(--w-warn);
-  }
-
   .r-stopped-text {
     margin: 6px 0 0;
     color: var(--w-muted);
@@ -1398,10 +1382,6 @@
   @media (max-width: 1020px) {
     .r-run.is-live > .r-live {
       order: 1;
-    }
-
-    .r-stopped-mark {
-      display: flex;
     }
 
     .r-side .r-activity {

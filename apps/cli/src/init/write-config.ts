@@ -91,11 +91,11 @@ export type WriteConfigResult = {
 };
 
 /** What the file says about itself to someone who finds it in the repository. */
-const fileHeader = (filename: string, existingPath: string | undefined): string => {
+const fileHeader = (filename: string, existingPath: string | undefined, installCommand: string | undefined): string => {
   const comment = filename.endsWith('.ts') ? '//' : '#';
   const config = existingPath === undefined ? '' : ` --config ${filename}`;
   return [
-    `${comment} Written by \`stacktape init\`. Deploy: ${cliCommand()} deploy${config} --stage dev`,
+    `${comment} Written by \`stacktape init\`. Deploy: ${installCommand === undefined ? '' : `${installCommand} && `}${cliCommand()} deploy${config} --stage dev`,
     `${comment} Reference: https://docs.stacktape.com/configuration/configuration-files`,
     '',
     ''
@@ -156,9 +156,14 @@ export const writeComposedConfig = async ({
         ? await renderTypeScript(composition, { region })
         : renderYaml(composition, { region });
   // A file edited by hand is written as it is.
+  // Someone who finds a TypeScript file in the repository may not have the `stacktape` package it imports yet.
+  const install =
+    format === 'typescript' && stacktapeVersion !== undefined && existsSync(join(repositoryRoot, 'package.json'))
+      ? installCommand(repositoryRoot)
+      : undefined;
   await writeFile(
     path,
-    editedContents === undefined ? `${fileHeader(filename, existing)}${contents}` : contents,
+    editedContents === undefined ? `${fileHeader(filename, existing, install)}${contents}` : contents,
     'utf8'
   );
   // Switching between YAML and TypeScript leaves exactly one file of ours behind.
@@ -182,6 +187,9 @@ const INSTALL_COMMANDS: ReadonlyArray<{ lockfile: string; command: string }> = [
   { lockfile: 'bun.lock', command: 'bun install' },
   { lockfile: 'bun.lockb', command: 'bun install' }
 ];
+
+const installCommand = (repositoryRoot: string): string =>
+  INSTALL_COMMANDS.find(({ lockfile }) => existsSync(join(repositoryRoot, lockfile)))?.command ?? 'npm install';
 
 /**
  * Add `stacktape@<version>` to the project's dev dependencies, or move an older pin to it.
@@ -223,7 +231,6 @@ const pinStacktapeDevDependency = async ({
   return {
     specifier: `stacktape@${version}`,
     ...(declared === undefined ? {} : { previousVersion: declared }),
-    installCommand:
-      INSTALL_COMMANDS.find(({ lockfile }) => existsSync(join(repositoryRoot, lockfile)))?.command ?? 'npm install'
+    installCommand: installCommand(repositoryRoot)
   };
 };

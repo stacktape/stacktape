@@ -162,7 +162,7 @@ export const summarise = (
     mssql: 'a SQL Server database',
     mongodb: 'a MongoDB database',
     redis: 'a Redis cache',
-    'object-storage': 'file storage',
+    'object-storage': 'a storage bucket',
     dynamodb: 'a DynamoDB table',
     queue: 'a queue',
     search: 'a search index',
@@ -316,7 +316,10 @@ export const resourceTitle = (
     case 'worker-service':
       return technology === undefined ? 'Background worker' : `${technology} worker`;
     case 'function':
-      return technology === undefined ? 'Function' : `${technology} function`;
+      // A site framework names the site. A plain function beside it (a seed script, a webhook) is not made with it.
+      return technology === undefined || Object.values(SITE_FRAMEWORKS).includes(technology)
+        ? 'Function'
+        : `${technology} function`;
     default:
       return plainResourceName(resource, technology);
   }

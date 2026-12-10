@@ -542,7 +542,7 @@ flow(
         await choose(page, /With an access key/);
         await typeKey(context, WHOLE_KEY);
         await page.getByRole('button', { name: 'Use this key' }).click();
-        await page.getByText('AWS rejected the access key').first().waitFor();
+        await page.getByText('AWS does not accept the key you entered').first().waitFor();
       }
     });
   }
@@ -751,9 +751,15 @@ flow('FastAPI project', { ...NEW_CUSTOMER, project: 'full-stack-fastapi' }, asyn
     reach: () => page.getByRole('button', { name: /notes? about/ }).click()
   });
   await shoot({
+    title: 'FastAPI values that are filled in',
+    note: 'They opened the values that were filled in for them. The admin password of their own app is readable and can be copied.',
+    reach: () => page.getByRole('button', { name: /more with a value/ }).click()
+  });
+  await shoot({
     title: 'FastAPI project ready',
     note: 'They entered the three mail settings their .env file leaves empty. Nothing is left to do: the API and the site can be deployed.',
     reach: async () => {
+      await page.getByRole('button', { name: /more with a value/ }).click();
       await page.getByRole('button', { name: /notes? about/ }).click();
       await page.getByRole('textbox', { name: 'Value for SMTP_HOST' }).fill('smtp.postmarkapp.com');
       await page.getByRole('textbox', { name: 'Value for SMTP_USER' }).fill('acme-mailer');
@@ -926,6 +932,24 @@ flow('back to Review and again', NEW_CUSTOMER, async (context) => {
     title: 'Deploy again after going back',
     note: 'They came back to Deploy from Review. Before, they had typed the Stripe key and the stage "staging".',
     reach: async () => {
+      await continueToDeploy(page);
+      await targetChecked(page);
+    }
+  });
+  await shoot({
+    title: 'Left while secrets were being saved',
+    note: 'They pressed Deploy, went to Review while the secrets were being saved, and came back. The secrets are saved; nothing was deployed.',
+    reach: async () => {
+      const release = await holdRequest(page, 'secret');
+      await deployButton(page).click();
+      await page.getByRole('button', { name: 'Saving secrets…' }).filter({ visible: true }).waitFor();
+      await page
+        .getByRole('navigation', { name: 'Progress' })
+        .getByRole('button', { name: /Review/ })
+        .click();
+      await page.getByRole('button', { name: 'Continue to deploy' }).waitFor();
+      release();
+      await page.waitForTimeout(600);
       await continueToDeploy(page);
       await targetChecked(page);
     }

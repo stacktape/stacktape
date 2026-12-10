@@ -218,7 +218,7 @@ flow(
     const workspace = page.locator('.ws');
     await shoot({
       title: 'Findings, the first one being written',
-      note: 'The analysis is done. The page replays what it found: the first resource (the Next.js site) is being typed into stacktape.yml, next to the file that called for it.',
+      note: 'The analysis is done. The page replays what it found: the first resource (the database) is being typed into stacktape.yml, next to the file that called for it.',
       moving: true,
       reach: async () => {
         await findingOf(page).first().waitFor({ timeout: 20_000 });
@@ -235,10 +235,10 @@ flow(
     });
     await shoot({
       title: 'Findings, the second one',
-      note: 'The second finding (the database) is being written. Nothing was pressed; it plays by itself.',
+      note: 'The second finding (the Next.js site) is being written. Nothing was pressed; it plays by itself.',
       moving: true,
       reach: async () => {
-        await findingOf(page).filter({ hasText: 'Postgres database' }).waitFor({ timeout: 10_000 });
+        await findingOf(page).filter({ hasText: 'Next.js site' }).waitFor({ timeout: 10_000 });
         await pause(page, 600);
       }
     });
