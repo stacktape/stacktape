@@ -767,7 +767,7 @@ const main = async (
         code: result.code,
         message: result.message,
         // One address per public resource, as the CLI reads them from the deployed stack.
-        ...(result.ok && scenario.publicAddresses !== false
+        ...((result.ok || result.code === 'AFTER_DEPLOY_HOOK_FAILED') && scenario.publicAddresses !== false
           ? {
               urls: resources
                 .filter(([, resource]) => /^(web-service|hosting-bucket|[a-z-]+-web)$/.test(resource.type))

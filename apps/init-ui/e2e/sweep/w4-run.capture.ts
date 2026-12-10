@@ -403,20 +403,11 @@ flow(
 
 // ── Failed ──────────────────────────────────────────────────────────────────────────────────────────
 
-flow('failing', { ...NEW_CUSTOMER, deploy: 'fail', deployHolds: ['rolling-back'] }, async (context) => {
+flow('failing', { ...NEW_CUSTOMER, deploy: 'fail' }, async (context) => {
   const { page, start, shoot } = context;
   await allowClipboard(page);
-  const wizard = await start();
+  await start();
   await deployFromStart(page);
-  await shoot({
-    title: 'AWS rolling back',
-    note: 'The app did not start on AWS, so AWS is removing what the deploy created.',
-    reach: async () => {
-      await page.getByText('Rolling back').first().waitFor({ timeout: 30_000 });
-      await heldStill(page);
-    }
-  });
-  wizard.release('deploy');
   await shoot({
     title: 'Deploy failed',
     note: 'The first deploy failed: the app looks for its database on localhost, which is not there on AWS. This page replaced the progress by itself.',
@@ -509,7 +500,7 @@ flow('the CLI stops after a failure', { ...NEW_CUSTOMER, deploy: 'fail', account
     viewportOnly: true,
     reach: async () => {
       await wizard.stop();
-      await page.getByText('was stopped. Deploy again from').waitFor({ timeout: 20_000 });
+      await page.getByText('Deploy again from your project folder').waitFor({ timeout: 20_000 });
     }
   });
 });
@@ -669,6 +660,21 @@ flow(
     });
   }
 );
+
+flow('the CLI stops during a repair', { ...NEW_CUSTOMER, deploy: 'fail', repair: 'fixed' }, async (context) => {
+  const { page, start, shoot } = context;
+  const wizard = await start();
+  await deployFromStart(page);
+  await page.getByRole('heading', { name: 'Checking what failed' }).waitFor({ timeout: 30_000 });
+  await shoot({
+    title: 'Terminal stopped during a repair',
+    note: 'The first attempt failed and Claude Code was reading their code, when they pressed Ctrl+C in the terminal.',
+    reach: async () => {
+      await wizard.stop();
+      await waitForFailed(page);
+    }
+  });
+});
 
 flow(
   'a repair that costs more',

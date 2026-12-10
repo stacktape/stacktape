@@ -13,15 +13,7 @@ import { join } from 'node:path';
 type Emit = (event: Record<string, unknown>) => void;
 
 /** Where a deploy can wait, by what it is doing then. */
-export type DeployHoldPoint =
-  | 'starting'
-  | 'preparing'
-  | 'building'
-  | 'uploading'
-  | 'stack'
-  | 'creating'
-  | 'rolling-back'
-  | 'finishing';
+export type DeployHoldPoint = 'starting' | 'preparing' | 'building' | 'uploading' | 'stack' | 'creating' | 'finishing';
 
 export type DeployReplayOptions = {
   /** The configuration's resources, by name. */
@@ -429,13 +421,7 @@ export const replayDeploy = async (
   const startedAt = new Map<string, number>();
   const done = new Set<string>();
   let previous = 0;
-  const progress = (
-    stackAction: string,
-    inProgress: Planned[],
-    completed: Planned[],
-    action: 'CREATE' | 'DELETE',
-    count: number
-  ) => {
+  const progress = (inProgress: Planned[], completed: Planned[], count: number) => {
     const percent = Math.round((count / total) * 100);
     const names = inProgress.map((entry) => entry.id);
     const updating =
@@ -444,25 +430,25 @@ export const replayDeploy = async (
         : ` | updating: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` +${names.length - 3}` : ''}`;
     event(
       'DEPLOY',
-      action === 'DELETE' ? 'ROLLBACK_STACK' : 'UPDATE_STACK',
+      'UPDATE_STACK',
       'running',
       `${count}/${total} resources (${percent}%)${updating} | changes: +${total} ~0 -0`,
       {
         detail: {
           kind: 'cloudformation-progress',
-          stackAction: options.updates === true && stackAction === 'create' ? 'update' : stackAction,
+          stackAction: options.updates === true ? 'update' : 'create',
           completedCount: count,
           totalPlanned: total,
           percent,
           inProgressResources: names,
           inProgressDetails: inProgress.map((entry) => ({
             name: entry.id,
-            action,
+            action: 'CREATE',
             resourceType: entry.type,
             since: startedAt.get(entry.id)
           })),
           changeCounts: { created: total, updated: 0, deleted: 0 },
-          recentlyCompleted: completed.map((entry) => ({ name: entry.id, action, resourceType: entry.type }))
+          recentlyCompleted: completed.map((entry) => ({ name: entry.id, action: 'CREATE', resourceType: entry.type }))
         }
       }
     );
@@ -482,22 +468,10 @@ export const replayDeploy = async (
     const inProgress = plan.filter((entry) => startedAt.has(entry.id) && !done.has(entry.id));
     if (options.outcome === 'fail' && options.failsAfterDeploy !== true && done.size / total >= 0.7) {
       log('error', options.failureMessage.log);
-      // Automatic rollback: what was created is removed again, newest first.
-      const created = plan.filter((entry) => done.has(entry.id)).toReversed();
-      let removed = 0;
-      for (let index = 0; index < created.length; index += 6) {
-        const batch = created.slice(index, index + 6);
-        for (const entry of batch) startedAt.set(entry.id, Date.now());
-        progress('rollback', batch, [], 'DELETE', removed);
-        await sleep(160);
-        if (index >= 6) await holdAt('rolling-back');
-        removed += batch.length;
-        progress('rollback', [], batch, 'DELETE', removed);
-      }
-      event('DEPLOY', 'ROLLBACK_STACK', 'completed', 'Rolled back: no resources were kept');
+      // AWS now removes what it created. The CLI reports the failure as that starts, and does not watch it end.
       return { ok: false, code: 'STACK_ERROR', message: options.failureMessage.result };
     }
-    progress('create', inProgress, finishing, 'CREATE', done.size);
+    progress(inProgress, finishing, done.size);
     if (done.size / total >= 0.5) await holdAt('creating');
   }
   event('DEPLOY', 'UPDATE_STACK', 'completed', 'Deployment successful.');

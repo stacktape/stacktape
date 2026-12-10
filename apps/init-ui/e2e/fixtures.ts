@@ -22,9 +22,7 @@ export type WizardScenario = {
   targetReason?: 'foreign-stack' | 'identity-mismatch' | 'unsafe-status' | 'incomplete-stack-data';
   targetStatus?: string;
   deploy?: 'succeed' | 'fail' | 'held';
-  deployHolds?: Array<
-    'starting' | 'preparing' | 'building' | 'uploading' | 'stack' | 'creating' | 'rolling-back' | 'finishing'
-  >;
+  deployHolds?: Array<'starting' | 'preparing' | 'building' | 'uploading' | 'stack' | 'creating' | 'finishing'>;
   failsWhileBuilding?: boolean;
   failsAfterDeploy?: boolean;
   deployError?: string;
