@@ -1,0 +1,82 @@
+---
+/**
+ * The shell of the blog's pages and of the packaging benchmark: the site's header and footer around a page set in the
+ * home page's language. Its `<main>` is a `home-section`, so a page here uses the sections' scale, tones and surfaces
+ * (`home/sections/scale.css`, `section.css`) and adds the rail's card and sheet, which `rail.css` keeps to itself.
+ */
+import BrandHead from '../brand/BrandHead.astro';
+import SiteFooter from '../brand/SiteFooter.astro';
+import SiteHeader from '../brand/SiteHeader.astro';
+import '../home/sections/scale.css';
+import '../home/sections/section.css';
+import BaseLayout from '../layouts/BaseLayout.astro';
+
+type Props = {
+  /** The page's name: "— Stacktape" is added. */
+  title: string;
+  description: string;
+  noindex?: boolean;
+  /** The page's own Open Graph image and its description; see BrandHead. */
+  image?: string;
+  imageAlt?: string;
+};
+
+const { title, description, noindex = false, image, imageAlt } = Astro.props;
+---
+
+<BaseLayout title={`${title} — Stacktape`} {description} {noindex} htmlClass="brand site-page">
+  <BrandHead slot="head" {image} {imageAlt} />
+  <slot name="head" slot="head" />
+  <SiteHeader />
+  <main class="site-page__main home-section"><slot /></main>
+  <SiteFooter />
+</BaseLayout>
+
+<style is:global>
+  /* The home page's frame, so the header, the page and the footer keep the edges they have there. */
+  .site-page {
+    --site-width: 88rem;
+    scroll-padding-top: 6rem;
+  }
+
+  .site-page body {
+    display: flex;
+    flex-direction: column;
+    min-block-size: 100vh;
+  }
+
+  .site-page__main {
+    /* A card is one step above the page; a sheet is one step above a card. The rail's values. */
+    --page-card: #111616;
+    --page-card-border: rgb(255 255 255 / 8%);
+    --page-lit: rgb(255 255 255 / 18%);
+    --page-sheet: #171d1d;
+    --page-sheet-border: rgb(255 255 255 / 9%);
+    --page-sheet-shadow: inset 0 1px 0 rgb(255 255 255 / 4%), 0 18px 32px -18px rgb(0 0 0 / 70%);
+    --page-hair: rgb(255 255 255 / 7%);
+    /* Space above a page's headline and under its last part. */
+    --page-pad-start: clamp(3.5rem, 7.5vw, 6.5rem);
+    --page-pad-end: clamp(5rem, 9vw, 8.5rem);
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  .site-page__main :focus-visible {
+    outline: 2px solid var(--brand-focus);
+    outline-offset: 2px;
+  }
+
+  /* A link that leaves the text quiet: soft words on a thin line that brightens under the pointer. */
+  .site-page__main .page-link {
+    color: var(--home-soft);
+    text-decoration: underline;
+    text-decoration-color: rgb(255 255 255 / 24%);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.28em;
+  }
+
+  .site-page__main .page-link:hover {
+    color: var(--brand-text);
+    text-decoration-color: currentcolor;
+  }
+</style>
