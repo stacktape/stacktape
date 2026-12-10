@@ -641,8 +641,8 @@ export function Workspace({
           ) : (
             <>
               <h1 className="ws-title">{state.projectName} on AWS</h1>
-              <p className="ws-head-line ws-summary" title={summarise(state, { external: false })}>
-                {summarise(state, { external: false })}
+              <p className="ws-head-line ws-summary" title={summarise(state, { external: false, resources })}>
+                {summarise(state, { external: false, resources })}
               </p>
               <p className="ws-head-side ws-receipt">{receipt}</p>
             </>
@@ -738,6 +738,7 @@ export function Workspace({
               onRegion={onRegion}
               onSetting={onSetting}
               onSelect={select}
+              outdated={parseError !== undefined}
               progress={nodeProgress}
               resources={resources}
               selected={selected}
