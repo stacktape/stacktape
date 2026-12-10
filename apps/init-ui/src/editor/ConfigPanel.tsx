@@ -277,7 +277,13 @@ export function ConfigPanel({
             <CloudFormationView
               cf={cf}
               fix={
-                isBlocked ? { label: goToLabel(problems[0]?.line), go: () => goToLine(problems[0]?.line) } : undefined
+                isBlocked
+                  ? {
+                      message: problems[0]?.message,
+                      label: goToLabel(problems[0]?.line),
+                      go: () => goToLine(problems[0]?.line)
+                    }
+                  : undefined
               }
               stories={stories}
             />

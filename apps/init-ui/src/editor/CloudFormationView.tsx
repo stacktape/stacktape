@@ -210,7 +210,7 @@ export function CloudFormationView({
   cf: CloudFormation;
   stories: Readonly<Record<string, ResourceStory>>;
   /** While the file has a problem: where it is, and the way there. */
-  fix: { label: string; go: () => void } | undefined;
+  fix: { message: string | undefined; label: string; go: () => void } | undefined;
 }) {
   const { template, view, groups, layout } = cf;
   // A heading above each group, in the template itself: what the next resources are for.
@@ -241,6 +241,7 @@ export function CloudFormationView({
     return (
       <div className="ws-cf-empty">
         <strong>The file has a problem</strong>
+        {fix.message !== undefined && <p className="ws-cf-error">{fix.message}</p>}
         <button className="ws-textbutton" onClick={fix.go} type="button">
           {fix.label}
         </button>
