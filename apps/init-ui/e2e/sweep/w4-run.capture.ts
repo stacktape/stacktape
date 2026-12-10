@@ -912,7 +912,7 @@ flow('live, Console', { ...NEW_CUSTOMER, connect: 'held' }, async (context) => {
     title: 'Live, everything set up',
     note: 'They connected the Console, added Stacktape to Claude Code and added the GitHub pipeline.',
     reach: async () => {
-      await page.getByText('Written to').waitFor();
+      await page.getByText(/and push it to the default branch/).waitFor();
       await page.evaluate(() => window.scrollTo(0, 0));
     }
   });
@@ -1080,8 +1080,10 @@ for (const [host, name] of [
       viewportOnly: true,
       reach: async () => {
         await add.click();
-        await page.getByText('Written to').waitFor();
-        await page.getByText('Written to').evaluate((element) => element.scrollIntoView({ block: 'center' }));
+        await page.getByText(/and push it to the default branch/).waitFor();
+        await page
+          .getByText(/and push it to the default branch/)
+          .evaluate((element) => element.scrollIntoView({ block: 'center' }));
       }
     });
   });

@@ -165,7 +165,11 @@ export function SignInPanel({
   );
 
   if (signIn.step === 'waiting') {
-    const expiresAt = new Date(signIn.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const expiresAt = new Date(signIn.expiresAt).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    });
     return (
       <div className={frame}>
         <div className="flex items-center gap-3">

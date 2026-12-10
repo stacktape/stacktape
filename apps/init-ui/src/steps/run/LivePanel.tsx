@@ -145,7 +145,7 @@ export function LivePanel({
             <span className="w-code">{target.configPath}</span> and deployed again
             {repair.price === undefined
               ? ''
-              : `, which changed the estimate from ${repair.price.before} to ${repair.price.after} a month`}
+              : `, which changed the estimate from ${repair.price.before} to ${repair.price.after}`}
             .
           </p>
         )}

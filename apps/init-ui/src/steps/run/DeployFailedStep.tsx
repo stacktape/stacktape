@@ -359,7 +359,7 @@ function TheFix({
             'Look at the change, then deploy it.'
           ) : (
             <>
-              The estimate goes from {agentFix.price.before} to <strong>{agentFix.price.after} a month</strong>.
+              The estimate goes from {agentFix.price.before} to <strong>{agentFix.price.after}</strong>.
             </>
           )}
         </p>
