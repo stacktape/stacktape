@@ -426,8 +426,11 @@ export const sizeSummary = (
   const parts = [
     size?.id === 'size' && sizeOption !== undefined
       ? `${sizeOption.label} · ${sizeOption.detail?.replace(' memory', '') ?? ''}`
-      : // "db.t4g.micro" and "cache.t4g.micro" say their kind twice beside the resource's name.
-        sizeOption?.label.replace(/^(?:db|cache)\./, ''),
+      : size?.id === 'memory' && sizeOption !== undefined
+        ? // A bare "1024 MB" could be a disk or a bundle limit.
+          `${sizeOption.label} memory`
+        : // "db.t4g.micro" and "cache.t4g.micro" say their kind twice beside the resource's name.
+          sizeOption?.label.replace(/^(?:db|cache)\./, ''),
     labelOf('storage'),
     byId.get('multiAz')?.value === true ? 'standby' : undefined,
     typeof byId.get('minInstances')?.value === 'number' && (byId.get('minInstances')!.value as number) > 1

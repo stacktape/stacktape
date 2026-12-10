@@ -57,6 +57,8 @@ const EXTERNAL_LABELS: Readonly<Record<string, string>> = {
   email: 'Email sending'
 };
 
+const DECISIONS_ID = 'review-decisions';
+
 /** The region a hand-edited file declares at its top level, when it says one plainly. */
 const regionIn = (yaml: string | undefined): string | undefined =>
   yaml === undefined ? undefined : /^region:[ \t]*['"]?([a-z]{2}(?:-[a-z]+)+-\d)['"]?[ \t]*(?:#.*)?$/m.exec(yaml)?.[1];
@@ -122,8 +124,11 @@ export function ReviewPane({
   );
 
   // A value just picked shows at once; the file the CLI sends back says it for real a moment later (or not, refused).
+  // A change that was refused, or never arrived, leaves the control on what the file says.
   const [pending, setPending] = useState<Record<string, Record<string, SettingValue>>>({});
-  useEffect(() => setPending({}), [state]);
+  useEffect(() => {
+    if (busy === undefined) setPending({});
+  }, [state, busy]);
   const changeSetting = (resource: string, setting: string, value: SettingValue) => {
     setPending((current) => ({ ...current, [resource]: { ...current[resource], [setting]: value } }));
     onSetting({ resource, setting, value });
@@ -165,6 +170,27 @@ export function ReviewPane({
         })),
     [state.facts?.dependencies, state.composition?.gaps]
   );
+
+  // Choices the analysis itself marked as worth checking: counted beside the rows, which are read first.
+  const notable = (state.facts?.decisions ?? []).filter(
+    (decision) =>
+      decision.notable &&
+      DECISION_COPY[decision.kind] !== undefined &&
+      decision.alternatives.length > 1 &&
+      decision.alternatives.includes(decision.chosen)
+  ).length;
+  const openDecisions = () => {
+    if (selected !== undefined) onSelect(selected);
+    // After the overview is back on screen.
+    requestAnimationFrame(() => {
+      const section = document.getElementById(DECISIONS_ID);
+      section?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      section?.querySelector<HTMLElement>('button, [tabindex]')?.focus({ preventScroll: true });
+    });
+  };
+  // The picture says once how it is used; after the first resource was opened it has been said.
+  const [hasPicked, setHasPicked] = useState(false);
+  if (selected !== undefined && !hasPicked) setHasPicked(true);
 
   const lockedReason = isLocked
     ? 'Not while stacktape init is disconnected or deploying'
@@ -277,6 +303,7 @@ export function ReviewPane({
 
   const list = (
     <ResourceRows
+      attention={notable === 0 ? undefined : { count: notable, onOpen: openDecisions }}
       entries={entries}
       estimate={estimate}
       external={external}
@@ -362,7 +389,7 @@ export function ReviewPane({
                 The last {filename} that worked
               </output>
             ) : (
-              selected === undefined && (
+              !hasPicked && (
                 <p className="rv-diagram-hint">
                   {isTouch ? 'Tap a resource to change it' : 'Click a resource to change it'}
                 </p>
@@ -509,12 +536,15 @@ function ProjectSettings({
 }) {
   // Only what was answered and can be answered differently: a decision whose answer is not among its choices has no
   // control to show it in.
-  const decisions = (state.facts?.decisions ?? []).filter(
-    (decision) =>
-      DECISION_COPY[decision.kind] !== undefined &&
-      decision.alternatives.length > 1 &&
-      decision.alternatives.includes(decision.chosen)
-  );
+  const decisions = (state.facts?.decisions ?? [])
+    .filter(
+      (decision) =>
+        DECISION_COPY[decision.kind] !== undefined &&
+        decision.alternatives.length > 1 &&
+        decision.alternatives.includes(decision.chosen)
+    )
+    // The ones worth checking first; the rest keep the analysis's order.
+    .toSorted((left, right) => Number(right.notable) - Number(left.notable));
   const decisionsOff =
     lockedReason !== undefined || (busy !== undefined && busy !== 'setting' && busy !== 'config-text');
   const existing = state.facts?.existingDeployments ?? [];
@@ -553,7 +583,11 @@ function ProjectSettings({
         )}
       </OverviewSection>
       {(decisions.length > 0 || accessRow !== null) && (
-        <OverviewSection title="Decided for this app">
+        <OverviewSection
+          count={decisions.length + (accessRow === null ? 0 : 1)}
+          id={DECISIONS_ID}
+          title="Decided for this app"
+        >
           {accessRow}
           {decisions.map((decision) => {
             const copy = DECISION_COPY[decision.kind]!;
@@ -561,6 +595,7 @@ function ProjectSettings({
             return (
               <PlainSettingRow
                 about={copy.detail(decision.parameters, decision.chosen)}
+                flag={decision.notable ? 'Check' : undefined}
                 key={decision.id}
                 label={label}
               >

@@ -14,7 +14,7 @@ import { Tabs } from '@stacktape/ui-react/tabs';
 import { TextField } from '@stacktape/ui-react/text-field';
 import { Tooltip } from '@stacktape/ui-react/tooltip';
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { BiChevronDown, BiChevronLeft, BiChevronRight, BiErrorCircle, BiKey } from 'react-icons/bi';
+import { BiChevronLeft, BiChevronRight, BiErrorCircle, BiKey } from 'react-icons/bi';
 import { AnimatedPrice } from '../components/AnimatedPrice';
 import { Expand } from '../components/Expand';
 import { InfoTip } from '../components/InfoTip';
@@ -53,7 +53,8 @@ function SettingName({ setting }: { setting: ResourceSetting }) {
     <div className="rv-setting-label">
       <span className="rv-setting-name">
         {setting.label}
-        <InfoTip about={setting.label.toLowerCase()}>{setting.about}</InfoTip>
+        {/* An alarm's rule is the line under its name, and the group's mark says where alarms go. */}
+        {setting.group !== 'alerts' && <InfoTip about={setting.label.toLowerCase()}>{setting.about}</InfoTip>}
       </span>
       <span className="rv-setting-term" title={`properties.${setting.path}`}>
         {setting.awsTerm}
@@ -156,10 +157,12 @@ function Dropdown({ resourceName, setting, value, price, disabled, onChange }: C
   );
 }
 
-/** On or off, with what turning it on (or off) would change the price by. */
+/**
+ * On or off, with what turning it on would add. Nothing stands beside a switch that is on: a minus there reads as a
+ * discount for having it.
+ */
 function Toggle({ resourceName, setting, value, price, disabled, onChange }: ControlProps) {
-  const other = !(value === true);
-  const delta = optionPrice(price, resourceName, setting, other);
+  const delta = value === true ? undefined : optionPrice(price, resourceName, setting, true);
   return (
     <span className="rv-toggle">
       {delta !== undefined && <span className="rv-option-price">{delta.text}</span>}
@@ -220,7 +223,7 @@ function SizeList({
                 {amount !== undefined ? (
                   amount.text
                 ) : perMillion !== undefined ? (
-                  <Tooltip content="For a million requests of 100 ms each" maxWidth={240} placement="top">
+                  <Tooltip content="For a million requests of 100 ms each" maxWidth={300} placement="top">
                     <span>{exactMoney(perMillion)} / 1M req</span>
                   </Tooltip>
                 ) : price === undefined && setting.priced && !hasNoPrice ? (
@@ -278,11 +281,22 @@ function DomainField({ setting, value, disabled, onChange }: ControlProps) {
   );
 }
 
+const labelLength = (setting: ResourceSetting) => setting.options.reduce((sum, option) => sum + option.label.length, 0);
+
 const isShortChoice = (setting: ResourceSetting) =>
   // Priced options carry their price under them: more than three no longer fit side by side.
-  setting.options.length <= (setting.priced ? 3 : 5) &&
-  setting.options.reduce((sum, option) => sum + option.label.length, 0) <= 34 &&
-  setting.id !== 'version';
+  setting.options.length <= (setting.priced ? 3 : 5) && labelLength(setting) <= 34 && setting.id !== 'version';
+
+/**
+ * Whether a setting's control goes under its name. Decided by the setting, never by what happens to fit: a control
+ * that is beside its name stays there whatever is picked, priced or disabled.
+ */
+const goesBelow = (setting: ResourceSetting) =>
+  setting.control === 'size' ||
+  setting.control === 'domain' ||
+  (setting.control === 'choice' &&
+    isShortChoice(setting) &&
+    (setting.priced || setting.options.length > 3 || labelLength(setting) > 16));
 
 /**
  * One setting: its name, its control, and under them only what is about this setting alone (why this one cannot be
@@ -324,7 +338,7 @@ export function SettingRow({
     disabled: disabled || own !== undefined,
     onChange
   };
-  const wide = setting.control === 'size' || setting.control === 'domain';
+  const wide = goesBelow(setting);
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (isMarked) row.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -416,6 +430,12 @@ function PriceBreakdown({
           <dd>{line.monthly === undefined ? (usageRate(line) ?? 'By use') : `${amounts[index]}/mo`}</dd>
         </div>
       ))}
+      {amount !== undefined && lines.filter((line) => line.monthly !== undefined).length > 1 && (
+        <div data-total="true">
+          <dt>Fixed</dt>
+          <dd>{money(amount)}/mo</dd>
+        </div>
+      )}
       {upTo !== undefined && (
         <div data-example="true">
           <dt>{maximumLabel(type)}</dt>
@@ -492,11 +512,14 @@ export function ResourcePanel({
   const lines = costLinesOf(price, name);
   const isKnown = isKnownResourceType(resource.type);
   const reasonFor = (setting: ResourceSetting) => (setByCode.includes(setting.id) ? 'Your code sets this' : undefined);
+  const copies = pending.minInstances ?? settings.find((setting) => setting.id === 'minInstances')?.value;
   const noteFor = (setting: ResourceSetting) => {
     const upTo = price?.resourceUpTo?.[name];
-    return setting.id === 'maxInstances' && upTo !== undefined
-      ? `Up to ${money(upTo)}/mo while every copy runs`
-      : undefined;
+    if (setting.id === 'maxInstances' && upTo !== undefined) return `Up to ${money(upTo)}/mo while every copy runs`;
+    // A size's price is the resource's, so with two copies every size costs twice as much: say that it is.
+    if (setting.control === 'size' && typeof copies === 'number' && copies > 1)
+      return `Prices are for ${copies} copies`;
+    return undefined;
   };
 
   // Opened from a row or the picture, the keyboard is at the way back; the panel takes Escape for the same.
@@ -605,9 +628,11 @@ export function ResourcePanel({
             onClick={() => setShowAdvanced(!advancedOpen)}
             type="button"
           >
-            <span>More settings</span>
-            <span className="rv-more-names">{folded.map((setting) => setting.label).join(' · ')}</span>
-            <BiChevronDown aria-hidden size={18} />
+            <BiChevronRight aria-hidden size={18} />
+            <span className="rv-more-text">
+              <span>More settings</span>
+              <span className="rv-more-names">{folded.map((setting) => setting.label).join(' · ')}</span>
+            </span>
           </button>
           <Expand id={advancedId} isOpen={advancedOpen}>
             {groups(folded)}
@@ -659,7 +684,8 @@ export function ResourceRows({
   hovered,
   selected,
   onSelect,
-  rowRef
+  rowRef,
+  attention
 }: {
   entries: readonly ResourceEntry[];
   external: readonly ExternalEntry[];
@@ -673,6 +699,8 @@ export function ResourceRows({
   onSelect: (name: string) => void;
   /** Hands each row's button to the page, which gives the keyboard back to the row a panel was opened from. */
   rowRef: (name: string, element: HTMLButtonElement | null) => void;
+  /** Choices the analysis made that it marked as worth checking: how many, and the way to them. */
+  attention?: { count: number; onOpen: () => void } | undefined;
 }) {
   return (
     <section aria-label="Resources" className="rv-group rv-list" data-dense={entries.length > 4 ? 'true' : undefined}>
@@ -764,6 +792,15 @@ export function ResourceRows({
           </li>
         ))}
       </ul>
+      {attention !== undefined && (
+        <button className="rv-attention" onClick={attention.onOpen} type="button">
+          <BiErrorCircle aria-hidden size={16} />
+          <span>
+            {attention.count} {attention.count === 1 ? 'choice' : 'choices'} worth a look
+          </span>
+          <BiChevronRight aria-hidden size={18} />
+        </button>
+      )}
     </section>
   );
 }
@@ -795,7 +832,7 @@ export function CostCard({
       <p className="rv-total">
         {estimate !== undefined ? (
           <>
-            <AnimatedPrice className="rv-total-figure" text={`${estimate.totalText} /month`} />
+            <AnimatedPrice className="rv-total-figure" text={`${estimate.totalText} /mo`} />
             {estimate.usage && (
               <Tooltip
                 content="Requests, data sent to visitors and storage that grows are billed on top, by use."
@@ -877,10 +914,26 @@ function TrafficExamples({
 }
 
 /** A section of the overview with a small heading, the same look as a resource's setting groups. */
-export function OverviewSection({ title, children, note }: { title: string; children: ReactNode; note?: ReactNode }) {
+export function OverviewSection({
+  title,
+  count,
+  id,
+  children,
+  note
+}: {
+  title: string;
+  /** How many things the section holds, when the reader should know before scrolling. */
+  count?: number | undefined;
+  id?: string;
+  children: ReactNode;
+  note?: ReactNode;
+}) {
   return (
-    <section aria-label={title} className="rv-group">
-      <h3 className="rv-group-title">{title}</h3>
+    <section aria-label={title} className="rv-group" id={id}>
+      <h3 className="rv-group-title">
+        {title}
+        {count !== undefined && <span className="rv-group-count">{count}</span>}
+      </h3>
       {note !== undefined && <p className="rv-group-note">{note}</p>}
       {children}
     </section>
@@ -892,19 +945,27 @@ export function PlainSettingRow({
   label,
   about,
   children,
-  wide = false
+  wide = false,
+  flag
 }: {
   label: string;
   about: ReactNode;
   children: ReactNode;
   wide?: boolean;
+  /** A word beside the name of a row the reader should check before deploying. */
+  flag?: string | undefined;
 }) {
   return (
-    <div className="rv-setting" data-wide={wide ? 'true' : undefined}>
+    <div
+      className="rv-setting"
+      data-flagged={flag === undefined ? undefined : 'true'}
+      data-wide={wide ? 'true' : undefined}
+    >
       <div className="rv-setting-label">
         <span className="rv-setting-name">
           {label}
           <InfoTip about={label.toLowerCase()}>{about}</InfoTip>
+          {flag !== undefined && <span className="rv-flag">{flag}</span>}
         </span>
       </div>
       <div className="rv-setting-control">{children}</div>
