@@ -56,7 +56,7 @@ import { readRepositoryTree, type RepositoryTree } from './repository-tree';
 import { readEnvironmentValues } from './environment-values';
 import { evaluateTypescriptConfig } from './typescript-config';
 import { readTypescriptConfig, writeIntoTypescript, writeRegionIntoTypescript } from './typescript-edit';
-import { configProblems, nothingToDeploy, type ConfigProblem } from './config-check';
+import { configProblems, nothingToDeploy, plainYamlError, type ConfigProblem } from './config-check';
 import { mergeText } from './merge-text';
 import type { TemplatePreviewRequest, TemplatePreviewResult } from '../template-preview/protocol';
 import {
@@ -572,35 +572,39 @@ export const startWizardSession = async ({
     current: CompositionResult,
     region: string | undefined
   ): Promise<PriceEstimate | undefined> => {
-    const currentFacts = facts;
     return priceSettings({
       resources: current.config.resources,
       baseYaml: renderYaml(current),
       region,
       variantYaml: (name, setting, value) => {
-        const preference = setting.preference;
-        if (preference !== undefined && currentFacts === undefined) return undefined;
         const variant =
-          preference === undefined
+          setting.preference === undefined
             ? withSetting(current, name, setting.id, value)
-            : withTweaks(
-                composeConfig({
-                  facts: currentFacts!,
-                  projectName,
-                  preferences: { ...current.preferences, [preference]: value } as DeploymentPreferences,
-                  decisions: answers,
-                  engineVersions: versionJson.rds
-                })
-              );
+            : withPreference(current, setting.preference, value);
         return variant === undefined ? undefined : renderYaml(variant);
       }
     });
   };
 
-  /**
-   * The same for a file edited by hand: each option is written into the text the way the setting would write it. A
-   * setting that recomposes the file (a private database) waits while it has hand edits, so it is not priced.
-   */
+  /** The generated file with another answer to one preference, which can add or remove resources. */
+  const withPreference = (
+    current: CompositionResult,
+    preference: DeploymentPreferenceKey,
+    value: SettingValue
+  ): CompositionResult | undefined =>
+    facts === undefined
+      ? undefined
+      : withTweaks(
+          composeConfig({
+            facts,
+            projectName,
+            preferences: { ...current.preferences, [preference]: value } as DeploymentPreferences,
+            decisions: answers,
+            engineVersions: versionJson.rds
+          })
+        );
+
+  /** The same for a file edited by hand: each option is written into the text the way picking it would write it. */
   const priceEditWithOptions = async (yaml: string, region: string | undefined): Promise<PriceEstimate | undefined> => {
     const resources = resourcesOfText(yaml);
     if (resources === undefined) return estimateOnce(yaml, region);
@@ -609,7 +613,13 @@ export const startWizardSession = async ({
       baseYaml: yaml,
       region,
       variantYaml: (name, setting, value) => {
-        if (setting.preference !== undefined) return undefined;
+        if (setting.preference !== undefined) {
+          const current = composition;
+          const variant = current && withPreference(current, setting.preference, value);
+          return (
+            current && variant && mergeText({ base: renderYaml(current), next: renderYaml(variant), edited: yaml })
+          );
+        }
         const outcome = settingWrites(resources[name]!, { setting: setting.id, value }, SETTINGS_CONTEXT);
         return 'refused' in outcome ? undefined : writeIntoText(yaml, name, outcome.writes);
       }
@@ -2405,7 +2415,7 @@ const yamlError = (yaml: string): { error?: string; errorLine?: number } => {
   try {
     const parsed = parseYaml(yaml) as unknown;
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { error: 'The file must be a YAML mapping with a resources section.' };
+      return { error: yaml.trim() === '' ? 'The file is empty.' : 'The file has no resources section.' };
     }
     return {};
   } catch (error) {
@@ -2413,7 +2423,7 @@ const yamlError = (yaml: string): { error?: string; errorLine?: number } => {
     const line = error instanceof YAMLParseError ? error.linePos?.[0].line : undefined;
     return {
       // The line is said once, by the page.
-      error: message.replace(/ at line \d+, column \d+:?$/, '').slice(0, 240),
+      error: plainYamlError(message.replace(/ at line \d+, column \d+:?$/, '')).slice(0, 240),
       ...(line === undefined ? {} : { errorLine: line })
     };
   }
