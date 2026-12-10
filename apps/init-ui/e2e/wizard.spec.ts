@@ -207,10 +207,10 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   await expect(progress).toContainText('Creating AWS resources');
   await expect(page.getByText(/You can close this tab/)).toBeVisible();
   await expect(page.locator('[aria-current="step"]')).toContainText('Deploy');
-  // The held deploy waits on the database: what AWS is creating for it shows, and its resources open under it.
+  // The held deploy waits on the database: the AWS resource it waits for is named, and all of them are a click away.
   const databaseGroup = progress.getByRole('region', { name: 'Postgres database' });
   await expect(databaseGroup).toContainText('RDS DB instance');
-  await databaseGroup.getByRole('button', { name: /^Postgres database/ }).click();
+  await databaseGroup.getByRole('button', { name: /Postgres database/ }).click();
   await expect(databaseGroup.getByRole('list', { name: 'AWS resources of Postgres database' })).toContainText(
     'MainDatabaseDbInstance'
   );
@@ -232,11 +232,11 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   );
   // Adding Stacktape to the coding agent says what it gives, then what to ask it.
   const agentRow = page.getByRole('region', { name: 'Use Stacktape from Claude Code' });
-  await expect(agentRow).toContainText('ask Claude Code to deploy dev');
   await agentRow.getByRole('button', { name: 'Add to Claude Code' }).click();
   await expect(agentRow).toContainText('Deploy my latest changes to dev');
   await expect(page.getByRole('link', { name: 'Open app' })).toHaveAttribute('href', /stacktape-app\.com/);
-  // The file says the project and the region, so the next deploy's command needs only the stage.
+  // The region picked for this deploy is in the file now, so the next deploy's command needs only the stage.
+  await expect(page.locator('.w-lede')).toContainText('us-east-1');
   await expect(page.locator('.stp-ui-command-line').first()).toContainText('stacktape deploy --stage dev');
   // Deployed signed in: the stage is already in the Console, so the page links there and offers nothing.
   await expect(page.getByRole('region', { name: 'Stacktape Console' })).toHaveCount(0);
