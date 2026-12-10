@@ -1348,9 +1348,35 @@ export const startWizardSession = async ({
             const written = await write!({
               composition,
               format: previousConfigFile.format,
-              region: previousConfigFile.region
+              region: previousConfigFile.region,
+              // The file this session wrote is rewritten, not left broken beside a second one.
+              ...(ownFile === undefined ? {} : { replaces: ownFile })
             });
+            ownFile = written.path;
             configFile = { ...previousConfigFile, ...written };
+
+            // The approval is for the file as the user reviewed it, and the deploy refuses any other one. The page
+            // says what the agent changed, and the user's next click approves that.
+            if (targetExpectation !== undefined) {
+              deployment = {
+                ...deployment,
+                status: 'failed',
+                outcome,
+                repairs: [
+                  ...(deployment.repairs ?? []),
+                  {
+                    attempt,
+                    applied: true,
+                    needsApproval: true,
+                    ...(changedResources.length === 0 ? {} : { changedResources })
+                  }
+                ],
+                ...(keptThisAttempt ? { keptPartialProgress: true } : {})
+              };
+              publish(buildState());
+              repriceInBackground();
+              return;
+            }
 
             deployment = {
               ...deployment,

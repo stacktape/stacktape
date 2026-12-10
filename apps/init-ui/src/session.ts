@@ -198,8 +198,9 @@ export type WizardState = {
     /**
      * One entry per failed attempt the agent was asked about. `applied` means it changed the file;
      * `changedResources` names where, computed by diffing — never taken from the agent's words.
+     * `needsApproval` means it changed the file and the user has to start the next deploy.
      */
-    repairs?: Array<{ attempt: number; applied: boolean; changedResources?: string[] }>;
+    repairs?: Array<{ attempt: number; applied: boolean; needsApproval?: true; changedResources?: string[] }>;
     /** A failed attempt left its progress standing (a retry over an existing stack). It still bills. */
     keptPartialProgress?: boolean;
     /** Typed deployed-resource URLs, by resource; never inferred from build or application logs. */

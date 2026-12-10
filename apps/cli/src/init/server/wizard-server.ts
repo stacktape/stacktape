@@ -124,8 +124,9 @@ export type WizardDeployment = {
    * trying again — the same configuration would fail the same way. `changedResources` names what a
    * repair rewrote, computed by diffing the compositions — never the agent's own words — so the page
    * can say what was deployed the second time differs from what was reviewed, and where.
+   * `needsApproval` means the file changed but the user has not approved deploying it yet.
    */
-  repairs?: Array<{ attempt: number; applied: boolean; changedResources?: string[] }>;
+  repairs?: Array<{ attempt: number; applied: boolean; needsApproval?: true; changedResources?: string[] }>;
   /**
    * Whether a failed deploy left its progress standing rather than rolling back.
    *
