@@ -307,7 +307,7 @@ export const describeResult = (
   const { config, gaps, unsetSettings, assumptions } = result.composition;
   const lines: string[] = [];
 
-  if (result.agent !== undefined && result.agent.stopReason !== 'complete') {
+  if (result.agent !== undefined && (result.agent.stopReason !== 'complete' || !result.agent.submitted)) {
     lines.push('', "The coding agent couldn't finish, so this config uses the file scan only.");
     if (result.agent.errorMessage !== undefined) lines.push(`  ${result.agent.errorMessage.trim()}`);
   }
