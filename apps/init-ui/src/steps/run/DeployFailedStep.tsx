@@ -40,16 +40,16 @@ const OUTSIDE_FAILURES = new Set([
 ]);
 
 const FAILURE_TITLES: Readonly<Record<string, string>> = {
-  'docker-not-running': 'Docker is not running',
+  'docker-not-running': "Docker isn't running",
   'aws-credentials-expired': 'Your AWS sign-in expired',
-  'aws-access-denied': 'AWS refused the deploy',
-  'aws-quota': 'Your AWS account reached a limit',
+  'aws-access-denied': 'AWS denied permission',
+  'aws-quota': 'Your AWS account hit a limit',
   'container-out-of-memory': 'Your app ran out of memory',
   'health-check-failed': 'Your app failed its health check',
   'container-health-check-failed': 'Your app failed its health check',
-  'module-not-found': 'Your app is missing a package',
+  'module-not-found': 'Your app is missing a file or package',
   'lambda-package-too-large': 'A function is too large for AWS',
-  'docker-hub-rate-limit': 'Docker Hub refused a download'
+  'docker-hub-rate-limit': 'Docker Hub blocked the download'
 };
 
 /** The script that failed after the deploy was done, as the file names it. */
@@ -78,18 +78,18 @@ const aftermathText = (aftermath: Aftermath, state: WizardState, model: DeployMo
   switch (aftermath) {
     case 'nothing':
       return withPrepared(
-        update ? `${stage} still runs the version from before.` : "AWS hadn't started creating your app."
+        update ? `${stage} is still running the previous version.` : "AWS hadn't started creating your app."
       );
     case 'removed':
-      return withPrepared('AWS is deleting what this deploy created.');
+      return withPrepared('AWS is deleting the resources it created. AWS bills them until deletion finishes.');
     case 'restored':
-      return `AWS is restoring ${stage} to the previous version. Your app keeps running.`;
+      return `AWS is restoring ${stage} to the previous version. Your app is still running.`;
     case 'kept':
       return `Your app keeps running on ${stage}.`;
     case 'live':
       return 'Your app is running on AWS and being billed. Only the step after deploy needs to run again.';
     case 'unknown':
-      return 'AWS may still be deploying or rolling back, and bills what it created. Check the stack before you deploy again.';
+      return 'AWS may still be deploying or undoing changes, and it bills what it created. Check the stack before deploying again.';
   }
 };
 
@@ -166,25 +166,25 @@ export function DeployFailedStep({
             <WithCode text={failedTitle(deployment, model, aftermath, explained[0]?.id)} />
           ) : (
             <>
-              <span className="w-title-code">{story.part}</span> did not start on AWS
+              <span className="w-title-code">{story.part}</span> didn't start on AWS
             </>
           )}
         </h1>
         <p className="w-lede">
           {aftermathText(aftermath, state, model, update)}
-          {aftermath === 'restored' && migrates ? ' Database changes from your migrations stay.' : ''}
+          {aftermath === 'restored' && migrates ? ' Any database changes from your migrations stay.' : ''}
         </p>
         {Number.isFinite(ran) && Number.isFinite(started) && ran > started && (
           <p className="r-failed-when">
             {retries > 0 ? `Attempt ${retries + 1} stopped` : 'Stopped'} at{' '}
-            {new Date(ran).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}, after{' '}
+            {new Date(ran).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })} after{' '}
             {spokenDuration(ran - started)}
           </p>
         )}
         {/* Once init has ended, nothing here says when AWS is done, or that it could not delete something. */}
         {(aftermath === 'unknown' || (isStopped && (aftermath === 'removed' || aftermath === 'restored'))) && (
           <div className="r-stopped-link">
-            <StackLink state={state}>Open the stack in the AWS console</StackLink>
+            <StackLink state={state}>Open stack in AWS console</StackLink>
           </div>
         )}
         {aftermath === 'live' && (
@@ -201,15 +201,15 @@ export function DeployFailedStep({
                 {address.action}
               </ButtonLink>
             )}
-            <StackLink state={state}>View stack in AWS console</StackLink>
+            <StackLink state={state}>Open stack in AWS console</StackLink>
           </div>
         )}
       </header>
 
       {deployment.keptPartialProgress === true && (
-        <Alert className="r-kept" tone="warning" title="Resources from this attempt stay on AWS and are billed">
-          Deploying again reuses them. To restore the previous version:
-          <CommandLine command={stackCommand('stack recover', target)} fill label="Copy the recover command" />
+        <Alert className="r-kept" tone="warning" title="New resources from this attempt stay on AWS and are billed">
+          Your next deploy will reuse them. To restore the previous version, run:
+          <CommandLine command={stackCommand('stack recover', target)} fill label="Copy recover command" />
         </Alert>
       )}
 
@@ -225,7 +225,7 @@ export function DeployFailedStep({
               ) : (
                 <>
                   <WithCode
-                    text={lines[0] ?? 'Could not identify the cause. Check the full error or deploy log below.'}
+                    text={lines[0] ?? "Couldn't tell why the deploy failed. Check the full error or deploy log below."}
                   />
                   {lines.length > 1 && <pre className="r-error">{lines.slice(1, 8).join('\n')}</pre>}
                 </>
@@ -246,17 +246,17 @@ export function DeployFailedStep({
               <dd>
                 {repairs.some((repair) => repair.applied) ? (
                   <>
-                    {capitalize(agentName)} changed{' '}
+                    {capitalize(agentName)} updated{' '}
                     {triedOn.length > 0 && (
                       <>
                         <CodeNames names={triedOn} /> in{' '}
                       </>
                     )}
-                    <span className="w-code">{configPath}</span>. That did not fix it.
+                    <span className="w-code">{configPath}</span>. That didn't fix it.
                   </>
                 ) : (
                   <>
-                    {capitalize(agentName)} read the code again and found nothing to change in{' '}
+                    {capitalize(agentName)} checked the code again and found nothing to change in{' '}
                     <span className="w-code">{configPath}</span>.
                   </>
                 )}
@@ -281,16 +281,16 @@ export function DeployFailedStep({
 
       {isAwsBusy && !isStopped && (
         <Alert className="r-after-fix" tone="warning" title="AWS is still working on the last attempt">
-          Deploy again when it is done, usually in a few minutes.
+          This usually takes a few minutes. Press Deploy again once it's done.
         </Alert>
       )}
       <div className="w-actions r-failed-actions">
         {isWaitingOnYou && (
           <CopyButton
-            ariaLabel={`Copy a prompt for ${agentName}`}
+            ariaLabel={`Copy prompt for ${agentName}`}
             className="w-big"
-            copiedLabel={`Copied. Paste it into ${agentName}`}
-            label={`Copy a prompt for ${agentName}`}
+            copiedLabel={`Copied. Paste it in ${agentName}`}
+            label={`Copy prompt for ${agentName}`}
             value={fixPrompt({ state, message, story, explained, configPath })}
             variant="primary"
           />
@@ -317,7 +317,7 @@ export function DeployFailedStep({
         )}
         {explained[0]?.id.startsWith('aws-') === true && !isStopped && (
           <button className="w-link w-small" onClick={onBackToDeploy} type="button">
-            Change the AWS profile or region
+            Change AWS profile or region
           </button>
         )}
       </div>
@@ -326,7 +326,7 @@ export function DeployFailedStep({
           <LabelledCommand
             command={stackCommand('deploy', target)}
             copyLabel="Copy deploy command"
-            label="Deploy again from your project folder:"
+            label="Run this in your project folder to deploy again"
           />
         </div>
       )}
@@ -379,18 +379,18 @@ function TheFix({
     const before = priceText(state, agentFix.price?.before);
     const after = priceText(state, agentFix.price?.after);
     return (
-      <section aria-label="The fix" className="w-card w-fix">
-        <p className="w-fix-label">The fix</p>
+      <section aria-label="Fix" className="w-card w-fix">
+        <p className="w-fix-label">Fix</p>
         <h2 className="w-fix-title">
           {capitalize(agentName)} changed <CodeNames names={changed.length === 0 ? [configPath] : changed} />
         </h2>
         <p className="w-fix-text">
           {before !== undefined && after !== undefined && before !== after && (
             <>
-              The estimate goes from {before} to <strong>{after}</strong>.{' '}
+              Estimated cost changes from {before} to <strong>{after}</strong>.{' '}
             </>
           )}
-          Saved to <span className="w-code">{configPath}</span>, not deployed yet.
+          The fix is saved in <span className="w-code">{configPath}</span> and isn't deployed yet.
         </p>
         {change !== undefined && <ConfigLines filename={configPath} lines={change.lines} more={change.more} />}
       </section>
@@ -398,8 +398,8 @@ function TheFix({
   }
   if (story !== undefined) {
     return (
-      <section aria-label="The fix" className="w-card w-fix">
-        <p className="w-fix-label">The fix</p>
+      <section aria-label="Fix" className="w-card w-fix">
+        <p className="w-fix-label">Fix</p>
         <h2 className="w-fix-title">
           <WithCode text={story.fix} />
         </h2>
@@ -414,10 +414,10 @@ function TheFix({
   const [first] = explained;
   if (hook !== undefined) {
     return (
-      <section aria-label="The fix" className="w-card w-fix">
-        <p className="w-fix-label">The fix</p>
+      <section aria-label="Fix" className="w-card w-fix">
+        <p className="w-fix-label">Fix</p>
         <h2 className="w-fix-title">
-          Fix the cause, then run <span className="w-code">{hook}</span> again
+          Fix the problem, then run <span className="w-code">{hook}</span> again
         </h2>
         {first !== undefined && (
           <p className="w-fix-text">
@@ -428,15 +428,15 @@ function TheFix({
           className="r-fix-command"
           command={scriptCommand(hook, stackTarget(state))}
           fill
-          label={`Copy the command that runs ${hook}`}
+          label={`Copy command to run ${hook}`}
         />
       </section>
     );
   }
   if (first === undefined) return null;
   return (
-    <section aria-label="The fix" className="w-card w-fix">
-      <p className="w-fix-label">The fix</p>
+    <section aria-label="Fix" className="w-card w-fix">
+      <p className="w-fix-label">Fix</p>
       <p className="w-fix-text is-lead">
         <WithCode text={first.action} />
       </p>
@@ -462,22 +462,22 @@ function FixAction({
         className="r-fix-command"
         command={`aws sso login --profile ${profile.name}`}
         fill
-        label="Copy the sign-in command"
+        label="Copy sign-in command"
       />
     );
   }
   if (id === 'aws-access-denied') {
     const account = state.awsIdentity?.available === true ? state.awsIdentity.accountId : undefined;
     const request = [
-      `I am deploying ${state.projectName} to AWS${account === undefined ? '' : ` account ${account}`} with Stacktape, and AWS refused it. ${cause.replaceAll('`', '')}`,
-      'Please give this identity administrator access to the account, or allow that action and the others a Stacktape deploy needs: https://docs.stacktape.com/stacktape-console/aws-permissions'
+      `I'm trying to deploy ${state.projectName} to AWS${account === undefined ? '' : ` account ${account}`} with Stacktape, and AWS denied access. ${cause.replaceAll('`', '')}`,
+      'Can you give this identity administrator access to the account, or add the permissions Stacktape needs to deploy? Docs: https://docs.stacktape.com/stacktape-console/aws-permissions'
     ].join('\n\n');
     return (
       <div className="w-fix-actions">
         <CopyButton
-          ariaLabel="Copy a request for your AWS administrator"
+          ariaLabel="Copy request for your AWS admin"
           copiedLabel="Copied"
-          label="Copy a request for your AWS administrator"
+          label="Copy request for your AWS admin"
           value={request}
           variant="secondary"
         />
@@ -519,7 +519,7 @@ function FailureDetails({
   const [showError, setShowError] = useState(false);
   const [showDetails, setShowDetails] = useState(isLogOpen);
   return (
-    <section aria-label="Details" className="w-fail-more">
+    <section aria-label="Deploy details" className="w-fail-more">
       {message.trim() !== '' && (
         <>
           <button

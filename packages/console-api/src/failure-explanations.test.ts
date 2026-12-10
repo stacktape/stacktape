@@ -9,17 +9,17 @@ const cases: Array<[text: string, ruleIds: string[], phrase?: string]> = [
   [
     'Stack action update failed.\n\n1. ApiLambda (in api)\n   Unzipped size must be smaller than 262144000 bytes',
     ['lambda-package-too-large'],
-    'Function `api` is larger than 250 MB'
+    "Function `api` is over AWS Lambda's 250 MB"
   ],
   [
     'Stack action update failed.\n\n  1. ApiLambda\n     Unzipped size must be smaller than 262144000 bytes',
     ['lambda-package-too-large'],
-    'A function (`ApiLambda` in the log) is larger than 250 MB'
+    "A function (`ApiLambda` in the log) is over AWS Lambda's 250 MB"
   ],
   [
     'Unzipped size must be smaller than 262144000 bytes',
     ['lambda-package-too-large'],
-    'A function is larger than 250 MB'
+    "A function is over AWS Lambda's 250 MB"
   ],
   [
     'Stack action create failed.\n\n1. WebEcsService (in web)\n   Service web failed to start\n\n   Exited with code 1 (Essential container in task exited)\n\n   Last logs before exit:\n     12:00:01 Error: connect ECONNREFUSED 127.0.0.1:5432\n     12:00:01     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1611:16)',
@@ -31,7 +31,7 @@ const cases: Array<[text: string, ruleIds: string[], phrase?: string]> = [
     ['connection-refused-localhost'],
     'PostgreSQL at localhost:5432'
   ],
-  ['Error: connect ECONNREFUSED [redacted:ip]:6379', ['connection-refused'], 'Redis at port 6379'],
+  ['Error: connect ECONNREFUSED [redacted:ip]:6379', ['connection-refused'], 'Redis on port 6379'],
   ['Error: getaddrinfo ENOTFOUND postgres', ['host-not-found'], 'the host `postgres`'],
   ['Exited with code 137 (OutOfMemoryError: Container killed due to memory usage)', ['container-out-of-memory']],
   [
@@ -39,19 +39,19 @@ const cases: Array<[text: string, ruleIds: string[], phrase?: string]> = [
     ['health-check-failed']
   ],
   ['exec /usr/local/bin/docker-entrypoint.sh: exec format error', ['exec-format-error']],
-  ["Error: Cannot find module 'express'", ['module-not-found'], '`dependencies` (not `devDependencies`)'],
+  ["Error: Cannot find module 'express'", ['module-not-found'], '`dependencies` instead of `devDependencies`'],
   ["Error: Cannot find module '/app/dist/server.js'", ['module-not-found'], 'start command points to'],
   ["ModuleNotFoundError: No module named 'fastapi'", ['module-not-found'], 'requirements.txt'],
   ['The security token included in the request is expired', ['aws-credentials-expired']],
   [
     'User: arn:aws:iam::123456789012:user/ci-deployer is not authorized to perform: iam:CreateRole on resource: arn:aws:iam::123456789012:role/app-role because no identity-based policy allows the iam:CreateRole action',
     ['aws-access-denied'],
-    'identity this deploy used (`user/ci-deployer`) is not allowed to run `iam:CreateRole`'
+    "identity for this deploy (`user/ci-deployer`) doesn't have permission to run `iam:CreateRole`"
   ],
   [
     'User: arn:aws:sts::123456789012:assumed-role/Deployer/session is not authorized to perform: ec2:CreateVpc with an explicit deny in a service control policy',
     ['aws-access-denied'],
-    "AWS organization's administrator"
+    'AWS organization administrator'
   ],
   [
     "Resource ApiLambda (part of api): Specified ReservedConcurrentExecutions for function decreases account's UnreservedConcurrentExecution below its minimum value of [10].",
@@ -87,11 +87,11 @@ const cases: Array<[text: string, ruleIds: string[], phrase?: string]> = [
     ['connection-refused-localhost'],
     'PostgreSQL at ::ffff:127.0.0.1:5432'
   ],
-  ['Error: connect ECONNREFUSED 2001:db8::5:6379', ['connection-refused'], 'Redis at port 6379'],
+  ['Error: connect ECONNREFUSED 2001:db8::5:6379', ['connection-refused'], 'Redis on port 6379'],
   [
     'Stack action update failed.\n\n1. Role (in worker)\n   Access denied for role\n\n2. LegacyLambda\n   Unzipped size must be smaller than 262144000 bytes',
     ['lambda-package-too-large'],
-    'A function (`LegacyLambda` in the log) is larger than 250 MB'
+    "A function (`LegacyLambda` in the log) is over AWS Lambda's 250 MB"
   ],
   ['Task failed container health checks', ['container-health-check-failed'], '`internalHealthCheck`'],
   [

@@ -128,8 +128,8 @@ export const PART_WORDS: Readonly<Record<PartStatus, string | undefined>> = {
   ready: 'Ready',
   updated: 'Updated',
   untouched: undefined,
-  removing: 'Removing…',
-  removed: 'Removed',
+  removing: 'Deleting…',
+  removed: 'Deleted',
   restoring: 'Restoring…'
 };
 
@@ -217,10 +217,10 @@ const partsNamed = (names: readonly string[], resources: ConfigResources, servic
 
 /** What the phases around CloudFormation do, for the line under their title. */
 const PHASE_DETAILS: Readonly<Record<string, string>> = {
-  INITIALIZE: 'Checking your configuration and the AWS account.',
-  BUILD_AND_PACKAGE: 'This runs on your machine.',
-  UPLOAD: 'Into your own AWS account.',
-  POST_DEPLOY: 'Reading the addresses of your app.'
+  INITIALIZE: 'Stacktape is reading your config and checking your AWS account.',
+  BUILD_AND_PACKAGE: 'This build runs on your machine.',
+  UPLOAD: 'Stacktape is uploading the build to your AWS account.',
+  POST_DEPLOY: "Stacktape is reading your app's addresses."
 };
 
 const firstLine = (text: string) => text.split('\n', 1)[0]!.trim();
@@ -240,11 +240,13 @@ export const activeOperation = ({
   update: boolean;
 }): { title: string; detail?: string } => {
   const running = model.phases.find((phase) => phase.status === 'running');
-  if (running === undefined) return { title: 'Starting the deploy', detail: PHASE_DETAILS.INITIALIZE! };
+  if (running === undefined) return { title: 'Starting deploy', detail: PHASE_DETAILS.INITIALIZE! };
   if (isRollingBack(model)) {
     const cause = model.notices.findLast((notice) => notice.level === 'error')?.message;
     return {
-      title: update ? 'It failed. AWS is putting the old version back' : 'It failed. AWS is removing what it created',
+      title: update
+        ? 'The deploy failed. AWS is restoring the previous version.'
+        : 'The deploy failed. AWS is deleting what it created.',
       ...(cause === undefined ? {} : { detail: firstLine(cause) })
     };
   }
@@ -264,15 +266,15 @@ export const activeOperation = ({
     const step = running.steps.findLast((one) => one.status === 'running' && !one.key.startsWith('UPDATE_STACK::'));
     if (step !== undefined) return { title: step.label, detail: 'In your AWS account.' };
     return model.resources.length === 0
-      ? { title: 'Waiting for AWS', detail: 'The first resources start in less than a minute.' }
-      : { title: 'Finishing on AWS', detail: 'The last of the AWS resources.' };
+      ? { title: 'Waiting for AWS', detail: 'AWS starts the first resources in less than a minute.' }
+      : { title: 'Finishing on AWS', detail: 'AWS is finishing the remaining resources.' };
   }
   return {
     title: `${creating.length > 0 ? 'Creating' : 'Updating'} ${partsNamed(worked, resources, services)}`,
     ...(creating.some((name) => isDatabase(resources[name]))
-      ? { detail: "A new database often takes AWS 8–10 minutes. It's usually the longest part." }
+      ? { detail: 'A new database takes AWS 8–10 minutes. This is usually the longest part.' }
       : update
-        ? { detail: 'Your app keeps running while it changes.' }
-        : { detail: 'In your AWS account.' })
+        ? { detail: 'Your app keeps running while AWS updates it.' }
+        : { detail: 'AWS is creating these resources in your account.' })
   };
 };

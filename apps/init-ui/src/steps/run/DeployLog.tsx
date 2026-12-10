@@ -133,7 +133,7 @@ export function DeployLog({
     <div className={`r-log${className === undefined ? '' : ` ${className}`}`}>
       <div className="r-log-tools">
         <Tabs
-          ariaLabel="Show"
+          ariaLabel="Filter log"
           appearance="segmented"
           onValueChange={setFilter}
           size="small"
@@ -148,9 +148,9 @@ export function DeployLog({
         <label className="r-log-search">
           <BiSearch aria-hidden size={15} />
           <input
-            aria-label="Find in the deploy log"
+            aria-label="Search deploy log"
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Find in the log"
+            placeholder="Search log"
             type="search"
             value={query}
           />
