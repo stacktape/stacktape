@@ -73,8 +73,7 @@ const github = ({ configPath, stage, region, projectName, cliVersion }: Pipeline
   requiredSecrets: [
     {
       name: 'AWS_DEPLOY_ROLE_ARN',
-      description:
-        'ARN of an IAM role your repository may assume. Create it with GitHub as an OIDC provider and trust this repository.'
+      description: 'Create an IAM role with GitHub as an OIDC provider that trusts this repository, and use its ARN.'
     },
     STACKTAPE_API_KEY_SECRET
   ],

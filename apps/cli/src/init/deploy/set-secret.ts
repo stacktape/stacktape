@@ -92,12 +92,12 @@ export const setSecretWithCli = async ({
     }
   }
   if (exitCode !== 0 && resultCode === 'SECRET_ALREADY_EXISTS') {
-    return { ok: false, exists: true, detail: 'A secret with this name already exists in AWS. It was kept.' };
+    return { ok: false, exists: true, detail: 'This secret already exists in AWS. Stacktape kept the existing value.' };
   }
   return exitCode === 0
     ? { ok: true, detail: `Saved in AWS Secrets Manager in ${region}.` }
     : {
         ok: false,
-        detail: message?.slice(0, 400) ?? "Couldn't save the secret. Check your AWS credentials and permissions."
+        detail: message?.slice(0, 400) ?? "Couldn't save this secret. Check your AWS credentials and permissions."
       };
 };
