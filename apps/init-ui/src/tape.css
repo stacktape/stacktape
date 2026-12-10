@@ -9,7 +9,8 @@
  * `components` layer, like the Console's.
  */
 
-:root {
+/* Twice, to outrank the plain `:root` of the design tokens: the diagram's stylesheet brings them in again, later. */
+:root:root {
   --stp-radius-small: 0;
   --stp-radius-medium: 0;
   --stp-radius-large: 0;

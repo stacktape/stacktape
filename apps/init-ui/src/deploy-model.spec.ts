@@ -209,7 +209,6 @@ describe('the deploy log', () => {
       ['line', 'info', undefined, 'Loading configuration'],
       ['section', 'info', undefined, 'Creating AWS resources'],
       ['line', 'info', undefined, 'Deploying infrastructure resources'],
-      ['line', 'info', 'AWS::RDS::DBInstance', 'Creating MainDatabaseDbInstance'],
       ['line', 'warn', undefined, 'Bucket name already taken, adding a suffix'],
       ['line', 'success', 'AWS::RDS::DBInstance', 'Created MainDatabaseDbInstance in 8 min 8 s'],
       ['line', 'success', undefined, 'Deploy finished'],

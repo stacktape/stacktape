@@ -273,6 +273,11 @@ export const buildDeployModel = (
   };
 
   const line = (entry: Omit<LogEntry, 'key' | 'kind' | 'phase'>) => {
+    const last = log.at(-1);
+    // The CLI says the same more than once (each upload of an artifact): once is enough. A build's output stays whole.
+    if (entry.level !== 'output' && last?.kind === 'line' && last.text === entry.text && last.source === entry.source) {
+      return;
+    }
     log.push({ key: `l${log.length}`, kind: 'line', ...(logPhase === undefined ? {} : { phase: logPhase }), ...entry });
   };
 
@@ -424,7 +429,9 @@ export const buildDeployModel = (
     const started = epoch(resource.startedAt);
     const ended = epoch(resource.endedAt);
     const source = resource.type;
-    if (started !== undefined) {
+    const isDone = resource.status === 'complete' && ended !== undefined;
+    // One line per resource: the one that says it is done takes the place of the one that said it started.
+    if (started !== undefined && !isDone) {
       resourceLines.push({
         key: `r-${resource.id}-start`,
         kind: 'line',
@@ -435,7 +442,7 @@ export const buildDeployModel = (
         text: `${verb[0]} ${resource.id}`
       });
     }
-    if (resource.status === 'complete' && ended !== undefined) {
+    if (isDone) {
       resourceLines.push({
         key: `r-${resource.id}-end`,
         kind: 'line',
