@@ -453,7 +453,7 @@ describe('composeConfig', () => {
 
     expect(config.resources.web?.properties.alarms).toEqual([
       {
-        description: 'Web service p95 latency stays above 5 seconds',
+        description: 'Slowest 5% of web service requests take over 5 seconds',
         trigger: {
           type: 'http-api-gateway-latency',
           properties: { thresholdMilliseconds: 5000, statistic: 'p95' }
@@ -541,7 +541,7 @@ describe('composeConfig', () => {
     expect(gaps).toContainEqual(
       expect.objectContaining({
         subject: 'mainDatabase.address',
-        message: expect.stringContaining('does not read a configurable address')
+        message: expect.stringContaining("doesn't read a configurable address")
       })
     );
     expect(gaps).toContainEqual(
@@ -689,7 +689,7 @@ describe('composeConfig', () => {
       { name: 'LOG_LEVEL', value: "$Secret('log_level')" }
     ]);
     expect(gaps.find((gap) => gap.subject === 'web.LOG_LEVEL')?.message).toContain(
-      'set the log_level Stacktape secret'
+      'Set the log_level secret before you deploy.'
     );
   });
 
@@ -744,7 +744,7 @@ describe('composeConfig', () => {
     });
 
     expect(config.resources).toEqual({});
-    expect(gaps.find((gap) => gap.subject === 'pulumi')?.message).toContain('orphaned queues');
+    expect(gaps.find((gap) => gap.subject === 'pulumi')?.message).toContain('skipped guessing unused queues');
   });
 
   it('groups deployment-file values into one understandable action', () => {
@@ -981,7 +981,7 @@ describe('composeConfig', () => {
         chosen: 'accept-ephemeral',
         alternatives: ['accept-ephemeral']
       });
-      expect(gaps.find((gap) => gap.subject === 'localDatabase.ephemeral')?.message).toContain('cannot mount a disk');
+      expect(gaps.find((gap) => gap.subject === 'localDatabase.ephemeral')?.message).toContain("can't mount a disk");
     });
 
     it('turns a SQLite file only the agent reported into the same single decision', () => {
