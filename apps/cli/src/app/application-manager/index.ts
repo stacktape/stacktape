@@ -56,6 +56,7 @@ class ApplicationManager {
   /** Set when the process is asked to stop on purpose (`dev stop`); its stop then succeeds instead of being interrupted. */
   private stopRequested = false;
   usesStdinWatch = false;
+  private interruptionEnding?: () => { finished: boolean };
   private signalHandlers: { signal: string; handler: (...args: any[]) => void }[] = [];
 
   init = async () => {
@@ -69,6 +70,14 @@ class ApplicationManager {
 
   setUsesStdinWatch = () => {
     this.usesStdinWatch = true;
+  };
+
+  /**
+   * For a command that people normally leave with Ctrl+C: prints its own last words in place of "Received SIGINT.
+   * Exiting.", and says whether the command had done its work, which then counts as stopping on purpose.
+   */
+  setInterruptionEnding = (ending: () => { finished: boolean }) => {
+    this.interruptionEnding = ending;
   };
 
   registerCleanUpHook = (hook: CleanupHookFunction) => {
@@ -169,6 +178,8 @@ class ApplicationManager {
       return;
     }
     this.isInterrupted = true;
+    const ending = this.interruptionEnding?.();
+    if (ending?.finished) this.stopRequested = true;
     const stopped = this.stopRequested;
     // An interrupted command did not finish, so it must not report shell success. Set first: any path that ends the
     // process while cleanup still runs exits with it too.
@@ -178,7 +189,7 @@ class ApplicationManager {
 
     if (!wasDevTuiActive) {
       await tuiManager.stop();
-      tuiManager.info(stopped ? 'Stopping on request.' : `Received ${signal}. Exiting.`);
+      if (!ending) tuiManager.info(stopped ? 'Stopping on request.' : `Received ${signal}. Exiting.`);
     }
     if (globalStateManager.isInitialized) {
       // This exit ends the CLI's whole process tree below, a detached telemetry sender included, so the report is sent
