@@ -172,7 +172,7 @@ it('the printed wizard address still starts, streams analysis and saves a projec
     expect(JSON.stringify(reviewed.timeline)).not.toContain('UNTRUSTED_AGENT_PROSE');
     // The page shows what is read; the terminal keeps the wizard's address on screen.
     expect(output.join('\n')).not.toContain('read_file index.js');
-    expect(output).toContain('No browser opened. Open the link above.');
+    expect(output).toContain("Couldn't open your browser. Open the link above.");
     const written = await fetch(`${origin}/api/write`, {
       method: 'POST',
       headers,

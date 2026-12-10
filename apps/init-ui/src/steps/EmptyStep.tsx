@@ -58,13 +58,13 @@ export function EmptyStep({
               <Row
                 action={
                   <Button
-                    aria-label={`Open ${folder}`}
+                    aria-label={`Use ${folder}`}
                     disabled={busy !== undefined && busy !== `open:${folder}`}
                     isLoading={busy === `open:${folder}`}
                     onClick={() => onOpenFolder(folder)}
                     variant={nearby.length === 1 ? 'primary' : 'secondary'}
                   >
-                    Open
+                    Use this
                   </Button>
                 }
                 icon={<BiFolder size={17} />}

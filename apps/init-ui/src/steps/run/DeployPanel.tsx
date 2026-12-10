@@ -61,8 +61,8 @@ export function DeployPanel({
           <>
             <p className="w-run-op">
               {reachedAws(model)
-                ? 'The deploy goes on without this page'
-                : `The deploy stopped${elapsed === undefined ? '' : ` after ${clock(elapsed)}`}`}
+                ? 'The deploy is still running on AWS'
+                : `The deploy stopped${elapsed === undefined ? '' : ` after ${clock(elapsed)}`}. Nothing changed on AWS.`}
             </p>
             <StoppedDeploy model={model} state={state} update={update} />
           </>
@@ -95,7 +95,7 @@ export function DeployPanel({
                     rel="noreferrer"
                     target="_blank"
                   >
-                    See what it is doing in the AWS console
+                    Check progress in AWS CloudFormation
                   </a>
                 ) : (
                   operation.detail
@@ -138,8 +138,8 @@ export function DeployPanel({
             the deploy ends.
           </span>
           <InfoTip about="stopping the deploy">
-            Ctrl+C in that terminal stops it only until AWS starts creating resources. After that, AWS finishes or
-            undoes the deploy by itself.
+            Ctrl+C stops the deploy only before AWS starts creating resources. After that, AWS finishes or undoes it on
+            its own.
           </InfoTip>
         </p>
       )}
@@ -209,13 +209,13 @@ function StoppedDeploy({ state, model, update }: { state: WizardState; model: De
       <p className="r-stopped-text">
         {onAws ? (
           <>
-            AWS is still {update ? 'updating' : 'creating'} <span className="w-code">{stackNameOf(state)}</span> by
-            itself. What it creates is billed, and this page cannot see how it goes.
+            AWS is still {update ? 'updating' : 'creating'} <span className="w-code">{stackNameOf(state)}</span> on its
+            own. Anything it creates is billed, and this page can't show its progress.
           </>
         ) : update ? (
-          `Nothing changed on AWS. ${target.stage} runs the version from before.`
+          `${target.stage} runs the version from before.`
         ) : (
-          'AWS had not started creating your app.'
+          "AWS hadn't started creating your app."
         )}
       </p>
       {onAws && (
@@ -225,14 +225,14 @@ function StoppedDeploy({ state, model, update }: { state: WizardState; model: De
       )}
       <LabelledCommand
         command={stackCommand('deploy', target)}
-        copyLabel="Copy the deploy command"
-        label={onAws ? 'When AWS is done, finish the deploy:' : 'Deploy again from your project’s folder:'}
+        copyLabel="Copy deploy command"
+        label={onAws ? 'When AWS is done, finish the deploy:' : 'Deploy again from your project folder:'}
       />
       {onAws && !update && (
         <LabelledCommand
           command={stackCommand('delete', target)}
           copyLabel="Copy the delete command"
-          label="Or delete everything it created:"
+          label="Or delete what AWS created:"
         />
       )}
     </>

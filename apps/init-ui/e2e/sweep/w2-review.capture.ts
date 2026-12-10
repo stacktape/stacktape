@@ -529,7 +529,7 @@ flow('Editing the YAML', SAAS, async (context) => {
     note: 'They added a comment at the end of stacktape.yml.',
     reach: async () => {
       await typeAtEnd(page, '\n# tuned by hand\n');
-      await editorStatus(page).getByRole('button', { name: 'Changes' }).waitFor();
+      await editorStatus(page).getByRole('button', { name: 'Show changes' }).waitFor();
       await pause(page, 1500);
     }
   });
@@ -538,7 +538,7 @@ flow('Editing the YAML', SAAS, async (context) => {
     note: 'They pressed “Changes” in the line under the file.',
     sizes: TWO,
     reach: async () => {
-      await editorStatus(page).getByRole('button', { name: 'Changes' }).click();
+      await editorStatus(page).getByRole('button', { name: 'Show changes' }).click();
       await page.locator('#config-file .monaco-diff-editor').waitFor();
       await pause(page, 800);
     }
@@ -561,12 +561,12 @@ flow('Editing the YAML', SAAS, async (context) => {
   });
   await shoot({
     title: 'The file, edits discarded',
-    note: 'They pressed “Discard” in the line under the file.',
+    note: 'They pressed “Discard edits” in the line under the file.',
     sizes: TWO,
     viewportOnly: true,
     reach: async () => {
       await showFile(page);
-      await editorStatus(page).getByRole('button', { name: 'Discard' }).click();
+      await editorStatus(page).getByRole('button', { name: 'Discard edits' }).click();
       await editorStatus(page).getByRole('button', { name: 'Undo' }).waitFor();
       await pause(page, 800);
     }
@@ -740,7 +740,7 @@ flow('Editing the TypeScript', SAAS, async (context) => {
     sizes: TWO,
     reach: async () => {
       await replaceLine('deletionProtection', 'deletionProtection: false,');
-      await editorStatus(page).getByRole('button', { name: 'Changes' }).waitFor();
+      await editorStatus(page).getByRole('button', { name: 'Show changes' }).waitFor();
       await pause(page, 3000);
     }
   });

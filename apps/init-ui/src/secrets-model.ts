@@ -423,5 +423,5 @@ export const shortPath = (file: string, line: number): string => {
 /** Why a secret could not be saved, in plain words; `permission` when this AWS login is not allowed to. */
 export const secretFailure = (detail: string): { text: string; isPermission: boolean } =>
   /not authorized|AccessDenied|access denied/i.test(detail)
-    ? { text: 'This AWS login is not allowed to save secrets.', isPermission: true }
+    ? { text: "Couldn't save secrets: this AWS profile lacks permission.", isPermission: true }
     : { text: detail, isPermission: false };

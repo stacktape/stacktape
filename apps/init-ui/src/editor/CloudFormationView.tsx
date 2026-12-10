@@ -240,7 +240,7 @@ export function CloudFormationView({
   if (cf.ready === undefined && fix !== undefined) {
     return (
       <div className="ws-cf-empty">
-        <strong>The file has a problem</strong>
+        <strong>Fix the file to see CloudFormation</strong>
         {fix.message !== undefined && <p className="ws-cf-error">{fix.message}</p>}
         <button className="ws-textbutton" onClick={fix.go} type="button">
           {fix.label}
@@ -258,7 +258,7 @@ export function CloudFormationView({
   if (cf.ready === undefined || view === undefined || layout === undefined) {
     return (
       <div className="ws-cf-empty">
-        <strong>This file does not compile</strong>
+        <strong>Couldn't compile the file</strong>
         <p className="ws-cf-error">
           {template?.status === 'failed'
             ? template.error.replaceAll('`', '')

@@ -274,7 +274,7 @@ function DomainField({ setting, value, disabled, onChange }: ControlProps) {
       />
       <p className="rv-domain-note" data-tone={invalid ? 'error' : undefined} role={invalid ? 'alert' : undefined}>
         {invalid
-          ? 'Enter a valid domain, like app.example.com'
+          ? 'Use a domain like app.example.com'
           : trimmed === ''
             ? '\u00A0'
             : 'Needs a Route 53 hosted zone for this domain in the AWS account you deploy to'}
@@ -389,7 +389,7 @@ export function ResourcePrice({
 }) {
   const own = resourcePrice(price, name);
   if (price === undefined) return hasNoPrice ? null : <span aria-hidden className="rv-skeleton rv-skeleton--price" />;
-  if (own === undefined) return <span className="rv-price rv-price--muted">No price</span>;
+  if (own === undefined) return <span className="rv-price rv-price--muted">Unknown</span>;
   if (own.amount === undefined) return <span className="rv-price rv-price--muted">{own.text}</span>;
   return (
     <span className="rv-price">
@@ -456,7 +456,7 @@ function PriceBreakdown({
 
 /** Where an alarm of this file shows up: the alarms init writes name no one to tell. */
 const ALERTS_ABOUT =
-  'An alarm shows in CloudWatch in your AWS account. It is sent nowhere until you add a target to it (an email address, a Slack channel) in the config file or in the Stacktape Console.';
+  'Alerts show in CloudWatch in your AWS account. Nothing is sent until you add a target (email or Slack) in the file or the Console.';
 
 export type ResourcePanelProps = {
   name: string;
@@ -470,6 +470,8 @@ export type ResourcePanelProps = {
   lockedReason: string | undefined;
   /** Settings the user's own code in stacktape.ts decides. */
   setByCode: readonly string[];
+  /** The file's name, for saying where such a setting is decided. */
+  filename: string;
   /** Values just picked, shown until the file says them. */
   pending: Readonly<Record<string, SettingValue>>;
   /** The setting a click on the picture pointed at. */
@@ -497,6 +499,7 @@ export function ResourcePanel({
   hasNoPrice,
   lockedReason,
   setByCode,
+  filename,
   pending,
   markedSetting,
   backLabel,
@@ -513,7 +516,7 @@ export function ResourcePanel({
   const service = awsServiceOf(resource);
   const lines = costLinesOf(price, name);
   const isKnown = isKnownResourceType(resource.type);
-  const reasonFor = (setting: ResourceSetting) => (setByCode.includes(setting.id) ? 'Your code sets this' : undefined);
+  const reasonFor = (setting: ResourceSetting) => (setByCode.includes(setting.id) ? `Set in ${filename}` : undefined);
   const copies = pending.minInstances ?? settings.find((setting) => setting.id === 'minInstances')?.value;
   const noteFor = (setting: ResourceSetting) => {
     const upTo = price?.resourceUpTo?.[name];
@@ -615,10 +618,10 @@ export function ResourcePanel({
       {settings.length === 0 && (
         <p className="rv-empty">
           {isKnown ? (
-            'No settings here. Edit this resource in the file for anything else.'
+            'No settings here. Edit this resource in the file.'
           ) : (
             <>
-              Stacktape has no resource type <code>{resource.type}</code>. Correct <code>type</code> in its block.
+              Stacktape has no resource type <code>{resource.type}</code>. Fix the type in the file.
             </>
           )}
         </p>
@@ -749,7 +752,7 @@ export function ResourceRows({
                 {isKnown ? (
                   <ResourcePrice hasNoPrice={hasNoPrice} name={entry.name} price={price} />
                 ) : (
-                  <span className="rv-price rv-price--muted">No price</span>
+                  <span className="rv-price rv-price--muted">Unknown</span>
                 )}
                 <BiChevronRight aria-hidden className="rv-row-chevron" size={20} />
               </button>
@@ -772,9 +775,8 @@ export function ResourceRows({
                 <AnimatedPrice text={estimate.secrets.text.replace('/mo', ' /mo')} />
               </span>
               <InfoTip about="the secrets" placement="bottom-end">
-                Every value the file reads with <code>$Secret</code> is stored in AWS Secrets Manager in your account,
-                which charges ${SECRET_MONTHLY.toFixed(2)} a month for each. The next step asks for the ones only you
-                know.
+                Each <code>$Secret</code> in the file is stored in AWS Secrets Manager in your account ($
+                {SECRET_MONTHLY.toFixed(2)}/month each). The Deploy step asks for values only you know.
               </InfoTip>
             </div>
           </li>
@@ -804,7 +806,7 @@ export function ResourceRows({
         <button className="rv-attention" onClick={attention.onOpen} type="button">
           <BiErrorCircle aria-hidden size={16} />
           <span>
-            {attention.count} {attention.count === 1 ? 'choice' : 'choices'} worth a look
+            {attention.count} {attention.count === 1 ? 'choice' : 'choices'} to check
           </span>
           <BiChevronRight aria-hidden size={18} />
         </button>
@@ -861,11 +863,11 @@ export function CostCard({
         <p className="rv-costs-note">
           {unpriced.length > 0 ? (
             <span className="rv-costs-warn">
-              Without{' '}
+              Excludes{' '}
               {unpriced.map((name) => (
                 <code key={name}>{name}</code>
-              ))}
-              , which has no price.{' '}
+              ))}{' '}
+              (cost unknown).{' '}
             </span>
           ) : null}
           AWS list prices in {estimate.region}

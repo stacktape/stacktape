@@ -575,10 +575,10 @@ export function DeployStep({
       {toSave.length > 0 &&
         `Saves ${toSave.length} ${toSave.length === 1 ? 'secret' : 'secrets'} in your AWS account first. `}
       {isUpdate ? (
-        'What changes is billed from now on.'
+        'AWS bills any changes once you update.'
       ) : (
         <>
-          AWS bills these from now on. One command removes them.
+          AWS starts billing once you deploy. One command removes the stack.
           <InfoTip about="removing what the deploy creates">
             <span className="w-code">{stackCommand('delete', commandTarget)}</span>
             {isProtected ? ' Turn deletion protection off first.' : ''}
@@ -744,7 +744,7 @@ export function DeployStep({
                   summary={
                     <p className="w-check-meta">
                       {secretsState === 'waiting'
-                        ? `${plan.entries.length} ${plan.entries.length === 1 ? 'value' : 'values'} your app reads.`
+                        ? `${plan.entries.length} ${plan.entries.length === 1 ? 'secret' : 'secrets'} to set up once AWS is connected.`
                         : areSavedByUser
                           ? 'You marked these as saved in AWS (not checked).'
                           : plan.entries.length === 0
@@ -778,7 +778,7 @@ export function DeployStep({
                     <>
                       {plan.entries.length > 0 && (
                         <p className="w-check-meta">
-                          Saved in AWS Secrets Manager when you deploy, for $0.40 a month each. Never sent to Stacktape.
+                          Saved in AWS Secrets Manager when you deploy ($0.40/month each). Never sent to Stacktape.
                         </p>
                       )}
                       <SecretsList
@@ -786,6 +786,7 @@ export function DeployStep({
                         drafts={drafts}
                         environmentFile={environment?.file}
                         failures={state.secrets?.failures ?? {}}
+                        filename={configPath}
                         filled={filledRows}
                         inAws={inAws}
                         isLocked={isFormLocked}
@@ -803,11 +804,11 @@ export function DeployStep({
                       {failureText(secretsFailure)}
                       {isEdited && (
                         <p className="w-quiet">
-                          The app reads these because of your edited file.{' '}
+                          Defined in your edited config.{' '}
                           <button className="w-link" onClick={onEditFile} type="button">
                             Edit the file
                           </button>{' '}
-                          to leave one out.
+                          to remove one.
                         </p>
                       )}
                       {(plan.setByStacktape.length > 0 || notNeeded.length > 0) && (
@@ -867,8 +868,8 @@ export function DeployStep({
                     {withCode(
                       plainList(noInternet.map((gap) => `\`${gap.subject.replace(/\.vpc-internet-access$/, '')}\``))
                     )}{' '}
-                    {noInternet.length === 1 ? 'shares' : 'share'} the database’s private network, so calls to outside
-                    services fail. Make the database reachable from the internet on Review.
+                    {noInternet.length === 1 ? 'shares' : 'share'} the database's private network, so calls to outside
+                    services fail. Make the database reachable from the internet in the Review step.
                   </p>
                 </Section>
               )}
@@ -892,7 +893,7 @@ export function DeployStep({
               Deploy from a terminal instead
             </button>
             <Expand id="deploy-terminal" isOpen={showTerminal}>
-              <CommandLine command={stackCommand('deploy', commandTarget)} fill label="Copy the deploy command" />
+              <CommandLine command={stackCommand('deploy', commandTarget)} fill label="Copy deploy command" />
             </Expand>
           </div>
         </div>

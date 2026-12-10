@@ -91,7 +91,7 @@ export function AwsConnect({
     <fieldset className="w-choice-cards" id={problem === 'missing' ? FIELD.aws : undefined}>
       <legend>How do you sign in to AWS?</legend>
       <ChoiceCard
-        description="Through a sign-in page (AWS IAM Identity Center, also called SSO)."
+        description="Browser sign-in via AWS IAM Identity Center (SSO)."
         isChecked={path === 'sso'}
         isDisabled={isLocked}
         label="Through my company"
@@ -122,13 +122,13 @@ export function AwsConnect({
               />
             }
           >
-            Run this in a terminal. It asks for your company’s SSO start URL, then signs you in.
+            Run this in a terminal. It asks for your company's SSO start URL, then signs you in.
           </Step>
           <Step extra={check('primary')}>Come back here.</Step>
         </ol>
       </ChoiceCard>
       <ChoiceCard
-        description="An access key ID and a secret, from an AWS account you can sign in to."
+        description="Paste an access key ID and secret from your AWS account."
         isChecked={path === 'keys'}
         isDisabled={isLocked}
         label="With an access key"
@@ -145,16 +145,13 @@ export function AwsConnect({
     <>
       <p className="w-check-meta">
         {problem === 'missing' ? (
-          'No AWS login on this machine yet. Use one that may create resources: on a personal account, AdministratorAccess.'
+          'No AWS profile on this machine. Use one that can create resources (AdministratorAccess on a personal account).'
         ) : problem === 'expired' ? (
-          <>The AWS session of the profile {profile} expired.</>
+          <>The AWS session for profile {profile} expired.</>
         ) : problem === 'invalid' ? (
-          <>AWS does not know the access key of the profile {profile}. It may have been deleted or replaced.</>
+          <>AWS rejected the access key for profile {profile}. It may have been deleted or replaced.</>
         ) : problem === 'denied' ? (
-          <>
-            AWS knows the login of the profile {profile}, but does not let it in. Ask whoever manages the AWS account,
-            or use another login.
-          </>
+          <>AWS denied access for profile {profile}. Ask whoever manages the AWS account, or use another profile.</>
         ) : explained.length > 0 ? (
           <FailureExplanationText explanations={explained} />
         ) : (
@@ -176,7 +173,7 @@ export function AwsConnect({
 
       {problem !== 'missing' && others.length > 0 && (
         <p className="w-check-meta">
-          Or use another profile of this machine:{' '}
+          Or switch to another profile:{' '}
           {others.map((other, index) => (
             <Fragment key={other.name}>
               {index > 0 && ', '}
@@ -290,7 +287,7 @@ function SignIn({
             <Button disabled={isLocked} onClick={() => onSignIn('start')} variant="primary">
               Sign in to AWS
             </Button>
-            <span className="w-quiet">Opens your company’s sign-in page.</span>
+            <span className="w-quiet">Opens your company's sign-in page.</span>
           </div>
           {signIn?.status === 'failed' && (
             <>
@@ -380,8 +377,8 @@ function KeysForm({
         />
       </div>
       <p className="w-check-meta">
-        Saved on this machine as the AWS profile <span className="w-code">{keysProfile(state)}</span>, never sent to
-        Stacktape.{' '}
+        Saved in <span className="w-code">~/.aws</span> as profile <span className="w-code">{keysProfile(state)}</span>.
+        Never sent to Stacktape.{' '}
         <a
           className="w-link inline-flex items-center gap-1"
           href="https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html"
@@ -421,7 +418,7 @@ function NoAccount({ onUseKeys }: { onUseKeys: () => void }) {
           >
             Create an AWS account <BiLinkExternal aria-hidden size={12} />
           </a>
-          . It asks for a card; nothing is charged until you deploy.
+          . AWS asks for a card, but nothing is charged until you deploy.
         </Step>
         <Step>
           <a

@@ -48,7 +48,7 @@ describe('what is left before the deploy', () => {
       'enter STRIPE_SECRET_KEY',
       'enter RESEND_API_KEY',
       'choose when migrations run',
-      'confirm what is deleted'
+      'confirm what will be deleted'
     ]);
   });
 

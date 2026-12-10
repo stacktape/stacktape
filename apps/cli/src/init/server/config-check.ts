@@ -26,7 +26,7 @@ const humanise = (text: string, resource: string | undefined, path: string[]): L
   if (missing !== null) {
     const full = missing[1] === undefined ? path : keysOf(missing[1]);
     return {
-      message: `${full.at(-1) ?? 'A property'} is missing.`,
+      message: full.length > 0 ? `Add required property ${full.at(-1)}.` : 'Add the required property.',
       path: full,
       isMissing: true,
       ...(resource ? { resource } : {})
@@ -43,7 +43,7 @@ const humanise = (text: string, resource: string | undefined, path: string[]): L
   const unknownKey = /^Unknown propert(?:y|ies): `([^`]+)`/.exec(text);
   if (unknownKey !== null) {
     return {
-      message: `${unknownKey[1]} is not a property Stacktape knows.`,
+      message: `${unknownKey[1]} isn't a Stacktape property.`,
       path: [...path, unknownKey[1]!],
       ...(resource ? { resource } : {})
     };
@@ -78,7 +78,7 @@ const sentence = (error: string): Located => {
   if (noParam !== null) return { message: `There is no resource called ${noParam[1]}.`, token: `'${noParam[1]}'` };
   const noDirective = /^Unknown directive `([^`]+)`/.exec(error);
   if (noDirective !== null) {
-    return { message: `$${noDirective[1]} is not a directive Stacktape knows.`, token: `$${noDirective[1]}(` };
+    return { message: `$${noDirective[1]} isn't a Stacktape directive.`, token: `$${noDirective[1]}(` };
   }
   const named = /`([^`]+)`/.exec(error)?.[1];
   return {
@@ -218,7 +218,7 @@ export const configProblems = async (error: string, edit: Edited): Promise<Confi
         ? problem
         : {
             ...problem,
-            message: `${written} is not a property Stacktape knows.`,
+            message: `${written} isn't a Stacktape property.`,
             hint: `Did you mean ${problem.path!.at(-1)}?`,
             path: [...problem.path!.slice(0, -1), written]
           };

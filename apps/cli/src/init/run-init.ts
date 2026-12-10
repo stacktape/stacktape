@@ -177,11 +177,11 @@ export const chooseAgent = (
 const AGENT_COPY: Readonly<Record<string, { label: string; description: string }>> = {
   'claude-code': {
     label: 'Claude Code',
-    description: 'Sends the files it reads to Anthropic, on your Claude plan'
+    description: 'Sends the files it reads to Anthropic, on your Claude plan.'
   },
   codex: {
     label: 'Codex',
-    description: 'Sends the files it reads to OpenAI, on your Codex plan'
+    description: 'Sends the files it reads to OpenAI, on your existing plan.'
   }
 };
 
@@ -355,7 +355,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   // announcing one here would be announcing a decision they have not made.
   if (presentation === 'terminal') {
     if (options.presentation === undefined && process.env.CI === undefined) {
-      say(`No display here, so init runs in the terminal. To use the browser: ${cliCommand()} init --no-browser`);
+      say(`No display found; running in terminal. To start the wizard: ${cliCommand()} init --no-browser`);
     }
     if (agent !== undefined) {
       say(readingLine(AGENT_COPY[agent.id]!.label));
@@ -577,7 +577,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
           return finished;
         })
         .catch((error: unknown) => {
-          say(signal.aborted ? 'Stopped reading your project.' : 'Reading your project failed. See the browser.');
+          say(signal.aborted ? 'Stopped reading your project.' : "Couldn't read your project. See the browser.");
           throw error;
         });
       analysisMs = Date.now() - analysisStartedAt;
@@ -928,7 +928,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       })
     );
     await (openBrowser ?? (async () => {}))(session.server.url).catch(() => {
-      say('No browser opened. Open the link above.');
+      say("Couldn't open your browser. Open the link above.");
     });
   }
 

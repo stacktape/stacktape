@@ -207,9 +207,9 @@ export function ReviewPane({
   if (selected !== undefined && !hasPicked) setHasPicked(true);
 
   const lockedReason = isLocked
-    ? 'Unavailable while stacktape init is disconnected or deploying'
+    ? "Can't edit while disconnected or deploying"
     : isBroken
-      ? `Fix ${filename} first`
+      ? `Fix ${filename} to edit`
       : undefined;
   const setByCode = state.configEdit?.lockedSettings ?? {};
 
@@ -233,7 +233,7 @@ export function ReviewPane({
         }
         onChange={(value) => changeSetting(database.name, 'access', value)}
         price={price}
-        reason={setByCode[database.name]?.includes('access') === true ? 'Your code sets this' : undefined}
+        reason={setByCode[database.name]?.includes('access') === true ? `Set in ${filename}` : undefined}
         resourceName={database.name}
         setting={{ ...access, label: 'Database reachable from' }}
         value={pending[database.name]?.access ?? access.value}
@@ -400,7 +400,7 @@ export function ReviewPane({
             {isBroken ? (
               <output className="rv-diagram-hint rv-diagram-hint--outdated">
                 <BiErrorCircle aria-hidden size={14} />
-                The last {filename} that worked
+                Showing last valid {filename}
               </output>
             ) : (
               // A picture of many resources fills its frame: the hint would sit on a node, and the rows open the same.
@@ -422,6 +422,7 @@ export function ReviewPane({
           {picked !== undefined ? (
             <ResourcePanel
               backLabel={threeColumns ? 'Overview' : 'All resources'}
+              filename={filename}
               hasNoPrice={hasNoPrice}
               key={picked.name}
               lockedReason={lockedReason}
@@ -595,7 +596,7 @@ function ProjectSettings({
         {existing.length > 0 && (
           <PlainSettingRow
             about={`This deploy is a separate copy on AWS. Nothing in the ${tools} setup changes, and it keeps running.`}
-            label={`${tools} config`}
+            label={`${tools} setup`}
           >
             <span className="rv-plain-value">Left as it is</span>
           </PlainSettingRow>

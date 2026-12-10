@@ -38,8 +38,8 @@ describe('the problems a compile finds in an edited file', () => {
     expect(await configProblems(error, { yaml: YAML })).toEqual([
       { message: 'region cannot be "eu-nowhere-1".', line: 1 },
       { message: 'relational-databse is not a resource type.', hint: 'Did you mean "relational-database"?', line: 4 },
-      { message: 'instanceSiz is not a property Stacktape knows.', hint: 'Did you mean instanceSize?', line: 10 },
-      { message: 'appDirectory is missing.', line: 13 },
+      { message: "instanceSiz isn't a Stacktape property.", hint: 'Did you mean instanceSize?', line: 10 },
+      { message: 'Add required property appDirectory.', line: 13 },
       { message: 'name cannot be "no".', line: 17 }
     ]);
   });
@@ -55,7 +55,7 @@ describe('the problems a compile finds in an edited file', () => {
       await configProblems('Unknown directive `Secrt`. Only built-in and registered custom directives can be used.', {
         yaml: YAML
       })
-    ).toEqual([{ message: '$Secrt is not a directive Stacktape knows.', line: 18 }]);
+    ).toEqual([{ message: "$Secrt isn't a Stacktape directive.", line: 18 }]);
   });
 
   it('points at the same place in TypeScript', async () => {

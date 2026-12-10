@@ -99,7 +99,7 @@ test('once the CLI stops, the page freezes and says what is true for its step', 
   // The CLI says goodbye, so nothing has to time out first.
   const bar = page.locator('.w-stopped');
   await expect(bar).toContainText('stacktape init has stopped. stacktape.yml is saved.', { timeout: 2_000 });
-  await expect(bar.getByRole('button', { name: 'Copy the deploy command' })).toBeEnabled();
+  await expect(bar.getByRole('button', { name: 'Copy deploy command' })).toBeEnabled();
   await expect(page.locator('main')).toHaveAttribute('inert', '');
   await expect(page).toHaveTitle('Stopped · saas-starter');
 });

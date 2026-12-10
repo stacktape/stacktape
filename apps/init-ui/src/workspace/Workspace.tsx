@@ -643,7 +643,7 @@ export function Workspace({
   const fixLabel = brokenLine === undefined ? `Fix ${filename}` : `Fix line ${brokenLine}`;
   const barNote = isBlocked ? (
     <button className="ws-fix" onClick={goToProblem} type="button">
-      {fixLabel} to continue
+      {brokenLine === undefined ? `${fixLabel} to continue` : `Go to error on line ${brokenLine}`}
     </button>
   ) : (
     `Saves ${filename}${draft.shown === 'typescript' && state.hasPackageJson === true ? ', updates package.json' : ''}`
@@ -707,7 +707,7 @@ export function Workspace({
             </>
           ) : phase === 'reveal' ? (
             <>
-              <h1 className="ws-title">Drafting stacktape.yml</h1>
+              <h1 className="ws-title">Drafting your configuration</h1>
               {focusedStory !== undefined && (
                 <Finding
                   citation={focusedCitation}
@@ -1142,7 +1142,7 @@ function Waiting({
       )}
       <p className="ws-waiting-label">
         {found.length === 0
-          ? 'Waiting for the first finding'
+          ? 'Results will appear here.'
           : `${agentLabel ?? 'Stacktape'} is checking what else your app needs`}
       </p>
     </div>

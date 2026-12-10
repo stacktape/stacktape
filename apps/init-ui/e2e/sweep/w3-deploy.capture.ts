@@ -176,7 +176,7 @@ flow('a secret that cannot be saved', { ...NEW_CUSTOMER, secrets: 'fail' }, asyn
     note: 'They pressed Deploy to dev. Their AWS user may not write to Secrets Manager.',
     reach: async () => {
       await deployButton(page).click();
-      await page.getByText('not allowed to save secrets').first().waitFor();
+      await page.getByText("Couldn't save secrets").first().waitFor();
     }
   });
 });

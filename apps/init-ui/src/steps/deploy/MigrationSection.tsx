@@ -17,7 +17,7 @@ const TITLE = (
   <>
     Database migrations
     <InfoTip about="database migrations">
-      Your app creates its tables with migrations. Something has to run them before the app gets traffic.
+      Choose when to run your migration command so the database schema matches your app.
     </InfoTip>
   </>
 );

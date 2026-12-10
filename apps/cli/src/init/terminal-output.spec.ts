@@ -66,7 +66,7 @@ describe('the end of a wizard session', () => {
   it('during a deploy on AWS, says AWS carries on, where to follow it and how to remove a stack it created', () => {
     const state = { projectName: 'orders', configFile, deployment: deployment({}) };
     const created = ending(state, { reachedAws: true, creates: true });
-    expect(created.text).toContain('AWS is still working on orders-dev in eu-west-1');
+    expect(created.text).toContain('AWS is still deploying orders-dev in eu-west-1');
     expect(created.text).toContain('https://eu-west-1.console.aws.amazon.com/cloudformation/');
     expect(created.text).toContain(deleteCommand);
     expect(created.finished).toBe(false);

@@ -230,13 +230,13 @@ export function LivePanel({
           icon={<BiCodeAlt size={17} />}
           title="Deploy from your terminal"
         >
-          <CommandLine command={nextDeployCommand(state)} fill label="Copy the deploy command" />
+          <CommandLine command={nextDeployCommand(state)} fill label="Copy deploy command" />
         </Row>
       </ul>
       <p className="r-live-terminal">
         {isStopped ? (
           <>
-            <span className="w-code">{cli('init')}</span> was stopped, so the buttons above are off. Your app keeps
+            <span className="w-code">{cli('init')}</span> was stopped, so the buttons above won't work. Your app keeps
             running.
           </>
         ) : (
@@ -313,7 +313,7 @@ function ManageDeployment({
           <div>
             <h2 className="w-manage-title">Remove this deployment</h2>
             <p className="w-quiet">
-              Deletes everything this deploy created on AWS.
+              Deletes this stack from AWS. Any saved secrets stay.
               {data.length > 0 && (
                 <>
                   {' '}
@@ -355,7 +355,7 @@ function ManageDeployment({
                   <span className="w-code">deletionProtection: false</span> on <CodeNames names={protectedNames} />,
                   then deploy:
                 </span>
-                <CommandLine command={stackCommand('deploy', target)} fill label="Copy the deploy command" />
+                <CommandLine command={stackCommand('deploy', target)} fill label="Copy deploy command" />
               </li>
               <li>
                 <span className="w-quiet">Delete the stack:</span>
@@ -365,7 +365,7 @@ function ManageDeployment({
           )}
           {savedSecrets > 0 && (
             <p className="w-quiet r-remove-secrets">
-              A saved secret costs $0.40 a month until you delete it, with{' '}
+              Each saved secret costs $0.40/month until you delete it with{' '}
               <span className="w-code">{cli(`secret delete <name> --region ${target.region}`)}</span>.
             </p>
           )}
@@ -494,22 +494,17 @@ function CodingAgentRow({
         )
       }
       description={
-        isAdded ? (
-          <>{detail} Ask it, for example:</>
-        ) : (
-          `So you can ask ${label} to deploy ${stage}, or to find the errors in its logs.`
-        )
+        isAdded ? <>{detail} Ask it, for example:</> : `Lets ${label} deploy ${stage}, delete it, and read its logs.`
       }
       icon={<BiBot size={17} />}
       isDone={isAdded}
-      label={`Use Stacktape from ${label}`}
+      label={`Add Stacktape to ${label}`}
       title={
         <>
-          Use Stacktape from {label}
+          Add Stacktape to {label}
           <InfoTip about={`adding Stacktape to ${label}`} placement="bottom">
-            Adds the Stacktape MCP server to {label}’s settings for your user, not to this repository: the same as
-            running <span className="w-code">{command}</span>. Its tools can deploy and delete stacks, so {label} uses
-            them under the permissions you gave it.
+            Adds the Stacktape MCP server to {label}'s user settings, not this repo (same as{' '}
+            <span className="w-code">{command}</span>). {label} can then deploy or delete stacks and read logs.
           </InfoTip>
         </>
       }

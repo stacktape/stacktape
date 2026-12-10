@@ -443,7 +443,7 @@ const RELATIONAL_DATABASE: Definition[] = [
       {
         value: 'production',
         label: 'Production',
-        detail: 'On for production stages. Stages named dev, staging, test or preview can be deleted.'
+        detail: 'Protects every stage except non-production names like dev, staging, test, preview, or pr-12.'
       },
       { value: 'always', label: 'Every stage' }
     ],

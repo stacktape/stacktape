@@ -213,11 +213,11 @@ export function DeployTarget({
           {principal !== undefined && (
             <Expand id="deploy-another-account" isOpen={showAnother && !isSwitching}>
               <div className="w-target-another">
-                <p className="w-check-meta">Add it as an AWS profile in a terminal. Then it is in this list.</p>
+                <p className="w-check-meta">Add it as an AWS profile in a terminal to see it in this list.</p>
                 <CommandLine command="aws configure --profile other" fill label="Copy the command" />
                 <div>
                   <Button disabled={isLocked} isLoading={isRechecking} onClick={onRecheck} variant="secondary">
-                    Look for it
+                    Refresh list
                   </Button>
                 </div>
               </div>
@@ -268,7 +268,7 @@ export function DeployTarget({
                 {...(stageProblem !== undefined
                   ? { message: stageProblem, messageTone: 'error' as const }
                   : showStageRule
-                    ? { message: 'Lowercase letters, digits and dashes, 12 at most.' }
+                    ? { message: 'Up to 12 lowercase letters, numbers, or dashes.' }
                     : {})}
               />
             </div>

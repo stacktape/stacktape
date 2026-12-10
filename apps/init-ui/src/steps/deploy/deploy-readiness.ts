@@ -87,7 +87,7 @@ export const deployTodos = ({
     todos.push({ section: 'migrations', field: FIELD.migration, text: 'choose when migrations run' });
   }
   if (needsRemovalConsent) {
-    todos.push({ section: 'summary', field: FIELD.removals, text: 'confirm what is deleted' });
+    todos.push({ section: 'summary', field: FIELD.removals, text: 'confirm what will be deleted' });
   }
   return todos;
 };

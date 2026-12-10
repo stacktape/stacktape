@@ -107,11 +107,11 @@ export function AnalyzeFailedStep({
   );
   /** What to do before trying again, when there is something. */
   const first: ReactNode = outOfCredit ? (
-    `To try again, check or add credit to your ${CREDIT_ACCOUNT[agent.id] ?? `${agent.label} account`} first.`
+    `Your ${CREDIT_ACCOUNT[agent.id] ?? `${agent.label} account`} may be out of credit. Check it, then try again.`
   ) : usesAi ? undefined : (
     <>
-      If it keeps stopping, run <span className="wizard-code whitespace-nowrap">{cli('init --headless')}</span> in a
-      terminal to see the full output.
+      Run <span className="wizard-code whitespace-nowrap">{cli('init --headless')}</span> in a terminal to see the full
+      output.
     </>
   );
 

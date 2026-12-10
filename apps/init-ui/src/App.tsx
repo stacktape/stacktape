@@ -162,8 +162,8 @@ export function App() {
             </h1>
             <p className="w-lede">
               {failure === 'link-used'
-                ? 'The wizard is open in another browser. To use it here instead, run it again in your project:'
-                : 'Run it again in your project:'}
+                ? 'The wizard is open in another browser. To start over here, run this in your project folder:'
+                : 'To start over, run this in your project folder:'}
             </p>
           </header>
           <CommandLine command={cli('init')} fill label="Copy the command" />
@@ -477,7 +477,7 @@ function Stopped({
     case 'analyze':
     case 'analyze-failed':
       return (
-        <StoppedBar text="Run it again to go on.">
+        <StoppedBar text="Run it again in your terminal to start over.">
           <CommandLine command={cli('init')} fill label="Copy the command" />
         </StoppedBar>
       );
@@ -497,7 +497,7 @@ function Stopped({
         return (
           <StoppedBar text={`${file.filename} is saved. You can deploy it from a terminal.`}>
             <CopyButton
-              label="Copy the deploy command"
+              label="Copy deploy command"
               value={stackCommand('deploy', {
                 configPath: file.filename,
                 projectName: state.projectName,
@@ -520,11 +520,11 @@ function Stopped({
   const text = edit?.typescript ?? edit?.yaml ?? state.composition?.configText?.yaml ?? '';
   const name = file?.filename ?? (edit?.typescript === undefined ? 'stacktape.yml' : 'stacktape.ts');
   return file !== undefined ? (
-    <StoppedBar text={`${file.filename} is saved. Run init again to go on.`}>
+    <StoppedBar text={`${file.filename} is saved. Run it again to start over.`}>
       <CommandLine command={cli('init')} fill label="Copy the command" />
     </StoppedBar>
   ) : (
-    <StoppedBar text="This configuration is not saved yet.">
+    <StoppedBar text="This config isn't saved. Copy it before closing this page.">
       <CopyButton label={`Copy ${name}`} value={text} variant="primary" />
     </StoppedBar>
   );

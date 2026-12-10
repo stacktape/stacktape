@@ -178,8 +178,8 @@ export function ConsoleOfferCard({
       }
       description={
         <>
-          Logs, costs, alerts and team access. Free up to $200/month of Stacktape-managed AWS spend. It adds a role to{' '}
-          {account} that lets Stacktape deploy and manage everything in it.
+          Logs, costs, alerts and team access. Free up to $200/month of Stacktape-managed AWS spend. Connecting adds a
+          role to {account} so Stacktape can deploy and manage the whole account.
         </>
       }
       icon={icon}
@@ -210,7 +210,7 @@ export function ConsoleOfferCard({
           )}
         </>
       ) : needsOrganization ? (
-        <Alert tone="danger" title="You need a Stacktape organization first">
+        <Alert tone="danger" title="Couldn't connect. Create an org in the Console.">
           Create one in{' '}
           <a
             className="wizard-link"

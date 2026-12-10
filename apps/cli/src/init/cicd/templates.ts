@@ -93,7 +93,7 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
-# Needed to get AWS credentials for the role.
+# Lets GitHub get AWS credentials using AWS_DEPLOY_ROLE_ARN.
 permissions:
   id-token: write
   contents: read

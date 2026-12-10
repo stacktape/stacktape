@@ -65,24 +65,32 @@ const failedTitle = (deployment: Deployment, model: DeployModel, aftermath: Afte
 };
 
 /** What the failed deploy leaves on AWS, and whether that costs anything. */
-const aftermathText = (aftermath: Aftermath, deployment: Deployment, update: boolean): string => {
+const aftermathText = (
+  aftermath: Aftermath,
+  deployment: Deployment,
+  update: boolean,
+  /** Nothing of this stage costs anything: it is a first deploy and no secret was saved for it. */
+  billsNothing: boolean
+): string => {
   const { stage } = deployment;
   switch (aftermath) {
     case 'nothing':
-      if (wasInterrupted(deployment)) return 'AWS had not started creating your app.';
+      if (wasInterrupted(deployment)) {
+        return `AWS hadn't started creating your app.${billsNothing ? ' Nothing is billed.' : ''}`;
+      }
       return update
         ? `Nothing changed on AWS. ${stage} still runs the version from before.`
         : 'Nothing was created on AWS, so there is nothing to pay for.';
     case 'removed':
-      return 'AWS deletes everything this deploy created, so nothing stays running or billed.';
+      return 'AWS is deleting everything this deploy created. Nothing will stay running or billed.';
     case 'restored':
-      return `AWS puts ${stage} back to the version that was running. Your app keeps running.`;
+      return `AWS is restoring ${stage} to the previous version. Your app keeps running.`;
     case 'kept':
       return `Your app keeps running on ${stage}.`;
     case 'live':
-      return 'It is running on AWS, and billed. Only the step after it has to run again.';
+      return 'Your app is running on AWS and being billed. Only the step after deploy needs to run again.';
     case 'unknown':
-      return 'AWS may still be working on it by itself, and what it created is billed. Check the stack before you deploy again.';
+      return 'AWS may still be running the deploy, and anything it creates is billed. Check the stack before you deploy again.';
   }
 };
 
@@ -164,11 +172,11 @@ export function DeployFailedStep({
           )}
         </h1>
         <p className="w-lede">
-          {aftermathText(aftermath, deployment, update)}
+          {aftermathText(aftermath, deployment, update, !update && (state.secrets?.set.length ?? 0) === 0)}
           {aftermath === 'removed' && (state.secrets?.set.length ?? 0) > 0
-            ? ' The secrets you saved stay, at $0.40 a month each.'
+            ? ' Saved secrets stay at $0.40/month each.'
             : ''}
-          {aftermath === 'restored' && migrates ? ' Database changes your migrations made stay.' : ''}
+          {aftermath === 'restored' && migrates ? ' Database changes from your migrations stay.' : ''}
         </p>
         {Number.isFinite(ran) && Number.isFinite(started) && ran > started && (
           <p className="r-failed-when">
@@ -201,8 +209,8 @@ export function DeployFailedStep({
       </header>
 
       {deployment.keptPartialProgress === true && (
-        <Alert className="r-kept" tone="warning" title="What this attempt created stays, and is billed">
-          Deploying again uses it. To go back to the version before it instead:
+        <Alert className="r-kept" tone="warning" title="Resources from this attempt stay on AWS and are billed">
+          Deploying again reuses them. To restore the previous version:
           <CommandLine command={stackCommand('stack recover', target)} fill label="Copy the recover command" />
         </Alert>
       )}
@@ -317,8 +325,8 @@ export function DeployFailedStep({
         <div className="r-after-fix">
           <LabelledCommand
             command={stackCommand('deploy', target)}
-            copyLabel="Copy the deploy command"
-            label={`${cli('init')} was stopped. Deploy again from your project’s folder:`}
+            copyLabel="Copy deploy command"
+            label={`${cli('init')} was stopped. Deploy again from your project folder:`}
           />
         </div>
       )}

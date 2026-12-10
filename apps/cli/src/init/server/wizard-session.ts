@@ -1212,7 +1212,7 @@ export const startWizardSession = async ({
       text === undefined ? undefined : await readEdit(isTypescript ? { typescript: text } : { yaml: text });
     if (count !== configEditCount || deploymentInFlight()) return false;
     if (merged === undefined || merged.error !== undefined) {
-      refuse('Not changed: your edits are on the same lines.');
+      refuse("Couldn't apply this without overwriting your edits. Change it in the file.");
       return false;
     }
     untweaked = without;
@@ -1273,7 +1273,7 @@ export const startWizardSession = async ({
     const isExact =
       next !== undefined && next.error === undefined && isSameConfig(resourcesOfText(next.yaml), expected);
     if (isExact) takeEdit(next, { isTrusted: edit.check !== 'checking' });
-    else refuse('Not changed: your code sets that value.');
+    else refuse("Couldn't update this because your code computes it. Change it in the file.");
   };
 
   /** A region written into an edited file. */
@@ -1291,7 +1291,7 @@ export const startWizardSession = async ({
         : await readEdit(edit.typescript === undefined ? { yaml: source } : { typescript: source });
     if (count !== configEditCount) return;
     if (next === undefined || next.error !== undefined || regionOfText(next.yaml) !== region) {
-      refuse('Not changed: your code sets the region.');
+      refuse("Couldn't set the region because your code computes it. Change it in the file.");
       return;
     }
     takeEdit(next, { isTrusted: edit.check !== 'checking' });
@@ -2586,7 +2586,9 @@ const yamlError = (yaml: string): { error?: string; errorLine?: number } => {
   try {
     const parsed = parseYaml(yaml) as unknown;
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { error: yaml.trim() === '' ? 'The file is empty.' : 'The file has no resources section.' };
+      return {
+        error: yaml.trim() === '' ? 'The file is empty. Undo or discard edits.' : 'Add a resources section to the file.'
+      };
     }
     return {};
   } catch (error) {

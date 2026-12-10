@@ -46,9 +46,9 @@ export const plainMessage = (message: string, written: string): string => {
       : `${value === '' ? 'This' : value} is not allowed here. Ctrl+Space lists what is.`;
   }
   const missing = /^Missing property "([^"]+)"\.$/.exec(message);
-  if (missing !== null) return `${missing[1]} is missing.`;
+  if (missing !== null) return `Add required property ${missing[1]}.`;
   const unknown = /^Property (\S+) is not allowed\.$/.exec(message);
-  if (unknown !== null) return `${unknown[1]} is not a property Stacktape knows.`;
+  if (unknown !== null) return `${unknown[1]} isn't a Stacktape property.`;
   return message.split('\n')[0]!;
 };
 
@@ -73,10 +73,12 @@ export const shownProblems = (
     .toSorted(byLine);
   if (isUnreadable) return blocking;
   const lines = new Set(refused.map((problem) => problem.line));
-  // "instanceSize is missing" says again what "instanceSizee … Did you mean instanceSize?" just did.
+  // "Add required property instanceSize" says again what "instanceSizee … Did you mean instanceSize?" just did.
   const meant = new Set(refused.flatMap((problem) => /^Did you mean (\S+)\?$/.exec(problem.hint ?? '')?.[1] ?? []));
   const others = inEditor
-    .filter(({ line, message }) => !lines.has(line) && !meant.has(/^(\S+) is missing\.$/.exec(message)?.[1] ?? ''))
+    .filter(
+      ({ line, message }) => !lines.has(line) && !meant.has(/^Add required property (\S+)\.$/.exec(message)?.[1] ?? '')
+    )
     .map(({ line, message, isError }) => ({ line, message, isBlocking: isBlocked && isError }))
     .toSorted(byLine);
   return [...blocking, ...others];

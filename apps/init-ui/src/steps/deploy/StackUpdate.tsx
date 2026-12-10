@@ -47,13 +47,13 @@ export function StackUpdate({
       <p className="w-update-title">
         <BiErrorCircle aria-hidden size={16} />
         <span>
-          {hasChanged ? 'Nothing was deployed: the stack changed since you looked. ' : ''}
+          {hasChanged ? "Couldn't update: the stack changed in AWS. Check what changed and try again. " : ''}
           <span className="w-nobreak">{target.stackName}</span> is already running. This updates it
           {existingFilename === undefined ? '' : ` from ${filename}, not from your ${existingFilename}`}.
         </span>
       </p>
       {changes === undefined ? (
-        <p className="w-update-line">It removes anything {filename} does not have.</p>
+        <p className="w-update-line">Updating removes anything not in {filename}.</p>
       ) : (
         <>
           {changes.removed.length > 0 && (

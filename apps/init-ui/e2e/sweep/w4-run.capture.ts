@@ -809,7 +809,7 @@ flow('live, coding agent', { ...NEW_CUSTOMER, agentSetup: 'held' }, async (conte
   const wizard = await start();
   await deployFromStart(page);
   await waitForLive(page);
-  const row = page.getByRole('region', { name: 'Use Stacktape from Claude Code' });
+  const row = page.getByRole('region', { name: 'Add Stacktape to Claude Code' });
   await shoot({
     title: 'Adding Stacktape to Claude Code',
     note: 'They pressed "Add to Claude Code".',
@@ -1162,7 +1162,7 @@ flow('the CLI stops after the deploy', NEW_CUSTOMER, async ({ page, start, shoot
     viewportOnly: true,
     reach: async () => {
       await wizard.stop();
-      await page.getByText('was stopped, so the buttons above are off').waitFor({ timeout: 10_000 });
+      await page.getByText("was stopped, so the buttons above won't work").waitFor({ timeout: 10_000 });
     }
   });
 });

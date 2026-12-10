@@ -191,7 +191,7 @@ export const wizardEnding = ({
   if (deployment === undefined) {
     return {
       lines: [
-        'The wizard is closed.',
+        'The wizard is closed. Nothing was deployed.',
         ...labelled([
           ['Saved', configFile.filename],
           ['Deploy it', deploy]
@@ -221,8 +221,8 @@ export const wizardEnding = ({
   if (deployment.status === 'running' && deployReachedAws) {
     return {
       lines: [
-        `Stopped watching the deploy. AWS is still working on ${stackName} in ${deployment.region}, and bills what it creates.`,
-        ...labelled([['Follow it', cloudFormationUrl(deployment.region, stackName)], ...remove])
+        `Stopped watching. AWS is still deploying ${stackName} in ${deployment.region} and bills what it creates.`,
+        ...labelled([['View in AWS', cloudFormationUrl(deployment.region, stackName)], ...remove])
       ],
       finished: false
     };
@@ -283,7 +283,7 @@ export const decisionSentence = ({ kind, chosen, parameters }: Pick<Assumption, 
     case 'environment-variable-timing':
       return `${value('environmentVariableName', 'A variable')}: read when the app ${chosen === 'build-time' ? 'is built' : 'starts'}.`;
     case 'unconfirmed-claim':
-      return `${value('claimedValue', 'Something')}: ${chosen === 'accept' ? 'included' : 'left out'}, but no line of your code proves it is used.`;
+      return `${value('claimedValue', 'Something')}: ${chosen === 'accept' ? 'included' : 'left out'}. No usage found in your code.`;
     case 'migration-timing-unknown':
       return chosen === 'deploy-hook'
         ? 'Database migrations: run on every deploy.'
@@ -445,6 +445,6 @@ export const nothingToDeployHints = ({
   cli: string;
 }): string[] => [
   ...gaps,
-  ...nearbyApps.map((path) => `An app in ${path}? Run ${commandLine(cli, 'init', { projectDirectory: path })}`),
+  ...nearbyApps.map((path) => `Did you mean ${path}? Run: ${commandLine(cli, 'init', { projectDirectory: path })}`),
   ...(nearbyApps.length === 0 ? [`Start from a ready-made project: ${cli} init --starter-project`] : [])
 ];

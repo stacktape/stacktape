@@ -423,10 +423,10 @@ function FileStatusRow({
           {draft.isEdited && (
             <>
               <button aria-pressed={comparing} className="ws-status-button" onClick={onCompare} type="button">
-                {comparing ? 'Hide changes' : 'Changes'}
+                {comparing ? 'Hide changes' : 'Show changes'}
               </button>
               <button className="ws-status-button" onClick={draft.discard} type="button">
-                Discard
+                Discard edits
               </button>
             </>
           )}

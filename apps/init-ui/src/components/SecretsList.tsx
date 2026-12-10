@@ -41,6 +41,7 @@ export function SecretsList({
   environmentFile,
   isLocked,
   canLeaveOut,
+  filename,
   showMissing,
   pendingName,
   onDraft,
@@ -66,6 +67,8 @@ export function SecretsList({
   isLocked: boolean;
   /** False while the file is edited by hand: a variable is taken out there. */
   canLeaveOut: boolean;
+  /** The config file's name, for saying where a skipped variable is missing. */
+  filename: string;
   /** Deploy was pressed: the empty rows say they are needed. */
   showMissing: boolean;
   /** The secret that is being left out or added back. */
@@ -114,7 +117,9 @@ export function SecretsList({
             <div className="w-secret-label">
               <span className="w-secret-name">{secret.variable}</span>
             </div>
-            <p className="w-secret-out">{secret.reason ?? 'Left out. The app runs without this value.'}</p>
+            <p className="w-secret-out">
+              {secret.reason ?? `Skipped. Not in ${filename}${canLeaveOut ? '; use Add to include it' : ''}.`}
+            </p>
             {canLeaveOut && (
               <button
                 aria-label={`Add ${secret.variable}`}
@@ -207,17 +212,17 @@ function SecretRow({
     failure !== undefined && !isKept
       ? secretFailure(failure).text
       : isUnreachable(entry, value)
-        ? 'This address is on this machine. AWS cannot reach it.'
+        ? "AWS can't reach this local address. Enter a remote address."
         : showMissing && isEmpty && !isKept
           ? isReplacing
-            ? 'Enter the new value, or keep the one in AWS.'
-            : 'Needed to deploy. Skip it if the app runs without it.'
+            ? 'Enter a new value, or cancel to keep the one in AWS.'
+            : 'Enter a value, or skip it if the app runs without it.'
           : undefined;
   const warning =
     local === undefined
       ? undefined
       : local === 'local'
-        ? 'This is for your machine. Change it if AWS needs another value.'
+        ? 'Points to your machine. Change it if the deployed app needs another value.'
         : 'This looks like an example value.';
   const source = entry.source === undefined ? undefined : shortPath(entry.source.file, entry.source.line);
   const origin =
@@ -361,7 +366,7 @@ function PermissionRequest({ detail }: { detail: string }) {
   const request = `Please allow ${login ?? 'my AWS login'} to use secretsmanager:CreateSecret, secretsmanager:PutSecretValue and secretsmanager:ListSecrets. I need them to deploy with Stacktape.`;
   return (
     <div className="w-secret-request">
-      <p className="w-check-meta">Use another AWS login above, or send this to whoever manages the AWS account:</p>
+      <p className="w-check-meta">Use another AWS profile above, or send this to whoever manages the AWS account:</p>
       <p className="w-secret-request-text">{request}</p>
       <div>
         <CopyButton label="Copy the request" value={request} />

@@ -16,9 +16,9 @@ describe('what the editor says, in plain words', () => {
 
   it('names the property', () => {
     expect(plainMessage('Property instanceSizee is not allowed.', '')).toBe(
-      'instanceSizee is not a property Stacktape knows.'
+      "instanceSizee isn't a Stacktape property."
     );
-    expect(plainMessage('Missing property "type".', '')).toBe('type is missing.');
+    expect(plainMessage('Missing property "type".', '')).toBe('Add required property type.');
   });
 
   it('finds no meaning where there is none', () => {
@@ -56,8 +56,8 @@ describe('the problems of a file', () => {
   it('does not say what is missing once it has said what was misspelled', () => {
     expect(
       shownProblems(
-        [{ message: 'instanceSizee is not a property Stacktape knows.', hint: 'Did you mean instanceSize?', line: 14 }],
-        [{ line: 13, message: 'instanceSize is missing.', isError: false }],
+        [{ message: "instanceSizee isn't a Stacktape property.", hint: 'Did you mean instanceSize?', line: 14 }],
+        [{ line: 13, message: 'Add required property instanceSize.', isError: false }],
         { isBlocked: true }
       )
     ).toHaveLength(1);
