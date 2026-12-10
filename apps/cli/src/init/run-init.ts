@@ -502,10 +502,6 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   /** Wall-clock time from the first paid attempt through its terminal retry/repair outcome. */
   let deployStartedAt: number | undefined;
   let deployMs: number | undefined;
-  /** The child must not outlive an explicit Ctrl+C/termination of the wizard. */
-  let activeDeploy: DeployHandle | undefined;
-  let activeTargetCheck: { controller: AbortController; finished: Promise<unknown> } | undefined;
-  let agentWasSkipped = false;
   /** Set once the session is ending: a deploy cut short then is not reported as one that failed. */
   let closing = false;
   /** What the running deploy has done so far, for the last words if it is cut short. */
@@ -513,6 +509,10 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   const createdStacks = new Set<string>();
   /** The file the terminal last named, so saving the same one again prints nothing. */
   let namedConfigPath: string | undefined;
+  /** The child must not outlive an explicit Ctrl+C/termination of the wizard. */
+  let activeDeploy: DeployHandle | undefined;
+  let activeTargetCheck: { controller: AbortController; finished: Promise<unknown> } | undefined;
+  let agentWasSkipped = false;
 
   // Opened before anything is read, and nothing is read until the user says so. The analysis spends
   // their own agent subscription, so it starts on a button they pressed after seeing what it will do
@@ -526,6 +526,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount }),
     consoleUrl: new URL(stacktapeConsoleUrl()).origin,
     cliCommand: cliCommand(),
+    hasPackageJson: existsSync(join(repositoryRoot, 'package.json')),
     agents: agentOptions(available, agent),
     ...(mode === undefined ? {} : { mode }),
     ...(options.preferences === undefined ? {} : { preferences: options.preferences }),

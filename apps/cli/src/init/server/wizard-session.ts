@@ -166,6 +166,7 @@ export const startWizardSession = async ({
   awsAccount,
   consoleUrl,
   cliCommand,
+  hasPackageJson,
   agents = [],
   result,
   start,
@@ -212,6 +213,7 @@ export const startWizardSession = async ({
   consoleUrl?: string;
   /** How a Stacktape command is typed on this machine, for the ones the page hands out. `stacktape` when absent. */
   cliCommand?: string;
+  hasPackageJson?: boolean;
   /** Ways of reading the project, best first. Offered before anything runs. */
   agents?: WizardAgentOption[];
   /** A finished mission. Supplied instead of `start` when there is nothing left to run. */
@@ -802,6 +804,7 @@ export const startWizardSession = async ({
     ...(awsAccount === undefined ? {} : { awsAccount }),
     ...(consoleUrl === undefined ? {} : { consoleUrl }),
     ...(cliCommand === undefined ? {} : { cliCommand }),
+    ...(hasPackageJson === undefined ? {} : { hasPackageJson }),
     ...(agents.length === 0 ? {} : { agents }),
     ...(choice === undefined ? {} : { choice }),
     ...(configFile === undefined ? {} : { configFile }),

@@ -184,6 +184,8 @@ export type WizardState = {
   consoleUrl?: string;
   /** How a Stacktape command is typed on this machine (`npx stacktape`). `stacktape` when absent. */
   cliCommand?: string;
+  /** The project has a `package.json`, which saving a TypeScript configuration changes too. */
+  hasPackageJson?: boolean;
   /** How the project can be read, best first. Offered before anything runs. */
   agents?: WizardAgentOption[];
   /** What the user picked on the first screen. */
