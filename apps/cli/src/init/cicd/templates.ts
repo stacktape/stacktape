@@ -77,7 +77,7 @@ const github = ({ configPath, stage, region, projectName, cliVersion }: Pipeline
     },
     STACKTAPE_API_KEY_SECRET
   ],
-  contents: `# Written by \`stacktape init\`. Yours to edit.
+  contents: `# Created by stacktape init. You can edit this file.
 #
 # Add these secrets in Settings > Secrets and variables > Actions:
 #   AWS_DEPLOY_ROLE_ARN   IAM role that trusts this repository
@@ -132,7 +132,7 @@ const gitlab = ({ configPath, stage, region, projectName, cliVersion }: Pipeline
   path: '.gitlab-ci.yml',
   authSummary: 'Uses an AWS access key stored as a masked, protected CI/CD variable.',
   requiredSecrets: [...AWS_KEY_SECRETS, STACKTAPE_API_KEY_SECRET],
-  contents: `# Written by \`stacktape init\`. Yours to edit.
+  contents: `# Created by stacktape init. You can edit this file.
 #
 # Add these masked, protected variables in Settings > CI/CD > Variables:
 #   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
@@ -165,7 +165,7 @@ const bitbucket = ({ configPath, stage, region, projectName, cliVersion }: Pipel
   path: 'bitbucket-pipelines.yml',
   authSummary: 'Uses an AWS access key stored as a secured repository variable.',
   requiredSecrets: [...AWS_KEY_SECRETS, STACKTAPE_API_KEY_SECRET],
-  contents: `# Written by \`stacktape init\`. Yours to edit.
+  contents: `# Created by stacktape init. You can edit this file.
 #
 # Add these secured variables in Repository settings > Repository variables:
 #   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY

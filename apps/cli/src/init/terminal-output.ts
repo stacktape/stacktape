@@ -312,13 +312,13 @@ export const decisionSentence = ({ kind, chosen, parameters }: Pick<Assumption, 
     }
     case 'sqlite-persistence':
       return chosen === 'accept-ephemeral'
-        ? 'SQLite: the file starts empty after every deploy.'
-        : 'SQLite: the file is kept on a disk, so the app runs as one copy.';
+        ? "SQLite: the file isn't kept, so its data is lost on every deploy and restart."
+        : 'SQLite: the file is kept on a disk, so only one copy of the app runs.';
     case 'local-filesystem-writes':
       return chosen === 'object-storage'
         ? `Files ${value('serviceName', 'your app')} writes: saved in a new storage bucket.`
         : chosen === 'persistent-volume'
-          ? `Files ${value('serviceName', 'your app')} writes: kept on a disk, so the app runs as one copy.`
+          ? `Files ${value('serviceName', 'your app')} writes: kept on a disk, so only one copy of the app runs.`
           : `Files ${value('serviceName', 'your app')} writes: lost on every deploy, restart, or crash.`;
     case 'environment-variable-timing':
       return `${value('environmentVariableName', 'A variable')}: ${chosen === 'build-time' ? 'read at build time. Its value goes into the build' : 'read when the app starts'}.`;
