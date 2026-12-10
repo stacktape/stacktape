@@ -1814,39 +1814,41 @@ export const startWizardSession = async ({
               return readEnvironmentValues({ repositoryRoot, names: new Set(requiredSecretVariables(resources)) });
             }
           }),
-      onConfigText: async (edit) => {
-        if (composition === undefined || deploymentInFlight()) return buildState();
-        let text: { yaml: string } | { typescript: string } | null;
-        if (edit !== null && 'format' in edit) {
-          // The edited file rewritten in the other format: what it defines stays, its comments and code do not.
-          const current = configEdit;
-          const isTypescript = current?.typescript !== undefined;
-          if (current === undefined || current.error !== undefined || (edit.format === 'typescript') === isTypescript) {
-            return buildState();
+      onConfigText: (edit) =>
+        // In turn with the settings: one picked right after typing is written into what was typed.
+        inTurn(async () => {
+          if (composition === undefined || deploymentInFlight()) return;
+          let text: { yaml: string } | { typescript: string } | null;
+          if (edit !== null && 'format' in edit) {
+            // The edited file rewritten in the other format: what it defines stays, its comments and code do not.
+            const current = configEdit;
+            const isTypescript = current?.typescript !== undefined;
+            if (
+              current === undefined ||
+              current.error !== undefined ||
+              (edit.format === 'typescript') === isTypescript
+            ) {
+              return;
+            }
+            const typescript = isTypescript ? undefined : await yamlConfigToTypeScript(current.yaml).catch(() => '');
+            if (typescript === '') return;
+            text = typescript === undefined ? { yaml: current.yaml } : { typescript };
+          } else {
+            text = edit as Exclude<typeof edit, { format: string }>;
           }
-          const count = configEditCount;
-          text = isTypescript
-            ? { yaml: current.yaml }
-            : { typescript: await yamlConfigToTypeScript(current.yaml).catch(() => '') };
-          if (count !== configEditCount || ('typescript' in text && text.typescript === '')) return buildState();
-        } else {
-          text = edit as Exclude<typeof edit, { format: string }>;
-        }
-        // Back to generated, or an edit that changed nothing: the composition is the file again.
-        if (
-          text === null ||
-          ('yaml' in text && text.yaml === configText?.yaml) ||
-          ('typescript' in text && text.typescript === configText?.typescript)
-        ) {
-          dropEdit();
-          return publishNow();
-        }
-        const count = (configEditCount += 1);
-        const read = await readEdit(text);
-        if (count !== configEditCount || composition === undefined || deploymentInFlight()) return buildState();
-        takeEdit(read);
-        return publishNow();
-      },
+          // Back to generated, or an edit that changed nothing: the composition is the file again.
+          if (
+            text === null ||
+            ('yaml' in text && text.yaml === configText?.yaml) ||
+            ('typescript' in text && text.typescript === configText?.typescript)
+          ) {
+            dropEdit();
+            return;
+          }
+          const count = (configEditCount += 1);
+          const read = await readEdit(text);
+          if (count === configEditCount && !deploymentInFlight()) takeEdit(read);
+        }),
       ...(templatePreview === undefined
         ? {}
         : {
