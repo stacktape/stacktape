@@ -8,17 +8,6 @@
   scroll-padding-top: 5rem;
 }
 
-/*
- * "Get started" stays in view through every section as the page's one persistent call to action. The sections keep
- * teal for one headline label each, so the button is a size smaller here than on the site's other pages: it is found
- * when looked for and does not compete with the section under it.
- */
-.home-page .brand-header .brand-button {
-  --stp-control-height: 2.25rem;
-  --stp-button-padding-x: 0.875rem;
-  font-size: 0.8125rem;
-}
-
 @media (width > 40rem) {
   .home-page .home-phone {
     display: none !important;
@@ -27,16 +16,11 @@
 
 @media (max-width: 40rem) {
   .home-page {
-    --site-gutter: 1.25rem;
     --home-caption: 0.8125rem;
   }
 
   html.home-page {
     scroll-padding-top: 3.5rem;
-  }
-
-  .home-page .site-frame {
-    --site-gutter: 1.25rem;
   }
 
   .home-page .home-wide {

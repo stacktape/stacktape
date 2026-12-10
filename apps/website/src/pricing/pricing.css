@@ -1,0 +1,85 @@
+/*
+ * The pricing page's frame, in the home page's language: its sections' scale and tones (`home/sections/scale.css`,
+ * `section.css`), under hairlines, in the home page's frame width. The page's root carries `home-section` and `pr`.
+ *
+ * Three levels, as on the home page: a section (a large headline with one piece of teal tape), a card (a bounded
+ * surface a step above the page) and a sheet (a bill or an account, a step above its card).
+ */
+.pr {
+  --site-width: 88rem;
+  /* The home page's rail card and the sheet inside its pictures (`home/sections/rail/rail.css`). */
+  --pr-surface: #111616;
+  --pr-border: rgb(255 255 255 / 8%);
+  --pr-border-lit: rgb(255 255 255 / 18%);
+  --pr-sheet: #171d1d;
+  --pr-sheet-border: rgb(255 255 255 / 9%);
+  --pr-sheet-shadow: inset 0 1px 0 rgb(255 255 255 / 4%), 0 18px 32px -18px rgb(0 0 0 / 70%);
+  --pr-hair: rgb(255 255 255 / 7%);
+  /* Less room between sections than on the home page: these sections are a screen tall, not a rail. */
+  --pr-section-pad: clamp(4rem, 8.5vw, 8rem);
+}
+
+.pr .pr__part {
+  border-block-start: 1px solid var(--home-line);
+}
+
+.pr .pr__frame {
+  container-type: inline-size;
+  inline-size: min(var(--site-width), 100% - 2 * var(--home-gutter));
+  margin-inline: auto;
+  padding-block: var(--pr-section-pad);
+}
+
+.pr [id] {
+  scroll-margin-block-start: 4.25rem;
+}
+
+.pr .pr-card {
+  border: 1px solid var(--pr-border);
+  background: var(--pr-surface);
+}
+
+.pr .pr-sheet {
+  border: 1px solid var(--pr-sheet-border);
+  background: var(--pr-sheet);
+  box-shadow: var(--pr-sheet-shadow);
+}
+
+.pr code,
+.pr .pr-mono {
+  font-family: var(--home-mono);
+  font-variant-ligatures: none;
+}
+
+.pr code {
+  color: var(--brand-text);
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+
+/* A link inside a line of text: the line's own tone, with a quiet underline. */
+.pr .pr-link {
+  color: var(--brand-text);
+  text-decoration: underline;
+  text-decoration-color: rgb(255 255 255 / 30%);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.28em;
+}
+
+.pr .pr-link:hover {
+  text-decoration-color: currentcolor;
+}
+
+.pr :focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+}
+
+/* A small tick drawn with a square pen. */
+.pr .pr-tick {
+  flex: none;
+  fill: none;
+  stroke: currentcolor;
+  stroke-linecap: square;
+  stroke-width: 1.75;
+}
