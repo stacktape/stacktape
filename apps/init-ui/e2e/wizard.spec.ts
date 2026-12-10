@@ -1076,7 +1076,7 @@ test('signing up on the Deploy step leaves the deploy as it was, and the Console
   await expect(code).toHaveAccessibleDescription(/That code is not correct/);
   await code.fill('424242');
   await code.press('Enter');
-  await expect(page.getByText('Signed in as ada@example.com in Default organization.')).toBeVisible();
+  await expect(page.getByText("Signed in as ada@example.com in Ada's organization.")).toBeVisible();
   await expect(box).toHaveCount(0);
 
   await fillSecrets(page);

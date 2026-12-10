@@ -232,7 +232,7 @@ const main = async (
         const signIn = () => {
           person.email = fields.email!;
           // A new account has only the organization made for it.
-          person.organization = fields.email === 'dev@acme.io' ? 'Acme' : 'ada-personal-org';
+          person.organization = fields.email === 'dev@acme.io' ? 'Acme' : "Ada's organization";
           response.setHeader('set-cookie', 'stacktape.session_token=fixture; Path=/; HttpOnly');
           json(200, { user: { email: fields.email } });
         };
