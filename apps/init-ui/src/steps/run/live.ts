@@ -1,6 +1,6 @@
 import { resourcesOf, type ConfigResources } from '../../config-resources';
 import type { WizardState } from '../../session';
-import { runnableMigration } from '../DeployStep';
+import { runnableMigration } from '../deploy/MigrationSection';
 import { environmentOf } from './failure';
 
 /** What the Live screen says about the app that was deployed. */

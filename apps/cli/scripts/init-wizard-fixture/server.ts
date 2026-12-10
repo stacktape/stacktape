@@ -96,7 +96,7 @@ export type WizardFixtureScenario = {
   /** What saving a secret from the Deploy step does. */
   secrets?: 'succeed' | 'fail';
   /** What saving pasted AWS keys does; after a success the identity check finds the account, or AWS refuses the keys. */
-  awsKeys?: 'succeed' | 'fail' | 'refused' | 'not-accepted';
+  awsKeys?: 'succeed' | 'fail' | 'not-accepted';
   /** Whether Docker answers on this machine (the release command of an SSR site needs it). Defaults to true. */
   docker?: boolean;
   /** How the default AWS profile signs in. Defaults to access keys; `sso` has a session that can expire. */
@@ -526,11 +526,8 @@ const main = async () => {
     createAwsProfile: async () => {
       await sleep(250);
       if (scenario.awsKeys === 'fail') return { ok: false, detail: 'Could not write ~/.aws/credentials.' };
-      if (scenario.awsKeys === 'not-accepted') scenario.aws = 'invalid';
       // A machine with profiles keeps them: the keys become a profile of their own.
-      const profile =
-        savedProfile ??
-        (scenario.aws === 'no-credentials' || scenario.awsKeys === 'not-accepted' ? 'default' : 'stacktape');
+      const profile = savedProfile ?? (scenario.aws === 'no-credentials' ? 'default' : 'stacktape');
       savedProfile = profile;
       if (scenario.aws === 'no-credentials') scenario.aws = 'available';
       return { ok: true, profile, detail: `Saved as AWS profile ${profile} in ~/.aws/credentials.` };
@@ -556,7 +553,11 @@ const main = async () => {
       if (scenario.aws === 'no-credentials') {
         return { available: false, reason: 'no-credentials', detail: 'No AWS credentials were found on this machine.' };
       }
-      if (scenario.awsKeys === 'refused' && savedProfile !== undefined && (profile ?? 'default') === savedProfile) {
+      if (
+        scenario.awsKeys === 'not-accepted' &&
+        savedProfile !== undefined &&
+        (profile ?? 'default') === savedProfile
+      ) {
         return {
           available: false,
           reason: 'rejected',

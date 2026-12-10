@@ -70,7 +70,9 @@ export function App() {
         setState(connected.state);
         open(connected.state);
         if (connected.state.configFile !== undefined) setFormat(connected.state.configFile.format);
-        if (connected.state.deployment !== undefined) setStage(connected.state.deployment.stage);
+        // The stage that was typed survives a reload: the CLI remembers the one it looked at last.
+        const reached = connected.state.deployment?.stage ?? connected.state.deployTarget?.stage;
+        if (reached !== undefined) setStage(reached);
         unsubscribe = connected.subscribe(setState, setConnection);
       } catch (error: unknown) {
         setFailure(error instanceof LinkUsedError ? 'link-used' : 'unreachable');
@@ -181,14 +183,22 @@ export function App() {
     const again = Object.keys(state.composition?.resources ?? {}).length > 0;
     void run(label, () => session.start(agentId, modelId, again), 'That analysis could not be started.');
   };
-  const deployTo = (deployStage: string, region: string, expected: Parameters<Session['deploy']>[2]) => {
-    void run(
+  /** Whether the deploy started: it does not when AWS no longer has what the page showed. */
+  const deployTo = async (
+    deployStage: string,
+    region: string,
+    expected: Parameters<Session['deploy']>[2]
+  ): Promise<boolean> => {
+    let isStarted = false;
+    await run(
       'deploy',
       async () => {
-        await session.deploy(deployStage, region, expected);
+        const next = await session.deploy(deployStage, region, expected);
+        isStarted = next.deployment !== undefined && next.deployment.startedAt !== state.deployment?.startedAt;
       },
       'The deploy could not be started.'
     );
+    return isStarted;
   };
   /**
    * Deploys again after a failure, to the target the last attempt had. The CLI starts only what the page showed, so it
@@ -232,8 +242,8 @@ export function App() {
       isFrozen={isStopped && step !== 'run' && screen !== 'empty'}
       layout={LAYOUT[screen]}
       notice={
-        // While the CLI does not answer, that is the only thing to say. Start shows its own failure by its button.
-        actionFailure !== undefined && connection === 'connected' && screen !== 'start'
+        // While the CLI does not answer, that is the only thing to say. Start and Deploy say a failure where it happened.
+        actionFailure !== undefined && connection === 'connected' && screen !== 'start' && screen !== 'deploy'
           ? { text: actionFailure.text, onDismiss: () => setActionFailure(undefined) }
           : undefined
       }
@@ -299,20 +309,23 @@ export function App() {
       {screen === 'deploy' && (
         <DeployStep
           busy={busy}
+          failure={
+            actionFailure === undefined ? undefined : { label: actionFailure.action, message: actionFailure.text }
+          }
           isLocked={isLocked}
           onAwsKeys={(id, secret) =>
-            void run('aws-keys', () => session.saveAwsKeys(id, secret), 'The keys could not be saved.')
+            void run(
+              'aws-keys',
+              () => session.saveAwsKeys(id, secret),
+              'Couldn’t save the access key. Check it, or set AWS up in a terminal.'
+            )
           }
           onAwsProfile={(profile) =>
-            void run('aws-profile', () => session.setAwsProfile(profile), 'That AWS profile could not be used.')
+            void run('aws-profile', () => session.setAwsProfile(profile), 'Couldn’t use that AWS profile.')
           }
-          onDismissSecret={async (name, dismissed) => {
-            await run(
-              `dismiss-${name}`,
-              () => session.dismissSecret(name, dismissed),
-              dismissed ? 'The secret could not be removed.' : 'The secret could not be put back.'
-            );
-          }}
+          onAwsSignIn={(action) =>
+            void run('aws-sign-in', () => session.signInToAws(action), 'Couldn’t start the AWS sign-in.')
+          }
           onCheckTarget={async (checkStage, region) => {
             try {
               await session.deploy(checkStage, region, { kind: 'check' });
@@ -320,20 +333,32 @@ export function App() {
               // The target line says "could not be checked" from the state; nothing more to show here.
             }
           }}
-          onConfirmSecrets={() => void run('secrets', () => session.confirmSecrets(true), 'Could not record that.')}
+          onConfirmSecrets={(confirmed) =>
+            void run('secrets', () => session.confirmSecrets(confirmed), 'Couldn’t save that choice. Try again.')
+          }
           onDecision={(id, value) => void run(id, () => session.answer(id, value), 'That change could not be applied.')}
           onDeploy={deployTo}
+          onDismissSecret={async (name, dismissed) => {
+            await run(
+              `dismiss-${name}`,
+              () => session.dismissSecret(name, dismissed),
+              dismissed ? 'Couldn’t leave that secret out. Try again.' : 'Couldn’t add that secret back. Try again.'
+            );
+          }}
+          onEditFile={() => go('review')}
           onLoadEnvironment={session.readEnvironmentValues}
-          onRecheck={() => void run('recheck', () => session.recheck(), 'Could not check again.')}
-          onRegion={(region) => void run('region', () => session.setRegion(region), 'That region could not be chosen.')}
-          onSecret={async (name, value) => {
+          onRecheck={async () => {
+            await run('recheck', () => session.recheck(), 'Couldn’t check again. Try once more.');
+          }}
+          onRegion={(region) => void run('region', () => session.setRegion(region), 'Couldn’t switch to that region.')}
+          onSecret={async (name, value, replace) => {
             try {
-              const next = await session.setSecret(name, value, false);
-              return next.secrets?.set.includes(name) === true;
+              const next = await session.setSecret(name, value, replace);
+              return next.secrets?.set.includes(name) === true && next.secrets.failures?.[name] === undefined;
             } catch (error) {
               setActionFailure({
                 action: 'secret',
-                text: error instanceof SessionError ? error.message : 'The secret could not be saved.'
+                text: error instanceof SessionError ? error.message : 'Couldn’t save the secret. Try again.'
               });
               return false;
             }

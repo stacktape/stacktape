@@ -215,10 +215,10 @@ export const DECISION_COPY: Record<string, DecisionCopy> = {
     detail: () => 'Your project has migrations. They have to run against the database before your app serves traffic.',
     option: (value) =>
       value === 'deploy-hook'
-        ? 'As part of each deploy'
+        ? 'With each deploy'
         : value === 'service-startup'
-          ? 'When the app starts (it already does this)'
-          : "I'll run them myself",
+          ? 'When the app starts'
+          : 'I run it myself',
     consequence: (value) => (value === 'deploy-hook' ? 'Nothing for you to remember.' : undefined)
   },
 
