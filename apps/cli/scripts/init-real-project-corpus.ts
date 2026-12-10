@@ -266,6 +266,7 @@ const summarise = async (corpusCase: RealProjectCorpusCase, checkout: string): P
     cleanupRoot = copied.cleanupRoot;
     // Dynamic so STP_DISABLE_TELEMETRY is set before the CLI config module is evaluated.
     const { runInit } = await import('../src/init/run-init');
+    const { renderYaml } = await import('../src/init/write-config');
     const outcome = await runInit({
       repositoryRoot: workRoot,
       projectName: corpusCase.id,
@@ -275,10 +276,14 @@ const summarise = async (corpusCase: RealProjectCorpusCase, checkout: string): P
       onOutput: (line) => output.push(line)
     });
     const result = outcome.result;
-    if (result === undefined || outcome.configFile === undefined) {
-      throw new Error('The terminal init flow returned without analysis or a generated configuration.');
+    if (result === undefined) {
+      throw new Error('The terminal init flow returned without analysis.');
     }
-    const generatedConfig = await readFile(outcome.configFile.path, 'utf8');
+    // A project with nothing to deploy gets no file.
+    const generatedConfig =
+      outcome.configFile === undefined
+        ? renderYaml(result.composition)
+        : await readFile(outcome.configFile.path, 'utf8');
     const resources = Object.entries(result.composition.config.resources).map(([name, resource]) => ({
       name,
       type: resource.type
