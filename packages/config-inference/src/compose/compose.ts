@@ -784,7 +784,7 @@ const composeDependency = (
             : {}),
           alarms: [
             {
-              description: 'Database has less than 2 GiB of free storage',
+              description: 'Database has less than 2 GB of free storage',
               trigger: {
                 type: 'database-free-storage',
                 properties: { thresholdMB: 2048 }

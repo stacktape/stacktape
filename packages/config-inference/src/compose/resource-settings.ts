@@ -504,7 +504,7 @@ const RELATIONAL_DATABASE: Definition[] = [
     awsTerm: 'FreeStorageSpace < 2 GB',
     about: 'Raises an alarm when less than 2 GB of disk is free, before writes start failing.',
     trigger: { type: 'database-free-storage', properties: { thresholdMB: 2048 } },
-    description: 'Database has less than 2 GiB of free storage'
+    description: 'Database has less than 2 GB of free storage'
   }),
   databaseAlarm({
     id: 'alarmCpu',
