@@ -13,7 +13,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type Point
 import { BiErrorCircle } from 'react-icons/bi';
 import { Diagram } from '../components/lazy-diagram';
 import { RegionPicker } from '../components/RegionPicker';
-import { DECISION_COPY } from '../decisions';
+import { DECISION_COPY, keptDependencyLabel } from '../decisions';
 import { resourceOrder } from '../part-names';
 import type { WizardState } from '../session';
 import type { ResourceStory } from '../workspace/resource-story';
@@ -154,22 +154,34 @@ export function ReviewPane({
       ),
     [state, entries]
   );
-  const external: ExternalEntry[] = useMemo(
-    () =>
-      (state.facts?.dependencies ?? [])
-        .filter((dependency) => NOT_CREATED_KINDS.has(dependency.kind))
-        .map((dependency) => ({
-          name: dependency.name,
-          label: EXTERNAL_LABELS[dependency.kind] ?? dependency.name,
-          variables: [
-            ...new Set(
-              dependency.evidence.flatMap((entry) => /^([A-Z][A-Z0-9_]*)=/.exec(entry.quote.trim())?.[1] ?? [])
-            )
-          ],
-          about: state.composition?.gaps.find((entry) => entry.subject === dependency.name)?.message
-        })),
-    [state.facts?.dependencies, state.composition?.gaps]
-  );
+  const external: ExternalEntry[] = useMemo(() => {
+    const dependencies = state.facts?.dependencies ?? [];
+    const variablesOf = (dependency: (typeof dependencies)[number] | undefined): string[] => [
+      ...new Set((dependency?.evidence ?? []).flatMap((entry) => /^([A-Z][A-Z0-9_]*)=/.exec(entry.quote.trim())?.[1] ?? []))
+    ];
+    // What the app keeps where it is (its Neon database, say) is part of the app, and no part of this deploy.
+    const kept = (state.facts?.decisions ?? []).flatMap((decision): ExternalEntry[] => {
+      const label = keptDependencyLabel(decision);
+      if (label === undefined) return [];
+      return [
+        {
+          name: `kept:${decision.id}`,
+          label,
+          variables: variablesOf(dependencies.find((entry) => entry.name === decision.parameters.dependencyName)),
+          about: DECISION_COPY[decision.kind]?.detail(decision.parameters, decision.chosen)
+        }
+      ];
+    });
+    const notCreated = dependencies
+      .filter((dependency) => NOT_CREATED_KINDS.has(dependency.kind))
+      .map((dependency) => ({
+        name: dependency.name,
+        label: EXTERNAL_LABELS[dependency.kind] ?? dependency.name,
+        variables: variablesOf(dependency),
+        about: state.composition?.gaps.find((entry) => entry.subject === dependency.name)?.message
+      }));
+    return [...kept, ...notCreated];
+  }, [state.facts?.dependencies, state.facts?.decisions, state.composition?.gaps]);
 
   // Choices the analysis itself marked as worth checking: counted beside the rows, which are read first.
   const notable = (state.facts?.decisions ?? []).filter(

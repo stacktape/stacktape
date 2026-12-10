@@ -76,6 +76,21 @@ const dependencyName = (parameters: Record<string, unknown>): string => {
   );
 };
 
+/**
+ * "Neon database": the name of a dependency the app keeps where it is, for the list of what this deploy does not
+ * create. Undefined for every other decision and for the choice to create a new one.
+ */
+export const keptDependencyLabel = (decision: {
+  kind: string;
+  chosen: string;
+  parameters: Record<string, unknown>;
+}): string | undefined => {
+  if (decision.kind !== 'external-database-disposition' || decision.chosen !== 'point-at-existing') return undefined;
+  const provider = text(decision.parameters, 'provider');
+  const known = provider === 'self-hosted' ? undefined : PROVIDER_LABELS[provider];
+  return `${known ?? 'Existing'} ${dependencyName(decision.parameters)}`;
+};
+
 export const DECISION_COPY: Record<string, DecisionCopy> = {
   'external-database-disposition': {
     label: (parameters) => `Existing ${dependencyName(parameters)}`,

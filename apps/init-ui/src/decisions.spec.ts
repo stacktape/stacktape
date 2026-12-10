@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { uncertaintySchema } from '@stacktape/config-inference/facts/uncertainty';
-import { DECISION_COPY } from './decisions';
+import { DECISION_COPY, keptDependencyLabel } from './decisions';
 
 /**
  * Pulls the closed set of kinds straight out of the schema, so this file cannot drift from it.
@@ -92,5 +92,22 @@ describe('the copy itself', () => {
 
     expect(copy.summary(parameters, 'create-new')).toBe('Creating a new queue on AWS');
     expect(copy.consequence?.('create-new', parameters)).toBe('A separate, empty queue is created on AWS.');
+  });
+});
+
+const kept = (parameters: Record<string, unknown>, chosen = 'point-at-existing') =>
+  keptDependencyLabel({ kind: 'external-database-disposition', chosen, parameters });
+
+describe('what the app keeps where it is', () => {
+  it('names a kept dependency by its provider, for the list of what the deploy does not create', () => {
+    expect(kept({ dependencyKind: 'postgres', provider: 'neon' })).toBe('Neon database');
+    expect(kept({ dependencyKind: 'redis', provider: 'upstash' })).toBe('Upstash cache');
+    expect(kept({ dependencyKind: 'postgres', provider: 'self-hosted' })).toBe('Existing database');
+    expect(kept({ dependencyKind: 'postgres' })).toBe('Existing database');
+  });
+
+  it('is nothing when a new one is created, or for another decision', () => {
+    expect(kept({ dependencyKind: 'postgres', provider: 'neon' }, 'create-new')).toBeUndefined();
+    expect(keptDependencyLabel({ kind: 'database-engine', chosen: 'postgres', parameters: {} })).toBeUndefined();
   });
 });
