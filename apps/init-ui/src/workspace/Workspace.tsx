@@ -12,6 +12,7 @@ import { ConfigPanel, EditedDot, type ConfigView } from '../editor/ConfigPanel';
 import { useConfigDraft } from '../editor/use-config-draft';
 import type { ConfigTextEdit, FileView, RepositoryTree, Session, WizardState } from '../session';
 import { ReviewPane } from '../steps/ReviewStep';
+import { estimateOf } from '../steps/review-costs';
 import { filenameFor, monthlySuffix, summarise } from '../steps/review-model';
 import { useNow } from '../steps/run/use-now';
 import { buildTree, fileCountLabel } from './file-tree';
@@ -31,7 +32,7 @@ import {
 import { EvidenceLine } from './EvidenceLine';
 import { isOverdue, scanActivity, scanTime } from './scan-activity';
 import { tokenizeFile, type Token } from './syntax';
-import { EXCERPT_HEIGHT, TREE_PADDING, TREE_ROW, TreeWindow, type TreeFocus, type TreeMark } from './TreeWindow';
+import { TREE_PADDING, TREE_ROW, TreeWindow, type TreeFocus, type TreeMark } from './TreeWindow';
 import { useMediaQuery } from './use-media-query';
 import './workspace.css';
 
@@ -43,7 +44,7 @@ const STACKED = '(max-width: 1020px)';
 /** Matches the editor's line height (`monaco-setup.ts`). */
 const LINE_HEIGHT = 20;
 /** The phone's reveal fits the tree in this many rows, under the finding and over its YAML. */
-const PHONE_REVEAL_ROWS = 12;
+const PHONE_TREE_ROWS = 12;
 
 /** The reveal's pace: lining a block up with its code, and the pause after it is written (`stepDuration` holds both). */
 const ALIGN_MS = 260;
@@ -599,7 +600,6 @@ export function Workspace({
     }
     return new Map([...all].map(([path, names]) => [path, names.join(', ')]));
   }, [phase, step]);
-  const phoneRevealPinned = useMemo(() => new Set(evidenceFiles), [evidenceFiles]);
   const treeTitle = state.repositoryPath?.split(/[/\\]/).findLast((segment) => segment !== '') ?? state.projectName;
   const treeCount =
     listing === undefined || listing.files.length === 0
@@ -620,7 +620,7 @@ export function Workspace({
   }, [isContinuing, draft.gate]);
   // One beat per resource: when its block is written, its own price shows beside it and the estimate takes it in. The
   // last one brings the estimate's own total, the number Review's bar shows.
-  const wholePrice = state.composition?.price?.monthly;
+  const wholePrice = useMemo(() => estimateOf(state), [state]);
   const price = useMemo(() => {
     const steps = plan.current?.steps ?? [];
     const sofar = steps.slice(0, written).map((entry) => stories[entry.story.name] ?? entry.story);
@@ -762,13 +762,13 @@ export function Workspace({
                   story={stories[focusedStory.name] ?? focusedStory}
                   tree={
                     <TreeWindow
-                      budget={PHONE_REVEAL_ROWS}
+                      budget={PHONE_TREE_ROWS}
                       compact
                       focus={treeFocus}
                       isScanning={false}
                       marks={marks}
-                      // Only the files resources came from: the phone's tree is short.
-                      pinned={phoneRevealPinned}
+                      meta={treeCount}
+                      pinned={pinned}
                       reducedMotion={reducedMotion}
                       title={treeTitle}
                       tree={tree}
@@ -778,7 +778,8 @@ export function Workspace({
                 />
               ) : (
                 <TreeWindow
-                  bodyRef={stacked ? undefined : codeBodyRef}
+                  // The phone's reveal keeps the scan's rows, with the finding's lines among them.
+                  {...(stacked ? { budget: PHONE_TREE_ROWS } : { bodyRef: codeBodyRef })}
                   compact={stacked}
                   focus={phase === 'reveal' ? treeFocus : undefined}
                   footer={stacked ? undefined : <Chips chips={chips} filesRead={filesRead} />}
@@ -789,8 +790,6 @@ export function Workspace({
                   meta={treeCount}
                   pinned={pinned}
                   reducedMotion={reducedMotion}
-                  // The phone's scan tree is never focused: the reveal shows its own, under the finding.
-                  reserve={stacked ? 0 : EXCERPT_HEIGHT}
                   title={treeTitle}
                   tree={tree}
                 />
@@ -969,7 +968,7 @@ function ScanStatus({
       <span aria-hidden className="ws-pulse" />
       <span aria-live="polite" className="ws-status-text">
         {agentLabel === undefined ? (
-          'Stacktape is reading manifests and config files'
+          `Manifests and config files${usesAgent ? '' : ', without AI'}`
         ) : activity === undefined ? (
           `${agentLabel} is reading the code`
         ) : (
@@ -1086,8 +1085,8 @@ function PhoneFinding({
   const typedLines = typed.split('\n');
   const yaml = Array.from({ length: PHONE_YAML_ROWS }, (_, index) => typedLines[index] ?? '');
   return (
-    <div className="ws-phone-finding" key={story.name}>
-      <div className="ws-phone-finding-text">
+    <div className="ws-phone-finding">
+      <div className="ws-phone-finding-text" key={story.name}>
         <p className="ws-phone-finding-head">
           <ResourceIcon resourceType={story.type} size={16} />
           <strong>{story.plainName}</strong>

@@ -126,7 +126,12 @@ export function TreeWindow({
 
   const contentHeight = rows.length * TREE_ROW + (focus === undefined ? 0 : EXCERPT_HEIGHT);
   const sweepHeight =
-    Math.max(1, Math.floor((Math.min(contentHeight, bodyHeight) - TREE_PADDING) / TREE_ROW)) * TREE_ROW;
+    Math.max(
+      1,
+      Math.floor(
+        (fixedBudget === undefined ? Math.min(contentHeight, bodyHeight) - TREE_PADDING : contentHeight) / TREE_ROW
+      )
+    ) * TREE_ROW;
   // Only a tree that goes on below the window fades out there.
   const isCut = focus === undefined && bodyHeight > 0 && rows.length * TREE_ROW + 2 * TREE_PADDING > bodyHeight;
 
@@ -156,22 +161,21 @@ export function TreeWindow({
       >
         {tree === undefined ? (
           <GhostRows />
+        ) : tree.fileCount === 0 ? (
+          <p className="ws-tree-empty">No files to show</p>
         ) : (
-          // A project without files shows none: the page says so in a moment.
-          tree.fileCount > 0 && (
-            <div className="ws-tree" role="tree" aria-label="Project files">
-              {rows.map((row) => (
-                <Row
-                  focus={focus}
-                  key={row.key}
-                  mark={rowMarks.get(row.key)}
-                  note={row.kind === 'file' ? notes?.get(row.path) : undefined}
-                  row={row}
-                />
-              ))}
-              {hasRunway && <div aria-hidden className="ws-window-runway" />}
-            </div>
-          )
+          <div className="ws-tree" role="tree" aria-label="Project files">
+            {rows.map((row) => (
+              <Row
+                focus={focus}
+                key={row.key}
+                mark={rowMarks.get(row.key)}
+                note={row.kind === 'file' ? notes?.get(row.path) : undefined}
+                row={row}
+              />
+            ))}
+            {hasRunway && <div aria-hidden className="ws-window-runway" />}
+          </div>
         )}
         {isScanning && !reducedMotion && rows.length > 0 && <div aria-hidden className="ws-beam ws-tree-beam" />}
         {isCut && <div aria-hidden className="ws-window-more" />}

@@ -125,6 +125,10 @@
     margin-right: -4px;
   }
 
+  .ws-head-actions kbd {
+    margin-left: 5px;
+  }
+
   .ws-head:has(.ws-head-actions) > .ws-title {
     grid-column: 1;
   }
@@ -364,6 +368,14 @@
   }
 
   /* "+3 more" lines up with the file names above it. */
+  .ws-tree-empty {
+    margin: 0;
+    padding: 6px 16px;
+    color: var(--w-subtle);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
   .ws-tree-more {
     padding-left: 21px;
     color: var(--w-faint);
@@ -1769,15 +1781,10 @@
       height: max(440px, calc(100dvh - var(--w-header-h) - var(--w-bar-h) - 208px));
     }
 
-    /* While it reads, the tree has most of the screen; the file under it is one row until something is found. */
-    .ws[data-phase='scan'] .ws-tree-body {
+    /* The tree is fitted to a few rows, the same while it is read and told, with the file under it. */
+    .ws-tree-body {
       flex: none;
-      height: clamp(240px, calc(100dvh - var(--w-header-h) - 290px), 560px);
-    }
-
-    /* In the reveal the tree is fitted to a few rows: as tall as they are. */
-    .ws-phone-finding .ws-tree-body {
-      flex: none;
+      min-height: 232px;
     }
 
     .ws-tree-row,
@@ -1846,12 +1853,13 @@
   .ws-phone-finding {
     display: grid;
     gap: 12px;
-    animation: ws-fade-in 220ms var(--w-ease) both;
   }
 
+  /* Only what is new with each finding fades in: the tree under it stays. */
   .ws-phone-finding-text {
     display: grid;
     gap: 6px;
+    animation: ws-fade-in 220ms var(--w-ease) both;
   }
 
   .ws-phone-finding-head {
@@ -1974,6 +1982,11 @@
 
     .ws-save-note {
       display: block;
+    }
+
+    /* The tree starts where the scan's did. */
+    .ws-phone-finding {
+      margin-top: -7px;
     }
 
     /* One row: the amount with its words wrapped beside it, and the button. */

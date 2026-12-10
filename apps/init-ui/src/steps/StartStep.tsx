@@ -27,7 +27,8 @@ const journey = (choice: AnalyzerChoice): JourneyStep[] => [
   {
     id: 'deploy',
     name: 'Deploy',
-    time: '10–15 min',
+    // What is in the app is not known yet: the longest the Deploy step will say, rounded up.
+    time: 'up to 20 min',
     text: 'Stacktape creates the resources in your AWS account when you deploy.'
   },
   {

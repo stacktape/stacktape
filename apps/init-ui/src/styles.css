@@ -142,6 +142,20 @@
 }
 
 @layer components {
+  /* ── Pressed buttons ──────────────────────────────────────────────────────────────────────────
+   * The loading dots run under the label instead of before it, so pressing a button changes neither its width nor the
+   * place of anything beside it. */
+
+  .stp-ui-button[aria-busy='true'] .stp-ui-button__spinner {
+    --stp-ui-spinner-dot-size: 3px;
+    position: absolute;
+    top: 100%;
+    right: 0;
+    left: 0;
+    justify-content: center;
+    margin-top: 1px;
+  }
+
   /* ── Frame ─────────────────────────────────────────────────────────────────────────────────── */
 
   .w-top {
@@ -183,6 +197,20 @@
     display: none;
   }
 
+  .w-brand-place {
+    display: flex;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .w-brand-stage {
+    overflow: hidden;
+    color: var(--w-muted);
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .w-brand-project {
     min-width: 0;
     overflow: hidden;
@@ -192,7 +220,8 @@
     white-space: nowrap;
   }
 
-  .w-brand-project::before {
+  .w-brand-project::before,
+  .w-brand-stage::before {
     content: '/';
     margin-right: 10px;
     color: var(--w-faint);
@@ -329,7 +358,7 @@
   }
 
   .w-broken-detail {
-    display: inline-block;
+    width: fit-content;
     margin: 16px 0 24px;
   }
 
@@ -381,6 +410,15 @@
     width: max(0px, calc(var(--w-track-end) - var(--w-track-dot) / 2 - var(--w-track-overhang)));
     background: var(--w-brand);
     transition: width 300ms var(--w-ease);
+  }
+
+  /* Live: there is nothing left to do, so the line is filled to its end and no stop is marked as the one to finish. */
+  .w-track.is-complete .w-track-fill {
+    width: calc(100% - 2 * var(--w-track-overhang));
+  }
+
+  .w-track.is-complete .w-track-ring:has(+ .w-track-stops > :last-child[aria-current]) {
+    opacity: 0;
   }
 
   .w-track-ring {
@@ -1027,6 +1065,11 @@
     min-width: 0;
   }
 
+  /* An option's second line: in two even lines when it does not fit, never with one word on the last. */
+  .stp-ui-select__option-description {
+    text-wrap: balance;
+  }
+
   .w-start-button {
     flex: none;
     --stp-button-padding-x: 26px;
@@ -1649,6 +1692,15 @@
     padding-top: 2px;
   }
 
+  /* A title alone: on the middle of its icon and its button. */
+  .w-next-head:not(:has(p)) {
+    align-items: center;
+  }
+
+  .w-next-head:not(:has(p)) > div {
+    padding-top: 0;
+  }
+
   .w-next-row .stp-ui-button {
     --stp-control-height: 32px;
     --stp-button-padding-x: 12px;
@@ -1692,6 +1744,7 @@
 
   .w-next-row p {
     margin: 2px 0 0;
+    text-wrap: pretty;
     color: var(--w-muted);
     font-size: 13px;
     line-height: 20px;
@@ -2161,8 +2214,22 @@
       padding-left: var(--w-gutter);
     }
 
+    /* No room in the header: only bad news, on a line of its own under it, over the page's top margin. */
     .w-top-side {
       display: none;
+    }
+
+    .w-top-side:is(.is-reconnecting, .is-stopped) {
+      position: absolute;
+      top: calc(100% + 1px);
+      right: 0;
+      left: 0;
+      display: flex;
+      justify-content: center;
+      justify-self: stretch;
+      height: 24px;
+      background: color-mix(in srgb, var(--w-warn) 14%, var(--w-chrome));
+      color: var(--w-warn);
     }
 
     /* A track that leaves the project's name its room. */
@@ -2183,12 +2250,28 @@
       display: none;
     }
 
+    /* The stage under the project: the track needs the width. */
+    .w-brand-place {
+      flex-direction: column;
+      gap: 0;
+      line-height: 18px;
+    }
+
+    .w-brand-stage {
+      font-size: 12px;
+      line-height: 16px;
+    }
+
+    .w-brand-stage::before {
+      display: none;
+    }
+
     .w-top-inner {
       grid-template-columns: minmax(0, 1fr) auto;
     }
 
-    /* The connection status (or its placeholder) has no room here; the brand and the step take the row. */
-    .w-top-inner > :nth-child(3) {
+    /* The connection status's placeholder: the brand and the step take the row. */
+    .w-top-inner > :nth-child(3):empty {
       display: none;
     }
 
@@ -2310,12 +2393,12 @@
 
     /* The first screen: one column, the steps down the page, the analyzer and the button full width. */
     .w-main.is-start {
-      padding: 28px var(--w-gutter) 24px;
+      padding: 24px var(--w-gutter) 16px;
     }
 
     .w-start-body {
       align-items: stretch;
-      gap: 28px;
+      gap: 22px;
       margin-block: 0 auto;
       padding-bottom: 0;
     }
@@ -2341,7 +2424,7 @@
       grid-template-columns: 32px minmax(0, 1fr) auto;
       gap: 4px 14px;
       align-items: center;
-      padding-bottom: 16px;
+      padding-bottom: 12px;
       text-align: left;
     }
 
@@ -2425,7 +2508,13 @@
       text-align: left;
     }
 
+    /* A long name fills the first line after "Deploy" rather than starting the next one. */
+    .w-start-name {
+      display: inline;
+    }
+
     .w-start-foot {
+      padding-top: 16px;
       text-align: left;
     }
 

@@ -26,7 +26,7 @@ const STATUS_WORDS: Record<PathStepStatus, string> = {
  * The line is filled in the brand colour up to the stop the run has reached, and the soft ring sits on the stop the
  * page shows; usually they are the same one. Both slide when they move. Done stops are filled with a check, the one the
  * run is on is an outlined circle with a dot, upcoming ones are outlined in the border colour, and every stop that can
- * be opened is a button. On a phone the track is smaller, only the shown stop has its label, and an arrow opens the
+ * be opened is a button. Once the app is live every stop is done and the line is filled to its end. On a phone the track is smaller, only the shown stop has its label, and an arrow opens the
  * step before it.
  */
 export function StepPath({ steps, shown }: { steps: readonly PathStep[]; shown: number }) {
@@ -37,6 +37,7 @@ export function StepPath({ steps, shown }: { steps: readonly PathStep[]; shown: 
     '--w-track-at': shown,
     '--w-track-reached': reached
   } as CSSProperties;
+  const isComplete = steps.every((step) => step.status === 'done');
   const before = steps.slice(0, shown).findLast((step) => step.onSelect !== undefined);
 
   return (
@@ -54,7 +55,7 @@ export function StepPath({ steps, shown }: { steps: readonly PathStep[]; shown: 
       )}
       <nav
         aria-label="Progress"
-        className={`w-track${steps[shown]?.status === 'failed' ? ' is-failed' : ''}`}
+        className={`w-track${steps[shown]?.status === 'failed' ? ' is-failed' : ''}${isComplete ? ' is-complete' : ''}`}
         style={track}
       >
         <span aria-hidden className="w-track-rail" />

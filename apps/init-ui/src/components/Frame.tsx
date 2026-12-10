@@ -21,8 +21,10 @@ const CONNECTION_WORDS: Record<ConnectionState, string> = {
 export function Frame({
   path,
   projectName,
+  stage,
   repositoryPath,
   connection,
+  isStopSaid = false,
   isFrozen = false,
   layout,
   page,
@@ -32,8 +34,12 @@ export function Frame({
 }: {
   path?: { stops: PathStep[]; shown: number } | undefined;
   projectName?: string;
+  /** The stage being deployed, or that was: which of the app's copies this page is about. */
+  stage?: string | undefined;
   repositoryPath?: string | undefined;
   connection?: ConnectionState | undefined;
+  /** The page says itself that the CLI has stopped, so the header does not say it again. */
+  isStopSaid?: boolean;
   /** The CLI has stopped: what the page shows can be read and nothing on it works or moves. */
   isFrozen?: boolean;
   layout: Layout;
@@ -53,13 +59,16 @@ export function Frame({
             <img alt="Stacktape" className="w-brand-logo" src={logo} />
             <img alt="Stacktape" className="w-brand-icon" src={icon} />
             {projectName !== undefined && (
-              <span className="w-brand-project" title={repositoryPath ?? projectName}>
-                {projectName}
+              <span className="w-brand-place">
+                <span className="w-brand-project" title={repositoryPath ?? projectName}>
+                  {projectName}
+                </span>
+                {stage !== undefined && <span className="w-brand-stage">{stage}</span>}
               </span>
             )}
           </div>
           {path !== undefined ? <StepPath shown={path.shown} steps={path.stops} /> : <span />}
-          {connection === undefined ? (
+          {connection === undefined || (connection === 'stopped' && isStopSaid) ? (
             <span />
           ) : (
             <Tooltip
