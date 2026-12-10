@@ -288,8 +288,8 @@ export function App() {
           busy={busy}
           format={format}
           isLocked={isLocked || deploymentStatus === 'running' || deploymentStatus === 'repairing'}
-          onConfigText={(yaml) =>
-            void run('config-text', () => session.setConfigText(yaml), 'The edited file could not be sent.')
+          onConfigText={(edit) =>
+            run('config-text', () => session.setConfigText(edit), 'The edited file could not be sent.')
           }
           onContinue={() =>
             void (async () => {

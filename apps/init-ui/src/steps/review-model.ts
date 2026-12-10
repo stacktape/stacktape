@@ -439,7 +439,7 @@ export const sizeSummary = (
 
 /**
  * The line under a resource's name, the same kind of fact on every row and every screen: what the money buys (its
- * size), or the AWS service it is when it has no size; for a database, whether it has a public address; for the
+ * size), or the AWS service it is when it has no size; for a database, "public" or "private"; for the
  * access server, what it is there for.
  */
 export const resourceFacts = (
@@ -453,7 +453,8 @@ export const resourceFacts = (
   const parts = [
     resource.type === 'bastion' ? 'Reaches the private database' : undefined,
     size ?? awsServiceOf(whole),
-    exposure === undefined ? undefined : exposure === 'public' ? 'public address' : 'private'
+    // The word the picture's mark uses.
+    exposure
   ].filter((part): part is string => part !== undefined);
   return parts.join(' · ');
 };

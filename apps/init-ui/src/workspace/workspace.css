@@ -127,6 +127,50 @@
     min-height: 0;
   }
 
+  /* While the file has a problem, what stands beside it is the last file that worked: it steps back and says so. */
+  .ws-left > *,
+  .ws-bar-slot .w-bar-price {
+    transition: opacity 200ms var(--w-ease);
+  }
+
+  .ws-left[data-stale] > :not(.ws-stale),
+  .ws-bar-slot[data-stale] .w-bar-price {
+    opacity: 0.45;
+  }
+
+  .ws-stale {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    z-index: 3;
+    margin: 0;
+    padding: 4px 10px;
+    background: var(--w-text);
+    color: var(--w-page);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    animation: ws-fade-in 200ms var(--w-ease) both;
+  }
+
+  /* "Fix line 12 to continue", beside the button it holds back. */
+  .ws-fix {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--w-error);
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--w-error) 45%, transparent);
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+
+  .ws-fix:hover {
+    text-decoration-color: currentcolor;
+  }
+
   /* With many settings on a short screen the diagram keeps its size and the column scrolls instead. */
   .ws[data-phase='review'] .ws-left {
     margin: -4px;
@@ -941,7 +985,7 @@
   /* ── The head: the file and its template as tabs, the format, copy ─────────────────────────────── */
 
   .ws-editor-tabs {
-    flex: none;
+    flex: 0 1 auto;
     align-self: stretch;
     min-width: 0;
     margin-left: -8px;
@@ -997,6 +1041,11 @@
     box-shadow: 0 0 6px color-mix(in srgb, var(--w-warn) 45%, transparent);
   }
 
+  .ws-editor-edited-dot[data-broken] {
+    background: var(--w-error);
+    box-shadow: 0 0 6px color-mix(in srgb, var(--w-error) 45%, transparent);
+  }
+
   .ws-editor-format {
     --stp-tab-height: 26px;
     --stp-tab-padding-x: 9px;
@@ -1040,41 +1089,37 @@
     outline-offset: 1px;
   }
 
-  /* ── The status line: valid or not, help, edited ──────────────────────────────────────────────── */
+  /* ── Under the code: what is wrong with the file, then whether it works and what to do with edits ── */
 
   .ws-editor-status {
     display: flex;
     flex: none;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    min-height: 34px;
-    padding: 0 12px 0 16px;
+    flex-direction: column;
     border-top: 1px solid var(--w-line);
     color: var(--w-subtle);
     font-size: 12px;
     line-height: 16px;
+  }
+
+  .ws-status-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 38px;
+    padding: 0 8px 0 16px;
     white-space: nowrap;
   }
 
-  .ws-statusbar-main {
+  .ws-status-main {
     display: flex;
     flex: 1;
     align-items: center;
-    gap: 8px;
+    gap: 14px;
     min-width: 0;
-  }
-
-  .ws-statusbar-main > * {
-    min-width: 0;
-  }
-
-  .ws-statusbar-main > .ws-statusbar-edited {
-    flex: none;
   }
 
   .ws-statusbar-ok,
-  .ws-statusbar-problem,
   .ws-statusbar-note {
     display: inline-flex;
     align-items: center;
@@ -1101,59 +1146,136 @@
     height: 12px;
   }
 
-  .ws-statusbar-problem {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--w-warn);
-    font: inherit;
-    font-weight: 600;
+  .ws-status-edited {
+    min-width: 0;
     overflow: hidden;
+    color: var(--w-muted);
     text-overflow: ellipsis;
   }
 
-  button.ws-statusbar-problem {
+  .ws-status-actions {
+    display: inline-flex;
+    flex: none;
+    gap: 2px;
+  }
+
+  .ws-status-button {
+    min-height: 28px;
+    padding: 0 10px;
+    border: 0;
+    background: none;
+    color: var(--w-text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 140ms var(--w-ease);
+  }
+
+  .ws-status-button:hover,
+  .ws-status-button[aria-pressed='true'] {
+    background: var(--w-hover);
+  }
+
+  .ws-status-button:focus-visible,
+  .ws-problem button:focus-visible,
+  .ws-fix:focus-visible {
+    outline: 2px solid var(--w-brand);
+    outline-offset: -2px;
+  }
+
+  /* The problem, whole: its line, what is wrong, and the way there. */
+  .ws-problem {
+    --ws-problem-color: var(--w-warn);
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    margin: 0;
+    border-bottom: 1px solid var(--w-line);
+    background: color-mix(in srgb, var(--ws-problem-color) 8%, transparent);
+    color: var(--w-text);
+    font-size: 13px;
+    line-height: 18px;
+    transition: opacity 160ms var(--w-ease);
+  }
+
+  p.ws-problem {
+    gap: 9px;
+    padding: 9px 16px;
+  }
+
+  .ws-problem[data-tone='error'] {
+    --ws-problem-color: var(--w-error);
+  }
+
+  /* The text has changed since: what it said before steps back until there is an answer. */
+  .ws-problem[data-checking] {
+    opacity: 0.5;
+  }
+
+  .ws-problem svg {
+    flex: none;
+    margin-top: 1.5px;
+    color: var(--ws-problem-color);
+  }
+
+  .ws-problem-go {
+    display: flex;
+    flex: 1;
+    align-items: flex-start;
+    gap: 9px;
+    min-width: 0;
+    padding: 9px 8px 9px 16px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
     cursor: pointer;
   }
 
-  button.ws-statusbar-problem:hover {
+  .ws-problem-go:hover {
+    background: color-mix(in srgb, var(--ws-problem-color) 7%, transparent);
+  }
+
+  .ws-problem-go:hover strong {
     text-decoration: underline;
     text-underline-offset: 3px;
   }
 
-  .ws-statusbar-problem[data-tone='error'] {
-    color: var(--w-error);
-  }
-
-  .ws-statusbar-problem svg {
-    flex: none;
-  }
-
-  .ws-statusbar-text {
+  .ws-problem-text {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
 
-  .ws-statusbar-hints[hidden] {
-    display: none;
-  }
-
-  .ws-statusbar-edited {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--w-warn);
-    font-weight: 500;
-  }
-
-  .ws-statusbar-edited .ws-textbutton {
-    color: var(--w-text);
+  .ws-problem-text strong {
+    margin-right: 4px;
+    color: var(--ws-problem-color);
     font-weight: 600;
   }
 
-  .ws-statusbar-sep {
-    color: var(--w-faint);
+  .ws-problem-next {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    padding: 0 10px 0 12px;
+    border: 0;
+    background: none;
+    color: var(--w-muted);
+    font: inherit;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .ws-problem-next svg {
+    margin-top: 0;
+    color: inherit;
+  }
+
+  .ws-problem-next:hover {
+    color: var(--w-text);
   }
 
   .ws-statusbar-hints {
@@ -1161,6 +1283,7 @@
     flex: none;
     align-items: center;
     gap: 14px;
+    padding-right: 8px;
     color: var(--w-faint);
   }
 
@@ -1186,6 +1309,47 @@
     margin-right: 3px;
   }
 
+  /* A finger needs more than a mouse. */
+  @media (hover: none), (max-width: 760px) {
+    .ws-status-row {
+      min-height: 48px;
+      padding-right: 4px;
+    }
+
+    .ws-status-button {
+      min-height: 44px;
+      padding: 0 12px;
+      font-size: 13px;
+    }
+
+    .ws-problem-go,
+    p.ws-problem {
+      padding-top: 13px;
+      padding-bottom: 13px;
+    }
+
+    .ws-problem-next {
+      min-width: 64px;
+    }
+
+    .ws-editor-icon-button {
+      height: 44px;
+      min-width: 44px;
+    }
+
+    .ws-editor-format {
+      --stp-tab-height: 36px;
+      --stp-tab-padding-x: 14px;
+    }
+  }
+
+  /* Where the page's own tabs choose between the file and its template, the head is the format and the copy button. */
+  .ws-editor-head-end[data-fills] {
+    flex: 1;
+    justify-content: space-between;
+    margin-left: -8px;
+  }
+
   /* Narrow panels keep what the file's state is and drop the hints first. */
   @container ws-editor (max-width: 440px) {
     .ws-statusbar-hint {
@@ -1197,16 +1361,9 @@
     }
   }
 
-  /* A panel with no room for both tab names in full and the template's select: the tabs' short names, no icons. */
+  /* A panel with no room for the tabs, the format and the copy button in full gives up the icons, then spells
+   * TypeScript "TS"; a long file name ends in an ellipsis. */
   @container ws-editor (max-width: 560px) {
-    .ws-editor-tabs .stp-ui-tab__label--full {
-      display: none;
-    }
-
-    .ws-editor-tabs .stp-ui-tab__label--compact {
-      display: inline;
-    }
-
     .ws-editor-tabs {
       --stp-tab-gap: 6px;
       --stp-tab-padding-x: 6px;
@@ -1217,23 +1374,13 @@
     }
   }
 
-  @container ws-editor (max-width: 470px) {
-    .ws-editor-format .stp-ui-tab__label--full {
+  @container ws-editor (max-width: 500px) {
+    .ws-editor-head-end:not([data-fills]) .ws-editor-format .stp-ui-tab__label--full {
       display: none;
     }
 
-    .ws-editor-format .stp-ui-tab__label--compact {
+    .ws-editor-head-end:not([data-fills]) .ws-editor-format .stp-ui-tab__label--compact {
       display: inline;
-    }
-
-    /* The file's tab carries the edited dot; the line keeps the two actions. */
-    .ws-statusbar-edited-label {
-      display: none;
-    }
-
-    /* A phone copies nothing: the room goes to the tabs. */
-    .ws-editor-head .ws-editor-icon-button {
-      display: none;
     }
 
     .ws-editor-head {
@@ -1241,11 +1388,11 @@
     }
 
     /* The template's select moves out of the head, to a bar of its own across the top of the template. */
-    .ws-editor-head .ws-cf-select.is-head {
+    .ws-editor-head-end:not([data-fills]) .ws-cf-select.is-head {
       display: none;
     }
 
-    .ws-cf .ws-cf-bar {
+    .ws-editor:has(.ws-editor-tabs) .ws-cf .ws-cf-bar {
       display: block;
     }
   }
@@ -1416,6 +1563,15 @@
     border-radius: 4px;
     background: rgba(255, 255, 255, 0.07);
     animation: ws-ghost 1.8s ease-in-out infinite alternate both;
+  }
+
+  /* A compile's own words, as it wrote them: a line per problem. */
+  .ws-cf-error {
+    max-width: 60ch;
+    margin: 0;
+    overflow-wrap: anywhere;
+    text-align: left;
+    white-space: pre-line;
   }
 
   .ws-editor-loading {
@@ -1649,6 +1805,12 @@
       flex: none;
     }
 
+    /* The page scrolls, so nothing gives the editor a height: it takes the window's, under the tabs. */
+    .ws-editor {
+      flex: none;
+      height: max(440px, calc(100dvh - var(--w-header-h) - var(--w-bar-h) - 190px));
+    }
+
     /* While it reads, the tree has most of the screen; the file under it is one row until something is found. */
     .ws[data-phase='scan'] .ws-tree-body {
       flex: none;
@@ -1679,11 +1841,6 @@
   @media (max-width: 600px) {
     .ws-meta-wide {
       display: none;
-    }
-
-    .ws-editor {
-      flex: none;
-      height: max(440px, calc(100dvh - var(--w-header-h) - var(--w-bar-h) - 220px));
     }
 
     /* Until something is found, the file is one row that says it is waiting. */

@@ -72,8 +72,8 @@ type ControlProps = {
 };
 
 /**
- * A few short options side by side. A priced setting's options are two lines, the option and what it would change the
- * price by, so an option is as wide with a price as without one and the control does not move under the pointer.
+ * A few short options side by side. A priced setting's options have room for two lines, the option and what it would
+ * change the price by, so the control is one size with a price and without one and does not move under the pointer.
  */
 function Segmented({ resourceName, setting, value, price, disabled, onChange }: ControlProps) {
   return (
@@ -92,7 +92,7 @@ function Segmented({ resourceName, setting, value, price, disabled, onChange }: 
         const text = (
           <span className="rv-option">
             <span>{option.label}</span>
-            {setting.priced && <span className="rv-option-price">{delta?.text ?? ' '}</span>}
+            {delta !== undefined && <span className="rv-option-price">{delta.text}</span>}
           </span>
         );
         const help = option.disabledReason ?? option.detail;
@@ -271,7 +271,7 @@ function DomainField({ setting, value, disabled, onChange }: ControlProps) {
         {invalid
           ? 'A domain like app.example.com'
           : trimmed === ''
-            ? ' '
+            ? '\u00A0'
             : 'Needs a Route 53 hosted zone for this domain in the AWS account you deploy to'}
       </p>
     </form>
@@ -444,12 +444,10 @@ export type ResourcePanelProps = {
   price: Price | undefined;
   /** There is no estimate for this file and none is coming. */
   hasNoPrice: boolean;
-  /** Why nothing can be changed right now (disconnected, deploying, the file cannot be read), said once. */
+  /** Why nothing can be changed right now (disconnected, deploying, the file has a problem), said once. */
   lockedReason: string | undefined;
-  /** A change is on its way: the controls wait for a moment, and nothing is said about it. */
-  isBusy: boolean;
-  /** stacktape.yml has the user's edits: settings write into them, but a change that recomposes the file waits. */
-  isEdited: boolean;
+  /** Settings the user's own code in stacktape.ts decides. */
+  setByCode: readonly string[];
   /** Values just picked, shown until the file says them. */
   pending: Readonly<Record<string, SettingValue>>;
   /** The setting a click on the picture pointed at. */
@@ -476,8 +474,7 @@ export function ResourcePanel({
   price,
   hasNoPrice,
   lockedReason,
-  isBusy,
-  isEdited,
+  setByCode,
   pending,
   markedSetting,
   backLabel,
@@ -494,10 +491,7 @@ export function ResourcePanel({
   const service = awsServiceOf(resource);
   const lines = costLinesOf(price, name);
   const isKnown = isKnownResourceType(resource.type);
-  const reasonFor = (setting: ResourceSetting) =>
-    lockedReason === undefined && isEdited && setting.preference !== undefined
-      ? 'Not while the file has your edits: this one adds or removes resources'
-      : undefined;
+  const reasonFor = (setting: ResourceSetting) => (setByCode.includes(setting.id) ? 'Your code sets this' : undefined);
   const noteFor = (setting: ResourceSetting) => {
     const upTo = price?.resourceUpTo?.[name];
     return setting.id === 'maxInstances' && upTo !== undefined
@@ -511,7 +505,7 @@ export function ResourcePanel({
 
   const row = (setting: ResourceSetting) => (
     <SettingRow
-      disabled={lockedReason !== undefined || isBusy}
+      disabled={lockedReason !== undefined}
       hasNoPrice={hasNoPrice}
       isMarked={setting.id === markedSetting}
       key={setting.id}
@@ -552,10 +546,19 @@ export function ResourcePanel({
       role="presentation"
     >
       <header className="rv-resource-head">
-        <button className="rv-back" onClick={onBack} ref={back} type="button">
-          <BiChevronLeft aria-hidden size={18} />
-          {backLabel}
-        </button>
+        <div className="rv-resource-nav">
+          <button className="rv-back" onClick={onBack} ref={back} type="button">
+            <BiChevronLeft aria-hidden size={18} />
+            {backLabel}
+          </button>
+          {/* Why nothing here can be changed right now, said once. */}
+          {lockedReason !== undefined && (
+            <output className="rv-locked">
+              <BiErrorCircle aria-hidden size={14} />
+              {lockedReason}
+            </output>
+          )}
+        </div>
         <div className="rv-resource-title">
           <ResourceTile type={resource.type} />
           <h2 className="rv-resource-name">{isKnown ? (story?.plainName ?? name) : name}</h2>
@@ -573,17 +576,10 @@ export function ResourcePanel({
               </InfoTip>
             )}
           </span>
-          {lockedReason === undefined ? (
-            <p className="rv-resource-sub">
-              <code>{name}</code>
-              {service !== undefined && <span> · {service}</span>}
-            </p>
-          ) : (
-            <output className="rv-resource-sub rv-resource-locked">
-              <BiErrorCircle aria-hidden size={14} />
-              {lockedReason}
-            </output>
-          )}
+          <p className="rv-resource-sub" title={service === undefined ? name : `${name} · ${service}`}>
+            <code>{name}</code>
+            {service !== undefined && <span> · {service}</span>}
+          </p>
         </div>
       </header>
 
@@ -685,7 +681,7 @@ export function ResourceRows({
         {entries.map((entry) => {
           const isKnown = isKnownResourceType(entry.resource.type);
           const facts = resourceFacts(entry.resource, entry.settings);
-          const isPublic = facts.endsWith(' · public address');
+          const isPublic = facts.endsWith(' · public');
           return (
             <li key={entry.name}>
               <button
@@ -703,9 +699,9 @@ export function ResourceRows({
                   <small>
                     {isPublic ? (
                       <>
-                        {facts.slice(0, -'public address'.length)}
+                        {facts.slice(0, -'public'.length)}
                         <Tooltip content={PUBLIC_DATABASE_ABOUT} maxWidth={300} placement="bottom">
-                          <span className="rv-row-public">public address</span>
+                          <span className="rv-row-public">public</span>
                         </Tooltip>
                       </>
                     ) : (
@@ -831,7 +827,7 @@ export function CostCard({
           {notIncluded !== undefined && <> · {notIncluded} not included</>}
         </p>
       )}
-      <TrafficExamples entries={entries} price={price} />
+      <TrafficExamples entries={entries} fixed={estimate?.total} price={price} />
     </section>
   );
 }
@@ -840,13 +836,23 @@ export function CostCard({
  * "+ usage" in numbers: the month's total at a hundred thousand, a million and ten million requests, for a stack with
  * anything billed per request.
  */
-function TrafficExamples({ entries, price }: { entries: readonly ResourceEntry[]; price: Price | undefined }) {
+function TrafficExamples({
+  entries,
+  price,
+  fixed
+}: {
+  entries: readonly ResourceEntry[];
+  price: Price | undefined;
+  /** The total the card states. */
+  fixed: number | undefined;
+}) {
   const examples = trafficExamples(
     price,
     entries.map((entry) => {
       const memory = entry.settings.find((setting) => setting.id === 'memory')?.value;
       return { name: entry.name, ...(typeof memory === 'number' ? { memoryMb: memory } : {}) };
-    })
+    }),
+    { fixed }
   );
   if (examples === undefined) return null;
   return (

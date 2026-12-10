@@ -133,7 +133,10 @@ describe('the money on the Review step', () => {
 
   it('turns "+ usage" into numbers at a few traffic levels', () => {
     expect(perMillionRequests(price.lines!.app!, 1024)).toBeCloseTo(1.867, 3);
-    const examples = trafficExamples(price, [{ name: 'mainDatabase' }, { name: 'app', memoryMb: 1024 }])!;
+    const resources = [{ name: 'mainDatabase' }, { name: 'app', memoryMb: 1024 }];
+    // From the total the page states: with two secrets it is $33.30, not the resources' $33.
+    expect(trafficExamples(price, resources, { fixed: 33.3, levels: [1_000_000] })![0]!.total).toBeCloseTo(36.17, 2);
+    const examples = trafficExamples(price, resources)!;
     expect(examples.map((example) => [requestCount(example.requests), money(example.total)])).toEqual([
       ['100K', '$33'],
       ['1M', '$36'],
@@ -199,9 +202,7 @@ describe('what a resource is, for people who know AWS', () => {
       },
       { id: 'storage', control: 'choice', value: 20, options: [{ value: 20, label: '20 GB' }] }
     ];
-    expect(resourceFacts({ type: 'relational-database', properties: {} }, size)).toBe(
-      't4g.micro · 20 GB · public address'
-    );
+    expect(resourceFacts({ type: 'relational-database', properties: {} }, size)).toBe('t4g.micro · 20 GB · public');
     expect(
       resourceFacts({ type: 'relational-database', properties: { accessibility: { accessibilityMode: 'vpc' } } }, size)
     ).toBe('t4g.micro · 20 GB · private');

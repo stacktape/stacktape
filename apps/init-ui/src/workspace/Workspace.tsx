@@ -9,9 +9,9 @@ import { ActionBar, MonthlyPrice } from '../components/ActionBar';
 import { AnimatedPrice } from '../components/AnimatedPrice';
 import { loadDiagram } from '../components/lazy-diagram';
 import type { ConfigEditorHandle } from '../editor/ConfigFileEditor';
-import { ConfigPanel } from '../editor/ConfigPanel';
-import { useConfigDraft, type ConfigTextEdit } from '../editor/use-config-draft';
-import type { FileView, RepositoryTree, Session, WizardState } from '../session';
+import { ConfigPanel, EditedDot, type ConfigView } from '../editor/ConfigPanel';
+import { useConfigDraft } from '../editor/use-config-draft';
+import type { ConfigTextEdit, FileView, RepositoryTree, Session, WizardState } from '../session';
 import { ReviewPane } from '../steps/ReviewStep';
 import { filenameFor, monthlySuffix, summarise } from '../steps/review-model';
 import { buildTree, fileCountLabel } from './file-tree';
@@ -101,7 +101,8 @@ export function Workspace({
   onSetting: (change: SettingChange) => void;
   onDecision: (id: string, value: string) => void;
   onRegion: (region: string) => void;
-  onConfigText: (edit: ConfigTextEdit) => void;
+  /** Resolves once the CLI has the text. */
+  onConfigText: (edit: ConfigTextEdit) => Promise<unknown>;
   onContinue: () => void;
   /** The reveal is playing: the step navigation still says Analyze. */
   onRevealing: (isRevealing: boolean) => void;
@@ -224,10 +225,6 @@ export function Workspace({
     onConfigText
   });
   const isEdited = draft.isEdited;
-  const discardEdits = () => {
-    if (!window.confirm('Discard your edits and go back to the generated file?')) return;
-    draft.discard();
-  };
   const resources: Resources = draft.resources;
   const stories = useMemo(() => storiesOf(state, resources), [state, resources]);
   const citations = useMemo(() => {
@@ -498,8 +495,10 @@ export function Workspace({
 
   // ── Review: selection ───────────────────────────────────────────────────────────────────────────
   const [selected, setSelected] = useState<string | undefined>(undefined);
-  /** Stacked screens show the picture or the file, one at a time. */
-  const [stackedView, setStackedView] = useState<'architecture' | 'file'>('architecture');
+  /** Stacked screens show the picture, the file or its template, one at a time. */
+  const [showsPicture, setShowsPicture] = useState(true);
+  const [configView, setConfigView] = useState<ConfigView>('file');
+  const [jump, setJump] = useState<{ line: number | undefined } | undefined>(undefined);
   const select = useCallback(
     (name: string) => setSelected((current) => (current === name || resources[name] === undefined ? undefined : name)),
     [resources]
@@ -580,7 +579,17 @@ export function Workspace({
       : fileCountLabel(listing.files.length, listing.truncated);
   const chips = phase === 'scan' ? [] : allChips(plan.current).slice(0, chipCount(plan.current, step));
   const filename = filenameFor(phase === 'review' ? draft.shown : 'yaml', state.existingConfig !== undefined);
-  const parseError = draft.error;
+  const isBlocked = phase === 'review' && draft.gate === 'blocked';
+  const brokenLine = draft.problems[0]?.line;
+  // Pressed while the file is being checked, Continue waits for the answer.
+  const [isContinuing, setContinuing] = useState(false);
+  const onContinueRef = useRef(onContinue);
+  onContinueRef.current = onContinue;
+  useEffect(() => {
+    if (!isContinuing || draft.gate === 'checking') return;
+    setContinuing(false);
+    if (draft.gate === 'open') onContinueRef.current();
+  }, [isContinuing, draft.gate]);
   // One beat per resource: when its block is written, its own price shows beside it and the estimate takes it in. The
   // last one brings the estimate's own total, the number Review's bar shows.
   const wholePrice = state.composition?.price?.monthly;
@@ -595,12 +604,20 @@ export function Workspace({
   const receipt = !usesAgent
     ? 'Analyzed without AI'
     : `Analyzed by ${agent.label}${filesRead > 0 ? ` · ${filesRead} ${filesRead === 1 ? 'file' : 'files'} read` : ''}`;
-  const barNote =
-    parseError !== undefined
-      ? `Fix the ${draft.shown === 'yaml' ? 'YAML' : 'TypeScript'} to continue.`
-      : `Saves ${filename}`;
-  const showFile = !stacked || phase !== 'review' || stackedView === 'file';
-  const showLeft = !stacked || phase !== 'review' || stackedView === 'architecture';
+  const goToProblem = () => {
+    setShowsPicture(false);
+    setJump({ line: brokenLine });
+  };
+  const fixLabel = brokenLine === undefined ? `Fix ${filename}` : `Fix line ${brokenLine}`;
+  const barNote = isBlocked ? (
+    <button className="ws-fix" onClick={goToProblem} type="button">
+      {fixLabel} to continue
+    </button>
+  ) : (
+    `Saves ${filename}`
+  );
+  const showFile = !stacked || phase !== 'review' || !showsPicture;
+  const showLeft = !stacked || phase !== 'review' || showsPicture;
 
   const emptyState = <EmptyCode line="The folder is empty, or everything in it is ignored." title="No files to show" />;
 
@@ -654,17 +671,26 @@ export function Workspace({
             appearance="segmented"
             ariaLabel="Show"
             className="ws-switch"
-            onValueChange={(value) => setStackedView(value as 'architecture' | 'file')}
+            onValueChange={(value) => {
+              setShowsPicture(value === 'architecture');
+              if (value !== 'architecture') setConfigView(value);
+            }}
             tabs={[
-              { value: 'architecture', label: 'Architecture' },
-              { value: 'file', label: filename }
+              { value: 'architecture' as const, label: 'Architecture' },
+              {
+                value: 'file' as const,
+                label: filename.replace('.generated', ''),
+                ...(isEdited ? { suffix: <EditedDot isBroken={isBlocked} /> } : {})
+              },
+              { value: 'template' as const, label: 'CloudFormation' }
             ]}
-            value={stackedView}
+            value={showsPicture ? 'architecture' : configView}
             width="fill"
           />
         )}
 
-        <div className="ws-left" hidden={!showLeft}>
+        <div className="ws-left" data-stale={isBlocked ? 'true' : undefined} hidden={!showLeft}>
+          {isBlocked && <p className="ws-stale">Out of date</p>}
           {(phase !== 'review' || leaving) && (
             <div className="ws-scan" data-leaving={phase === 'review' ? 'true' : undefined}>
               {stacked && phase === 'reveal' && focusedStory !== undefined ? (
@@ -731,14 +757,21 @@ export function Workspace({
           {phase === 'review' && (
             <ReviewPane
               busy={busy}
-              isEdited={isEdited}
+              isBroken={isBlocked}
               isLocked={isLocked}
-              isTyping={draft.isPending}
-              onDecision={onDecision}
-              onRegion={onRegion}
-              onSetting={onSetting}
+              onDecision={(id, value) => {
+                draft.flush();
+                onDecision(id, value);
+              }}
+              onRegion={(region) => {
+                draft.flush();
+                onRegion(region);
+              }}
+              onSetting={(change) => {
+                draft.flush();
+                onSetting(change);
+              }}
               onSelect={select}
-              outdated={parseError !== undefined}
               progress={nodeProgress}
               resources={resources}
               selected={selected}
@@ -759,15 +792,18 @@ export function Workspace({
             bodyOverlay={phase === 'scan' && !stacked ? <Waiting lines={lineCount(header)} /> : undefined}
             draft={draft}
             filename={filename}
+            hasOuterTabs={stacked}
             isLocked={isLocked}
             isTouch={isTouch}
-            onDiscard={discardEdits}
+            jump={jump}
             onEditorReady={setEditorHandle}
             onFormatChange={onFormatChange}
+            onViewChange={setConfigView}
             phase={phase}
             selected={selected}
             session={session}
             stories={stories}
+            view={configView}
             writingHead={
               phase === 'scan' && stacked ? (
                 <span className="ws-editor-wait">
@@ -795,20 +831,31 @@ export function Workspace({
           />
         </section>
         {/* A phone's bar has room for the price and the button only: what the click does is said above it. */}
-        {phase === 'review' && stacked && <p className="ws-save-note">{barNote}</p>}
+        {phase === 'review' && stacked && !isBlocked && <p className="ws-save-note">{barNote}</p>}
       </div>
 
       {phase === 'review' && (
-        <div className="ws-bar-slot" data-arrived={arrived ? 'true' : undefined}>
+        <div
+          className="ws-bar-slot"
+          data-arrived={arrived ? 'true' : undefined}
+          data-stale={isBlocked ? 'true' : undefined}
+        >
           <ActionBar note={barNote} price={<MonthlyPrice state={state} suffix={monthlySuffix} />}>
-            <Button
-              disabled={isLocked || parseError !== undefined || draft.isPending || busy !== undefined}
-              isLoading={busy === 'write'}
-              onClick={onContinue}
-              variant="primary"
-            >
-              Continue to deploy
-            </Button>
+            {isBlocked && stacked ? (
+              // A phone's bar has room for one thing: the way to the line that holds the deploy back.
+              <Button onClick={goToProblem} variant="secondary">
+                {fixLabel}
+              </Button>
+            ) : (
+              <Button
+                disabled={isLocked || isBlocked || (busy !== undefined && busy !== 'config-text')}
+                isLoading={busy === 'write' || isContinuing}
+                onClick={() => (draft.gate === 'checking' ? setContinuing(true) : onContinue())}
+                variant="primary"
+              >
+                Continue to deploy
+              </Button>
+            )}
           </ActionBar>
         </div>
       )}

@@ -223,7 +223,14 @@ export const perMillionRequests = (lines: readonly CostLine[], memoryMb: number)
 export const trafficExamples = (
   price: Price | undefined,
   resources: ReadonlyArray<{ name: string; memoryMb?: number }>,
-  levels: readonly number[] = [100_000, 1_000_000, 10_000_000]
+  {
+    levels = [100_000, 1_000_000, 10_000_000],
+    fixed: stated
+  }: {
+    levels?: readonly number[];
+    /** The fixed amount the page states as its total (with the secrets), so the examples start from that number. */
+    fixed?: number | undefined;
+  } = {}
 ): Array<{ requests: number; total: number }> | undefined => {
   if (price?.flatMonthly === undefined) return undefined;
   let perMillion = 0;
@@ -241,7 +248,7 @@ export const trafficExamples = (
     }
   }
   if (perMillion === 0) return undefined;
-  const fixed = monthlyTotal(price) ?? price.flatMonthly;
+  const fixed = stated ?? monthlyTotal(price) ?? price.flatMonthly;
   return levels.map((requests) => ({ requests, total: fixed + (perMillion * requests) / 1_000_000 }));
 };
 

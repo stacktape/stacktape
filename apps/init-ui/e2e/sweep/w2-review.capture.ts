@@ -549,20 +549,6 @@ flow('Editing the YAML', SAAS, async (context) => {
     }
   });
   await shoot({
-    title: 'The file, its problem shown',
-    note: 'They clicked the problem in the line under the file.',
-    sizes: DESKTOP,
-    overlay: true,
-    hover: true,
-    reach: async () => {
-      await editorStatus(page)
-        .getByText(/problem/)
-        .click();
-      await pause(page, 1200);
-    }
-  });
-  await page.keyboard.press('Escape');
-  await shoot({
     title: 'The file, broken YAML',
     note: 'They left the file half-typed: it is no longer valid YAML.',
     reach: async () => {
@@ -598,6 +584,26 @@ flow('Editing the YAML', SAAS, async (context) => {
       await inEditor(page, 'All');
       await page.keyboard.press('Delete');
       await pause(page, 2000);
+    }
+  });
+});
+
+// Its own flow: after “Changes” was opened once, the click does nothing (the editor it talks to is gone).
+flow('A problem in the YAML', SAAS, async (context) => {
+  const { page, shoot } = context;
+  await reviewOf(context)();
+  await showFile(page);
+  await shoot({
+    title: 'The file, its problem shown',
+    note: 'They mistyped a property (“instanceSizee”) in stacktape.yml and clicked the problem in the line under the file.',
+    sizes: TWO,
+    overlay: true,
+    hover: true,
+    reach: async () => {
+      await replaceAll(page, (text) => text.replace('instanceSize:', 'instanceSizee:'));
+      await editorStatus(page).locator('button.ws-statusbar-problem').click({ timeout: 15_000 });
+      await page.locator('#config-file .marker-widget').waitFor({ timeout: 5000 });
+      await pause(page, 600);
     }
   });
 });

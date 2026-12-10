@@ -84,9 +84,7 @@ export function ReviewPane({
   progress,
   busy,
   isLocked,
-  isEdited,
-  isTyping,
-  outdated = false,
+  isBroken,
   onSetting,
   onDecision,
   onRegion
@@ -102,14 +100,11 @@ export function ReviewPane({
   progress: Readonly<Record<string, 'pending' | 'ready'>> | undefined;
   busy: string | undefined;
   isLocked: boolean;
-  isEdited: boolean;
-  /** The user is typing in the file: the text the server has is a moment behind. */
-  isTyping: boolean;
   /**
-   * The file as it is now cannot be read, so this side still shows the last one that could: it says so once, dims,
-   * and changes nothing until the file reads again.
+   * The file has a problem: this side still shows the last one that worked. It says so once, dims, and writes nothing
+   * into the file until it works again.
    */
-  outdated?: boolean;
+  isBroken: boolean;
   onSetting: (change: SettingChange) => void;
   onDecision: (id: string, value: string) => void;
   onRegion: (region: string) => void;
@@ -173,12 +168,10 @@ export function ReviewPane({
 
   const lockedReason = isLocked
     ? 'Not while stacktape init is disconnected or deploying'
-    : outdated
-      ? `Fix ${filename} to change settings`
-      : state.configEdit?.typescript !== undefined
-        ? 'stacktape.ts has your edits. Discard them to use the settings'
-        : undefined;
-  const isBusy = isTyping || busy === 'write';
+    : isBroken
+      ? `Fix ${filename} first`
+      : undefined;
+  const setByCode = state.configEdit?.lockedSettings ?? {};
 
   // ── The database's address: on its row, on the picture, in its settings, among the decisions ─────────────────────
   const database = entries.find(
@@ -191,7 +184,7 @@ export function ReviewPane({
   const accessRow =
     database === undefined || access === undefined ? null : (
       <SettingRow
-        disabled={lockedReason !== undefined || isBusy}
+        disabled={lockedReason !== undefined}
         hasNoPrice={hasNoPrice}
         note={
           (pending[database.name]?.access ?? access.value) === 'private' && privateNetworkGap !== undefined
@@ -200,11 +193,7 @@ export function ReviewPane({
         }
         onChange={(value) => changeSetting(database.name, 'access', value)}
         price={price}
-        reason={
-          lockedReason === undefined && isEdited
-            ? 'Not while the file has your edits: this one adds or removes resources'
-            : undefined
-        }
+        reason={setByCode[database.name]?.includes('access') === true ? 'Your code sets this' : undefined}
         resourceName={database.name}
         setting={{ ...access, label: 'Database reachable from' }}
         value={pending[database.name]?.access ?? access.value}
@@ -303,7 +292,7 @@ export function ReviewPane({
   );
 
   return (
-    <div className="rv ws-review" data-columns={threeColumns ? '3' : '2'} data-outdated={outdated ? 'true' : undefined}>
+    <div className="rv ws-review" data-columns={threeColumns ? '3' : '2'} data-outdated={isBroken ? 'true' : undefined}>
       <div className="rv-main">
         <div className="rv-side">
           <section aria-label="Diagram" className="ws-panel rv-diagram">
@@ -367,10 +356,10 @@ export function ReviewPane({
                 </p>
               )}
             </div>
-            {outdated ? (
+            {isBroken ? (
               <output className="rv-diagram-hint rv-diagram-hint--outdated">
                 <BiErrorCircle aria-hidden size={14} />
-                The last version of {filename} that could be read
+                The last {filename} that worked
               </output>
             ) : (
               selected === undefined && (
@@ -391,8 +380,6 @@ export function ReviewPane({
             <ResourcePanel
               backLabel={threeColumns ? 'Overview' : 'All resources'}
               hasNoPrice={hasNoPrice}
-              isBusy={isBusy}
-              isEdited={isEdited}
               key={picked.name}
               lockedReason={lockedReason}
               markedSetting={marked?.resource === picked.name ? marked.setting : undefined}
@@ -411,6 +398,7 @@ export function ReviewPane({
                 ) : undefined
               }
               resource={picked.resource}
+              setByCode={setByCode[picked.name] ?? []}
               settings={picked.settings}
               story={stories[picked.name]}
             />
@@ -427,8 +415,6 @@ export function ReviewPane({
               <ProjectSettings
                 accessRow={database !== undefined && exposureOf(database.resource) !== undefined ? accessRow : null}
                 busy={busy}
-                isBusy={isBusy}
-                isEdited={isEdited}
                 lockedReason={lockedReason}
                 onDecision={onDecision}
                 onRegion={onRegion}
@@ -503,13 +489,11 @@ function Choice({
 
 /**
  * The project's own settings: where it runs, and what the analysis decided for this app (the database's address, the
- * migrations, how a service is built). A decision regenerates the file, so it waits while the file has hand edits.
+ * migrations, how a service is built).
  */
 function ProjectSettings({
   state,
   busy,
-  isBusy,
-  isEdited,
   lockedReason,
   accessRow,
   onDecision,
@@ -517,8 +501,6 @@ function ProjectSettings({
 }: {
   state: WizardState;
   busy: string | undefined;
-  isBusy: boolean;
-  isEdited: boolean;
   lockedReason: string | undefined;
   /** The database's "Reachable from", the one decision every app with a database has. */
   accessRow: ReactNode;
@@ -533,17 +515,17 @@ function ProjectSettings({
       decision.alternatives.length > 1 &&
       decision.alternatives.includes(decision.chosen)
   );
-  const decisionsOff = lockedReason !== undefined || isBusy || isEdited || (busy !== undefined && busy !== 'setting');
+  const decisionsOff =
+    lockedReason !== undefined || (busy !== undefined && busy !== 'setting' && busy !== 'config-text');
   const existing = state.facts?.existingDeployments ?? [];
   const tools = plainList(
     existing.map(({ tool }) => (DEPLOYMENT_TOOL_LABELS as Readonly<Record<string, string>>)[tool] ?? tool)
   );
-  const file = state.configEdit?.typescript === undefined ? 'stacktape.yml' : 'stacktape.ts';
   return (
     <>
       <OverviewSection title="Project">
         {lockedReason !== undefined && (
-          <output className="rv-group-note rv-resource-locked">
+          <output className="rv-group-note rv-locked">
             <BiErrorCircle aria-hidden size={14} />
             {lockedReason}
           </output>
@@ -554,11 +536,11 @@ function ProjectSettings({
         >
           <RegionPicker
             hideLabel
-            isDisabled={lockedReason !== undefined || isBusy || isEdited}
+            isDisabled={lockedReason !== undefined}
             onChange={onRegion}
             // A hand-edited file says its own region; the select shows what the file says.
             value={regionIn(state.configEdit?.yaml) ?? state.region ?? 'eu-west-1'}
-            width={240}
+            width={220}
           />
         </PlainSettingRow>
         {existing.length > 0 && (
@@ -571,14 +553,7 @@ function ProjectSettings({
         )}
       </OverviewSection>
       {(decisions.length > 0 || accessRow !== null) && (
-        <OverviewSection
-          note={
-            isEdited && lockedReason === undefined && decisions.length > 0
-              ? `These rewrite ${file}, so they wait while it has your edits`
-              : undefined
-          }
-          title="Decided for this app"
-        >
+        <OverviewSection title="Decided for this app">
           {accessRow}
           {decisions.map((decision) => {
             const copy = DECISION_COPY[decision.kind]!;

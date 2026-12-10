@@ -50,14 +50,15 @@ export const compileTemplatePreview = (
     const timer = setTimeout(() => child.kill(), TIMEOUT_MS);
     child.on('error', (error) => {
       clearTimeout(timer);
-      resolve({ ok: false, error: `The template could not be compiled: ${error.message}` });
+      resolve({ ok: false, error: `The template could not be compiled: ${error.message}`, isInconclusive: true });
     });
     child.on('close', () => {
       clearTimeout(timer);
       resolve(
         parseTemplatePreviewOutput(stdout) ?? {
           ok: false,
-          error: `The template could not be compiled.${stderr.trim() === '' ? '' : ` ${stderr.trim().split('\n').at(-1)}`}`
+          error: `The template could not be compiled.${stderr.trim() === '' ? '' : ` ${stderr.trim().split('\n').at(-1)}`}`,
+          isInconclusive: true
         }
       );
     });

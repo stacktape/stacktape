@@ -9,7 +9,7 @@
 
 @layer components {
   .rv {
-    --rv-inspector-w: clamp(360px, 25vw, 720px);
+    --rv-inspector-w: clamp(380px, 27vw, 720px);
     --rv-row-x: 18px;
     /* A head that stays in view needs a flat fill: the panel's own is a gradient. */
     --rv-head-fill: rgb(33, 39, 39);
@@ -71,10 +71,10 @@
     outline-offset: 2px;
   }
 
-  /* The corner the picture's own zoom buttons are not in. */
+  /* The corner an isometric picture leaves empty: it runs from the lower left to the upper right. */
   .rv-diagram-hint {
     position: absolute;
-    bottom: 10px;
+    top: 10px;
     left: 14px;
     display: flex;
     align-items: center;
@@ -633,7 +633,7 @@
 
   .rv-setting-label {
     display: grid;
-    flex: 1 1 140px;
+    flex: 1 1 100px;
     gap: 1px;
     min-width: 0;
   }
@@ -703,8 +703,8 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* An option and, under it, what it would change the price by: two lines whether or not there is a price, so the
-     control is one size before the estimate arrives, after it, and whichever option is picked. */
+  /* An option and, under it, what it would change the price by. The control is as tall with a price as without one,
+     and an option as wide as a price, so nothing moves when the estimate arrives or another option is picked. */
   .rv-segmented--priced {
     --stp-tab-height: 42px;
   }
@@ -716,10 +716,12 @@
     white-space: nowrap;
   }
 
+  .rv-segmented--priced .rv-option {
+    min-width: 62px;
+  }
+
   .rv-segmented--priced .rv-option-price {
-    min-width: 7ch;
     line-height: 12px;
-    text-align: center;
   }
 
   .rv-toggle {
@@ -858,12 +860,43 @@
     border-top: 0;
   }
 
+  .rv-resource-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 8px;
+  }
+
+  /* Why nothing here can be changed right now, said once. */
+  .rv-locked {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    color: var(--w-warn);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    text-align: right;
+  }
+
+  .rv-locked svg {
+    flex: none;
+  }
+
+  .rv-group-note.rv-locked {
+    margin: 4px 0 2px;
+    text-align: left;
+  }
+
   .rv-back {
     display: inline-flex;
+    flex: none;
     align-items: center;
     gap: 2px;
     min-height: 28px;
-    margin: 0 -6px 8px;
+    margin: 0 -6px;
     padding: 4px 8px 4px 2px;
     border: 0;
     background: none;
@@ -939,20 +972,6 @@
   .rv-resource-sub code {
     font-family: var(--w-mono);
     font-size: 0.92em;
-  }
-
-  /* Why nothing here can be changed right now: once, where the resource's own line was. */
-  .rv-resource-locked {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--w-warn);
-    font-weight: 500;
-    white-space: normal;
-  }
-
-  .rv-resource-locked svg {
-    flex: none;
   }
 
   /* What a price is made of, in the help mark's tooltip: a short bill, amounts to the right. */
