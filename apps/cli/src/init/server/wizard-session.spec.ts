@@ -1932,11 +1932,13 @@ describe('what the page sets besides choices', () => {
     session = await startWizardSession({ projectName: 'demo', result: factsFor() });
     const { post } = await connect();
     const generated = (await post('/api/region', { region: 'eu-west-1' })).state.composition!.configText!.yaml;
-    await post('/api/config-text', { yaml: `# my notes\n${generated}` });
+    const noted = generated.replace(/memory: \d+$/m, '$& # bigger');
+    expect(noted).not.toBe(generated);
+    await post('/api/config-text', { yaml: `# my notes\n${noted}` });
     const resized = await post('/api/setting', { resource: 'api', setting: 'size', value: '1/2048' });
     expect(resized.state.configEdit?.yaml).toStartWith('# my notes\n');
     expect(resized.state.configEdit?.yaml).toContain('cpu: 1\n');
-    expect(resized.state.configEdit?.yaml).toContain('memory: 2048');
+    expect(resized.state.configEdit?.yaml).toContain('memory: 2048 # bigger\n');
   });
 
   it('reads from .env only the variables the configuration reads as secrets', async () => {

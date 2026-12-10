@@ -14,7 +14,7 @@ import { Tabs } from '@stacktape/ui-react/tabs';
 import { TextField } from '@stacktape/ui-react/text-field';
 import { Tooltip } from '@stacktape/ui-react/tooltip';
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { BiChevronLeft, BiChevronRight, BiErrorCircle, BiKey } from 'react-icons/bi';
+import { BiChevronLeft, BiChevronRight, BiErrorCircle, BiKey, BiNetworkChart } from 'react-icons/bi';
 import { AnimatedPrice } from '../components/AnimatedPrice';
 import { Expand } from '../components/Expand';
 import { InfoTip } from '../components/InfoTip';
@@ -296,9 +296,8 @@ const isShortChoice = (setting: ResourceSetting) =>
 const goesBelow = (setting: ResourceSetting) =>
   setting.control === 'size' ||
   setting.control === 'domain' ||
-  (setting.control === 'choice' &&
-    isShortChoice(setting) &&
-    (setting.priced || setting.options.length > 3 || labelLength(setting) > 16));
+  // Options side by side always sit under the name, at its edge; a switch or a select is the one control beside it.
+  (setting.control === 'choice' && isShortChoice(setting));
 
 /**
  * One setting: its name, its control, and under them only what is about this setting alone (why this one cannot be
@@ -314,6 +313,7 @@ export function SettingRow({
   note,
   hasNoPrice = false,
   isMarked = false,
+  isReasonSaid = false,
   onChange
 }: {
   resourceName: string;
@@ -329,6 +329,8 @@ export function SettingRow({
   hasNoPrice?: boolean;
   /** The setting a click elsewhere pointed at: brought into view and lit for a moment. */
   isMarked?: boolean;
+  /** The setting above in the same group is off for the same reason, and says it: once for the group. */
+  isReasonSaid?: boolean;
   onChange: (value: SettingValue) => void;
 }) {
   const own = setting.disabledReason ?? reason;
@@ -368,7 +370,7 @@ export function SettingRow({
           <Dropdown {...props} />
         )}
       </div>
-      {own !== undefined && <p className="rv-setting-reason">{own}</p>}
+      {own !== undefined && !isReasonSaid && <p className="rv-setting-reason">{own}</p>}
       {note !== undefined && note !== null && note !== false && <p className="rv-setting-reason">{note}</p>}
     </div>
   );
@@ -531,11 +533,16 @@ export function ResourcePanel({
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => back.current?.focus({ preventScroll: true }), []);
 
-  const row = (setting: ResourceSetting) => (
+  const reasonOf = (setting: ResourceSetting) => setting.disabledReason ?? reasonFor(setting);
+  const row = (setting: ResourceSetting, index = 0, inGroup: readonly ResourceSetting[] = []) => (
     <SettingRow
       disabled={lockedReason !== undefined}
       hasNoPrice={hasNoPrice}
       isMarked={setting.id === markedSetting}
+      isReasonSaid={
+        reasonOf(setting) !== undefined &&
+        inGroup.slice(0, index).some((earlier) => reasonOf(earlier) === reasonOf(setting))
+      }
       key={setting.id}
       note={noteFor(setting)}
       onChange={(value) => onSetting(setting.id, value)}
@@ -692,7 +699,8 @@ export function ResourceRows({
   selected,
   onSelect,
   rowRef,
-  attention
+  attention,
+  hint
 }: {
   entries: readonly ResourceEntry[];
   external: readonly ExternalEntry[];
@@ -708,15 +716,25 @@ export function ResourceRows({
   rowRef: (name: string, element: HTMLButtonElement | null) => void;
   /** Choices the analysis made that it marked as worth checking: how many, and the way to them. */
   attention?: { count: number; onOpen: () => void } | undefined;
+  /** How the list is used, said beside its name until it has been used once. */
+  hint?: string | undefined;
 }) {
   return (
     <section
       aria-label="Resources"
       className="rv-group rv-list"
       // Every line of the list counts: the secrets and what is not created take room under the picture too.
-      data-dense={entries.length + external.length + (estimate?.secrets === undefined ? 0 : 1) > 4 ? 'true' : undefined}
+      data-dense={
+        entries.length + external.length + (estimate?.shared.length ?? 0) + (estimate?.secrets === undefined ? 0 : 1) >
+        4
+          ? 'true'
+          : undefined
+      }
     >
-      <h3 className="rv-group-title">Resources</h3>
+      <h3 className="rv-group-title">
+        Resources
+        {hint !== undefined && <span className="rv-group-hint">{hint}</span>}
+      </h3>
       <ul aria-label="Resources" className="rv-rows">
         {entries.map((entry) => {
           const isKnown = isKnownResourceType(entry.resource.type);
@@ -781,6 +799,25 @@ export function ResourceRows({
             </div>
           </li>
         )}
+        {(estimate?.shared ?? []).map((part) => (
+          <li key={part.key}>
+            <div className="rv-row rv-row--plain">
+              <span aria-hidden className="rv-tile" data-size="small">
+                <BiNetworkChart size={18} />
+              </span>
+              <span className="rv-row-name">
+                <strong>{part.label}</strong>
+                <small>{part.detail}</small>
+              </span>
+              <span className="rv-price">
+                <AnimatedPrice text={part.text.replace('/mo', ' /mo')} />
+              </span>
+              <InfoTip about={part.label.toLowerCase()} placement="bottom-end">
+                {part.about}
+              </InfoTip>
+            </div>
+          </li>
+        ))}
         {external.map((entry) => (
           <li key={entry.name}>
             <div className="rv-row rv-row--plain rv-row--external">
@@ -854,7 +891,7 @@ export function CostCard({
             )}
           </>
         ) : hasNoPrice ? (
-          <span className="rv-total-missing">No estimate for this file</span>
+          <span className="rv-total-missing">Price estimate unavailable</span>
         ) : (
           <span aria-label="Estimating…" className="rv-skeleton rv-skeleton--total" />
         )}
@@ -955,7 +992,8 @@ export function PlainSettingRow({
   about,
   children,
   wide = false,
-  flag
+  flag,
+  onUse
 }: {
   label: string;
   about: ReactNode;
@@ -963,6 +1001,8 @@ export function PlainSettingRow({
   wide?: boolean;
   /** A word beside the name of a row the reader should check before deploying. */
   flag?: string | undefined;
+  /** The control was used, by pointer or keyboard, whatever was picked. */
+  onUse?: (() => void) | undefined;
 }) {
   return (
     <div
@@ -977,7 +1017,20 @@ export function PlainSettingRow({
           {flag !== undefined && <span className="rv-flag">{flag}</span>}
         </span>
       </div>
-      <div className="rv-setting-control">{children}</div>
+      <div
+        className="rv-setting-control"
+        onClickCapture={onUse}
+        onKeyDownCapture={
+          onUse === undefined
+            ? undefined
+            : (event) => {
+                if (event.key !== 'Tab' && event.key !== 'Shift' && event.key !== 'Escape') onUse();
+              }
+        }
+        role="presentation"
+      >
+        {children}
+      </div>
     </div>
   );
 }
