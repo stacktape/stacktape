@@ -210,7 +210,7 @@ export const agentOptions = (
   {
     id: 'none',
     label: 'Stacktape, without AI',
-    description: 'Reads manifests and config files. Your code stays on this machine',
+    description: 'Reads manifests and config files. Your code stays on this machine.',
     models: [{ id: 'default', label: 'No model', description: 'Nothing is sent to a model.' }],
     ...(recommended === undefined ? { recommended: true } : {})
   },
