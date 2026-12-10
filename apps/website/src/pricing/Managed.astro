@@ -1,4 +1,5 @@
 ---
+import { ctaPlacement } from '@stacktape/analytics/marketing';
 import Label from '../home/sections/infrastructure/Label.astro';
 import { MANAGED } from './pricing';
 
@@ -11,7 +12,7 @@ const { title, opener, links, account } = MANAGED;
 const summary = account.groups.map(({ label, verdict, rows }) => `${label} (${rows.join(', ')}): ${verdict}.`).join(' ');
 ---
 
-<section class="mg pr__part" aria-labelledby="managed-spend">
+<section class="mg pr__part" {...ctaPlacement('pricing_managed_spend')} aria-labelledby="managed-spend">
   <div class="pr__frame">
     <div class="mg__grid">
       <div class="mg__words">

@@ -1,3 +1,4 @@
+import { getConsoleUrl } from '@stacktape/analytics/marketing';
 import { Tabs } from '@stacktape/ui-react/tabs';
 import { useEffect, useState } from 'react';
 import '../../../brand/controls.css';
@@ -6,7 +7,12 @@ import { WAY_TABS_ID } from './way-tabs-id';
 const WAYS = [
   { value: 'local', label: 'Local setup wizard', panelId: 'lb-way-local' },
   // A link, so it opens the Console when scripting is off, and in a new tab on a modified click.
-  { value: 'web', label: 'Start on web', panelId: 'lb-way-web', href: 'https://console.stacktape.com' }
+  {
+    value: 'web',
+    label: 'Start on web',
+    panelId: 'lb-way-web',
+    href: getConsoleUrl({ path: '/sign-up', source: 'website', placement: 'home_hero' })
+  }
 ] as const;
 
 type Way = (typeof WAYS)[number]['value'];

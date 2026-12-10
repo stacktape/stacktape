@@ -16,6 +16,7 @@ import {
   LuZap
 } from 'react-icons/lu';
 import type { IconType } from 'react-icons';
+import { ctaPlacement } from '@stacktape/analytics/marketing';
 import { colors } from '@/styles/variables';
 import { Button } from '@/components/Button/Button';
 import StacktapeCover from '@/assets/cover-transparent.png';
@@ -111,6 +112,7 @@ export function LandingHero({
 }) {
   return (
     <div
+      {...ctaPlacement('docs_home_hero')}
       className={clsx(
         'font-sans relative m-[6px_0_14px_0] p-[10px_0_8px_0] overflow-hidden',
         align === 'center' ? 'text-center' : 'text-left'
@@ -249,7 +251,10 @@ export function CTASection({
   children?: ReactNode;
 }) {
   return (
-    <div className="mt-10 mb-[10px] mx-0 px-[30px] py-9 rounded-2xl text-center relative overflow-hidden bg-[linear-gradient(135deg,rgba(54,190,190,0.1),rgba(74,166,220,0.06))] shadow-[inset_0_0_0_1px_rgba(54,190,190,0.22)]">
+    <div
+      {...ctaPlacement('docs_home_closing')}
+      className="mt-10 mb-[10px] mx-0 px-[30px] py-9 rounded-2xl text-center relative overflow-hidden bg-[linear-gradient(135deg,rgba(54,190,190,0.1),rgba(74,166,220,0.06))] shadow-[inset_0_0_0_1px_rgba(54,190,190,0.22)]"
+    >
       <div
         className="absolute inset-0 pointer-events-none"
         style={{ background: `radial-gradient(ellipse at 50% -20%, ${colors.stacktapeGreen}1f 0%, transparent 60%)` }}
@@ -272,6 +277,7 @@ export function CTASection({
 export function OpenSourceBanner({ children }: { children?: ReactNode }) {
   return (
     <div
+      {...ctaPlacement('docs_home_open_source')}
       className="font-sans relative overflow-hidden my-6 px-[22px] py-5 rounded-[14px] flex items-center gap-[18px] bg-[linear-gradient(120deg,rgba(54,190,190,0.12),rgba(74,166,220,0.07))] max-[650px]:flex-col max-[650px]:items-start"
       style={{ boxShadow: `inset 0 0 0 1px ${colors.stacktapeGreen}33` }}
     >
@@ -399,6 +405,7 @@ const DEFAULT_PLANS: Plan[] = [
 export function PricingColumns({ plans = DEFAULT_PLANS }: { plans?: Plan[] }) {
   return (
     <div
+      {...ctaPlacement('docs_home_pricing')}
       className="font-sans grid [grid-template-columns:repeat(var(--cols),1fr)] gap-4 my-[26px] max-[870px]:[grid-template-columns:1fr]"
       style={{ '--cols': plans.length } as CSSProperties}
     >

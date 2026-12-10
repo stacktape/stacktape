@@ -1,4 +1,5 @@
 ---
+import { ctaPlacement } from '@stacktape/analytics/marketing';
 import { ButtonLink } from '@stacktape/ui-react/button';
 import Label from '../home/sections/infrastructure/Label.astro';
 import { CLOSING } from './pricing';
@@ -12,7 +13,7 @@ import { CLOSING } from './pricing';
 const { title, line, card, others } = CLOSING;
 ---
 
-<section class="cz pr__part" aria-labelledby="cz-title">
+<section class="cz pr__part" {...ctaPlacement('pricing_closing')} aria-labelledby="cz-title">
   <div class="pr__frame">
     <div class="cz__grid">
       <div class="cz__words">
