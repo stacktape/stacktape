@@ -30,6 +30,9 @@ export type WizardScenario = {
   awsKeys?: 'succeed' | 'fail' | 'refused';
   docker?: boolean;
   singleProfile?: boolean;
+  scanError?: string;
+  nearbyApps?: Record<string, string>;
+  uncertainties?: unknown[];
   cliCommand?: string;
   profileKind?: 'keys' | 'sso';
   awsSignIn?: 'succeed' | 'fail' | 'held';

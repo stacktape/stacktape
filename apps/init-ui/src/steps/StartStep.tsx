@@ -79,7 +79,7 @@ export function StartStep({
                 {index + 1}
               </span>
               <span className="w-start-step-name">{step.name}</span>
-              <span className="w-start-time">{step.time}</span>
+              <span className="w-start-time w-tape">{step.time}</span>
               <p className="w-start-text">{step.text}</p>
             </li>
           ))}

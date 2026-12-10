@@ -2,6 +2,7 @@ import { Alert } from '@stacktape/ui-react/alert';
 import { CommandLine } from '@stacktape/ui-react/command-line';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import icon from './assets/logo-icon.svg';
 import logo from './assets/logo.svg';
 import { StepPath, type PathStep, type PathStepStatus } from './components/StepPath';
 import { cli } from './deploy-commands';
@@ -426,8 +427,8 @@ function Frame({
       <header className="w-top">
         <div className="w-top-inner">
           <div className="w-brand">
-            <img alt="" src={logo} />
-            <span className="w-brand-name">Stacktape</span>
+            <img alt="Stacktape" className="w-brand-logo" src={logo} />
+            <img alt="Stacktape" className="w-brand-icon" src={icon} />
             {projectName !== undefined && (
               <span className="w-brand-project" title={repositoryPath ?? projectName}>
                 {projectName}

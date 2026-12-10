@@ -78,6 +78,12 @@ export type WizardFixtureScenario = {
   deployed?: Array<{ name: string; type: string }>;
   /** Only the `default` profile on this machine, instead of three to switch between. */
   singleProfile?: boolean;
+  /** What a failed scan (`scan: 'fail'`) says; by default Claude Code without credit. */
+  scanError?: string;
+  /** The app folders below an `empty` project, by what they are written in. Two by default. */
+  nearbyApps?: Record<string, string>;
+  /** Open questions added to the recorded scan's own, for each decision Review can show. */
+  uncertainties?: unknown[];
   /** How Stacktape commands are typed on this machine, e.g. `npx stacktape`. Defaults to `stacktape`. */
   cliCommand?: string;
 };
@@ -220,9 +226,13 @@ const main = async () => {
   const versionJson = (await import('@generated/db-engine-versions/versions.json', { with: { type: 'json' } })).default;
 
   // Parsed like a submitted scan, so a recording made before a field was added gets that field's default.
-  const facts: ProjectFacts = projectFactsSchema.parse(
-    JSON.parse(readFileSync(join(fixtureDirectory, 'projects', `${scenario.project}.json`), 'utf8'))
-  );
+  const recordedFacts = JSON.parse(
+    readFileSync(join(fixtureDirectory, 'projects', `${scenario.project}.json`), 'utf8')
+  ) as { uncertainties?: unknown[] };
+  const facts: ProjectFacts = projectFactsSchema.parse({
+    ...recordedFacts,
+    uncertainties: [...(recordedFacts.uncertainties ?? []), ...(scenario.uncertainties ?? [])]
+  });
   const projectName = scenario.projectName ?? scenario.project;
   const repositoryRoot = await mkdtemp(join(tmpdir(), `stacktape-wizard-${projectName}-`));
   const repositoryPath = `/home/dev/code/${projectName}`;
@@ -361,7 +371,9 @@ const main = async () => {
       await report(3, timeline.length);
       if (isPaced && timeline.length === 0) await sleep(PACED_PROBE_MS);
       if (scenario.scan === 'fail') {
-        throw new Error('Claude Code exited before it finished (exit code 1): Credit balance is too low.');
+        throw new Error(
+          scenario.scanError ?? 'Claude Code exited before it finished (exit code 1): Credit balance is too low.'
+        );
       }
       const composition = composeConfig({ facts, projectName, engineVersions: versionJson.rds });
       return { facts, composition, verification: [], completeness: checkFactsCompleteness(facts) };
@@ -387,7 +399,10 @@ const main = async () => {
         ]
       }),
     ...(scenario.project === 'empty'
-      ? { nearbyApps: ['web', 'services/api'], nearbyAppKinds: { web: 'Node.js', 'services/api': 'Go' } }
+      ? (() => {
+          const nearbyAppKinds = scenario.nearbyApps ?? { web: 'Node.js', 'services/api': 'Go' };
+          return { nearbyApps: Object.keys(nearbyAppKinds), nearbyAppKinds };
+        })()
       : {}),
     setSecret: async ({ name }) => {
       await sleep(250);
