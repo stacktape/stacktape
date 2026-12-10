@@ -141,6 +141,8 @@ function Dropdown({ resourceName, setting, value, price, disabled, onChange }: C
       disabled={disabled}
       hideLabel
       label={setting.label}
+      // A list that does not fit below opens upwards whole, instead of being cut by the window above the bar.
+      minMenuHeight={300}
       name={`${setting.id}`}
       onChange={(picked) => {
         if (picked === null || Array.isArray(picked)) return;
@@ -454,7 +456,7 @@ function PriceBreakdown({
 
 /** Where an alarm of this file shows up: the alarms init writes name no one to tell. */
 const ALERTS_ABOUT =
-  'An alarm shows in CloudWatch in your AWS account. It is sent nowhere until you add a target to it (an email address, a Slack channel) in stacktape.yml or in the Stacktape Console.';
+  'An alarm shows in CloudWatch in your AWS account. It is sent nowhere until you add a target to it (an email address, a Slack channel) in the config file or in the Stacktape Console.';
 
 export type ResourcePanelProps = {
   name: string;
@@ -563,6 +565,8 @@ export function ResourcePanel({
         // A menu, a tooltip or a field takes its own Escape first.
         if (event.key !== 'Escape' || event.defaultPrevented) return;
         if (event.target instanceof Element && event.target.closest('[aria-expanded="true"], [role="listbox"]')) return;
+        // An open help text is what Escape closes; the panel stays.
+        if (document.querySelector('.stp-ui-tooltip') !== null) return;
         event.stopPropagation();
         onBack();
       }}
@@ -787,7 +791,6 @@ export function ResourceRows({
                   ))}
                 </small>
               </span>
-              <span className="rv-price rv-price--muted">Not in the price</span>
               {entry.about !== undefined && (
                 <InfoTip about={entry.label} placement="bottom-end">
                   {entry.about}

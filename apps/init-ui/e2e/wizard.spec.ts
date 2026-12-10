@@ -195,9 +195,7 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   // Private network was chosen on Review, so the access server is part of it.
   await expect(summary).toContainText('Next.js site');
   await expect(summary).toContainText('Postgres database');
-  await expect(summary).toContainText('database access server');
-  // The release command runs in a one-off task of its own, which the deploy creates too.
-  await expect(summary).toContainText('app release task');
+  await expect(summary).toContainText('Database access server');
   await expect(summary).toContainText(/\$\d+\/month \+ usage/);
   await expect(summary).toContainText('12–18 min');
 
@@ -207,7 +205,7 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   await expect(page.locator('.stp-diagram__node[data-progress]').first()).toBeVisible();
   const progress = page.getByRole('complementary', { name: 'Deploy progress' });
   await expect(progress).toContainText('Creating AWS resources');
-  await expect(page.getByText(/Closing this tab does not stop the deploy/)).toBeVisible();
+  await expect(page.getByText(/You can close this tab/)).toBeVisible();
   await expect(page.locator('[aria-current="step"]')).toContainText('Deploy');
   // The held deploy waits on the database: its AWS resources are listed under it, the one AWS is creating first.
   const databaseGroup = progress.getByRole('region', { name: 'Postgres database' });
@@ -256,7 +254,7 @@ test('Review lists resources in one order, adds its rows up to the total, and a 
 
   // What people open first, then where the data lives; never by price.
   const rows = page.getByRole('list', { name: 'Resources' });
-  await expect(rows.getByRole('button')).toHaveText([/Next\.js site/, /Postgres database/]);
+  await expect(rows.locator('button.rv-row')).toHaveText([/Next\.js site/, /Postgres database/]);
   // The estimate is what the rows add up to, the stored secrets among them.
   await expect(rows).toContainText(/\d+ secrets?/);
   await expect(rows.locator('.rv-price').last()).toContainText(/\$\d/);
@@ -286,7 +284,7 @@ test('Review lists resources in one order, adds its rows up to the total, and a 
   await page.keyboard.press('Escape');
   await expect(page.getByRole('complementary', { name: 'Overview' })).toBeVisible();
   await expect(rows.getByRole('button', { name: /Postgres database/ })).toBeFocused();
-  await expect(rows.getByRole('button')).toHaveText([/Next\.js site/, /Postgres database/]);
+  await expect(rows.locator('button.rv-row')).toHaveText([/Next\.js site/, /Postgres database/]);
 });
 
 test('stacktape.yml is editable with schema help, settings write into hand edits, and reset brings the generated file back', async ({

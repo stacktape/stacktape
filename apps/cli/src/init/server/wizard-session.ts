@@ -889,6 +889,8 @@ export const startWizardSession = async ({
   let deployment: WizardDeployment | undefined;
   let deployTarget: WizardState['deployTarget'];
   let checkingDeployTarget = false;
+  /** The page's own look at the stack that runs now, or the last one. */
+  let targetLook: Promise<unknown> | undefined;
   let pipeline: WizardState['pipeline'];
   /** Setup progress for one agent; a different chosen agent starts from the offer again. */
   let agentSetup: {
@@ -1628,6 +1630,10 @@ export const startWizardSession = async ({
       },
       ...(openFolder === undefined ? {} : { onOpenFolder: openFolder }),
       onDeploy: async ({ stage, region, expected }) => {
+        // What was approved is what the page showed when the button was pressed, not what a look still running finds.
+        // A deploy pressed during such a look waits for it: dropped, it would read as if the stack had changed.
+        const previouslyReviewedTarget = deployTarget;
+        if (expected.kind !== 'check' && previouslyReviewedTarget !== undefined) await targetLook;
         // Nothing to deploy until there is a file, and never two deploys at once — which includes
         // while a repair is thinking, or a second concurrent loop starts underneath the first one.
         // Both are answered by doing nothing rather than by an error: the page reflects the state
@@ -1653,16 +1659,17 @@ export const startWizardSession = async ({
 
         const reviewedConfigFile = configFile;
         const reviewedComposition = composition;
-        const previouslyReviewedTarget = deployTarget;
         let targetExpectation: DeployTargetExpectation | undefined;
         if (inspectDeployTarget !== undefined) {
           checkingDeployTarget = true;
-          const observed = await inspectDeployTarget({
+          const check = inspectDeployTarget({
             configFile: reviewedConfigFile,
             stage,
             region,
             ...profileInput()
           }).catch(() => undefined);
+          if (expected.kind === 'check') targetLook = check;
+          const observed = await check;
           checkingDeployTarget = false;
           // A target approval is for the configuration on screen when the check began. A concurrent
           // mode/decision/write request invalidates it even if account and stack name stayed equal.
