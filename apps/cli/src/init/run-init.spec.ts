@@ -190,6 +190,60 @@ it('the printed wizard address still starts, streams analysis and saves a projec
   }
 }, 15_000);
 
+it('goes on in an app folder at the same address, under new secrets', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'stp-init-folder-'));
+  let outcome: InitOutcome | undefined;
+  const output: string[] = [];
+  try {
+    await mkdir(join(root, 'shop'));
+    await writeFile(join(root, 'shop', 'package.json'), JSON.stringify({ name: 'shop' }));
+    outcome = await runInit({
+      repositoryRoot: root,
+      presentation: 'browser',
+      detect: async () => [],
+      estimateCost: async () => undefined,
+      onOutput: (line) => output.push(line)
+    });
+    const origin = new URL(outcome.wizardUrl!).origin;
+    const shake = async (hash: string) => {
+      const response = await fetch(`${origin}/api/handshake?token=${hash.replace('#token=', '')}`, {
+        method: 'POST',
+        headers: { Origin: origin }
+      });
+      const { csrfToken, state } = (await response.json()) as {
+        csrfToken: string;
+        state: WizardState;
+      };
+      const cookie = response.headers.get('set-cookie')!.split(';')[0]!;
+      return { state, headers: { Origin: origin, Cookie: cookie, 'x-csrf-token': csrfToken } };
+    };
+    const first = await shake(new URL(outcome.wizardUrl!).hash);
+    expect(first.state.nearbyApps).toEqual(['shop']);
+    const openFolder = (folder: string) =>
+      fetch(`${origin}/api/open-folder`, {
+        method: 'POST',
+        headers: first.headers,
+        body: JSON.stringify({ folder })
+      });
+
+    // Only what the CLI itself found here.
+    expect((await openFolder('../..')).status).toBe(400);
+    const opened = await openFolder('shop');
+    expect(opened.status).toBe(200);
+    const { hash } = (await opened.json()) as { hash: string };
+    const second = await shake(hash);
+    expect(second.state.repositoryPath).toBe(join(root, 'shop'));
+    expect((await fetch(`${origin}/api/state`, { headers: second.headers })).status).toBe(200);
+    expect((await fetch(`${origin}/api/state`, { headers: first.headers })).status).toBe(401);
+    expect(output).toContain('\nContinuing in shop.');
+    // One address, the one that is open.
+    expect(output.join('\n').match(/http:\/\/127\.0\.0\.1:/g)).toHaveLength(1);
+  } finally {
+    await outcome?.close?.();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 15_000);
+
 describe('without a browser', () => {
   const runHeadless = async (files: Record<string, string>, options: Partial<Parameters<typeof runInit>[0]> = {}) => {
     const root = await mkdtemp(join(tmpdir(), 'stp-init-headless-'));

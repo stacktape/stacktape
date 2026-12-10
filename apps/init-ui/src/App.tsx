@@ -121,7 +121,11 @@ export function App() {
     const key = `${state.region}|${state.configEdit?.typescript ?? state.configEdit?.yaml ?? state.composition?.configText?.yaml ?? ''}`;
     if (rewroteFor.current === key) return;
     rewroteFor.current = key;
-    void run('write', () => session.write(writtenFormat(state, format)), 'The file could not be saved.');
+    void run(
+      'write',
+      () => session.write(writtenFormat(state, format)),
+      "Couldn't save the file. Check your terminal and try saving again."
+    );
   }, [state, session, screen, busy, connection, format, run]);
 
   const model = useMemo(() => {
@@ -181,7 +185,11 @@ export function App() {
   const deployment = state.deployment;
   const startAnalysis = (agentId: string, modelId: string, label = 'start') => {
     const again = Object.keys(state.composition?.resources ?? {}).length > 0;
-    void run(label, () => session.start(agentId, modelId, again), 'That analysis could not be started.');
+    void run(
+      label,
+      () => session.start(agentId, modelId, again),
+      "Couldn't start the analysis. Check your terminal and try again."
+    );
   };
   /** Whether the deploy started: it does not when AWS no longer has what the page showed. */
   const deployTo = async (
@@ -196,7 +204,7 @@ export function App() {
         const next = await session.deploy(deployStage, region, expected);
         isStarted = next.deployment !== undefined && next.deployment.startedAt !== state.deployment?.startedAt;
       },
-      'The deploy could not be started.'
+      "Couldn't start the deploy. Check your terminal and try again."
     );
     return isStarted;
   };
@@ -228,7 +236,7 @@ export function App() {
         const isAwsBusy = target?.status === 'blocked' && (target.stackStatus ?? '').endsWith('IN_PROGRESS');
         if (next.deployment?.status === 'failed' && !isAwsBusy) go('deploy');
       },
-      'The deploy could not be started.'
+      "Couldn't start the deploy. Check your terminal and try again."
     );
   };
 
@@ -266,12 +274,24 @@ export function App() {
         <AnalyzeFailedStep
           busy={busy}
           onRetry={() => startAnalysis(state.choice?.agentId ?? 'none', state.choice?.modelId ?? 'default')}
+          onWithAgent={(agentId) => startAnalysis(agentId, 'default', 'start-agent')}
           onWithoutAi={() => startAnalysis('none', 'default', 'start-plain')}
           state={state}
         />
       )}
       {screen === 'empty' && (
-        <EmptyStep busy={busy} onAnalyzeWithAgent={(agentId) => startAnalysis(agentId, 'default')} state={state} />
+        <EmptyStep
+          busy={busy}
+          onAnalyzeWithAgent={(agentId) => startAnalysis(agentId, 'default')}
+          onOpenFolder={(folder) =>
+            void run(
+              `open:${folder}`,
+              () => session.openFolder(folder),
+              "Couldn't open the folder. Check your terminal and try again."
+            )
+          }
+          state={state}
+        />
       )}
       {(screen === 'analyze' || screen === 'review') && (
         // One element for both screens: Analyze turns into Review in place.
@@ -288,7 +308,7 @@ export function App() {
               const ok = await run(
                 'write',
                 () => session.write(writtenFormat(state, format)),
-                'The file could not be saved.'
+                "Couldn't save the file. Check your terminal and try saving again."
               );
               if (ok) go('deploy');
             })()
@@ -302,9 +322,19 @@ export function App() {
           onRegion={(region) => void run('region', () => session.setRegion(region), 'That region could not be chosen.')}
           onReturn={isDeployed ? () => go('run') : undefined}
           onRevealing={setRevealing}
-          onStop={() => void run('stop-analysis', () => session.stopAnalysis(), 'The analysis could not be stopped.')}
+          onStop={() =>
+            void run(
+              'stop-analysis',
+              () => session.stopAnalysis(),
+              "Couldn't stop the analysis. Check your terminal and try again."
+            )
+          }
           onWithoutAgent={() =>
-            void run('start-plain', () => session.start('none', 'default', true), 'That analysis could not be started.')
+            void run(
+              'start-plain',
+              () => session.start('none', 'default', true),
+              "Couldn't start the analysis. Check your terminal and try again."
+            )
           }
           session={session}
           state={state}

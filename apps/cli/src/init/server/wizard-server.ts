@@ -376,6 +376,8 @@ export type WizardServerHooks = {
   }) => Promise<void> | void;
   /** Called when the user stops the analysis that runs. The page goes back to what it showed before it. */
   onStopAnalysis: () => Promise<WizardState> | WizardState;
+  /** Called when the user picks one of `nearbyApps`. Answers with that folder's wizard, which this address serves next. */
+  onOpenFolder?: (folder: string) => Promise<WizardServer>;
   /** Legacy mode endpoint retained for headless clients. The browser uses `onPreference`. */
   onMode: (mode: 'low-cost' | 'standard' | 'production') => Promise<WizardState> | WizardState;
   /** Called when one explicit infrastructure preference changes. */
@@ -521,6 +523,8 @@ export type WizardServer = {
    * without it would otherwise just stop existing — no goodbye in the terminal, no telemetry.
    */
   whenClosed: Promise<'idle' | 'explicit'>;
+  /** Answers a request that arrived on another wizard's `port`, after that wizard handed its page over to this one. */
+  handle: (request: IncomingMessage, response: ServerResponse, port: number) => void;
 };
 
 /**
@@ -563,6 +567,12 @@ export const startWizardServer = async ({
   let state: WizardState = { ...initialState, revision: (revision += 1) };
   const streams = new Set<ServerResponse>();
 
+  /**
+   * The wizard of the app folder the page went on to. It answers everything from then on, under its own secrets, so
+   * the page keeps its address (which over SSH is the only one that is forwarded).
+   */
+  let successor: WizardServer | undefined;
+
   let idleTimer: NodeJS.Timeout | undefined;
   let server: Server;
   /** Every open connection, so shutting down does not depend on the browser losing interest first. */
@@ -584,6 +594,7 @@ export const startWizardServer = async ({
    * page may well have been closed to be reopened later.
    */
   const inUse = (): boolean =>
+    successor !== undefined ||
     streams.size > 0 ||
     state.phase === 'analysing' ||
     state.deployment?.status === 'running' ||
@@ -656,11 +667,14 @@ export const startWizardServer = async ({
     return cookie !== undefined && secretsMatch(cookie, secrets.sessionToken);
   };
 
-  server = createServer((request, response) => {
+  const handle: WizardServer['handle'] = (request, response, port) => {
+    if (successor !== undefined) {
+      successor.handle(request, response, port);
+      return;
+    }
     resetIdleTimer();
 
     void (async () => {
-      const port = (server.address() as AddressInfo | null)?.port ?? 0;
       const url = new URL(request.url ?? '/', `http://127.0.0.1:${port}`);
       const isNavigation = request.method === 'GET' && request.headers.accept?.includes('text/html') === true;
 
@@ -922,6 +936,31 @@ export const startWizardServer = async ({
         return;
       }
 
+      if (url.pathname === '/api/open-folder' && request.method === 'POST') {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        try {
+          const body = JSON.parse(await readBody(request)) as { folder?: unknown };
+          // Only a folder this server offered itself, so no request can point the CLI at another place on the disk.
+          if (
+            hooks.onOpenFolder === undefined ||
+            typeof body.folder !== 'string' ||
+            !(state.nearbyApps ?? []).includes(body.folder)
+          ) {
+            json(response, 400, { error: 'That folder is not one of the apps found here.' });
+            return;
+          }
+          successor = await hooks.onOpenFolder(body.folder);
+          // The page loads again with the folder's own one-time token, from the address it already has.
+          json(response, 200, { hash: new URL(successor.url).hash });
+        } catch (error) {
+          json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
+        }
+        return;
+      }
+
       if (url.pathname === '/api/recheck' && request.method === 'POST') {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
           json(response, 403, { error: 'Missing or invalid CSRF token.' });
@@ -967,7 +1006,9 @@ export const startWizardServer = async ({
           const body: unknown = text.trim() === '' ? {} : JSON.parse(text);
           const action = parseSignInAction(url.pathname.slice('/api/sign-in/'.length), body);
           if (action === undefined) {
-            json(response, 400, { error: 'That is not a supported sign-in request.' });
+            json(response, 400, {
+              error: "Couldn't start sign-in. Reload this page and try again."
+            });
             return;
           }
           await hooks.onSignIn(action);
@@ -1020,7 +1061,9 @@ export const startWizardServer = async ({
             typeof body.region !== 'string' ||
             !/^[a-z]{2}(-gov)?-[a-z]+-\d$/.test(body.region)
           ) {
-            json(response, 400, { error: 'Expected a stage of up to 12 lowercase characters and an AWS region.' });
+            json(response, 400, {
+              error: "Couldn't continue. Use a stage up to 12 lowercase characters and an AWS region."
+            });
             return;
           }
           const expected = body.expected;
@@ -1038,7 +1081,9 @@ export const startWizardServer = async ({
               expected.stackId.length < 1 ||
               expected.stackId.length > 2_048
             ) {
-              json(response, 400, { error: 'Expected the reviewed stack id for an update.' });
+              json(response, 400, {
+                error: "Couldn't match this update to a reviewed stack. Reload and try again."
+              });
               return;
             }
             confirmedExpected = { kind: 'update', stackId: expected.stackId };
@@ -1072,7 +1117,9 @@ export const startWizardServer = async ({
             typeof body.region !== 'string' ||
             !/^[a-z]{2}(-gov)?-[a-z]+-\d$/.test(body.region)
           ) {
-            json(response, 400, { error: 'Expected a stage of up to 12 lowercase characters and an AWS region.' });
+            json(response, 400, {
+              error: "Couldn't continue. Use a stage up to 12 lowercase characters and an AWS region."
+            });
             return;
           }
           await hooks.onPipeline({ stage: body.stage, region: body.region });
@@ -1331,7 +1378,11 @@ export const startWizardServer = async ({
     })().catch(() => {
       if (!response.headersSent) json(response, 500, { error: 'Internal error.' });
     });
-  });
+  };
+
+  server = createServer((request, response) =>
+    handle(request, response, (server.address() as AddressInfo | null)?.port ?? 0)
+  );
 
   server.on('connection', (socket) => {
     sockets.add(socket);
@@ -1355,6 +1406,7 @@ export const startWizardServer = async ({
     publish,
     current: () => state,
     close,
-    whenClosed
+    whenClosed,
+    handle
   };
 };

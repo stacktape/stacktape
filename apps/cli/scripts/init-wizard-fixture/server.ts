@@ -21,6 +21,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import type { WizardServer } from '../../src/init/server/wizard-server';
 import { createInterface } from 'node:readline';
 import type { CompositionResult } from '@stacktape/config-inference/compose';
 import type { ProjectFacts } from '@stacktape/config-inference/facts';
@@ -141,8 +142,9 @@ const withDatabaseUrl = (composition: CompositionResult): CompositionResult => {
 };
 
 // Wrapped rather than top-level awaits: the CLI's TypeScript settings do not allow them in scripts.
-const main = async () => {
-  const scenario = JSON.parse(process.argv[2] ?? '{}') as WizardFixtureScenario;
+const main = async (
+  scenario: WizardFixtureScenario
+): Promise<{ server: WizardServer; close: () => Promise<void>; consoleOrigin: string }> => {
   const fixtureDirectory = import.meta.dir;
   const bundle = process.env.STACKTAPE_WIZARD_BUNDLE ?? join(fixtureDirectory, '..', '..', '..', 'init-ui', 'dist');
 
@@ -489,7 +491,12 @@ const main = async () => {
     ...(scenario.project === 'empty'
       ? (() => {
           const nearbyAppKinds = scenario.nearbyApps ?? { web: 'Node.js', 'services/api': 'Go' };
-          return { nearbyApps: Object.keys(nearbyAppKinds), nearbyAppKinds };
+          return {
+            nearbyApps: Object.keys(nearbyAppKinds),
+            nearbyAppKinds,
+            // The folder's own run, which reads a project with an app.
+            openFolder: async () => (await main({ ...scenario, project: 'saas-starter' })).server
+          };
         })()
       : {}),
     setSecret: async ({ name }) => {
@@ -799,18 +806,18 @@ const main = async () => {
     staticRoot: bundle
   });
 
-  // The stand-in API also serves the stand-in Console device page, which the sign-in opens in a new tab.
-  console.log(JSON.stringify({ url: session.server.url, consoleOrigin: stacktapeApi.url }));
-
-  const shutDown = async () => {
+  const close = async () => {
     await session.close();
     stacktapeApi.close();
     await rm(repositoryRoot, { recursive: true, force: true });
-    process.exit(0);
   };
-  stdinLines.on('close', () => void shutDown());
-  process.on('SIGTERM', () => void shutDown());
-  process.on('SIGINT', () => void shutDown());
+  stdinLines.on('close', () => void close().then(() => process.exit(0)));
+  return { server: session.server, close, consoleOrigin: stacktapeApi.url };
 };
 
-void main();
+void main(JSON.parse(process.argv[2] ?? '{}') as WizardFixtureScenario).then(({ server, close, consoleOrigin }) => {
+  // The stand-in API also serves the stand-in Console device page, which the sign-in opens in a new tab.
+  console.log(JSON.stringify({ url: server.url, consoleOrigin }));
+  process.on('SIGTERM', () => void close().then(() => process.exit(0)));
+  process.on('SIGINT', () => void close().then(() => process.exit(0)));
+});

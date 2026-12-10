@@ -234,6 +234,7 @@ export const startWizardSession = async ({
   templatePreview,
   nearbyApps,
   nearbyAppKinds,
+  openFolder,
   estimateCost = estimateMonthlyCost
 }: {
   projectName: string;
@@ -450,6 +451,8 @@ export const startWizardSession = async ({
   nearbyApps?: string[];
   /** What each nearby folder is written in, by folder, when its marker files say ("Node.js", "Go"). */
   nearbyAppKinds?: Record<string, string>;
+  /** Starts the wizard of one of `nearbyApps`. */
+  openFolder?: (folder: string) => Promise<WizardServer>;
   /** Prices a rendered configuration. Tests replace it. */
   estimateCost?: typeof estimateMonthlyCost;
 }): Promise<WizardSession> => {
@@ -1522,10 +1525,10 @@ export const startWizardSession = async ({
         // reaches an argument list; an unknown id is a rejected request, not a new option.
         const agent = agents.find((option) => option.id === requested.agentId);
         if (agent === undefined || agent.installed === false) {
-          throw new Error('That is not one of the agents offered for this run.');
+          throw new Error("Couldn't use that analyzer. Choose one of the available options.");
         }
         if (!agent.models.some((model) => model.id === requested.modelId)) {
-          throw new Error('That is not one of the models offered for this agent.');
+          throw new Error("Couldn't use that model. Choose a model available for this analyzer.");
         }
         // Idempotent rather than an error: a double-click, or a second tab, should not fail — and
         // must certainly not run the analysis twice on one subscription. Three exceptions: an analysis that found
@@ -1612,7 +1615,7 @@ export const startWizardSession = async ({
             if (analysis !== run) return;
             analysis = undefined;
             draft = undefined;
-            failure = error instanceof Error ? error.message : 'Reading the project failed.';
+            failure = error instanceof Error ? error.message : "Couldn't read the project.";
             // The choice and what was read stay: they are what failed.
             ({ composition, untweaked, facts, configText, configFile, configEdit, deployTarget } = before);
             publish(buildState());
@@ -1623,6 +1626,7 @@ export const startWizardSession = async ({
         if (stopAnalysis()) publish(buildState());
         return currentPublished();
       },
+      ...(openFolder === undefined ? {} : { onOpenFolder: openFolder }),
       onDeploy: async ({ stage, region, expected }) => {
         // Nothing to deploy until there is a file, and never two deploys at once — which includes
         // while a repair is thinking, or a second concurrent loop starts underneath the first one.

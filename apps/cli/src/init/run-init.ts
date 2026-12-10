@@ -57,6 +57,7 @@ import type { DeploymentPreferences } from '@stacktape/config-inference/compose/
 import type { WizardAgentOption } from './server/wizard-server';
 import type { WizardSignInDependencies } from './server/wizard-sign-in';
 import { startWizardSession, toTimelineEntry } from './server/wizard-session';
+import type { WizardServer } from './server/wizard-server';
 import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
 import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate } from './pricing';
 import { reportInitTelemetry } from './telemetry';
@@ -149,6 +150,8 @@ export type InitOptions = {
   /** Overrides the local price estimate in tests and offline qualification. */
   estimateCost?: typeof estimateMonthlyCost;
   openBrowser?: (url: string) => Promise<unknown>;
+  /** The page of another run goes on with this one: no address is printed and no browser is opened. */
+  continuesInOpenPage?: boolean;
   /** Whether a person reads this output and can answer a prompt here. Assumed when absent. */
   interactive?: boolean;
   onOutput?: (line: string) => void;
@@ -280,6 +283,7 @@ export type InitOutcome = {
   deployCommand?: string;
   /** Present only for the browser presentation; the caller keeps the process alive while it is open. */
   wizardUrl?: string;
+  wizardServer?: WizardServer;
   /** What to print when the session ends now, whether its work was done, and whether a deploy is being cut short. */
   ending?: () => { lines: string[]; finished: boolean; stopsDeploy: boolean };
   close?: () => Promise<void>;
@@ -523,6 +527,12 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   let agentWasSkipped = false;
   /** The AWS profile this session saved pasted keys as; a second save corrects the first. */
   let savedAwsProfile: string | undefined;
+  /** The run for an app folder below this one, once the page has gone on to it. It is this session from then on. */
+  let openedFolder: InitOutcome | undefined;
+  let endWithOpenedFolder: () => void = () => {};
+  const openedFolderEnded = new Promise<void>((resolveEnded) => {
+    endWithOpenedFolder = resolveEnded;
+  });
 
   // Opened before anything is read, and nothing is read until the user says so. The analysis spends
   // their own agent subscription, so it starts on a button they pressed after seeing what it will do
@@ -871,6 +881,17 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     ...(await (async () => {
       const apps = await findNearbyApps(repositoryRoot);
       return {
+        openFolder: async (folder: string) => {
+          say(`\nContinuing in ${folder}.`);
+          openedFolder = await runInit({
+            ...options,
+            presentation: 'browser',
+            repositoryRoot: join(repositoryRoot, folder),
+            continuesInOpenPage: true
+          });
+          void openedFolder.whenClosedItself?.then(endWithOpenedFolder);
+          return openedFolder.wizardServer!;
+        },
         nearbyApps: apps.map((app) => app.path),
         nearbyAppKinds: Object.fromEntries(
           apps.flatMap((app) => (app.kind === undefined ? [] : [[app.path, app.kind]]))
@@ -882,32 +903,34 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     ...(process.env.STP_DEV_MODE === 'true' ? { watchStatic: true } : {})
   });
 
-  // Over SSH the browser is on another computer, so nothing is opened here. VS Code's remote terminal is the exception:
-  // it forwards the port and opens the link on the person's side.
-  const sshConnection = process.env.TERM_PROGRAM === 'vscode' ? undefined : process.env.SSH_CONNECTION;
-  const openBrowser = sshConnection === undefined ? options.openBrowser : undefined;
-  // Printed before the browser is asked to open, so the address is on screen whether or not that
-  // works, and whatever the browser does with the window.
-  sayAll(
-    wizardStartLines({
-      url: session.server.url,
-      opensBrowser: openBrowser !== undefined,
-      ...(sshConnection === undefined
-        ? {}
-        : {
-            forwardCommand: sshForwardCommand({
-              wizardUrl: session.server.url,
-              sshConnection,
-              username: userInfo().username
-            })
-          }),
-      waitsUnread: options.interactive === false,
-      cli: cliCommand()
-    })
-  );
-  await (openBrowser ?? (async () => {}))(session.server.url).catch(() => {
-    say('No browser opened. Open the link above.');
-  });
+  if (options.continuesInOpenPage !== true) {
+    // Over SSH the browser is on another computer, so nothing is opened here. VS Code's remote terminal is the exception:
+    // it forwards the port and opens the link on the person's side.
+    const sshConnection = process.env.TERM_PROGRAM === 'vscode' ? undefined : process.env.SSH_CONNECTION;
+    const openBrowser = sshConnection === undefined ? options.openBrowser : undefined;
+    // Printed before the browser is asked to open, so the address is on screen whether or not that
+    // works, and whatever the browser does with the window.
+    sayAll(
+      wizardStartLines({
+        url: session.server.url,
+        opensBrowser: openBrowser !== undefined,
+        ...(sshConnection === undefined
+          ? {}
+          : {
+              forwardCommand: sshForwardCommand({
+                wizardUrl: session.server.url,
+                sshConnection,
+                username: userInfo().username
+              })
+            }),
+        waitsUnread: options.interactive === false,
+        cli: cliCommand()
+      })
+    );
+    await (openBrowser ?? (async () => {}))(session.server.url).catch(() => {
+      say('No browser opened. Open the link above.');
+    });
+  }
 
   let closed: Promise<void> | undefined;
   const close = async () => {
@@ -927,6 +950,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     }
     // The session summary goes out as the session ends, when the outcome is known. Categories
     // and counts only — see `initTelemetryEvent` for the rule and its reasons.
+    await openedFolder?.close?.();
     await reportInitTelemetry(session.server.current(), {
       presentation: 'browser',
       ...(analysisMs === undefined ? {} : { analysisDurationMs: analysisMs }),
@@ -942,7 +966,9 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     presentation,
     ...(agent === undefined ? {} : { agent }),
     wizardUrl: session.server.url,
-    whenClosedItself: session.server.whenClosed.then((reason) => {
+    wizardServer: session.server,
+    whenClosedItself: Promise.race([openedFolderEnded, session.server.whenClosed]).then((reason) => {
+      if (reason === undefined) return;
       if (reason === 'idle') {
         say('The wizard closed after 30 minutes of inactivity.');
       } else {
@@ -952,6 +978,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       }
     }),
     ending: () => {
+      if (openedFolder !== undefined) return openedFolder.ending!();
       const state = session.server.current();
       return {
         ...wizardEnding({
