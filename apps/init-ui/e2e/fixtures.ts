@@ -33,6 +33,7 @@ export type WizardScenario = {
   scanError?: string;
   nearbyApps?: Record<string, string>;
   uncertainties?: unknown[];
+  cliCommand?: string;
 };
 
 export type ScriptedWizard = {

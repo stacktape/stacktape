@@ -165,6 +165,7 @@ export const startWizardSession = async ({
   existingConfig,
   awsAccount,
   consoleUrl,
+  cliCommand,
   agents = [],
   result,
   start,
@@ -209,6 +210,8 @@ export const startWizardSession = async ({
   awsAccount?: string;
   /** The Console the CLI talks to, without a trailing slash, for the page's Console links. */
   consoleUrl?: string;
+  /** How a Stacktape command is typed on this machine, for the ones the page hands out. `stacktape` when absent. */
+  cliCommand?: string;
   /** Ways of reading the project, best first. Offered before anything runs. */
   agents?: WizardAgentOption[];
   /** A finished mission. Supplied instead of `start` when there is nothing left to run. */
@@ -798,6 +801,7 @@ export const startWizardSession = async ({
     ...(existingConfig === undefined ? {} : { existingConfig }),
     ...(awsAccount === undefined ? {} : { awsAccount }),
     ...(consoleUrl === undefined ? {} : { consoleUrl }),
+    ...(cliCommand === undefined ? {} : { cliCommand }),
     ...(agents.length === 0 ? {} : { agents }),
     ...(choice === undefined ? {} : { choice }),
     ...(configFile === undefined ? {} : { configFile }),

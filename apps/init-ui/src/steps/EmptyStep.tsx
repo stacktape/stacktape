@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { BiFolder, BiSearchAlt } from 'react-icons/bi';
 import { CommandLine } from '@stacktape/ui-react/command-line';
 import { Row } from '../components/RowList';
+import { cli } from '../deploy-commands';
 import type { WizardState } from '../session';
 
 /** Starter projects people most often want, by the ids `stacktape init --starterId` takes. */
@@ -63,7 +64,7 @@ export function EmptyStep({
                   </span>
                 }
               >
-                <CommandLine command={`cd ${folder} && stacktape init`} label={`Copy the command for ${folder}`} />
+                <CommandLine command={`cd ${folder} && ${cli('init')}`} label={`Copy the command for ${folder}`} />
               </Row>
             ))}
           </ul>
@@ -100,7 +101,7 @@ export function EmptyStep({
             width="fit"
           />
           <p className="w-starter-text">{starter.text}</p>
-          <CommandLine command={`stacktape init --starterId ${starter.id}`} label="Copy the command" />
+          <CommandLine command={cli(`init --starterId ${starter.id}`)} label="Copy the command" />
         </div>
       </section>
     </div>

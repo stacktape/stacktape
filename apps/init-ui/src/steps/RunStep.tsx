@@ -27,7 +27,7 @@ import { PipelineCard } from '../components/PipelineCard';
 import { Row } from '../components/RowList';
 import { groupedAccount, TargetFacts } from '../components/TargetFacts';
 import { resourcesOf, type ConfigResources } from '../config-resources';
-import { deletionProtectedResources, quoteArgument, stackCommand } from '../deploy-commands';
+import { cli, deletionProtectedResources, quoteArgument, stackCommand } from '../deploy-commands';
 import { clock, spokenDuration, type DeployModel } from '../deploy-model';
 import { partName } from '../part-names';
 import type { SignInRequest, WizardState } from '../session';
@@ -168,7 +168,8 @@ const stackTarget = (state: WizardState) => ({
   projectName: state.projectName,
   stage: state.deployment!.stage,
   region: state.deployment!.region,
-  awsAccount: state.awsAccount
+  awsAccount: state.awsAccount,
+  profile: state.awsProfiles?.selected
 });
 
 function StackLink({ state, children }: { state: WizardState; children: ReactNode }) {
@@ -315,7 +316,7 @@ export function DeployingStep({
         <header className="w-run-head">
           <h1 className="w-title">
             {isStopped
-              ? 'stacktape init was stopped'
+              ? `${cli('init')} was stopped`
               : repairing
                 ? 'Fixing what went wrong'
                 : `${update ? 'Updating' : 'Deploying to'} ${deployment.stage}`}
@@ -387,7 +388,7 @@ export function DeployingStep({
           <p className="w-run-tab">
             <BiInfoCircle aria-hidden size={14} />
             <span>
-              You can close this tab. Keep <span className="w-code">stacktape init</span> running in your terminal until
+              You can close this tab. Keep <span className="w-code">{cli('init')}</span> running in your terminal until
               the deploy ends.
             </span>
             <InfoTip about="stopping the deploy">
@@ -667,11 +668,11 @@ export function LiveStep({
         <span>
           {isStopped ? (
             <>
-              <span className="w-code">stacktape init</span> was stopped, so these are off. Your app keeps running.
+              <span className="w-code">{cli('init')}</span> was stopped, so these are off. Your app keeps running.
             </>
           ) : (
             <>
-              Your app works without these. They need <span className="w-code">stacktape init</span> running in your
+              Your app works without these. They need <span className="w-code">{cli('init')}</span> running in your
               terminal; when you are done here, you can stop it.
             </>
           )}
@@ -769,9 +770,17 @@ export function LiveStep({
 /** The command that prints a deployed database's address, with its password. */
 const databaseAddressCommand = (
   database: string,
-  target: { projectName: string; stage: string; region: string; awsAccount?: string | undefined }
+  target: {
+    projectName: string;
+    stage: string;
+    region: string;
+    awsAccount?: string | undefined;
+    profile?: string | undefined;
+  }
 ) =>
-  `stacktape param get ${database} connectionString --show-secrets --project ${target.projectName} --stage ${target.stage} --region ${target.region}${target.awsAccount === undefined ? '' : ` --aws-account ${quoteArgument(target.awsAccount)}`}`;
+  cli(
+    `param get ${database} connectionString --show-secrets --project ${target.projectName} --stage ${target.stage} --region ${target.region}${target.profile === undefined ? '' : ` --profile ${quoteArgument(target.profile)}`}${target.awsAccount === undefined ? '' : ` --aws-account ${quoteArgument(target.awsAccount)}`}`
+  );
 
 /** Names as code in a sentence: "`A`, `B` and `C`". */
 const withCodeNames = (names: readonly string[]): ReactNode =>
@@ -1195,7 +1204,7 @@ export function DeployFailedStep({
           <LabelledCommand
             command={stackCommand('deploy', target)}
             copyLabel="Copy the deploy command"
-            label="stacktape init was stopped. Deploy again from your project’s folder:"
+            label={`${cli('init')} was stopped. Deploy again from your project’s folder:`}
           />
         </div>
       ) : (

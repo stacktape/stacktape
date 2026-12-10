@@ -6,7 +6,7 @@
  * below Tailwind's utilities — so a `className="w-full"` on a Button wins without `!important` and
  * without a specificity contest, while the control still arrives fully styled.
  *
- * The look is the Console's: Montserrat, the dark teal-grey page with its faint grid, raised panels
+ * The look is the Console's: Montserrat, the flat dark teal-grey page, square corners, raised panels
  * (a gradient fill, a top highlight, a soft drop) with flat areas inside them, and one brand colour
  * for what is current. Every colour is a variable in `:root`, so a new palette is one block of edits.
  * Motion is kept for what changes state: the step underline, the diagram filling in, a price moving.
@@ -16,6 +16,7 @@
 @import 'tailwindcss';
 @import '@stacktape/design-tokens/css';
 @import '@stacktape/ui-react/styles.css';
+@import './tape.css';
 
 /* Montserrat, bundled: the page works offline and its CSP allows fonts from itself only. */
 @font-face {
@@ -54,9 +55,8 @@
     --w-column: 720px;
 
     /* Colour. Nothing below names a colour of its own: the brand palette is swapped in here. */
-    --w-page: var(--stp-surface-page);
-    /* Kept faint: the grid is texture, and must never compete with small text. */
-    --w-page-grid: rgba(54, 190, 190, 0.012);
+    /* One flat colour, the Console's page. */
+    --w-page: #141919;
     --w-chrome: rgb(17, 22, 22);
     --w-panel: rgb(31, 37, 37);
     --w-panel-fill: linear-gradient(180deg, rgb(33, 39, 39), rgb(29, 35, 35));
@@ -99,9 +99,10 @@
     --w-shadow: var(--w-shadow-rest);
     --w-scrim: rgba(17, 22, 22, 0.88);
 
-    --w-radius: 10px;
-    --w-radius-small: 8px;
-    --w-radius-chip: 6px;
+    /* Square corners, as everywhere in Stacktape (`tape.css`). True circles say so with `50%`. */
+    --w-radius: 0;
+    --w-radius-small: 0;
+    --w-radius-chip: 0;
     --w-mono: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace;
     /* UI transitions are 150–250 ms and ease out. The slide is the ui-react Tabs indicator's own. */
     --w-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -117,10 +118,6 @@
     margin: 0;
     min-height: 100vh;
     background-color: var(--w-page);
-    background-image:
-      repeating-linear-gradient(0deg, transparent, transparent 2px, var(--w-page-grid) 3px, var(--w-page-grid) 5px),
-      repeating-linear-gradient(90deg, transparent, transparent 2px, var(--w-page-grid) 3px, var(--w-page-grid) 5px);
-    background-attachment: fixed;
     color: var(--w-text);
     font-family: Montserrat, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
     font-size: 14px;
@@ -136,11 +133,6 @@
   :focus-visible {
     outline: 2px solid var(--w-brand-line);
     outline-offset: 2px;
-  }
-
-  ::selection {
-    background: color-mix(in srgb, var(--w-brand) 32%, transparent);
-    color: var(--w-text);
   }
 
   code,
@@ -183,12 +175,12 @@
 
   .w-brand img {
     flex: none;
-    width: 20px;
-    height: 20px;
+    height: 22px;
   }
 
-  .w-brand-name {
-    flex: none;
+  /* The wordmark; a phone shows the icon alone. */
+  .w-brand-icon {
+    display: none;
   }
 
   .w-brand-project {
@@ -333,7 +325,7 @@
     top: calc(var(--w-track-dot) / 2 - 1px);
     left: var(--w-track-overhang);
     height: 2px;
-    border-radius: 1px;
+    border-radius: var(--w-radius-chip);
   }
 
   .w-track-rail {
@@ -383,7 +375,7 @@
     gap: var(--w-track-gap);
     padding: 0;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--w-radius-chip);
     background: none;
     color: var(--w-faint);
     font: inherit;
@@ -541,7 +533,7 @@
 
   .w-code {
     padding: 1px 5px;
-    border-radius: 5px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-code-fill);
     color: var(--w-text);
     font-family: var(--w-mono);
@@ -883,18 +875,13 @@
 
   .w-start-time {
     flex: none;
-    padding: 3px 10px;
-    border-radius: 999px;
-    background: var(--w-code-fill);
+    background-color: var(--w-code-fill);
     color: var(--w-muted);
     font-size: 12px;
-    font-weight: 600;
-    line-height: 16px;
-    white-space: nowrap;
   }
 
   .is-next .w-start-time {
-    background: var(--w-brand-soft);
+    background-color: var(--w-brand-soft);
     color: var(--w-brand-text);
   }
 
@@ -960,7 +947,7 @@
   .monaco-editor .monaco-hover {
     max-width: 460px;
     border: 1px solid var(--w-line-strong) !important;
-    border-radius: 8px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-panel-raised) !important;
     box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.6);
     font-family: Montserrat, ui-sans-serif, system-ui, sans-serif;
@@ -1760,7 +1747,7 @@
   .w-acct-profile {
     flex: none;
     padding: 1px 6px;
-    border-radius: 5px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-code-fill);
     color: var(--w-muted);
     font-family: var(--w-mono);
@@ -1889,7 +1876,7 @@
   .w-secret-maybe {
     padding: 0 7px;
     border: none;
-    border-radius: 999px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-warn-soft);
     color: var(--w-warn);
     font-family: Montserrat, sans-serif;
@@ -1920,7 +1907,7 @@
     height: 24px;
     padding: 0 8px;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-code-fill);
     color: var(--w-muted);
     font: inherit;
@@ -2293,7 +2280,7 @@
     z-index: 2;
     margin: 0;
     padding: 4px 10px;
-    border-radius: 999px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-scrim);
     color: var(--w-muted);
     font-size: 13px;
@@ -2401,7 +2388,7 @@
     margin: 0;
     overflow: hidden;
     border: none;
-    border-radius: 999px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-code-fill);
     appearance: none;
   }
@@ -2411,13 +2398,13 @@
   }
 
   .w-run-meter::-webkit-progress-value {
-    border-radius: 999px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-brand);
     transition: width 600ms var(--w-ease);
   }
 
   .w-run-meter::-moz-progress-bar {
-    border-radius: 999px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-brand);
   }
 
@@ -2684,7 +2671,7 @@
 
   .wizard-code {
     padding: 1px 5px;
-    border-radius: 5px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-code-fill);
     font-family: var(--w-mono);
     font-size: 0.9em;
@@ -2877,7 +2864,7 @@
   /* A name from the user's file inside a page title. */
   .w-title-code {
     padding: 0 6px;
-    border-radius: 6px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-code-fill);
     font-family: var(--w-mono);
     font-size: 0.86em;
@@ -3259,8 +3246,12 @@
       gap: 12px;
     }
 
-    .w-brand-name {
+    .w-brand-logo {
       display: none;
+    }
+
+    .w-brand-icon {
+      display: block;
     }
 
     .w-brand-project::before {
