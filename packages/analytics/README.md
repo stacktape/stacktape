@@ -10,6 +10,8 @@ SDK client and no application lifecycle code. Each application owns initializati
   describe intent or UI interaction and must not be counted as successful completion.
 - Use the stable Stacktape user ID as `distinct_id` after authentication and the organization ID as PostHog's
   `organization` group key. Never use an email address or display name as an identifier.
+- When the server reports something no user did (a scheduled job, a webhook), use `organization:<organization ID>` as
+  `distinct_id` and set `$process_person_profile: false`.
 - Add `app`, `environment`, `schema_version`, and, where available, `app_version` to every custom event and exception.
 - Do not send project names, repository URLs, organization names, config values, command argument values, request
   bodies, credentials, or secrets. Error text is passed through the shared redactor before capture.

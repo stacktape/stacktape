@@ -2758,6 +2758,8 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/src/pages/GuardrailsPage/guardrail-impact.test.ts',
       'apps/console/ui/src/pages/RunnersPage/runner-metrics.test.ts',
       'apps/console/ui/src/utils/auth-redirect.test.ts',
+      'apps/console/ui/src/utils/sign-up-attribution.test.ts',
+      'apps/console/ui/src/services/analytics-privacy.test.ts',
       'apps/console/ui/src/utils/dates.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/repository-option.test.tsx',
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/stage-order.test.ts',
@@ -6289,6 +6291,7 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/e2e/authenticated.spec.ts',
       'apps/console/ui/e2e/console-smoke.spec.ts',
       'apps/console/ui/src/utils/auth-redirect.test.ts',
+      'apps/console/ui/src/utils/sign-up-attribution.test.ts',
       'scripts/workspace/console-dev-reservation.ts'
     ],
     lanes: [
@@ -6341,6 +6344,7 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/e2e/isolated-audit-log.test.ts',
       'apps/console/ui/src/pages/AuditLogPage/audit-log-format.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/stage-polling.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/deploy-rollback.test.ts',
       'apps/console/api/scripts/console-member-scope-database.test.ts',
       'apps/console/api/scripts/console-tenancy-database.test.ts',
       'apps/console/api/scripts/auth-audit-database.test.ts',
@@ -6462,6 +6466,7 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/deployments/failure-explanations.test.ts',
       'apps/console/ui/e2e/isolated-deployment.test.ts',
       'apps/console/ui/e2e/isolated-first-deploy.test.ts',
+      'apps/console/ui/e2e/isolated-phone-new-project.test.ts',
       'apps/console/ui/e2e/isolated-projects-volume.test.ts',
       'apps/console/ui/e2e/isolated-resource-pages.test.ts',
       'apps/console/ui/e2e/isolated-resource-actions.test.ts',
@@ -6648,6 +6653,7 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/services/github-app-client.test.ts',
       'apps/console/api/src/services/github-private-key.test.ts',
       'apps/console/api/src/services/github-repository-pagination.test.ts',
+      'apps/console/api/src/services/github-deployment.test.ts',
       'apps/console/api/src/utils/observability-inventory.test.ts',
       'apps/console/api/src/utils/retry.test.ts',
       'apps/console/ui/e2e/git-provider-writes-live.spec.ts',
@@ -6980,7 +6986,10 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/services/incident-handoff.ts',
       'apps/console/api/src/services/incident-agent-runner-job.ts'
     ],
-    tests: ['apps/console/api/scripts/incident-handoff-database.test.ts'],
+    tests: [
+      'apps/console/api/scripts/incident-handoff-database.test.ts',
+      'apps/console/api/src/services/incident-fix-body.test.ts'
+    ],
     lanes: [
       'console-database-incident-agent',
       'console-runner-runtime',
@@ -7008,7 +7017,8 @@ export const slices: readonly Slice[] = [
       'apps/console/api/scripts/security-database.test.ts',
       'apps/console/api/src/security/cvss.test.ts',
       'apps/console/api/src/security/inventory-grading.test.ts',
-      'apps/console/api/src/security/osv-client.test.ts'
+      'apps/console/api/src/security/osv-client.test.ts',
+      'apps/console/api/src/security/notifications.test.ts'
     ],
     lanes: [
       'ministack-deploy',
@@ -7093,6 +7103,12 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/src/components/Monitoring/alert-source.test.ts',
       'apps/console/api/scripts/smoke-test-slack-secret-notifications.ts',
       'apps/console/api/src/messages/email-messages.test.ts',
+      'apps/console/api/src/messages/alert-facts.test.ts',
+      'apps/console/api/src/messages/chat-alert.test.ts',
+      'apps/console/api/src/messages/markdown-messages.test.ts',
+      'apps/console/api/src/alerting/default-channel-rules.test.ts',
+      'apps/console/api/src/services/slack-app/deployment-card.test.ts',
+      'apps/console/api/src/services/slack-app/identity-refusals.test.ts',
       'apps/console/api/src/messages/spend-alert.test.ts',
       'apps/console/api/src/model-helpers/index.test.ts',
       'apps/console/api/src/services/alert-channel-test.test.ts',
@@ -7158,6 +7174,7 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/src/pages/ProjectsPage/ProjectOverview/failed-step.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/stage-deletion.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/StageDetails/resource-polling.test.ts',
+      'apps/console/ui/src/pages/ProjectsPage/StageDetails/Overview/resource-verdict.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/project-stages.test.ts',
       'apps/console/ui/src/pages/ProjectsPage/stage-command.test.ts',
       'apps/console/ui/src/components/Misc/MiddleTruncate.test.ts',
@@ -7377,6 +7394,10 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/init/telemetry-init.fixture.ts',
       'apps/console/api/src/integrations/posthog.ts',
       'apps/console/api/src/integrations/posthog-consumer.fixture.ts',
+      'apps/console/api/src/integrations/posthog-lambda.fixture.ts',
+      'apps/console/api/src/organizations/organization-groups.ts',
+      'apps/console/ui/src/services/analytics.ts',
+      'apps/console/ui/src/services/analytics-privacy.ts',
       'apps/cli/src/init/telemetry.ts'
     ],
     tests: [
@@ -7384,11 +7405,24 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/utils/telemetry.spec.ts',
       'apps/cli/src/utils/telemetry-allowlist.spec.ts',
       'apps/console/api/src/integrations/posthog.test.ts',
+      'apps/console/api/src/auth/sign-up-completion.test.ts',
+      'apps/console/ui/src/services/analytics-privacy.test.ts',
       'packages/analytics/src/posthog.test.ts',
       'packages/analytics/src/privacy.test.ts',
       'packages/analytics/src/web.test.ts'
     ],
-    lanes: ['analytics-test', 'analytics-cli', 'analytics-console', 'cli', 'cli-2', 'cli-3']
+    lanes: [
+      'analytics-test',
+      'analytics-cli',
+      'analytics-console',
+      'cli',
+      'cli-2',
+      'cli-3',
+      'console-api',
+      'console-ui',
+      'console-database-billing',
+      'console-database-sign-up'
+    ]
   },
   {
     id: 'S70',

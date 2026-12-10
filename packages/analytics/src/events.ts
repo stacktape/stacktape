@@ -12,6 +12,16 @@ export const ANALYTICS_EVENTS = {
   awsAccountConnectionCompleted: 'aws_account_connection_completed',
   apiKeyCreated: 'api_key_created',
   organizationCreated: 'organization_created',
+  stacksAdopted: 'stacks_adopted',
+  organizationFirstDeploySucceeded: 'organization_first_deploy_succeeded',
+  memberInvited: 'member_invited',
+  memberJoined: 'member_joined',
+  freeLimitWarningSent: 'free_limit_warning_sent',
+  freeLimitExceeded: 'free_limit_exceeded',
+  freeGraceStarted: 'free_grace_started',
+  deploysPaused: 'deploys_paused',
+  subscriptionStarted: 'subscription_started',
+  subscriptionCancelled: 'subscription_cancelled',
   stackDeploymentStarted: 'stack_deployment_started',
   initCompleted: 'init_completed'
 } as const;
@@ -83,11 +93,14 @@ export type ProductAnalyticsEventMap = {
     source: 'cli';
   };
   [ANALYTICS_EVENTS.userSignedUp]: {
-    method: 'google' | 'email';
+    method: 'email' | 'google' | 'github' | 'sso';
     is_invited: boolean;
+    /** Where the person came from: the CLI's device sign-in, an invitation, or the site that linked here. */
+    origin: 'cli' | 'invitation' | 'website' | 'docs' | 'direct';
     utm_source?: string | string[] | null;
     utm_medium?: string | string[] | null;
     utm_campaign?: string | string[] | null;
+    utm_content?: string | string[] | null;
     $groups?: { organization: string };
   };
   [ANALYTICS_EVENTS.integrationConnected]: {
@@ -103,9 +116,28 @@ export type ProductAnalyticsEventMap = {
   [ANALYTICS_EVENTS.awsAccountConnectionCompleted]: {
     source: 'cli' | 'console';
     connection_mode: string | null;
+    /** False when the organization has connected another AWS account before, even one it disconnected since. */
+    is_first_for_organization: boolean;
   };
   [ANALYTICS_EVENTS.apiKeyCreated]: { expiration_days: number | null };
   [ANALYTICS_EVENTS.organizationCreated]: { source: 'cli' | 'console' };
+  /** Stacks deployed without an account became visible in the Console. */
+  [ANALYTICS_EVENTS.stacksAdopted]: { stack_count: number };
+  /** Once per organization. */
+  [ANALYTICS_EVENTS.organizationFirstDeploySucceeded]: {
+    source: 'cli' | 'console' | 'git';
+    trigger: string;
+    days_since_sign_up: number;
+  };
+  [ANALYTICS_EVENTS.memberInvited]: { role: string };
+  [ANALYTICS_EVENTS.memberJoined]: { role: string; member_count: number };
+  /** The Free spend limit. Shares of the limit only; never an amount of money. */
+  [ANALYTICS_EVENTS.freeLimitWarningSent]: { percent_of_limit: number };
+  [ANALYTICS_EVENTS.freeLimitExceeded]: Record<string, never>;
+  [ANALYTICS_EVENTS.freeGraceStarted]: Record<string, never>;
+  [ANALYTICS_EVENTS.deploysPaused]: Record<string, never>;
+  [ANALYTICS_EVENTS.subscriptionStarted]: { plan: string };
+  [ANALYTICS_EVENTS.subscriptionCancelled]: { plan: string };
   [ANALYTICS_EVENTS.stackDeploymentStarted]: {
     source: 'cli' | 'console';
     trigger: string;
