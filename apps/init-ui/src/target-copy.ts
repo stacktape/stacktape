@@ -47,7 +47,7 @@ export const blockedTargetCopy = (
   if (['ROLLBACK_COMPLETE', 'ROLLBACK_FAILED', 'CREATE_FAILED'].includes(status)) {
     return {
       title: 'A failed first deploy left this stack behind',
-      body: `${name} was never created successfully, and AWS only allows deleting it. Delete it with the command below, then check again.`,
+      body: `${name} didn't finish creating. Delete it with the command below, then check again.`,
       fix: 'delete'
     };
   }

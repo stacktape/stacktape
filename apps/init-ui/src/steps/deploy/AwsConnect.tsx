@@ -406,8 +406,8 @@ function KeysForm({
         />
       </div>
       <p className="w-check-meta">
-        Saved in <span className="w-code">~/.aws</span> as profile <span className="w-code">{keysProfile(state)}</span>.
-        Never sent to Stacktape.{' '}
+        Your key will be saved in <span className="w-code">~/.aws</span> as profile{' '}
+        <span className="w-code">{keysProfile(state)}</span>. It's never sent to Stacktape.{' '}
         <a
           className="w-link inline-flex items-center gap-1"
           href="https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html"
