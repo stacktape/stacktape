@@ -12,7 +12,6 @@ import {
   runningPrice,
   stepDuration,
   storyOf,
-  tellingOrder,
   yamlSegments
 } from './resource-story';
 
@@ -111,20 +110,6 @@ describe('cutting the file into what the reveal types', () => {
   });
 });
 
-describe('the telling order', () => {
-  it('puts the app first, then its data, then the rest, keeping the file order within a rank', () => {
-    expect(
-      tellingOrder({
-        mainDatabase: { type: 'relational-database', properties: {} },
-        databaseBastion: { type: 'bastion', properties: {} },
-        frontend: { type: 'hosting-bucket', properties: {} },
-        backend: { type: 'web-service', properties: {} },
-        uploads: { type: 'bucket', properties: {} }
-      })
-    ).toEqual(['backend', 'frontend', 'mainDatabase', 'uploads', 'databaseBastion']);
-  });
-});
-
 describe('the line that shows why', () => {
   it('prefers the line naming the framework over build details', () => {
     expect(bestEvidence(state(), 'app')).toEqual({ file: 'package.json', line: 27, quote: '"next"' });
@@ -148,19 +133,19 @@ describe('the line that shows why', () => {
 describe('the reveal', () => {
   it('tells each resource with its price, and the app with the secrets only the user can supply', () => {
     const plan = revealPlan(state())!;
-    expect(plan.steps.map((step) => step.story.name)).toEqual(['app', 'mainDatabase', 'databaseBastion']);
-    expect(plan.steps[0]!.story).toMatchObject({
+    expect(plan.steps.map((step) => step.story.name)).toEqual(['mainDatabase', 'databaseBastion', 'app']);
+    expect(plan.steps[2]!.story).toMatchObject({
       plainName: 'Next.js site',
       reason: 'Runs your Next.js app, built the way Next.js expects.',
       priceLabel: 'Pay per use',
       monthly: 0
     });
-    expect(plan.steps[1]!.story).toMatchObject({ plainName: 'Postgres database', priceLabel: '$15/mo', monthly: 15 });
+    expect(plan.steps[0]!.story).toMatchObject({ plainName: 'Postgres database', priceLabel: '$15/mo', monthly: 15 });
     expect(plan.steps.flatMap((step) => step.chips.map((chip) => chip.label))).toEqual([
+      'Postgres database',
+      'Database access server',
       'Next.js site',
       '2 secrets',
-      'Postgres',
-      'Database access server',
       'RabbitMQ, not created'
     ]);
   });
@@ -284,7 +269,7 @@ describe('checking a citation against its file', () => {
 describe('the price while the file is written', () => {
   it.each([
     [[], 'estimating…'],
-    [[{ priceLabel: 'Pay per use', monthly: 0 }], 'Pay per use'],
+    [[{ priceLabel: 'Pay per use', monthly: 0 }], '$0/mo + usage'],
     [[{ priceLabel: 'Pay per use', monthly: 0 }, {}], 'estimating…'],
     [
       [

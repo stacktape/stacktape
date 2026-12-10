@@ -34,6 +34,32 @@ const markerText = (model: editor.ITextModel, marker: editor.IMarker) =>
 /** Directive-shaped values (`$Secret('db.password')`) are Stacktape's to resolve; JSON Schema cannot judge them. */
 export const shouldIgnoreYamlDiagnostic = (value: string) => isDirective(value);
 
+const SCHEMA_SOURCE = /^yaml-schema: /;
+const SCHEMA_MARK = 'Stacktape';
+/** Monaco's `MarkerSeverity.Error`; this module takes Monaco's types only. */
+const ERROR = 8;
+
+/**
+ * The marks a file gets. What the schema says carries the address it was loaded from, which says nothing to the reader.
+ * While the text does not parse, only the first place it breaks is marked: the rest, and everything the schema says,
+ * judge a document nobody wrote.
+ */
+export const yamlMarkers = <
+  Marker extends Pick<editor.IMarker, 'severity' | 'source' | 'startLineNumber' | 'startColumn'>
+>(
+  markers: readonly Marker[],
+  textOf: (marker: Marker) => string
+): Marker[] => {
+  const isSchema = (marker: Marker) => SCHEMA_SOURCE.test(marker.source ?? '');
+  const syntax = markers
+    .filter((marker) => marker.severity === ERROR && marker.source !== SCHEMA_MARK && !isSchema(marker))
+    .toSorted((left, right) => left.startLineNumber - right.startLineNumber || left.startColumn - right.startColumn);
+  if (syntax.length > 0) return syntax.slice(0, 1);
+  return markers
+    .filter((marker) => !shouldIgnoreYamlDiagnostic(textOf(marker)))
+    .map((marker) => (isSchema(marker) ? Object.assign({}, marker, { source: SCHEMA_MARK }) : marker));
+};
+
 type LegacyWebWorkerOptions = { label?: string; createData?: unknown };
 type CreateWebWorker = (options: unknown) => unknown;
 
@@ -103,11 +129,9 @@ export const configureStacktapeMonacoYaml = (monaco: MonacoEditor, { schemaUrl }
       }
 
       const markers = monaco.editor.getModelMarkers({ owner: 'yaml', resource: uri });
-      const filtered = settings.hideDiagnostics
-        ? []
-        : markers.filter((marker) => !shouldIgnoreYamlDiagnostic(markerText(model, marker)));
+      const filtered = settings.hideDiagnostics ? [] : yamlMarkers(markers, (marker) => markerText(model, marker));
 
-      if (filtered.length !== markers.length) {
+      if (filtered.length !== markers.length || filtered.some((marker, index) => marker !== markers[index])) {
         isReplacingMarkers = true;
         try {
           monaco.editor.setModelMarkers(model, 'yaml', filtered);

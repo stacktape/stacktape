@@ -49,17 +49,19 @@ const levenshteinDistance = (a: string, b: string): number => {
   return matrix[b.length][a.length];
 };
 
-const findClosestMatch = (value: string, candidates: readonly string[], maxDistance = 3): string | null => {
+// A property can take words and other values at once (`deletionProtection`: true, false or `production`).
+const findClosestMatch = (value: string, candidates: readonly unknown[], maxDistance = 3): string | null => {
   if (!value || !candidates?.length) return null;
   const valueLower = String(value).toLowerCase();
   let closest: string | null = null;
   let minDistance = Infinity;
 
   for (const candidate of candidates) {
-    const distance = levenshteinDistance(valueLower, candidate.toLowerCase());
+    const option = String(candidate);
+    const distance = levenshteinDistance(valueLower, option.toLowerCase());
     if (distance < minDistance && distance <= maxDistance) {
       minDistance = distance;
-      closest = candidate;
+      closest = option;
     }
   }
   return closest;

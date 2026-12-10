@@ -7,6 +7,7 @@
  * token is single-use anyway, so leaving it visible only invites confusion when it stops working.
  */
 
+import { cli, setCliCommand } from './deploy-commands';
 import type { DeployResource } from './deploy-model';
 import { keepPriceWhileRepricing } from './reprice';
 import type {
@@ -111,9 +112,20 @@ export type WizardState = {
   awsAccount?: string;
   /** The Console the CLI talks to, without a trailing slash. Production when absent. */
   consoleUrl?: string;
+  /** How a Stacktape command is typed on this machine (`npx stacktape`). `stacktape` when absent. */
+  cliCommand?: string;
+  /** The project has a `package.json`, which saving a TypeScript configuration changes too. */
+  hasPackageJson?: boolean;
   /** How the project can be read. Chosen on the first screen. */
   agents?: WizardAgentOption[];
   choice?: { agentId: string; modelId: string };
+  /** When the latest analysis began (ISO time). A page that reloads during it counts from there. */
+  analysisStartedAt?: string;
+  /** What the scan found by itself, while the agent still works on the rest. */
+  draft?: {
+    services: WizardService[];
+    resources: Record<string, { type: string; properties: Record<string, unknown> }>;
+  };
   /** How much infrastructure this configuration is sized for. */
   mode?: 'low-cost' | 'standard' | 'production';
   preferences?: DeploymentPreferences;
@@ -170,6 +182,8 @@ export type WizardState = {
   };
   /** The git host this project pushes to, when it is one we generate a pipeline for. */
   gitHost?: 'github' | 'gitlab' | 'bitbucket';
+  /** Its `owner/name` there. */
+  gitRepository?: string;
   /** The deployment pipeline, once one has been written. */
   pipeline?: {
     filename: string;
@@ -198,10 +212,20 @@ export type WizardState = {
     /**
      * One entry per failed attempt the agent was asked about. `applied` means it changed the file;
      * `changedResources` names where, computed by diffing — never taken from the agent's words.
+     * `needsApproval` means it changed the file and the user has to start the next deploy.
      */
-    repairs?: Array<{ attempt: number; applied: boolean; changedResources?: string[] }>;
+    repairs?: Array<{
+      attempt: number;
+      applied: boolean;
+      needsApproval?: true;
+      changedResources?: string[];
+      /** The estimated monthly price before and after, when the repair changed it. */
+      price?: { before: string; after: string };
+    }>;
     /** A failed attempt left its progress standing (a retry over an existing stack). It still bills. */
     keptPartialProgress?: boolean;
+    /** While `repairing`: the agent reads the code, or its fix waits for AWS to clear the failed attempt. */
+    repairStep?: 'reading' | 'waiting';
     /** Typed deployed-resource URLs, by resource; never inferred from build or application logs. */
     urls?: Array<{ resourceName: string; url: string }>;
   };
@@ -226,6 +250,8 @@ export type WizardState = {
         stackStatus: string;
         createdAt?: string;
         updatedAt?: string;
+        /** The resources the stack runs now, by name. Absent when the stack does not say. */
+        resources?: Array<{ name: string; type: string }>;
       }
     | {
         status: 'blocked';
@@ -244,12 +270,29 @@ export type WizardState = {
    * its text, with `yaml` the configuration it evaluated to last. `error` says why the text does not parse or run.
    */
   configEdit?: ConfigEdit;
-  /** Secrets set from this page, and whether the user said the others already exist. Absent: setting is unavailable. */
-  secrets?: { set: string[]; confirmed: boolean; failure?: { name: string; detail: string } };
+  /**
+   * The secrets that exist where the deploy goes (found in AWS, or saved from this page), and whether the user said
+   * the others do too. `lookup`: whether AWS was asked; `unavailable` when these credentials may not list secrets.
+   * `failures`: what AWS said about each one that could not be saved. Absent: saving from the page is unavailable.
+   */
+  secrets?: {
+    set: string[];
+    confirmed: boolean;
+    lookup?: 'checking' | 'done' | 'unavailable';
+    failures?: Record<string, string>;
+  };
+  /** Signing in to AWS from this page with a profile that uses SSO: still running, or how it failed. */
+  awsSignIn?: { status: 'running'; url?: string; code?: string } | { status: 'failed'; detail: string };
+  /** Whether the AWS CLI is on this machine. Present only while no AWS credentials work. */
+  awsCli?: { installed: boolean };
   /** Saving pasted AWS keys as a profile on this machine. */
   awsKeys?: { status: 'saving' | 'saved' | 'failed'; detail?: string; profile?: string };
-  /** Secrets removed from the configuration on the Deploy step, by name, until they are put back. */
+  /**
+   * Secrets left out of the configuration, by name, until they are put back: ones the app looks fine without, and ones
+   * the user removed. `dismissedVariables` is the variable the app reads each as.
+   */
   dismissedSecrets?: string[];
+  dismissedVariables?: Record<string, string>;
   /** Folders below the project that look like apps, offered when nothing was found here. */
   nearbyApps?: string[];
   /** What each of `nearbyApps` is written in, by folder, when its files say ("Node.js", "Go"). */
@@ -378,7 +421,21 @@ export type FileView =
 /** The repository's file names, as the CLI lists them for the scan (no dependencies, build output or ignored files). */
 export type RepositoryTree = { files: string[]; truncated: boolean };
 
+/** A request the CLI answered with a refusal. Its message is shown to the customer. */
 export class SessionError extends Error {}
+
+/** The link's one-time token was spent in another browser, so this page has no session. */
+export class LinkUsedError extends Error {}
+
+/**
+ * Whether the CLI still answers. `reconnecting` is a hiccup of a few seconds; `stopped` means the CLI said goodbye or
+ * has not answered since, and what the page shows will not change any more.
+ */
+export type ConnectionState = 'connected' | 'reconnecting' | 'stopped';
+
+/** How long the event stream may be down before the page says the CLI has stopped. A reload of the CLI's bundle or a
+ * busy machine takes less. */
+const STOPPED_AFTER_MS = 4000;
 
 /** Reads the handshake token out of the fragment and removes it from the address bar. */
 const takeTokenFromFragment = (): string | undefined => {
@@ -390,8 +447,15 @@ const takeTokenFromFragment = (): string | undefined => {
 
 export type Session = {
   state: WizardState;
-  /** Begin reading the project with the chosen agent. Nothing is read before this. */
-  start: (agentId: string, modelId: string) => Promise<WizardState>;
+  /**
+   * Begin reading the project with the chosen agent. Nothing is read before this. `again` reads a project that already
+   * has a proposed configuration, and replaces it.
+   */
+  start: (agentId: string, modelId: string, again?: boolean) => Promise<WizardState>;
+  /** Stop the analysis that runs. */
+  stopAnalysis: () => Promise<WizardState>;
+  /** Go on in an app folder below this one: the CLI starts a wizard for it, and this page loads it. */
+  openFolder: (folder: string) => Promise<void>;
   /** Change one explicit infrastructure choice. The configuration and price are rebuilt from it. */
   setPreference: (change: DeploymentPreferenceChange) => Promise<WizardState>;
   /** Change one setting of one resource: its size, a standby copy, a domain. The CLI checks it against what it offers. */
@@ -424,10 +488,17 @@ export type Session = {
   setConfigText: (edit: ConfigTextEdit) => Promise<WizardState>;
   /** The CloudFormation template the configuration under review compiles to, compiled offline by the CLI. */
   readTemplate: () => Promise<TemplatePreview>;
-  /** Stores one secret in the user's AWS account. The value goes to the CLI on this machine and nowhere else. */
-  setSecret: (name: string, value: string) => Promise<WizardState>;
-  /** The secrets the configuration reads already exist. */
-  confirmSecrets: () => Promise<WizardState>;
+  /**
+   * Stores one secret in the user's AWS account. The value goes to the CLI on this machine and nowhere else. One that
+   * already exists is kept unless `replace`.
+   */
+  setSecret: (name: string, value: string, replace: boolean) => Promise<WizardState>;
+  /** The user says the secrets the configuration reads already exist, or takes that back. */
+  confirmSecrets: (confirmed: boolean) => Promise<WizardState>;
+  /** Asks AWS again which of the secrets the configuration reads exist. */
+  checkSecrets: () => Promise<WizardState>;
+  /** Signs in to AWS on this machine with the profile the deploy uses, or stops a sign-in still running. */
+  signInToAws: (action: 'start' | 'cancel') => Promise<WizardState>;
   /** Saves pasted AWS access keys as a profile on this machine and checks the identity again. */
   saveAwsKeys: (accessKeyId: string, secretAccessKey: string) => Promise<WizardState>;
   /** Deploys with another AWS profile on this machine. The identity and the target are checked again. */
@@ -448,7 +519,7 @@ export type Session = {
   /** Calls back on every server-pushed update and connection transition. */
   subscribe: (
     onState: (state: WizardState) => void,
-    onConnectionState?: (state: 'connected' | 'reconnecting') => void
+    onConnectionState?: (state: ConnectionState) => void
   ) => () => void;
 };
 
@@ -469,13 +540,10 @@ export const connect = async (): Promise<Session> => {
     response = await fetch('/api/session');
   }
 
-  if (!response.ok) {
-    throw new SessionError(
-      'Either this link was already opened in another browser, or stacktape init has stopped. Run stacktape init in your project again to start a new session.'
-    );
-  }
+  if (!response.ok) throw new LinkUsedError();
 
   const { csrfToken, state } = (await response.json()) as { csrfToken: string; state: WizardState };
+  setCliCommand(state.cliCommand ?? 'stacktape');
   let current = state;
   const listeners = new Set<(next: WizardState) => void>();
 
@@ -505,14 +573,14 @@ export const connect = async (): Promise<Session> => {
     get state() {
       return current;
     },
-    start: async (agentId, modelId) => {
+    start: async (agentId, modelId, again = false) => {
       const started = await fetch('/api/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrfToken },
-        body: JSON.stringify({ agentId, modelId })
+        body: JSON.stringify({ agentId, modelId, ...(again ? { again } : {}) })
       });
       if (!started.ok) {
-        throw new SessionError('That analysis could not be started.');
+        throw new SessionError("Couldn't start the analysis. Check your terminal and try again.");
       }
       const next = (await started.json()) as WizardState;
       publish(next);
@@ -550,7 +618,7 @@ export const connect = async (): Promise<Session> => {
         body: JSON.stringify({ stage, region })
       });
       if (!written.ok) {
-        throw new SessionError('The pipeline could not be written.');
+        throw new SessionError('Could not write the pipeline file. Check folder permissions and try again.');
       }
       publish((await written.json()) as WizardState);
       return current;
@@ -561,7 +629,7 @@ export const connect = async (): Promise<Session> => {
         headers: { 'x-csrf-token': csrfToken }
       });
       if (!connected.ok) {
-        throw new SessionError('The coding agent could not be connected.');
+        throw new SessionError(`Could not connect the coding agent. Try again or run ${cli('mcp add')}.`);
       }
       publish((await connected.json()) as WizardState);
       return current;
@@ -590,6 +658,28 @@ export const connect = async (): Promise<Session> => {
       publish((await changed.json()) as WizardState);
       return current;
     },
+    stopAnalysis: async () => {
+      const stopped = await fetch('/api/stop-analysis', {
+        method: 'POST',
+        headers: { 'x-csrf-token': csrfToken }
+      });
+      if (!stopped.ok) throw new SessionError("Couldn't stop the analysis. Check your terminal and try again.");
+      publish((await stopped.json()) as WizardState);
+      return current;
+    },
+    openFolder: async (folder) => {
+      const opened = await fetch('/api/open-folder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrfToken },
+        body: JSON.stringify({ folder })
+      });
+      if (!opened.ok) throw new SessionError("Couldn't open the folder. Check your terminal and try again.");
+      const { hash } = (await opened.json()) as { hash: string };
+      window.history.replaceState(null, '', `/${hash}`);
+      window.location.reload();
+      // Nothing here is current any more, so what was clicked stays busy until the folder's page replaces this one.
+      await new Promise(() => {});
+    },
     recheck: async () => {
       const checked = await fetch('/api/recheck', {
         method: 'POST',
@@ -597,7 +687,7 @@ export const connect = async (): Promise<Session> => {
         body: '{}'
       });
       if (!checked.ok) {
-        throw new SessionError('Could not re-check the sign-ins.');
+        throw new SessionError('Could not check your sign-in status. Try again.');
       }
       publish((await checked.json()) as WizardState);
       return current;
@@ -622,7 +712,7 @@ export const connect = async (): Promise<Session> => {
       });
       if (!stepped.ok) {
         const problem = (await stepped.json().catch(() => ({}))) as { error?: string };
-        throw new SessionError(problem.error ?? 'That sign-in step could not be sent.');
+        throw new SessionError(problem.error ?? 'Could not send that sign-in step. Try again.');
       }
       publish((await stepped.json()) as WizardState);
       return current;
@@ -634,7 +724,9 @@ export const connect = async (): Promise<Session> => {
       });
       if (!changed.ok) {
         throw new SessionError(
-          action === 'connect' ? 'Connecting to the Console could not be started.' : 'Could not set the offer aside.'
+          action === 'connect'
+            ? `Could not start Console connection. Try again or run ${cli('connect')}.`
+            : 'Could not dismiss the Console offer. Try again.'
         );
       }
       publish((await changed.json()) as WizardState);
@@ -646,8 +738,8 @@ export const connect = async (): Promise<Session> => {
       publish((await changed.json()) as WizardState);
       return current;
     },
-    setSecret: async (name, value) => {
-      const saved = await post('/api/secret', { name, value });
+    setSecret: async (name, value, replace) => {
+      const saved = await post('/api/secret', { name, value, replace });
       if (!saved.ok) {
         const problem = (await saved.json().catch(() => ({}))) as { error?: string };
         throw new SessionError(problem.error ?? 'The secret could not be saved.');
@@ -655,10 +747,22 @@ export const connect = async (): Promise<Session> => {
       publish((await saved.json()) as WizardState);
       return current;
     },
-    confirmSecrets: async () => {
-      const confirmed = await post('/api/secrets/confirm', {});
+    confirmSecrets: async (areThere) => {
+      const confirmed = await post('/api/secrets/confirm', { confirmed: areThere });
       if (!confirmed.ok) throw new SessionError('Could not record that.');
       publish((await confirmed.json()) as WizardState);
+      return current;
+    },
+    checkSecrets: async () => {
+      const checked = await post('/api/secrets/check', {});
+      if (!checked.ok) throw new SessionError('AWS could not be asked.');
+      publish((await checked.json()) as WizardState);
+      return current;
+    },
+    signInToAws: async (action) => {
+      const started = await post(`/api/aws-sign-in/${action}`, {});
+      if (!started.ok) throw new SessionError('The AWS sign-in could not be started.');
+      publish((await started.json()) as WizardState);
       return current;
     },
     saveAwsKeys: async (accessKeyId, secretAccessKey) => {
@@ -706,7 +810,7 @@ export const connect = async (): Promise<Session> => {
       const read = await fetch(`/api/file?path=${encodeURIComponent(path)}`, {
         headers: { 'x-csrf-token': csrfToken }
       });
-      if (!read.ok) throw new SessionError('The file could not be read.');
+      if (!read.ok) throw new SessionError("Couldn't read the file. Check your terminal and try again.");
       return (await read.json()) as FileView;
     },
     readTemplate: async () => {
@@ -716,7 +820,7 @@ export const connect = async (): Promise<Session> => {
     },
     readTree: async () => {
       const read = await fetch('/api/tree', { headers: { 'x-csrf-token': csrfToken } });
-      if (!read.ok) throw new SessionError('The file tree could not be read.');
+      if (!read.ok) throw new SessionError("Couldn't read the project files. Check your terminal and try again.");
       return (await read.json()) as RepositoryTree;
     },
     readEnvironmentValues: async () => {
@@ -731,10 +835,31 @@ export const connect = async (): Promise<Session> => {
       // One EventSource per subscriber is wasteful, but a wizard has one subscriber and the
       // alternative is a shared connection with its own lifecycle to get wrong.
       const stream = new EventSource('/api/events');
-      stream.addEventListener('open', () => onConnectionState?.('connected'));
-      // EventSource retries automatically. Naming that state prevents a dead CLI or broken tunnel
-      // from looking like a long operation whose progress simply stopped.
-      stream.addEventListener('error', () => onConnectionState?.('reconnecting'));
+      let connection: ConnectionState | undefined;
+      let stopTimer: ReturnType<typeof setTimeout> | undefined;
+      const become = (next: ConnectionState) => {
+        if (next !== 'reconnecting') {
+          clearTimeout(stopTimer);
+          stopTimer = undefined;
+        }
+        if (connection === next) return;
+        connection = next;
+        onConnectionState?.(next);
+      };
+      stream.addEventListener('open', () => become('connected'));
+      // EventSource retries by itself, also after the page said "stopped". Naming the state prevents a dead CLI or
+      // a broken tunnel from looking like a long operation whose progress simply stopped.
+      stream.addEventListener('error', () => {
+        if (stream.readyState === EventSource.CLOSED) return become('stopped');
+        if (connection === 'stopped') return;
+        become('reconnecting');
+        stopTimer ??= setTimeout(() => become('stopped'), STOPPED_AFTER_MS);
+      });
+      // The CLI's goodbye: Ctrl+C in the terminal, or its idle timer. Nothing to wait for.
+      stream.addEventListener('closed', () => {
+        stream.close();
+        become('stopped');
+      });
       // Sent when the bundle on disk changes, so working on the wizard does not mean restarting the
       // CLI and losing the session to see a style change.
       stream.addEventListener('reload', () => window.location.reload());
@@ -746,6 +871,7 @@ export const connect = async (): Promise<Session> => {
         }
       });
       return () => {
+        clearTimeout(stopTimer);
         stream.close();
         listeners.delete(onState);
       };

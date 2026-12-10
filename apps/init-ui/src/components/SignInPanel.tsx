@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert } from '@stacktape/ui-react/alert';
 import { Button } from '@stacktape/ui-react/button';
+import { CommandLine } from '@stacktape/ui-react/command-line';
 import { Spinner } from '@stacktape/ui-react/spinner';
+import { cli } from '../deploy-commands';
 import { SessionError, type SignInRequest, type WizardSignIn, type WizardState } from '../session';
 import { isOpenableSignInAddress, organizationLabel } from '../sign-in';
 
@@ -102,26 +104,34 @@ export function SignInPanel({
     else if (step === 'signed-out') startButton.current?.focus();
   }, [step]);
 
+  /** The panel goes away by itself once the check finds an account, so an answer here is always "not yet". */
+  const [wasRechecked, setWasRechecked] = useState(false);
+  const recheck = () => {
+    setWasRechecked(true);
+    onRecheck();
+  };
+  const recheckAnswer = wasRechecked && !isRechecking && <output>Still not signed in.</output>;
+
   const apiKeyRoute = (
     <p className="wizard-signin-footnote">
-      Prefer an API key? Run <span className="wizard-code whitespace-nowrap">stacktape login</span> in a terminal, then{' '}
-      <QuietAction disabled={isRechecking} onClick={onRecheck}>
+      Prefer an API key? Run <span className="wizard-code whitespace-nowrap">{cli('login')}</span> in a terminal, then{' '}
+      <QuietAction disabled={isRechecking} onClick={recheck}>
         {isRechecking ? 'checking…' : 'check again'}
       </QuietAction>
-      .
+      . {recheckAnswer}
     </p>
   );
 
   if (signIn === undefined) {
     return (
       <div className={frame}>
-        <p className="w-quiet">
-          Run <span className="wizard-code">stacktape login</span> in a terminal, then come back here.
-        </p>
-        <div>
-          <Button isLoading={isRechecking} onClick={onRecheck} variant="secondary">
+        <p className="w-quiet">Sign in from a terminal, then come back here.</p>
+        <CommandLine command={cli('login')} label="Copy the command" />
+        <div className="flex flex-wrap items-center gap-3">
+          <Button isLoading={isRechecking} onClick={recheck} variant="secondary">
             Check again
           </Button>
+          {recheckAnswer}
         </div>
       </div>
     );
@@ -179,18 +189,15 @@ export function SignInPanel({
               openConsoleTab(signIn.verificationUriComplete);
             }}
             ref={reopenButton}
-            variant="secondary"
+            variant={wasTabBlocked ? 'primary' : 'secondary'}
           >
-            Open the Console tab again
+            {wasTabBlocked ? 'Open Console tab' : 'Open the Console tab again'}
           </Button>
           <Button isLoading={busy === 'cancel'} onClick={cancel} variant="plain">
             Cancel
           </Button>
         </div>
-        <p className="wizard-signin-footnote">
-          On another device, open <span className="wizard-code [overflow-wrap:anywhere]">{signIn.verificationUri}</span>{' '}
-          and enter the code. Never approve a code someone else sent you.
-        </p>
+        <p className="wizard-signin-footnote">Never approve a code someone else sent you.</p>
       </div>
     );
   }
@@ -201,8 +208,8 @@ export function SignInPanel({
         <div>
           <strong className="font-semibold">Choose an organization</strong>
           <p className="w-quiet mt-1">
-            The AWS account on this machine is connected to the one you pick. Switch later with{' '}
-            <span className="wizard-code">stacktape login</span>.
+            Your AWS account will connect to the organization you pick. Switch later with{' '}
+            <span className="wizard-code">{cli('login')}</span>.
           </p>
         </div>
         <ul className="wizard-organizations">

@@ -34,7 +34,7 @@ const useTemplate = (session: Session, source: string | undefined) => {
       const next = await session.readTemplate().catch((): TemplatePreview => ({
         status: 'failed',
         config: source,
-        error: 'stacktape init did not answer. Is it still running?'
+        error: "Couldn't reach stacktape init. Check that it's still running in your terminal."
       }));
       if (!isCurrent) return;
       setTemplate(next);
@@ -187,7 +187,7 @@ export function TemplateGroupSelect({
     <Select
       className={`ws-cf-select is-${placement}`}
       hideLabel
-      label="Show the AWS resources of"
+      label="Show AWS resources for"
       menuAlignment={placement === 'head' ? 'end' : 'start'}
       name={`template-group-${placement}`}
       onChange={(selected) => {

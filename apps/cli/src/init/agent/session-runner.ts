@@ -314,7 +314,11 @@ export const runAgentSessionWithRetry = async (
         };
       }
       const waitMs = delays[attempt]! * (transportError.rateLimited ? 3 : 1);
-      await new Promise((resolveDelay) => setTimeout(resolveDelay, waitMs));
+      await new Promise<void>((resolveDelay) => {
+        const timer = setTimeout(resolveDelay, waitMs);
+        // Stopped while it waits: the next attempt sees the signal before it starts anything.
+        input.signal?.addEventListener('abort', () => (clearTimeout(timer), resolveDelay()), { once: true });
+      });
     }
   }
 };

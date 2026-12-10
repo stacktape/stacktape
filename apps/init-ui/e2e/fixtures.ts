@@ -14,25 +14,44 @@ export type WizardScenario = {
   /** Tests read instantly unless they ask for `paced`, the twelve-second scan a person sees. */
   scan?: 'paced' | 'instant' | 'held' | 'fail';
   existingConfig?: boolean;
-  aws?: 'available' | 'no-credentials' | 'rejected';
+  aws?: 'available' | 'no-credentials' | 'rejected' | 'invalid' | 'denied' | 'held';
   account?: 'signed-in' | 'signed-out' | 'no-page-sign-in';
   /** `false`: the configuration cannot be priced. */
   price?: boolean;
-  target?: 'absent' | 'updateable' | 'blocked';
+  target?: 'absent' | 'updateable' | 'blocked' | 'unverified' | 'held' | 'appears';
+  targetReason?: 'foreign-stack' | 'identity-mismatch' | 'unsafe-status' | 'incomplete-stack-data';
+  targetStatus?: string;
   deploy?: 'succeed' | 'fail' | 'held';
+  deployHolds?: Array<
+    'starting' | 'preparing' | 'building' | 'uploading' | 'stack' | 'creating' | 'rolling-back' | 'finishing'
+  >;
+  failsWhileBuilding?: boolean;
+  failsAfterDeploy?: boolean;
+  deployError?: string;
+  deployWarnings?: boolean;
+  repair?: 'fixed' | 'costs-more' | 'nothing' | 'fails-again';
+  publicAddresses?: boolean;
   /** Tests deploy instantly unless they ask for `paced`, the half-minute deploy a person sees. */
   deployPace?: 'paced' | 'instant';
   gitHost?: 'github' | 'gitlab' | 'bitbucket';
-  agentSetup?: 'succeed' | 'fail';
-  connect?: 'succeed' | 'fail';
+  existingPipeline?: boolean;
+  agentSetup?: 'succeed' | 'fail' | 'held';
+  connect?: 'succeed' | 'fail' | 'held';
+  consoleSignIn?: 'denied' | 'expired' | 'network' | 'exchange-failed' | 'organizations';
   projectName?: string;
   secrets?: 'succeed' | 'fail';
-  awsKeys?: 'succeed' | 'fail';
+  awsKeys?: 'succeed' | 'fail' | 'not-accepted';
   docker?: boolean;
   singleProfile?: boolean;
   scanError?: string;
   nearbyApps?: Record<string, string>;
   uncertainties?: unknown[];
+  cliCommand?: string;
+  profileKind?: 'keys' | 'sso';
+  awsSignIn?: 'succeed' | 'fail' | 'held';
+  awsCli?: boolean;
+  existingSecrets?: string[] | 'denied';
+  deployed?: Array<{ name: string; type: string }>;
 };
 
 export type ScriptedWizard = {
@@ -41,8 +60,8 @@ export type ScriptedWizard = {
   origin: string;
   /** The stand-in for the Console's device page, which signing in opens in a new tab. */
   consoleOrigin: string;
-  /** Lets a held step continue: `scan` or `deploy`. */
-  release: (step: 'scan' | 'deploy') => void;
+  /** Lets a held step continue. */
+  release: (step: 'scan' | 'deploy' | 'aws' | 'aws-sign-in' | 'target' | 'repair' | 'connect' | 'agent') => void;
   /** Stops the CLI side, as Ctrl+C in the terminal would. */
   stop: () => Promise<void>;
 };

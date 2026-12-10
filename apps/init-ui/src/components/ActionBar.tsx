@@ -22,10 +22,7 @@ export function ActionBar({
 }: {
   price?: ReactNode;
   note?: ReactNode;
-  /**
-   * `is-blocked`: the action waits for something; on a phone the bar is then one compact row without the price.
-   * `is-ready`: on a phone the bar is one row with the price and the button; the note is the page's to show.
-   */
+  /** The step's own, for how its bar is laid out in a narrow window. */
   className?: string | undefined;
   /** `column`: the content lines up with the form column above it (Deploy), so price, note and button read as one. */
   align?: 'window' | 'column';
@@ -82,7 +79,7 @@ export function BarPrice({
   if (amount === undefined) {
     return (
       <span className="w-bar-amount">
-        <small>{pending ? 'Pricing…' : 'Price unavailable offline'}</small>
+        <small>{pending ? 'Pricing…' : 'No estimate for this file'}</small>
       </span>
     );
   }

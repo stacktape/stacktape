@@ -47,6 +47,13 @@ const configYaml = (page: Page) =>
     return state.composition?.configText?.yaml ?? '';
   });
 
+/** The configuration as edited by hand. */
+const editedYaml = (page: Page) =>
+  page.evaluate(async () => {
+    const state = (await (await fetch('/api/state')).json()) as { configEdit?: { yaml?: string } };
+    return state.configEdit?.yaml ?? '';
+  });
+
 const deployButton = (page: Page) => page.getByRole('button', { name: /^Deploy to / });
 
 /** Starts noting whether the AWS account section shows "Checking…" at any moment from now on. */
@@ -71,7 +78,7 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   const wizard = await startWizard({ project: 'saas-starter', deploy: 'held' });
   await page.goto(wizard.url);
   // The first screen promises that analyzing creates nothing, and that the deploy waits for the Deploy button.
-  await expect(page.getByText(/Analyzing doesn't change your code or create anything on AWS/)).toBeVisible();
+  await expect(page.getByText(/Doesn't change your code or create anything on AWS/)).toBeVisible();
   await expect(page.getByText(/Only when you click Deploy/)).toBeVisible();
   // The four steps are stops on a track in the header; the current one is marked for assistive technology.
   await expect(page.getByRole('navigation', { name: 'Progress' }).locator('[aria-current="step"]')).toContainText(
@@ -320,7 +327,6 @@ test('stacktape.yml is editable with schema help, settings write into hand edits
   await expect(page.locator('#config-file .monaco-diff-editor')).toBeVisible();
   await expect(page.locator('#config-file .monaco-diff-editor')).toContainText('# tuned by hand');
   await editorStatus(page).getByRole('button', { name: 'Hide changes' }).click();
-  await expect(page.getByRole('tab', { name: 'TypeScript' })).toBeDisabled();
   await expect(page.locator('.monaco-editor .view-line', { hasText: '# tuned by hand' })).toBeVisible();
   // A setting changed now is written into the edited text, which keeps the hand edit.
   await page
@@ -334,13 +340,104 @@ test('stacktape.yml is editable with schema help, settings write into hand edits
   await editor.locator('.view-line').first().click();
   await page.keyboard.press('Control+End');
   await expect(page.locator('.monaco-editor .view-line', { hasText: '# tuned by hand' })).toBeVisible();
-  // Going private would regenerate the file, so it waits while the file has hand edits.
-  await expect(database.getByRole('tab', { name: /Private network/ })).toBeDisabled();
+  // Going private changes lines the edit did not touch: it goes into the edited file too.
+  await database.getByRole('tab', { name: /Private network/ }).click();
+  await expect(page.locator('.monaco-editor .view-line', { hasText: 'accessibilityMode: vpc' })).toBeVisible();
+  await expect(editorStatus(page)).toContainText('Edited by hand');
 
-  page.once('dialog', (dialog) => void dialog.accept());
+  // Discarding is at once, and can be undone.
   await editorStatus(page).getByRole('button', { name: 'Discard', exact: true }).click();
-  await expect(editorStatus(page)).not.toContainText('Edited by hand');
-  await expect(database.getByRole('tab', { name: /Private network/ })).toBeEnabled();
+  await expect(editorStatus(page)).toContainText('Edits discarded');
+  await editorStatus(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(editorStatus(page)).toContainText('Edited by hand');
+  await editor.locator('.view-line').first().click();
+  await page.keyboard.press('Control+End');
+  await expect(page.locator('.monaco-editor .view-line', { hasText: '# tuned by hand' })).toBeVisible();
+});
+
+test('a hand edit takes nothing away from Deploy: the region and the migration are still chosen there', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await page.locator('#config-file .monaco-editor').first().locator('.view-line').first().click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('\n# tuned by hand\n');
+  await expect(editorStatus(page)).toContainText('Edited by hand');
+  await continueToDeploy(page);
+
+  const migrations = page.locator('#deploy-migrations');
+  await expect(migrations).toContainText('runs before each deploy goes live');
+  expect(await editedYaml(page)).toContain('releaseCommand: npx drizzle-kit migrate');
+  await migrations.getByRole('button', { name: /Change/ }).click();
+  await choose(page, /I run it myself/);
+  await expect.poll(() => editedYaml(page)).not.toContain('releaseCommand');
+  await page.getByRole('combobox', { name: 'Region' }).click();
+  await page.getByRole('option', { name: /eu-central-1/ }).click();
+  await expect.poll(() => editedYaml(page)).toContain('region: eu-central-1');
+  // Neither change took the edit, or the other.
+  const edited = await editedYaml(page);
+  expect(edited).toContain('# tuned by hand');
+  expect(edited).not.toContain('releaseCommand');
+  await expect(migrations.getByRole('radio', { name: /I run it myself/ })).toBeChecked();
+});
+
+test('a file with a problem cannot be deployed: the panel names the line, and fixing it opens the way', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  const continueButton = page.getByRole('button', { name: 'Continue to deploy' });
+  await expect(continueButton).toBeEnabled();
+
+  const editor = page.locator('#config-file .monaco-editor').first();
+  await editor.locator('.view-line', { hasText: 'instanceSize' }).first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.insertText('instanceSizee: db.t4g.small');
+  await expect(editorStatus(page)).toContainText('instanceSizee is not a property', { timeout: 20_000 });
+  await expect(continueButton).toBeDisabled();
+  // The picture and the price are those of the last file that worked, and say so.
+  await expect(page.locator('.ws-review[data-outdated]')).toContainText('that worked');
+  // No file, no template.
+  await page.getByRole('tab', { name: 'CloudFormation' }).click();
+  await expect(page.locator('#config-file')).toContainText('The file has a problem');
+
+  // The button's own line leads to the place.
+  await page.getByRole('button', { name: /^Fix line \d+ to continue$/ }).click();
+  await expect(page.locator('#config-file .monaco-editor :focus')).toHaveCount(1);
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.insertText('instanceSize: db.t4g.small');
+  await expect(editorStatus(page)).toContainText('Valid', { timeout: 20_000 });
+  await expect(continueButton).toBeEnabled();
+});
+
+test('the keyboard can leave the editor, and a half-width window gives it room', async ({ page, startWizard }) => {
+  const wizard = await startWizard({ project: 'saas-starter' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  const editor = page.locator('#config-file .monaco-editor').first();
+  await editor.locator('.view-line').first().click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('# here');
+  // While typing, Tab indents; Escape gives it back to the page.
+  await page.keyboard.press('Tab');
+  await expect(editorStatus(page)).toContainText('Edited by hand');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#config-file .monaco-editor :focus')).toHaveCount(0);
+
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page
+    .locator('.ws-switch')
+    .getByRole('tab', { name: /stacktape/ })
+    .click();
+  await expect.poll(async () => (await editor.boundingBox())?.height ?? 0).toBeGreaterThan(300);
 });
 
 test('stacktape.ts is edited with the stacktape types, saved as typed, and the template shows what it compiles to', async ({
@@ -352,8 +449,8 @@ test('stacktape.ts is edited with the stacktape types, saved as typed, and the t
   await analyzeAndReview(page);
 
   // The CloudFormation template, compiled by the CLI on this machine, one resource's part at a time if picked in the
-  // panel's head (its tab is "Template" where the panel is narrow).
-  await page.getByRole('tab', { name: /^(CloudFormation|Template)$/ }).click();
+  // panel's head.
+  await page.getByRole('tab', { name: 'CloudFormation' }).click();
   const group = page.locator('#config-file .ws-cf-select').filter({ visible: true });
   await expect(group).toContainText('All', { timeout: 20_000 });
   await group.click();
@@ -371,10 +468,10 @@ test('stacktape.ts is edited with the stacktape types, saved as typed, and the t
 
   // TypeScript, checked against the stacktape package's own types.
   await page.getByRole('tab', { name: 'stacktape.yml' }).click();
-  await page.getByRole('tab', { name: 'TypeScript' }).click();
+  await page.getByRole('tab', { name: /^(TypeScript|TS)$/ }).click();
   const editor = page.locator('#config-file .monaco-editor').first();
   await expect(editor.locator('.view-lines')).toContainText('defineConfig', { timeout: 20_000 });
-  await expect(editorStatus(page)).toContainText('No type errors', { timeout: 20_000 });
+  await expect(editorStatus(page)).toContainText('Valid', { timeout: 20_000 });
   await expect(async () => {
     await editor
       .locator('.view-line span', { hasText: /^RelationalDatabase$/ })
@@ -390,7 +487,6 @@ test('stacktape.ts is edited with the stacktape types, saved as typed, and the t
   await page.keyboard.press('Shift+Home');
   await page.keyboard.type('deletionProtection: false,');
   await expect(editorStatus(page)).toContainText('Edited by hand');
-  await expect(page.getByRole('tab', { name: 'YAML' })).toBeDisabled();
   await expect(page.getByText('Saves stacktape.ts')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Continue to deploy' })).toBeEnabled({ timeout: 10_000 });
   await continueToDeploy(page);
@@ -422,8 +518,8 @@ test('the first screen offers every analyzer, and the one picked runs the analys
   await expect(page.locator('.w-model-select')).toContainText('Your default');
   await pickAnalyzer(/^Codex/);
   // Codex reads its model from its own settings, so there is no model to pick.
-  await expect(page.locator('.w-model-select')).toHaveCount(0);
-  await expect(page.getByText('Codex analyzes your code')).toBeVisible();
+  await expect(page.locator('.w-model-select [role="combobox"], .w-model-select input').first()).toBeDisabled();
+  await expect(page.getByText('Codex reads your code')).toBeVisible();
   await page.getByRole('button', { name: 'Analyze my project' }).click();
   await expect(page.getByRole('heading', { name: / on AWS$|^Writing/ })).toBeVisible({ timeout: 15_000 });
   const choice = await page.evaluate(
@@ -444,14 +540,17 @@ test('the analysis draws the project as a file tree, then ties each resource to 
   const tree = page.getByRole('tree', { name: 'Project files' });
   await expect(tree.locator('[data-mark="reading"]')).toHaveAttribute('data-path', '.env.example');
   await expect(tree.locator('[data-path="package.json"][data-mark="read"]')).toBeVisible();
-  await expect(page.locator('.ws-status')).toContainText('Claude Code is reading .env.example');
-  await expect(page.locator('.ws-tree-window .ws-window-meta')).toContainText(/55 files·?\s*Read-only · \d:\d\d/);
+  // Of an environment file the agent gets the names, never the values.
+  await expect(page.locator('.ws-status')).toContainText('Claude Code is reading only the names in .env.example');
+  await expect(page.locator('.ws-elapsed')).toHaveText(/^\d:\d\d of about 1 min$/);
+  await expect(page.locator('.ws-tree-window .ws-window-meta')).toHaveText('55 files');
   // Folders say what they leave out, and folded ones how many files they hold (what fits is `file-tree.spec.ts`'s).
   await expect(tree.locator('[data-kind="more"]').first()).toHaveText(/^\+\d+ (more|folders?)/);
   await expect(tree.locator('[data-kind="directory"][aria-expanded="false"]').first()).toContainText(/\d+ files?$/);
   await expect(tree).not.toContainText('POSTGRES_URL');
-  // The file already has its first lines, and says it is waiting for the rest.
-  await expect(page.getByText('Waiting for the first finding')).toBeVisible();
+  // The file already has its first lines, and what the scan is sure of while the agent reads on.
+  await expect(page.getByRole('list', { name: 'Found so far' })).toContainText('Postgres database');
+  await expect(page.getByText('Claude Code is checking what else your app needs')).toBeVisible();
   await expect(page.locator('.ws-editor .view-lines')).toContainText('projectName: saas-starter');
 
   // The result is told one resource at a time: the finding across both panes, the line, the block level with it.
@@ -475,9 +574,8 @@ test('the analysis draws the project as a file tree, then ties each resource to 
   // The file it came from is lit in the tree with the line right under it, and says what it became so far.
   const lit = tree.locator('.ws-tree-row[data-focus]');
   await expect(lit).toHaveAttribute('data-path', 'package.json');
-  await expect(lit).toContainText('Next.js site, Postgres database');
+  await expect(lit).toContainText('Postgres database');
   await expect(tree.locator('.ws-tree-excerpt-row[data-focus]')).toContainText('"postgres": "^3.4.5"');
-  await expect(page.getByRole('list', { name: 'Found so far' })).toContainText('3 secrets');
   // The cited line and the first line of the block written for it sit at the same height.
   await expect
     .poll(
@@ -522,7 +620,7 @@ test('on a phone the scan is the tree, and each finding shows its file, its line
 
   const tree = page.getByRole('tree', { name: 'Project files' });
   await expect(tree.locator('[data-mark="reading"]')).toHaveAttribute('data-path', '.env');
-  await expect(page.getByText('Waiting for findings')).toBeVisible();
+  await expect(page.getByText('4 found so far')).toBeVisible();
 
   wizard.release('scan');
   const finding = page.locator('.ws-phone-finding');
@@ -584,7 +682,7 @@ test('a failed deploy names the fix in this project, keeps the retry, and a stop
     route.request().url().startsWith(wizard.origin) ? route.continue() : route.abort()
   );
   await second.goto(wizard.url);
-  await expect(second.getByRole('heading', { name: 'This wizard is no longer running' })).toBeVisible();
+  await expect(second.getByRole('heading', { name: 'This link was already used' })).toBeVisible();
   await second.close();
 
   await analyzeAndReview(page);
@@ -599,21 +697,26 @@ test('a failed deploy names the fix in this project, keeps the retry, and a stop
   await skipMigration(page);
   await waitForTarget(page);
   await deployButton(page).click();
-  // The failed part leads, then that AWS rolled the deploy back.
+  // The failed part leads, then what is left on AWS.
   await expect(page.getByRole('heading', { name: 'app did not start on AWS' })).toBeVisible({ timeout: 15_000 });
   // What happened, why and the fix use this project's names, not a hypothetical database.
   const failure = page.locator('.w-fail');
   await expect(failure).toContainText('could not reach a database at localhost:5432');
   await expect(failure).toContainText('mainDatabase');
   await expect(failure).not.toContainText('myDatabase');
-  await expect(page.getByText(/AWS rolled back the deploy to dev/)).toBeVisible();
+  await expect(page.getByText(/AWS deletes everything this deploy created/)).toBeVisible();
   await expect(page.getByRole('heading', { name: /Update your code to read POSTGRES_URL/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Deploy again' })).toBeEnabled();
   await page.getByRole('button', { name: 'Full error' }).click();
   await expect(page.locator('pre', { hasText: 'Stack action create failed.' })).toBeVisible();
+  // The way back to the file opens it on the lines the fix names.
+  await page.getByRole('button', { name: 'Edit stacktape.yml' }).click();
+  await expect(page.locator('.ws-editor .view-line', { hasText: 'POSTGRES_URL' })).toBeVisible();
+  await page.goBack();
 
   await wizard.stop();
-  await expect(page.getByText('Lost the connection to stacktape init')).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText('stacktape init has stopped').first()).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText(/Deploy again from your project’s folder/)).toBeVisible();
 });
 
 test('without AWS credentials, pasted keys become a profile and the check continues; a failed secret says why', async ({
@@ -741,15 +844,25 @@ test('an empty folder offers app folders below it and starter projects; a failed
   const empty = await startWizard({ project: 'empty', agents: [] });
   await page.goto(empty.url);
   await page.getByRole('button', { name: 'Analyze my project' }).click();
-  await expect(page.getByRole('heading', { name: 'No app in this folder' })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText('cd services/api && stacktape init')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No app in this folder' })).toBeVisible({
+    timeout: 15_000
+  });
   await expect(page.getByText('stacktape init --starterId fullstack-nextjs-drizzle')).toBeVisible();
+  // Picking the folder goes on in this page, at Start, for that folder.
+  await page.getByRole('button', { name: 'Open services/api' }).click();
+  await expect(page.getByRole('button', { name: 'Analyze my project' })).toBeEnabled({
+    timeout: 15_000
+  });
+  await expect(page.getByRole('heading', { name: /saas-starter/ })).toBeVisible();
+  expect(new URL(page.url()).origin).toBe(new URL(empty.url).origin);
 
   const failing = await startWizard({ project: 'saas-starter', scan: 'fail' });
   await page.goto(failing.url);
   await page.getByRole('button', { name: 'Analyze my project' }).click();
   // The reason leads, and the way that works right now is the primary action.
-  await expect(page.getByRole('heading', { name: 'Claude Code ran out of credit' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: 'Claude Code may be out of credit' })).toBeVisible({
+    timeout: 15_000
+  });
   await expect(page.getByText(/Credit balance is too low/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Analyze without AI' })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Try Claude Code again' })).toBeEnabled();
@@ -785,14 +898,13 @@ test('signed out, it deploys without an account, then offers the Console and con
   await expect(live.getByRole('link', { name: 'Open API' })).toHaveAttribute('href', /cloudfront\.net/);
   await expect(live.getByRole('button', { name: 'Copy the API address' })).toBeVisible();
   await expect(live).toContainText('Site');
-  await expect(live).toContainText('Region eu-west-1');
 
   // The database is protected on production stages only, so `dev` is removed with one delete.
   const manage = page.getByRole('region', { name: 'Manage this deployment' });
-  await expect(manage).toContainText('Deletes everything this deploy created, including the database and its data.');
+  await expect(manage).toContainText('The data in mainDatabase is deleted too, and no backup is kept.');
   await expect(manage).not.toContainText('Deletion protection is on');
   await manage.getByRole('button', { name: 'Delete command', exact: true }).click();
-  await expect(manage.getByText(/^stacktape delete --config stacktape\.yml/)).toBeVisible();
+  await expect(manage.getByText(/stacktape delete --config stacktape\.yml/)).toBeVisible();
   await manage.getByRole('button', { name: 'Delete command', exact: true }).click();
 
   const offer = page.getByRole('region', { name: 'Stacktape Console' });
@@ -824,5 +936,7 @@ test('a Console connection that fails says why, and "Not now" leaves one quiet l
   await expect(offer.getByText('The AWS account was not connected')).toBeVisible({ timeout: 10_000 });
   await expect(offer).toContainText('not authorized to perform: cloudformation:CreateStack');
   await offer.getByRole('button', { name: 'Not now' }).click();
-  await expect(page.getByText(/To add this stage to the Stacktape Console later, run stacktape connect/)).toBeVisible();
+  await expect(
+    page.getByText(/To add this stage to the Stacktape Console later, run .*stacktape connect/)
+  ).toBeVisible();
 });

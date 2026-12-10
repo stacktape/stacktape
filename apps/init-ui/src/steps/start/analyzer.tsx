@@ -1,4 +1,5 @@
 import { Select, type SelectOption } from '@stacktape/ui-react/select';
+import { useMediaQuery } from '../../workspace/use-media-query';
 import { useState } from 'react';
 import type { WizardAgentOption } from '../../session';
 
@@ -21,9 +22,13 @@ const isInstalled = (agent: WizardAgentOption) => agent.installed !== false;
 export const defaultAnalyzer = (agents: readonly WizardAgentOption[]): string =>
   (agents.find((agent) => agent.recommended === true && isInstalled(agent)) ?? agents.find(isInstalled))?.id ?? 'none';
 
-export const useAnalyzerChoice = (agents: WizardAgentOption[]): AnalyzerChoice => {
-  const [agentId, setAgentId] = useState<string>(() => defaultAnalyzer(agents));
-  const [modelId, setModelId] = useState<string>('default');
+export const useAnalyzerChoice = (
+  agents: WizardAgentOption[],
+  /** What the last analysis used, when the project is analyzed again. */
+  last?: { agentId: string; modelId: string }
+): AnalyzerChoice => {
+  const [agentId, setAgentId] = useState<string>(() => last?.agentId ?? defaultAnalyzer(agents));
+  const [modelId, setModelId] = useState<string>(last?.modelId ?? 'default');
   const agent = agents.find((option) => option.id === agentId);
   const models = agent?.models ?? [];
   return {
@@ -47,10 +52,12 @@ const picked = (selected: unknown): string | undefined =>
 
 /**
  * How the project is analyzed: every analyzer the CLI offers in one select (the agents on this machine, Stacktape
- * without AI, and the agents it could use that are not installed, which cannot be picked), and the agent's model when
- * it has a choice of them.
+ * without AI, and the agents it could use that are not installed, which cannot be picked), and the agent's model. The
+ * model keeps its place, switched off, when there is none to choose, so picking an analyzer moves nothing.
  */
 export function AnalyzerPicker({ choice, isDisabled }: { choice: AnalyzerChoice; isDisabled: boolean }) {
+  // On a phone the button that starts the analysis is right below: the lists open upwards, over the steps.
+  const menuPlacement = useMediaQuery('(max-width: 760px)') ? 'top' : 'auto';
   if (choice.agents.length === 0) return null;
   const analyzers: Array<SelectOption<string>> = choice.agents.map((agent) => ({
     value: agent.id,
@@ -71,6 +78,7 @@ export function AnalyzerPicker({ choice, isDisabled }: { choice: AnalyzerChoice;
         hideLabel
         inlineLabel="Analyzer"
         label="Analyzer"
+        menuPlacement={menuPlacement}
         name="analyzer"
         onChange={(selected) => {
           const id = picked(selected);
@@ -81,13 +89,14 @@ export function AnalyzerPicker({ choice, isDisabled }: { choice: AnalyzerChoice;
         searchable={false}
         value={analyzers.find((option) => option.value === choice.agentId) ?? null}
       />
-      {models.length > 1 && (
+      {choice.agents.some((agent) => agent.models.length > 1) && (
         <Select
           className="w-model-select"
-          disabled={isDisabled}
+          disabled={isDisabled || models.length <= 1}
           hideLabel
           inlineLabel="Model"
           label="Model"
+          menuPlacement={menuPlacement}
           name="model"
           onChange={(selected) => {
             const id = picked(selected);

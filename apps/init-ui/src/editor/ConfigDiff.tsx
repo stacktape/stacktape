@@ -29,7 +29,13 @@ export default function ConfigDiff({
       renderSideBySide: false,
       hideUnchangedRegions: { enabled: true, contextLineCount: 2, minimumLineCount: 4, revealLineCount: 10 },
       renderOverviewRuler: false,
+      overviewRulerBorder: false,
+      overviewRulerLanes: 0,
+      hideCursorInOverviewRuler: true,
+      renderLineHighlight: 'none',
       renderIndicators: true,
+      // Room between the + or − and the text.
+      lineDecorationsWidth: 18,
       fontFamily: "ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace",
       fontSize: 13,
       lineHeight: 20,

@@ -5,6 +5,7 @@
  */
 
 import type { ResourceSetting, SettingValue } from '@stacktape/config-inference/compose/resource-settings';
+import { workingYamlOf } from '../config-resources';
 import type { CostLine, WizardState } from '../session';
 
 type Price = NonNullable<NonNullable<WizardState['composition']>['price']>;
@@ -295,7 +296,7 @@ export const estimateOf = (state: WizardState, resourceNames?: readonly string[]
   ];
   // The estimator leaves a resource out of `resourceFlat` when it cannot price its fixed part.
   const unpriced = names.filter((name) => price.resourceFlat?.[name] === undefined);
-  const count = secretNamesIn(state.configEdit?.yaml ?? state.composition?.configText?.yaml).length;
+  const count = secretNamesIn(workingYamlOf(state) ?? state.composition?.configText?.yaml).length;
   const secretsMonthly = count * SECRET_MONTHLY;
   // The secrets' row shows its amount rounded like any other row: the total is made of what the rows show.
   const total = resources + shownAmount(secretsMonthly);

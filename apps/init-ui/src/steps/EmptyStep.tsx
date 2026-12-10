@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { BiFolder, BiSearchAlt } from 'react-icons/bi';
 import { CommandLine } from '@stacktape/ui-react/command-line';
 import { Row } from '../components/RowList';
+import { cli } from '../deploy-commands';
 import type { WizardState } from '../session';
 
 /** Starter projects people most often want, by the ids `stacktape init --starterId` takes. */
@@ -23,11 +24,13 @@ type StarterId = (typeof STARTERS)[number]['id'];
 export function EmptyStep({
   state,
   busy,
-  onAnalyzeWithAgent
+  onAnalyzeWithAgent,
+  onOpenFolder
 }: {
   state: WizardState;
   busy: string | undefined;
   onAnalyzeWithAgent: (agentId: string) => void;
+  onOpenFolder: (folder: string) => void;
 }) {
   const nearby = state.nearbyApps ?? [];
   const usedAgent = state.choice !== undefined && state.choice.agentId !== 'none';
@@ -50,10 +53,20 @@ export function EmptyStep({
           <h2 className="w-section-title">
             {nearby.length === 1 ? 'Is this the app you want to deploy?' : 'Choose the app you want to deploy'}
           </h2>
-          <p className="w-section-lede">Run its command in the terminal you started init from.</p>
           <ul className="w-card w-next">
             {nearby.map((folder) => (
               <Row
+                action={
+                  <Button
+                    aria-label={`Open ${folder}`}
+                    disabled={busy !== undefined && busy !== `open:${folder}`}
+                    isLoading={busy === `open:${folder}`}
+                    onClick={() => onOpenFolder(folder)}
+                    variant={nearby.length === 1 ? 'primary' : 'secondary'}
+                  >
+                    Open
+                  </Button>
+                }
                 icon={<BiFolder size={17} />}
                 key={folder}
                 title={
@@ -62,9 +75,7 @@ export function EmptyStep({
                     {kinds[folder] !== undefined && <span className="w-candidate-kind">{kinds[folder]}</span>}
                   </span>
                 }
-              >
-                <CommandLine command={`cd ${folder} && stacktape init`} label={`Copy the command for ${folder}`} />
-              </Row>
+              />
             ))}
           </ul>
         </section>
@@ -79,17 +90,19 @@ export function EmptyStep({
                   Analyze with {agent.label}
                 </Button>
               }
-              description={`Only manifests and Dockerfiles were read. ${agent.label} reads the source too.`}
+              description={`Only manifests and config files were read. ${agent.label} reads source code too.`}
               icon={<BiSearchAlt size={17} />}
-              title={`Read it again with ${agent.label}`}
+              title={`Analyze again with ${agent.label}`}
             />
           </ul>
         </section>
       )}
 
       <section className="w-section w-starters">
-        <h2 className="w-section-title">Or start from a working app</h2>
-        <p className="w-section-lede">Run a starter’s command in a new, empty folder. It deploys as it is.</p>
+        <h2 className="w-section-title">
+          {nearby.length > 0 || (!usedAgent && agent !== undefined) ? 'Or start' : 'Start'} from a working app
+        </h2>
+        <p className="w-section-lede">Run a starter&apos;s command in a new empty folder. It&apos;s ready to deploy.</p>
         <div className="w-starter">
           <Tabs
             appearance="segmented"
@@ -100,7 +113,7 @@ export function EmptyStep({
             width="fit"
           />
           <p className="w-starter-text">{starter.text}</p>
-          <CommandLine command={`stacktape init --starterId ${starter.id}`} label="Copy the command" />
+          <CommandLine command={cli(`init --starterId ${starter.id}`)} fill label="Copy the command" />
         </div>
       </section>
     </div>

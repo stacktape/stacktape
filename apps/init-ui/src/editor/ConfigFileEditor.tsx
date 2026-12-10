@@ -314,14 +314,14 @@ export default function ConfigFileEditor({
             label.line >= 1 &&
             label.line <= model.getLineCount() &&
             // The label's sans-serif letters are narrower than the code's: about 0.85 of a column each.
-            model.getLineMaxColumn(label.line) + 2 + Math.ceil(label.text.length * 0.85) <= columns
+            model.getLineMaxColumn(label.line) + 4 + Math.ceil(label.text.length * 0.85) <= columns
         )
         .map((label) => ({
           range: new monaco.Range(label.line, 1, label.line, model.getLineMaxColumn(label.line)),
           options: {
             showIfCollapsed: true,
             after: {
-              content: `\u2003${label.text}`,
+              content: label.text,
               inlineClassName: 'ws-editor-label',
               cursorStops: monaco.editor.InjectedTextCursorStops.None
             },
@@ -432,10 +432,10 @@ export default function ConfigFileEditor({
       <div className="ws-editor-loading">
         {types === 'loading' ? (
           <>
-            <Spinner /> Loading the stacktape types…
+            <Spinner /> Loading Stacktape types…
           </>
         ) : (
-          'The stacktape types could not be loaded. Reload the page to try again.'
+          "Couldn't load Stacktape types. Reload the page to try again."
         )}
       </div>
     );
@@ -564,6 +564,8 @@ export default function ConfigFileEditor({
           // The docs card opens under the key, so the key and the lines above it stay in view.
           hover: { delay: 250, above: false },
           fixedOverflowWidgets: true,
+          // YAML's only offer behind the bulb is to open the schema; TypeScript's are fixes.
+          ...(language === 'yaml' ? { lightbulb: { enabled: monaco.editor.ShowLightbulbIconMode.Off } } : {}),
           scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
           codeLens: false,
           lineNumbers,

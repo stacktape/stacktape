@@ -58,6 +58,30 @@ describe('classifying an init deploy target', () => {
     });
   });
 
+  it('names the resources a stack runs now, when the stack says', () => {
+    const described = JSON.stringify({
+      resources: { api: { resourceType: 'web-service' }, mainDatabase: { resourceType: 'relational-database' } }
+    });
+    const withOutputs = (value: string) =>
+      observation(
+        stack({
+          Outputs: [
+            { OutputKey: 'StpDeploymentVersion', OutputValue: 'v000001' },
+            { OutputKey: 'StpStackInfoMap', OutputValue: value }
+          ]
+        })
+      );
+    expect(withOutputs(described)).toMatchObject({
+      status: 'updateable',
+      resources: [
+        { name: 'api', type: 'web-service' },
+        { name: 'mainDatabase', type: 'relational-database' }
+      ]
+    });
+    expect(withOutputs('not json')).not.toHaveProperty('resources');
+    expect(observation()).not.toHaveProperty('resources');
+  });
+
   // A first deploy creates the artifact resources while the workloads build. When the build or the full update then
   // fails, the retry is still the stage's first deploy.
   it('treats a stack no deploy has completed as absent', () => {
