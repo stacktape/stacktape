@@ -490,7 +490,7 @@ const readBody = async (request: IncomingMessage, limitBytes = 64 * 1024): Promi
     total += (chunk as Buffer).length;
     // A bounded read: this server is on the user's machine, but an unbounded one is a trivial way
     // for a stray page to exhaust its memory.
-    if (total > limitBytes) throw new Error('Request body too large.');
+    if (total > limitBytes) throw new Error("Couldn't save that value because it's too large. Paste a shorter value.");
     chunks.push(chunk as Buffer);
   }
   return Buffer.concat(chunks).toString('utf8');
@@ -759,7 +759,9 @@ export const startWizardServer = async ({
       }
 
       if (!authorised(request)) {
-        json(response, 401, { error: 'Not authorised.' });
+        json(response, 401, {
+          error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+        });
         return;
       }
 
@@ -775,7 +777,9 @@ export const startWizardServer = async ({
       // it may return is decided by `file-view.ts`, not by what the request asks for.
       if (url.pathname === '/api/file' && request.method === 'GET' && hooks.onFile !== undefined) {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         const path = url.searchParams.get('path');
@@ -790,7 +794,9 @@ export const startWizardServer = async ({
       // The repository's file names: same cookie and CSRF token as the file route. The session decides what is listed.
       if (url.pathname === '/api/tree' && request.method === 'GET' && hooks.onTree !== undefined) {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         json(response, 200, await hooks.onTree());
@@ -805,7 +811,9 @@ export const startWizardServer = async ({
         hooks.onEnvironmentValues !== undefined
       ) {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         json(response, 200, await hooks.onEnvironmentValues());
@@ -835,7 +843,9 @@ export const startWizardServer = async ({
       // request at all rather than something that happened before they saw the screen.
       if (url.pathname === '/api/start' && request.method === 'POST') {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         try {
@@ -869,14 +879,18 @@ export const startWizardServer = async ({
           // Whatever the hook published, which may already be further along than "started".
           json(response, 200, state);
         } catch (error) {
-          json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
+          json(response, 400, {
+            error: error instanceof Error ? error.message : "Couldn't complete that action. Reload the page."
+          });
         }
         return;
       }
 
       if (url.pathname === '/api/mode' && request.method === 'POST') {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         try {
@@ -889,14 +903,18 @@ export const startWizardServer = async ({
           }
           json(response, 200, await hooks.onMode(body.mode));
         } catch (error) {
-          json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
+          json(response, 400, {
+            error: error instanceof Error ? error.message : "Couldn't complete that action. Reload the page."
+          });
         }
         return;
       }
 
       if (url.pathname === '/api/preferences' && request.method === 'POST') {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         try {
@@ -907,14 +925,18 @@ export const startWizardServer = async ({
           }
           json(response, 200, await hooks.onPreference(body));
         } catch (error) {
-          json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
+          json(response, 400, {
+            error: error instanceof Error ? error.message : "Couldn't complete that action. Reload the page."
+          });
         }
         return;
       }
 
       if (url.pathname === '/api/setting' && request.method === 'POST') {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         try {
@@ -926,14 +948,18 @@ export const startWizardServer = async ({
           }
           json(response, 200, hooks.onSetting === undefined ? state : await hooks.onSetting(body));
         } catch (error) {
-          json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
+          json(response, 400, {
+            error: error instanceof Error ? error.message : "Couldn't complete that action. Reload the page."
+          });
         }
         return;
       }
 
       if (url.pathname === '/api/stop-analysis' && request.method === 'POST') {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         json(response, 200, await hooks.onStopAnalysis());
@@ -942,7 +968,9 @@ export const startWizardServer = async ({
 
       if (url.pathname === '/api/open-folder' && request.method === 'POST') {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         try {
@@ -960,27 +988,35 @@ export const startWizardServer = async ({
           // The page loads again with the folder's own one-time token, from the address it already has.
           json(response, 200, { hash: new URL(successor.url).hash });
         } catch (error) {
-          json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
+          json(response, 400, {
+            error: error instanceof Error ? error.message : "Couldn't complete that action. Reload the page."
+          });
         }
         return;
       }
 
       if (url.pathname === '/api/recheck' && request.method === 'POST') {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         try {
           json(response, 200, await hooks.onRecheck());
         } catch (error) {
-          json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
+          json(response, 400, {
+            error: error instanceof Error ? error.message : "Couldn't complete that action. Reload the page."
+          });
         }
         return;
       }
 
       if (url.pathname === '/api/region' && request.method === 'POST') {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         try {
@@ -991,7 +1027,9 @@ export const startWizardServer = async ({
           }
           json(response, 200, hooks.onRegion === undefined ? state : await hooks.onRegion(body.region));
         } catch (error) {
-          json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
+          json(response, 400, {
+            error: error instanceof Error ? error.message : "Couldn't complete that action. Reload the page."
+          });
         }
         return;
       }
@@ -1002,7 +1040,9 @@ export const startWizardServer = async ({
       // the token the CLI receives for it stays in the sign-in flow.
       if (url.pathname.startsWith('/api/sign-in/') && request.method === 'POST') {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         try {
@@ -1011,14 +1051,16 @@ export const startWizardServer = async ({
           const action = parseSignInAction(url.pathname.slice('/api/sign-in/'.length), body);
           if (action === undefined) {
             json(response, 400, {
-              error: "Couldn't start sign-in. Reload this page and try again."
+              error: "Couldn't start sign-in. Reload the page and try again."
             });
             return;
           }
           await hooks.onSignIn(action);
           json(response, 200, state);
         } catch (error) {
-          json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
+          json(response, 400, {
+            error: error instanceof Error ? error.message : "Couldn't complete that action. Reload the page."
+          });
         }
         return;
       }
@@ -1027,7 +1069,9 @@ export const startWizardServer = async ({
       // the format is checked here rather than trusted, because it decides a filename.
       if (url.pathname === '/api/write' && request.method === 'POST') {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         try {
@@ -1039,7 +1083,9 @@ export const startWizardServer = async ({
           await hooks.onWrite(body.format);
           json(response, 200, state);
         } catch (error) {
-          json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
+          json(response, 400, {
+            error: error instanceof Error ? error.message : "Couldn't complete that action. Reload the page."
+          });
         }
         return;
       }
@@ -1048,7 +1094,9 @@ export const startWizardServer = async ({
       // region are validated by shape here and by the CLI itself when it runs.
       if (url.pathname === '/api/deploy' && request.method === 'POST') {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         try {
@@ -1066,7 +1114,8 @@ export const startWizardServer = async ({
             !/^[a-z]{2}(-gov)?-[a-z]+-\d$/.test(body.region)
           ) {
             json(response, 400, {
-              error: "Couldn't continue. Use a stage up to 12 lowercase characters and an AWS region."
+              error:
+                "Couldn't start the deploy. Pick a region and a stage of 1 to 12 lowercase letters, digits, or dashes."
             });
             return;
           }
@@ -1075,7 +1124,10 @@ export const startWizardServer = async ({
             expected === undefined ||
             (expected.kind !== 'check' && expected.kind !== 'create' && expected.kind !== 'update')
           ) {
-            json(response, 400, { error: 'Expected a closed deploy-target confirmation.' });
+            json(response, 400, {
+              error:
+                "Couldn't start the deploy because this page is out of date. Reload the page and click Deploy again."
+            });
             return;
           }
           let confirmedExpected: { kind: 'check' | 'create' } | { kind: 'update'; stackId: string };
@@ -1101,7 +1153,9 @@ export const startWizardServer = async ({
           });
           json(response, 200, state);
         } catch (error) {
-          json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
+          json(response, 400, {
+            error: error instanceof Error ? error.message : "Couldn't complete that action. Reload the page."
+          });
         }
         return;
       }
@@ -1110,7 +1164,9 @@ export const startWizardServer = async ({
       // will eventually run.
       if (url.pathname === '/api/pipeline' && request.method === 'POST') {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         try {
@@ -1129,7 +1185,9 @@ export const startWizardServer = async ({
           await hooks.onPipeline({ stage: body.stage, region: body.region });
           json(response, 200, state);
         } catch (error) {
-          json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
+          json(response, 400, {
+            error: error instanceof Error ? error.message : "Couldn't complete that action. Reload the page."
+          });
         }
         return;
       }
@@ -1138,14 +1196,18 @@ export const startWizardServer = async ({
       // which the page names on the button.
       if (url.pathname === '/api/coding-agent-setup' && request.method === 'POST') {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         try {
           await hooks.onCodingAgentSetup();
           json(response, 200, state);
         } catch (error) {
-          json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
+          json(response, 400, {
+            error: error instanceof Error ? error.message : "Couldn't complete that action. Reload the page."
+          });
         }
         return;
       }
@@ -1153,7 +1215,9 @@ export const startWizardServer = async ({
       // Accepts or sets aside the Console offer. The action is in the path; there is no body.
       if (url.pathname.startsWith('/api/console-connection/') && request.method === 'POST') {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         const action = url.pathname.slice('/api/console-connection/'.length);
@@ -1165,7 +1229,9 @@ export const startWizardServer = async ({
           await hooks.onConsoleConnection(action);
           json(response, 200, state);
         } catch (error) {
-          json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
+          json(response, 400, {
+            error: error instanceof Error ? error.message : "Couldn't complete that action. Reload the page."
+          });
         }
         return;
       }
@@ -1174,7 +1240,9 @@ export const startWizardServer = async ({
       // shape-checked here, and none of it is echoed in an error or written to a log.
       if (url.pathname === '/api/config-text' && request.method === 'POST' && hooks.onConfigText !== undefined) {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         try {
@@ -1201,7 +1269,7 @@ export const startWizardServer = async ({
           }
           json(response, 200, await hooks.onConfigText(edit));
         } catch {
-          json(response, 400, { error: 'Bad request.' });
+          json(response, 400, { error: "Couldn't complete that action. Reload the page." });
         }
         return;
       }
@@ -1210,7 +1278,9 @@ export const startWizardServer = async ({
       // second, so the page asks for it when it shows it rather than with every state.
       if (url.pathname === '/api/template' && request.method === 'GET' && hooks.onTemplate !== undefined) {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         json(response, 200, await hooks.onTemplate());
@@ -1219,7 +1289,9 @@ export const startWizardServer = async ({
 
       if (url.pathname === '/api/secret' && request.method === 'POST' && hooks.onSecret !== undefined) {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         try {
@@ -1240,7 +1312,7 @@ export const startWizardServer = async ({
             await hooks.onSecret({ name: body.name, value: body.value, replace: body.replace === true })
           );
         } catch {
-          json(response, 400, { error: 'Bad request.' });
+          json(response, 400, { error: "Couldn't complete that action. Reload the page." });
         }
         return;
       }
@@ -1251,21 +1323,25 @@ export const startWizardServer = async ({
         hooks.onSecretsConfirmed !== undefined
       ) {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         try {
           const body = JSON.parse(await readBody(request)) as { confirmed?: unknown };
           json(response, 200, await hooks.onSecretsConfirmed(body.confirmed !== false));
         } catch {
-          json(response, 400, { error: 'Bad request.' });
+          json(response, 400, { error: "Couldn't complete that action. Reload the page." });
         }
         return;
       }
 
       if (url.pathname === '/api/secrets/check' && request.method === 'POST' && hooks.onSecretsCheck !== undefined) {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         json(response, 200, await hooks.onSecretsCheck());
@@ -1278,7 +1354,9 @@ export const startWizardServer = async ({
         hooks.onAwsSignIn !== undefined
       ) {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         // Which profile signs in is the session's to say; nothing from the browser reaches an argument list.
@@ -1288,7 +1366,9 @@ export const startWizardServer = async ({
 
       if (url.pathname === '/api/aws-keys' && request.method === 'POST' && hooks.onAwsKeys !== undefined) {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         try {
@@ -1301,7 +1381,7 @@ export const startWizardServer = async ({
           ) {
             json(response, 400, {
               error:
-                'Those do not look like AWS access keys. The key ID starts with AKIA and the secret is 40 characters.'
+                "Couldn't save these AWS access keys. Enter a key ID starting with AKIA and a 40-character secret key."
             });
             return;
           }
@@ -1311,33 +1391,37 @@ export const startWizardServer = async ({
             await hooks.onAwsKeys({ accessKeyId: body.accessKeyId, secretAccessKey: body.secretAccessKey })
           );
         } catch {
-          json(response, 400, { error: 'Bad request.' });
+          json(response, 400, { error: "Couldn't complete that action. Reload the page." });
         }
         return;
       }
 
       if (url.pathname === '/api/aws-profile' && request.method === 'POST' && hooks.onAwsProfile !== undefined) {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         try {
           const body = JSON.parse(await readBody(request)) as { profile?: unknown };
           // Only a name the session listed is used; the shape check keeps anything else out of an argument list.
           if (typeof body.profile !== 'string' || !/^[A-Za-z0-9_.+=@-]{1,128}$/.test(body.profile)) {
-            json(response, 400, { error: "Couldn't use that profile. Pick an AWS profile on this machine." });
+            json(response, 400, { error: "Couldn't use that AWS profile. Pick another AWS profile from the list." });
             return;
           }
           json(response, 200, await hooks.onAwsProfile(body.profile));
         } catch {
-          json(response, 400, { error: 'Bad request.' });
+          json(response, 400, { error: "Couldn't complete that action. Reload the page." });
         }
         return;
       }
 
       if (url.pathname === '/api/secret-dismiss' && request.method === 'POST' && hooks.onDismissSecret !== undefined) {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         try {
@@ -1352,7 +1436,7 @@ export const startWizardServer = async ({
           }
           json(response, 200, await hooks.onDismissSecret({ name: body.name, dismissed: body.dismissed }));
         } catch {
-          json(response, 400, { error: 'Bad request.' });
+          json(response, 400, { error: "Couldn't complete that action. Reload the page." });
         }
         return;
       }
@@ -1361,7 +1445,9 @@ export const startWizardServer = async ({
         // A cookie alone would let any other page trigger this, so a mutation must also echo the
         // CSRF token, which only the wizard page ever received.
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
-          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
           return;
         }
         try {
@@ -1373,7 +1459,9 @@ export const startWizardServer = async ({
           publish(await hooks.onAnswer(body.id, body.value));
           json(response, 200, state);
         } catch (error) {
-          json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
+          json(response, 400, {
+            error: error instanceof Error ? error.message : "Couldn't complete that action. Reload the page."
+          });
         }
         return;
       }

@@ -98,21 +98,21 @@ const withDetail = (detail: string | undefined, format: (detail: string) => stri
 export const signInErrorMessage = ({ code, detail }: { code: WizardSignInErrorCode; detail?: string }): string => {
   switch (code) {
     case 'expired':
-      return 'The sign-in code expired before it was approved. Sign in again to get a new code.';
+      return 'The sign-in code expired. Sign in again to get a new one.';
     case 'denied':
-      return 'The sign-in was denied in the Stacktape Console, so nothing changed. Sign in again if that was a mistake.';
+      return 'Sign-in was denied in the Console. Sign in again if you still want to connect.';
     case 'network':
-      return 'Could not reach Stacktape. Check your internet connection and try again.';
+      return "Couldn't reach Stacktape. Check your internet connection and try again.";
     case 'failed':
-      return `Could not finish sign-in${withDetail(detail, (reason) => ` (${reason})`)}. Try again.`;
+      return `Couldn't finish sign-in${withDetail(detail, (reason) => `: ${reason}`)}. Try again.`;
     case 'exchange-failed':
-      return `You are signed in, but Stacktape could not issue credentials for this machine${withDetail(detail, (reason) => `: ${reason}`)}. Try again.`;
+      return `You're signed in, but Stacktape couldn't create an API key for this machine${withDetail(detail, (reason) => `: ${reason}`)}. Try again.`;
     case 'save-failed':
-      return `You are signed in, but the credentials could not be saved on this machine${withDetail(detail, (reason) => `: ${reason}`)}. Check that your home directory is writable, then try again.`;
+      return `You're signed in, but the wizard couldn't save the API key on this machine${withDetail(detail, (reason) => `: ${reason}`)}. Check that your home folder is writable, then try again.`;
     case 'not-confirmed':
-      return `Sign-in finished, but this machine couldn't verify your account${withDetail(detail, (reason) => `: ${reason}`)}. Click "Check again" below, or sign in again.`;
+      return `You're signed in, but the wizard couldn't verify your account${withDetail(detail, (reason) => `: ${reason}`)}. Click "Check again", or sign in again.`;
     case 'unknown':
-      return `Could not sign in${withDetail(detail, (reason) => `: ${reason}`)}. Try again.`;
+      return `Couldn't sign in${withDetail(detail, (reason) => `: ${reason}`)}. Try again.`;
   }
 };
 
@@ -315,7 +315,7 @@ export const createWizardSignIn = ({
         if (pending?.kind !== 'organization') return;
         // The id is looked up in the list this flow published; an unknown one is a rejected request.
         if (!pending.organizations.some((organization) => organization.id === action.organizationId)) {
-          throw new Error('Could not select that organization. Pick one from the list.');
+          throw new Error("Couldn't select that organization. Pick one from the list.");
         }
       }
       // A double click, or a second tab, must not run the same step twice.

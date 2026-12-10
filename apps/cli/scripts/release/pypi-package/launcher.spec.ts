@@ -130,7 +130,7 @@ test.skipIf(process.platform === 'win32' || !PYTHON)(
         const rejected = await run();
         expect(rejected.exitCode).not.toBe(0);
         expect(rejected.stderr).toMatch(
-          /missing SHA256SUMS|Checksum verification failed|Invalid release checksum line|Duplicate release checksum entry/
+          /missing SHA256SUMS|didn't match its checksum|Invalid release checksum line|Duplicate release checksum entry/
         );
         expect(existsSync(installDir)).toBe(false);
       }
@@ -141,7 +141,7 @@ test.skipIf(process.platform === 'win32' || !PYTHON)(
       expect(installed.exitCode, installed.stderr).toBe(0);
       // Launcher messages go to stderr, so `--json` output and the MCP protocol stay intact on the first run too.
       expect(installed.stdout).toBe(`Stacktape version: ${version}.\n`);
-      expect(installed.stderr).toContain(`Installing Stacktape ${version}`);
+      expect(installed.stderr).toContain(`Installing Stacktape CLI ${version}`);
       expect(installed.stderr).toContain('args: deploy --stage dev');
       expect(JSON.parse(await readFile(join(installDir, '.stacktape-install.json'), 'utf8')).version).toBe(version);
       expect(downloads).toBe(1);
@@ -218,7 +218,7 @@ print(json.dumps({"selected": selected, "errors": errors}))
       expect(result.exitCode, result.stderr).toBe(0);
       const { selected, errors } = JSON.parse(result.stdout) as { selected: string[]; errors: (string | null)[] };
       expect(selected).toEqual(hosts.map(({ archive }) => archive));
-      for (const error of errors) expect(error).toContain('Stacktape has no build for');
+      for (const error of errors) expect(error).toContain("isn't supported");
       // Every host maps to a published archive, and every published archive has a host.
       expect(hosts.map(({ archive }) => archive).sort()).toEqual([...EXPECTED_RELEASE_ARCHIVES]);
     } finally {

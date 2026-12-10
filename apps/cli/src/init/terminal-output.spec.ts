@@ -64,13 +64,13 @@ describe('the end of a wizard session', () => {
 
   it('names the secrets this session left on AWS', () => {
     const { text } = ending({ configFile }, { savedSecrets: ['stripe_key', 'session_secret'] });
-    expect(text).toContain('stripe_key, session_secret (on AWS');
+    expect(text).toContain('stripe_key, session_secret (stored on AWS');
   });
 
   it('during a deploy that has not reached CloudFormation, says the app is unchanged but something may remain', () => {
     const { text, finished } = ending({ configFile, deployment: deployment({}) });
     expect(text).toContain('before it changed your app on AWS');
-    expect(text).toContain('may remain');
+    expect(text).toContain('may still be in your account');
     expect(text).not.toContain('delete');
     expect(finished).toBe(false);
   });
@@ -119,8 +119,8 @@ describe('the end of a wizard session', () => {
 
     it('that created the stack, names the secrets that stay', () => {
       const { text } = failed('STACK_ERROR', { savedSecrets: ['stripe_key'] });
-      expect(text).toContain('Secrets and build files prepared on AWS may remain.');
-      expect(text).toContain('stripe_key (on AWS');
+      expect(text).toContain('Secrets and build files created on AWS may still be in your account.');
+      expect(text).toContain('stripe_key (stored on AWS');
     });
 
     it('of an app that was there before, never offers to delete it', () => {
@@ -145,7 +145,7 @@ describe('the end of a wizard session', () => {
     });
 
     it('in a step after the new version was live, says the app is deployed', () => {
-      expect(failed('AFTER_DEPLOY_HOOK_FAILED').text).toContain('orders is deployed on stage dev');
+      expect(failed('AFTER_DEPLOY_HOOK_FAILED').text).toContain('AWS deployed orders to stage dev');
     });
   });
 });

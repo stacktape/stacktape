@@ -80,7 +80,7 @@ export type CostLine = {
 export const DEFAULT_PRICING_REGION = 'eu-west-1';
 
 /** The per-resource label for a resource the estimator has no price for. */
-export const PRICE_UNAVAILABLE = 'Price unavailable';
+export const PRICE_UNAVAILABLE = 'Estimate unavailable';
 
 /**
  * The estimate of a rendered configuration, priced locally, or nothing when it cannot be priced.
@@ -105,7 +105,7 @@ export const estimateConfigYaml = async (
 
 /**
  * Each resource's label: its fixed AWS cost (and its maximum when it scales), `pay-per-use`, the company that bills it,
- * or `Price unavailable`. Resources with nothing to say are left out.
+ * or `Estimate unavailable`. Resources with nothing to say are left out.
  */
 export const resourceCostLabels = (summary: PriceSummary): Record<string, string> => {
   const labels: Record<string, string> = {};

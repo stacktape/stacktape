@@ -95,8 +95,8 @@ const fileHeader = (filename: string, existingPath: string | undefined, installC
   const comment = filename.endsWith('.ts') ? '//' : '#';
   const config = existingPath === undefined ? '' : ` --config ${filename}`;
   return [
-    `${comment} Written by \`stacktape init\`. Deploy: ${installCommand === undefined ? '' : `${installCommand} && `}${cliCommand()} deploy${config} --stage dev`,
-    `${comment} Reference: https://docs.stacktape.com/configuration/configuration-files`,
+    `${comment} From stacktape init. Deploy: ${installCommand === undefined ? '' : `${installCommand} && `}${cliCommand()} deploy${config} --stage dev`,
+    `${comment} Configuration docs: https://docs.stacktape.com/configuration/configuration-files`,
     '',
     ''
   ].join('\n');

@@ -100,7 +100,7 @@ export const commandInit = async () => {
     };
     applicationManager.setInterruptionEnding(() => {
       const { finished, stopsDeploy } = outcome.ending!();
-      if (stopsDeploy) print('\nStopping…');
+      if (stopsDeploy) print('\nStopping...');
       else printLastWords();
       return { finished };
     });

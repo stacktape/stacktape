@@ -149,7 +149,7 @@ test.skipIf(process.platform === 'win32')(
         const rejected = await run();
         expect(rejected.exitCode).not.toBe(0);
         expect(rejected.stderr).toMatch(
-          /missing SHA256SUMS|Couldn't verify|Invalid release checksum line|Duplicate release checksum entry/
+          /missing SHA256SUMS|didn't match its checksum|Invalid release checksum line|Duplicate release checksum entry/
         );
         expect(existsSync(join(bin, 'stacktape'))).toBe(false);
         expect(existsSync(join(bin, '.stacktape-install.json'))).toBe(false);

@@ -2741,7 +2741,7 @@ Run [`stacktape logout`](/cli/logout). Nothing you deployed changes. To remove t
 | --- | --- | --- | --- | --- |
 | `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
 | `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
-| `--no-browser` | no | `boolean` | No Browser — If `true`, prints the address instead of opening a browser: `init` still starts the wizard, and `login` still waits for you to approve the sign-in. Use this when the browser you want is not this machine's default, on another device, or behind a forwarded port. | - |
+| `--no-browser` | no | `boolean` | No Browser — Print the URL instead of opening a browser. `init` still starts the wizard, and `login` still waits for sign-in. Useful for a forwarded port, another device, or a different browser. | - |
 | `--organization-id` | no | `string` | Organization ID — The ID of the Stacktape organization. | - |
 | `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
 | `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
@@ -5706,14 +5706,12 @@ stacktape init --no-browser
 
 ### `--infrastructure-type`
 
-How much infrastructure to create: `low-cost`, `standard` (the default), or `production`. It sets every
-size and safety setting in the generated configuration, and it is the only thing reading your code
-cannot tell us.
+Sets server and database sizes, copy count, and backup retention. Without this flag, `init` picks sizes
+based on your project.
 
-- **low-cost** — one small copy of everything. Trying it out, a side project, staging.
-- **standard** — room for real traffic, a week of backups, deletion protection on your database.
-- **production** — two copies of your app so one failure changes nothing, and a standby database in a
-  second datacentre.
+- **`low-cost`**: smallest server and database sizes, one copy, and 1 day of backups.
+- **`standard`**: medium sizes, one copy that scales up to three, and 7 days of backups.
+- **`production`**: larger sizes, at least two copies, a standby database, and 14 days of backups.
 
 ```bash
 stacktape init --infrastructure-type production
@@ -5752,8 +5750,8 @@ stacktape init --starter-id expressjs-api-postgres
 Where a starter project's files are placed.
 
 
-> **Warning:** If the directory is not empty, the CLI warns and asks `Continue?`. Answering yes deletes its contents.
-Point it at a new or empty directory.
+> **Warning:** If the directory is not empty, the CLI warns and asks `Delete all files and continue?`. Answering yes deletes
+its contents. Point it at a new or empty directory.
 
 
 ## Existing and generated configuration files
@@ -5950,7 +5948,7 @@ stacktape login --api-key "$STACKTAPE_API_KEY" --agent
 | `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
 | `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
 | `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
-| `--no-browser` | no | `boolean` | No Browser — If `true`, prints the address instead of opening a browser: `init` still starts the wizard, and `login` still waits for you to approve the sign-in. Use this when the browser you want is not this machine's default, on another device, or behind a forwarded port. | - |
+| `--no-browser` | no | `boolean` | No Browser — Print the URL instead of opening a browser. `init` still starts the wizard, and `login` still waits for sign-in. Useful for a forwarded port, another device, or a different browser. | - |
 | `--organization-id` | no | `string` | Organization ID — The ID of the Stacktape organization. | - |
 | `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
 | `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |

@@ -1742,8 +1742,8 @@ describe('signing in to Stacktape from the page', () => {
   });
 
   for (const { answer, code, says } of [
-    { answer: 'expired_token', code: 'expired', says: 'expired before it was approved' },
-    { answer: 'access_denied', code: 'denied', says: 'denied in the Stacktape Console' }
+    { answer: 'expired_token', code: 'expired', says: 'sign-in code expired' },
+    { answer: 'access_denied', code: 'denied', says: 'denied in the Console' }
   ] as const) {
     it(`says so when the code is ${code}, and can start again`, async () => {
       const fake = await fakeStacktape({ answers: ['authorization_pending', answer] });
