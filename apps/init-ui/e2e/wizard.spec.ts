@@ -417,9 +417,16 @@ test('the analysis draws the project as a file tree, then ties each resource to 
   // It says what the line shows, in plain words, and where.
   await expect(finding).toContainText('Postgres driver in package.json:29');
   // Its own price is said apart from the file's estimate, which takes it in when the block is written.
-  await expect(finding.locator('.ws-finding-price[data-shown]')).toContainText('/mo for this database', {
-    timeout: 5_000
-  });
+  // It shows for well under a second, between the block's last line and the next step, so the check looks often.
+  await expect
+    .poll(
+      async () =>
+        (await finding.locator('.ws-finding-price[data-shown]').count()) === 0
+          ? ''
+          : await finding.locator('.ws-finding-price[data-shown]').first().textContent(),
+      { timeout: 8_000, intervals: [50] }
+    )
+    .toMatch(/^\$\d+\/mo for this database$/);
   await expect(page.locator('.ws-editor-estimate')).toContainText('Estimate so far');
   // The file it came from is lit in the tree with the line right under it, and says what it became so far.
   const lit = tree.locator('.ws-tree-row[data-focus]');
@@ -740,9 +747,9 @@ test('signed out, it deploys without an account, then offers the Console and con
   const manage = page.getByRole('region', { name: 'Manage this deployment' });
   await expect(manage).toContainText('Deletes everything this deploy created, including the database and its data.');
   await expect(manage).not.toContainText('Deletion protection is on');
-  await manage.getByRole('button', { name: 'Delete command' }).click();
+  await manage.getByRole('button', { name: 'Delete command', exact: true }).click();
   await expect(manage.getByText(/^stacktape delete --config stacktape\.yml/)).toBeVisible();
-  await manage.getByRole('button', { name: 'Delete command' }).click();
+  await manage.getByRole('button', { name: 'Delete command', exact: true }).click();
 
   const offer = page.getByRole('region', { name: 'Stacktape Console' });
   await expect(offer).toContainText('Free while your AWS spend stays under $200/month');

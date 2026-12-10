@@ -46,6 +46,8 @@ export type PriceEstimate = {
   options?: Record<string, Record<string, string>>;
   /** Each resource's fixed monthly amount, by name, for the share each takes of the total. Absent when unpriced. */
   resourceFlat?: Record<string, number>;
+  /** For a resource that scales, its fixed monthly amount at the configured maximum, by name. */
+  resourceUpTo?: Record<string, number>;
   /** What each resource's price is made of, as the estimator lists it: the instance, its storage, requests. */
   lines?: Record<string, CostLine[]>;
   /**
@@ -149,6 +151,10 @@ export const estimateMonthlyCost = async (
   const fixedByResource = new Map<string, number>(
     summary.fixed.resources.map((fixed) => [fixed.resourceName, fixed.monthlyUsd])
   );
+  const resourceUpTo: Record<string, number> = {};
+  for (const { resourceName, upToMonthlyUsd } of summary.fixed.resources) {
+    if (upToMonthlyUsd !== undefined) resourceUpTo[resourceName] = upToMonthlyUsd;
+  }
   const fixedUnknown = new Set(
     summary.unpriced.filter(({ fixedCostUnknown }) => fixedCostUnknown).map(({ resourceName }) => resourceName)
   );
@@ -177,6 +183,7 @@ export const estimateMonthlyCost = async (
     byResource: resourceCostLabels(summary),
     region,
     resourceFlat,
+    ...(Object.keys(resourceUpTo).length ? { resourceUpTo } : {}),
     lines,
     flatMonthly: summary.fixed.monthlyUsd,
     ...(unpricedFixed.length ? { unpricedFixed } : {})

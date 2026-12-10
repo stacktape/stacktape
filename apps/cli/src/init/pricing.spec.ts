@@ -75,6 +75,7 @@ describe('init shows the same four-part estimate as deploy (review P1-7)', () =>
     expect(price?.byResource).toEqual({ workers: '$0/mo (up to $80/mo)', fn: 'pay-per-use' });
     // The rate goes to the page, which shows what usage is billed at.
     expect(price?.resourceFlat).toEqual({ workers: 0, fn: 0 });
+    expect(price?.resourceUpTo).toEqual({ workers: 80 });
     expect(price?.lines?.fn).toEqual([{ name: 'l', priceModel: 'pay-per-use', rate: 0.0000166667 }]);
     const { summary } = await priced(estimate)();
     expect(stripAnsi(getResourceCostLabel(summary, 'workers'))).toBe('~$0/mo (up to $80/mo)');

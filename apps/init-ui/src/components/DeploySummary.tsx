@@ -4,6 +4,7 @@ import type { ConfigResources } from '../config-resources';
 import { partName } from '../part-names';
 import type { WizardState } from '../session';
 import { splitMonthly } from '../steps/review-model';
+import { fixedPriceLabel } from '../workspace/resource-story';
 import { groupedAccount } from './TargetFacts';
 
 /** What people open and call first, then what runs behind it, then where data lives, then the rest. */
@@ -29,7 +30,7 @@ const rankOf = (type: string) => RANK[type] ?? (type.endsWith('-web') ? 0 : 5);
 const priceWords = (price: string | undefined): string | undefined => {
   if (price === undefined) return undefined;
   if (price === 'pay-per-use') return 'Usage';
-  return price.startsWith('$') ? price : undefined;
+  return price.startsWith('$') ? fixedPriceLabel(price) : undefined;
 };
 
 /**
