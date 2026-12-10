@@ -12,6 +12,17 @@ import { join } from 'node:path';
 
 type Emit = (event: Record<string, unknown>) => void;
 
+/** Where a deploy can wait, by what it is doing then. */
+export type DeployHoldPoint =
+  | 'starting'
+  | 'preparing'
+  | 'building'
+  | 'uploading'
+  | 'stack'
+  | 'creating'
+  | 'rolling-back'
+  | 'finishing';
+
 export type DeployReplayOptions = {
   /** The configuration's resources, by name. */
   resources: Array<[name: string, type: string]>;
@@ -25,6 +36,12 @@ export type DeployReplayOptions = {
   failedResource: string;
   failureMessage: { log: string; result: string };
   release: () => Promise<void>;
+  /** Waits here for `release`, then goes on. */
+  hold?: DeployHoldPoint;
+  /** The stack is already there: CloudFormation updates it. */
+  updates?: boolean;
+  /** Logs a few warnings on the way. */
+  warnings?: boolean;
   emit: Emit;
 };
 
@@ -214,6 +231,18 @@ export const replayDeploy = async (
     });
   /** Seconds as the CLI would spend them before CloudFormation, at a tenth of the time. */
   const pause = (seconds: number) => sleep(seconds * 100);
+  const holdAt = async (point: DeployHoldPoint) => {
+    if (options.hold === point) await options.release();
+  };
+
+  let held = false;
+  const holdAtOnce = async (point: DeployHoldPoint) => {
+    if (held) return;
+    if (options.hold === point) held = true;
+    await holdAt(point);
+  };
+
+  await holdAt('starting');
 
   // ── Getting ready ──────────────────────────────────────────────────────────────────────────────
   event('INITIALIZE', 'LOAD_AWS_CREDENTIALS', 'started', 'Loading AWS credentials');
@@ -250,6 +279,7 @@ export const replayDeploy = async (
     ...metadata,
     instanceId: 'Cost budgets'
   });
+  await holdAt('preparing');
   event('INITIALIZE', 'LOAD_METADATA_FROM_AWS', 'completed', 'AWS metadata loaded');
 
   // ── Building ───────────────────────────────────────────────────────────────────────────────────
@@ -266,6 +296,7 @@ export const replayDeploy = async (
       for (const line of NEXT_BUILD_OUTPUT) {
         await pause(2.6);
         output('BUILD_NEXTJS_PROJECT', name, [line]);
+        if (line.includes('Linting')) await holdAt('building');
       }
       await pause(3);
       child('BUILD_NEXTJS_PROJECT', 'completed', 'Building Nextjs project');
@@ -298,6 +329,7 @@ export const replayDeploy = async (
       child('BUILD_IMAGE', 'started', 'Building docker image', job);
       for (const line of DOCKER_BUILD_OUTPUT(job)) {
         await pause(3.4);
+        if (line.startsWith('#8')) await holdAt('building');
         emit({
           type: 'output',
           ts: at(),
@@ -355,6 +387,11 @@ export const replayDeploy = async (
       { ...upload, instanceId: artifact.instanceId }
     );
   }
+  if (options.warnings === true) {
+    log('warn', 'The image of app is 228 MB. A smaller base image starts faster.');
+    log('warn', 'app runs one copy, so a new version briefly runs beside it while it starts.');
+  }
+  await holdAt('uploading');
   for (const artifact of artifacts) {
     await pause(artifact.image ? 5 : 1.4);
     event(
@@ -374,6 +411,7 @@ export const replayDeploy = async (
 
   // ── CloudFormation ─────────────────────────────────────────────────────────────────────────────
   event('DEPLOY', 'UPDATE_STACK', 'started', 'Deploying infrastructure resources');
+  await holdAt('stack');
   /** Real milliseconds per AWS second: a nine-minute stack in under half a minute. */
   let scale = 50;
   const slowest = plan.reduce((longest, entry) =>
@@ -408,7 +446,7 @@ export const replayDeploy = async (
       {
         detail: {
           kind: 'cloudformation-progress',
-          stackAction,
+          stackAction: options.updates === true && stackAction === 'create' ? 'update' : stackAction,
           completedCount: count,
           totalPlanned: total,
           percent,
@@ -448,6 +486,7 @@ export const replayDeploy = async (
         for (const entry of batch) startedAt.set(entry.id, Date.now());
         progress('rollback', batch, [], 'DELETE', removed);
         await sleep(160);
+        if (index >= 6) await holdAtOnce('rolling-back');
         removed += batch.length;
         progress('rollback', [], batch, 'DELETE', removed);
       }
@@ -455,12 +494,14 @@ export const replayDeploy = async (
       return { ok: false, code: 'STACK_ERROR', message: options.failureMessage.result };
     }
     progress('create', inProgress, finishing, 'CREATE', done.size);
+    if (done.size / total >= 0.5) await holdAtOnce('creating');
   }
   event('DEPLOY', 'UPDATE_STACK', 'completed', 'Deployment successful.');
 
   // ── Finishing up ───────────────────────────────────────────────────────────────────────────────
   event('POST_DEPLOY', 'REFETCH_STACK_DATA', 'started', 'Fetching stack data');
   await pause(0.6);
+  await holdAt('finishing');
   event('POST_DEPLOY', 'REFETCH_STACK_DATA', 'completed', 'Stack data refreshed');
   if (resources.some(([, type]) => type === 'nextjs-web' || type === 'hosting-bucket')) {
     event('POST_DEPLOY', 'INVALIDATE_CACHE', 'started', 'Invalidating CDN caches');

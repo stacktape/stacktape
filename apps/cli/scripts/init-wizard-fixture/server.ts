@@ -24,7 +24,7 @@ import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { ProjectFacts } from '@stacktape/config-inference/facts';
 import type { StackPriceEstimationResponse } from '@stacktape/console-api/anonymous';
-import { replayDeploy } from './deploy-replay';
+import { replayDeploy, type DeployHoldPoint } from './deploy-replay';
 
 export type WizardFixtureScenario = {
   /** A recorded scan in `projects/`, e.g. `saas-starter`. */
@@ -39,32 +39,57 @@ export type WizardFixtureScenario = {
   scan?: 'paced' | 'instant' | 'held' | 'fail';
   /** A configuration already in the repository, which makes the wizard write beside it. */
   existingConfig?: boolean;
-  aws?: 'available' | 'no-credentials' | 'rejected';
+  /**
+   * `rejected` is an expired session of the default profile, `invalid` a key AWS does not know, `denied` one that may
+   * not even ask who it is. `held` answers once `aws` arrives on stdin.
+   */
+  aws?: 'available' | 'no-credentials' | 'rejected' | 'invalid' | 'denied' | 'held';
   account?: 'signed-in' | 'signed-out' | 'no-page-sign-in';
   /** Whether the price API answers. */
   price?: boolean;
-  target?: 'absent' | 'updateable' | 'blocked';
+  /**
+   * `unverified` fails the check; `held` answers once `target` arrives on stdin; `appears` is absent on the first
+   * check and there from the second, as when someone else deploys meanwhile.
+   */
+  target?: 'absent' | 'updateable' | 'blocked' | 'unverified' | 'held' | 'appears';
+  /** Why a `blocked` stack is. Defaults to a failed first deploy (`unsafe-status`, `ROLLBACK_COMPLETE`). */
+  targetReason?: 'foreign-stack' | 'identity-mismatch' | 'unsafe-status' | 'incomplete-stack-data';
+  targetStatus?: string;
   /**
    * `held` stops before the slowest AWS resource (a database, usually) is created, until `deploy` arrives on stdin,
    * then succeeds.
    */
   deploy?: 'succeed' | 'fail' | 'held';
+  /** Where a deploy waits for `deploy` on stdin, then goes on. */
+  deployHold?: DeployHoldPoint;
+  /** What a failing deploy reports as its result, instead of an app that looks for its database on localhost. */
+  deployError?: string;
+  /** Whether the deploy logs warnings on the way. */
+  deployWarnings?: boolean;
+  /** An agent looks into the failed deploy, until `repair` arrives on stdin: it fixes it, or finds nothing to change. */
+  repair?: 'fixed' | 'nothing' | 'fails-again';
+  /** Whether the deploy has public addresses to show. Defaults to true. */
+  publicAddresses?: boolean;
   /**
    * `paced` (the default) plays a first deploy in about half a minute, each AWS resource in its turn; `instant` as
    * fast as the page takes it, for tests. See `deploy-replay.ts`.
    */
   deployPace?: 'paced' | 'instant';
   gitHost?: 'github' | 'gitlab' | 'bitbucket';
+  /** The repository already deploys from that host. */
+  existingPipeline?: boolean;
   /** What connecting the coding agent to Stacktape does after a successful deploy. */
-  agentSetup?: 'succeed' | 'fail';
+  agentSetup?: 'succeed' | 'fail' | 'held';
   /** What `stacktape connect` does when the Console is accepted after an account-free deploy. */
-  connect?: 'succeed' | 'fail';
+  connect?: 'succeed' | 'fail' | 'held';
+  /** How signing in to Stacktape goes wrong, or that the account has several organizations. */
+  consoleSignIn?: 'denied' | 'expired' | 'network' | 'exchange-failed' | 'organizations';
   /** A project name other than the recorded scan's, e.g. a long one for heavy-data captures. */
   projectName?: string;
   /** What saving a secret from the Deploy step does. */
   secrets?: 'succeed' | 'fail';
   /** What saving pasted AWS keys does; after a success the identity check finds the account. */
-  awsKeys?: 'succeed' | 'fail';
+  awsKeys?: 'succeed' | 'fail' | 'not-accepted';
   /** Whether Docker answers on this machine (the release command of an SSR site needs it). Defaults to true. */
   docker?: boolean;
   /** Only the `default` profile on this machine, instead of three to switch between. */
@@ -291,6 +316,10 @@ const main = async () => {
       };
 
       if (path === '/auth/device/code' && request.method === 'POST') {
+        if (scenario.consoleSignIn === 'network') {
+          request.socket.destroy();
+          return;
+        }
         deviceSignIn.approved = false;
         const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
         json(200, {
@@ -304,6 +333,10 @@ const main = async () => {
         return;
       }
       if (path === '/auth/device/token' && request.method === 'POST') {
+        if (scenario.consoleSignIn === 'denied' || scenario.consoleSignIn === 'expired') {
+          json(400, { error: scenario.consoleSignIn === 'denied' ? 'access_denied' : 'expired_token' });
+          return;
+        }
         json(
           deviceSignIn.approved ? 200 : 400,
           deviceSignIn.approved ? { access_token: 'fixture-session-token' } : { error: 'authorization_pending' }
@@ -332,12 +365,28 @@ const main = async () => {
           json(200, [{ result: { data: { success: false, error: 'Invalid session.' } } }]);
           return;
         }
+        if (scenario.consoleSignIn === 'exchange-failed') {
+          json(200, [{ result: { data: { success: false, error: 'You are not a member of any organization.' } } }]);
+          return;
+        }
         json(200, [
           {
             result: {
               data:
                 input.listOrganizationsOnly === true
-                  ? { success: true, apiKeys: [], organizations: [{ id: 'org_acme', name: 'Acme' }] }
+                  ? {
+                      success: true,
+                      apiKeys: [],
+                      organizations: [
+                        { id: 'org_acme', name: 'Acme' },
+                        ...(scenario.consoleSignIn === 'organizations'
+                          ? [
+                              { id: 'org_side', name: 'Northwind Commerce' },
+                              { id: 'org_dev', name: "dev's organization" }
+                            ]
+                          : [])
+                      ]
+                    }
                   : {
                       success: true,
                       apiKeys: [
@@ -443,6 +492,14 @@ const main = async () => {
   if (scenario.existingConfig === true) {
     await Bun.write(join(repositoryRoot, 'stacktape.yml'), 'resources: {}\n');
   }
+  if (scenario.existingPipeline === true && scenario.gitHost !== undefined) {
+    const path = {
+      github: '.github/workflows/deploy.yml',
+      gitlab: '.gitlab-ci.yml',
+      bitbucket: 'bitbucket-pipelines.yml'
+    };
+    await Bun.write(join(repositoryRoot, path[scenario.gitHost]), 'name: Deploy\n');
+  }
   /** The files the recorded scan read and cited, from `record-files.ts`. Absent for a project with nothing to show. */
   const recordedFiles = (() => {
     try {
@@ -545,6 +602,8 @@ const main = async () => {
     undefined
   );
 
+  let targetChecks = 0;
+  let deployAttempts = 0;
   const session = await startWizardSession({
     projectName,
     repositoryPath,
@@ -611,7 +670,7 @@ const main = async () => {
     createAwsProfile: async () => {
       await sleep(250);
       if (scenario.awsKeys === 'fail') return { ok: false, detail: 'Could not write ~/.aws/credentials.' };
-      scenario.aws = 'available';
+      scenario.aws = scenario.awsKeys === 'not-accepted' ? 'invalid' : 'available';
       return { ok: true, profile: 'default', detail: 'Saved as AWS profile default in ~/.aws/credentials.' };
     },
     // A machine without credentials has no AWS files either, so no profiles.
@@ -626,6 +685,7 @@ const main = async () => {
     dockerAvailable: async () => scenario.docker !== false,
     awsIdentity: async ({ profile }) => {
       await sleep(150);
+      if (scenario.aws === 'held') await waitFor('aws');
       if (scenario.aws === 'no-credentials') {
         return { available: false, reason: 'no-credentials', detail: 'No AWS credentials were found on this machine.' };
       }
@@ -635,6 +695,20 @@ const main = async () => {
           available: false,
           reason: 'rejected',
           detail: 'The security token included in the request is expired.',
+          profile: 'default'
+        };
+      }
+      if (
+        (scenario.aws === 'invalid' || scenario.aws === 'denied') &&
+        (profile === undefined || profile === 'default')
+      ) {
+        return {
+          available: false,
+          reason: 'rejected',
+          detail:
+            scenario.aws === 'invalid'
+              ? 'The security token included in the request is invalid.'
+              : `User: arn:aws:iam::${ACCOUNT_ID}:user/dev is not authorized to perform: sts:GetCallerIdentity with an explicit deny in a service control policy.`,
           profile: 'default'
         };
       }
@@ -657,6 +731,7 @@ const main = async () => {
     connectConsole: async () => {
       // Long enough to see "Connecting…"; the real one waits for a CloudFormation stack.
       await sleep(1200);
+      if (scenario.connect === 'held') await waitFor('connect');
       return scenario.connect === 'fail'
         ? {
             ok: false,
@@ -702,6 +777,7 @@ const main = async () => {
           : undefined,
       setUp: async () => {
         await sleep(300);
+        if (scenario.agentSetup === 'held') await waitFor('agent');
         return scenario.agentSetup === 'fail'
           ? {
               ok: false,
@@ -713,6 +789,9 @@ const main = async () => {
     },
     inspectDeployTarget: async ({ stage, region, profile }) => {
       await sleep(250);
+      targetChecks += 1;
+      if (scenario.target === 'held') await waitFor('target');
+      if (scenario.target === 'unverified') return undefined;
       const identity = {
         schemaVersion: INIT_TARGET_SCHEMA_VERSION,
         accountId: profileNamed(profile).accountId,
@@ -722,7 +801,7 @@ const main = async () => {
         region,
         configSha256: 'fixture'
       };
-      if (scenario.target === 'updateable') {
+      if (scenario.target === 'updateable' || (scenario.target === 'appears' && targetChecks > 1)) {
         return {
           ...identity,
           status: 'updateable',
@@ -731,7 +810,12 @@ const main = async () => {
         };
       }
       if (scenario.target === 'blocked') {
-        return { ...identity, status: 'blocked', reason: 'unsafe-status', stackStatus: 'ROLLBACK_COMPLETE' };
+        return {
+          ...identity,
+          status: 'blocked',
+          reason: scenario.targetReason ?? 'unsafe-status',
+          stackStatus: scenario.targetStatus ?? 'ROLLBACK_COMPLETE'
+        };
       }
       return { ...identity, status: 'absent' };
     },
@@ -756,18 +840,29 @@ const main = async () => {
       const failedResource =
         resources.find(([, resource]) => /^(web-service|worker-service|[a-z-]+-web)$/.test(resource.type))?.[0] ??
         resourceNames[0]!;
+      deployAttempts += 1;
+      // A repaired deploy works the second time.
+      const outcome =
+        scenario.deploy === 'fail' && scenario.repair === 'fixed' && deployAttempts > 1
+          ? 'succeed'
+          : (scenario.deploy ?? 'succeed');
       const result = await replayDeploy({
         resources: resources.map(([name, resource]) => [name, resource.type]),
         accountId: ACCOUNT_ID,
         accountFree,
         pace: scenario.deployPace ?? 'paced',
-        outcome: scenario.deploy ?? 'succeed',
+        outcome,
+        ...(deployAttempts === 1 && scenario.deployHold !== undefined ? { hold: scenario.deployHold } : {}),
+        ...(scenario.target === 'updateable' ? { updates: true } : {}),
+        ...(scenario.deployWarnings === true ? { warnings: true } : {}),
         failedResource,
         failureMessage: {
           log: `Service ${failedResource} failed to start\n\nEssential container in task exited (exit code 1). Last lines it printed:\n  Error: connect ECONNREFUSED 127.0.0.1:5432\n      at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1611:16)\n  Server exited with code 1`,
           // The result message the CLI emits for a container that cannot start: the CloudFormation summary with the
           // container's exit and its last log lines.
-          result: `Stack action create failed.\n\n1. ${failedResource}\n   Service ${failedResource} failed to start\n\n   Exited with code 1 (Essential container in task exited)\n\n   Last logs before exit:\n     12:00:01 Error: connect ECONNREFUSED 127.0.0.1:5432\n     12:00:01     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1611:16)\n`
+          result:
+            scenario.deployError ??
+            `Stack action create failed.\n\n1. ${failedResource}\n   Service ${failedResource} failed to start\n\n   Exited with code 1 (Essential container in task exited)\n\n   Last logs before exit:\n     12:00:01 Error: connect ECONNREFUSED 127.0.0.1:5432\n     12:00:01     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1611:16)\n`
         },
         release: () => waitFor('deploy'),
         emit: onEvent
@@ -777,7 +872,7 @@ const main = async () => {
         code: result.code,
         message: result.message,
         // One address per public resource, as the CLI reads them from the deployed stack.
-        ...(result.ok
+        ...(result.ok && scenario.publicAddresses !== false
           ? {
               urls: resources
                 .filter(([, resource]) => /^(web-service|hosting-bucket|[a-z-]+-web)$/.test(resource.type))
@@ -791,6 +886,22 @@ const main = async () => {
           : {})
       };
     },
+    ...(scenario.repair === undefined
+      ? {}
+      : {
+          repair: async ({ facts: current, decisions, preferences }) => {
+            await waitFor('repair');
+            const composition = composeConfig({
+              facts: current,
+              projectName,
+              // Any change the page can name will do: bigger instances.
+              preferences: scenario.repair === 'nothing' ? preferences : { ...preferences, capacity: 'performance' },
+              decisions,
+              engineVersions: versionJson.rds
+            });
+            return { facts: current, composition, changed: scenario.repair !== 'nothing' };
+          }
+        }),
     staticRoot: bundle
   });
 
