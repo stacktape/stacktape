@@ -456,7 +456,7 @@ function PriceBreakdown({
 
 /** Where an alarm of this file shows up: the alarms init writes name no one to tell. */
 const ALERTS_ABOUT =
-  'An alarm shows in CloudWatch in your AWS account. It is sent nowhere until you add a target to it (an email address, a Slack channel) in stacktape.yml or in the Stacktape Console.';
+  'An alarm shows in CloudWatch in your AWS account. It is sent nowhere until you add a target to it (an email address, a Slack channel) in the config file or in the Stacktape Console.';
 
 export type ResourcePanelProps = {
   name: string;
