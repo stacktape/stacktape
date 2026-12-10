@@ -1,6 +1,6 @@
 import { Alert } from '@stacktape/ui-react/alert';
 import { Button } from '@stacktape/ui-react/button';
-import { BiCheck, BiGitBranch } from 'react-icons/bi';
+import { BiGitBranch } from 'react-icons/bi';
 import type { WizardState } from '../session';
 import { Row } from './RowList';
 
@@ -16,6 +16,9 @@ const HOST_LABELS: Record<string, string> = {
   bitbucket: 'Bitbucket Pipelines'
 };
 
+/** The optional secret says so first in its description. */
+const isOptional = (secret: { description: string }) => secret.description.startsWith('Optional');
+
 /**
  * Deploying on every push, instead of from here.
  *
@@ -27,12 +30,15 @@ export function PipelineCard({
   state,
   onWrite,
   isBusy,
+  isLocked,
   stage,
   region
 }: {
   state: WizardState;
   onWrite: (stage: string, region: string) => void;
   isBusy: boolean;
+  /** `stacktape init` has ended, so nothing can write the file. */
+  isLocked: boolean;
   stage: string;
   region: string;
 }) {
@@ -42,24 +48,17 @@ export function PipelineCard({
   if (host === undefined && written === undefined) return null;
 
   if (written !== undefined) {
+    const label = HOST_LABELS[written.host] ?? written.host;
+    const left = written.requiredSecrets.filter((secret) => !isOptional(secret)).length + 1;
     return (
       <Row
         description={
           <>
-            Written to <span className="wizard-code">{written.filename}</span>. Commit it, and add{' '}
-            {written.requiredSecrets.length === 1 ? 'this secret' : 'these secrets'} in{' '}
-            {HOST_LABELS[written.host] ?? written.host}.
+            {left} steps left before a push deploys <span className="wizard-code">{stage}</span>.
           </>
         }
         icon={<BiGitBranch size={17} />}
-        title={
-          <span className="inline-flex items-center gap-2">
-            Deploy on every push
-            <span className="w-saved">
-              <BiCheck aria-hidden size={16} /> Added
-            </span>
-          </span>
-        }
+        title="Deploy on every push"
       >
         {written.existingPath !== undefined && (
           <Alert tone="info" title="You already had a pipeline">
@@ -67,18 +66,25 @@ export function PipelineCard({
             delete the one you do not want.
           </Alert>
         )}
-        <ul className="w-well m-0 flex list-none flex-col gap-3 px-4 py-3">
-          {written.requiredSecrets.map((secret) => (
-            <li key={secret.name}>
-              <span className="wizard-code">{secret.name}</span>
-              <span className="w-quiet mt-1 block">{secret.description}</span>
-            </li>
-          ))}
-        </ul>
-        <p className="w-quiet">
-          {written.authSummary} It deploys <span className="wizard-code">{stage}</span> on every push to the default
-          branch.
-        </p>
+        {/* The secrets first: a push without them runs a pipeline that fails. */}
+        <ol className="w-steps-left">
+          {written.requiredSecrets
+            .toSorted((one, other) => Number(isOptional(one)) - Number(isOptional(other)))
+            .map((secret) => (
+              <li key={secret.name}>
+                <span>
+                  Add the secret <span className="wizard-code">{secret.name}</span> in {label}
+                </span>
+                <span className="w-quiet">{secret.description}</span>
+              </li>
+            ))}
+          <li>
+            <span>
+              Commit <span className="wizard-code">{written.filename}</span> and push it to the default branch
+            </span>
+            <span className="w-quiet">{written.authSummary}</span>
+          </li>
+        </ol>
       </Row>
     );
   }
@@ -86,8 +92,13 @@ export function PipelineCard({
   return (
     <Row
       action={
-        <Button isLoading={isBusy} onClick={() => onWrite(stage, region)} variant="secondary">
-          Add a {HOST_LABELS[host!] ?? host} pipeline
+        <Button
+          disabled={isLocked}
+          isLoading={isBusy && !isLocked}
+          onClick={() => onWrite(stage, region)}
+          variant="secondary"
+        >
+          Write a {HOST_LABELS[host!] ?? host} file
         </Button>
       }
       description={

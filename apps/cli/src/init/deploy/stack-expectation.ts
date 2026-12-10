@@ -11,6 +11,7 @@ import { readFile } from 'node:fs/promises';
 import { CliError } from '@utils/errors';
 import { isFirstDeployOfStack } from '@domain-services/cloudformation-stack-manager/first-deploy';
 import { getStackName, getStacktapeStackInfoFromTemplateDescription } from '@stacktape/naming/stacks';
+import { outputNames } from '@stacktape/naming/stack-output-names';
 import { tagNames } from '@stacktape/naming/tag-names';
 
 export const INIT_TARGET_CHECK_ENV = 'STACKTAPE_INIT_TARGET_CHECK';
@@ -46,6 +47,8 @@ export type DeployTargetObservation = TargetIdentity &
         stackStatus: string;
         createdAt?: string;
         updatedAt?: string;
+        /** The resources the stack runs now, by the names its configuration gave them. Absent when it does not say. */
+        resources?: Array<{ name: string; type: string }>;
       }
     | {
         status: 'blocked';
@@ -60,6 +63,23 @@ export type DeployTargetExpectation =
   | (TargetIdentity & { expected: 'update'; stackId: string });
 
 const tagValue = (stack: Stack, key: string): string | undefined => stack.Tags?.find((tag) => tag.Key === key)?.Value;
+
+/**
+ * The resources a deployed stack holds, from the description Stacktape keeps of itself in the stack's outputs. Names
+ * and types only. Undefined for a stack deployed by something older, or one that does not parse.
+ */
+const deployedResources = (stack: Stack): Array<{ name: string; type: string }> | undefined => {
+  const output = stack.Outputs?.find((entry) => entry.OutputKey === outputNames.stackInfoMap())?.OutputValue;
+  if (output === undefined) return undefined;
+  try {
+    const { resources } = JSON.parse(output) as { resources?: Record<string, { resourceType?: unknown }> };
+    return Object.entries(resources ?? {}).flatMap(([name, resource]) =>
+      typeof resource?.resourceType === 'string' ? [{ name, type: resource.resourceType }] : []
+    );
+  } catch {
+    return undefined;
+  }
+};
 
 /** Pure classification shared by the browser probe and the mutation-time assertion. */
 export const classifyDeployTarget = ({
@@ -120,11 +140,13 @@ export const classifyDeployTarget = ({
   // An earlier first deploy that failed after creating the artifact resources leaves a stack that holds nothing of the
   // application. Deploying is the stage's first deploy, so the user approves creating it, not updating it.
   if (isFirstDeployOfStack(stack)) return { ...identity, status: 'absent' };
+  const resources = deployedResources(stack);
   return {
     ...identity,
     status: 'updateable',
     stackId,
     stackStatus,
+    ...(resources === undefined ? {} : { resources }),
     ...(stack.CreationTime === undefined ? {} : { createdAt: stack.CreationTime.toISOString() }),
     ...(stack.LastUpdatedTime === undefined ? {} : { updatedAt: stack.LastUpdatedTime.toISOString() })
   };

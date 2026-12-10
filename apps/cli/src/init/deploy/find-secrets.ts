@@ -1,0 +1,66 @@
+/**
+ * Which of the secrets a first deploy needs already exist in AWS, so the wizard shows them as saved instead of asking
+ * for their values again. Names only: no value is read.
+ */
+
+import { ListSecretsCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
+import { fromNodeProviderChain } from '@aws-sdk/credential-providers';
+import { createFetchHandler } from 'src/aws/fetch-handler';
+
+/** How many names one `ListSecrets` name filter takes. */
+const NAMES_PER_REQUEST = 10;
+
+/** The names that exist, or undefined when these credentials may not list secrets or AWS did not answer. */
+export const findExistingSecrets = async ({
+  names,
+  region,
+  profile,
+  timeoutMs = 8_000
+}: {
+  names: readonly string[];
+  region: string;
+  /** The profile the deploy uses. Absent: the AWS SDK's own default chain. */
+  profile?: string;
+  timeoutMs?: number;
+}): Promise<string[] | undefined> => {
+  if (names.length === 0) return [];
+  const client = new SecretsManagerClient({
+    region,
+    credentials: fromNodeProviderChain({
+      ...(profile === undefined ? {} : { profile }),
+      timeout: timeoutMs,
+      maxRetries: 1
+    }),
+    // Bun's `node:https` stalls against the AWS SDK; every client in this CLI uses fetch instead.
+    requestHandler: createFetchHandler({ requestTimeout: timeoutMs }),
+    maxAttempts: 2
+  });
+  const wanted = new Set(names);
+  const found = new Set<string>();
+  const list = async (batch: string[], token: string | undefined): Promise<void> => {
+    const page = await client.send(
+      new ListSecretsCommand({
+        // The filter matches the start of a name, so `STRIPE_KEY` also returns `STRIPE_KEY_OLD`.
+        Filters: [{ Key: 'name', Values: batch }],
+        MaxResults: 100,
+        ...(token === undefined ? {} : { NextToken: token })
+      })
+    );
+    for (const secret of page.SecretList ?? []) {
+      if (secret.Name !== undefined && wanted.has(secret.Name)) found.add(secret.Name);
+    }
+    if (page.NextToken !== undefined) await list(batch, page.NextToken);
+  };
+  try {
+    const all = [...wanted];
+    const batches = Array.from({ length: Math.ceil(all.length / NAMES_PER_REQUEST) }, (_, index) =>
+      all.slice(index * NAMES_PER_REQUEST, (index + 1) * NAMES_PER_REQUEST)
+    );
+    await Promise.all(batches.map((batch) => list(batch, undefined)));
+    return [...found];
+  } catch {
+    return undefined;
+  } finally {
+    client.destroy();
+  }
+};

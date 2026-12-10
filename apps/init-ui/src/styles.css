@@ -6,7 +6,7 @@
  * below Tailwind's utilities — so a `className="w-full"` on a Button wins without `!important` and
  * without a specificity contest, while the control still arrives fully styled.
  *
- * The look is the Console's: Montserrat, the dark teal-grey page with its faint grid, raised panels
+ * The look is the Console's: Montserrat, the flat dark teal-grey page, square corners, raised panels
  * (a gradient fill, a top highlight, a soft drop) with flat areas inside them, and one brand colour
  * for what is current. Every colour is a variable in `:root`, so a new palette is one block of edits.
  * Motion is kept for what changes state: the step underline, the diagram filling in, a price moving.
@@ -16,6 +16,7 @@
 @import 'tailwindcss';
 @import '@stacktape/design-tokens/css';
 @import '@stacktape/ui-react/styles.css';
+@import './tape.css';
 
 /* Montserrat, bundled: the page works offline and its CSP allows fonts from itself only. */
 @font-face {
@@ -54,9 +55,8 @@
     --w-column: 720px;
 
     /* Colour. Nothing below names a colour of its own: the brand palette is swapped in here. */
-    --w-page: var(--stp-surface-page);
-    /* Kept faint: the grid is texture, and must never compete with small text. */
-    --w-page-grid: rgba(54, 190, 190, 0.012);
+    /* One flat colour, the Console's page. */
+    --w-page: #141919;
     --w-chrome: rgb(17, 22, 22);
     --w-panel: rgb(31, 37, 37);
     --w-panel-fill: linear-gradient(180deg, rgb(33, 39, 39), rgb(29, 35, 35));
@@ -99,9 +99,10 @@
     --w-shadow: var(--w-shadow-rest);
     --w-scrim: rgba(17, 22, 22, 0.88);
 
-    --w-radius: 10px;
-    --w-radius-small: 8px;
-    --w-radius-chip: 6px;
+    /* Square corners, as everywhere in Stacktape (`tape.css`). True circles say so with `50%`. */
+    --w-radius: 0;
+    --w-radius-small: 0;
+    --w-radius-chip: 0;
     --w-mono: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace;
     /* UI transitions are 150–250 ms and ease out. The slide is the ui-react Tabs indicator's own. */
     --w-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -117,10 +118,6 @@
     margin: 0;
     min-height: 100vh;
     background-color: var(--w-page);
-    background-image:
-      repeating-linear-gradient(0deg, transparent, transparent 2px, var(--w-page-grid) 3px, var(--w-page-grid) 5px),
-      repeating-linear-gradient(90deg, transparent, transparent 2px, var(--w-page-grid) 3px, var(--w-page-grid) 5px);
-    background-attachment: fixed;
     color: var(--w-text);
     font-family: Montserrat, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
     font-size: 14px;
@@ -136,11 +133,6 @@
   :focus-visible {
     outline: 2px solid var(--w-brand-line);
     outline-offset: 2px;
-  }
-
-  ::selection {
-    background: color-mix(in srgb, var(--w-brand) 32%, transparent);
-    color: var(--w-text);
   }
 
   code,
@@ -183,12 +175,12 @@
 
   .w-brand img {
     flex: none;
-    width: 20px;
-    height: 20px;
+    height: 22px;
   }
 
-  .w-brand-name {
-    flex: none;
+  /* The wordmark; a phone shows the icon alone. */
+  .w-brand-icon {
+    display: none;
   }
 
   .w-brand-project {
@@ -224,12 +216,15 @@
     background: var(--w-ok);
   }
 
-  .w-top-side.is-reconnecting {
+  .w-top-side:is(.is-reconnecting, .is-stopped) .w-top-dot {
+    background: var(--w-warn);
+  }
+
+  .w-top-side.is-stopped {
     color: var(--w-warn);
   }
 
   .w-top-side.is-reconnecting .w-top-dot {
-    background: var(--w-warn);
     animation: w-breathe 1.6s ease-in-out infinite;
   }
 
@@ -288,15 +283,54 @@
     min-height: 0;
   }
 
-  .w-banners {
+  /* Something the last click could not do: over the page, so nothing on it moves. */
+  .w-notice {
+    position: fixed;
+    top: calc(var(--w-header-h) + 16px);
+    right: 0;
+    left: 0;
+    z-index: 40;
     display: flex;
-    flex-direction: column;
+    align-items: flex-start;
     gap: 12px;
-    margin-bottom: 24px;
+    box-sizing: border-box;
+    width: fit-content;
+    max-width: min(560px, calc(100vw - 2 * var(--w-gutter)));
+    margin: 0 auto;
+    padding: 12px 12px 12px 16px;
+    border-left: 3px solid var(--w-error);
+    background: var(--w-panel-raised);
+    box-shadow: var(--w-shadow-float);
+    color: var(--w-text);
+    animation: w-rise 200ms var(--w-ease);
   }
 
-  .w-main.is-workspace .w-banners {
-    margin-bottom: 16px;
+  .w-notice p {
+    margin: 3px 0;
+  }
+
+  /* The CLI has stopped: the page can be read, and nothing on it works or moves. */
+  .w-main.is-frozen > * {
+    opacity: 0.4;
+    transition: opacity 300ms var(--w-ease);
+  }
+
+  .w-main.is-frozen *,
+  .w-main.is-frozen *::before,
+  .w-main.is-frozen *::after {
+    animation-play-state: paused !important;
+  }
+
+  /* A step that failed to draw. */
+  .w-broken {
+    max-width: var(--w-column);
+    margin: 0 auto;
+    padding-top: 8px;
+  }
+
+  .w-broken-detail {
+    display: inline-block;
+    margin: 16px 0 24px;
   }
 
   /* ── Step navigation ───────────────────────────────────────────────────────────────────────── *
@@ -316,6 +350,7 @@
     /* The centre of stop n is (n + 0.5) columns from the left. */
     --w-track-column: calc(var(--w-track-width) / var(--w-track-count));
     --w-track-current: calc((var(--w-track-at) + 0.5) * var(--w-track-column));
+    --w-track-end: calc((var(--w-track-reached) + 0.5) * var(--w-track-column));
 
     position: relative;
     justify-self: center;
@@ -333,7 +368,7 @@
     top: calc(var(--w-track-dot) / 2 - 1px);
     left: var(--w-track-overhang);
     height: 2px;
-    border-radius: 1px;
+    border-radius: var(--w-radius-chip);
   }
 
   .w-track-rail {
@@ -341,9 +376,9 @@
     background: var(--w-line-strong);
   }
 
-  /* Up to the edge of the current stop. */
+  /* Up to the edge of the stop the run has reached. */
   .w-track-fill {
-    width: max(0px, calc(var(--w-track-current) - var(--w-track-dot) / 2 - var(--w-track-overhang)));
+    width: max(0px, calc(var(--w-track-end) - var(--w-track-dot) / 2 - var(--w-track-overhang)));
     background: var(--w-brand);
     transition: width 300ms var(--w-ease);
   }
@@ -383,7 +418,7 @@
     gap: var(--w-track-gap);
     padding: 0;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--w-radius-chip);
     background: none;
     color: var(--w-faint);
     font: inherit;
@@ -446,24 +481,34 @@
     display: none;
   }
 
-  .w-stop.is-current,
-  .w-stop.is-working,
+  .w-stop:is(.is-current, .is-working, .is-failed) {
+    --w-stop-tone: var(--w-brand);
+    color: var(--w-text);
+  }
+
   .w-stop.is-failed {
+    --w-stop-tone: var(--w-error);
+    color: var(--w-error);
+  }
+
+  /* The step on the page. */
+  .w-stop.is-shown {
     color: var(--w-text-strong);
     font-weight: 600;
   }
 
+  .w-stop.is-shown.is-failed {
+    color: var(--w-error);
+  }
+
   /* A stop becomes current as the line reaches it. */
-  .w-stop.is-current .w-stop-dot,
-  .w-stop.is-working .w-stop-dot,
-  .w-stop.is-failed .w-stop-dot {
-    border-color: var(--w-track-tone);
+  .w-stop:is(.is-current, .is-working, .is-failed) .w-stop-dot {
+    border-color: var(--w-stop-tone);
     transition-delay: 150ms;
   }
 
-  .w-stop.is-current .w-stop-dot::after,
-  .w-stop.is-working .w-stop-dot::after,
-  .w-stop.is-failed .w-stop-dot::after {
+  .w-stop:is(.is-current, .is-working, .is-failed) .w-stop-dot::after {
+    background: var(--w-stop-tone);
     opacity: 1;
     transform: none;
     transition-delay: 200ms;
@@ -474,26 +519,65 @@
     animation: w-breathe 1.6s ease-in-out infinite;
   }
 
-  .w-stop.is-failed {
-    color: var(--w-error);
+  .w-top.is-stopped .w-stop-dot::after {
+    animation: none;
   }
 
   button.w-stop {
+    position: relative;
     cursor: pointer;
   }
 
+  /* A finger's room around the stop. */
+  button.w-stop::before {
+    content: '';
+    position: absolute;
+    inset: -12px -10px;
+  }
+
   button.w-stop:hover {
-    color: var(--w-text);
+    color: var(--w-text-strong);
+  }
+
+  button.w-stop.is-failed:hover {
+    color: var(--w-error);
   }
 
   button.w-stop:hover .w-stop-dot {
-    border-color: var(--w-brand-strong);
-    background: var(--w-brand-strong);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--w-stop-tone, var(--w-brand)) 22%, transparent);
+  }
+
+  button.w-stop:hover .w-stop-label {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
   }
 
   button.w-stop:focus-visible {
     outline: 2px solid var(--w-brand);
     outline-offset: 4px;
+  }
+
+  .w-path {
+    display: flex;
+    align-items: center;
+    justify-self: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  /* Back to the step before: on a phone, where the stops have no names. */
+  .w-path-back {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 44px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--w-muted);
+    cursor: pointer;
   }
 
   /* ── Type ──────────────────────────────────────────────────────────────────────────────────── */
@@ -541,7 +625,7 @@
 
   .w-code {
     padding: 1px 5px;
-    border-radius: 5px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-code-fill);
     color: var(--w-text);
     font-family: var(--w-mono);
@@ -734,6 +818,30 @@
     gap: 12px;
   }
 
+  /* Once the CLI has stopped: over the step's own bar, which no longer works. */
+  .w-bar.w-stopped {
+    z-index: 26;
+    border-top-color: color-mix(in srgb, var(--w-warn) 45%, transparent);
+  }
+
+  .w-stopped-text {
+    min-width: 0;
+    margin: 0;
+    color: var(--w-muted);
+  }
+
+  .w-stopped-text strong {
+    color: var(--w-warn);
+    font-weight: 600;
+  }
+
+  .w-stopped-action {
+    flex: none;
+    min-width: min(320px, 100%);
+    max-width: 100%;
+    text-align: right;
+  }
+
   /* The next action as a button, for phones only: on a wide screen "Next:" beside the button says it. */
   .w-bar-next-button.stp-ui-button {
     display: none;
@@ -798,7 +906,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 56px;
+    gap: 44px;
     margin-block: auto;
     padding-bottom: 6vh;
   }
@@ -815,7 +923,10 @@
     text-wrap: balance;
   }
 
+  /* The name is one unit: the line breaks before or after it, and inside it only when it is wider than the page. */
   .w-start-name {
+    display: inline-block;
+    max-width: 100%;
     overflow-wrap: anywhere;
   }
 
@@ -883,24 +994,22 @@
 
   .w-start-time {
     flex: none;
-    padding: 3px 10px;
-    border-radius: 999px;
-    background: var(--w-code-fill);
+    background-color: var(--w-code-fill);
     color: var(--w-muted);
     font-size: 12px;
-    font-weight: 600;
-    line-height: 16px;
-    white-space: nowrap;
   }
 
   .is-next .w-start-time {
-    background: var(--w-brand-soft);
+    background-color: var(--w-brand-soft);
     color: var(--w-brand-text);
   }
 
   .w-start-text {
     max-width: 230px;
+    /* Three lines, the most it takes: another analyzer says it in fewer, and nothing under it moves. */
+    min-height: 66px;
     margin: 0;
+    text-wrap: balance;
     color: var(--w-muted);
     font-size: 14px;
     line-height: 22px;
@@ -910,37 +1019,64 @@
   .w-start-action {
     --stp-control-height: 46px;
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: center;
     gap: 10px;
   }
 
   .w-analyzer-select {
-    width: 300px;
+    flex: 0 1 300px;
+    min-width: 0;
   }
 
   .w-model-select {
-    width: 200px;
+    flex: 0 1 200px;
+    min-width: 0;
   }
 
   .w-start-button {
+    flex: none;
     --stp-button-padding-x: 26px;
     --stp-button-font-weight: 600;
     font-size: 16px;
   }
 
+  /* What pressing the button does not do, or why it did not work. The room for both lines is always there. */
+  .w-start-notes {
+    min-height: 44px;
+    margin-top: 16px;
+    color: var(--w-muted);
+    font-size: 14px;
+    line-height: 22px;
+    text-align: center;
+  }
+
+  .w-start-notes p {
+    margin: 0;
+  }
+
+  .w-start-notes p + p {
+    color: var(--w-subtle);
+    font-size: 13px;
+  }
+
+  .w-start-notes .is-error {
+    color: var(--w-error);
+  }
+
   .w-start-foot {
     margin: 0;
     padding-top: 24px;
-    color: var(--w-subtle);
+    color: var(--w-faint);
     font-size: 12px;
     line-height: 20px;
     text-align: center;
   }
 
-  .w-start-foot-line {
-    display: block;
+  .w-mono-inline {
+    font-family: var(--w-mono);
+    font-size: 0.95em;
+    white-space: nowrap;
   }
 
   .w-field-label {
@@ -960,7 +1096,7 @@
   .monaco-editor .monaco-hover {
     max-width: 460px;
     border: 1px solid var(--w-line-strong) !important;
-    border-radius: 8px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-panel-raised) !important;
     box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.6);
     font-family: Montserrat, ui-sans-serif, system-ui, sans-serif;
@@ -1760,7 +1896,7 @@
   .w-acct-profile {
     flex: none;
     padding: 1px 6px;
-    border-radius: 5px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-code-fill);
     color: var(--w-muted);
     font-family: var(--w-mono);
@@ -1889,7 +2025,7 @@
   .w-secret-maybe {
     padding: 0 7px;
     border: none;
-    border-radius: 999px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-warn-soft);
     color: var(--w-warn);
     font-family: Montserrat, sans-serif;
@@ -1920,7 +2056,7 @@
     height: 24px;
     padding: 0 8px;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-code-fill);
     color: var(--w-muted);
     font: inherit;
@@ -2293,7 +2429,7 @@
     z-index: 2;
     margin: 0;
     padding: 4px 10px;
-    border-radius: 999px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-scrim);
     color: var(--w-muted);
     font-size: 13px;
@@ -2312,15 +2448,6 @@
     flex: 1;
     min-height: 0;
     overflow: hidden;
-  }
-
-  .w-run-diagram .stp-diagram:has(.stp-diagram__controls) .stp-diagram__hint {
-    right: 60px;
-  }
-
-  /* The legend says what faint and pulsing mean: it has to be read, not just seen. */
-  .w-run-diagram .stp-diagram__hint {
-    color: var(--w-muted);
   }
 
   .w-run-diagram .stp-diagram {
@@ -2342,26 +2469,30 @@
     border-bottom: 1px solid var(--w-line);
   }
 
+  /* Room for a long title or a long detail, whichever the moment needs, so nothing under it moves. */
+  .w-run-what {
+    min-height: 48px;
+  }
+
   .w-run-op {
     margin: 0;
-    overflow: hidden;
     color: var(--w-text-strong);
     font-size: 17px;
     font-weight: 600;
     line-height: 24px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
   }
 
   .w-run-op-detail {
+    display: -webkit-box;
     min-height: 20px;
     margin: 4px 0 0;
     overflow: hidden;
     color: var(--w-muted);
     font-size: 13px;
     line-height: 20px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
   }
 
   .w-run-time {
@@ -2406,7 +2537,7 @@
     margin: 0;
     overflow: hidden;
     border: none;
-    border-radius: 999px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-code-fill);
     appearance: none;
   }
@@ -2416,14 +2547,22 @@
   }
 
   .w-run-meter::-webkit-progress-value {
-    border-radius: 999px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-brand);
     transition: width 600ms var(--w-ease);
   }
 
   .w-run-meter::-moz-progress-bar {
-    border-radius: 999px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-brand);
+  }
+
+  .w-run-meter.is-failed::-webkit-progress-value {
+    background: var(--w-error);
+  }
+
+  .w-run-meter.is-failed::-moz-progress-bar {
+    background: var(--w-error);
   }
 
   .w-run-count {
@@ -2538,19 +2677,6 @@
     --stp-control-height: 32px;
     --stp-button-padding-x: 12px;
     font-size: 13px;
-  }
-
-  /* Where it runs and what it costs, each part with its label, as on the Deploy step. */
-  .w-live-meta {
-    margin: 10px 0 0;
-    padding: 14px 0 0;
-    border-top: 1px solid var(--w-line);
-    font-size: 13px;
-    line-height: 20px;
-  }
-
-  .w-live-meta .w-info {
-    margin-left: -2px;
   }
 
   /* Removing the deployment: its own quiet row at the end, away from the routine links. */
@@ -2694,7 +2820,7 @@
 
   .wizard-code {
     padding: 1px 5px;
-    border-radius: 5px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-code-fill);
     font-family: var(--w-mono);
     font-size: 0.9em;
@@ -2887,7 +3013,7 @@
   /* A name from the user's file inside a page title. */
   .w-title-code {
     padding: 0 6px;
-    border-radius: 6px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-code-fill);
     font-family: var(--w-mono);
     font-size: 0.86em;
@@ -2949,7 +3075,11 @@
   }
 
   .w-fix-actions {
-    margin-top: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 20px;
+    margin-top: 16px;
   }
 
   .w-fix .w-quiet {
@@ -3167,9 +3297,25 @@
       padding-left: var(--w-gutter);
     }
 
-    /* One column: the settings come right after the picture, before the list and the file. */
-
     .w-top-side {
+      display: none;
+    }
+
+    /* A track that leaves the project's name its room. */
+    .w-track {
+      --w-track-width: 380px;
+      --w-track-overhang: 22px;
+    }
+
+    .w-brand-logo {
+      display: none;
+    }
+
+    .w-brand-icon {
+      display: block;
+    }
+
+    .w-brand-project::before {
       display: none;
     }
 
@@ -3265,14 +3411,6 @@
       gap: 12px;
     }
 
-    .w-brand-name {
-      display: none;
-    }
-
-    .w-brand-project::before {
-      display: none;
-    }
-
     /* The same track, smaller, with only the current label. */
     .w-track {
       --w-track-width: 176px;
@@ -3280,6 +3418,10 @@
       --w-track-gap: 6px;
       --w-track-overhang: 8px;
       --w-track-ring: 3px;
+    }
+
+    .w-path-back {
+      display: flex;
     }
 
     .w-stop-dot svg {
@@ -3292,7 +3434,7 @@
       height: 5px;
     }
 
-    .w-stop:is(.is-done, .is-pending) .w-stop-label {
+    .w-stop:not(.is-shown) .w-stop-label {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -3379,6 +3521,16 @@
       grid-row: 2;
       grid-column: 2 / -1;
       max-width: none;
+      min-height: 44px;
+    }
+
+    /* The button is what the screen is for: first, above the steps, with how the project is analyzed under it. */
+    .w-start-go {
+      order: -1;
+    }
+
+    .w-start-title {
+      order: -2;
     }
 
     .w-start-action {
@@ -3386,10 +3538,21 @@
       align-items: stretch;
     }
 
-    .w-analyzer-select,
-    .w-model-select,
     .w-start-button {
+      order: -1;
       width: 100%;
+    }
+
+    .w-analyzer-select,
+    .w-model-select {
+      flex: none;
+      width: 100%;
+    }
+
+    .w-start-notes {
+      min-height: 0;
+      margin-top: 12px;
+      text-align: left;
     }
 
     .w-start-foot {
@@ -3552,6 +3715,12 @@
       text-align: right;
     }
 
+    .w-stopped-action,
+    .w-stopped-action > * {
+      flex: 1 1 100%;
+      width: 100%;
+    }
+
     .w-bar-amount {
       font-size: 17px;
     }
@@ -3648,15 +3817,12 @@
       padding: 16px 16px 14px;
     }
 
-    /* Up to two lines for what is happening on a phone; the room for both is kept under the detail. */
+    /* Up to two lines of each on a phone; the room for both is kept under the detail. */
     .w-run-what {
-      min-height: 72px;
+      min-height: 92px;
     }
 
-    .w-run-op {
-      display: -webkit-box;
-      white-space: normal;
-      -webkit-box-orient: vertical;
+    .w-run-op-detail {
       -webkit-line-clamp: 2;
     }
 

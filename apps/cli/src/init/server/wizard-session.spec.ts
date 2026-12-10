@@ -281,6 +281,56 @@ describe('startWizardSession', () => {
       expect((await post({ origin, cookie, csrfToken }, { agentId: 'codex', modelId: 'default' })).status).toBe(400);
     });
 
+    it('analyzes a project again when asked to, and keeps the proposal when that fails', async () => {
+      const runs: string[] = [];
+      const opened = await openSession(async (choice, onProgress) => {
+        runs.push(choice.modelId);
+        onProgress({ kind: 'tool', label: `read_file ${choice.modelId}.ts` });
+        if (runs.length === 2) throw new Error('The agent crashed.');
+        return resultFor(factsWith({ services: [{ ...service, name: `web-${choice.modelId}` }] }));
+      });
+      type Seen = {
+        phase: string;
+        error?: string;
+        analysisStartedAt?: string;
+        timeline: Array<{ label: string }>;
+        composition?: { resources: Record<string, unknown> };
+      };
+      const settled = async (): Promise<Seen> => {
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+          const state = (await (
+            await fetch(`${opened.origin}/api/state`, { headers: { Origin: opened.origin, Cookie: opened.cookie } })
+          ).json()) as Seen;
+          if (state.phase !== 'analysing') return state;
+          await new Promise((settle) => setTimeout(settle, 20));
+        }
+        throw new Error('The analysis did not end.');
+      };
+      const resourcesOf = (state: Seen) => Object.keys(state.composition?.resources ?? {}).join(' ');
+
+      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      const first = await settled();
+      expect(resourcesOf(first)).toContain('web');
+      expect(Number.isNaN(Date.parse(first.analysisStartedAt ?? ''))).toBe(false);
+
+      // A second click that does not ask for another analysis starts none.
+      await post(opened, { agentId: 'claude-code', modelId: 'opus' });
+      expect(runs).toEqual(['default']);
+
+      // One that fails leaves the proposal where it was.
+      await post(opened, { agentId: 'claude-code', modelId: 'opus', again: true });
+      const failed = await settled();
+      expect(failed.error).toContain('crashed');
+      expect(resourcesOf(failed)).toBe(resourcesOf(first));
+
+      // One that succeeds replaces it, and tells only its own progress.
+      await post(opened, { agentId: 'claude-code', modelId: 'opus', again: true });
+      const second = await settled();
+      expect(second.phase).toBe('reviewing');
+      expect(second.timeline.map((entry) => entry.label)).toEqual(['read_file opus.ts']);
+      expect(resourcesOf(second)).not.toBe(resourcesOf(first));
+    });
+
     it('lets a failed analysis be started again from the page', async () => {
       let attempts = 0;
       const opened = await openSession(async () => {
@@ -1668,7 +1718,7 @@ describe('signing in to Stacktape from the page', () => {
 
 describe('what the page sets besides choices', () => {
   type PageState = WizardState & {
-    secrets?: { set: string[]; confirmed: boolean; failure?: { name: string; detail: string } };
+    secrets?: WizardState['secrets'];
     awsKeys?: { status: string; profile?: string };
     configFile?: { path: string; filename: string };
     composition?: { configText?: { yaml: string }; gaps: Array<{ subject: string }> };
@@ -2059,12 +2109,13 @@ describe('what the page sets besides choices', () => {
   });
 
   it('sets secrets through the CLI dependency without keeping their values, and reports a failure by name', async () => {
-    const received: Array<{ name: string; value: string; region: string }> = [];
+    const received: Array<{ name: string; value: string; region: string; replace: boolean }> = [];
     session = await startWizardSession({
       projectName: 'demo',
       result: factsFor(),
       setSecret: async (input) => {
         received.push(input);
+        if (input.name === 'taken') return { ok: false, exists: true, detail: 'It already exists.' };
         return input.name === 'broken' ? { ok: false, detail: 'Access denied.' } : { ok: true, detail: 'Saved.' };
       }
     });
@@ -2072,12 +2123,19 @@ describe('what the page sets besides choices', () => {
     const saved = await post('/api/secret', { name: 'auth_secret', value: 'hunter2' });
     expect(saved.state.secrets).toEqual({ set: ['auth_secret'], confirmed: false });
     expect(JSON.stringify(saved.state)).not.toContain('hunter2');
-    expect(received).toEqual([{ name: 'auth_secret', value: 'hunter2', region: expect.any(String) }]);
+    expect(received).toEqual([{ name: 'auth_secret', value: 'hunter2', region: expect.any(String), replace: false }]);
+    await post('/api/secret', { name: 'auth_secret', value: 'again', replace: true });
+    expect(received.at(-1)).toMatchObject({ value: 'again', replace: true });
 
     const failed = await post('/api/secret', { name: 'broken', value: 'x' });
-    expect(failed.state.secrets?.failure).toEqual({ name: 'broken', detail: 'Access denied.' });
+    expect(failed.state.secrets?.failures).toEqual({ broken: 'Access denied.' });
+    // One that already exists was kept: it is in AWS, and the page says the new value was not written.
+    const kept = await post('/api/secret', { name: 'taken', value: 'x' });
+    expect(kept.state.secrets?.set).toContain('taken');
+    expect(kept.state.secrets?.failures).toMatchObject({ taken: 'It already exists.' });
     expect((await post('/api/secret', { name: 'bad name;', value: 'x' })).status).toBe(400);
-    expect((await post('/api/secrets/confirm')).state.secrets?.confirmed).toBe(true);
+    expect((await post('/api/secrets/confirm', { confirmed: true })).state.secrets?.confirmed).toBe(true);
+    expect((await post('/api/secrets/confirm', { confirmed: false })).state.secrets?.confirmed).toBe(false);
   });
 
   it('saves pasted AWS keys as a profile and checks the identity again', async () => {
@@ -2174,6 +2232,7 @@ describe('what the page sets besides choices', () => {
 
     const removed = await post('/api/secret-dismiss', { name: 'stripe_webhook_secret', dismissed: true });
     expect(removed.state.dismissedSecrets).toEqual(['stripe_webhook_secret']);
+    expect(removed.state.dismissedVariables).toEqual({ stripe_webhook_secret: 'STRIPE_WEBHOOK_SECRET' });
     expect(removed.state.composition!.configText!.yaml).not.toContain('STRIPE_WEBHOOK_SECRET');
     expect(removed.state.composition!.configText!.yaml).toContain("$Secret('stripe_secret_key')");
     // A later recomposition keeps it out.
@@ -2203,6 +2262,151 @@ describe('what the page sets besides choices', () => {
     const after = await post('/api/answer', { id: 'migration-timing:web', value: 'release-command' });
     expect(after.state.composition!.configText!.yaml).toContain('releaseCommand: npx drizzle-kit migrate');
     expect(after.state.composition!.configText!.yaml).not.toContain('afterDeploy');
+  });
+
+  it('settles the migration and the secrets the app starts without once the project is read', async () => {
+    const read = factsFor({
+      services: [
+        {
+          ...service,
+          name: 'web',
+          framework: 'nextjs',
+          environmentVariables: [
+            {
+              name: 'STRIPE_SECRET_KEY',
+              role: 'third-party-secret',
+              required: true,
+              evidence: [{ file: 'lib/stripe.ts', line: 1, quote: 'process.env.STRIPE_SECRET_KEY' }]
+            },
+            {
+              name: 'STRIPE_WEBHOOK_SECRET',
+              role: 'third-party-secret',
+              required: true,
+              evidence: [{ file: 'app/webhook/route.ts', line: 1, quote: 'process.env.STRIPE_WEBHOOK_SECRET' }]
+            }
+          ]
+        }
+      ],
+      dependencies: [
+        { name: 'mainDatabase', kind: 'postgres', extensions: [], consumedBy: ['web'], evidence: [], source: 'probe' }
+      ],
+      migrations: [
+        { serviceName: 'web', tool: 'drizzle', command: 'npx drizzle-kit migrate', runsAt: 'unknown', evidence: [] }
+      ]
+    });
+    const settled = async (docker: boolean) => {
+      const { post, get, close } = await connectTo({ docker });
+      await post('/api/start', { agentId: 'none', modelId: 'default' });
+      let state = (await get('/api/state')) as PageState;
+      for (let attempt = 0; attempt < 100 && state.phase !== 'reviewing'; attempt += 1) {
+        await Bun.sleep(20);
+        state = (await get('/api/state')) as PageState;
+      }
+      await close();
+      return state;
+    };
+    const connectTo = async ({ docker }: { docker: boolean }) => {
+      session = await startWizardSession({
+        projectName: 'demo',
+        agents: [
+          { id: 'none', label: 'Files only', description: '', models: [{ id: 'default', label: '', description: '' }] }
+        ],
+        dockerAvailable: async () => docker,
+        start: async () => read
+      });
+      return { ...(await connect()), close: () => session!.close() };
+    };
+
+    const withDocker = await settled(true);
+    expect(withDocker.composition!.configText!.yaml).toContain('releaseCommand: npx drizzle-kit migrate');
+    expect(withDocker.facts!.decisions).toContainEqual(
+      expect.objectContaining({ id: 'migration-timing:web', chosen: 'release-command' })
+    );
+    expect(withDocker.dismissedSecrets).toEqual(['stripe_webhook_secret']);
+    expect(withDocker.composition!.configText!.yaml).not.toContain('STRIPE_WEBHOOK_SECRET');
+    expect(withDocker.composition!.configText!.yaml).toContain("$Secret('stripe_secret_key')");
+
+    const withoutDocker = await settled(false);
+    expect(withoutDocker.composition!.configText!.yaml).not.toContain('releaseCommand');
+    expect(withoutDocker.composition!.configText!.yaml).toContain('afterDeploy');
+  });
+
+  it('marks the secrets that already exist where the deploy goes, and asks again for another region', async () => {
+    const asked: Array<{ names: string[]; region: string }> = [];
+    session = await startWizardSession({
+      projectName: 'demo',
+      result: factsFor({
+        services: [
+          {
+            ...service,
+            environmentVariables: [
+              { name: 'STRIPE_SECRET_KEY', role: 'third-party-secret', required: true, evidence: [] },
+              { name: 'RESEND_API_KEY', role: 'third-party-secret', required: true, evidence: [] }
+            ]
+          }
+        ]
+      }),
+      awsIdentity: async () => ({
+        available: true,
+        accountId: '123456789012',
+        arn: 'arn:aws:iam::123456789012:user/dev',
+        region: 'eu-west-1'
+      }),
+      setSecret: async () => ({ ok: true, detail: 'Saved.' }),
+      findSecrets: async ({ names, region }) => {
+        asked.push({ names, region });
+        return region === 'eu-west-1' ? ['stripe_secret_key'] : undefined;
+      }
+    });
+    const { post } = await connect();
+    const found = await post('/api/secrets/check');
+    expect(found.state.secrets).toMatchObject({ set: ['stripe_secret_key'], lookup: 'done' });
+    expect(asked[0]).toEqual({ names: ['resend_api_key', 'stripe_secret_key'], region: 'eu-west-1' });
+
+    // A secret lives in one region: what was found in the old one is asked for again.
+    await post('/api/region', { region: 'us-east-1' });
+    const elsewhere = await post('/api/secrets/check');
+    expect(elsewhere.state.secrets).toMatchObject({ set: [], lookup: 'unavailable' });
+    expect(asked.at(-1)).toEqual({ names: ['resend_api_key', 'stripe_secret_key'], region: 'us-east-1' });
+  });
+
+  it('signs in to AWS with the profile the deploy uses, then checks who it is', async () => {
+    let isSignedIn = false;
+    let finish: (outcome: { ok: boolean; detail: string }) => void = () => {};
+    const profiles: string[] = [];
+    session = await startWizardSession({
+      projectName: 'demo',
+      result: factsFor(),
+      awsIdentity: async () =>
+        isSignedIn
+          ? { available: true, accountId: '123456789012', arn: 'arn:aws:iam::123456789012:user/dev', profile: 'acme' }
+          : { available: false, reason: 'rejected', detail: 'The token is expired.', profile: 'acme' },
+      awsCliInstalled: async () => true,
+      signInToAws: ({ profile, onPrompt }) => {
+        profiles.push(profile);
+        onPrompt({ url: 'https://device.sso.eu-west-1.amazonaws.com/', code: 'ABCD-EFGH' });
+        return { finished: new Promise((resolve) => (finish = resolve)), cancel: () => {} };
+      }
+    });
+    const { post, get } = await connect();
+    const state = async () => (await get('/api/state')) as PageState;
+    const until = async (done: (current: PageState) => boolean) => {
+      for (let attempt = 0; attempt < 100 && !done(await state()); attempt += 1) await Bun.sleep(10);
+      return state();
+    };
+    expect((await until((current) => current.awsCli !== undefined)).awsCli).toEqual({ installed: true });
+
+    expect((await post('/api/aws-sign-in/start')).state.awsSignIn).toMatchObject({ status: 'running' });
+    expect(profiles).toEqual(['acme']);
+    finish({ ok: false, detail: 'Nobody signed in.' });
+    const failed = await until((current) => current.awsSignIn?.status === 'failed');
+    expect(failed.awsSignIn).toEqual({ status: 'failed', detail: 'Nobody signed in.' });
+
+    await post('/api/aws-sign-in/start');
+    isSignedIn = true;
+    finish({ ok: true, detail: 'Signed in.' });
+    const signedIn = await until((current) => current.awsIdentity?.available === true);
+    expect(signedIn.awsSignIn).toBeUndefined();
   });
 
   it('turns a migration nothing runs into a deploy hook with one answer', async () => {

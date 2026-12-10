@@ -672,7 +672,9 @@ export function DeployStep({
                         canRemove={state.configEdit === undefined && !isLocked}
                         drafts={drafts}
                         environmentFile={environment?.file}
-                        failure={state.secrets?.failure}
+                        failure={
+                          Object.entries(state.secrets?.failures ?? {}).map(([name, detail]) => ({ name, detail }))[0]
+                        }
                         onConfirm={onConfirmSecrets}
                         onDraft={(name, draft) => setDrafts((current) => ({ ...current, [name]: draft }))}
                         onRemove={removeSecret}

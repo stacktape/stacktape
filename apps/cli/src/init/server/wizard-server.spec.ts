@@ -715,6 +715,21 @@ describe('event stream', () => {
 
     expect(update).toContain('"phase":"reviewing"');
   });
+
+  it('says goodbye when the CLI ends, so the page does not wait for it', async () => {
+    const { origin, token, server: started } = await start();
+    const { cookie } = await handshake(origin, token);
+
+    const response = await fetch(`${origin}/api/events`, { headers: { Origin: origin, Cookie: cookie } });
+    const reader = response.body!.getReader();
+    await reader.read();
+
+    const closing = started.close();
+    const last = new TextDecoder().decode((await reader.read()).value);
+    await closing;
+
+    expect(last).toContain('event: closed');
+  });
 });
 
 describe('idle shutdown', () => {

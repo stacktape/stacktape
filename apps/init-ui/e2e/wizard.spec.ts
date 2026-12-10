@@ -71,7 +71,7 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   const wizard = await startWizard({ project: 'saas-starter', deploy: 'held' });
   await page.goto(wizard.url);
   // The first screen promises that analyzing creates nothing, and that the deploy waits for the Deploy button.
-  await expect(page.getByText(/Analyzing doesn't change your code or create anything on AWS/)).toBeVisible();
+  await expect(page.getByText(/Doesn't change your code or create anything on AWS/)).toBeVisible();
   await expect(page.getByText(/Only when you click Deploy/)).toBeVisible();
   // The four steps are stops on a track in the header; the current one is marked for assistive technology.
   await expect(page.getByRole('navigation', { name: 'Progress' }).locator('[aria-current="step"]')).toContainText(
@@ -378,8 +378,8 @@ test('the first screen offers every analyzer, and the one picked runs the analys
   await expect(page.locator('.w-model-select')).toContainText('Your default');
   await pickAnalyzer(/^Codex/);
   // Codex reads its model from its own settings, so there is no model to pick.
-  await expect(page.locator('.w-model-select')).toHaveCount(0);
-  await expect(page.getByText('Codex analyzes your code')).toBeVisible();
+  await expect(page.locator('.w-model-select [role="combobox"], .w-model-select input').first()).toBeDisabled();
+  await expect(page.getByText('Codex reads your code')).toBeVisible();
   await page.getByRole('button', { name: 'Analyze my project' }).click();
   await expect(page.getByRole('heading', { name: / on AWS$|^Writing/ })).toBeVisible({ timeout: 15_000 });
   const choice = await page.evaluate(
@@ -540,7 +540,7 @@ test('a failed deploy names the fix in this project, keeps the retry, and a stop
     route.request().url().startsWith(wizard.origin) ? route.continue() : route.abort()
   );
   await second.goto(wizard.url);
-  await expect(second.getByRole('heading', { name: 'This wizard is no longer running' })).toBeVisible();
+  await expect(second.getByRole('heading', { name: 'This link was already used' })).toBeVisible();
   await second.close();
 
   await analyzeAndReview(page);
@@ -569,7 +569,7 @@ test('a failed deploy names the fix in this project, keeps the retry, and a stop
   await expect(page.locator('pre', { hasText: 'Stack action create failed.' })).toBeVisible();
 
   await wizard.stop();
-  await expect(page.getByText('Lost the connection to stacktape init')).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText('stacktape init has stopped').first()).toBeVisible({ timeout: 10_000 });
 });
 
 test('without AWS credentials, pasted keys become a profile and the check continues; a failed secret says why', async ({
