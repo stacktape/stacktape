@@ -11,7 +11,12 @@ import type { WizardState } from '../session';
 import { estimateOf, resourcePrice } from '../steps/review-costs';
 import { resourceFacts, resourceTitle } from '../steps/review-model';
 import { storiesOf } from '../workspace/resource-story';
+import { InfoTip } from './InfoTip';
 import { groupedAccount } from './TargetFacts';
+
+/** Behind the help mark beside "Price unavailable": the estimate failed, which the deploy does not depend on. */
+export const NO_PRICE_HELP =
+  "Stacktape couldn't estimate the cost of these resources. The file is fine and you can deploy it, but AWS will charge for them.";
 
 /**
  * What the Deploy click commits to, as a short receipt: where (account, region, the stack), the parts it creates with
@@ -107,7 +112,10 @@ export function DeploySummary({
               <ResourceIcon resourceType="multi-container-workload" size={20} />
               <span className="w-summary-part">
                 <span className="w-summary-part-name">Release task</span>
-                <span className="w-summary-part-kind">Pre-deploy: {release}</span>
+                <span className="w-summary-part-kind">Pre-deploy</span>
+                <span className="w-summary-part-command" title={release}>
+                  {release}
+                </span>
               </span>
               <span className="w-summary-part-price is-usage">Per run</span>
             </li>
@@ -142,7 +150,14 @@ export function DeploySummary({
           <dd>
             {estimate === undefined ? (
               <span className="w-summary-pending">
-                {state.composition?.priceUnavailable === true ? 'Price unavailable' : 'Calculating…'}
+                {state.composition?.priceUnavailable === true ? (
+                  <>
+                    Price unavailable
+                    <InfoTip about="the price">{NO_PRICE_HELP}</InfoTip>
+                  </>
+                ) : (
+                  'Calculating…'
+                )}
               </span>
             ) : (
               <>

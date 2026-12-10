@@ -80,6 +80,7 @@ export function BarPrice({
     return (
       <span className="w-bar-amount">
         <small>{pending ? 'Pricing…' : 'Price unavailable'}</small>
+        {!pending && help !== undefined && <InfoTip about="the price">{help}</InfoTip>}
       </span>
     );
   }
@@ -100,16 +101,19 @@ const perMonth = (usage: boolean) => `/month${usage ? ' + usage' : ''}`;
 export function MonthlyPrice({
   state,
   more,
+  missing,
   suffix = perMonth
 }: {
   state: WizardState;
   /** One more sentence behind the help mark. */
   more?: string;
+  /** Behind the help mark when there is no estimate. */
+  missing?: string;
   suffix?: (usage: boolean) => string;
 }) {
   const price = state.composition?.price;
   if (price === undefined) {
-    return <BarPrice amount={undefined} pending={state.composition?.priceUnavailable !== true} />;
+    return <BarPrice amount={undefined} help={missing} pending={state.composition?.priceUnavailable !== true} />;
   }
   // The same statement as Review's cost card: the rows added up, the stored secrets among them, and "From" when a
   // resource in the file has no price.

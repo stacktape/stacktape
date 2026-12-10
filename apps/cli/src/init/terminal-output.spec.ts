@@ -117,6 +117,12 @@ describe('the end of a wizard session', () => {
       expect(finished).toBe(false);
     });
 
+    it('that created the stack, names the secrets that stay', () => {
+      const { text } = failed('STACK_ERROR', { savedSecrets: ['stripe_key'] });
+      expect(text).toContain('Secrets and build files prepared on AWS may remain.');
+      expect(text).toContain('stripe_key (on AWS');
+    });
+
     it('of an app that was there before, never offers to delete it', () => {
       const { text } = failed('STACK_ERROR', { isFirstDeploy: false, createdStack: false });
       expect(text).toContain('restores the previous version');
