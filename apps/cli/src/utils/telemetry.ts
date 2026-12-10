@@ -19,8 +19,15 @@ import { IS_DEV, IS_TELEMETRY_DISABLED } from '@config';
 import { getTimeSinceProcessStart } from '@utils/misc';
 import { canHandOffTelemetry, handOffTelemetryRequest } from '@utils/telemetry-sender';
 import { getStacktapeVersion } from '@utils/versioning';
-import { getTimeZone, isCiEnvironment, toAccountFreeTelemetryProperties } from '@utils/telemetry-allowlist';
-import { getRunContextProperties, hasReportableErrorMessage, toTelemetryErrorMessage } from '@utils/telemetry-context';
+import { getTimeZone, toAccountFreeTelemetryProperties } from '@utils/telemetry-allowlist';
+import {
+  detectCiProvider,
+  getConfigResourceProperties,
+  getRunContextProperties,
+  hasReportableErrorMessage,
+  isInternalRun,
+  toTelemetryErrorMessage
+} from '@utils/telemetry-context';
 
 const explicitProjectToken = process.env.POSTHOG_PROJECT_TOKEN || process.env.STP_POSTHOG_PROJECT_TOKEN;
 const version = (() => {
@@ -39,6 +46,8 @@ const environment = getPostHogEnvironment({
 const projectToken = explicitProjectToken || (environment === 'production' ? POSTHOG_PRODUCTION_PROJECT_TOKEN : null);
 const telemetryEnabled = !IS_TELEMETRY_DISABLED && Boolean(projectToken);
 const fallbackDistinctId = `cli:${randomUUID()}`;
+/** Identifies this run in events without an account. The CLI's own invocation ID can come from the environment. */
+const accountFreeInvocationId = randomUUID();
 
 /**
  * posthog-node rewrites frame paths relative to the working directory, which turns the executable's fixed
@@ -68,10 +77,13 @@ const posthogOptions: ConstructorParameters<typeof PostHog>[1] = {
     event
       ? ({
           ...event,
-          properties:
-            event.event === '$exception'
+          properties: {
+            ...((event.event === '$exception'
               ? sanitizeExceptionTelemetryValue(restoreExecutableFramePaths(event.properties))
-              : sanitizeTelemetryValue(event.properties)
+              : sanitizeTelemetryValue(event.properties)) as object),
+            // Here rather than where events are built, so that no event can miss it.
+            ...(isInternalRun() ? { internal: true } : {})
+          }
         } as typeof event)
       : null
 };
@@ -81,11 +93,12 @@ const posthogClient = telemetryEnabled ? new PostHog(projectToken!, posthogOptio
 /**
  * Builds a request exactly as the shared client does, then hands it to the detached telemetry sender instead of
  * sending it (`utils/telemetry-sender.ts`). Uncompressed, so the request passes to the sender as text; the sender makes
- * the one attempt.
+ * the one attempt. What is captured before `flush` goes out as one request.
  */
 const createHandOffClient = () =>
   new PostHog(projectToken!, {
     ...posthogOptions,
+    flushAt: 20,
     disableCompression: true,
     fetchRetryCount: 0,
     fetch: async (url, { headers, body }) => {
@@ -101,17 +114,16 @@ export const markTelemetryNoticeShown = () => {
   accountFreeNoticeShown = true;
 };
 
+const runsInCi = () => detectCiProvider() !== undefined;
+
 /** Whether anything may be sent, and under which rules. Without an API key: the allowlist, never in CI. */
 const telemetryMode = (): 'signed-in' | 'account-free' | 'off' => {
   if (!globalStateManager.isAccountFree) return 'signed-in';
-  return accountFreeNoticeShown && !isCiEnvironment() ? 'account-free' : 'off';
+  return accountFreeNoticeShown && !runsInCi() ? 'account-free' : 'off';
 };
 
 /** Whether the CLI would report anonymous usage without an account, and so has to show the first-run notice. */
-export const accountFreeTelemetryWouldSend = () => telemetryEnabled && !isCiEnvironment();
-
-/** The identity events are attributed to, exported for feature modules that capture their own. */
-export const getTelemetryIdentity = () => getIdentity();
+export const accountFreeTelemetryWouldSend = () => telemetryEnabled && !runsInCi();
 
 const getIdentity = () => {
   const userId = globalStateManager.userData?.id;
@@ -125,53 +137,78 @@ const getIdentity = () => {
 
 const getCommonProperties = () => getCommonEventProperties({ app: 'cli', environment, version });
 
+/** The event as this run may send it, or undefined when it may not. Without an account, reduced to the allowlist. */
 const toCaptureMessage = <TEvent extends keyof ProductAnalyticsEventMap>(
-  distinctId: string,
   event: TEvent,
-  properties: ProductAnalyticsEventMap[TEvent],
-  options: { processPersonProfile?: boolean }
+  properties: ProductAnalyticsEventMap[TEvent]
 ) => {
-  const props: Record<string, any> = { ...getCommonProperties(), ...properties };
-  if (options.processPersonProfile === false) {
-    props.$process_person_profile = false;
+  const mode = telemetryMode();
+  if (mode === 'off') return undefined;
+  const { distinctId, hasIdentifiedUser, groups } = getIdentity();
+  if (mode === 'account-free') {
+    const allowed = toAccountFreeTelemetryProperties(event, {
+      ...getCommonProperties(),
+      ...properties,
+      invocation_id: accountFreeInvocationId
+    });
+    // PostHog adds the country and city it derives from the sender's IP address, then discards the address.
+    return allowed && { distinctId, event, properties: { ...allowed, $process_person_profile: false } };
   }
-  return { distinctId, event, properties: props };
+  return {
+    distinctId,
+    event,
+    properties: {
+      ...getCommonProperties(),
+      ...properties,
+      ...(groups ? { $groups: groups } : {}),
+      // only create person profiles for identified users
+      ...(hasIdentifiedUser ? {} : { $process_person_profile: false })
+    }
+  };
 };
 
-export const capturePostHogEvent = <TEvent extends keyof ProductAnalyticsEventMap>(
-  distinctId: string,
-  event: TEvent,
-  properties: ProductAnalyticsEventMap[TEvent],
-  options: { processPersonProfile?: boolean } = {}
-) => {
-  // Feature events carry more than the allowlist; only the command's completion is reported without an account.
-  if (telemetryMode() !== 'signed-in') return;
-  posthogClient?.capture(toCaptureMessage(distinctId, event, properties, options));
-};
-
-export const identifyPostHogUser = (distinctId: string, properties: Record<string, any> = {}) => {
-  if (telemetryMode() !== 'signed-in') return;
-  posthogClient?.identify({ distinctId, properties: sanitizeTelemetryValue(properties) as Record<string, any> });
-};
-
-export const aliasPostHogUser = (distinctId: string, alias: string) => {
-  if (telemetryMode() !== 'signed-in') return;
-  if (distinctId !== alias) posthogClient?.alias({ distinctId, alias });
-};
-
-export const flushPostHog = async () => {
+/**
+ * Sends what `capture` captures. By default nothing waits for it: the detached sender posts it. `waitForDelivery` sends
+ * it from this process and waits, for exits that end the CLI's own process tree; so does a CLI run from source.
+ */
+const deliver = async (capture: (client: PostHog) => void, { waitForDelivery }: { waitForDelivery: boolean }) => {
+  if (!posthogClient) return;
   try {
-    await posthogClient?.flush();
+    const client = waitForDelivery || !canHandOffTelemetry() ? posthogClient : createHandOffClient();
+    capture(client);
+    await client.flush();
   } catch {
     // Telemetry must never make a CLI operation fail.
   }
 };
 
+/** Reports something that happened during a command, under the rules that apply to this run. */
+export const captureTelemetryEvent = async <TEvent extends keyof ProductAnalyticsEventMap>(
+  event: TEvent,
+  properties: ProductAnalyticsEventMap[TEvent],
+  { waitForDelivery = false }: { waitForDelivery?: boolean } = {}
+) => {
+  const message = toCaptureMessage(event, properties);
+  if (message) await deliver((client) => client.capture(message), { waitForDelivery });
+};
+
 /**
- * The completion report of a command. By default the exit does not wait for it: the detached sender posts it after the
- * CLI has exited. `waitForDelivery` sends it from this process and waits, for exits that end the CLI's own process tree;
- * so does a CLI run from source. Either way, events captured earlier in the command that are still being sent, such as
- * login's alias and identify, are waited for.
+ * The signed-in user to link this machine's install ID to, the first time a command has loaded them; PostHog then
+ * counts what the install sent before the sign-in as theirs. Never in CI, where every run can have a new install ID.
+ */
+const takeUserToLink = async () => {
+  const user = globalStateManager.userData;
+  if (!user || telemetryMode() !== 'signed-in' || runsInCi()) return undefined;
+  try {
+    return (await globalStateManager.rememberTelemetryLink(user.id)) ? user : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * The completion report of a command, and with it the one-time link of this install to the signed-in user. See
+ * `deliver` for `waitForDelivery`.
  */
 export const reportTelemetryEvent = async ({
   outcome,
@@ -183,8 +220,8 @@ export const reportTelemetryEvent = async ({
 }: {
   outcome: string;
   /**
-   * The failure the user saw. Sent only for a signed-in user, masked like a crash report, and only for categories that
-   * do not quote the user's configuration, code or command output.
+   * The failure the user saw. Its message is sent only for a signed-in user, masked like a crash report, and only for
+   * categories that do not quote the user's configuration, code or command output.
    */
   error?: { category: string; message: string };
   args: StacktapeArgs;
@@ -192,80 +229,43 @@ export const reportTelemetryEvent = async ({
   invocationId: string;
   waitForDelivery?: boolean;
 }) => {
-  const mode = telemetryMode();
-  if (!posthogClient || mode === 'off') return;
-  const { distinctId, hasIdentifiedUser, groups } = getIdentity();
+  if (!posthogClient) return;
   const normalizedOutcome =
     outcome === 'SUCCESS' ? 'success' : outcome === 'USER_INTERRUPTION' ? 'user_interruption' : 'error';
-
-  const message =
-    mode === 'account-free'
-      ? accountFreeCompletionMessage({ distinctId, command, outcome: normalizedOutcome, errorCode: outcome })
-      : toCaptureMessage(
-          distinctId,
-          ANALYTICS_EVENTS.cliCommandCompleted,
-          {
-            command,
-            args_keys: args ? Object.keys(args).sort() : null,
-            duration_ms: getTimeSinceProcessStart(),
-            outcome: normalizedOutcome,
-            ...(normalizedOutcome === 'error' ? { error_code: outcome } : {}),
-            ...(normalizedOutcome === 'error' && error
-              ? {
-                  error_category: error.category,
-                  ...(hasReportableErrorMessage(error.category)
-                    ? { error_message: toTelemetryErrorMessage(redactErrorTelemetryText(error.message)) }
-                    : {})
-                }
-              : {}),
-            ...getRunContextProperties(),
-            locale: Intl.DateTimeFormat().resolvedOptions().locale,
-            timezone: getTimeZone(),
-            platform: process.platform,
-            invocation_id: invocationId,
-            ...(groups ? { $groups: groups } : {})
-          },
-          // only create person profiles for identified users
-          { processPersonProfile: hasIdentifiedUser }
-        );
-  if (waitForDelivery || !canHandOffTelemetry()) {
-    posthogClient.capture(message);
-  } else {
-    await createHandOffClient().captureImmediate(message);
-  }
-
-  return flushPostHog();
+  const message = toCaptureMessage(ANALYTICS_EVENTS.cliCommandCompleted, {
+    command,
+    args_keys: args ? Object.keys(args).sort() : null,
+    duration_ms: getTimeSinceProcessStart(),
+    outcome: normalizedOutcome,
+    ...(normalizedOutcome === 'error' ? { error_code: outcome } : {}),
+    ...(normalizedOutcome === 'error' && error
+      ? {
+          error_category: error.category,
+          ...(hasReportableErrorMessage(error.category)
+            ? { error_message: toTelemetryErrorMessage(redactErrorTelemetryText(error.message)) }
+            : {})
+        }
+      : {}),
+    ...getRunContextProperties(),
+    ...getConfigResourceProperties(command),
+    locale: Intl.DateTimeFormat().resolvedOptions().locale,
+    timezone: getTimeZone(),
+    platform: process.platform,
+    invocation_id: invocationId
+  });
+  if (!message) return;
+  const userToLink = await takeUserToLink();
+  await deliver(
+    (client) => {
+      if (userToLink) {
+        client.alias({ distinctId: userToLink.id, alias: globalStateManager.systemId });
+        client.identify({ distinctId: userToLink.id, properties: { email: userToLink.email, name: userToLink.name } });
+      }
+      client.capture(message);
+    },
+    { waitForDelivery }
+  );
 };
-
-/** The completion event without an account: only allowlisted fields, attributed to the random install ID. */
-const accountFreeCompletionMessage = ({
-  distinctId,
-  command,
-  outcome,
-  errorCode
-}: {
-  distinctId: string;
-  command: StacktapeCommand;
-  outcome: 'success' | 'user_interruption' | 'error';
-  errorCode: string;
-}) => ({
-  distinctId,
-  event: ANALYTICS_EVENTS.cliCommandCompleted,
-  properties: {
-    ...toAccountFreeTelemetryProperties({
-      ...getCommonProperties(),
-      command,
-      outcome,
-      ...(outcome === 'error' ? { error_code: errorCode } : {}),
-      platform: process.platform,
-      arch: process.arch,
-      is_ci: isCiEnvironment(),
-      timezone: getTimeZone()
-    }),
-    // PostHog adds the country and city it derives from the sender's IP address, then discards the address.
-    $process_person_profile: false
-  }
-});
 
 declare const STACKTAPE_ERROR_TRACKING_CHUNK_ID: string | undefined;
 

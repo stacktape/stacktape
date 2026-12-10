@@ -1,5 +1,11 @@
-import { expect, test } from 'bun:test';
+import { expect, setDefaultTimeout, test } from 'bun:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+
+// Each test runs the CLI code in several child processes, which Windows starts slowly.
+const CHILD_TIMEOUT_MS = 20_000;
+setDefaultTimeout(60_000);
 
 const collector = (status = 200) => {
   const requests: { body: string; pathname: string }[] = [];
@@ -20,17 +26,29 @@ const collector = (status = 200) => {
   });
 
   const run = async (
-    mode: 'completion' | 'failure' | 'config-failure' | 'init' | 'exception' | 'workflow',
+    mode: 'completion' | 'failure' | 'config-failure' | 'init' | 'exception' | 'hint' | 'workflow',
     disabled = false,
-    { signedIn = true }: { signedIn?: boolean } = {}
+    {
+      account = 'signed-in',
+      environment = {}
+    }: {
+      /** Without an account, whether the process has shown the telemetry notice. */
+      account?: 'signed-in' | 'account-free' | 'account-free-before-notice';
+      environment?: Record<string, string>;
+    } = {}
   ) => {
+    const home = await mkdtemp(join(tmpdir(), 'stacktape-telemetry-'));
     const child = Bun.spawn(
       [
         process.execPath,
         '--no-env-file',
         '--preload',
         join(import.meta.dir, '../../scripts/test-preload.ts'),
-        ...(signedIn ? ['--preload', join(import.meta.dir, 'telemetry-signed-in.fixture.ts')] : []),
+        ...(account === 'signed-in'
+          ? ['--preload', join(import.meta.dir, 'telemetry-signed-in.fixture.ts')]
+          : account === 'account-free'
+            ? ['--preload', join(import.meta.dir, 'telemetry-account-free.fixture.ts')]
+            : []),
         mode === 'init'
           ? join(import.meta.dir, '../init/telemetry-init.fixture.ts')
           : mode === 'workflow'
@@ -42,6 +60,10 @@ const collector = (status = 200) => {
         cwd: resolve(import.meta.dir, '../..'),
         env: {
           PATH: process.env.PATH,
+          HOME: home,
+          USERPROFILE: home,
+          // Bun keeps this cache in the home directory, so an empty home would transpile the CLI again in every run.
+          BUN_RUNTIME_TRANSPILER_CACHE_PATH: join(tmpdir(), 'stacktape-telemetry-transpiler-cache'),
           POSTHOG_PROJECT_TOKEN: 'phc_synthetic_test',
           POSTHOG_HOST: `http://127.0.0.1:${server.port}`,
           POSTHOG_ENVIRONMENT: 'test',
@@ -49,7 +71,8 @@ const collector = (status = 200) => {
           STP_DISABLE_TELEMETRY: disabled ? '1' : '0',
           ...(mode === 'failure'
             ? { CLAUDECODE: '1', GITHUB_ACTIONS: 'true', CODESPACES: 'true', STP_TELEMETRY_INTERNAL: '1' }
-            : {})
+            : {}),
+          ...environment
         },
         stdout: 'pipe',
         stderr: 'pipe'
@@ -57,7 +80,7 @@ const collector = (status = 200) => {
     );
     const stdout = new Response(child.stdout).text();
     const stderr = new Response(child.stderr).text();
-    const timeout = setTimeout(() => child.kill(), 5000);
+    const timeout = setTimeout(() => child.kill(), CHILD_TIMEOUT_MS);
     try {
       expect(await child.exited).toBe(0);
       expect(await stderr).toBe('');
@@ -66,6 +89,7 @@ const collector = (status = 200) => {
       clearTimeout(timeout);
       if (child.exitCode === null) child.kill();
       await child.exited;
+      await rm(home, { recursive: true, force: true });
     }
   };
   return { requests, run, stop: () => server.stop(true) };
@@ -266,14 +290,139 @@ test('rejected analytics does not fail command completion, init or error reporti
   }
 });
 
-test('without an account only the allowlisted completion is sent: no exception, init or argument data', async () => {
+const eventsIn = (requests: { body: string }[]) =>
+  requests.flatMap(
+    ({ body }) =>
+      JSON.parse(body).batch as { event: string; distinct_id: string; properties: Record<string, unknown> }[]
+  );
+
+/** The SDK describes itself in every event: its name, its version and that it is not a browser. */
+const withoutSdkProperties = ({
+  $lib: _library,
+  $lib_version: _version,
+  $is_server: _isServer,
+  ...properties
+}: Record<string, unknown>) => properties;
+
+test('without an account nothing is sent before the notice, in CI or after an opt-out, and never an exception', async () => {
   const { requests, run, stop } = collector();
   try {
-    // The notice was not shown in these processes, so nothing at all is sent; the CLI-process spec covers the notice.
-    expect(await run('completion', false, { signedIn: false })).toBe('command-completed');
-    expect(await run('init', false, { signedIn: false })).toBe('init-completed');
-    expect(JSON.parse(await run('exception', false, { signedIn: false }))).toEqual({ id: null });
+    for (const [account, disabled, environment] of [
+      ['account-free-before-notice', false, {}],
+      ['account-free', false, { CI: 'true' }],
+      // A CI system that does not set `CI`.
+      ['account-free', false, { JENKINS_URL: 'https://jenkins.example.com' }],
+      ['account-free', false, { DO_NOT_TRACK: '1' }],
+      ['account-free', true, {}]
+    ] as const) {
+      expect(await run('completion', disabled, { account, environment })).toBe('command-completed');
+      expect(await run('init', disabled, { account, environment })).toBe('init-completed');
+    }
+    expect(JSON.parse(await run('exception', false, { account: 'account-free' }))).toEqual({ id: null });
     expect(requests).toEqual([]);
+  } finally {
+    stop();
+  }
+});
+
+test('without an account a command reports only fixed labels, counts, durations and random IDs', async () => {
+  const { requests, run, stop } = collector();
+  try {
+    const environment = { CLAUDECODE: '1', CODESPACES: 'true', STP_TELEMETRY_INTERNAL: '1', GITHUB_ACTIONS: '' };
+    expect(await run('failure', false, { account: 'account-free', environment })).toBe('command-completed');
+    const [{ event, distinct_id, properties }] = eventsIn(requests);
+    expect({ event, distinct_id }).toEqual({
+      event: 'cli_command_completed',
+      distinct_id: 'synthetic-install-id'
+    });
+    const sent = withoutSdkProperties(properties);
+    expect(sent).toEqual({
+      app: 'cli',
+      app_version: 'dev',
+      environment: 'test',
+      schema_version: 1,
+      internal: true,
+      command: 'deploy',
+      outcome: 'error',
+      error_code: 'DEPLOY_FAILED',
+      error_category: 'STACK',
+      duration_ms: expect.any(Number),
+      resource_types: ['dynamo-db-table', 'web-service'],
+      resource_count: 3,
+      platform: process.platform,
+      arch: process.arch,
+      is_ci: false,
+      is_tty: false,
+      agent: 'claude-code',
+      host_kind: 'codespaces',
+      timezone: 'Europe/Prague',
+      invocation_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      $process_person_profile: false
+    });
+    expect(requests[0]!.body.toLowerCase()).not.toContain('private');
+
+    // The resource types belong to `deploy` and `dev` only.
+    requests.length = 0;
+    await run('completion', false, { account: 'account-free' });
+    for (const absent of ['resource_types', 'resource_count', 'internal', 'agent', 'host_kind', 'error_category']) {
+      expect(eventsIn(requests)[0]!.properties).not.toHaveProperty(absent);
+    }
+  } finally {
+    stop();
+  }
+});
+
+test('without an account init and Console hints are reported without a person profile', async () => {
+  const { requests, run, stop } = collector();
+  try {
+    const environment = { STP_TELEMETRY_INTERNAL: '1' };
+    expect(await run('init', false, { account: 'account-free', environment })).toBe('init-completed');
+    expect(eventsIn(requests)).toHaveLength(1);
+    expect(eventsIn(requests)[0]).toMatchObject({
+      event: 'init_completed',
+      distinct_id: 'synthetic-install-id',
+      properties: {
+        reached: 'deploy_failed',
+        frameworks: ['express'],
+        resource_types: ['web-service'],
+        internal: true,
+        invocation_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        $process_person_profile: false
+      }
+    });
+    expect(requests[0]!.body.toLowerCase()).not.toContain('customer');
+    expect(requests[0]!.body.toLowerCase()).not.toContain('private ');
+
+    requests.length = 0;
+    expect(await run('hint', false, { account: 'account-free', environment })).toContain('stacktape connect');
+    const hint = withoutSdkProperties(eventsIn(requests)[0]!.properties);
+    expect(eventsIn(requests).map(({ event }) => event)).toEqual(['cli_console_hint_shown']);
+    expect(hint).toEqual({
+      app: 'cli',
+      app_version: 'dev',
+      environment: 'test',
+      schema_version: 1,
+      hint: 'first_deploy',
+      internal: true,
+      $process_person_profile: false
+    });
+  } finally {
+    stop();
+  }
+});
+
+test("every event from Stacktape's own machines is marked internal, crash reports included", async () => {
+  const { requests, run, stop } = collector();
+  try {
+    const environment = { STP_TELEMETRY_INTERNAL: '1' };
+    await run('completion', false, { environment });
+    await run('init', false, { environment });
+    await run('exception', false, { environment });
+    expect(eventsIn(requests).map(({ event, properties }) => [event, properties.internal])).toEqual([
+      ['cli_command_completed', true],
+      ['init_completed', true],
+      ['$exception', true]
+    ]);
   } finally {
     stop();
   }
