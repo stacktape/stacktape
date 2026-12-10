@@ -111,14 +111,14 @@ export function DeploySteps({
         return (
           <li className={`r-phase is-${phase.status}${isOpen ? ' is-open' : ''}`} data-phase={phase.id} key={phase.id}>
             <button
-              aria-expanded={phase.status === 'pending' ? undefined : isOpen}
+              aria-expanded={listed.status === 'pending' ? undefined : isOpen}
               className="r-phase-head"
-              disabled={phase.status === 'pending'}
+              disabled={listed.status === 'pending'}
               onClick={() => setOpened({ ...opened, [phase.id]: !isOpen })}
               type="button"
             >
               <PhaseHeadContent cloudformation={cloudformation} live={live} now={now} phase={phase} />
-              {phase.status !== 'pending' && <BiChevronRight aria-hidden className="r-chevron" size={18} />}
+              {listed.status !== 'pending' && <BiChevronRight aria-hidden className="r-chevron" size={18} />}
             </button>
             <Expand isOpen={isOpen}>
               <div className="r-phase-body">
@@ -356,13 +356,15 @@ function GroupBlock({
   const [userOpen, setUserOpen] = useState<boolean | undefined>(undefined);
   const isOpen = userOpen ?? (onlyPart && !live);
   const { title, icon } = groupTitle(group, context);
-  const removed = group.resources.every((resource) => resource.action === 'DELETE' && resource.status === 'complete');
+  const deleted = group.resources.filter(({ action }) => action === 'DELETE');
+  const removed = deleted.filter((resource) => resource.status === 'complete').length;
   const status = isFailed ? 'failed' : group.running === 0 ? 'done' : live ? 'running' : 'stopped';
-  const count = removed
-    ? `${group.done} removed`
-    : group.running === 0
-      ? `${group.done} done`
-      : `${group.done} of ${group.resources.length} done`;
+  const count =
+    deleted.length > 0
+      ? `${removed} of ${group.resources.length} removed`
+      : group.running === 0
+        ? `${group.done} done`
+        : `${group.done} of ${group.resources.length} done`;
   const waitsFor = group.running > 0 && (live || isFailed) ? slowestOf(group.resources) : undefined;
 
   return (

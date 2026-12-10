@@ -315,7 +315,7 @@ export function DeployFailedStep({
       )}
 
       <FailureDetails
-        isLogOpen={!interrupted && lines.length === 0}
+        isLogOpen={!interrupted && (lines.length === 0 || lines[0]!.startsWith('The deploy stopped without'))}
         message={message}
         model={model}
         resources={resources}
