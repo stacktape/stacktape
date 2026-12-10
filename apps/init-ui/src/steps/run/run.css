@@ -1010,6 +1010,11 @@
     margin-top: 0;
   }
 
+  /* In a long alert the mark stands beside the first line. */
+  .w-next .stp-ui-alert {
+    align-items: flex-start;
+  }
+
   .r-after-fix {
     margin-top: 24px;
   }
@@ -1365,6 +1370,18 @@
         'icon title time chevron'
         'icon count time chevron';
       gap: 0 10px;
+    }
+
+    /* An open part can be several screens long here: its name and the way to close it stay in view. */
+    .r-group.is-open {
+      overflow: clip;
+    }
+
+    .r-group.is-open > .r-group-head {
+      position: sticky;
+      z-index: 2;
+      top: var(--w-header-h);
+      background: var(--w-panel);
     }
 
     .r-group-icon {

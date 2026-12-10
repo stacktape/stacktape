@@ -2241,7 +2241,7 @@
 
     .w-run .w-run-side > .r-activity {
       order: 2;
-      overflow: hidden;
+      overflow: clip;
     }
 
     .w-run .w-run-diagram {
