@@ -235,7 +235,7 @@ it('goes on in an app folder at the same address, under new secrets', async () =
     expect(second.state.repositoryPath).toBe(join(root, 'shop'));
     expect((await fetch(`${origin}/api/state`, { headers: second.headers })).status).toBe(200);
     expect((await fetch(`${origin}/api/state`, { headers: first.headers })).status).toBe(401);
-    expect(output).toContain('\nContinuing in shop.');
+    expect(output).toContain('\nSwitched to shop.');
     // One address, the one that is open.
     expect(output.join('\n').match(/http:\/\/127\.0\.0\.1:/g)).toHaveLength(1);
   } finally {
@@ -283,7 +283,7 @@ describe('without a browser', () => {
     'names the file beside an existing %s in that command',
     async (existing) => {
       const { output } = await runHeadless({ ...app, [existing]: '' });
-      expect(output).toContain(`Saved stacktape.generated.yml. Left ${existing} untouched. Nothing was deployed.`);
+      expect(output).toContain(`Saved stacktape.generated.yml without changing ${existing}. Nothing was deployed.`);
       expect(output.at(-1)).toMatch(/stacktape deploy --config stacktape.generated.yml --stage dev$/);
     }
   );

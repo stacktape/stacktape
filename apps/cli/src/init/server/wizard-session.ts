@@ -1327,7 +1327,11 @@ export const startWizardSession = async ({
     try {
       answer = await awsIdentity(profileInput());
     } catch {
-      answer = { available: false, reason: 'rejected', detail: "Couldn't check AWS credentials. Click Check again." };
+      answer = {
+        available: false,
+        reason: 'rejected',
+        detail: "Couldn't check your AWS credentials. Click Check again."
+      };
     }
     // Another profile was picked while this one was asked about: its own check publishes.
     if (asked !== selectedProfile) return;
@@ -1452,7 +1456,7 @@ export const startWizardSession = async ({
         connectConsole === undefined
           ? {
               ok: false,
-              detail: `Cannot connect from this page. Run ${cliCommand ?? 'stacktape'} connect in a terminal.`
+              detail: `The wizard can't connect this AWS account. Run ${cliCommand ?? 'stacktape'} connect in your terminal.`
             }
           : await connectConsole().catch((error: unknown) => ({
               ok: false,
@@ -1498,7 +1502,7 @@ export const startWizardSession = async ({
         deployTarget = undefined;
         publish(buildState());
         await resolveAccount();
-        return account ?? { signedIn: false, detail: 'The account could not be checked.' };
+        return account ?? { signedIn: false, detail: "Couldn't check your Stacktape account." };
       }
     });
   }
@@ -1684,7 +1688,8 @@ export const startWizardSession = async ({
               stackName: getStackName(projectName, stage),
               stage,
               region,
-              detail: "Couldn't check this stack in AWS. Check again or switch AWS profiles."
+              detail:
+                "Couldn't check if this stack already exists in AWS. Click Check again or pick another AWS profile."
             };
             publish(buildState());
             return;
@@ -1809,7 +1814,7 @@ export const startWizardSession = async ({
             const message =
               error instanceof Error
                 ? error.message
-                : "Couldn't start the deploy. Check the steps above or run it from a terminal.";
+                : "Couldn't start the deploy. Check the settings above, or deploy from your terminal.";
             return { ok: false, code: 'DEPLOY_NOT_RUN', message };
           }
         };
@@ -2286,7 +2291,7 @@ export const startWizardSession = async ({
             detail:
               error instanceof Error
                 ? error.message
-                : "Couldn't save the secret. Check your AWS credentials and permissions.",
+                : "Couldn't save this secret. Check your AWS credentials and permissions.",
             exists: undefined
           })
         );
@@ -2345,7 +2350,7 @@ export const startWizardSession = async ({
           detail:
             error instanceof Error
               ? error.message
-              : "Couldn't save the access keys. Check the keys or configure AWS in a terminal.",
+              : "Couldn't save your access keys. Check them, or configure AWS in your terminal.",
           profile: undefined
         }));
         awsKeys = {

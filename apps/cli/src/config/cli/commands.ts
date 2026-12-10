@@ -597,18 +597,18 @@ Supported metrics by resource type:
   },
 
   init: {
-    description: `Initializes a new Stacktape project and guides you through deployment.
+    description: `Reads your project, saves a Stacktape config, and optionally deploys it to AWS.
 
-By default, opens a wizard in your browser that:
-1. Reads your project (with your own coding agent, or files only) and proposes a configuration
-2. Writes the configuration file once you have reviewed it
-3. Deploys it to the AWS account of the credentials on this machine, after showing the exact account and stack
+By default, \`init\` opens a wizard in your browser that:
+1. Reads your project, using your coding agent if needed, and proposes a configuration
+2. Saves the configuration file after you review it
+3. Optionally deploys the stack to your AWS account after showing which account and stack it will use
 
-No Stacktape account is needed. After a successful deploy, the wizard offers the Stacktape Console (deploy history,
-costs, alerts and team access) and a CI/CD pipeline.
+You don't need a Stacktape account. After a deploy, the wizard offers a CI/CD pipeline and the Stacktape Console for
+logs, metrics, costs, and team access.
 
-Alternative modes:
-- **Starter project:** Use \`--starter-project\` or \`--starter-id\` to initialize from a pre-configured template.`,
+Other modes:
+- **Starter project:** Pass \`--starter-project\` or \`--starter-id\` to download a ready-made example project.`,
     args: {
       logLevel: logLevel.optional(),
       agent: agent.optional(),

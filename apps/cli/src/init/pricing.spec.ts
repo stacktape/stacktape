@@ -56,7 +56,7 @@ describe('init shows the same four-part estimate as deploy (review P1-7)', () =>
     );
     const price = await estimateMonthlyCost('resources: {}', 'eu-west-1', priced(estimate));
     expect(price?.monthly).toBe('$20/mo or more');
-    expect(price?.byResource).toEqual({ api: '$20/mo', construct: 'Price unavailable' });
+    expect(price?.byResource).toEqual({ api: '$20/mo', construct: 'Estimate unavailable' });
     expect(price?.unpricedFixed).toEqual([
       'api: Cloud Map service discovery',
       'construct: Stacktape cannot see which resources the construct creates.'
