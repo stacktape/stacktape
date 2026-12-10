@@ -719,8 +719,8 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
           return {
             ok: false,
             detail: override.removeCommand
-              ? `${agent.label} is set up, but in this project it still uses an older Stacktape entry. Remove it with \`${override.removeCommand}\` in this folder, then try again.`
-              : `${agent.label} is set up, but in this project it uses the Stacktape entry in ${override.location} instead. Remove that entry unless your team relies on it, then try again.`
+              ? `An older Stacktape entry in this project overrides the new one for ${agent.label}. Run \`${override.removeCommand}\` in this folder to remove it, then try again.`
+              : `A Stacktape entry in ${override.location} overrides the new one for ${agent.label} in this project. Remove that entry unless your team needs it, then try again.`
           };
         }
         say(`Connected ${agent.label} to Stacktape.`);

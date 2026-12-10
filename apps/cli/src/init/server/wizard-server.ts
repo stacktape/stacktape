@@ -1138,7 +1138,7 @@ export const startWizardServer = async ({
               expected.stackId.length > 2_048
             ) {
               json(response, 400, {
-                error: "Couldn't match this update to a reviewed stack. Reload and try again."
+                error: "Couldn't start the deploy because this page is out of date. Reload the page and try again."
               });
               return;
             }
@@ -1468,7 +1468,8 @@ export const startWizardServer = async ({
 
       json(response, 404, { error: 'Not found.' });
     })().catch(() => {
-      if (!response.headersSent) json(response, 500, { error: 'Internal error.' });
+      if (!response.headersSent)
+        json(response, 500, { error: "Couldn't complete that. Reload the page or restart init." });
     });
   };
 

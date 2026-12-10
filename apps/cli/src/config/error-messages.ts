@@ -671,7 +671,7 @@ If you want to disable local emulation, use the ${prettyOption('disableEmulation
   e506({ projectId }: { projectId: string }): ReturnedError {
     return {
       type: 'CLI',
-      message: `Starter project ${projectId} does not exist.`
+      message: `Couldn't find starter ${projectId}. Run stacktape init --starter-project for a list.`
     };
   },
   e1005({ firewallName }: { firewallName: string }): ReturnedError {
