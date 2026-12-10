@@ -244,6 +244,8 @@ export const wizardEnding = ({
   }
 
   const isStopped = status === 'running';
+  // Outside the stack: a rollback keeps the secrets, and the deploy's own cleanup of its build files can fall short.
+  const mayRemain = 'Secrets and build files prepared on AWS may remain.';
   if (deployProgress === 'finishing' || outcome?.code === 'AFTER_DEPLOY_HOOK_FAILED') {
     return {
       lines: [
@@ -259,22 +261,25 @@ export const wizardEnding = ({
         isStopped
           ? 'Stopped the deploy before it changed your app on AWS.'
           : "The wizard is closed. The failed deploy didn't change your app on AWS.",
-        'Secrets and build files prepared on AWS may remain.',
+        mayRemain,
         ...labelled([...saved, again])
       ],
       finished: false
     };
   }
   const closed = isStopped ? 'Stopped watching.' : 'The wizard is closed.';
+  const isRemoved =
+    !isStopped && isFirstDeploy && outcome?.code === 'STACK_ERROR' && deployment.keptPartialProgress !== true;
   return {
     lines: [
       deployment.keptPartialProgress === true
         ? `${closed} What the failed deploy created is still on AWS and billed.`
         : isStopped || outcome?.code !== 'STACK_ERROR'
           ? `${closed} AWS may still be deploying or rolling back ${stackName} in ${region}, and bills what it created.`
-          : isFirstDeploy
+          : isRemoved
             ? `${closed} AWS removes what a failed first deploy created. Check AWS to confirm.`
             : `${closed} AWS restores the previous version after a failed update. Check AWS to confirm.`,
+      ...(isRemoved ? [mayRemain] : []),
       ...labelled([...saved, view, again, ...remove])
     ],
     finished: false
