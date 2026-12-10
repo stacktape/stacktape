@@ -34,7 +34,7 @@ import { deployTodos, FIELD, stackProblemOf, todoText, type SectionId, type Todo
 import { MigrationNote, Notes, withCode } from './deploy/Notes';
 import { MigrationSection, runnableMigration, type Migration } from './deploy/MigrationSection';
 import { Section, type SectionState } from './deploy/Section';
-import { StackStatus } from './deploy/StackStatus';
+import { StackStatus, withStackName } from './deploy/StackStatus';
 import { deletesData, StackUpdate } from './deploy/StackUpdate';
 import { plainList } from './review-model';
 import './deploy/deploy.css';
@@ -708,7 +708,7 @@ export function DeployStep({
                           stage === '' && showMissing
                             ? 'Enter a stage name, such as dev.'
                             : stackProblem === 'name-taken' && shownTarget?.status === 'blocked'
-                              ? blockedTargetCopy(shownTarget).body
+                              ? withStackName(blockedTargetCopy(shownTarget).body, shownTarget.stackName)
                               : undefined
                         }
                         state={state}

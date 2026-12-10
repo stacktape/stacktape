@@ -1109,14 +1109,18 @@
       grid-column: 2;
     }
 
-    .w-bar.is-deploy .w-bar-amount,
-    .w-bar.is-deploy .w-bar-figure {
+    /* The amount over "/month + usage", so the price takes the same space beside every button. */
+    .w-bar.is-deploy .w-bar-amount {
       align-items: center;
-      white-space: normal;
     }
 
-    .w-bar.is-deploy .w-bar-amount small {
-      max-width: 9.4em;
+    .w-bar.is-deploy .w-bar-figure {
+      display: block;
+      line-height: 20px;
+    }
+
+    .w-bar.is-deploy .w-bar-figure small:last-child {
+      display: block;
       font-size: 12px;
       line-height: 15px;
     }

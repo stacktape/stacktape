@@ -207,12 +207,13 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   await expect(progress).toContainText('Creating AWS resources');
   await expect(page.getByText(/You can close this tab/)).toBeVisible();
   await expect(page.locator('[aria-current="step"]')).toContainText('Deploy');
-  // The held deploy waits on the database: its AWS resources are listed under it, the one AWS is creating first.
+  // The held deploy waits on the database: what AWS is creating for it shows, and its resources open under it.
   const databaseGroup = progress.getByRole('region', { name: 'Postgres database' });
-  await expect(
-    databaseGroup.getByRole('list', { name: 'AWS resources of Postgres database' }).locator('li').first()
-  ).toContainText('RDS DB instance');
-  await expect(databaseGroup).toContainText('MainDatabaseDbInstance');
+  await expect(databaseGroup).toContainText('RDS DB instance');
+  await databaseGroup.getByRole('button', { name: /^Postgres database/ }).click();
+  await expect(databaseGroup.getByRole('list', { name: 'AWS resources of Postgres database' })).toContainText(
+    'MainDatabaseDbInstance'
+  );
   // The network and roles every part uses are their own group, done before the parts that need them.
   await expect(progress.getByRole('region', { name: 'Shared setup' })).toContainText(/\d+ done/);
   // The log is one tab away: a section per phase, each resource where it happened, and a search that narrows it.
@@ -229,16 +230,17 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   await expect(page.locator('#deploy-details').getByRole('region', { name: 'Postgres database' })).toContainText(
     'done'
   );
-  // Adding Stacktape to the coding agent says what it gives, in the words a person would ask it.
+  // Adding Stacktape to the coding agent says what it gives, then what to ask it.
   const agentRow = page.getByRole('region', { name: 'Use Stacktape from Claude Code' });
-  await expect(agentRow).toContainText('Deploy my latest changes to dev');
+  await expect(agentRow).toContainText('ask Claude Code to deploy dev');
   await agentRow.getByRole('button', { name: 'Add to Claude Code' }).click();
-  await expect(agentRow).toContainText('Added');
+  await expect(agentRow).toContainText('Deploy my latest changes to dev');
   await expect(page.getByRole('link', { name: 'Open app' })).toHaveAttribute('href', /stacktape-app\.com/);
-  await expect(page.locator('.stp-ui-command-line').first()).toContainText('--region us-east-1');
+  // The file says the project and the region, so the next deploy's command needs only the stage.
+  await expect(page.locator('.stp-ui-command-line').first()).toContainText('stacktape deploy --stage dev');
   // Deployed signed in: the stage is already in the Console, so the page links there and offers nothing.
   await expect(page.getByRole('region', { name: 'Stacktape Console' })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Open the Console' })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: 'Open in the Stacktape Console' })).toHaveAttribute(
     'href',
     /\/projects\/saas-starter\/dev\/overview$/
   );

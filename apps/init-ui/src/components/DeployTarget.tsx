@@ -108,7 +108,7 @@ export function DeployTarget({
   /** False while there are no working credentials: the page asks for those first. */
   showRegionAndStage: boolean;
   /** Why this stage name cannot be deployed to. */
-  stageProblem: string | undefined;
+  stageProblem: ReactNode;
   /** What stops a deploy there. */
   stackLine: ReactNode;
 }) {

@@ -121,8 +121,10 @@ export function MonthlyPrice({
       help={
         <>
           AWS list prices in {estimate.region}, for what runs all month
-          {estimate.secrets === undefined ? '' : `, with ${estimate.secrets.count} stored secrets`}.
-          {estimate.usage ? ' Requests and data sent to visitors are billed on top, by use.' : ''}
+          {estimate.secrets === undefined
+            ? ''
+            : `, with ${estimate.secrets.count} stored ${estimate.secrets.count === 1 ? 'secret' : 'secrets'}`}
+          .{estimate.usage ? ' Requests and data sent to visitors are billed on top, by use.' : ''}
           {estimate.unpriced.length > 0 ? ` Without ${estimate.unpriced.join(', ')}, which has no price.` : ''}
         </>
       }
