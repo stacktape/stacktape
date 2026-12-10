@@ -20,7 +20,9 @@ import { detectRepository } from './cicd/detect-host';
 import { writePipeline } from './cicd/write-pipeline';
 import { CODING_AGENT_IDS, getCodingAgent, type CodingAgentId } from '@domain-services/coding-agent-setup/agents';
 import { setUpCodingAgents } from '@domain-services/coding-agent-setup/setup';
+import { isAwsCliInstalled, startAwsSsoLogin } from './deploy/aws-sso-login';
 import { resolveAwsIdentity } from './deploy/credentials';
+import { findExistingSecrets } from './deploy/find-secrets';
 import { cliCommand } from './cli-command';
 import { setSecretWithCli } from './deploy/set-secret';
 import { findNearbyApps } from './nearby-apps';
@@ -449,6 +451,8 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   let activeDeploy: DeployHandle | undefined;
   let activeTargetCheck: { controller: AbortController; finished: Promise<unknown> } | undefined;
   let agentWasSkipped = false;
+  /** The AWS profile this session saved pasted keys as; a second save corrects the first. */
+  let savedAwsProfile: string | undefined;
 
   // Opened before anything is read, and nothing is read until the user says so. The analysis spends
   // their own agent subscription, so it starts on a button they pressed after seeing what it will do
@@ -730,17 +734,40 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     ...(configSchemaPath === undefined ? {} : { configSchemaPath }),
     // The CloudFormation view: this CLI compiles each template in a child of its own, offline.
     templatePreview: (request) => compileTemplatePreview(request, resolveSelfCommand()),
-    setSecret: ({ name, value, region, profile }) =>
+    setSecret: ({ name, value, region, replace, profile }) =>
       setSecretWithCli({
         name,
         value,
         region,
+        replace,
         ...((profile ?? options.awsProfile) === undefined ? {} : { profile: profile ?? options.awsProfile }),
         ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount })
       }),
-    // The profile the deploy would use, or `default` when there is none: the profile the AWS chain reads first.
-    createAwsProfile: async ({ accessKeyId, secretAccessKey, profile: picked }) => {
-      const profile = picked ?? options.awsProfile ?? 'default';
+    // A connected account (`--aws-account`) is reached through Stacktape's own credentials, which this does not have.
+    ...(options.awsAccount === undefined
+      ? {
+          findSecrets: ({ names, region, profile }) =>
+            findExistingSecrets({
+              names,
+              region,
+              ...((profile ?? options.awsProfile) === undefined ? {} : { profile: profile ?? options.awsProfile })
+            })
+        }
+      : {}),
+    signInToAws: ({ profile, onPrompt }) => startAwsSsoLogin({ profile, onPrompt }),
+    awsCliInstalled: () => isAwsCliInstalled(),
+    // On a machine without AWS profiles, the one the AWS chain reads first. Otherwise a new profile beside the others, so
+    // no key another tool uses is replaced.
+    createAwsProfile: async ({ accessKeyId, secretAccessKey }) => {
+      const taken = new Set((await getAwsProfileDescriptions().catch(() => [])).map((entry) => entry.name));
+      const profile =
+        savedAwsProfile ??
+        (taken.size === 0
+          ? (options.awsProfile ?? 'default')
+          : ['stacktape', ...Array.from({ length: 98 }, (_, index) => `stacktape-${index + 2}`)].find(
+              (name) => !taken.has(name)
+            )!);
+      savedAwsProfile = profile;
       await upsertAwsProfile(profile, accessKeyId, secretAccessKey);
       say(`\nSaved AWS access keys as profile ${profile}.`);
       return { ok: true, profile, detail: `Saved as AWS profile ${profile} in ~/.aws/credentials.` };

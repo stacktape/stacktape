@@ -8,12 +8,14 @@ import { resolveSelfCommand } from './run-deploy';
  *
  * The value travels on the child's stdin, which the command reads when it is not a terminal. It is never an argument
  * (visible to every process on the machine), never logged, and never sent to Stacktape: the command writes it to AWS
- * Secrets Manager in the user's own account. `--forceUpdate` makes a second save from the page replace the first.
+ * Secrets Manager in the user's own account. A secret that already exists is replaced only when the user asked for that:
+ * otherwise the command refuses, and the answer says it `exists`.
  */
 export const setSecretWithCli = async ({
   name,
   value,
   region,
+  replace = false,
   profile,
   awsAccount,
   spawnChild = spawn,
@@ -23,12 +25,14 @@ export const setSecretWithCli = async ({
   name: string;
   value: string;
   region: string;
+  /** The user chose to replace the value that exists. */
+  replace?: boolean;
   profile?: string;
   awsAccount?: string;
   spawnChild?: typeof spawn;
   timeoutMs?: number;
   terminate?: (child: ChildProcess) => void;
-}): Promise<{ ok: boolean; detail: string }> => {
+}): Promise<{ ok: boolean; detail: string; exists?: true }> => {
   const self = resolveSelfCommand();
   const child = spawnChild(
     self.command,
@@ -41,7 +45,7 @@ export const setSecretWithCli = async ({
       region,
       ...(profile === undefined ? [] : ['--profile', profile]),
       ...(awsAccount === undefined ? [] : ['--awsAccount', awsAccount]),
-      '--forceUpdate',
+      ...(replace ? ['--forceUpdate'] : []),
       '--agent'
     ],
     {
@@ -75,13 +79,20 @@ export const setSecretWithCli = async ({
 
   // The command's own result line says what went wrong. It names the secret at most, never its value.
   let message: string | undefined;
+  let resultCode: unknown;
   for (const line of output.split(/\r?\n/)) {
     try {
-      const event = JSON.parse(line) as { type?: unknown; ok?: unknown; message?: unknown };
-      if (event.type === 'result' && typeof event.message === 'string') message = event.message;
+      const event = JSON.parse(line) as { type?: unknown; code?: unknown; message?: unknown };
+      if (event.type === 'result' && typeof event.message === 'string') {
+        message = event.message;
+        resultCode = event.code;
+      }
     } catch {
       // Not JSONL.
     }
+  }
+  if (exitCode !== 0 && resultCode === 'SECRET_ALREADY_EXISTS') {
+    return { ok: false, exists: true, detail: 'A secret with this name already exists in AWS. It was kept.' };
   }
   return exitCode === 0
     ? { ok: true, detail: `Saved in AWS Secrets Manager in ${region}.` }
