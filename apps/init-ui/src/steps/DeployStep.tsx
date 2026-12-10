@@ -904,7 +904,18 @@ export function DeployStep({
       <ActionBar
         align="column"
         className={`is-deploy${isReady ? ' is-ready' : ''}`}
-        note={<span>{note}</span>}
+        note={
+          <span>
+            {/* On a narrow screen the summary that says so is at the end of the page. */}
+            {stackChanged && !isWorking && todos.length === 0 && !isActionFailure ? (
+              <span className="w-error-text" role="alert">
+                Nothing was deployed: the stack changed since you looked.
+              </span>
+            ) : (
+              note
+            )}
+          </span>
+        }
         price={<MonthlyPrice state={state} />}
       >
         {deployButton('w-big')}

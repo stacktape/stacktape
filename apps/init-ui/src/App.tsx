@@ -449,11 +449,7 @@ export function App() {
             )
           }
           onRecheck={() =>
-            void run(
-              'recheck',
-              () => session.recheck(),
-              "Couldn't check AWS again. Check the terminal, then try again."
-            )
+            void run('recheck', () => session.recheck(), "Couldn't check AWS again. Check your terminal and try again.")
           }
           onSignIn={(request) => session.signIn(request)}
           state={state}
