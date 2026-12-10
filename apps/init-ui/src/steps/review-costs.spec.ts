@@ -182,6 +182,9 @@ describe('the estimate every screen states', () => {
     expect(estimate.secrets).toEqual({ count: 2, monthly: 0.8, text: '$0.80/mo' });
     expect(estimate.total).toBeCloseTo(33.8, 5);
     expect(estimate.totalText).toBe('$34');
+    // From a dollar up the secrets' row is in whole dollars, and the total is the rows as they are shown: $33 + $2.
+    const four = estimateOf(state({}, `${yaml}\nA: $Secret('a')\nB: $Secret('b')`))!;
+    expect([four.secrets?.text, four.total, four.totalText]).toEqual(['$2/mo', 35, '$35']);
   });
 
   it('is a lower bound, and says so, when the file has a resource without a price', () => {

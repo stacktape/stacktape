@@ -90,7 +90,8 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   const databaseRow = overview
     .getByRole('list', { name: 'Resources' })
     .getByRole('button', { name: /Postgres database/ });
-  await expect(databaseRow).toContainText('db.t4g.small · 20 GB');
+  // What the money buys, and that the database has a public address: the word the picture's mark uses.
+  await expect(databaseRow).toContainText('t4g.small · 20 GB · public');
   await expect(databaseRow).toContainText(/\$\d+\/mo/);
   // A row opens that resource's settings: real AWS sizes, each with its own monthly price, AWS's names beside ours.
   await databaseRow.click();
@@ -242,6 +243,49 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
     'href',
     /\/projects\/saas-starter\/dev\/overview$/
   );
+});
+
+test('Review lists resources in one order, adds its rows up to the total, and a resource panel hands the keyboard back', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter', deploy: 'held' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+
+  // What people open first, then where the data lives; never by price.
+  const rows = page.getByRole('list', { name: 'Resources' });
+  await expect(rows.getByRole('button')).toHaveText([/Next\.js site/, /Postgres database/]);
+  // The estimate is what the rows add up to, the stored secrets among them.
+  await expect(rows).toContainText(/\d+ secrets?/);
+  await expect(rows.locator('.rv-price').last()).toContainText(/\$\d/);
+  const amounts = await rows.locator('.rv-price').allTextContents();
+  const sum = amounts.reduce((total, text) => total + Number(/\$(\d+)/.exec(text)?.[1] ?? 0), 0);
+  await expect(page.getByRole('region', { name: 'Monthly cost' })).toContainText(new RegExp(`\\$${sum}\\s*/mo`));
+
+  // The wheel over the picture scrolls the page it is on, not the picture.
+  const pane = page.locator('.ws-left');
+  await page.locator('.rv-diagram-canvas').hover();
+  await page.mouse.wheel(0, 240);
+  await expect.poll(() => pane.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+
+  // Opened from the keyboard, a resource's panel has the keyboard at its way back.
+  const databaseRow = rows.getByRole('button', { name: /Postgres database/ });
+  await databaseRow.focus();
+  await page.keyboard.press('Enter');
+  const database = page.getByRole('complementary', { name: 'Postgres database settings' });
+  await expect(database.getByRole('button', { name: 'All resources' })).toBeFocused();
+  // The file says `deletionProtection: production`, and so does the control.
+  await expect(database.getByRole('tablist', { name: 'Block deleting' }).locator('[aria-selected="true"]')).toHaveText(
+    /Production/
+  );
+  await database.locator('label.stp-ui-radio', { hasText: 'db.t4g.micro' }).click();
+  await expect(page.locator('.monaco-editor .view-line', { hasText: 'instanceSize: db.t4g.micro' })).toBeVisible();
+  // Escape goes back, to the row the panel was opened from; a cheaper database has not moved it.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('complementary', { name: 'Overview' })).toBeVisible();
+  await expect(rows.getByRole('button', { name: /Postgres database/ })).toBeFocused();
+  await expect(rows.getByRole('button')).toHaveText([/Next\.js site/, /Postgres database/]);
 });
 
 test('stacktape.yml is editable with schema help, settings write into hand edits, and reset brings the generated file back', async ({

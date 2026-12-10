@@ -289,12 +289,16 @@ export const estimateOf = (state: WizardState, resourceNames?: readonly string[]
   const price = state.composition?.price;
   const resources = monthlyTotal(price);
   if (price === undefined || resources === undefined) return undefined;
-  const names = resourceNames ?? Object.keys(state.composition?.resources ?? {});
+  // Without the caller's list: what the composition has and what the estimator was asked to price (a hand-edited file).
+  const names = resourceNames ?? [
+    ...new Set([...Object.keys(state.composition?.resources ?? {}), ...Object.keys(price.byResource)])
+  ];
   // The estimator leaves a resource out of `resourceFlat` when it cannot price its fixed part.
   const unpriced = names.filter((name) => price.resourceFlat?.[name] === undefined);
   const count = secretNamesIn(state.configEdit?.yaml ?? state.composition?.configText?.yaml).length;
   const secretsMonthly = count * SECRET_MONTHLY;
-  const total = resources + secretsMonthly;
+  // The secrets' row shows its amount rounded like any other row: the total is made of what the rows show.
+  const total = resources + shownAmount(secretsMonthly);
   return {
     total,
     totalText: `${unpriced.length > 0 ? 'From ' : ''}${money(total)}`,
