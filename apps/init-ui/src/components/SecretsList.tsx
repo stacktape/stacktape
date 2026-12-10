@@ -266,7 +266,7 @@ function SecretRow({
     local === undefined
       ? undefined
       : local === 'local'
-        ? "This points to your machine, so it probably won't work on AWS."
+        ? 'Points to your machine. Change it if the deployed app needs another value.'
         : 'This looks like an example value.';
   const source = entry.source === undefined ? undefined : shortPath(entry.source.file, entry.source.line);
   const origin =
