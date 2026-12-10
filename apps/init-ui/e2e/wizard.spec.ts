@@ -708,7 +708,7 @@ test('a failed deploy names the fix in this project, keeps the retry, and a stop
   await expect(failure).toContainText('could not reach a database at localhost:5432');
   await expect(failure).toContainText('mainDatabase');
   await expect(failure).not.toContainText('myDatabase');
-  await expect(page.getByText(/AWS is deleting everything this deploy created/)).toBeVisible();
+  await expect(page.getByText(/AWS is deleting what this deploy created\. Secrets .* may remain/)).toBeVisible();
   await expect(page.getByRole('heading', { name: /Update your code to read POSTGRES_URL/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Deploy again' })).toBeEnabled();
   await page.getByRole('button', { name: 'Full error' }).click();
