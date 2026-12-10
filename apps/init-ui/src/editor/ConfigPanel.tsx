@@ -243,7 +243,7 @@ export function ConfigPanel({
                 value: 'template' as const,
                 label: 'CloudFormation',
                 icon: <BiLayer size={15} />,
-                title: 'The CloudFormation template this file compiles to, for a deploy to AWS. Read-only.'
+                title: 'The file compiles to this read-only CloudFormation template. Only a deploy changes AWS.'
               }
             ]}
             value={view}
