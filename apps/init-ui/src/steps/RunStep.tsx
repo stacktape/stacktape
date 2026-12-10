@@ -85,7 +85,9 @@ export function RunStep({
               {isStopped
                 ? `${cli('init')} was stopped`
                 : deployment.status === 'repairing'
-                  ? 'Fixing what went wrong'
+                  ? deployment.repairStep === 'waiting'
+                    ? 'Deploying again'
+                    : 'Checking what failed'
                   : isRollingBack(model)
                     ? `The deploy to ${deployment.stage} failed`
                     : `${update ? 'Updating' : 'Deploying to'} ${deployment.stage}`}

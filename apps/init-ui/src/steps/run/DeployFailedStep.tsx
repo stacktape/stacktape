@@ -211,7 +211,9 @@ export function DeployFailedStep({
                 <WithCode text={explained[0].cause} />
               ) : (
                 <>
-                  <WithCode text={lines[0] ?? 'Stacktape did not say why. The deploy log below may.'} />
+                  <WithCode
+                    text={lines[0] ?? 'Could not identify the cause. Check the full error or deploy log below.'}
+                  />
                   {lines.length > 1 && <pre className="r-error">{lines.slice(1, 8).join('\n')}</pre>}
                 </>
               )}

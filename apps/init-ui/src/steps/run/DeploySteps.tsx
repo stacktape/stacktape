@@ -194,7 +194,7 @@ function StepList({
   now: number;
   model: DeployModel;
 }) {
-  if (steps.length === 0) return <p className="r-empty">Nothing to report.</p>;
+  if (steps.length === 0) return <p className="r-empty">No steps recorded.</p>;
   return (
     <ul className="r-steps">
       {steps.map((step) => (

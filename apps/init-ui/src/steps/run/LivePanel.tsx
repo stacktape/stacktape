@@ -72,7 +72,7 @@ export function LivePanel({
       <section aria-label="Live" className="w-card w-live">
         {addresses.length === 0 ? (
           <p className="w-live-note">
-            It has no web address to open.
+            Everything was created. There is no web address to open.
             {isPublicDatabase(resources) && ' Its database accepts connections from the internet, with the password.'}
           </p>
         ) : (
@@ -323,8 +323,8 @@ function ManageDeployment({
               {protectedNames.length > 0 && (
                 <>
                   {' '}
-                  Deletion protection is on for <CodeNames names={protectedNames} />, so{' '}
-                  <span className="w-code">stacktape delete</span> refuses until you turn it off.
+                  Deletion protection is on for <CodeNames names={protectedNames} />, which blocks{' '}
+                  <span className="w-code">stacktape delete</span> until you turn it off.
                 </>
               )}
             </p>
@@ -444,7 +444,7 @@ function PromptChip({ prompt }: { prompt: string }) {
         title="Copy"
         type="button"
       >
-        <span className="r-prompt-text">“{prompt}”</span>
+        <span className="r-prompt-text">"{prompt}"</span>
         <span aria-hidden className="r-prompt-copy">
           {copied ? <BiCheck size={14} /> : <BiCopy size={13} />}
         </span>

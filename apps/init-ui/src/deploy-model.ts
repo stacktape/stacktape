@@ -192,7 +192,7 @@ const usefulDetail = (
     return message.replace(/^AWS credentials loaded\s*/i, '').replace(/^\((.*)\)$/, '$1') || undefined;
   }
   if (eventType === 'RESOLVE_CONFIG') return /\((\d+ AWS resources?)\)/.exec(message)?.[1];
-  if (eventType === 'INVALIDATE_CACHE') return 'Invalidation started';
+  if (eventType === 'INVALIDATE_CACHE') return 'Cache clear started';
   if (
     /^(Building code|Artifact uploaded|Container image uploaded|Deployment artifacts uploaded|Stack data refreshed|AWS metadata loaded|Deployment successful\.)$/.test(
       message
@@ -308,7 +308,7 @@ export const buildDeployModel = (
       line({
         ...(time === undefined ? {} : { time }),
         level: event.ok === true ? 'success' : 'error',
-        text: event.ok === true ? 'Deploy finished' : (event.message ?? 'The deploy failed.')
+        text: event.ok === true ? 'Deploy finished' : (event.message ?? 'Deploy failed')
       });
       continue;
     }

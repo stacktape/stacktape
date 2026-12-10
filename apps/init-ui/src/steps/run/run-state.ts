@@ -270,7 +270,7 @@ export const activeOperation = ({
   return {
     title: `${creating.length > 0 ? 'Creating' : 'Updating'} ${partsNamed(worked, resources, services)}`,
     ...(creating.some((name) => isDatabase(resources[name]))
-      ? { detail: 'A new database takes AWS 8–10 minutes. It is usually the longest part.' }
+      ? { detail: "A new database often takes AWS 8–10 minutes. It's usually the longest part." }
       : update
         ? { detail: 'Your app keeps running while it changes.' }
         : { detail: 'In your AWS account.' })

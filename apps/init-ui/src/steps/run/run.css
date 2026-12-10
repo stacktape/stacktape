@@ -1393,6 +1393,8 @@
       grid-row: 2;
       margin-top: -4px;
       padding-bottom: 4px;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
 
     .r-step-line .r-time {
