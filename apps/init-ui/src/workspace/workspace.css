@@ -1282,6 +1282,11 @@
     margin-left: -8px;
   }
 
+  /* Copy stays at the right end, also while there is nothing to pick beside it. */
+  .ws-editor-head-end[data-fills] > :last-child {
+    margin-left: auto;
+  }
+
   /* Narrow panels keep what the file's state is and drop the hints first. */
   @container ws-editor (max-width: 440px) {
     .ws-statusbar-hint {
@@ -1747,10 +1752,6 @@
     /* Three names on a phone: each takes its own width, not a third. */
     .ws-switch .stp-ui-tab {
       flex: 1 1 auto;
-    }
-
-    .ws-switch .stp-ui-tab {
-      flex: 1 1 0;
     }
 
     .ws-left,
