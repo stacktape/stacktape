@@ -210,7 +210,9 @@ const withoutNetwork = async <Result>(operation: () => Promise<Result>): Promise
   }
   const refuse = (destination: unknown): never => {
     wasRefused = true;
-    throw new Error(`The template preview does not contact AWS or the internet (asked for ${String(destination)}).`);
+    throw new Error(
+      `Couldn't reach ${String(destination)}: preview runs offline without contacting AWS or the internet.`
+    );
   };
   globalThis.fetch = Object.assign(async (input: Parameters<typeof fetch>[0]) => refuse(input), {
     preconnect: (input: Parameters<typeof fetch.preconnect>[0]) => refuse(input)

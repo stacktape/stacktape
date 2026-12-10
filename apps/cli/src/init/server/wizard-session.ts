@@ -2237,7 +2237,7 @@ export const startWizardSession = async ({
               if (edit?.error !== undefined) {
                 return Promise.resolve({
                   status: 'unavailable',
-                  detail: 'The file has an error. Fix it to see its template.'
+                  detail: 'Fix the config error to preview the template.'
                 });
               }
               const yaml = edit?.yaml ?? configText?.yaml;

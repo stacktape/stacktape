@@ -181,7 +181,7 @@ export function ConfigPanel({
 
   const fileEditor =
     language === 'typescript' && isReview && text === undefined ? (
-      <EditorLoading text="Writing the TypeScript…" />
+      <EditorLoading text={`Generating ${filename}…`} />
     ) : (
       <ConfigFileEditor
         docsOnTap={isTouch}
@@ -197,7 +197,7 @@ export function ConfigPanel({
         readOnlyMessage={
           isReview
             ? 'Not editable while stacktape init is disconnected or deploying.'
-            : 'Editable in a moment, once it is written.'
+            : 'Editable once the config finishes generating.'
         }
         resourceNames={keyLines}
         // The reveal lines a block up with its code, which can need the last lines higher than the bottom.
@@ -455,7 +455,7 @@ function TemplateStatusRow({ status }: { status: TemplateStatus }) {
             <Spinner /> Compiling on this machine, without AWS
           </>
         ) : status === 'stale' ? (
-          'Out of date until the file works again'
+          'Out of date until errors are fixed'
         ) : status === 'failed' ? (
           'Not compiled'
         ) : (
@@ -476,7 +476,7 @@ function CopyButton({ text, what }: { text: string | undefined; what: 'file' | '
   useEffect(() => () => clearTimeout(timer.current), []);
   return (
     <button
-      aria-label={copied ? 'Copied' : `Copy the ${what}`}
+      aria-label={copied ? 'Copied' : `Copy ${what}`}
       className="ws-editor-icon-button"
       disabled={text === undefined}
       onClick={async () => {
@@ -486,7 +486,7 @@ function CopyButton({ text, what }: { text: string | undefined; what: 'file' | '
         clearTimeout(timer.current);
         timer.current = setTimeout(() => setCopied(false), 1400);
       }}
-      title={copied ? 'Copied' : `Copy the ${what}`}
+      title={copied ? 'Copied' : `Copy ${what}`}
       type="button"
     >
       {copied ? <BiCheck aria-hidden size={16} /> : <BiCopy aria-hidden size={15} />}

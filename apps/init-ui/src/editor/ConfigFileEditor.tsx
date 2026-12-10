@@ -432,10 +432,10 @@ export default function ConfigFileEditor({
       <div className="ws-editor-loading">
         {types === 'loading' ? (
           <>
-            <Spinner /> Loading the stacktape types…
+            <Spinner /> Loading Stacktape types…
           </>
         ) : (
-          'The stacktape types could not be loaded. Reload the page to try again.'
+          "Couldn't load Stacktape types. Reload the page to try again."
         )}
       </div>
     );
