@@ -124,7 +124,7 @@ export function App() {
     void run(
       'write',
       () => session.write(writtenFormat(state, format)),
-      "Couldn't save the file. Check your terminal and try saving again."
+      "Couldn't save the file. Check the terminal, then try again."
     );
   }, [state, session, screen, busy, connection, format, run]);
 
@@ -204,7 +204,7 @@ export function App() {
         const next = await session.deploy(deployStage, region, expected);
         isStarted = next.deployment !== undefined && next.deployment.startedAt !== state.deployment?.startedAt;
       },
-      "Couldn't start the deploy. Check your terminal and try again."
+      "Couldn't start the deploy. Check the terminal, then try again."
     );
     return isStarted ? 'started' : isAnswered ? 'changed' : 'failed';
   };
@@ -236,7 +236,7 @@ export function App() {
         const isAwsBusy = target?.status === 'blocked' && (target.stackStatus ?? '').endsWith('IN_PROGRESS');
         if (next.deployment?.status === 'failed' && !isAwsBusy) go('deploy');
       },
-      "Couldn't start the deploy. Check your terminal and try again."
+      "Couldn't start the deploy. Check the terminal, then try again."
     );
   };
 
@@ -308,7 +308,7 @@ export function App() {
               const ok = await run(
                 'write',
                 () => session.write(writtenFormat(state, format)),
-                "Couldn't save the file. Check your terminal and try saving again."
+                "Couldn't save the file. Check the terminal, then try again."
               );
               if (ok) go('deploy');
             })()
@@ -449,11 +449,7 @@ export function App() {
             )
           }
           onRecheck={() =>
-            void run(
-              'recheck',
-              () => session.recheck(),
-              "Couldn't check AWS again. Check the terminal, then try again."
-            )
+            void run('recheck', () => session.recheck(), "Couldn't check AWS again. Check your terminal and try again.")
           }
           onSignIn={(request) => session.signIn(request)}
           state={state}

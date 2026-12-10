@@ -86,9 +86,8 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
 }) => {
   const wizard = await startWizard({ project: 'saas-starter', deploy: 'held' });
   await page.goto(wizard.url);
-  // The first screen promises that analyzing creates nothing, and that the deploy waits for the Deploy button.
+  // The first screen promises that analyzing creates nothing.
   await expect(page.getByText(/Doesn't change your code or create anything on AWS/)).toBeVisible();
-  await expect(page.getByText(/Only when you click Deploy/)).toBeVisible();
   // The four steps are stops on a track in the header; the current one is marked for assistive technology.
   await expect(page.getByRole('navigation', { name: 'Progress' }).locator('[aria-current="step"]')).toContainText(
     'Analyze'
@@ -196,9 +195,7 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   // Private network was chosen on Review, so the access server is part of it.
   await expect(summary).toContainText('Next.js site');
   await expect(summary).toContainText('Postgres database');
-  await expect(summary).toContainText('database access server');
-  // The release command runs in a one-off task of its own, which the deploy creates too.
-  await expect(summary).toContainText('app release task');
+  await expect(summary).toContainText('Database access server');
   await expect(summary).toContainText(/\$\d+\/month \+ usage/);
   await expect(summary).toContainText('12–18 min');
 
@@ -208,7 +205,7 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   await expect(page.locator('.stp-diagram__node[data-progress]').first()).toBeVisible();
   const progress = page.getByRole('complementary', { name: 'Deploy progress' });
   await expect(progress).toContainText('Creating AWS resources');
-  await expect(page.getByText(/Closing this tab does not stop the deploy/)).toBeVisible();
+  await expect(page.getByText(/You can close this tab/)).toBeVisible();
   await expect(page.locator('[aria-current="step"]')).toContainText('Deploy');
   // The held deploy waits on the database: its AWS resources are listed under it, the one AWS is creating first.
   const databaseGroup = progress.getByRole('region', { name: 'Postgres database' });
@@ -257,7 +254,7 @@ test('Review lists resources in one order, adds its rows up to the total, and a 
 
   // What people open first, then where the data lives; never by price.
   const rows = page.getByRole('list', { name: 'Resources' });
-  await expect(rows.getByRole('button')).toHaveText([/Next\.js site/, /Postgres database/]);
+  await expect(rows.locator('button.rv-row')).toHaveText([/Next\.js site/, /Postgres database/]);
   // The estimate is what the rows add up to, the stored secrets among them.
   await expect(rows).toContainText(/\d+ secrets?/);
   await expect(rows.locator('.rv-price').last()).toContainText(/\$\d/);
@@ -287,7 +284,7 @@ test('Review lists resources in one order, adds its rows up to the total, and a 
   await page.keyboard.press('Escape');
   await expect(page.getByRole('complementary', { name: 'Overview' })).toBeVisible();
   await expect(rows.getByRole('button', { name: /Postgres database/ })).toBeFocused();
-  await expect(rows.getByRole('button')).toHaveText([/Next\.js site/, /Postgres database/]);
+  await expect(rows.locator('button.rv-row')).toHaveText([/Next\.js site/, /Postgres database/]);
 });
 
 test('stacktape.yml is editable with schema help, settings write into hand edits, and reset brings the generated file back', async ({
@@ -536,7 +533,7 @@ test('the analysis draws the project as a file tree, then ties each resource to 
   await expect(tree.locator('[data-mark="reading"]')).toHaveAttribute('data-path', '.env.example');
   await expect(tree.locator('[data-path="package.json"][data-mark="read"]')).toBeVisible();
   // Of an environment file the agent gets the names, never the values.
-  await expect(page.locator('.ws-status')).toContainText('Claude Code is reading only the names in .env.example');
+  await expect(page.locator('.ws-status')).toContainText('Claude Code is reading names in .env.example');
   await expect(page.locator('.ws-elapsed')).toHaveText(/^\d:\d\d of about 1 min$/);
   await expect(page.locator('.ws-tree-window .ws-window-meta')).toHaveText('55 files');
   // Folders say what they leave out, and folded ones how many files they hold (what fits is `file-tree.spec.ts`'s).
@@ -877,6 +874,26 @@ test('a secret that is in AWS already is kept; only Replace writes over it', asy
   await deployButton(page).click();
   await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
   expect(saved).toEqual([]);
+});
+
+test('a stack that changed after the page looked is not deployed to, and a phone says so at the button', async ({
+  page,
+  startWizard
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const wizard = await startWizard({
+    project: 'saas-starter',
+    target: 'appears',
+    existingSecrets: ['stripe_secret_key', 'auth_secret']
+  });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await deployButton(page).click();
+  await expect(page.locator('.w-bar')).toContainText('Nothing was deployed: the stack changed since you looked.');
+  await expect(page).toHaveURL(/#deploy$/);
+  await expect(page.getByRole('button', { name: 'Update dev' })).toBeEnabled();
 });
 
 test('a deploy the CLI does not answer says so beside the button, and can be pressed again', async ({

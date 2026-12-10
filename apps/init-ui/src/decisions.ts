@@ -76,6 +76,47 @@ const dependencyName = (parameters: Record<string, unknown>): string => {
   );
 };
 
+/**
+ * "Neon database": the name of a dependency the app keeps where it is, for the list of what this deploy does not
+ * create. Undefined for every other decision and for the choice to create a new one.
+ */
+export const keptDependencyLabel = (decision: {
+  kind: string;
+  chosen: string;
+  parameters: Record<string, unknown>;
+}): string | undefined => {
+  if (decision.kind !== 'external-database-disposition' || decision.chosen !== 'point-at-existing') return undefined;
+  const provider = text(decision.parameters, 'provider');
+  const known = provider === 'self-hosted' ? undefined : PROVIDER_LABELS[provider];
+  return `${known ?? 'Existing'} ${dependencyName(decision.parameters)}`;
+};
+
+/**
+ * The order decisions are listed in: what changes which resources exist first, then where data lives, then how one
+ * resource is built and run. A kind not named here goes last.
+ */
+const CONSEQUENCE_ORDER: readonly string[] = [
+  'external-database-disposition',
+  'service-deployment-intent',
+  'unconfirmed-claim',
+  'database-engine-ambiguous',
+  'sqlite-persistence',
+  'local-filesystem-writes',
+  'migration-timing-unknown',
+  'cross-service-target-unknown',
+  'environment-variable-timing',
+  'schedule-unknown',
+  'command-unknown',
+  'conflicting-observation',
+  'dockerfile-ownership',
+  'stage-intent'
+];
+
+export const consequenceRank = (kind: string): number => {
+  const index = CONSEQUENCE_ORDER.indexOf(kind);
+  return index === -1 ? CONSEQUENCE_ORDER.length : index;
+};
+
 export const DECISION_COPY: Record<string, DecisionCopy> = {
   'external-database-disposition': {
     label: (parameters) => `Existing ${dependencyName(parameters)}`,
@@ -180,7 +221,7 @@ export const DECISION_COPY: Record<string, DecisionCopy> = {
   },
 
   'environment-variable-timing': {
-    label: (parameters) => text(parameters, 'environmentVariableName', 'Setting'),
+    label: (parameters) => `${text(parameters, 'environmentVariableName', 'Setting')} is read`,
     summary: (parameters, chosen) =>
       chosen === 'build-time'
         ? `Baking ${text(parameters, 'environmentVariableName', 'a value')} in when your app is built`
@@ -223,7 +264,7 @@ export const DECISION_COPY: Record<string, DecisionCopy> = {
   },
 
   'service-deployment-intent': {
-    label: (parameters) => text(parameters, 'serviceName', 'Service'),
+    label: (parameters) => `Deploy ${text(parameters, 'serviceName', 'this service')}`,
     summary: (parameters, chosen) =>
       chosen === 'deploy'
         ? `Deploying ${text(parameters, 'serviceName', 'this')}`
@@ -233,7 +274,7 @@ export const DECISION_COPY: Record<string, DecisionCopy> = {
   },
 
   'unconfirmed-claim': {
-    label: (parameters) => text(parameters, 'claimedValue', 'Detected resource'),
+    label: (parameters) => `Uses ${text(parameters, 'claimedValue', 'a detected resource')}`,
     summary: (parameters) => `Including ${text(parameters, 'claimedValue', 'this')}`,
     detail: (parameters) =>
       `We are fairly sure your project uses ${text(parameters, 'claimedValue', 'this')}, but could not point at a line that proves it. Leaving it in costs a little if we are wrong; taking it out breaks your app if we are right.`,

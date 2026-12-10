@@ -730,38 +730,39 @@ describe('startWizardSession', () => {
       expect(deploys).toBe(1);
     });
 
-    describe('the region the file declares', () => {
-      type RegionState = {
-        region?: string;
-        configFile?: { region?: string };
-        composition?: { configText?: { yaml: string } };
+    type PageState = {
+      region?: string;
+      configFile?: { region?: string };
+      composition?: { configText?: { yaml: string } };
+      deployment?: { status: string };
+    };
+    const connect = async () => {
+      const origin = `http://127.0.0.1:${session!.server.port}`;
+      const token = new URL(session!.server.url).hash.replace('#token=', '');
+      const handshake = await fetch(`${origin}/api/handshake?token=${token}`, {
+        method: 'POST',
+        headers: { Origin: origin }
+      });
+      const cookie = handshake.headers.get('set-cookie')?.split(';')[0] ?? '';
+      const { csrfToken } = (await handshake.json()) as { csrfToken: string };
+      const headers = {
+        Origin: origin,
+        Cookie: cookie,
+        'Content-Type': 'application/json',
+        'x-csrf-token': csrfToken
       };
-      const connect = async () => {
-        const origin = `http://127.0.0.1:${session!.server.port}`;
-        const token = new URL(session!.server.url).hash.replace('#token=', '');
-        const handshake = await fetch(`${origin}/api/handshake?token=${token}`, {
-          method: 'POST',
-          headers: { Origin: origin }
-        });
-        const cookie = handshake.headers.get('set-cookie')?.split(';')[0] ?? '';
-        const { csrfToken } = (await handshake.json()) as { csrfToken: string };
-        const headers = {
-          Origin: origin,
-          Cookie: cookie,
-          'Content-Type': 'application/json',
-          'x-csrf-token': csrfToken
-        };
-        const post = async (path: string, body: unknown = {}) =>
-          (await (
-            await fetch(`${origin}${path}`, { method: 'POST', headers, body: JSON.stringify(body) })
-          ).json()) as RegionState;
-        const state = async () => (await (await fetch(`${origin}/api/state`, { headers })).json()) as RegionState;
-        return { post, state };
-      };
-      const until = async (condition: () => Promise<boolean>) => {
-        for (let attempt = 0; attempt < 100 && !(await condition()); attempt++) await Bun.sleep(10);
-      };
+      const post = async (path: string, body: unknown = {}) =>
+        (await (
+          await fetch(`${origin}${path}`, { method: 'POST', headers, body: JSON.stringify(body) })
+        ).json()) as PageState;
+      const state = async () => (await (await fetch(`${origin}/api/state`, { headers })).json()) as PageState;
+      return { post, state };
+    };
+    const until = async (condition: () => Promise<boolean>) => {
+      for (let attempt = 0; attempt < 100 && !(await condition()); attempt++) await Bun.sleep(10);
+    };
 
+    describe('the region the file declares', () => {
       it('is decided when the file is written, after an identity check that answered late, and follows a recheck', async () => {
         const declared: Array<string | undefined> = [];
         const identityRegions = ['us-east-1', 'ap-southeast-2'];
@@ -835,6 +836,49 @@ describe('startWizardSession', () => {
         expect(moved.region).toBe('us-west-2');
         expect(moved.configFile).toBeUndefined();
       });
+    });
+
+    it('starts a deploy that is pressed while the page still looks at the stack', async () => {
+      let release: (() => void) | undefined;
+      let isHeld = false;
+      const absent = {
+        schemaVersion: INIT_TARGET_SCHEMA_VERSION,
+        status: 'absent' as const,
+        accountId: '123456789012',
+        stackName: 'demo-dev',
+        projectName: 'demo',
+        stage: 'dev',
+        region: 'eu-west-1',
+        configSha256: CONFIG_SHA256
+      };
+      session = await startWizardSession({
+        projectName: 'demo',
+        result: resultFor(factsWith({})),
+        write: async () => ({ path: '/repo/stacktape.yml', filename: 'stacktape.yml' }),
+        inspectDeployTarget: async () => {
+          if (isHeld) {
+            isHeld = false;
+            await new Promise<void>((resolve) => {
+              release = resolve;
+            });
+          }
+          return absent;
+        },
+        deploy: async () => ({ ok: true, code: 'OK', message: 'Deployed' })
+      });
+      const { post, state } = await connect();
+      await post('/api/write', { format: 'yaml' });
+      const where = { stage: 'dev', region: 'eu-west-1' };
+      await post('/api/deploy', { ...where, expected: { kind: 'check' } });
+
+      isHeld = true;
+      const looking = post('/api/deploy', { ...where, expected: { kind: 'check' } });
+      await until(async () => release !== undefined);
+      const deploying = post('/api/deploy', { ...where, expected: { kind: 'create' } });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      release!();
+      await Promise.all([looking, deploying]);
+      await until(async () => (await state()).deployment?.status === 'succeeded');
     });
 
     it('streams a deploy to the page and ends with its outcome', async () => {

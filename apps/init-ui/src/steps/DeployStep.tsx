@@ -159,21 +159,20 @@ export function DeployStep({
 
   // The read-only target check runs by itself once there is a file and an AWS identity, and again after the stage
   // changes (then after a pause, so typing a stage name does not fire a check per letter).
-  const checkedFor = useRef<string | undefined>(undefined);
+  const askedFor = useRef<string | undefined>(undefined);
   const typedStage = useRef(stage);
   useEffect(() => {
     if (file === undefined || state.awsIdentity?.available !== true || stage === '' || isLocked) return;
     const key = `${file.path}|${stage}|${region}|${state.awsIdentity.accountId}`;
-    if (target !== undefined && checkedFor.current === key) return;
-    if (target !== undefined) {
-      checkedFor.current = key;
-      return;
-    }
+    // One check at a time for one target: the page hears from the CLI often while it waits for the answer.
+    if (target !== undefined || askedFor.current === key) return;
     const timer = setTimeout(
       () => {
-        checkedFor.current = key;
+        askedFor.current = key;
         typedStage.current = stage;
-        void onCheckTarget(stage, region);
+        void onCheckTarget(stage, region).finally(() => {
+          if (askedFor.current === key) askedFor.current = undefined;
+        });
       },
       typedStage.current === stage ? 0 : 450
     );
@@ -904,7 +903,18 @@ export function DeployStep({
       <ActionBar
         align="column"
         className={`is-deploy${isReady ? ' is-ready' : ''}`}
-        note={<span>{note}</span>}
+        note={
+          <span>
+            {/* On a narrow screen the summary that says so is at the end of the page. */}
+            {stackChanged && !isWorking && todos.length === 0 && !isActionFailure ? (
+              <span className="w-error-text" role="alert">
+                Nothing was deployed: the stack changed since you looked.
+              </span>
+            ) : (
+              note
+            )}
+          </span>
+        }
         price={<MonthlyPrice state={state} />}
       >
         {deployButton('w-big')}

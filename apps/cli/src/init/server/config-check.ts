@@ -48,6 +48,17 @@ const humanise = (text: string, resource: string | undefined, path: string[]): L
       ...(resource ? { resource } : {})
     };
   }
+  // "Invalid value `"no"` at `.resources.db.properties.deletionProtection`", or with the path in front.
+  const badValue = /^Invalid value `(.+?)`(?: at `([^`]+)`)?/.exec(text);
+  const where = badValue?.[2] === undefined ? path : keysOf(badValue[2]);
+  const name = where.findLast((key) => !/^\d+$/.test(key));
+  if (badValue !== null && name !== undefined) {
+    return {
+      message: badValue[1]!.length > 40 ? `${name} has a wrong value.` : `${name} cannot be ${badValue[1]}.`,
+      path: where,
+      ...(resource ? { resource } : {})
+    };
+  }
   return { message: plain(text), path, ...(resource ? { resource } : {}) };
 };
 
@@ -100,7 +111,9 @@ const problemsIn = (error: string): Located[] => {
     }
     const hint = /^Hint: (.+)$/.exec(line.trim());
     const last = found.at(-1);
-    if (hint !== null && last !== undefined) last.hint = plain(hint[1]!);
+    // The list of every type there is: the editor suggests them.
+    const help = hint === null ? '' : plain(hint[1]!.replace(/\s*Valid types:.*$/, ''));
+    if (help !== '' && last !== undefined) last.hint = help;
   }
   return found.length === 0 ? [sentence(error.trim())] : found;
 };
