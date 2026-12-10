@@ -1,7 +1,11 @@
-import { expect, test } from 'bun:test';
+import { expect, setDefaultTimeout, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+
+// Each test runs the CLI code in several child processes, which Windows starts slowly.
+const CHILD_TIMEOUT_MS = 20_000;
+setDefaultTimeout(60_000);
 
 const collector = (status = 200) => {
   const requests: { body: string; pathname: string }[] = [];
@@ -58,6 +62,8 @@ const collector = (status = 200) => {
           PATH: process.env.PATH,
           HOME: home,
           USERPROFILE: home,
+          // Bun keeps this cache in the home directory, so an empty home would transpile the CLI again in every run.
+          BUN_RUNTIME_TRANSPILER_CACHE_PATH: join(tmpdir(), 'stacktape-telemetry-transpiler-cache'),
           POSTHOG_PROJECT_TOKEN: 'phc_synthetic_test',
           POSTHOG_HOST: `http://127.0.0.1:${server.port}`,
           POSTHOG_ENVIRONMENT: 'test',
@@ -74,7 +80,7 @@ const collector = (status = 200) => {
     );
     const stdout = new Response(child.stdout).text();
     const stderr = new Response(child.stderr).text();
-    const timeout = setTimeout(() => child.kill(), 5000);
+    const timeout = setTimeout(() => child.kill(), CHILD_TIMEOUT_MS);
     try {
       expect(await child.exited).toBe(0);
       expect(await stderr).toBe('');
@@ -323,7 +329,7 @@ test('without an account nothing is sent before the notice, in CI or after an op
   } finally {
     stop();
   }
-}, 60_000);
+});
 
 test('without an account a command reports only fixed labels, counts, durations and random IDs', async () => {
   const { requests, run, stop } = collector();
