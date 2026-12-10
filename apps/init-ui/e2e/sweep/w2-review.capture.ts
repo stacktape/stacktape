@@ -386,15 +386,15 @@ flow('The site', SAAS, async (context) => {
   });
   await domain.fill('app.acme.io');
   await shootChange(context, {
-    title: `${label}, rendered near visitors`,
-    note: 'They turned on “Render near visitors” (edge rendering), which rules out keeping instances warm.',
-    reach: () => page.getByRole('switch', { name: 'Render near visitors' }).click()
-  });
-  await shootChange(context, {
     title: `${label}, streaming turned on or off`,
     note: 'They flipped “Stream responses”.',
     sizes: DESKTOP,
     reach: () => page.getByRole('switch', { name: 'Stream responses' }).click()
+  });
+  await shootChange(context, {
+    title: `${label}, rendered near visitors`,
+    note: 'They turned on “Render near visitors” (edge rendering), which rules out keeping instances warm.',
+    reach: () => page.getByRole('switch', { name: 'Render near visitors' }).click()
   });
 });
 
@@ -418,7 +418,10 @@ const replaceAll = async (page: Page, change: (text: string) => string) => {
   const editor = page.locator('#config-file .monaco-editor').first();
   await editor.locator('.view-line').first().click();
   await page.keyboard.press('Control+A');
-  await page.keyboard.insertText(change(text));
+  // Pasted, not typed: the editor indents what is typed.
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate((next) => navigator.clipboard.writeText(next), change(text));
+  await page.keyboard.press('Control+V');
 };
 
 flow('Editing the YAML', SAAS, async (context) => {
@@ -577,7 +580,9 @@ flow('Editing the YAML', SAAS, async (context) => {
     sizes: TWO,
     viewportOnly: true,
     reach: async () => {
-      await replaceAll(page, () => ' ');
+      await page.locator('#config-file .monaco-editor').first().click();
+      await page.keyboard.press('Control+A');
+      await page.keyboard.press('Delete');
       await pause(page, 2000);
     }
   });
@@ -830,11 +835,6 @@ flow('A Remix app with SQLite, from Fly.io', { project: 'epic-stack', ...NEWCOME
     .catch(() => {});
   await shootDetails(context, 'Express service');
   await shootChange(context, {
-    title: 'Express service, more copies',
-    note: 'They chose 2 for “Copies always running” on a service with a SQLite disk.',
-    reach: () => settingRow(page, 'Copies always running').first().getByRole('tab').nth(1).click()
-  });
-  await shootChange(context, {
     title: 'Express service, a bigger size',
     note: 'They chose a bigger CPU and memory size.',
     sizes: DESKTOP,
@@ -897,7 +897,15 @@ flow(
         sizes,
         reach: () => openResource(page, label)
       });
-      if (label !== 'FastAPI service') await shootDetails(context, label);
+      if (label === 'FastAPI service') {
+        await shootChange(context, {
+          title: 'FastAPI service, more copies',
+          note: 'They chose 2 for “Copies always running” of the API.',
+          reach: () => settingRow(page, 'Copies always running').first().getByRole('tab').nth(1).click()
+        });
+      } else {
+        await shootDetails(context, label);
+      }
       /* oxlint-enable no-await-in-loop */
     }
     await shoot({
