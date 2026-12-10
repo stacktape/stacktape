@@ -189,18 +189,15 @@ export function SignInPanel({
               openConsoleTab(signIn.verificationUriComplete);
             }}
             ref={reopenButton}
-            variant="secondary"
+            variant={wasTabBlocked ? 'primary' : 'secondary'}
           >
-            Open the Console tab again
+            {wasTabBlocked ? 'Open the Console' : 'Open the Console tab again'}
           </Button>
           <Button isLoading={busy === 'cancel'} onClick={cancel} variant="plain">
             Cancel
           </Button>
         </div>
-        <p className="wizard-signin-footnote">
-          On another device, open <span className="wizard-code [overflow-wrap:anywhere]">{signIn.verificationUri}</span>{' '}
-          and enter the code. Never approve a code someone else sent you.
-        </p>
+        <p className="wizard-signin-footnote">Never approve a code someone else sent you.</p>
       </div>
     );
   }
