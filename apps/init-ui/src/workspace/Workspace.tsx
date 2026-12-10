@@ -603,7 +603,7 @@ export function Workspace({
   const barNote =
     parseError !== undefined
       ? `Fix the ${draft.shown === 'yaml' ? 'YAML' : 'TypeScript'} to continue.`
-      : `Saves ${filename}`;
+      : `Saves ${filename}${draft.shown === 'typescript' && state.hasPackageJson === true ? ', updates package.json' : ''}`;
   const showFile = !stacked || phase !== 'review' || stackedView === 'file';
   const showLeft = !stacked || phase !== 'review' || stackedView === 'architecture';
 

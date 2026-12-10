@@ -271,14 +271,14 @@ const displayResult = ({
         ? ['the secret', 'the command asks for its value']
         : ['the secrets', 'each command asks for its value'];
     lines.push(tuiManager.makeBold(`Create ${what} the starter needs ${color.dim(`(${how})`)}:`));
-    lines.push(...commands.secrets.map((command) => `  ${tuiManager.prettyCommand(command)}`));
+    lines.push(...commands.secrets.map((command) => `  ${command}`));
   }
   lines.push(
     tuiManager.makeBold(`Run hybrid-local dev mode ${color.dim('(deploys minimal, free dev stack to AWS)')}:`)
   );
-  lines.push(`  ${tuiManager.prettyCommand(commands.dev)}`);
+  lines.push(`  ${commands.dev}`);
   lines.push(tuiManager.makeBold('Deploy to AWS:'));
-  lines.push(`  ${tuiManager.prettyCommand(commands.deploy)}`);
+  lines.push(`  ${commands.deploy}`);
 
   tuiManager.printBox({ title: projectToUse.name, lines });
 };
