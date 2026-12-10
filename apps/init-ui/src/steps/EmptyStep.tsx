@@ -94,7 +94,7 @@ export function EmptyStep({
                   Analyze again
                 </Button>
               }
-              description={`Only manifests and config files were read. ${agent.label} reads source code too.`}
+              description={`Stacktape analyzed this folder without ${agent.label}.`}
               icon={<BiSearchAlt size={17} />}
               title={`Analyze again with ${agent.label}`}
             />

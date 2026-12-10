@@ -695,7 +695,7 @@ export const connect = async (): Promise<Session> => {
         body: '{}'
       });
       if (!checked.ok) {
-        throw new SessionError('Could not check your sign-in status. Try again.');
+        throw new SessionError("Couldn't run the check. Try again.");
       }
       publish((await checked.json()) as WizardState);
       return current;

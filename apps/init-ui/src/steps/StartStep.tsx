@@ -59,7 +59,7 @@ const usageNote = (state: WizardState): string =>
     ? 'The CLI sends usage stats.'
     : state.stacktapeAccount.signedIn
       ? 'The CLI sends usage stats and crash reports linked to your Stacktape account.'
-      : 'Sends anonymous usage statistics, never code or names.';
+      : 'The CLI sends anonymous usage stats with no code, project, or file names.';
 
 /**
  * The first screen: the four steps from here to a running app as a track across the page (on a phone, down it), then

@@ -649,8 +649,10 @@ export function Workspace({
     <button className="ws-fix" onClick={goToProblem} type="button">
       {brokenLine === undefined ? `${fixLabel} to continue` : `Go to error on line ${brokenLine}`}
     </button>
+  ) : draft.shown === 'typescript' && state.hasPackageJson === true ? (
+    `Saves ${filename} and updates package.json.`
   ) : (
-    `Saves ${filename}${draft.shown === 'typescript' && state.hasPackageJson === true ? ' and updates package.json.' : ''}`
+    `This saves ${filename} without deploying.`
   );
   // A phone's bar has room for the price and the button only: what the click does is said above it. Beside a file the
   // project already has, which of the two is written comes first on the page.

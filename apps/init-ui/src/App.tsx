@@ -373,7 +373,7 @@ export function App() {
           onEditFile={() => go('review')}
           onLoadEnvironment={session.readEnvironmentValues}
           onRecheck={async () => {
-            await run('recheck', () => session.recheck(), 'Couldn’t check again. Try once more.');
+            await run('recheck', () => session.recheck(), "Couldn't run the check. Try again.");
           }}
           onRegion={(region) => void run('region', () => session.setRegion(region), "Couldn't switch to that region.")}
           onSecret={async (name, value, replace) => {
@@ -440,7 +440,7 @@ export function App() {
             )
           }
           onRecheck={() =>
-            void run('recheck', () => session.recheck(), "Couldn't check AWS again. Check your terminal and try again.")
+            void run('recheck', () => session.recheck(), "Couldn't check if you're signed in to Stacktape. Try again.")
           }
           onSignIn={(request) => session.signIn(request)}
           state={state}
