@@ -37,8 +37,8 @@ export const PROOF = {
 type Question = { q: string; a: string; link?: { label: string; href: string } };
 
 /**
- * The live page's questions that the nine sections above do not answer, in the order a buyer asks them before trying.
- * Answers are the live ones cut to two or three sentences; what a section already shows (the invoice, the measured
+ * The questions that the nine sections above do not answer, in the order a buyer asks them before trying. Most answers
+ * are the live ones cut to two or three sentences; what a section already shows (the invoice, the measured
  * deploy times, the shared Slack channel) is left to that section. In `a`, what stands between backticks is code.
  *
  * Left out because a section answers them: "What happens if we stop using Stacktape?" (ownership) and "Does it work
@@ -51,6 +51,7 @@ type Question = { q: string; a: string; link?: { label: string; href: string } }
  *   docs/configuration/overrides-and-escape-hatches.mdx.
  * - PaaS comparison: docs/ci-cd-and-gitops/gitops-with-console.mdx, docs/stacktape-console/billing-and-subscription.mdx.
  * - IaC comparison: docs/cli/init.mdx, docs/stacktape-console/console-overview.mdx.
+ * - SOC 2: docs/stacktape-console/security-and-compliance.mdx.
  * - Data: docs/index.mdx, docs/observability/error-tracking.mdx, docs/stacktape-console/security-scanning.mdx,
  *   docs/managing-costs/dashboards.mdx.
  */
@@ -77,6 +78,18 @@ export const QUESTIONS: { title: string; list: Question[] } = {
     {
       q: 'How does it compare to Terraform, CDK or SST?',
       a: 'They give you building blocks to maintain. Stacktape proposes your stack from code. The Console adds Git deploys, monitoring, security, incident alerts and cost tracking.'
+    },
+    {
+      q: 'When is Stacktape the wrong choice?',
+      a: "When you need more than AWS: Stacktape does not deploy to other clouds or your own servers. When a platform team wants to run Kubernetes or its own Terraform. And when one small app on a PaaS is all you need and you don't want an AWS account."
+    },
+    {
+      q: 'Is Stacktape SOC 2 compliant?',
+      a: 'No. Stacktape has no SOC 2 or ISO 27001 report. Your app, databases and secrets stay in your own AWS account, and on the Enterprise plan the Console can run single-tenant in your AWS account too, by agreement. Our answers to a typical security questionnaire are in the docs.',
+      link: {
+        label: 'Security and compliance',
+        href: 'https://docs.stacktape.com/stacktape-console/security-and-compliance'
+      }
     },
     {
       q: 'What data leaves our AWS account?',
