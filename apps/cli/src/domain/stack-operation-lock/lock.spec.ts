@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import {
   acquireStackLock,
   STACK_LOCK_LEASE_MS,
+  STACK_LOCK_RUNTIME_GUARD_MS,
+  STACK_LOCK_RUNTIME_MAX_TENURE_MS,
   STACK_LOCK_WAIT_POLL_MS,
   StackLockedError,
   StackLockLostError,
@@ -9,28 +11,37 @@ import {
   type StackLockStore
 } from './lock';
 
+/**
+ * The time S3 would report. The lock decides whether a lease has ended from the store's times only, so the memory
+ * store keeps them: each `options(...)` makes its clock the store's clock, as if S3 and that caller agreed on the time.
+ */
+let storeNow: () => number = () => 0;
+
 const memoryStore = () => {
-  let object: { etag: string; body: string } | undefined;
+  let object: { etag: string; body: string; lastModifiedMs: number } | undefined;
   let revision = 0;
   const write = (body: string) => {
     revision += 1;
-    object = { etag: `etag-${revision}`, body };
+    object = { etag: `etag-${revision}`, body, lastModifiedMs: storeNow() };
     return { etag: object.etag };
   };
   const store: StackLockStore = {
     create: async (body) => (object ? 'conflict' : write(body)),
-    read: async () => object,
+    read: async () => object && { ...object, serverNowMs: storeNow() },
     replace: async (body, etag) => (object?.etag === etag ? write(body) : 'conflict')
   };
   return { store, current: () => object };
 };
 
-const options = (store: StackLockStore, invocationId: string, now: () => number) => ({
-  store,
-  invocationId,
-  operation: 'deploy',
-  now,
-  setRenewTimer: () => () => {}
+const options = (store: StackLockStore, invocationId: string, now: () => number) => {
+  storeNow = now;
+  return { store, invocationId, operation: 'deploy', now, setRenewTimer: () => () => {} };
+};
+
+/** The same for a run of an internal workflow, which holds the lock as `runtime`. */
+const runOptions = (store: StackLockStore, invocationId: string, now: () => number) => ({
+  ...options(store, invocationId, now),
+  kind: 'runtime' as const
 });
 
 describe('stack operation lock', () => {
@@ -191,7 +202,7 @@ describe('stack operation lock', () => {
     expect(secondDone).toBe(false);
     finishWrite();
     await Promise.all([first, second]);
-    expect(JSON.parse(current()!.body)).toEqual({ released: true, releasedAtMs: 0 });
+    expect(JSON.parse(current()!.body)).toEqual({ released: true, releasedAtMs: 0, fence: 1 });
   });
 
   test('confirmations at the same time do not read as a takeover', async () => {
@@ -339,5 +350,300 @@ describe('waiting for the stack lock', () => {
         onWaiting: () => {}
       })
     ).rejects.toBe(failure);
+  });
+});
+
+/**
+ * What code inside the stack needs from the lease on top of what the CLI needs: a tenure that cannot be continued once
+ * anyone else held the lease, the bucket's clock instead of the holder's, and a renewal whose answer was lost.
+ */
+describe('stack operation lock: tenures, the store clock and lost answers', () => {
+  test('a kept tenure is continued only while nobody else held the lease', async () => {
+    const { store, current } = memoryStore();
+    const first = await acquireStackLock(options(store, 'run-a', () => 0));
+    await first.keep();
+    expect(JSON.parse(current()!.body)).toMatchObject({ invocationId: 'run-a', tenureId: first.tenureId, kept: true });
+    const continued = await acquireStackLock({
+      ...options(store, 'run-a', () => 1000),
+      resumeTenureId: first.tenureId
+    });
+    await continued.keep();
+
+    // Run A sleeps past its lease. Run B takes over, does its work and gives the lease back.
+    const other = await acquireStackLock(options(store, 'run-b', () => STACK_LOCK_LEASE_MS + 2000));
+    await other.release();
+    await expect(
+      acquireStackLock({
+        ...options(store, 'run-a', () => STACK_LOCK_LEASE_MS + 3000),
+        resumeTenureId: continued.tenureId
+      })
+    ).rejects.toBeInstanceOf(StackLockLostError);
+    // Also while B still holds it.
+    await acquireStackLock(options(store, 'run-b', () => STACK_LOCK_LEASE_MS + 4000));
+    await expect(
+      acquireStackLock({
+        ...options(store, 'run-a', () => STACK_LOCK_LEASE_MS + 5000),
+        resumeTenureId: continued.tenureId
+      })
+    ).rejects.toBeInstanceOf(StackLockLostError);
+  });
+
+  test('a kept lease is not taken again by its holder without the tenure', async () => {
+    const { store } = memoryStore();
+    await (await acquireStackLock(options(store, 'run-a', () => 0))).keep();
+    await expect(acquireStackLock(options(store, 'run-a', () => 1000))).rejects.toThrow(/resumeTenureId/u);
+  });
+
+  test('each acquisition is a new tenure, also for the same holder retrying a step', async () => {
+    const { store } = memoryStore();
+    const first = await acquireStackLock(options(store, 'run-a', () => 0));
+    const again = await acquireStackLock(options(store, 'run-a', () => 1000));
+    expect(again.tenureId).not.toBe(first.tenureId);
+  });
+
+  test('the store clock decides whether a lease has ended, not the clock of whoever asks', async () => {
+    const { store } = memoryStore();
+    await acquireStackLock(options(store, 'laptop', () => 0));
+    const withStoreClock = (ageMs: number): StackLockStore => ({
+      ...store,
+      read: async () => {
+        const object = await store.read();
+        return object && { ...object, lastModifiedMs: 5_000_000, serverNowMs: 5_000_000 + ageMs };
+      }
+    });
+    // The asker's clock says the lease ended long ago; the bucket says it was renewed ten seconds ago.
+    const early = await acquireStackLock(
+      options(withStoreClock(10_000), 'runtime', () => 10 * STACK_LOCK_LEASE_MS)
+    ).catch((caught) => caught);
+    expect(early).toBeInstanceOf(StackLockedError);
+    expect(early.retryAfterMs).toBe(STACK_LOCK_LEASE_MS - 10_000);
+    // The asker's clock says the lease is fresh; the bucket says it ended.
+    const taken = await acquireStackLock(options(withStoreClock(STACK_LOCK_LEASE_MS), 'runtime', () => 1));
+    expect(taken.tookOverFrom?.invocationId).toBe('laptop');
+  });
+
+  test('a holder that may not be taken over keeps its ended lease', async () => {
+    const { store, current } = memoryStore();
+    await acquireStackLock(options(store, 'killed-deploy', () => 0));
+    const refused = await acquireStackLock({
+      ...options(store, 'run-a', () => 10 * STACK_LOCK_LEASE_MS),
+      kind: 'runtime',
+      mayTakeOver: (holder) => holder.kind === 'runtime'
+    }).catch((caught) => caught);
+    expect(refused).toBeInstanceOf(StackLockedError);
+    expect(refused.holder.invocationId).toBe('killed-deploy');
+    expect(JSON.parse(current()!.body).invocationId).toBe('killed-deploy');
+    // The next deploy still learns that it took over from a stopped operation.
+    const next = await acquireStackLock(options(store, 'next-deploy', () => 10 * STACK_LOCK_LEASE_MS));
+    expect(next.tookOverFrom?.invocationId).toBe('killed-deploy');
+  });
+
+  test('a renewal that was written, but whose answer was lost, keeps the lease', async () => {
+    const { store } = memoryStore();
+    let loseAnswer = false;
+    const flaky: StackLockStore = {
+      ...store,
+      replace: async (body, etag) => {
+        const written = await store.replace(body, etag);
+        // The SDK sent the write again with the old ETag and got "precondition failed".
+        return loseAnswer ? 'conflict' : written;
+      }
+    };
+    const lock = await acquireStackLock(options(flaky, 'run-a', () => 0));
+    loseAnswer = true;
+    await lock.confirm();
+    expect(lock.isHeld()).toBe(true);
+    loseAnswer = false;
+    await lock.confirm();
+    expect(lock.isHeld()).toBe(true);
+  });
+
+  test('a renewal that lost to another holder still ends the lease', async () => {
+    const { store } = memoryStore();
+    const lock = await acquireStackLock(options(store, 'run-a', () => 0));
+    await acquireStackLock(options(store, 'run-b', () => STACK_LOCK_LEASE_MS + 1));
+    await expect(lock.confirm()).rejects.toBeInstanceOf(StackLockLostError);
+  });
+});
+
+/**
+ * The six rules that make the lease safe for code that changes resources from inside the stack. Each test is one way
+ * the reviewer broke the earlier version.
+ */
+describe('stack operation lock: the rules for a lease held from inside the stack', () => {
+  const LEASE = STACK_LOCK_LEASE_MS;
+  const GUARD = STACK_LOCK_RUNTIME_GUARD_MS;
+
+  test("nobody takes over a run's lease before it has ended and the guard time has passed", async () => {
+    const { store, current } = memoryStore();
+    // The run started a call right before its lease ended. That call may still land.
+    await acquireStackLock(runOptions(store, 'run-a', () => 0));
+    const early = await acquireStackLock(options(store, 'deploy', () => LEASE + 1)).catch((caught) => caught);
+    expect(early).toBeInstanceOf(StackLockedError);
+    expect(early.retryAfterMs).toBe(GUARD - 1);
+    expect(JSON.parse(current()!.body).invocationId).toBe('run-a');
+    // Another run waits the same.
+    await expect(acquireStackLock(runOptions(store, 'run-b', () => LEASE + GUARD - 1))).rejects.toBeInstanceOf(
+      StackLockedError
+    );
+    const taken = await acquireStackLock(options(store, 'deploy', () => LEASE + GUARD));
+    expect(taken.tookOverFrom?.invocationId).toBe('run-a');
+    // A CLI operation that was killed is taken over as before, without the guard time.
+    const next = await acquireStackLock(options(store, 'next-deploy', () => 2 * LEASE + GUARD));
+    expect(next.tookOverFrom?.invocationId).toBe('deploy');
+  });
+
+  test('a lease that has ended is dead: it is not continued, although nobody took it', async () => {
+    const { store } = memoryStore();
+    const first = await acquireStackLock(runOptions(store, 'run-a', () => 0));
+    await first.keep();
+    await expect(
+      acquireStackLock({ ...runOptions(store, 'run-a', () => LEASE), resumeTenureId: first.tenureId })
+    ).rejects.toBeInstanceOf(StackLockLostError);
+  });
+
+  test('a tenure is continued once', async () => {
+    const { store } = memoryStore();
+    const first = await acquireStackLock(runOptions(store, 'run-a', () => 0));
+    await first.keep();
+    const continued = await acquireStackLock({
+      ...runOptions(store, 'run-a', () => 1000),
+      resumeTenureId: first.tenureId
+    });
+    // A second invocation of the same step, with the same tenure, while the first one is at work.
+    await expect(
+      acquireStackLock({ ...runOptions(store, 'run-a', () => 2000), resumeTenureId: first.tenureId })
+    ).rejects.toBeInstanceOf(StackLockLostError);
+    // And after the first one kept the lease again: the old tenure stays dead, the new one works.
+    expect(continued.tenureId).not.toBe(first.tenureId);
+    await continued.keep();
+    await expect(
+      acquireStackLock({ ...runOptions(store, 'run-a', () => 3000), resumeTenureId: first.tenureId })
+    ).rejects.toBeInstanceOf(StackLockLostError);
+    await expect(
+      acquireStackLock({ ...runOptions(store, 'run-a', () => 4000), resumeTenureId: continued.tenureId })
+    ).resolves.toBeDefined();
+  });
+
+  test('a run whose kept lease ended starts over, like anybody else, after the guard time', async () => {
+    const { store } = memoryStore();
+    const first = await acquireStackLock(runOptions(store, 'run-a', () => 0));
+    await first.keep();
+    // While the kept lease is live, taking it again without the tenure is a mistake in the caller.
+    await expect(acquireStackLock(runOptions(store, 'run-a', () => 1000))).rejects.toThrow(/resumeTenureId/u);
+    await expect(acquireStackLock(runOptions(store, 'run-a', () => LEASE + 1))).rejects.toBeInstanceOf(
+      StackLockedError
+    );
+    const again = await acquireStackLock(runOptions(store, 'run-a', () => LEASE + GUARD));
+    expect(again.tenureId).not.toBe(first.tenureId);
+    expect(again.tookOverFrom?.invocationId).toBe('run-a');
+  });
+
+  test('a run cannot hold the lease for ever', async () => {
+    const { store } = memoryStore();
+    let time = 0;
+    const lock = await acquireStackLock(runOptions(store, 'run-a', () => time));
+    time = STACK_LOCK_RUNTIME_MAX_TENURE_MS - 1000;
+    await lock.confirm();
+    await lock.keep();
+    // Continuing does not start the count again.
+    time = STACK_LOCK_RUNTIME_MAX_TENURE_MS + 1000;
+    await expect(
+      acquireStackLock({ ...runOptions(store, 'run-a', () => time), resumeTenureId: lock.tenureId })
+    ).rejects.toBeInstanceOf(StackLockLostError);
+
+    const { store: other } = memoryStore();
+    time = 0;
+    const hung = await acquireStackLock(runOptions(other, 'run-b', () => time));
+    time = STACK_LOCK_RUNTIME_MAX_TENURE_MS + 1;
+    await expect(hung.confirm()).rejects.toBeInstanceOf(StackLockLostError);
+    expect(hung.isHeld()).toBe(false);
+
+    // A deploy may take longer than that.
+    const { store: third } = memoryStore();
+    time = 0;
+    const deploy = await acquireStackLock(options(third, 'deploy', () => time));
+    time = 10 * STACK_LOCK_RUNTIME_MAX_TENURE_MS;
+    await deploy.confirm();
+    expect(deploy.isHeld()).toBe(true);
+  });
+
+  test('without the times of the store nothing is taken over and nothing is continued', async () => {
+    const { store, current } = memoryStore();
+    const first = await acquireStackLock(runOptions(store, 'run-a', () => 0));
+    await first.keep();
+    // S3's answer came without its date. The clock of whoever asks says the lease ended long ago.
+    const withoutTimes: StackLockStore = {
+      ...store,
+      read: async () => {
+        const object = await store.read();
+        return object && { etag: object.etag, body: object.body };
+      }
+    };
+    const refused = await acquireStackLock(options(withoutTimes, 'deploy', () => 100 * LEASE)).catch(
+      (caught) => caught
+    );
+    expect(refused).toBeInstanceOf(StackLockedError);
+    expect(JSON.parse(current()!.body).invocationId).toBe('run-a');
+    await expect(
+      acquireStackLock({ ...runOptions(withoutTimes, 'run-a', () => 1000), resumeTenureId: first.tenureId })
+    ).rejects.toBeInstanceOf(StackLockLostError);
+  });
+
+  test('every holder gets a higher number than the one before, also after a release', async () => {
+    const { store } = memoryStore();
+    const a = await acquireStackLock(runOptions(store, 'run-a', () => 0));
+    expect(a.fence).toBe(1);
+    await a.release();
+    const b = await acquireStackLock(runOptions(store, 'run-b', () => 1000));
+    expect(b.fence).toBe(2);
+    await b.keep();
+    // Continuing is the same holder.
+    const continued = await acquireStackLock({ ...runOptions(store, 'run-b', () => 2000), resumeTenureId: b.tenureId });
+    expect(continued.fence).toBe(2);
+    const c = await acquireStackLock(options(store, 'deploy', () => 3000 + LEASE + GUARD));
+    expect(c.fence).toBe(3);
+  });
+
+  test('a renewal that threw after it was written keeps the lease', async () => {
+    const { store } = memoryStore();
+    let failAfterWriting = false;
+    const timingOut: StackLockStore = {
+      ...store,
+      replace: async (body, etag) => {
+        const written = await store.replace(body, etag);
+        if (failAfterWriting) throw new Error('socket hang up');
+        return written;
+      }
+    };
+    const lock = await acquireStackLock(options(timingOut, 'run-a', () => 0));
+    failAfterWriting = true;
+    await lock.confirm();
+    failAfterWriting = false;
+    // The next renewal uses the version the lost write made, not the one before it.
+    await lock.confirm();
+    expect(lock.isHeld()).toBe(true);
+  });
+
+  test('a renewal that threw and was not written reports the error, and the next one works', async () => {
+    const { store } = memoryStore();
+    let fail = false;
+    const failing: StackLockStore = {
+      ...store,
+      replace: async (body, etag) => {
+        if (fail) throw new Error('socket hang up');
+        return store.replace(body, etag);
+      }
+    };
+    let time = 0;
+    const lock = await acquireStackLock(options(failing, 'run-a', () => time));
+    fail = true;
+    time = 1000;
+    await expect(lock.confirm()).rejects.toThrow('socket hang up');
+    expect(lock.isHeld()).toBe(true);
+    fail = false;
+    time = 2000;
+    await lock.confirm();
+    expect(lock.isHeld()).toBe(true);
   });
 });

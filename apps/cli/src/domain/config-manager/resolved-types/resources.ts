@@ -23,6 +23,7 @@ import type {
 import type { StpDeploymentScript } from '@domain-services/config-manager/resolved-types/deployment-script';
 import type { StpDynamoTable } from '@domain-services/config-manager/resolved-types/dynamo-db-tables';
 import type { StpDsqlDatabase } from '@domain-services/config-manager/resolved-types/dsql-databases';
+import type { StpDurableWorkflow } from '@domain-services/config-manager/resolved-types/durable-workflows';
 import type { StpEmailSender } from '@domain-services/config-manager/resolved-types/email-senders';
 import type {
   StpEdgeLambdaFunction,
@@ -166,7 +167,8 @@ type StpWorkloadDefinition =
   | StpWebService
   | StpPrivateService
   | StpWorkerService
-  | StpEdgeLambdaFunction;
+  | StpEdgeLambdaFunction
+  | StpDurableWorkflow;
 export type StpCdnCompatibleResource = StpBucket | StpApplicationLoadBalancer | StpHttpApiGateway | StpLambdaFunction;
 export type StpCdnAttachableResourceType = Subtype<
   StpResourceType,
@@ -185,6 +187,7 @@ export type StpDomainAttachableResourceType =
   | 'cdn';
 export type StpResourceScopableByConnectToAffectingRole =
   | Subtype<StpResource, StpLambdaFunction>
+  | Subtype<StpResource, StpDurableWorkflow>
   | Subtype<StpResource, StpContainerWorkload>
   | Subtype<StpResource, StpBatchJob>
   | Subtype<StpResource, StpStateMachine>

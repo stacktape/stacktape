@@ -331,7 +331,16 @@ export function ResourcePrice({ price, name }: { price: Price | undefined; name:
  * What a resource's price is made of, for the help mark beside it: the instance, its storage, the public address, then
  * the rates of what is billed by use.
  */
-function PriceBreakdown({ lines, memory }: { lines: readonly CostLine[]; memory: number | undefined }) {
+function PriceBreakdown({
+  lines,
+  memory,
+  upTo
+}: {
+  lines: readonly CostLine[];
+  memory: number | undefined;
+  /** The fixed monthly amount at the configured scaling maximum, for a resource that scales. */
+  upTo: number | undefined;
+}) {
   const perMillion = memory === undefined ? undefined : perMillionRequests(lines, memory);
   return (
     <dl className="rv-breakdown">
@@ -341,6 +350,12 @@ function PriceBreakdown({ lines, memory }: { lines: readonly CostLine[]; memory:
           <dd>{line.monthly === undefined ? (usageRate(line) ?? 'By use') : `${money(line.monthly)}/mo`}</dd>
         </div>
       ))}
+      {upTo !== undefined && (
+        <div data-example="true">
+          <dt>At the configured maximum</dt>
+          <dd>up to {money(upTo)}/mo</dd>
+        </div>
+      )}
       {perMillion !== undefined && (
         <div data-example="true">
           <dt>A million requests at 100 ms</dt>
@@ -410,7 +425,11 @@ export function ResourcePanel({
             <ResourcePrice name={name} price={price} />
             {lines.length > 0 && (
               <InfoTip about="the price" placement="bottom-end">
-                <PriceBreakdown lines={lines} memory={typeof memory === 'number' ? memory : undefined} />
+                <PriceBreakdown
+                  lines={lines}
+                  memory={typeof memory === 'number' ? memory : undefined}
+                  upTo={price?.resourceUpTo?.[name]}
+                />
               </InfoTip>
             )}
           </span>

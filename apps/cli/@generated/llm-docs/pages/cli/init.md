@@ -5,13 +5,14 @@
 It opens a wizard in your browser and reads your code **on your machine** using a coding agent you
 already have installed — Claude Code or Codex. It does not interview you: where your code does not say,
 it picks the sensible answer, then shows you what it picked and the line behind every resource it
-proposes, so you can change any of it. No source, filenames, or configuration contents are sent to
-Stacktape, and no account is needed.
+proposes, so you can change any of it. No source code is sent to Stacktape, and no account is needed.
+The Review step's prices are computed on your machine from the AWS price list bundled with the CLI, so
+the generated configuration does not leave your machine either.
 
 To be precise about where your code goes: an agent works the way it always does — it sends the file
 contents it chooses to read to its own model provider, under the account you already have with it, with
 read-only tools (it cannot run scripts or install anything). If you would rather no AI read the code at
-all, pick **Files only** — the built-in scanner reads manifests locally and sends nothing anywhere.
+all, pick **Files only** — the built-in scanner reads manifests locally and sends no code anywhere.
 
 ## Usage
 
@@ -25,19 +26,22 @@ with Ctrl+C.
 
 ## What happens, in order
 
+The wizard has four steps:
+
 1. **Start.** The wizard opens with nothing read yet. It shows which directory it will read and which
-   agents it found, and waits. Reading starts when you press the button — never before.
-2. **Read.** The agent opens files and you watch it happen: every file it reads appears as it reads it.
-   Only the *names* of your environment variables are ever kept or shown. Before the agent starts, a
-   deterministic pass has already read the manifests that state the deployment most clearly:
+   agents it found, and waits. Reading starts when you click **Analyze my project** — never before.
+2. **Analyze.** A deterministic pass first reads the manifests that state the deployment most clearly:
    Docker Compose, Dockerfiles and Procfiles; Render, Fly.io and Heroku app manifests; and literal
    declarations in Serverless Framework, SAM, SST, CDK and Terraform. It also notices when one of
-   those tools already deploys the project.
+   those tools already deploys the project. If that answers everything, the agent is not called.
+   Otherwise the agent opens files and you watch it happen: every file it reads appears as it reads it.
+   Only the *names* of your environment variables are ever kept or shown.
 3. **Review.** Every resource, with the reason it exists, the line of your code behind it, and what it
-   costs — a real monthly estimate per resource and in total, priced from AWS list prices. Anything
-   the code could not settle was decided for you, listed under "Decided for you", and can be changed
-   with one click — the configuration is rebuilt from your choice, and the price updates with it.
-   Nothing blocks. You choose YAML or TypeScript, and the file is written.
+   costs — a real monthly estimate per resource and in total, priced on your machine from the AWS list
+   prices bundled with the CLI, which are as old as your CLI version. Anything the code could not settle
+   was decided for you, listed under "Decided for you", and can be changed with one click — the
+   configuration is rebuilt from your choice, and the price updates with it. Nothing blocks. You choose
+   YAML or TypeScript, and the file is written.
 4. **Deploy.** No Stacktape account is needed: without one, the wizard deploys with your local AWS
    credentials. The first click is read-only:
    a short-lived CLI process resolves the same AWS credentials or connected AWS account that deploy will use,
@@ -90,8 +94,10 @@ stacktape init --coding-agent none          # static analysis only
 
 ### `--headless`
 
-Runs the whole thing in the terminal instead of opening a browser. Use it over SSH, in a container, or in
-CI. Nothing prompts: the terminal prints what was decided for you, and the configuration is written.
+Runs init in the terminal instead of opening a browser. Use it over SSH, in a container, or in CI. It
+reads the project, prints the resources, what was decided for you and the monthly estimate, and writes
+the configuration. Nothing prompts, and it doesn't deploy. Init also runs this way on its own in CI and
+on Linux without a display.
 
 ```bash
 stacktape init --headless
@@ -141,9 +147,12 @@ stacktape init --project-directory ./my-app
 ### `--starter-id`, `--starter-project`
 
 Initialize from a ready-made project instead of reading yours. These skip the wizard entirely.
+`--starter-project` shows the list of starters; `--starter-id` takes the ID of one from
+[Starter projects](/getting-started/starter-projects). Init downloads the starter, prints its resources
+with their estimated price, and prints the commands that run it in dev mode and deploy it.
 
 ```bash
-stacktape init --starter-id lambda-api-postgres
+stacktape init --starter-id expressjs-api-postgres
 ```
 
 ### `--initialize-project-to`
@@ -151,7 +160,8 @@ stacktape init --starter-id lambda-api-postgres
 Where a starter project's files are placed.
 
 
-> **Warning:** If the directory is not empty, its contents are deleted first. Point it at a new or empty directory.
+> **Warning:** If the directory is not empty, the CLI warns and asks `Continue?`. Answering yes deletes its contents.
+Point it at a new or empty directory.
 
 
 ## Existing and generated configuration files
@@ -165,6 +175,10 @@ stacktape deploy \
   --stage dev \
   --region eu-west-1
 ```
+
+Init doesn't detect an existing `stacktape.js`. It writes a new `stacktape.yml` or `stacktape.ts` next to it, and
+commands then stop because the directory has two config files. Move or delete the old file, or pass `--config` every
+time.
 
 ## Examples
 
@@ -191,8 +205,18 @@ stacktape init --headless --coding-agent none --infrastructure-type low-cost
 ### Does my code leave my machine?
 
 If you choose Claude Code or Codex, that local agent sends the file contents it selects to its own
-model provider under your account, just as it normally does. Stacktape receives no source, file names,
-or configuration contents. If you choose **Files only**, no AI provider receives code either.
+model provider under your account, just as it normally does. If you choose **Files only**, no AI
+provider receives code either. Stacktape receives no source code and no configuration: the Review
+step's prices are computed on your machine.
+
+Besides the agent, init makes these network requests:
+
+- **AWS.** When the wizard opens, it asks AWS which account your local credentials belong to (STS
+  `GetCallerIdentity`), so the Deploy step can show the exact target. The deploy itself goes to your AWS
+  account.
+- **Stacktape, only when this machine is signed in.** The wizard asks Stacktape which user and
+  organization the machine is signed in as. A signed-in deploy goes through your Stacktape organization,
+  as `stacktape deploy` does. Signing in or connecting the Console from the wizard contacts Stacktape too.
 
 Stacktape does receive anonymous outcome statistics — which frameworks were detected, whether the
 deploy succeeded, how long the analysis took — so we can see where generation fails and fix it. Set
@@ -216,7 +240,7 @@ deploy command will use and shows the exact account, region and stack target for
 
 ### Do I need a Stacktape account?
 
-No. Analyzing your project and writing the file happen on your machine, with nothing sent to us.
+No. Analyzing your project, pricing it and writing the file happen on your machine.
 The deploy uses your local AWS credentials. After a successful deploy, the wizard offers the
 Stacktape Console (free up to $200 a month of AWS spend) for deploy history, costs, alerts and team
 access. You can connect it there or later with `stacktape connect`, or skip it. If this machine is

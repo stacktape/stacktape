@@ -160,7 +160,9 @@ export const resolveApplicationLoadBalancer = ({ definition }: { definition: Stp
       paramName: 'url',
       paramValue: `https://${finalDefinition.customDomains[0].domainName}`
     });
-  } else if (usesCustomCerts) {
+  } else if (usesCustomCerts || !configManager.consoleConnected) {
+    // Without the Console there is no `*.stacktape-app.com` default domain: the load balancer keeps its AWS name.
+    // Validation lets only internal load balancers without an HTTPS listener get here.
     calculatedStackOverviewManager.addStacktapeResourceReferenceableParam({
       nameChain,
       paramName: 'domain',

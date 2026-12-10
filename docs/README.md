@@ -18,8 +18,11 @@ links. Private Console links are checked when the submodule is initialized.
 | Live AWS authorization, ownership, cost and cleanup                  | [Live AWS testing](testing/live-aws.md)                                                                        |
 | Running the CLI as a native Windows process from WSL                 | [Windows from WSL](testing/windows-from-wsl.md)                                                                |
 | Feature examples or diagnosing runtime acceptance failures           | [Feature recipes](testing/feature-scenarios.md) and [runtime diagnosis](testing/runtime-acceptance.md)         |
+| Features that change a customer's stack at run time (sleep, resize)  | [Features that act inside a stack](../apps/cli/src/domain/stacktape-features/README.md)                        |
 | Publishing CLI binaries, npm packages and installers                 | [Releasing](releasing.md)                                                                                      |
+| Writing release notes: the GitHub release body and the blog post     | [Release notes](release-notes.md)                                                                              |
 | Generated files and their source of truth                            | [Generated files](generated-files.md)                                                                          |
+| Terminal recordings and code cards for release notes and posts       | [Launch media](../apps/website/media/README.md)                                                                |
 | Credential storage and handling                                      | [Secrets](secrets.md)                                                                                          |
 | Testing imports and packaging against real projects                  | [Project qualification](project-qualification.md) and its [hardening workflow](hardening-work-instructions.md) |
 | Console browser identities, reusable fixtures and live test commands | [Console E2E setup](../apps/console/e2e/README.md) (private)                                                   |

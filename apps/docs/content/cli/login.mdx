@@ -20,7 +20,7 @@ In interactive mode (the default), the command asks how you want to sign in:
 - **Sign in with the browser** (recommended). The CLI prints an address and a code, and opens the address in your browser. Sign in to the Stacktape Console there with any sign-in method, or create an account. Check that the Console shows the same code as your terminal, then approve. The CLI continues by itself. Never approve a code that someone else sent you.
 - **Enter API key manually**. Paste an API key created in the [Stacktape Console](/stacktape-console/api-keys).
 
-Over SSH, in a container or on a machine without a browser, the browser sign-in still works: open the printed address on any device. Pass `--no-browser` to only print it. If your account belongs to several organizations, the CLI asks which one this machine works in. After successful authentication, Stacktape displays your user name and organization.
+Over SSH, in a container or on a machine without a browser, the browser sign-in still works: open the printed address on any device. Pass `--no-browser` to only print it. If your account belongs to several organizations, the CLI asks which one this machine works in. Without a terminal to ask in, as when an AI coding agent runs the command, it lists the organizations with their IDs instead; run it again with `--organization-id <id>`. After successful authentication, Stacktape displays your user name and organization.
 
 For CI/CD, prefer setting `STACKTAPE_API_KEY` as a masked secret in the runner environment. If you need an explicit login step, pass the key from the CI secret variable. Never paste an API key into an AI chat, issue tracker, shell transcript, or log.
 

@@ -190,8 +190,9 @@ class DevTuiNonTtyRenderer implements DevTuiRendererInterface {
         this.printedItems.add(key);
       } else if (w.status === 'running') {
         const url = w.url ? ` at ${w.url}` : '';
+        const publicAt = w.publicUrl ? `, public at ${w.publicUrl}` : '';
         const size = w.size ? ` [${w.size}]` : '';
-        this.log(`[+] Workload "${w.name}" (${w.type}): running${url}${size}`);
+        this.log(`[+] Workload "${w.name}" (${w.type}): running${url}${publicAt}${size}`);
         this.printedItems.add(key);
       } else if (w.status === 'error') {
         this.log(`[x] Workload "${w.name}" (${w.type}): error - ${w.error || 'Failed'}`);
@@ -328,7 +329,8 @@ class DevTuiManager {
     console.info(`Workloads running: ${runningWorkloads.length}`);
     for (const workload of runningWorkloads) {
       const url = workload.url ? ` at ${workload.url}` : '';
-      console.info(`  ${workload.name} (${workload.type}): running${url}`);
+      const publicAt = workload.publicUrl ? `, public at ${workload.publicUrl}` : '';
+      console.info(`  ${workload.name} (${workload.type}): running${url}${publicAt}`);
     }
     if (failedWorkloads.length) {
       console.info(`Workloads failed: ${failedWorkloads.length}`);
@@ -481,9 +483,27 @@ class DevTuiManager {
     }
   }
 
-  addWorkload(workload: { name: string; type: WorkloadType; hostingContentType?: string }) {
+  addWorkload(workload: { name: string; type: WorkloadType; hostingContentType?: string; publicUrl?: string }) {
     devTuiState.addWorkload(workload);
     this.workloadTypes.set(workload.name, workload.type);
+  }
+
+  /** The public URL of a workload (`--public`), and why it does not reach this session when it does not. */
+  setWorkloadPublicUrl(
+    name: string,
+    {
+      publicUrl,
+      publicUrlProblem,
+      publicUrlWebSockets
+    }: { publicUrl: string; publicUrlProblem?: string; publicUrlWebSockets?: boolean }
+  ) {
+    devTuiState.updateWorkload(name, { publicUrl, publicUrlProblem, publicUrlWebSockets });
+  }
+
+  /** ` (public at <url>)` for a workload with a public URL, for messages that name where it runs. */
+  private publicSuffix(name: string) {
+    const publicUrl = devTuiState.getState().workloads.find((workload) => workload.name === name)?.publicUrl;
+    return publicUrl ? `, public at ${publicUrl}` : '';
   }
 
   setWorkloadStatus(
@@ -516,7 +536,7 @@ class DevTuiManager {
     if (status === 'running') {
       const url = extras?.url ? ` at ${extras.url}` : '';
       const size = extras?.size ? ` [${extras.size}]` : '';
-      this.pushStatus('success', `${name} running${url}${size}`);
+      this.pushStatus('success', `${name} running${url}${this.publicSuffix(name)}${size}`);
     } else if (status === 'error') {
       this.pushStatus('error', `${name} failed — ${extras?.error || 'unknown error'}`);
     }
@@ -599,7 +619,8 @@ class DevTuiManager {
       reportDevStartup({ step, status: 'started', resource: name, message: `${label} starting${detail}` });
     } else if (status === 'running') {
       const at = extras?.url ? ` at ${extras.url}` : '';
-      reportDevStartup({ step, status: 'completed', resource: name, message: `${label} running${at}` });
+      const publicAt = step === 'DEV_WORKLOAD' ? this.publicSuffix(name) : '';
+      reportDevStartup({ step, status: 'completed', resource: name, message: `${label} running${at}${publicAt}` });
     } else if (status === 'error') {
       reportDevStartup({
         step,

@@ -1,0 +1,278 @@
+---
+import Label from '../infrastructure/Label.astro';
+import { THREAD } from './help';
+
+/*
+ * The section's lead: a question and its answer in a Slack channel the team shares with Stacktape, redrawn on the
+ * hero's card. The two times stand beside the names, and how far apart they are is on the point's one grey label, on
+ * the rule between the messages: it is the one bright thing in the section. The answer names the cause and ends with
+ * the edit to the config, as a diff in the hero's command slot.
+ */
+const { question, answer } = THREAD;
+/** A message's text, with what stands between backticks set as code. */
+const parts = (text: string) => text.split('`');
+const plain = (text: string) => text.replaceAll('`', '');
+/** A line's indentation, kept apart from its words so that only the words are struck through. */
+const indent = (text: string) => text.slice(0, text.length - text.trimStart().length);
+const summary = `${THREAD.label} ${THREAD.channel}, ${THREAD.members}. ${question.name}, ${question.time}: ${question.text} ${THREAD.gap}. ${answer.name}, ${answer.role}, ${answer.time}: ${answer.text.map(plain).join(' ')} ${answer.diff
+  .filter((line) => 'sign' in line)
+  .map((line) => `removed line ${line.text.trim()}`)
+  .join(', ')}.`;
+---
+
+<article class="th" data-home-point="p1">
+  <h3 class="home-point__title">{THREAD.title}</h3>
+  <p class="home-point__line">{THREAD.line}</p>
+  <figure class="th__card">
+    <div class="th__slack" role="img" aria-label={summary}>
+      <p class="th__channel">
+        <b><i>#</i>{THREAD.channel}</b>
+        <span>{THREAD.members}</span>
+        <em>{THREAD.label}</em>
+      </p>
+      <div class="th__message">
+        <span class="th__avatar">{question.initial}</span>
+        <p class="th__from">
+          <b>{question.name}</b>
+          <time>{question.time}</time>
+        </p>
+        <p class="th__text">{question.text}</p>
+      </div>
+      <p class="th__gap"><Label tilt={-1.2} class="th__later">{THREAD.gap}</Label></p>
+      <div class="th__message">
+        <span class="th__avatar th__avatar--stacktape">{answer.initial}</span>
+        <p class="th__from">
+          <b>{answer.name}</b>
+          <i>{answer.role}</i>
+          <time>{answer.time}</time>
+        </p>
+        {
+          answer.text.map((paragraph) => (
+            <p class="th__text">{parts(paragraph).map((part, index) => (index % 2 ? <code>{part}</code> : part))}</p>
+          ))
+        }
+        <pre class="th__diff">{answer.diff.map((line) => (
+          <span class:list={['th__row', 'sign' in line && 'th__row--cut']}><i>{'sign' in line ? '−' : ' '}</i>{'sign' in line ? <Fragment>{indent(line.text)}<s>{line.text.trim()}</s></Fragment> : line.text}</span>
+        ))}</pre>
+      </div>
+    </div>
+  </figure>
+</article>
+
+<style>
+  /* The hero's start card. */
+  .th__card {
+    container: th-card / inline-size;
+    min-inline-size: 0;
+    margin-block-start: 1.25rem;
+    border: 1px solid var(--hlp-card-border);
+    background: var(--hlp-card);
+    box-shadow: var(--hlp-card-shadow);
+  }
+
+  .th__slack {
+    --th-pad: clamp(1rem, 3.4cqi, 1.375rem);
+    --th-avatar: 2rem;
+    padding-block-end: 1.125rem;
+  }
+
+  /* The channel's bar: its name, who is in it, and what kind of channel it is. */
+  .th__channel {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.625rem;
+    padding: 0.6875rem var(--th-pad);
+    border-block-end: 1px solid var(--hlp-line);
+    color: var(--hlp-faint);
+    font-size: 0.75rem;
+    line-height: 1.4;
+  }
+
+  .th__channel b {
+    color: var(--hlp-soft);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+
+  .th__channel i {
+    margin-inline-end: 0.25rem;
+    color: var(--hlp-faint);
+    font-style: normal;
+    font-weight: 400;
+  }
+
+  .th__channel em {
+    margin-inline-start: auto;
+    font-style: normal;
+  }
+
+  /* A Slack message: the sender's picture, then everything else in the column beside it. */
+  .th__message {
+    display: grid;
+    grid-template-columns: var(--th-avatar) minmax(0, 1fr);
+    column-gap: 0.6875rem;
+    padding: 0.9375rem var(--th-pad) 0;
+  }
+
+  .th__message > :not(.th__avatar) {
+    grid-column: 2;
+  }
+
+  /* A person's picture: their initial on a square. The engineer's square is the logo's teal, because he is ours. */
+  .th__avatar {
+    display: grid;
+    grid-row: 1 / span 2;
+    place-items: center;
+    inline-size: var(--th-avatar);
+    block-size: var(--th-avatar);
+    background: #39424a;
+    color: var(--brand-text);
+    font: 700 0.875rem / 1 var(--brand-font-heading);
+  }
+
+  .th__avatar--stacktape {
+    background: var(--brand-primary);
+    box-shadow: var(--brand-edge-primary);
+  }
+
+  .th__from {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.5rem;
+    line-height: 1.3;
+  }
+
+  .th__from b {
+    color: var(--brand-text);
+    font-size: 0.9375rem;
+    font-weight: 700;
+  }
+
+  .th__from i {
+    padding: 0.08em 0.4em;
+    background: rgb(255 255 255 / 8%);
+    color: var(--hlp-quiet);
+    font-size: 0.6875rem;
+    font-style: normal;
+    font-weight: 500;
+    translate: 0 -0.08em;
+  }
+
+  /* The two times are what the picture is read for, so they are white. */
+  .th__from time {
+    color: var(--brand-text);
+    font: 500 0.8125rem var(--hlp-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .th__text {
+    margin-block-start: 0.125rem;
+    color: var(--hlp-soft);
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .th__text + .th__text {
+    margin-block-start: 0.375rem;
+  }
+
+  .th__text code {
+    padding: 0.05em 0.3em;
+    border: 1px solid rgb(255 255 255 / 9%);
+    background: rgb(255 255 255 / 4%);
+    color: color-mix(in srgb, var(--brand-text), transparent 12%);
+    font: 0.8125rem var(--hlp-mono);
+    white-space: nowrap;
+  }
+
+  /* How far apart the two messages are, on a grey label on the rule Slack draws between two parts of a conversation. */
+  .th__gap {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    margin-block-start: 0.9375rem;
+    padding-inline: var(--th-pad);
+  }
+
+  .th__gap::before,
+  .th__gap::after {
+    flex: 1;
+    block-size: 1px;
+    content: '';
+    background: var(--hlp-line);
+  }
+
+  .th__gap::before {
+    flex: none;
+    inline-size: calc(var(--th-avatar) - 0.125rem);
+  }
+
+  .th :global(.th__later) {
+    padding: 0.2em 0.74em 0.26em;
+    font-size: 1.0625rem;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+  }
+
+  /* The edit, in the hero's command slot. The removed line carries its sign in the margin. */
+  .th__diff {
+    margin-block-start: 0.625rem;
+    padding-block: 0.4375rem;
+    overflow: hidden;
+    border: 1px solid rgb(255 255 255 / 8%);
+    background: var(--hlp-well);
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
+    color: var(--hlp-quiet);
+    font: 0.8125rem / 1.65 var(--hlp-mono);
+    font-variant-ligatures: none;
+  }
+
+  .th__row {
+    display: block;
+    padding-inline: 0 0.875rem;
+  }
+
+  .th__row i {
+    display: inline-block;
+    inline-size: 1.875rem;
+    font-style: normal;
+    text-align: center;
+  }
+
+  /* The line to remove. It is an edit, not a failure, so it is lit and struck through, not red. */
+  .th__row--cut {
+    background: rgb(255 255 255 / 6%);
+    color: var(--brand-text);
+  }
+
+  .th__row--cut s {
+    text-decoration-color: color-mix(in srgb, var(--brand-text), transparent 30%);
+  }
+
+  /* A phone: the edit across the card, under the pictures. */
+  @container th-card (max-width: 26rem) {
+    .th__slack {
+      --th-avatar: 1.75rem;
+    }
+
+    .th__channel em {
+      display: none;
+    }
+
+    .th__diff {
+      grid-column: 1 / -1;
+      font-size: 0.75rem;
+    }
+
+    .th__row i {
+      inline-size: 1.5rem;
+    }
+
+    .th :global(.th__later) {
+      font-size: 1rem;
+    }
+  }
+</style>

@@ -1,0 +1,60 @@
+# Sample app for `scripts/real-aws/dev-public-canary.ts`, the `stacktape dev --public` journeys (with and without
+# `--websockets`).
+#
+# - `api` is a container web service that dev mode runs in Docker. It answers with what it received, so the canary
+#   sees that a request to its public URL reached the container, and `/ws` is a WebSocket that greets and echoes.
+# - `caller` is a function behind the HTTP API `gateway`; the dev stack deploys both. It calls `api` at
+#   `$ResourceParam('api', 'url')`, which only a public `api` makes resolvable in the dev stack.
+# - `web` is a hosting bucket whose dev command serves a page that calls `api` at the URL dev mode injected, and holds
+#   a hot reload WebSocket like a framework dev server.
+#
+# The canary copies this directory and replaces the owner tag value with its run owner.
+stackConfig:
+  tags:
+    - name: stacktape-canary-owner
+      value: local
+
+resources:
+  api:
+    type: web-service
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: ./src/api.ts
+      resources:
+        cpu: 0.25
+        memory: 512
+
+  gateway:
+    type: http-api-gateway
+
+  caller:
+    type: function
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: ./src/caller.ts
+      memory: 256
+      timeout: 20
+      environment:
+        - name: API_URL
+          value: $ResourceParam('api', 'url')
+      events:
+        - type: http-api-gateway
+          properties:
+            httpApiGatewayName: gateway
+            path: /call
+            method: GET
+
+  web:
+    type: hosting-bucket
+    properties:
+      uploadDirectoryPath: ./web
+      hostingContentType: static-website
+      injectEnvironment:
+        - name: API_URL
+          value: $ResourceParam('api', 'url')
+      dev:
+        command: node web/dev-server.mjs

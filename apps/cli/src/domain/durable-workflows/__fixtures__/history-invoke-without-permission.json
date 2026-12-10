@@ -1,0 +1,72 @@
+{
+  "Events": [
+    {
+      "EventType": "ExecutionStarted",
+      "EventId": 1,
+      "Id": "b03a5820-7224-362d-bc96-a480539c8724",
+      "Name": "invoke-noperm-2",
+      "EventTimestamp": "2026-11-30T01:21:31.543Z",
+      "ExecutionStartedDetails": {
+        "Input": {
+          "Payload": "{\"case\":\"invoke\"}",
+          "Truncated": false
+        },
+        "ExecutionTimeout": 3600
+      }
+    },
+    {
+      "EventType": "ChainedInvokeStarted",
+      "SubType": "ChainedInvoke",
+      "EventId": 2,
+      "Id": "c4ca4238a0b92382",
+      "Name": "call-child-workflow",
+      "EventTimestamp": "2026-11-30T01:21:31.681Z",
+      "ChainedInvokeStartedDetails": {
+        "FunctionName": "stp-dw-spike-01499-leaf:live"
+      }
+    },
+    {
+      "EventType": "ChainedInvokeFailed",
+      "SubType": "ChainedInvoke",
+      "EventId": 3,
+      "Id": "c4ca4238a0b92382",
+      "Name": "call-child-workflow",
+      "EventTimestamp": "2026-11-30T01:21:31.681Z",
+      "ChainedInvokeFailedDetails": {
+        "Error": {
+          "Payload": {
+            "ErrorMessage": "User: arn:aws:sts::977946299200:assumed-role/stp-dw-spike-01499-role/stp-dw-spike-01499 is not authorized to perform: lambda:InvokeFunction on resource: arn:aws:lambda:eu-west-1:977946299200:function:stp-dw-spike-01499-leaf:live because no identity-based policy allows the lambda:InvokeFunction action",
+            "ErrorType": "AccessDeniedException"
+          },
+          "Truncated": false
+        }
+      }
+    },
+    {
+      "EventType": "InvocationCompleted",
+      "EventId": 4,
+      "EventTimestamp": "2026-11-30T01:21:31.708Z",
+      "InvocationCompletedDetails": {
+        "StartTimestamp": "2026-11-30T01:21:31.594Z",
+        "EndTimestamp": "2026-11-30T01:21:31.703Z",
+        "RequestId": "003b7899-a1d3-4d22-ab53-916ea07e3f55"
+      }
+    },
+    {
+      "EventType": "ExecutionFailed",
+      "EventId": 5,
+      "Id": "b03a5820-7224-362d-bc96-a480539c8724",
+      "Name": "invoke-noperm-2",
+      "EventTimestamp": "2026-11-30T01:21:31.708Z",
+      "ExecutionFailedDetails": {
+        "Error": {
+          "Payload": {
+            "ErrorMessage": "User: arn:aws:sts::977946299200:assumed-role/stp-dw-spike-01499-role/stp-dw-spike-01499 is not authorized to perform: lambda:InvokeFunction on resource: arn:aws:lambda:eu-west-1:977946299200:function:stp-dw-spike-01499-leaf:live because no identity-based policy allows the lambda:InvokeFunction action",
+            "ErrorType": "InvokeError"
+          },
+          "Truncated": false
+        }
+      }
+    }
+  ]
+}

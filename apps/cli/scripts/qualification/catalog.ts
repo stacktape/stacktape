@@ -24,13 +24,21 @@ export type AwsQualificationScenario = {
     | 'alias-publication'
     | 'nat-instance'
     | 'nat-switch'
+    | 'nat-single'
     | 'dev-mode'
     | 'container-fast-deploy'
     | 'release-command'
+    | 'database-resize'
     | 'scoped-access'
     | 'alarm-notifications'
     | 'static-site'
     | 'batch-job'
+    | 'durable-workflows'
+    | 'fargate-spot'
+    | 'tunnel'
+    | 'tunnel-websockets'
+    | 'dev-public'
+    | 'dev-public-websockets'
     | 'v3-upgrade';
   fixture?: 'express-basic' | 'express-postgres-migration' | 'vite-static' | 'fastapi-basic';
   policy: 'routine' | 'periodic' | 'deep';
@@ -59,6 +67,23 @@ export const AWS_QUALIFICATION_SCENARIOS: readonly AwsQualificationScenario[] = 
       'A configuration-only change must publish a version the alias serves, and an unchanged redeploy must publish none.'
   },
   {
+    id: 'durable-workflows',
+    runner: 'durable-workflows',
+    policy: 'routine',
+    costClass: 'negligible',
+    coverage: [
+      'lambda',
+      'durable-functions',
+      'version-publication',
+      'fast-deploy',
+      'alarms',
+      'delete-guard',
+      'cleanup'
+    ],
+    reason:
+      'A run must keep the code it started on across a fast deploy, a failed run must raise the built-in alarm, and deleting a workflow with runs in progress must need confirmation.'
+  },
+  {
     id: 'nat-instance-failover',
     runner: 'nat-instance',
     policy: 'periodic',
@@ -77,6 +102,24 @@ export const AWS_QUALIFICATION_SCENARIOS: readonly AwsQualificationScenario[] = 
       'Switching an existing stack between NAT gateways, two instances and one instance must keep the VPC and subnets, and a broken instance must be rerouted around and replaced.'
   },
   {
+    id: 'nat-single-default',
+    runner: 'nat-single',
+    policy: 'periodic',
+    costClass: 'low',
+    coverage: ['vpc', 'nat-instance', 'lambda-vpc-egress', 'default-instance-size', 'instance-replacement', 'cleanup'],
+    reason:
+      "A single NAT instance of the default size must boot, forward a VPC function's traffic, and do the same again after it is replaced, as it does on every wake of a sleeping stage."
+  },
+  {
+    id: 'fargate-spot-switch',
+    runner: 'fargate-spot',
+    policy: 'periodic',
+    costClass: 'low',
+    coverage: ['container', 'web-service', 'http-api-gateway', 'fargate-spot', 'capacity-provider-switch', 'cleanup'],
+    reason:
+      'Turning `useSpotInstances` on, to an on-demand base and off again must keep the same ECS service serving, with its tasks on the expected capacity.'
+  },
+  {
     id: 'container-fast-deploy-serving',
     runner: 'container-fast-deploy',
     policy: 'periodic',
@@ -93,6 +136,15 @@ export const AWS_QUALIFICATION_SCENARIOS: readonly AwsQualificationScenario[] = 
     coverage: ['container', 'web-service', 'worker-service', 'relational-database', 'fast-deploy', 'cleanup'],
     reason:
       'A release command must run once in the deployed image inside the VPC before workloads get the new code, stop the deploy when it fails with the old code serving, and not rerun on a rollback.'
+  },
+  {
+    id: 'database-resize-short-pause',
+    runner: 'database-resize',
+    policy: 'deep',
+    costClass: 'medium',
+    coverage: ['relational-database', 'aurora', 'rds', 'blue-green', 'resize', 'interrupted-operation', 'cleanup'],
+    reason:
+      'A database must change size with a pause of seconds, keep every acknowledged write and stay recoverable to a time before the switch when the CLI is killed after any step, and the following deploy must not touch it.'
   },
   {
     id: 'dev-mode-local-loop',
@@ -164,6 +216,42 @@ export const AWS_QUALIFICATION_SCENARIOS: readonly AwsQualificationScenario[] = 
     coverage: ['batch-job', 'compute-environment', 'sqs-trigger', 'pre-deployment-validation', 'cleanup'],
     reason:
       'Only AWS Batch shows which compute environment images it still accepts; it refused Amazon Linux 2 with no change on our side.'
+  },
+  {
+    id: 'tunnel-public-endpoint',
+    runner: 'tunnel',
+    policy: 'routine',
+    costClass: 'negligible',
+    coverage: ['tunnel', 'function-url-streaming', 'sqs', 'dynamodb', 'in-place-update', 'cleanup'],
+    reason:
+      'Only a real function URL shows that a streamed response reaches a visitor as it is written, and only real SQS and DynamoDB give the latency and the request counts the tunnel price rests on.'
+  },
+  {
+    id: 'tunnel-websockets',
+    runner: 'tunnel-websockets',
+    policy: 'routine',
+    costClass: 'low',
+    coverage: ['tunnel', 'cloudfront', 'vpc-origin', 'websockets', 'dev-network', 'cleanup'],
+    reason:
+      'Only a real CloudFront VPC origin shows that WebSockets and streamed bodies reach the dev box, that a stopped box gets the offline page within seconds, and that the VPC origin and the network delete cleanly.'
+  },
+  {
+    id: 'dev-public-urls',
+    runner: 'dev-public',
+    policy: 'routine',
+    costClass: 'negligible',
+    coverage: ['dev-mode', 'tunnel', 'function-url-streaming', 'web-service', 'hosting-bucket', 'cleanup'],
+    reason:
+      'Only a real dev stack shows that a deployed function reaches a container on the developer machine at its public URL, and that the address survives restarts with and without --public.'
+  },
+  {
+    id: 'dev-public-websockets',
+    runner: 'dev-public-websockets',
+    policy: 'routine',
+    costClass: 'low',
+    coverage: ['dev-mode', 'tunnel', 'cloudfront', 'vpc-origin', 'websockets', 'dev-network', 'web-service', 'cleanup'],
+    reason:
+      'Only a real CloudFront distribution in a dev stack shows that WebSockets reach a container on the developer machine, that the address survives restarts and a stopped box, and that changing its kind replaces it only after confirmation.'
   },
   {
     id: 'v3-upgrade-customer-shapes',

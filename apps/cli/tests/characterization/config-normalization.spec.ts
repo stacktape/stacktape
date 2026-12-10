@@ -183,9 +183,9 @@ describe('authored-to-runtime normalization', () => {
 
     expect(workload.scaling.minInstances).toBe(0);
     expect(workload.scaling.maxInstances).toBe(1);
-    expect(() => validateMultiContainerWorkloadConfig({ activeConfig: manager, definition: workload })).toThrow(
-      'must both be at least 1'
-    );
+    expect(() =>
+      validateMultiContainerWorkloadConfig({ activeConfig: manager, definition: workload, stageName: 'dev' })
+    ).toThrow('must both be at least 1');
   });
 
   test('still fills an explicitly undefined nested property', () => {
@@ -908,7 +908,7 @@ describe('single-server-Lambda SSR web materialization', () => {
     { resourceType: 'nuxt-web', getter: 'nuxtWebs', hashedAssetDirectory: '_nuxt' },
     { resourceType: 'sveltekit-web', getter: 'sveltekitWebs', hashedAssetDirectory: '_app' },
     { resourceType: 'solidstart-web', getter: 'solidstartWebs', hashedAssetDirectory: '_build' },
-    { resourceType: 'tanstack-web', getter: 'tanstackWebs', hashedAssetDirectory: '_build' },
+    { resourceType: 'tanstack-web', getter: 'tanstackWebs', hashedAssetDirectory: 'assets' },
     { resourceType: 'remix-web', getter: 'remixWebs', hashedAssetDirectory: 'assets' }
   ] as const;
 
@@ -990,7 +990,7 @@ describe('single-server-Lambda SSR web materialization', () => {
     SSR_WEB_FRAMEWORKS.forEach((framework) => {
       const serverFunction = serverFunctionOf(framework);
 
-      expect(serverFunction.runtime).toBe('nodejs22.x');
+      expect(serverFunction.runtime).toBe('nodejs24.x');
       expect(serverFunction.memory).toBe(1024);
       expect(serverFunction.timeout).toBe(30);
       expect(serverFunction.joinDefaultVpc).toBeUndefined();
@@ -1101,8 +1101,8 @@ describe('single-server-Lambda SSR web materialization', () => {
   });
 
   test('pins the hashed-asset directory each framework actually builds into', () => {
-    // This is the only value the six materializations disagree on. `solidstart-web` and `tanstack-web` share `_build`
-    // because both are Vite defaults; the rest are their own framework's convention.
+    // This is the only value the six materializations disagree on. Each is the framework's own convention; TanStack
+    // Start builds with plain Vite, so its files are in Vite's `assets` (Vinxi-era apps wrote them to `_build`).
     expect(
       SSR_WEB_FRAMEWORKS.map((framework) => [
         framework.resourceType,
@@ -1113,7 +1113,7 @@ describe('single-server-Lambda SSR web materialization', () => {
       ['nuxt-web', '_nuxt/*'],
       ['sveltekit-web', '_app/*'],
       ['solidstart-web', '_build/*'],
-      ['tanstack-web', '_build/*'],
+      ['tanstack-web', 'assets/*'],
       ['remix-web', 'assets/*']
     ]);
   });

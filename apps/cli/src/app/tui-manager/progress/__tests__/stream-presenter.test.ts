@@ -195,4 +195,45 @@ describe('StreamPresenter', () => {
       else Reflect.deleteProperty(process.stdout, 'columns');
     }
   });
+
+  test('wraps its own lines at spaces to the terminal, but never the output of a workload or command', () => {
+    const descriptors = {
+      columns: Object.getOwnPropertyDescriptor(process.stdout, 'columns'),
+      isTTY: Object.getOwnPropertyDescriptor(process.stdout, 'isTTY')
+    };
+    Object.defineProperty(process.stdout, 'columns', { configurable: true, value: 41 });
+    Object.defineProperty(process.stdout, 'isTTY', { configurable: true, value: true });
+    const presenter = new StreamPresenter({ onToggle: () => {}, onCancel: () => {} });
+    const logLine = '[release api] A migration failed to apply. New migrations cannot be applied.';
+    try {
+      presenter.start();
+      operationSession.message('info', 'Tip: its fixed cost would be about $15/mo instead of $31/mo.');
+      operationSession.reporter.startEvent({
+        eventType: 'LOAD_AWS_CREDENTIALS',
+        description: 'Loading AWS credentials'
+      });
+      operationSession.reporter.finishEvent({
+        eventType: 'LOAD_AWS_CREDENTIALS',
+        finalMessage: 'AWS credentials loaded for AWS account 123456789012'
+      });
+      operationSession.reporter.startEvent({
+        eventType: 'RUN_RELEASE_COMMAND',
+        description: 'Running release command'
+      });
+      operationSession.reporter.appendOutput({ eventType: 'RUN_RELEASE_COMMAND', lines: [logLine], stream: 'stdout' });
+    } finally {
+      presenter.stop();
+      for (const [name, descriptor] of Object.entries(descriptors)) {
+        if (descriptor) Object.defineProperty(process.stdout, name, descriptor);
+        else Reflect.deleteProperty(process.stdout, name);
+      }
+    }
+
+    const lines = plainOutput().split('\n');
+    expect(lines).toContain(`${glyphs.info} Tip: its fixed cost would be about`);
+    expect(lines).toContain('  $15/mo instead of $31/mo.');
+    expect(lines).toContain(`${glyphs.success} Loading AWS credentials — AWS`);
+    expect(lines.some((line) => line.startsWith('  credentials loaded for AWS account'))).toBe(true);
+    expect(lines.some((line) => line.endsWith(logLine))).toBe(true);
+  });
 });

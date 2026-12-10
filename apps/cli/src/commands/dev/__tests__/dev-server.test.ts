@@ -11,7 +11,8 @@ import {
   describeDevServerExit,
   registerDevServerCleanupHook,
   selectDevServerExitOutput,
-  startDevServer
+  startDevServer,
+  type DevServerState
 } from '../dev-server';
 import { stopNamedProxy } from '../named-proxy/manager';
 
@@ -97,8 +98,8 @@ require('node:http').createServer((_q, r) => r.end('ok')).listen(port, '127.0.0.
     globalStateManager.rawArgs = { stage: 'exits', currentWorkingDirectory: directory };
     registerDevServerCleanupHook();
     const states: string[] = [];
-    let failed!: (error: string) => void;
-    const failure = new Promise<string>((resolve) => (failed = resolve));
+    let failed!: (state: DevServerState) => void;
+    const failure = new Promise<DevServerState>((resolve) => (failed = resolve));
     const ready = await startDevServer({
       name: 'web',
       config: { command: './vite dev', workingDirectory: directory, framework: 'vite' },
@@ -106,12 +107,17 @@ require('node:http').createServer((_q, r) => r.end('ok')).listen(port, '127.0.0.
         onStateChange: (state) => {
           states.push(state.status);
           // The framework parser reports the error line itself first; the exit follows.
-          if (state.status === 'error' && state.error?.includes('exited')) failed(state.error);
+          if (state.status === 'error' && state.error?.includes('exited')) failed(state);
         }
       }
     });
     expect(ready.status).toBe('ready');
-    const error = await failure;
+    // A public URL leads to the address where dev mode saw this server itself receive the connections.
+    expect(ready.listener).toEqual({ host: '127.0.0.1', port: ready.port! });
+    const exited = await failure;
+    // Once it exited, another program could take its port: nothing leads there any more.
+    expect(exited.listener).toBeUndefined();
+    const error = exited.error!;
     expect(error).toContain('The dev server exited with code 3 after it was ready.');
     expect(error).toContain('Error: the app crashed');
     expect(states.slice(0, 2)).toEqual(['starting', 'ready']);
@@ -260,26 +266,28 @@ setInterval(() => {}, 1000);
     );
     globalStateManager.rawArgs = { stage: 'listener', currentWorkingDirectory: directory };
     registerDevServerCleanupHook();
-    const states: { status: string; error?: string }[] = [];
+    const states: { status: string; error?: string; listener?: DevServerState['listener'] }[] = [];
     let serving = false;
     const ready = await startDevServer({
       name: 'web',
       config: { command: './vite dev', workingDirectory: directory, framework: 'vite', listenerCheckIntervalMs: 200 },
       callbacks: {
-        onStateChange: ({ status, error }) => {
-          if (serving) states.push({ status, error });
+        onStateChange: ({ status, error, listener }) => {
+          if (serving) states.push({ status, error, listener });
         }
       }
     });
     serving = true;
     expect(ready.status).toBe('ready');
     await new Promise((resolve) => setTimeout(resolve, 3500));
+    // While the listener is gone, nothing leads to the port; it leads there again once the server itself has it back.
     expect(states).toEqual([
       {
         status: 'error',
-        error: `The dev server process still runs, but nothing accepts connections on port ${ready.port} anymore. Rebuild the workload to restart it.`
+        error: `The dev server process still runs, but nothing accepts connections on port ${ready.port} anymore. Rebuild the workload to restart it.`,
+        listener: undefined
       },
-      { status: 'ready', error: undefined }
+      { status: 'ready', error: undefined, listener: { host: '127.0.0.1', port: ready.port! } }
     ]);
   } finally {
     await rm(directory, { recursive: true, force: true });

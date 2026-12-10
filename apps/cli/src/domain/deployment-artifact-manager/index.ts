@@ -1,5 +1,14 @@
+import { keepDatabaseProtectionForCommand } from '@domain-services/template-manager/database-protection';
+import { keepFargateCapacityProvidersForRollback } from '@domain-services/template-manager/fargate-capacity';
 import { codeSwapIntegration } from '@domain-services/code-swap/integration';
 import { STACK_LOCK_S3_KEY } from '@domain-services/stack-operation-lock/lock';
+import { STAGE_DELETE_RECONCILED_S3_KEY } from '@domain-services/stacktape-features/stage-records';
+import { DATABASE_RESIZE_RECORD_S3_KEY } from '@domain-services/database-resize/types';
+import {
+  STAGE_SETTINGS_S3_KEY_PREFIX,
+  STAGE_STATE_BACKUP_S3_KEY,
+  STAGE_STATE_S3_KEY
+} from '@helper-lambdas/stage-runtime/contracts';
 import { CLOUD_MAP_DRAIN_IMAGES, cloudMapDrainImageTag } from './cloud-map-drain-image';
 import { needsCloudMapDrain } from '@domain-services/calculated-stack-overview-manager/resource-resolvers/multi-container-workloads/cloud-map-drain';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
@@ -34,11 +43,12 @@ import {
   getEcrImageTag,
   getEcrImageUrl,
   getEcrRepositoryUrl,
-  getStpTemplateS3Key
+  getStpTemplateS3Key,
+  PRICE_BASELINE_UNKNOWN_METADATA_KEY
 } from '@domain-services/deployment-artifact-manager/artifact-names';
 import { dockerLogin, pushDockerImage, tagDockerImage } from '@utils/docker';
 import { getLocalS3Endpoint } from '@utils/local-aws-endpoint';
-import { processConcurrently } from '@utils/misc';
+import { processConcurrently, withTimeout } from '@utils/misc';
 import { outputNames } from '@stacktape/naming/stack-output-names';
 import { parseYaml, stringifyToYaml } from '@utils/yaml';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
@@ -55,7 +65,8 @@ import {
   shouldRedeployStoredFunctionCode
 } from './utils';
 import {
-  keepImagesOfRunningServices,
+  artifactsNamedByTemplate,
+  keepImagesInUse,
   keepLayersOfRetainedReleases,
   selectObsoleteArtifacts,
   type StoredArtifact
@@ -112,6 +123,23 @@ const LEGACY_HOTSWAP_VERSION = 'v000000';
 const FAST_RELEASE_MARKER_NAME = 'fast-release';
 
 const ECR_LOGIN_REUSE_MS = 60 * 60 * 1000;
+/** The configuration copy a rollback makes for the next price comparison waits at most this long. */
+const ROLLBACK_CONFIG_COPY_TIMEOUT_MS = 4000;
+
+/**
+ * What a stack delete leaves in the bucket until CloudFormation has accepted it: the lock, and what a later command
+ * needs to bring the stage back if the delete stops before that. The state record says what the features changed;
+ * the settings records say which resources those are, and a command stops without them.
+ */
+const KEPT_UNTIL_DELETE_REQUESTED = [
+  STACK_LOCK_S3_KEY,
+  STAGE_DELETE_RECONCILED_S3_KEY,
+  STAGE_STATE_S3_KEY,
+  STAGE_STATE_BACKUP_S3_KEY,
+  DATABASE_RESIZE_RECORD_S3_KEY
+];
+const keptUntilDeleteRequested = (key: string) =>
+  KEPT_UNTIL_DELETE_REQUESTED.includes(key) || key.startsWith(STAGE_SETTINGS_S3_KEY_PREFIX);
 
 class DeploymentArtifactManager {
   #packagingSource: ArtifactPackagingSource | undefined;
@@ -731,32 +759,32 @@ class DeploymentArtifactManager {
     });
   };
 
-  // this is ran after a stack which was in UPDATE_FAILED state gets successfully updated
-  deleteArtifactsFixedDeploy = async () => {
+  /**
+   * Runs after a deployment fixed a stack that an earlier failed deployment left in a failed state. The failed attempts
+   * can leave artifacts with the version this deployment used. Those not in use are deleted. This deployment can have
+   * uploaded the same key or tag again, for example with `--no-cache`, so its uploads are in use too.
+   */
+  deleteArtifactsFixedDeploy = async ({ deployedTemplate }: { deployedTemplate: CloudFormationTemplate }) => {
     await operationReporter.startEvent({
       eventType: 'DELETE_OBSOLETE_ARTIFACTS',
       description: 'Deleting obsolete artifacts'
     });
+    const inUse = this.#artifactsInUse(deployedTemplate);
+    const obsoleteImages = await this.#withoutImagesInUse(
+      this.previousImages.filter(({ version, tag }) => !tag || version === stackManager.nextVersion),
+      inUse
+    );
     await Promise.all([
-      // we are deleting all image tags with current version that are not used
       this.deleteImagesFromEcrRepo(
-        this.previousImages
-          .filter(
-            ({ version, tag }) =>
-              version === stackManager.nextVersion && !this.previouslyUploadedImageTagsUsedInDeployment.includes(tag)
-          )
-          .map(({ tag }) => tag),
-        this.previousImages.filter(({ tag }) => !tag).map(({ dockerDigest }) => dockerDigest)
+        obsoleteImages.filter(({ tag }) => tag).map(({ tag }) => tag),
+        await this.#digestsStillUntagged(obsoleteImages)
       ),
-      // when loading previous objects both userLambda and userCustomResourceLambda are of type "userLambda"
-      // we are deleting all lambda artifacts in current version but not being used
+      // When previous objects are loaded, user Lambdas and custom-resource Lambdas both have the type "user-lambda".
       this.deleteObjectsFromDeploymentBucket(
         this.previousObjects
           .filter(
             ({ version, s3Key, type }) =>
-              version === stackManager.nextVersion &&
-              type === 'user-lambda' &&
-              !this.previouslyUploadedS3KeysUsedInDeployment.includes(s3Key)
+              version === stackManager.nextVersion && type === 'user-lambda' && !inUse.s3Keys.has(s3Key)
           )
           .map(({ s3Key }) => s3Key)
       )
@@ -768,7 +796,31 @@ class DeploymentArtifactManager {
     });
   };
 
-  getObsoleteItems = <T extends StoredArtifact>(previousItems: T[]): T[] =>
+  /**
+   * Artifacts that cleanup never deletes: those the deployed template names, and those this deployment uploaded or
+   * reused. See `artifactsNamedByTemplate` for which template is deployed.
+   */
+  #artifactsInUse = (deployedTemplate: CloudFormationTemplate) => {
+    const named = artifactsNamedByTemplate({ template: deployedTemplate, repositoryUrl: this.repositoryUrl });
+    const storedS3Keys = new Set(this.previousObjects.map(({ s3Key }) => s3Key));
+    const imageTags = [
+      ...this.successfullyUploadedImages.map(({ tag }) => tag),
+      ...this.previouslyUploadedImageTagsUsedInDeployment
+    ];
+    return {
+      s3Keys: new Set([
+        ...named.s3Keys.filter((s3Key) => storedS3Keys.has(s3Key)),
+        ...this.successfullyCreatedObjects.map(({ s3Key }) => s3Key),
+        ...this.previouslyUploadedS3KeysUsedInDeployment
+      ]),
+      images: [...named.images, ...imageTags.map((tag) => getEcrImageUrl(this.repositoryUrl, tag))]
+    };
+  };
+
+  getObsoleteItems = <T extends StoredArtifact>(
+    previousItems: T[],
+    inUse: { s3Keys: Set<string> } = this.#artifactsInUse(templateManager.oldTemplate)
+  ): T[] =>
     selectObsoleteArtifacts({
       // Helpers survive release retention so running tasks and rollbacks can still pull them.
       // Code-swap artifacts are collected after history finalization, with live-task and rollback references.
@@ -778,7 +830,8 @@ class DeploymentArtifactManager {
       usage: {
         uploadedObjects: this.successfullyCreatedObjects,
         uploadedImages: this.successfullyUploadedImages,
-        reusedS3Keys: this.previouslyUploadedS3KeysUsedInDeployment,
+        reusedS3Keys: [...inUse.s3Keys],
+        // Images in use are kept by tag and by digest afterwards, in #withoutImagesInUse.
         reusedImageTags: this.previouslyUploadedImageTagsUsedInDeployment,
         versionsToKeepPerName: this.maxArtifactVersionsToKeep,
         // Every job that builds an image can export a registry cache (`getCacheRef` in the packaging manager).
@@ -790,18 +843,37 @@ class DeploymentArtifactManager {
     });
 
   /**
-   * Images that running services still use. After a code swap, a service keeps its older task revision, whose image can
-   * fall out of the retention window; deleting it would make replacement and scale-out tasks fail to pull.
+   * See `keepImagesInUse`. Running services count as well: after a code swap, a service keeps its older task revision,
+   * whose image can fall out of the retention window.
    */
-  #withoutLiveImages = async <T extends { tag: string; dockerDigest: string }>(obsolete: T[]) =>
+  #withoutImagesInUse = async <T extends { tag: string; dockerDigest: string }>(
+    obsolete: T[],
+    inUse: { images: string[] }
+  ) =>
     obsolete.length
-      ? keepImagesOfRunningServices({
+      ? keepImagesInUse({
           obsolete,
-          liveImages: await codeSwapIntegration.liveImages(),
+          imagesInUse: [...inUse.images, ...(await codeSwapIntegration.liveImages())],
           repositoryUrl: this.repositoryUrl,
           storedImages: this.previousImages
         })
       : obsolete;
+
+  /**
+   * The digests of the untagged obsolete images that are still untagged. The inventory is read before uploads, and an
+   * upload can tag one of those manifests, for example when a retry pushes the image a failed deployment left untagged.
+   * Deleting by digest would delete that manifest with its new tag, so the repository is listed again first.
+   */
+  #digestsStillUntagged = async (obsoleteImages: { tag: string; dockerDigest: string }[]) => {
+    const untagged = obsoleteImages.filter(({ tag }) => !tag).map(({ dockerDigest }) => dockerDigest);
+    if (!untagged.length) return untagged;
+    const tagged = new Set(
+      (await awsSdkManager.ecr.listImages(this.repositoryName))
+        .filter(({ imageTag }) => imageTag)
+        .map(({ imageDigest }) => imageDigest)
+    );
+    return untagged.filter((digest) => !tagged.has(digest));
+  };
 
   /** See `keepLayersOfRetainedReleases`. The retained templates are read only when a layer is about to go. */
   #withoutLayersOfRetainedReleases = async <T extends { s3Key: string; name: string }>(obsolete: T[]) => {
@@ -825,9 +897,18 @@ class DeploymentArtifactManager {
     }
   };
 
-  deleteAllObsoleteArtifacts = async () => {
-    const obsoleteImages = await this.#withoutLiveImages(this.getObsoleteItems(this.previousImages));
-    const obsoleteObjects = await this.#withoutLayersOfRetainedReleases(this.getObsoleteItems(this.previousObjects));
+  /**
+   * Deletes the artifacts of releases that are no longer kept. `deployedTemplate` is the template CloudFormation runs:
+   * the one a full deployment just deployed, or the one loaded before a fast deployment, which leaves it unchanged.
+   */
+  deleteAllObsoleteArtifacts = async ({
+    deployedTemplate = templateManager.oldTemplate
+  }: { deployedTemplate?: CloudFormationTemplate } = {}) => {
+    const inUse = this.#artifactsInUse(deployedTemplate);
+    const obsoleteImages = await this.#withoutImagesInUse(this.getObsoleteItems(this.previousImages, inUse), inUse);
+    const obsoleteObjects = await this.#withoutLayersOfRetainedReleases(
+      this.getObsoleteItems(this.previousObjects, inUse)
+    );
     const deletedKeys = new Set(obsoleteObjects.map(({ s3Key }) => s3Key));
     const obsoleteSourceMapKeys = selectObsoleteSourceMapKeys({
       storedKeys: this.#storedSourceMapKeys,
@@ -852,7 +933,7 @@ class DeploymentArtifactManager {
         this.deleteImagesFromEcrRepo(
           obsoleteImages.filter((img) => img.tag).map((img) => img.tag),
           // for deleting untagged images
-          obsoleteImages.filter(({ tag }) => !tag).map(({ dockerDigest }) => dockerDigest)
+          await this.#digestsStillUntagged(obsoleteImages)
         ),
         this.deleteObjectsFromDeploymentBucket([...obsoleteObjects.map((obj) => obj.s3Key), ...obsoleteSourceMapKeys])
       ]);
@@ -1122,19 +1203,25 @@ class DeploymentArtifactManager {
    * Listing versions also covers an unversioned bucket, whose objects list with the version "null".
    *
    * `keepStackLock` is for a stack delete, which removes the lock with a second call once CloudFormation accepted it.
+   * The stage's records (what its features changed and on which resources, and the mark of a delete) stay as long as
+   * the lock: a delete that is killed before CloudFormation has it must leave a stage that can still be brought back,
+   * and is run again. So does the record of database resizes: a delete that CloudFormation refuses must still know
+   * the previous instances a resize kept.
    */
   deleteAllObjects = async ({ keepStackLock = false }: { keepStackLock?: boolean } = {}) => {
     let versions: ObjectIdentifier[];
     try {
       versions = ((await awsSdkManager.s3.listObjectVersions(this.deploymentBucketName)) as ObjectIdentifier[]).filter(
-        ({ Key }) => !keepStackLock || Key !== STACK_LOCK_S3_KEY
+        ({ Key }) => !keepStackLock || !keptUntilDeleteRequested(Key ?? '')
       );
     } catch (err) {
       if (`${err}`.includes('NoSuchBucket')) return this.previousObjects;
       throw err;
     }
     try {
-      await awsSdkManager.s3.deleteObjects(this.deploymentBucketName, versions);
+      // Every key must be gone before the bucket can be deleted. S3 reports a key it could not delete inside a
+      // successful answer, and without looking there the failure would only show up as "the bucket is not empty".
+      await awsSdkManager.s3.deleteObjects(this.deploymentBucketName, versions, { checkEachKey: true });
     } catch (err) {
       throw new ExpectedError(
         'AWS',
@@ -1566,12 +1653,16 @@ class DeploymentArtifactManager {
     const template = await this.getTemplate({ version: sourceVersion });
     codeSwapIntegration.rollbackTemplate(template);
     if (stackManager.lastVersion && stackManager.lastVersion !== sourceVersion) {
+      const deployedTemplate = await this.getTemplate({ version: stackManager.lastVersion });
       keepServiceLambdaCodeForRollback({
         rollbackTemplate: template,
-        deployedTemplate: await this.getTemplate({ version: stackManager.lastVersion }),
+        deployedTemplate,
         serviceLambdaLogicalName: cfLogicalNames.lambda('stacktapeServiceLambda', true)
       });
+      keepFargateCapacityProvidersForRollback({ rollbackTemplate: template, deployedTemplate });
     }
+    // An older release can be one deployed before its database was protected. Rolling back keeps the protection.
+    keepDatabaseProtectionForCommand({ template, deployedTemplate: templateManager.oldTemplate });
     const copies: Promise<unknown>[] = [];
     this.#restoredFunctionTags = [];
     for (const [logicalId, resource] of Object.entries(template.Resources)) {
@@ -1620,6 +1711,13 @@ class DeploymentArtifactManager {
     if (template.Outputs?.[outputNames.deploymentVersion()]) {
       template.Outputs[outputNames.deploymentVersion()].Value = newVersion;
     }
+    // Before the template is stored: when the configuration cannot be stored or an old one removed, the template says
+    // so and the next deploy does not compare with a configuration that may belong to another release.
+    const { trusted } = await this.recordRestoredConfig({ sourceVersion, newVersion });
+    const { [PRICE_BASELINE_UNKNOWN_METADATA_KEY]: _earlier, ...metadata } = template.Metadata ?? {};
+    if (!trusted) metadata[PRICE_BASELINE_UNKNOWN_METADATA_KEY] = newVersion;
+    if (Object.keys(metadata).length) template.Metadata = metadata;
+    else delete template.Metadata;
     await awsSdkManager.s3.putObject({
       bucketName: this.deploymentBucketName,
       s3Key: getCfTemplateS3Key(newVersion),
@@ -1627,6 +1725,43 @@ class DeploymentArtifactManager {
       contentType: 'application/x-yaml'
     });
     return { templateUrl: this.getCloudformationTemplateUrlForVersion(newVersion), template };
+  };
+
+  /**
+   * Stores the configuration of `sourceVersion` as that of `newVersion`: the restored release runs it, so the next
+   * deploy prices against it. Only the price comparison needs it, so it is optional and time-bound, and a missing
+   * source, a role without access, or a slow S3 never stops the rollback. Whenever the copy is not made, any
+   * configuration an earlier failed attempt left under `newVersion` is deleted, so that release never reads as running
+   * another release's configuration. `trusted` is false when neither happened. Never rejects.
+   */
+  recordRestoredConfig = async ({
+    sourceVersion,
+    newVersion,
+    timeoutMs = ROLLBACK_CONFIG_COPY_TIMEOUT_MS
+  }: {
+    sourceVersion: string;
+    newVersion: string;
+    timeoutMs?: number;
+  }) => {
+    const bucketName = this.deploymentBucketName;
+    const sourceKey = getStpTemplateS3Key(sourceVersion);
+    const targetKey = getStpTemplateS3Key(newVersion);
+    const bounded = (request: (abortSignal: AbortSignal) => Promise<unknown>) => {
+      const abort = new AbortController();
+      return withTimeout(request(abort.signal), timeoutMs, `S3 did not answer within ${timeoutMs / 1000} s`, () =>
+        abort.abort()
+      ).then(
+        () => true,
+        () => false
+      );
+    };
+    const copied =
+      this.previousObjects.some(({ s3Key }) => s3Key === sourceKey) &&
+      (await bounded((abortSignal) => awsSdkManager.s3.copyObject({ bucketName, sourceKey, targetKey, abortSignal })));
+    const deleted =
+      !copied &&
+      (await bounded((abortSignal) => awsSdkManager.s3.deleteObject({ bucketName, s3Key: targetKey, abortSignal })));
+    return { copied, trusted: copied || deleted };
   };
 
   /**

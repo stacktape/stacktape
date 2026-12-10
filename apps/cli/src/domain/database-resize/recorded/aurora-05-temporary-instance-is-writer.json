@@ -1,0 +1,212 @@
+{
+  "source": "database resize canary, run 1, aurora-postgres, 2026-12-01T01:47:56.349Z",
+  "moment": "The temporary instance serves writes; the original is a reader on its old size.",
+  "plan": {
+    "kind": "aurora",
+    "resourceName": "db",
+    "clusterId": "stp-dbr-b4ar1-aur-main-db",
+    "instances": [
+      {
+        "instanceId": "stp-dbr-b4ar1-aur-main-db-0",
+        "targetClass": "db.serverless"
+      }
+    ],
+    "serverlessV2Scaling": {
+      "minCapacity": 0.5,
+      "maxCapacity": 2
+    }
+  },
+  "entry": {
+    "kind": "aurora",
+    "phase": "in-progress",
+    "startedAt": "2026-12-01T01:37:49.000Z",
+    "updatedAt": "2026-12-01T01:37:49.000Z",
+    "targets": {
+      "stp-dbr-b4ar1-aur-main-db-0": "db.serverless"
+    },
+    "classesBefore": {
+      "stp-dbr-b4ar1-aur-main-db-0": "db.t4g.medium"
+    },
+    "clusterId": "stp-dbr-b4ar1-aur-main-db",
+    "originalWriterId": "stp-dbr-b4ar1-aur-main-db-0",
+    "temporaryInstanceId": "stp-dbr-b4ar1-aur-main-db-resize",
+    "lastRequest": {
+      "step": "fail-over",
+      "target": "stp-dbr-b4ar1-aur-main-db-resize",
+      "at": "2026-12-01T01:47:00.000Z"
+    }
+  },
+  "now": "2026-12-01T01:47:56.349Z",
+  "aws": {
+    "instances": [
+      {
+        "DBInstanceIdentifier": "stp-dbr-b4ar1-aur-main-db-0",
+        "DBInstanceClass": "db.t4g.medium",
+        "DBInstanceStatus": "available",
+        "DbiResourceId": "db-DPX7UFC3FSSIMPVBF7XF6DMTCU",
+        "DBInstanceArn": "arn:aws:rds:eu-west-1:123456789012:db:stp-dbr-b4ar1-aur-main-db-0",
+        "DBClusterIdentifier": "stp-dbr-b4ar1-aur-main-db",
+        "Engine": "aurora-postgresql",
+        "EngineVersion": "17.11",
+        "TagList": [
+          {
+            "Key": "owner",
+            "Value": "cost-b4a-database-resize"
+          },
+          {
+            "Key": "stp:stage",
+            "Value": "main"
+          },
+          {
+            "Key": "aws:cloudformation:stack-name",
+            "Value": "stp-dbr-b4ar1-aur-main"
+          },
+          {
+            "Key": "stacktape-canary-owner",
+            "Value": "canary-owner"
+          },
+          {
+            "Key": "stp:stack-name",
+            "Value": "stp-dbr-b4ar1-aur-main"
+          },
+          {
+            "Key": "aws:cloudformation:stack-id",
+            "Value": "arn:aws:cloudformation:eu-west-1:123456789012:stack/stp-dbr-b4ar1-aur-main/c1942e10-ed26-11f1-aa70-02ffc4bc19e3"
+          },
+          {
+            "Key": "aws:cloudformation:logical-id",
+            "Value": "DbDbInstance0"
+          },
+          {
+            "Key": "stp:project-name",
+            "Value": "stp-dbr-b4ar1-aur"
+          },
+          {
+            "Key": "stp:globally-unique-stack-hash",
+            "Value": "27fe53a9"
+          }
+        ],
+        "DBParameterGroups": [
+          {
+            "DBParameterGroupName": "stp-dbr-b4ar1-aur-main-dbinstancedbparametergroup-sl8gmbnykamx",
+            "ParameterApplyStatus": "in-sync"
+          }
+        ],
+        "OptionGroupMemberships": [
+          {
+            "OptionGroupName": "default:aurora-postgresql-17",
+            "Status": "in-sync"
+          }
+        ],
+        "MultiAZ": false,
+        "StorageType": "aurora",
+        "AllocatedStorage": 1,
+        "BackupRetentionPeriod": 1,
+        "DeletionProtection": false,
+        "PromotionTier": 1,
+        "PubliclyAccessible": true,
+        "CACertificateIdentifier": "rds-ca-rsa2048-g1",
+        "LicenseModel": "postgresql-license",
+        "AutoMinorVersionUpgrade": true,
+        "PendingModifiedValues": {}
+      },
+      {
+        "DBInstanceIdentifier": "stp-dbr-b4ar1-aur-main-db-resize",
+        "DBInstanceClass": "db.serverless",
+        "DBInstanceStatus": "available",
+        "DbiResourceId": "db-MMDBER5JDA7IX2FLXJIAJOGKQ4",
+        "DBInstanceArn": "arn:aws:rds:eu-west-1:123456789012:db:stp-dbr-b4ar1-aur-main-db-resize",
+        "DBClusterIdentifier": "stp-dbr-b4ar1-aur-main-db",
+        "Engine": "aurora-postgresql",
+        "EngineVersion": "17.11",
+        "TagList": [
+          {
+            "Key": "owner",
+            "Value": "cost-b4a-database-resize"
+          },
+          {
+            "Key": "stp:stage",
+            "Value": "main"
+          },
+          {
+            "Key": "stp:database-resize",
+            "Value": "temporary-instance"
+          },
+          {
+            "Key": "stacktape-canary-owner",
+            "Value": "canary-owner"
+          },
+          {
+            "Key": "stp:stack-name",
+            "Value": "stp-dbr-b4ar1-aur-main"
+          },
+          {
+            "Key": "stp:project-name",
+            "Value": "stp-dbr-b4ar1-aur"
+          },
+          {
+            "Key": "stp:globally-unique-stack-hash",
+            "Value": "27fe53a9"
+          }
+        ],
+        "DBParameterGroups": [
+          {
+            "DBParameterGroupName": "stp-dbr-b4ar1-aur-main-dbinstancedbparametergroup-sl8gmbnykamx",
+            "ParameterApplyStatus": "in-sync"
+          }
+        ],
+        "OptionGroupMemberships": [
+          {
+            "OptionGroupName": "default:aurora-postgresql-17",
+            "Status": "in-sync"
+          }
+        ],
+        "MultiAZ": false,
+        "StorageType": "aurora",
+        "AllocatedStorage": 1,
+        "BackupRetentionPeriod": 1,
+        "DeletionProtection": false,
+        "PromotionTier": 15,
+        "PubliclyAccessible": true,
+        "CACertificateIdentifier": "rds-ca-rsa2048-g1",
+        "LicenseModel": "postgresql-license",
+        "AutoMinorVersionUpgrade": true,
+        "PendingModifiedValues": {}
+      }
+    ],
+    "cluster": {
+      "DBClusterIdentifier": "stp-dbr-b4ar1-aur-main-db",
+      "Status": "available",
+      "Engine": "aurora-postgresql",
+      "EngineVersion": "17.11",
+      "EngineMode": "provisioned",
+      "DBClusterMembers": [
+        {
+          "DBInstanceIdentifier": "stp-dbr-b4ar1-aur-main-db-resize",
+          "IsClusterWriter": true,
+          "DBClusterParameterGroupStatus": "in-sync",
+          "PromotionTier": 15
+        },
+        {
+          "DBInstanceIdentifier": "stp-dbr-b4ar1-aur-main-db-0",
+          "IsClusterWriter": false,
+          "DBClusterParameterGroupStatus": "in-sync",
+          "PromotionTier": 1
+        }
+      ],
+      "ServerlessV2ScalingConfiguration": {
+        "MinCapacity": 0.5,
+        "MaxCapacity": 2
+      },
+      "BackupRetentionPeriod": 1,
+      "DeletionProtection": true,
+      "MultiAZ": true,
+      "PendingModifiedValues": {}
+    }
+  },
+  "expect": {
+    "type": "modify-original",
+    "instanceId": "stp-dbr-b4ar1-aur-main-db-0",
+    "targetClass": "db.serverless"
+  }
+}

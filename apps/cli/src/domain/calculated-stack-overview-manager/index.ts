@@ -106,6 +106,11 @@ class CalculatedStackOverviewManager {
           topLevelParent === PARENT_IDENTIFIER_SHARED_GLOBAL ? configManager.sharedGlobalNestedResources : undefined
       });
     }
+    // A workflow Stacktape adds for a feature is not a resource of the config, but its stack info entry is a durable
+    // workflow's: the Console and `workflow runs` find it there.
+    if (configManager.internalWorkflowFunctions.some(({ name }) => name === topLevelParent)) {
+      return getMapResource({ type: 'durable-workflow' });
+    }
     return getMapResource(configManager.findResourceInConfig({ nameChain: topLevelParent }).resource);
   };
 

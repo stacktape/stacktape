@@ -1,3 +1,5 @@
+import { consoleStageTypeOf } from '@domain-services/config-manager/utils/console-stage-type';
+import { PREVIEW_ENV, readPreviewContext } from '@domain-services/config-manager/utils/preview-defaults';
 import {
   recordStackOperationStart as reportStackOperationStart,
   recordStackOperationEnd,
@@ -11,7 +13,7 @@ import { operationReporter } from '@application-services/operation-manager';
 import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-api-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { takeStackLockAtStart, type StackLockOperation } from '@domain-services/stack-operation-lock';
-import { RECORDED_STACKTAPE_COMMANDS } from '@config';
+import { isRecordedCommand, RECORDED_STACKTAPE_COMMANDS } from '@config';
 import { budgetManager } from '@domain-services/budget-manager';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { cloudformationRegistryManager } from '@domain-services/cloudformation-registry-manager';
@@ -30,6 +32,7 @@ import { thirdPartyProviderManager } from '@domain-services/third-party-provider
 import { vpcManager } from '@domain-services/vpc-manager';
 import { stpErrors } from '@errors';
 import { CliError } from '@utils/errors';
+import { hasEnvironmentCredentialSource } from '@application-services/global-state-manager/credential-source';
 import { redirectPlugin, retryPlugin } from 'src/aws/client-middleware';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { dependencyInstaller } from '@domain-services/packaging-manager/dependency-installer';
@@ -139,9 +142,11 @@ export const getConfigManagerContext = (stackContext: StackContext): ConfigManag
     // Organization data is loaded by commands that use the Console (deploy); a plain validate decides by the config
     // and the stage name.
     consoleStageType: () =>
-      globalStateManager.projects?.find(({ name }) => name === stackContext.projectName)?.consoleStageTypes?.[
-        stackContext.stage
-      ],
+      consoleStageTypeOf({
+        projects: globalStateManager.projects,
+        projectName: stackContext.projectName,
+        stage: stackContext.stage
+      }),
     securityScanning: {
       awsAccount: () => {
         // Without a control plane there are no levels; with local credentials not yet matched to a connection (validate),
@@ -154,7 +159,12 @@ export const getConfigManagerContext = (stackContext: StackContext): ConfigManag
     },
     resolver: getConfigResolverContext(stackContext),
     stack: stackContext,
-    consoleConnected: !globalStateManager.isAccountFree
+    consoleConnected: !globalStateManager.isAccountFree,
+    preview: readPreviewContext({
+      command: globalStateManager.command,
+      flag: globalStateManager.args.preview,
+      env: process.env[PREVIEW_ENV]
+    })
   };
 };
 
@@ -162,7 +172,14 @@ const detectConfigPath = () => {
   globalStateManager.setConfigPath(getConfigPath());
 };
 
-export const loadTargetStackContext = async ({ skipRawConfig = false }: { skipRawConfig?: boolean } = {}) => {
+export const loadTargetStackContext = async ({
+  skipRawConfig = false,
+  projectMustExist = false
+}: {
+  skipRawConfig?: boolean;
+  /** The command acts on an existing stage, so a missing Console project is an error, not something to create. */
+  projectMustExist?: boolean;
+} = {}) => {
   // Without the Console there is no project to create or choose: the stack is resolved from the arguments and config.
   if (globalStateManager.isAccountFree) return loadLocalTargetStackContext();
   detectConfigPath();
@@ -171,7 +188,8 @@ export const loadTargetStackContext = async ({ skipRawConfig = false }: { skipRa
   }
   await timeAsync('context:target-stack', () =>
     globalStateManager.loadTargetStackInfo({
-      configProjectName: skipRawConfig ? undefined : configManager.configResolver.rawConfig?.projectName
+      configProjectName: skipRawConfig ? undefined : configManager.configResolver.rawConfig?.projectName,
+      allowProjectCreation: !projectMustExist
     })
   );
 };
@@ -229,6 +247,21 @@ const loadLocalAwsCredentials = async ({
   endSdkInit();
 };
 
+/**
+ * A signed-in command found no local AWS credentials, and the user selected none: no `--profile`, `AWS_PROFILE` or
+ * access key, web identity token or container credentials, and no default profile other than `default`. A selection that fails is reported under its own name and
+ * is never replaced by another account.
+ */
+const canUseConnectedAwsAccountInstead = (error: unknown) => {
+  if (globalStateManager.isAccountFree) return false;
+  if (!(error instanceof CliError) || error.code !== 'LOCAL_AWS_CREDENTIALS_UNAVAILABLE') return false;
+  const { profile, environmentKeys } = globalStateManager.localAwsSelectors;
+  const usedProfile = globalStateManager.localCredentialProfile;
+  // A web identity token or a container endpoint in the environment is a selection too, like keys.
+  if (profile || environmentKeys || hasEnvironmentCredentialSource(process.env)) return false;
+  return !usedProfile || usedProfile === 'default';
+};
+
 /** `--aws-account` names an AWS account connected in the Console, which supplies its credentials. */
 const assertNoConsoleAwsAccount = () => {
   if (globalStateManager.isAccountFree && globalStateManager.args.awsAccount) {
@@ -240,6 +273,16 @@ const assertNoConsoleAwsAccount = () => {
 };
 
 export const captureCommandArgs = (): Readonly<StacktapeCliArgs> => Object.freeze({ ...globalStateManager.args });
+
+/**
+ * For a command that only reads the user's AWS account, such as `stacktape cost`: local AWS credentials (the profile
+ * or the environment), never a Console connection. It does not reach the onboarding that connects an AWS account,
+ * which creates a stack, whether or not the user is signed in. Such a command does not accept `--aws-account`.
+ */
+export const initializeLocalReadOnlyAwsCommand = async () => {
+  await loadLocalAwsCredentials({ lookUpAccount: true, callerIdentity: true });
+  return Object.freeze({ args: captureCommandArgs(), region: globalStateManager.region });
+};
 
 export const initializeControlPlaneOperation = async ({
   args = captureCommandArgs()
@@ -370,7 +413,19 @@ export const initializeStackOperationLifecycle = async ({
     await loadLocalTargetStackContext();
   } else {
     // `synth` and `validate` need only the account; a command that uses the stack needs the caller too.
-    await loadLocalAwsContext({ lookUpAccount: true, callerIdentity: requiresControlPlane });
+    await loadLocalAwsContext({ lookUpAccount: true, callerIdentity: requiresControlPlane }).catch(async (error) => {
+      if (!canUseConnectedAwsAccountInstead(error)) throw error;
+      // Signed in, on a machine without AWS credentials (a sandbox, a container): `deploy` works there with the
+      // account connected in the Console, so `synth` and `validate` do too. More than one connected account still
+      // needs `--aws-account`, and the Console error says so.
+      globalStateManager.discardLocalAwsCredentials();
+      await operationReporter.finishEvent({
+        eventType: 'LOAD_AWS_CREDENTIALS',
+        finalMessage: 'No local AWS credentials found. Using the AWS account connected in the Stacktape Console.'
+      });
+      await loadUserCredentials();
+      await loadLocalTargetStackContext();
+    });
   }
   const stackContext = getStackContext();
   await beforeConfigInit?.(stackContext);
@@ -797,17 +852,20 @@ export const initializeStackServicesForDevPhase2 = async (stackContext: StackCon
 export const initializeStackServicesForWorkingWithDeployedStack = async ({
   commandModifiesStack,
   commandRequiresConfig,
-  stackLockOperation
+  stackLockOperation,
+  projectMustExist = false
 }: {
   commandModifiesStack: boolean;
   commandRequiresConfig: boolean;
   /** The command holds the stack's lock from its start. */
   stackLockOperation?: StackLockOperation;
+  /** Fail instead of creating a Console project that does not exist (commands that only act on a deployed stage). */
+  projectMustExist?: boolean;
 }) => {
   await loadUserCredentials();
   await recordStackOperationStart();
 
-  await loadTargetStackContext();
+  await loadTargetStackContext({ projectMustExist });
   if (!globalStateManager.isAccountFree) {
     assertCommandPermissions({
       command: globalStateManager.command,
@@ -846,6 +904,10 @@ export const initializeStackServicesForWorkingWithDeployedStack = async ({
   const { existingStackDetails } = stackManager;
   const { stackInfoMap } = deployedStackOverviewManager;
 
+  // A delete that waited for an earlier delete of the same stack has nothing left to do.
+  if (!existingStackDetails && stackLockOperation === 'delete' && stackManager.stackDeletedWhileWaiting) {
+    return { args: captureCommandArgs(), stackContext, deletedByEarlierDelete: true } as const;
+  }
   if (!existingStackDetails) {
     throw stpErrors.e30({
       stackName,
@@ -865,7 +927,7 @@ export const initializeStackServicesForWorkingWithDeployedStack = async ({
     stackActionType: stackManager.stackActionType
   });
 
-  return { args: captureCommandArgs(), stackContext } as const;
+  return { args: captureCommandArgs(), stackContext, deletedByEarlierDelete: false } as const;
 };
 
 export const initializeDeleteOperation = async () => {
@@ -973,9 +1035,7 @@ export const loadUserCredentials = async () => {
 
 const recordStackOperationStart = async () => {
   if (globalStateManager.isAccountFree) return;
-  const command = globalStateManager.command;
-  const isCommandToBeRecorded = RECORDED_STACKTAPE_COMMANDS.includes(command as StacktapeRecordedCommand);
-  if (isCommandToBeRecorded) {
+  if (isRecordedCommand(globalStateManager.command)) {
     await reportStackOperationStart();
     if (!isRemoteRunnerDeployInvocation()) {
       // stack operation end
@@ -1001,10 +1061,12 @@ const startStackOperationRecording = async ({ stackName, projectName }: { stackN
   // for recorded stacktape commands we are sending logs into cloudwatch
   // we are also recording the start and end of operation through Stacktape API
   const command = globalStateManager.command;
-  const isCommandToBeRecorded = RECORDED_STACKTAPE_COMMANDS.includes(command as StacktapeRecordedCommand);
+  const isCommandToBeRecorded = isRecordedCommand(command);
 
-  // Remote runner launchers collect logs inside the remote execution.
-  const shouldCollectLogs = isCommandToBeRecorded && !isRemoteRunnerDeployInvocation();
+  // Remote runner launchers collect logs inside the remote execution. Commands recorded without logs keep their output
+  // (which can hold run payloads) on this machine.
+  const shouldCollectLogs =
+    RECORDED_STACKTAPE_COMMANDS.includes(command as StacktapeRecordedCommand) && !isRemoteRunnerDeployInvocation();
 
   // The remote runner records the terminal operation itself, so its local launcher must not collect or finalize it.
   const logStreamName = globalStateManager.getStackOperationLogStreamName({ stackName });

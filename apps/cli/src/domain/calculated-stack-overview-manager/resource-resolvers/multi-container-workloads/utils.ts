@@ -1,3 +1,6 @@
+import { CliError } from '@utils/errors';
+import { usesSpotCapacityProviders } from '@domain-services/template-manager/fargate-capacity';
+import { templateManager } from '@domain-services/template-manager';
 import type { DeveloperTrustStatement } from 'src/aws/iam';
 import { codeSwapContainerPolicy } from '@domain-services/code-swap/ecs-policy';
 import { CLOUD_MAP_DRAIN_IMAGES } from '@domain-services/deployment-artifact-manager/cloud-map-drain-image';
@@ -1010,6 +1013,48 @@ export const getEcsServiceNetworkConfiguration = (workload: StpContainerWorkload
         }
       };
 
+/**
+ * The capacity provider strategy of a Fargate service, or `undefined` for a service that keeps `LaunchType: FARGATE`.
+ *
+ * A service moves from `LaunchType` to a strategy in place, with a rolling deployment. Moving back to `LaunchType`
+ * replaces the service (measured on AWS, Dec 2026), so a service that once used Spot keeps a strategy with normal
+ * capacity only. Whether it used Spot is read from the deployed service itself (`usesSpotCapacityProviders`). Moves
+ * between EC2 and Spot capacity providers are refused when the template is finalized
+ * (`validateFargateCapacityTransitions`).
+ */
+export const getFargateCapacityProviderStrategy = (workload: StpContainerWorkload) => {
+  if (workload.resources.instanceTypes || workload.deployment) return undefined;
+  const spot = workload.resources.useSpotInstances;
+  if (spot && workload.configParentResourceType === 'convex') {
+    // Convex runs one backend and one dashboard task; validation of the option covers only the other workloads.
+    throw new CliError({
+      category: 'CONFIG_VALIDATION',
+      code: 'CONFIG_SPOT_CONVEX_UNSUPPORTED',
+      message: `Convex \`${workload.nameChain[0]}\` sets \`resources.useSpotInstances\`. Its backend and dashboard run one instance each and do not support Spot.`,
+      hints: 'Remove `useSpotInstances` from the Convex resources.'
+    });
+  }
+  if (spot === true) return [{ CapacityProvider: 'FARGATE_SPOT', Weight: 1 }];
+  if (spot) {
+    return [
+      { CapacityProvider: 'FARGATE', Base: spot.onDemandInstances, Weight: 0 },
+      { CapacityProvider: 'FARGATE_SPOT', Weight: 1 }
+    ];
+  }
+  if (usesSpotCapacityProviders(templateManager.oldTemplate, cfLogicalNames.ecsService(workload.name, false))) {
+    return [{ CapacityProvider: 'FARGATE', Weight: 1 }];
+  }
+  return undefined;
+};
+
+/** Makes the FARGATE and FARGATE_SPOT capacity providers available in the workload's own cluster. */
+export const getEcsFargateCapacityProviderAssociation = ({ workload }: { workload: StpContainerWorkload }) =>
+  cfnResource('AWS::ECS::ClusterCapacityProviderAssociations', {
+    Cluster: ref(cfLogicalNames.ecsCluster(workload.name)),
+    CapacityProviders: ['FARGATE', 'FARGATE_SPOT'],
+    DefaultCapacityProviderStrategy: []
+  });
+
 export const getEcsService = ({ workload, blueGreen }: { workload: StpContainerWorkload; blueGreen?: boolean }) => {
   const serviceRegistries: ServiceRegistry[] = uniqWith(
     workload.containers
@@ -1062,6 +1107,7 @@ export const getEcsService = ({ workload, blueGreen }: { workload: StpContainerW
     configManager.serviceConnectContainerWorkloadsAssociations
   );
 
+  const fargateCapacityProviderStrategy = getFargateCapacityProviderStrategy(workload);
   const serviceProps: ServiceProperties = {
     Cluster: ref(cfLogicalNames.ecsCluster(workload.name)),
     DeploymentConfiguration: {
@@ -1082,10 +1128,10 @@ export const getEcsService = ({ workload, blueGreen }: { workload: StpContainerW
     EnableECSManagedTags: true,
     PropagateTags: 'SERVICE',
     // HealthCheckGracePeriodSeconds: workload.loadBalancerCheckGracePeriodSeconds,
-    LaunchType: workload.resources.instanceTypes ? undefined : 'FARGATE',
+    LaunchType: workload.resources.instanceTypes || fargateCapacityProviderStrategy ? undefined : 'FARGATE',
     CapacityProviderStrategy: workload.resources.instanceTypes
       ? [{ Weight: 1, CapacityProvider: ref(cfLogicalNames.ecsEc2CapacityProvider(workload.name)) }]
-      : undefined,
+      : fargateCapacityProviderStrategy,
     LoadBalancers: getFormattedLoadBalancers({ workload }),
     NetworkConfiguration: getEcsServiceNetworkConfiguration(workload),
     TaskDefinition: ref(cfLogicalNames.ecsTaskDefinition(workload.name)),
@@ -1164,6 +1210,11 @@ export const getEcsService = ({ workload, blueGreen }: { workload: StpContainerW
     );
     service.DependsOn = ((service.DependsOn as string[]) || []).concat(
       workloadsWithServiceConnectIntegration.map((workloadName) => cfLogicalNames.ecsService(workloadName, false))
+    );
+  }
+  if (fargateCapacityProviderStrategy) {
+    service.DependsOn = ((service.DependsOn as string[]) || []).concat(
+      cfLogicalNames.ecsFargateCapacityProviderAssociation(workload.name)
     );
   }
   if (workload.resources.instanceTypes) {

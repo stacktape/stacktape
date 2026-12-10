@@ -1,0 +1,40 @@
+---
+title: 'workflow resume'
+order: 201
+seoTitle: 'workflow resume CLI Command | Stacktape Docs'
+seoDescription: 'Resume a paused Stacktape durable workflow run from the CLI. The run continues with the step that paused it, on the code it started with.'
+---
+
+# workflow resume
+
+The `workflow resume` command continues a paused run. A run pauses only when the workflow's retry strategy asks for it, for example to wait for a fix outside the code, such as a missing parameter.
+
+The run continues with the step that paused it, on the code and configuration of the deploy that started it. A fix in your code does not reach a resumed run; use [`workflow rerun`](/cli/workflow-rerun) to start it again on the code deployed now. While a run is paused, its run timeout does not count. A run started on `$LATEST` outside Stacktape is not resumed, because it would continue on whatever code is deployed now. On a production stage the command asks for confirmation; `--yes` confirms it.
+
+## Usage
+
+```bash
+stacktape workflow resume <workflow> <run-id> --stage <stage> --region <region>
+```
+
+## Flags reference
+
+<CliCommandsApiReference command="workflow:resume" />
+
+## Examples
+
+```bash
+stacktape workflow resume onboarding onboarding-u_1 --stage prod --region eu-west-1 --reason 'Created the missing parameter'
+```
+
+## Related commands
+
+- [`workflow start`](/cli/workflow-start) — start a run
+- [`workflow runs`](/cli/workflow-runs) — list runs
+- [`workflow show`](/cli/workflow-show) — show one run's steps
+- [`workflow stop`](/cli/workflow-stop) — stop a run
+- [`workflow rerun`](/cli/workflow-rerun) — run a run again
+- [`workflow approve`](/cli/workflow-approve) — answer a waiting callback
+- [`workflow reject`](/cli/workflow-reject) — reject a waiting callback
+- [Durable workflow](/resources/compute/durable-workflow) — the resource
+- [Durable workflows guide](/resources/orchestration/durable-workflows-guide) — starting, retrying and testing runs

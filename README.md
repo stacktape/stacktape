@@ -54,6 +54,12 @@ Or use it directly with npx:
 npx stacktape --version
 ```
 
+In a Python project, run it with uv instead. You don't need Node.js:
+
+```bash
+uvx stacktape --version
+```
+
 ### Create Your First Project
 
 1. **Initialize a new project:**

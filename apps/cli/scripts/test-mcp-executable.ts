@@ -330,7 +330,7 @@ const verify = async () => {
     try {
       await legacyClient.connect(legacyTransport, { timeout: 30_000 });
       assert.equal(legacyClient.getNegotiatedProtocolVersion(), '2025-11-25');
-      assert.equal((await legacyClient.listTools()).tools.length, 5);
+      assert.equal((await legacyClient.listTools()).tools.length, 6);
     } finally {
       await legacyClient.close();
       await legacyTransport.close();
@@ -364,7 +364,8 @@ const verify = async () => {
       'stacktape_dev',
       'stacktape_docs',
       'stacktape_incident',
-      'stacktape_project'
+      'stacktape_project',
+      'stacktape_sign_in'
     ]);
     // Documentation is offered as tools. Do not advertise resources that clients cannot list/read.
     assert.equal(client.getServerCapabilities()?.resources, undefined);
@@ -693,7 +694,8 @@ const verify = async () => {
         await call('stacktape_cli', {
           action: 'run',
           command: 'diff',
-          args: { stage: 'j12', region: 'eu-west-1', badArg: true }
+          args: { stage: 'j12', region: 'eu-west-1', badArg: true },
+          confirm: true
         })
       ).code,
       'VALIDATION_ERROR'

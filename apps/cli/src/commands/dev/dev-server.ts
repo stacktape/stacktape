@@ -26,6 +26,8 @@ import { describePortTaken, findOtherListeners, type LoopbackHost, waitForOwnLis
 
 const { serveTimeoutMs: DEV_SERVER_SERVE_TIMEOUT_MS, listenerCheckIntervalMs: LISTENER_CHECK_INTERVAL_MS } =
   DEV_CONFIG.devServer;
+/** How long a server whose listener came back has to show that it, not another program, receives the connections. */
+const LISTENER_REGAIN_CHECK_MS = 5_000;
 
 type DevServerConfig = {
   command: string;
@@ -59,6 +61,11 @@ export type DevServerState = {
   url?: string;
   /** Backend listener behind the named proxy. */
   port?: number;
+  /**
+   * The loopback address and port where dev mode verified that this server itself receives connections. Set only
+   * while it is `ready` after such a check: a public URL leads here and nowhere else.
+   */
+  listener?: { host: LoopbackHost; port: number };
   lastCompileTime?: string;
   /** Why the server does not run: it failed to start or exited. */
   error?: string;
@@ -253,7 +260,8 @@ export const startDevServer = async ({
   defaultWorkingDirectory?: string;
   callbacks?: DevServerCallbacks;
 }): Promise<DevServerState> => {
-  // Stop existing if running
+  // Stop existing if running. Its address leads nowhere from here on: another program could take its port.
+  if (runningDevServers.has(name)) callbacks?.onStateChange?.({ status: 'starting' });
   await stopDevServer(name);
 
   const workingDir = config.workingDirectory
@@ -575,7 +583,14 @@ export const startDevServer = async ({
         });
         if (exited) return;
         serving = true;
-        setState({ ...currentState, status: 'ready', port: routedTargetPort, url: proxyRoute.url, error: undefined });
+        setState({
+          ...currentState,
+          status: 'ready',
+          port: routedTargetPort,
+          url: proxyRoute.url,
+          listener: { host, port: routedTargetPort },
+          error: undefined
+        });
         resolveOnce(currentState);
         watchListener();
       };
@@ -602,13 +617,23 @@ export const startDevServer = async ({
             if (accepted) {
               refusedChecks = 0;
               if (listenerLost) {
+                // Another program may have taken the port meanwhile: ready again only once the server itself has it.
+                const regained = await waitUntilServing(LISTENER_REGAIN_CHECK_MS);
+                if (exited || regained.result !== 'ready') return;
                 listenerLost = false;
-                setState({ ...currentState, status: 'ready', url: proxyRoute.url, error: undefined });
+                setState({
+                  ...currentState,
+                  status: 'ready',
+                  url: proxyRoute.url,
+                  listener: { host: regained.host, port },
+                  error: undefined
+                });
               }
             } else if (++refusedChecks >= 2 && !listenerLost) {
               listenerLost = true;
               setState({
                 ...currentState,
+                listener: undefined,
                 status: 'error',
                 error: `The dev server process still runs, but nothing accepts connections on port ${port} anymore. Rebuild the workload to restart it.`
               });

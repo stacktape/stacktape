@@ -66,7 +66,7 @@ Create a Git deployment with the **Pull request opened** trigger and choose the 
 
 1. **Pull request opened** — Stacktape deploys the stage `pr-<number>`, for example `pr-42`, and comments on the pull request. The comment is updated with the result.
 2. **New commits pushed to the pull request** — Stacktape redeploys `pr-<number>` with the latest commit.
-3. **Pull request merged or closed** — if the Git deployment has **Delete stack after pull request is merged or closed?** turned on, Stacktape deletes the preview stage and comments on the pull request. Otherwise the stage keeps running.
+3. **Pull request merged or closed** — if the Git deployment has **Delete the preview when the pull request closes** turned on, Stacktape starts deleting the preview stack and comments on the pull request. Otherwise the stage keeps running.
 
 Pull requests from forks never get a preview, so code from outside the repository does not run with your project's credentials.
 
@@ -89,20 +89,46 @@ npx stacktape deploy --stage "pr-${CI_MERGE_REQUEST_IID}" --region eu-west-1
 Delete on PR close (GitHub Actions — add as a separate job triggered on PR close; see [`delete` CLI reference](/cli/delete)):
 
 ```bash
-npx stacktape delete --stage "pr-${{ github.event.pull_request.number }}" --region eu-west-1
+npx stacktape delete --stage "pr-${{ github.event.pull_request.number }}" --region eu-west-1 --yes
 ```
 
 Delete on merge request close (GitLab CI):
 
 ```bash
-npx stacktape delete --stage "pr-${CI_MERGE_REQUEST_IID}" --region eu-west-1
+npx stacktape delete --stage "pr-${CI_MERGE_REQUEST_IID}" --region eu-west-1 --yes
 ```
 
 For GitHub Actions, you can run this workflow on GitHub-hosted compute or enable Stacktape's [self-hosted EC2 runner](/ci-cd-and-gitops/self-hosted-github-actions-runners).
 
+### Sleep and Spot for previews
+
+A deploy marked as a preview gets two cost defaults, wherever the config leaves them out:
+
+- `stackConfig.sleep.whenIdle`: the stage sleeps after 30 minutes without use and wakes when someone opens its address or work arrives in a worker's queue. See [When nobody uses it](/managing-costs/sleeping-stages#when-nobody-uses-it).
+- `resources.useSpotInstances: true` on web services, worker services, private services and multi-container workloads: they run on [Fargate Spot](/resources/compute/web-service#spot-instances).
+
+Git deployments in the Console mark their pull request deploys as previews. In custom CI/CD, pass `--preview` to `deploy`, or set `STACKTAPE_PREVIEW=true`:
+
+```bash
+npx stacktape deploy --stage "pr-${{ github.event.pull_request.number }}" --region eu-west-1 --preview
+```
+
+The stage name alone never makes a deploy a preview: `stacktape deploy --stage pr-42` without the flag deploys the config as it is. A later deploy of the stage without the flag removes the defaults again. `stacktape diff --preview` shows what a preview deploy would change.
+
+The deploy says in one line what it turned on and what it left out. The config wins: `sleep: false` keeps the stage awake, `useSpotInstances: false` keeps a service on normal capacity, and a `whenIdle` of its own keeps its own wait. A stage that counts as production gets neither default, even with the flag. The rule is the same as for [which stages may sleep](/managing-costs/sleeping-stages#which-stages-may-sleep): `pr-42` counts as non-production, a name like `main` does not. Stacktape also leaves out:
+
+- sleep, when nothing in the stage stops while it sleeps, when a visit cannot wake a service (one behind a network load balancer), or in `me-south-1`;
+- Spot, for a service on EC2 instances (`instanceTypes`) or with gradual deployments (`deployment`).
+
+A sleeping service has no running containers. A container that keeps data only on its own disk, such as a database run as a container without a volume, loses that data each time the preview sleeps. A worker that runs its own schedule (a cron inside the container) misses the runs that fall while the preview sleeps. To keep such a service running, list it in [`sleep.keepAwake`](/managing-costs/sleeping-stages#work-that-runs-at-night), or set `sleep: false` to keep the whole preview awake.
+
+A preview whose services run on Spot can wake slowly while AWS has no Spot capacity in the region: see [Fargate Spot](/managing-costs/sleeping-stages#fargate-spot). `--preview` does not work together with `--runner ec2`.
+
 ### Auto-delete on PR close
 
-Turn on **Delete stack after pull request is merged or closed?** in the Git deployment, or add a delete step to your custom CI pipeline, so preview stages don't keep running databases, load balancers or containers after the pull request closes.
+Turn on **Delete the preview when the pull request closes** in the Git deployment, or add a delete step to your custom CI pipeline, so preview stages don't keep running databases, load balancers or containers after the pull request closes.
+
+A database with `deletionProtection: true` blocks the cleanup of a preview, and AWS charges continue. `stacktape init` writes `deletionProtection: production`, which protects production stages only, so preview stages such as `pr-12` stay deletable. Configs written by older versions of init have `true`: change it to `production`. A preview that is already deployed with protection on is released by the AWS command that the failed delete prints (`aws rds modify-db-instance ... --no-deletion-protection`); then delete it again from the Stacktape Console or with [`stacktape delete`](/cli/delete).
 
 Keep previews after merge only when you have a specific reason, such as:
 
@@ -110,7 +136,7 @@ Keep previews after merge only when you have a specific reason, such as:
 - Debugging a deployment issue after the PR was merged
 - Compliance workflows that require a frozen snapshot
 
-You can always remove a preview stage manually with [`stacktape delete`](/cli/delete), whatever the Git deployment's setting.
+You can also remove a preview stage manually with [`stacktape delete`](/cli/delete), whatever the Git deployment's setting.
 
 ### CI variables for custom pipelines
 
@@ -174,7 +200,9 @@ Deploying to a stage runs a Stacktape deploy operation for the selected project,
 
 **Right-size preview resources.** Use [stage-specific configuration](/configuration/stages-and-environments) to give preview stages smaller database instances, lower container counts, or fewer replicas than production.
 
-**Auto-delete PR previews.** Turn on **Delete stack after pull request is merged or closed?** in the preview Git deployment, or add a deletion step in your custom CI pipeline. Stale previews running unused databases or containers are the most common source of unexpected bills.
+**Let previews sleep and run on Spot.** Mark preview deploys as previews (Git deployments in the Console do it) so they [sleep when nobody uses them and run on Spot](#sleep-and-spot-for-previews).
+
+**Auto-delete PR previews.** Turn on **Delete the preview when the pull request closes** in the preview Git deployment, or add a deletion step in your custom CI pipeline. Stale previews running unused databases or containers are the most common source of unexpected bills.
 
 **Use serverless resources in previews.** [Lambda functions](/resources/compute/lambda-function) and [DynamoDB tables](/resources/databases/dynamodb) have pay-per-use pricing with generous free tiers. A preview stage with only serverless resources costs nearly nothing when idle. [Container workloads](/resources/compute/web-service) and [relational databases](/resources/databases/relational-database) incur costs whether traffic is flowing or not.
 
@@ -188,7 +216,7 @@ Stale stages are the primary risk of the stacks-per-branch pattern. A forgotten 
 
 | Strategy | How | Best for |
 |----------|-----|----------|
-| **Git deployment cleanup** | Turn on **Delete stack after pull request is merged or closed?** in the preview Git deployment | PR previews |
+| **Git deployment cleanup** | Turn on **Delete the preview when the pull request closes** in the preview Git deployment | PR previews |
 | **CI pipeline step** | Add a [`stacktape delete`](/cli/delete) step triggered on PR close or branch deletion | Custom CI/CD setups |
 | **Manual cleanup** | Run `stacktape delete --stage {name}` | Feature branches, one-off stages |
 | **Periodic audit** | Schedule a script that lists stacks and deletes those older than N days | Teams with many developers |

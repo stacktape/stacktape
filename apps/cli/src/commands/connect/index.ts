@@ -30,7 +30,8 @@ export const commandConnect = async () => {
   if (!apiKey) {
     const authResult = await runAuthFlow({
       command: 'connect',
-      openInBrowser: globalStateManager.args.noBrowser !== true
+      openInBrowser: globalStateManager.args.noBrowser !== true,
+      organizationId: globalStateManager.args.organizationId
     });
     if (!authResult.success || !authResult.apiKey) {
       throw new CliError({ category: 'LOGIN', code: 'LOGIN_FAILED', message: authResult.error || 'Sign-in failed.' });

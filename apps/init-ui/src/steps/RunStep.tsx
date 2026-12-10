@@ -14,7 +14,7 @@ import { PipelineCard } from '../components/PipelineCard';
 import { Row } from '../components/RowList';
 import { groupedAccount, TargetFacts } from '../components/TargetFacts';
 import { resourcesOf, type ConfigResources } from '../config-resources';
-import { stackCommand } from '../deploy-commands';
+import { deletionProtectedResources, stackCommand } from '../deploy-commands';
 import { clock, groupResources, spokenDuration, type DeployModel } from '../deploy-model';
 import { partName } from '../part-names';
 import type { SignInRequest, WizardState } from '../session';
@@ -401,6 +401,8 @@ export function LiveStep({
   const repaired = (deployment.repairs ?? [])
     .filter((repair) => repair.applied)
     .flatMap((repair) => repair.changedResources ?? []);
+  // `stacktape delete` refuses a stack with a protected resource, so the removal says what to change first.
+  const protectedNames = deletionProtectedResources(resources, deployment.stage);
   const [showRemoval, setShowRemoval] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const identity = state.awsIdentity;
@@ -551,6 +553,13 @@ export function LiveStep({
             <p className="w-quiet">
               Deletes everything this deploy created{hasDatabase ? ', including the database and its data' : ''}. Your
               code and <span className="w-code">{target.configPath}</span> stay.
+              {protectedNames.length > 0 && (
+                <>
+                  {' '}
+                  Deletion protection is on for {plainList(protectedNames)}, so{' '}
+                  <span className="w-code">stacktape delete</span> refuses until you turn it off.
+                </>
+              )}
             </p>
           </div>
           <button
@@ -561,11 +570,27 @@ export function LiveStep({
             type="button"
           >
             <BiChevronRight aria-hidden className="w-chevron" size={16} />
-            Delete command
+            {protectedNames.length > 0 ? 'Delete steps' : 'Delete command'}
           </button>
         </div>
         <Expand id="delete-command" isOpen={showRemoval}>
-          <CommandLine command={stackCommand('delete', target)} fill label="Copy the delete command" />
+          {protectedNames.length === 0 ? (
+            <CommandLine command={stackCommand('delete', target)} fill label="Copy the delete command" />
+          ) : (
+            <ol className="w-manage-steps">
+              <li>
+                <span className="w-quiet">
+                  In <span className="w-code">{target.configPath}</span>, set{' '}
+                  <span className="w-code">deletionProtection: false</span> on {plainList(protectedNames)}, then deploy:
+                </span>
+                <CommandLine command={stackCommand('deploy', target)} fill label="Copy the deploy command" />
+              </li>
+              <li>
+                <span className="w-quiet">Delete the stack:</span>
+                <CommandLine command={stackCommand('delete', target)} fill label="Copy the delete command" />
+              </li>
+            </ol>
+          )}
         </Expand>
       </section>
     </div>

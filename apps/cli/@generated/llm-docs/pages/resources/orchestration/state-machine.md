@@ -24,6 +24,22 @@ Not every coordination problem needs a state machine. For straightforward async 
 | Fan-out to multiple consumers | [SNS topic](/resources/messaging/sns-topic) or [EventBridge event bus](/resources/messaging/event-bus) |
 | High-throughput stream processing | [Kinesis stream](/resources/messaging/kinesis-stream) with a Lambda consumer |
 | Simple scheduled task | A Lambda function with a [schedule trigger](/resources/triggers/schedule-triggers) |
+| Steps written as code, with waits or approvals | [Durable workflow](/resources/compute/durable-workflow) |
+
+## State machine or durable workflow
+
+Both run work in steps, retry failed steps and can wait for up to a year. They differ in where the steps live.
+
+| | State machine | [Durable workflow](/resources/compute/durable-workflow) |
+|---|---|---|
+| Steps are written in | Amazon States Language (JSON); each task is a Lambda function or an AWS service call | TypeScript or Python in one function, with AWS's durable SDK |
+| Branches and loops | `Choice` and `Map` states | `if`, `for` and `try` in code |
+| AWS service calls | Direct integrations, no code | AWS SDK calls inside steps |
+| Waiting for a person | Task tokens | `waitForCallback`, answered with `approve()` from `@stacktape/workflows` |
+| Tests | Deploy and run, or AWS's `TestState` API for one state | Unit tests with AWS's testing library, waits skipped |
+| Price | Per state transition (~$25 per million) | Per operation ($8 per million) plus Lambda compute |
+
+Pick a state machine when the flow is mostly calls to AWS services, or when people who do not read code should see the flow as a diagram. Pick a durable workflow when the steps are your own code, and you want to write, test and review them like the rest of your app. The [durable workflows guide](/resources/orchestration/durable-workflows-guide) explains how they run.
 
 ## Basic example
 

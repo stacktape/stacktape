@@ -1,9 +1,17 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { pathToFileURL } from 'node:url';
-import { createServerWrapper } from './ssr-web-shared';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
+import {
+  SSR_ORIGIN_GRACE_UNTIL_ENV,
+  SSR_ORIGIN_SECRET_ENV,
+  SSR_ORIGIN_VERIFY_HEADER,
+  SSR_ORIGINAL_URI_HEADER
+} from './constants';
+import { createServerWrapper, getPassthroughWrapperSource } from './ssr-web-shared';
 
 const roots: string[] = [];
 
@@ -29,6 +37,17 @@ const echoApplications = {
         const chunks = [];
         request.on("data", (chunk) => chunks.push(chunk));
         request.on("end", () => {
+          if (request.url.startsWith("/empty")) {
+            response.statusCode = 204;
+            return response.end();
+          }
+          if (request.url.startsWith("/redirect")) {
+            response.statusCode = 303;
+            response.setHeader("location", "/signed-in");
+            response.setHeader("content-type", "text/html");
+            response.setHeader("set-cookie", "session=new; Path=/; HttpOnly");
+            return response.end();
+          }
           if (request.url === "/pixel") {
             response.setHeader("content-type", "image/png");
             return response.end(Buffer.from(${JSON.stringify([...pixel])}));
@@ -160,5 +179,265 @@ describe('SSR Lambda wrappers', () => {
     expect(response.headers['content-encoding']).toBeUndefined();
     expect(response.headers['content-length']).toBeUndefined();
     expect(response.headers.connection).toBeUndefined();
+  });
+});
+
+const writeEchoApplication = async (root: string) => {
+  const application = echoApplications['node-http'];
+  await Promise.all(
+    Object.entries(application.files).map(async ([path, contents]) => {
+      await mkdir(dirname(join(root, 'server-function', path)), { recursive: true });
+      await writeFile(join(root, 'server-function', path), contents);
+    })
+  );
+  await createServerWrapper({
+    distFolderPath: root,
+    handlerFileName: application.handlerFileName,
+    wrapperType: 'node-http'
+  });
+};
+
+/** Imports a wrapper with the given environment. The wrappers read it once, when they load. */
+const importWithEnvironment = async (path: string, environment: Record<string, string>) => {
+  const previous = Object.fromEntries(Object.keys(environment).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, environment);
+  try {
+    return await import(`${pathToFileURL(path).href}?test=${Date.now()}-${Math.random()}`);
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+};
+
+const withHeaders = (event: ReturnType<typeof httpApiEvent>, headers: Record<string, string>) => ({
+  ...event,
+  headers: { ...event.headers, ...headers }
+});
+
+describe('SSR origin verification', () => {
+  test('rejects requests without the CDN secret and restores the path CloudFront rewrote for the bucket', async () => {
+    const root = await createRoot();
+    await writeEchoApplication(root);
+    const { handler } = await importWithEnvironment(join(root, 'server-function', 'index-wrap.mjs'), {
+      [SSR_ORIGIN_SECRET_ENV]: 'expected-secret'
+    });
+
+    expect((await handler(httpApiEvent('GET', '/orders'))).statusCode).toBe(403);
+    expect(
+      (await handler(withHeaders(httpApiEvent('GET', '/orders'), { [SSR_ORIGIN_VERIFY_HEADER]: 'other-secret' })))
+        .statusCode
+    ).toBe(403);
+
+    const response = await handler(
+      withHeaders(httpApiEvent('GET', '/blog/new-post/index.html'), {
+        [SSR_ORIGIN_VERIFY_HEADER.toUpperCase()]: 'expected-secret',
+        [SSR_ORIGINAL_URI_HEADER]: '/blog/new-post'
+      })
+    );
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(response.body).url).toBe('https://public.example.com/blog/new-post?q=red%20apple');
+  });
+
+  test('lets requests without the secret through until the switch-over grace period ends', async () => {
+    const root = await createRoot();
+    await writeEchoApplication(root);
+    const wrapperPath = join(root, 'server-function', 'index-wrap.mjs');
+    const during = await importWithEnvironment(wrapperPath, {
+      [SSR_ORIGIN_SECRET_ENV]: 'expected-secret',
+      [SSR_ORIGIN_GRACE_UNTIL_ENV]: String(Date.now() + 60_000)
+    });
+    expect((await during.handler(httpApiEvent('GET', '/'))).statusCode).toBe(200);
+    expect(
+      (await during.handler(withHeaders(httpApiEvent('GET', '/'), { [SSR_ORIGIN_VERIFY_HEADER]: 'other-secret' })))
+        .statusCode
+    ).toBe(403);
+
+    // A second copy, since a module reads its environment only once.
+    const laterWrapperPath = join(root, 'server-function', 'index-wrap-later.mjs');
+    await copyFile(wrapperPath, laterWrapperPath);
+    const after = await importWithEnvironment(laterWrapperPath, {
+      [SSR_ORIGIN_SECRET_ENV]: 'expected-secret',
+      [SSR_ORIGIN_GRACE_UNTIL_ENV]: String(Date.now() - 1)
+    });
+    expect((await after.handler(httpApiEvent('GET', '/'))).statusCode).toBe(403);
+  });
+});
+
+const streamedBody = (response: { chunks: Buffer[] }) => Buffer.concat(response.chunks);
+
+describe('SSR response streaming', () => {
+  type StreamedResponse = { metadata: unknown; sent: boolean; chunks: Buffer[]; ended: Promise<void> };
+
+  /**
+   * The parts of the Lambda Node.js runtime's `awslambda` global the wrappers use. Like the runtime, the stream sends
+   * the status and headers on its first `write()` call only: `end(chunk)` alone sends nothing, and Lambda answers 502.
+   */
+  const installLambdaStreamingRuntime = () => {
+    const responses: StreamedResponse[] = [];
+    (globalThis as { awslambda?: unknown }).awslambda = {
+      streamifyResponse: (handler: unknown) => handler,
+      HttpResponseStream: {
+        from: (stream: PassThrough, metadata: unknown) => {
+          const response: StreamedResponse = {
+            metadata,
+            sent: false,
+            chunks: [],
+            ended: new Promise((resolve) => stream.on('end', () => resolve()))
+          };
+          stream.on('data', (chunk: Buffer) => response.chunks.push(chunk));
+          const write = stream.write.bind(stream);
+          stream.write = ((...args: Parameters<PassThrough['write']>) => {
+            response.sent = true;
+            return write(...args);
+          }) as PassThrough['write'];
+          responses.push(response);
+          return stream;
+        }
+      }
+    };
+    return responses;
+  };
+
+  afterEach(() => {
+    delete (globalThis as { awslambda?: unknown }).awslambda;
+  });
+
+  test('the Node HTTP wrapper streams the framework response through the Lambda response stream', async () => {
+    const responses = installLambdaStreamingRuntime();
+    const root = await createRoot();
+    await writeEchoApplication(root);
+    const { handler } = await importWithEnvironment(join(root, 'server-function', 'index-wrap.mjs'), {});
+    await handler(httpApiEvent('POST', '/orders/42', 'qty=2'), new PassThrough());
+    await responses[0]!.ended;
+    expect(responses[0]!.metadata).toMatchObject({
+      statusCode: 200,
+      cookies: ['session=new; Path=/; HttpOnly', 'theme=dark; Path=/']
+    });
+    expect(responses[0]!.sent).toBe(true);
+    expect(JSON.parse(Buffer.concat(responses[0]!.chunks).toString())).toMatchObject({
+      method: 'POST',
+      body: 'qty=2'
+    });
+  });
+
+  test('a streaming passthrough wrapper checks the request and hands the stream to the wrapped handler', async () => {
+    const responses = installLambdaStreamingRuntime();
+    const root = await createRoot();
+    await writeFile(
+      join(root, 'index.mjs'),
+      'export const handler = async (event, responseStream) => { responseStream.end("streamed " + event.rawPath); };'
+    );
+    await writeFile(
+      join(root, 'index-wrap.mjs'),
+      getPassthroughWrapperSource({ handlerFileName: 'index.mjs', streaming: true })
+    );
+    const { handler } = await importWithEnvironment(join(root, 'index-wrap.mjs'), {
+      [SSR_ORIGIN_SECRET_ENV]: 'expected-secret'
+    });
+
+    await handler(httpApiEvent('GET', '/page'), new PassThrough());
+    await responses[0]!.ended;
+    expect(responses[0]!.metadata).toMatchObject({ statusCode: 403 });
+    expect(responses[0]!.sent).toBe(true);
+
+    const passed = new PassThrough();
+    const chunks: Buffer[] = [];
+    passed.on('data', (chunk: Buffer) => chunks.push(chunk));
+    const ended = new Promise((resolve) => passed.on('end', resolve));
+    await handler(withHeaders(httpApiEvent('GET', '/page'), { [SSR_ORIGIN_VERIFY_HEADER]: 'expected-secret' }), passed);
+    await ended;
+    expect(Buffer.concat(chunks).toString()).toBe('streamed /page');
+  });
+
+  test('a response without a body still sends its status, and a forbidden request gets 403', async () => {
+    const responses = installLambdaStreamingRuntime();
+    const root = await createRoot();
+    await writeEchoApplication(root);
+    const { handler } = await importWithEnvironment(join(root, 'server-function', 'index-wrap.mjs'), {
+      [SSR_ORIGIN_SECRET_ENV]: 'expected-secret'
+    });
+    await handler(
+      withHeaders(httpApiEvent('GET', '/empty'), { [SSR_ORIGIN_VERIFY_HEADER]: 'expected-secret' }),
+      new PassThrough()
+    );
+    await responses[0]!.ended;
+    expect(responses[0]!.metadata).toMatchObject({ statusCode: 204 });
+    expect(responses[0]!.sent).toBe(true);
+
+    await handler(httpApiEvent('GET', '/empty'), new PassThrough());
+    await responses[1]!.ended;
+    expect(responses[1]!.metadata).toMatchObject({ statusCode: 403 });
+    expect(responses[1]!.sent).toBe(true);
+  });
+
+  test('a redirect with an empty body keeps its status, location and cookies', async () => {
+    const responses = installLambdaStreamingRuntime();
+    const root = await createRoot();
+    await writeEchoApplication(root);
+    const { handler } = await importWithEnvironment(join(root, 'server-function', 'index-wrap.mjs'), {});
+    await handler(withHeaders(httpApiEvent('POST', '/redirect'), { 'accept-encoding': 'br, gzip' }), new PassThrough());
+    await responses[0]!.ended;
+    expect(responses[0]!.metadata).toMatchObject({
+      statusCode: 303,
+      headers: { location: '/signed-in' },
+      cookies: ['session=new; Path=/; HttpOnly']
+    });
+    expect((responses[0]!.metadata as { headers: Record<string, string> }).headers['content-encoding']).toBeUndefined();
+    expect(responses[0]!.sent).toBe(true);
+    expect(Buffer.concat(responses[0]!.chunks).length).toBe(0);
+  });
+
+  // CloudFront compresses only responses with a known length, so the wrapper compresses streamed text itself.
+  test('streamed text is compressed in the encoding the CDN asks for, binary responses are not', async () => {
+    const responses = installLambdaStreamingRuntime();
+    const root = await createRoot();
+    await writeEchoApplication(root);
+    const { handler } = await importWithEnvironment(join(root, 'server-function', 'index-wrap.mjs'), {});
+
+    await handler(withHeaders(httpApiEvent('GET', '/br'), { 'accept-encoding': 'br,gzip' }), new PassThrough());
+    await handler(withHeaders(httpApiEvent('GET', '/gzip'), { 'accept-encoding': 'gzip' }), new PassThrough());
+    await handler(httpApiEvent('GET', '/plain'), new PassThrough());
+    await handler(
+      withHeaders({ ...httpApiEvent('GET', '/pixel'), rawQueryString: '' }, { 'accept-encoding': 'br,gzip' }),
+      new PassThrough()
+    );
+    await Promise.all(responses.map(({ ended }) => ended));
+
+    const [brotli, gzip, plain, image] = responses as [
+      StreamedResponse,
+      StreamedResponse,
+      StreamedResponse,
+      StreamedResponse
+    ];
+    expect(brotli.metadata).toMatchObject({ headers: { 'content-encoding': 'br', vary: 'accept-encoding' } });
+    expect(JSON.parse(brotliDecompressSync(streamedBody(brotli)).toString()).url).toEndWith('/br?q=red%20apple');
+    expect(gzip.metadata).toMatchObject({ headers: { 'content-encoding': 'gzip' } });
+    expect(JSON.parse(gunzipSync(streamedBody(gzip)).toString()).url).toEndWith('/gzip?q=red%20apple');
+    expect((plain.metadata as { headers: Record<string, string> }).headers['content-encoding']).toBeUndefined();
+    expect(JSON.parse(streamedBody(plain).toString()).url).toEndWith('/plain?q=red%20apple');
+    expect((image.metadata as { headers: Record<string, string> }).headers['content-encoding']).toBeUndefined();
+    expect(streamedBody(image)).toEqual(pixel);
+  });
+
+  // Nitro builds the request URL from Host, which holds the function URL's host.
+  test('a passthrough wrapper hands the wrapped handler the public host', async () => {
+    const root = await createRoot();
+    await writeFile(join(root, 'index.mjs'), 'export const handler = async (event) => ({ host: event.headers.host });');
+    await writeFile(join(root, 'index-wrap.mjs'), getPassthroughWrapperSource({ handlerFileName: 'index.mjs' }));
+    const { handler } = await importWithEnvironment(join(root, 'index-wrap.mjs'), {});
+    expect(await handler(httpApiEvent('GET', '/'))).toEqual({ host: 'public.example.com' });
+  });
+
+  test('invocations that are not HTTP requests, such as a warmer, skip the origin check', async () => {
+    const root = await createRoot();
+    await writeFile(join(root, 'index.mjs'), 'export const handler = async (event) => ({ warmed: event.type });');
+    await writeFile(join(root, 'index-wrap.mjs'), getPassthroughWrapperSource({ handlerFileName: 'index.mjs' }));
+    const { handler } = await importWithEnvironment(join(root, 'index-wrap.mjs'), {
+      [SSR_ORIGIN_SECRET_ENV]: 'expected-secret'
+    });
+    expect(await handler({ type: 'warmer', warmerId: 'w1' })).toEqual({ warmed: 'warmer' });
+    expect((await handler(httpApiEvent('GET', '/'))).statusCode).toBe(403);
   });
 });

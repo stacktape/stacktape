@@ -212,7 +212,7 @@ describe('Next.js web materialization', () => {
         'custom-artifact',
         `${openNextBuildPath}/image-optimization-function`,
         'index.mjs:handler',
-        'index.handler'
+        'index-wrap.handler'
       ],
       [
         'revalidationFunction',
@@ -267,11 +267,11 @@ describe('Next.js web materialization', () => {
         ] as const
       ).map((key) => [key, ...sizingOf(requireChild(children[key], `the ${key} Lambda`))])
     ).toEqual([
-      ['serverFunction', 'nodejs22.x', 1024, 30, 180],
-      ['imageFunction', 'nodejs22.x', 2048, 30, 180],
-      ['revalidationFunction', 'nodejs22.x', 128, 30, 3],
-      ['revalidationInsertFunction', 'nodejs22.x', 1024, 900, 3],
-      ['warmerFunction', 'nodejs22.x', 1024, undefined, 3]
+      ['serverFunction', 'nodejs24.x', 1024, 30, 180],
+      ['imageFunction', 'nodejs24.x', 2048, 30, 180],
+      ['revalidationFunction', 'nodejs24.x', 128, 30, 3],
+      ['revalidationInsertFunction', 'nodejs24.x', 1024, 900, 3],
+      ['warmerFunction', 'nodejs24.x', 1024, undefined, 3]
     ]);
     expect(sizingOf(serverEdgeFunctionOf())).toEqual(['nodejs22.x', 1024, 30, 180]);
   });
@@ -561,10 +561,12 @@ describe('Next.js web materialization', () => {
       'a warmer function'
     );
 
-    // The concurrency is passed through as the authored number, not stringified.
-    expect(asCloudformationValue(warmerFunction.environment)).toEqual([
-      { name: 'FUNCTION_NAME', value: { Ref: cfLogicalNames.lambda('siteServerFunction') } },
-      { name: 'CONCURRENCY', value: 2 }
+    // OpenNext 3's warmer reads one variable, WARM_PARAMS: a JSON list of the functions to warm and how many instances
+    // of each. Without it the warmer fails on every run and warms nothing.
+    const [warmParams] = warmerFunction.environment ?? [];
+    expect(warmParams?.name).toBe('WARM_PARAMS');
+    expect(JSON.parse(String(warmParams?.value))).toEqual([
+      { function: expect.stringContaining('siteServerFunction'), concurrency: 2 }
     ]);
     expect(warmerFunction.events).toEqual([{ type: 'schedule', properties: { scheduleRate: 'rate(5 minutes)' } }]);
   });

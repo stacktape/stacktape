@@ -85,9 +85,14 @@ export const planFastDeploy = async ({
     .map((lambdaProps) => getLambdaFunctionHotswapInformation({ lambdaProps, sharedLayers }))
     .filter(({ needsUpdate }) => needsUpdate);
   // CloudFormation publishes versions for an alias, which can shift traffic gradually or keep provisioned capacity.
-  const aliasedFunction = functions.find(({ aliasName }) => aliasName);
+  // A durable workflow has neither: the direct update publishes its version and moves the alias the same way.
+  const aliasedFunction = functions.find(({ aliasName, durable }) => aliasName && !durable);
   if (aliasedFunction) {
     return { reason: `${aliasedFunction.workloadName} is invoked through an alias` };
+  }
+  const workflowWithoutAlias = functions.find(({ aliasName, durable }) => durable && !aliasName);
+  if (workflowWithoutAlias) {
+    return { reason: `${workflowWithoutAlias.workloadName} has no alias yet` };
   }
   // Every function that shares a changed layer must be updated here, or it would keep running the old shared code.
   const outsideFunction = findLambdaOutsideFastPathUsingLayers({
@@ -125,6 +130,12 @@ export const rolloutWaitHint = (
     'and automatic rollback: https://docs.stacktape.com/resources/compute/web-service/#health-checks'
   );
 };
+
+/** The final message of a fast deployment's progress event. */
+export const fastDeploySummary = (workloadCount: number) =>
+  workloadCount
+    ? `Updated ${workloadCount} workload${workloadCount === 1 ? '' : 's'}`
+    : 'No code changes (nothing to update)';
 
 /**
  * Updates every planned function and service directly, then records the deployment as a release. Every update runs to
@@ -256,12 +267,7 @@ export const performFastDeploy = async ({
   if (changedLayerNumbers.size) {
     await deleteSupersededSharedLayerVersions({ layers: plan.layers, knownLayerArns: updatedLayerArns });
   }
-  await progress.finishEvent({
-    eventType: 'HOTSWAP_UPDATE',
-    finalMessage: workloadCount
-      ? `Updated ${workloadCount} workload${workloadCount === 1 ? '' : 's'}`
-      : 'No code changes (nothing to update)'
-  });
+  await progress.finishEvent({ eventType: 'HOTSWAP_UPDATE', finalMessage: fastDeploySummary(workloadCount) });
   const hint = rolloutWaitHint(serviceUpdates);
   if (hint) tuiManager.hint(hint);
 };

@@ -15,11 +15,15 @@ const names = (items: { name: string }[]) => items.map(({ name }) => `\`${name}\
 /**
  * A load balancer without its own domain or certificate is served on a `*.stacktape-app.com` default domain, which the
  * Console provides. HTTP APIs and CDNs fall back to their AWS URLs instead; a TLS listener has no such fallback.
+ * An internal load balancer is reachable only inside the VPC, on its AWS name: it needs the default domain only for the
+ * certificate of an HTTPS listener. Without listeners of its own it gets an HTTPS one.
  */
 const loadBalancersNeedingDefaultDomain = (configManager: ConfigManager) => [
   ...configManager.allApplicationLoadBalancers.filter(
-    ({ customDomains, listeners, cdn }) =>
-      (!customDomains?.length && !listeners?.some(({ customCertificateArns }) => customCertificateArns?.length)) ||
+    ({ customDomains, listeners, cdn, interface: scheme }) =>
+      (!customDomains?.length &&
+        !listeners?.some(({ customCertificateArns }) => customCertificateArns?.length) &&
+        (scheme !== 'internal' || !listeners?.length || listeners.some(({ protocol }) => protocol === 'HTTPS'))) ||
       (cdn?.enabled && !cdn.customDomains?.length)
   ),
   ...configManager.allNetworkLoadBalancers.filter(
@@ -27,8 +31,10 @@ const loadBalancersNeedingDefaultDomain = (configManager: ConfigManager) => [
       !customDomains?.length &&
       listeners.some(({ protocol, customCertificateArns }) => protocol === 'TLS' && !customCertificateArns?.length)
   ),
+  // The dashboard needs a domain only while it is enabled; a dashboard domain is rejected when it is off.
   ...configManager.convexes.filter(
-    ({ customDomains }) => !customDomains?.cloud || !customDomains?.site || !customDomains?.dashboard
+    ({ customDomains, dashboard }) =>
+      !customDomains?.cloud || !customDomains?.site || (dashboard?.enabled !== false && !customDomains?.dashboard)
   )
 ];
 

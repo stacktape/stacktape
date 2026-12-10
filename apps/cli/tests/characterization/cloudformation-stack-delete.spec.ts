@@ -1443,9 +1443,18 @@ describe('deletion protection', () => {
       }
     },
     holdLock,
+    removeStageRecords,
+    prepareDatabaseResizes,
+    reconcileStage,
+    failedDeletes = 0,
     calls = []
   }: {
     resources: EnrichedStackResourceInfo[];
+    removeStageRecords?: () => Promise<void>;
+    reconcileStage?: () => Promise<void>;
+    prepareDatabaseResizes?: Parameters<typeof executeDeleteOperation>[0]['prepareDatabaseResizes'];
+    /** How many delete requests CloudFormation fails before one succeeds. */
+    failedDeletes?: number;
     stackStatus?: string;
     deleteResult?: Awaited<ReturnType<Parameters<typeof executeDeleteOperation>[0]['stack']['deleteStack']>>;
     deployedTemplate?: Record<string, unknown>;
@@ -1467,6 +1476,9 @@ describe('deletion protection', () => {
         deleteArtifactStore: async () => calls.push('artifact-store:delete')
       },
       ...(holdLock ? { holdLock } : {}),
+      ...(removeStageRecords ? { removeStageRecords } : {}),
+      ...(prepareDatabaseResizes ? { prepareDatabaseResizes } : {}),
+      ...(reconcileStage ? { reconcileStage } : {}),
       deployedTemplate: deployedTemplate as never,
       lifecycle: {
         registerHooks: async () => {
@@ -1484,6 +1496,11 @@ describe('deletion protection', () => {
           await beforeDeleteRequest();
           calls.push(`stack:delete${finishInBackground ? ' (may finish in background)' : ''}`);
           await onDeleteRequested();
+          if (failedDeletes > 0) {
+            failedDeletes -= 1;
+            calls.push('stack:delete-failed');
+            throw new Error('The stack delete failed: DbOptionGroup is in use.');
+          }
           return deleteResult;
         },
         existingStackDetails: { StackStatus: stackStatus },
@@ -1491,6 +1508,8 @@ describe('deletion protection', () => {
       },
       stackName: 'project-prod',
       finishInBackground: true,
+      region: 'eu-west-1',
+      resourceNameOf: (logicalId) => (logicalId === 'DatabaseDbInstance' ? 'database' : undefined),
       tui: {
         colorize: (_color: string, text: string) => text,
         info: (message: string) => infos.push(message),
@@ -1507,20 +1526,81 @@ describe('deletion protection', () => {
     return { calls, error, infos, warnings, result };
   };
 
-  test('delete refuses before anything runs or is deleted, and says how to turn protection off', async () => {
+  // The message is all a Console-run delete (a closed pull request's preview) reports back, so it carries the name of
+  // the database and the exact command that releases it.
+  test('delete refuses before anything runs or is deleted, and names the database and the command that releases it', async () => {
     const { calls, error } = await runDelete({ resources: [db({ rdsInstanceDetail: { DeletionProtection: true } })] });
     expect(calls).toEqual([]);
-    expect(error?.message).toContain('DatabaseDbInstance');
-    expect(String((error as { hints?: unknown })?.hints)).toContain('deletionProtection: false');
+    expect(error?.message).toBe(
+      [
+        'Unable to delete stack "project-prod". Deletion protection is on for:',
+        '- `database` (RDS instance project-prod-db)',
+        'Nothing was deleted.',
+        '',
+        'Turn the protection off in AWS account 123456789012, with credentials for that account, then run the delete again:',
+        '  aws rds modify-db-instance --db-instance-identifier project-prod-db --no-deletion-protection --apply-immediately --region eu-west-1',
+        '',
+        'To keep previews and other non-production stages deletable, set `deletionProtection: production` on `database` in the config: it protects production stages only.'
+      ].join('\n')
+    );
   });
 
-  test('a stack that failed to delete is told to turn protection off in AWS, since it cannot be deployed', async () => {
+  test("the stage's records stay until CloudFormation accepted the delete, so a delete that stops earlier can be undone", async () => {
+    const calls: string[] = [];
+    const { error } = await runDelete({
+      resources: [],
+      calls,
+      removeStageRecords: async () => {
+        calls.push('stage-records:remove');
+      }
+    });
+    expect(error).toBeUndefined();
+    // A sleeping stage is only partly woken before a delete. Its record says what is still stopped: it goes only once
+    // the stack is being deleted, before the rest of the bucket.
+    expect(calls.slice(calls.indexOf('artifacts:delete'))).toEqual([
+      'artifacts:delete',
+      'stack:delete (may finish in background)',
+      'stage-records:remove',
+      'objects:delete',
+      'notify'
+    ]);
+  });
+
+  test('a stack that failed to delete gets the same AWS command, since only the state AWS reports counts', async () => {
     const { calls, error } = await runDelete({
       resources: [db({ rdsInstanceDetail: { DeletionProtection: true } })],
       stackStatus: 'DELETE_FAILED'
     });
     expect(calls).toEqual([]);
-    expect(String((error as { hints?: unknown })?.hints)).toContain('--no-deletion-protection');
+    expect(error?.message).toContain(
+      'aws rds modify-db-instance --db-instance-identifier project-prod-db --no-deletion-protection --apply-immediately --region eu-west-1'
+    );
+  });
+
+  test('an Aurora cluster gets its own command, and a resource only the template protects is released by a deploy', async () => {
+    const { error } = await runDelete({
+      resources: [
+        {
+          ...resource('AWS::RDS::DBCluster', 'project-prod-aurora', 'AuroraDbCluster'),
+          auroraClusterDetail: { DeletionProtection: true }
+        } as EnrichedStackResourceInfo,
+        resource('AWS::DSQL::Cluster', 'dsql-id', 'LedgerDsqlCluster') as EnrichedStackResourceInfo
+      ],
+      deployedTemplate: {
+        Resources: {
+          AuroraDbCluster: { Type: 'AWS::RDS::DBCluster' },
+          LedgerDsqlCluster: { Type: 'AWS::DSQL::Cluster', Properties: { DeletionProtectionEnabled: true } }
+        }
+      }
+    });
+    expect(error?.message).toContain(
+      'aws rds modify-db-cluster --db-cluster-identifier project-prod-aurora --no-deletion-protection --apply-immediately --region eu-west-1'
+    );
+    expect(error?.message).toContain(
+      'Deploy this stage with `deletionProtection: false` on LedgerDsqlCluster (AWS::DSQL::Cluster dsql-id)'
+    );
+    // Neither resource is named by the stack info, so there is no config name to suggest `production` for.
+    expect(error?.message).not.toContain('deletionProtection: production');
   });
 
   test('an unprotected stack is deleted', async () => {
@@ -1574,6 +1654,159 @@ describe('deletion protection', () => {
     expect(calls).toContain('artifacts:delete');
     expect(calls.some((call) => call.startsWith('stack:delete'))).toBe(false);
     expect(calls).not.toContain('lock:detach');
+  });
+
+  describe('what database resizes left outside CloudFormation', () => {
+    const resizes =
+      (calls: string[], { deleteAgain = true, keepsInstances = false } = {}) =>
+      async () => {
+        calls.push('resize:prepare');
+        return {
+          keepsInstances,
+          afterDelete: async () => {
+            calls.push('resize:after-delete');
+          },
+          afterFailedDelete: async () => {
+            calls.push('resize:after-failed-delete');
+            return deleteAgain;
+          }
+        };
+      };
+
+    test('is deleted only once CloudFormation has deleted the stack', async () => {
+      const calls: string[] = [];
+      const { error } = await runDelete({ resources: [], calls, prepareDatabaseResizes: resizes(calls) });
+      expect(error).toBeUndefined();
+      expect(calls.filter((call) => call.startsWith('resize:') || call.startsWith('stack:'))).toEqual([
+        'resize:prepare',
+        'stack:delete (may finish in background)',
+        'resize:after-delete'
+      ]);
+    });
+
+    test('is handed to the resize cleanup when CloudFormation fails the delete for another reason', async () => {
+      const calls: string[] = [];
+      const { error } = await runDelete({
+        resources: [],
+        calls,
+        failedDeletes: 1,
+        prepareDatabaseResizes: resizes(calls, { deleteAgain: false })
+      });
+      // The cleanup deletes what was kept once the databases are gone (`afterFailedDelete`), and the delete still fails.
+      expect(error?.message).toBe('The stack delete failed: DbOptionGroup is in use.');
+      expect(calls.filter((call) => call.startsWith('resize:') || call.startsWith('stack:'))).toEqual([
+        'resize:prepare',
+        'stack:delete (may finish in background)',
+        'stack:delete-failed',
+        'resize:after-failed-delete'
+      ]);
+    });
+
+    test('a delete that failed only on what it kept in use runs once more after it is gone', async () => {
+      const calls: string[] = [];
+      const { error } = await runDelete({
+        resources: [],
+        calls,
+        failedDeletes: 1,
+        prepareDatabaseResizes: resizes(calls)
+      });
+      expect(error).toBeUndefined();
+      expect(calls.filter((call) => call.startsWith('resize:') || call.startsWith('stack:'))).toEqual([
+        'resize:prepare',
+        'stack:delete (may finish in background)',
+        'stack:delete-failed',
+        'resize:after-failed-delete',
+        'stack:delete (may finish in background)',
+        'resize:after-delete'
+      ]);
+      // The second request does not empty the buckets again.
+      expect(calls.filter((call) => call === 'artifacts:delete')).toHaveLength(1);
+    });
+
+    test('a kept previous instance makes the delete wait for CloudFormation to finish, then run once more', async () => {
+      const calls: string[] = [];
+      const { error } = await runDelete({
+        resources: [],
+        calls,
+        failedDeletes: 1,
+        prepareDatabaseResizes: resizes(calls, { keepsInstances: true })
+      });
+      expect(error).toBeUndefined();
+      // The first request waits for the end, where the groups the instance holds fail; once it is gone, the second may
+      // finish in the background.
+      expect(calls.filter((call) => call.startsWith('resize:') || call.startsWith('stack:'))).toEqual([
+        'resize:prepare',
+        'stack:delete',
+        'stack:delete-failed',
+        'resize:after-failed-delete',
+        'stack:delete (may finish in background)',
+        'resize:after-delete'
+      ]);
+    });
+
+    // PR "cross-feature interactions" P0 2, the reviewer's scenario: an approved stop holds a function at zero
+    // concurrency, and the deleting role may not list the backups a resize kept.
+    test('a failed listing of kept backups stops the delete before a spend stop ends or a workflow run stops', async () => {
+      const calls: string[] = [];
+      const { error } = await runDelete({
+        resources: [],
+        calls,
+        holdLock: async () => ({
+          confirm: async () => {},
+          detach: () => {}
+        }),
+        reconcileStage: async () => {
+          calls.push('stage:reconcile');
+        },
+        prepareDatabaseResizes: async () => {
+          calls.push('resize:prepare');
+          throw Object.assign(new Error('User is not authorized to perform: rds:DescribeDBInstanceAutomatedBackups'), {
+            name: 'AccessDenied'
+          });
+        }
+      });
+      expect(error?.message).toContain('rds:DescribeDBInstanceAutomatedBackups');
+      expect(calls).toEqual(['resize:prepare']);
+    });
+
+    test('the stage is reconciled after every check, and before the hooks and the delete', async () => {
+      const calls: string[] = [];
+      const { error } = await runDelete({
+        resources: [],
+        calls,
+        holdLock: async () => {
+          calls.push('lock:hold');
+          return { confirm: async () => {}, detach: () => {} };
+        },
+        reconcileStage: async () => {
+          calls.push('stage:reconcile');
+        },
+        prepareDatabaseResizes: resizes(calls)
+      });
+      expect(error).toBeUndefined();
+      expect(calls.slice(0, 6)).toEqual([
+        'lock:hold',
+        'resize:prepare',
+        'stage:reconcile',
+        'notify',
+        'hooks:register',
+        'hooks:run'
+      ]);
+    });
+
+    test('an unfinished resize refuses the delete before anything is emptied', async () => {
+      const calls: string[] = [];
+      const { error } = await runDelete({
+        resources: [],
+        calls,
+        prepareDatabaseResizes: async () => {
+          throw new Error('A resize of database db is not finished.');
+        }
+      });
+      expect(error?.message).toBe('A resize of database db is not finished.');
+      expect(calls).not.toContain('artifacts:delete');
+      expect(calls.some((call) => call.startsWith('stack:delete'))).toBe(false);
+    });
   });
 
   test('a delete that lost the stack lock empties nothing', async () => {

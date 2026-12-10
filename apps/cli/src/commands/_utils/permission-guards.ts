@@ -77,6 +77,34 @@ export const assertCommandPermissions = ({
     return;
   }
 
+  if (command.startsWith('workflow:')) {
+    // The Console's run actions need `resources:manage`; reading runs needs access to the project.
+    if (command !== 'workflow:runs' && command !== 'workflow:show') {
+      assertPermission({
+        permission: 'resources:manage',
+        reason: 'changing workflow runs is not allowed for your role.',
+        role,
+        permissions
+      });
+    }
+    assertScopedProjectAccess({ role, projectName, projects });
+    return;
+  }
+
+  if (command.startsWith('spend:')) {
+    // Approving, refusing and undoing a stop are the Console's stop actions, which need `resources:manage`.
+    if (command !== 'spend:list') {
+      assertPermission({
+        permission: 'resources:manage',
+        reason: 'changing stops by spend protection is not allowed for your role.',
+        role,
+        permissions
+      });
+    }
+    assertScopedProjectAccess({ role, projectName, projects });
+    return;
+  }
+
   if (command !== 'delete') return;
   const requiredPermission = getRequiredDeletePermission({ stage });
   assertPermission({

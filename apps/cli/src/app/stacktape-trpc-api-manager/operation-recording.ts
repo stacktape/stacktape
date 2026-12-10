@@ -6,7 +6,9 @@ import type { SecurityPostureAssessment } from '@domain-services/config-manager/
 import type { SecurityInventoryPointer } from '@stacktape/console-api/security';
 import { SECURITY_RULE_CATALOG_VERSION } from '@stacktape/console-api/security';
 import type { SourceMapManifest } from '@stacktape/console-api/source-maps';
+import type { WorkflowVersions } from '@stacktape/console-api/api-key';
 import { gitInfoManager } from '../../utils/git-info-manager';
+import { CliError } from '@utils/errors';
 import { getStacktapeVersion } from '../../utils/versioning';
 import { globalStateManager } from '../global-state-manager';
 import { commandArgsForRecording } from './recorded-command-args';
@@ -44,6 +46,17 @@ export const recordStackOperationProgress = async ({
   });
 };
 
+/**
+ * What the Console shows for a failed operation: the message, without the error category or terminal colours. An error
+ * that keeps its cause apart, such as the exception a TypeScript config threw, adds that cause on the next line. Its
+ * code frame stays out, because it can quote source lines.
+ */
+const failureDescription = (error: Error) => {
+  const message = error.message || `${error}`;
+  const cause = error instanceof CliError ? error.errorDetails?.title : undefined;
+  return scrubSensitiveText(stripAnsi(cause && !message.includes(cause) ? `${message}\n${cause}` : message));
+};
+
 export const recordStackOperationEnd = async ({
   success,
   interrupted,
@@ -70,12 +83,7 @@ export const recordStackOperationEnd = async ({
     interrupted,
     ...(issuesEnabled === undefined ? {} : { issuesEnabled }),
     ...(hookFailure ? { hookFailure: scrubSensitiveText(stripAnsi(hookFailure.message || `${hookFailure}`)) } : {}),
-    // The Console shows this to people: the message only, without the error category or terminal colours.
-    description: error
-      ? scrubSensitiveText(stripAnsi(error.message || `${error}`))
-      : interrupted
-        ? 'Operation was interrupted'
-        : undefined,
+    description: error ? failureDescription(error) : interrupted ? 'Operation was interrupted' : undefined,
     commandArgs: withStacktapeOperationInvocationContext(
       commandArgsForRecording({ args: globalStateManager.args, stage: globalStateManager.stage })
     ),
@@ -98,6 +106,14 @@ export const recordSourceMapManifest = async (sourceMaps: SourceMapManifest) =>
     command: globalStateManager.command,
     inProgress: true,
     sourceMaps
+  });
+
+/** Records the durable workflow versions this operation published (`workflowVersions`). */
+export const recordWorkflowVersions = async (workflowVersions: WorkflowVersions) =>
+  stacktapeTrpcApiManager.apiClient.recordStackOperation({
+    invocationId: globalStateManager.invocationId,
+    command: globalStateManager.command,
+    workflowVersions
   });
 
 /**

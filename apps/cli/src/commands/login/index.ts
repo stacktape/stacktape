@@ -14,7 +14,8 @@ export const commandLogin = async () => {
     // Sign in with the browser (device code), or paste an API key.
     const authResult = await runAuthFlow({
       command: 'login',
-      openInBrowser: globalStateManager.args.noBrowser !== true
+      openInBrowser: globalStateManager.args.noBrowser !== true,
+      organizationId: globalStateManager.args.organizationId
     });
     if (!authResult.success || !authResult.apiKey) {
       throw new CliError({ category: 'LOGIN', code: 'LOGIN_FAILED', message: authResult.error || 'Login failed.' });

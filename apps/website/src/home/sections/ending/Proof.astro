@@ -1,0 +1,114 @@
+---
+import { PROOF } from './ending';
+
+/*
+ * Three customer quotes, word for word, and nothing else: there are no logos or numbers to show. The lead quote ends
+ * with the part's one bright line; the rest of it, and the two other quotes, are soft text for those who read on.
+ */
+const { lead, others } = PROOF;
+if (!lead.quote.endsWith(lead.loud)) throw new Error('The bright sentence must be the end of the lead quote');
+const leadStart = lead.quote.slice(0, -lead.loud.length).trimEnd();
+---
+
+<section class="end__part end-pr" id="proof" aria-labelledby="end-pr-title">
+  <div class="end__frame">
+    <h2 id="end-pr-title" class="end__label">{PROOF.title}</h2>
+    <div class="end-pr__quotes">
+      <figure class="end-pr__lead">
+        <blockquote>
+          <p class="end-pr__start">“{leadStart}</p>
+          <p class="end-pr__loud">{lead.loud}”</p>
+        </blockquote>
+        <figcaption>
+          <strong>{lead.name}</strong>
+          <span>{lead.role}</span>
+        </figcaption>
+      </figure>
+      <ul class="end-pr__others">
+        {
+          others.map((item) => (
+            <li>
+              <figure>
+                <blockquote>
+                  <p>“{item.quote}”</p>
+                </blockquote>
+                <figcaption>
+                  <strong>{item.name}</strong>
+                  <span>{item.role}</span>
+                </figcaption>
+              </figure>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </div>
+</section>
+
+<style>
+  /* Three quotes side by side, in the three columns of the questions under them. */
+  .end-pr__quotes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: clamp(2rem, 4.5cqi, 4.5rem);
+    align-items: start;
+  }
+
+  blockquote {
+    color: var(--end-soft);
+    font-size: var(--home-point-line-size);
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+
+  /* The one bright line: the lead quote's last sentence, in the point titles' face and size. */
+  .end-pr__loud {
+    margin-block-start: 0.875rem;
+    color: var(--brand-text);
+    font: 700 var(--home-point-title-size) / 1.3 var(--brand-font-heading);
+    letter-spacing: -0.028em;
+    text-wrap: balance;
+  }
+
+  figcaption {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 0.625rem;
+    margin-block-start: 1rem;
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  figcaption strong {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  figcaption span {
+    color: var(--end-quiet);
+  }
+
+  .end-pr__others {
+    display: grid;
+    grid-column: span 2;
+    grid-template-columns: subgrid;
+  }
+
+  /* One column: the lead, then the two others, each under a hairline. */
+  @container (max-width: 60rem) {
+    .end-pr__quotes {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 1.5rem;
+    }
+
+    .end-pr__others {
+      grid-column: auto;
+      row-gap: 1.5rem;
+    }
+
+    .end-pr__others li {
+      padding-block-start: 1.5rem;
+      border-block-start: 1px solid var(--end-line);
+    }
+  }
+</style>

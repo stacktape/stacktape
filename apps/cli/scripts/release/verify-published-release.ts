@@ -5,6 +5,7 @@ import stripAnsi from 'strip-ansi';
 import { x as extractTar } from 'tar';
 import { EXPECTED_RELEASE_ARCHIVES, verifyCandidateArchives } from './verify-candidate-assets';
 import { parseReleaseChecksums, RELEASE_CHECKSUMS_FILE_NAME, verifyReleaseChecksum } from './checksums';
+import { toPythonPackageVersion } from '@utils/versioning';
 import { validateReleaseInput } from './validate-release-input';
 
 const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
@@ -98,6 +99,61 @@ const exerciseNpmTarball = async ({
   assertInstalledCliVersion(stdout, version);
 };
 
+const findWheel = async (directory: string, version: string) => {
+  const wheels = (await readdir(directory)).filter((fileName) => fileName.endsWith('.whl'));
+  const expected = `stacktape-${toPythonPackageVersion(version)}-py3-none-any.whl`;
+  assert(
+    wheels.length === 1 && wheels[0] === expected,
+    `Expected exactly the wheel ${expected}; received ${wheels.join(', ') || '<none>'}.`
+  );
+  return join(directory, expected);
+};
+
+/** Reads one file from a wheel with Python's own zip reader, which the launcher also relies on. */
+const readWheelFile = async (wheelPath: string, entry: string) => {
+  const { stdout } = await run(
+    [
+      'uv',
+      'run',
+      '--no-project',
+      '--',
+      'python',
+      '-I',
+      '-c',
+      'import sys, zipfile; sys.stdout.write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]).decode())',
+      wheelPath,
+      entry
+    ],
+    '.'
+  );
+  return stdout;
+};
+
+/** Runs `source` (a wheel path or a requirement such as `stacktape==4.0.1`) the way a Python user does: `uvx`, in an
+ * empty home directory and uv cache.
+ */
+export const exerciseWheel = async ({
+  source,
+  temporaryDirectory,
+  version
+}: {
+  source: string;
+  temporaryDirectory: string;
+  version: string;
+}) => {
+  const homeDirectory = join(temporaryDirectory, 'python-home');
+  await mkdir(homeDirectory, { recursive: true });
+  const env = {
+    ...process.env,
+    HOME: homeDirectory,
+    USERPROFILE: homeDirectory,
+    UV_CACHE_DIR: join(temporaryDirectory, 'uv-cache'),
+    UV_NO_CONFIG: '1'
+  };
+  const { stdout } = await run(['uvx', '--from', source, 'stacktape', '--version'], temporaryDirectory, env);
+  assertInstalledCliVersion(stdout, version);
+};
+
 export const verifyPublishedRelease = async ({
   channel,
   version,
@@ -130,10 +186,17 @@ export const verifyPublishedRelease = async ({
       await verifyReleaseChecksum({ filePath: downloadedPath, manifestPath });
     }
     await exerciseNpmTarball({ tarballPath, temporaryDirectory, version });
+    const wheelPath = await findWheel(resolvedDirectory, version);
+    assert(
+      (await readWheelFile(wheelPath, `stacktape/${RELEASE_CHECKSUMS_FILE_NAME}`)) ===
+        (await readFile(manifestPath, 'utf8')),
+      'The wheel does not contain the candidate archive checksum manifest.'
+    );
+    await exerciseWheel({ source: wheelPath, temporaryDirectory, version });
   } finally {
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
-  console.info(`Verified public GitHub assets and the installable stacktape@${version} npm tarball.`);
+  console.info(`Verified public GitHub assets and the installable stacktape@${version} npm tarball and wheel.`);
 };
 
 if (import.meta.main) {

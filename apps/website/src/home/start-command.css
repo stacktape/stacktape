@@ -1,0 +1,133 @@
+/*
+ * The install command as the hero shows it, and the closing part of the ending again: the ways to run the CLI are small
+ * plain words standing on a dark slot, the selected one on a grey label, with the teal Copy at the slot's end. The box
+ * measures itself, so in a narrow card the words, the command and Copy take a little less room and each row stays one
+ * row.
+ *
+ * The element with the `home-command` class sets what differs between the two places:
+ * `--home-command-quiet` (the ways' words), `--home-command-mono` and `--home-command-size` (the command),
+ * `--home-command-control`, `--home-command-copy-padding` and `--home-command-copy-size` (Copy).
+ */
+.home-command .brand-command {
+  gap: 0.375rem;
+}
+
+.home-command .brand-command .brand-command__tabs.stp-ui-tabs {
+  --stp-tabs-background: transparent;
+  --stp-tabs-padding: 0px;
+  --stp-tabs-gap: 0px;
+  --stp-tabs-shadow: none;
+  --stp-tab-height: 1.625rem;
+  --stp-tab-padding-x: clamp(0.3125rem, 2.2cqi, 0.7rem);
+  --stp-tab-font-size: 0.8125rem;
+  --stp-tab-font-weight: 500;
+  --stp-tab-text: var(--home-command-quiet);
+  --stp-tab-text-hover: var(--brand-text);
+  --stp-tab-text-active: var(--brand-text);
+}
+
+.home-command .brand-tabs .stp-ui-tabs__list {
+  backdrop-filter: none;
+}
+
+.home-command .brand-command .brand-tabs .stp-ui-tab::before {
+  background: none;
+  clip-path: polygon(
+    3px 0,
+    calc(100% - 3px) 0,
+    100% 12.5%,
+    calc(100% - 3px) 25%,
+    100% 37.5%,
+    calc(100% - 3px) 50%,
+    100% 62.5%,
+    calc(100% - 3px) 75%,
+    100% 87.5%,
+    calc(100% - 3px) 100%,
+    3px 100%,
+    0 87.5%,
+    3px 75%,
+    0 62.5%,
+    3px 50%,
+    0 37.5%,
+    3px 25%,
+    0 12.5%
+  );
+}
+
+.home-command .brand-command .brand-tabs .stp-ui-tab--active::before {
+  background: var(--brand-control);
+  box-shadow: var(--brand-edge);
+}
+
+.home-command .brand-tabs .stp-ui-tabs__divider {
+  margin-block: 0.4rem;
+  margin-inline: 0.35rem;
+  background: rgb(255 255 255 / 12%);
+}
+
+.home-command .brand-command__field {
+  padding-inline-start: 1.125rem;
+  border: 1px solid rgb(255 255 255 / 8%);
+  background: #0b0f0f;
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
+}
+
+.home-command .brand-command__words {
+  font: 400 var(--home-command-size) / 1.5rem var(--home-command-mono);
+}
+
+.home-command .brand-command__words--long {
+  font-size: 0.8125rem;
+}
+
+.home-command .brand-command__prompt {
+  color: rgb(255 255 255 / 34%);
+}
+
+.home-command .brand-command__word {
+  color: rgb(255 255 255 / 58%);
+}
+
+.home-command .brand-command__word--bright {
+  font-weight: 600;
+}
+
+.home-command .brand-command .brand-button.brand-command__copy {
+  --stp-control-height: var(--home-command-control);
+  --stp-button-padding-x: var(--home-command-copy-padding);
+  font-size: var(--home-command-copy-size);
+  font-weight: 600;
+}
+
+/* A phone: the short command with Copy. */
+@media (max-width: 40rem) {
+  .home-command .brand-command__field {
+    padding-inline-start: var(--brand-space-3);
+  }
+
+  .home-command .brand-command__words {
+    font-size: 0.9375rem;
+  }
+
+  .home-command .brand-command .brand-button.brand-command__copy {
+    --stp-button-padding-x: var(--brand-space-3);
+    font-size: var(--brand-type-sm);
+  }
+}
+
+/* The narrowest phones: the command one step smaller, so it stays one row. */
+@media (max-width: 24rem) {
+  .home-command .brand-command__field {
+    gap: var(--brand-space-2);
+    padding-inline-start: 0.625rem;
+  }
+
+  .home-command .brand-command__words {
+    gap: 0.5ch;
+    font-size: 0.8125rem;
+  }
+
+  .home-command .brand-command .brand-button.brand-command__copy {
+    --stp-button-padding-x: 0.625rem;
+  }
+}

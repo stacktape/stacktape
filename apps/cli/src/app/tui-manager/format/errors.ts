@@ -1,3 +1,5 @@
+import { wrapLine } from './text';
+
 export type ErrorDisplayData = {
   errorType: string;
   message: string;
@@ -38,6 +40,7 @@ const ERROR_TYPE_LABELS: Record<string, string> = {
   NOT_YET_IMPLEMENTED: 'Not Yet Implemented',
   PACKAGING_CONFIG: 'Packaging Config Error',
   PARAMETER: 'Parameter Error',
+  RELEASE_COMMAND: 'Release Command Error',
   RUNTIME: 'Runtime Error',
   SCRIPT: 'Script Error',
   SOURCE_CODE: 'Source Code Error',
@@ -59,42 +62,12 @@ const renderInlineCode = (
   makeBold: (text: string) => string
 ) => text.replace(/`([^`\n]+)`/g, (_match, content: string) => colorize('cyan', makeBold(content)));
 
-export const wrapText = (text: string, maxWidth: number): string[] => {
-  const lines: string[] = [];
-  const paragraphs = text.split('\n');
-
-  for (const paragraph of paragraphs) {
-    if (!paragraph.trim()) {
-      lines.push('');
-      continue;
-    }
-
-    const words = paragraph.split(' ');
-    let currentLine = '';
-    let currentLineWidth = 0;
-
-    for (const word of words) {
-      const wordWidth = Bun.stringWidth(word);
-
-      if (currentLineWidth + wordWidth + (currentLine ? 1 : 0) <= maxWidth) {
-        currentLine += (currentLine ? ' ' : '') + word;
-        currentLineWidth += wordWidth + (currentLineWidth > 0 ? 1 : 0);
-      } else {
-        if (currentLine) lines.push(currentLine);
-        currentLine = word;
-        currentLineWidth = wordWidth;
-      }
-    }
-    if (currentLine) lines.push(currentLine);
-  }
-
-  return lines;
-};
-
 export const renderErrorToString = (
   error: ErrorDisplayData,
   colorize: (color: string, text: string) => string,
-  makeBold: (text: string) => string
+  makeBold: (text: string) => string,
+  /** The terminal width to wrap the message and the hints to; undefined (no terminal) leaves them unwrapped. */
+  width?: number
 ): string => {
   const lines: string[] = [];
   const typeLabel = error.isExpected === false ? 'Unexpected Error' : getErrorLabel(error.errorType);
@@ -102,9 +75,8 @@ export const renderErrorToString = (
   lines.push('');
   lines.push(colorize('red', `[x] ${typeLabel}`));
   lines.push('');
-  const messageLines = wrapText(error.message, 100);
-  for (const msgLine of messageLines) {
-    lines.push(renderInlineCode(msgLine, colorize, makeBold));
+  for (const messageLine of error.message.split('\n')) {
+    lines.push(...wrapLine(renderInlineCode(messageLine, colorize, makeBold), width));
   }
 
   if (error.errorDetails) {
@@ -128,7 +100,7 @@ export const renderErrorToString = (
     lines.push('');
     lines.push(colorize('blue', makeBold('Hints:')));
     for (const hint of hints) {
-      lines.push(`  ${colorize('gray', '→')} ${renderInlineCode(hint, colorize, makeBold)}`);
+      lines.push(...wrapLine(`  ${colorize('gray', '→')} ${renderInlineCode(hint, colorize, makeBold)}`, width));
     }
   }
 

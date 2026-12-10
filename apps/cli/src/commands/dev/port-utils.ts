@@ -110,7 +110,7 @@ export const acceptsTcpConnection = ({
  * The loopback addresses a local app may listen on. With Linux host networking a container's app binds the host's
  * loopback itself, and an app that listens on `localhost` may bind only `::1`.
  */
-const LOOPBACK_HOSTS = ['127.0.0.1', '::1'];
+const LOOPBACK_HOSTS = ['127.0.0.1', '::1'] as const;
 
 /**
  * Waits until a local port accepts TCP connections on either loopback address (see `acceptsTcpConnection`). Gives up
@@ -120,20 +120,27 @@ export const waitForTcpPort = async ({
   port,
   timeoutMs,
   shouldStop = () => false,
-  pollIntervalMs = 200
+  pollIntervalMs = 200,
+  onAccepted
 }: {
   /** The port, or a function that reads it at each attempt when the program can still move to another one. */
   port: number | (() => number);
   timeoutMs: number;
   shouldStop?: () => boolean;
   pollIntervalMs?: number;
+  /** Gets the loopback address that accepted, `127.0.0.1` when both did. */
+  onAccepted?: (host: (typeof LOOPBACK_HOSTS)[number]) => void;
 }): Promise<'ready' | 'timeout' | 'stopped'> => {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (shouldStop()) return 'stopped';
     const currentPort = typeof port === 'number' ? port : port();
     const accepted = await Promise.all(LOOPBACK_HOSTS.map((host) => acceptsTcpConnection({ port: currentPort, host })));
-    if (accepted.includes(true)) return shouldStop() ? 'stopped' : 'ready';
+    const acceptedIndex = accepted.indexOf(true);
+    if (acceptedIndex !== -1) {
+      onAccepted?.(LOOPBACK_HOSTS[acceptedIndex]!);
+      return shouldStop() ? 'stopped' : 'ready';
+    }
     await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
   }
   return shouldStop() ? 'stopped' : 'timeout';

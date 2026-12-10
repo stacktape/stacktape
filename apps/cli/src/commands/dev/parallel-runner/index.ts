@@ -39,10 +39,12 @@ import {
   findSpareLoopbackPort,
   getLocalWorkloadEndpoint,
   resolveDevContainerNetwork,
+  createRunRoute,
   startPortSwitch,
   stopLoopbackRelays
 } from '../container/network';
 import { getFrontendEnvironment } from '../frontend-env';
+import { getPublicAddressParams, servePublicUrl } from '../public-urls';
 import { startHostingBucketDevServer } from '../hosting-bucket';
 import {
   categorizeConnectToResources,
@@ -267,6 +269,7 @@ export const runParallelWorkloads = async (
     stackInfoWorkloads
   } = await getLocalWorkloadInfo(
     filteredResources.filter((r) => r.category === 'container'),
+    filteredResources.filter((r) => r.category !== 'container' && r.category !== 'function'),
     allReferencedResources,
     containerPortBindings
   );
@@ -392,7 +395,7 @@ export const runParallelWorkloads = async (
   }
 };
 
-const describeDevBoxStatus = (status: NonNullable<DevNetworkSession['connection']['status']>) => {
+export const describeDevBoxStatus = (status: NonNullable<DevNetworkSession['connection']['status']>) => {
   if (status.phase === 'starting-box') return 'Starting the dev box…';
   if (status.phase === 'network-update')
     return `Waiting for CloudFormation to update the dev network (${status.status})…`;
@@ -545,7 +548,7 @@ type LocalWorkloadInfoResult = {
   envVars: Record<string, string>;
   envVarsByWorkload: Record<string, Record<string, string>>;
   addresses: Record<string, string>;
-  stackInfoWorkloads: { name: string; resourceType: string; url?: string; address?: string }[];
+  stackInfoWorkloads: { name: string; resourceType: string; params: Record<string, string> }[];
 };
 
 /**
@@ -555,14 +558,29 @@ type LocalWorkloadInfoResult = {
  */
 const getLocalWorkloadInfo = async (
   containerResources: { name: string; type: string }[],
+  frontendResources: { name: string; type: string }[],
   allReferencedResources: Set<string>,
   containerPortBindings: Map<string, ContainerPortBinding>
 ): Promise<LocalWorkloadInfoResult> => {
   const envVars: Record<string, string> = {};
   const envVarsByWorkload: Record<string, Record<string, string>> = {};
   const addresses: Record<string, string> = {};
-  const stackInfoWorkloads: { name: string; resourceType: string; url?: string; address?: string }[] = [];
-  if (!containerResources.length) return { envVars, envVarsByWorkload, addresses, stackInfoWorkloads };
+  const stackInfoWorkloads: LocalWorkloadInfoResult['stackInfoWorkloads'] = [];
+  // Public frontends are referenced by their public URL; one that is not public has no address to reference.
+  for (const resource of frontendResources) {
+    const params = getPublicAddressParams(resource.name);
+    if (!params) continue;
+    if (allReferencedResources.has(resource.name)) {
+      envVarsByWorkload[resource.name] = Object.fromEntries(
+        Object.entries(params).map(([name, value]) => [injectedParameterEnvVarName(resource.name, name), value])
+      );
+    }
+    stackInfoWorkloads.push({ name: resource.name, resourceType: resource.type, params });
+  }
+  if (!containerResources.length) {
+    Object.assign(envVars, ...Object.values(envVarsByWorkload));
+    return { envVars, envVarsByWorkload, addresses, stackInfoWorkloads };
+  }
 
   for (const resource of containerResources) {
     const workload = configManager.allContainerWorkloads.find(
@@ -586,13 +604,20 @@ const getLocalWorkloadInfo = async (
     // The host-side address: containers get it translated to the Docker host alias (`getWorkloadEnvironmentVars`).
     const resourceType = workload.configParentResourceType;
     const { param, value } = getLocalWorkloadEndpoint({ resourceType, hostPort });
+    // A public workload (`--public`) is referenced by its public URL, which another device can reach too.
+    const params = getPublicAddressParams(resource.name) ?? { [param]: value };
     // Only workloads that something references get environment variables.
     if (allReferencedResources.has(resource.name)) {
-      envVarsByWorkload[resource.name] = { [injectedParameterEnvVarName(resource.name, param)]: value };
-      addresses[resource.name] = value;
+      envVarsByWorkload[resource.name] = Object.fromEntries(
+        Object.entries(params).map(([name, paramValue]) => [
+          injectedParameterEnvVarName(resource.name, name),
+          paramValue
+        ])
+      );
+      addresses[resource.name] = params[param] ?? value;
     }
     // Every workload resolves `$ResourceParam` directives.
-    stackInfoWorkloads.push({ name: resource.name, resourceType, [param]: value });
+    stackInfoWorkloads.push({ name: resource.name, resourceType, params });
   }
 
   Object.assign(envVars, ...Object.values(envVarsByWorkload));
@@ -827,7 +852,7 @@ const startContainerWorkload = async (
   };
 
   // `docker run` stays attached while the container runs, so its exit is the container's. Only an exit of the run that
-  // serves the workload (`current`) that dev mode did not cause (a rebuild or the shutdown) is a crash. Without this, a
+  // serves the workload (`route.current`) that dev mode did not cause (a rebuild or the shutdown) is a crash. Without this, a
   // container that crashed stayed "running" in the dashboard and agent.
   type ContainerRun = {
     name: string;
@@ -836,6 +861,8 @@ const startContainerWorkload = async (
     publishedPorts: number[];
     exited: boolean;
     served: boolean;
+    /** On the host network, the loopback address on which the container accepted when it became ready. */
+    listenHost?: '127.0.0.1' | '::1';
     /** Dev mode stops it: its exit is no crash. */
     stopping: boolean;
     stderr: () => string;
@@ -844,7 +871,12 @@ const startContainerWorkload = async (
     /** The copy of the build's bundle the run mounts (see `snapshotRunBundle`). */
     bundle?: string;
   };
-  let current: ContainerRun | undefined;
+  const route = createRunRoute<ContainerRun>({
+    portSwitches,
+    publicPort: primaryHostPort || undefined,
+    switched,
+    servePublicUrl: (target) => servePublicUrl(resourceName, target)
+  });
   /** Why `run` exited, with the secret values it received masked: the summary reaches the status, MCP and the log. */
   const describeExit = (run: ContainerRun) => {
     const reason = describeMaskedContainerExit(
@@ -853,8 +885,10 @@ const startContainerWorkload = async (
     );
     return reason ? `:${reason.includes('\n') ? '\n' : ' '}${reason}` : '.';
   };
+  // The run's port is free once it exits: the stable ports and the public URL lead nowhere until a run serves again.
   const reportUnexpectedExit = (run: ContainerRun) => {
-    if (run !== current || run.stopping || applicationManager.isInterrupted) return;
+    route.ends(run);
+    if (run !== route.current || run.stopping || applicationManager.isInterrupted) return;
     reportWorkloadError(`Container stopped unexpectedly${describeExit(run)}`);
   };
   const reportWorkloadError = (error: string, hints?: string[]) => {
@@ -868,6 +902,7 @@ const startContainerWorkload = async (
   };
   const stopRun = async (run: ContainerRun) => {
     run.stopping = true;
+    route.ends(run);
     if (!run.exited) await gracefullyStopContainer(run.name);
   };
 
@@ -914,7 +949,7 @@ const startContainerWorkload = async (
     const mountedBundle =
       bundle ??
       (image.distFolderPath
-        ? await snapshotRunBundle({ distFolderPath: image.distFolderPath, keep: current?.bundle })
+        ? await snapshotRunBundle({ distFolderPath: image.distFolderPath, keep: route.current?.bundle })
         : undefined);
     const output = captureContainerOutput();
     const publishedPorts = switched ? await Promise.all(ports.map(() => findSpareLoopbackPort())) : hostPorts;
@@ -979,11 +1014,10 @@ const startContainerWorkload = async (
     // Other dev containers reach the stable ports through `host.docker.internal`.
     await ensureLoopbackRelays(network, hostPorts);
   };
-  /** Makes `run` the one the stable ports lead to; on the host network it listens on them itself. */
+  /** Makes `run` the one the stable ports and, once it serves, the public URL lead to (see `createRunRoute`). */
   const routeTo = async (run: ContainerRun) => {
     await openPortSwitches();
-    current = run;
-    portSwitches.forEach((portSwitch, index) => portSwitch.setTarget(run.publishedPorts[index]!));
+    route.routeTo(run);
   };
 
   /** Waits until `run` serves (see `waitUntilRunServes`); a rebuilt run must also confirm it (`confirm`). */
@@ -996,9 +1030,12 @@ const startContainerWorkload = async (
       servesHttp,
       confirm,
       timeoutMs,
-      shouldStop: () => run.exited || run.stopping || applicationManager.isInterrupted
+      shouldStop: () => run.exited || run.stopping || applicationManager.isInterrupted,
+      onAccepted: (host) => {
+        if (!switched) run.listenHost = host;
+      }
     });
-    if (result === 'ready') run.served = true;
+    if (result === 'ready') route.serves(run);
     return result;
   };
 
@@ -1006,6 +1043,7 @@ const startContainerWorkload = async (
     CONTAINER_READY_TIMEOUT_MS / 1000
   } s. Make the app listen on the port in the PORT variable (${listenPort}). Dev mode keeps checking and marks it running once it serves.`;
   const showRunning = (message: string, extras: { size?: string } = {}) => {
+    // The public URL already leads to the run (`waitUntilServing`).
     if (useDevTui) {
       devTuiManager.setWorkloadStatus(resourceName, 'running', {
         port: primaryHostPort,
@@ -1027,7 +1065,7 @@ const startContainerWorkload = async (
   // An app that needs longer than the timeout to listen is reported as an error, then becomes running once it serves.
   const watchForLateServing = (run: ContainerRun) =>
     void waitUntilServing(run, { timeoutMs: Number.POSITIVE_INFINITY }).then((result) => {
-      if (result === 'ready' && run === current) {
+      if (result === 'ready' && run === route.current) {
         showRunning(`Container now accepts connections on port ${primaryHostPort}`);
       }
     });
@@ -1147,7 +1185,7 @@ const startContainerWorkload = async (
    */
   const replaceBesideCurrent = async (image: PrepareImageResult, containerEnvironment: Record<string, any>) => {
     await openPortSwitches();
-    const previous = current && !current.exited ? current : undefined;
+    const previous = route.current && !route.current.exited ? route.current : undefined;
     const previousImageId = previous && (await inspectDockerContainer(previous.name)).Image;
     const name = previous?.name === localContainerName ? nextContainerName : localContainerName;
     await gracefullyStopContainer(name);
@@ -1191,7 +1229,7 @@ const startContainerWorkload = async (
    * before it serves, or right after, the previous image starts again.
    */
   const replaceInPlace = async (image: PrepareImageResult, containerEnvironment: Record<string, any>) => {
-    const previous = current && !current.exited ? current : undefined;
+    const previous = route.current && !route.current.exited ? route.current : undefined;
     const previousImageId = previous && (await inspectDockerContainer(previous.name)).Image;
     if (previous) await stopRun(previous);
     const run = await launchContainer(image, containerEnvironment, localContainerName);
@@ -1239,6 +1277,7 @@ const startContainerWorkload = async (
     else await replaceInPlace(newImage, rebuiltEnvironment);
     // A run that exited during the rebuild fails it, even when it had served: the status set after a successful
     // rebuild would otherwise hide the crash. Nothing runs between this check and that status.
+    const current = route.current;
     if (current?.exited && !applicationManager.isInterrupted) {
       throw new ExpectedError(
         'DOCKER',

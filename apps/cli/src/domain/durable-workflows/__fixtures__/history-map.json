@@ -1,0 +1,329 @@
+{
+  "Events": [
+    {
+      "EventType": "ExecutionStarted",
+      "EventId": 1,
+      "Id": "14d41b96-ebba-3be9-8d6e-723fe6f9bee6",
+      "Name": "map-2",
+      "EventTimestamp": "2026-11-30T01:21:25.887Z",
+      "ExecutionStartedDetails": {
+        "Input": {
+          "Payload": "{\"case\":\"map\"}",
+          "Truncated": false
+        },
+        "ExecutionTimeout": 3600
+      }
+    },
+    {
+      "EventType": "ContextStarted",
+      "SubType": "Map",
+      "EventId": 2,
+      "Id": "c4ca4238a0b92382",
+      "Name": "process-items",
+      "EventTimestamp": "2026-11-30T01:21:27.364Z",
+      "ContextStartedDetails": {}
+    },
+    {
+      "EventType": "ContextStarted",
+      "SubType": "MapIteration",
+      "EventId": 3,
+      "Id": "ea66c06c1e1c05fa",
+      "Name": "item-1",
+      "EventTimestamp": "2026-11-30T01:21:27.364Z",
+      "ParentId": "c4ca4238a0b92382",
+      "ContextStartedDetails": {}
+    },
+    {
+      "EventType": "ContextStarted",
+      "SubType": "MapIteration",
+      "EventId": 4,
+      "Id": "98c6f2c2287f4c73",
+      "Name": "item-2",
+      "EventTimestamp": "2026-11-30T01:21:27.364Z",
+      "ParentId": "c4ca4238a0b92382",
+      "ContextStartedDetails": {}
+    },
+    {
+      "EventType": "StepStarted",
+      "SubType": "Step",
+      "EventId": 5,
+      "Id": "2f221a18eb863803",
+      "Name": "square-1",
+      "EventTimestamp": "2026-11-30T01:21:27.364Z",
+      "ParentId": "ea66c06c1e1c05fa",
+      "StepStartedDetails": {}
+    },
+    {
+      "EventType": "StepStarted",
+      "SubType": "Step",
+      "EventId": 6,
+      "Id": "6151f5ab282d90e4",
+      "Name": "square-2",
+      "EventTimestamp": "2026-11-30T01:21:27.364Z",
+      "ParentId": "98c6f2c2287f4c73",
+      "StepStartedDetails": {}
+    },
+    {
+      "EventType": "StepSucceeded",
+      "SubType": "Step",
+      "EventId": 7,
+      "Id": "2f221a18eb863803",
+      "Name": "square-1",
+      "EventTimestamp": "2026-11-30T01:21:27.364Z",
+      "ParentId": "ea66c06c1e1c05fa",
+      "StepSucceededDetails": {
+        "Result": {
+          "Payload": "{\"item\":1,\"sq\":1,\"at\":1796001687010}",
+          "Truncated": false
+        },
+        "RetryDetails": {
+          "CurrentAttempt": 1
+        }
+      }
+    },
+    {
+      "EventType": "StepSucceeded",
+      "SubType": "Step",
+      "EventId": 8,
+      "Id": "6151f5ab282d90e4",
+      "Name": "square-2",
+      "EventTimestamp": "2026-11-30T01:21:27.364Z",
+      "ParentId": "98c6f2c2287f4c73",
+      "StepSucceededDetails": {
+        "Result": {
+          "Payload": "{\"item\":2,\"sq\":4,\"at\":1796001687010}",
+          "Truncated": false
+        },
+        "RetryDetails": {
+          "CurrentAttempt": 1
+        }
+      }
+    },
+    {
+      "EventType": "ContextStarted",
+      "SubType": "MapIteration",
+      "EventId": 11,
+      "Id": "13cee27a2bd93915",
+      "Name": "item-3",
+      "EventTimestamp": "2026-11-30T01:21:27.429Z",
+      "ParentId": "c4ca4238a0b92382",
+      "ContextStartedDetails": {}
+    },
+    {
+      "EventType": "ContextStarted",
+      "SubType": "MapIteration",
+      "EventId": 12,
+      "Id": "3a170a9fe4f47efa",
+      "Name": "item-4",
+      "EventTimestamp": "2026-11-30T01:21:27.429Z",
+      "ParentId": "c4ca4238a0b92382",
+      "ContextStartedDetails": {}
+    },
+    {
+      "EventType": "StepStarted",
+      "SubType": "Step",
+      "EventId": 13,
+      "Id": "b425e0c75591aa8f",
+      "Name": "square-3",
+      "EventTimestamp": "2026-11-30T01:21:27.429Z",
+      "ParentId": "13cee27a2bd93915",
+      "StepStartedDetails": {}
+    },
+    {
+      "EventType": "StepStarted",
+      "SubType": "Step",
+      "EventId": 14,
+      "Id": "a4e1cd317d54f087",
+      "Name": "square-4",
+      "EventTimestamp": "2026-11-30T01:21:27.429Z",
+      "ParentId": "3a170a9fe4f47efa",
+      "StepStartedDetails": {}
+    },
+    {
+      "EventType": "ContextSucceeded",
+      "SubType": "MapIteration",
+      "EventId": 9,
+      "Id": "ea66c06c1e1c05fa",
+      "Name": "item-1",
+      "EventTimestamp": "2026-11-30T01:21:27.429Z",
+      "ParentId": "c4ca4238a0b92382",
+      "ContextSucceededDetails": {
+        "Result": {
+          "Payload": "{\"item\":1,\"sq\":1,\"at\":1796001687010}",
+          "Truncated": false
+        }
+      }
+    },
+    {
+      "EventType": "ContextSucceeded",
+      "SubType": "MapIteration",
+      "EventId": 10,
+      "Id": "98c6f2c2287f4c73",
+      "Name": "item-2",
+      "EventTimestamp": "2026-11-30T01:21:27.429Z",
+      "ParentId": "c4ca4238a0b92382",
+      "ContextSucceededDetails": {
+        "Result": {
+          "Payload": "{\"item\":2,\"sq\":4,\"at\":1796001687010}",
+          "Truncated": false
+        }
+      }
+    },
+    {
+      "EventType": "StepSucceeded",
+      "SubType": "Step",
+      "EventId": 15,
+      "Id": "b425e0c75591aa8f",
+      "Name": "square-3",
+      "EventTimestamp": "2026-11-30T01:21:27.429Z",
+      "ParentId": "13cee27a2bd93915",
+      "StepSucceededDetails": {
+        "Result": {
+          "Payload": "{\"item\":3,\"sq\":9,\"at\":1796001687391}",
+          "Truncated": false
+        },
+        "RetryDetails": {
+          "CurrentAttempt": 1
+        }
+      }
+    },
+    {
+      "EventType": "StepSucceeded",
+      "SubType": "Step",
+      "EventId": 16,
+      "Id": "a4e1cd317d54f087",
+      "Name": "square-4",
+      "EventTimestamp": "2026-11-30T01:21:27.429Z",
+      "ParentId": "3a170a9fe4f47efa",
+      "StepSucceededDetails": {
+        "Result": {
+          "Payload": "{\"item\":4,\"sq\":16,\"at\":1796001687391}",
+          "Truncated": false
+        },
+        "RetryDetails": {
+          "CurrentAttempt": 1
+        }
+      }
+    },
+    {
+      "EventType": "ContextStarted",
+      "SubType": "MapIteration",
+      "EventId": 19,
+      "Id": "12426c956d1bc501",
+      "Name": "item-5",
+      "EventTimestamp": "2026-11-30T01:21:27.488Z",
+      "ParentId": "c4ca4238a0b92382",
+      "ContextStartedDetails": {}
+    },
+    {
+      "EventType": "StepStarted",
+      "SubType": "Step",
+      "EventId": 20,
+      "Id": "0f42756e5788f9b0",
+      "Name": "square-5",
+      "EventTimestamp": "2026-11-30T01:21:27.488Z",
+      "ParentId": "12426c956d1bc501",
+      "StepStartedDetails": {}
+    },
+    {
+      "EventType": "ContextSucceeded",
+      "SubType": "MapIteration",
+      "EventId": 17,
+      "Id": "13cee27a2bd93915",
+      "Name": "item-3",
+      "EventTimestamp": "2026-11-30T01:21:27.488Z",
+      "ParentId": "c4ca4238a0b92382",
+      "ContextSucceededDetails": {
+        "Result": {
+          "Payload": "{\"item\":3,\"sq\":9,\"at\":1796001687391}",
+          "Truncated": false
+        }
+      }
+    },
+    {
+      "EventType": "ContextSucceeded",
+      "SubType": "MapIteration",
+      "EventId": 18,
+      "Id": "3a170a9fe4f47efa",
+      "Name": "item-4",
+      "EventTimestamp": "2026-11-30T01:21:27.488Z",
+      "ParentId": "c4ca4238a0b92382",
+      "ContextSucceededDetails": {
+        "Result": {
+          "Payload": "{\"item\":4,\"sq\":16,\"at\":1796001687391}",
+          "Truncated": false
+        }
+      }
+    },
+    {
+      "EventType": "StepSucceeded",
+      "SubType": "Step",
+      "EventId": 21,
+      "Id": "0f42756e5788f9b0",
+      "Name": "square-5",
+      "EventTimestamp": "2026-11-30T01:21:27.488Z",
+      "ParentId": "12426c956d1bc501",
+      "StepSucceededDetails": {
+        "Result": {
+          "Payload": "{\"item\":5,\"sq\":25,\"at\":1796001687450}",
+          "Truncated": false
+        },
+        "RetryDetails": {
+          "CurrentAttempt": 1
+        }
+      }
+    },
+    {
+      "EventType": "ContextSucceeded",
+      "SubType": "MapIteration",
+      "EventId": 22,
+      "Id": "12426c956d1bc501",
+      "Name": "item-5",
+      "EventTimestamp": "2026-11-30T01:21:27.526Z",
+      "ParentId": "c4ca4238a0b92382",
+      "ContextSucceededDetails": {
+        "Result": {
+          "Payload": "{\"item\":5,\"sq\":25,\"at\":1796001687450}",
+          "Truncated": false
+        }
+      }
+    },
+    {
+      "EventType": "ContextSucceeded",
+      "SubType": "Map",
+      "EventId": 23,
+      "Id": "c4ca4238a0b92382",
+      "Name": "process-items",
+      "EventTimestamp": "2026-11-30T01:21:27.526Z",
+      "ContextSucceededDetails": {
+        "Result": {
+          "Payload": "{\"all\":[{\"result\":{\"item\":1,\"sq\":1,\"at\":1796001687010},\"index\":0,\"status\":\"SUCCEEDED\"},{\"result\":{\"item\":2,\"sq\":4,\"at\":1796001687010},\"index\":1,\"status\":\"SUCCEEDED\"},{\"result\":{\"item\":3,\"sq\":9,\"at\":1796001687391},\"index\":2,\"status\":\"SUCCEEDED\"},{\"result\":{\"item\":4,\"sq\":16,\"at\":1796001687391},\"index\":3,\"status\":\"SUCCEEDED\"},{\"result\":{\"item\":5,\"sq\":25,\"at\":1796001687450},\"index\":4,\"status\":\"SUCCEEDED\"}],\"completionReason\":\"ALL_COMPLETED\"}",
+          "Truncated": false
+        }
+      }
+    },
+    {
+      "EventType": "InvocationCompleted",
+      "EventId": 24,
+      "EventTimestamp": "2026-11-30T01:21:27.548Z",
+      "InvocationCompletedDetails": {
+        "StartTimestamp": "2026-11-30T01:21:25.922Z",
+        "EndTimestamp": "2026-11-30T01:21:27.544Z",
+        "RequestId": "2c8795a4-d235-420e-b217-34789b4acb56"
+      }
+    },
+    {
+      "EventType": "ExecutionSucceeded",
+      "EventId": 25,
+      "Id": "14d41b96-ebba-3be9-8d6e-723fe6f9bee6",
+      "Name": "map-2",
+      "EventTimestamp": "2026-11-30T01:21:27.548Z",
+      "ExecutionSucceededDetails": {
+        "Result": {
+          "Payload": "[{\"item\":1,\"sq\":1,\"at\":1796001687010},{\"item\":2,\"sq\":4,\"at\":1796001687010},{\"item\":3,\"sq\":9,\"at\":1796001687391},{\"item\":4,\"sq\":16,\"at\":1796001687391},{\"item\":5,\"sq\":25,\"at\":1796001687450}]",
+          "Truncated": false
+        }
+      }
+    }
+  ]
+}

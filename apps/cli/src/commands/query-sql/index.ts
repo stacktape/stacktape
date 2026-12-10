@@ -8,6 +8,7 @@ import { locallyResolveSensitiveValue } from '@utils/stack-info-map-sensitive-va
 import { CliError } from '@utils/errors';
 import { isAgentMode } from '../_utils/agent-mode';
 import { initializeStackServicesForWorkingWithDeployedStack } from '../_utils/initialization';
+import { assertStageAwakeFor } from '../_utils/sleeping-stage';
 import { isDefinitelyReadOnlySql } from '@domain-services/debug-services/sql-statements';
 
 const SUPPORTED_DB_TYPES = ['relational-database'] as const;
@@ -123,6 +124,8 @@ export const commandQuerySql = async () => {
       hints: '`query sql` supports `relational-database` resources only.'
     });
   }
+
+  await assertStageAwakeFor({ needs: [resourceName, bastionResource] });
 
   // Get connection parameters from deployed resource
   const params = resource.referencableParams as Record<

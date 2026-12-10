@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
+  DEV_BOX_NFTABLES_INSTALL_SCRIPT,
   DEV_BOX_PROFILE_WATCH_SCRIPT,
   DEV_BOX_RELAY_PARAMETER_LIMIT_BYTES,
   DEV_BOX_RELAY_STARTER_SCRIPT,
@@ -196,5 +197,120 @@ test('a relay update makes the relay service of a box of any age start the relay
   // The user data of a new box starts the same starter.
   expect(getDevBoxUserData({ relayParameterName })).toContain(
     `ExecStart=/usr/local/bin/stacktape-relay ${relayParameterName}\n`
+  );
+});
+
+/**
+ * Runs the nftables install by real bash, sed, grep, sort and gunzip. A fake `curl` serves the repository from files, a
+ * fake `uname` says aarch64 and a fake `rpm` answers the release version and the installed packages and records an
+ * install.
+ */
+const runNftablesInstall = ({ packages, installed }: { packages: string[]; installed: string[] }) => {
+  directory = mkdtempSync(join(tmpdir(), 'stacktape-nftables-install-'));
+  const files = join(directory, 'files');
+  const vars = join(directory, 'vars');
+  mkdirSync(files);
+  mkdirSync(vars);
+  const repo = 'https://al2023-repos-eu-west-1-x.s3.dualstack.eu-west-1.amazonaws.com/core/guids/abc/aarch64';
+  const mirrorlist =
+    'https://al2023-repos-eu-west-1-x.s3.dualstack.eu-west-1.amazonaws.com/core/mirrors/2023.9.1/aarch64/mirror.list';
+  writeFileSync(
+    join(directory, 'amazonlinux.repo'),
+    '[amazonlinux]\nmirrorlist=https://al2023-repos-$awsregion-x.s3$dualstack.$awsregion.$awsdomain/core/mirrors/$releasever/$basearch/$mirrorlist\n'
+  );
+  for (const [name, value] of Object.entries({
+    awsregion: 'eu-west-1',
+    awsdomain: 'amazonaws.com',
+    dualstack: '.dualstack',
+    mirrorlist: 'mirror.list'
+  }))
+    writeFileSync(join(vars, name), `${value}\n`);
+  const serve = (url: string, content: string | Uint8Array) => {
+    writeFileSync(join(files, Buffer.from(url).toString('hex')), content);
+  };
+  serve(mirrorlist, `${repo}/\n`);
+  serve(`${repo}/repodata/repomd.xml`, '<data type="primary"><location href="repodata/primary.xml.gz"/></data>\n');
+  serve(
+    `${repo}/repodata/primary.xml.gz`,
+    Bun.gzipSync(packages.map((name) => `  <location href="../../../../blobstore/h/${name}.rpm"/>`).join('\n'))
+  );
+  const installs = join(directory, 'installs');
+  const fake = (name: string, body: string) => {
+    writeFileSync(join(directory!, name), `#!/bin/bash\n${body}\n`);
+    chmodSync(join(directory!, name), 0o755);
+  };
+  fake(
+    'curl',
+    `for a in "$@"; do url=$a; done; f=${JSON.stringify(files)}/$(printf %s "$url" | od -An -tx1 | tr -d ' \\n'); [ -f "$f" ] && cat "$f"`
+  );
+  fake('uname', 'echo aarch64');
+  fake(
+    'rpm',
+    [
+      `if [ "$1" = -U ]; then shift 2; echo "$*" >> ${JSON.stringify(installs)}; exit 0; fi`,
+      `if [ "$2" = --qf ]; then echo 2023.9.1; exit 0; fi`,
+      `case " ${installed.join(' ')} " in *" $2 "*) exit 0 ;; esac; exit 1`
+    ].join('\n')
+  );
+  writeFileSync(join(directory, 'install.sh'), DEV_BOX_NFTABLES_INSTALL_SCRIPT);
+  const result = spawnSync('bash', [join(directory, 'install.sh')], {
+    env: {
+      ...process.env,
+      PATH: `${directory}:${process.env.PATH}`,
+      STACKTAPE_REPO_FILE: join(directory, 'amazonlinux.repo'),
+      STACKTAPE_DNF_VARS: vars
+    },
+    encoding: 'utf8'
+  });
+  const urls = existsSync(installs) ? readFileSync(installs, 'utf8').trim().split(' ').filter(Boolean) : [];
+  return {
+    status: result.status,
+    output: result.stdout + result.stderr,
+    urls: urls.map((url) => url.replace(`${repo}/`, ''))
+  };
+};
+
+// Live canary, 3 Dec 2026: `dnf install nftables` needs about 700 MB, the kernel killed it on the 512 MB box for
+// 15 minutes, and the SSM agent never connected. rpm installs the packages straight from the repository.
+test('installs the newest build of each missing nftables package with rpm, from the release the image is locked to', () => {
+  const { status, urls } = runNftablesInstall({
+    installed: ['libnfnetlink'],
+    packages: [
+      'nftables-1.0.4-3.amzn2023.0.2.aarch64',
+      'nftables-1.0.4-3.amzn2023.0.10.aarch64',
+      'nftables-1.0.4-3.amzn2023.0.3.aarch64',
+      'nftables-devel-1.0.9-1.amzn2023.aarch64',
+      'python3-nftables-1.0.9-1.amzn2023.aarch64',
+      'nftables-1.0.9-1.amzn2023.x86_64',
+      'libnftnl-1.2.2-2.amzn2023.0.2.aarch64',
+      'iptables-libs-1.8.8-3.amzn2023.0.2.aarch64',
+      'libnetfilter_conntrack-1.0.8-2.amzn2023.0.2.aarch64',
+      'libnfnetlink-1.0.1-19.amzn2023.0.2.aarch64'
+    ]
+  });
+  expect(status).toBe(0);
+  expect(urls).toEqual([
+    '../../../../blobstore/h/nftables-1.0.4-3.amzn2023.0.10.aarch64.rpm',
+    '../../../../blobstore/h/libnftnl-1.2.2-2.amzn2023.0.2.aarch64.rpm',
+    '../../../../blobstore/h/iptables-libs-1.8.8-3.amzn2023.0.2.aarch64.rpm',
+    '../../../../blobstore/h/libnetfilter_conntrack-1.0.8-2.amzn2023.0.2.aarch64.rpm'
+  ]);
+});
+
+test('installs nothing and fails, so the box falls back to dnf, when the repository lacks a package', () => {
+  const { status, urls, output } = runNftablesInstall({
+    installed: [],
+    packages: ['nftables-1.0.4-3.amzn2023.0.2.aarch64', 'libnftnl-1.2.2-2.amzn2023.0.2.aarch64']
+  });
+  expect(status).not.toBe(0);
+  expect(urls).toEqual([]);
+  expect(output).toContain('no iptables-libs');
+});
+
+test('the user data runs the nftables install as it is before falling back to dnf', () => {
+  const userData = getDevBoxUserData({ relayParameterName });
+  expect(userData).toContain(DEV_BOX_NFTABLES_INSTALL_SCRIPT);
+  expect(userData).toContain(
+    'retry /usr/local/bin/stacktape-install-nftables || retry dnf install -y -q nftables || echo'
   );
 });

@@ -66,6 +66,19 @@ export const isCodeOnlyFunctionChange = (change: ResourceDifference) =>
   }));
 
 /**
+ * A durable workflow's version publisher whose only change is the code it publishes (and the description that names
+ * the deploy). The fast path publishes that version and moves the alias itself, as CloudFormation would.
+ */
+export const isCodeOnlyWorkflowVersionChange = (change: ResourceDifference) =>
+  differsOnlyIn(
+    change,
+    ({ codeDigest: _codeDigest, codeLocation: _codeLocation, publishLambdaVersion, ...properties }) => {
+      const { description: _description, ...publisher } = (publishLambdaVersion ?? {}) as Record<string, unknown>;
+      return { ...properties, publishLambdaVersion: publisher };
+    }
+  );
+
+/**
  * A shared chunk layer can be published directly when only its content changed: a new version of the same layer with
  * the same runtimes and description, which is all CloudFormation would do with it.
  */

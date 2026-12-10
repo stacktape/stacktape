@@ -129,6 +129,7 @@ export const resolveConnectToList = ({
         stpResourceTypeOfReferencer &&
         ![
           'function',
+          'durable-workflow',
           'deployment-script',
           'web-service',
           'private-service',
@@ -142,7 +143,7 @@ export const resolveConnectToList = ({
           code: 'CONFIG_CONNECT_TO_KAFKA_UNSUPPORTED',
           message: `Resource \`${stpResourceNameOfReferencer}\` of type \`${stpResourceTypeOfReferencer}\` cannot connect directly to Kafka.`,
           hints:
-            'Use a VPC-capable Lambda function, deployment script, container workload, web/private/worker service, or batch job.'
+            'Use a VPC-capable Lambda function, durable workflow, deployment script, container workload, web/private/worker service, or batch job.'
         });
       }
       result.accessToResourcesRequiringRoleChanges.push(resource as StpResourceScopableByConnectToAffectingRole);
@@ -153,6 +154,7 @@ export const resolveConnectToList = ({
     }
     if (
       resourceType === 'function' ||
+      resourceType === 'durable-workflow' ||
       resourceType === 'multi-container-workload' ||
       resourceType === 'batch-job' ||
       resourceType === 'state-machine' ||

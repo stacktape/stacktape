@@ -1,0 +1,320 @@
+---
+import Label from '../infrastructure/Label.astro';
+import { PREVIEWS } from './deployments';
+
+/*
+ * A pull request's conversation, cut down to what Stacktape writes in it: the comment after the preview is deployed
+ * (its stage, its address and what it costs a month awake and asleep), and the comment after the pull request is
+ * closed, with what the preview cost. That amount is the Console's projection, so the comment calls it one, and it
+ * stands on the picture's one grey label. How a preview runs is a quiet line under the conversation.
+ */
+const { pullRequest, deployed, deleted, closed } = PREVIEWS;
+const summary = `Pull request ${pullRequest.number} of ${pullRequest.repository}, ${pullRequest.title}. ${PREVIEWS.author} comments on ${deployed.when}: ${deployed.heading}, stage ${PREVIEWS.stage}, ${deployed.resource} at ${deployed.url}. ${deployed.estimate.label}: ${deployed.estimate.awake.amount} ${deployed.estimate.awake.when}, ${deployed.estimate.asleep.amount} ${deployed.estimate.asleep.when}. After the pull request is merged, ${PREVIEWS.author} comments on ${deleted.when}: ${deleted.heading}. ${deleted.label} (${deleted.kind}): about ${deleted.amount}. ${deleted.detail} ${PREVIEWS.runs}`;
+---
+
+<article class="dplp" data-home-point="p3">
+  <h3 class="home-point__title">{PREVIEWS.title}</h3>
+  <p class="home-point__line">{PREVIEWS.line}</p>
+  <figure class="dplp__thread" role="img" aria-label={summary}>
+    <p class="dplp__pr">
+      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+        <path
+          d="M4 5.5v5m0-5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Zm0 8.5a1.75 1.75 0 1 0 0-3.5A1.75 1.75 0 0 0 4 14Zm8 0a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Zm0-3.5V6.25A2.25 2.25 0 0 0 9.75 4H8m1.5-1.75L7.75 4 9.5 5.75"
+          stroke="currentColor"
+          stroke-width="1.2"></path>
+      </svg>
+      <b>{pullRequest.title}</b>
+      <span>#{pullRequest.number}</span>
+      <code>{pullRequest.repository}</code>
+    </p>
+    <ol class="dplp__events">
+      <li class="dplp__comment">
+        <p class="dplp__from">
+          <img src="/brand/logo-icon.svg" alt="" width="18" height="18" loading="lazy" />
+          <b>{PREVIEWS.author}</b>
+          <i>bot</i>
+          <span>{deployed.when}</span>
+        </p>
+        <p class="dplp__heading">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+            <circle cx="8" cy="8" r="6.4" stroke="currentColor" stroke-width="1.3"></circle>
+            <path d="m5.2 8.2 1.9 1.9 3.7-4" stroke="currentColor" stroke-width="1.4"></path>
+          </svg>
+          {deployed.heading}
+          <code>{PREVIEWS.stage}</code>
+        </p>
+        <dl class="dplp__rows">
+          <div>
+            <dt><code>{deployed.resource}</code></dt>
+            <dd class="dplp__url">{deployed.url}</dd>
+          </div>
+          <div>
+            <dt>{deployed.estimate.label}</dt>
+            <dd class="dplp__estimate">
+              <span><b>{deployed.estimate.awake.amount}</b> {deployed.estimate.awake.when}</span>
+              <span><b>{deployed.estimate.asleep.amount}</b> {deployed.estimate.asleep.when}</span>
+            </dd>
+          </div>
+        </dl>
+      </li>
+      <li class="dplp__event"><b>{closed.who}</b> {closed.what}</li>
+      <li class="dplp__comment">
+        <p class="dplp__from">
+          <img src="/brand/logo-icon.svg" alt="" width="18" height="18" loading="lazy" />
+          <b>{PREVIEWS.author}</b>
+          <i>bot</i>
+          <span>{deleted.when}</span>
+        </p>
+        <p class="dplp__heading">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+            <circle cx="8" cy="8" r="6.4" stroke="currentColor" stroke-width="1.3"></circle>
+            <path d="m5.2 8.2 1.9 1.9 3.7-4" stroke="currentColor" stroke-width="1.4"></path>
+          </svg>
+          {deleted.heading}
+          <code>{PREVIEWS.stage}</code>
+        </p>
+        <div class="dplp__receipt">
+          <p class="dplp__cost">
+            <span>{deleted.label} <small>({deleted.kind})</small></span>
+            <span class="dplp__detail">{deleted.detail}</span>
+          </p>
+          <Label tilt={-1.5} class="dplp__amount" as="b">
+            <small>about</small>
+            {deleted.amount}
+          </Label>
+        </div>
+      </li>
+    </ol>
+    <figcaption class="dplp__runs">{PREVIEWS.runs}</figcaption>
+  </figure>
+</article>
+
+<style>
+  .dplp {
+    container-type: inline-size;
+  }
+
+  .dplp__thread {
+    margin-block-start: 1rem;
+    font-size: 0.8125rem;
+    line-height: 1.45;
+  }
+
+  .dplp code {
+    font-family: var(--dpl-mono);
+    font-variant-ligatures: none;
+  }
+
+  /* Whose conversation it is. */
+  .dplp__pr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.4375rem;
+    color: var(--dpl-quiet);
+    font-size: 0.875rem;
+  }
+
+  .dplp__pr svg {
+    align-self: center;
+    color: var(--dpl-quiet);
+  }
+
+  .dplp__pr b {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  .dplp__pr code {
+    margin-inline-start: auto;
+    color: var(--dpl-faint);
+    font-size: 0.8125rem;
+  }
+
+  .dplp__events {
+    display: grid;
+    gap: 0.4375rem;
+    margin-block-start: 0.5rem;
+  }
+
+  /* A comment, on the flat surface of a quiet picture. */
+  .dplp__comment {
+    padding: 0.5rem 0.875rem 0.5625rem;
+    border: 1px solid var(--dpl-line);
+    background: var(--dpl-surface);
+  }
+
+  .dplp__from {
+    display: flex;
+    align-items: center;
+    gap: 0.4375rem;
+    color: var(--dpl-faint);
+    font-size: 0.75rem;
+  }
+
+  .dplp__from b {
+    color: var(--dpl-soft);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+
+  .dplp__from i {
+    padding-inline: 0.45em;
+    border: 1px solid rgb(255 255 255 / 12%);
+    border-radius: 1em;
+    font-size: 0.6875rem;
+    font-style: normal;
+    line-height: 1.35;
+  }
+
+  .dplp__from span {
+    margin-inline-start: auto;
+  }
+
+  .dplp__heading {
+    display: flex;
+    align-items: center;
+    gap: 0.4375rem;
+    margin-block-start: 0.3125rem;
+    color: var(--brand-text);
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .dplp__heading svg {
+    flex: none;
+    color: var(--brand-teal);
+  }
+
+  /* The stage the comment is about. */
+  .dplp__heading code {
+    color: var(--dpl-quiet);
+    font-size: 0.8125rem;
+    font-weight: 400;
+  }
+
+  /* The comment's table: what, and its value. */
+  .dplp__rows {
+    display: grid;
+    gap: 0.125rem;
+    margin-block-start: 0.375rem;
+  }
+
+  .dplp__rows div {
+    display: grid;
+    grid-template-columns: 6.75rem minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: 0.75rem;
+  }
+
+  .dplp__rows dt {
+    color: var(--dpl-quiet);
+  }
+
+  .dplp__rows dd {
+    min-inline-size: 0;
+    color: var(--dpl-soft);
+  }
+
+  .dplp__url {
+    overflow-wrap: anywhere;
+  }
+
+  .dplp__estimate {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .dplp__estimate b {
+    color: var(--brand-text);
+    font-weight: 600;
+  }
+
+  /* What happened between the comments. */
+  .dplp__event {
+    padding-inline-start: 0.875rem;
+    color: var(--dpl-quiet);
+    font-size: 0.75rem;
+  }
+
+  .dplp__event b {
+    color: var(--dpl-soft);
+    font-weight: 600;
+  }
+
+  /* The receipt: what the preview cost, the amount on the picture's one grey label. */
+  .dplp__receipt {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    margin-block-start: 0.375rem;
+  }
+
+  .dplp__cost {
+    display: grid;
+    color: var(--dpl-soft);
+  }
+
+  .dplp__cost small {
+    color: var(--dpl-quiet);
+    font-size: 1em;
+  }
+
+  .dplp__detail {
+    color: var(--dpl-quiet);
+  }
+
+  .dplp :global(.dplp__amount) {
+    flex: none;
+    margin-inline-end: -1.25rem;
+    padding: 0.16em 0.55em 0.22em;
+    color: var(--brand-text);
+    font-size: 1.125rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    transform-origin: 100% 50%;
+  }
+
+  .dplp :global(.dplp__amount small) {
+    margin-inline-end: 0.3em;
+    color: var(--dpl-soft);
+    font-family: var(--dpl-font);
+    font-size: 0.75rem;
+    font-weight: 500;
+    letter-spacing: 0;
+  }
+
+  .dplp__runs {
+    margin-block-start: 0.5rem;
+    color: var(--dpl-quiet);
+    font-size: 0.75rem;
+  }
+
+  /* A phone: a value under its name, the amount under its sentence. */
+  @container (max-width: 26rem) {
+    .dplp__pr code {
+      display: none;
+    }
+
+    .dplp__rows {
+      gap: 0.25rem;
+    }
+
+    .dplp__rows div {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .dplp__receipt {
+      flex-wrap: wrap;
+    }
+
+    .dplp :global(.dplp__amount) {
+      margin-inline-end: 0;
+    }
+  }
+</style>

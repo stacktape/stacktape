@@ -1,16 +1,21 @@
 import { join } from 'node:path';
 import { ALLOWED_MEMORY_VALUES_FOR_CPU } from '@stacktape/config/container-workload-resources';
-import {
-  calculateFlatMonthlyCost,
-  downloadSimplePricingInfo,
-  type PricingInfo,
-  type RegionalPricingInfo
-} from '@stacktape/pricing/catalog';
+import { calculateFlatMonthlyCost, type PricingInfo, type RegionalPricingInfo } from '@stacktape/pricing/catalog';
+import { BUNDLED_SNAPSHOT_MODULE, buildPriceSnapshot, bundledSnapshotModuleSource } from '@stacktape/pricing/refresh';
 import { AWS_PRICE_INFO_GENERATED_FOLDER_PATH } from 'src/config/project-paths';
 import { logInfo, logSuccess } from '@scripts/support/logging';
 import { outputFile } from 'fs-extra';
 
-export const generateAwsPricingJson = async () => {
+/**
+ * Refreshes the two committed price files from AWS's public price list, with no Stacktape account or Console:
+ *
+ * - `packages/pricing/generated/aws-prices.ts`: the complete price snapshot. The CLI and the Console price every
+ *   estimate with it (`@stacktape/pricing/bundled`), so run this before each release.
+ * - `prices.json`: the instance-size picker of the editor tooling, derived from the same prices.
+ *
+ * Downloads every offer file once (the EC2 one is about 6 GB) and takes several minutes.
+ */
+export const generateAwsPricingJson = (products: PricingInfo) => {
   const result: {
     [productType: string]: {
       instanceType?: string;
@@ -29,12 +34,12 @@ export const generateAwsPricingJson = async () => {
     ec2Instances: []
   };
 
-  const [rdsPriceInfo, ecsPriceInfo, elasticachePriceInfo, ec2PriceInfo] = await Promise.all([
-    downloadSimplePricingInfo({ downloadDirectory: '/tmp', awsServiceOfferCode: 'AmazonRDS' }),
-    downloadSimplePricingInfo({ downloadDirectory: '/tmp', awsServiceOfferCode: 'AmazonECS' }),
-    downloadSimplePricingInfo({ downloadDirectory: '/tmp', awsServiceOfferCode: 'AmazonElastiCache' }),
-    downloadSimplePricingInfo({ downloadDirectory: '/tmp', awsServiceOfferCode: 'AmazonEC2' })
-  ]);
+  const productsStartingWith = (prefix: string): PricingInfo =>
+    Object.fromEntries(Object.entries(products).filter(([productName]) => productName.startsWith(prefix)));
+  const rdsPriceInfo = productsStartingWith('RDS-');
+  const ecsPriceInfo = productsStartingWith('ECS-');
+  const elasticachePriceInfo = productsStartingWith('ElastiCache-');
+  const ec2PriceInfo = productsStartingWith('EC2-');
 
   const getAnyRegionProductPrice = (productPriceInfo: PricingInfo[string]): RegionalPricingInfo => {
     const productPriceInfoKeys = Object.keys(productPriceInfo);
@@ -59,7 +64,8 @@ export const generateAwsPricingJson = async () => {
   });
 
   Object.entries(rdsPriceInfo).forEach(([productName, product]) => {
-    if (productName.startsWith('RDS-instance-') && productName.endsWith('postgres')) {
+    // Single-AZ hours; the picker shows one price per size (Multi-AZ rows are named `RDS-instance-multi-az-…`).
+    if (productName.startsWith('RDS-instance-db.') && productName.endsWith('postgres')) {
       const instanceType = productName.split('-').at(2);
       const regionalProductPrice = getAnyRegionProductPrice(product);
       result.rdsInstances.push({
@@ -71,7 +77,7 @@ export const generateAwsPricingJson = async () => {
         monthlyCost: calculateFlatMonthlyCost(regionalProductPrice)
       });
     }
-    if (productName.startsWith('RDS-instance-') && productName.endsWith('aurora-postgresql')) {
+    if (productName.startsWith('RDS-instance-db.') && productName.endsWith('aurora-postgresql')) {
       const instanceType = productName.split('-').at(2);
       const regionalProductPrice = getAnyRegionProductPrice(product);
       result.auroraInstances.push({
@@ -86,7 +92,8 @@ export const generateAwsPricingJson = async () => {
   });
 
   Object.entries(elasticachePriceInfo).forEach(([productName, product]) => {
-    if (productName.startsWith('ElastiCache-instance')) {
+    // Redis OSS node hours, as before Valkey rows were added (`ElastiCache-instance-valkey-…`).
+    if (productName.startsWith('ElastiCache-instance-cache.')) {
       const instanceType = productName.split('-').at(2);
       const regionalProductPrice = getAnyRegionProductPrice(product);
       result.elasticacheInstances.push({
@@ -132,12 +139,19 @@ export const generateAwsPricingJson = async () => {
 };
 
 const generateAwsPricingJsonFile = async () => {
-  logInfo('Generating pricing info...');
-  const result = await generateAwsPricingJson();
-  await outputFile(join(AWS_PRICE_INFO_GENERATED_FOLDER_PATH, 'prices.json'), JSON.stringify(result));
-  logSuccess('Price info generated successfully.');
+  logInfo('Downloading AWS price files (several minutes)...');
+  const snapshot = await buildPriceSnapshot();
+  await outputFile(BUNDLED_SNAPSHOT_MODULE, bundledSnapshotModuleSource(snapshot));
+  await outputFile(
+    join(AWS_PRICE_INFO_GENERATED_FOLDER_PATH, 'prices.json'),
+    JSON.stringify(generateAwsPricingJson(snapshot.products))
+  );
+  logSuccess(`Price files generated from ${Object.keys(snapshot.products).length} products (${snapshot.createdAt}).`);
 };
 
 if (import.meta.main) {
-  generateAwsPricingJsonFile();
+  generateAwsPricingJsonFile().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
 }
