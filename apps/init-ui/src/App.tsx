@@ -287,6 +287,10 @@ export function App() {
           onRegion={(region) => void run('region', () => session.setRegion(region), 'That region could not be chosen.')}
           onReturn={isDeployed ? () => go('run') : undefined}
           onRevealing={setRevealing}
+          onStop={() => void run('stop-analysis', () => session.stopAnalysis(), 'The analysis could not be stopped.')}
+          onWithoutAgent={() =>
+            void run('start-plain', () => session.start('none', 'default', true), 'That analysis could not be started.')
+          }
           session={session}
           state={state}
         />

@@ -279,15 +279,7 @@ function StatusBar({
   template: TemplateStatus | undefined;
   onDiscard: () => void;
 }) {
-  if (phase !== 'review') {
-    return (
-      <footer className="ws-editor-status">
-        <span className="ws-statusbar-note">
-          {phase === 'scan' ? 'Written from what the analysis finds' : 'Read-only while it is written'}
-        </span>
-      </footer>
-    );
-  }
+  if (phase !== 'review') return null;
   if (template !== undefined) {
     return (
       <footer className="ws-editor-status">

@@ -81,7 +81,7 @@ export function BarPrice({
   if (amount === undefined) {
     return (
       <span className="w-bar-amount">
-        <small>{pending ? 'Pricing…' : 'Price unavailable offline'}</small>
+        <small>{pending ? 'Pricing…' : 'Price unavailable'}</small>
       </span>
     );
   }

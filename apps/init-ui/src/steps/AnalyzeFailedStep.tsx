@@ -49,6 +49,11 @@ export function AnalyzeFailedStep({
   const raw = state.error ?? '';
   const { said, exitCode } = analysisError(raw);
   const outOfCredit = usesAi && /credit|quota|billing|usage limit|rate limit/i.test(raw);
+  // Only what the agent itself printed is quoted; that it took too long is a fact about it.
+  const quoted = usesAi && exitCode !== undefined;
+  const firstLine = said.split('\n')[0]!;
+  // The whole output is worth a look only when it says more than the line above it.
+  const saysMore = said !== firstLine || exitCode !== undefined;
   const [showDetails, setShowDetails] = useState(false);
   const title = outOfCredit
     ? `${agent.label} ran out of credit`
@@ -60,6 +65,7 @@ export function AnalyzeFailedStep({
     <div className="w-way">
       <Button
         className="w-big"
+        disabled={busy !== undefined}
         isLoading={busy === 'start-plain'}
         onClick={onWithoutAi}
         variant={outOfCredit ? 'primary' : 'secondary'}
@@ -73,6 +79,7 @@ export function AnalyzeFailedStep({
     <div className="w-way">
       <Button
         className="w-big"
+        disabled={busy !== undefined}
         isLoading={busy === 'start'}
         onClick={onRetry}
         variant={outOfCredit ? 'secondary' : 'primary'}
@@ -96,10 +103,12 @@ export function AnalyzeFailedStep({
         <p className="w-lede">
           {said === '' ? (
             'It stopped before it reported anything.'
-          ) : (
+          ) : quoted ? (
             <>
-              {usesAi ? `${agent.label} said: ` : ''}“{sentence(said.split('\n')[0]!)}”
+              {agent.label} said: “{sentence(firstLine)}”
             </>
+          ) : (
+            sentence(firstLine)
           )}
         </p>
         <p className="w-lede w-lede-next">Nothing was written and nothing was created on AWS.</p>
@@ -119,7 +128,7 @@ export function AnalyzeFailedStep({
         )}
       </div>
 
-      {raw !== '' && (
+      {raw !== '' && saysMore && (
         <div className="w-terminal">
           <button
             aria-expanded={showDetails}

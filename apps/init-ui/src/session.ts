@@ -121,6 +121,11 @@ export type WizardState = {
   choice?: { agentId: string; modelId: string };
   /** When the latest analysis began (ISO time). A page that reloads during it counts from there. */
   analysisStartedAt?: string;
+  /** What the scan found by itself, while the agent still works on the rest. */
+  draft?: {
+    services: WizardService[];
+    resources: Record<string, { type: string; properties: Record<string, unknown> }>;
+  };
   /** How much infrastructure this configuration is sized for. */
   mode?: 'low-cost' | 'standard' | 'production';
   preferences?: DeploymentPreferences;
@@ -416,6 +421,8 @@ export type Session = {
    * has a proposed configuration, and replaces it.
    */
   start: (agentId: string, modelId: string, again?: boolean) => Promise<WizardState>;
+  /** Stop the analysis that runs. */
+  stopAnalysis: () => Promise<WizardState>;
   /** Change one explicit infrastructure choice. The configuration and price are rebuilt from it. */
   setPreference: (change: DeploymentPreferenceChange) => Promise<WizardState>;
   /** Change one setting of one resource: its size, a standby copy, a domain. The CLI checks it against what it offers. */
@@ -616,6 +623,12 @@ export const connect = async (): Promise<Session> => {
         throw new SessionError('That setting could not be applied.');
       }
       publish((await changed.json()) as WizardState);
+      return current;
+    },
+    stopAnalysis: async () => {
+      const stopped = await fetch('/api/stop-analysis', { method: 'POST', headers: { 'x-csrf-token': csrfToken } });
+      if (!stopped.ok) throw new SessionError('The analysis could not be stopped.');
+      publish((await stopped.json()) as WizardState);
       return current;
     },
     recheck: async () => {

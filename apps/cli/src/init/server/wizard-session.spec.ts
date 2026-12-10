@@ -331,6 +331,86 @@ describe('startWizardSession', () => {
       expect(resourcesOf(second)).not.toBe(resourcesOf(first));
     });
 
+    it('stops an analysis, or drops it for another, and ignores what it still reports', async () => {
+      type Run = {
+        agentId: string;
+        signal: AbortSignal;
+        report: (label: string) => void;
+        draft: (name: string) => void;
+        finish: (name: string) => void;
+      };
+      const runs: Run[] = [];
+      const opened = await openSession(
+        (choice, onProgress, { signal, onDraft }) =>
+          new Promise((resolve) => {
+            runs.push({
+              agentId: choice.agentId,
+              signal,
+              report: (label) => onProgress({ kind: 'tool', label }),
+              draft: (name) => onDraft(factsWith({ services: [{ ...service, name }] })),
+              finish: (name) => resolve(resultFor(factsWith({ services: [{ ...service, name }] })))
+            });
+          })
+      );
+      type Seen = {
+        phase: string;
+        choice?: { agentId: string };
+        timeline: Array<{ label: string }>;
+        draft?: { resources: Record<string, unknown> };
+        composition?: { resources: Record<string, unknown> };
+      };
+      const seen = async (): Promise<Seen> =>
+        (await (
+          await fetch(`${opened.origin}/api/state`, { headers: { Origin: opened.origin, Cookie: opened.cookie } })
+        ).json()) as Seen;
+      const until = async (phase: string): Promise<Seen> => {
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+          const state = await seen();
+          if (state.phase === phase) return state;
+          await new Promise((settle) => setTimeout(settle, 20));
+        }
+        throw new Error(`The session never got to ${phase}.`);
+      };
+      const stop = () =>
+        fetch(`${opened.origin}/api/stop-analysis`, {
+          method: 'POST',
+          headers: { Origin: opened.origin, Cookie: opened.cookie, 'x-csrf-token': opened.csrfToken }
+        });
+
+      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      runs[0]!.report('read_file a.ts');
+      runs[0]!.draft('web');
+      expect(Object.keys((await seen()).draft?.resources ?? {}).join(' ')).toContain('web');
+
+      // Stopped: back to the first screen, as if it had never begun.
+      const stopped = (await (await stop()).json()) as Seen;
+      expect(runs[0]!.signal.aborted).toBe(true);
+      expect(stopped).toMatchObject({ phase: 'ready', timeline: [] });
+      expect(stopped.draft).toBeUndefined();
+      runs[0]!.report('read_file late.ts');
+      runs[0]!.finish('late');
+      await new Promise((settle) => setTimeout(settle, 30));
+      expect(await seen()).toMatchObject({ phase: 'ready', timeline: [] });
+
+      // A second click changes nothing; asking for another one drops the one that runs.
+      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      await post(opened, { agentId: 'claude-code', modelId: 'default' });
+      expect(runs).toHaveLength(2);
+      await post(opened, { agentId: 'claude-code', modelId: 'opus', again: true });
+      expect(runs[1]!.signal.aborted).toBe(true);
+      runs[1]!.finish('dropped');
+      runs[2]!.finish('kept');
+      const reviewed = await until('reviewing');
+      expect(Object.keys(reviewed.composition?.resources ?? {}).join(' ')).toContain('kept');
+
+      // Stopping another analysis of a project that has a proposal keeps that proposal.
+      await post(opened, { agentId: 'claude-code', modelId: 'default', again: true });
+      expect((await seen()).phase).toBe('analysing');
+      const kept = (await (await stop()).json()) as Seen;
+      expect(kept.phase).toBe('reviewing');
+      expect(Object.keys(kept.composition?.resources ?? {}).join(' ')).toContain('kept');
+    });
+
     it('lets a failed analysis be started again from the page', async () => {
       let attempts = 0;
       const opened = await openSession(async () => {
