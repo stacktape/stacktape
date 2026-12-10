@@ -322,8 +322,7 @@ function ManageDeployment({
                   </strong>
                 </>
               )}{' '}
-              Your code
-              {savedSecrets > 0 ? ` and the ${savedSecrets === 1 ? 'secret' : 'secrets'} you saved stay` : ' stays'}.
+              Your code stays.
               {protectedNames.length > 0 && (
                 <>
                   {' '}
