@@ -85,10 +85,10 @@ export const initUsingStarterProject = async ({ region, regionChoice }: { region
       const contents = readdirSync(absoluteProjectPath);
       if (contents.length) {
         tuiManager.warn(
-          `Directory ${tuiManager.prettyFilePath(absoluteProjectPath)} is not empty. Starter project will overwrite its contents.`
+          `${tuiManager.prettyFilePath(absoluteProjectPath)} isn't empty. The starter project will delete its contents.`
         );
         const confirmed = await tuiManager.promptConfirm({
-          message: 'Continue?'
+          message: 'Delete and continue?'
         });
         if (!confirmed) {
           return;
@@ -146,7 +146,7 @@ const downloadStarterFromGithub = async ({
 }) => {
   const { owner, repo } = parseGithubRepo(githubLink);
   if (!owner || !repo) {
-    throw new Error(`Unsupported starter repository link: ${githubLink}`);
+    throw new Error(`Couldn't read starter link ${githubLink}. Use a GitHub repo URL.`);
   }
   const archiveUrl = `https://codeload.github.com/${owner}/${repo}/zip/HEAD`;
   const archivePath = localStatePaths.starterArchiveFile({ targetDirectory, id: Date.now() });
@@ -166,7 +166,7 @@ const downloadStarterFromGithub = async ({
 const downloadArchive = async ({ archiveUrl, archivePath }: { archiveUrl: string; archivePath: string }) => {
   const response = await fetch(archiveUrl);
   if (!response.ok || !response.body) {
-    throw new Error(`Failed to download starter project archive: ${archiveUrl}`);
+    throw new Error(`Couldn't download starter from ${archiveUrl}.`);
   }
   await pipeline((Readable as any).fromWeb(response.body), createWriteStream(archivePath));
 };
@@ -204,7 +204,7 @@ const resolveStarterRoot = async ({
   const itemsInTargetDir = await readdir(targetDirectory);
   const capsuleDirName = itemsInTargetDir.find((name) => !name.endsWith('.zip'));
   if (!capsuleDirName) {
-    throw new Error('Downloaded starter archive did not contain a project directory.');
+    throw new Error("Couldn't unpack starter: no project folder in download. Try another starter.");
   }
   return join(targetDirectory, capsuleDirName);
 };
@@ -243,10 +243,8 @@ const displayResult = ({
 
   const lines: string[] = [];
   lines.push(
-    `${color.green('✓')} Project initialized to ${tuiManager.prettyFilePath(absoluteProjectPath)} (${configFile})\n`
+    `${color.green('✓')} Created project in ${tuiManager.prettyFilePath(absoluteProjectPath)} (${configFile})\n`
   );
-  lines.push(color.dim('Setup mode: Starter template (no AI project analysis).'));
-  lines.push('');
 
   appendResourceRows({
     lines,
@@ -273,9 +271,7 @@ const displayResult = ({
     lines.push(tuiManager.makeBold(`Create ${what} the starter needs ${color.dim(`(${how})`)}:`));
     lines.push(...commands.secrets.map((command) => `  ${command}`));
   }
-  lines.push(
-    tuiManager.makeBold(`Run hybrid-local dev mode ${color.dim('(deploys minimal, free dev stack to AWS)')}:`)
-  );
+  lines.push(tuiManager.makeBold(`Run local dev mode ${color.dim('(deploys minimal dev stack to AWS)')}:`));
   lines.push(`  ${commands.dev}`);
   lines.push(tuiManager.makeBold('Deploy to AWS:'));
   lines.push(`  ${commands.deploy}`);

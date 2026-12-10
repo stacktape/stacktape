@@ -149,7 +149,7 @@ test.skipIf(process.platform === 'win32')(
         const rejected = await run();
         expect(rejected.exitCode).not.toBe(0);
         expect(rejected.stderr).toMatch(
-          /missing SHA256SUMS|Checksum verification failed|Invalid release checksum line|Duplicate release checksum entry/
+          /missing SHA256SUMS|Couldn't verify|Invalid release checksum line|Duplicate release checksum entry/
         );
         expect(existsSync(join(bin, 'stacktape'))).toBe(false);
         expect(existsSync(join(bin, '.stacktape-install.json'))).toBe(false);
@@ -281,7 +281,7 @@ childProcess.execSync = (command) => {
         env: { HOST_PLATFORM: host.platform, HOST_ARCH: host.arch, HOST_LDD: host.ldd }
       });
       expect(result.exitCode, result.stderr).not.toBe(0);
-      expect(result.stderr).toContain('Failed to download: 404');
+      expect(result.stderr).toContain('HTTP 404');
       expect(new Set(requested), `${host.platform}-${host.arch} ${host.ldd}`).toEqual(
         new Set([`/stacktape/stacktape/releases/download/${version}/${host.archive}`])
       );

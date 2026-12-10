@@ -207,7 +207,7 @@ describe('without a browser', () => {
     'names the file beside an existing %s in that command',
     async (existing) => {
       const { output } = await runHeadless({ ...app, [existing]: '' });
-      expect(output).toContain(`Saved stacktape.generated.yml. Your ${existing} is unchanged.`);
+      expect(output).toContain(`Saved stacktape.generated.yml. Left ${existing} untouched.`);
       expect(output.at(-1)).toMatch(/stacktape deploy --config stacktape.generated.yml --stage dev$/);
     }
   );
@@ -221,6 +221,6 @@ describe('without a browser', () => {
   it('says how to go on when the requested agent is not installed', async () => {
     const failure = await runHeadless(app, { codingAgent: 'codex', detect: async () => [] }).catch((error) => error);
     expect(failure).toBeInstanceOf(CliError);
-    expect(failure.message).toBe('Codex is not installed on this machine.');
+    expect(failure.message).toBe("Couldn't find Codex.");
   });
 });

@@ -56,6 +56,7 @@ import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
 import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate } from './pricing';
 import { reportInitTelemetry } from './telemetry';
 import {
+  agentStepLine,
   deployedLines,
   deployFailedLines,
   deployingLine,
@@ -217,7 +218,7 @@ export const agentOptions = (
 ];
 
 /** Said in both presentations, so naming the agent is never left implying that it read the code. */
-const AGENT_SKIPPED_NOTE = 'The scan found everything it needed, so no AI was used.';
+const AGENT_SKIPPED_NOTE = "File scan found everything — your coding agent wasn't needed and no tokens were used.";
 
 /** Whether opening a browser is plausible. Honest rather than clever: if in doubt, use the terminal. */
 export const canOpenBrowser = (env: NodeJS.ProcessEnv = process.env): boolean => {
@@ -301,12 +302,12 @@ export const describeRegionChoice = (
   source: MachineRegionSource | undefined
 ): string => {
   if (machineRegion === undefined || source === undefined) {
-    return `${region} (the default: no AWS region is set on this machine)`;
+    return `${region} (Stacktape default; no AWS region set)`;
   }
-  if (machineRegion !== region) return `${region} (the default: Stacktape does not deploy to ${machineRegion})`;
-  if (source.kind === 'aws-profile') return `${region} (from your AWS profile ${source.profile})`;
+  if (machineRegion !== region) return `${region} (Stacktape default; ${machineRegion} isn't supported)`;
+  if (source.kind === 'aws-profile') return `${region} (from AWS profile "${source.profile}")`;
   if (source.kind === 'environment') return `${region} (from ${source.variable})`;
-  return `${region} (from your Stacktape defaults)`;
+  return `${region} (from \`stacktape defaults\`)`;
 };
 
 export const regionForNewConfig = (machineRegion: string | undefined): string =>
@@ -318,7 +319,8 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   const repositoryRoot = resolve(options.repositoryRoot ?? process.cwd());
   const projectName = options.projectName ?? (await projectNameFor(repositoryRoot));
   // The printed commands work where the person typed this one.
-  const directory = relative(process.cwd(), repositoryRoot);
+  const relativeRoot = relative(process.cwd(), repositoryRoot);
+  const directory = relativeRoot.startsWith('..') ? repositoryRoot : relativeRoot;
   const directoryOption = directory === '' ? {} : { directory };
   const say = options.onOutput ?? (() => {});
   const sayAll = (lines: readonly string[]) => lines.forEach((line) => say(line));
@@ -333,11 +335,8 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     throw new CliError({
       category: 'MISSING_PREREQUISITE',
       code: 'INIT_CODING_AGENT_NOT_INSTALLED',
-      message: `${AGENT_COPY[requested]!.label} is not installed on this machine.`,
-      hints: [
-        `Install it, or let init pick an installed one: ${cliCommand()} init`,
-        `To read the project without AI: ${cliCommand()} init --coding-agent none`
-      ]
+      message: `Couldn't find ${AGENT_COPY[requested]!.label}.`,
+      hints: ['Install it or run without --coding-agent.']
     });
   }
 
@@ -350,15 +349,13 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       say(`No display here, so init runs in the terminal. To use the browser: ${cliCommand()} init --no-browser`);
     }
     if (agent !== undefined) {
-      say(`${readingLine(AGENT_COPY[agent.id]!.label)} Your code is not sent to Stacktape.`);
+      say(readingLine(AGENT_COPY[agent.id]!.label));
     } else {
       // Not an error without an agent: the probes alone produce a usable configuration, with more defaults in it.
       say(readingLine(undefined));
       if (requested !== 'none') say('Install Claude Code or Codex for a better result.');
     }
   }
-
-  const timeline: Array<{ kind: string; label: string }> = [];
 
   /** The runner for one chosen agent, or none at all — probes only, which is a valid choice. */
   const runnerFor = (chosen: DetectedAgent | undefined, model: string | undefined): AgentRunner | undefined =>
@@ -388,12 +385,10 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
 
   if (presentation === 'terminal') {
     const result = await runMission(runnerFor(agent, undefined), (event) => {
-      const entry = toTimelineEntry(event);
-      if (entry === undefined) return;
-      timeline.push(entry);
-      say(`  ${entry.kind === 'tool' ? '→' : ' '} ${entry.label}`);
+      const step = event.type === 'tool-call' ? agentStepLine(event) : undefined;
+      if (step !== undefined) say(step);
     });
-    if (result.agentSkipped === true) say(`  ${AGENT_SKIPPED_NOTE}`);
+    if (result.agentSkipped === true) say(AGENT_SKIPPED_NOTE);
     if (Object.keys(result.composition.config.resources).length === 0) {
       // Nothing is written: a file without resources would be taken for the user's own configuration on the next run.
       sayAll(describeResult({ ...result, composition: { ...result.composition, gaps: [] } }, { cli: cliCommand() }));
@@ -405,7 +400,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         nothingToDeploy: new CliError({
           category: 'CONFIG_GENERATION',
           code: 'INIT_NOTHING_TO_DEPLOY',
-          message: 'Found nothing to deploy in this folder.',
+          message: 'No deployable resources found in this folder.',
           hints: nothingToDeployHints({
             nearbyApps: nearby.map((app) => app.path),
             gaps: result.composition.gaps.map((gap) => gap.message),
@@ -487,7 +482,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   if (bundle === undefined) {
     // Says so rather than serving a blank page. A wizard that loads nothing and explains nothing is
     // the worst of the three outcomes here; the other two are a working wizard and a clear reason.
-    say('The wizard interface has not been built. Run `pnpm --filter @stacktape/init-ui build`, or use --headless.');
+    say("Couldn't open the wizard UI (not built). Run `pnpm --filter @stacktape/init-ui build` or use `--headless`.");
   }
 
   // Looked up before the session starts, so the Review step can name the file it is about to write
@@ -534,7 +529,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     agents: agentOptions(available, agent),
     ...(mode === undefined ? {} : { mode }),
     ...(options.preferences === undefined ? {} : { preferences: options.preferences }),
-    timeline,
+    timeline: [],
     start: async (choice, onProgress) => {
       const chosen = available.find((entry) => entry.id === choice.agentId);
       // Remembered for the repair loop: a failed deploy is investigated by the same agent and
@@ -591,7 +586,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
             const repairAgent = activeChoice?.agent ?? agent;
             const repairModel =
               activeChoice?.modelId === undefined ? undefined : modelFlagFor(repairAgent.id, activeChoice.modelId);
-            say(`Asking ${AGENT_COPY[repairAgent.id]!.label} what to change.`);
+            say(`Asking ${AGENT_COPY[repairAgent.id]!.label} to inspect the failure.`);
             const repaired = await runRepairMission({
               repositoryRoot,
               projectName,
@@ -606,7 +601,11 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
                 onProgress(entry);
               }
             });
-            say(repaired.changed ? 'Changed the configuration. Trying again.' : 'Found nothing to change.');
+            say(
+              repaired.changed
+                ? 'Found a config fix. Updating the config and redeploying.'
+                : 'No config fix found. Stopped; check the deploy error above.'
+            );
             return repaired;
           }
         }),
@@ -924,7 +923,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     wizardUrl: session.server.url,
     whenClosedItself: session.server.whenClosed.then((reason) => {
       if (reason === 'idle') {
-        say('Nothing happened for half an hour.');
+        say('The wizard closed after 30 minutes of inactivity.');
       } else {
         // An explicit close is already being handled by whoever asked for it; resolving here too
         // would have the caller end a session that is ending. Stay quiet forever instead.
