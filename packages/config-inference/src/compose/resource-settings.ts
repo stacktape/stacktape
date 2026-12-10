@@ -395,7 +395,7 @@ const RELATIONAL_DATABASE: Definition[] = [
     awsTerm: 'Accessibility mode',
     path: 'accessibility.accessibilityMode',
     about:
-      "Internet gives a public address protected by a generated password. Private network has no public address and adds a database access server (about $9/month). Functions and server-rendered sites using this database can't reach public APIs directly.",
+      'Internet: public address, protected by a generated password and TLS; simplest from your laptop. Private network: no public address; Stacktape adds a database access server (bastion) for you and your migrations.',
     control: 'choice',
     priced: true,
     preference: 'databaseAccess',
@@ -408,7 +408,7 @@ const RELATIONAL_DATABASE: Definition[] = [
       {
         value: 'private',
         label: 'Private network',
-        detail: 'The database has no public address. Stacktape adds a database access server for about $9/month.'
+        detail: 'No public address. Adds a database access server.'
       }
     ],
     read: (properties) => {
@@ -576,7 +576,7 @@ const lambdaTimeout = (path: string, fallback: number, choices: number[]): Defin
   label: 'Request time limit',
   awsTerm: 'Lambda timeout',
   path,
-  about: 'AWS stops any request that runs past this limit, and the visitor gets an error.',
+  about: 'How long one request may run before it is stopped. A request that takes longer gets an error.',
   control: 'choice',
   options: (properties) =>
     withCurrent(

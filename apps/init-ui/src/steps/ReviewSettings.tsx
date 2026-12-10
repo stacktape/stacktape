@@ -1016,7 +1016,7 @@ export function PlainSettingRow({
       <div className="rv-setting-label">
         <span className="rv-setting-name">
           {label}
-          <InfoTip about={label.toLowerCase()}>{about}</InfoTip>
+          {about !== '' && <InfoTip about={label.toLowerCase()}>{about}</InfoTip>}
           {flag !== undefined && <span className="rv-flag">{flag}</span>}
         </span>
       </div>
