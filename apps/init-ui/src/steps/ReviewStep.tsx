@@ -33,7 +33,6 @@ import {
   PlainSettingRow,
   ResourcePanel,
   ResourceRows,
-  SET_BY_CODE,
   SettingRow,
   type ExternalEntry,
   type ResourceEntry
@@ -58,6 +57,12 @@ const EXTERNAL_LABELS: Readonly<Record<string, string>> = {
   email: 'Email sending'
 };
 
+const DECISIONS_ID = 'review-decisions';
+
+/** The region a hand-edited file declares at its top level, when it says one plainly. */
+const regionIn = (yaml: string | undefined): string | undefined =>
+  yaml === undefined ? undefined : /^region:[ \t]*['"]?([a-z]{2}(?:-[a-z]+)+-\d)['"]?[ \t]*(?:#.*)?$/m.exec(yaml)?.[1];
+
 /** The picture's "public" mark under the pointer, when it is on one. */
 const publicBadgeAt = (event: PointerEvent<HTMLDivElement>): Element | null =>
   event.target instanceof Element ? event.target.closest('[data-iso-kind="public-badge"]') : null;
@@ -81,7 +86,7 @@ export function ReviewPane({
   progress,
   busy,
   isLocked,
-  outdated = false,
+  isBroken,
   onSetting,
   onDecision,
   onRegion
@@ -98,10 +103,10 @@ export function ReviewPane({
   busy: string | undefined;
   isLocked: boolean;
   /**
-   * The file as it is now has a problem, so this side still shows the last one that worked: it says so once, dims,
-   * and changes nothing until the file works again.
+   * The file has a problem: this side still shows the last one that worked. It says so once, dims, and writes nothing
+   * into the file until it works again.
    */
-  outdated?: boolean;
+  isBroken: boolean;
   onSetting: (change: SettingChange) => void;
   onDecision: (id: string, value: string) => void;
   onRegion: (region: string) => void;
@@ -119,8 +124,11 @@ export function ReviewPane({
   );
 
   // A value just picked shows at once; the file the CLI sends back says it for real a moment later (or not, refused).
+  // A change that was refused, or never arrived, leaves the control on what the file says.
   const [pending, setPending] = useState<Record<string, Record<string, SettingValue>>>({});
-  useEffect(() => setPending({}), [state]);
+  useEffect(() => {
+    if (busy === undefined) setPending({});
+  }, [state, busy]);
   const changeSetting = (resource: string, setting: string, value: SettingValue) => {
     setPending((current) => ({ ...current, [resource]: { ...current[resource], [setting]: value } }));
     onSetting({ resource, setting, value });
@@ -163,13 +171,33 @@ export function ReviewPane({
     [state.facts?.dependencies, state.composition?.gaps]
   );
 
+  // Choices the analysis itself marked as worth checking: counted beside the rows, which are read first.
+  const notable = (state.facts?.decisions ?? []).filter(
+    (decision) =>
+      decision.notable &&
+      DECISION_COPY[decision.kind] !== undefined &&
+      decision.alternatives.length > 1 &&
+      decision.alternatives.includes(decision.chosen)
+  ).length;
+  const openDecisions = () => {
+    if (selected !== undefined) onSelect(selected);
+    // After the overview is back on screen.
+    requestAnimationFrame(() => {
+      const section = document.getElementById(DECISIONS_ID);
+      section?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      section?.querySelector<HTMLElement>('button, [tabindex]')?.focus({ preventScroll: true });
+    });
+  };
+  // The picture says once how it is used; after the first resource was opened it has been said.
+  const [hasPicked, setHasPicked] = useState(false);
+  if (selected !== undefined && !hasPicked) setHasPicked(true);
+
   const lockedReason = isLocked
-    ? 'Not while stacktape init is disconnected or deploying'
-    : outdated
-      ? `Fix ${filename} to change settings`
+    ? 'Unavailable while stacktape init is disconnected or deploying'
+    : isBroken
+      ? `Fix ${filename} first`
       : undefined;
-  const isBusy = busy === 'write';
-  const setByCode = (resource: string): readonly string[] => state.configEdit?.lockedSettings?.[resource] ?? [];
+  const setByCode = state.configEdit?.lockedSettings ?? {};
 
   // ── The database's address: on its row, on the picture, in its settings, among the decisions ─────────────────────
   const database = entries.find(
@@ -182,7 +210,7 @@ export function ReviewPane({
   const accessRow =
     database === undefined || access === undefined ? null : (
       <SettingRow
-        disabled={lockedReason !== undefined || isBusy}
+        disabled={lockedReason !== undefined}
         hasNoPrice={hasNoPrice}
         note={
           (pending[database.name]?.access ?? access.value) === 'private' && privateNetworkGap !== undefined
@@ -191,7 +219,7 @@ export function ReviewPane({
         }
         onChange={(value) => changeSetting(database.name, 'access', value)}
         price={price}
-        reason={setByCode(database.name).includes('access') ? SET_BY_CODE : undefined}
+        reason={setByCode[database.name]?.includes('access') === true ? 'Your code sets this' : undefined}
         resourceName={database.name}
         setting={{ ...access, label: 'Database reachable from' }}
         value={pending[database.name]?.access ?? access.value}
@@ -275,6 +303,7 @@ export function ReviewPane({
 
   const list = (
     <ResourceRows
+      attention={notable === 0 ? undefined : { count: notable, onOpen: openDecisions }}
       entries={entries}
       estimate={estimate}
       external={external}
@@ -290,7 +319,7 @@ export function ReviewPane({
   );
 
   return (
-    <div className="rv ws-review" data-columns={threeColumns ? '3' : '2'} data-outdated={outdated ? 'true' : undefined}>
+    <div className="rv ws-review" data-columns={threeColumns ? '3' : '2'} data-outdated={isBroken ? 'true' : undefined}>
       <div className="rv-main">
         <div className="rv-side">
           <section aria-label="Diagram" className="ws-panel rv-diagram">
@@ -323,7 +352,7 @@ export function ReviewPane({
                 }
               >
                 <Diagram
-                  ariaLabel={`Diagram of what ${filename} creates on AWS`}
+                  ariaLabel={'Diagram of proposed AWS resources'}
                   config={config}
                   // The rows and the settings say what each resource is; the picture only points.
                   focusDimming="soft"
@@ -354,13 +383,13 @@ export function ReviewPane({
                 </p>
               )}
             </div>
-            {outdated ? (
+            {isBroken ? (
               <output className="rv-diagram-hint rv-diagram-hint--outdated">
                 <BiErrorCircle aria-hidden size={14} />
-                The last version of {filename} that worked
+                The last {filename} that worked
               </output>
             ) : (
-              selected === undefined && (
+              !hasPicked && (
                 <p className="rv-diagram-hint">
                   {isTouch ? 'Tap a resource to change it' : 'Click a resource to change it'}
                 </p>
@@ -378,7 +407,6 @@ export function ReviewPane({
             <ResourcePanel
               backLabel={threeColumns ? 'Overview' : 'All resources'}
               hasNoPrice={hasNoPrice}
-              isBusy={isBusy}
               key={picked.name}
               lockedReason={lockedReason}
               markedSetting={marked?.resource === picked.name ? marked.setting : undefined}
@@ -397,7 +425,7 @@ export function ReviewPane({
                 ) : undefined
               }
               resource={picked.resource}
-              setByCode={setByCode(picked.name)}
+              setByCode={setByCode[picked.name] ?? []}
               settings={picked.settings}
               story={stories[picked.name]}
             />
@@ -414,7 +442,6 @@ export function ReviewPane({
               <ProjectSettings
                 accessRow={database !== undefined && exposureOf(database.resource) !== undefined ? accessRow : null}
                 busy={busy}
-                isBusy={isBusy}
                 lockedReason={lockedReason}
                 onDecision={onDecision}
                 onRegion={onRegion}
@@ -494,7 +521,6 @@ function Choice({
 function ProjectSettings({
   state,
   busy,
-  isBusy,
   lockedReason,
   accessRow,
   onDecision,
@@ -502,7 +528,6 @@ function ProjectSettings({
 }: {
   state: WizardState;
   busy: string | undefined;
-  isBusy: boolean;
   lockedReason: string | undefined;
   /** The database's "Reachable from", the one decision every app with a database has. */
   accessRow: ReactNode;
@@ -511,14 +536,17 @@ function ProjectSettings({
 }) {
   // Only what was answered and can be answered differently: a decision whose answer is not among its choices has no
   // control to show it in.
-  const decisions = (state.facts?.decisions ?? []).filter(
-    (decision) =>
-      DECISION_COPY[decision.kind] !== undefined &&
-      decision.alternatives.length > 1 &&
-      decision.alternatives.includes(decision.chosen)
-  );
+  const decisions = (state.facts?.decisions ?? [])
+    .filter(
+      (decision) =>
+        DECISION_COPY[decision.kind] !== undefined &&
+        decision.alternatives.length > 1 &&
+        decision.alternatives.includes(decision.chosen)
+    )
+    // The ones worth checking first; the rest keep the analysis's order.
+    .toSorted((left, right) => Number(right.notable) - Number(left.notable));
   const decisionsOff =
-    lockedReason !== undefined || isBusy || (busy !== undefined && busy !== 'setting' && busy !== 'config-text');
+    lockedReason !== undefined || (busy !== undefined && busy !== 'setting' && busy !== 'config-text');
   const existing = state.facts?.existingDeployments ?? [];
   const tools = plainList(
     existing.map(({ tool }) => (DEPLOYMENT_TOOL_LABELS as Readonly<Record<string, string>>)[tool] ?? tool)
@@ -527,21 +555,22 @@ function ProjectSettings({
     <>
       <OverviewSection title="Project">
         {lockedReason !== undefined && (
-          <output className="rv-group-note rv-resource-locked">
+          <output className="rv-group-note rv-locked">
             <BiErrorCircle aria-hidden size={14} />
             {lockedReason}
           </output>
         )}
         <PlainSettingRow
-          about="Where on AWS this runs. Pick the one closest to your users. Prices differ a little by region."
+          about="AWS region for your app. Pick the one closest to your users; prices vary by region."
           label="Region"
         >
           <RegionPicker
             hideLabel
-            isDisabled={lockedReason !== undefined || isBusy}
+            isDisabled={lockedReason !== undefined}
             onChange={onRegion}
-            value={state.region ?? 'eu-west-1'}
-            width={240}
+            // A hand-edited file says its own region; the select shows what the file says.
+            value={regionIn(state.configEdit?.yaml) ?? state.region ?? 'eu-west-1'}
+            width={220}
           />
         </PlainSettingRow>
         {existing.length > 0 && (
@@ -554,7 +583,11 @@ function ProjectSettings({
         )}
       </OverviewSection>
       {(decisions.length > 0 || accessRow !== null) && (
-        <OverviewSection title="Decided for this app">
+        <OverviewSection
+          count={decisions.length + (accessRow === null ? 0 : 1)}
+          id={DECISIONS_ID}
+          title="Decided for this app"
+        >
           {accessRow}
           {decisions.map((decision) => {
             const copy = DECISION_COPY[decision.kind]!;
@@ -562,8 +595,14 @@ function ProjectSettings({
             return (
               <PlainSettingRow
                 about={copy.detail(decision.parameters, decision.chosen)}
+                flag={decision.notable ? 'Check' : undefined}
                 key={decision.id}
                 label={label}
+                // A select takes the row's width: under the name, where it cannot push the name's mark out.
+                wide={
+                  decision.alternatives.length > 3 ||
+                  decision.alternatives.some((value) => copy.option(value, decision.parameters).length > 24)
+                }
               >
                 <Choice
                   disabled={decisionsOff}

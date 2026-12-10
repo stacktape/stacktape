@@ -78,7 +78,7 @@ describe('the copy itself', () => {
     const parameters = { provider: 'aws', basis: 'deployment-manifest', dependencyKind: 'postgres' };
 
     expect(copy.summary(parameters, 'point-at-existing')).toContain('declared');
-    expect(copy.detail(parameters, 'point-at-existing')).toContain('cannot tell us whether it was deployed');
+    expect(copy.detail(parameters, 'point-at-existing')).toContain('can’t show if it’s already deployed');
     expect(copy.detail(parameters, 'point-at-existing')).not.toContain('has your data');
   });
 

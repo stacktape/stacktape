@@ -7,7 +7,7 @@
  * token is single-use anyway, so leaving it visible only invites confusion when it stops working.
  */
 
-import { setCliCommand } from './deploy-commands';
+import { cli, setCliCommand } from './deploy-commands';
 import type { DeployResource } from './deploy-model';
 import { keepPriceWhileRepricing } from './reprice';
 import type {
@@ -121,6 +121,11 @@ export type WizardState = {
   choice?: { agentId: string; modelId: string };
   /** When the latest analysis began (ISO time). A page that reloads during it counts from there. */
   analysisStartedAt?: string;
+  /** What the scan found by itself, while the agent still works on the rest. */
+  draft?: {
+    services: WizardService[];
+    resources: Record<string, { type: string; properties: Record<string, unknown> }>;
+  };
   /** How much infrastructure this configuration is sized for. */
   mode?: 'low-cost' | 'standard' | 'production';
   preferences?: DeploymentPreferences;
@@ -177,6 +182,8 @@ export type WizardState = {
   };
   /** The git host this project pushes to, when it is one we generate a pipeline for. */
   gitHost?: 'github' | 'gitlab' | 'bitbucket';
+  /** Its `owner/name` there. */
+  gitRepository?: string;
   /** The deployment pipeline, once one has been written. */
   pipeline?: {
     filename: string;
@@ -207,9 +214,18 @@ export type WizardState = {
      * `changedResources` names where, computed by diffing — never taken from the agent's words.
      * `needsApproval` means it changed the file and the user has to start the next deploy.
      */
-    repairs?: Array<{ attempt: number; applied: boolean; needsApproval?: true; changedResources?: string[] }>;
+    repairs?: Array<{
+      attempt: number;
+      applied: boolean;
+      needsApproval?: true;
+      changedResources?: string[];
+      /** The estimated monthly price before and after, when the repair changed it. */
+      price?: { before: string; after: string };
+    }>;
     /** A failed attempt left its progress standing (a retry over an existing stack). It still bills. */
     keptPartialProgress?: boolean;
+    /** While `repairing`: the agent reads the code, or its fix waits for AWS to clear the failed attempt. */
+    repairStep?: 'reading' | 'waiting';
     /** Typed deployed-resource URLs, by resource; never inferred from build or application logs. */
     urls?: Array<{ resourceName: string; url: string }>;
   };
@@ -436,6 +452,10 @@ export type Session = {
    * has a proposed configuration, and replaces it.
    */
   start: (agentId: string, modelId: string, again?: boolean) => Promise<WizardState>;
+  /** Stop the analysis that runs. */
+  stopAnalysis: () => Promise<WizardState>;
+  /** Go on in an app folder below this one: the CLI starts a wizard for it, and this page loads it. */
+  openFolder: (folder: string) => Promise<void>;
   /** Change one explicit infrastructure choice. The configuration and price are rebuilt from it. */
   setPreference: (change: DeploymentPreferenceChange) => Promise<WizardState>;
   /** Change one setting of one resource: its size, a standby copy, a domain. The CLI checks it against what it offers. */
@@ -560,7 +580,7 @@ export const connect = async (): Promise<Session> => {
         body: JSON.stringify({ agentId, modelId, ...(again ? { again } : {}) })
       });
       if (!started.ok) {
-        throw new SessionError('That analysis could not be started.');
+        throw new SessionError("Couldn't start the analysis. Check your terminal and try again.");
       }
       const next = (await started.json()) as WizardState;
       publish(next);
@@ -600,7 +620,7 @@ export const connect = async (): Promise<Session> => {
         body: JSON.stringify({ stage, region })
       });
       if (!written.ok) {
-        throw new SessionError('The pipeline could not be written.');
+        throw new SessionError('Could not write the pipeline file. Check folder permissions and try again.');
       }
       publish((await written.json()) as WizardState);
       return current;
@@ -611,7 +631,7 @@ export const connect = async (): Promise<Session> => {
         headers: { 'x-csrf-token': csrfToken }
       });
       if (!connected.ok) {
-        throw new SessionError('The coding agent could not be connected.');
+        throw new SessionError(`Could not connect the coding agent. Try again or run ${cli('mcp add')}.`);
       }
       publish((await connected.json()) as WizardState);
       return current;
@@ -640,6 +660,28 @@ export const connect = async (): Promise<Session> => {
       publish((await changed.json()) as WizardState);
       return current;
     },
+    stopAnalysis: async () => {
+      const stopped = await fetch('/api/stop-analysis', {
+        method: 'POST',
+        headers: { 'x-csrf-token': csrfToken }
+      });
+      if (!stopped.ok) throw new SessionError("Couldn't stop the analysis. Check your terminal and try again.");
+      publish((await stopped.json()) as WizardState);
+      return current;
+    },
+    openFolder: async (folder) => {
+      const opened = await fetch('/api/open-folder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrfToken },
+        body: JSON.stringify({ folder })
+      });
+      if (!opened.ok) throw new SessionError("Couldn't open the folder. Check your terminal and try again.");
+      const { hash } = (await opened.json()) as { hash: string };
+      window.history.replaceState(null, '', `/${hash}`);
+      window.location.reload();
+      // Nothing here is current any more, so what was clicked stays busy until the folder's page replaces this one.
+      await new Promise(() => {});
+    },
     recheck: async () => {
       const checked = await fetch('/api/recheck', {
         method: 'POST',
@@ -647,7 +689,7 @@ export const connect = async (): Promise<Session> => {
         body: '{}'
       });
       if (!checked.ok) {
-        throw new SessionError('Could not re-check the sign-ins.');
+        throw new SessionError('Could not check your sign-in status. Try again.');
       }
       publish((await checked.json()) as WizardState);
       return current;
@@ -672,7 +714,7 @@ export const connect = async (): Promise<Session> => {
       });
       if (!stepped.ok) {
         const problem = (await stepped.json().catch(() => ({}))) as { error?: string };
-        throw new SessionError(problem.error ?? 'That sign-in step could not be sent.');
+        throw new SessionError(problem.error ?? 'Could not send that sign-in step. Try again.');
       }
       publish((await stepped.json()) as WizardState);
       return current;
@@ -684,7 +726,9 @@ export const connect = async (): Promise<Session> => {
       });
       if (!changed.ok) {
         throw new SessionError(
-          action === 'connect' ? 'Connecting to the Console could not be started.' : 'Could not set the offer aside.'
+          action === 'connect'
+            ? `Could not start Console connection. Try again or run ${cli('connect')}.`
+            : 'Could not dismiss the Console offer. Try again.'
         );
       }
       publish((await changed.json()) as WizardState);
@@ -778,7 +822,7 @@ export const connect = async (): Promise<Session> => {
       const read = await fetch(`/api/file?path=${encodeURIComponent(path)}`, {
         headers: { 'x-csrf-token': csrfToken }
       });
-      if (!read.ok) throw new SessionError('The file could not be read.');
+      if (!read.ok) throw new SessionError("Couldn't read the file. Check your terminal and try again.");
       return (await read.json()) as FileView;
     },
     readTemplate: async () => {
@@ -788,7 +832,7 @@ export const connect = async (): Promise<Session> => {
     },
     readTree: async () => {
       const read = await fetch('/api/tree', { headers: { 'x-csrf-token': csrfToken } });
-      if (!read.ok) throw new SessionError('The file tree could not be read.');
+      if (!read.ok) throw new SessionError("Couldn't read the project files. Check your terminal and try again.");
       return (await read.json()) as RepositoryTree;
     },
     readEnvironmentValues: async () => {

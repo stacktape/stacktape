@@ -139,7 +139,7 @@ export const summarise = (
 
   const appPhrase =
     services.length === 0
-      ? 'nothing that runs'
+      ? 'no running services'
       : services.length === 1
         ? staticSites.length === 1
           ? named(services[0], 'site')
@@ -426,8 +426,11 @@ export const sizeSummary = (
   const parts = [
     size?.id === 'size' && sizeOption !== undefined
       ? `${sizeOption.label} · ${sizeOption.detail?.replace(' memory', '') ?? ''}`
-      : // "db.t4g.micro" and "cache.t4g.micro" say their kind twice beside the resource's name.
-        sizeOption?.label.replace(/^(?:db|cache)\./, ''),
+      : size?.id === 'memory' && sizeOption !== undefined
+        ? // A bare "1024 MB" could be a disk or a bundle limit.
+          `${sizeOption.label} memory`
+        : // "db.t4g.micro" and "cache.t4g.micro" say their kind twice beside the resource's name.
+          sizeOption?.label.replace(/^(?:db|cache)\./, ''),
     labelOf('storage'),
     byId.get('multiAz')?.value === true ? 'standby' : undefined,
     typeof byId.get('minInstances')?.value === 'number' && (byId.get('minInstances')!.value as number) > 1
@@ -439,8 +442,7 @@ export const sizeSummary = (
 
 /**
  * The line under a resource's name, the same kind of fact on every row and every screen: what the money buys (its
- * size), or the AWS service it is when it has no size; for a database, whether it has a public address; for the
- * access server, what it is there for.
+ * size), or the AWS service it is when it has no size; for a database, "public" or "private".
  */
 export const resourceFacts = (
   resource: { type: string; properties?: Record<string, unknown> },
@@ -451,9 +453,9 @@ export const resourceFacts = (
   const size = sizeSummary(settings);
   const exposure = exposureOf(whole);
   const parts = [
-    resource.type === 'bastion' ? 'Reaches the private database' : undefined,
     size ?? awsServiceOf(whole),
-    exposure === undefined ? undefined : exposure === 'public' ? 'public address' : 'private'
+    // The word the picture's mark uses.
+    exposure
   ].filter((part): part is string => part !== undefined);
   return parts.join(' · ');
 };

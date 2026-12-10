@@ -31,12 +31,14 @@ describe('the problems a compile finds in an edited file', () => {
       'Resource `mainDatabase` is invalid:',
       '• `/`: Invalid resource type `"relational-databse"`',
       '      Hint: Did you mean `"relational-database"`?',
-      '• `/`: Required property `.resources.mainDatabase.properties.engine.properties.primaryInstance.instanceSize` is missing (expected `string`)'
+      '• `/`: Required property `.resources.mainDatabase.properties.engine.properties.primaryInstance.instanceSize` is missing (expected `string`)',
+      '• `/`: Required property `.resources.app.properties.appDirectory` is missing (expected `string`)'
     ].join('\n');
     expect(await configProblems(error, { yaml: YAML })).toEqual([
       { message: 'Invalid value "eu-nowhere-1"', line: 1 },
       { message: 'relational-databse is not a resource type.', hint: 'Did you mean "relational-database"?', line: 4 },
-      { message: 'instanceSize is missing.', line: 9 }
+      { message: 'instanceSiz is not a property Stacktape knows.', hint: 'Did you mean instanceSize?', line: 10 },
+      { message: 'appDirectory is missing.', line: 13 }
     ]);
   });
 

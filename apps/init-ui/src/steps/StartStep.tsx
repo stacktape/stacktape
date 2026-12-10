@@ -1,6 +1,8 @@
 import { Button } from '@stacktape/ui-react/button';
 import { Fragment } from 'react';
 import type { WizardState } from '../session';
+import { USUAL_TIME } from '../workspace/scan-activity';
+import { filenameFor } from './review-model';
 import { type AnalyzerChoice, AnalyzerPicker, useAnalyzerChoice } from './start/analyzer';
 
 type JourneyStep = { id: 'analyze' | 'review' | 'deploy' | 'live'; name: string; time: string; text: string };
@@ -11,24 +13,29 @@ const journey = (choice: AnalyzerChoice): JourneyStep[] => [
     id: 'analyze',
     name: 'Analyze',
     // Without an agent the analysis reads a handful of files and is done in seconds.
-    time: choice.usesAi ? 'about 1 min' : 'a few seconds',
+    time: choice.usesAi ? USUAL_TIME : 'a few seconds',
     text: choice.usesAi
       ? `${choice.agent?.label} reads your code and works out what your app needs.`
-      : 'Stacktape reads your config files and works out what your app needs.'
+      : 'Stacktape reads your manifests and config files to see what your app needs.'
   },
   {
     id: 'review',
     name: 'Review',
     time: 'a few minutes',
-    text: "See the architecture and the monthly price. Change anything you don't like."
+    text: 'See the architecture and estimated monthly cost. Change anything you want.'
   },
   {
     id: 'deploy',
     name: 'Deploy',
     time: '10–15 min',
-    text: 'Stacktape creates it all in your AWS account. Only when you click Deploy.'
+    text: 'Stacktape creates the resources in your AWS account when you deploy.'
   },
-  { id: 'live', name: 'Live', time: 'right after', text: 'Your app runs on AWS, with a URL you can open and share.' }
+  {
+    id: 'live',
+    name: 'Live',
+    time: 'right after',
+    text: 'Your app runs on AWS, with a URL for any public service.'
+  }
 ];
 
 /**
@@ -129,6 +136,12 @@ export function StartStep({
             ) : (
               <p className="is-error" role="alert">
                 {failure}
+              </p>
+            )}
+            {state.existingConfig !== undefined && (
+              <p>
+                Your {state.existingConfig.split(/[\\/]/).at(-1)} stays unchanged. The new one is saved as{' '}
+                {filenameFor('yaml', true)}.
               </p>
             )}
             <p>{awsNote(state)}</p>

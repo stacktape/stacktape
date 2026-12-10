@@ -26,9 +26,10 @@ export type WizardScenario = {
     'starting' | 'preparing' | 'building' | 'uploading' | 'stack' | 'creating' | 'rolling-back' | 'finishing'
   >;
   failsWhileBuilding?: boolean;
+  failsAfterDeploy?: boolean;
   deployError?: string;
   deployWarnings?: boolean;
-  repair?: 'fixed' | 'nothing' | 'fails-again';
+  repair?: 'fixed' | 'costs-more' | 'nothing' | 'fails-again';
   publicAddresses?: boolean;
   /** Tests deploy instantly unless they ask for `paced`, the half-minute deploy a person sees. */
   deployPace?: 'paced' | 'instant';

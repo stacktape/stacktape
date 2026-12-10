@@ -26,7 +26,8 @@ const TITLE = (
  * When the database gets its tables. The wizard has already picked the option it recommends, so this is one line and a
  * "Change"; opened, one question with one line per answer.
  *
- * With a hand-edited file the file decides, and the row says what it does. It never holds the deploy.
+ * A hand-edited file that says something else than the choice decides, and the row says what it does. It never holds
+ * the deploy then.
  */
 export function MigrationSection({
   migration,
@@ -45,7 +46,7 @@ export function MigrationSection({
   migration: Migration;
   /** Whether Docker answers on this machine; undefined while unknown. */
   docker: boolean | undefined;
-  /** The file as edited by hand, when it is. */
+  /** The file as edited by hand, when it says something else than the choice made here. */
   edited: { filename: string; text: string } | undefined;
   isUpdate: boolean;
   isLocked: boolean;

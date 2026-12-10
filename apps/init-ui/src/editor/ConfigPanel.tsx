@@ -142,7 +142,10 @@ export function ConfigPanel({
 
   const isBlocked = draft.gate === 'blocked';
   const problems = useHeld(
-    useMemo(() => shownProblems(draft.problems, inEditor, isBlocked), [draft.problems, inEditor, isBlocked]),
+    useMemo(
+      () => shownProblems(draft.problems, inEditor, { isBlocked, isUnreadable: draft.isUnreadable }),
+      [draft.problems, inEditor, isBlocked, draft.isUnreadable]
+    ),
     draft.gate !== 'checking'
   );
 
@@ -156,9 +159,13 @@ export function ConfigPanel({
   };
   const goToLineRef = useRef(goToLine);
   goToLineRef.current = goToLine;
+  const jumped = useRef<typeof jump>(undefined);
   useEffect(() => {
-    if (jump !== undefined) goToLineRef.current(jump.line);
-  }, [jump]);
+    // Asked for before the editor is up (Review opened at a line), it waits for it.
+    if (jump === undefined || jumped.current === jump || handle === undefined) return;
+    jumped.current = jump;
+    goToLineRef.current(jump.line);
+  }, [jump, handle]);
 
   // Compiled while it is shown, from a file that works; a broken one leaves the last template, out of date.
   const cf = useCloudFormation({
@@ -174,7 +181,7 @@ export function ConfigPanel({
 
   const fileEditor =
     language === 'typescript' && isReview && text === undefined ? (
-      <EditorLoading text="Writing the TypeScript…" />
+      <EditorLoading text={`Generating ${filename}…`} />
     ) : (
       <ConfigFileEditor
         docsOnTap={isTouch}
@@ -190,7 +197,7 @@ export function ConfigPanel({
         readOnlyMessage={
           isReview
             ? 'Not editable while stacktape init is disconnected or deploying.'
-            : 'Editable in a moment, once it is written.'
+            : 'Editable once the config finishes generating.'
         }
         resourceNames={keyLines}
         // The reveal lines a block up with its code, which can need the last lines higher than the bottom.
@@ -303,15 +310,7 @@ export function ConfigPanel({
             </>
           )}
         </footer>
-      ) : (
-        <footer className="ws-editor-status">
-          <div className="ws-status-row">
-            <span className="ws-statusbar-note">
-              {phase === 'scan' ? 'Written from what the analysis finds' : 'Read-only while it is written'}
-            </span>
-          </div>
-        </footer>
-      )}
+      ) : null}
     </>
   );
 }
@@ -456,11 +455,14 @@ function TemplateStatusRow({ status }: { status: TemplateStatus }) {
             <Spinner /> Compiling on this machine, without AWS
           </>
         ) : status === 'stale' ? (
-          'Out of date until the file works again'
+          'Out of date until errors are fixed'
         ) : status === 'failed' ? (
           'Not compiled'
         ) : (
-          `Stage ${status.stage} in ${status.region}, compiled on this machine without AWS`
+          <>
+            Stage {status.stage} in {status.region}
+            <span className="ws-status-wide">, compiled on this machine without AWS</span>
+          </>
         )}
       </span>
       {typeof status === 'object' && <span className="ws-statusbar-hints ws-statusbar-readonly">Read-only</span>}
@@ -474,7 +476,7 @@ function CopyButton({ text, what }: { text: string | undefined; what: 'file' | '
   useEffect(() => () => clearTimeout(timer.current), []);
   return (
     <button
-      aria-label={copied ? 'Copied' : `Copy the ${what}`}
+      aria-label={copied ? 'Copied' : `Copy ${what}`}
       className="ws-editor-icon-button"
       disabled={text === undefined}
       onClick={async () => {
@@ -484,7 +486,7 @@ function CopyButton({ text, what }: { text: string | undefined; what: 'file' | '
         clearTimeout(timer.current);
         timer.current = setTimeout(() => setCopied(false), 1400);
       }}
-      title={copied ? 'Copied' : `Copy the ${what}`}
+      title={copied ? 'Copied' : `Copy ${what}`}
       type="button"
     >
       {copied ? <BiCheck aria-hidden size={16} /> : <BiCopy aria-hidden size={15} />}

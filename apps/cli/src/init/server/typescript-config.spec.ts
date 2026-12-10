@@ -60,7 +60,7 @@ describe('evaluateTypescriptConfig', () => {
     const result = await evaluate(
       "import { defineConfig } from 'stacktape';\nexport default defineConfig(() => { while (true) {} });\n"
     );
-    expect(result).toMatchObject({ error: expect.stringContaining('did not finish') });
+    expect(result).toMatchObject({ error: expect.stringContaining('timed out') });
     expect(Date.now() - started).toBeLessThan(5000);
   });
 

@@ -43,7 +43,12 @@ import {
 import { compileTemplatePreview } from './template-preview/compile';
 import { runAgentSessionWithRetry } from './agent/session-runner';
 import type { AgentEvent } from './agent/transport';
-import { runGreenfieldMission, type AgentRunner, type GreenfieldResult } from './missions/greenfield';
+import {
+  runGreenfieldMission,
+  type AgentRunner,
+  type GreenfieldResult,
+  type RunGreenfieldOptions
+} from './missions/greenfield';
 import { projectNameFor } from './project-name';
 import { createRailpackPlanner } from './railpack-planner';
 import { runRepairMission } from './missions/repair';
@@ -52,10 +57,12 @@ import type { DeploymentPreferences } from '@stacktape/config-inference/compose/
 import type { WizardAgentOption } from './server/wizard-server';
 import type { WizardSignInDependencies } from './server/wizard-sign-in';
 import { startWizardSession, toTimelineEntry } from './server/wizard-session';
+import type { WizardServer } from './server/wizard-server';
 import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
 import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate } from './pricing';
 import { reportInitTelemetry } from './telemetry';
 import {
+  agentStepLine,
   deployedLines,
   deployFailedLines,
   deployingLine,
@@ -143,6 +150,8 @@ export type InitOptions = {
   /** Overrides the local price estimate in tests and offline qualification. */
   estimateCost?: typeof estimateMonthlyCost;
   openBrowser?: (url: string) => Promise<unknown>;
+  /** The page of another run goes on with this one: no address is printed and no browser is opened. */
+  continuesInOpenPage?: boolean;
   /** Whether a person reads this output and can answer a prompt here. Assumed when absent. */
   interactive?: boolean;
   onOutput?: (line: string) => void;
@@ -168,11 +177,11 @@ export const chooseAgent = (
 const AGENT_COPY: Readonly<Record<string, { label: string; description: string }>> = {
   'claude-code': {
     label: 'Claude Code',
-    description: 'Reads your code locally, on your Claude plan'
+    description: 'Sends the files it reads to Anthropic, on your Claude plan'
   },
   codex: {
     label: 'Codex',
-    description: 'Reads your code locally, on your Codex plan'
+    description: 'Sends the files it reads to OpenAI, on your Codex plan'
   }
 };
 
@@ -201,7 +210,7 @@ export const agentOptions = (
   {
     id: 'none',
     label: 'Stacktape, without AI',
-    description: 'Reads only manifests and config files',
+    description: 'Reads manifests and config files. Your code stays on this machine',
     models: [{ id: 'default', label: 'No model', description: 'Nothing is sent to a model.' }],
     ...(recommended === undefined ? { recommended: true } : {})
   },
@@ -217,7 +226,7 @@ export const agentOptions = (
 ];
 
 /** Said in both presentations, so naming the agent is never left implying that it read the code. */
-const AGENT_SKIPPED_NOTE = 'The scan found everything it needed, so no AI was used.';
+const AGENT_SKIPPED_NOTE = "File scan found everything — your coding agent wasn't needed and no tokens were used.";
 
 /** Whether opening a browser is plausible. Honest rather than clever: if in doubt, use the terminal. */
 export const canOpenBrowser = (env: NodeJS.ProcessEnv = process.env): boolean => {
@@ -274,6 +283,7 @@ export type InitOutcome = {
   deployCommand?: string;
   /** Present only for the browser presentation; the caller keeps the process alive while it is open. */
   wizardUrl?: string;
+  wizardServer?: WizardServer;
   /** What to print when the session ends now, whether its work was done, and whether a deploy is being cut short. */
   ending?: () => { lines: string[]; finished: boolean; stopsDeploy: boolean };
   close?: () => Promise<void>;
@@ -301,12 +311,12 @@ export const describeRegionChoice = (
   source: MachineRegionSource | undefined
 ): string => {
   if (machineRegion === undefined || source === undefined) {
-    return `${region} (the default: no AWS region is set on this machine)`;
+    return `${region} (Stacktape default; no AWS region set)`;
   }
-  if (machineRegion !== region) return `${region} (the default: Stacktape does not deploy to ${machineRegion})`;
-  if (source.kind === 'aws-profile') return `${region} (from your AWS profile ${source.profile})`;
+  if (machineRegion !== region) return `${region} (Stacktape default; ${machineRegion} isn't supported)`;
+  if (source.kind === 'aws-profile') return `${region} (from AWS profile "${source.profile}")`;
   if (source.kind === 'environment') return `${region} (from ${source.variable})`;
-  return `${region} (from your Stacktape defaults)`;
+  return `${region} (from \`stacktape defaults\`)`;
 };
 
 export const regionForNewConfig = (machineRegion: string | undefined): string =>
@@ -318,7 +328,8 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   const repositoryRoot = resolve(options.repositoryRoot ?? process.cwd());
   const projectName = options.projectName ?? (await projectNameFor(repositoryRoot));
   // The printed commands work where the person typed this one.
-  const directory = relative(process.cwd(), repositoryRoot);
+  const relativeRoot = relative(process.cwd(), repositoryRoot);
+  const directory = relativeRoot.startsWith('..') ? repositoryRoot : relativeRoot;
   const directoryOption = directory === '' ? {} : { directory };
   const say = options.onOutput ?? (() => {});
   const sayAll = (lines: readonly string[]) => lines.forEach((line) => say(line));
@@ -333,11 +344,8 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     throw new CliError({
       category: 'MISSING_PREREQUISITE',
       code: 'INIT_CODING_AGENT_NOT_INSTALLED',
-      message: `${AGENT_COPY[requested]!.label} is not installed on this machine.`,
-      hints: [
-        `Install it, or let init pick an installed one: ${cliCommand()} init`,
-        `To read the project without AI: ${cliCommand()} init --coding-agent none`
-      ]
+      message: `Couldn't find ${AGENT_COPY[requested]!.label}.`,
+      hints: ['Install it or run without --coding-agent.']
     });
   }
 
@@ -350,15 +358,13 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       say(`No display here, so init runs in the terminal. To use the browser: ${cliCommand()} init --no-browser`);
     }
     if (agent !== undefined) {
-      say(`${readingLine(AGENT_COPY[agent.id]!.label)} Your code is not sent to Stacktape.`);
+      say(readingLine(AGENT_COPY[agent.id]!.label));
     } else {
       // Not an error without an agent: the probes alone produce a usable configuration, with more defaults in it.
       say(readingLine(undefined));
       if (requested !== 'none') say('Install Claude Code or Codex for a better result.');
     }
   }
-
-  const timeline: Array<{ kind: string; label: string }> = [];
 
   /** The runner for one chosen agent, or none at all — probes only, which is a valid choice. */
   const runnerFor = (chosen: DetectedAgent | undefined, model: string | undefined): AgentRunner | undefined =>
@@ -373,7 +379,11 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
 
   const mode = options.mode;
 
-  const runMission = (runAgent: AgentRunner | undefined, onEvent: (event: AgentEvent) => void) =>
+  const runMission = (
+    runAgent: AgentRunner | undefined,
+    onEvent: (event: AgentEvent) => void,
+    { signal, onDraft }: Pick<RunGreenfieldOptions, 'signal' | 'onDraft'> = {}
+  ) =>
     runGreenfieldMission({
       repositoryRoot,
       projectName,
@@ -383,17 +393,17 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       // The container builder answers what the repository and the convention table could not; the
       // eval harness deliberately runs without it so the baseline never depends on a binary.
       planner: createRailpackPlanner(repositoryRoot),
-      ...(runAgent === undefined ? {} : { runAgent })
+      ...(runAgent === undefined ? {} : { runAgent }),
+      ...(signal === undefined ? {} : { signal }),
+      ...(onDraft === undefined ? {} : { onDraft })
     });
 
   if (presentation === 'terminal') {
     const result = await runMission(runnerFor(agent, undefined), (event) => {
-      const entry = toTimelineEntry(event);
-      if (entry === undefined) return;
-      timeline.push(entry);
-      say(`  ${entry.kind === 'tool' ? '→' : ' '} ${entry.label}`);
+      const step = event.type === 'tool-call' ? agentStepLine(event) : undefined;
+      if (step !== undefined) say(step);
     });
-    if (result.agentSkipped === true) say(`  ${AGENT_SKIPPED_NOTE}`);
+    if (result.agentSkipped === true) say(AGENT_SKIPPED_NOTE);
     if (Object.keys(result.composition.config.resources).length === 0) {
       // Nothing is written: a file without resources would be taken for the user's own configuration on the next run.
       sayAll(describeResult({ ...result, composition: { ...result.composition, gaps: [] } }, { cli: cliCommand() }));
@@ -405,7 +415,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         nothingToDeploy: new CliError({
           category: 'CONFIG_GENERATION',
           code: 'INIT_NOTHING_TO_DEPLOY',
-          message: 'Found nothing to deploy in this folder.',
+          message: 'No deployable resources found in this folder.',
           hints: nothingToDeployHints({
             nearbyApps: nearby.map((app) => app.path),
             gaps: result.composition.gaps.map((gap) => gap.message),
@@ -487,7 +497,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   if (bundle === undefined) {
     // Says so rather than serving a blank page. A wizard that loads nothing and explains nothing is
     // the worst of the three outcomes here; the other two are a working wizard and a clear reason.
-    say('The wizard interface has not been built. Run `pnpm --filter @stacktape/init-ui build`, or use --headless.');
+    say("Couldn't open the wizard UI (not built). Run `pnpm --filter @stacktape/init-ui build` or use `--headless`.");
   }
 
   // Looked up before the session starts, so the Review step can name the file it is about to write
@@ -517,6 +527,12 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   let agentWasSkipped = false;
   /** The AWS profile this session saved pasted keys as; a second save corrects the first. */
   let savedAwsProfile: string | undefined;
+  /** The run for an app folder below this one, once the page has gone on to it. It is this session from then on. */
+  let openedFolder: InitOutcome | undefined;
+  let endWithOpenedFolder: () => void = () => {};
+  const openedFolderEnded = new Promise<void>((resolveEnded) => {
+    endWithOpenedFolder = resolveEnded;
+  });
 
   // Opened before anything is read, and nothing is read until the user says so. The analysis spends
   // their own agent subscription, so it starts on a button they pressed after seeing what it will do
@@ -534,8 +550,8 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     agents: agentOptions(available, agent),
     ...(mode === undefined ? {} : { mode }),
     ...(options.preferences === undefined ? {} : { preferences: options.preferences }),
-    timeline,
-    start: async (choice, onProgress) => {
+    timeline: [],
+    start: async (choice, onProgress, { signal, onDraft }) => {
       const chosen = available.find((entry) => entry.id === choice.agentId);
       // Remembered for the repair loop: a failed deploy is investigated by the same agent and
       // model the user picked for the scan, not by whichever agent we happen to rank best.
@@ -548,11 +564,22 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         (event) => {
           const entry = toTimelineEntry(event);
           if (entry !== undefined) onProgress(entry);
-        }
-      ).catch((error: unknown) => {
-        say('Reading your project failed. See the browser.');
-        throw error;
-      });
+        },
+        { signal, onDraft }
+      )
+        .then((finished) => {
+          // What the scan alone found is never passed off as the agent's answer: the page offers both ways on.
+          if (chosen !== undefined && finished.agent?.submitted === false) {
+            throw new Error(
+              finished.agent.errorMessage ?? `${AGENT_COPY[chosen.id]!.label} stopped before it reported what it found.`
+            );
+          }
+          return finished;
+        })
+        .catch((error: unknown) => {
+          say(signal.aborted ? 'Stopped reading your project.' : 'Reading your project failed. See the browser.');
+          throw error;
+        });
       analysisMs = Date.now() - analysisStartedAt;
       if (result.agentSkipped === true) {
         agentWasSkipped = true;
@@ -591,7 +618,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
             const repairAgent = activeChoice?.agent ?? agent;
             const repairModel =
               activeChoice?.modelId === undefined ? undefined : modelFlagFor(repairAgent.id, activeChoice.modelId);
-            say(`Asking ${AGENT_COPY[repairAgent.id]!.label} what to change.`);
+            say(`Asking ${AGENT_COPY[repairAgent.id]!.label} to inspect the failure.`);
             const repaired = await runRepairMission({
               repositoryRoot,
               projectName,
@@ -606,7 +633,11 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
                 onProgress(entry);
               }
             });
-            say(repaired.changed ? 'Changed the configuration. Trying again.' : 'Found nothing to change.');
+            say(
+              repaired.changed
+                ? 'Found a config fix. Updating the config and redeploying.'
+                : 'No config fix found. Stopped; check the deploy error above.'
+            );
             return repaired;
           }
         }),
@@ -622,6 +653,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     stacktapeAccount: () => resolveStacktapeAccount(),
     ...(options.signIn === undefined ? {} : { signIn: options.signIn, connectConsole: () => connectConsole() }),
     ...(repository === undefined ? {} : { gitHost: repository.host }),
+    ...(repository?.slug === undefined ? {} : { gitRepository: repository.slug }),
     ...(repository === undefined
       ? {}
       : {
@@ -664,7 +696,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         const [outcome] = agents;
         if (!outcome.ok) return { ok: false, detail: `${outcome.error} To set it up by hand: ${outcome.manualSetup}` };
         if (connectionCheck && !connectionCheck.ok) {
-          return { ok: false, detail: `The Stacktape MCP server did not start: ${connectionCheck.reason}` };
+          return { ok: false, detail: `Could not start the Stacktape MCP server: ${connectionCheck.reason}` };
         }
         // Set up for the user, but this project's own entry still wins here: say what to remove, then try again.
         const [override] = projectEntries;
@@ -680,7 +712,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         const reload = `${agent.reloadHint[0].toUpperCase()}${agent.reloadHint.slice(1)} to load it.`;
         return {
           ok: true,
-          detail: outcome.server?.change === 'unchanged' ? `It was already set up and works. ${reload}` : reload
+          detail: outcome.server?.change === 'unchanged' ? `Already set up and working. ${reload}` : reload
         };
       }
     },
@@ -771,8 +803,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         ({
           ok: exitCode === 0,
           code: exitCode === 0 ? 'OK' : 'DEPLOY_FAILED',
-          message:
-            exitCode === 0 ? 'Deployed.' : 'The deploy stopped without saying why. The output below is what it printed.'
+          message: exitCode === 0 ? 'Deployed.' : 'The deploy stopped without an error message. Check the output below.'
         } as const);
       if (!outcome.ok) {
         // Stopped with the wizard. The session would otherwise take it for a failed deploy and start repairing it.
@@ -850,6 +881,17 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     ...(await (async () => {
       const apps = await findNearbyApps(repositoryRoot);
       return {
+        openFolder: async (folder: string) => {
+          say(`\nContinuing in ${folder}.`);
+          openedFolder = await runInit({
+            ...options,
+            presentation: 'browser',
+            repositoryRoot: join(repositoryRoot, folder),
+            continuesInOpenPage: true
+          });
+          void openedFolder.whenClosedItself?.then(endWithOpenedFolder);
+          return openedFolder.wizardServer!;
+        },
         nearbyApps: apps.map((app) => app.path),
         nearbyAppKinds: Object.fromEntries(
           apps.flatMap((app) => (app.kind === undefined ? [] : [[app.path, app.kind]]))
@@ -861,32 +903,34 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     ...(process.env.STP_DEV_MODE === 'true' ? { watchStatic: true } : {})
   });
 
-  // Over SSH the browser is on another computer, so nothing is opened here. VS Code's remote terminal is the exception:
-  // it forwards the port and opens the link on the person's side.
-  const sshConnection = process.env.TERM_PROGRAM === 'vscode' ? undefined : process.env.SSH_CONNECTION;
-  const openBrowser = sshConnection === undefined ? options.openBrowser : undefined;
-  // Printed before the browser is asked to open, so the address is on screen whether or not that
-  // works, and whatever the browser does with the window.
-  sayAll(
-    wizardStartLines({
-      url: session.server.url,
-      opensBrowser: openBrowser !== undefined,
-      ...(sshConnection === undefined
-        ? {}
-        : {
-            forwardCommand: sshForwardCommand({
-              wizardUrl: session.server.url,
-              sshConnection,
-              username: userInfo().username
-            })
-          }),
-      waitsUnread: options.interactive === false,
-      cli: cliCommand()
-    })
-  );
-  await (openBrowser ?? (async () => {}))(session.server.url).catch(() => {
-    say('No browser opened. Open the link above.');
-  });
+  if (options.continuesInOpenPage !== true) {
+    // Over SSH the browser is on another computer, so nothing is opened here. VS Code's remote terminal is the exception:
+    // it forwards the port and opens the link on the person's side.
+    const sshConnection = process.env.TERM_PROGRAM === 'vscode' ? undefined : process.env.SSH_CONNECTION;
+    const openBrowser = sshConnection === undefined ? options.openBrowser : undefined;
+    // Printed before the browser is asked to open, so the address is on screen whether or not that
+    // works, and whatever the browser does with the window.
+    sayAll(
+      wizardStartLines({
+        url: session.server.url,
+        opensBrowser: openBrowser !== undefined,
+        ...(sshConnection === undefined
+          ? {}
+          : {
+              forwardCommand: sshForwardCommand({
+                wizardUrl: session.server.url,
+                sshConnection,
+                username: userInfo().username
+              })
+            }),
+        waitsUnread: options.interactive === false,
+        cli: cliCommand()
+      })
+    );
+    await (openBrowser ?? (async () => {}))(session.server.url).catch(() => {
+      say('No browser opened. Open the link above.');
+    });
+  }
 
   let closed: Promise<void> | undefined;
   const close = async () => {
@@ -906,6 +950,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     }
     // The session summary goes out as the session ends, when the outcome is known. Categories
     // and counts only — see `initTelemetryEvent` for the rule and its reasons.
+    await openedFolder?.close?.();
     await reportInitTelemetry(session.server.current(), {
       presentation: 'browser',
       ...(analysisMs === undefined ? {} : { analysisDurationMs: analysisMs }),
@@ -921,9 +966,11 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     presentation,
     ...(agent === undefined ? {} : { agent }),
     wizardUrl: session.server.url,
-    whenClosedItself: session.server.whenClosed.then((reason) => {
+    wizardServer: session.server,
+    whenClosedItself: Promise.race([openedFolderEnded, session.server.whenClosed]).then((reason) => {
+      if (reason === undefined) return;
       if (reason === 'idle') {
-        say('Nothing happened for half an hour.');
+        say('The wizard closed after 30 minutes of inactivity.');
       } else {
         // An explicit close is already being handled by whoever asked for it; resolving here too
         // would have the caller end a session that is ending. Stay quiet forever instead.
@@ -931,6 +978,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       }
     }),
     ending: () => {
+      if (openedFolder !== undefined) return openedFolder.ending!();
       const state = session.server.current();
       return {
         ...wizardEnding({

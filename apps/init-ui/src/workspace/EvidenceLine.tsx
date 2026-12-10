@@ -42,7 +42,10 @@ export function EvidenceLine({ story, citation }: { story: ResourceStory; citati
         {says === undefined ? <code>{citation?.text[0] ?? quoteLabel(evidence.quote)}</code> : <Ticks text={says} />}
       </span>{' '}
       <span className="ws-evidence-where">
-        in {evidence.file}:{lineRange(citation, evidence)}
+        in{' '}
+        <code>
+          {evidence.file}:{lineRange(citation, evidence)}
+        </code>
       </span>
     </span>
   );

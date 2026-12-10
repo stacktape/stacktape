@@ -42,7 +42,7 @@ export const loadStacktapeTypes = (): Promise<void> =>
     const files = await Promise.all(
       DECLARATIONS.map(async (name) => {
         const response = await fetch(new URL(`stacktape-types/${name}`, document.baseURI));
-        if (!response.ok) throw new Error(`The stacktape types could not be loaded (${name}).`);
+        if (!response.ok) throw new Error(`Couldn't load Stacktape types (${name}). Reload the page to try again.`);
         return { filePath: `file:///node_modules/stacktape/${name}`, content: await response.text() };
       })
     );

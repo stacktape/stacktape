@@ -56,7 +56,7 @@ import { readRepositoryTree, type RepositoryTree } from './repository-tree';
 import { readEnvironmentValues } from './environment-values';
 import { evaluateTypescriptConfig } from './typescript-config';
 import { readTypescriptConfig, writeIntoTypescript, writeRegionIntoTypescript } from './typescript-edit';
-import { configProblems, nothingToDeploy, type ConfigProblem } from './config-check';
+import { configProblems, nothingToDeploy, plainYamlError, type ConfigProblem } from './config-check';
 import { mergeText } from './merge-text';
 import type { TemplatePreviewRequest, TemplatePreviewResult } from '../template-preview/protocol';
 import {
@@ -97,6 +97,21 @@ const MAX_DEPLOY_LINES = 400;
  * another two minutes of watching.
  */
 const MAX_DEPLOY_ATTEMPTS = 3;
+
+/** Resource kinds that hold data. A repair that changes one is never deployed without the user. */
+const DATA_RESOURCE_TYPES: ReadonlySet<string> = new Set([
+  'relational-database',
+  'mongo-db-atlas-cluster',
+  'dynamo-db-table',
+  'open-search-domain',
+  'redis-cluster',
+  'upstash-redis',
+  'bucket',
+  'efs-filesystem'
+]);
+
+/** How long a repaired deploy waits for AWS to clear the failed one: a database takes its time to delete. */
+const REPAIR_TARGET_WAIT_MS = 20 * 60_000;
 
 /** Resource kinds whose typed `url` parameter is a public application entry point. */
 const PUBLIC_URL_RESOURCE_TYPES: ReadonlySet<string> = new Set([
@@ -192,6 +207,7 @@ export const startWizardSession = async ({
   write,
   deploy,
   inspectDeployTarget,
+  deployTargetPollMs = 10_000,
   repair,
   awsIdentity,
   awsProfiles,
@@ -201,6 +217,7 @@ export const startWizardSession = async ({
   signIn,
   connectConsole,
   gitHost,
+  gitRepository,
   writePipeline,
   codingAgentSetup,
   mode: initialMode,
@@ -217,6 +234,7 @@ export const startWizardSession = async ({
   templatePreview,
   nearbyApps,
   nearbyAppKinds,
+  openFolder,
   estimateCost = estimateMonthlyCost
 }: {
   projectName: string;
@@ -248,7 +266,13 @@ export const startWizardSession = async ({
    */
   start?: (
     choice: { agentId: string; modelId: string },
-    onProgress: (entry: { kind: string; label: string }) => void
+    onProgress: (entry: { kind: string; label: string }) => void,
+    run: {
+      /** Aborted when the user stops the analysis, or starts another. Whatever it answers then is ignored. */
+      signal: AbortSignal;
+      /** What the scan found by itself, while an agent still works on the rest. */
+      onDraft: (draft: ProjectFacts) => void;
+    }
   ) => Promise<GreenfieldResult>;
   /**
    * Writes the composed configuration to the repository and reports where it landed.
@@ -296,6 +320,8 @@ export const startWizardSession = async ({
     onLine: (line: string) => void;
     onCommand: (commandLine: string) => void;
   }) => Promise<{ ok: boolean; code: string; message: string; urls?: Array<{ resourceName: string; url: string }> }>;
+  /** How often the target is looked at again while AWS clears a failed attempt. */
+  deployTargetPollMs?: number;
   /** Probe in a child that resolves the same connected account/profile as the deploy child. */
   inspectDeployTarget?: (input: {
     configFile: { path: string; filename: string };
@@ -353,6 +379,8 @@ export const startWizardSession = async ({
   connectConsole?: () => Promise<{ ok: boolean; detail: string }>;
   /** The git host this project pushes to, when it is one we generate a pipeline for. */
   gitHost?: 'github' | 'gitlab' | 'bitbucket';
+  /** Its `owner/name` there, for instructions that name it. */
+  gitRepository?: string;
   /** How much infrastructure to compose for. Chosen on the first screen, before anything is read. */
   mode?: InfrastructureMode;
   /** Explicit preference overrides used by non-browser callers or a restored wizard session. */
@@ -423,6 +451,8 @@ export const startWizardSession = async ({
   nearbyApps?: string[];
   /** What each nearby folder is written in, by folder, when its marker files say ("Node.js", "Go"). */
   nearbyAppKinds?: Record<string, string>;
+  /** Starts the wizard of one of `nearbyApps`. */
+  openFolder?: (folder: string) => Promise<WizardServer>;
   /** Prices a rendered configuration. Tests replace it. */
   estimateCost?: typeof estimateMonthlyCost;
 }): Promise<WizardSession> => {
@@ -572,35 +602,39 @@ export const startWizardSession = async ({
     current: CompositionResult,
     region: string | undefined
   ): Promise<PriceEstimate | undefined> => {
-    const currentFacts = facts;
     return priceSettings({
       resources: current.config.resources,
       baseYaml: renderYaml(current),
       region,
       variantYaml: (name, setting, value) => {
-        const preference = setting.preference;
-        if (preference !== undefined && currentFacts === undefined) return undefined;
         const variant =
-          preference === undefined
+          setting.preference === undefined
             ? withSetting(current, name, setting.id, value)
-            : withTweaks(
-                composeConfig({
-                  facts: currentFacts!,
-                  projectName,
-                  preferences: { ...current.preferences, [preference]: value } as DeploymentPreferences,
-                  decisions: answers,
-                  engineVersions: versionJson.rds
-                })
-              );
+            : withPreference(current, setting.preference, value);
         return variant === undefined ? undefined : renderYaml(variant);
       }
     });
   };
 
-  /**
-   * The same for a file edited by hand: each option is written into the text the way the setting would write it. A
-   * setting that recomposes the file (a private database) waits while it has hand edits, so it is not priced.
-   */
+  /** The generated file with another answer to one preference, which can add or remove resources. */
+  const withPreference = (
+    current: CompositionResult,
+    preference: DeploymentPreferenceKey,
+    value: SettingValue
+  ): CompositionResult | undefined =>
+    facts === undefined
+      ? undefined
+      : withTweaks(
+          composeConfig({
+            facts,
+            projectName,
+            preferences: { ...current.preferences, [preference]: value } as DeploymentPreferences,
+            decisions: answers,
+            engineVersions: versionJson.rds
+          })
+        );
+
+  /** The same for a file edited by hand: each option is written into the text the way picking it would write it. */
   const priceEditWithOptions = async (yaml: string, region: string | undefined): Promise<PriceEstimate | undefined> => {
     const resources = resourcesOfText(yaml);
     if (resources === undefined) return estimateOnce(yaml, region);
@@ -609,11 +643,51 @@ export const startWizardSession = async ({
       baseYaml: yaml,
       region,
       variantYaml: (name, setting, value) => {
-        if (setting.preference !== undefined) return undefined;
+        if (setting.preference !== undefined) {
+          const current = composition;
+          const variant = current && withPreference(current, setting.preference, value);
+          return (
+            current && variant && mergeText({ base: renderYaml(current), next: renderYaml(variant), edited: yaml })
+          );
+        }
         const outcome = settingWrites(resources[name]!, { setting: setting.id, value }, SETTINGS_CONTEXT);
         return 'refused' in outcome ? undefined : writeIntoText(yaml, name, outcome.writes);
       }
     });
+  };
+
+  /**
+   * Whether a repaired configuration is on the terms the user approved: it costs no more, and what holds data is
+   * declared as it was. A price that cannot be told counts as a higher one.
+   */
+  const repairTerms = async ({
+    before,
+    after,
+    region
+  }: {
+    before: CompositionResult;
+    after: CompositionResult;
+    region: string;
+  }): Promise<{ isSame: boolean; price?: { before: string; after: string } }> => {
+    const dataOf = (result: CompositionResult) =>
+      JSON.stringify(
+        Object.entries(result.config.resources).filter(([, resource]) => DATA_RESOURCE_TYPES.has(resource.type))
+      );
+    const [was, now] = await Promise.all([
+      estimateOnce(renderYaml(before), region),
+      estimateOnce(renderYaml(after), region)
+    ]);
+    const isSamePrice =
+      was?.flatMonthly !== undefined &&
+      now?.flatMonthly !== undefined &&
+      now.flatMonthly <= was.flatMonthly &&
+      JSON.stringify(was.unpricedFixed ?? []) === JSON.stringify(now.unpricedFixed ?? []);
+    return {
+      isSame: isSamePrice && dataOf(before) === dataOf(after),
+      ...(was === undefined || now === undefined || was.monthly === now.monthly
+        ? {}
+        : { price: { before: was.monthly, after: now.monthly } })
+    };
   };
 
   /** The file's price, and each option of each priced setting priced as the same file with that one option changed. */
@@ -777,7 +851,10 @@ export const startWizardSession = async ({
   };
   let failure: string | undefined;
   let choice: { agentId: string; modelId: string } | undefined;
-  let running = false;
+  /** The analysis that runs now: how to stop it, and how to put back what the page showed before it. */
+  let analysis: { controller: AbortController; restore: () => void } | undefined;
+  /** What the scan found by itself, while the agent still works on the rest. */
+  let draft: WizardState['draft'];
   /** When the latest analysis began, so a page that reloads during it counts from there. */
   let analysisStartedAt: string | undefined;
   let configFile: WizardState['configFile'];
@@ -861,7 +938,7 @@ export const startWizardSession = async ({
         ? 'failed'
         : composition !== undefined
           ? 'reviewing'
-          : running || start === undefined
+          : analysis !== undefined || start === undefined
             ? 'analysing'
             : 'ready',
     projectName,
@@ -874,6 +951,7 @@ export const startWizardSession = async ({
     ...(agents.length === 0 ? {} : { agents }),
     ...(choice === undefined ? {} : { choice }),
     ...(analysisStartedAt === undefined ? {} : { analysisStartedAt }),
+    ...(draft === undefined ? {} : { draft }),
     ...(configFile === undefined ? {} : { configFile }),
     region: declaredRegion(),
     ...(identity === undefined ? {} : { awsIdentity: identity }),
@@ -889,6 +967,7 @@ export const startWizardSession = async ({
     ...(deployment === undefined ? {} : { deployment }),
     ...(deployTarget === undefined ? {} : { deployTarget }),
     ...(gitHost === undefined ? {} : { gitHost }),
+    ...(gitRepository === undefined ? {} : { gitRepository }),
     ...(mode === undefined ? {} : { mode }),
     ...(composition === undefined
       ? {}
@@ -1227,6 +1306,17 @@ export const startWizardSession = async ({
     publish(buildState());
   };
 
+  /** Stops the analysis that runs, if one does, and puts back what the page showed before it. */
+  const stopAnalysis = (): boolean => {
+    if (analysis === undefined) return false;
+    const { controller, restore } = analysis;
+    analysis = undefined;
+    draft = undefined;
+    controller.abort();
+    restore();
+    return true;
+  };
+
   /** Ask AWS who this machine is, again if asked: a failure to ask is a failure to answer. */
   const resolveIdentity = async (): Promise<void> => {
     if (awsIdentity === undefined) return;
@@ -1358,7 +1448,10 @@ export const startWizardSession = async ({
     void (async () => {
       const outcome =
         connectConsole === undefined
-          ? { ok: false, detail: 'This session cannot connect the account from the page.' }
+          ? {
+              ok: false,
+              detail: `Cannot connect from this page. Run ${cliCommand ?? 'stacktape'} connect in a terminal.`
+            }
           : await connectConsole().catch((error: unknown) => ({
               ok: false,
               detail: error instanceof Error ? error.message : String(error)
@@ -1432,21 +1525,23 @@ export const startWizardSession = async ({
         // reaches an argument list; an unknown id is a rejected request, not a new option.
         const agent = agents.find((option) => option.id === requested.agentId);
         if (agent === undefined || agent.installed === false) {
-          throw new Error('That is not one of the agents offered for this run.');
+          throw new Error("Couldn't use that analyzer. Choose one of the available options.");
         }
         if (!agent.models.some((model) => model.id === requested.modelId)) {
-          throw new Error('That is not one of the models offered for this agent.');
+          throw new Error("Couldn't use that model. Choose a model available for this analyzer.");
         }
         // Idempotent rather than an error: a double-click, or a second tab, should not fail — and
-        // must certainly not run the analysis twice on one subscription. Two exceptions: an analysis that found
-        // nothing, which the page offers to repeat with an agent, and a customer who asks for another analysis
-        // before anything was deployed.
+        // must certainly not run the analysis twice on one subscription. Three exceptions: an analysis that found
+        // nothing, which the page offers to repeat with an agent; a customer who asks for another analysis before
+        // anything was deployed; and one who does not want to wait for the analysis that runs.
         const hasProposal = composition !== undefined && Object.keys(composition.config.resources).length > 0;
-        if (running || start === undefined || (hasProposal && (requested.again !== true || deployment !== undefined))) {
-          return;
-        }
+        if (start === undefined || deployment !== undefined) return;
+        if ((analysis !== undefined || hasProposal) && requested.again !== true) return;
+        stopAnalysis();
+
         // The proposal on screen steps aside while the project is read again, and comes back if that fails.
         const before = { composition, untweaked, facts, configText, configFile, configEdit, deployTarget };
+        const beforeRun = { choice, analysisStartedAt, timeline: [...timeline] };
         composition = undefined;
         untweaked = undefined;
         facts = undefined;
@@ -1460,18 +1555,51 @@ export const startWizardSession = async ({
         // A failed analysis is not the end of the session: the page offers to try again, possibly
         // with a different agent, and a stale failure would keep the phase stuck on `failed`.
         failure = undefined;
-        running = true;
+        const controller = new AbortController();
+        const run: NonNullable<typeof analysis> = {
+          controller,
+          restore: () => {
+            ({ composition, untweaked, facts, configText, configFile, configEdit, deployTarget } = before);
+            ({ choice, analysisStartedAt } = beforeRun);
+            timeline.splice(0, timeline.length, ...beforeRun.timeline);
+          }
+        };
+        analysis = run;
         analysisStartedAt = new Date().toISOString();
         choice = { agentId: requested.agentId, modelId: requested.modelId };
         if (requested.mode !== undefined) mode = requested.mode;
         publish(buildState());
+        const compose = (from: ProjectFacts) =>
+          composeConfig({
+            facts: from,
+            projectName,
+            ...(mode === undefined ? {} : { mode }),
+            ...(initialPreferences === undefined ? {} : { preferences: initialPreferences }),
+            decisions: answers,
+            engineVersions: versionJson.rds
+          });
         // Deliberately not awaited: the mission takes tens of seconds and this is an HTTP handler.
         // The page is told it started, and hears the rest over the event stream.
-        void start(choice, noteProgress).then(
+        void start(
+          choice,
+          (entry) => {
+            if (analysis === run) noteProgress(entry);
+          },
+          {
+            signal: controller.signal,
+            onDraft: (found) => {
+              if (analysis !== run) return;
+              draft = { services: found.services, resources: compose(found).config.resources };
+              publish(buildState());
+            }
+          }
+        ).then(
           async (finished) => {
             // Whether Docker runs decides how a site's migration runs by default; the answer is usually long in.
             await Promise.race([dockerCheck, new Promise((resolve) => setTimeout(resolve, 1_500).unref?.())]);
-            running = false;
+            if (analysis !== run) return;
+            analysis = undefined;
+            draft = undefined;
             facts = finished.facts;
             // A new proposal starts clean: what was changed on the last one was about that one.
             tweaks.clear();
@@ -1479,27 +1607,26 @@ export const startWizardSession = async ({
             for (const id of Object.keys(answers)) delete answers[id];
             // Recomposed here rather than taken as-is: the mission composes with defaults, and the
             // mode the user picked on the first screen is what this configuration must reflect.
-            const compose = () =>
-              composeConfig({
-                facts: facts!,
-                projectName,
-                ...(mode === undefined ? {} : { mode }),
-                ...(initialPreferences === undefined ? {} : { preferences: initialPreferences }),
-                decisions: answers,
-                engineVersions: versionJson.rds
-              });
-            settleFirstDeploy(compose());
-            adoptComposition(compose());
+            settleFirstDeploy(compose(facts));
+            adoptComposition(compose(facts));
             publish(buildState());
           },
           (error: unknown) => {
-            running = false;
-            failure = error instanceof Error ? error.message : 'Reading the project failed.';
+            if (analysis !== run) return;
+            analysis = undefined;
+            draft = undefined;
+            failure = error instanceof Error ? error.message : "Couldn't read the project.";
+            // The choice and what was read stay: they are what failed.
             ({ composition, untweaked, facts, configText, configFile, configEdit, deployTarget } = before);
             publish(buildState());
           }
         );
       },
+      onStopAnalysis: () => {
+        if (stopAnalysis()) publish(buildState());
+        return currentPublished();
+      },
+      ...(openFolder === undefined ? {} : { onOpenFolder: openFolder }),
       onDeploy: async ({ stage, region, expected }) => {
         // Nothing to deploy until there is a file, and never two deploys at once — which includes
         // while a repair is thinking, or a second concurrent loop starts underneath the first one.
@@ -1700,6 +1827,40 @@ export const startWizardSession = async ({
           });
 
         /**
+         * The approval carried over to the repaired file: the same account, stack and kind of deploy, once AWS has
+         * cleared the failed attempt. Undefined when anything else is there now, which is the user's to look at.
+         */
+        const approveRepairedFile = async (): Promise<DeployTargetExpectation | undefined> => {
+          const approved = targetExpectation;
+          if (approved === undefined || inspectDeployTarget === undefined) return undefined;
+          const giveUpAt = Date.now() + REPAIR_TARGET_WAIT_MS;
+          for (;;) {
+            const observed = await inspectDeployTarget({
+              configFile: configFile!,
+              stage,
+              region,
+              ...profileInput()
+            }).catch(() => undefined);
+            if (observed === undefined) return undefined;
+            if (observed.accountId !== approved.accountId || observed.stackName !== approved.stackName)
+              return undefined;
+            if (observed.status === 'absent' && approved.expected === 'create') {
+              return { ...observed, expected: 'create' };
+            }
+            if (
+              observed.status === 'updateable' &&
+              approved.expected === 'update' &&
+              observed.stackId === approved.stackId
+            ) {
+              return { ...observed, expected: 'update', stackId: observed.stackId };
+            }
+            const isClearing = observed.status === 'blocked' && observed.stackStatus?.endsWith('IN_PROGRESS') === true;
+            if (!isClearing || Date.now() > giveUpAt) return undefined;
+            await new Promise((resolve) => setTimeout(resolve, deployTargetPollMs));
+          }
+        };
+
+        /**
          * Deploy, and if it fails for a reason the code could be wrong about, fix and try again.
          *
          * Not awaited by the caller, for the same reason `onStart` is not: this takes minutes and
@@ -1758,7 +1919,7 @@ export const startWizardSession = async ({
               return;
             }
 
-            deployment = { ...deployment, status: 'repairing', outcome };
+            deployment = { ...deployment, status: 'repairing', repairStep: 'reading', outcome };
             publish(buildState());
 
             const repaired = await repair!({
@@ -1789,6 +1950,7 @@ export const startWizardSession = async ({
             // Named by diffing what was reviewed against what will deploy now, so the page can say
             // where the configurations differ. Computed here, never taken from the agent's words.
             const changedResources = changedResourceNames(composition, withTweaks(repaired.composition));
+            const reviewedBefore = composition!;
             const previousConfigFile = configFile!;
             facts = repaired.facts;
             adoptComposition(repaired.composition);
@@ -1802,36 +1964,40 @@ export const startWizardSession = async ({
             ownFile = written.path;
             configFile = { ...previousConfigFile, ...written };
 
-            // The approval is for the file as the user reviewed it, and the deploy refuses any other one. The page
-            // says what the agent changed, and the user's next click approves that.
-            if (targetExpectation !== undefined) {
+            // It goes on by itself only on the terms the user approved: no higher price and the same databases. The
+            // deploy refuses a file other than the approved one, so the target is looked at again for the new file.
+            const terms = await repairTerms({ before: reviewedBefore, after: composition!, region });
+            deployment = {
+              ...deployment,
+              repairStep: 'waiting',
+              repairs: [
+                ...(deployment.repairs ?? []),
+                { attempt, applied: true, ...(changedResources.length === 0 ? {} : { changedResources }) }
+              ]
+            };
+            publish(buildState());
+            repriceInBackground();
+            const approved = terms.isSame && targetExpectation !== undefined ? await approveRepairedFile() : undefined;
+            if (!terms.isSame || (targetExpectation !== undefined && approved === undefined)) {
               deployment = {
                 ...deployment,
                 status: 'failed',
                 outcome,
-                repairs: [
-                  ...(deployment.repairs ?? []),
-                  {
-                    attempt,
-                    applied: true,
-                    needsApproval: true,
-                    ...(changedResources.length === 0 ? {} : { changedResources })
-                  }
-                ],
+                repairs: deployment.repairs!.map((entry) =>
+                  entry.attempt === attempt
+                    ? { ...entry, needsApproval: true, ...(terms.price === undefined ? {} : { price: terms.price }) }
+                    : entry
+                ),
                 ...(keptThisAttempt ? { keptPartialProgress: true } : {})
               };
               publish(buildState());
-              repriceInBackground();
               return;
             }
+            targetExpectation = approved;
 
             deployment = {
               ...deployment,
               status: 'running',
-              repairs: [
-                ...(deployment.repairs ?? []),
-                { attempt, applied: true, ...(changedResources.length === 0 ? {} : { changedResources }) }
-              ],
               // A retry is a fresh attempt as far as the page is concerned; keeping the old stream
               // would make it look like one long failing deploy.
               events: [],
@@ -1840,7 +2006,6 @@ export const startWizardSession = async ({
             };
             resources = new Map();
             publish(buildState());
-            repriceInBackground();
           }
         };
 
@@ -2079,7 +2244,7 @@ export const startWizardSession = async ({
               if (edit?.error !== undefined) {
                 return Promise.resolve({
                   status: 'unavailable',
-                  detail: 'The file has an error. Fix it to see its template.'
+                  detail: 'Fix the config error to preview the template.'
                 });
               }
               const yaml = edit?.yaml ?? configText?.yaml;
@@ -2414,7 +2579,7 @@ const yamlError = (yaml: string): { error?: string; errorLine?: number } => {
   try {
     const parsed = parseYaml(yaml) as unknown;
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { error: 'The file must be a YAML mapping with a resources section.' };
+      return { error: yaml.trim() === '' ? 'The file is empty.' : 'The file has no resources section.' };
     }
     return {};
   } catch (error) {
@@ -2422,7 +2587,7 @@ const yamlError = (yaml: string): { error?: string; errorLine?: number } => {
     const line = error instanceof YAMLParseError ? error.linePos?.[0].line : undefined;
     return {
       // The line is said once, by the page.
-      error: message.replace(/ at line \d+, column \d+:?$/, '').slice(0, 240),
+      error: plainYamlError(message.replace(/ at line \d+, column \d+:?$/, '')).slice(0, 240),
       ...(line === undefined ? {} : { errorLine: line })
     };
   }

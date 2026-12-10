@@ -44,6 +44,7 @@ const start = async (overrides: Partial<Parameters<typeof startWizardServer>[0]>
       onStart: (choice) => {
         started.push(choice);
       },
+      onStopAnalysis: () => baseState,
       onWrite: () => {},
       onDeploy: (input) => {
         deployed.push(input);
@@ -174,6 +175,7 @@ describe('showing a repository file', () => {
         onMode: () => baseState,
         onPreference: () => baseState,
         onStart: () => {},
+        onStopAnalysis: () => baseState,
         onWrite: () => {},
         onDeploy: () => {},
         onPipeline: () => {},
@@ -217,6 +219,7 @@ describe('listing the repository tree', () => {
         onMode: () => baseState,
         onPreference: () => baseState,
         onStart: () => {},
+        onStopAnalysis: () => baseState,
         onWrite: () => {},
         onDeploy: () => {},
         onPipeline: () => {},
@@ -296,6 +299,7 @@ describe("reading the project's .env values", () => {
         onMode: () => baseState,
         onPreference: () => baseState,
         onStart: () => {},
+        onStopAnalysis: () => baseState,
         onWrite: () => {},
         onDeploy: () => {},
         onPipeline: () => {},

@@ -88,7 +88,7 @@ export const DECISION_COPY: Record<string, DecisionCopy> = {
     detail: (parameters, chosen) =>
       chosen === 'point-at-existing'
         ? text(parameters, 'basis') === 'deployment-manifest'
-          ? `Your project declares this ${dependencyName(parameters)}, but a file cannot tell us whether it was deployed or has data. We left it alone so a first Stacktape run cannot create a convincing empty replacement by accident.`
+          ? `Your project declares this ${dependencyName(parameters)}, but files alone can’t show if it’s already deployed or holds data. We left it alone so your first deploy doesn’t create an empty replacement by accident.`
           : `Your app already has its address, so we left that ${dependencyName(parameters)} alone. Nothing is created and nothing changes.`
         : `This is a separate, empty ${dependencyName(parameters)}. Anything already running on ${providerName(parameters)} is untouched; move data or traffic across only if you need it.`,
     option: (value, parameters) =>
@@ -124,16 +124,16 @@ export const DECISION_COPY: Record<string, DecisionCopy> = {
     label: () => 'Uploaded files',
     summary: () => 'Putting uploaded files in storage instead of on disk',
     detail: (parameters) =>
-      `${text(parameters, 'serviceName', 'Your app')} saves files next to itself. On AWS the app is replaced on every deploy and those files go with it, so they go to a storage bucket instead.`,
+      `${text(parameters, 'serviceName', 'Your app')} writes files to its local disk. On AWS, each deploy replaces the app and erases those files, so they go to a storage bucket instead.`,
     option: (value) =>
       value === 'object-storage'
         ? 'Store them in a bucket'
         : value === 'persistent-volume'
-          ? 'Keep writing to a disk that survives'
+          ? 'Keep writing to a disk that survives deploys'
           : 'They are temporary, losing them is fine',
     consequence: (value) =>
       value === 'object-storage'
-        ? 'Scales to any size. Pennies a month.'
+        ? 'Scales to any size; billed by usage.'
         : value === 'persistent-volume'
           ? 'No code changes, but only one copy of your app can run.'
           : 'Nothing is created.'
@@ -143,7 +143,7 @@ export const DECISION_COPY: Record<string, DecisionCopy> = {
     label: () => 'Database',
     summary: (_parameters, chosen) => `Using ${ENGINE_LABELS[chosen] ?? chosen}`,
     detail: (parameters) =>
-      `Your code reads ${text(parameters, 'environmentVariableName', 'a database URL')} but never says which database is behind it. This is the one almost everything uses.`,
+      `Your code reads ${text(parameters, 'environmentVariableName', 'a database URL')} without naming the database engine, so we picked the most common default.`,
     option: (value) => ENGINE_LABELS[value] ?? value
   },
 
@@ -162,7 +162,7 @@ export const DECISION_COPY: Record<string, DecisionCopy> = {
         ? `Packaging ${text(parameters, 'serviceName', 'your app')} with Stacktape instead of the Dockerfile`
         : `Using your Dockerfile for ${text(parameters, 'serviceName', 'your app')}`,
     detail: () =>
-      'Your Dockerfile looks like a standard template, and Stacktape’s own packaging is tuned and kept up to date, so we use that. The Dockerfile stays in your repository untouched; switch back here anytime.',
+      'Your Dockerfile looks standard, so Stacktape’s built-in packaging is selected by default. Your Dockerfile stays untouched in the repo, and you can switch back anytime.',
     option: (value) => (value === 'stacktape-packaging' ? 'Stacktape packaging' : 'Your Dockerfile')
   },
 
@@ -180,7 +180,7 @@ export const DECISION_COPY: Record<string, DecisionCopy> = {
   },
 
   'environment-variable-timing': {
-    label: (parameters) => text(parameters, 'environmentVariableName', 'A setting'),
+    label: (parameters) => text(parameters, 'environmentVariableName', 'Setting'),
     summary: (parameters, chosen) =>
       chosen === 'build-time'
         ? `Baking ${text(parameters, 'environmentVariableName', 'a value')} in when your app is built`
@@ -228,12 +228,12 @@ export const DECISION_COPY: Record<string, DecisionCopy> = {
       chosen === 'deploy'
         ? `Deploying ${text(parameters, 'serviceName', 'this')}`
         : `Leaving ${text(parameters, 'serviceName', 'this')} out`,
-    detail: () => 'It can run, but it was not obvious whether it is part of what you want online.',
+    detail: () => 'This service can run, but it wasn’t clear whether you want to deploy it.',
     option: (value) => (value === 'deploy' ? 'Deploy it' : 'Leave it out')
   },
 
   'unconfirmed-claim': {
-    label: (parameters) => text(parameters, 'claimedValue', 'Found'),
+    label: (parameters) => text(parameters, 'claimedValue', 'Detected resource'),
     summary: (parameters) => `Including ${text(parameters, 'claimedValue', 'this')}`,
     detail: (parameters) =>
       `We are fairly sure your project uses ${text(parameters, 'claimedValue', 'this')}, but could not point at a line that proves it. Leaving it in costs a little if we are wrong; taking it out breaks your app if we are right.`,
@@ -246,7 +246,7 @@ export const DECISION_COPY: Record<string, DecisionCopy> = {
     summary: (parameters, chosen) =>
       `Using ${chosen === 'probe' ? text(parameters, 'probeValue', 'the scanned value') : text(parameters, 'agentValue', 'the reviewed value')} for ${text(parameters, 'field', 'one setting')}`,
     detail: (parameters) =>
-      `Two readings of your project disagreed about ${text(parameters, 'field', 'this')}. We went with what the files say directly.`,
+      `Analysis found conflicting values for ${text(parameters, 'field', 'this')}. We used what your files declare directly.`,
     option: (value, parameters) =>
       value === 'probe'
         ? text(parameters, 'probeValue', 'the scanned value')
@@ -256,9 +256,9 @@ export const DECISION_COPY: Record<string, DecisionCopy> = {
   },
 
   'stage-intent': {
-    label: () => 'Environment',
-    summary: () => 'Set up as one environment you can throw away',
-    detail: () => 'You can add more environments later; each one is completely separate.',
+    label: () => 'Stage',
+    summary: () => 'Set up as one stage you can throw away',
+    detail: () => 'You can add more stages later; each one is completely separate.',
     option: (value) => (value === 'trial' ? 'Just trying it out' : 'This is production')
   }
 };

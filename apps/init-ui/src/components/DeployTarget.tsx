@@ -8,7 +8,7 @@ import type { WizardAwsProfile, WizardState } from '../session';
 import { cleanStage, FIELD } from '../steps/deploy/deploy-readiness';
 import { Expand } from './Expand';
 import { InfoTip } from './InfoTip';
-import { regionLabel, RegionPicker } from './RegionPicker';
+import { RegionPicker } from './RegionPicker';
 import { groupedAccount } from './TargetFacts';
 
 type Identity = NonNullable<WizardState['awsIdentity']>;
@@ -100,7 +100,7 @@ export function DeployTarget({
   onProfile: (profile: string) => void;
   onRegion: (region: string) => void;
   onStageChange: (stage: string) => void;
-  /** Opens the file, where a hand-edited one sets the region. */
+  /** Opens the file, when a change to the region cannot be written into the user's own edits. */
   onEditFile: () => void;
   /** Looks for profiles and checks the account again. */
   isRechecking: boolean;
@@ -117,7 +117,7 @@ export function DeployTarget({
   const [showAnother, setShowAnother] = useState(false);
   const profiles = state.awsProfiles?.available ?? [];
   const current = state.awsProfiles?.selected ?? identity?.profile;
-  const isEdited = state.configEdit !== undefined;
+  const refused = state.configEdit?.refused;
   const options: Array<SelectOption<string>> = profiles.map((profile) => {
     const isCurrent = profile.name === current;
     const known = isCurrent && identity?.available === true ? identity : undefined;
@@ -231,15 +231,11 @@ export function DeployTarget({
             <span className="w-target-label">Region</span>
             <div className="w-target-control">
               <div className="w-target-region">
-                {isEdited ? (
-                  <div className="w-target-static">{regionLabel(region)}</div>
-                ) : (
-                  <RegionPicker hideLabel isDisabled={isLocked} onChange={onRegion} value={region} />
-                )}
+                <RegionPicker hideLabel isDisabled={isLocked} onChange={onRegion} value={region} />
               </div>
-              {isEdited && (
+              {refused !== undefined && (
                 <p className="w-target-hint">
-                  Set in your edited file.{' '}
+                  {refused}{' '}
                   <button className="w-link" onClick={onEditFile} type="button">
                     Edit the file
                   </button>

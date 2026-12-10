@@ -35,21 +35,44 @@ describe('the problems of a file', () => {
           { line: 4, message: 'Value is not accepted.', isError: true },
           { line: 2, message: 'Incorrect type.', isError: true }
         ],
-        true
+        { isBlocked: true }
       )
     ).toEqual([
-      { line: 2, message: 'Incorrect type.', isBlocking: true },
       {
         line: 4,
         message: 'relational-databse is not a resource type. Did you mean relational-database?',
         isBlocking: true
-      }
+      },
+      { line: 2, message: 'Incorrect type.', isBlocking: true }
     ]);
   });
 
   it('blocks nothing on what only the editor says about a file that works', () => {
-    expect(shownProblems([], [{ line: 1, message: 'Cannot find name process.', isError: true }], false)).toEqual([
-      { line: 1, message: 'Cannot find name process.', isBlocking: false }
-    ]);
+    expect(
+      shownProblems([], [{ line: 1, message: 'Cannot find name process.', isError: true }], { isBlocked: false })
+    ).toEqual([{ line: 1, message: 'Cannot find name process.', isBlocking: false }]);
+  });
+
+  it('does not say what is missing once it has said what was misspelled', () => {
+    expect(
+      shownProblems(
+        [{ message: 'instanceSizee is not a property Stacktape knows.', hint: 'Did you mean instanceSize?', line: 14 }],
+        [{ line: 13, message: 'instanceSize is missing.', isError: false }],
+        { isBlocked: true }
+      )
+    ).toHaveLength(1);
+  });
+
+  it('says only that a file does not parse while it does not', () => {
+    expect(
+      shownProblems(
+        [{ message: 'Flow sequence is not closed.', line: 5 }],
+        [{ line: 3, message: 'x', isError: true }],
+        {
+          isBlocked: true,
+          isUnreadable: true
+        }
+      )
+    ).toEqual([{ line: 5, message: 'Flow sequence is not closed.', isBlocking: true }]);
   });
 });

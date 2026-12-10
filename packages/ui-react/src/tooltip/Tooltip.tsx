@@ -44,6 +44,12 @@ const pointerTriggeredAt = new WeakMap<TippyInstance, number>();
 const TAP_FOCUS_MS = 600;
 
 /**
+ * The tooltips on screen. A new one closes the others: on a touch screen nothing else would, since a tap on the next
+ * help mark is not a pointer leaving the last one. A tooltip opened from inside another keeps its parent.
+ */
+const shown = new Set<TippyInstance>();
+
+/**
  * A shown tooltip is the innermost layer: Escape hides it and nothing under it, without moving the pointer (WCAG 1.4.13).
  * The layer opens when the tooltip is mounted, so a show that is cancelled leaves no layer that would swallow Escape.
  */
@@ -66,9 +72,19 @@ const closesWithEscape: Plugin = {
       onMount() {
         remove();
         removeLayer = openLayer('hint', () => instance.hide());
+        for (const other of shown) {
+          if (other !== instance && !other.popper.contains(instance.reference)) other.hide();
+        }
+        shown.add(instance);
       },
-      onHide: remove,
-      onDestroy: remove
+      onHide() {
+        shown.delete(instance);
+        remove();
+      },
+      onDestroy() {
+        shown.delete(instance);
+        remove();
+      }
     };
   }
 };

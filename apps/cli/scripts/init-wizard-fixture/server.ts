@@ -21,7 +21,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import type { WizardServer } from '../../src/init/server/wizard-server';
 import { createInterface } from 'node:readline';
+import type { CompositionResult } from '@stacktape/config-inference/compose';
 import type { ProjectFacts } from '@stacktape/config-inference/facts';
 import { replayDeploy, type DeployHoldPoint } from './deploy-replay';
 
@@ -63,12 +65,17 @@ export type WizardFixtureScenario = {
   deployHolds?: DeployHoldPoint[];
   /** A failing deploy already stops while it builds, so nothing is created. */
   failsWhileBuilding?: boolean;
+  /** Whether the failed deploy fails in the hook after it, with the app already running. */
+  failsAfterDeploy?: boolean;
   /** What a failing deploy reports as its result, instead of an app that looks for its database on localhost. */
   deployError?: string;
   /** Whether the deploy logs warnings on the way. */
   deployWarnings?: boolean;
-  /** An agent looks into the failed deploy, until `repair` arrives on stdin: it fixes it, or finds nothing to change. */
-  repair?: 'fixed' | 'nothing' | 'fails-again';
+  /**
+   * An agent looks into the failed deploy, until `repair` arrives on stdin: it fixes it, fixes it with bigger
+   * instances (which waits for a click), or finds nothing to change.
+   */
+  repair?: 'fixed' | 'costs-more' | 'nothing' | 'fails-again';
   /** Whether the deploy has public addresses to show. Defaults to true. */
   publicAddresses?: boolean;
   /**
@@ -115,9 +122,29 @@ export type WizardFixtureScenario = {
   cliCommand?: string;
 };
 
+/** A fix that changes neither the price nor a database: one more environment variable on the first workload with any. */
+const withDatabaseUrl = (composition: CompositionResult): CompositionResult => {
+  const { resources } = composition.config;
+  const name = Object.keys(resources).find((key) => Array.isArray(resources[key]!.properties.environment));
+  if (name === undefined) return composition;
+  const resource = resources[name]!;
+  const environment = [
+    { name: 'DATABASE_URL', value: "$ResourceParam('mainDatabase', 'connectionString')" },
+    ...(resource.properties.environment as unknown[])
+  ];
+  return {
+    ...composition,
+    config: {
+      ...composition.config,
+      resources: { ...resources, [name]: { ...resource, properties: { ...resource.properties, environment } } }
+    }
+  };
+};
+
 // Wrapped rather than top-level awaits: the CLI's TypeScript settings do not allow them in scripts.
-const main = async () => {
-  const scenario = JSON.parse(process.argv[2] ?? '{}') as WizardFixtureScenario;
+const main = async (
+  scenario: WizardFixtureScenario
+): Promise<{ server: WizardServer; close: () => Promise<void>; consoleOrigin: string }> => {
   const fixtureDirectory = import.meta.dir;
   const bundle = process.env.STACKTAPE_WIZARD_BUNDLE ?? join(fixtureDirectory, '..', '..', '..', 'init-ui', 'dist');
 
@@ -415,7 +442,7 @@ const main = async () => {
       index === 0 ? { ...agent, recommended: true } : { ...agent, recommended: undefined }
     ),
     timeline: [],
-    start: async (choice, onProgress) => {
+    start: async (choice, onProgress, { onDraft }) => {
       // Files only reads without an agent, so there are no tool calls to report.
       const timeline = choice.agentId === 'none' ? [] : SCAN_TIMELINE;
       const isPaced = (scenario.scan ?? 'paced') === 'paced';
@@ -427,6 +454,8 @@ const main = async () => {
           if (isPaced) await sleep(delays[index]!);
         }
       };
+      // What the scan finds by itself is there at once; an agent then takes its time.
+      if (choice.agentId !== 'none') onDraft(facts);
       await report(0, 3);
       if (scenario.scan === 'held') await waitFor('scan');
       await report(3, timeline.length);
@@ -462,7 +491,12 @@ const main = async () => {
     ...(scenario.project === 'empty'
       ? (() => {
           const nearbyAppKinds = scenario.nearbyApps ?? { web: 'Node.js', 'services/api': 'Go' };
-          return { nearbyApps: Object.keys(nearbyAppKinds), nearbyAppKinds };
+          return {
+            nearbyApps: Object.keys(nearbyAppKinds),
+            nearbyAppKinds,
+            // The folder's own run, which reads a project with an app.
+            openFolder: async () => (await main({ ...scenario, project: 'saas-starter' })).server
+          };
         })()
       : {}),
     setSecret: async ({ name }) => {
@@ -604,6 +638,7 @@ const main = async () => {
       ? {}
       : {
           gitHost: scenario.gitHost,
+          gitRepository: `acme/${projectName}`,
           writePipeline: async ({ configFile, stage, region }) => {
             const written = await writePipeline({
               repositoryRoot,
@@ -699,7 +734,9 @@ const main = async () => {
       deployAttempts += 1;
       // A repaired deploy works the second time.
       const outcome =
-        scenario.deploy === 'fail' && scenario.repair === 'fixed' && deployAttempts > 1
+        scenario.deploy === 'fail' &&
+        (scenario.repair === 'fixed' || scenario.repair === 'costs-more') &&
+        deployAttempts > 1
           ? 'succeed'
           : (scenario.deploy ?? 'succeed');
       const result = await replayDeploy({
@@ -710,6 +747,7 @@ const main = async () => {
         outcome,
         ...(deployAttempts === 1 && scenario.deployHolds !== undefined ? { holds: scenario.deployHolds } : {}),
         ...(scenario.failsWhileBuilding === true ? { failsWhileBuilding: true } : {}),
+        ...(scenario.failsAfterDeploy === true ? { failsAfterDeploy: true } : {}),
         ...(scenario.target === 'updateable' ? { updates: true } : {}),
         ...(scenario.deployWarnings === true ? { warnings: true } : {}),
         failedResource,
@@ -751,29 +789,35 @@ const main = async () => {
             const composition = composeConfig({
               facts: current,
               projectName,
-              // Any change the page can name will do: bigger instances.
-              preferences: scenario.repair === 'nothing' ? preferences : { ...preferences, capacity: 'performance' },
+              preferences: scenario.repair === 'costs-more' ? { ...preferences, capacity: 'performance' } : preferences,
               decisions,
               engineVersions: versionJson.rds
             });
-            return { facts: current, composition, changed: scenario.repair !== 'nothing' };
+            return {
+              facts: current,
+              composition:
+                scenario.repair === 'fixed' || scenario.repair === 'fails-again'
+                  ? withDatabaseUrl(composition)
+                  : composition,
+              changed: scenario.repair !== 'nothing'
+            };
           }
         }),
     staticRoot: bundle
   });
 
-  // The stand-in API also serves the stand-in Console device page, which the sign-in opens in a new tab.
-  console.log(JSON.stringify({ url: session.server.url, consoleOrigin: stacktapeApi.url }));
-
-  const shutDown = async () => {
+  const close = async () => {
     await session.close();
     stacktapeApi.close();
     await rm(repositoryRoot, { recursive: true, force: true });
-    process.exit(0);
   };
-  stdinLines.on('close', () => void shutDown());
-  process.on('SIGTERM', () => void shutDown());
-  process.on('SIGINT', () => void shutDown());
+  stdinLines.on('close', () => void close().then(() => process.exit(0)));
+  return { server: session.server, close, consoleOrigin: stacktapeApi.url };
 };
 
-void main();
+void main(JSON.parse(process.argv[2] ?? '{}') as WizardFixtureScenario).then(({ server, close, consoleOrigin }) => {
+  // The stand-in API also serves the stand-in Console device page, which the sign-in opens in a new tab.
+  console.log(JSON.stringify({ url: server.url, consoleOrigin }));
+  process.on('SIGTERM', () => void close().then(() => process.exit(0)));
+  process.on('SIGINT', () => void close().then(() => process.exit(0)));
+});

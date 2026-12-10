@@ -1,5 +1,5 @@
 /**
- * What the workspace says about each resource, and the order it tells it in.
+ * What the workspace says about each resource.
  *
  * One story per resource: its plain name, why it is there (the line of code that called for it), its price. The reveal
  * plays the stories one at a time, the diagram's hover cards and the editor's code lenses read them afterwards. Pure
@@ -116,15 +116,6 @@ export const citationOf = (story: ResourceStory, file: FileView | undefined): Ci
 };
 
 export type Chip = { id: string; label: string; kind: 'resource' | 'secrets' | 'external'; type?: string };
-
-/** The app first, then its data, then the rest: the order a person explains an architecture in. */
-const RANKS: ReadonlyArray<readonly [RegExp, number]> = [
-  [/^(nextjs|nuxt|sveltekit|astro|remix|solid-start)-web$|^web-service$/, 0],
-  [/^(private-service|worker-service|multi-container-workload|function|batch-job|hosting-bucket)$/, 1],
-  [/^(relational-database|redis-cluster|upstash-redis|dynamo-db-table|mongo-db-atlas-cluster|efs-filesystem)$/, 2],
-  [/^(bucket|sqs-queue|sns-topic|event-bus|open-search-domain|user-auth-pool|state-machine)$/, 3]
-];
-const rankOf = (type: string): number => RANKS.find(([pattern]) => pattern.test(type))?.[1] ?? 4;
 
 const squash = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -251,8 +242,8 @@ export const storyOf = (state: WizardState, name: string, resource: Resources[st
 
 /**
  * What stacktape.yml written so far costs, for the editor's header while the reveal writes it ("Estimate so far ·
- * $31/mo + usage"): "estimating…" until every resource written has a price (never "$0" beside a database), "Pay per
- * use" when nothing has a fixed price, then the fixed amount with "+ usage" once something is billed by use. Once every
+ * $31/mo + usage"): "estimating…" until every resource written has a price (never "$0" beside a database), then the
+ * fixed amount, with "+ usage" once something is billed by use. Once every
  * resource is told, it is the estimate's own total (`whole`, "$31/mo + pay-per-use costs"), so the reveal ends on
  * Review's number rather than on a sum of rounded parts.
  */
@@ -268,7 +259,6 @@ export const runningPrice = (
   if (written.length === 0 || written.some((story) => story.monthly === undefined)) return { text: 'estimating…' };
   const amount = written.reduce((sum, story) => sum + (story.monthly ?? 0), 0);
   const usage = written.some((story) => story.priceLabel === 'Pay per use');
-  if (amount === 0) return { text: 'Pay per use' };
   const rounded = Math.round(amount);
   return { text: `$${rounded.toLocaleString('en-US')}/mo${usage ? ' + usage' : ''}`, amount: rounded };
 };
@@ -337,13 +327,6 @@ export const evidenceSays = (story: Pick<ResourceStory, 'type' | 'technology' | 
 export const storiesOf = (state: WizardState, resources: Resources): Record<string, ResourceStory> =>
   Object.fromEntries(Object.entries(resources).map(([name, resource]) => [name, storyOf(state, name, resource)]));
 
-/** Resource names in telling order; resources of the same rank keep the file's order. */
-export const tellingOrder = (resources: Resources): string[] =>
-  Object.entries(resources)
-    .map(([name, resource], index) => ({ name, rank: rankOf(resource.type), index }))
-    .toSorted((left, right) => left.rank - right.rank || left.index - right.index)
-    .map(({ name }) => name);
-
 /**
  * The generated YAML cut into what the reveal types: everything up to and including `resources:`, one block per
  * resource (its key line to the next key), and whatever follows the resources. Joined in order they are the text.
@@ -379,13 +362,6 @@ export const yamlSegments = (
     text: yaml.slice(start.at, index + 1 < starts.length ? starts[index + 1]!.at : end)
   }));
   return { header, blocks, trailer: yaml.slice(end) };
-};
-
-/** One line per resource in the chips row, in the words the diagram uses: "Next.js site", "Postgres", "3 secrets". */
-const chipLabel = (story: ResourceStory, resource: Resources[string]): string => {
-  if (resource.type === 'relational-database') return story.plainName.replace(/ database$/, '');
-  if (story.plainName === 'Disk for SQLite data') return 'SQLite data';
-  return story.plainName;
 };
 
 /** The secrets a service reads that only the user can supply: API keys and the like, not generated passwords. */
@@ -427,7 +403,8 @@ export const revealPlan = (state: WizardState): RevealPlan | undefined => {
   const resources = state.composition?.resources ?? {};
   if (text === undefined || Object.keys(resources).length === 0) return undefined;
   const { header, blocks, trailer } = yamlSegments(text);
-  const order = tellingOrder(resources).filter((name) => blocks.some((block) => block.name === name));
+  // In the order they stand in the file: each is typed at its end, and nothing already written moves.
+  const order = blocks.map((block) => block.name).filter((name) => resources[name] !== undefined);
   if (order.length === 0) return undefined;
   const durationMs = stepDuration(order.length);
   const external = (state.facts?.dependencies ?? []).filter((dependency) => EXTERNAL_NAMES[dependency.kind]);
@@ -437,7 +414,7 @@ export const revealPlan = (state: WizardState): RevealPlan | undefined => {
     const service = serviceFor(state, name);
     const secrets = secretsOf(service);
     const chips: Chip[] = [
-      { id: name, label: chipLabel(story, resource), kind: 'resource', type: resource.type },
+      { id: name, label: story.plainName, kind: 'resource', type: resource.type },
       ...(secrets.length === 0
         ? []
         : [

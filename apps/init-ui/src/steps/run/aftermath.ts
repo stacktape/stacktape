@@ -20,7 +20,11 @@ export type Aftermath = 'nothing' | 'removed' | 'restored' | 'kept' | 'live' | '
 export const wasInterrupted = (deployment: Deployment): boolean => deployment.outcome?.code === 'USER_INTERRUPTION';
 
 /** Whether CloudFormation had been asked to create or update the stack. */
-export const reachedAws = (model: DeployModel): boolean => model.phases.some((phase) => phase.id === 'DEPLOY');
+export const reachedAws = (model: DeployModel): boolean => hasStarted(model, 'DEPLOY');
+
+/** A deploy in progress lists every phase ahead of it, so being listed is not being reached. */
+const hasStarted = (model: DeployModel, id: string): boolean =>
+  model.phases.some((phase) => phase.id === id && phase.status !== 'pending');
 
 /**
  * The wizard deploys with automatic rollback, so a stack that failed is deleted (a first deploy) or put back (an
@@ -32,7 +36,7 @@ export const aftermathOf = (deployment: Deployment, model: DeployModel, update: 
   if (code === 'AFTER_DEPLOY_HOOK_FAILED') return 'live';
   if (deployment.keptPartialProgress === true) return 'kept';
   if (!reachedAws(model)) return 'nothing';
-  if (model.phases.some((phase) => phase.id === 'POST_DEPLOY')) return 'live';
+  if (hasStarted(model, 'POST_DEPLOY')) return 'live';
   if (isRollingBack(model) || code === 'STACK_ERROR') return update ? 'restored' : 'removed';
   return 'unknown';
 };

@@ -40,7 +40,11 @@ const sectionsOf = (log: readonly LogEntry[], phases: readonly DeployPhase[]): S
       sections.push({ entry, ...withPhase(phases, entry.phase), lines: [] });
       continue;
     }
-    sections.at(-1)!.lines.push(entry);
+    const { lines } = sections.at(-1)!;
+    const last = lines.at(-1);
+    // The CLI says the same more than once (each upload of an artifact): once is enough. A build's output stays whole.
+    if (entry.level !== 'output' && last?.text === entry.text && last.source === entry.source) continue;
+    lines.push(entry);
   }
   return sections.filter((section) => section.entry !== undefined || section.lines.length > 0);
 };
@@ -171,7 +175,7 @@ export function DeployLog({
         role="log"
       >
         {visible.length === 0 && (
-          <p className="r-log-empty">{narrowed ? 'No line matches.' : 'The deploy has not written anything yet.'}</p>
+          <p className="r-log-empty">{narrowed ? 'No matching lines.' : 'No log output yet.'}</p>
         )}
         {visible.map((section, index) => {
           const phase = section.phase;
@@ -234,7 +238,7 @@ export function DeployLog({
       <div className="r-log-foot">
         <span>
           {narrowed ? `${shownLines} of ` : ''}
-          {model.log.filter((entry) => entry.kind === 'line').length} lines
+          {sections.reduce((sum, section) => sum + section.lines.length, 0)} lines
         </span>
         {live && !following && !narrowed && (
           <button
@@ -247,7 +251,7 @@ export function DeployLog({
             type="button"
           >
             <BiDownArrowAlt aria-hidden size={15} />
-            Latest
+            Jump to latest
           </button>
         )}
       </div>

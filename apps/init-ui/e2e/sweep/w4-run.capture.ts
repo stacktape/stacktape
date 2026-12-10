@@ -39,7 +39,7 @@ const consoleRow = (page: Page) => page.getByRole('region', { name: 'Stacktape C
 
 /** The deploy has nothing more to report until it is released: the page's counts stopped moving. */
 const heldStill = async (page: Page) => {
-  const counts = () => page.locator('.w-run-count, .w-run-op').allInnerTexts();
+  const counts = () => page.locator('.r-phase-meta, .w-run-op').allInnerTexts();
   let before = '';
   let still = 0;
   /* oxlint-disable no-await-in-loop -- polling */
@@ -67,7 +67,7 @@ const openDelete = async (page: Page) => {
 
 const waitForLive = (page: Page) => page.getByRole('region', { name: 'Live' }).waitFor({ timeout: 60_000 });
 
-const waitForFailed = (page: Page) => page.locator('.w-fail').waitFor({ timeout: 60_000 });
+const waitForFailed = (page: Page) => page.locator('.r-failed').waitFor({ timeout: 60_000 });
 
 const shootTip = async (context: FlowContext, title: string, note: string, about: string) => {
   await context.shoot({ title, note, overlay: true, hover: true, reach: () => openTip(context, info(context, about)) });
@@ -138,12 +138,6 @@ flow(
         await heldStill(page);
       }
     });
-    await shootTip(
-      context,
-      'Help about AWS resources',
-      'While the app deploys, they asked what "AWS resources" counts.',
-      'AWS resources'
-    );
     wizard.release('deploy');
     await shoot({
       title: 'Waiting on the database',
@@ -158,16 +152,6 @@ flow(
       note: 'While the database is created, they opened "Shared setup" in the steps to see what AWS created there.',
       reach: () => progress(page).getByRole('region', { name: 'Shared setup' }).locator('.r-group-head').click()
     });
-    const all = progress(page)
-      .getByRole('button', { name: /^Show all/ })
-      .first();
-    if (await all.isVisible()) {
-      await shoot({
-        title: 'All resources of a part shown',
-        note: 'They pressed "Show all" under that part.',
-        reach: () => all.click()
-      });
-    }
     await progress(page).getByRole('region', { name: 'Shared setup' }).locator('.r-group-head').click();
     await shoot({
       title: 'A finished step opened',
@@ -186,23 +170,6 @@ flow(
         await page.waitForTimeout(600);
       }
     });
-    await shoot({
-      title: 'A part pressed on the diagram',
-      note: 'They pressed (tapped) the database in the diagram while it is being created.',
-      viewportOnly: true,
-      hover: true,
-      reach: async () => {
-        await page.locator('[data-iso-kind="node"][data-iso-id="mainDatabase"]').first().click({ force: true });
-        await page.waitForTimeout(600);
-      }
-    });
-    await page.mouse.move(1, 1);
-    const close = page
-      .getByRole('button', { name: /^Close/ })
-      .filter({ visible: true })
-      .first();
-    if (await close.isVisible()) await close.click();
-
     await shoot({
       title: 'Deploy log',
       note: 'They opened the Log tab while the database is created.',
@@ -411,10 +378,28 @@ flow('the CLI stops while deploying', { ...NEW_CUSTOMER, deploy: 'held' }, async
     note: 'They pressed Ctrl+C in the terminal while AWS was creating the database, which stops the deploy.',
     reach: async () => {
       await wizard.stop();
-      await page.getByText('Lost the connection to stacktape init').waitFor({ timeout: 10_000 });
+      await page.getByRole('heading', { name: 'stacktape init was stopped' }).waitFor({ timeout: 20_000 });
     }
   });
 });
+
+flow(
+  'the CLI stops while building',
+  { ...NEW_CUSTOMER, deployPace: 'paced', deployHolds: ['building'] },
+  async ({ page, start, shoot }) => {
+    const wizard = await start();
+    await deployFromStart(page);
+    await page.getByText('Linting and checking validity').first().waitFor({ timeout: 20_000 });
+    await shoot({
+      title: 'Terminal stopped while building',
+      note: 'They pressed Ctrl+C in the terminal while the app was being built, before anything was sent to AWS.',
+      reach: async () => {
+        await wizard.stop();
+        await page.getByRole('heading', { name: 'stacktape init was stopped' }).waitFor({ timeout: 20_000 });
+      }
+    });
+  }
+);
 
 // ── Failed ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -491,10 +476,10 @@ flow('failing', { ...NEW_CUSTOMER, deploy: 'fail', deployHolds: ['rolling-back']
   });
   await shoot({
     title: 'Back at the file after a failure',
-    note: 'On the failed deploy they pressed "View the database setting in stacktape.yml".',
+    note: 'On the failed deploy they pressed "Edit stacktape.yml".',
     viewportOnly: true,
     reach: async () => {
-      await page.getByRole('button', { name: /View the database setting/ }).click();
+      await page.getByRole('button', { name: /^Edit stacktape\.yml/ }).click();
       await page.getByRole('button', { name: 'Continue to deploy' }).waitFor();
       await page.waitForTimeout(1200);
     }
@@ -524,7 +509,7 @@ flow('the CLI stops after a failure', { ...NEW_CUSTOMER, deploy: 'fail', account
     viewportOnly: true,
     reach: async () => {
       await wizard.stop();
-      await page.getByText('Lost the connection to stacktape init').waitFor({ timeout: 10_000 });
+      await page.getByText('was stopped. Deploy again from').waitFor({ timeout: 20_000 });
     }
   });
 });
@@ -611,6 +596,7 @@ for (const [title, note, scenario] of [
     'Migration after the deploy failed',
     'The app deployed and is running, but the database migration that runs right after the deploy failed. Nothing was rolled back.',
     {
+      failsAfterDeploy: true,
       deployError:
         'The deployment finished, but the afterDeploy hook migrate failed.\nCommand `npx drizzle-kit migrate` exited with code 1: relation "users" already exists'
     }
@@ -680,6 +666,22 @@ flow(
         await page.getByRole('heading', { name: 'Deploying to dev' }).waitFor({ timeout: 20_000 });
         await page.waitForTimeout(2500);
       }
+    });
+  }
+);
+
+flow(
+  'a repair that costs more',
+  { ...NEW_CUSTOMER, deploy: 'fail', repair: 'costs-more' },
+  async ({ page, start, shoot }) => {
+    const wizard = await start();
+    await deployFromStart(page);
+    await page.getByRole('heading', { name: 'Fixing what went wrong' }).waitFor({ timeout: 30_000 });
+    wizard.release('repair');
+    await shoot({
+      title: 'Failed, a fix waits for a click',
+      note: 'The deploy failed. Claude Code found a fix, which makes the app more expensive, so it waits for them.',
+      reach: () => waitForFailed(page)
     });
   }
 );
@@ -1162,7 +1164,7 @@ flow('the CLI stops after the deploy', NEW_CUSTOMER, async ({ page, start, shoot
     viewportOnly: true,
     reach: async () => {
       await wizard.stop();
-      await page.getByText('Lost the connection to stacktape init').waitFor({ timeout: 10_000 });
+      await page.getByText('was stopped, so the buttons above are off').waitFor({ timeout: 10_000 });
     }
   });
 });

@@ -108,7 +108,7 @@ test('a scan that the CLI left says so instead of scanning on', async ({ page, s
   const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out', scan: 'held' });
   await page.goto(wizard.url);
   await page.getByRole('button', { name: 'Analyze my project' }).click();
-  await expect(page.locator('.ws-elapsed')).toBeVisible();
+  await expect(page.locator('.ws-tree-beam')).toBeVisible();
   await wizard.stop();
   await expect(page.locator('.w-stopped')).toContainText('Run it again');
   const beam = page.locator('.ws-tree-beam');
@@ -133,4 +133,30 @@ test('a step that fails to draw leaves the header, so another step can be opened
   await expect(page.getByRole('heading', { name: 'This step could not be shown' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Progress' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Reload the page' })).toBeVisible();
+});
+
+test('an analysis can be stopped, and given up on for one without AI once it takes too long', async ({
+  page,
+  startWizard
+}) => {
+  await page.clock.install();
+  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out', scan: 'held' });
+  await page.goto(wizard.url);
+  await page.getByRole('button', { name: 'Analyze my project' }).click();
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(startHeading(page)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Analyze my project' }).click();
+  await expect(page.locator('.ws-elapsed')).toContainText('of about 1 min');
+  const withoutAi = page.getByRole('button', { name: 'Analyze without AI instead' });
+  await expect(withoutAi).toHaveCount(0);
+  await page.clock.fastForward('01:05');
+  await expect(page.locator('.ws-elapsed')).toContainText('longer than usual');
+  await withoutAi.click();
+  await expect(page.locator('.ws-status')).toContainText('Stacktape is reading manifests and config files');
+  await expect(withoutAi).toHaveCount(0);
+  wizard.release('scan');
+  await page.getByRole('button', { name: /^Skip/ }).click({ timeout: 15_000 });
+  await expect(reviewHeading(page)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Analyzed without AI')).toBeVisible();
 });

@@ -12,7 +12,8 @@ import { connect, LinkUsedError, SessionError, type ConnectionState, type Sessio
 import { AnalyzeFailedStep } from './steps/AnalyzeFailedStep';
 import { DeployStep } from './steps/DeployStep';
 import { EmptyStep } from './steps/EmptyStep';
-import { DeployFailedStep, DeployingStep, LiveStep } from './steps/RunStep';
+import { DeployFailedStep } from './steps/run/DeployFailedStep';
+import { RunStep } from './steps/RunStep';
 import { useNow } from './steps/run/use-now';
 import { StartStep } from './steps/StartStep';
 import { Workspace } from './workspace/Workspace';
@@ -29,7 +30,7 @@ const LAYOUT: Record<Screen, Layout> = {
   review: 'workspace',
   deploy: 'form',
   deploying: 'workspace',
-  live: 'form',
+  live: 'workspace',
   failed: 'form'
 };
 
@@ -55,6 +56,8 @@ export function App() {
   const { step, go, open } = useNavigation(state);
   const [format, setFormat] = useState<'yaml' | 'typescript'>('yaml');
   const [stage, setStage] = useState('dev');
+  /** The line of the file a failed deploy sends the person to. */
+  const [fileLine, setFileLine] = useState<number | undefined>();
   /** The analysis result is still being told on the workspace: the navigation stays on Analyze until it ends. */
   const [isRevealing, setRevealing] = useState(false);
 
@@ -79,6 +82,7 @@ export function App() {
   }, [open]);
 
   const deploymentStatus = state?.deployment?.status;
+  useEffect(() => setFileLine(undefined), [deploymentStatus]);
 
   const run = useCallback(async (label: string, action: () => Promise<unknown>, whenItFails: string) => {
     setBusy(label);
@@ -120,7 +124,7 @@ export function App() {
     void run(
       'write',
       () => session.write(writtenFormat(state, format)),
-      "Couldn't save the file. Check the terminal, then try again."
+      "Couldn't save the file. Check your terminal and try saving again."
     );
   }, [state, session, screen, busy, connection, format, run]);
 
@@ -181,7 +185,11 @@ export function App() {
   const deployment = state.deployment;
   const startAnalysis = (agentId: string, modelId: string, label = 'start') => {
     const again = Object.keys(state.composition?.resources ?? {}).length > 0;
-    void run(label, () => session.start(agentId, modelId, again), 'That analysis could not be started.');
+    void run(
+      label,
+      () => session.start(agentId, modelId, again),
+      "Couldn't start the analysis. Check your terminal and try again."
+    );
   };
   /** `changed`: the deploy did not start, because AWS no longer has what the page showed. */
   const deployTo = async (
@@ -196,7 +204,7 @@ export function App() {
         const next = await session.deploy(deployStage, region, expected);
         isStarted = next.deployment !== undefined && next.deployment.startedAt !== state.deployment?.startedAt;
       },
-      "Couldn't start the deploy. Check the terminal, then try again."
+      "Couldn't start the deploy. Check your terminal and try again."
     );
     return isStarted ? 'started' : isAnswered ? 'changed' : 'failed';
   };
@@ -228,7 +236,7 @@ export function App() {
         const isAwsBusy = target?.status === 'blocked' && (target.stackStatus ?? '').endsWith('IN_PROGRESS');
         if (next.deployment?.status === 'failed' && !isAwsBusy) go('deploy');
       },
-      "Couldn't start the deploy. Check the terminal, then try again."
+      "Couldn't start the deploy. Check your terminal and try again."
     );
   };
 
@@ -247,8 +255,8 @@ export function App() {
           ? { text: actionFailure.text, onDismiss: () => setActionFailure(undefined) }
           : undefined
       }
-      // Analyze turns into Review in place: one page.
-      page={screen === 'analyze' ? 'review' : screen}
+      // Analyze turns into Review in place, and Deploying into Live: one page each.
+      page={screen === 'analyze' ? 'review' : screen === 'live' ? 'deploying' : screen}
       path={pathFor(state, step, isStopped ? undefined : go, isRevealing)}
       projectName={state.projectName}
       repositoryPath={state.repositoryPath}
@@ -266,12 +274,24 @@ export function App() {
         <AnalyzeFailedStep
           busy={busy}
           onRetry={() => startAnalysis(state.choice?.agentId ?? 'none', state.choice?.modelId ?? 'default')}
+          onWithAgent={(agentId) => startAnalysis(agentId, 'default', 'start-agent')}
           onWithoutAi={() => startAnalysis('none', 'default', 'start-plain')}
           state={state}
         />
       )}
       {screen === 'empty' && (
-        <EmptyStep busy={busy} onAnalyzeWithAgent={(agentId) => startAnalysis(agentId, 'default')} state={state} />
+        <EmptyStep
+          busy={busy}
+          onAnalyzeWithAgent={(agentId) => startAnalysis(agentId, 'default')}
+          onOpenFolder={(folder) =>
+            void run(
+              `open:${folder}`,
+              () => session.openFolder(folder),
+              "Couldn't open the folder. Check your terminal and try again."
+            )
+          }
+          state={state}
+        />
       )}
       {(screen === 'analyze' || screen === 'review') && (
         // One element for both screens: Analyze turns into Review in place.
@@ -288,19 +308,34 @@ export function App() {
               const ok = await run(
                 'write',
                 () => session.write(writtenFormat(state, format)),
-                "Couldn't save the file. Check the terminal, then try again."
+                "Couldn't save the file. Check your terminal and try saving again."
               );
               if (ok) go('deploy');
             })()
           }
           onDecision={(id, value) => void run(id, () => session.answer(id, value), 'That change could not be applied.')}
           onFormatChange={setFormat}
+          openAtLine={fileLine}
           onSetting={(change) =>
             void run('setting', () => session.setSetting(change), 'That setting could not be applied.')
           }
           onRegion={(region) => void run('region', () => session.setRegion(region), 'That region could not be chosen.')}
           onReturn={isDeployed ? () => go('run') : undefined}
           onRevealing={setRevealing}
+          onStop={() =>
+            void run(
+              'stop-analysis',
+              () => session.stopAnalysis(),
+              "Couldn't stop the analysis. Check your terminal and try again."
+            )
+          }
+          onWithoutAgent={() =>
+            void run(
+              'start-plain',
+              () => session.start('none', 'default', true),
+              "Couldn't start the analysis. Check your terminal and try again."
+            )
+          }
           session={session}
           state={state}
         />
@@ -367,29 +402,31 @@ export function App() {
           state={state}
         />
       )}
-      {screen === 'deploying' && model !== undefined && (
-        <DeployingStep isStopped={isStopped} model={model} state={state} />
-      )}
       {screen === 'failed' && model !== undefined && deployment !== undefined && (
         <DeployFailedStep
           busy={busy}
           model={model}
-          onBackToFile={() => {
+          onBackToDeploy={() => go('deploy')}
+          onBackToFile={(line) => {
+            setFileLine(line);
             go('review');
-            setTimeout(() => document.getElementById('config-file')?.scrollIntoView({ behavior: 'smooth' }), 50);
           }}
           isStopped={isStopped}
           onDeployAgain={() => deployAgain(deployment.stage, deployment.region)}
           state={state}
         />
       )}
-      {screen === 'live' && model !== undefined && (
-        <LiveStep
+      {(screen === 'deploying' || screen === 'live') && model !== undefined && (
+        <RunStep
           busy={busy}
           isStopped={isStopped}
           model={model}
           onConnectCodingAgent={() =>
-            void run('coding-agent', () => session.connectCodingAgent(), 'The coding agent could not be connected.')
+            void run(
+              'coding-agent',
+              () => session.connectCodingAgent(),
+              `Could not connect the coding agent. Try again or run ${cli('mcp add')}.`
+            )
           }
           onConsoleConnection={async (action) => {
             let next: WizardState | undefined;
@@ -399,20 +436,20 @@ export function App() {
                 next = await session.consoleConnection(action);
               },
               action === 'connect'
-                ? 'Connecting to the Console could not be started.'
-                : 'Could not set the offer aside.'
+                ? `Could not start Console connection. Try again or run ${cli('connect')}.`
+                : 'Could not dismiss the Console offer. Try again.'
             );
             return next;
           }}
           onPipeline={(pipelineStage, region) =>
-            void run('pipeline', () => session.pipeline(pipelineStage, region), 'The pipeline could not be written.')
+            void run(
+              'pipeline',
+              () => session.pipeline(pipelineStage, region),
+              'Could not write the pipeline file. Check folder permissions and try again.'
+            )
           }
           onRecheck={() =>
-            void run(
-              'recheck',
-              () => session.recheck(),
-              "Couldn't check AWS again. Check the terminal, then try again."
-            )
+            void run('recheck', () => session.recheck(), "Couldn't check AWS again. Check your terminal and try again.")
           }
           onSignIn={(request) => session.signIn(request)}
           state={state}

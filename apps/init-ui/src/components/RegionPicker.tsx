@@ -58,6 +58,9 @@ export function RegionPicker({
       hideLabel={hideLabel}
       {...(width === undefined ? {} : { width })}
       label="Region"
+      // The list is short enough to show whole. Without room for all of it below (the picker sits low on Review, above
+      // the bar), it opens upwards instead of being cut by the window's edge.
+      minMenuHeight={280}
       name="region"
       onChange={(selected) => {
         if (selected !== null && !Array.isArray(selected)) onChange((selected as SelectOption<string>).value);

@@ -14,7 +14,7 @@ import { Tabs } from '@stacktape/ui-react/tabs';
 import { TextField } from '@stacktape/ui-react/text-field';
 import { Tooltip } from '@stacktape/ui-react/tooltip';
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { BiChevronDown, BiChevronLeft, BiChevronRight, BiErrorCircle, BiKey } from 'react-icons/bi';
+import { BiChevronLeft, BiChevronRight, BiErrorCircle, BiKey } from 'react-icons/bi';
 import { AnimatedPrice } from '../components/AnimatedPrice';
 import { Expand } from '../components/Expand';
 import { InfoTip } from '../components/InfoTip';
@@ -53,7 +53,8 @@ function SettingName({ setting }: { setting: ResourceSetting }) {
     <div className="rv-setting-label">
       <span className="rv-setting-name">
         {setting.label}
-        <InfoTip about={setting.label.toLowerCase()}>{setting.about}</InfoTip>
+        {/* An alarm's rule is the line under its name, and the group's mark says where alarms go. */}
+        {setting.group !== 'alerts' && <InfoTip about={setting.label.toLowerCase()}>{setting.about}</InfoTip>}
       </span>
       <span className="rv-setting-term" title={`properties.${setting.path}`}>
         {setting.awsTerm}
@@ -72,8 +73,8 @@ type ControlProps = {
 };
 
 /**
- * A few short options side by side. A priced setting's options are two lines, the option and what it would change the
- * price by, so an option is as wide with a price as without one and the control does not move under the pointer.
+ * A few short options side by side. A priced setting's options have room for two lines, the option and what it would
+ * change the price by, so the control is one size with a price and without one and does not move under the pointer.
  */
 function Segmented({ resourceName, setting, value, price, disabled, onChange }: ControlProps) {
   return (
@@ -92,7 +93,7 @@ function Segmented({ resourceName, setting, value, price, disabled, onChange }: 
         const text = (
           <span className="rv-option">
             <span>{option.label}</span>
-            {setting.priced && <span className="rv-option-price">{delta?.text ?? ' '}</span>}
+            {delta !== undefined && <span className="rv-option-price">{delta.text}</span>}
           </span>
         );
         const help = option.disabledReason ?? option.detail;
@@ -156,10 +157,12 @@ function Dropdown({ resourceName, setting, value, price, disabled, onChange }: C
   );
 }
 
-/** On or off, with what turning it on (or off) would change the price by. */
+/**
+ * On or off, with what turning it on would add. Nothing stands beside a switch that is on: a minus there reads as a
+ * discount for having it.
+ */
 function Toggle({ resourceName, setting, value, price, disabled, onChange }: ControlProps) {
-  const other = !(value === true);
-  const delta = optionPrice(price, resourceName, setting, other);
+  const delta = value === true ? undefined : optionPrice(price, resourceName, setting, true);
   return (
     <span className="rv-toggle">
       {delta !== undefined && <span className="rv-option-price">{delta.text}</span>}
@@ -220,7 +223,7 @@ function SizeList({
                 {amount !== undefined ? (
                   amount.text
                 ) : perMillion !== undefined ? (
-                  <Tooltip content="For a million requests of 100 ms each" maxWidth={240} placement="top">
+                  <Tooltip content="For a million requests of 100 ms each" maxWidth={300} placement="top">
                     <span>{exactMoney(perMillion)} / 1M req</span>
                   </Tooltip>
                 ) : price === undefined && setting.priced && !hasNoPrice ? (
@@ -269,20 +272,31 @@ function DomainField({ setting, value, disabled, onChange }: ControlProps) {
       />
       <p className="rv-domain-note" data-tone={invalid ? 'error' : undefined} role={invalid ? 'alert' : undefined}>
         {invalid
-          ? 'A domain like app.example.com'
+          ? 'Enter a valid domain, like app.example.com'
           : trimmed === ''
-            ? ' '
+            ? '\u00A0'
             : 'Needs a Route 53 hosted zone for this domain in the AWS account you deploy to'}
       </p>
     </form>
   );
 }
 
+const labelLength = (setting: ResourceSetting) => setting.options.reduce((sum, option) => sum + option.label.length, 0);
+
 const isShortChoice = (setting: ResourceSetting) =>
   // Priced options carry their price under them: more than three no longer fit side by side.
-  setting.options.length <= (setting.priced ? 3 : 5) &&
-  setting.options.reduce((sum, option) => sum + option.label.length, 0) <= 34 &&
-  setting.id !== 'version';
+  setting.options.length <= (setting.priced ? 3 : 5) && labelLength(setting) <= 34 && setting.id !== 'version';
+
+/**
+ * Whether a setting's control goes under its name. Decided by the setting, never by what happens to fit: a control
+ * that is beside its name stays there whatever is picked, priced or disabled.
+ */
+const goesBelow = (setting: ResourceSetting) =>
+  setting.control === 'size' ||
+  setting.control === 'domain' ||
+  (setting.control === 'choice' &&
+    isShortChoice(setting) &&
+    (setting.priced || setting.options.length > 3 || labelLength(setting) > 16));
 
 /**
  * One setting: its name, its control, and under them only what is about this setting alone (why this one cannot be
@@ -324,7 +338,7 @@ export function SettingRow({
     disabled: disabled || own !== undefined,
     onChange
   };
-  const wide = setting.control === 'size' || setting.control === 'domain';
+  const wide = goesBelow(setting);
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (isMarked) row.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -413,9 +427,15 @@ function PriceBreakdown({
       {keyedLines(lines).map(({ line, key }, index) => (
         <div data-usage={line.monthly === undefined ? 'true' : undefined} key={key}>
           <dt>{costLineLabel(line)}</dt>
-          <dd>{line.monthly === undefined ? (usageRate(line) ?? 'By use') : `${amounts[index]}/mo`}</dd>
+          <dd>{line.monthly === undefined ? (usageRate(line) ?? 'Pay per use') : `${amounts[index]}/mo`}</dd>
         </div>
       ))}
+      {amount !== undefined && lines.filter((line) => line.monthly !== undefined).length > 1 && (
+        <div data-total="true">
+          <dt>Fixed</dt>
+          <dd>{money(amount)}/mo</dd>
+        </div>
+      )}
       {upTo !== undefined && (
         <div data-example="true">
           <dt>{maximumLabel(type)}</dt>
@@ -436,9 +456,6 @@ function PriceBreakdown({
 const ALERTS_ABOUT =
   'An alarm shows in CloudWatch in your AWS account. It is sent nowhere until you add a target to it (an email address, a Slack channel) in stacktape.yml or in the Stacktape Console.';
 
-/** Why a control is off while the file is TypeScript that works its value out. */
-export const SET_BY_CODE = 'Your code sets this';
-
 export type ResourcePanelProps = {
   name: string;
   resource: Resource;
@@ -447,10 +464,8 @@ export type ResourcePanelProps = {
   price: Price | undefined;
   /** There is no estimate for this file and none is coming. */
   hasNoPrice: boolean;
-  /** Why nothing can be changed right now (disconnected, deploying, the file cannot be read), said once. */
+  /** Why nothing can be changed right now (disconnected, deploying, the file has a problem), said once. */
   lockedReason: string | undefined;
-  /** A change is on its way: the controls wait for a moment, and nothing is said about it. */
-  isBusy: boolean;
   /** Settings the user's own code in stacktape.ts decides. */
   setByCode: readonly string[];
   /** Values just picked, shown until the file says them. */
@@ -479,7 +494,6 @@ export function ResourcePanel({
   price,
   hasNoPrice,
   lockedReason,
-  isBusy,
   setByCode,
   pending,
   markedSetting,
@@ -497,11 +511,15 @@ export function ResourcePanel({
   const service = awsServiceOf(resource);
   const lines = costLinesOf(price, name);
   const isKnown = isKnownResourceType(resource.type);
+  const reasonFor = (setting: ResourceSetting) => (setByCode.includes(setting.id) ? 'Your code sets this' : undefined);
+  const copies = pending.minInstances ?? settings.find((setting) => setting.id === 'minInstances')?.value;
   const noteFor = (setting: ResourceSetting) => {
     const upTo = price?.resourceUpTo?.[name];
-    return setting.id === 'maxInstances' && upTo !== undefined
-      ? `Up to ${money(upTo)}/mo while every copy runs`
-      : undefined;
+    if (setting.id === 'maxInstances' && upTo !== undefined) return `Up to ${money(upTo)}/mo while every copy runs`;
+    // A size's price is the resource's, so with two copies every size costs twice as much: say that it is.
+    if (setting.control === 'size' && typeof copies === 'number' && copies > 1)
+      return `Prices are for ${copies} copies`;
+    return undefined;
   };
 
   // Opened from a row or the picture, the keyboard is at the way back; the panel takes Escape for the same.
@@ -510,14 +528,14 @@ export function ResourcePanel({
 
   const row = (setting: ResourceSetting) => (
     <SettingRow
-      disabled={lockedReason !== undefined || isBusy}
+      disabled={lockedReason !== undefined}
       hasNoPrice={hasNoPrice}
       isMarked={setting.id === markedSetting}
       key={setting.id}
       note={noteFor(setting)}
       onChange={(value) => onSetting(setting.id, value)}
       price={price}
-      reason={setByCode.includes(setting.id) ? SET_BY_CODE : undefined}
+      reason={reasonFor(setting)}
       resourceName={name}
       setting={setting}
       value={pending[setting.id] ?? setting.value}
@@ -551,10 +569,19 @@ export function ResourcePanel({
       role="presentation"
     >
       <header className="rv-resource-head">
-        <button className="rv-back" onClick={onBack} ref={back} type="button">
-          <BiChevronLeft aria-hidden size={18} />
-          {backLabel}
-        </button>
+        <div className="rv-resource-nav">
+          <button className="rv-back" onClick={onBack} ref={back} type="button">
+            <BiChevronLeft aria-hidden size={18} />
+            {backLabel}
+          </button>
+          {/* Why nothing here can be changed right now, said once. */}
+          {lockedReason !== undefined && (
+            <output className="rv-locked">
+              <BiErrorCircle aria-hidden size={14} />
+              {lockedReason}
+            </output>
+          )}
+        </div>
         <div className="rv-resource-title">
           <ResourceTile type={resource.type} />
           <h2 className="rv-resource-name">{isKnown ? (story?.plainName ?? name) : name}</h2>
@@ -572,17 +599,10 @@ export function ResourcePanel({
               </InfoTip>
             )}
           </span>
-          {lockedReason === undefined ? (
-            <p className="rv-resource-sub">
-              <code>{name}</code>
-              {service !== undefined && <span> · {service}</span>}
-            </p>
-          ) : (
-            <output className="rv-resource-sub rv-resource-locked">
-              <BiErrorCircle aria-hidden size={14} />
-              {lockedReason}
-            </output>
-          )}
+          <p className="rv-resource-sub" title={service === undefined ? name : `${name} · ${service}`}>
+            <code>{name}</code>
+            {service !== undefined && <span> · {service}</span>}
+          </p>
         </div>
       </header>
 
@@ -591,7 +611,7 @@ export function ResourcePanel({
       {settings.length === 0 && (
         <p className="rv-empty">
           {isKnown ? (
-            'Nothing to set here. Edit its block in the file for anything else.'
+            'No settings here. Edit this resource in the file for anything else.'
           ) : (
             <>
               Stacktape has no resource type <code>{resource.type}</code>. Correct <code>type</code> in its block.
@@ -608,9 +628,11 @@ export function ResourcePanel({
             onClick={() => setShowAdvanced(!advancedOpen)}
             type="button"
           >
-            <span>More settings</span>
-            <span className="rv-more-names">{folded.map((setting) => setting.label).join(' · ')}</span>
-            <BiChevronDown aria-hidden size={18} />
+            <BiChevronRight aria-hidden size={18} />
+            <span className="rv-more-text">
+              <span>More settings</span>
+              <span className="rv-more-names">{folded.map((setting) => setting.label).join(' · ')}</span>
+            </span>
           </button>
           <Expand id={advancedId} isOpen={advancedOpen}>
             {groups(folded)}
@@ -662,7 +684,8 @@ export function ResourceRows({
   hovered,
   selected,
   onSelect,
-  rowRef
+  rowRef,
+  attention
 }: {
   entries: readonly ResourceEntry[];
   external: readonly ExternalEntry[];
@@ -676,15 +699,22 @@ export function ResourceRows({
   onSelect: (name: string) => void;
   /** Hands each row's button to the page, which gives the keyboard back to the row a panel was opened from. */
   rowRef: (name: string, element: HTMLButtonElement | null) => void;
+  /** Choices the analysis made that it marked as worth checking: how many, and the way to them. */
+  attention?: { count: number; onOpen: () => void } | undefined;
 }) {
   return (
-    <section aria-label="Resources" className="rv-group rv-list" data-dense={entries.length > 4 ? 'true' : undefined}>
+    <section
+      aria-label="Resources"
+      className="rv-group rv-list"
+      // Every line of the list counts: the secrets and what is not created take room under the picture too.
+      data-dense={entries.length + external.length + (estimate?.secrets === undefined ? 0 : 1) > 4 ? 'true' : undefined}
+    >
       <h3 className="rv-group-title">Resources</h3>
       <ul aria-label="Resources" className="rv-rows">
         {entries.map((entry) => {
           const isKnown = isKnownResourceType(entry.resource.type);
           const facts = resourceFacts(entry.resource, entry.settings);
-          const isPublic = facts.endsWith(' · public address');
+          const isPublic = facts.endsWith(' · public');
           return (
             <li key={entry.name}>
               <button
@@ -702,9 +732,9 @@ export function ResourceRows({
                   <small>
                     {isPublic ? (
                       <>
-                        {facts.slice(0, -'public address'.length)}
+                        {facts.slice(0, -'public'.length)}
                         <Tooltip content={PUBLIC_DATABASE_ABOUT} maxWidth={300} placement="bottom">
-                          <span className="rv-row-public">public address</span>
+                          <span className="rv-row-public">public</span>
                         </Tooltip>
                       </>
                     ) : (
@@ -767,6 +797,15 @@ export function ResourceRows({
           </li>
         ))}
       </ul>
+      {attention !== undefined && (
+        <button className="rv-attention" onClick={attention.onOpen} type="button">
+          <BiErrorCircle aria-hidden size={16} />
+          <span>
+            {attention.count} {attention.count === 1 ? 'choice' : 'choices'} worth a look
+          </span>
+          <BiChevronRight aria-hidden size={18} />
+        </button>
+      )}
     </section>
   );
 }
@@ -793,7 +832,7 @@ export function CostCard({
 }) {
   const unpriced = estimate?.unpriced ?? [];
   return (
-    <section aria-label="Monthly cost" className="rv-costs">
+    <section aria-label="Estimated cost" className="rv-costs">
       <p className="rv-eyebrow">Estimated monthly cost</p>
       <p className="rv-total">
         {estimate !== undefined ? (
@@ -812,7 +851,7 @@ export function CostCard({
         ) : hasNoPrice ? (
           <span className="rv-total-missing">No estimate for this file</span>
         ) : (
-          <span aria-label="Pricing" className="rv-skeleton rv-skeleton--total" />
+          <span aria-label="Estimating…" className="rv-skeleton rv-skeleton--total" />
         )}
       </p>
       {estimate !== undefined && (
@@ -830,7 +869,7 @@ export function CostCard({
           {notIncluded !== undefined && <> · {notIncluded} not included</>}
         </p>
       )}
-      <TrafficExamples entries={entries} price={price} />
+      <TrafficExamples entries={entries} fixed={estimate?.total} price={price} />
     </section>
   );
 }
@@ -839,13 +878,23 @@ export function CostCard({
  * "+ usage" in numbers: the month's total at a hundred thousand, a million and ten million requests, for a stack with
  * anything billed per request.
  */
-function TrafficExamples({ entries, price }: { entries: readonly ResourceEntry[]; price: Price | undefined }) {
+function TrafficExamples({
+  entries,
+  price,
+  fixed
+}: {
+  entries: readonly ResourceEntry[];
+  price: Price | undefined;
+  /** The total the card states. */
+  fixed: number | undefined;
+}) {
   const examples = trafficExamples(
     price,
     entries.map((entry) => {
       const memory = entry.settings.find((setting) => setting.id === 'memory')?.value;
       return { name: entry.name, ...(typeof memory === 'number' ? { memoryMb: memory } : {}) };
-    })
+    }),
+    { fixed }
   );
   if (examples === undefined) return null;
   return (
@@ -853,8 +902,7 @@ function TrafficExamples({ entries, price }: { entries: readonly ResourceEntry[]
       <p className="rv-traffic-title">
         With traffic
         <InfoTip about="the traffic estimate" placement="bottom-start">
-          The fixed amount plus requests at 100 ms each. Data sent out to visitors is billed on top (the first 100 GB a
-          month are free).
+          Fixed estimate plus requests at 100 ms each. Data sent out to visitors is billed on top.
         </InfoTip>
       </p>
       <dl className="rv-traffic-rows">
@@ -870,10 +918,26 @@ function TrafficExamples({ entries, price }: { entries: readonly ResourceEntry[]
 }
 
 /** A section of the overview with a small heading, the same look as a resource's setting groups. */
-export function OverviewSection({ title, children, note }: { title: string; children: ReactNode; note?: ReactNode }) {
+export function OverviewSection({
+  title,
+  count,
+  id,
+  children,
+  note
+}: {
+  title: string;
+  /** How many things the section holds, when the reader should know before scrolling. */
+  count?: number | undefined;
+  id?: string;
+  children: ReactNode;
+  note?: ReactNode;
+}) {
   return (
-    <section aria-label={title} className="rv-group">
-      <h3 className="rv-group-title">{title}</h3>
+    <section aria-label={title} className="rv-group" id={id}>
+      <h3 className="rv-group-title">
+        {title}
+        {count !== undefined && <span className="rv-group-count">{count}</span>}
+      </h3>
       {note !== undefined && <p className="rv-group-note">{note}</p>}
       {children}
     </section>
@@ -885,19 +949,27 @@ export function PlainSettingRow({
   label,
   about,
   children,
-  wide = false
+  wide = false,
+  flag
 }: {
   label: string;
   about: ReactNode;
   children: ReactNode;
   wide?: boolean;
+  /** A word beside the name of a row the reader should check before deploying. */
+  flag?: string | undefined;
 }) {
   return (
-    <div className="rv-setting" data-wide={wide ? 'true' : undefined}>
+    <div
+      className="rv-setting"
+      data-flagged={flag === undefined ? undefined : 'true'}
+      data-wide={wide ? 'true' : undefined}
+    >
       <div className="rv-setting-label">
         <span className="rv-setting-name">
           {label}
           <InfoTip about={label.toLowerCase()}>{about}</InfoTip>
+          {flag !== undefined && <span className="rv-flag">{flag}</span>}
         </span>
       </div>
       <div className="rv-setting-control">{children}</div>

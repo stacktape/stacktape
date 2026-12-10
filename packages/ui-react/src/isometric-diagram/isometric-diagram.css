@@ -61,8 +61,8 @@
   }
 
   .stp-diagram__node[data-progress='pending'] {
-    filter: grayscale(1) brightness(0.8);
-    opacity: 0.32;
+    filter: grayscale(1) brightness(0.85);
+    opacity: 0.5;
   }
 
   .stp-diagram__node[data-progress='creating'] {

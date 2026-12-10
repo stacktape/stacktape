@@ -52,7 +52,13 @@ type Attempt = { outcome: Outcome; action?: 'create' | 'update' };
 
 type Deployment = {
   status: string;
-  repairs?: Array<{ attempt: number; applied: boolean; needsApproval?: true; changedResources?: string[] }>;
+  repairs?: Array<{
+    attempt: number;
+    applied: boolean;
+    needsApproval?: true;
+    changedResources?: string[];
+    price?: { before: string; after: string };
+  }>;
 };
 
 type Client = {
@@ -338,33 +344,53 @@ describe('deploying with repairs', () => {
     expect(deployment.status).toBe('failed');
   });
 
-  it('rewrites the file it wrote, and leaves a deploy of a target the user approved to their next click', async () => {
+  /** A session whose deploys go to a target the user approved, as the real wizard's do. */
+  const runApproved = async ({
+    prices,
+    targets = []
+  }: {
+    /** The estimate of the reviewed file and of the repaired one. */
+    prices: [number, number];
+    /** What AWS says about the target after the failed attempt, look by look; nothing there once they run out. */
+    targets?: string[];
+  }) => {
     const writes: Array<string | undefined> = [];
-    let deployCalls = 0;
-    const observed = {
+    const expected: string[] = [];
+    let repaired = false;
+    const target = () => ({
       schemaVersion: 'stacktape.init-target.v2' as const,
-      status: 'absent' as const,
       accountId: '123456789012',
       stackName: 'demo-dev',
       projectName: 'demo',
       stage: 'dev',
       region: 'eu-west-1',
-      configSha256: 'a'.repeat(64)
-    };
+      configSha256: (repaired ? 'b' : 'a').repeat(64)
+    });
 
     session = await startWizardSession({
       projectName: 'demo',
       result: resultFor(factsFor('npm start')),
+      deployTargetPollMs: 1,
+      estimateCost: async (yaml) => {
+        const flatMonthly = prices[yaml.includes('server.js') ? 1 : 0];
+        return { monthly: `$${flatMonthly}`, flatMonthly, byResource: {}, region: 'eu-west-1' };
+      },
       write: async ({ replaces }) => {
         writes.push(replaces);
         return { path: '/tmp/stacktape.yml', filename: 'stacktape.yml' };
       },
-      inspectDeployTarget: async () => observed,
-      deploy: async () => {
-        deployCalls += 1;
-        return FAILED;
+      inspectDeployTarget: async () => {
+        const stackStatus = repaired ? targets.shift() : undefined;
+        return stackStatus === undefined
+          ? { ...target(), status: 'absent' as const }
+          : { ...target(), status: 'blocked' as const, reason: 'unsafe-status' as const, stackStatus };
+      },
+      deploy: async ({ targetExpectation }) => {
+        expected.push(targetExpectation!.configSha256[0]!);
+        return expected.length === 1 ? FAILED : DEPLOYED;
       },
       repair: async () => {
+        repaired = true;
         const facts = factsFor('node server.js');
         return { facts, composition: composeConfig({ facts, projectName: 'demo' }), changed: true };
       }
@@ -376,12 +402,43 @@ describe('deploying with repairs', () => {
     await post('/api/write', { format: 'yaml' });
     await post('/api/deploy', { stage: 'dev', region: 'eu-west-1', expected: { kind: 'check' } });
     await post('/api/deploy', { stage: 'dev', region: 'eu-west-1', expected: { kind: 'create' } });
+    return { deployment: await settledDeployment(client), expected, writes };
+  };
 
-    const deployment = await settledDeployment(client);
-    // The deploy child refuses a file other than the approved one, so trying by itself could only fail.
-    expect(deployCalls).toBe(1);
+  it('rewrites the file it wrote and deploys it once AWS has cleared the failed attempt', async () => {
+    const { deployment, expected, writes } = await runApproved({
+      prices: [31, 31],
+      targets: ['DELETE_IN_PROGRESS', 'DELETE_IN_PROGRESS']
+    });
+
+    // The second deploy is bound to the repaired file, which the deploy child checks.
+    expect(expected).toEqual(['a', 'b']);
+    expect(deployment.status).toBe('succeeded');
+    expect(deployment.repairs).toEqual([{ attempt: 1, applied: true, changedResources: ['api'] }]);
+    expect(writes).toEqual([undefined, '/tmp/stacktape.yml']);
+  });
+
+  it('leaves a repair that raises the price to the user', async () => {
+    const { deployment, expected } = await runApproved({ prices: [31, 56] });
+
+    expect(expected).toEqual(['a']);
+    expect(deployment.status).toBe('failed');
+    expect(deployment.repairs).toEqual([
+      {
+        attempt: 1,
+        applied: true,
+        needsApproval: true,
+        changedResources: ['api'],
+        price: { before: '$31', after: '$56' }
+      }
+    ]);
+  });
+
+  it('leaves a stack other than the one the user approved to the user', async () => {
+    const { deployment, expected } = await runApproved({ prices: [31, 31], targets: ['ROLLBACK_COMPLETE'] });
+
+    expect(expected).toEqual(['a']);
     expect(deployment.status).toBe('failed');
     expect(deployment.repairs).toEqual([{ attempt: 1, applied: true, needsApproval: true, changedResources: ['api'] }]);
-    expect(writes).toEqual([undefined, '/tmp/stacktape.yml']);
   });
 });
