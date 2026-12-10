@@ -11,7 +11,7 @@ import { Row } from '../../components/RowList';
 import { cli, deletionProtectedResources, stackCommand } from '../../deploy-commands';
 import { spokenDuration, type DeployModel } from '../../deploy-model';
 import type { SignInRequest, WizardState } from '../../session';
-import { splitMonthly } from '../review-model';
+import { estimateOf } from '../review-costs';
 import { DeployActivity } from './DeployActivity';
 import type { RunContext } from './DeploySteps';
 import { addressLabels, dataResources, isPublicDatabase, pendingMigration, spoken } from './live';
@@ -58,8 +58,7 @@ export function LivePanel({
   const addresses = addressLabels(deployment.urls ?? [], resources);
   const events = deployment.events as Array<{ ts?: string }>;
   const elapsed = Date.parse(events.at(-1)?.ts ?? '') - Date.parse(deployment.startedAt ?? events[0]?.ts ?? '');
-  const price = state.composition?.price;
-  const monthly = price === undefined ? undefined : splitMonthly(price.monthly);
+  const estimate = estimateOf(state);
   const repair = deployment.repairs?.findLast((entry) => entry.applied);
   const migration = pendingMigration(state);
   const leftOut = state.dismissedSecrets ?? [];
@@ -105,17 +104,21 @@ export function LivePanel({
           </ul>
         )}
         <dl className="r-facts">
-          {monthly?.amount !== undefined && (
+          {estimate !== undefined && (
             <div className="is-price">
               <dt>Estimated cost</dt>
               <dd>
                 <span>
-                  <strong>{monthly.amount}</strong>/month{monthly.usage ? ' + usage' : ''}
+                  <strong>{estimate.totalText}</strong>/month{estimate.usage ? ' + usage' : ''}
                 </span>
                 <InfoTip about="the price" placement="bottom">
-                  AWS list prices in {deployment.region}, for what runs all month.
-                  {monthly.usage ? ' Traffic, requests and storage are billed on top, by use.' : ''} To stop paying,
-                  remove the deployment at the end of this page.
+                  AWS list prices in {estimate.region}, for what runs all month
+                  {estimate.secrets === undefined ? '' : `, with ${estimate.secrets.count} stored secrets`}.
+                  {estimate.usage ? ' Requests and data sent to visitors are billed on top, by use.' : ''}
+                  {estimate.unpriced.length > 0
+                    ? ` Without ${estimate.unpriced.join(', ')}, which has no price.`
+                    : ''}{' '}
+                  To stop paying, remove the deployment at the end of this page.
                 </InfoTip>
               </dd>
             </div>
