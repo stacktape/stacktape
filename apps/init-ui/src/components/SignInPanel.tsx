@@ -191,7 +191,7 @@ export function SignInPanel({
             ref={reopenButton}
             variant={wasTabBlocked ? 'primary' : 'secondary'}
           >
-            {wasTabBlocked ? 'Open the Console' : 'Open the Console tab again'}
+            {wasTabBlocked ? 'Open Console tab' : 'Open the Console tab again'}
           </Button>
           <Button isLoading={busy === 'cancel'} onClick={cancel} variant="plain">
             Cancel
@@ -208,7 +208,7 @@ export function SignInPanel({
         <div>
           <strong className="font-semibold">Choose an organization</strong>
           <p className="w-quiet mt-1">
-            The AWS account on this machine is connected to the one you pick. Switch later with{' '}
+            Your AWS account will connect to the organization you pick. Switch later with{' '}
             <span className="wizard-code">{cli('login')}</span>.
           </p>
         </div>

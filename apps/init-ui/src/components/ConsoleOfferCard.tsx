@@ -68,7 +68,7 @@ export function ConsoleOfferCard({
       <Row
         description={
           <>
-            To add this stage to the Stacktape Console later, run <span className="wizard-code">{cli('connect')}</span>.
+            To connect this AWS account to the Console later, run <span className="wizard-code">{cli('connect')}</span>.
             Nothing is redeployed.
           </>
         }
@@ -178,8 +178,8 @@ export function ConsoleOfferCard({
       }
       description={
         <>
-          Logs, costs and alerts, and your team on it. Free while your AWS spend stays under $200/month. It adds a role
-          to {account} that lets Stacktape deploy and manage everything in it.
+          Logs, costs, alerts and team access. Free up to $200/month of Stacktape-managed AWS spend. It adds a role to
+          {account} that lets Stacktape deploy and manage everything in it.
         </>
       }
       icon={icon}
@@ -197,14 +197,14 @@ export function ConsoleOfferCard({
     >
       {failed ? (
         <>
-          <Alert tone="danger" title="The AWS account was not connected">
+          <Alert tone="danger" title="Could not connect the AWS account. Your app is unaffected.">
             {explained.length > 0 && <FailureExplanationText explanations={explained} />}
             <span className={explained.length > 0 ? 'w-quiet' : undefined}>{offer.detail}</span>
           </Alert>
           {/* In a terminal it would meet the same refusal from AWS. */}
           {explained.length === 0 && (
             <>
-              <p className="w-quiet">Or run the same in a terminal:</p>
+              <p className="w-quiet">Or run this command in a terminal:</p>
               <CommandLine command={cli('connect')} label="Copy the command" />
             </>
           )}

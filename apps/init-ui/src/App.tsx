@@ -363,7 +363,11 @@ export function App() {
           isStopped={isStopped}
           model={model}
           onConnectCodingAgent={() =>
-            void run('coding-agent', () => session.connectCodingAgent(), 'The coding agent could not be connected.')
+            void run(
+              'coding-agent',
+              () => session.connectCodingAgent(),
+              `Could not connect the coding agent. Try again or run ${cli('mcp add')}.`
+            )
           }
           onConsoleConnection={async (action) => {
             let next: WizardState | undefined;
@@ -373,13 +377,17 @@ export function App() {
                 next = await session.consoleConnection(action);
               },
               action === 'connect'
-                ? 'Connecting to the Console could not be started.'
-                : 'Could not set the offer aside.'
+                ? `Could not start Console connection. Try again or run ${cli('connect')}.`
+                : 'Could not dismiss the Console offer. Try again.'
             );
             return next;
           }}
           onPipeline={(pipelineStage, region) =>
-            void run('pipeline', () => session.pipeline(pipelineStage, region), 'The pipeline could not be written.')
+            void run(
+              'pipeline',
+              () => session.pipeline(pipelineStage, region),
+              'Could not write the pipeline file. Check folder permissions and try again.'
+            )
           }
           onRecheck={() => void run('recheck', () => session.recheck(), 'Could not check again.')}
           onSignIn={(request) => session.signIn(request)}

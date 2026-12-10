@@ -7,7 +7,7 @@
  * token is single-use anyway, so leaving it visible only invites confusion when it stops working.
  */
 
-import { setCliCommand } from './deploy-commands';
+import { cli, setCliCommand } from './deploy-commands';
 import type { DeployResource } from './deploy-model';
 import { keepPriceWhileRepricing } from './reprice';
 import type {
@@ -609,7 +609,7 @@ export const connect = async (): Promise<Session> => {
         body: JSON.stringify({ stage, region })
       });
       if (!written.ok) {
-        throw new SessionError('The pipeline could not be written.');
+        throw new SessionError('Could not write the pipeline file. Check folder permissions and try again.');
       }
       publish((await written.json()) as WizardState);
       return current;
@@ -620,7 +620,7 @@ export const connect = async (): Promise<Session> => {
         headers: { 'x-csrf-token': csrfToken }
       });
       if (!connected.ok) {
-        throw new SessionError('The coding agent could not be connected.');
+        throw new SessionError(`Could not connect the coding agent. Try again or run ${cli('mcp add')}.`);
       }
       publish((await connected.json()) as WizardState);
       return current;
@@ -656,7 +656,7 @@ export const connect = async (): Promise<Session> => {
         body: '{}'
       });
       if (!checked.ok) {
-        throw new SessionError('Could not re-check the sign-ins.');
+        throw new SessionError('Could not check your sign-in status. Try again.');
       }
       publish((await checked.json()) as WizardState);
       return current;
@@ -681,7 +681,7 @@ export const connect = async (): Promise<Session> => {
       });
       if (!stepped.ok) {
         const problem = (await stepped.json().catch(() => ({}))) as { error?: string };
-        throw new SessionError(problem.error ?? 'That sign-in step could not be sent.');
+        throw new SessionError(problem.error ?? 'Could not send that sign-in step. Try again.');
       }
       publish((await stepped.json()) as WizardState);
       return current;
@@ -693,7 +693,9 @@ export const connect = async (): Promise<Session> => {
       });
       if (!changed.ok) {
         throw new SessionError(
-          action === 'connect' ? 'Connecting to the Console could not be started.' : 'Could not set the offer aside.'
+          action === 'connect'
+            ? `Could not start Console connection. Try again or run ${cli('connect')}.`
+            : 'Could not dismiss the Console offer. Try again.'
         );
       }
       publish((await changed.json()) as WizardState);
