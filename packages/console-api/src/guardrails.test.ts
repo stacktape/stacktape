@@ -45,6 +45,24 @@ test('a guardrail for production stages takes the Console or the name over a con
   assert.equal(isProductionForGuardrails({ stageName: 'acme' }), false);
 });
 
+test('a stage whose last deploy said production stays one, whatever the config at hand says', () => {
+  const deployed = { stageName: 'acme', deployedStageType: 'production' } as const;
+  assert.equal(isProductionForGuardrails(deployed), true);
+  assert.equal(isProductionForGuardrails({ ...deployed, configStageType: 'non-production' }), true);
+  // As for the config at hand, a declaration of production is stronger than the Console's choice.
+  assert.equal(isProductionForGuardrails({ ...deployed, consoleStageType: 'non-production' }), true);
+  // A last deploy that said non-production lifts nothing.
+  assert.equal(isProductionForGuardrails({ stageName: 'live', deployedStageType: 'non-production' }), true);
+  assert.equal(
+    isProductionForGuardrails({
+      stageName: 'acme',
+      deployedStageType: 'non-production',
+      consoleStageType: 'production'
+    }),
+    true
+  );
+});
+
 test('rejects command names the CLI cannot enforce', () => {
   const result = guardrailDefinitionInputSchema.safeParse({
     type: 'command-restriction',

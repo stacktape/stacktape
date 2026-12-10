@@ -25,6 +25,8 @@ export type ConfigManagerInitContext = Readonly<{
    * organization data (a plain `validate`) or the stage has none; the stage name then decides.
    */
   consoleStageType?: () => StageType | undefined;
+  /** The type the config of the stage's last successful deploy declared. Absent under the same conditions. */
+  deployedStageType?: () => StageType | undefined;
   /** Absent when the command never loaded organization data; scanning then follows the config file alone. */
   securityScanning?: SecurityScanningContext;
   resolver: ConfigResolverContext;
