@@ -28,7 +28,7 @@ export type Shot = {
   note: string;
   /** Takes the page to the state. */
   reach?: () => Promise<unknown>;
-  /** The sizes the state exists at. Elsewhere the step is left out. */
+  /** The sizes the step is photographed at. Elsewhere `reach` still runs, for the steps after it. */
   sizes?: readonly Size[];
   /** An open menu, dialog or tooltip: one picture of the viewport, nothing scrolled. */
   overlay?: boolean;
@@ -40,6 +40,8 @@ export type Shot = {
   viewportOnly?: boolean;
   /** Also scroll the code editor to its end. */
   editor?: boolean;
+  /** Another page than the flow's own (a second tab). */
+  on?: Page;
 };
 
 export type FlowContext = {
@@ -157,7 +159,7 @@ const takeShot = async (options: {
 }) => {
   const { page, testInfo, journeyId, shot } = options;
   const size = testInfo.project.name as Size;
-  if (shot.sizes !== undefined && !shot.sizes.includes(size)) return;
+  const isLeftOut = shot.sizes !== undefined && !shot.sizes.includes(size);
   const slug = slugOf(shot.title);
 
   let problem: string | undefined;
@@ -166,7 +168,7 @@ const takeShot = async (options: {
   } catch (error) {
     problem = stripVTControlCharacters(error instanceof Error ? error.message : String(error)).slice(0, 400);
   }
-  if (onlySlugs !== undefined && !onlySlugs.has(slug)) return;
+  if (isLeftOut || (onlySlugs !== undefined && !onlySlugs.has(slug))) return;
 
   const directory = rawDirectory(journeyId);
   mkdirSync(directory, { recursive: true });
@@ -247,7 +249,16 @@ export const journey = (id: string) => {
         if (slugs.has(`${size} ${slug}`)) throw new Error(`Two steps of ${id} are called "${shot.title}".`);
         slugs.add(`${size} ${slug}`);
         shotIndex += 1;
-        await takeShot({ page, testInfo, journeyId: id, flow: name, flowIndex, shotIndex, scenario, shot });
+        await takeShot({
+          page: shot.on ?? page,
+          testInfo,
+          journeyId: id,
+          flow: name,
+          flowIndex,
+          shotIndex,
+          scenario,
+          shot
+        });
       };
       const start: FlowContext['start'] = async ({ open = true, scenario: change } = {}) => {
         const wizard = await startWizard({ ...scenario, ...change });
