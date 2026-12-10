@@ -79,7 +79,7 @@ export function BarPrice({
   if (amount === undefined) {
     return (
       <span className="w-bar-amount">
-        <small>{pending ? 'Pricing…' : 'No estimate for this file'}</small>
+        <small>{pending ? 'Pricing…' : 'Price estimate unavailable'}</small>
       </span>
     );
   }
