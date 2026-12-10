@@ -2730,6 +2730,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/ui/src/pages/ProjectsPage/stage-command.test.ts',
       'apps/console/ui/src/components/Misc/MiddleTruncate.test.ts',
       'apps/console/ui/src/components/Misc/QueryStates.test.tsx',
+      'apps/console/ui/src/components/Misc/Banner.test.tsx',
       'apps/console/ui/src/components/Misc/CommandLine.test.ts',
       'apps/console/ui/src/components/StacktapeEditor/monaco-yaml.test.ts',
       'apps/console/ui/src/components/StacktapeEditor/resolved-config-display.test.ts',
@@ -3843,7 +3844,7 @@ export const lanes: readonly Lane[] = [
     command: ['pnpm', '--filter', '@stacktape/website', 'test'],
     level: 'process',
     tier: 'change',
-    tests: ['apps/website/tests/site-release.test.ts'],
+    tests: ['apps/website/tests/site-release.test.ts', 'apps/website/tests/pricing-fee.test.ts'],
     requires: [],
     release: 'every-candidate',
     proves: 'The release build and CDN preserve legacy addresses and exclude review pages.',
@@ -6160,7 +6161,7 @@ export const slices: readonly Slice[] = [
     status: 'active',
     journeys: ['J12'],
     paths: ['apps/website/**'],
-    tests: ['apps/website/tests/site-release.test.ts'],
+    tests: ['apps/website/tests/site-release.test.ts', 'apps/website/tests/pricing-fee.test.ts'],
     lanes: ['website', 'website-2', 'website-release']
   },
   {
@@ -7192,6 +7193,7 @@ export const slices: readonly Slice[] = [
       'apps/console/ui/src/pages/ProjectsPage/stage-command.test.ts',
       'apps/console/ui/src/components/Misc/MiddleTruncate.test.ts',
       'apps/console/ui/src/components/Misc/QueryStates.test.tsx',
+      'apps/console/ui/src/components/Misc/Banner.test.tsx',
       'apps/console/ui/src/components/Misc/CommandLine.test.ts',
       'apps/console/ui/src/components/Metrics/metrics.test.ts',
       'apps/console/ui/src/components/Observability/inventory.test.ts',

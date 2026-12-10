@@ -1,483 +1,273 @@
 ---
-import Label from '../infrastructure/Label.astro';
+import Card from '../rail/Card.astro';
 import Laptop from './Laptop.astro';
 import { SPLIT } from './local-dev';
 import Part from './Part.astro';
 
 /*
- * The section's lead: the sample stack as `stacktape dev` splits it. On the left a laptop, with the command and what
- * it runs on its screen: the section's one loud thing. On the right, drawn quieter, what stays in the AWS account.
- * The picture has two rows and each is one direction of the wiring: the local services call the real queue and
- * bucket, and the deployed function reaches the local database through the dev box. The picture's grey label is on
- * how it gets there.
+ * The section's lead: the sample stack as `stacktape dev` splits it. On the left a laptop with the command and the
+ * five parts it runs; each ends in a teal square, the picture's only teal. On the right, drawn quieter, the AWS account
+ * with the three parts that stay there. It has no right edge: the account goes on past the card. Two lines join the
+ * two, one for each direction.
  *
- * Under it the same split once more, for one variable: its name in the middle, its value on each side.
+ * While the card plays, the local parts start one after the other, then both lines carry a request.
+ *
+ * As a standard card (a narrow window) the laptop's parts stand two to a row without how they run, and the account
+ * is under the laptop, running off the stage.
  */
-const { laptop, aws, variable } = SPLIT;
-/** The point's line, with what stands between backticks set as code. */
-const line = SPLIT.line.split('`');
+const { local, aws } = SPLIT;
 const names = (parts: readonly { name: string }[]) => parts.map(({ name }) => name).join(', ');
-const summary = `On your laptop, ${laptop.command} runs ${names([...laptop.services, ...laptop.stores])}. In your AWS account: ${names([...aws.called, aws.devBox, aws.fn])}. The local services call the real queue and bucket. The function ${aws.fn.name} reads the local database ${laptop.stores[1].name} through the dev box, over an encrypted tunnel.`;
+const summary = `On your laptop, ${SPLIT.command} runs ${names(local)}. In your AWS account: ${names(aws.parts)}. The two are connected in both directions.`;
 ---
 
-<article class="sp" data-home-point="p1">
-  <h3 class="home-point__title">{SPLIT.title}</h3>
-  <p class="home-point__line sp__line">{line.map((part, index) => (index % 2 ? <code>{part}</code> : part))}</p>
-  <figure class="sp__picture">
-    <div class="sp__stage" role="img" aria-label={summary}>
-      <div class="sp__zone sp__zone--laptop">
-        <p class="ld-tag sp__name">{laptop.name}</p>
-        <Laptop class="sp__laptop">
-          <p class="sp__top sp__command"><i>$</i>{laptop.command}</p>
-          <div class="sp__rows">
-            <div class="sp__row sp__row--three">
-              {laptop.services.map((part) => <Part {...part} />)}
-            </div>
-            <div class="sp__row">
-              {laptop.stores.map((part) => <Part {...part} />)}
-            </div>
-          </div>
-        </Laptop>
-      </div>
-      <div class="sp__link">
-        <p class="sp__lane sp__lane--out">
-          <span class="sp__says">{SPLIT.out}</span>
-          <i class="sp__wire"></i>
-        </p>
-        <p class="sp__lane sp__lane--back">
-          <Label tilt={1.3} class="sp__tunnel">{SPLIT.back.label}</Label>
-          <i class="sp__wire"></i>
-          <span class="sp__says">{SPLIT.back.rest}</span>
-        </p>
-      </div>
-      <div class="sp__zone sp__zone--aws">
-        <p class="ld-tag sp__name">{aws.name}</p>
-        <div class="sp__cloud">
-          <p class="sp__top sp__stack">{aws.stack}<span>{aws.region}</span></p>
-          <div class="sp__rows">
-            <div class="sp__row">
-              {aws.called.map((part) => <Part {...part} />)}
-            </div>
-            <div class="sp__row">
-              <Part {...aws.devBox} />
-              <Part {...aws.fn} />
-            </div>
-          </div>
-        </div>
-      </div>
+<Card point="p1" title={SPLIT.title} line={SPLIT.line} wide motion={2600} fade="bottom">
+  <div class="sp" role="img" aria-label={summary}>
+    <Laptop class="sp__laptop">
+      <p class="rail-sheet__bar">
+        <span class="rail-mono"><i>$</i>{SPLIT.command}</span>
+      </p>
+      <ul>
+        {local.map((part, at) => <Part {...part} local at={at} />)}
+      </ul>
+    </Laptop>
+    <p class="sp__link">
+      {['out', 'back'].map((way) => <i class={`sp__line sp__line--${way}`} />)}
+    </p>
+    <div class="sp__aws">
+      <p class="rail-sheet__bar">
+        <span>{aws.name}</span>
+        <span class="rail-mono">{aws.region}</span>
+      </p>
+      <ul>
+        {aws.parts.map((part, at) => <Part {...part} at={at} />)}
+      </ul>
     </div>
-    <figcaption class="sp__same">
-      <p class="sp__lead">{variable.lead}</p>
-      <p class="sp__value sp__value--local">
-        <span>{variable.local.where}</span>
-        <code>{variable.local.value}</code>
-      </p>
-      <code class="sp__key">{variable.name}</code>
-      <p class="sp__value sp__value--deployed">
-        <span>{variable.deployed.where}</span>
-        <code>{variable.deployed.value}</code>
-      </p>
-    </figcaption>
-  </figure>
-</article>
+  </div>
+</Card>
 
 <style>
+  :global(.rail-card__stage):has(.sp) {
+    --rail-fade: 2.25rem;
+  }
+
+  /* The laptop, the room between, and the account, which runs off the stage's right edge. */
   .sp {
-    container-type: inline-size;
-  }
-
-  .sp .sp__line {
-    max-inline-size: 46em;
-  }
-
-  /*
-   * The laptop, the room between and the AWS account. Both sides have a name, a top line and two rows of parts at the
-   * same heights, so each row of the picture runs straight across the three.
-   */
-  .sp__picture {
-    --sp-columns: minmax(0, 1.22fr) clamp(12.5rem, 18cqi, 15rem) minmax(0, 1fr);
-    --sp-pad: clamp(0.625rem, 1.2cqi, 0.875rem);
-    --sp-name: 1.625rem;
-    --sp-top: 2rem;
-    --sp-part: 3.125rem;
-    --sp-between: 0.625rem;
-    --sp-frame: 0.3125rem;
-    --sp-wire: rgb(255 255 255 / 34%);
-    margin-block-start: 1rem;
-  }
-
-  .sp__stage {
+    --sp-link: 3.5rem;
+    --sp-bezel: 0.3125rem;
     display: grid;
-    grid-template-columns: var(--sp-columns);
+    grid-template-columns: minmax(0, 24.5rem) var(--sp-link) minmax(0, 1fr);
     align-items: start;
-  }
-
-  .sp__zone {
-    min-inline-size: 0;
-  }
-
-  /* Whose side it is, in plain words over it. */
-  .sp__name {
-    block-size: var(--sp-name);
+    block-size: calc(var(--rail-stage) - var(--rail-pad));
   }
 
   .sp :global(.sp__laptop) {
-    --ld-laptop-bezel: var(--sp-frame);
-    --ld-laptop-base: 0.6875rem;
+    --ld-laptop-bezel: var(--sp-bezel);
   }
 
-  /* A side's top line: the command on the laptop, the stack in the account. */
-  .sp__top {
-    display: flex;
-    align-items: center;
-    block-size: var(--sp-top);
-    padding-inline: var(--sp-pad);
-    border-block-end: 1px solid var(--ld-line);
-    color: var(--ld-quiet);
-    font-size: 0.8125rem;
-    line-height: 1.4;
-    white-space: nowrap;
-  }
-
-  .sp__command {
+  .sp .rail-sheet__bar .rail-mono {
     color: var(--brand-text);
-    font-family: var(--ld-mono);
-    font-variant-ligatures: none;
   }
 
-  .sp__command i {
+  .sp .rail-sheet__bar i {
     margin-inline-end: 0.75em;
     color: var(--ld-faint);
     font-style: normal;
   }
 
-  .sp__stack {
-    gap: 0.5rem;
+  /* The account: a dashed outline as tall as the laptop's screen, fading out to the right. */
+  .sp__aws {
+    margin-block-start: var(--sp-bezel);
+    margin-inline-end: calc(-1 * var(--rail-pad));
+    border: dashed var(--rail-border-lit);
+    border-width: 1px 0 1px 1px;
+    mask-image: linear-gradient(90deg, #000 calc(100% - 4.5rem), transparent);
+  }
+
+  /* A part of the account: three of them are as tall as the laptop's five, each with what it is under its name. */
+  .sp__aws :global(.ld-part) {
+    grid-template-columns: 1.75rem minmax(0, 1fr);
+    align-content: center;
+    block-size: 3.125rem;
+  }
+
+  .sp__aws :global(.ld-part__tile) {
+    grid-row: 1 / span 2;
+    inline-size: 1.75rem;
+    block-size: 1.75rem;
+  }
+
+  .sp__aws .rail-sheet__bar {
+    padding-inline-end: calc(var(--rail-pad) + 0.875rem);
     border-block-end-style: dashed;
-    border-block-end-color: rgb(255 255 255 / 12%);
+    color: var(--ld-soft);
   }
 
-  .sp__stack span {
+  .sp__aws .rail-sheet__bar .rail-mono {
     color: var(--ld-faint);
-    font-family: var(--ld-mono);
   }
 
-  .sp__rows {
-    display: grid;
-    gap: var(--sp-between);
-    padding: var(--sp-pad);
-  }
-
-  .sp__row {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.5rem;
-  }
-
-  .sp__row--three {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .sp__row > :global(*) {
-    block-size: var(--sp-part);
-  }
-
-  /* The AWS account: a dashed outline in a frame as wide as the laptop's bezel, so its rows stand where the laptop's do. */
-  .sp__cloud {
-    border: var(--sp-frame) solid transparent;
-    outline: 1px dashed rgb(255 255 255 / 20%);
-    outline-offset: -1px;
-  }
-
-  /* What stays in AWS is the quiet side: no surface under a part, and its name a step softer. */
-  .sp__cloud :global(.ld-part) {
-    background: none;
-  }
-
-  .sp__cloud :global(.ld-part strong) {
-    color: var(--ld-soft);
-  }
-
-  /* The room between: two lanes, each at the height of its row of parts. */
+  /* The two lines, at the middle of the laptop's screen: one out to the account, one back. */
   .sp__link {
-    display: grid;
-    grid-template-rows: var(--sp-part) var(--sp-part);
-    row-gap: var(--sp-between);
-    padding-block-start: calc(var(--sp-name) + var(--sp-frame) + var(--sp-top) + var(--sp-pad));
-  }
-
-  .sp__lane {
     position: relative;
-    display: grid;
-    justify-items: center;
-    color: var(--ld-soft);
-    font-size: 0.8125rem;
-    line-height: 1.3;
-    text-align: center;
+    block-size: 12.125rem;
   }
 
-  .sp__says {
+  .sp__line {
     position: absolute;
-    inset-inline: 0.5rem;
-    text-wrap: balance;
-  }
-
-  .sp__lane--out .sp__says {
-    inset-block-end: calc(50% + 0.375rem);
-  }
-
-  .sp__lane--back .sp__says {
-    inset-block-start: calc(50% + 0.4375rem);
-  }
-
-  .sp :global(.sp__tunnel) {
-    position: absolute;
-    z-index: 2;
-    inset-block-end: calc(50% + 0.3125rem);
-    font-size: 0.75rem;
-  }
-
-  /* A wire from part to part, across both frames, with an arrowhead where it arrives. */
-  .sp__wire {
-    position: absolute;
-    z-index: 1;
-    inset-block-start: 50%;
-    inset-inline: calc(-1 * (var(--sp-frame) + var(--sp-pad)));
+    inset-block-start: calc(50% + var(--sp-line-at));
+    inset-inline: 1px 0;
     block-size: 1px;
-    background: var(--sp-wire);
+    background: var(--rail-border-lit);
   }
 
-  .sp__wire::after {
+  .sp__line--out {
+    --sp-line-at: -0.4375rem;
+  }
+
+  .sp__line--back {
+    --sp-line-at: 0.375rem;
+  }
+
+  /* The arrowhead where a line arrives. */
+  .sp__line::after {
     position: absolute;
     inset-block-start: 50%;
-    inline-size: 6px;
-    block-size: 6px;
-    border: solid rgb(255 255 255 / 60%);
+    inline-size: 5px;
+    block-size: 5px;
+    border: solid color-mix(in srgb, var(--brand-text), transparent 40%);
     border-width: 1px 1px 0 0;
     content: '';
+    translate: 0 -50%;
   }
 
-  .sp__lane--out .sp__wire::after {
+  .sp__line--out::after {
     inset-inline-end: 1px;
-    translate: 0 -50%;
     rotate: 45deg;
   }
 
-  .sp__lane--back .sp__wire::after {
+  .sp__line--back::after {
     inset-inline-start: 1px;
-    translate: 0 -50%;
     rotate: -135deg;
   }
 
-  /*
-   * One variable, split like the picture over it: its name under the room between, and what it holds on each side,
-   * each value next to the name.
-   */
-  .sp__same {
-    position: relative;
-    display: grid;
-    grid-template-columns: var(--sp-columns);
-    align-items: center;
-    margin-block-start: 1.125rem;
-    font-size: 0.8125rem;
-    line-height: 1.4;
-  }
-
-  .sp__lead {
+  /* What a line carries while the card plays. */
+  .sp__line::before {
     position: absolute;
-    inset-block: 0;
+    inset-block-start: -2px;
     inset-inline-start: 0;
-    display: grid;
-    align-content: center;
-    max-inline-size: 14em;
-    color: var(--ld-quiet);
-    line-height: 1.4;
-    text-wrap: balance;
+    inline-size: 5px;
+    block-size: 5px;
+    background: var(--brand-text);
+    content: '';
+    opacity: 0;
   }
 
-  .sp__key {
-    justify-self: center;
-    padding: 0.3125rem 0.625rem;
-    border: 1px solid rgb(255 255 255 / 9%);
-    background: var(--ld-well);
-    color: var(--ld-soft);
-    font: 0.75rem / 1.4 var(--ld-mono);
-    font-variant-ligatures: none;
-    white-space: nowrap;
-  }
-
-  .sp__value {
-    display: flex;
-    align-items: baseline;
-    gap: 0.625rem;
-    min-inline-size: 0;
-    color: var(--ld-quiet);
-    white-space: nowrap;
-  }
-
-  .sp__value code {
-    overflow: hidden;
-    color: var(--ld-soft);
-    font: 0.75rem / 1.5 var(--ld-mono);
-    font-variant-ligatures: none;
-    text-overflow: ellipsis;
-  }
-
-  .sp__value--local {
-    justify-content: flex-end;
-    padding-inline-end: 1rem;
-  }
-
-  .sp__value--deployed {
-    flex-direction: row-reverse;
-    justify-content: flex-end;
-    padding-inline-start: 1rem;
-  }
-
-  /* A narrower frame: no room for the sentence beside the laptop's value, so it stands over the three. */
-  @container (max-width: 78rem) {
-    .sp__lead {
-      position: static;
-      grid-column: 1 / -1;
-      justify-self: center;
-      max-inline-size: none;
-      margin-block-end: 0.625rem;
-      text-align: center;
-    }
-  }
-
-  /* A narrow frame: the laptop over the AWS account, and the two lanes side by side between them. */
-  @container (max-width: 62rem) {
-    .sp__stage {
+  /* The standard card: the laptop's parts two to a row, and the account under the laptop. */
+  @container rail-stage (max-width: 40rem) {
+    .sp {
+      --sp-link: 0.875rem;
+      --sp-bezel: 0.25rem;
       grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto var(--sp-link) minmax(0, 1fr);
+      align-items: stretch;
     }
 
+    .sp :global(.sp__laptop ul) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .sp :global(.ld-part) {
+      grid-template-columns: 1.375rem minmax(0, 1fr) auto;
+    }
+
+    .sp :global(.sp__laptop .ld-part:nth-child(2)) {
+      border-block-start: 0;
+    }
+
+    .sp :global(.sp__laptop .ld-part__runs) {
+      display: none;
+    }
+
+    .sp__aws {
+      margin: 0;
+      border-width: 1px 1px 0;
+      mask-image: none;
+    }
+
+    .sp__aws :global(.ld-part) {
+      grid-template-columns: 1.375rem auto minmax(0, 1fr);
+      block-size: var(--ld-part-size, 1.875rem);
+    }
+
+    .sp__aws :global(.ld-part__tile) {
+      grid-row: auto;
+      inline-size: 1.375rem;
+      block-size: 1.375rem;
+    }
+
+    .sp__aws .rail-sheet__bar {
+      padding-inline-end: 0.875rem;
+    }
+
+    /* The two lines stand upright in the gap, side by side. */
     .sp__link {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      grid-template-rows: auto;
-      padding-block: 0;
+      block-size: auto;
     }
 
-    .sp__lane {
-      align-content: start;
-      justify-items: start;
-      min-block-size: 5.25rem;
-      padding: 0.875rem 1rem 1.25rem;
-      text-align: start;
-    }
-
-    .sp__lane--out {
-      justify-items: end;
-      text-align: end;
-    }
-
-    .sp__says,
-    .sp :global(.sp__tunnel) {
-      position: static;
-    }
-
-    .sp :global(.sp__tunnel) {
-      margin-block-end: 0.375rem;
-      margin-inline-start: -0.25rem;
-      transform-origin: 0 50%;
-    }
-
-    /* The two wires stand side by side in the middle, each from one frame to the other, the words outside them. */
-    .sp__wire {
+    .sp__line {
       inset-block: 0;
+      inset-inline: calc(50% + var(--sp-line-at)) auto;
       inline-size: 1px;
       block-size: auto;
     }
 
-    .sp__lane--out .sp__wire {
-      inset-inline: auto 0.375rem;
-    }
-
-    .sp__lane--back .sp__wire {
-      inset-inline: 0.375rem auto;
-    }
-
-    .sp__lane--out .sp__wire::after {
-      inset-block: auto 1px;
-      inset-inline: 50% auto;
-      translate: -50% 0;
-      rotate: 135deg;
-    }
-
-    .sp__lane--back .sp__wire::after {
-      inset-block: 1px auto;
-      inset-inline: 50% auto;
-      translate: -50% 0;
-      rotate: -45deg;
-    }
-
-    /* The AWS account's name stands under the lanes, over its outline. */
-    .sp__zone--aws .sp__name {
-      display: flex;
-      align-items: center;
-    }
-
-    /* The variable: its name, then its two values under it, each beside where it holds. */
-    .sp__same {
-      grid-template-columns: minmax(0, 1fr);
-      justify-items: start;
-      row-gap: 0.375rem;
-    }
-
-    .sp__lead {
-      justify-self: start;
-      margin-block-end: 0.25rem;
-      text-align: start;
-    }
-
-    .sp__key {
-      grid-row: 2;
-      justify-self: start;
-    }
-
-    .sp__value,
-    .sp__value--deployed {
-      display: grid;
-      grid-template-columns: 7.5em minmax(0, 1fr);
-      gap: 0.75rem;
-      justify-self: stretch;
-      padding-inline: 0.625rem 0;
+    .sp__line::before,
+    .sp__line::after {
+      content: none;
     }
   }
 
-  /* A phone: the parts two to a row, the frontend across its own. */
-  @container (max-width: 34rem) {
-    .sp__picture {
-      --sp-pad: 0.5rem;
-      --sp-between: 0.5rem;
+  /* The local parts start one after the other; then each line carries a request, and the account answers. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .sp :global(.ld-part--local > :not(.ld-part__tile)) {
+      animation: sp-start 0.35s calc(var(--ld-part-at) * 0.22s + 0.2s) both;
     }
 
-    .sp__row :global(.ld-part) {
-      padding-inline: 0.4375rem;
-      column-gap: 0.4375rem;
+    :global(.rail-card[data-play]) .sp__line--out::before {
+      animation: sp-carry 0.7s 1.4s ease-in-out;
     }
 
-    .sp__row :global(.ld-part small) {
-      font-size: 0.6875rem;
+    :global(.rail-card[data-play]) .sp__line--back::before {
+      animation: sp-carry 0.7s 1.85s ease-in-out reverse;
     }
 
-    .sp__rows > .sp__row--three {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    :global(.rail-card[data-play]) .sp__aws :global(.ld-part) {
+      animation: sp-answer 0.4s calc(var(--ld-part-at) * 0.12s + 1.75s) both;
+    }
+  }
+
+  @keyframes sp-start {
+    from {
+      opacity: 0.15;
+    }
+  }
+
+  @keyframes sp-carry {
+    from {
+      opacity: 1;
+      translate: 0 0;
     }
 
-    .sp__row--three > :global(:first-child) {
-      grid-column: 1 / -1;
+    to {
+      opacity: 1;
+      translate: calc(var(--sp-link) - 6px) 0;
     }
+  }
 
-    .sp__key,
-    .sp__value code {
-      font-size: 0.6875rem;
-    }
-
-    .sp__value,
-    .sp__value--deployed {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 0;
+  @keyframes sp-answer {
+    from {
+      opacity: 0.3;
     }
   }
 </style>

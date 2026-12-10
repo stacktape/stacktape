@@ -79,6 +79,10 @@ export const QUESTIONS: { title: string; list: Question[] } = {
       a: 'They give you building blocks to maintain. Stacktape proposes your stack from code. The Console adds Git deploys, monitoring, security, incident alerts and cost tracking.'
     },
     {
+      q: 'When is Stacktape the wrong choice?',
+      a: "When you need more than AWS: Stacktape does not deploy to other clouds or your own servers. When a platform team wants to run Kubernetes or its own Terraform. And when one small app on a PaaS is all you need and you don't want an AWS account."
+    },
+    {
       q: 'What data leaves our AWS account?',
       a: 'Your app data, logs, build artifacts and secrets stay in your AWS account. The Console stores what it needs to show you: errors with short log excerpts, check results, security findings, deploy history and cost data.'
     }

@@ -6,8 +6,25 @@
   font-display: swap;
 }
 
+/* Geist and Geist Mono: the site's text face and its face for code and commands. Headlines keep Montserrat. */
+@font-face {
+  font-family: 'Label Geist';
+  src: url('./fonts/geist-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Label Geist Mono';
+  src: url('./fonts/geist-mono-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 :root {
-  --brand-page: #141919;
+  --brand-page: #0c1010;
   --brand-surface: #222828;
   --brand-inset: #111616;
   --brand-border: #2f3434;
@@ -28,9 +45,13 @@
   --brand-shadow: 0 10px 28px rgb(0 0 0 / 30%);
   --brand-shadow-menu: 0 22px 52px rgb(0 0 0 / 50%);
 
-  --brand-font-body: system-ui, sans-serif;
+  --brand-font-body: 'Label Geist', system-ui, sans-serif;
   --brand-font-heading: Montserrat, var(--brand-font-body);
-  --brand-font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --brand-font-mono: 'Label Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  /* The header stands a step above the page; the footer is the page. Both are ruled off by one quiet line. */
+  --site-header-surface: #0f1414;
+  --site-footer-surface: #0c1010;
+  --site-bar-line: rgb(255 255 255 / 8%);
   --brand-type-xs: 0.75rem;
   --brand-type-sm: 0.875rem;
   --brand-type-base: 1rem;
@@ -115,6 +136,8 @@ html.brand :not(.brand-round)::after {
   background: var(--brand-page);
   color: var(--brand-text);
   font: var(--brand-weight-body) var(--brand-type-base) / var(--brand-leading-body) var(--brand-font-body);
+  /* Small Geist is set by its outlines: hinted advances open gaps inside words such as "HTTPS" on Linux. */
+  text-rendering: geometricPrecision;
 }
 
 .brand :focus-visible {

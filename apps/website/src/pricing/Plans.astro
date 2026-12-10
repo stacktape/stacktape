@@ -1,0 +1,299 @@
+---
+import { ButtonLink } from '@stacktape/ui-react/button';
+import { codeParts } from '../home/code-text';
+import Label from '../home/sections/infrastructure/Label.astro';
+import { HEAD, PLANS } from './pricing';
+
+/*
+ * The page's head and the four ways to use Stacktape as one row of four, cheapest first. The open-source CLI is a card
+ * of its own, and the Console's three plans are one card of three columns, so it is plain that they are plans of one
+ * product; the line about what the Console adds stands under them. Every plan has the same anatomy in the same places:
+ * its name and what it is a plan of, its price, one line that qualifies the price, what it includes, and one action.
+ *
+ * The headline carries the section's piece of teal tape, and "Create a free account" is its one teal button.
+ */
+---
+
+<section class="pl" aria-labelledby="pl-title">
+  <div class="pr__frame">
+    <header class="pl__head">
+      <h1 id="pl-title" class="pl__title">
+        {HEAD.title.plain}
+        <Label tone="teal" tilt={-1.4} class="pl__claim">{HEAD.title.taped}</Label>
+      </h1>
+      <p class="pl__lead">{HEAD.lead.frame} <span>{HEAD.lead.claim}</span></p>
+    </header>
+    <ul class="pl__plans">
+      {
+        PLANS.map(({ kind, name, price, note, lines, action }, at) => (
+          <li class="pl__plan" style={`--pl-at: ${at}`}>
+            <h2 class="pl__name">
+              <span class="pl__kind">{kind}</span>
+              {name}
+            </h2>
+            <p class="pl__price">{price}</p>
+            <p class="pl__note">{note}</p>
+            <ul class="pl__lines">
+              {lines.map((line) => (
+                <li>
+                  <svg class="pr-tick" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                    <path d="M3 8.5l3.2 3.2L13 4.8" />
+                  </svg>
+                  {line}
+                </li>
+              ))}
+            </ul>
+            <ButtonLink
+              variant={action.primary ? 'primary' : 'secondary'}
+              className="brand-button pl__action"
+              href={action.href}
+            >
+              {action.label}
+            </ButtonLink>
+          </li>
+        ))
+      }
+      <li class="pl__adds">{codeParts(HEAD.console).map(({ part, code }) => (code ? <code>{part}</code> : part))}</li>
+    </ul>
+  </div>
+</section>
+
+<style>
+  /* The header's surface runs out into the page's, as under the home page's hero. */
+  .pl {
+    background: linear-gradient(180deg, #0f1414, #0c1010 28rem);
+  }
+
+  .pl .pr__frame {
+    padding-block-start: clamp(3.5rem, 7vw, 5.5rem);
+  }
+
+  .pl__head {
+    margin-block-end: clamp(2.25rem, 4.5cqi, 3.75rem);
+  }
+
+  /* The logo's white words at the size of a page's first headline, with the claim on the logo's tape. */
+  .pl__title {
+    color: var(--brand-text);
+    font: 800 clamp(2.125rem, 1.35rem + 3.3cqi, 3.75rem) / 1.1 var(--brand-font-heading);
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+
+  .pl :global(.pl__claim) {
+    margin-inline: 0.06em 0;
+    padding: 0.05em 0.3em 0.12em;
+    font-weight: 800;
+    line-height: 1.12;
+  }
+
+  .pl__lead {
+    max-inline-size: 36em;
+    margin-block-start: clamp(1rem, 1.8cqi, 1.5rem);
+    color: var(--home-soft);
+    font-size: clamp(1.0625rem, 1.5cqi, 1.25rem);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .pl__lead span {
+    color: var(--brand-text);
+  }
+
+  /*
+   * Four plans in a row: the CLI's card, a gap, then the Console's three joined into one card. A plan's parts sit on
+   * shared rows, so prices, lines and actions line up across all four.
+   */
+  .pl__plans {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 1rem repeat(3, minmax(0, 1fr));
+    row-gap: 1.25rem;
+  }
+
+  .pl__plan {
+    display: grid;
+    grid-row: 1 / span 5;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+    padding: 1.5rem;
+    border: 1px solid var(--pr-border);
+    background: var(--pr-surface);
+  }
+
+  .pl__plan:nth-child(n + 2) {
+    grid-column: calc(var(--pl-at) + 2);
+  }
+
+  .pl__plan:nth-child(n + 3) {
+    border-inline-start: 0;
+  }
+
+  /* What it is a plan of, quietly, before its name. */
+  .pl__name {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    color: var(--brand-text);
+    font: 600 1.125rem / 1.3 var(--brand-font-heading);
+    letter-spacing: -0.02em;
+  }
+
+  .pl__kind {
+    order: 1;
+    color: var(--home-quiet);
+    font: 500 0.75rem / 1.3 var(--home-mono);
+    letter-spacing: 0;
+  }
+
+  .pl__price {
+    margin-block-start: 1.375rem;
+    color: var(--brand-text);
+    font: 800 clamp(2rem, 1.6rem + 1.2vw, 2.625rem) / 1 var(--brand-font-heading);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.04em;
+  }
+
+  .pl__note {
+    margin-block-start: 0.625rem;
+    color: var(--home-soft);
+    font-size: 0.9375rem;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+
+  .pl__lines {
+    display: grid;
+    align-content: start;
+    gap: 0.5625rem;
+    margin-block-start: 1.375rem;
+    padding-block-start: 1.375rem;
+    border-block-start: 1px solid var(--pr-hair);
+    color: var(--home-soft);
+    font-size: 0.9375rem;
+    line-height: 1.45;
+  }
+
+  .pl__lines li {
+    display: flex;
+    gap: 0.625rem;
+  }
+
+  .pl__lines svg {
+    margin-block-start: 0.25rem;
+    color: var(--home-faint);
+  }
+
+  .pl__plan :global(.pl__action) {
+    margin-block-start: 1.75rem;
+    inline-size: 100%;
+  }
+
+  /* What the Console's plans add to the CLI, under the three of them. */
+  .pl__adds {
+    grid-column: 3 / -1;
+    max-inline-size: 46em;
+    color: var(--home-quiet);
+    font-size: 0.9375rem;
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+
+  .pl__adds code {
+    color: var(--home-soft);
+  }
+
+  /*
+   * A narrower window: the CLI's card lies across the top, its parts side by side, and the Console's three stand in a
+   * row under it.
+   */
+  @container (max-width: 68rem) {
+    .pl__plans {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .pl__plan:nth-child(n + 2) {
+      grid-row: 2 / span 5;
+      grid-column: auto;
+    }
+
+    .pl__plan:first-child {
+      grid-row: 1;
+      grid-column: 1 / -1;
+      grid-template-rows: auto auto 1fr;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto;
+      align-items: start;
+      column-gap: 2rem;
+    }
+
+    .pl__plan:first-child .pl__lines {
+      grid-row: 1 / -1;
+      grid-column: 2;
+      margin-block-start: 0;
+      padding-block-start: 0;
+      border-block-start: 0;
+    }
+
+    .pl__plan:first-child :global(.pl__action) {
+      grid-row: 1 / -1;
+      grid-column: 3;
+      align-self: center;
+      inline-size: auto;
+      margin-block-start: 0;
+    }
+
+    .pl__adds {
+      grid-row: 7;
+      grid-column: 1 / -1;
+    }
+  }
+
+  /* A phone: one column. The Console's three stay joined, one under the other. */
+  @container (max-width: 44rem) {
+    .pl__plans {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 0;
+    }
+
+    .pl__plan:nth-child(n),
+    .pl__plan:first-child .pl__lines,
+    .pl__plan:first-child :global(.pl__action) {
+      grid-row: auto;
+      grid-column: auto;
+    }
+
+    .pl__plan:nth-child(n) {
+      grid-template-rows: none;
+      grid-template-columns: minmax(0, 1fr);
+      padding: 1.25rem;
+      border-inline-start: 1px solid var(--pr-border);
+    }
+
+    .pl__plan:nth-child(2) {
+      margin-block-start: 0.75rem;
+    }
+
+    .pl__plan:nth-child(n + 3) {
+      border-block-start: 0;
+    }
+
+    .pl__price {
+      margin-block-start: 1rem;
+    }
+
+    .pl__plan:nth-child(n) .pl__lines {
+      margin-block-start: 1.125rem;
+      padding-block-start: 1.125rem;
+      border-block-start: 1px solid var(--pr-hair);
+    }
+
+    .pl__plan:nth-child(n) :global(.pl__action) {
+      inline-size: 100%;
+      margin-block-start: 1.375rem;
+    }
+
+    .pl__adds {
+      margin-block-start: 1.25rem;
+    }
+  }
+</style>

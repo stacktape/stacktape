@@ -1,0 +1,187 @@
+---
+import Card from '../rail/Card.astro';
+import { DEV_BOX } from './local-dev';
+
+/*
+ * The dev box as a machine with two states, each with its price: running, at the price the point is named after, and
+ * stopped. Between the two is what takes it from one to the other: thirty idle minutes, one mark for each. The price of
+ * an hour is the picture's one teal thing. Under the box, in plain words, what runs on the laptop and costs nothing
+ * on AWS.
+ *
+ * While the card plays, the idle minutes pass one by one, and then the box stops.
+ */
+const { running, idle, stopped, local } = DEV_BOX;
+const summary = `${DEV_BOX.name}, ${DEV_BOX.shared.toLowerCase()}. ${running.state}: ${running.about} ${running.price} ${running.per}. After ${idle.minutes} idle minutes it stops itself. ${stopped.state}: ${stopped.about} ${stopped.price} ${stopped.per}. ${local.where}: ${local.parts.join(', ')}, ${local.price} ${local.per}.`;
+---
+
+<Card point="p3" title={DEV_BOX.title} line={DEV_BOX.line} motion={3000}>
+  <div class="bx" role="img" aria-label={summary}>
+    <div class="rail-sheet">
+      <p class="rail-sheet__bar">
+        <b class="rail-mono">{DEV_BOX.name}</b>
+        <span>{DEV_BOX.shared}</span>
+      </p>
+      {
+        [
+          { key: 'running', ...running },
+          { key: 'stopped', ...stopped }
+        ].map((state, at) => (
+          <>
+            <p class={`bx__state bx__state--${state.key}`}>
+              <i class="bx__lamp" />
+              <span>{state.state}</span>
+              <span class="bx__price">
+                {state.about} <b>{state.price}</b> {state.per}
+              </span>
+            </p>
+            {at === 0 ? (
+              <p class="bx__idle">
+                <span>{idle.label}</span>
+                <span class="bx__minutes">
+                  {Array.from({ length: idle.minutes }, (_, minute) => (
+                    <i style={`--bx-at: ${minute}`} />
+                  ))}
+                </span>
+                <span>{`${idle.minutes} ${idle.unit}`}</span>
+              </p>
+            ) : null}
+          </>
+        ))
+      }
+    </div>
+    <p class="bx__local">
+      <span>{local.where}</span>
+      <span class="bx__price">
+        <b>{local.price}</b>
+        {local.per}
+      </span>
+      <span class="bx__parts rail-mono">{local.parts.join(' · ')}</span>
+    </p>
+  </div>
+</Card>
+
+<style>
+  .bx {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+
+  .bx .rail-sheet__bar b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  /* A state: its lamp, its name, and what an hour or a month of it costs. */
+  .bx__state {
+    display: flex;
+    align-items: center;
+    gap: 0.5625rem;
+    block-size: 2.75rem;
+    padding-inline: 0.875rem;
+    color: var(--brand-text);
+  }
+
+  .bx__lamp {
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    background: var(--brand-teal);
+  }
+
+  .bx__price {
+    margin-inline-start: auto;
+    color: var(--ld-quiet);
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .bx__price b {
+    margin-inline: 0.15em;
+    color: var(--brand-teal);
+    font: 700 1.25rem / 1 var(--brand-font-heading);
+    letter-spacing: -0.03em;
+  }
+
+  /* Stopped: the lamp is out, and its price is a quiet figure. */
+  .bx__state--stopped {
+    block-size: 2.5rem;
+    color: var(--ld-soft);
+  }
+
+  .bx__state--stopped .bx__lamp {
+    border: 1px solid var(--ld-faint);
+    background: none;
+  }
+
+  .bx__state--stopped .bx__price b,
+  .bx__local .bx__price b {
+    color: var(--brand-text);
+    font-size: 0.9375rem;
+  }
+
+  /* The idle minutes: thirty marks in a row, between the two states. */
+  .bx__idle {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.625rem;
+    block-size: 2rem;
+    padding-inline: 0.875rem;
+    border-block: 1px solid var(--rail-hair);
+    color: var(--ld-quiet);
+    font-size: 0.75rem;
+  }
+
+  .bx__minutes {
+    display: flex;
+    gap: 2px;
+  }
+
+  .bx__minutes i {
+    flex: 1;
+    block-size: 0.625rem;
+    background: #4a5454;
+  }
+
+  /* What runs on the laptop: where, what it costs, and the four names under both. */
+  .bx__local {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    row-gap: 0.1875rem;
+    padding-inline: 0.875rem;
+    color: var(--ld-soft);
+  }
+
+  .bx__local .bx__price b {
+    margin-inline-end: 0.3em;
+  }
+
+  .bx__parts {
+    grid-column: 1 / -1;
+    color: var(--ld-quiet);
+  }
+
+  /* The idle minutes pass one by one; then the box stops. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .bx__minutes i {
+      animation: bx-minute 0.2s calc(var(--bx-at) * 0.055s + 0.3s) both;
+    }
+
+    :global(.rail-card[data-play]) .bx__state--stopped {
+      animation: bx-stop 0.4s 2.1s both;
+    }
+  }
+
+  @keyframes bx-minute {
+    from {
+      background: rgb(255 255 255 / 6%);
+    }
+  }
+
+  @keyframes bx-stop {
+    from {
+      opacity: 0.25;
+    }
+  }
+</style>

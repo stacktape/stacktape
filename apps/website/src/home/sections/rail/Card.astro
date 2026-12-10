@@ -1,0 +1,43 @@
+---
+import { codeParts } from '../../code-text';
+
+/*
+ * One card of a rail, with the same anatomy in every card: the picture in a stage of fixed height, then the point's
+ * title and its one line. The picture is the slot. Nobody has to work out which words belong to which picture.
+ *
+ * A picture may play one short animation that shows how the point works. Its rest state is the finished picture. Give
+ * the card `motion`, the animation's length in milliseconds, and write the keyframes under
+ * `.rail-card[data-play]`: `rail.ts` sets `data-play` for that long when the pointer or the keyboard reaches the
+ * card, and once on a touch screen when the card comes into view. It never sets it for someone who asked for reduced
+ * motion.
+ */
+type Props = {
+  /** The point's id on the page (`data-home-point`), which the rail's index refers to. */
+  point: string;
+  title: string;
+  /** Backticks mark code. */
+  line: string;
+  /** The section's lead: two standard cards wide where the window has the room. */
+  wide?: boolean;
+  /** How long the picture's animation runs, in milliseconds. A picture with nothing to explain has none. */
+  motion?: number;
+  /** How the picture leaves the stage: a fragment fades out at the bottom, or at the bottom and the right. */
+  fade?: 'none' | 'bottom' | 'corner';
+};
+
+const { point, title, line, wide = false, motion, fade = 'none' } = Astro.props;
+---
+
+<article
+  class:list={['rail-card', wide && 'rail-card--wide']}
+  data-home-point={point}
+  data-rail-card={point}
+  data-rail-motion={motion}
+  tabindex="0"
+>
+  <div class="rail-card__stage" data-fade={fade}><slot /></div>
+  <div class="rail-card__words">
+    <h3 class="rail-card__title">{title}</h3>
+    <p class="rail-card__line">{codeParts(line).map(({ part, code }) => (code ? <code>{part}</code> : part))}</p>
+  </div>
+</article>

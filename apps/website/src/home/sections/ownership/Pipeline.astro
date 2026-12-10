@@ -1,0 +1,168 @@
+---
+import Card from '../rail/Card.astro';
+import { PIPELINE } from './ownership';
+
+/*
+ * The log of a deploy job in GitHub Actions: the workflow's file and what starts it, then its three steps, each
+ * ticked, with the line that matters under the last two. The job's secrets follow, and the one a visitor would
+ * expect there is not needed.
+ *
+ * The ticks are the picture's teal. While the card plays, the job runs: each step spins, is ticked, and prints its
+ * line.
+ */
+const { steps, secret } = PIPELINE;
+const summary = `${PIPELINE.file}, on ${PIPELINE.trigger}: ${steps.map(({ name, log, flags }) => (log ? `${name} (${[log, flags].filter(Boolean).join(' ')})` : name)).join(', ')}. ${secret.name}: ${secret.state.toLowerCase()}.`;
+---
+
+<Card point="a4" title={PIPELINE.title} line={PIPELINE.line} motion={3000} fade="bottom">
+  <div class="pl rail-sheet" role="img" aria-label={summary}>
+    <p class="rail-sheet__bar">
+      <b class="rail-mono">{PIPELINE.file}</b>
+      <span>on {PIPELINE.trigger}</span>
+    </p>
+    <ol>
+      {
+        steps.map(({ name, log, flags }, at) => (
+          <li style={`--pl-at: ${at}`}>
+            <span class="pl__tick">
+              <svg class="rail-mark" viewBox="0 0 16 16" width="11" height="11" aria-hidden="true">
+                <path d="M3 8.5l3.2 3.2L13 4.8" />
+              </svg>
+            </span>
+            <b>{name}</b>
+            {log ? (
+              <small class="rail-mono">
+                {log}
+                {flags ? <span> {flags}</span> : null}
+              </small>
+            ) : null}
+          </li>
+        ))
+      }
+    </ol>
+    <p class="pl__secret">
+      <span class="rail-mono">{secret.name}</span>
+      <b>{secret.state}</b>
+    </p>
+  </div>
+</Card>
+
+<style>
+  :global(.rail-card__stage):has(.pl) {
+    --rail-fade: 1.75rem;
+  }
+
+  .pl .rail-sheet__bar b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  .pl ol {
+    display: grid;
+    gap: 0.6875rem;
+    padding: 0.875rem 0.875rem 0.9375rem;
+  }
+
+  /* A step: its tick, its name, and under the name the line of its log that matters. */
+  .pl li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 0.625rem;
+  }
+
+  .pl__tick {
+    display: grid;
+    place-items: center;
+    inline-size: 1.125rem;
+    block-size: 1.125rem;
+    border: 1px solid var(--rail-teal-line);
+    background: var(--rail-teal-ground);
+  }
+
+  .pl li b {
+    color: var(--brand-text);
+    font-weight: 500;
+  }
+
+  .pl li small {
+    grid-column: 2;
+    margin-block-start: 0.1875rem;
+    color: var(--home-quiet);
+    font-size: 0.6875rem;
+    line-height: 1.5;
+  }
+
+  /* A phone: the deploy command without its flags, so each line of the log stays one line. */
+  .pl li small {
+    white-space: nowrap;
+  }
+
+  @container rail-stage (max-width: 19rem) {
+    .pl li small span {
+      display: none;
+    }
+  }
+
+  /* The job's secrets: the Stacktape key is not among them. */
+  .pl__secret {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5625rem 0.875rem 0.875rem;
+    border-block-start: 1px solid var(--rail-hair);
+    background: rgb(0 0 0 / 16%);
+    white-space: nowrap;
+  }
+
+  .pl__secret span {
+    color: var(--home-quiet);
+    font-size: 0.6875rem;
+    text-decoration: line-through;
+    text-decoration-color: rgb(255 255 255 / 30%);
+  }
+
+  .pl__secret b {
+    color: var(--home-soft);
+    font-weight: 500;
+  }
+
+  /* The job runs: each step's box spins, then it is ticked and its line prints. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .pl__tick {
+      animation: pl-run 0.75s calc(var(--pl-at) * 0.75s + 0.1s) both;
+    }
+
+    :global(.rail-card[data-play]) .pl__tick svg {
+      animation: pl-print 0.15s calc(var(--pl-at) * 0.75s + 0.8s) both;
+    }
+
+    :global(.rail-card[data-play]) .pl li small {
+      animation: pl-print 0.25s calc(var(--pl-at) * 0.75s + 0.55s) both;
+    }
+
+    :global(.rail-card[data-play]) .pl__secret b {
+      animation: pl-print 0.3s 2.5s both;
+    }
+  }
+
+  @keyframes pl-run {
+    0% {
+      border-color: var(--rail-border-lit);
+      background: none;
+    }
+
+    90% {
+      border-color: var(--home-soft);
+      background: none;
+      rotate: 180deg;
+    }
+  }
+
+  @keyframes pl-print {
+    from {
+      opacity: 0;
+    }
+  }
+</style>

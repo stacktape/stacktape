@@ -9,6 +9,8 @@ type Props = {
 };
 
 const { startHref = '/#install' } = Astro.props;
+/* On the page that holds the command box, a phone shows the header's button only after the box has scrolled away. */
+const startOnPage = startHref.startsWith('#');
 const links = [
   { label: 'Docs', href: 'https://docs.stacktape.com' },
   { label: 'Pricing', href: '/pricing' },
@@ -20,8 +22,8 @@ const path = Astro.url.pathname.replace(/\/$/, '');
 const current = (href: string) => (path === href ? 'page' : path.startsWith(`${href}/`) ? 'true' : undefined);
 ---
 
-<header class="brand-header">
-  <div class="site-frame header-inner">
+<header class="brand-header" data-start-on-page={startOnPage || undefined}>
+  <div class="site-frame site-frame--bar header-inner">
     <a class="home" href="/" aria-label="Stacktape home"><Logo alt="" /></a>
     <nav class="desktop-nav" aria-label="Main">
       {
@@ -93,9 +95,15 @@ const current = (href: string) => (path === href ? 'page' : path.startsWith(`${h
     white-space: nowrap;
   }
 
-  /* The button is set in the header's typeface, whichever the page gives it. */
+  /*
+   * "Get started" stays in view down every page, so it is a size smaller than a page's own buttons: it is found when
+   * looked for and does not compete with what is under it. It is set in the header's typeface.
+   */
   .header-inner :global(.brand-button) {
+    --stp-control-height: 2.25rem;
+    --stp-button-padding-x: 0.875rem;
     font-family: inherit;
+    font-size: 0.8125rem;
   }
 
   .home {
@@ -180,31 +188,33 @@ const current = (href: string) => (path === href ? 'page' : path.startsWith(`${h
       display: block;
     }
   }
+
+  /* A phone: a lower bar, and the menu opens as a sheet across the window, over a dimmed page. */
   @media (max-width: 40rem) {
-    :global(.home-page) .header-inner {
+    .header-inner {
       min-height: calc(3.5rem - 1px);
     }
 
-    :global(.home-page) .brand-header:not([data-past-install]) :global(.brand-button) {
+    .brand-header[data-start-on-page]:not([data-past-install]) :global(.brand-button) {
       display: none;
     }
 
-    :global(.home-page) .menu {
+    .menu {
       position: static;
     }
 
-    :global(.home-page) .menu summary {
+    .menu summary {
       border: 0;
     }
 
-    :global(.home-page) .menu[open]::before {
+    .menu[open]::before {
       position: fixed;
       inset: 3.5rem 0 0;
       background: color-mix(in srgb, var(--brand-inset), transparent 25%);
       content: '';
     }
 
-    :global(.home-page) .menu nav {
+    .menu nav {
       inset: 100% 0 auto;
       max-height: calc(100dvh - 3.5rem);
       min-width: 0;
@@ -214,7 +224,7 @@ const current = (href: string) => (path === href ? 'page' : path.startsWith(`${h
       font-size: 1.0625rem;
     }
 
-    :global(.home-page) .menu nav a {
+    .menu nav a {
       display: flex;
       align-items: center;
       min-height: 3.25rem;
@@ -223,7 +233,7 @@ const current = (href: string) => (path === href ? 'page' : path.startsWith(`${h
       color: var(--brand-text);
     }
 
-    :global(.home-page) .menu nav a:last-child {
+    .menu nav a:last-child {
       justify-content: center;
       margin-top: var(--brand-space-4);
       border: 1px solid var(--brand-muted);

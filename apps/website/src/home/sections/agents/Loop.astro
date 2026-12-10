@@ -1,111 +1,99 @@
 ---
+import Card from '../rail/Card.astro';
 import { LOOP } from './agents';
 
 /*
  * One agent run as the transcript a coding agent shows: what the agent does itself as a plain line, and under it each
  * `stacktape_dev` call with what it returned. A call that worked ends in a teal tick, the one that failed in a red
  * cross. Read top to bottom, it is the point: edit, rebuild, fix, rebuild, test.
+ *
+ * While the card plays, the run happens: its lines arrive in order.
  */
-const summary = `${LOOP.caption} ${LOOP.tool}: ${LOOP.steps
+const MARKS = { passed: 'M3 8.5l3.2 3.2L13 4.8', failed: 'M4 4l8 8M12 4l-8 8' };
+const summary = `${LOOP.who} with ${LOOP.tool}: ${LOOP.steps
   .map((step) =>
     step.by === 'agent'
       ? `the agent ${step.text.toLowerCase()}${'code' in step ? ` ${step.code}` : ''}`
-      : `${step.action} ${step.target} returns ${step.result}${'note' in step ? ` ${step.note}` : ''}`
+      : `${step.action} ${step.target} returns ${step.result}`
   )
   .join(', ')}.`;
 ---
 
-<article class="lp" data-home-point="p2">
-  <h3 class="home-point__title">{LOOP.title}</h3>
-  <p class="home-point__line">{LOOP.line}</p>
-  <figure class="lp__figure">
-    <ol class="lp__run" role="img" aria-label={summary}>
+<Card point="p2" title={LOOP.title} line={LOOP.line} motion={3400}>
+  <div class="lp rail-sheet" role="img" aria-label={summary}>
+    <p class="rail-sheet__bar">
+      <span>{LOOP.who}</span>
+      <span class="rail-mono">{LOOP.tool}</span>
+    </p>
+    <ol>
       {
-        LOOP.steps.map((step) =>
+        LOOP.steps.map((step, at) =>
           step.by === 'agent' ? (
-            <li class="lp__own">
-              {step.text} {'code' in step ? <code>{step.code}</code> : null}
+            <li class="lp__own" style={`--lp-at: ${at}`}>
+              {step.text} {'code' in step ? <code class="rail-mono">{step.code}</code> : null}
             </li>
           ) : (
-            <li class:list={['lp__call', 'failed' in step && 'is-failed']}>
-              <code>
+            <li class:list={['lp__call', 'rail-mono', 'failed' in step && 'lp__call--failed']} style={`--lp-at: ${at}`}>
+              <span>
                 <b>{step.action}</b> {step.target}
-              </code>
+              </span>
               <span class="lp__result">
+                <svg class="rail-mark" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                  <path d={'failed' in step ? MARKS.failed : MARKS.passed} />
+                </svg>
                 {step.result}
-                {'note' in step ? <small>{step.note}</small> : null}
               </span>
             </li>
           )
         )
       }
     </ol>
-    <figcaption class="lp__caption">{LOOP.caption} <code>{LOOP.tool}</code></figcaption>
-  </figure>
-</article>
+  </div>
+</Card>
 
 <style>
-  .lp__figure {
-    margin-block-start: 1.25rem;
+  .lp ol {
+    padding: 0.5rem 0.875rem 0.625rem;
   }
 
-  /* The transcript, in the hero's command slot. */
-  .lp__run {
-    display: grid;
-    gap: 0.3125rem;
-    padding: 0.875rem 1rem 0.9375rem;
-    border: 1px solid rgb(255 255 255 / 8%);
-    background: var(--ag-well);
-    box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
-    font-size: 0.8125rem;
-    line-height: 1.5;
-  }
-
-  /* What the agent does itself: plain words after a dot. */
+  /* What the agent does itself: plain words after a small square. */
   .lp__own {
     display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0 0.4375rem;
+    align-items: center;
+    gap: 0.5rem;
+    block-size: 1.625rem;
     color: var(--brand-text);
     font-weight: 500;
-  }
-
-  .lp__own:not(:first-child) {
-    margin-block-start: 0.375rem;
+    white-space: nowrap;
   }
 
   .lp__own::before {
     flex: none;
     inline-size: 0.375rem;
     block-size: 0.375rem;
-    margin-inline-end: 0.125rem;
-    border-radius: 50%;
-    content: '';
     background: var(--ag-quiet);
-    translate: 0 -0.125em;
+    content: '';
   }
 
   .lp__own code {
+    overflow: hidden;
     color: var(--ag-quiet);
-    font: 400 0.75rem var(--ag-mono);
+    font-weight: 400;
+    text-overflow: ellipsis;
   }
 
-  /* A call under the step it belongs to, and what it returned at the row's end. */
+  /* A call under the step it belongs to, on a line down from that step's square, and what it returned. */
   .lp__call {
     display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
-    gap: 0 0.75rem;
-    padding-inline-start: 0.9375rem;
+    gap: 0.75rem;
+    block-size: 1.5rem;
+    margin-inline-start: calc(0.1875rem - 0.5px);
+    padding-inline-start: 0.6875rem;
+    border-inline-start: 1px solid var(--rail-border-lit);
     color: var(--ag-quiet);
-    font-family: var(--ag-mono);
-    font-variant-ligatures: none;
-  }
-
-  .lp__call code {
-    font: inherit;
+    white-space: nowrap;
   }
 
   .lp__call b {
@@ -114,42 +102,43 @@ const summary = `${LOOP.caption} ${LOOP.tool}: ${LOOP.steps
   }
 
   .lp__result {
-    margin-inline-start: auto;
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
     color: var(--ag-soft);
-    text-align: end;
   }
 
-  /* A tick in the logo's teal for a call that worked, a cross in red for the one that failed. */
-  .lp__result::before {
-    margin-inline-end: 0.4375rem;
-    color: var(--ag-good);
-    content: '✓';
+  .lp__call--failed .lp__result {
+    color: var(--home-bad);
   }
 
-  .lp__call.is-failed .lp__result {
-    color: var(--ag-bad);
+  .lp__call--failed :global(.rail-mark) {
+    stroke: var(--home-bad);
   }
 
-  .lp__call.is-failed .lp__result::before {
-    color: inherit;
-    content: '✕';
+  /* A phone: the same lines in smaller type. */
+  @container rail-stage (max-width: 18rem) {
+    .lp ol {
+      padding-inline: 0.75rem;
+    }
+
+    .lp__call {
+      gap: 0.5rem;
+      font-size: 0.6875rem;
+    }
   }
 
-  .lp__result small {
-    margin-inline-start: 0.5rem;
-    color: var(--ag-quiet);
-    font: 0.75rem var(--ag-font);
+  /* The run happens: its lines arrive in order. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .lp li {
+      animation: lp-arrive 0.3s calc(var(--lp-at) * 0.4s + 0.2s) both;
+    }
   }
 
-  .lp__caption {
-    margin-block-start: 0.625rem;
-    color: var(--ag-faint);
-    font-size: 0.8125rem;
-    line-height: 1.4;
-  }
-
-  .lp__caption code {
-    color: var(--ag-quiet);
-    font: 0.75rem var(--ag-mono);
+  @keyframes lp-arrive {
+    from {
+      opacity: 0;
+      translate: 0 0.25rem;
+    }
   }
 </style>

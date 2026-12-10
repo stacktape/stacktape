@@ -1,0 +1,43 @@
+---
+import './rail.css';
+
+/*
+ * A section's points as a rail: one row of cards that scrolls sideways, with a button on each edge and a thin line
+ * under the row that shows how far it has scrolled. The cards are the slot: one `Card.astro` for each point.
+ * `rail.css` explains the look and `rail.ts` the behaviour. Without the script the row still scrolls and snaps.
+ */
+type Props = {
+  /** What the cards are about, for assistive technology: the section's headline. */
+  label: string;
+};
+
+const { label } = Astro.props;
+const STEPS = [
+  { by: -1, name: 'Previous', path: 'M11 4 6 9l5 5' },
+  { by: 1, name: 'Next', path: 'm7 4 5 5-5 5' }
+];
+---
+
+<div class="rail" data-rail role="group" aria-roledescription="carousel" aria-label={label}>
+  <div class="rail__view">
+    <div class="rail__track" data-rail-track>
+      <div class="rail__cards"><slot /></div>
+    </div>
+    {
+      STEPS.map(({ by, name, path }) => (
+        <button type="button" class="rail__step" data-rail-step={by} aria-label={name} disabled={by < 0}>
+          <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
+            <path d={path} />
+          </svg>
+        </button>
+      ))
+    }
+  </div>
+  <div class="rail__progress" aria-hidden="true"><span class="rail__thumb"></span></div>
+</div>
+
+<script>
+  import { mountRails } from './rail';
+
+  mountRails();
+</script>

@@ -1,0 +1,192 @@
+---
+import { ButtonLink } from '@stacktape/ui-react/button';
+import Label from '../home/sections/infrastructure/Label.astro';
+import { CLOSING } from './pricing';
+
+/*
+ * The page's three actions again, in the home page's closing arrangement: words on the left with the section's piece
+ * of teal tape, and a dark card on the right, its right edge at the frame's. The card is the Free plan as a ticket:
+ * its name, its price, the one teal button, and a reassurance under a hairline. The other two actions are grey
+ * buttons under the words, apart from the card.
+ */
+const { title, line, card, others } = CLOSING;
+---
+
+<section class="cz pr__part" aria-labelledby="cz-title">
+  <div class="pr__frame">
+    <div class="cz__grid">
+      <div class="cz__words">
+        <h2 id="cz-title" class="cz__title">
+          {title.before}
+          <Label tone="teal" tilt={-1.4} class="cz__claim">{title.taped}</Label>
+        </h2>
+        <p class="cz__line">{line}</p>
+      </div>
+      <div class="cz__card">
+        <div class="cz__plan">
+          <p class="cz__name">
+            <span>{card.kind}</span>
+            <b>{card.plan}</b>
+          </p>
+          <p class="cz__price">{card.price}</p>
+          <ButtonLink variant="primary" className="brand-button cz__start" href={card.action.href}>
+            {card.action.label}
+          </ButtonLink>
+        </div>
+        <p class="cz__note">
+          <svg class="pr-tick" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <path d="M3.5 8.5l3 3 6-6.5"></path>
+          </svg>
+          {card.note}
+        </p>
+      </div>
+      <p class="cz__others">
+        <span>{others.before}</span>
+        {
+          others.actions.map(({ label, href }) => (
+            <ButtonLink variant="secondary" className="brand-button cz__other" {href}>
+              {label}
+            </ButtonLink>
+          ))
+        }
+      </p>
+    </div>
+  </div>
+</section>
+
+<style>
+  /* The home page's closing: two columns, the card as wide as the hero's and ending at the same edge. */
+  .cz__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min(36rem, 42cqi);
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      'words card'
+      'others card';
+    column-gap: clamp(3rem, 6cqi, 6rem);
+  }
+
+  .cz__words {
+    grid-area: words;
+  }
+
+  .cz__title {
+    color: var(--brand-text);
+    font: 800 var(--home-title-size) / 1.16 var(--brand-font-heading);
+    letter-spacing: -0.042em;
+    text-wrap: balance;
+  }
+
+  .cz :global(.cz__claim) {
+    margin-inline: 0.06em 0;
+    padding: 0.05em 0.3em 0.12em;
+    font-weight: 800;
+    line-height: 1.12;
+  }
+
+  .cz__line {
+    max-inline-size: 31em;
+    margin-block-start: clamp(0.875rem, 1.6cqi, 1.25rem);
+    color: var(--home-soft);
+    font-size: var(--home-opener-size);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  /* The home page's start card: a dark panel a step above the page, lit along its upper edge. */
+  .cz__card {
+    --cz-pad: clamp(1.25rem, 2.2cqi, 1.75rem);
+    grid-area: card;
+    align-self: center;
+    border: 1px solid var(--home-card-border);
+    background: var(--home-card);
+    box-shadow: var(--home-card-shadow);
+  }
+
+  /* The plan's name and price on one line, then its button across the card. */
+  .cz__plan {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--cz-pad) 1rem;
+    padding: var(--cz-pad);
+  }
+
+  .cz__name {
+    display: grid;
+    gap: 0.1875rem;
+    color: var(--home-quiet);
+    font: 500 0.75rem / 1.3 var(--home-mono);
+  }
+
+  .cz__name b {
+    color: var(--brand-text);
+    font: 600 1.25rem / 1.3 var(--brand-font-heading);
+    letter-spacing: -0.02em;
+  }
+
+  .cz__price {
+    color: var(--brand-text);
+    font: 800 var(--home-figure-size) / 1 var(--brand-font-heading);
+    letter-spacing: -0.04em;
+  }
+
+  /* The one teal control, across the card, at the size of the home page's Copy. */
+  .cz :global(.cz__start) {
+    --stp-control-height: 3rem;
+    grid-column: 1 / -1;
+    font: 600 0.9375rem / 1 var(--brand-font-heading);
+  }
+
+  /* The reassurance closes the card, under a hairline, as in the hero. */
+  .cz__note {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.875rem var(--cz-pad);
+    border-block-start: 1px solid var(--home-line);
+    color: var(--home-soft);
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .cz__note svg {
+    color: var(--brand-teal);
+  }
+
+  .cz__others {
+    grid-area: others;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.625rem 0.875rem;
+    margin-block-start: clamp(1.25rem, 2.2cqi, 1.75rem);
+    color: var(--home-quiet);
+    font-size: 0.9375rem;
+    line-height: 1.4;
+  }
+
+  /* Grey controls, a size smaller: the card's button stays the section's one teal thing. */
+  .cz :global(.cz__other) {
+    --stp-control-height: 2.25rem;
+    font-family: var(--brand-font-heading);
+  }
+
+  /* One column: the words, the card under them, then the other two actions. */
+  @container (max-width: 60rem) {
+    .cz__grid {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: none;
+      grid-template-areas:
+        'words'
+        'card'
+        'others';
+    }
+
+    .cz__card {
+      inline-size: 100%;
+      max-inline-size: 36rem;
+      margin-block-start: 2rem;
+    }
+  }
+</style>

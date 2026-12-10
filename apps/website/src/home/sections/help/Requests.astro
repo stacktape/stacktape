@@ -1,139 +1,186 @@
 ---
-import Label from '../infrastructure/Label.astro';
+import Card from '../rail/Card.astro';
 import { REQUESTS } from './help';
 
 /*
- * The roadmap as a short queue. The customer's request stands in its first place, on the card's surface, with where it
- * was asked and the point's one grey label for its state. The places behind it are dim outlines. The line under the
- * queue names what works before an option exists.
+ * The roadmap as a numbered queue. First in it is the customer's request, with where it was asked and that it
+ * shipped. The work it went ahead of follows as plain bars, and the queue runs off the stage.
+ *
+ * "Shipped" is the picture's one teal thing. While the card plays, the request comes in at the end of the queue,
+ * moves to its front, and ships.
  */
-const { request, meanwhile } = REQUESTS;
-const summary = `${REQUESTS.label}. First: ${request.title}. ${request.from}. ${request.state}. Behind it: ${REQUESTS.queued.join(', ')}.`;
+const { request, planned } = REQUESTS;
+const summary = `${REQUESTS.label} (${REQUESTS.plans} plans). First: ${request.title}, ${request.from.toLowerCase()}, ${request.state.toLowerCase()}. Then ${planned.length} pieces of planned work.`;
 ---
 
-<article class="rq" data-home-point="p2">
-  <h3 class="home-point__title">{REQUESTS.title}</h3>
-  <p class="home-point__line">{REQUESTS.line}</p>
-  <figure class="rq__picture">
-    <p class="rq__label">{REQUESTS.label}</p>
-    <ol class="rq__queue" role="img" aria-label={summary}>
-      <li class="rq__first">
-        <i>1</i>
+<Card point="p2" title={REQUESTS.title} line={REQUESTS.line} motion={2800} fade="bottom">
+  <div class="rq rail-sheet" role="img" aria-label={summary}>
+    <p class="rail-sheet__bar">
+      <b>{REQUESTS.label}</b>
+      <span>{REQUESTS.plans}</span>
+    </p>
+    <ol style={`--rq-behind: ${planned.length}`}>
+      <li class="rq__request">
         <p>
           <b>{request.title}</b>
-          <span>{request.from}</span>
+          <small>{request.from}</small>
         </p>
-        <Label tilt={-1.4} class="rq__state">{request.state}</Label>
+        <span class="rq__state">
+          <svg class="rail-mark" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+            <path d="M3 8.5l3.2 3.2L13 4.8"></path>
+          </svg>
+          {request.state}
+        </span>
       </li>
       {
-        REQUESTS.queued.map((item, index) => (
-          <li>
-            <i>{index + 2}</i>
-            <p>{item}</p>
+        planned.map(({ width }) => (
+          <li class="rq__planned">
+            <i style={`--rq-width: ${width}`} />
           </li>
         ))
       }
     </ol>
-    <figcaption class="rq__meanwhile">
-      {meanwhile.before}{' '}
-      <a href={meanwhile.href}><code>{meanwhile.code}</code></a>{' '}
-      {meanwhile.after}
-    </figcaption>
-  </figure>
-</article>
+  </div>
+</Card>
 
 <style>
-  .rq__picture {
-    margin-block-start: 1.25rem;
+  :global(.rail-card__stage):has(.rq) {
+    --rail-fade: 2.75rem;
   }
 
-  .rq__label {
-    margin-block-end: 0.4375rem;
-    color: var(--hlp-quiet);
-    font-size: 0.8125rem;
-    line-height: 1.3;
-  }
-
-  .rq__queue {
-    display: grid;
-    gap: 0.3125rem;
-  }
-
-  /* A place in the queue: its number, then what stands in it. Every place but the first is a dim outline. */
-  .rq__queue li {
-    display: grid;
-    grid-template-columns: 1.125rem minmax(0, 1fr) auto;
-    align-items: center;
-    column-gap: 0.625rem;
-    padding: 0.4375rem 0.875rem;
-    border: 1px dashed rgb(255 255 255 / 8%);
-    color: var(--hlp-faint);
-    font-size: 0.8125rem;
-    line-height: 1.35;
-  }
-
-  .rq__queue i {
-    font: 0.75rem var(--hlp-mono);
-    font-style: normal;
-  }
-
-  /* The first place: a part of the page's card surface, with the request's state stuck past its edge. */
-  .rq__queue .rq__first {
-    padding-block: 0.6875rem;
-    border: 1px solid var(--hlp-card-border);
-    background: var(--hlp-card);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 5%),
-      0 1px 1px rgb(0 0 0 / 40%);
-  }
-
-  .rq__first i {
-    color: var(--hlp-soft);
-  }
-
-  .rq__first p {
-    display: grid;
-    gap: 0.0625rem;
-  }
-
-  .rq__first b {
+  .rq .rail-sheet__bar b {
     color: var(--brand-text);
-    font: 600 0.9375rem / 1.3 var(--brand-font-heading);
-    letter-spacing: -0.01em;
+    font-weight: 600;
   }
 
-  .rq__first span {
-    color: var(--hlp-quiet);
+  /* The queue: a number and a row to each piece of work, all rows one height so that they can change places. */
+  .rq ol {
+    --rq-row: 3.25rem;
+    counter-reset: rq;
+  }
+
+  .rq li {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    block-size: var(--rq-row);
+    padding-inline: 2.5rem 0.875rem;
+    border-block-end: 1px solid var(--rail-hair);
+    counter-increment: rq;
+  }
+
+  .rq li::before {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0.875rem;
+    display: flex;
+    align-items: center;
+    color: var(--home-faint);
+    content: counter(rq);
     font-size: 0.75rem;
   }
 
-  .rq :global(.rq__state) {
-    margin-inline-end: -1.375rem;
-    font-size: 0.8125rem;
-    transform-origin: 100% 50%;
+  /* The customer's request: what it is and where it was asked, and that it shipped. */
+  .rq__request {
+    background: rgb(255 255 255 / 4%);
   }
 
-  .rq__meanwhile {
-    margin-block-start: 0.875rem;
-    color: var(--hlp-quiet);
-    font-size: 0.8125rem;
-    line-height: 1.5;
-    text-wrap: pretty;
+  .rq__request p {
+    display: grid;
+    min-inline-size: 0;
   }
 
-  .rq__meanwhile a {
-    color: var(--hlp-soft);
-    text-decoration: underline;
-    text-decoration-color: color-mix(in srgb, var(--brand-text), transparent 62%);
-    text-underline-offset: 0.2em;
-  }
-
-  .rq__meanwhile a:hover {
+  .rq__request b {
     color: var(--brand-text);
-    text-decoration-color: currentcolor;
+    font-weight: 600;
   }
 
-  .rq__meanwhile code {
-    font: 0.8125rem var(--hlp-mono);
+  .rq__request :is(b, small) {
+    white-space: nowrap;
+  }
+
+  .rq__request small {
+    color: var(--home-quiet);
+    font-size: 0.75rem;
+  }
+
+  /* A phone: the request and, under it, that it shipped. */
+  @container rail-stage (max-width: 19rem) {
+    .rq .rq__request {
+      flex-direction: column;
+      align-items: start;
+      justify-content: center;
+      gap: 0.125rem;
+    }
+
+    .rq__request small {
+      display: none;
+    }
+  }
+
+  .rq__state {
+    display: flex;
+    align-items: center;
+    gap: 0.3125rem;
+    color: var(--brand-teal);
+    font-weight: 600;
+  }
+
+  /* Planned work: a bar where its name would be. */
+  .rq__planned i {
+    inline-size: calc(var(--rq-width) * 100%);
+    block-size: 0.5rem;
+    background: rgb(255 255 255 / 8%);
+  }
+
+  /* The request comes in last, moves to the front of the queue, and ships. Only what a row holds moves: the numbers
+     stay where they are. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.rail-card[data-play]) .rq__request {
+      animation: rq-ground 0.5s 0.9s both;
+    }
+
+    :global(.rail-card[data-play]) .rq__request p {
+      animation: rq-front 0.9s 0.7s cubic-bezier(0.3, 0.7, 0.2, 1) both;
+    }
+
+    :global(.rail-card[data-play]) .rq__planned i {
+      animation: rq-back 0.9s 0.7s cubic-bezier(0.3, 0.7, 0.2, 1) both;
+    }
+
+    :global(.rail-card[data-play]) .rq__state {
+      animation: rq-ship 0.35s 1.9s both;
+    }
+  }
+
+  @keyframes rq-ground {
+    from {
+      background: none;
+    }
+  }
+
+  @keyframes rq-front {
+    from {
+      translate: 0 calc(var(--rq-behind) * var(--rq-row));
+    }
+  }
+
+  @keyframes rq-back {
+    from {
+      translate: 0 calc(-1 * var(--rq-row));
+    }
+
+    /* The planned work dims while the request passes over it. */
+    45% {
+      opacity: 0.15;
+    }
+  }
+
+  @keyframes rq-ship {
+    from {
+      opacity: 0;
+    }
   }
 </style>

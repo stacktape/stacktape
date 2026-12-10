@@ -51,7 +51,7 @@ const columns = [
 ---
 
 <footer class="brand-footer">
-  <div class="site-frame">
+  <div class="site-frame site-frame--bar">
     <div class="footer-main">
       <a class="home" href="/" aria-label="Stacktape home"><Logo alt="" /></a>
       <nav aria-label="Footer">
@@ -142,69 +142,60 @@ const columns = [
     }
   }
 
-  @media (max-width: 36rem) {
-    nav {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      row-gap: var(--brand-space-6);
-    }
-
-    .footer-end a:last-child {
-      margin-inline-start: 0;
-    }
-  }
+  /* A phone: two columns of the short lists, and the closing line as a grid of two. */
   @media (max-width: 40rem) {
-    :global(.home-page) .brand-footer {
+    .brand-footer {
       padding-block: var(--brand-space-6) var(--brand-space-5);
-      font-size: var(--home-caption);
+      font-size: 0.8125rem;
     }
 
-    :global(.home-page) .footer-main {
+    .footer-main {
       gap: var(--brand-space-5);
       padding-block-end: var(--brand-space-5);
     }
 
-    :global(.home-page) nav {
+    nav {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       grid-template-areas: 'product company' 'docs legal';
       gap: var(--brand-space-4) var(--brand-space-5);
     }
 
-    :global(.home-page) nav p {
+    nav p {
       margin-block-end: var(--brand-space-2);
     }
 
-    :global(.home-page) nav ul {
+    nav ul {
       gap: var(--brand-space-1);
     }
 
-    :global(.home-page) [data-column='Product'] {
+    [data-column='Product'] {
       grid-area: product;
     }
 
-    :global(.home-page) [data-column='Docs'] {
+    [data-column='Docs'] {
       grid-area: docs;
     }
 
-    :global(.home-page) [data-column='Company'] {
+    [data-column='Company'] {
       grid-area: company;
     }
 
-    :global(.home-page) [data-column='Legal'] {
+    [data-column='Legal'] {
       grid-area: legal;
     }
 
-    :global(.home-page) .footer-wide {
+    .footer-wide {
       display: none;
     }
 
-    :global(.home-page) .footer-end {
+    .footer-end {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: var(--brand-space-2) var(--brand-space-5);
       padding-top: var(--brand-space-4);
     }
 
-    :global(.home-page) .footer-end a:last-child {
+    .footer-end a:last-child {
       margin-inline-start: 0;
     }
   }

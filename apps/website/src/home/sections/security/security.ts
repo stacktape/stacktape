@@ -5,8 +5,9 @@
  *
  * - the blocked deploy is the CLI's guardrail error (`apps/cli/src/domain/config-manager/utils/validation.ts`),
  * - finding titles and guardrail names are the rule catalog's (`packages/console-api/src/security.ts`, `guardrails.ts`),
- * - the alert's sentence is the Console's notification, and the reach of each resource is worded as on the Console's
- *   Exposure page.
+ * - the alert's sentence is the Console's notification, and a bucket's reach is worded as on the Console's Exposure
+ *   page,
+ * - the key form's fields and choices are the Console's "New organization key" dialog.
  */
 
 export const HEADLINE = { plain: 'Security without a', taped: 'security team' };
@@ -18,6 +19,7 @@ export const OPENER = {
 
 const PROJECT = 'acme-shop';
 const STAGE = 'production';
+const STACK = `${PROJECT}-${STAGE}`;
 const GUARDRAIL = 'Keep SQL and OpenSearch private';
 /** How many guardrails the catalog has (`GUARDRAIL_TITLES`). */
 const GUARDRAIL_COUNT = 18;
@@ -30,60 +32,48 @@ const SHOWN_GUARDRAILS = [GUARDRAIL, 'Region restriction', 'Protect databases fr
  */
 export const GUARDRAILS = {
   title: 'Guardrails block unsafe deploys',
-  line: `${GUARDRAIL_COUNT} organization-wide rules stop a public database or an unapproved region before anything changes in AWS.`,
+  line: `${GUARDRAIL_COUNT} organization rules stop a public database or an unapproved region before anything changes in AWS.`,
   guardrail: GUARDRAIL,
   rules: {
-    label: 'On for the whole organization',
+    label: 'Guardrails',
+    scope: 'Whole organization',
     names: SHOWN_GUARDRAILS,
     more: `${GUARDRAIL_COUNT - SHOWN_GUARDRAILS.length} more rules`
   },
   terminal: {
-    command: `stacktape deploy --stage ${STAGE}`,
+    command: 'stacktape deploy',
+    flags: `--stage ${STAGE}`,
     error: 'Guardrail Error',
     before: 'Blocked by the organization guardrail',
-    /** The message, a sentence to a line, with what the CLI sets in backticks marked by them. */
-    message: [
-      'Database `mainDb` uses accessibility mode `internet`.',
-      'It must use `vpc` or `scoping-workloads-in-vpc`.'
-    ],
+    /** What the CLI names is between backticks. */
+    message: 'Database `mainDb` uses accessibility mode `internet`.',
     state: 'Nothing changed in AWS'
   }
 } as const;
 
 /**
- * Four days of one deploy as a week in a calendar. Nothing is deployed after Monday: the package list saved then is
- * checked again each night, and the check after a new advisory finds it. `at` is the part of the day an entry falls
- * in, which only orders the entries of one day.
+ * Four days of one deploy as a calendar. Nothing is deployed after Monday: the package list saved then is checked
+ * again each night, and the check after a new advisory finds it. A check falls on the night before its day; `at` is
+ * how far into its day the advisory is published.
  */
 export const TIMELINE = {
   title: 'New CVEs in old deploys',
   line: 'Every deploy saves its package list. Stacktape re-checks it against OSV.dev every night.',
   days: ['Mon', 'Tue', 'Wed', 'Thu'],
-  deploy: { day: 0, at: 0.3, label: 'Deploy', resource: 'api', fact: 'Package list saved in your S3' },
-  /** A check falls on the night before each day. */
-  checks: [
-    { day: 1, found: false },
-    { day: 2, found: false },
-    { day: 3, found: true }
-  ],
+  deploy: { label: 'Deploy', resource: 'api' },
   checkLabel: 'Nightly check',
-  clean: 'clean',
-  found: 'found',
-  advisory: { day: 2, at: 0.55, label: 'New CVE published', source: 'OSV.dev' },
-  running: 'Same deploy, still running',
-  alert: {
-    label: 'Alert',
-    sender: 'Stacktape',
-    text: `1 critical new vulnerability in ${PROJECT}/${STAGE}`,
-    workload: 'api',
-    severity: 'Critical',
-    fix: 'Fixed in 3.0.14'
-  }
+  checks: [
+    { day: 1, found: false, says: 'clean' },
+    { day: 2, found: false, says: 'clean' },
+    { day: 3, found: true, says: 'found' }
+  ],
+  advisory: { day: 2, at: 0.3, label: 'New CVE', does: 'published' },
+  alert: { sender: 'Stacktape', count: '1 critical new vulnerability', where: `${PROJECT} / ${STAGE}` }
 } as const;
 
 /**
- * A critical finding as the Console shows it, and what the internet can reach in the stage. The secret's value is
- * covered because it never leaves the repository: the report carries the variable's name and where it is set.
+ * Two findings as the Console lists them. The first is a secret set in plain text, with the edit that fixes it: its
+ * value is covered because it never leaves the repository. The second is a bucket anyone on the internet can read.
  */
 export const FINDINGS = {
   title: 'Catch leaked secrets and exposure',
@@ -93,39 +83,68 @@ export const FINDINGS = {
     title: 'Secret stored as a plain environment variable',
     where: 'api',
     variable: 'STRIPE_KEY',
-    /** How the value starts. The rest is under the label: the value is never part of a report. */
+    /** How the value starts. The rest is covered. */
     prefix: 'sk_live_',
-    fix: "$Secret('stripe-key')",
-    fact: 'Value never uploaded'
+    fix: "$Secret('stripe-key')"
   },
-  exposure: {
-    label: 'Exposure',
-    stage: `${PROJECT} / ${STAGE}`,
-    rows: [
-      { name: 'api', type: 'web-service', reach: 'Anyone on the internet', note: 'Firewall on', flagged: false },
-      { name: 'mainDb', type: 'relational-database', reach: 'Only your own app', note: null, flagged: false },
-      { name: 'uploads', type: 'bucket', reach: 'Anyone can read', note: 'Flagged', flagged: true }
-    ]
+  exposed: {
+    severity: 'Medium',
+    title: 'Bucket readable or writable by anyone',
+    where: 'uploads',
+    reach: 'Anyone can read'
   }
 } as const;
 
 /**
- * Who can do what: a Developer reaches the projects and AWS accounts chosen for them, the Console acts in an account
- * through one IAM role, and both sides keep a record.
+ * Who can do what, as a chain from a team member to the AWS account: a Developer reaches the projects chosen for
+ * them, the Console keeps a record, and it acts in the account through one IAM role.
  */
 export const TRUST = {
   title: 'Inspectable AWS role, scoped team',
-  line: 'Delete one CloudFormation stack to revoke access. Require two-factor sign-in; SSO is on the Flexible plan.',
+  line: 'Delete one CloudFormation stack to revoke access. Require two-factor sign-in. SSO is on Flexible.',
   member: { name: 'Alice', role: 'Developer', fact: 'Chosen projects only' },
   console: { name: 'Stacktape Console', fact: 'Audit log, 400 days' },
   step: 'assumes',
   account: {
     label: 'Your AWS account',
-    cap: 'Limit access via AWS SCPs',
     role: { name: 'IAM role', note: 'One role, created by a stack you can read' },
-    parts: [
-      { name: 'Secrets Manager', fact: 'Secrets stay here' },
-      { name: 'CloudTrail', fact: '90 days of events' }
-    ]
+    kept: { name: 'Secrets Manager', fact: 'Secrets stay here' }
   }
+} as const;
+
+/**
+ * A delete of the production stack tried in the AWS console, and refused by AWS itself. Two locks hold it: the
+ * stack's termination protection (`deploymentConfig.terminationProtection`) and the database's deletion protection
+ * (`deletionProtection`, which `stacktape init` sets for production stages). Both are settings in the config, not
+ * defaults.
+ */
+export const LOCKS = {
+  title: 'Deletion locks on production',
+  line: 'Lock production stacks and databases in AWS. Even the AWS console refuses to delete them.',
+  where: 'AWS console',
+  ask: { before: 'Delete', stack: STACK, after: '?' },
+  actions: { cancel: 'Cancel', confirm: 'Delete stack' },
+  refused: 'Refused by AWS',
+  locks: [
+    { what: STACK, kind: 'Stack', lock: 'Termination protection' },
+    { what: 'mainDb', kind: 'Database', lock: 'Deletion protection' }
+  ]
+} as const;
+
+/**
+ * The Console's form for a new organization key, filled in for a deploy pipeline: a Developer key limited to one
+ * project and one AWS account, which ends after one of the form's four periods.
+ */
+export const KEYS = {
+  title: 'Scoped, expiring keys for CI',
+  line: 'Limit an organization key to chosen projects and AWS accounts, and give it an expiry.',
+  form: 'New organization key',
+  fields: [
+    { label: 'Name', value: 'github-actions', kind: 'text' },
+    { label: 'Role', value: 'Developer', kind: 'choice' },
+    { label: 'Projects', value: PROJECT, kind: 'limit' },
+    { label: 'AWS accounts', value: STAGE, kind: 'limit' },
+    { label: 'Expires in', value: '90 days', kind: 'expiry' }
+  ],
+  button: 'Create key'
 } as const;
