@@ -171,7 +171,7 @@ const takeShot = async (options: {
   } catch (error) {
     problem = stripVTControlCharacters(error instanceof Error ? error.message : String(error)).slice(0, 400);
     const crash = crashes.get(page);
-    if (crash !== undefined) problem += `\nThe page crashed: ${crash}`;
+    if (crash !== undefined) problem += `\nThe page threw: ${crash}`;
   }
   if (isLeftOut || (onlySlugs !== undefined && !onlySlugs.has(slug))) return;
 
@@ -266,6 +266,8 @@ export const journey = (id: string) => {
         });
       };
       page.on('pageerror', (error) => {
+        // The editor's way of saying that it dropped a question it no longer needs answered.
+        if (error.message.startsWith('Canceled')) return;
         crashes.set(page, (error.stack ?? error.message).slice(0, 800));
       });
       const start: FlowContext['start'] = async ({ open = true, scenario: change } = {}) => {

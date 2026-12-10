@@ -49,7 +49,10 @@ export const skipButton = (page: Page) => page.getByRole('button', { name: /^Ski
 /** Analyzes and skips the telling, to Review with its prices. */
 export const toReview = async (page: Page) => {
   await analyzeButton(page).click();
-  await skipButton(page).click({ timeout: 20_000 });
+  // On a busy machine the telling can end before the click.
+  await skipButton(page)
+    .click({ timeout: 10_000 })
+    .catch(() => {});
   await page.locator('.rv-row').first().waitFor({ timeout: 15_000 });
   await page
     .locator('.rv-row .rv-price')
