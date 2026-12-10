@@ -230,7 +230,7 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   await expect(page.locator('#deploy-details').getByRole('region', { name: 'Postgres database' })).toContainText(
     'done'
   );
-  // Adding Stacktape to the coding agent says what it gives, in the words a person would ask it.
+  // Adding Stacktape to the coding agent says what it gives, then what to ask it.
   const agentRow = page.getByRole('region', { name: 'Use Stacktape from Claude Code' });
   await agentRow.getByRole('button', { name: 'Add to Claude Code' }).click();
   await expect(agentRow).toContainText('Deploy my latest changes to dev');

@@ -64,6 +64,8 @@ export function AnimatedPrice({
   }, [target, countFromZero, duration]);
 
   const amount = /\$[\d,]+(?:\.\d+)?/.exec(text)?.[0];
+  // "From $31 /month": the word before the amount says that it is not the whole price.
+  const lead = amount === undefined ? '' : text.slice(0, text.indexOf(amount)).trim();
   const rest = amount === undefined ? text : text.slice(text.indexOf(amount) + amount.length);
   const decimals = amount?.includes('.') === true ? 2 : 0;
   return (
@@ -72,6 +74,7 @@ export function AnimatedPrice({
         text
       ) : (
         <>
+          {lead !== '' && <small>{lead}</small>}
           {`$${shown.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`}
           <small>{rest.trim()}</small>
         </>
