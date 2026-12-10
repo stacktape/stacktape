@@ -41,7 +41,13 @@ const FAILURE_TITLES: Readonly<Record<string, string>> = {
   'docker-not-running': 'Docker is not running',
   'aws-credentials-expired': 'Your AWS sign-in expired',
   'aws-access-denied': 'AWS refused the deploy',
-  'aws-quota': 'Your AWS account reached a limit'
+  'aws-quota': 'Your AWS account reached a limit',
+  'container-out-of-memory': 'Your app ran out of memory',
+  'health-check-failed': 'Your app failed its health check',
+  'container-health-check-failed': 'Your app failed its health check',
+  'module-not-found': 'Your app is missing a package',
+  'lambda-package-too-large': 'A function is too large for AWS',
+  'docker-hub-rate-limit': 'Docker Hub refused a download'
 };
 
 /** What stopped, as the page's title. */
