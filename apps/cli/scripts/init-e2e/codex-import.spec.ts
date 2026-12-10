@@ -106,7 +106,7 @@ test('Codex repairs refused facts and completes init with only cited contributio
     }
   });
   expect(init.exitCode, init.output).toBe(0);
-  expect(init.output).not.toContain('could not finish');
+  expect(init.output).not.toContain("Couldn't finish");
   const results = toolResults(init.agentLog);
   expect(results.find((entry) => entry.tool === 'get_project_brief')?.result).toMatchObject({
     brief: { services: [expect.objectContaining({ name: 'billing', path: '.' })] },
@@ -174,7 +174,7 @@ test('with Claude Code and Codex both installed, init drives Claude Code, whose 
     }
   });
   expect(init.exitCode, init.output).toBe(0);
-  expect(init.output).toContain('Using claude-code (');
+  expect(init.output).toContain('Analyzing your project with Claude Code');
   const invocation = init.agentLog.find(
     (entry): entry is Extract<AgentLogEntry, { type: 'invocation' }> => entry.type === 'invocation'
   );
@@ -214,7 +214,7 @@ test.each(failures)(
     const sandbox = await newSandbox();
     const init = await runSourceInit({ sandbox, args: ['--codingAgent', 'codex'], agent });
     expect(init.exitCode, init.output).toBe(0);
-    expect(init.output).toContain('The coding agent could not finish, so this result uses file scans only.');
+    expect(init.output).toContain("Couldn't finish with the coding agent. This config uses the file scan only.");
     if (reason) expect(init.output).toContain(reason);
     const config = await readFile(configPath(sandbox), 'utf8');
     expect(validateConfigYaml(config).errors).toEqual([]);
