@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { uncertaintySchema } from '@stacktape/config-inference/facts/uncertainty';
-import { DECISION_COPY, keptDependencyLabel } from './decisions';
+import { consequenceRank, DECISION_COPY, keptDependencyLabel } from './decisions';
 
 /**
  * Pulls the closed set of kinds straight out of the schema, so this file cannot drift from it.
@@ -109,5 +109,12 @@ describe('what the app keeps where it is', () => {
   it('is nothing when a new one is created, or for another decision', () => {
     expect(kept({ dependencyKind: 'postgres', provider: 'neon' }, 'create-new')).toBeUndefined();
     expect(keptDependencyLabel({ kind: 'database-engine', chosen: 'postgres', parameters: {} })).toBeUndefined();
+  });
+});
+
+describe('the order decisions are read in', () => {
+  it('ranks every kind, with what changes the list of resources before how one is built', () => {
+    for (const kind of KINDS) expect(consequenceRank(kind)).toBeLessThan(consequenceRank('a kind nobody wrote'));
+    expect(consequenceRank('service-deployment-intent')).toBeLessThan(consequenceRank('dockerfile-ownership'));
   });
 });

@@ -141,6 +141,8 @@ function Dropdown({ resourceName, setting, value, price, disabled, onChange }: C
       disabled={disabled}
       hideLabel
       label={setting.label}
+      // A list that does not fit below opens upwards whole, instead of being cut by the window above the bar.
+      minMenuHeight={300}
       name={`${setting.id}`}
       onChange={(picked) => {
         if (picked === null || Array.isArray(picked)) return;

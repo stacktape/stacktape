@@ -13,7 +13,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type Point
 import { BiErrorCircle } from 'react-icons/bi';
 import { Diagram } from '../components/lazy-diagram';
 import { RegionPicker } from '../components/RegionPicker';
-import { DECISION_COPY, keptDependencyLabel } from '../decisions';
+import { consequenceRank, DECISION_COPY, keptDependencyLabel } from '../decisions';
 import { resourceOrder } from '../part-names';
 import type { WizardState } from '../session';
 import type { ResourceStory } from '../workspace/resource-story';
@@ -157,7 +157,9 @@ export function ReviewPane({
   const external: ExternalEntry[] = useMemo(() => {
     const dependencies = state.facts?.dependencies ?? [];
     const variablesOf = (dependency: (typeof dependencies)[number] | undefined): string[] => [
-      ...new Set((dependency?.evidence ?? []).flatMap((entry) => /^([A-Z][A-Z0-9_]*)=/.exec(entry.quote.trim())?.[1] ?? []))
+      ...new Set(
+        (dependency?.evidence ?? []).flatMap((entry) => /^([A-Z][A-Z0-9_]*)=/.exec(entry.quote.trim())?.[1] ?? [])
+      )
     ];
     // What the app keeps where it is (its Neon database, say) is part of the app, and no part of this deploy.
     const kept = (state.facts?.decisions ?? []).flatMap((decision): ExternalEntry[] => {
@@ -555,8 +557,11 @@ function ProjectSettings({
         decision.alternatives.length > 1 &&
         decision.alternatives.includes(decision.chosen)
     )
-    // The ones worth checking first; the rest keep the analysis's order.
-    .toSorted((left, right) => Number(right.notable) - Number(left.notable));
+    // The ones worth checking first; within each half, what changes the list of resources before how one is built.
+    .toSorted(
+      (left, right) =>
+        Number(right.notable) - Number(left.notable) || consequenceRank(left.kind) - consequenceRank(right.kind)
+    );
   const decisionsOff =
     lockedReason !== undefined || (busy !== undefined && busy !== 'setting' && busy !== 'config-text');
   const existing = state.facts?.existingDeployments ?? [];
