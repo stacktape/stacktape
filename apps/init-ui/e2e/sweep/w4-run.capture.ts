@@ -804,8 +804,8 @@ flow('live, details', NEW_CUSTOMER, async (context) => {
     }
   });
   await shoot({
-    title: 'Delete steps opened',
-    note: 'They opened "Delete steps" at the end of the page. The database is protected from deletion, so it takes two steps.',
+    title: 'Delete command opened',
+    note: 'They opened "Delete command" at the end of the page.',
     viewportOnly: true,
     reach: () => openDelete(page)
   });
@@ -1136,13 +1136,17 @@ for (const [title, note, scenario] of [
   });
 }
 
-flow('live, deleting', { ...NEW_CUSTOMER, project: 'epic-stack' }, async ({ page, start, shoot }) => {
+flow('live in production', NEW_CUSTOMER, async ({ page, start, shoot }) => {
   await start();
-  await deployFromStart(page);
+  await toDeploy(page);
+  await page.getByRole('textbox', { name: 'Stage' }).fill('production');
+  await page.waitForTimeout(1200);
+  await readyToDeploy(page);
+  await deployButton(page).click();
   await waitForLive(page);
   await shoot({
-    title: 'Delete command opened',
-    note: 'A project in which nothing is protected from deletion. They opened "Delete command" at the end of the page.',
+    title: 'Delete steps opened',
+    note: 'They deployed to "production", where the database is protected from deletion, and opened "Delete steps" at the end of the page.',
     viewportOnly: true,
     reach: () => openDelete(page)
   });
