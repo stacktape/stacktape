@@ -10,8 +10,14 @@ export const tooltip = (page: Page) => page.locator('.stp-ui-tooltip');
 
 /** Closes an open tooltip or menu without touching anything under it. */
 export const closeOverlay = async (page: Page) => {
+  await page.mouse.move(0, 0);
   await page.keyboard.press('Escape');
-  if (!isPhone(page)) await page.mouse.move(0, 0);
+  /* oxlint-disable no-await-in-loop -- each Escape hides one tooltip */
+  for (let left = 3; left > 0; left -= 1) {
+    if ((await tooltip(page).count()) === 0) break;
+    await page.keyboard.press('Escape');
+  }
+  /* oxlint-enable no-await-in-loop */
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 };
 
@@ -22,6 +28,7 @@ export const closeOverlay = async (page: Page) => {
  */
 export const openTooltip = async (page: Page, target: Locator) => {
   await target.scrollIntoViewIfNeeded();
+  if (isPhone(page)) await page.mouse.move(0, 0);
   await (isPhone(page) ? target.dispatchEvent('mouseenter') : target.hover());
   await tooltip(page).first().waitFor({ timeout: 4000 });
 };

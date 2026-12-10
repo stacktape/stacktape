@@ -147,6 +147,9 @@ const visibleText = (page: Page) =>
     })
     .catch(() => '');
 
+/** What the page itself threw, per page: the likeliest reason a step was not reached. */
+const crashes = new WeakMap<Page, string>();
+
 const takeShot = async (options: {
   page: Page;
   testInfo: TestInfo;
@@ -167,6 +170,8 @@ const takeShot = async (options: {
     await shot.reach?.();
   } catch (error) {
     problem = stripVTControlCharacters(error instanceof Error ? error.message : String(error)).slice(0, 400);
+    const crash = crashes.get(page);
+    if (crash !== undefined) problem += `\nThe page crashed: ${crash}`;
   }
   if (isLeftOut || (onlySlugs !== undefined && !onlySlugs.has(slug))) return;
 
@@ -181,7 +186,7 @@ const takeShot = async (options: {
   };
   let text = '';
   try {
-    if (shot.hover !== true && size !== 'phone') await page.mouse.move(0, 0);
+    if (shot.hover !== true) await page.mouse.move(0, 0);
     if (shot.moving !== true) await settle(page);
     await picture();
     text = await visibleText(page);
@@ -260,6 +265,9 @@ export const journey = (id: string) => {
           shot
         });
       };
+      page.on('pageerror', (error) => {
+        crashes.set(page, (error.stack ?? error.message).slice(0, 800));
+      });
       const start: FlowContext['start'] = async ({ open = true, scenario: change } = {}) => {
         const wizard = await startWizard({ ...scenario, ...change });
         if (open) {
