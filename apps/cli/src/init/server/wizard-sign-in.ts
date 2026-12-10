@@ -104,15 +104,15 @@ export const signInErrorMessage = ({ code, detail }: { code: WizardSignInErrorCo
     case 'network':
       return 'Could not reach Stacktape. Check your internet connection and try again.';
     case 'failed':
-      return `The sign-in did not finish${withDetail(detail, (reason) => ` (${reason})`)}. Try again.`;
+      return `Could not finish sign-in${withDetail(detail, (reason) => ` (${reason})`)}. Try again.`;
     case 'exchange-failed':
       return `You are signed in, but Stacktape could not issue credentials for this machine${withDetail(detail, (reason) => `: ${reason}`)}. Try again.`;
     case 'save-failed':
       return `You are signed in, but the credentials could not be saved on this machine${withDetail(detail, (reason) => `: ${reason}`)}. Check that your home directory is writable, then try again.`;
     case 'not-confirmed':
-      return `Sign-in finished, but the account check on this machine still fails${withDetail(detail, (reason) => `: ${reason}`)}. Use "Check again" below, or sign in again.`;
+      return `Sign-in finished, but this machine couldn't verify your account${withDetail(detail, (reason) => `: ${reason}`)}. Click "Check again" below, or sign in again.`;
     case 'unknown':
-      return `Sign-in did not work${withDetail(detail, (reason) => `: ${reason}`)}. Try again.`;
+      return `Could not sign in${withDetail(detail, (reason) => `: ${reason}`)}. Try again.`;
   }
 };
 
@@ -315,7 +315,7 @@ export const createWizardSignIn = ({
         if (pending?.kind !== 'organization') return;
         // The id is looked up in the list this flow published; an unknown one is a rejected request.
         if (!pending.organizations.some((organization) => organization.id === action.organizationId)) {
-          throw new Error('That is not one of the organizations offered.');
+          throw new Error('Could not select that organization. Pick one from the list.');
         }
       }
       // A double click, or a second tab, must not run the same step twice.

@@ -15,10 +15,11 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { getLocalImageName } from '@stacktape/naming/workload-names';
 import { parse as parseYaml } from 'yaml';
 import { buildOfflineQualificationEnvironment, startOfflineAwsServer } from '../qualification/offline-aws';
 import { runProcess, type ProcessResult } from '../qualification/process';
-import { packageWithSourceCli, isRecord } from '../qualification/source-cli-packaging';
+import { packageWithSourceCli, isRecord, PACKAGING_STAGE } from '../qualification/source-cli-packaging';
 import type { AgentLogEntry, AgentScript } from './recorded-agent-cli';
 
 const cliDirectory = join(import.meta.dir, '..', '..');
@@ -397,7 +398,8 @@ export type PackagedProject = {
   accountId: string;
   templatePath: string;
   template: Record<string, any>;
-  packagedWorkloads: Array<{ jobName: string; digest: string }>;
+  /** `image` is the local image packaging built for the job; its name is per project, stage and job. */
+  packagedWorkloads: Array<{ jobName: string; digest: string; image: string }>;
 };
 
 /**
@@ -433,7 +435,11 @@ export const packageOffline = async ({
         if (!isRecord(workload) || typeof workload.jobName !== 'string' || typeof workload.digest !== 'string') {
           throw new Error('Packaging did not return a workload name and digest.');
         }
-        return { jobName: workload.jobName, digest: workload.digest };
+        return {
+          jobName: workload.jobName,
+          digest: workload.digest,
+          image: getLocalImageName({ projectName, stage: PACKAGING_STAGE, jobName: workload.jobName })
+        };
       })
     };
   } finally {
@@ -470,11 +476,13 @@ export const containerDefinitionFor = (template: Record<string, any>, jobName: s
  */
 export const requestRunningImage = async ({
   jobName,
+  image,
   container,
   path = '/',
   deadlineMs = 60_000
 }: {
   jobName: string;
+  image: string;
   container: ContainerDefinition;
   path?: string;
   deadlineMs?: number;
@@ -499,7 +507,7 @@ export const requestRunningImage = async ({
     '--publish',
     `127.0.0.1::${containerPort}`,
     ...environment,
-    `${jobName}:latest`
+    `${image}:latest`
   ]);
   if (started.status !== 0) throw new Error(`docker run failed: ${started.stderr}`);
   try {

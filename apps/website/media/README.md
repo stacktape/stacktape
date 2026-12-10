@@ -107,9 +107,9 @@ cd apps/cli && bun scripts/release-demo.ts fast-deploy 1 1   # run a scene in th
 ```
 
 The init wizard's Review step for a small Docker Compose project (a web app, a worker, PostgreSQL and Redis) is a
-Playwright capture, not a tape. The step is taller than one screen, so it writes two images to `out/init-review/` at
-1440×900 and device scale factor 2: `init-review.png` (the summary with the monthly price and the first resources) and
-`init-review-decisions.png` (an open "Decided for you" row):
+Playwright capture, not a tape. It writes two images to `out/init-review/` at 1440×900 and device scale factor 2:
+`init-review.png` (the diagram, the resources with the monthly price, and the configuration file) and
+`init-review-decisions.png` (the database opened, with its settings and what each option costs):
 
 ```sh
 pnpm --filter @stacktape/init-ui capture

@@ -13,15 +13,21 @@
 import { watch, type FSWatcher } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import type { ServicePreflightResult } from '../preflight/preflight';
 import { AddressInfo, type Socket } from 'node:net';
 import { extname, join, normalize } from 'node:path';
 import type { DeployTargetObservation } from '../deploy/stack-expectation';
+import type { PriceEstimate } from '../pricing';
+import type { FileView } from './file-view';
+import type { ChangedLines } from './merge-text';
+import type { ConfigProblem } from './config-check';
+import type { RepositoryTree } from './repository-tree';
+import type { EnvironmentValues } from './environment-values';
 import {
   isDeploymentPreferenceChange,
   type DeploymentPreferenceChange,
   type DeploymentPreferences
 } from '@stacktape/config-inference/compose/preferences';
+import { isSettingChange, type SettingChange } from '@stacktape/config-inference/compose/resource-settings';
 import {
   createSessionSecrets,
   isSameOrigin,
@@ -32,6 +38,7 @@ import {
   type SessionSecrets
 } from './security';
 import { parseSignInAction, type WizardSignIn, type WizardSignInAction } from './wizard-sign-in';
+import type { DeployResource } from './deploy-resources';
 
 /**
  * One way of reading the project, offered on the first screen.
@@ -47,6 +54,8 @@ export type WizardAgentOption = {
   description: string;
   models: Array<{ id: string; label: string; description: string }>;
   recommended?: boolean;
+  /** One Stacktape can drive that is not on this machine: listed so the page can say so, never started. */
+  installed?: false;
 };
 
 /**
@@ -64,8 +73,16 @@ export type WizardAwsIdentity =
       region?: string;
       /** The AWS profile these credentials came from, when one was selected rather than environment variables. */
       profile?: string;
+      /** The account's alias (IAM account alias), the name people know it by, when the credentials may read it. */
+      accountAlias?: string;
     }
   | { available: false; reason: 'no-credentials' | 'rejected'; detail: string; profile?: string };
+
+/**
+ * An AWS profile on this machine, by name, as `~/.aws/config` and `~/.aws/credentials` declare it. Never its keys: `kind`
+ * says only how it signs in, so the page can say "SSO" or "access key" beside the name.
+ */
+export type WizardAwsProfile = { name: string; kind: 'sso' | 'keys' | 'role' | 'other'; region?: string };
 
 /**
  * The Stacktape Console, after a successful deploy.
@@ -94,6 +111,11 @@ export type WizardDeployment = {
   /** When this attempt began. The event list is capped, so its first entry cannot say. */
   startedAt?: string;
   events: unknown[];
+  /**
+   * Every AWS resource this attempt's CloudFormation progress named, with its state and times. Kept whole however
+   * long the deploy runs: `events` is capped, and its oldest progress leaves first.
+   */
+  resources?: DeployResource[];
   /** Output that was not part of the protocol: stderr, and anything unparseable. */
   lines: string[];
   /** Present once the deploy has finished. */
@@ -105,8 +127,18 @@ export type WizardDeployment = {
    * trying again — the same configuration would fail the same way. `changedResources` names what a
    * repair rewrote, computed by diffing the compositions — never the agent's own words — so the page
    * can say what was deployed the second time differs from what was reviewed, and where.
+   * `needsApproval` means the file changed but the user has not approved deploying it yet.
    */
-  repairs?: Array<{ attempt: number; applied: boolean; changedResources?: string[] }>;
+  repairs?: Array<{
+    attempt: number;
+    applied: boolean;
+    needsApproval?: true;
+    changedResources?: string[];
+    /** The lines of the file it changed. */
+    changes?: ChangedLines[];
+    /** The estimate before and after, when the repair changed the price. */
+    price?: { before: PriceEstimate; after: PriceEstimate };
+  }>;
   /**
    * Whether a failed deploy left its progress standing rather than rolling back.
    *
@@ -114,17 +146,30 @@ export type WizardDeployment = {
    * minutes is the point. The page must say so: resources that exist are resources that bill.
    */
   keptPartialProgress?: boolean;
+  /** While `repairing`: the agent reads the code, or its fix waits for AWS to clear the failed attempt. */
+  repairStep?: 'reading' | 'waiting';
   /** Typed deployed-resource URLs resolved after success, by resource; never scraped from repository output. */
   urls?: Array<{ resourceName: string; url: string }>;
 };
 
-/** What the page renders. Serialised as-is, so nothing here may contain a secret. */
-export type WizardVerification = {
-  /** `repairing` means it failed here and the agent is working out what we got wrong — locally. */
-  status: 'running' | 'repairing' | 'completed' | 'unavailable' | 'dismissed';
-  /** Per-service outcomes, once there are any. Shape owned by the preflight engine. */
-  services?: ServicePreflightResult[];
-};
+/**
+ * The CloudFormation template the configuration under review compiles to (`template-preview/`), or why it does not.
+ * `config` is the configuration text it was compiled from, so the page knows which edit it describes.
+ */
+export type WizardTemplatePreview =
+  | {
+      status: 'ready';
+      config: string;
+      /** The template as `stacktape synth` writes it, its resources grouped by the configuration's resource. */
+      text: string;
+      /** The resource of the configuration each logical ID was created for; absent for the stack's shared ones. */
+      owners: Record<string, string>;
+      stage: string;
+      region: string;
+    }
+  | { status: 'failed'; config: string; error: string }
+  /** Nothing to compile yet, or the file does not parse. */
+  | { status: 'unavailable'; detail: string };
 
 export type WizardState = {
   /**
@@ -152,16 +197,29 @@ export type WizardState = {
   awsAccount?: string;
   /** The Console the CLI talks to, without a trailing slash. Links on the page go there, not always to production. */
   consoleUrl?: string;
+  /** How a Stacktape command is typed on this machine (`npx stacktape`). `stacktape` when absent. */
+  cliCommand?: string;
+  /** The project has a `package.json`, which saving a TypeScript configuration changes too. */
+  hasPackageJson?: boolean;
   /** How the project can be read, best first. Offered before anything runs. */
   agents?: WizardAgentOption[];
   /** What the user picked on the first screen. */
   choice?: { agentId: string; modelId: string };
+  /** When the latest analysis began (ISO time). A page that reloads during it counts from there. */
+  analysisStartedAt?: string;
+  /**
+   * What the scan found by itself, while the agent still works on the rest: the resources it would propose now and the
+   * services they run. Absent once the analysis has ended.
+   */
+  draft?: unknown;
   /** How much infrastructure this configuration is sized for. */
   mode?: 'low-cost' | 'standard' | 'production';
   /** Explicit choices shown beside the configuration and its current price. */
   preferences?: DeploymentPreferences;
   /** Fact-aware defaults used to mark the recommended card without overriding a changed choice. */
   recommendedPreferences?: DeploymentPreferences;
+  /** The database engine versions RDS offers, newest first, by engine: what the version setting lists. */
+  engineVersions?: Record<string, string[]>;
   /**
    * The configuration on disk, once the user has asked for it.
    *
@@ -183,6 +241,17 @@ export type WizardState = {
   /** Who this machine is to AWS, resolved before the deploy step offers a button. */
   awsIdentity?: WizardAwsIdentity;
   /**
+   * The AWS profiles on this machine and the one the wizard uses. `selected` is absent while the wizard uses the profile
+   * the CLI would pick by itself (`AWS_PROFILE`, the Stacktape default, else `default`), which `awsIdentity.profile`
+   * names. Absent when profiles cannot be listed or switched here.
+   */
+  awsProfiles?: { available: WizardAwsProfile[]; selected?: string };
+  /**
+   * Whether Docker answers on this machine. A release command on an SSR site builds an image, so the page offers it as
+   * the migration runner only when it does. Absent until checked.
+   */
+  docker?: { available: boolean };
+  /**
    * Whether this machine is signed in to Stacktape. Neither generating nor deploying needs it: signed out, the deploy
    * runs on this machine's AWS credentials alone. Absent while checking.
    *
@@ -197,6 +266,8 @@ export type WizardState = {
   signIn?: WizardSignIn;
   /** The git host this project pushes to, when it is one we generate a pipeline for. */
   gitHost?: 'github' | 'gitlab' | 'bitbucket';
+  /** Its `owner/name` there. */
+  gitRepository?: string;
   /** The deployment pipeline, once one has been asked for. */
   pipeline?: {
     filename: string;
@@ -227,13 +298,60 @@ export type WizardState = {
     | DeployTargetObservation
     | { status: 'unverified'; stackName: string; stage: string; region: string; detail: string };
   /**
-   * The local try-out of the composed services, once the user has asked for one.
+   * The configuration as the user edited it by hand on the Review step. While present it is what gets written and
+   * deployed, and the infrastructure settings that would regenerate the file are off.
    *
-   * Never present before they ask: running repository code is a permission, and the request that
-   * grants it is the click itself. `dismissed` keeps the last results visible while removing their
-   * hold on the deploy button — the user has seen them and decided to proceed anyway.
+   * A YAML edit is `yaml`. A TypeScript edit is `typescript`, with `yaml` the configuration it evaluated to last, which
+   * the diagram, the price and the secrets read. `error` says why the text does not parse or evaluate, `errorLine`
+   * where, when known.
+   *
+   * `check` is what compiling it says, `problems` what is wrong with it; absent when this session cannot compile.
+   * `workingYaml` is the last configuration that worked, present while this one does not: the page keeps showing it,
+   * and its price, beside the text. `lockedSettings` are the settings the file has no one place for, by resource.
+   * `refused` says why the last change asked for outside the text could not be made to it.
    */
-  verification?: WizardVerification;
+  configEdit?: {
+    yaml: string;
+    typescript?: string;
+    error?: string;
+    errorLine?: number;
+    check?: 'checking' | 'valid' | 'invalid';
+    problems?: ConfigProblem[];
+    workingYaml?: string;
+    lockedSettings?: Record<string, string[]>;
+    refused?: string;
+  };
+  /**
+   * The secrets the page may save: which exist in AWS (found there, or saved from the page in this session), and
+   * whether the user said the rest do too. `lookup` says whether AWS was asked which exist; `unavailable` means these
+   * credentials may not list secrets. `failures` is what AWS said about each one that could not be saved.
+   */
+  secrets?: {
+    set: string[];
+    confirmed: boolean;
+    lookup?: 'checking' | 'done' | 'unavailable';
+    failures?: Record<string, string>;
+  };
+  /**
+   * Secrets the user removed from the configuration on the Deploy step, by name: the variables that read them are gone
+   * from the file, until they are put back.
+   */
+  dismissedSecrets?: string[];
+  /** The variable the app reads each secret left out of the file as, by secret name. */
+  dismissedVariables?: Record<string, string>;
+  /**
+   * Signing in to AWS from the page (`aws sso login` on this machine): running, with the address and the code to
+   * approve when the AWS CLI printed them, or how it failed.
+   */
+  awsSignIn?: { status: 'running'; url?: string; code?: string } | { status: 'failed'; detail: string };
+  /** Whether the AWS CLI is on this machine. Asked only while no AWS credentials work. */
+  awsCli?: { installed: boolean };
+  /** Saving pasted AWS access keys as a profile on this machine. Never carries the keys. */
+  awsKeys?: { status: 'saving' | 'saved' | 'failed'; detail?: string; profile?: string };
+  /** Folders below the project that look like apps of their own, for an analysis that found nothing to run. */
+  nearbyApps?: string[];
+  /** What each of `nearbyApps` is written in, by folder, when its marker files say ("Node.js", "Go"). */
+  nearbyAppKinds?: Record<string, string>;
   /** Normalised agent timeline, newest last. */
   timeline: Array<{ kind: string; label: string }>;
   facts?: unknown;
@@ -257,11 +375,22 @@ export type WizardServerHooks = {
     agentId: string;
     modelId: string;
     mode?: 'low-cost' | 'standard' | 'production';
+    /** Read a project that already has a proposed configuration once more, and replace it. */
+    again?: boolean;
   }) => Promise<void> | void;
+  /** Called when the user stops the analysis that runs. The page goes back to what it showed before it. */
+  onStopAnalysis: () => Promise<WizardState> | WizardState;
+  /** Called when the user picks one of `nearbyApps`. Answers with that folder's wizard, which this address serves next. */
+  onOpenFolder?: (folder: string) => Promise<WizardServer>;
   /** Legacy mode endpoint retained for headless clients. The browser uses `onPreference`. */
   onMode: (mode: 'low-cost' | 'standard' | 'production') => Promise<WizardState> | WizardState;
   /** Called when one explicit infrastructure preference changes. */
   onPreference: (change: DeploymentPreferenceChange) => Promise<WizardState> | WizardState;
+  /**
+   * Called when one setting of one resource changes: its size, a standby copy, a domain. The session checks the value
+   * against the settings that resource offers before anything is written. Absent, the route answers with the state.
+   */
+  onSetting?: (change: SettingChange) => Promise<WizardState> | WizardState;
   /** Called when the user asks for the configuration to be written, in the format they chose. */
   onWrite: (format: 'yaml' | 'typescript') => Promise<void> | void;
   /** Called when the user asks to deploy. Publishes for itself, like `onStart`. */
@@ -270,15 +399,6 @@ export type WizardServerHooks = {
     region: string;
     expected: { kind: 'check' | 'create' } | { kind: 'update'; stackId: string };
   }) => Promise<void> | void;
-  /**
-   * Called when the user consents to trying the composed services on this machine.
-   *
-   * The click is the consent: nothing runs repository code before it. Publishes for itself, like
-   * `onDeploy` — a build takes long enough that the answer arrives over the event stream.
-   */
-  onVerify: () => Promise<void> | void;
-  /** Called when the user sets a verification result aside. Returns the state to broadcast. */
-  onVerifyDismiss: () => Promise<WizardState> | WizardState;
   /** Called when the user asks for a deployment pipeline for their git host. */
   onPipeline: (input: { stage: string; region: string }) => Promise<void> | void;
   /**
@@ -307,6 +427,51 @@ export type WizardServerHooks = {
    * `onSignIn`: signing in and connecting finish minutes after the click.
    */
   onConsoleConnection: (action: 'connect' | 'dismiss') => Promise<void> | void;
+  /**
+   * The configuration edited by hand, in either format, or `null` to go back to the generated one. `format` rewrites
+   * the edited file in the other format.
+   */
+  onConfigText?: (
+    edit: { yaml: string } | { typescript: string } | { format: 'yaml' | 'typescript' } | null
+  ) => Promise<WizardState> | WizardState;
+  /**
+   * The CloudFormation template the configuration under review compiles to, for the page's read-only view. Compiled
+   * on this machine without AWS; absent when the session cannot compile.
+   */
+  onTemplate?: () => Promise<WizardTemplatePreview>;
+  /** Sets one secret the configuration reads, in the user's AWS account. The value is never stored or logged here. */
+  onSecret?: (input: { name: string; value: string; replace: boolean }) => Promise<WizardState> | WizardState;
+  /** The user says the secrets the configuration reads already exist in their AWS account. */
+  onSecretsConfirmed?: (confirmed: boolean) => Promise<WizardState> | WizardState;
+  /** Asks AWS again which of the secrets the configuration reads exist. */
+  onSecretsCheck?: () => Promise<WizardState> | WizardState;
+  /** Starts signing in to AWS with the profile the deploy uses, or stops a sign-in still running. */
+  onAwsSignIn?: (action: 'start' | 'cancel') => Promise<WizardState> | WizardState;
+  /** Saves pasted AWS access keys as a profile on this machine, then checks the identity again. */
+  onAwsKeys?: (input: { accessKeyId: string; secretAccessKey: string }) => Promise<WizardState> | WizardState;
+  /** Deploys with another AWS profile on this machine: checks who it is, then the target again. */
+  onAwsProfile?: (profile: string) => Promise<WizardState> | WizardState;
+  /**
+   * Removes a secret the app does not need from the configuration (its variables and their `$Secret` references), or
+   * puts it back. Refused while the file is edited by hand.
+   */
+  onDismissSecret?: (input: { name: string; dismissed: boolean }) => Promise<WizardState> | WizardState;
+  /**
+   * The text of a repository file this session has seen (see `file-view.ts`), for the page's code window. Absent when
+   * the session has no repository on disk to read.
+   */
+  onFile?: (path: string) => Promise<FileView>;
+  /**
+   * The repository's file names (see `repository-tree.ts`), for the page to draw the project while it is read. Names
+   * only. Absent when the session has no repository on disk.
+   */
+  onTree?: () => Promise<RepositoryTree>;
+  /**
+   * The values the project's `.env` sets for the secrets the configuration reads, for the Deploy step's "Use the values
+   * from .env" (see `environment-values.ts`). They go to the page on this machine and, when the user saves them, into
+   * their AWS account; never into a log. Absent when the session has no repository on disk.
+   */
+  onEnvironmentValues?: () => Promise<EnvironmentValues>;
 };
 
 const json = (response: ServerResponse, status: number, body: unknown, extraHeaders: Record<string, string> = {}) => {
@@ -338,6 +503,8 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
+  // The `stacktape` type declarations the TypeScript editor checks against (`stacktape-types/*.d.ts`).
+  '.ts': 'text/plain; charset=utf-8',
   '.woff2': 'font/woff2'
 };
 
@@ -360,6 +527,8 @@ export type WizardServer = {
    * without it would otherwise just stop existing — no goodbye in the terminal, no telemetry.
    */
   whenClosed: Promise<'idle' | 'explicit'>;
+  /** Answers a request that arrived on another wizard's `port`, after that wizard handed its page over to this one. */
+  handle: (request: IncomingMessage, response: ServerResponse, port: number) => void;
 };
 
 /**
@@ -376,13 +545,19 @@ export const startWizardServer = async ({
   hooks,
   idleTimeoutMs = 30 * 60_000,
   staticRoot,
-  watchStatic = false
+  watchStatic = false,
+  configSchemaPath
 }: {
   initialState: WizardState;
   hooks: WizardServerHooks;
   idleTimeoutMs?: number;
   /** Reload connected pages when the bundle changes. For working on the wizard itself. */
   watchStatic?: boolean;
+  /**
+   * The Stacktape config JSON schema, served at `/config-schema.json` for the page's YAML editor (hover docs,
+   * completion, validation). Same-origin, so the strict CSP needs no change. Omitted, the editor works without them.
+   */
+  configSchemaPath?: string;
   /**
    * Directory holding the built wizard bundle.
    *
@@ -395,6 +570,12 @@ export const startWizardServer = async ({
   let revision = 0;
   let state: WizardState = { ...initialState, revision: (revision += 1) };
   const streams = new Set<ServerResponse>();
+
+  /**
+   * The wizard of the app folder the page went on to. It answers everything from then on, under its own secrets, so
+   * the page keeps its address (which over SSH is the only one that is forwarded).
+   */
+  let successor: WizardServer | undefined;
 
   let idleTimer: NodeJS.Timeout | undefined;
   let server: Server;
@@ -417,12 +598,11 @@ export const startWizardServer = async ({
    * page may well have been closed to be reopened later.
    */
   const inUse = (): boolean =>
+    successor !== undefined ||
     streams.size > 0 ||
     state.phase === 'analysing' ||
     state.deployment?.status === 'running' ||
-    state.deployment?.status === 'repairing' ||
-    state.verification?.status === 'running' ||
-    state.verification?.status === 'repairing';
+    state.deployment?.status === 'repairing';
 
   const resetIdleTimer = () => {
     if (idleTimer) clearTimeout(idleTimer);
@@ -441,7 +621,8 @@ export const startWizardServer = async ({
     if (idleTimer) clearTimeout(idleTimer);
     if (reloadTimer) clearTimeout(reloadTimer);
     watcher?.close();
-    for (const stream of streams) stream.end();
+    // The goodbye tells an open page that nothing more will come, so it does not have to guess from a dead connection.
+    for (const stream of streams) stream.end('event: closed\ndata: {}\n\n');
     streams.clear();
     // `server.close()` stops accepting and then waits for every open connection — and a browser
     // holds its keep-alive socket open long after the last request. Without destroying them the CLI
@@ -490,11 +671,14 @@ export const startWizardServer = async ({
     return cookie !== undefined && secretsMatch(cookie, secrets.sessionToken);
   };
 
-  server = createServer((request, response) => {
+  const handle: WizardServer['handle'] = (request, response, port) => {
+    if (successor !== undefined) {
+      successor.handle(request, response, port);
+      return;
+    }
     resetIdleTimer();
 
     void (async () => {
-      const port = (server.address() as AddressInfo | null)?.port ?? 0;
       const url = new URL(request.url ?? '/', `http://127.0.0.1:${port}`);
       const isNavigation = request.method === 'GET' && request.headers.accept?.includes('text/html') === true;
 
@@ -535,6 +719,18 @@ export const startWizardServer = async ({
       // byte-identical for every user and every run — the session data behind the gate below is what
       // actually needs protecting. Restricted to GET and to non-/api/ paths so no API route can ever
       // be shadowed by a file that happens to share its name.
+      // The config schema is public product data, the same file the CLI release ships beside its binary.
+      if (configSchemaPath !== undefined && request.method === 'GET' && url.pathname === '/config-schema.json') {
+        try {
+          const body = await readFile(configSchemaPath);
+          response.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': CONTENT_TYPES['.json']! });
+          response.end(body);
+        } catch {
+          json(response, 404, { error: 'The configuration schema is not available.' });
+        }
+        return;
+      }
+
       if (staticRoot !== undefined && request.method === 'GET' && !url.pathname.startsWith('/api/')) {
         // Normalised and confined to the bundle directory. The bundle is ours, but the path in the
         // request is not, and `/assets/../../..` is the oldest trick there is.
@@ -575,6 +771,47 @@ export const startWizardServer = async ({
       // Resuming an established session. The handshake token is single-use, so a page reload — which
       // is an entirely ordinary thing to do — has no token to present and must be able to continue
       // on the cookie alone. Without this, opening the wizard and pressing F5 ends the session.
+      // Repository content: same cookie as every route, and the CSRF token as well, although it only reads. Which files
+      // it may return is decided by `file-view.ts`, not by what the request asks for.
+      if (url.pathname === '/api/file' && request.method === 'GET' && hooks.onFile !== undefined) {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        const path = url.searchParams.get('path');
+        if (path === null || path.length === 0 || path.length > 1024) {
+          json(response, 400, { error: 'Expected a file path.' });
+          return;
+        }
+        json(response, 200, await hooks.onFile(path));
+        return;
+      }
+
+      // The repository's file names: same cookie and CSRF token as the file route. The session decides what is listed.
+      if (url.pathname === '/api/tree' && request.method === 'GET' && hooks.onTree !== undefined) {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        json(response, 200, await hooks.onTree());
+        return;
+      }
+
+      // Secret values from the project's `.env`: same cookie and CSRF token as the file route, and never logged. The
+      // session decides which variables, not the request.
+      if (
+        url.pathname === '/api/environment-values' &&
+        request.method === 'GET' &&
+        hooks.onEnvironmentValues !== undefined
+      ) {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        json(response, 200, await hooks.onEnvironmentValues());
+        return;
+      }
+
       if (url.pathname === '/api/session' && request.method === 'GET') {
         json(response, 200, { csrfToken: secrets.csrfToken, state });
         return;
@@ -606,6 +843,7 @@ export const startWizardServer = async ({
             agentId?: unknown;
             modelId?: unknown;
             mode?: unknown;
+            again?: unknown;
           };
           if (typeof body.agentId !== 'string' || typeof body.modelId !== 'string') {
             json(response, 400, { error: 'Expected an agentId and a modelId.' });
@@ -625,7 +863,8 @@ export const startWizardServer = async ({
           await hooks.onStart({
             agentId: body.agentId,
             modelId: body.modelId,
-            ...(body.mode === undefined ? {} : { mode: body.mode as 'low-cost' | 'standard' | 'production' })
+            ...(body.mode === undefined ? {} : { mode: body.mode as 'low-cost' | 'standard' | 'production' }),
+            ...(body.again === true ? { again: true } : {})
           });
           // Whatever the hook published, which may already be further along than "started".
           json(response, 200, state);
@@ -667,6 +906,59 @@ export const startWizardServer = async ({
             return;
           }
           json(response, 200, await hooks.onPreference(body));
+        } catch (error) {
+          json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
+        }
+        return;
+      }
+
+      if (url.pathname === '/api/setting' && request.method === 'POST') {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        try {
+          const body: unknown = JSON.parse(await readBody(request));
+          // Only the shape here; whether the resource offers that setting and value is the session's to check.
+          if (!isSettingChange(body)) {
+            json(response, 400, { error: 'That is not a resource setting.' });
+            return;
+          }
+          json(response, 200, hooks.onSetting === undefined ? state : await hooks.onSetting(body));
+        } catch (error) {
+          json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
+        }
+        return;
+      }
+
+      if (url.pathname === '/api/stop-analysis' && request.method === 'POST') {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        json(response, 200, await hooks.onStopAnalysis());
+        return;
+      }
+
+      if (url.pathname === '/api/open-folder' && request.method === 'POST') {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        try {
+          const body = JSON.parse(await readBody(request)) as { folder?: unknown };
+          // Only a folder this server offered itself, so no request can point the CLI at another place on the disk.
+          if (
+            hooks.onOpenFolder === undefined ||
+            typeof body.folder !== 'string' ||
+            !(state.nearbyApps ?? []).includes(body.folder)
+          ) {
+            json(response, 400, { error: 'That folder is not one of the apps found here.' });
+            return;
+          }
+          successor = await hooks.onOpenFolder(body.folder);
+          // The page loads again with the folder's own one-time token, from the address it already has.
+          json(response, 200, { hash: new URL(successor.url).hash });
         } catch (error) {
           json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
         }
@@ -718,7 +1010,9 @@ export const startWizardServer = async ({
           const body: unknown = text.trim() === '' ? {} : JSON.parse(text);
           const action = parseSignInAction(url.pathname.slice('/api/sign-in/'.length), body);
           if (action === undefined) {
-            json(response, 400, { error: 'That is not a supported sign-in request.' });
+            json(response, 400, {
+              error: "Couldn't start sign-in. Reload this page and try again."
+            });
             return;
           }
           await hooks.onSignIn(action);
@@ -771,7 +1065,9 @@ export const startWizardServer = async ({
             typeof body.region !== 'string' ||
             !/^[a-z]{2}(-gov)?-[a-z]+-\d$/.test(body.region)
           ) {
-            json(response, 400, { error: 'Expected a stage of up to 12 lowercase characters and an AWS region.' });
+            json(response, 400, {
+              error: "Couldn't continue. Use a stage up to 12 lowercase characters and an AWS region."
+            });
             return;
           }
           const expected = body.expected;
@@ -789,7 +1085,9 @@ export const startWizardServer = async ({
               expected.stackId.length < 1 ||
               expected.stackId.length > 2_048
             ) {
-              json(response, 400, { error: 'Expected the reviewed stack id for an update.' });
+              json(response, 400, {
+                error: "Couldn't match this update to a reviewed stack. Reload and try again."
+              });
               return;
             }
             confirmedExpected = { kind: 'update', stackId: expected.stackId };
@@ -823,7 +1121,9 @@ export const startWizardServer = async ({
             typeof body.region !== 'string' ||
             !/^[a-z]{2}(-gov)?-[a-z]+-\d$/.test(body.region)
           ) {
-            json(response, 400, { error: 'Expected a stage of up to 12 lowercase characters and an AWS region.' });
+            json(response, 400, {
+              error: "Couldn't continue. Use a stage up to 12 lowercase characters and an AWS region."
+            });
             return;
           }
           await hooks.onPipeline({ stage: body.stage, region: body.region });
@@ -870,32 +1170,189 @@ export const startWizardServer = async ({
         return;
       }
 
-      // Consent to run the repository's own code locally. No body: the click is the whole request,
-      // and everything it may touch — the composed services — is already in the session.
-      if (url.pathname === '/api/verify' && request.method === 'POST') {
+      // The four requests below carry what the user typed: a configuration, a secret value, AWS keys. Each is
+      // shape-checked here, and none of it is echoed in an error or written to a log.
+      if (url.pathname === '/api/config-text' && request.method === 'POST' && hooks.onConfigText !== undefined) {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
           json(response, 403, { error: 'Missing or invalid CSRF token.' });
           return;
         }
         try {
-          await hooks.onVerify();
-          json(response, 200, state);
-        } catch (error) {
-          json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
+          const body = JSON.parse(await readBody(request, 512 * 1024)) as {
+            yaml?: unknown;
+            typescript?: unknown;
+            format?: unknown;
+          };
+          const edit =
+            typeof body.typescript === 'string'
+              ? { typescript: body.typescript }
+              : typeof body.yaml === 'string'
+                ? { yaml: body.yaml }
+                : body.format === 'yaml' || body.format === 'typescript'
+                  ? { format: body.format as 'yaml' | 'typescript' }
+                  : body.yaml === null
+                    ? null
+                    : undefined;
+          const text =
+            edit === null || edit === undefined || 'format' in edit ? '' : 'yaml' in edit ? edit.yaml : edit.typescript;
+          if (edit === undefined || text.length > 256 * 1024) {
+            json(response, 400, { error: 'Expected the configuration text, or null.' });
+            return;
+          }
+          json(response, 200, await hooks.onConfigText(edit));
+        } catch {
+          json(response, 400, { error: 'Bad request.' });
         }
         return;
       }
 
-      if (url.pathname === '/api/verify/dismiss' && request.method === 'POST') {
+      // The compiled template: same cookie and CSRF token as the file route. It only reads, and compiling can take a
+      // second, so the page asks for it when it shows it rather than with every state.
+      if (url.pathname === '/api/template' && request.method === 'GET' && hooks.onTemplate !== undefined) {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        json(response, 200, await hooks.onTemplate());
+        return;
+      }
+
+      if (url.pathname === '/api/secret' && request.method === 'POST' && hooks.onSecret !== undefined) {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
           json(response, 403, { error: 'Missing or invalid CSRF token.' });
           return;
         }
         try {
-          publish(await hooks.onVerifyDismiss());
-          json(response, 200, state);
-        } catch (error) {
-          json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
+          const body = JSON.parse(await readBody(request)) as { name?: unknown; value?: unknown; replace?: unknown };
+          if (
+            typeof body.name !== 'string' ||
+            !/^[A-Za-z0-9_./+=@-]{1,256}$/.test(body.name) ||
+            typeof body.value !== 'string' ||
+            body.value.length === 0 ||
+            body.value.length > 32 * 1024
+          ) {
+            json(response, 400, { error: "Couldn't save the secret. Enter a name and a value up to 32 KB." });
+            return;
+          }
+          json(
+            response,
+            200,
+            await hooks.onSecret({ name: body.name, value: body.value, replace: body.replace === true })
+          );
+        } catch {
+          json(response, 400, { error: 'Bad request.' });
+        }
+        return;
+      }
+
+      if (
+        url.pathname === '/api/secrets/confirm' &&
+        request.method === 'POST' &&
+        hooks.onSecretsConfirmed !== undefined
+      ) {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        try {
+          const body = JSON.parse(await readBody(request)) as { confirmed?: unknown };
+          json(response, 200, await hooks.onSecretsConfirmed(body.confirmed !== false));
+        } catch {
+          json(response, 400, { error: 'Bad request.' });
+        }
+        return;
+      }
+
+      if (url.pathname === '/api/secrets/check' && request.method === 'POST' && hooks.onSecretsCheck !== undefined) {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        json(response, 200, await hooks.onSecretsCheck());
+        return;
+      }
+
+      if (
+        (url.pathname === '/api/aws-sign-in/start' || url.pathname === '/api/aws-sign-in/cancel') &&
+        request.method === 'POST' &&
+        hooks.onAwsSignIn !== undefined
+      ) {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        // Which profile signs in is the session's to say; nothing from the browser reaches an argument list.
+        json(response, 200, await hooks.onAwsSignIn(url.pathname.endsWith('/start') ? 'start' : 'cancel'));
+        return;
+      }
+
+      if (url.pathname === '/api/aws-keys' && request.method === 'POST' && hooks.onAwsKeys !== undefined) {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        try {
+          const body = JSON.parse(await readBody(request)) as { accessKeyId?: unknown; secretAccessKey?: unknown };
+          if (
+            typeof body.accessKeyId !== 'string' ||
+            !/^[A-Z0-9]{16,128}$/.test(body.accessKeyId) ||
+            typeof body.secretAccessKey !== 'string' ||
+            !/^[A-Za-z0-9/+=]{16,128}$/.test(body.secretAccessKey)
+          ) {
+            json(response, 400, {
+              error:
+                'Those do not look like AWS access keys. The key ID starts with AKIA and the secret is 40 characters.'
+            });
+            return;
+          }
+          json(
+            response,
+            200,
+            await hooks.onAwsKeys({ accessKeyId: body.accessKeyId, secretAccessKey: body.secretAccessKey })
+          );
+        } catch {
+          json(response, 400, { error: 'Bad request.' });
+        }
+        return;
+      }
+
+      if (url.pathname === '/api/aws-profile' && request.method === 'POST' && hooks.onAwsProfile !== undefined) {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        try {
+          const body = JSON.parse(await readBody(request)) as { profile?: unknown };
+          // Only a name the session listed is used; the shape check keeps anything else out of an argument list.
+          if (typeof body.profile !== 'string' || !/^[A-Za-z0-9_.+=@-]{1,128}$/.test(body.profile)) {
+            json(response, 400, { error: "Couldn't use that profile. Pick an AWS profile on this machine." });
+            return;
+          }
+          json(response, 200, await hooks.onAwsProfile(body.profile));
+        } catch {
+          json(response, 400, { error: 'Bad request.' });
+        }
+        return;
+      }
+
+      if (url.pathname === '/api/secret-dismiss' && request.method === 'POST' && hooks.onDismissSecret !== undefined) {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        try {
+          const body = JSON.parse(await readBody(request)) as { name?: unknown; dismissed?: unknown };
+          if (
+            typeof body.name !== 'string' ||
+            !/^[A-Za-z0-9_./+=@-]{1,256}$/.test(body.name) ||
+            typeof body.dismissed !== 'boolean'
+          ) {
+            json(response, 400, { error: 'Expected a secret name and whether to remove it.' });
+            return;
+          }
+          json(response, 200, await hooks.onDismissSecret({ name: body.name, dismissed: body.dismissed }));
+        } catch {
+          json(response, 400, { error: 'Bad request.' });
         }
         return;
       }
@@ -925,7 +1382,11 @@ export const startWizardServer = async ({
     })().catch(() => {
       if (!response.headersSent) json(response, 500, { error: 'Internal error.' });
     });
-  });
+  };
+
+  server = createServer((request, response) =>
+    handle(request, response, (server.address() as AddressInfo | null)?.port ?? 0)
+  );
 
   server.on('connection', (socket) => {
     sockets.add(socket);
@@ -949,6 +1410,7 @@ export const startWizardServer = async ({
     publish,
     current: () => state,
     close,
-    whenClosed
+    whenClosed,
+    handle
   };
 };

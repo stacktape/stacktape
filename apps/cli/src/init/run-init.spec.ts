@@ -1,10 +1,12 @@
+import { PROJECT_FACTS_SCHEMA_VERSION } from '@stacktape/config-inference/facts';
 import { describe, expect, it } from 'bun:test';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
+import { CliError } from '@utils/errors';
 import type { DetectedAgent } from './agent/detect';
-import { canOpenBrowser, chooseAgent, runInit, type InitOutcome } from './run-init';
+import { agentOptions, canOpenBrowser, chooseAgent, runInit, type InitOutcome } from './run-init';
 import type { WizardState } from './server/wizard-server';
 
 const agent = (id: DetectedAgent['id'], executable = id): DetectedAgent => ({
@@ -51,6 +53,28 @@ describe('chooseAgent', () => {
   });
 });
 
+describe('agentOptions', () => {
+  it('offers the agents on this machine, then no agent, then the ones that are not installed', () => {
+    const options = agentOptions([agent('codex'), agent('copilot')], agent('codex'));
+
+    expect(options.map(({ id, recommended, installed }) => ({ id, recommended, installed }))).toEqual([
+      { id: 'codex', recommended: true, installed: undefined },
+      { id: 'none', recommended: undefined, installed: undefined },
+      { id: 'claude-code', recommended: undefined, installed: false }
+    ]);
+    // Nothing can be started on an agent that is not there.
+    expect(options.at(-1)?.models).toEqual([]);
+  });
+
+  it('recommends working without an agent when there is none', () => {
+    expect(
+      agentOptions([], undefined)
+        .filter((option) => option.recommended)
+        .map((option) => option.id)
+    ).toEqual(['none']);
+  });
+});
+
 describe('canOpenBrowser', () => {
   it('refuses in CI, where nobody is looking at a screen', () => {
     expect(canOpenBrowser({ CI: 'true' } as NodeJS.ProcessEnv)).toBe(false);
@@ -67,6 +91,7 @@ it('the printed wizard address still starts, streams analysis and saves a projec
   const root = await mkdtemp(join(tmpdir(), 'stp-init-browser-refusal-'));
   let outcome: InitOutcome | undefined;
   const output: string[] = [];
+  let sessions = 0;
   try {
     await writeFile(
       join(root, 'package.json'),
@@ -83,7 +108,21 @@ it('the printed wizard address still starts, streams analysis and saves a projec
       runSession: async (_input, hooks) => {
         hooks.onEvent({ type: 'tool-call', name: 'read_file', summary: 'index.js' });
         hooks.onEvent({ type: 'text', text: 'UNTRUSTED_AGENT_PROSE' });
-        return { stopReason: 'no-submission', usage: { inputTokens: 0, outputTokens: 0 } };
+        sessions += 1;
+        const usage = { inputTokens: 0, outputTokens: 0 };
+        return sessions === 1
+          ? { stopReason: 'error', usage, errorMessage: 'Credit balance is too low.' }
+          : {
+              stopReason: 'complete',
+              usage,
+              submission: {
+                schemaVersion: PROJECT_FACTS_SCHEMA_VERSION,
+                services: [],
+                dependencies: [],
+                migrations: [],
+                unknowns: []
+              }
+            };
       },
       estimateCost: async () => undefined,
       openBrowser: async () => {
@@ -110,28 +149,38 @@ it('the printed wizard address still starts, streams analysis and saves a projec
       'Content-Type': 'application/json',
       'x-csrf-token': csrfToken
     };
-    const started = await fetch(`${origin}/api/start`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ agentId: 'claude-code', modelId: 'default' })
-    });
-    expect(started.status).toBe(200);
-    let reviewed: WizardState = (await started.json()) as WizardState;
-    const deadline = Date.now() + 5000;
-    while (reviewed.phase === 'analysing' && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      reviewed = (await (await fetch(`${origin}/api/state`, { headers })).json()) as WizardState;
-    }
+    const analyze = async (): Promise<WizardState> => {
+      const started = await fetch(`${origin}/api/start`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ agentId: 'claude-code', modelId: 'default' })
+      });
+      expect(started.status).toBe(200);
+      let seen: WizardState = (await started.json()) as WizardState;
+      const deadline = Date.now() + 5000;
+      while (seen.phase === 'analysing' && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        seen = (await (await fetch(`${origin}/api/state`, { headers })).json()) as WizardState;
+      }
+      return seen;
+    };
+    // An agent that could not run is never passed off as one that read the project.
+    expect(await analyze()).toMatchObject({ phase: 'failed', error: 'Credit balance is too low.' });
+    const reviewed = await analyze();
     expect(reviewed.phase).toBe('reviewing');
     expect(reviewed.timeline).toContainEqual({ kind: 'tool', label: 'read_file index.js' });
     expect(JSON.stringify(reviewed.timeline)).not.toContain('UNTRUSTED_AGENT_PROSE');
-    expect(output.join('\n')).toContain('read_file index.js');
+    // The page shows what is read; the terminal keeps the wizard's address on screen.
+    expect(output.join('\n')).not.toContain('read_file index.js');
+    expect(output).toContain("Couldn't open your browser. Open the link above.");
     const written = await fetch(`${origin}/api/write`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ format: 'yaml' })
     });
     expect(written.status).toBe(200);
+    expect(output.at(-1)).toBe('Saved stacktape.yml.');
+    expect(outcome.ending?.()).toMatchObject({ finished: true, stopsDeploy: false });
     expect(parseYaml(await readFile(join(root, 'stacktape.yml'), 'utf8'))).toMatchObject({
       resources: { orders: { type: 'web-service' } }
     });
@@ -140,3 +189,114 @@ it('the printed wizard address still starts, streams analysis and saves a projec
     await rm(root, { recursive: true, force: true });
   }
 }, 15_000);
+
+it('goes on in an app folder at the same address, under new secrets', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'stp-init-folder-'));
+  let outcome: InitOutcome | undefined;
+  const output: string[] = [];
+  try {
+    await mkdir(join(root, 'shop'));
+    await writeFile(join(root, 'shop', 'package.json'), JSON.stringify({ name: 'shop' }));
+    outcome = await runInit({
+      repositoryRoot: root,
+      presentation: 'browser',
+      detect: async () => [],
+      estimateCost: async () => undefined,
+      onOutput: (line) => output.push(line)
+    });
+    const origin = new URL(outcome.wizardUrl!).origin;
+    const shake = async (hash: string) => {
+      const response = await fetch(`${origin}/api/handshake?token=${hash.replace('#token=', '')}`, {
+        method: 'POST',
+        headers: { Origin: origin }
+      });
+      const { csrfToken, state } = (await response.json()) as {
+        csrfToken: string;
+        state: WizardState;
+      };
+      const cookie = response.headers.get('set-cookie')!.split(';')[0]!;
+      return { state, headers: { Origin: origin, Cookie: cookie, 'x-csrf-token': csrfToken } };
+    };
+    const first = await shake(new URL(outcome.wizardUrl!).hash);
+    expect(first.state.nearbyApps).toEqual(['shop']);
+    const openFolder = (folder: string) =>
+      fetch(`${origin}/api/open-folder`, {
+        method: 'POST',
+        headers: first.headers,
+        body: JSON.stringify({ folder })
+      });
+
+    // Only what the CLI itself found here.
+    expect((await openFolder('../..')).status).toBe(400);
+    const opened = await openFolder('shop');
+    expect(opened.status).toBe(200);
+    const { hash } = (await opened.json()) as { hash: string };
+    const second = await shake(hash);
+    expect(second.state.repositoryPath).toBe(join(root, 'shop'));
+    expect((await fetch(`${origin}/api/state`, { headers: second.headers })).status).toBe(200);
+    expect((await fetch(`${origin}/api/state`, { headers: first.headers })).status).toBe(401);
+    expect(output).toContain('\nContinuing in shop.');
+    // One address, the one that is open.
+    expect(output.join('\n').match(/http:\/\/127\.0\.0\.1:/g)).toHaveLength(1);
+  } finally {
+    await outcome?.close?.();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 15_000);
+
+describe('without a browser', () => {
+  const runHeadless = async (files: Record<string, string>, options: Partial<Parameters<typeof runInit>[0]> = {}) => {
+    const root = await mkdtemp(join(tmpdir(), 'stp-init-headless-'));
+    const output: string[] = [];
+    try {
+      for (const [name, contents] of Object.entries(files)) {
+        await mkdir(dirname(join(root, name)), { recursive: true });
+        await writeFile(join(root, name), contents);
+      }
+      const outcome = await runInit({
+        repositoryRoot: root,
+        projectName: 'orders',
+        presentation: 'terminal',
+        codingAgent: 'none',
+        estimateCost: async () => undefined,
+        onOutput: (line) => output.push(line),
+        ...options
+      });
+      return { outcome, output, files: (await readdir(root)).toSorted() };
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  };
+  const app = {
+    'package.json': JSON.stringify({ name: 'orders', scripts: { start: 'node index.js' } }),
+    'index.js': "const app = require('express')();\napp.listen(process.env.PORT);\n"
+  };
+
+  it('ends with the command that deploys the file it wrote', async () => {
+    const { output, outcome } = await runHeadless(app);
+    expect(output).toContain('Saved stacktape.yml. Nothing was deployed.');
+    expect(output.at(-1)).toMatch(/stacktape deploy --stage dev$/);
+    expect(outcome.nextSteps!.deployCommand).toEndWith(output.at(-1)!.trim());
+  });
+
+  it.each(['stacktape.yml', 'stacktape.js'])(
+    'names the file beside an existing %s in that command',
+    async (existing) => {
+      const { output } = await runHeadless({ ...app, [existing]: '' });
+      expect(output).toContain(`Saved stacktape.generated.yml. Left ${existing} untouched. Nothing was deployed.`);
+      expect(output.at(-1)).toMatch(/stacktape deploy --config stacktape.generated.yml --stage dev$/);
+    }
+  );
+
+  it('writes nothing when there is nothing to deploy, and names the folders that look like apps', async () => {
+    const { outcome, files } = await runHeadless({ 'README.md': '# notes', 'services/api/go.mod': 'module api' });
+    expect(files).toEqual(['README.md', 'services']);
+    expect(outcome.nothingToDeploy?.hints.join('\n')).toContain('init --project-directory services/api');
+  });
+
+  it('says how to go on when the requested agent is not installed', async () => {
+    const failure = await runHeadless(app, { codingAgent: 'codex', detect: async () => [] }).catch((error) => error);
+    expect(failure).toBeInstanceOf(CliError);
+    expect(failure.message).toBe("Couldn't find Codex.");
+  });
+});

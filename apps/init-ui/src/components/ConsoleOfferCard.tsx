@@ -1,14 +1,25 @@
+import { explainFailure } from '@stacktape/console-api/failure-explanations';
 import { useState } from 'react';
 import { Alert } from '@stacktape/ui-react/alert';
 import { Button, ButtonLink } from '@stacktape/ui-react/button';
 import { Spinner } from '@stacktape/ui-react/spinner';
+import { BiLinkExternal } from 'react-icons/bi';
+import { TbLayoutDashboard } from 'react-icons/tb';
+import { cli } from '../deploy-commands';
 import type { SignInRequest, WizardState } from '../session';
 import { organizationLabel } from '../sign-in';
-import { CopyableCommand } from './CopyableCommand';
+import { CommandLine } from '@stacktape/ui-react/command-line';
+import { FailureExplanationText } from './FailureExplanation';
+import { InfoTip } from './InfoTip';
+import { Row } from './RowList';
 import { SignInPanel, startSignInInNewTab } from './SignInPanel';
+import { groupedAccount } from './TargetFacts';
+
+const icon = <TbLayoutDashboard size={17} />;
+const LABEL = 'Stacktape Console';
 
 /**
- * The Stacktape Console, offered under the live address of a deploy that ran without an account.
+ * The Stacktape Console, offered under the live address of a deploy that ran without an account, as a next-step row.
  *
  * It appears only after the deploy worked, never before or instead of it: the app is live either way, and the Console
  * is what someone running it with a team wants next. One button signs in (or creates an account) and connects the AWS
@@ -23,7 +34,8 @@ export function ConsoleOfferCard({
   onDismiss,
   onSignIn,
   onRecheck,
-  isRechecking
+  isRechecking,
+  isLocked
 }: {
   state: WizardState;
   stage: string;
@@ -35,23 +47,95 @@ export function ConsoleOfferCard({
   onSignIn: (request: SignInRequest) => Promise<WizardState>;
   onRecheck: () => void;
   isRechecking: boolean;
+  /** `stacktape init` has ended: nothing here can be started. */
+  isLocked: boolean;
 }) {
   const offer = state.consoleConnection;
   const [isStarting, setIsStarting] = useState(false);
   const [wasTabBlocked, setWasTabBlocked] = useState(false);
+  // A deploy that ran signed in is in the Console already.
   if (offer === undefined || offer.status === 'linked') return null;
 
   const identity = state.awsIdentity;
-  const accountId = identity?.available === true ? identity.accountId : undefined;
+  const account =
+    identity?.available === true ? `AWS account ${groupedAccount(identity.accountId)}` : 'the AWS account';
   const organization = state.stacktapeAccount?.organization;
+  const inOrganization = organization === undefined ? '' : ` in ${organizationLabel(organization)}`;
   const signedIn = state.stacktapeAccount?.signedIn === true;
 
   if (offer.status === 'dismissed') {
     return (
-      <p className="m-0 text-[0.9rem] text-[var(--stp-text-subtle)]">
-        To add this stage to the Stacktape Console later, run <span className="wizard-code">stacktape connect</span>.
-        Nothing is redeployed.
-      </p>
+      <Row
+        description={
+          <>
+            To connect this AWS account to the Console later, run <span className="wizard-code">{cli('connect')}</span>.
+            Nothing is redeployed.
+          </>
+        }
+        icon={icon}
+        label={LABEL}
+        title="Stacktape Console"
+      />
+    );
+  }
+
+  if (offer.status === 'connected') {
+    return (
+      <Row
+        action={
+          <ButtonLink
+            href={stageUrl}
+            icon={<BiLinkExternal size={14} />}
+            iconPosition="end"
+            rel="noreferrer"
+            target="_blank"
+            variant="secondary"
+          >
+            Open the Console
+          </ButtonLink>
+        }
+        description={`${stage} and the other Stacktape stacks in ${account} are there${inOrganization}. Nothing was redeployed.`}
+        icon={icon}
+        isDone
+        label={LABEL}
+        title="Connected to the Stacktape Console"
+      />
+    );
+  }
+
+  const title = 'See it in the Stacktape Console';
+
+  if (offer.status === 'connecting') {
+    return (
+      <Row
+        action={
+          <span aria-busy className="w-next-busy">
+            <Spinner />
+            Connecting
+          </span>
+        }
+        description={`Connecting ${account}${inOrganization}. Usually a minute or two. Your app is not touched.`}
+        icon={icon}
+        label={LABEL}
+        title={title}
+      />
+    );
+  }
+
+  const signIn = state.signIn;
+  if (offer.status === 'signing-in' && signIn?.step !== 'signed-out') {
+    return (
+      // The sign-in's own Cancel is the way out of it.
+      <Row icon={icon} label={LABEL} title={title}>
+        <SignInPanel
+          isFramed={false}
+          isRechecking={isRechecking}
+          onRecheck={onRecheck}
+          onSignIn={onSignIn}
+          signIn={signIn}
+          wasTabBlockedAtStart={wasTabBlocked}
+        />
+      </Row>
     );
   }
 
@@ -73,114 +157,75 @@ export function ConsoleOfferCard({
     );
   };
 
-  const notNow = (
-    <button className="wizard-disclosure" onClick={onDismiss} type="button">
-      Not now
-    </button>
-  );
-
-  const heading = (
-    <div>
-      <h3 className="wizard-row-title">Add {stage} to the Stacktape Console</h3>
-      <p className="wizard-row-text">
-        Deploy history, costs, alerts and team access for this stage. Free up to $200/month of AWS spend.
-      </p>
-    </div>
-  );
-
-  if (offer.status === 'connected') {
-    return (
-      <section aria-label="Stacktape Console" className="wizard-console">
-        <div>
-          <h3 className="wizard-row-title">
-            <span aria-hidden className="wizard-check-mark is-passed">
-              ✓
-            </span>
-            Connected to the Stacktape Console
-          </h3>
-          <p className="wizard-row-text">
-            {stage} and the other Stacktape stacks in AWS account{' '}
-            {accountId === undefined ? 'on this machine' : <span className="wizard-code">{accountId}</span>} show up
-            there as they are
-            {organization === undefined ? '' : `, in ${organizationLabel(organization)}`}. Nothing was redeployed.
-          </p>
-        </div>
-        <div>
-          <ButtonLink href={stageUrl} rel="noreferrer" target="_blank" variant="primary">
-            Open {stage} in the Console
-          </ButtonLink>
-        </div>
-      </section>
-    );
-  }
-
-  if (offer.status === 'connecting') {
-    return (
-      <section aria-busy aria-label="Stacktape Console" className="wizard-console">
-        {heading}
-        <div className="flex items-start gap-3">
-          {/* Centred on the first line of text, not on the paragraph. */}
-          <span className="flex h-6 flex-none items-center">
-            <Spinner />
-          </span>
-          <div>
-            <p className="m-0 font-medium">
-              Connecting AWS account{' '}
-              {accountId === undefined ? 'on this machine' : <span className="wizard-code">{accountId}</span>}
-              {organization === undefined ? '' : ` to ${organizationLabel(organization)}`}…
-            </p>
-            <p className="m-0 text-[0.9rem] text-[var(--stp-text-muted)]">
-              It adds the Stacktape connection to the account and waits for the Console to confirm it, usually a minute
-              or two. Your app is not touched.
-            </p>
-          </div>
-        </div>
-      </section>
-    );
-  }
-
-  if (offer.status === 'signing-in') {
-    return (
-      <section aria-label="Stacktape Console" className="wizard-console">
-        {heading}
-        <SignInPanel
-          isFramed={false}
-          isRechecking={isRechecking}
-          onRecheck={onRecheck}
-          onSignIn={onSignIn}
-          signIn={state.signIn}
-          wasTabBlockedAtStart={wasTabBlocked}
-        />
-        <div>{notNow}</div>
-      </section>
-    );
-  }
+  const failed = offer.status === 'failed';
+  const explained = failed ? explainFailure(offer.detail) : [];
+  const signInError = signIn?.step === 'signed-out' ? signIn.error : undefined;
+  const needsOrganization = signInError !== undefined && /not a member of any organization/i.test(signInError.message);
 
   return (
-    <section aria-label="Stacktape Console" className="wizard-console">
-      {heading}
-      {offer.status === 'failed' && (
-        <div className="flex flex-col gap-3">
-          <Alert tone="danger" title="The AWS account was not connected">
-            {offer.detail}
+    <Row
+      action={
+        <span className="w-next-actions">
+          <Button disabled={isLocked} isLoading={isStarting && !isLocked} onClick={connect} variant="secondary">
+            {failed || signInError !== undefined ? 'Try again' : 'Connect to the Console'}
+          </Button>
+          {!isLocked && (
+            <button className="w-link w-small text-[var(--w-muted)]" onClick={onDismiss} type="button">
+              Not now
+            </button>
+          )}
+        </span>
+      }
+      description={
+        <>
+          Logs, costs, alerts and team access. Free up to $200/month of Stacktape-managed AWS spend. Connecting adds a
+          role to {account} so Stacktape can deploy and manage the whole account.
+        </>
+      }
+      icon={icon}
+      label={LABEL}
+      title={
+        <>
+          {title}
+          <InfoTip about="the Stacktape Console" placement="bottom">
+            {signedIn ? '' : 'Signs you in or creates an account first. '}Every Stacktape stack in {account} shows up
+            there, not only {stage}. Nothing is redeployed. To take the access back, delete the CloudFormation stack it
+            adds in eu-west-1.
+          </InfoTip>
+        </>
+      }
+    >
+      {failed ? (
+        <>
+          <Alert tone="danger" title="Could not connect the AWS account. Your app is unaffected.">
+            {/* Only why: the advice is about deploying, and the deploy worked. */}
+            {explained.length > 0 && <FailureExplanationText explanations={explained} part="cause" />}
+            <span className={explained.length > 0 ? 'w-quiet' : undefined}>{offer.detail}</span>
           </Alert>
-          <p className="m-0 text-[0.9rem] text-[var(--stp-text-muted)]">Or run the same in a terminal:</p>
-          <CopyableCommand command="stacktape connect" />
-        </div>
+          {/* In a terminal it would meet the same refusal from AWS. */}
+          {explained.length === 0 && (
+            <>
+              <p className="w-quiet">Or run this command in a terminal:</p>
+              <CommandLine command={cli('connect')} label="Copy the command" />
+            </>
+          )}
+        </>
+      ) : needsOrganization ? (
+        <Alert tone="danger" title="Couldn't connect. You aren't in any organization yet.">
+          Create one in{' '}
+          <a
+            className="wizard-link"
+            href={state.consoleUrl ?? 'https://console.stacktape.com'}
+            rel="noreferrer"
+            target="_blank"
+          >
+            the Console
+          </a>
+          , then try again.
+        </Alert>
+      ) : signInError === undefined ? null : (
+        <Alert tone="danger">{signInError.message}</Alert>
       )}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        <Button isLoading={isStarting} onClick={connect} variant={offer.status === 'failed' ? 'secondary' : 'primary'}>
-          {offer.status === 'failed' ? 'Try again' : 'Connect to the Console'}
-        </Button>
-        {notNow}
-      </div>
-      {offer.status === 'offered' && (
-        <p className="wizard-console-note">
-          {signedIn ? 'Connects' : 'Signs you in or creates an account, then connects'} AWS account{' '}
-          {accountId === undefined ? 'on this machine' : <span className="wizard-code">{accountId}</span>}. The stack
-          stays as it is; nothing is redeployed.
-        </p>
-      )}
-    </section>
+    </Row>
   );
 }

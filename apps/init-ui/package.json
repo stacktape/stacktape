@@ -11,6 +11,7 @@
     "test": "bun test src",
     "typecheck": "bun check -p tsconfig.json",
     "test:e2e": "pnpm run typecheck:e2e && turbo run build --filter=@stacktape/init-ui && playwright test",
+    "sweep:shoot": "playwright test -c playwright.sweep.config.ts",
     "typecheck:e2e": "tsc -p e2e/tsconfig.json",
     "capture": "pnpm run typecheck:e2e && turbo run build --filter=@stacktape/init-ui && playwright test --config playwright.capture.config.ts"
   },
@@ -19,8 +20,12 @@
     "@stacktape/console-api": "workspace:*",
     "@stacktape/design-tokens": "workspace:*",
     "@stacktape/ui-react": "workspace:*",
+    "monaco-editor": "0.56.0",
+    "monaco-yaml": "5.5.1",
     "react": "catalog:",
-    "react-dom": "catalog:"
+    "react-dom": "catalog:",
+    "react-icons": "^5.7.0",
+    "yaml": "^2.9.0"
   },
   "devDependencies": {
     "@playwright/test": "1.62.1",

@@ -12,39 +12,73 @@
 
 import { stacktapeConsoleUrl } from 'src/config/params';
 import { existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { userInfo } from 'node:os';
+import { dirname, join, relative, resolve } from 'node:path';
 import { detectAgents, type DetectedAgent } from './agent/detect';
 import { modelFlagFor, modelsFor } from './agent/models';
+import { CliError } from '@utils/errors';
 import { getStacktapeVersion } from '@utils/versioning';
 import { detectRepository } from './cicd/detect-host';
 import { writePipeline } from './cicd/write-pipeline';
 import { CODING_AGENT_IDS, getCodingAgent, type CodingAgentId } from '@domain-services/coding-agent-setup/agents';
 import { setUpCodingAgents } from '@domain-services/coding-agent-setup/setup';
+import { isAwsCliInstalled, startAwsSsoLogin } from './deploy/aws-sso-login';
 import { resolveAwsIdentity } from './deploy/credentials';
+import { findExistingSecrets } from './deploy/find-secrets';
+import { cliCommand } from './cli-command';
+import { setSecretWithCli } from './deploy/set-secret';
+import { findNearbyApps } from './nearby-apps';
+import { getAwsProfileDescriptions, upsertAwsProfile } from '@utils/aws-config';
+import { isDockerRunning } from '@utils/docker';
+import { CONFIG_SCHEMA_PATH } from '../config/project-paths';
 import { connectConsole, resolveStacktapeAccount } from './deploy/stacktape-account';
 import {
   deployCommandLine,
   inspectDeployTarget,
   readResourceUrl,
+  resolveSelfCommand,
   startDeploy,
   type DeployHandle
 } from './deploy/run-deploy';
+import { compileTemplatePreview } from './template-preview/compile';
 import { runAgentSessionWithRetry } from './agent/session-runner';
 import type { AgentEvent } from './agent/transport';
-import { runGreenfieldMission, type AgentRunner, type GreenfieldResult } from './missions/greenfield';
+import {
+  runGreenfieldMission,
+  type AgentRunner,
+  type GreenfieldResult,
+  type RunGreenfieldOptions
+} from './missions/greenfield';
 import { projectNameFor } from './project-name';
 import { createRailpackPlanner } from './railpack-planner';
-import { runPreflight } from './preflight/preflight';
-import { createPreflightRunners } from './preflight/runners';
 import { runRepairMission } from './missions/repair';
 import type { InfrastructureMode } from '@stacktape/config-inference/compose/modes';
 import type { DeploymentPreferences } from '@stacktape/config-inference/compose/preferences';
 import type { WizardAgentOption } from './server/wizard-server';
 import type { WizardSignInDependencies } from './server/wizard-sign-in';
 import { startWizardSession, toTimelineEntry } from './server/wizard-session';
+import type { WizardServer } from './server/wizard-server';
 import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
-import { DEFAULT_PRICING_REGION, estimateMonthlyCost, PRICE_UNAVAILABLE } from './pricing';
+import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate } from './pricing';
 import { reportInitTelemetry } from './telemetry';
+import {
+  agentStepLine,
+  deployedLine,
+  deployFailedLines,
+  deployingLine,
+  describeResult,
+  devDependencyLine,
+  headlessNextSteps,
+  nothingToDeployHints,
+  readingLine,
+  readLine,
+  savedConfigLines,
+  savedLine,
+  sshForwardCommand,
+  wizardEnding,
+  wizardStartLines,
+  type DeployProgress
+} from './terminal-output';
 import {
   findExistingConfig,
   renderYaml,
@@ -118,6 +152,10 @@ export type InitOptions = {
   /** Overrides the local price estimate in tests and offline qualification. */
   estimateCost?: typeof estimateMonthlyCost;
   openBrowser?: (url: string) => Promise<unknown>;
+  /** The page of another run goes on with this one: no address is printed and no browser is opened. */
+  continuesInOpenPage?: boolean;
+  /** Whether a person reads this output and can answer a prompt here. Assumed when absent. */
+  interactive?: boolean;
   onOutput?: (line: string) => void;
 };
 
@@ -141,16 +179,17 @@ export const chooseAgent = (
 const AGENT_COPY: Readonly<Record<string, { label: string; description: string }>> = {
   'claude-code': {
     label: 'Claude Code',
-    description: 'Reads your project on this machine using your own Claude subscription.'
+    description: 'Sends the files it reads to Anthropic, on your Claude plan.'
   },
   codex: {
     label: 'Codex',
-    description: 'Reads your project on this machine using your own Codex subscription.'
+    description: 'Sends the files it reads to OpenAI, on your existing plan.'
   }
 };
 
 /**
- * The ways this project can be read, as the first screen offers them.
+ * The ways this project can be read, as the first screen offers them: the agents on this machine, then working
+ * without one, then the agents Stacktape can drive that are not installed (so the page can say what else there is).
  *
  * Working without an agent is a real option rather than a fallback: it reads nothing but the files
  * the probes already look at, costs nothing, and produces a configuration that leans on defaults
@@ -172,16 +211,24 @@ export const agentOptions = (
     })),
   {
     id: 'none',
-    label: 'Files only, no agent',
-    description:
-      'Reads manifests, compose files, Dockerfiles and environment files. Fast, free, and guesses a bit more.',
+    label: 'Stacktape, without AI',
+    description: 'Reads manifests and config files. Your code stays on this machine.',
     models: [{ id: 'default', label: 'No model', description: 'Nothing is sent to a model.' }],
     ...(recommended === undefined ? { recommended: true } : {})
-  }
+  },
+  ...Object.entries(AGENT_COPY)
+    .filter(([id]) => !available.some((entry) => entry.id === id))
+    .map(([id, copy]) => ({
+      id,
+      label: copy.label,
+      description: 'Not installed on this machine',
+      models: [],
+      installed: false as const
+    }))
 ];
 
-/** Said in both presentations, so "Using claude-code" is never left implying that the agent read the code. */
-const AGENT_SKIPPED_NOTE = 'The scan answered everything — your agent was not needed, and no tokens were spent.';
+/** Said in both presentations, so naming the agent is never left implying that it read the code. */
+const AGENT_SKIPPED_NOTE = "File scan found everything — your coding agent wasn't needed and no tokens were used.";
 
 /** Whether opening a browser is plausible. Honest rather than clever: if in doubt, use the terminal. */
 export const canOpenBrowser = (env: NodeJS.ProcessEnv = process.env): boolean => {
@@ -200,6 +247,10 @@ export const canOpenBrowser = (env: NodeJS.ProcessEnv = process.env): boolean =>
  * a development checkout has it wherever Vite last wrote it. Returning undefined is a supported
  * outcome — the server simply has nothing to serve, and the URL is still printed.
  */
+/** The Stacktape config schema for the wizard's editor: beside a released binary, or in the workspace. */
+const findConfigSchema = (): string | undefined =>
+  [join(dirname(process.execPath), 'config-schema.json'), CONFIG_SCHEMA_PATH].find((path) => existsSync(path));
+
 export const findWizardBundle = (): string | undefined => {
   const candidates = [
     process.env.STACKTAPE_WIZARD_BUNDLE,
@@ -227,8 +278,16 @@ export type InitOutcome = {
   result?: GreenfieldResult;
   /** What happened to the file on disk. Absent in browser mode, where the wizard owns the decision. */
   configFile?: WriteConfigResult;
+  /** Present when a run without a browser found nothing to deploy and so wrote no file: how the command ends. */
+  nothingToDeploy?: CliError;
+  /** Present when a run without a browser wrote a file: what it would cost, and the commands that come next. */
+  price?: PriceEstimate;
+  nextSteps?: ReturnType<typeof headlessNextSteps>;
   /** Present only for the browser presentation; the caller keeps the process alive while it is open. */
   wizardUrl?: string;
+  wizardServer?: WizardServer;
+  /** Ends the session: what to print, whether its work was done, and whether a deploy is being cut short. */
+  ending?: () => { lines: string[]; finished: boolean; stopsDeploy: boolean };
   close?: () => Promise<void>;
   /**
    * Resolves when the wizard server has shut down on its own — after half an hour with no page
@@ -247,21 +306,19 @@ export type MachineRegionSource =
   | { kind: 'stacktape-defaults' }
   | { kind: 'aws-profile'; profile: string };
 
-/** Why the new config declares this region, as the end of a sentence. */
+/** The region the new config declares and where it comes from. */
 export const describeRegionChoice = (
   region: string,
   machineRegion: string | undefined,
   source: MachineRegionSource | undefined
 ): string => {
   if (machineRegion === undefined || source === undefined) {
-    return `${region}, Stacktape's default, because no AWS region is configured on this machine`;
+    return `${region} (Stacktape default; no AWS region set)`;
   }
-  if (machineRegion !== region) {
-    return `${region}, Stacktape's default, because Stacktape does not deploy to ${machineRegion}`;
-  }
-  if (source.kind === 'aws-profile') return `${region}, the region of your AWS profile "${source.profile}"`;
-  if (source.kind === 'environment') return `${region}, from ${source.variable}`;
-  return `${region}, your default region from \`stacktape defaults\``;
+  if (machineRegion !== region) return `${region} (Stacktape default; ${machineRegion} isn't supported)`;
+  if (source.kind === 'aws-profile') return `${region} (from AWS profile "${source.profile}")`;
+  if (source.kind === 'environment') return `${region} (from ${source.variable})`;
+  return `${region} (from \`stacktape defaults\`)`;
 };
 
 export const regionForNewConfig = (machineRegion: string | undefined): string =>
@@ -272,7 +329,12 @@ export const regionForNewConfig = (machineRegion: string | undefined): string =>
 export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> => {
   const repositoryRoot = resolve(options.repositoryRoot ?? process.cwd());
   const projectName = options.projectName ?? (await projectNameFor(repositoryRoot));
+  // The printed commands work where the person typed this one.
+  const relativeRoot = relative(process.cwd(), repositoryRoot);
+  const directory = relativeRoot.startsWith('..') ? repositoryRoot : relativeRoot;
+  const directoryOption = directory === '' ? {} : { directory };
   const say = options.onOutput ?? (() => {});
+  const sayAll = (lines: readonly string[]) => lines.forEach((line) => say(line));
 
   const requested = options.codingAgent ?? 'auto';
   const available = requested === 'none' ? [] : await (options.detect ?? detectAgents)();
@@ -281,7 +343,12 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   if (agent === undefined && requested !== 'auto' && requested !== 'none') {
     // Asked for by name and not there. Falling back to something else would be doing a different
     // thing than was requested, quietly, and charging someone's subscription for it.
-    throw new Error(`--coding-agent ${requested} was requested, but it is not installed.`);
+    throw new CliError({
+      category: 'MISSING_PREREQUISITE',
+      code: 'INIT_CODING_AGENT_NOT_INSTALLED',
+      message: `Couldn't find ${AGENT_COPY[requested]!.label}.`,
+      hints: ['Install it or run without --coding-agent.']
+    });
   }
 
   const presentation: InitPresentation = options.presentation ?? (canOpenBrowser() ? 'browser' : 'terminal');
@@ -289,20 +356,19 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   // Only in the terminal. In the browser the agent is the user's to choose on the first screen, and
   // announcing one here would be announcing a decision they have not made.
   if (presentation === 'terminal') {
-    if (agent === undefined && requested !== 'none') {
-      // Not an error. The probes alone produce a usable configuration with more questions attached,
-      // which is a worse answer than a reviewed one and a far better one than refusing to start.
+    if (options.presentation === undefined && process.env.CI === undefined) {
       say(
-        'No coding agent found. Reading your project without one — install Claude Code or Codex for a better result.'
-      );
-    } else if (agent !== undefined) {
-      say(
-        `Using ${agent.id} (${agent.version}). Your code is read by your own subscription; it is not sent to Stacktape.`
+        `No display found, so init runs in this terminal. To use the wizard instead, run ${cliCommand()} init --no-browser and open the link it prints.`
       );
     }
+    if (agent !== undefined) {
+      say(readingLine(AGENT_COPY[agent.id]!.label));
+    } else {
+      // Not an error without an agent: the probes alone produce a usable configuration, with more defaults in it.
+      say(readingLine(undefined));
+      if (requested !== 'none') say('Install Claude Code or Codex for a better result.');
+    }
   }
-
-  const timeline: Array<{ kind: string; label: string }> = [];
 
   /** The runner for one chosen agent, or none at all — probes only, which is a valid choice. */
   const runnerFor = (chosen: DetectedAgent | undefined, model: string | undefined): AgentRunner | undefined =>
@@ -317,7 +383,11 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
 
   const mode = options.mode;
 
-  const runMission = (runAgent: AgentRunner | undefined, onEvent: (event: AgentEvent) => void) =>
+  const runMission = (
+    runAgent: AgentRunner | undefined,
+    onEvent: (event: AgentEvent) => void,
+    { signal, onDraft }: Pick<RunGreenfieldOptions, 'signal' | 'onDraft'> = {}
+  ) =>
     runGreenfieldMission({
       repositoryRoot,
       projectName,
@@ -327,36 +397,46 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       // The container builder answers what the repository and the convention table could not; the
       // eval harness deliberately runs without it so the baseline never depends on a binary.
       planner: createRailpackPlanner(repositoryRoot),
-      ...(runAgent === undefined ? {} : { runAgent })
+      ...(runAgent === undefined ? {} : { runAgent }),
+      ...(signal === undefined ? {} : { signal }),
+      ...(onDraft === undefined ? {} : { onDraft })
     });
 
   if (presentation === 'terminal') {
     const result = await runMission(runnerFor(agent, undefined), (event) => {
-      const entry = toTimelineEntry(event);
-      if (entry === undefined) return;
-      timeline.push(entry);
-      say(`  ${entry.kind === 'tool' ? '→' : ' '} ${entry.label}`);
+      const step = event.type === 'tool-call' ? agentStepLine(event) : undefined;
+      if (step !== undefined) say(step);
     });
-    if (result.agentSkipped === true) say(`  ${AGENT_SKIPPED_NOTE}`);
-    for (const line of describeResult(result)) say(line);
+    if (result.agentSkipped === true) say(AGENT_SKIPPED_NOTE);
+    if (Object.keys(result.composition.config.resources).length === 0) {
+      // Nothing is written: a file without resources would be taken for the user's own configuration on the next run.
+      sayAll(describeResult({ ...result, composition: { ...result.composition, gaps: [] } }, { cli: cliCommand() }));
+      const nearby = await findNearbyApps(repositoryRoot);
+      return {
+        presentation,
+        ...(agent === undefined ? {} : { agent }),
+        result,
+        nothingToDeploy: new CliError({
+          category: 'CONFIG_GENERATION',
+          code: 'INIT_NOTHING_TO_DEPLOY',
+          message: 'No deployable resources found in this folder. Nothing was saved.',
+          hints: nothingToDeployHints({
+            nearbyApps: nearby.map((app) => app.path),
+            gaps: result.composition.gaps.map((gap) => gap.message),
+            cli: cliCommand()
+          })
+        })
+      };
+    }
 
-    // Priced after the resource list is on screen, because the first price download can be a network call in a
-    // command that otherwise needs nothing. No answer means no line, not an error.
     // The file declares where the project deploys: the region this machine's AWS environment names, otherwise the
-    // one prices use. The price describes that same file and region.
+    // one prices use. The price describes that same file and region. No answer means no price, not an error.
     const region = regionForNewConfig(options.machineRegion);
     const price = await (options.estimateCost ?? estimateMonthlyCost)(
       renderYaml(result.composition, { region }),
       region
     );
-    if (price !== undefined) {
-      say('');
-      const unpriced = Object.entries(price.byResource)
-        .filter(([, label]) => label === PRICE_UNAVAILABLE)
-        .map(([name]) => name);
-      say(`About ${price.monthly} in ${price.region}, for what is in this file.`);
-      if (unpriced.length) say(`No price for ${unpriced.join(', ')}.`);
-    }
+    sayAll(describeResult(result, { cli: cliCommand(), ...(price === undefined ? {} : { price }) }));
 
     // Written even when questions are outstanding. The file is the useful artifact — someone reading
     // it can see what was worked out and finish the rest by hand — and refusing to write it would
@@ -368,15 +448,25 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       ...(options.configFormat === 'typescript' ? { stacktapeVersion: getStacktapeVersion() } : {}),
       region
     });
-    say(
-      configFile.existingPath === undefined
-        ? `\nWrote ${configFile.path}`
-        : `\n${configFile.existingPath} was already here and has not been touched.\nWrote ${configFile.path} beside it — deploy it with \`--config ${configFile.filename}\`, or merge it in yourself.`
+    const { resources } = result.composition.config;
+    const nextSteps = headlessNextSteps({
+      configFile,
+      resources,
+      cli: cliCommand(),
+      canPrompt: options.interactive ?? true,
+      region,
+      ...directoryOption,
+      ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount })
+    });
+    sayAll(
+      savedConfigLines({
+        configFile,
+        projectName,
+        regionChoice: describeRegionChoice(region, options.machineRegion, options.machineRegionSource),
+        resources,
+        nextSteps
+      })
     );
-    say(
-      `It deploys project ${projectName} to ${describeRegionChoice(region, options.machineRegion, options.machineRegionSource)}. Change \`region\` in ${configFile.filename} to deploy elsewhere.`
-    );
-    for (const line of describeDevDependency(configFile)) say(line);
 
     // The same session summary the wizard sends, built from the finished run. Categories and
     // counts only; see `initTelemetryEvent` for the rule.
@@ -402,14 +492,21 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       { presentation: 'terminal', ...(result.agentSkipped === true ? { agentSkipped: true } : {}) }
     );
 
-    return { presentation, ...(agent === undefined ? {} : { agent }), result: result, configFile };
+    return {
+      presentation,
+      ...(agent === undefined ? {} : { agent }),
+      result,
+      configFile,
+      ...(price === undefined ? {} : { price }),
+      nextSteps
+    };
   }
 
   const bundle = options.wizardBundle ?? findWizardBundle();
   if (bundle === undefined) {
     // Says so rather than serving a blank page. A wizard that loads nothing and explains nothing is
     // the worst of the three outcomes here; the other two are a working wizard and a clear reason.
-    say('The wizard interface has not been built. Run `pnpm --filter @stacktape/init-ui build`, or use --headless.');
+    say("Couldn't open the wizard UI (not built). Run `pnpm --filter @stacktape/init-ui build` or use `--headless`.");
   }
 
   // Looked up before the session starts, so the Review step can name the file it is about to write
@@ -426,69 +523,101 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   /** Wall-clock time from the first paid attempt through its terminal retry/repair outcome. */
   let deployStartedAt: number | undefined;
   let deployMs: number | undefined;
+  /** Set once the session is ending: a deploy cut short then is not reported as one that failed. */
+  let closing = false;
+  /** What the running deploy has done so far, for the last words if it is cut short. */
+  let deployProgress: DeployProgress = 'preparing';
+  let isFirstDeploy = false;
+  const createdStacks = new Set<string>();
+  /** The secrets this session wrote to AWS. */
+  const savedSecrets = new Set<string>();
+  /** The file the terminal last named, so saving the same one again prints nothing. */
+  let namedConfigPath: string | undefined;
   /** The child must not outlive an explicit Ctrl+C/termination of the wizard. */
   let activeDeploy: DeployHandle | undefined;
   let activeTargetCheck: { controller: AbortController; finished: Promise<unknown> } | undefined;
   let agentWasSkipped = false;
+  /** The AWS profile this session saved pasted keys as; a second save corrects the first. */
+  let savedAwsProfile: string | undefined;
+  /** The run for an app folder below this one, once the page has gone on to it. It is this session from then on. */
+  let openedFolder: InitOutcome | undefined;
+  let endWithOpenedFolder: () => void = () => {};
+  const openedFolderEnded = new Promise<void>((resolveEnded) => {
+    endWithOpenedFolder = resolveEnded;
+  });
 
   // Opened before anything is read, and nothing is read until the user says so. The analysis spends
   // their own agent subscription, so it starts on a button they pressed after seeing what it will do
   // — not as a side effect of typing a command.
+  const configSchemaPath = findConfigSchema();
   const session = await startWizardSession({
     projectName,
     repositoryPath: repositoryRoot,
+    repositoryRoot,
     ...(existingConfig === undefined ? {} : { existingConfig }),
     ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount }),
     consoleUrl: new URL(stacktapeConsoleUrl()).origin,
+    cliCommand: cliCommand(),
+    hasPackageJson: existsSync(join(repositoryRoot, 'package.json')),
     agents: agentOptions(available, agent),
     ...(mode === undefined ? {} : { mode }),
     ...(options.preferences === undefined ? {} : { preferences: options.preferences }),
-    timeline,
-    start: async (choice, onProgress) => {
+    timeline: [],
+    start: async (choice, onProgress, { signal, onDraft }) => {
       const chosen = available.find((entry) => entry.id === choice.agentId);
       // Remembered for the repair loop: a failed deploy is investigated by the same agent and
       // model the user picked for the scan, not by whichever agent we happen to rank best.
       activeChoice = { ...(chosen === undefined ? {} : { agent: chosen }), modelId: choice.modelId };
       const analysisStartedAt = Date.now();
       analysisMs = undefined;
-      say(
-        chosen === undefined
-          ? '\nReading your project without a coding agent.'
-          : `\nReading your project with ${chosen.id} (${choice.modelId}). Your code is read by your own subscription; it is not sent to Stacktape.`
-      );
+      say(readingLine(chosen === undefined ? undefined : AGENT_COPY[chosen.id]!.label));
       const result = await runMission(
         runnerFor(chosen, chosen === undefined ? undefined : modelFlagFor(chosen.id, choice.modelId)),
         (event) => {
           const entry = toTimelineEntry(event);
-          if (entry === undefined) return;
-          onProgress(entry);
-          say(`  ${entry.kind === 'tool' ? '→' : ' '} ${entry.label}`);
-        }
-      );
+          if (entry !== undefined) onProgress(entry);
+        },
+        { signal, onDraft }
+      )
+        .then((finished) => {
+          // What the scan alone found is never passed off as the agent's answer: the page offers both ways on.
+          if (chosen !== undefined && finished.agent?.submitted === false) {
+            throw new Error(
+              finished.agent.errorMessage ?? `${AGENT_COPY[chosen.id]!.label} stopped before it reported what it found.`
+            );
+          }
+          return finished;
+        })
+        .catch((error: unknown) => {
+          say(signal.aborted ? 'Stopped reading your project.' : "Couldn't read your project. See the browser.");
+          throw error;
+        });
       analysisMs = Date.now() - analysisStartedAt;
       if (result.agentSkipped === true) {
         agentWasSkipped = true;
-        say(`  ${AGENT_SKIPPED_NOTE}`);
         onProgress({ kind: 'note', label: AGENT_SKIPPED_NOTE });
       }
+      say(readLine(Object.keys(result.composition.config.resources).length));
       return result;
     },
-    write: async ({ composition, format, region }) => {
+    write: async ({ composition, format, region, contents, replaces }) => {
       const written = await writeComposedConfig({
         repositoryRoot,
         composition,
         format,
         ...(region === undefined ? {} : { region }),
+        ...(contents === undefined ? {} : { contents }),
+        ...(replaces === undefined ? {} : { replaces }),
         ...(format === 'typescript' ? { stacktapeVersion: getStacktapeVersion() } : {})
       });
-      for (const line of describeDevDependency(written)) say(line);
+      if (written.path !== namedConfigPath) {
+        namedConfigPath = written.path;
+        say(savedLine(written));
+        const dependency = devDependencyLine(written);
+        if (dependency !== undefined) say(`${dependency} Run: ${written.devDependency!.installCommand}`);
+      }
       return written;
     },
-    // The local try-out: build the composed services the way the deploy will, start them in an
-    // isolated container with stub values, and watch. Only ever invoked after the user's click —
-    // the session owns that consent — and every machinery failure reads as "unavailable" there.
-    verify: ({ facts, composition }) =>
-      runPreflight({ repositoryRoot, facts, composition, runners: createPreflightRunners() }),
     // Only with an agent. The probes read files, and a deploy failure is not in a file: without a
     // model there is nothing new to learn between one attempt and the next. The session enforces
     // the user's own choice on top of this — someone who picked "Files only" is never repaired by
@@ -500,7 +629,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
             const repairAgent = activeChoice?.agent ?? agent;
             const repairModel =
               activeChoice?.modelId === undefined ? undefined : modelFlagFor(repairAgent.id, activeChoice.modelId);
-            say(`\nThat deploy failed. Asking ${repairAgent.id} what we got wrong about your project.`);
+            say(`Asking ${AGENT_COPY[repairAgent.id]!.label} to inspect the failure.`);
             const repaired = await runRepairMission({
               repositoryRoot,
               projectName,
@@ -513,26 +642,29 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
                 const entry = toTimelineEntry(event);
                 if (entry === undefined) return;
                 onProgress(entry);
-                say(`  ${entry.kind === 'tool' ? '→' : ' '} ${entry.label}`);
               }
             });
             say(
               repaired.changed
-                ? '  Found something. Rewriting the configuration and trying again.'
-                : '  Nothing to change. Stopping here rather than repeating the same deploy.'
+                ? 'Found a config fix. Updating the config and redeploying.'
+                : 'No config fix found. Stopped; check the deploy error above.'
             );
             return repaired;
           }
         }),
-    awsIdentity: () =>
+    // A profile picked on the page wins over the one this run started with, for every AWS call below.
+    awsIdentity: ({ profile }) =>
       resolveAwsIdentity({
         region: regionForNewConfig(options.machineRegion),
-        ...(options.awsProfile === undefined ? {} : { profile: options.awsProfile })
+        ...((profile ?? options.awsProfile) === undefined ? {} : { profile: profile ?? options.awsProfile })
       }),
+    awsProfiles: () => getAwsProfileDescriptions(),
+    dockerAvailable: () => isDockerRunning(),
     machineRegion: regionForNewConfig(options.machineRegion),
     stacktapeAccount: () => resolveStacktapeAccount(),
     ...(options.signIn === undefined ? {} : { signIn: options.signIn, connectConsole: () => connectConsole() }),
     ...(repository === undefined ? {} : { gitHost: repository.host }),
+    ...(repository?.slug === undefined ? {} : { gitRepository: repository.slug }),
     ...(repository === undefined
       ? {}
       : {
@@ -550,7 +682,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
                 cliVersion: getStacktapeVersion()
               }
             });
-            say(`\nWrote ${written.path}`);
+            say(savedLine(written));
             return {
               filename: written.filename,
               host: written.host,
@@ -563,7 +695,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     codingAgentSetup: {
       describe: (agentId) =>
         isCodingAgentId(agentId)
-          ? { label: getCodingAgent(agentId).label, command: `stacktape mcp add --coding-agents ${agentId}` }
+          ? { label: getCodingAgent(agentId).label, command: `${cliCommand()} mcp add --coding-agents ${agentId}` }
           : undefined,
       setUp: async (agentId) => {
         if (!isCodingAgentId(agentId)) return { ok: false, detail: 'This agent cannot be connected to Stacktape.' };
@@ -575,7 +707,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         const [outcome] = agents;
         if (!outcome.ok) return { ok: false, detail: `${outcome.error} To set it up by hand: ${outcome.manualSetup}` };
         if (connectionCheck && !connectionCheck.ok) {
-          return { ok: false, detail: `The Stacktape MCP server did not start: ${connectionCheck.reason}` };
+          return { ok: false, detail: `Could not start the Stacktape MCP server: ${connectionCheck.reason}` };
         }
         // Set up for the user, but this project's own entry still wins here: say what to remove, then try again.
         const [override] = projectEntries;
@@ -587,15 +719,15 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
               : `${agent.label} is set up, but in this project it uses the Stacktape entry in ${override.location} instead. Remove that entry unless your team relies on it, then try again.`
           };
         }
-        say(`\nConnected ${agent.label} to Stacktape.`);
+        say(`Connected ${agent.label} to Stacktape.`);
         const reload = `${agent.reloadHint[0].toUpperCase()}${agent.reloadHint.slice(1)} to load it.`;
         return {
           ok: true,
-          detail: outcome.server?.change === 'unchanged' ? `It was already set up and works. ${reload}` : reload
+          detail: outcome.server?.change === 'unchanged' ? `Already set up and working. ${reload}` : reload
         };
       }
     },
-    inspectDeployTarget: async ({ configFile, stage, region }) => {
+    inspectDeployTarget: async ({ configFile, stage, region, profile }) => {
       const controller = new AbortController();
       const finished = inspectDeployTarget({
         request: {
@@ -604,6 +736,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
           projectName,
           stage,
           region,
+          ...(profile === undefined ? {} : { profile }),
           ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount })
         },
         signal: controller.signal
@@ -620,6 +753,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       configFile,
       stage,
       region,
+      profile,
       keepPartialProgress,
       targetExpectation,
       urlResourceNames,
@@ -634,12 +768,16 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         stage,
         region,
         projectName,
+        ...(profile === undefined ? {} : { profile }),
         ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount }),
         ...(targetExpectation === undefined ? {} : { targetExpectation }),
         ...(keepPartialProgress === true ? { keepPartialProgress: true } : {})
       };
       onCommand(deployCommandLine(deployRequest));
-      say(`\nDeploying ${projectName} to ${region}, stage ${stage}. This creates real AWS resources.`);
+      deployProgress = 'preparing';
+      isFirstDeploy = targetExpectation?.expected === 'create';
+      if (isFirstDeploy) createdStacks.add(`${stage} ${region}`);
+      say(deployingLine({ projectName, stage, region }));
 
       // The CLI ends its stream with exactly one result event, and that is the authority on what
       // happened. The exit code is the fallback for a child that died without emitting one.
@@ -659,6 +797,9 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
                     message: 'The deploy child emitted more than one terminal result.'
                   };
           }
+          // From this phase on CloudFormation does the work, and it carries on if this process stops.
+          if (event.type === 'event' && event.phase === 'DEPLOY') deployProgress = 'deploying';
+          if (event.type === 'event' && event.phase === 'POST_DEPLOY') deployProgress = 'finishing';
           onEvent(event);
         },
         onLine
@@ -668,16 +809,20 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       const exitCode = await handle.finished;
       if (activeDeploy === handle) activeDeploy = undefined;
       deployMs = Date.now() - deployStartedAt;
-      say(exitCode === 0 ? 'Deploy finished.' : `Deploy failed (exit code ${exitCode}).`);
       const outcome =
         reported ??
         ({
           ok: exitCode === 0,
           code: exitCode === 0 ? 'OK' : 'DEPLOY_FAILED',
-          message:
-            exitCode === 0 ? 'Deployed.' : 'The deploy stopped without saying why. The output below is what it printed.'
+          message: exitCode === 0 ? 'Deployed.' : 'The deploy stopped without an error message. Check the output below.'
         } as const);
-      if (!outcome.ok) return outcome;
+      if (!outcome.ok) {
+        // Stopped with the wizard. The session would otherwise take it for a failed deploy and start repairing it.
+        if (closing) return new Promise<never>(() => {});
+        sayAll(deployFailedLines(outcome.message));
+        // A hook that failed after the deploy leaves the app running, so the page says where it is.
+        if (outcome.code !== 'AFTER_DEPLOY_HOOK_FAILED') return outcome;
+      }
 
       const urls = (
         await Promise.all(
@@ -688,6 +833,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
                 stage,
                 region,
                 resourceName,
+                ...(profile === undefined ? {} : { profile }),
                 ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount })
               }
             });
@@ -698,26 +844,136 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       // Two resources behind one address (a site and its API on one domain) are one row that names both.
       const byUrl = new Map<string, string[]>();
       for (const { resourceName, url } of urls) byUrl.set(url, [...(byUrl.get(url) ?? []), resourceName]);
-      return { ...outcome, urls: [...byUrl].map(([url, names]) => ({ resourceName: names.join(' and '), url })) };
+      const addresses = [...byUrl].map(([url, names]) => ({ resourceName: names.join(' and '), url }));
+      if (outcome.ok) say(deployedLine(deployMs));
+      return { ...outcome, urls: addresses };
     },
     ...(bundle === undefined ? {} : { staticRoot: bundle }),
+    ...(configSchemaPath === undefined ? {} : { configSchemaPath }),
+    // The CloudFormation view: this CLI compiles each template in a child of its own, offline.
+    templatePreview: (request) => compileTemplatePreview(request, resolveSelfCommand()),
+    setSecret: async ({ name, value, region, replace, profile }) => {
+      const stored = await setSecretWithCli({
+        name,
+        value,
+        region,
+        replace,
+        ...((profile ?? options.awsProfile) === undefined ? {} : { profile: profile ?? options.awsProfile }),
+        ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount })
+      });
+      if (stored.ok) savedSecrets.add(name);
+      return stored;
+    },
+    // A connected account (`--aws-account`) is reached through Stacktape's own credentials, which this does not have.
+    ...(options.awsAccount === undefined
+      ? {
+          findSecrets: ({ names, region, profile }) =>
+            findExistingSecrets({
+              names,
+              region,
+              ...((profile ?? options.awsProfile) === undefined ? {} : { profile: profile ?? options.awsProfile })
+            })
+        }
+      : {}),
+    signInToAws: ({ profile, onPrompt }) => startAwsSsoLogin({ profile, onPrompt }),
+    awsCliInstalled: () => isAwsCliInstalled(),
+    // On a machine without AWS profiles, the one the AWS chain reads first. Otherwise a new profile beside the others, so
+    // no key another tool uses is replaced.
+    createAwsProfile: async ({ accessKeyId, secretAccessKey }) => {
+      const taken = new Set((await getAwsProfileDescriptions().catch(() => [])).map((entry) => entry.name));
+      const profile =
+        savedAwsProfile ??
+        (taken.size === 0
+          ? (options.awsProfile ?? 'default')
+          : ['stacktape', ...Array.from({ length: 98 }, (_, index) => `stacktape-${index + 2}`)].find(
+              (name) => !taken.has(name)
+            )!);
+      savedAwsProfile = profile;
+      await upsertAwsProfile(profile, accessKeyId, secretAccessKey);
+      say(`\nSaved AWS access keys as profile ${profile}.`);
+      return { ok: true, profile, detail: `Saved as AWS profile ${profile} in ~/.aws/credentials.` };
+    },
+    ...(await (async () => {
+      const apps = await findNearbyApps(repositoryRoot);
+      return {
+        openFolder: async (folder: string) => {
+          say(`\nContinuing in ${folder}.`);
+          openedFolder = await runInit({
+            ...options,
+            presentation: 'browser',
+            repositoryRoot: join(repositoryRoot, folder),
+            continuesInOpenPage: true
+          });
+          void openedFolder.whenClosedItself?.then(endWithOpenedFolder);
+          return openedFolder.wizardServer!;
+        },
+        nearbyApps: apps.map((app) => app.path),
+        nearbyAppKinds: Object.fromEntries(
+          apps.flatMap((app) => (app.kind === undefined ? [] : [[app.path, app.kind]]))
+        )
+      };
+    })()),
     // Only in a development checkout. A released CLI serves a bundle that cannot change underneath
     // it, so watching would burn a file handle to wait for something that never happens.
     ...(process.env.STP_DEV_MODE === 'true' ? { watchStatic: true } : {})
   });
 
-  // Printed before the browser is asked to open, so the address is on screen whether or not that
-  // works, and whatever the browser does with the window.
-  say(`\nThe wizard is running on your machine at ${session.server.url}`);
-  say(
-    options.openBrowser === undefined
-      ? 'Open that address in your browser. The link works once, for this session.'
-      : 'Opening that address in your browser. The link works once, for this session.'
-  );
-  say('Leave this command running while you use the wizard, and press Ctrl+C when you are done.');
-  await (options.openBrowser ?? (async () => {}))(session.server.url).catch(() => {
-    // A browser that will not open is not a failure — the URL is printed above.
-  });
+  if (options.continuesInOpenPage !== true) {
+    // Over SSH the browser is on another computer, so nothing is opened here. VS Code's remote terminal is the exception:
+    // it forwards the port and opens the link on the person's side.
+    const sshConnection = process.env.TERM_PROGRAM === 'vscode' ? undefined : process.env.SSH_CONNECTION;
+    const openBrowser = sshConnection === undefined ? options.openBrowser : undefined;
+    // Printed before the browser is asked to open, so the address is on screen whether or not that
+    // works, and whatever the browser does with the window.
+    sayAll(
+      wizardStartLines({
+        url: session.server.url,
+        opensBrowser: openBrowser !== undefined,
+        ...(sshConnection === undefined
+          ? {}
+          : {
+              forwardCommand: sshForwardCommand({
+                wizardUrl: session.server.url,
+                sshConnection,
+                username: userInfo().username
+              })
+            }),
+        waitsUnread: options.interactive === false,
+        cli: cliCommand()
+      })
+    );
+    await (openBrowser ?? (async () => {}))(session.server.url).catch(() => {
+      say("Couldn't open your browser. Open the link above.");
+    });
+  }
+
+  let closed: Promise<void> | undefined;
+  const close = async () => {
+    closing = true;
+    const targetCheckToStop = activeTargetCheck;
+    if (targetCheckToStop !== undefined) {
+      targetCheckToStop.controller.abort();
+      await settledWithin(targetCheckToStop.finished, 2_000);
+    }
+    const deploymentToStop = activeDeploy;
+    if (deploymentToStop !== undefined) {
+      // The deploy removes what it prepared on AWS before it ends, so it gets time for that. On Windows stopping it is
+      // a kill, so it first gets the time to react to the Ctrl+C the console already sent it.
+      if (process.platform !== 'win32') deploymentToStop.cancel();
+      await settledWithin(deploymentToStop.finished, DEPLOY_STOP_TIMEOUT_MS);
+      deploymentToStop.cancel();
+    }
+    // The session summary goes out as the session ends, when the outcome is known. Categories
+    // and counts only — see `initTelemetryEvent` for the rule and its reasons.
+    await openedFolder?.close?.();
+    await reportInitTelemetry(session.server.current(), {
+      presentation: 'browser',
+      ...(analysisMs === undefined ? {} : { analysisDurationMs: analysisMs }),
+      ...(deployMs === undefined ? {} : { deployDurationMs: deployMs }),
+      ...(agentWasSkipped ? { agentSkipped: true } : {})
+    });
+    await session.close();
+  };
 
   // No `result`: nothing has been read yet. The wizard owns the run from here, and its outcome lives
   // in the session the caller holds open.
@@ -725,116 +981,52 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     presentation,
     ...(agent === undefined ? {} : { agent }),
     wizardUrl: session.server.url,
-    whenClosedItself: session.server.whenClosed.then((reason) => {
+    wizardServer: session.server,
+    whenClosedItself: Promise.race([openedFolderEnded, session.server.whenClosed]).then((reason) => {
+      if (reason === undefined) return;
       if (reason === 'idle') {
-        say('The wizard closed after half an hour with nothing happening. Run stacktape init to start again.');
+        say('The wizard closed after 30 minutes of inactivity.');
       } else {
         // An explicit close is already being handled by whoever asked for it; resolving here too
         // would have the caller end a session that is ending. Stay quiet forever instead.
         return new Promise<void>(() => {});
       }
     }),
-    close: async () => {
-      const targetCheckToStop = activeTargetCheck;
-      if (targetCheckToStop !== undefined) {
-        targetCheckToStop.controller.abort();
-        await Promise.race([
-          targetCheckToStop.finished.then(() => undefined),
-          new Promise<void>((resolveTimeout) => setTimeout(resolveTimeout, 2_000))
-        ]);
-      }
-      const deploymentToStop = activeDeploy;
-      if (deploymentToStop !== undefined) {
-        deploymentToStop.cancel();
-        // Give the child a short chance to close its streams so the command does not leave a CLI
-        // process behind. Shutdown still completes if a platform refuses to reap it promptly.
-        await Promise.race([
-          deploymentToStop.finished.then(() => undefined),
-          new Promise<void>((resolveTimeout) => setTimeout(resolveTimeout, 2_000))
-        ]);
-      }
-      // The session summary goes out as the session ends, when the outcome is known. Categories
-      // and counts only — see `initTelemetryEvent` for the rule and its reasons.
-      await reportInitTelemetry(session.server.current(), {
-        presentation: 'browser',
-        ...(analysisMs === undefined ? {} : { analysisDurationMs: analysisMs }),
-        ...(deployMs === undefined ? {} : { deployDurationMs: deployMs }),
-        ...(agentWasSkipped ? { agentSkipped: true } : {})
-      });
-      await session.close();
-    }
+    ending: () => {
+      if (openedFolder !== undefined) return openedFolder.ending!();
+      // From here on a deploy that ends was cut short: Ctrl+C reaches its process at the same moment as this one.
+      closing = true;
+      const state = session.server.current();
+      return {
+        ...wizardEnding({
+          state,
+          cli: cliCommand(),
+          deployProgress,
+          isFirstDeploy,
+          savedSecrets: [...savedSecrets],
+          ...directoryOption,
+          createdStack: createdStacks.has(`${state.deployment?.stage} ${state.deployment?.region}`)
+        }),
+        stopsDeploy: activeDeploy !== undefined
+      };
+    },
+    close: () => (closed ??= close())
   };
 };
 
-/** What init changed in `package.json` for a TypeScript config, and the one command the user still has to run. */
-const describeDevDependency = ({ devDependency }: WriteConfigResult): string[] =>
-  devDependency === undefined
-    ? []
-    : [
-        devDependency.previousVersion === undefined
-          ? `Added ${devDependency.specifier} to devDependencies in package.json: stacktape.ts imports its resource classes from it.`
-          : `Changed stacktape in package.json from ${devDependency.previousVersion} to ${devDependency.specifier}, the version that wrote stacktape.ts.`,
-        `Run \`${devDependency.installCommand}\` before deploying.`
-      ];
+/** How long Ctrl+C waits for a running deploy to clean up after itself. */
+const DEPLOY_STOP_TIMEOUT_MS = 15_000;
 
-/**
- * The terminal presentation.
- *
- * Says the same things the wizard says, in the order the wizard says them: what was found, what was
- * decided on the user's behalf, and what is unfinished. It is deliberately not a progress display —
- * by the time this runs, the work is done.
- */
-export const describeResult = (result: GreenfieldResult): string[] => {
-  const lines: string[] = [];
-  const resources = Object.entries(result.composition.config.resources);
-
-  if (result.agent !== undefined && result.agent.stopReason !== 'complete') {
-    lines.push('The coding agent could not finish, so this result uses file scans only.');
-    if (result.agent.errorMessage !== undefined) lines.push(`  ${result.agent.errorMessage.trim()}`);
-  }
-
-  if (resources.length === 0) {
-    lines.push('Nothing here needs deploying yet.');
-    // An import that left everything out says why; without these lines a run would end with no reason at all.
-    if (result.composition.gaps.length > 0) {
-      lines.push('', 'Before you deploy:');
-      for (const gap of result.composition.gaps) lines.push(`  ! ${gap.message}`);
-    }
-    return lines;
-  }
-
-  lines.push('', `Found ${resources.length} ${resources.length === 1 ? 'resource' : 'resources'}:`);
-  for (const [name, resource] of resources) {
-    const reason = result.composition.provenance[name]?.reason;
-    lines.push(`  ${name}  ${resource.type}`);
-    if (reason !== undefined) lines.push(`      ${reason}`);
-  }
-
-  // Gaps first, and above the decisions: these are the things that will stop the deploy working,
-  // and burying them under a list of what we chose is how a warning gets read as a footnote.
-  if (result.composition.gaps.length > 0) {
-    lines.push('', 'Before you deploy:');
-    for (const gap of result.composition.gaps) lines.push(`  ! ${gap.message}`);
-  }
-
-  // The wizard lists these next to the gaps; without them here, a headless run never mentions them.
-  const unset = result.composition.unsetSettings;
-  if (unset.length > 0) {
-    lines.push(
-      '',
-      "Your code reads these with no fallback, and nothing sets them. If your app needs one to start, add it to that resource's environment:"
-    );
-    for (const setting of unset) lines.push(`  - ${setting.resourceName}: ${setting.variableName}`);
-  }
-
-  const notable = result.composition.assumptions.filter((assumption) => assumption.notable);
-  if (notable.length > 0) {
-    lines.push('', 'Decided for you, and worth a look:');
-    // The kind and the value rather than a rendered sentence: the wording lives in the wizard, and
-    // a second copy of it here would be a second copy to keep honest.
-    for (const assumption of notable) lines.push(`  - ${assumption.kind}: ${assumption.chosen}`);
-    lines.push('', 'Run without --headless to change any of them in the browser.');
-  }
-
-  return lines;
+const settledWithin = async (work: Promise<unknown>, timeoutMs: number): Promise<void> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    work.then(
+      () => undefined,
+      () => undefined
+    ),
+    new Promise<void>((resolveTimeout) => {
+      timer = setTimeout(resolveTimeout, timeoutMs);
+    })
+  ]);
+  clearTimeout(timer);
 };

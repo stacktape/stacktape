@@ -12,17 +12,19 @@
  * wizard, next to the resource, where it can link to the line it came from.
  */
 
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { convertYamlToTypescript } from '@stacktape/config-authoring/converter';
 import { stringifyToYaml } from '@utils/yaml';
 import prettier from 'prettier';
 import type { CompositionResult } from '@stacktape/config-inference/compose';
+import { cliCommand } from './cli-command';
 
 export type ConfigFormat = 'yaml' | 'typescript';
 
-const CANDIDATE_FILENAMES = ['stacktape.yml', 'stacktape.yaml', 'stacktape.ts'] as const;
+/** Every file name the CLI reads a configuration from. */
+const CANDIDATE_FILENAMES = ['stacktape.yml', 'stacktape.yaml', 'stacktape.ts', 'stacktape.js'] as const;
 
 /** An existing configuration in the repository, if there is one. */
 export const findExistingConfig = (repositoryRoot: string): string | undefined =>
@@ -88,6 +90,18 @@ export type WriteConfigResult = {
   devDependency?: { specifier: string; previousVersion?: string; installCommand: string };
 };
 
+/** What the file says about itself to someone who finds it in the repository. */
+const fileHeader = (filename: string, existingPath: string | undefined, installCommand: string | undefined): string => {
+  const comment = filename.endsWith('.ts') ? '//' : '#';
+  const config = existingPath === undefined ? '' : ` --config ${filename}`;
+  return [
+    `${comment} Written by \`stacktape init\`. Deploy: ${installCommand === undefined ? '' : `${installCommand} && `}${cliCommand()} deploy${config} --stage dev`,
+    `${comment} Reference: https://docs.stacktape.com/configuration/configuration-files`,
+    '',
+    ''
+  ].join('\n');
+};
+
 const CANONICAL: Record<ConfigFormat, string> = { yaml: 'stacktape.yml', typescript: 'stacktape.ts' };
 const ALONGSIDE: Record<ConfigFormat, string> = {
   yaml: 'stacktape.generated.yml',
@@ -110,23 +124,50 @@ export const writeComposedConfig = async ({
   composition,
   format = 'yaml',
   stacktapeVersion,
-  region
+  region,
+  contents: editedContents,
+  replaces
 }: {
   repositoryRoot: string;
   composition: CompositionResult;
   format?: ConfigFormat;
   /** Region to declare in the file. */
   region?: string;
+  /** The file as the user edited it by hand, in `format`. Written exactly as given, instead of rendering the composition. */
+  contents?: string;
+  /**
+   * A file this same init run wrote before. It is replaced rather than treated as the user's own configuration, so
+   * saving again after a change does not land a `stacktape.generated.*` beside the wizard's own earlier file.
+   */
+  replaces?: string;
   /** The running CLI's version. A TypeScript config in a project with a `package.json` depends on it. */
   stacktapeVersion?: string;
 }): Promise<WriteConfigResult> => {
-  const existing = findExistingConfig(repositoryRoot);
+  const existing = CANDIDATE_FILENAMES.map((name) => join(repositoryRoot, name)).find(
+    (candidate) => candidate !== replaces && existsSync(candidate)
+  );
   const filename = existing === undefined ? CANONICAL[format] : ALONGSIDE[format];
   const path = join(repositoryRoot, filename);
 
   const contents =
-    format === 'typescript' ? await renderTypeScript(composition, { region }) : renderYaml(composition, { region });
-  await writeFile(path, contents, 'utf8');
+    editedContents !== undefined
+      ? editedContents
+      : format === 'typescript'
+        ? await renderTypeScript(composition, { region })
+        : renderYaml(composition, { region });
+  // A file edited by hand is written as it is.
+  // Someone who finds a TypeScript file in the repository may not have the `stacktape` package it imports yet.
+  const install =
+    format === 'typescript' && stacktapeVersion !== undefined && existsSync(join(repositoryRoot, 'package.json'))
+      ? installCommand(repositoryRoot)
+      : undefined;
+  await writeFile(
+    path,
+    editedContents === undefined ? `${fileHeader(filename, existing, install)}${contents}` : contents,
+    'utf8'
+  );
+  // Switching between YAML and TypeScript leaves exactly one file of ours behind.
+  if (replaces !== undefined && replaces !== path) await rm(replaces, { force: true });
   const devDependency =
     format === 'typescript' && stacktapeVersion !== undefined
       ? await pinStacktapeDevDependency({ repositoryRoot, version: stacktapeVersion })
@@ -146,6 +187,9 @@ const INSTALL_COMMANDS: ReadonlyArray<{ lockfile: string; command: string }> = [
   { lockfile: 'bun.lock', command: 'bun install' },
   { lockfile: 'bun.lockb', command: 'bun install' }
 ];
+
+const installCommand = (repositoryRoot: string): string =>
+  INSTALL_COMMANDS.find(({ lockfile }) => existsSync(join(repositoryRoot, lockfile)))?.command ?? 'npm install';
 
 /**
  * Add `stacktape@<version>` to the project's dev dependencies, or move an older pin to it.
@@ -187,7 +231,6 @@ const pinStacktapeDevDependency = async ({
   return {
     specifier: `stacktape@${version}`,
     ...(declared === undefined ? {} : { previousVersion: declared }),
-    installCommand:
-      INSTALL_COMMANDS.find(({ lockfile }) => existsSync(join(repositoryRoot, lockfile)))?.command ?? 'npm install'
+    installCommand: installCommand(repositoryRoot)
   };
 };

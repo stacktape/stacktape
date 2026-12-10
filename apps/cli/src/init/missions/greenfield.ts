@@ -188,7 +188,13 @@ export type GreenfieldResult = {
   composition: CompositionResult;
   verification: VerificationFinding[];
   /** How the agent phase went, or undefined when it was skipped. */
-  agent?: { stopReason: SessionOutcome['stopReason']; usage: SessionOutcome['usage']; errorMessage?: string };
+  agent?: {
+    stopReason: SessionOutcome['stopReason'];
+    usage: SessionOutcome['usage'];
+    errorMessage?: string;
+    /** It reported what it found. When it did not, the result is the scan's alone. */
+    submitted: boolean;
+  };
   /**
    * The scan left nothing material open, so the offered agent was not run at all.
    *
@@ -221,7 +227,11 @@ export type RunGreenfieldOptions = {
    */
   planner?: CommandPlanner;
   onEvent?: (event: AgentEvent) => void;
+  /** What the scan established by itself, when an agent goes on from it. */
+  onDraft?: (draft: ProjectFacts) => void;
   budget?: { maxTurns: number; wallClockMs: number };
+  /** Stops the agent. */
+  signal?: AbortSignal;
 };
 
 const DEFAULT_BUDGET = { maxTurns: 30, wallClockMs: 10 * 60_000 };
@@ -245,6 +255,7 @@ export const runGreenfieldMission = async (options: RunGreenfieldOptions): Promi
     if (gaps.length === 0) {
       agentSkipped = true;
     } else {
+      options.onDraft?.(draft);
       const outcome = await options.runAgent(
         {
           repositoryRoot: options.repositoryRoot,
@@ -252,7 +263,8 @@ export const runGreenfieldMission = async (options: RunGreenfieldOptions): Promi
           userPrompt: targetedUserPrompt(gaps),
           files,
           brief: draft,
-          budget: options.budget ?? DEFAULT_BUDGET
+          budget: options.budget ?? DEFAULT_BUDGET,
+          ...(options.signal === undefined ? {} : { signal: options.signal })
         },
         { onEvent: options.onEvent ?? (() => {}) }
       );
@@ -260,6 +272,7 @@ export const runGreenfieldMission = async (options: RunGreenfieldOptions): Promi
       agent = {
         stopReason: outcome.stopReason,
         usage: outcome.usage,
+        submitted: outcome.submission !== undefined,
         ...(outcome.errorMessage === undefined ? {} : { errorMessage: outcome.errorMessage })
       };
 

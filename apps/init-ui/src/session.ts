@@ -7,10 +7,14 @@
  * token is single-use anyway, so leaving it visible only invites confusion when it stops working.
  */
 
+import { cli, setCliCommand } from './deploy-commands';
+import type { DeployResource } from './deploy-model';
+import { keepPriceWhileRepricing } from './reprice';
 import type {
   DeploymentPreferenceChange,
   DeploymentPreferences
 } from '@stacktape/config-inference/compose/preferences';
+import type { SettingChange } from '@stacktape/config-inference/compose/resource-settings';
 
 /** A decision taken on the user's behalf, with what else it could have been. */
 export type WizardDecision = {
@@ -56,6 +60,9 @@ type WizardExistingDeployment = {
 
 type WizardModelOption = { id: string; label: string; description: string };
 
+/** An AWS profile on this machine, as `~/.aws` declares it: its name, how it signs in, and its region. */
+export type WizardAwsProfile = { name: string; kind: 'sso' | 'keys' | 'role' | 'other'; region?: string };
+
 export type WizardAgentOption = {
   id: string;
   label: string;
@@ -63,6 +70,8 @@ export type WizardAgentOption = {
   description: string;
   models: WizardModelOption[];
   recommended?: boolean;
+  /** One Stacktape can drive that is not on this machine: shown so people know it exists, never started. */
+  installed?: false;
 };
 
 /** What went wrong at the current sign-in step. `code` selects the way out the panel offers. */
@@ -103,13 +112,26 @@ export type WizardState = {
   awsAccount?: string;
   /** The Console the CLI talks to, without a trailing slash. Production when absent. */
   consoleUrl?: string;
+  /** How a Stacktape command is typed on this machine (`npx stacktape`). `stacktape` when absent. */
+  cliCommand?: string;
+  /** The project has a `package.json`, which saving a TypeScript configuration changes too. */
+  hasPackageJson?: boolean;
   /** How the project can be read. Chosen on the first screen. */
   agents?: WizardAgentOption[];
   choice?: { agentId: string; modelId: string };
+  /** When the latest analysis began (ISO time). A page that reloads during it counts from there. */
+  analysisStartedAt?: string;
+  /** What the scan found by itself, while the agent still works on the rest. */
+  draft?: {
+    services: WizardService[];
+    resources: Record<string, { type: string; properties: Record<string, unknown> }>;
+  };
   /** How much infrastructure this configuration is sized for. */
   mode?: 'low-cost' | 'standard' | 'production';
   preferences?: DeploymentPreferences;
   recommendedPreferences?: DeploymentPreferences;
+  /** The database engine versions RDS offers, newest first, by engine: what a version setting lists. */
+  engineVersions?: Record<string, string[]>;
   /** Set once the configuration is on disk. `existingPath` means this is a file written beside one. */
   configFile?: {
     path: string;
@@ -122,8 +144,15 @@ export type WizardState = {
   region?: string;
   /** Who this machine is to AWS. Absent until the check has answered. */
   awsIdentity?:
-    | { available: true; accountId: string; arn: string; region?: string; profile?: string }
+    | { available: true; accountId: string; arn: string; region?: string; profile?: string; accountAlias?: string }
     | { available: false; reason: 'no-credentials' | 'rejected'; detail: string; profile?: string };
+  /**
+   * The AWS profiles on this machine (names and how they sign in, never keys) and the one picked on this page. Absent
+   * `selected`: the profile the CLI picks by itself, which `awsIdentity.profile` names.
+   */
+  awsProfiles?: { available: WizardAwsProfile[]; selected?: string };
+  /** Whether Docker answers on this machine, which a release command on an SSR site needs. Absent until checked. */
+  docker?: { available: boolean };
   /**
    * Whether this machine is signed in to Stacktape. Nothing in the wizard needs it: signed out, the deploy runs on this
    * machine's AWS credentials alone. Absent while checking. `email` and `organization` are present when the account
@@ -153,6 +182,8 @@ export type WizardState = {
   };
   /** The git host this project pushes to, when it is one we generate a pipeline for. */
   gitHost?: 'github' | 'gitlab' | 'bitbucket';
+  /** Its `owner/name` there. */
+  gitRepository?: string;
   /** The deployment pipeline, once one has been written. */
   pipeline?: {
     filename: string;
@@ -171,15 +202,32 @@ export type WizardState = {
     /** When this attempt began; the event list is capped, so its first entry cannot say. */
     startedAt?: string;
     events: unknown[];
+    /**
+     * Every AWS resource this attempt's CloudFormation progress named, with its state and times. Kept whole however
+     * long the deploy runs, unlike `events`.
+     */
+    resources?: DeployResource[];
     lines: string[];
     outcome?: { ok: boolean; code: string; message: string };
     /**
      * One entry per failed attempt the agent was asked about. `applied` means it changed the file;
      * `changedResources` names where, computed by diffing — never taken from the agent's words.
+     * `needsApproval` means it changed the file and the user has to start the next deploy.
      */
-    repairs?: Array<{ attempt: number; applied: boolean; changedResources?: string[] }>;
+    repairs?: Array<{
+      attempt: number;
+      applied: boolean;
+      needsApproval?: true;
+      changedResources?: string[];
+      /** The lines of the file it changed: the new file's line, what stood there, and what does now. */
+      changes?: Array<{ line: number; removed: string[]; added: string[] }>;
+      /** The estimate before and after, when the repair changed the price. */
+      price?: { before: PriceEstimate; after: PriceEstimate };
+    }>;
     /** A failed attempt left its progress standing (a retry over an existing stack). It still bills. */
     keptPartialProgress?: boolean;
+    /** While `repairing`: the agent reads the code, or its fix waits for AWS to clear the failed attempt. */
+    repairStep?: 'reading' | 'waiting';
     /** Typed deployed-resource URLs, by resource; never inferred from build or application logs. */
     urls?: Array<{ resourceName: string; url: string }>;
   };
@@ -204,6 +252,8 @@ export type WizardState = {
         stackStatus: string;
         createdAt?: string;
         updatedAt?: string;
+        /** The resources the stack runs now, by name. Absent when the stack does not say. */
+        resources?: Array<{ name: string; type: string }>;
       }
     | {
         status: 'blocked';
@@ -218,26 +268,37 @@ export type WizardState = {
       }
     | { status: 'unverified'; stackName: string; stage: string; region: string; detail: string };
   /**
-   * The local try-out of the composed services, once one has been asked for.
-   *
-   * `dismissed` keeps the last results visible while removing their hold on the deploy button.
-   * Absent until the user clicks — running their code is a permission the page never assumes.
+   * The configuration as edited by hand. While present it is what gets written and deployed. A TypeScript edit carries
+   * its text, with `yaml` the configuration it evaluated to last. `error` says why the text does not parse or run.
    */
-  verification?: {
-    status: 'running' | 'repairing' | 'completed' | 'unavailable' | 'dismissed';
-    services?: Array<{
-      serviceName: string;
-      resourceName: string;
-      status: 'passed' | 'failed' | 'inconclusive' | 'skipped';
-      reason: string;
-      observations: {
-        listeningPorts: number[];
-        dialedDependency: boolean;
-        missingEnvironmentVariables: string[];
-        logTail: string[];
-      };
-    }>;
+  configEdit?: ConfigEdit;
+  /**
+   * The secrets that exist where the deploy goes (found in AWS, or saved from this page), and whether the user said
+   * the others do too. `lookup`: whether AWS was asked; `unavailable` when these credentials may not list secrets.
+   * `failures`: what AWS said about each one that could not be saved. Absent: saving from the page is unavailable.
+   */
+  secrets?: {
+    set: string[];
+    confirmed: boolean;
+    lookup?: 'checking' | 'done' | 'unavailable';
+    failures?: Record<string, string>;
   };
+  /** Signing in to AWS from this page with a profile that uses SSO: still running, or how it failed. */
+  awsSignIn?: { status: 'running'; url?: string; code?: string } | { status: 'failed'; detail: string };
+  /** Whether the AWS CLI is on this machine. Present only while no AWS credentials work. */
+  awsCli?: { installed: boolean };
+  /** Saving pasted AWS keys as a profile on this machine. */
+  awsKeys?: { status: 'saving' | 'saved' | 'failed'; detail?: string; profile?: string };
+  /**
+   * Secrets left out of the configuration, by name, until they are put back: ones the app looks fine without, and ones
+   * the user removed. `dismissedVariables` is the variable the app reads each as.
+   */
+  dismissedSecrets?: string[];
+  dismissedVariables?: Record<string, string>;
+  /** Folders below the project that look like apps, offered when nothing was found here. */
+  nearbyApps?: string[];
+  /** What each of `nearbyApps` is written in, by folder, when its files say ("Node.js", "Go"). */
+  nearbyAppKinds?: Record<string, string>;
   timeline: Array<{ kind: string; label: string }>;
   facts?: {
     services: WizardService[];
@@ -263,13 +324,7 @@ export type WizardState = {
      * Absent until then, and absent for good if the machine is offline. The review screen renders
      * without it rather than waiting for it.
      */
-    price?: {
-      monthly: string;
-      byResource: Record<string, string>;
-      region: string;
-      /** What each other answer to a choice changes the monthly price by, by choice and answer. */
-      options?: Record<string, Record<string, string>>;
-    };
+    price?: PriceEstimate;
     /** The price service did not answer for this configuration; nothing else depends on it. */
     priceUnavailable?: boolean;
     /** Infrastructure choices whose every answer composes the same file, so the page does not ask them. */
@@ -286,7 +341,105 @@ export type WizardState = {
   error?: string;
 };
 
+export type PriceEstimate = {
+  monthly: string;
+  byResource: Record<string, string>;
+  region: string;
+  /** What each other answer to a choice changes the monthly price by, by choice and answer. */
+  options?: Record<string, Record<string, string>>;
+  /** The fixed monthly total as a number. Absent when the estimate is incomplete. */
+  flatMonthly?: number;
+  /** Each resource's fixed monthly amount, by name. Absent for a resource that could not be priced. */
+  resourceFlat?: Record<string, number>;
+  /** For a resource that scales, its fixed monthly amount at the configured maximum, by name. */
+  resourceUpTo?: Record<string, number>;
+  /** What each resource's price is made of: its instance, storage, requests. */
+  lines?: Record<string, CostLine[]>;
+  /** What each option of each priced setting would cost: the resource's amount and the stack's, by option value. */
+  settings?: Record<string, Record<string, Record<string, { resource?: number; total?: number }>>>;
+};
+
+/** One product of a resource's price, as the estimator names it ("RDS-instance-db.t4g.micro-postgres"). */
+export type CostLine = {
+  name: string;
+  priceModel: string;
+  /** The fixed monthly amount, for a flat-priced product. */
+  monthly?: number;
+  /** The rate, for a product billed by use, per `unit`. */
+  rate?: number;
+  unit?: string;
+  /** How many units the configuration asks for: two instances, 20 GB. */
+  quantity?: number;
+};
+
+/**
+ * A repository file as the CLI lets the page show it: only one the analysis read or cited, with `.env` values and URL
+ * credentials masked. `not-shown` names the file and says why its text is not there.
+ */
+/** A hand edit of the configuration, as the CLI holds it (`WizardState['configEdit']` in the CLI). */
+export type ConfigEdit = {
+  yaml: string;
+  typescript?: string;
+  error?: string;
+  errorLine?: number;
+  /** What compiling it says. Absent while the text does not parse, or when this CLI cannot compile. */
+  check?: 'checking' | 'valid' | 'invalid';
+  problems?: ConfigProblem[];
+  /** The last configuration that worked, while this one is not known to. */
+  workingYaml?: string;
+  /** Settings the file's own code decides, by resource. */
+  lockedSettings?: Record<string, string[]>;
+  /** Why the last change asked for outside the text was not made to it. */
+  refused?: string;
+};
+
+/** Something a deploy would refuse, and the line of the edited text it is on. */
+export type ConfigProblem = { message: string; hint?: string; line?: number };
+
+/** What the page asks of the file's text: an edit, the same file in the other format, or the generated one (`null`). */
+export type ConfigTextEdit = { yaml: string } | { typescript: string } | { format: 'yaml' | 'typescript' } | null;
+
+/** The template the configuration compiles to (`WizardTemplatePreview` in the CLI). */
+export type TemplatePreview =
+  | {
+      status: 'ready';
+      /** The configuration text it was compiled from. */
+      config: string;
+      text: string;
+      /** The configuration's resource each logical ID belongs to; absent for the stack's shared ones. */
+      owners: Record<string, string>;
+      stage: string;
+      region: string;
+    }
+  | { status: 'failed'; config: string; error: string }
+  | { status: 'unavailable'; detail: string };
+
+export type FileView =
+  | { path: string; status: 'shown'; text: string; lineCount: number; truncated: boolean; masked: boolean }
+  | {
+      path: string;
+      status: 'not-shown';
+      reason: 'not-seen' | 'outside' | 'missing' | 'not-a-file' | 'too-large' | 'binary';
+    };
+
+/** The repository's file names, as the CLI lists them for the scan (no dependencies, build output or ignored files). */
+export type RepositoryTree = { files: string[]; truncated: boolean };
+
+/** A request the CLI answered with a refusal. Its message is shown to the customer. */
 export class SessionError extends Error {}
+
+/** The link's one-time token was spent in another browser, so this page has no session. */
+export class LinkUsedError extends Error {}
+
+/**
+ * Whether the CLI still answers. `reconnecting` is a hiccup of a few seconds; `stopped` means the CLI said goodbye or
+ * has not answered since, and what the page shows will not change any more.
+ */
+export type ConnectionState = 'connected' | 'reconnecting' | 'stopped';
+
+/** How long the event stream may be down before the page says the CLI has stopped. A reload of the CLI's bundle or a
+ * busy machine takes less. */
+const STOPPED_AFTER_MS = 4000;
 
 /** Reads the handshake token out of the fragment and removes it from the address bar. */
 const takeTokenFromFragment = (): string | undefined => {
@@ -298,10 +451,19 @@ const takeTokenFromFragment = (): string | undefined => {
 
 export type Session = {
   state: WizardState;
-  /** Begin reading the project with the chosen agent. Nothing is read before this. */
-  start: (agentId: string, modelId: string) => Promise<WizardState>;
+  /**
+   * Begin reading the project with the chosen agent. Nothing is read before this. `again` reads a project that already
+   * has a proposed configuration, and replaces it.
+   */
+  start: (agentId: string, modelId: string, again?: boolean) => Promise<WizardState>;
+  /** Stop the analysis that runs. */
+  stopAnalysis: () => Promise<WizardState>;
+  /** Go on in an app folder below this one: the CLI starts a wizard for it, and this page loads it. */
+  openFolder: (folder: string) => Promise<void>;
   /** Change one explicit infrastructure choice. The configuration and price are rebuilt from it. */
   setPreference: (change: DeploymentPreferenceChange) => Promise<WizardState>;
+  /** Change one setting of one resource: its size, a standby copy, a domain. The CLI checks it against what it offers. */
+  setSetting: (change: SettingChange) => Promise<WizardState>;
   /** Write the configuration to the repository, in the format chosen on the Review step. */
   write: (format: 'yaml' | 'typescript') => Promise<WizardState>;
   /** Deploy it. Besides connecting a coding agent, the only thing here that changes anything outside the repository. */
@@ -310,10 +472,6 @@ export type Session = {
     region: string,
     expected: { kind: 'check' | 'create' } | { kind: 'update'; stackId: string }
   ) => Promise<WizardState>;
-  /** Try the composed services on this machine. The click is the consent to run the project's code. */
-  verify: () => Promise<WizardState>;
-  /** Set a verification result aside: it stays visible, but stops holding the deploy button. */
-  dismissVerification: () => Promise<WizardState>;
   /** Write a deployment pipeline for the project's git host. */
   pipeline: (stage: string, region: string) => Promise<WizardState>;
   /** Connect the coding agent picked on the Start step to Stacktape, at user level. */
@@ -330,10 +488,42 @@ export type Session = {
    */
   consoleConnection: (action: 'connect' | 'dismiss') => Promise<WizardState>;
   answer: (questionId: string, value: string) => Promise<WizardState>;
+  /** Replaces the generated configuration with hand-edited text, or goes back to the generated one with `null`. */
+  setConfigText: (edit: ConfigTextEdit) => Promise<WizardState>;
+  /** The CloudFormation template the configuration under review compiles to, compiled offline by the CLI. */
+  readTemplate: () => Promise<TemplatePreview>;
+  /**
+   * Stores one secret in the user's AWS account. The value goes to the CLI on this machine and nowhere else. One that
+   * already exists is kept unless `replace`.
+   */
+  setSecret: (name: string, value: string, replace: boolean) => Promise<WizardState>;
+  /** The user says the secrets the configuration reads already exist, or takes that back. */
+  confirmSecrets: (confirmed: boolean) => Promise<WizardState>;
+  /** Asks AWS again which of the secrets the configuration reads exist. */
+  checkSecrets: () => Promise<WizardState>;
+  /** Signs in to AWS on this machine with the profile the deploy uses, or stops a sign-in still running. */
+  signInToAws: (action: 'start' | 'cancel') => Promise<WizardState>;
+  /** Saves pasted AWS access keys as a profile on this machine and checks the identity again. */
+  saveAwsKeys: (accessKeyId: string, secretAccessKey: string) => Promise<WizardState>;
+  /** Deploys with another AWS profile on this machine. The identity and the target are checked again. */
+  setAwsProfile: (profile: string) => Promise<WizardState>;
+  /** Removes a secret from the configuration (the variables that read it), or puts it back. */
+  dismissSecret: (name: string, dismissed: boolean) => Promise<WizardState>;
+  /** The text of a file the analysis read or cited, for the evidence it shows. Read-only. */
+  readFile: (path: string) => Promise<FileView>;
+  /** The repository's file names, for the tree the scan draws. Names only. */
+  readTree: () => Promise<RepositoryTree>;
+  /**
+   * What the project's `.env` sets for the secrets the configuration reads, for "Use the values from .env". Held in
+   * memory by the page only; saved only when the user saves them, through `setSecret`.
+   */
+  readEnvironmentValues: () => Promise<
+    { file: string; values: Array<{ name: string; value: string }> } | { file: undefined }
+  >;
   /** Calls back on every server-pushed update and connection transition. */
   subscribe: (
     onState: (state: WizardState) => void,
-    onConnectionState?: (state: 'connected' | 'reconnecting') => void
+    onConnectionState?: (state: ConnectionState) => void
   ) => () => void;
 };
 
@@ -354,13 +544,10 @@ export const connect = async (): Promise<Session> => {
     response = await fetch('/api/session');
   }
 
-  if (!response.ok) {
-    throw new SessionError(
-      'Either this link was already opened in another browser, or stacktape init has stopped. Run stacktape init in your project again to start a new session.'
-    );
-  }
+  if (!response.ok) throw new LinkUsedError();
 
   const { csrfToken, state } = (await response.json()) as { csrfToken: string; state: WizardState };
+  setCliCommand(state.cliCommand ?? 'stacktape');
   let current = state;
   const listeners = new Set<(next: WizardState) => void>();
 
@@ -375,22 +562,29 @@ export const connect = async (): Promise<Session> => {
    */
   const publish = (next: WizardState) => {
     if ((next.revision ?? 0) < (current.revision ?? 0)) return;
-    current = next;
-    for (const listener of listeners) listener(next);
+    current = keepPriceWhileRepricing(current, next);
+    for (const listener of listeners) listener(current);
   };
+
+  const post = (path: string, body: unknown) =>
+    fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrfToken },
+      body: JSON.stringify(body)
+    });
 
   return {
     get state() {
       return current;
     },
-    start: async (agentId, modelId) => {
+    start: async (agentId, modelId, again = false) => {
       const started = await fetch('/api/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrfToken },
-        body: JSON.stringify({ agentId, modelId })
+        body: JSON.stringify({ agentId, modelId, ...(again ? { again } : {}) })
       });
       if (!started.ok) {
-        throw new SessionError('That analysis could not be started.');
+        throw new SessionError("Couldn't start the analysis. Check your terminal and try again.");
       }
       const next = (await started.json()) as WizardState;
       publish(next);
@@ -403,7 +597,7 @@ export const connect = async (): Promise<Session> => {
         body: JSON.stringify({ format })
       });
       if (!wrote.ok) {
-        throw new SessionError('The configuration could not be written.');
+        throw new SessionError("Couldn't save the file. Check that the project folder is writable, then try again.");
       }
       publish((await wrote.json()) as WizardState);
       return current;
@@ -416,33 +610,11 @@ export const connect = async (): Promise<Session> => {
       });
       if (!deploying.ok) {
         const problem = (await deploying.json().catch(() => ({}))) as { error?: string };
-        throw new SessionError(problem.error ?? 'The deploy could not be started.');
+        throw new SessionError(
+          problem.error ?? "Couldn't start the deploy. Check the steps above or run it from a terminal."
+        );
       }
       publish((await deploying.json()) as WizardState);
-      return current;
-    },
-    verify: async () => {
-      const verifying = await fetch('/api/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrfToken },
-        body: '{}'
-      });
-      if (!verifying.ok) {
-        throw new SessionError('The local try-out could not be started.');
-      }
-      publish((await verifying.json()) as WizardState);
-      return current;
-    },
-    dismissVerification: async () => {
-      const dismissed = await fetch('/api/verify/dismiss', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrfToken },
-        body: '{}'
-      });
-      if (!dismissed.ok) {
-        throw new SessionError('Could not set the result aside.');
-      }
-      publish((await dismissed.json()) as WizardState);
       return current;
     },
     pipeline: async (stage, region) => {
@@ -452,7 +624,7 @@ export const connect = async (): Promise<Session> => {
         body: JSON.stringify({ stage, region })
       });
       if (!written.ok) {
-        throw new SessionError('The pipeline could not be written.');
+        throw new SessionError('Could not write the pipeline file. Check folder permissions and try again.');
       }
       publish((await written.json()) as WizardState);
       return current;
@@ -463,7 +635,7 @@ export const connect = async (): Promise<Session> => {
         headers: { 'x-csrf-token': csrfToken }
       });
       if (!connected.ok) {
-        throw new SessionError('The coding agent could not be connected.');
+        throw new SessionError(`Could not connect the coding agent. Try again or run ${cli('mcp add')}.`);
       }
       publish((await connected.json()) as WizardState);
       return current;
@@ -480,6 +652,40 @@ export const connect = async (): Promise<Session> => {
       publish((await changed.json()) as WizardState);
       return current;
     },
+    setSetting: async (change) => {
+      const changed = await fetch('/api/setting', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrfToken },
+        body: JSON.stringify(change)
+      });
+      if (!changed.ok) {
+        throw new SessionError('That setting could not be applied.');
+      }
+      publish((await changed.json()) as WizardState);
+      return current;
+    },
+    stopAnalysis: async () => {
+      const stopped = await fetch('/api/stop-analysis', {
+        method: 'POST',
+        headers: { 'x-csrf-token': csrfToken }
+      });
+      if (!stopped.ok) throw new SessionError("Couldn't stop the analysis. Check your terminal and try again.");
+      publish((await stopped.json()) as WizardState);
+      return current;
+    },
+    openFolder: async (folder) => {
+      const opened = await fetch('/api/open-folder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrfToken },
+        body: JSON.stringify({ folder })
+      });
+      if (!opened.ok) throw new SessionError("Couldn't open the folder. Check your terminal and try again.");
+      const { hash } = (await opened.json()) as { hash: string };
+      window.history.replaceState(null, '', `/${hash}`);
+      window.location.reload();
+      // Nothing here is current any more, so what was clicked stays busy until the folder's page replaces this one.
+      await new Promise(() => {});
+    },
     recheck: async () => {
       const checked = await fetch('/api/recheck', {
         method: 'POST',
@@ -487,7 +693,7 @@ export const connect = async (): Promise<Session> => {
         body: '{}'
       });
       if (!checked.ok) {
-        throw new SessionError('Could not re-check the sign-ins.');
+        throw new SessionError('Could not check your sign-in status. Try again.');
       }
       publish((await checked.json()) as WizardState);
       return current;
@@ -499,7 +705,7 @@ export const connect = async (): Promise<Session> => {
         body: JSON.stringify({ region })
       });
       if (!priced.ok) {
-        throw new SessionError('That region could not be chosen.');
+        throw new SessionError("Couldn't switch to that region. Pick another region or check the terminal.");
       }
       publish((await priced.json()) as WizardState);
       return current;
@@ -512,7 +718,7 @@ export const connect = async (): Promise<Session> => {
       });
       if (!stepped.ok) {
         const problem = (await stepped.json().catch(() => ({}))) as { error?: string };
-        throw new SessionError(problem.error ?? 'That sign-in step could not be sent.');
+        throw new SessionError(problem.error ?? 'Could not send that sign-in step. Try again.');
       }
       publish((await stepped.json()) as WizardState);
       return current;
@@ -524,7 +730,78 @@ export const connect = async (): Promise<Session> => {
       });
       if (!changed.ok) {
         throw new SessionError(
-          action === 'connect' ? 'Connecting to the Console could not be started.' : 'Could not set the offer aside.'
+          action === 'connect'
+            ? `Could not start Console connection. Try again or run ${cli('connect')}.`
+            : 'Could not dismiss the Console offer. Try again.'
+        );
+      }
+      publish((await changed.json()) as WizardState);
+      return current;
+    },
+    setConfigText: async (edit) => {
+      const changed = await post('/api/config-text', edit ?? { yaml: null });
+      if (!changed.ok) throw new SessionError('The edited file could not be sent to stacktape init.');
+      publish((await changed.json()) as WizardState);
+      return current;
+    },
+    setSecret: async (name, value, replace) => {
+      const saved = await post('/api/secret', { name, value, replace });
+      if (!saved.ok) {
+        const problem = (await saved.json().catch(() => ({}))) as { error?: string };
+        throw new SessionError(
+          problem.error ?? "Couldn't save the secret. Check your AWS credentials and permissions."
+        );
+      }
+      publish((await saved.json()) as WizardState);
+      return current;
+    },
+    confirmSecrets: async (areThere) => {
+      const confirmed = await post('/api/secrets/confirm', { confirmed: areThere });
+      if (!confirmed.ok) throw new SessionError("Couldn't save that choice. Check the terminal and try again.");
+      publish((await confirmed.json()) as WizardState);
+      return current;
+    },
+    checkSecrets: async () => {
+      const checked = await post('/api/secrets/check', {});
+      if (!checked.ok) throw new SessionError('AWS could not be asked.');
+      publish((await checked.json()) as WizardState);
+      return current;
+    },
+    signInToAws: async (action) => {
+      const started = await post(`/api/aws-sign-in/${action}`, {});
+      if (!started.ok) throw new SessionError('The AWS sign-in could not be started.');
+      publish((await started.json()) as WizardState);
+      return current;
+    },
+    saveAwsKeys: async (accessKeyId, secretAccessKey) => {
+      const saved = await post('/api/aws-keys', { accessKeyId, secretAccessKey });
+      if (!saved.ok) {
+        const problem = (await saved.json().catch(() => ({}))) as { error?: string };
+        throw new SessionError(
+          problem.error ?? "Couldn't save the access keys. Check the keys or configure AWS in a terminal."
+        );
+      }
+      publish((await saved.json()) as WizardState);
+      return current;
+    },
+    setAwsProfile: async (profile) => {
+      const switched = await post('/api/aws-profile', { profile });
+      if (!switched.ok) {
+        const problem = (await switched.json().catch(() => ({}))) as { error?: string };
+        throw new SessionError(
+          problem.error ?? "Couldn't use that AWS profile. Pick another profile or check the terminal."
+        );
+      }
+      publish((await switched.json()) as WizardState);
+      return current;
+    },
+    dismissSecret: async (name, dismissed) => {
+      const changed = await post('/api/secret-dismiss', { name, dismissed });
+      if (!changed.ok) {
+        throw new SessionError(
+          dismissed
+            ? "Couldn't remove the secret from config. Check the terminal or edit the file."
+            : "Couldn't put the secret back in config. Check the terminal or edit the file."
         );
       }
       publish((await changed.json()) as WizardState);
@@ -545,15 +822,60 @@ export const connect = async (): Promise<Session> => {
       // caller should be told what the page is showing rather than what this request happened to see.
       return current;
     },
+    readFile: async (path) => {
+      const read = await fetch(`/api/file?path=${encodeURIComponent(path)}`, {
+        headers: { 'x-csrf-token': csrfToken }
+      });
+      if (!read.ok) throw new SessionError("Couldn't read the file. Check your terminal and try again.");
+      return (await read.json()) as FileView;
+    },
+    readTemplate: async () => {
+      const read = await fetch('/api/template', { headers: { 'x-csrf-token': csrfToken } });
+      if (!read.ok) throw new SessionError('The template could not be compiled.');
+      return (await read.json()) as TemplatePreview;
+    },
+    readTree: async () => {
+      const read = await fetch('/api/tree', { headers: { 'x-csrf-token': csrfToken } });
+      if (!read.ok) throw new SessionError("Couldn't read the project files. Check your terminal and try again.");
+      return (await read.json()) as RepositoryTree;
+    },
+    readEnvironmentValues: async () => {
+      const read = await fetch('/api/environment-values', { headers: { 'x-csrf-token': csrfToken } });
+      if (!read.ok) return { file: undefined };
+      return (await read.json()) as
+        | { file: string; values: Array<{ name: string; value: string }> }
+        | { file: undefined };
+    },
     subscribe: (onState, onConnectionState) => {
       listeners.add(onState);
       // One EventSource per subscriber is wasteful, but a wizard has one subscriber and the
       // alternative is a shared connection with its own lifecycle to get wrong.
       const stream = new EventSource('/api/events');
-      stream.addEventListener('open', () => onConnectionState?.('connected'));
-      // EventSource retries automatically. Naming that state prevents a dead CLI or broken tunnel
-      // from looking like a long operation whose progress simply stopped.
-      stream.addEventListener('error', () => onConnectionState?.('reconnecting'));
+      let connection: ConnectionState | undefined;
+      let stopTimer: ReturnType<typeof setTimeout> | undefined;
+      const become = (next: ConnectionState) => {
+        if (next !== 'reconnecting') {
+          clearTimeout(stopTimer);
+          stopTimer = undefined;
+        }
+        if (connection === next) return;
+        connection = next;
+        onConnectionState?.(next);
+      };
+      stream.addEventListener('open', () => become('connected'));
+      // EventSource retries by itself, also after the page said "stopped". Naming the state prevents a dead CLI or
+      // a broken tunnel from looking like a long operation whose progress simply stopped.
+      stream.addEventListener('error', () => {
+        if (stream.readyState === EventSource.CLOSED) return become('stopped');
+        if (connection === 'stopped') return;
+        become('reconnecting');
+        stopTimer ??= setTimeout(() => become('stopped'), STOPPED_AFTER_MS);
+      });
+      // The CLI's goodbye: Ctrl+C in the terminal, or its idle timer. Nothing to wait for.
+      stream.addEventListener('closed', () => {
+        stream.close();
+        become('stopped');
+      });
       // Sent when the bundle on disk changes, so working on the wizard does not mean restarting the
       // CLI and losing the session to see a style change.
       stream.addEventListener('reload', () => window.location.reload());
@@ -565,6 +887,7 @@ export const connect = async (): Promise<Session> => {
         }
       });
       return () => {
+        clearTimeout(stopTimer);
         stream.close();
         listeners.delete(onState);
       };

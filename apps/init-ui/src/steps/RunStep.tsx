@@ -1,0 +1,153 @@
+import { groupedAccount, TargetFacts } from '../components/TargetFacts';
+import { resourcesOf } from '../config-resources';
+import { cli } from '../deploy-commands';
+import type { DeployModel } from '../deploy-model';
+import type { SignInRequest, WizardState } from '../session';
+import { DeployPanel } from './run/DeployPanel';
+import { addressLabels, pendingMigration } from './run/live';
+import { LivePanel } from './run/LivePanel';
+import { RunParts } from './run/RunParts';
+import { isRollingBack, isUpdate, partStatuses, type PartStatus } from './run/run-state';
+import { useNow } from './run/use-now';
+import './run/run.css';
+
+/**
+ * A deploy from its start to the live app: one screen, so the picture of the app stays in place while it fills in and
+ * is still there, finished, when the app is live. Only the headline over it and the panel beside it change.
+ */
+export function RunStep({
+  state,
+  model,
+  isStopped,
+  busy,
+  onPipeline,
+  onConnectCodingAgent,
+  onRecheck,
+  onSignIn,
+  onConsoleConnection
+}: {
+  state: WizardState;
+  model: DeployModel;
+  /** `stacktape init` has ended, so nothing on the page can be started and a deploy is no longer watched. */
+  isStopped: boolean;
+  busy: string | undefined;
+  onPipeline: (stage: string, region: string) => void;
+  onConnectCodingAgent: () => void;
+  onRecheck: () => void;
+  onSignIn: (request: SignInRequest) => Promise<WizardState>;
+  onConsoleConnection: (action: 'connect' | 'dismiss') => Promise<WizardState | undefined>;
+}) {
+  const deployment = state.deployment!;
+  const isLive = deployment.status === 'succeeded';
+  const resources = resourcesOf(state);
+  const context = { resources, services: state.facts?.services ?? [] };
+  const names = Object.keys(resources);
+  const update = isUpdate(state, model);
+  const now = useNow(!isLive && !isStopped);
+  const isFailing = deployment.status === 'repairing' || isRollingBack(model);
+
+  // The first attempt's stack goes while the agent looks for the cause, whether or not AWS has reported that yet.
+  const seen = partStatuses(model, resources, deployment.status, update);
+  const statuses: Record<string, PartStatus> =
+    deployment.status === 'repairing' && !update
+      ? Object.fromEntries(names.map((name) => [name, seen[name] === 'waiting' ? 'waiting' : 'removed']))
+      : seen;
+  const ready = names.filter((name) => statuses[name] === 'ready').length;
+  const caption = isLive ? undefined : isStopped ? (
+    'Last seen'
+  ) : isFailing ? (
+    'This attempt failed'
+  ) : update ? (
+    'Your app keeps running'
+  ) : (
+    <>
+      <strong>
+        {ready} of {names.length}
+      </strong>{' '}
+      {names.length === 1 ? 'part' : 'parts'} of your app ready
+    </>
+  );
+  const identity = state.awsIdentity;
+
+  return (
+    <div
+      className={['w-workspace w-run r-run w-enter', isLive ? 'is-live' : '', isStopped ? 'is-stopped' : '']
+        .filter((name) => name !== '')
+        .join(' ')}
+      data-deploy-phase={isLive ? undefined : model.current?.id}
+    >
+      <div className="w-pane">
+        <header className="w-run-head">
+          {isLive ? (
+            <LiveTitle state={state} update={update} />
+          ) : (
+            <h1 className="w-title">
+              {isStopped
+                ? `${cli('init')} was stopped`
+                : deployment.status === 'repairing'
+                  ? deployment.repairStep === 'waiting'
+                    ? 'Deploying again'
+                    : 'Checking what failed'
+                  : isRollingBack(model)
+                    ? `The deploy to ${deployment.stage} failed`
+                    : `${update ? 'Updating' : 'Deploying to'} ${deployment.stage}`}
+            </h1>
+          )}
+          <TargetFacts
+            className="w-lede"
+            facts={[
+              identity?.available === true && { label: 'AWS account', value: groupedAccount(identity.accountId) },
+              { label: 'Region', value: deployment.region },
+              { label: 'Stage', value: deployment.stage }
+            ]}
+          />
+        </header>
+        <RunParts
+          caption={caption}
+          isLive={isLive}
+          resources={resources}
+          services={context.services}
+          statuses={statuses}
+        />
+      </div>
+      {isLive ? (
+        <LivePanel
+          busy={busy}
+          context={context}
+          isStopped={isStopped}
+          model={model}
+          onConnectCodingAgent={onConnectCodingAgent}
+          onConsoleConnection={onConsoleConnection}
+          onPipeline={onPipeline}
+          onRecheck={onRecheck}
+          onSignIn={onSignIn}
+          state={state}
+          update={update}
+        />
+      ) : (
+        <DeployPanel
+          context={context}
+          isStopped={isStopped}
+          model={model}
+          now={now}
+          state={state}
+          statuses={statuses}
+          update={update}
+        />
+      )}
+    </div>
+  );
+}
+
+/** "Your app is live", its last word printed on a strip of the logo's tape. */
+function LiveTitle({ state, update }: { state: WizardState; update: boolean }) {
+  const hasAddress = addressLabels(state.deployment!.urls ?? [], resourcesOf(state)).length > 0;
+  const subject = hasAddress ? 'Your app is' : `${state.projectName} is`;
+  // A database without its tables is no working app yet, so it is not called live.
+  const word = !hasAddress || pendingMigration(state) !== undefined ? 'deployed' : update ? 'updated' : 'live';
+  return (
+    <h1 className="w-title r-live-title">
+      {subject} <span className="r-live-word">{word}</span>
+    </h1>
+  );
+}

@@ -12,8 +12,26 @@
  * explainable, which is the whole point of carrying provenance around.
  */
 
+import { isDeepStrictEqual } from 'node:util';
+import { isMap, parse as parseYaml, parseDocument, YAMLParseError } from 'yaml';
 import { composeConfig, type CompositionResult } from '@stacktape/config-inference/compose';
 import versionJson from '@generated/db-engine-versions/versions.json' with { type: 'json' };
+import { engineReleaseLines } from '@stacktape/config-inference/compose/engine-versions';
+import {
+  migrationRunnerOf,
+  recommendedMigrationTiming,
+  secretsToLeaveOut
+} from '@stacktape/config-inference/compose/first-deploy';
+import {
+  applyWrites,
+  settingsForResource,
+  settingWrites,
+  type ResourceSetting,
+  type SettingChange,
+  type SettingsContext,
+  type SettingValue,
+  type SettingWrite
+} from '@stacktape/config-inference/compose/resource-settings';
 import type { InfrastructureMode } from '@stacktape/config-inference/compose/modes';
 import {
   DEPLOYMENT_PREFERENCE_OPTIONS,
@@ -28,20 +46,35 @@ import { summariseFailure, type DeployFailure } from '../deploy/failure';
 import type { JsonlEvent } from '@application-services/tui-manager/output/jsonl-types';
 import { getStackName } from '@stacktape/naming/stacks';
 import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
+import type { AwsSsoPrompt } from '../deploy/aws-sso-login';
 import type { DeployTargetExpectation, DeployTargetObservation } from '../deploy/stack-expectation';
-import { DEFAULT_PRICING_REGION, estimateMonthlyCost, formatMonthlyDelta, type PriceEstimate } from '../pricing';
-import { renderTypeScript, renderYaml } from '../write-config';
-import type { PreflightResult } from '../preflight/preflight';
+import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate } from '../pricing';
+import { renderTypeScript, renderYaml, yamlConfigToTypeScript } from '../write-config';
 import { createWizardSignIn, type WizardSignInDependencies, type WizardSignInFlow } from './wizard-sign-in';
+import { readSeenFile, seenFilePaths } from './file-view';
+import { readRepositoryTree, type RepositoryTree } from './repository-tree';
+import { readEnvironmentValues } from './environment-values';
+import { evaluateTypescriptConfig } from './typescript-config';
+import { readTypescriptConfig, writeIntoTypescript, writeRegionIntoTypescript } from './typescript-edit';
+import { configProblems, nothingToDeploy, plainYamlError, type ConfigProblem } from './config-check';
+import { changedLines, mergeText } from './merge-text';
+import type { TemplatePreviewRequest, TemplatePreviewResult } from '../template-preview/protocol';
+import {
+  requiredSecrets,
+  requiredSecretUses,
+  requiredSecretVariables
+} from '@stacktape/config-inference/compose/required-secrets';
 import {
   startWizardServer,
   type WizardAgentOption,
   type WizardAwsIdentity,
+  type WizardAwsProfile,
   type WizardDeployment,
   type WizardServer,
   type WizardState,
-  type WizardVerification
+  type WizardTemplatePreview
 } from './wizard-server';
+import { deployResourceList, foldDeployResource, recordDeployEvent, type DeployResource } from './deploy-resources';
 
 /** How often the page hears about a running deploy. Fast enough to feel live, slow enough to be cheap. */
 const PROGRESS_PUBLISH_INTERVAL_MS = 200;
@@ -65,6 +98,21 @@ const MAX_DEPLOY_LINES = 400;
  */
 const MAX_DEPLOY_ATTEMPTS = 3;
 
+/** Resource kinds that hold data. A repair that changes one is never deployed without the user. */
+const DATA_RESOURCE_TYPES: ReadonlySet<string> = new Set([
+  'relational-database',
+  'mongo-db-atlas-cluster',
+  'dynamo-db-table',
+  'open-search-domain',
+  'redis-cluster',
+  'upstash-redis',
+  'bucket',
+  'efs-filesystem'
+]);
+
+/** How long a repaired deploy waits for AWS to clear the failed one: a database takes its time to delete. */
+const REPAIR_TARGET_WAIT_MS = 20 * 60_000;
+
 /** Resource kinds whose typed `url` parameter is a public application entry point. */
 const PUBLIC_URL_RESOURCE_TYPES: ReadonlySet<string> = new Set([
   'web-service',
@@ -78,6 +126,48 @@ const PUBLIC_URL_RESOURCE_TYPES: ReadonlySet<string> = new Set([
   'http-api-gateway',
   'application-load-balancer'
 ]);
+
+type ConfigEdit = NonNullable<WizardState['configEdit']>;
+
+/** What one configuration compiled to, with the stage and region it was compiled for. */
+type CompiledYaml = { result: TemplatePreviewResult; stage: string; region: string };
+
+const SECRET_REFERENCE = /\$Secret\('([^'.]+)(?:\.[^']*)?'\)/g;
+
+/**
+ * The composition without the variables that read secrets the user removed on the Deploy step: every `environment`
+ * entry whose value references one, wherever it sits (a resource, a container, a script). Nothing else changes, so the
+ * same facts and decisions with the same removals always give the same file.
+ */
+export const withoutDismissedSecrets = (
+  composition: CompositionResult,
+  dismissed: ReadonlySet<string>
+): CompositionResult => {
+  if (dismissed.size === 0) return composition;
+  const readsDismissed = (value: unknown): boolean =>
+    typeof value === 'string' && [...value.matchAll(SECRET_REFERENCE)].some((match) => dismissed.has(match[1]!));
+  const strip = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(strip);
+    if (typeof node !== 'object' || node === null) return node;
+    return Object.fromEntries(
+      Object.entries(node).flatMap(([key, value]) => {
+        if (key === 'environment' && Array.isArray(value)) {
+          const kept = value.filter(
+            (entry) =>
+              !(typeof entry === 'object' && entry !== null && readsDismissed((entry as { value?: unknown }).value))
+          );
+          return kept.length === 0 ? [] : [[key, kept.map(strip)]];
+        }
+        if (key === 'environment' && typeof value === 'object' && value !== null) {
+          const kept = Object.entries(value).filter(([, entry]) => !readsDismissed(entry));
+          return kept.length === 0 ? [] : [[key, Object.fromEntries(kept)]];
+        }
+        return [[key, strip(value)]];
+      })
+    );
+  };
+  return { ...composition, config: strip(composition.config) as CompositionResult['config'] };
+};
 
 /** Which top-level resources differ between two compositions — added, removed, or rewritten. */
 const changedResourceNames = (before: CompositionResult | undefined, after: CompositionResult): string[] => {
@@ -105,23 +195,29 @@ export type WizardSession = {
 export const startWizardSession = async ({
   projectName,
   repositoryPath,
+  repositoryRoot = repositoryPath,
   existingConfig,
   awsAccount,
   consoleUrl,
+  cliCommand,
+  hasPackageJson,
   agents = [],
   result,
   start,
   write,
   deploy,
   inspectDeployTarget,
-  verify,
+  deployTargetPollMs = 10_000,
   repair,
   awsIdentity,
+  awsProfiles,
+  dockerAvailable,
   machineRegion,
   stacktapeAccount,
   signIn,
   connectConsole,
   gitHost,
+  gitRepository,
   writePipeline,
   codingAgentSetup,
   mode: initialMode,
@@ -129,17 +225,35 @@ export const startWizardSession = async ({
   timeline = [],
   staticRoot,
   watchStatic,
+  configSchemaPath,
+  setSecret,
+  findSecrets,
+  createAwsProfile,
+  signInToAws,
+  awsCliInstalled,
+  templatePreview,
+  nearbyApps,
+  nearbyAppKinds,
+  openFolder,
   estimateCost = estimateMonthlyCost
 }: {
   projectName: string;
   /** Shown on the first screen so the user can see exactly which directory will be read. */
   repositoryPath?: string;
+  /**
+   * Where the repository is on disk, for showing the page the files the analysis looked at. Defaults to
+   * `repositoryPath`; a fixture shows one path and reads another. Absent, the page shows no file content.
+   */
+  repositoryRoot?: string;
   /** A configuration already in the repository. Never modified; the page names it before writing. */
   existingConfig?: string;
   /** The `--awsAccount` this run was started with, so commands the page hands out target the same account. */
   awsAccount?: string;
   /** The Console the CLI talks to, without a trailing slash, for the page's Console links. */
   consoleUrl?: string;
+  /** How a Stacktape command is typed on this machine, for the ones the page hands out. `stacktape` when absent. */
+  cliCommand?: string;
+  hasPackageJson?: boolean;
   /** Ways of reading the project, best first. Offered before anything runs. */
   agents?: WizardAgentOption[];
   /** A finished mission. Supplied instead of `start` when there is nothing left to run. */
@@ -152,7 +266,13 @@ export const startWizardSession = async ({
    */
   start?: (
     choice: { agentId: string; modelId: string },
-    onProgress: (entry: { kind: string; label: string }) => void
+    onProgress: (entry: { kind: string; label: string }) => void,
+    run: {
+      /** Aborted when the user stops the analysis, or starts another. Whatever it answers then is ignored. */
+      signal: AbortSignal;
+      /** What the scan found by itself, while an agent still works on the rest. */
+      onDraft: (draft: ProjectFacts) => void;
+    }
   ) => Promise<GreenfieldResult>;
   /**
    * Writes the composed configuration to the repository and reports where it landed.
@@ -165,6 +285,10 @@ export const startWizardSession = async ({
     format: 'yaml' | 'typescript';
     /** Region the file declares. The Deploy step then deploys there; changing it means editing the file. */
     region?: string;
+    /** The user's hand-edited file in `format`, written as it is instead of rendering the composition. */
+    contents?: string;
+    /** The file this session wrote before, replaced rather than kept as the user's own configuration. */
+    replaces?: string;
   }) => Promise<{ path: string; filename: string; existingPath?: string; region?: string }>;
   /**
    * Deploys the written configuration, reporting the CLI's own event stream as it goes.
@@ -176,6 +300,8 @@ export const startWizardSession = async ({
     configFile: { path: string; filename: string };
     stage: string;
     region: string;
+    /** The AWS profile the user picked on the page; absent for the one the CLI picks by itself. */
+    profile?: string;
     /**
      * Keep whatever was created when this attempt fails.
      *
@@ -194,20 +320,16 @@ export const startWizardSession = async ({
     onLine: (line: string) => void;
     onCommand: (commandLine: string) => void;
   }) => Promise<{ ok: boolean; code: string; message: string; urls?: Array<{ resourceName: string; url: string }> }>;
+  /** How often the target is looked at again while AWS clears a failed attempt. */
+  deployTargetPollMs?: number;
   /** Probe in a child that resolves the same connected account/profile as the deploy child. */
   inspectDeployTarget?: (input: {
     configFile: { path: string; filename: string };
     stage: string;
     region: string;
+    /** The AWS profile the user picked on the page; absent for the one the CLI picks by itself. */
+    profile?: string;
   }) => Promise<DeployTargetObservation | undefined>;
-  /**
-   * Tries the composed services on this machine — build them, start them, watch what happens.
-   *
-   * Only ever called after the user clicked for it: running repository code is a permission, and
-   * the session never grants it on their behalf. Absent when the caller has no way to verify,
-   * which removes the offer rather than degrading it.
-   */
-  verify?: (input: { facts: ProjectFacts; composition: CompositionResult }) => Promise<PreflightResult>;
   /**
    * Asks the agent what we got wrong about the repository, given a failure.
    *
@@ -222,8 +344,15 @@ export const startWizardSession = async ({
     failure: DeployFailure;
     onProgress: (entry: { kind: string; label: string }) => void;
   }) => Promise<{ facts: ProjectFacts; composition: CompositionResult; changed: boolean }>;
-  /** Resolves who this machine is to AWS. Awaited lazily, so a slow answer never delays the page. */
-  awsIdentity?: () => Promise<WizardAwsIdentity>;
+  /**
+   * Resolves who this machine is to AWS, with the profile the user picked on the page, or the one the CLI picks by
+   * itself. Awaited lazily, so a slow answer never delays the page.
+   */
+  awsIdentity?: (input: { profile?: string }) => Promise<WizardAwsIdentity>;
+  /** The AWS profiles on this machine, by name and how they sign in. Absent, the page cannot switch profiles. */
+  awsProfiles?: () => Promise<WizardAwsProfile[]>;
+  /** Whether Docker answers on this machine, for the release command an SSR site builds an image for. */
+  dockerAvailable?: () => Promise<boolean>;
   /**
    * The region this machine's AWS setup names, resolved the way the CLI resolves it (`AWS_DEFAULT_REGION`,
    * `AWS_REGION`, the machine-wide Stacktape default, the AWS profile). The file declares it unless the user picks
@@ -250,6 +379,8 @@ export const startWizardSession = async ({
   connectConsole?: () => Promise<{ ok: boolean; detail: string }>;
   /** The git host this project pushes to, when it is one we generate a pipeline for. */
   gitHost?: 'github' | 'gitlab' | 'bitbucket';
+  /** Its `owner/name` there, for instructions that name it. */
+  gitRepository?: string;
   /** How much infrastructure to compose for. Chosen on the first screen, before anything is read. */
   mode?: InfrastructureMode;
   /** Explicit preference overrides used by non-browser callers or a restored wizard session. */
@@ -274,11 +405,128 @@ export const startWizardSession = async ({
   staticRoot?: string;
   /** Reload connected pages when that bundle changes. For working on the wizard itself. */
   watchStatic?: boolean;
+  /** The Stacktape config JSON schema the page's YAML editor uses for hover docs, completion and validation. */
+  configSchemaPath?: string;
+  /**
+   * Stores one secret in the user's AWS account the way `stacktape secret set` does. The value goes to that command
+   * and nowhere else: not to the state, not to a log, not to Stacktape. Absent, the page shows the commands instead.
+   */
+  setSecret?: (input: {
+    name: string;
+    value: string;
+    region: string;
+    /** Replace the value of a secret that already exists. Otherwise one that exists is kept, and the answer says so. */
+    replace: boolean;
+    /** The AWS profile the user picked on the page; absent for the one the CLI picks by itself. */
+    profile?: string;
+  }) => Promise<{ ok: boolean; detail: string; exists?: true }>;
+  /**
+   * Which of these secrets exist in the AWS account and region the deploy goes to. Undefined when that cannot be
+   * said: credentials that may not list secrets. Absent, the page asks for every secret.
+   */
+  findSecrets?: (input: { names: string[]; region: string; profile?: string }) => Promise<string[] | undefined>;
+  /**
+   * Signs in to AWS with a profile that uses SSO (`aws sso login`). Absent, the page hands out the command.
+   */
+  signInToAws?: (input: { profile: string; onPrompt: (prompt: AwsSsoPrompt) => void }) => {
+    finished: Promise<{ ok: boolean; detail: string }>;
+    cancel: () => void;
+  };
+  /** Whether the AWS CLI is on this machine, asked while no AWS credentials work. */
+  awsCliInstalled?: () => Promise<boolean>;
+  /**
+   * Saves pasted AWS access keys as a profile on this machine, like `stacktape aws-profile:create`, and says which
+   * profile it wrote. The identity is checked again afterwards. Absent, the page explains the terminal way only.
+   */
+  createAwsProfile?: (input: {
+    accessKeyId: string;
+    secretAccessKey: string;
+  }) => Promise<{ ok: boolean; detail: string; profile?: string }>;
+  /**
+   * Compiles the CloudFormation template for a configuration without AWS (`template-preview/compile.ts`), for the
+   * page's read-only template view. Absent, the page offers no template.
+   */
+  templatePreview?: (request: TemplatePreviewRequest) => Promise<TemplatePreviewResult>;
+  /** Folders below the project that look like apps of their own, offered when the analysis finds nothing to run. */
+  nearbyApps?: string[];
+  /** What each nearby folder is written in, by folder, when its marker files say ("Node.js", "Go"). */
+  nearbyAppKinds?: Record<string, string>;
+  /** Starts the wizard of one of `nearbyApps`. */
+  openFolder?: (folder: string) => Promise<WizardServer>;
   /** Prices a rendered configuration. Tests replace it. */
   estimateCost?: typeof estimateMonthlyCost;
 }): Promise<WizardSession> => {
   let facts = result?.facts;
   let composition = result?.composition;
+  /** The composition before the resource settings changed on the page were applied to it. */
+  let untweaked = composition;
+  /**
+   * Resource settings changed on the page, by resource and setting, in the order they were made. Applied on top of
+   * every recomposition, so changing a decision or a preference never undoes a size someone picked.
+   */
+  const tweaks = new Map<string, Map<string, SettingValue>>();
+  /** Secrets the user removed from the configuration on the Deploy step, by name. */
+  const dismissedSecrets = new Set<string>();
+  /** The variable each secret the configuration reads (or read, before it was left out) reaches the app as. */
+  const secretVariables = new Map<string, string>();
+  /**
+   * The composition without the secrets the user removed, and with every setting changed on the page applied, in order.
+   * A setting that no longer applies is skipped.
+   */
+  const withTweaks = (composed: CompositionResult): CompositionResult => {
+    const next = withoutDismissedSecrets(composed, dismissedSecrets);
+    if (tweaks.size === 0) return next;
+    const resources = { ...next.config.resources };
+    for (const [name, settings] of tweaks) {
+      let resource = resources[name];
+      if (resource === undefined) continue;
+      for (const [setting, value] of settings) {
+        const outcome = settingWrites(resource, { setting, value }, SETTINGS_CONTEXT);
+        if ('writes' in outcome)
+          resource = { ...resource, properties: applyWrites(resource.properties, outcome.writes) };
+      }
+      resources[name] = resource;
+    }
+    return { ...next, config: { ...next.config, resources } };
+  };
+  /**
+   * The configuration as edited by hand. While set, it is the file that is written and deployed. A TypeScript edit
+   * carries the text and, as `yaml`, the configuration it evaluated to last.
+   */
+  let configEdit: ConfigEdit | undefined;
+  /** Counts edits, so an evaluation that finishes after a newer edit arrived is dropped. */
+  let configEditCount = 0;
+  /** The check of the edit on screen, which saving it waits for. */
+  let editCheck: Promise<void> = Promise.resolve();
+  /** Changes made to an edited file outside its text, one after another: each starts from the last one's result. */
+  let editTurns: Promise<unknown> = Promise.resolve();
+  /** Compiled templates by what they were compiled from, newest last: the page asks again after every change. */
+  const templates = new Map<string, Promise<CompiledYaml>>();
+  /** What the page shows and prices beside the text: an edited file while it works, otherwise the last that did. */
+  const workingText = (): string | undefined =>
+    configEdit === undefined ? configText?.yaml : (configEdit.workingYaml ?? configEdit.yaml);
+  /** Secrets that exist where the deploy goes: found there, or saved from the page. The values are never kept. */
+  const secretsSet = new Set<string>();
+  let secretsConfirmed = false;
+  /** What AWS said about each secret that could not be saved, by name. */
+  const secretFailures = new Map<string, string>();
+  let secretLookup: NonNullable<WizardState['secrets']>['lookup'];
+  /** The account, region and names the last lookup was for, so the same question is not asked twice. */
+  let secretLookupKey: string | undefined;
+  /** The file this session last wrote, which a later save replaces. */
+  let ownFile: string | undefined;
+  let awsKeys: WizardState['awsKeys'];
+  let awsSignIn: WizardState['awsSignIn'];
+  /** Stops the AWS sign-in still running, if any. */
+  let cancelAwsSignIn: (() => void) | undefined;
+  /** Counts sign-ins, so what an earlier one still says is ignored. */
+  let awsSignInAttempt = 0;
+  const stopAwsSignIn = (): void => {
+    awsSignInAttempt += 1;
+    cancelAwsSignIn?.();
+    cancelAwsSignIn = undefined;
+  };
+  let awsCli: boolean | undefined;
   let price: PriceEstimate | undefined;
   /** The last price request came back empty, so the page says so instead of waiting for it. */
   let priceUnavailable = false;
@@ -298,16 +546,22 @@ export const startWizardSession = async ({
     if (current === undefined) return;
     // Quoted where the file deploys.
     const region = declaredRegion();
+    const source = workingText();
     price = undefined;
     priceUnavailable = false;
-    void priceWithOptions(current, region)
-      // A composition or estimate that throws leaves the page without a price, never an unhandled rejection.
+    // The edited text is what deploys, so it is what gets priced, with each setting's options written into it.
+    const estimate =
+      configEdit === undefined || source === undefined
+        ? priceWithOptions(current, region)
+        : priceEditWithOptions(source, region);
+    // A composition or estimate that throws leaves the page without a price, never an unhandled rejection.
+    void estimate
       .catch(() => undefined)
-      .then((estimate) => {
-        // Another recomposition or region may have come in while this was in flight. Its own call publishes.
-        if (composition !== current || declaredRegion() !== region) return;
-        price = estimate;
-        priceUnavailable = estimate === undefined;
+      .then((answer) => {
+        // Another recomposition, edit or region may have come in while this was in flight. Its own call publishes.
+        if (composition !== current || workingText() !== source || declaredRegion() !== region) return;
+        price = answer;
+        priceUnavailable = answer === undefined;
         publish(buildState());
       })
       .catch(() => {
@@ -315,53 +569,199 @@ export const startWizardSession = async ({
       });
   };
 
+  /** Estimates by region and file: a setting changed back, or an option priced before, costs no second request. */
+  const estimates = new Map<string, Promise<PriceEstimate | undefined>>();
+  const estimateOnce = (yaml: string, region: string | undefined): Promise<PriceEstimate | undefined> => {
+    const key = `${region ?? ''}\n${yaml}`;
+    let estimate = estimates.get(key);
+    if (estimate === undefined) {
+      // A long session prices many files; the oldest are the least likely to come back.
+      if (estimates.size > 300) estimates.delete(estimates.keys().next().value!);
+      // An estimate that throws is an answer that did not come, never an unhandled rejection.
+      estimate = Promise.resolve()
+        .then(() => estimateCost(yaml, region))
+        .catch(() => undefined);
+      estimates.set(key, estimate);
+      // An answer that did not come is asked for again next time.
+      void estimate.then((answer) => {
+        if (answer === undefined) estimates.delete(key);
+      });
+    }
+    return estimate;
+  };
+
   /**
-   * The price, and what every other answer to each infrastructure choice would change it by.
+   * The price, and what each option of each resource's priced settings would cost.
    *
-   * A choice card that says "Roughly doubles them" makes the developer guess. Each alternative is
-   * the same facts and decisions composed with one choice changed, priced the same way. An
-   * alternative that composes to the same file costs the same and needs no request, so a project
-   * without a database never prices the database choices.
+   * A size list that says "Large" makes the developer guess. Each option is the same file with that one setting
+   * changed, priced the same way: the resource's own amount for its size list, and the stack's total for a change
+   * that adds resources (a private database adds its access server). An option that composes the same file costs the
+   * same and needs no request.
    */
   const priceWithOptions = async (
     current: CompositionResult,
     region: string | undefined
   ): Promise<PriceEstimate | undefined> => {
-    const baseYaml = renderYaml(current);
-    const base = await estimateCost(baseYaml, region);
-    if (base?.flatMonthly === undefined || facts === undefined) return base;
-    const baseFlat = base.flatMonthly;
-    const currentFacts = facts;
-    const alternatives = (Object.keys(DEPLOYMENT_PREFERENCE_OPTIONS) as DeploymentPreferenceKey[]).flatMap((key) =>
-      DEPLOYMENT_PREFERENCE_OPTIONS[key]
-        .filter((value) => value !== current.preferences[key])
-        .map((value) => ({ key, value }))
-    );
-    const priced = await Promise.all(
-      alternatives.map(async ({ key, value }) => {
-        const alternative = composeConfig({
-          facts: currentFacts,
-          projectName,
-          preferences: { ...current.preferences, [key]: value },
-          decisions: answers,
-          engineVersions: versionJson.rds
-        });
-        const yaml = renderYaml(alternative);
-        if (yaml === baseYaml) return { key, value, delta: 0 };
-        const estimate = await estimateCost(yaml, region);
-        // Two lower bounds compare only when the same charges are missing from both.
-        const comparable =
-          estimate?.flatMonthly !== undefined &&
-          JSON.stringify(estimate.unpricedFixed ?? []) === JSON.stringify(base.unpricedFixed ?? []);
-        return { key, value, delta: comparable ? estimate.flatMonthly! - baseFlat : undefined };
-      })
-    );
-    const options: Record<string, Record<string, string>> = {};
-    for (const { key, value, delta } of priced) {
-      if (delta === undefined) continue;
-      options[key] = { ...options[key], [value]: formatMonthlyDelta(delta) };
+    return priceSettings({
+      resources: current.config.resources,
+      baseYaml: renderYaml(current),
+      region,
+      variantYaml: (name, setting, value) => {
+        const variant =
+          setting.preference === undefined
+            ? withSetting(current, name, setting.id, value)
+            : withPreference(current, setting.preference, value);
+        return variant === undefined ? undefined : renderYaml(variant);
+      }
+    });
+  };
+
+  /** The generated file with another answer to one preference, which can add or remove resources. */
+  const withPreference = (
+    current: CompositionResult,
+    preference: DeploymentPreferenceKey,
+    value: SettingValue
+  ): CompositionResult | undefined =>
+    facts === undefined
+      ? undefined
+      : withTweaks(
+          composeConfig({
+            facts,
+            projectName,
+            preferences: { ...current.preferences, [preference]: value } as DeploymentPreferences,
+            decisions: answers,
+            engineVersions: versionJson.rds
+          })
+        );
+
+  /** The same for a file edited by hand: each option is written into the text the way picking it would write it. */
+  const priceEditWithOptions = async (yaml: string, region: string | undefined): Promise<PriceEstimate | undefined> => {
+    const resources = resourcesOfText(yaml);
+    if (resources === undefined) return estimateOnce(yaml, region);
+    return priceSettings({
+      resources,
+      baseYaml: yaml,
+      region,
+      variantYaml: (name, setting, value) => {
+        if (setting.preference !== undefined) {
+          const current = composition;
+          const variant = current && withPreference(current, setting.preference, value);
+          return (
+            current && variant && mergeText({ base: renderYaml(current), next: renderYaml(variant), edited: yaml })
+          );
+        }
+        const outcome = settingWrites(resources[name]!, { setting: setting.id, value }, SETTINGS_CONTEXT);
+        return 'refused' in outcome ? undefined : writeIntoText(yaml, name, outcome.writes);
+      }
+    });
+  };
+
+  /**
+   * Whether a repaired configuration is on the terms the user approved: it costs no more, and what holds data is
+   * declared as it was. A price that cannot be told counts as a higher one.
+   */
+  const repairTerms = async ({
+    before,
+    after,
+    region
+  }: {
+    before: CompositionResult;
+    after: CompositionResult;
+    region: string;
+  }): Promise<{ isSame: boolean; price?: { before: PriceEstimate; after: PriceEstimate } }> => {
+    const dataOf = (result: CompositionResult) =>
+      JSON.stringify(
+        Object.entries(result.config.resources).filter(([, resource]) => DATA_RESOURCE_TYPES.has(resource.type))
+      );
+    const [was, now] = await Promise.all([
+      estimateOnce(renderYaml(before), region),
+      estimateOnce(renderYaml(after), region)
+    ]);
+    const isSamePrice =
+      was?.flatMonthly !== undefined &&
+      now?.flatMonthly !== undefined &&
+      now.flatMonthly <= was.flatMonthly &&
+      JSON.stringify(was.unpricedFixed ?? []) === JSON.stringify(now.unpricedFixed ?? []);
+    return {
+      isSame: isSamePrice && dataOf(before) === dataOf(after),
+      ...(was === undefined || now === undefined || was.monthly === now.monthly
+        ? {}
+        : { price: { before: was, after: now } })
+    };
+  };
+
+  /** The file's price, and each option of each priced setting priced as the same file with that one option changed. */
+  const priceSettings = async ({
+    resources,
+    baseYaml,
+    region,
+    variantYaml
+  }: {
+    resources: Record<string, { type: string; properties: Record<string, unknown> }>;
+    baseYaml: string;
+    region: string | undefined;
+    variantYaml: (resourceName: string, setting: ResourceSetting, value: SettingValue) => string | undefined;
+  }): Promise<PriceEstimate | undefined> => {
+    const base = await estimateOnce(baseYaml, region);
+    if (base?.flatMonthly === undefined) return base;
+    const settings: NonNullable<PriceEstimate['settings']> = {};
+    const missingFromBase = JSON.stringify(base.unpricedFixed ?? []);
+    const record = (resource: string, setting: string, value: SettingValue, answer: PriceEstimate | undefined) => {
+      // Two lower bounds compare only when the same charges are missing from both.
+      const estimate = JSON.stringify(answer?.unpricedFixed ?? []) === missingFromBase ? answer : undefined;
+      const resourceAmount = estimate?.resourceFlat?.[resource];
+      settings[resource] ??= {};
+      settings[resource][setting] = {
+        ...settings[resource][setting],
+        [String(value)]: {
+          ...(resourceAmount === undefined ? {} : { resource: resourceAmount }),
+          ...(estimate?.flatMonthly === undefined ? {} : { total: estimate.flatMonthly })
+        }
+      };
+    };
+    const variants: Array<() => Promise<void>> = [];
+    for (const [name, resource] of Object.entries(resources)) {
+      for (const setting of settingsForResource(resource, SETTINGS_CONTEXT)) {
+        if (!setting.priced || setting.disabledReason !== undefined) continue;
+        for (const option of setting.options) {
+          if (option.disabledReason !== undefined) continue;
+          if (option.value === setting.value) {
+            record(name, setting.id, option.value, base);
+            continue;
+          }
+          variants.push(async () => {
+            const yaml = variantYaml(name, setting, option.value);
+            if (yaml === undefined) return;
+            record(name, setting.id, option.value, yaml === baseYaml ? base : await estimateOnce(yaml, region));
+          });
+        }
+      }
     }
-    return { ...base, options };
+    await Promise.all(variants.map((variant) => variant()));
+    return { ...base, settings };
+  };
+
+  /** `current` with one resource's setting changed, or undefined when the resource does not offer that value. */
+  const withSetting = (
+    current: CompositionResult,
+    resourceName: string,
+    setting: string,
+    value: SettingValue
+  ): CompositionResult | undefined => {
+    const resource = current.config.resources[resourceName];
+    if (resource === undefined) return undefined;
+    const outcome = settingWrites(resource, { setting, value }, SETTINGS_CONTEXT);
+    if ('refused' in outcome) return undefined;
+    return {
+      ...current,
+      config: {
+        ...current.config,
+        resources: {
+          ...current.config.resources,
+          [resourceName]: { ...resource, properties: applyWrites(resource.properties, outcome.writes) }
+        }
+      }
+    };
   };
 
   /**
@@ -379,13 +779,15 @@ export const startWizardSession = async ({
         .every(
           (value) =>
             renderYaml(
-              composeConfig({
-                facts: currentFacts,
-                projectName,
-                preferences: { ...current.preferences, [key]: value },
-                decisions: answers,
-                engineVersions: versionJson.rds
-              })
+              withTweaks(
+                composeConfig({
+                  facts: currentFacts,
+                  projectName,
+                  preferences: { ...current.preferences, [key]: value },
+                  decisions: answers,
+                  engineVersions: versionJson.rds
+                })
+              )
             ) === baseYaml
         )
     );
@@ -405,25 +807,30 @@ export const startWizardSession = async ({
    * YAML is rendered inline because it is a string join; the TypeScript rendering runs Prettier, so
    * it arrives a beat later, like the price.
    */
-  const adoptComposition = (next: NonNullable<typeof composition>): void => {
-    composition = next;
-    // A different configuration is a different thing to prove. Results earned against the old one
-    // must neither gate nor vouch for the new one. The file on disk is another derivative: keeping
-    // its handle would let a direct mode/answer request show one configuration while deploy reads
-    // the previously written one.
-    verification = undefined;
+  const adoptComposition = (adopted: NonNullable<typeof composition>): void => {
+    for (const { secret, variable } of requiredSecretUses(adopted.config.resources)) {
+      if (!secretVariables.has(secret)) secretVariables.set(secret, variable);
+    }
+    // Whatever produced it (an answer, a repair), the secrets the user removed stay removed.
+    untweaked = withoutDismissedSecrets(adopted, dismissedSecrets);
+    composition = withTweaks(untweaked);
+    // A different configuration is a different thing to deploy. The file on disk is a derivative: keeping its
+    // handle would let a direct mode/answer request show one configuration while deploy reads the previously
+    // written one.
     deployTarget = undefined;
     configFile = undefined;
-    renderConfigText(next);
+    configEdit = undefined;
+    renderConfigText(composition);
     // The request that caused this change gets the new state in its response, but other connected
     // tabs only hear broadcasts. Publish the synchronous YAML state now rather than making them
     // wait for pricing or TypeScript rendering to finish successfully.
     publish(buildState());
     repriceInBackground();
+    void lookUpSecrets();
   };
   /** The preview shows the file exactly as writing it would produce it, region included. */
   const renderConfigText = (next: NonNullable<typeof composition>): void => {
-    const region = declaredRegion();
+    const region = generatedRegion();
     configTextRegion = region;
     configText = { yaml: renderYaml(next, { region }) };
     void renderTypeScript(next, { region }).then((text) => {
@@ -437,13 +844,19 @@ export const startWizardSession = async ({
    * answered late, a recheck found another region, or the user picked one. The caller publishes.
    */
   const followDeclaredRegion = (): void => {
-    if (composition === undefined || declaredRegion() === configTextRegion) return;
+    // An edited file says its own region; the generated one catches up when the edits are discarded.
+    if (composition === undefined || configEdit !== undefined || generatedRegion() === configTextRegion) return;
     renderConfigText(composition);
     repriceInBackground();
   };
   let failure: string | undefined;
   let choice: { agentId: string; modelId: string } | undefined;
-  let running = false;
+  /** The analysis that runs now: how to stop it, and how to put back what the page showed before it. */
+  let analysis: { controller: AbortController; restore: () => void } | undefined;
+  /** What the scan found by itself, while the agent still works on the rest. */
+  let draft: WizardState['draft'];
+  /** When the latest analysis began, so a page that reloads during it counts from there. */
+  let analysisStartedAt: string | undefined;
   let configFile: WizardState['configFile'];
   let identity: WizardAwsIdentity | undefined;
   /** The region the previewed configuration declares; the written file declares the same one. */
@@ -451,16 +864,18 @@ export const startWizardSession = async ({
   /** The region the user picked before the file was written, kept once a file declares it. */
   let chosenRegion: string | undefined;
   /**
-   * The region the file declares, or would declare if written now: the written file's, the user's pick, the region the
-   * identity check reports, the region this machine's AWS setup names, otherwise the one prices use. Computed on use,
-   * because the identity answers after the page has rendered.
+   * The region a generated file declares: the user's pick, the region the identity check reports, the region this
+   * machine's AWS setup names, otherwise the one prices use. Computed on use, because the identity answers after the
+   * page has rendered.
    */
-  const declaredRegion = (): string =>
-    configFile?.region ??
-    chosenRegion ??
-    (identity?.available ? identity.region : undefined) ??
-    machineRegion ??
-    DEFAULT_PRICING_REGION;
+  const generatedRegion = (): string =>
+    chosenRegion ?? (identity?.available ? identity.region : undefined) ?? machineRegion ?? DEFAULT_PRICING_REGION;
+  /** The region the file declares, or would declare if written now: the written file's or the edited one's first. */
+  const declaredRegion = (): string => {
+    if (configFile?.region !== undefined) return configFile.region;
+    const edited = configEdit === undefined ? undefined : workingText();
+    return (edited === undefined ? undefined : regionOfText(edited)) ?? generatedRegion();
+  };
   let account: WizardState['stacktapeAccount'];
   /** The account check in flight, if any, so a deploy can wait for its answer instead of guessing. */
   let accountCheck: Promise<void> | undefined;
@@ -474,6 +889,8 @@ export const startWizardSession = async ({
   let deployment: WizardDeployment | undefined;
   let deployTarget: WizardState['deployTarget'];
   let checkingDeployTarget = false;
+  /** The page's own look at the stack that runs now, or the last one. */
+  let targetLook: Promise<unknown> | undefined;
   let pipeline: WizardState['pipeline'];
   /** Setup progress for one agent; a different chosen agent starts from the offer again. */
   let agentSetup: {
@@ -482,131 +899,14 @@ export const startWizardSession = async ({
     detail?: string;
   } = { status: 'offered' };
   let mode: InfrastructureMode | undefined = initialMode;
-  let verification: WizardVerification | undefined;
   const answers: Record<string, string> = {};
-
-  /**
-   * Whether the local try-out holds the deploy button.
-   *
-   * Only two states do: a run still in progress, and a *proven* failure the user has not set
-   * aside. `unavailable` and `inconclusive` never block — the machinery failing to answer is not
-   * the user's failure, and the agreed gate blocks on evidence, never on absence of it.
-   */
-  const verificationBlocksDeploy = (): boolean =>
-    verification?.status === 'running' ||
-    verification?.status === 'repairing' ||
-    (verification?.status === 'completed' &&
-      (verification.services ?? []).some((service) => service.status === 'failed'));
-
-  /**
-   * Try the composed services on this machine, and — once, with permission already standing — let
-   * the agent fix what provably failed.
-   *
-   * The local half of the same loop a failed deploy runs, and materially cheaper: a counterexample
-   * from a container on this machine costs seconds and no AWS spend. `allowRepair` is consumed by
-   * the first repair — a fix that did not fix it stops here rather than looping, exactly like the
-   * deploy loop's attempt cap.
-   */
-  const startVerification = (allowRepair: boolean): void => {
-    // Nothing to try before a composition exists, no way to try without a verifier, and a second
-    // click while one runs must not start a second build. All answered by doing nothing; the state
-    // the page gets back says what is actually happening.
-    if (verify === undefined || facts === undefined || composition === undefined) return;
-    if (verification?.status === 'running' || verification?.status === 'repairing') return;
-
-    verification = { status: 'running' };
-    publish(buildState());
-
-    // Captured so a result earned against this composition can be recognised as stale if a
-    // decision changes while the build runs. `adoptComposition` clears `verification`; a late
-    // result for the old configuration must not resurrect it against the new one.
-    const current = composition;
-    void verify({ facts, composition: current }).then(
-      async (result) => {
-        if (composition !== current) return;
-        if (result.status === 'unavailable') {
-          verification = { status: 'unavailable' };
-          publish(buildState());
-          return;
-        }
-
-        const failed = result.services.filter((service) => service.status === 'failed');
-        const canRepair =
-          allowRepair &&
-          failed.length > 0 &&
-          repair !== undefined &&
-          facts !== undefined &&
-          // The same rule as the deploy loop: "Files only" was an explicit decision that no agent
-          // reads this code, and a failed try-out does not revoke it.
-          choice?.agentId !== 'none';
-
-        if (!canRepair) {
-          verification = { status: 'completed', services: result.services };
-          publish(buildState());
-          return;
-        }
-
-        verification = { status: 'repairing', services: result.services };
-        publish(buildState());
-
-        // The failure in the shape the repair mission already speaks. Container output stays local:
-        // application logs can contain runtime secrets that were never present in the repository,
-        // and consent to let an agent read source is not consent to send those values as a prompt.
-        // The structured missing-variable names and service reasons carry the actionable evidence.
-        const failure: DeployFailure = {
-          code: 'PREFLIGHT_FAILED',
-          message: `${failed.map((service) => service.serviceName).join(', ')} did not start in the local try-out.`,
-          errors: failed.flatMap((service) => [
-            service.reason,
-            ...service.observations.missingEnvironmentVariables.map((name) => `${name} is not set`)
-          ]),
-          output: [],
-          failedResources: failed.map((service) => service.resourceName),
-          worthRetrying: true
-        };
-
-        const repaired = await repair!({
-          facts: facts!,
-          decisions: answers,
-          preferences: current.preferences,
-          failure,
-          onProgress: (entry) => {
-            timeline.push(entry);
-            publish(buildState());
-          }
-        }).catch(() => undefined);
-
-        if (composition !== current) return;
-        if (repaired === undefined || !repaired.changed) {
-          // Nothing learned. The failure stands, visibly, rather than being retried into.
-          verification = { status: 'completed', services: result.services };
-          publish(buildState());
-          return;
-        }
-
-        const previousConfigFile = configFile;
-        facts = repaired.facts;
-        adoptComposition(repaired.composition);
-        if (write !== undefined && previousConfigFile !== undefined) {
-          const written = await write({
-            composition: repaired.composition,
-            format: previousConfigFile.format,
-            region: previousConfigFile.region
-          }).catch(() => undefined);
-          if (written !== undefined) configFile = { ...previousConfigFile, ...written };
-        }
-        publish(buildState());
-        // One more look, and only one: the repair either proved itself here or the user sees why not.
-        startVerification(false);
-      },
-      () => {
-        // The machinery failing is never reported as the user's failure.
-        if (composition !== current) return;
-        verification = { status: 'unavailable' };
-        publish(buildState());
-      }
-    );
-  };
+  /** The AWS profile the user picked on the page. Absent: the one the CLI picks by itself. */
+  let selectedProfile: string | undefined;
+  /** The profiles on this machine, listed once and again on a recheck. */
+  let profiles: WizardAwsProfile[] | undefined;
+  let docker: boolean | undefined;
+  /** The profile flag every AWS call from here passes, so the page, the target check and the deploy agree. */
+  const profileInput = (): { profile?: string } => (selectedProfile === undefined ? {} : { profile: selectedProfile });
 
   const codingAgentSetupState = (): Pick<WizardState, 'codingAgentSetup'> => {
     // Offered once there is something deployed for the agent to work with.
@@ -640,7 +940,7 @@ export const startWizardSession = async ({
         ? 'failed'
         : composition !== undefined
           ? 'reviewing'
-          : running || start === undefined
+          : analysis !== undefined || start === undefined
             ? 'analysing'
             : 'ready',
     projectName,
@@ -648,26 +948,61 @@ export const startWizardSession = async ({
     ...(existingConfig === undefined ? {} : { existingConfig }),
     ...(awsAccount === undefined ? {} : { awsAccount }),
     ...(consoleUrl === undefined ? {} : { consoleUrl }),
+    ...(cliCommand === undefined ? {} : { cliCommand }),
+    ...(hasPackageJson === undefined ? {} : { hasPackageJson }),
     ...(agents.length === 0 ? {} : { agents }),
     ...(choice === undefined ? {} : { choice }),
+    ...(analysisStartedAt === undefined ? {} : { analysisStartedAt }),
+    ...(draft === undefined ? {} : { draft }),
     ...(configFile === undefined ? {} : { configFile }),
     region: declaredRegion(),
     ...(identity === undefined ? {} : { awsIdentity: identity }),
+    ...(profiles === undefined || profiles.length === 0
+      ? {}
+      : {
+          awsProfiles: { available: profiles, ...(selectedProfile === undefined ? {} : { selected: selectedProfile }) }
+        }),
+    ...(docker === undefined ? {} : { docker: { available: docker } }),
     ...(account === undefined ? {} : { stacktapeAccount: account }),
     // Only while signed out: once the account check passes there is no step left to render.
     ...(signInFlow === undefined || account?.signedIn === true ? {} : { signIn: signInFlow.state() }),
     ...(deployment === undefined ? {} : { deployment }),
     ...(deployTarget === undefined ? {} : { deployTarget }),
-    ...(verification === undefined ? {} : { verification }),
     ...(gitHost === undefined ? {} : { gitHost }),
+    ...(gitRepository === undefined ? {} : { gitRepository }),
     ...(mode === undefined ? {} : { mode }),
     ...(composition === undefined
       ? {}
       : {
           preferences: composition.preferences,
-          recommendedPreferences: composition.recommendedPreferences
+          recommendedPreferences: composition.recommendedPreferences,
+          engineVersions: SETTINGS_CONTEXT.engineVersions as Record<string, string[]>
         }),
     ...(pipeline === undefined ? {} : { pipeline }),
+    ...(configEdit === undefined ? {} : { configEdit }),
+    ...(setSecret === undefined
+      ? {}
+      : {
+          secrets: {
+            set: [...secretsSet],
+            confirmed: secretsConfirmed,
+            ...(secretLookup === undefined ? {} : { lookup: secretLookup }),
+            ...(secretFailures.size === 0 ? {} : { failures: Object.fromEntries(secretFailures) })
+          }
+        }),
+    ...(awsKeys === undefined ? {} : { awsKeys }),
+    ...(awsSignIn === undefined ? {} : { awsSignIn }),
+    ...(awsCli === undefined ? {} : { awsCli: { installed: awsCli } }),
+    ...(dismissedSecrets.size === 0
+      ? {}
+      : {
+          dismissedSecrets: [...dismissedSecrets],
+          dismissedVariables: Object.fromEntries(
+            [...dismissedSecrets].map((name) => [name, secretVariables.get(name) ?? name.toUpperCase()])
+          )
+        }),
+    ...(nearbyApps === undefined || nearbyApps.length === 0 ? {} : { nearbyApps }),
+    ...(nearbyAppKinds === undefined || Object.keys(nearbyAppKinds).length === 0 ? {} : { nearbyAppKinds }),
     ...codingAgentSetupState(),
     ...consoleConnectionState(),
     timeline,
@@ -706,6 +1041,263 @@ export const startWizardSession = async ({
     ...(failure === undefined ? {} : { error: failure })
   });
 
+  /**
+   * Publishes the current state and returns it as published, with its revision. The page drops a reply older than
+   * what it holds, so a reply without a revision would be ignored.
+   */
+  const publishNow = (): WizardState => {
+    publish(buildState());
+    return currentPublished();
+  };
+  let currentPublished: () => WizardState = buildState;
+
+  /** Compiles a configuration once per thing that changes its template. Asked for only where `templatePreview` is. */
+  const compileYaml = (yaml: string): Promise<CompiledYaml> => {
+    const region = regionOfText(yaml) ?? declaredRegion();
+    const accountId = identity?.available === true ? identity.accountId : undefined;
+    const consoleConnected = account?.signedIn === true;
+    const key = JSON.stringify([yaml, region, accountId, consoleConnected]);
+    const cached = templates.get(key);
+    if (cached !== undefined) return cached;
+    const parsed = parseYaml(yaml) as Record<string, unknown>;
+    const stage = 'dev';
+    const compiled = templatePreview!({
+      config: parsed,
+      projectName: typeof parsed.projectName === 'string' ? parsed.projectName : projectName,
+      stage,
+      region,
+      ...(accountId === undefined ? {} : { accountId }),
+      workingDir: repositoryRoot ?? process.cwd(),
+      consoleConnected
+    })
+      .catch((error: unknown) => ({
+        ok: false as const,
+        error: error instanceof Error ? error.message : String(error),
+        isInconclusive: true as const
+      }))
+      .then((result) => ({ result, stage, region }));
+    templates.set(key, compiled);
+    // A handful is plenty: the page asks for the current configuration, and going back to one is common.
+    for (const old of [...templates.keys()].slice(0, -6)) templates.delete(old);
+    return compiled;
+  };
+
+  /** What a deploy would refuse in an edited file. */
+  const problemsOfEdit = async (edit: ConfigEdit): Promise<ConfigProblem[]> => {
+    if (Object.keys(resourcesOfText(edit.yaml) ?? {}).length === 0) return [await nothingToDeploy(edit)];
+    const { result } = await compileYaml(edit.yaml);
+    if (!('error' in result) || result.isInconclusive === true) return [];
+    // A problem the generated file has too is not one the edit made, and the page let that file through.
+    const generated = configText?.yaml;
+    if (generated !== undefined && generated !== edit.yaml) {
+      const { result: unedited } = await compileYaml(generated);
+      if ('error' in unedited && unedited.error === result.error) return [];
+    }
+    return configProblems(result.error, edit);
+  };
+
+  /** The text of an edited file with the configuration it defines, or why it defines none. */
+  const readEdit = async (text: { yaml: string } | { typescript: string }): Promise<ConfigEdit> => {
+    if ('yaml' in text) return { yaml: text.yaml, ...yamlError(text.yaml) };
+    // TypeScript is run to learn the configuration it defines; the diagram, price and secrets follow that.
+    const { typescript } = text;
+    const evaluation = await evaluateTypescriptConfig({ source: typescript, projectName, region: declaredRegion() });
+    if ('yaml' in evaluation) {
+      const lockedSettings = await settingsWithoutPlace(typescript, evaluation.yaml);
+      return {
+        yaml: evaluation.yaml,
+        typescript,
+        ...(Object.keys(lockedSettings).length === 0 ? {} : { lockedSettings })
+      };
+    }
+    return {
+      // The last configuration it evaluated to, so the picture holds still while the text is being fixed.
+      yaml: configEdit?.typescript === undefined ? (configText?.yaml ?? '') : configEdit.yaml,
+      typescript,
+      error: evaluation.error,
+      ...(evaluation.line === undefined ? {} : { errorLine: evaluation.line })
+    };
+  };
+
+  /**
+   * Make an edited file the one under review, and find out whether it works. Until it is known to, the page keeps
+   * showing and pricing the last one that did. `isTrusted` is a change the wizard itself made to a file that worked:
+   * it counts at once, and is still checked.
+   */
+  const takeEdit = (edit: ConfigEdit, { isTrusted = false }: { isTrusted?: boolean } = {}): void => {
+    configEditCount += 1;
+    const count = configEditCount;
+    const before = workingText();
+    const show = (next: ConfigEdit) => {
+      const shown = workingText();
+      const region = declaredRegion();
+      configEdit = next;
+      if (workingText() !== shown) editChanged(region);
+    };
+    configFile = undefined;
+    deployTarget = undefined;
+    const meanwhile = before === undefined ? {} : { workingYaml: before };
+    if (edit.error !== undefined) return show({ ...edit, ...meanwhile });
+    if (templatePreview === undefined) return show(edit);
+    show(isTrusted ? { ...edit, check: 'valid' } : { ...edit, check: 'checking', ...meanwhile });
+    const findProblems = problemsOfEdit(edit).catch((): ConfigProblem[] => []);
+    editCheck = findProblems.then((problems) => {
+      if (count !== configEditCount || configEdit === undefined) return;
+      const refused = configEdit.refused === undefined ? {} : { refused: configEdit.refused };
+      show(
+        problems.length === 0
+          ? { ...edit, check: 'valid', ...refused }
+          : { ...edit, check: 'invalid', problems, ...meanwhile, ...refused }
+      );
+      publish(buildState());
+    });
+  };
+
+  /** The file the page goes by is another one: `region` is where the one before it deployed. */
+  const editChanged = (region: string): void => {
+    if (region !== declaredRegion()) forgetSecrets();
+    repriceInBackground();
+    void lookUpSecrets();
+  };
+
+  /** Back to the generated file. */
+  const dropEdit = (): void => {
+    if (configEdit === undefined) return;
+    const region = declaredRegion();
+    configEditCount += 1;
+    configEdit = undefined;
+    configFile = undefined;
+    deployTarget = undefined;
+    if (composition !== undefined && generatedRegion() !== configTextRegion) renderConfigText(composition);
+    editChanged(region);
+  };
+
+  /** Resolves once the edit on screen, whichever it is by then, has been checked. */
+  const editSettled = async (): Promise<void> => {
+    if (configEdit?.check !== 'checking') return;
+    await editCheck;
+    await editSettled();
+  };
+
+  const isWorking = (edit: ConfigEdit): boolean => edit.error === undefined && edit.check !== 'invalid';
+
+  const refuse = (refused: string): void => {
+    if (configEdit !== undefined) configEdit = { ...configEdit, refused };
+  };
+
+  const inTurn = (change: () => Promise<void>): Promise<WizardState> => {
+    const turn = editTurns.then(change).then(publishNow);
+    editTurns = turn.catch(() => undefined);
+    return turn;
+  };
+
+  /**
+   * Adopt a recomposition of a file that has hand edits: the edits stay, and the lines that the recomposition changes
+   * change around them. False, with nothing changed, when both change the same lines.
+   */
+  const adoptIntoEdit = async (adopted: CompositionResult): Promise<boolean> => {
+    const edit = configEdit;
+    const current = composition;
+    if (edit === undefined || current === undefined || !isWorking(edit) || deploymentInFlight()) return false;
+    const count = configEditCount;
+    const settings = { region: configTextRegion ?? generatedRegion() };
+    const without = withoutDismissedSecrets(adopted, dismissedSecrets);
+    const next = withTweaks(without);
+    const isTypescript = edit.typescript !== undefined;
+    const render = (of: CompositionResult) =>
+      isTypescript ? renderTypeScript(of, settings) : Promise.resolve(renderYaml(of, settings));
+    const [base, changed] = await Promise.all([render(current), render(next)]);
+    const text = mergeText({ base, next: changed, edited: edit.typescript ?? edit.yaml });
+    const merged =
+      text === undefined ? undefined : await readEdit(isTypescript ? { typescript: text } : { yaml: text });
+    if (count !== configEditCount || deploymentInFlight()) return false;
+    if (merged === undefined || merged.error !== undefined) {
+      refuse("Couldn't apply this without overwriting your edits. Change it in the file.");
+      return false;
+    }
+    untweaked = without;
+    composition = next;
+    renderConfigText(next);
+    takeEdit(merged, { isTrusted: edit.check !== 'checking' });
+    return true;
+  };
+
+  /** The file composed again from the original facts plus everything the user has said so far. */
+  const composeAgain = (preferences = composition!.preferences): CompositionResult =>
+    composeConfig({
+      facts: facts!,
+      projectName,
+      ...(mode === undefined ? { preferences } : { mode }),
+      decisions: answers,
+      engineVersions: versionJson.rds
+    });
+
+  const changePreference = (key: DeploymentPreferenceKey, value: SettingValue): WizardState | Promise<WizardState> => {
+    const previousMode = mode;
+    const change = () => {
+      mode = undefined;
+      return composeAgain({ ...composition!.preferences, [key]: value } as DeploymentPreferences);
+    };
+    if (configEdit !== undefined) {
+      return inTurn(async () => {
+        if (!(await adoptIntoEdit(change()))) mode = previousMode;
+      });
+    }
+    adoptComposition(change());
+    return buildState();
+  };
+
+  /** A setting written into an edited file. */
+  const writeSettingIntoEdit = async (change: SettingChange): Promise<void> => {
+    const edit = configEdit;
+    if (edit === undefined || !isWorking(edit) || deploymentInFlight()) return;
+    const count = configEditCount;
+    const resources = resourcesOfText(edit.yaml) ?? {};
+    const resource = resources[change.resource];
+    if (resource === undefined) return;
+    const outcome = settingWrites(resource, change, SETTINGS_CONTEXT);
+    if ('refused' in outcome) return;
+    if (edit.typescript === undefined) {
+      takeEdit(await readEdit({ yaml: writeIntoText(edit.yaml, change.resource, outcome.writes) }), {
+        isTrusted: edit.check !== 'checking'
+      });
+      return;
+    }
+    const source = writeIntoTypescript(await readTypescriptConfig(edit.typescript), change.resource, outcome.writes);
+    const next = source === undefined ? undefined : await readEdit({ typescript: source });
+    if (count !== configEditCount) return;
+    const expected = {
+      ...resources,
+      [change.resource]: { ...resource, properties: applyWrites(resource.properties ?? {}, outcome.writes) }
+    };
+    const isExact =
+      next !== undefined && next.error === undefined && isSameConfig(resourcesOfText(next.yaml), expected);
+    if (isExact) takeEdit(next, { isTrusted: edit.check !== 'checking' });
+    else refuse("Couldn't update this because your code computes it. Change it in the file.");
+  };
+
+  /** A region written into an edited file. */
+  const writeRegionIntoEdit = async (region: string): Promise<void> => {
+    const edit = configEdit;
+    if (edit === undefined || !isWorking(edit) || deploymentInFlight()) return;
+    const count = configEditCount;
+    const source =
+      edit.typescript === undefined
+        ? writeRegionIntoText(edit.yaml, region)
+        : writeRegionIntoTypescript(await readTypescriptConfig(edit.typescript), region);
+    const next =
+      source === undefined
+        ? undefined
+        : await readEdit(edit.typescript === undefined ? { yaml: source } : { typescript: source });
+    if (count !== configEditCount) return;
+    if (next === undefined || next.error !== undefined || regionOfText(next.yaml) !== region) {
+      refuse("Couldn't set the region because your code computes it. Change it in the file.");
+      return;
+    }
+    takeEdit(next, { isTrusted: edit.check !== 'checking' });
+    chosenRegion = region;
+  };
+
   const deploymentInFlight = (): boolean => deployment?.status === 'running' || deployment?.status === 'repairing';
 
   /** Set once the server exists, so the mission can push progress after the start request returns. */
@@ -716,16 +1308,138 @@ export const startWizardSession = async ({
     publish(buildState());
   };
 
+  /** Stops the analysis that runs, if one does, and puts back what the page showed before it. */
+  const stopAnalysis = (): boolean => {
+    if (analysis === undefined) return false;
+    const { controller, restore } = analysis;
+    analysis = undefined;
+    draft = undefined;
+    controller.abort();
+    restore();
+    return true;
+  };
+
   /** Ask AWS who this machine is, again if asked: a failure to ask is a failure to answer. */
   const resolveIdentity = async (): Promise<void> => {
     if (awsIdentity === undefined) return;
+    const asked = selectedProfile;
+    let answer: WizardAwsIdentity;
     try {
-      identity = await awsIdentity();
+      answer = await awsIdentity(profileInput());
     } catch {
-      identity = { available: false, reason: 'rejected', detail: 'Could not check AWS credentials.' };
+      answer = { available: false, reason: 'rejected', detail: "Couldn't check AWS credentials. Click Check again." };
     }
+    // Another profile was picked while this one was asked about: its own check publishes.
+    if (asked !== selectedProfile) return;
+    identity = answer;
     followDeclaredRegion();
     publish(buildState());
+    if (answer.available) void lookUpSecrets();
+    else if (awsCliInstalled !== undefined) {
+      const installed = await awsCliInstalled().catch(() => false);
+      if (installed === awsCli) return;
+      awsCli = installed;
+      publish(buildState());
+    }
+  };
+
+  /**
+   * Asks AWS which of the secrets the configuration reads already exist where the deploy goes, so the page asks only
+   * for the rest. Once per account, region and list of names, unless asked again.
+   */
+  const lookUpSecrets = async ({ again = false }: { again?: boolean } = {}): Promise<void> => {
+    if (findSecrets === undefined || composition === undefined || identity?.available !== true) return;
+    const region = declaredRegion();
+    const edited = configEdit === undefined ? undefined : workingText();
+    const names = requiredSecrets(
+      (edited === undefined ? undefined : resourcesOfText(edited)) ?? composition.config.resources
+    ).filter((name) => !secretsSet.has(name));
+    const place = `${identity.accountId}|${region}`;
+    const key = `${place}|${names.join(',')}`;
+    if (names.length === 0 || (!again && key === secretLookupKey)) return;
+    secretLookupKey = key;
+    secretLookup = 'checking';
+    publish(buildState());
+    const found = await findSecrets({ names, region, ...profileInput() }).catch(() => undefined);
+    // Another account or region was picked meanwhile: its own lookup answers.
+    if (identity?.available !== true || place !== `${identity.accountId}|${declaredRegion()}`) return;
+    for (const name of found ?? []) {
+      secretsSet.add(name);
+      secretFailures.delete(name);
+    }
+    secretLookup = found === undefined ? 'unavailable' : 'done';
+    publish(buildState());
+  };
+
+  /** What was learned about the secrets in one account and region says nothing about another. */
+  const forgetSecrets = (): void => {
+    secretsSet.clear();
+    secretsConfirmed = false;
+    secretFailures.clear();
+    secretLookup = undefined;
+    secretLookupKey = undefined;
+  };
+
+  /** The profiles on this machine, for the page's profile picker. Names and kinds only. */
+  const resolveProfiles = async (): Promise<void> => {
+    if (awsProfiles === undefined) return;
+    profiles = await awsProfiles().catch(() => undefined);
+    publish(buildState());
+  };
+
+  const resolveDocker = async (): Promise<void> => {
+    if (dockerAvailable === undefined) return;
+    docker = await dockerAvailable().catch(() => false);
+    publish(buildState());
+  };
+
+  /**
+   * Raises the question of when a service's migration runs: the same decision an agent raises when it is unsure, so the
+   * composer answers it from the reviewed command. False when the service has no migration to run.
+   */
+  const raiseMigrationDecision = (of: ProjectFacts, service: string): ProjectFacts | undefined => {
+    const id = `migration-timing:${service}`;
+    if (of.uncertainties.some((entry) => entry.id === id)) return of;
+    const migration = of.migrations.find((entry) => entry.serviceName === service);
+    if (migration === undefined) return undefined;
+    return {
+      ...of,
+      uncertainties: [
+        ...of.uncertainties,
+        {
+          id,
+          kind: 'migration-timing-unknown',
+          serviceName: service,
+          command: migration.command,
+          recommended: 'deploy-hook',
+          blocksDeploy: false,
+          evidence: migration.evidence,
+          source: 'probe'
+        }
+      ]
+    };
+  };
+
+  /**
+   * Settles what the first deploy can decide by itself, once the project is read: a migration that nothing runs gets
+   * the recommended way to run it, and a secret the app looks fine without is left out of the file. The Deploy step
+   * shows both, and the user can change either.
+   */
+  const settleFirstDeploy = (composed: CompositionResult): void => {
+    if (facts === undefined) return;
+    for (const gap of composed.gaps) {
+      const service = /^(.+)\.migrations$/.exec(gap.subject)?.[1];
+      if (service === undefined || !gap.message.includes('nothing we found runs')) continue;
+      const raised = raiseMigrationDecision(facts, service);
+      if (raised === undefined) continue;
+      facts = raised;
+      const id = `migration-timing:${service}`;
+      answers[id] ??= recommendedMigrationTiming(migrationRunnerOf(composed.config.resources, service), docker);
+    }
+    const variables = facts.services.flatMap((service) => service.environmentVariables);
+    for (const name of secretsToLeaveOut(requiredSecretUses(composed.config.resources), variables)) {
+      dismissedSecrets.add(name);
+    }
   };
 
   /** Connects the AWS account to the Console, once signed in. Answers over the event stream. */
@@ -736,7 +1450,10 @@ export const startWizardSession = async ({
     void (async () => {
       const outcome =
         connectConsole === undefined
-          ? { ok: false, detail: 'This session cannot connect the account from the page.' }
+          ? {
+              ok: false,
+              detail: `Cannot connect from this page. Run ${cliCommand ?? 'stacktape'} connect in a terminal.`
+            }
           : await connectConsole().catch((error: unknown) => ({
               ok: false,
               detail: error instanceof Error ? error.message : String(error)
@@ -754,7 +1471,7 @@ export const startWizardSession = async ({
     try {
       account = await stacktapeAccount();
     } catch {
-      account = { signedIn: false, detail: 'Could not check the Stacktape account.' };
+      account = { signedIn: false, detail: "Couldn't check your Stacktape account. Try again in a moment." };
     }
     // Signed in — from this page, or in a terminal while it was open. Either way an attempt still
     // in progress here has nothing left to do, and what it was holding is dropped.
@@ -786,10 +1503,14 @@ export const startWizardSession = async ({
     });
   }
 
+  /** The repository's file names, listed on the page's first request for them. */
+  let repositoryTree: Promise<RepositoryTree> | undefined;
+
   const server = await startWizardServer({
     initialState: buildState(),
     ...(staticRoot === undefined ? {} : { staticRoot }),
     ...(watchStatic === undefined ? {} : { watchStatic }),
+    ...(configSchemaPath === undefined ? {} : { configSchemaPath }),
     hooks: {
       onRecheck: async () => {
         // Cleared first, so the page shows "checking…" rather than yesterday's answer while it waits.
@@ -797,64 +1518,122 @@ export const startWizardSession = async ({
         account = undefined;
         deployTarget = undefined;
         publish(buildState());
-        await Promise.all([resolveIdentity(), resolveAccount()]);
-        return buildState();
+        await Promise.all([resolveIdentity(), resolveAccount(), resolveProfiles(), resolveDocker()]);
+        void lookUpSecrets({ again: true });
+        return publishNow();
       },
       onStart: (requested) => {
         // Both ids are looked up in the lists this session published. Nothing typed in a browser
         // reaches an argument list; an unknown id is a rejected request, not a new option.
         const agent = agents.find((option) => option.id === requested.agentId);
-        if (agent === undefined) {
-          throw new Error('That is not one of the agents offered for this run.');
+        if (agent === undefined || agent.installed === false) {
+          throw new Error("Couldn't use that analyzer. Choose one of the available options.");
         }
         if (!agent.models.some((model) => model.id === requested.modelId)) {
-          throw new Error('That is not one of the models offered for this agent.');
+          throw new Error("Couldn't use that model. Choose a model available for this analyzer.");
         }
         // Idempotent rather than an error: a double-click, or a second tab, should not fail — and
-        // must certainly not run the analysis twice on one subscription. An analysis that found nothing
-        // is the one exception: the page offers to read the project again, with an agent this time.
-        if (
-          running ||
-          start === undefined ||
-          (composition !== undefined && Object.keys(composition.config.resources).length > 0)
-        ) {
-          return;
-        }
+        // must certainly not run the analysis twice on one subscription. Three exceptions: an analysis that found
+        // nothing, which the page offers to repeat with an agent; a customer who asks for another analysis before
+        // anything was deployed; and one who does not want to wait for the analysis that runs.
+        const hasProposal = composition !== undefined && Object.keys(composition.config.resources).length > 0;
+        if (start === undefined || deployment !== undefined) return;
+        if ((analysis !== undefined || hasProposal) && requested.again !== true) return;
+        stopAnalysis();
+
+        // The proposal on screen steps aside while the project is read again, and comes back if that fails.
+        const before = { composition, untweaked, facts, configText, configFile, configEdit, deployTarget };
+        const beforeRun = { choice, analysisStartedAt, timeline: [...timeline] };
+        composition = undefined;
+        untweaked = undefined;
+        facts = undefined;
+        configText = undefined;
+        configFile = undefined;
+        configEdit = undefined;
+        deployTarget = undefined;
+        // This list is the state's own, so it is emptied in place.
+        timeline.splice(0);
 
         // A failed analysis is not the end of the session: the page offers to try again, possibly
         // with a different agent, and a stale failure would keep the phase stuck on `failed`.
         failure = undefined;
-        running = true;
+        const controller = new AbortController();
+        const run: NonNullable<typeof analysis> = {
+          controller,
+          restore: () => {
+            ({ composition, untweaked, facts, configText, configFile, configEdit, deployTarget } = before);
+            ({ choice, analysisStartedAt } = beforeRun);
+            timeline.splice(0, timeline.length, ...beforeRun.timeline);
+          }
+        };
+        analysis = run;
+        analysisStartedAt = new Date().toISOString();
         choice = { agentId: requested.agentId, modelId: requested.modelId };
         if (requested.mode !== undefined) mode = requested.mode;
         publish(buildState());
+        const compose = (from: ProjectFacts) =>
+          composeConfig({
+            facts: from,
+            projectName,
+            ...(mode === undefined ? {} : { mode }),
+            ...(initialPreferences === undefined ? {} : { preferences: initialPreferences }),
+            decisions: answers,
+            engineVersions: versionJson.rds
+          });
         // Deliberately not awaited: the mission takes tens of seconds and this is an HTTP handler.
         // The page is told it started, and hears the rest over the event stream.
-        void start(choice, noteProgress).then(
-          (finished) => {
-            running = false;
+        void start(
+          choice,
+          (entry) => {
+            if (analysis === run) noteProgress(entry);
+          },
+          {
+            signal: controller.signal,
+            onDraft: (found) => {
+              if (analysis !== run) return;
+              draft = { services: found.services, resources: compose(found).config.resources };
+              publish(buildState());
+            }
+          }
+        ).then(
+          async (finished) => {
+            // Whether Docker runs decides how a site's migration runs by default; the answer is usually long in.
+            await Promise.race([dockerCheck, new Promise((resolve) => setTimeout(resolve, 1_500).unref?.())]);
+            if (analysis !== run) return;
+            analysis = undefined;
+            draft = undefined;
             facts = finished.facts;
+            // A new proposal starts clean: what was changed on the last one was about that one.
+            tweaks.clear();
+            dismissedSecrets.clear();
+            for (const id of Object.keys(answers)) delete answers[id];
             // Recomposed here rather than taken as-is: the mission composes with defaults, and the
             // mode the user picked on the first screen is what this configuration must reflect.
-            adoptComposition(
-              composeConfig({
-                facts: finished.facts,
-                projectName,
-                ...(mode === undefined ? {} : { mode }),
-                ...(initialPreferences === undefined ? {} : { preferences: initialPreferences }),
-                engineVersions: versionJson.rds
-              })
-            );
+            settleFirstDeploy(compose(facts));
+            adoptComposition(compose(facts));
             publish(buildState());
           },
           (error: unknown) => {
-            running = false;
-            failure = error instanceof Error ? error.message : 'Reading the project failed.';
+            if (analysis !== run) return;
+            analysis = undefined;
+            draft = undefined;
+            failure = error instanceof Error ? error.message : "Couldn't read the project.";
+            // The choice and what was read stay: they are what failed.
+            ({ composition, untweaked, facts, configText, configFile, configEdit, deployTarget } = before);
             publish(buildState());
           }
         );
       },
+      onStopAnalysis: () => {
+        if (stopAnalysis()) publish(buildState());
+        return currentPublished();
+      },
+      ...(openFolder === undefined ? {} : { onOpenFolder: openFolder }),
       onDeploy: async ({ stage, region, expected }) => {
+        // What was approved is what the page showed when the button was pressed, not what a look still running finds.
+        // A deploy pressed during such a look waits for it: dropped, it would read as if the stack had changed.
+        const previouslyReviewedTarget = deployTarget;
+        if (expected.kind !== 'check' && previouslyReviewedTarget !== undefined) await targetLook;
         // Nothing to deploy until there is a file, and never two deploys at once — which includes
         // while a repair is thinking, or a second concurrent loop starts underneath the first one.
         // Both are answered by doing nothing rather than by an error: the page reflects the state
@@ -873,23 +1652,24 @@ export const startWizardSession = async ({
           composition?.deployable !== true ||
           // The real wizard's target probe resolves the same connected account/profile as deploy.
           // Embedders without it retain the older ambient identity gate.
-          (inspectDeployTarget === undefined && awsIdentity !== undefined && identity?.available !== true) ||
-          // The agreed gate: a configuration the local try-out has proven broken never deploys
-          // until something changes or the user explicitly sets the result aside.
-          verificationBlocksDeploy()
+          (inspectDeployTarget === undefined && awsIdentity !== undefined && identity?.available !== true)
         ) {
           return;
         }
 
         const reviewedConfigFile = configFile;
         const reviewedComposition = composition;
-        const previouslyReviewedTarget = deployTarget;
         let targetExpectation: DeployTargetExpectation | undefined;
         if (inspectDeployTarget !== undefined) {
           checkingDeployTarget = true;
-          const observed = await inspectDeployTarget({ configFile: reviewedConfigFile, stage, region }).catch(
-            () => undefined
-          );
+          const check = inspectDeployTarget({
+            configFile: reviewedConfigFile,
+            stage,
+            region,
+            ...profileInput()
+          }).catch(() => undefined);
+          if (expected.kind === 'check') targetLook = check;
+          const observed = await check;
           checkingDeployTarget = false;
           // A target approval is for the configuration on screen when the check began. A concurrent
           // mode/decision/write request invalidates it even if account and stack name stayed equal.
@@ -904,7 +1684,7 @@ export const startWizardSession = async ({
               stackName: getStackName(projectName, stage),
               stage,
               region,
-              detail: 'Stacktape could not verify this target with the credentials deploy would use.'
+              detail: "Couldn't check this stack in AWS. Check again or switch AWS profiles."
             };
             publish(buildState());
             return;
@@ -974,6 +1754,9 @@ export const startWizardSession = async ({
           }, PROGRESS_PUBLISH_INTERVAL_MS).unref?.();
         };
 
+        // Every CloudFormation tick, folded per resource: the event list below is capped, this is not.
+        let resources = new Map<string, DeployResource>();
+
         const record = <T>(list: T[], entry: T, cap: number): T[] => {
           list.push(entry);
           // Oldest first out. A long deploy must not grow the state without bound, and the interesting
@@ -988,6 +1771,7 @@ export const startWizardSession = async ({
               configFile: configFile!,
               stage,
               region,
+              ...profileInput(),
               ...(targetExpectation === undefined ? {} : { targetExpectation }),
               urlResourceNames:
                 composition === undefined
@@ -1008,7 +1792,8 @@ export const startWizardSession = async ({
                   const { data: _data, ...withoutData } = event as Record<string, unknown>;
                   return withoutData;
                 })();
-                deployment.events = record(deployment.events, browserEvent, MAX_DEPLOY_EVENTS);
+                deployment.events = recordDeployEvent(deployment.events, browserEvent, MAX_DEPLOY_EVENTS);
+                if (foldDeployResource(resources, event)) deployment.resources = deployResourceList(resources);
                 publishSoon();
               },
               onLine: (line) => {
@@ -1021,7 +1806,10 @@ export const startWizardSession = async ({
               }
             });
           } catch (error: unknown) {
-            const message = error instanceof Error ? error.message : 'The deploy could not be run.';
+            const message =
+              error instanceof Error
+                ? error.message
+                : "Couldn't start the deploy. Check the steps above or run it from a terminal.";
             return { ok: false, code: 'DEPLOY_NOT_RUN', message };
           }
         };
@@ -1046,6 +1834,40 @@ export const startWizardSession = async ({
           });
 
         /**
+         * The approval carried over to the repaired file: the same account, stack and kind of deploy, once AWS has
+         * cleared the failed attempt. Undefined when anything else is there now, which is the user's to look at.
+         */
+        const approveRepairedFile = async (): Promise<DeployTargetExpectation | undefined> => {
+          const approved = targetExpectation;
+          if (approved === undefined || inspectDeployTarget === undefined) return undefined;
+          const giveUpAt = Date.now() + REPAIR_TARGET_WAIT_MS;
+          for (;;) {
+            const observed = await inspectDeployTarget({
+              configFile: configFile!,
+              stage,
+              region,
+              ...profileInput()
+            }).catch(() => undefined);
+            if (observed === undefined) return undefined;
+            if (observed.accountId !== approved.accountId || observed.stackName !== approved.stackName)
+              return undefined;
+            if (observed.status === 'absent' && approved.expected === 'create') {
+              return { ...observed, expected: 'create' };
+            }
+            if (
+              observed.status === 'updateable' &&
+              approved.expected === 'update' &&
+              observed.stackId === approved.stackId
+            ) {
+              return { ...observed, expected: 'update', stackId: observed.stackId };
+            }
+            const isClearing = observed.status === 'blocked' && observed.stackStatus?.endsWith('IN_PROGRESS') === true;
+            if (!isClearing || Date.now() > giveUpAt) return undefined;
+            await new Promise((resolve) => setTimeout(resolve, deployTargetPollMs));
+          }
+        };
+
+        /**
          * Deploy, and if it fails for a reason the code could be wrong about, fix and try again.
          *
          * Not awaited by the caller, for the same reason `onStart` is not: this takes minutes and
@@ -1058,7 +1880,7 @@ export const startWizardSession = async ({
             // attempt left behind — resources that exist are resources that bill.
             const keptThisAttempt = keepProgressNextAttempt;
             const outcome = await attemptDeploy(keepProgressNextAttempt);
-            if (outcome.ok || deployment === undefined) {
+            if (outcome.ok || deployment === undefined || outcome.code === 'AFTER_DEPLOY_HOOK_FAILED') {
               const { urls, ...publicOutcome } = outcome;
               deployment = {
                 ...deployment!,
@@ -1084,6 +1906,8 @@ export const startWizardSession = async ({
               failed?.worthRetrying === true &&
               attempt < MAX_DEPLOY_ATTEMPTS &&
               repair !== undefined &&
+              // A repair rewrites the file from the composition, which would throw away the user's own edits.
+              configEdit === undefined &&
               facts !== undefined &&
               write !== undefined &&
               // "Files only" was an explicit decision that no agent reads this code. A failed
@@ -1102,7 +1926,13 @@ export const startWizardSession = async ({
               return;
             }
 
-            deployment = { ...deployment, status: 'repairing', outcome };
+            deployment = {
+              ...deployment,
+              status: 'repairing',
+              repairStep: 'reading',
+              outcome,
+              ...(keptThisAttempt ? { keptPartialProgress: true } : {})
+            };
             publish(buildState());
 
             const repaired = await repair!({
@@ -1132,31 +1962,70 @@ export const startWizardSession = async ({
 
             // Named by diffing what was reviewed against what will deploy now, so the page can say
             // where the configurations differ. Computed here, never taken from the agent's words.
-            const changedResources = changedResourceNames(composition, repaired.composition);
+            const changedResources = changedResourceNames(composition, withTweaks(repaired.composition));
+            const reviewedBefore = composition!;
             const previousConfigFile = configFile!;
             facts = repaired.facts;
             adoptComposition(repaired.composition);
             const written = await write!({
               composition,
               format: previousConfigFile.format,
-              region: previousConfigFile.region
+              region: previousConfigFile.region,
+              // The file this session wrote is rewritten, not left broken beside a second one.
+              ...(ownFile === undefined ? {} : { replaces: ownFile })
             });
+            ownFile = written.path;
             configFile = { ...previousConfigFile, ...written };
+            const fileText = (of: CompositionResult) => {
+              const settings = { region: previousConfigFile.region };
+              return previousConfigFile.format === 'typescript'
+                ? renderTypeScript(of, settings)
+                : renderYaml(of, settings);
+            };
+            const changes = changedLines(await fileText(reviewedBefore), await fileText(composition!));
+
+            // It goes on by itself only on the terms the user approved: no higher price and the same databases. The
+            // deploy refuses a file other than the approved one, so the target is looked at again for the new file.
+            const terms = await repairTerms({ before: reviewedBefore, after: composition!, region });
+            deployment = {
+              ...deployment,
+              repairStep: 'waiting',
+              repairs: [
+                ...(deployment.repairs ?? []),
+                { attempt, applied: true, changes, ...(changedResources.length === 0 ? {} : { changedResources }) }
+              ]
+            };
+            publish(buildState());
+            repriceInBackground();
+            const approved = terms.isSame && targetExpectation !== undefined ? await approveRepairedFile() : undefined;
+            if (!terms.isSame || (targetExpectation !== undefined && approved === undefined)) {
+              deployment = {
+                ...deployment,
+                status: 'failed',
+                outcome,
+                repairs: deployment.repairs!.map((entry) =>
+                  entry.attempt === attempt
+                    ? { ...entry, needsApproval: true, ...(terms.price === undefined ? {} : { price: terms.price }) }
+                    : entry
+                ),
+                ...(keptThisAttempt ? { keptPartialProgress: true } : {})
+              };
+              publish(buildState());
+              return;
+            }
+            targetExpectation = approved;
 
             deployment = {
               ...deployment,
               status: 'running',
-              repairs: [
-                ...(deployment.repairs ?? []),
-                { attempt, applied: true, ...(changedResources.length === 0 ? {} : { changedResources }) }
-              ],
               // A retry is a fresh attempt as far as the page is concerned; keeping the old stream
               // would make it look like one long failing deploy.
               events: [],
+              resources: [],
               lines: []
             };
+            resources = new Map();
             publish(buildState());
-            repriceInBackground();
           }
         };
 
@@ -1165,7 +2034,7 @@ export const startWizardSession = async ({
       onCodingAgentSetup: async () => {
         if (codingAgentSetup === undefined || choice === undefined) return;
         if (deployment?.status !== 'succeeded') {
-          throw new Error('A coding agent is connected after the deploy has succeeded.');
+          throw new Error("Couldn't connect a coding agent yet. Wait for the deploy to finish first.");
         }
         const agentId = choice.agentId;
         if (agentSetup.agentId === agentId && (agentSetup.status === 'running' || agentSetup.status === 'connected'))
@@ -1225,21 +2094,57 @@ export const startWizardSession = async ({
       },
       onRegion: (region) => {
         // A written file declares its region; it is picked before writing. Only a region the CLI deploys to can be
-        // written into the file.
-        if (configFile !== undefined || !(SUPPORTED_AWS_REGIONS as readonly string[]).includes(region)) {
+        // written into the file, and a deploy reads the file on disk.
+        if (deploymentInFlight() || !(SUPPORTED_AWS_REGIONS as readonly string[]).includes(region)) {
           return buildState();
         }
+        if (configEdit !== undefined) return inTurn(() => writeRegionIntoEdit(region));
+        // Secrets live in a region: the ones found in the old one say nothing about the new one.
+        if (region !== declaredRegion()) forgetSecrets();
         chosenRegion = region;
+        // A written file declares the old region. Dropping its handle makes the page write it again before a deploy.
+        if (configFile !== undefined && configFile.region !== region) {
+          configFile = undefined;
+          deployTarget = undefined;
+        }
         followDeclaredRegion();
+        void lookUpSecrets();
         return buildState();
       },
       onPreference: (change: DeploymentPreferenceChange) => {
         if (facts === undefined || composition === undefined || deploymentInFlight()) return buildState();
-        mode = undefined;
-        const preferences = { ...composition.preferences, [change.key]: change.value } as DeploymentPreferences;
-        adoptComposition(
-          composeConfig({ facts, projectName, preferences, decisions: answers, engineVersions: versionJson.rds })
-        );
+        return changePreference(change.key, change.value);
+      },
+      onSetting: (change: SettingChange) => {
+        if (facts === undefined || composition === undefined || untweaked === undefined || deploymentInFlight()) {
+          return buildState();
+        }
+        const edit = configEdit;
+        // The file being shown: the edited text when there is one, which the setting then edits in place.
+        const resources = edit === undefined ? composition.config.resources : resourcesOfText(edit.yaml);
+        const resource = resources?.[change.resource];
+        const setting =
+          resource === undefined
+            ? undefined
+            : settingsForResource(resource, SETTINGS_CONTEXT).find((candidate) => candidate.id === change.setting);
+        if (resource === undefined || setting === undefined || setting.disabledReason !== undefined) {
+          return buildState();
+        }
+        if (setting.preference !== undefined) {
+          // A preference recomposes the generated file: it can add the database's access server.
+          const allowed = DEPLOYMENT_PREFERENCE_OPTIONS[setting.preference] as readonly SettingValue[];
+          if (!allowed.includes(change.value)) return buildState();
+          return changePreference(setting.preference, change.value);
+        }
+        if (edit !== undefined) return inTurn(() => writeSettingIntoEdit(change));
+        const outcome = settingWrites(resource, change, SETTINGS_CONTEXT);
+        if ('refused' in outcome) return buildState();
+        const forResource = tweaks.get(change.resource) ?? new Map<string, SettingValue>();
+        // Moved to the end: re-applied after anything it may depend on (copies running before the most copies).
+        forResource.delete(change.setting);
+        forResource.set(change.setting, change.value);
+        tweaks.set(change.resource, forResource);
+        adoptComposition(untweaked);
         return buildState();
       },
       onWrite: async (format) => {
@@ -1247,11 +2152,27 @@ export const startWizardSession = async ({
         // that raced the run, and the state it gets back says plainly that there is no file.
         if (write === undefined || composition === undefined || deploymentInFlight()) return;
         // Decided now, not when the preview was rendered: the identity check may have answered since.
+        await editSettled();
         const region = declaredRegion();
-        const written = await write({ composition, format, region });
+        const edit = configEdit;
+        if (edit !== undefined && !isWorking(edit)) return;
+        const replaces = ownFile === undefined ? {} : { replaces: ownFile };
+        // An edited file is written in the format it was edited in, exactly as typed.
+        const editedFormat = edit?.typescript === undefined ? 'yaml' : 'typescript';
+        const written =
+          edit === undefined
+            ? await write({ composition, format, region, ...replaces })
+            : await write({
+                composition,
+                format: editedFormat,
+                region: regionOfText(edit.yaml) ?? region,
+                contents: edit.typescript ?? edit.yaml,
+                ...replaces
+              });
+        ownFile = written.path;
         // A later change of decisions rewrites the file to the region the user has already seen in it.
         chosenRegion = written.region ?? region;
-        configFile = { ...written, format };
+        configFile = { ...written, format: edit === undefined ? format : editedFormat };
         deployTarget = undefined;
         publish(buildState());
       },
@@ -1262,44 +2183,273 @@ export const startWizardSession = async ({
         await signInFlow.handle(action);
         publish(buildState());
       },
-      onVerify: () => startVerification(true),
-      onVerifyDismiss: () => {
-        // Keeps the results on screen while removing their hold on the deploy button: the user has
-        // seen them, and setting them aside is their call to make.
-        if (verification !== undefined) {
-          verification = { ...verification, status: 'dismissed' };
+      ...(repositoryRoot === undefined
+        ? {}
+        : {
+            // Walked once: the page asks while the analysis reads, and nothing it lists changes meanwhile.
+            onTree: () => (repositoryTree ??= readRepositoryTree({ repositoryRoot })),
+            onFile: (path: string) =>
+              readSeenFile({
+                repositoryRoot,
+                path,
+                // Recomputed per request: the timeline grows while the agent reads, and the facts arrive at the end.
+                seen: seenFilePaths({
+                  timeline,
+                  evidenceSources: [
+                    facts,
+                    composition?.provenance,
+                    composition?.assumptions,
+                    composition?.unsetSettings
+                  ]
+                })
+              }),
+            // Only the variables the configuration about to be deployed reads as secrets: the hand-edited text when
+            // there is one, else the composition. No other key of `.env` leaves the file.
+            onEnvironmentValues: () => {
+              let resources: Record<string, unknown> = composition?.config.resources ?? {};
+              if (configEdit !== undefined) {
+                try {
+                  const parsed = parseYaml(configEdit.yaml) as { resources?: unknown } | null;
+                  resources =
+                    typeof parsed?.resources === 'object' && parsed.resources !== null
+                      ? (parsed.resources as Record<string, unknown>)
+                      : {};
+                } catch {
+                  resources = {};
+                }
+              }
+              return readEnvironmentValues({ repositoryRoot, names: new Set(requiredSecretVariables(resources)) });
+            }
+          }),
+      onConfigText: (edit) =>
+        // In turn with the settings: one picked right after typing is written into what was typed.
+        inTurn(async () => {
+          if (composition === undefined || deploymentInFlight()) return;
+          let text: { yaml: string } | { typescript: string } | null;
+          if (edit !== null && 'format' in edit) {
+            // The edited file rewritten in the other format: what it defines stays, its comments and code do not.
+            const current = configEdit;
+            const isTypescript = current?.typescript !== undefined;
+            if (
+              current === undefined ||
+              current.error !== undefined ||
+              (edit.format === 'typescript') === isTypescript
+            ) {
+              return;
+            }
+            const typescript = isTypescript ? undefined : await yamlConfigToTypeScript(current.yaml).catch(() => '');
+            if (typescript === '') return;
+            text = typescript === undefined ? { yaml: current.yaml } : { typescript };
+          } else {
+            text = edit as Exclude<typeof edit, { format: string }>;
+          }
+          // Back to generated, or an edit that changed nothing: the composition is the file again.
+          if (
+            text === null ||
+            ('yaml' in text && text.yaml === configText?.yaml) ||
+            ('typescript' in text && text.typescript === configText?.typescript)
+          ) {
+            dropEdit();
+            return;
+          }
+          const count = (configEditCount += 1);
+          const read = await readEdit(text);
+          if (count === configEditCount && !deploymentInFlight()) takeEdit(read);
+        }),
+      ...(templatePreview === undefined
+        ? {}
+        : {
+            onTemplate: (): Promise<WizardTemplatePreview> => {
+              const edit = configEdit;
+              if (edit?.error !== undefined) {
+                return Promise.resolve({
+                  status: 'unavailable',
+                  detail: 'Fix the config error to preview the template.'
+                });
+              }
+              const yaml = edit?.yaml ?? configText?.yaml;
+              if (yaml === undefined) {
+                return Promise.resolve({ status: 'unavailable', detail: 'There is no configuration yet.' });
+              }
+              return compileYaml(yaml).then(({ result, stage, region }): WizardTemplatePreview =>
+                'error' in result
+                  ? { status: 'failed', config: yaml, error: result.error }
+                  : { status: 'ready', config: yaml, text: result.text, owners: result.owners, stage, region }
+              );
+            }
+          }),
+      onSecret: async ({ name, value, replace }) => {
+        if (setSecret === undefined) return buildState();
+        const outcome = await setSecret({ name, value, region: declaredRegion(), replace, ...profileInput() }).catch(
+          (error: unknown) => ({
+            ok: false,
+            detail:
+              error instanceof Error
+                ? error.message
+                : "Couldn't save the secret. Check your AWS credentials and permissions.",
+            exists: undefined
+          })
+        );
+        if (outcome.ok) {
+          secretsSet.add(name);
+          secretFailures.delete(name);
+        } else {
+          secretFailures.set(name, outcome.detail);
+          // It exists after all, so it is in AWS; what the page says is that the new value was not written.
+          if (outcome.exists === true) secretsSet.add(name);
         }
-        return buildState();
+        return publishNow();
+      },
+      onSecretsConfirmed: (confirmed) => {
+        secretsConfirmed = confirmed;
+        return publishNow();
+      },
+      onSecretsCheck: async () => {
+        await lookUpSecrets({ again: true });
+        return publishNow();
+      },
+      onAwsSignIn: async (action) => {
+        stopAwsSignIn();
+        const profile = selectedProfile ?? identity?.profile;
+        if (action === 'cancel' || signInToAws === undefined || profile === undefined) {
+          awsSignIn = undefined;
+          return publishNow();
+        }
+        awsSignIn = { status: 'running' };
+        const attempt = awsSignInAttempt;
+        const login = signInToAws({
+          profile,
+          onPrompt: (prompt) => {
+            if (attempt !== awsSignInAttempt) return;
+            awsSignIn = { status: 'running', ...prompt };
+            publish(buildState());
+          }
+        });
+        cancelAwsSignIn = login.cancel;
+        // Not awaited: the user is in another tab for a while, and the page hears the rest over the event stream.
+        void login.finished.then(async ({ ok, detail }) => {
+          if (attempt !== awsSignInAttempt) return;
+          stopAwsSignIn();
+          awsSignIn = ok ? undefined : { status: 'failed', detail };
+          if (ok) await resolveIdentity();
+          else publish(buildState());
+        });
+        return publishNow();
+      },
+      onAwsKeys: async (keys) => {
+        if (createAwsProfile === undefined) return buildState();
+        awsKeys = { status: 'saving' };
+        publish(buildState());
+        const outcome = await createAwsProfile(keys).catch((error: unknown) => ({
+          ok: false,
+          detail:
+            error instanceof Error
+              ? error.message
+              : "Couldn't save the access keys. Check the keys or configure AWS in a terminal.",
+          profile: undefined
+        }));
+        awsKeys = {
+          status: outcome.ok ? 'saved' : 'failed',
+          detail: outcome.detail,
+          ...(outcome.profile === undefined ? {} : { profile: outcome.profile })
+        };
+        if (outcome.ok) {
+          // Saved as a profile of their own, beside the ones already there: that profile is the one to deploy with.
+          const current = selectedProfile ?? identity?.profile ?? 'default';
+          if (outcome.profile !== undefined && outcome.profile !== current) {
+            selectedProfile = outcome.profile;
+            forgetSecrets();
+          }
+          identity = undefined;
+          deployTarget = undefined;
+          publish(buildState());
+          await Promise.all([resolveIdentity(), resolveProfiles()]);
+        }
+        return publishNow();
+      },
+      onAwsProfile: async (profile) => {
+        // Only a profile this machine has, and never under a running deploy: it reads the profile it started with.
+        if (profiles?.some((entry) => entry.name === profile) !== true || deploymentInFlight()) return buildState();
+        const current = selectedProfile ?? (identity === undefined ? undefined : identity.profile);
+        if (profile === current) return buildState();
+        selectedProfile = profile;
+        // Everything learned with the old credentials belongs to the old account: who it is, the stack there, and which
+        // secrets exist in it.
+        identity = undefined;
+        deployTarget = undefined;
+        forgetSecrets();
+        awsKeys = undefined;
+        stopAwsSignIn();
+        awsSignIn = undefined;
+        publish(buildState());
+        await resolveIdentity();
+        return publishNow();
+      },
+      onDismissSecret: ({ name, dismissed }) => {
+        // The file is not changed under a deploy.
+        if (facts === undefined || composition === undefined || deploymentInFlight()) return buildState();
+        if (dismissed === dismissedSecrets.has(name)) return buildState();
+        const mark = (isDismissed: boolean) => {
+          if (isDismissed) dismissedSecrets.add(name);
+          else dismissedSecrets.delete(name);
+        };
+        if (configEdit !== undefined) {
+          return inTurn(async () => {
+            mark(dismissed);
+            if (!(await adoptIntoEdit(composeAgain()))) mark(!dismissed);
+          });
+        }
+        mark(dismissed);
+        // Recomposed from the facts, the decisions and the removals, like an answer: putting one back restores exactly
+        // what was there.
+        adoptComposition(composeAgain());
+        return publishNow();
       },
       onAnswer: (decisionId, value) => {
         // Nothing to change before the mission has produced anything. During a deploy, a new
         // composition would drop the file the deploy is reading; the page locks these controls too.
-        if (facts === undefined || composition === undefined || deploymentInFlight()) {
-          return buildState();
+        if (facts === undefined || composition === undefined || deploymentInFlight()) return buildState();
+        const before = { facts, answer: answers[decisionId] };
+        // "Run the migration on each deploy" for a migration nothing runs yet: the same decision an agent raises when it
+        // is unsure, raised here by the user's click, so the composer emits the hook from the reviewed command.
+        const migrationService = /^migration-timing:(.+)$/.exec(decisionId)?.[1];
+        if (migrationService !== undefined) {
+          const raised = raiseMigrationDecision(facts, migrationService);
+          if (
+            raised === undefined ||
+            !['deploy-hook', 'release-command', 'service-startup', 'manual'].includes(value)
+          ) {
+            return buildState();
+          }
+          facts = raised;
         }
         answers[decisionId] = value;
+        if (configEdit !== undefined) {
+          return inTurn(async () => {
+            answers[decisionId] = value;
+            if (await adoptIntoEdit(composeAgain())) return;
+            facts = before.facts;
+            if (before.answer === undefined) delete answers[decisionId];
+            else answers[decisionId] = before.answer;
+          });
+        }
         // Recomposed from the original facts plus the user's decisions. Nothing is edited in place,
         // so changing a decision back really does restore what was there before.
-        adoptComposition(
-          composeConfig({
-            facts,
-            projectName,
-            ...(mode === undefined ? { preferences: composition.preferences } : { mode }),
-            decisions: answers,
-            engineVersions: versionJson.rds
-          })
-        );
+        adoptComposition(composeAgain());
         return buildState();
       }
     }
   });
 
   publish = server.publish;
+  currentPublished = server.current;
 
   // Resolved in the background: asking AWS who we are takes a round trip, and the first screen has
   // nothing to do with AWS. By the time anyone reaches the deploy step the answer is already here.
   void resolveIdentity();
   void resolveAccount();
+  void resolveProfiles();
+  const dockerCheck = resolveDocker();
 
   // A session created with a finished result never goes through `onStart`, so its derived outputs —
   // the TypeScript text, the price — have to be kicked off here, now that `publish` can reach a page.
@@ -1309,7 +2459,10 @@ export const startWizardSession = async ({
 
   // However the session ends — Ctrl+C or the idle timer — a sign-in still in progress ends with it:
   // the Google listener stops, and a password or token held for the next step is forgotten.
-  void server.whenClosed.then(() => signInFlow?.reset());
+  void server.whenClosed.then(() => {
+    signInFlow?.reset();
+    stopAwsSignIn();
+  });
 
   return {
     server,
@@ -1332,4 +2485,134 @@ export const startWizardSession = async ({
 export const toTimelineEntry = (event: AgentEvent): { kind: string; label: string } | undefined => {
   if (event.type === 'tool-call') return { kind: 'tool', label: `${event.name} ${event.summary}`.trim() };
   return undefined;
+};
+
+/** The engine versions the version setting offers: each engine's release lines, newest first. */
+const SETTINGS_CONTEXT: SettingsContext = {
+  engineVersions: Object.fromEntries(
+    Object.keys(versionJson.rds).map((engine) => [
+      engine,
+      engineReleaseLines(engine, versionJson.rds as Record<string, readonly string[]>)
+    ])
+  )
+};
+
+/** The resources an edited configuration declares, when it parses. */
+const resourcesOfText = (
+  yaml: string
+): Record<string, { type: string; properties: Record<string, unknown> }> | undefined => {
+  try {
+    const parsed = parseYaml(yaml) as { resources?: unknown } | null;
+    const resources = parsed?.resources;
+    return resources !== null && typeof resources === 'object' && !Array.isArray(resources)
+      ? (resources as Record<string, { type: string; properties: Record<string, unknown> }>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * A setting's writes made to text someone edited, through the YAML document, so their comments, order and formatting
+ * stay as they wrote them. A removal also removes a mapping it leaves empty.
+ */
+const writeIntoText = (yaml: string, resourceName: string, writes: readonly SettingWrite[]): string => {
+  const document = parseDocument(yaml);
+  const base = ['resources', resourceName, 'properties'];
+  for (const write of writes) {
+    const path = [...base, ...write.path];
+    if (write.value !== undefined) {
+      // A plain value goes into the node that is there, which keeps the comment after it.
+      const isPlain = write.value === null || typeof write.value !== 'object';
+      document.setIn(path, isPlain ? write.value : document.createNode(write.value));
+      continue;
+    }
+    document.deleteIn(path);
+    for (let depth = path.length - 1; depth > base.length; depth -= 1) {
+      const parent = document.getIn(path.slice(0, depth), true);
+      if (!isMap(parent) || parent.items.length > 0) break;
+      document.deleteIn(path.slice(0, depth));
+    }
+  }
+  return document.toString({ lineWidth: 0 });
+};
+
+/** YAML text with the region it declares changed. */
+const writeRegionIntoText = (yaml: string, region: string): string => {
+  const document = parseDocument(yaml);
+  document.set('region', region);
+  return document.toString({ lineWidth: 0 });
+};
+
+/** Whether two configurations say the same: an object that is empty and one that is absent are the same thing. */
+const isSameConfig = (left: unknown, right: unknown): boolean => {
+  const plain = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(plain);
+    if (value === null || typeof value !== 'object') return value;
+    return Object.fromEntries(
+      Object.entries(value)
+        .map(([key, entry]) => [key, plain(entry)] as const)
+        .filter(
+          ([, entry]) =>
+            entry !== undefined &&
+            !(entry !== null && typeof entry === 'object' && !Array.isArray(entry) && Object.keys(entry).length === 0)
+        )
+    );
+  };
+  return isDeepStrictEqual(plain(left), plain(right));
+};
+
+/** The settings an edited stacktape.ts has no one place for, by resource: their values come from the user's code. */
+const settingsWithoutPlace = async (typescript: string, yaml: string): Promise<Record<string, string[]>> => {
+  const config = await readTypescriptConfig(typescript);
+  const locked: Record<string, string[]> = {};
+  for (const [name, resource] of Object.entries(resourcesOfText(yaml) ?? {})) {
+    for (const setting of settingsForResource(resource, SETTINGS_CONTEXT)) {
+      if (setting.disabledReason !== undefined || setting.preference !== undefined) continue;
+      const other =
+        setting.control === 'domain'
+          ? 'www.example.com'
+          : setting.options.find((option) => option.value !== setting.value && option.disabledReason === undefined)
+              ?.value;
+      if (other === undefined) continue;
+      const outcome = settingWrites(resource, { setting: setting.id, value: other }, SETTINGS_CONTEXT);
+      if ('refused' in outcome || writeIntoTypescript(config, name, outcome.writes) !== undefined) continue;
+      (locked[name] ??= []).push(setting.id);
+    }
+  }
+  return locked;
+};
+
+/** The `region` an edited configuration declares at its top level, when it declares one the CLI deploys to. */
+const regionOfText = (yaml: string): string | undefined => {
+  try {
+    const parsed = parseYaml(yaml) as { region?: unknown } | null;
+    const region = parsed?.region;
+    return typeof region === 'string' && (SUPPORTED_AWS_REGIONS as readonly string[]).includes(region)
+      ? region
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** The parser's complaint about edited text, short enough for one line on the page. */
+const yamlError = (yaml: string): { error?: string; errorLine?: number } => {
+  try {
+    const parsed = parseYaml(yaml) as unknown;
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {
+        error: yaml.trim() === '' ? 'The file is empty. Undo or discard edits.' : 'Add a resources section to the file.'
+      };
+    }
+    return {};
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split('\n')[0]! : 'The YAML does not parse.';
+    const line = error instanceof YAMLParseError ? error.linePos?.[0].line : undefined;
+    return {
+      // The line is said once, by the page.
+      error: plainYamlError(message.replace(/ at line \d+, column \d+:?$/, '')).slice(0, 240),
+      ...(line === undefined ? {} : { errorLine: line })
+    };
+  }
 };
