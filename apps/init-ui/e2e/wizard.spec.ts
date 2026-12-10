@@ -474,7 +474,11 @@ test('stacktape.ts is edited with the stacktape types, saved as typed, and the t
 
   // An edit is TypeScript from then on, and the file is saved exactly as typed.
   await page.mouse.move(0, 0);
-  await editor.locator('.view-line', { hasText: 'deletionProtection' }).first().click();
+  const protection = editor.locator('.view-line', { hasText: 'deletionProtection' }).first();
+  // The first click can land while the picked resource's block is still scrolling into view.
+  await protection.click();
+  await page.waitForTimeout(300);
+  await protection.click();
   await page.keyboard.press('End');
   await page.keyboard.press('Shift+Home');
   await page.keyboard.type('deletionProtection: false,');
