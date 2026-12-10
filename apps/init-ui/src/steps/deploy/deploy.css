@@ -910,7 +910,11 @@
     color: var(--w-warn);
   }
 
+  /* A name with hyphens goes to the next line whole, and breaks only where it is longer than a line. */
   .w-nobreak {
+    display: inline-block;
+    max-width: 100%;
+    overflow-wrap: anywhere;
     font-family: var(--w-mono);
     font-size: 12px;
   }

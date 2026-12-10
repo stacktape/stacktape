@@ -606,6 +606,17 @@ test('without AWS credentials, pasted keys become a profile and the check contin
   await expect(page).toHaveURL(/#deploy$/);
 });
 
+test('an expired AWS session names the other profiles of this machine', async ({ page, startWizard }) => {
+  const wizard = await startWizard({ project: 'saas-starter', aws: 'rejected' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await expect(page.locator('#deploy-aws')).toContainText('The AWS session of the profile default expired.');
+  await page.getByRole('button', { name: 'acme-prod', exact: true }).click();
+  await expect(accountControl(page)).toContainText('acme-production', { timeout: 10_000 });
+  await waitForTarget(page);
+});
+
 test("values the project's .env sets are already in their fields, and the ones for this machine are flagged", async ({
   page,
   startWizard
@@ -702,7 +713,7 @@ test('a secret that is in AWS already is kept; only Replace writes over it', asy
   const wizard = await startWizard({ project: 'saas-starter', existingSecrets: ['stripe_secret_key', 'auth_secret'] });
   const saved: string[] = [];
   page.on('request', (request) => {
-    if (request.method() === 'POST' && request.url().endsWith('/api/secrets')) saved.push(request.postData() ?? '');
+    if (request.method() === 'POST' && request.url().endsWith('/api/secret')) saved.push(request.postData() ?? '');
   });
   await page.goto(wizard.url);
   await analyzeAndReview(page);
@@ -719,6 +730,24 @@ test('a secret that is in AWS already is kept; only Replace writes over it', asy
   await deployButton(page).click();
   await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
   expect(saved).toEqual([]);
+});
+
+test('a deploy the CLI does not answer says so beside the button, and can be pressed again', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter', existingSecrets: ['stripe_secret_key', 'auth_secret'] });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await page.route('**/api/deploy', (route) => route.abort(), { times: 1 });
+  await deployButton(page).click();
+  const summary = page.getByRole('region', { name: 'Deploy summary' });
+  await expect(summary).toContainText("Couldn't start the deploy.");
+  await expect(summary).not.toContainText('the stack changed');
+  await deployButton(page).click();
+  await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
 });
 
 test('the stage typed on the Deploy step survives a reload', async ({ page, startWizard }) => {
