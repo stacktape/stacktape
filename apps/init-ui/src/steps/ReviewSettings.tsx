@@ -565,6 +565,8 @@ export function ResourcePanel({
         // A menu, a tooltip or a field takes its own Escape first.
         if (event.key !== 'Escape' || event.defaultPrevented) return;
         if (event.target instanceof Element && event.target.closest('[aria-expanded="true"], [role="listbox"]')) return;
+        // An open help text is what Escape closes; the panel stays.
+        if (document.querySelector('.stp-ui-tooltip') !== null) return;
         event.stopPropagation();
         onBack();
       }}

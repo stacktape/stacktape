@@ -2,7 +2,6 @@ import type { Locator, Page } from '@playwright/test';
 import type { WizardScenario } from '../fixtures';
 import { journey, type FlowContext, type Shot } from './shoot';
 import {
-  closeOverlay,
   editorStatus,
   failRequest,
   holdRequest,
@@ -17,6 +16,22 @@ import {
 } from './walk';
 
 const { flow } = journey('w2-review');
+
+/**
+ * Closes an open tooltip or menu. A resource's panel takes Escape as its way back, so the key is pressed only while
+ * something is open over the page.
+ */
+const closeOverlay = async (page: Page) => {
+  const overlay = page.locator('.stp-ui-tooltip, [role="listbox"]');
+  /* oxlint-disable no-await-in-loop -- each Escape closes one overlay */
+  for (let left = 4; left > 0 && (await overlay.count()) > 0; left -= 1) {
+    await page.keyboard.press('Escape');
+    await pause(page, 120);
+  }
+  /* oxlint-enable no-await-in-loop */
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+};
 
 /** The world of most flows: a new developer whose machine is set up, with no Stacktape account. */
 const NEWCOMER = { account: 'signed-out', agents: ['claude-code'] } as const satisfies Partial<WizardScenario>;
@@ -301,7 +316,7 @@ flow('The database, changed', SAAS, async (context) => {
     title: `${label}, deleting no longer blocked`,
     note: 'They turned off “Block deleting”.',
     sizes: DESKTOP,
-    reach: () => page.getByRole('switch', { name: 'Block deleting' }).click()
+    reach: () => page.getByRole('tablist', { name: 'Block deleting' }).getByRole('tab', { name: 'Off' }).click()
   });
   await shootChange(context, {
     title: `${label}, an alarm turned off`,
