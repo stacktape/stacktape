@@ -60,7 +60,7 @@ const showLog = (page: Page) =>
     .evaluate((element) => element.scrollIntoView({ block: 'center' }));
 
 const openDelete = async (page: Page) => {
-  await page.getByRole('button', { name: /^Delete (command|steps)$/ }).click();
+  await page.getByRole('button', { name: /^Show delete (command|steps)$/ }).click();
   await page.waitForTimeout(500);
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
 };
@@ -73,7 +73,7 @@ const waitForFailed = (page: Page) => page.locator('.r-failed').waitFor({ timeou
 const letTwoRepairsFail = async (page: Page, wizard: ScriptedWizard) => {
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one attempt after another
-    await page.getByRole('heading', { name: 'Checking what failed' }).waitFor({ timeout: 30_000 });
+    await page.getByRole('heading', { name: 'Checking why it failed' }).waitFor({ timeout: 30_000 });
     wizard.release('repair');
     // oxlint-disable-next-line no-await-in-loop
     await page.waitForTimeout(1500);
@@ -160,10 +160,10 @@ flow(
     });
     await shoot({
       title: 'A part of the app opened',
-      note: 'While the database is created, they opened "Shared setup" in the steps to see what AWS created there.',
-      reach: () => progress(page).getByRole('region', { name: 'Shared setup' }).locator('.r-group-head').click()
+      note: 'While the database is created, they opened "Shared resources" in the steps to see what AWS created there.',
+      reach: () => progress(page).getByRole('region', { name: 'Shared resources' }).locator('.r-group-head').click()
     });
-    await progress(page).getByRole('region', { name: 'Shared setup' }).locator('.r-group-head').click();
+    await progress(page).getByRole('region', { name: 'Shared resources' }).locator('.r-group-head').click();
     await shoot({
       title: 'A finished step opened',
       note: 'They opened the finished step "Building your code".',
@@ -225,15 +225,15 @@ flow(
       title: 'Deploy log searched',
       note: 'They typed "database" into the log search.',
       viewportOnly: true,
-      reach: () => page.getByRole('searchbox', { name: 'Find in the deploy log' }).fill('database')
+      reach: () => page.getByRole('searchbox', { name: 'Search deploy log' }).fill('database')
     });
     await shoot({
       title: 'Deploy log searched, nothing found',
       note: 'They searched the log for "timeout", which is not in it.',
       viewportOnly: true,
-      reach: () => page.getByRole('searchbox', { name: 'Find in the deploy log' }).fill('timeout')
+      reach: () => page.getByRole('searchbox', { name: 'Search deploy log' }).fill('timeout')
     });
-    await page.getByRole('searchbox', { name: 'Find in the deploy log' }).fill('');
+    await page.getByRole('searchbox', { name: 'Search deploy log' }).fill('');
     await shoot({
       title: 'Deploy log copied',
       note: 'They pressed Copy in the log.',
@@ -389,7 +389,7 @@ flow('the CLI stops while deploying', { ...NEW_CUSTOMER, deploy: 'held' }, async
     note: 'They pressed Ctrl+C in the terminal while AWS was creating the database, which stops the deploy.',
     reach: async () => {
       await wizard.stop();
-      await page.getByRole('heading', { name: 'stacktape init was stopped' }).waitFor({ timeout: 20_000 });
+      await page.getByRole('heading', { name: 'stacktape init stopped' }).waitFor({ timeout: 20_000 });
     }
   });
 });
@@ -406,7 +406,7 @@ flow(
       note: 'They pressed Ctrl+C in the terminal while the app was being built, before AWS had started on it.',
       reach: async () => {
         await wizard.stop();
-        await page.getByRole('heading', { name: 'stacktape init was stopped' }).waitFor({ timeout: 20_000 });
+        await page.getByRole('heading', { name: 'stacktape init stopped' }).waitFor({ timeout: 20_000 });
       }
     });
   }
@@ -511,7 +511,7 @@ flow('the CLI stops after a failure', { ...NEW_CUSTOMER, deploy: 'fail', account
     viewportOnly: true,
     reach: async () => {
       await wizard.stop();
-      await page.getByText('Deploy again from your project folder').waitFor({ timeout: 20_000 });
+      await page.getByText('Run this in your project folder to deploy again').waitFor({ timeout: 20_000 });
     }
   });
 });
@@ -622,7 +622,7 @@ for (const [title, note, scenario] of [
   [
     'Failed without a reason',
     'The deploy stopped and the CLI did not say why.',
-    { deployError: 'The deploy stopped without an error message. Check the output below.' }
+    { deployError: 'The deploy stopped without an error message. Check the deploy log below.' }
   ]
 ] as Array<[string, string, Partial<WizardScenario>]>) {
   flow(title, { ...NEW_CUSTOMER, deploy: 'fail', ...scenario }, async ({ page, start, shoot }) => {
@@ -638,7 +638,7 @@ flow('repaired', { ...NEW_CUSTOMER, deploy: 'fail', repair: 'fixed' }, async ({ 
   await shoot({
     title: 'Agent looking into the failure',
     note: 'The first attempt failed. Claude Code, which they picked on the first screen, is reading their code again to find out why (a minute or two).',
-    reach: () => page.getByRole('heading', { name: 'Checking what failed' }).waitFor({ timeout: 30_000 })
+    reach: () => page.getByRole('heading', { name: 'Checking why it failed' }).waitFor({ timeout: 30_000 })
   });
   wizard.release('repair');
   await shoot({
@@ -657,7 +657,7 @@ flow(
     await deployFromStart(page);
     await page.getByRole('heading', { name: 'Deploying to dev' }).waitFor();
     wizard.release('deploy');
-    await page.getByRole('heading', { name: 'Checking what failed' }).waitFor({ timeout: 90_000 });
+    await page.getByRole('heading', { name: 'Checking why it failed' }).waitFor({ timeout: 90_000 });
     wizard.release('repair');
     await shoot({
       title: 'Deploying again after a repair',
@@ -676,7 +676,7 @@ flow('the CLI stops during a repair', { ...NEW_CUSTOMER, deploy: 'fail', repair:
   const { page, start, shoot } = context;
   const wizard = await start();
   await deployFromStart(page);
-  await page.getByRole('heading', { name: 'Checking what failed' }).waitFor({ timeout: 30_000 });
+  await page.getByRole('heading', { name: 'Checking why it failed' }).waitFor({ timeout: 30_000 });
   await shoot({
     title: 'Terminal stopped during a repair',
     note: 'The first attempt failed and Claude Code was reading their code, when they pressed Ctrl+C in the terminal.',
@@ -693,7 +693,7 @@ flow(
   async ({ page, start, shoot }) => {
     const wizard = await start();
     await deployFromStart(page);
-    await page.getByRole('heading', { name: 'Checking what failed' }).waitFor({ timeout: 30_000 });
+    await page.getByRole('heading', { name: 'Checking why it failed' }).waitFor({ timeout: 30_000 });
     wizard.release('repair');
     await shoot({
       title: 'Failed, a fix waits for a click',
@@ -706,7 +706,7 @@ flow(
 flow('nothing to repair', { ...NEW_CUSTOMER, deploy: 'fail', repair: 'nothing' }, async ({ page, start, shoot }) => {
   const wizard = await start();
   await deployFromStart(page);
-  await page.getByRole('heading', { name: 'Checking what failed' }).waitFor({ timeout: 30_000 });
+  await page.getByRole('heading', { name: 'Checking why it failed' }).waitFor({ timeout: 30_000 });
   wizard.release('repair');
   await shoot({
     title: 'Failed, agent found nothing to change',
@@ -736,7 +736,7 @@ flow(
   async ({ page, start, shoot }) => {
     const wizard = await start();
     await deployFromStart(page);
-    await page.getByRole('heading', { name: 'Checking what failed' }).waitFor({ timeout: 30_000 });
+    await page.getByRole('heading', { name: 'Checking why it failed' }).waitFor({ timeout: 30_000 });
     wizard.release('repair');
     await shoot({
       title: 'Failed update, agent found nothing',
@@ -770,17 +770,22 @@ flow('live, details', NEW_CUSTOMER, async (context) => {
   await start();
   await deployFromStart(page);
   await waitForLive(page);
-  await shootTip(context, 'Live, help about the price', 'They asked what the estimated price includes.', 'the price');
+  await shootTip(
+    context,
+    'Live, help about the price',
+    'They asked what the estimated price includes.',
+    'the estimated cost'
+  );
   await shoot({
     title: 'Address copied',
     note: 'They pressed Copy beside the address of their app.',
     viewportOnly: true,
-    reach: () => page.getByRole('button', { name: /^Copy the app address/ }).click()
+    reach: () => page.getByRole('button', { name: /^Copy app address/ }).click()
   });
   await shoot({
     title: 'Deploy details opened',
-    note: 'They opened "Deploy details" under the live app.',
-    reach: () => page.getByRole('button', { name: /Deploy details/ }).click()
+    note: 'They pressed "View steps and log" under the live app.',
+    reach: () => page.getByRole('button', { name: 'View steps and log' }).click()
   });
   await shoot({
     title: 'Deploy details, log',
@@ -788,7 +793,7 @@ flow('live, details', NEW_CUSTOMER, async (context) => {
     viewportOnly: true,
     reach: () => page.locator('#deploy-details').getByRole('tab', { name: /^Log/ }).click()
   });
-  await page.getByRole('button', { name: /Deploy details/ }).click();
+  await page.getByRole('button', { name: 'View steps and log' }).click();
   await shootTip(
     context,
     'Help about the Stacktape Console',
@@ -803,7 +808,7 @@ flow('live, details', NEW_CUSTOMER, async (context) => {
   );
   await shoot({
     title: 'Delete command opened',
-    note: 'They opened "Delete command" at the end of the page.',
+    note: 'They pressed "Show delete command" at the end of the page.',
     viewportOnly: true,
     reach: () => openDelete(page)
   });
@@ -843,7 +848,7 @@ flow('live, coding agent fails', { ...NEW_CUSTOMER, agentSetup: 'fail' }, async 
     reach: async () => {
       await page.getByRole('button', { name: 'Add to Claude Code' }).click();
       await page
-        .getByText(/^Stacktape was not added to/)
+        .getByText(/^Couldn't add Stacktape to/)
         .first()
         .waitFor();
     }
@@ -912,12 +917,12 @@ flow('live, Console', { ...NEW_CUSTOMER, connect: 'held' }, async (context) => {
     reach: () => page.getByText('Connected to the Stacktape Console').waitFor({ timeout: 15_000 })
   });
   await page.getByRole('button', { name: 'Add to Claude Code' }).click();
-  await page.getByRole('button', { name: /^Write a .* file$/ }).click();
+  await page.getByRole('button', { name: /^Create .* file$/ }).click();
   await shoot({
     title: 'Live, everything set up',
     note: 'They connected the Console, added Stacktape to Claude Code and added the GitHub pipeline.',
     reach: async () => {
-      await page.getByText(/^Commit .* and push it to /).waitFor();
+      await page.getByText(/^Commit .* and push to /).waitFor();
       await page.evaluate(() => window.scrollTo(0, 0));
     }
   });
@@ -968,7 +973,7 @@ flow('live, sign-in tab blocked', NEW_CUSTOMER, async ({ page, start, shoot }) =
     viewportOnly: true,
     reach: async () => {
       await consoleRow(page).getByRole('button', { name: 'Not now' }).click();
-      await page.getByText(/To connect this AWS account to the Console later/).waitFor();
+      await page.getByText(/later to connect this AWS account/).waitFor();
     }
   });
 });
@@ -1027,7 +1032,7 @@ flow('live, Console connection fails', { ...NEW_CUSTOMER, connect: 'fail' }, asy
       await consoleRow(page).getByRole('button', { name: 'Connect to the Console' }).click();
       const approval = await tab;
       await approval.getByRole('button', { name: 'Approve' }).click();
-      await page.getByText(/Could not connect the AWS account/).waitFor({ timeout: 15_000 });
+      await page.getByText(/Couldn't connect your AWS account/).waitFor({ timeout: 15_000 });
       await page.evaluate(() => window.scrollTo(0, 0));
     }
   });
@@ -1072,7 +1077,7 @@ for (const [host, name] of [
     await start();
     await deployFromStart(page);
     await waitForLive(page);
-    const add = page.getByRole('button', { name: /^Write a .* file$/ });
+    const add = page.getByRole('button', { name: /^Create .* file$/ });
     await shoot({
       title: `${name} pipeline offered`,
       note: `The repository is on ${name}; the page offers to deploy on every push.`,
@@ -1085,9 +1090,9 @@ for (const [host, name] of [
       viewportOnly: true,
       reach: async () => {
         await add.click();
-        await page.getByText(/^Commit .* and push it to /).waitFor();
+        await page.getByText(/^Commit .* and push to /).waitFor();
         await page
-          .getByText(/^Commit .* and push it to /)
+          .getByText(/^Commit .* and push to /)
           .evaluate((element) => element.scrollIntoView({ block: 'center' }));
       }
     });
@@ -1103,7 +1108,7 @@ flow('live, pipeline already there', { ...NEW_CUSTOMER, existingPipeline: true }
     note: 'The repository already had .github/workflows/deploy.yml, so the new pipeline was written beside it.',
     viewportOnly: true,
     reach: async () => {
-      await page.getByRole('button', { name: /^Write a .* file$/ }).click();
+      await page.getByRole('button', { name: /^Create .* file$/ }).click();
       const written = page.getByText('deploy.stacktape.yml');
       await written.waitFor();
       await written.evaluate((element) => element.scrollIntoView({ block: 'center' }));
@@ -1167,7 +1172,7 @@ flow('the CLI stops after the deploy', NEW_CUSTOMER, async ({ page, start, shoot
     viewportOnly: true,
     reach: async () => {
       await wizard.stop();
-      await page.getByText("was stopped, so the buttons above won't work").waitFor({ timeout: 10_000 });
+      await page.getByText("stopped, so you can't run actions from here").waitFor({ timeout: 10_000 });
     }
   });
 });

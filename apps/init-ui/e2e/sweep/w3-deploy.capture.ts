@@ -33,7 +33,7 @@ const NEW_CUSTOMER: WizardScenario = {
 const stageField = ({ page }: FlowContext) => page.getByRole('textbox', { name: 'Stage' });
 const accountSelect = ({ page }: FlowContext) => page.getByTestId('aws-target-switch');
 const openMigrations = ({ page }: FlowContext) =>
-  page.getByRole('button', { name: 'Change: database migrations' }).click();
+  page.getByRole('button', { name: 'Change database migrations' }).click();
 const anotherLogin = ({ page }: FlowContext) => page.getByRole('button', { name: 'Use another AWS profile' });
 const typeKey = async ({ page }: FlowContext, secret: string) => {
   await page.getByRole('textbox', { name: 'Access key ID' }).fill('AKIAIOSFODNN7EXAMPLE');
@@ -78,7 +78,7 @@ flow('arriving', { ...NEW_CUSTOMER, aws: 'held', target: 'held' }, async (contex
   await shoot({
     title: 'Checking the AWS login',
     note: 'The Deploy step just opened. The CLI is still finding out which AWS account this machine is signed in to (usually a second or two).',
-    reach: () => page.getByText('Checking the AWS account').first().waitFor()
+    reach: () => page.getByText('Checking your AWS account').first().waitFor()
   });
   wizard.release('aws');
   await shoot({
@@ -247,8 +247,8 @@ flow('secrets', { ...NEW_CUSTOMER, existingSecrets: ['stripe_secret_key', 'auth_
   });
   await shoot({
     title: 'Secrets opened again',
-    note: 'Nothing is missing. They opened Secrets with Change: two are in AWS already, and the optional one is left out.',
-    reach: () => page.getByRole('button', { name: 'Change: secrets' }).click()
+    note: 'Nothing is missing. They opened Secrets with Change two are in AWS already, and the optional one is left out.',
+    reach: () => page.getByRole('button', { name: 'Change secrets' }).click()
   });
   await shoot({
     title: 'Replacing a saved secret',
@@ -307,7 +307,7 @@ flow('secrets saved elsewhere', { ...NEW_CUSTOMER, existingSecrets: 'denied' }, 
       await page.getByRole('button', { name: 'I already saved these in AWS' }).click();
       await page.waitForTimeout(600);
       await page
-        .getByRole('button', { name: 'Close: secrets' })
+        .getByRole('button', { name: 'Close secrets' })
         .click({ timeout: 1_000 })
         .catch(() => {});
     }
@@ -316,7 +316,7 @@ flow('secrets saved elsewhere', { ...NEW_CUSTOMER, existingSecrets: 'denied' }, 
     title: 'Already saved, opened again',
     note: 'They opened the Secrets section again after saying they saved the secrets themselves.',
     viewportOnly: true,
-    reach: () => page.getByRole('button', { name: 'Change: secrets' }).click()
+    reach: () => page.getByRole('button', { name: 'Change secrets' }).click()
   });
 });
 
@@ -347,8 +347,8 @@ flow('migrations', NEW_CUSTOMER, async (context) => {
   });
   await shoot({
     title: 'Terminal command open',
-    note: 'They opened "Deploy from a terminal instead".',
-    reach: () => page.getByRole('button', { name: 'Deploy from a terminal instead' }).click()
+    note: 'They opened "Deploy from your terminal instead".',
+    reach: () => page.getByRole('button', { name: 'Deploy from your terminal instead' }).click()
   });
   await shoot({
     title: 'Terminal command copied',
@@ -359,7 +359,7 @@ flow('migrations', NEW_CUSTOMER, async (context) => {
       await page.waitForTimeout(200);
     }
   });
-  await page.getByRole('button', { name: 'Deploy from a terminal instead' }).click();
+  await page.getByRole('button', { name: 'Deploy from your terminal instead' }).click();
   await shootHelp(
     context,
     { title: 'Help about database migrations', note: 'They asked what database migrations are.' },
@@ -369,7 +369,7 @@ flow('migrations', NEW_CUSTOMER, async (context) => {
     context,
     // A wide screen has the price in the summary beside the list, without a help mark.
     { title: 'Help about the price', note: 'They asked what the monthly price includes.', sizes: ['narrow', 'phone'] },
-    'the price'
+    'the cost estimate'
   );
   const answering = await holdRequest(page, 'answer');
   await shoot({
@@ -392,9 +392,9 @@ flow('migrations', NEW_CUSTOMER, async (context) => {
   });
   await shoot({
     title: 'Migration run by themselves',
-    note: 'They changed the choice to "I run it myself".',
+    note: 'They changed the choice to "Run manually".',
     reach: async () => {
-      await choose(page, /I run it myself/);
+      await choose(page, /Run manually/);
       await page.waitForTimeout(1500);
       await targetChecked(page);
     }
@@ -404,7 +404,7 @@ flow('migrations', NEW_CUSTOMER, async (context) => {
     note: 'They pressed Copy on the migration command.',
     viewportOnly: true,
     reach: async () => {
-      await page.getByRole('button', { name: 'Copy the migration command' }).click();
+      await page.getByRole('button', { name: 'Copy migration command' }).click();
       await page.waitForTimeout(200);
     }
   });
@@ -542,7 +542,7 @@ flow(
         await choose(page, /With an access key/);
         await typeKey(context, WHOLE_KEY);
         await page.getByRole('button', { name: 'Use this key' }).click();
-        await page.getByText('AWS rejected this key. Check it and try again.').first().waitFor();
+        await page.getByText('AWS rejected this access key. Check the fields below.').first().waitFor();
       }
     });
   }
@@ -753,13 +753,13 @@ flow('FastAPI project', { ...NEW_CUSTOMER, project: 'full-stack-fastapi' }, asyn
   await shoot({
     title: 'FastAPI values that are filled in',
     note: 'They opened the values that were filled in for them. The admin password of their own app is readable and can be copied.',
-    reach: () => page.getByRole('button', { name: /more with a value/ }).click()
+    reach: () => page.getByRole('button', { name: /more already set/ }).click()
   });
   await shoot({
     title: 'FastAPI project ready',
     note: 'They entered the three mail settings their .env file leaves empty. Nothing is left to do: the API and the site can be deployed.',
     reach: async () => {
-      await page.getByRole('button', { name: /more with a value/ }).click();
+      await page.getByRole('button', { name: /more already set/ }).click();
       await page.getByRole('button', { name: /notes? about/ }).click();
       await page.getByRole('textbox', { name: 'Value for SMTP_HOST' }).fill('smtp.postmarkapp.com');
       await page.getByRole('textbox', { name: 'Value for SMTP_USER' }).fill('acme-mailer');
@@ -850,7 +850,7 @@ flow(
     await page.locator('.monaco-editor .view-line').first().click();
     await page.keyboard.press('Control+End');
     await page.keyboard.type('\n# tuned by hand\n');
-    await page.locator('#config-file .ws-editor-status', { hasText: 'Edited by hand' }).waitFor();
+    await page.locator('#config-file .ws-editor-status', { hasText: 'Discard edits' }).waitFor();
     await continueToDeploy(page);
     await targetChecked(page);
     await shoot({
@@ -879,7 +879,7 @@ flow('price not available', { ...NEW_CUSTOMER, price: false }, async (context) =
   await shootHelp(
     context,
     { title: 'Help about the missing price', note: 'They asked why there is no price.' },
-    'the price'
+    'the cost estimate'
   );
 });
 
@@ -896,7 +896,7 @@ flow(
       note: 'The same project, with nothing left to do and the terminal command open.',
       reach: async () => {
         await readyToDeploy(page);
-        await page.getByRole('button', { name: 'Deploy from a terminal instead' }).click();
+        await page.getByRole('button', { name: 'Deploy from your terminal instead' }).click();
       }
     });
   }
@@ -927,7 +927,7 @@ flow('back to Review and again', NEW_CUSTOMER, async (context) => {
     viewportOnly: true,
     reach: async () => {
       await page
-        .getByRole('navigation', { name: 'Progress' })
+        .getByRole('navigation', { name: 'Wizard steps' })
         .getByRole('button', { name: /Review/ })
         .click();
       await page.getByRole('button', { name: 'Continue to deploy' }).waitFor();
@@ -949,7 +949,7 @@ flow('back to Review and again', NEW_CUSTOMER, async (context) => {
       await deployButton(page).click();
       await page.getByRole('button', { name: 'Saving secrets…' }).filter({ visible: true }).waitFor();
       await page
-        .getByRole('navigation', { name: 'Progress' })
+        .getByRole('navigation', { name: 'Wizard steps' })
         .getByRole('button', { name: /Review/ })
         .click();
       await page.getByRole('button', { name: 'Continue to deploy' }).waitFor();
