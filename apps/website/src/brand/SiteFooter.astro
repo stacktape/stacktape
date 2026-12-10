@@ -1,4 +1,5 @@
 ---
+import { ctaPlacement, getConsoleUrl } from '@stacktape/analytics/marketing';
 import Logo from './Logo.astro';
 import './site.css';
 
@@ -14,7 +15,7 @@ const columns = [
       ['Pricing', '/pricing'],
       ['Starter projects', `${docs}/getting-started/starter-projects`],
       ['Changelog', `${github}/releases`],
-      ['Console', 'https://console.stacktape.com']
+      ['Console', getConsoleUrl({ source: 'website', placement: 'footer' })]
     ]
   },
   {
@@ -50,7 +51,7 @@ const columns = [
 ];
 ---
 
-<footer class="brand-footer">
+<footer class="brand-footer" {...ctaPlacement('footer')}>
   <div class="site-frame site-frame--bar">
     <div class="footer-main">
       <a class="home" href="/" aria-label="Stacktape home"><Logo alt="" /></a>

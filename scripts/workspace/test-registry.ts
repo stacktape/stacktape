@@ -3653,6 +3653,7 @@ export const lanes: readonly Lane[] = [
       'apps/init-ui/src/steps/ReviewStep.spec.ts',
       'apps/vscode-extension/src/language-server/references.test.ts',
       'apps/vscode-extension/src/language-server/schema-resolver.test.ts',
+      'packages/analytics/src/marketing.test.ts',
       'packages/analytics/src/posthog.test.ts',
       'packages/analytics/src/privacy.test.ts',
       'packages/analytics/src/web.test.ts',
@@ -7386,6 +7387,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/utils/telemetry.ts',
       'apps/cli/src/utils/telemetry-completion.fixture.ts',
       'apps/cli/src/utils/telemetry-signed-in.fixture.ts',
+      'apps/cli/src/utils/telemetry-account-free.fixture.ts',
       'apps/cli/src/aws/durable-executions-privacy.fixture.ts',
       'apps/cli/src/utils/telemetry-allowlist.ts',
       'apps/cli/src/utils/telemetry-notice.ts',
@@ -7407,6 +7409,7 @@ export const slices: readonly Slice[] = [
       'apps/console/api/src/integrations/posthog.test.ts',
       'apps/console/api/src/auth/sign-up-completion.test.ts',
       'apps/console/ui/src/services/analytics-privacy.test.ts',
+      'packages/analytics/src/marketing.test.ts',
       'packages/analytics/src/posthog.test.ts',
       'packages/analytics/src/privacy.test.ts',
       'packages/analytics/src/web.test.ts'

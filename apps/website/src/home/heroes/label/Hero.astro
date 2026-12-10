@@ -1,4 +1,5 @@
 ---
+import { ctaPlacement, getConsoleUrl } from '@stacktape/analytics/marketing';
 import { CommandBox } from '../../../brand/CommandBox';
 import CommandField from '../../../brand/CommandField.astro';
 import { COMMANDS } from '../../../brand/install-commands';
@@ -20,7 +21,7 @@ import { WayTabs } from './WayTabs';
  */
 ---
 
-<section class="lb home-command" aria-labelledby="lb-title">
+<section class="lb home-command" {...ctaPlacement('home_hero')} aria-labelledby="lb-title">
   <div class="lb__frame">
     <div class="lb__grid">
       <div class="lb__words">
@@ -101,7 +102,7 @@ import { WayTabs } from './WayTabs';
             inert
           >
             <p class="lb__text">Create an account for your team. The Console takes you through your first deploy.</p>
-            <a class="lb__signup" href="https://console.stacktape.com">Sign up</a>
+            <a class="lb__signup" href={getConsoleUrl({ path: '/sign-up', source: 'website', placement: 'home_hero' })}>Sign up</a>
           </div>
         </div>
       </section>
@@ -111,6 +112,7 @@ import { WayTabs } from './WayTabs';
 
 <script>
   import './get-started';
+  import { trackCopiedCode } from '../../../analytics';
   import { AGENT_SETUP_PROMPT } from './agent-prompt';
 
   // "or copy a setup prompt for your coding agent": the prompt goes to the clipboard and the line says so in place.
@@ -122,6 +124,7 @@ import { WayTabs } from './WayTabs';
         () => true,
         () => false
       );
+      if (copied) trackCopiedCode({ code: AGENT_SETUP_PROMPT, element: button, method: 'agent_prompt' });
       button.dataset.state = copied ? 'copied' : 'failed';
       if (status) status.textContent = copied ? 'Setup prompt copied to clipboard' : 'Clipboard unavailable';
       window.clearTimeout(timer);

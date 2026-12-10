@@ -1,9 +1,11 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { ANALYTICS_EVENTS, type ProductAnalyticsEventMap } from '@stacktape/analytics/events';
 import { commandLifecycle } from '@application-services/command-lifecycle';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { waitedForStackLockOfAnotherMachine } from '@domain-services/stack-operation-lock';
+import { captureTelemetryEvent } from '@utils/telemetry';
 import { isCiEnvironment } from '@utils/telemetry-allowlist';
 import { localStatePaths } from 'src/config/local-state-paths';
 
@@ -17,6 +19,14 @@ export const CONSOLE_HINTS = {
 } as const;
 
 export type ConsoleHint = keyof typeof CONSOLE_HINTS;
+
+const CONSOLE_HINT_EVENT_LABELS: Record<
+  ConsoleHint,
+  ProductAnalyticsEventMap[typeof ANALYTICS_EVENTS.cliConsoleHintShown]['hint']
+> = {
+  firstDeploy: 'first_deploy',
+  stackLockOfAnotherMachine: 'stack_lock_of_another_machine'
+};
 
 type ShownHints = Partial<Record<ConsoleHint, string[]>>;
 
@@ -109,4 +119,5 @@ export const showConsoleHintsAfterDeploy = async ({ projectName }: { projectName
   if (!hint) return;
   tuiManager.hint(tuiManager.colorize('gray', CONSOLE_HINTS[hint]));
   await rememberShownHint({ shown, hint, projectName });
+  await captureTelemetryEvent(ANALYTICS_EVENTS.cliConsoleHintShown, { hint: CONSOLE_HINT_EVENT_LABELS[hint] });
 };

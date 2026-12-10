@@ -18,6 +18,12 @@ SDK client and no application lifecycle code. Each application owns initializati
 - Expected validation, authentication, authorization, user-code, and cloud-provider errors remain product outcomes; only
   unexpected application failures are error-tracking issues.
 
+## Website and docs events
+
+`src/marketing.ts` decides which links and copied commands the website and the docs report. One click listener per site
+recognizes a link by its address. Mark a page's part with `ctaPlacement('home_hero')` to name where its links stand, and
+build links to the Console's sign-up with `getConsoleUrl`, which adds `utm_source` and `utm_content`.
+
 ## Environments
 
 Production uses the existing Stacktape PostHog project. Preview, development, and local runs must use an explicit
