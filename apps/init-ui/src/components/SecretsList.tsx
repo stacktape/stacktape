@@ -266,7 +266,7 @@ function SecretRow({
     local === undefined
       ? undefined
       : local === 'local'
-        ? 'Points to your machine. Change it if the deployed app needs another value.'
+        ? 'This looks like a local development value. Change it if the deployed app needs another.'
         : 'This looks like an example value.';
   const source = entry.source === undefined ? undefined : shortPath(entry.source.file, entry.source.line);
   const origin =
@@ -346,7 +346,7 @@ function SecretRow({
             placeholder={
               entry.kind === 'outside'
                 ? /ur[li]$/i.test(entry.variable)
-                  ? 'URL'
+                  ? 'Service URL'
                   : 'host.example.com'
                 : entry.kind === 'setting'
                   ? 'Value'
