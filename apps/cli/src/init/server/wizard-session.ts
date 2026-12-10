@@ -1235,7 +1235,7 @@ export const startWizardSession = async ({
     try {
       answer = await awsIdentity(profileInput());
     } catch {
-      answer = { available: false, reason: 'rejected', detail: 'Could not check AWS credentials.' };
+      answer = { available: false, reason: 'rejected', detail: "Couldn't check AWS credentials. Click Check again." };
     }
     // Another profile was picked while this one was asked about: its own check publishes.
     if (asked !== selectedProfile) return;
@@ -1376,7 +1376,7 @@ export const startWizardSession = async ({
     try {
       account = await stacktapeAccount();
     } catch {
-      account = { signedIn: false, detail: 'Could not check the Stacktape account.' };
+      account = { signedIn: false, detail: "Couldn't check your Stacktape account. Try again in a moment." };
     }
     // Signed in — from this page, or in a terminal while it was open. Either way an attempt still
     // in progress here has nothing left to do, and what it was holding is dropped.
@@ -1550,7 +1550,7 @@ export const startWizardSession = async ({
               stackName: getStackName(projectName, stage),
               stage,
               region,
-              detail: 'Stacktape could not verify this target with the credentials deploy would use.'
+              detail: "Couldn't check this stack in AWS. Check again or switch AWS profiles."
             };
             publish(buildState());
             return;
@@ -1672,7 +1672,10 @@ export const startWizardSession = async ({
               }
             });
           } catch (error: unknown) {
-            const message = error instanceof Error ? error.message : 'The deploy could not be run.';
+            const message =
+              error instanceof Error
+                ? error.message
+                : "Couldn't start the deploy. Check the steps above or run it from a terminal.";
             return { ok: false, code: 'DEPLOY_NOT_RUN', message };
           }
         };
@@ -1846,7 +1849,7 @@ export const startWizardSession = async ({
       onCodingAgentSetup: async () => {
         if (codingAgentSetup === undefined || choice === undefined) return;
         if (deployment?.status !== 'succeeded') {
-          throw new Error('A coding agent is connected after the deploy has succeeded.');
+          throw new Error("Couldn't connect a coding agent yet. Wait for the deploy to finish first.");
         }
         const agentId = choice.agentId;
         if (agentSetup.agentId === agentId && (agentSetup.status === 'running' || agentSetup.status === 'connected'))
@@ -2095,7 +2098,10 @@ export const startWizardSession = async ({
         const outcome = await setSecret({ name, value, region: declaredRegion(), replace, ...profileInput() }).catch(
           (error: unknown) => ({
             ok: false,
-            detail: error instanceof Error ? error.message : 'The secret could not be saved.',
+            detail:
+              error instanceof Error
+                ? error.message
+                : "Couldn't save the secret. Check your AWS credentials and permissions.",
             exists: undefined
           })
         );
@@ -2151,7 +2157,10 @@ export const startWizardSession = async ({
         publish(buildState());
         const outcome = await createAwsProfile(keys).catch((error: unknown) => ({
           ok: false,
-          detail: error instanceof Error ? error.message : 'The keys could not be saved.',
+          detail:
+            error instanceof Error
+              ? error.message
+              : "Couldn't save the access keys. Check the keys or configure AWS in a terminal.",
           profile: undefined
         }));
         awsKeys = {

@@ -117,7 +117,11 @@ export function App() {
     const key = `${state.region}|${state.configEdit?.typescript ?? state.configEdit?.yaml ?? state.composition?.configText?.yaml ?? ''}`;
     if (rewroteFor.current === key) return;
     rewroteFor.current = key;
-    void run('write', () => session.write(writtenFormat(state, format)), 'The file could not be saved.');
+    void run(
+      'write',
+      () => session.write(writtenFormat(state, format)),
+      "Couldn't save the file. Check the terminal, then try again."
+    );
   }, [state, session, screen, busy, connection, format, run]);
 
   const model = useMemo(() => {
@@ -192,7 +196,7 @@ export function App() {
         const next = await session.deploy(deployStage, region, expected);
         isStarted = next.deployment !== undefined && next.deployment.startedAt !== state.deployment?.startedAt;
       },
-      'The deploy could not be started.'
+      "Couldn't start the deploy. Check the terminal, then try again."
     );
     return isStarted;
   };
@@ -224,7 +228,7 @@ export function App() {
         const isAwsBusy = target?.status === 'blocked' && (target.stackStatus ?? '').endsWith('IN_PROGRESS');
         if (next.deployment?.status === 'failed' && !isAwsBusy) go('deploy');
       },
-      'The deploy could not be started.'
+      "Couldn't start the deploy. Check the terminal, then try again."
     );
   };
 
@@ -284,7 +288,7 @@ export function App() {
               const ok = await run(
                 'write',
                 () => session.write(writtenFormat(state, format)),
-                'The file could not be saved.'
+                "Couldn't save the file. Check the terminal, then try again."
               );
               if (ok) go('deploy');
             })()
@@ -403,7 +407,13 @@ export function App() {
           onPipeline={(pipelineStage, region) =>
             void run('pipeline', () => session.pipeline(pipelineStage, region), 'The pipeline could not be written.')
           }
-          onRecheck={() => void run('recheck', () => session.recheck(), 'Could not check again.')}
+          onRecheck={() =>
+            void run(
+              'recheck',
+              () => session.recheck(),
+              "Couldn't check AWS again. Check the terminal, then try again."
+            )
+          }
           onSignIn={(request) => session.signIn(request)}
           state={state}
         />
