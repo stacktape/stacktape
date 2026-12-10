@@ -60,8 +60,10 @@ export type WizardFixtureScenario = {
    * then succeeds.
    */
   deploy?: 'succeed' | 'fail' | 'held';
-  /** Where a deploy waits for `deploy` on stdin, then goes on. */
-  deployHold?: DeployHoldPoint;
+  /** Where the first attempt of a deploy waits, each time until `deploy` arrives on stdin. */
+  deployHolds?: DeployHoldPoint[];
+  /** A failing deploy already stops while it builds, so nothing is created. */
+  failsWhileBuilding?: boolean;
   /** What a failing deploy reports as its result, instead of an app that looks for its database on localhost. */
   deployError?: string;
   /** Whether the deploy logs warnings on the way. */
@@ -852,7 +854,8 @@ const main = async () => {
         accountFree,
         pace: scenario.deployPace ?? 'paced',
         outcome,
-        ...(deployAttempts === 1 && scenario.deployHold !== undefined ? { hold: scenario.deployHold } : {}),
+        ...(deployAttempts === 1 && scenario.deployHolds !== undefined ? { holds: scenario.deployHolds } : {}),
+        ...(scenario.failsWhileBuilding === true ? { failsWhileBuilding: true } : {}),
         ...(scenario.target === 'updateable' ? { updates: true } : {}),
         ...(scenario.deployWarnings === true ? { warnings: true } : {}),
         failedResource,

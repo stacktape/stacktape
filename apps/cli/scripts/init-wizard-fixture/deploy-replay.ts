@@ -36,8 +36,10 @@ export type DeployReplayOptions = {
   failedResource: string;
   failureMessage: { log: string; result: string };
   release: () => Promise<void>;
-  /** Waits here for `release`, then goes on. */
-  hold?: DeployHoldPoint;
+  /** Waits at each of these for `release`, then goes on. */
+  holds?: readonly DeployHoldPoint[];
+  /** A `fail` outcome stops while building, before anything is created. */
+  failsWhileBuilding?: boolean;
   /** The stack is already there: CloudFormation updates it. */
   updates?: boolean;
   /** Logs a few warnings on the way. */
@@ -231,15 +233,10 @@ export const replayDeploy = async (
     });
   /** Seconds as the CLI would spend them before CloudFormation, at a tenth of the time. */
   const pause = (seconds: number) => sleep(seconds * 100);
+  const toHold = new Set(options.holds);
+  /** Once per point, however often the deploy passes it. */
   const holdAt = async (point: DeployHoldPoint) => {
-    if (options.hold === point) await options.release();
-  };
-
-  let held = false;
-  const holdAtOnce = async (point: DeployHoldPoint) => {
-    if (held) return;
-    if (options.hold === point) held = true;
-    await holdAt(point);
+    if (toHold.delete(point)) await options.release();
   };
 
   await holdAt('starting');
@@ -343,6 +340,11 @@ export const replayDeploy = async (
       child('BUILD_IMAGE', 'completed', 'Container image · 228.08 MB', job);
       artifacts.push({ instanceId: job, image: true });
     }
+  }
+  if (options.outcome === 'fail' && options.failsWhileBuilding === true) {
+    log('error', options.failureMessage.result);
+    emit({ type: 'result', ts: at(), ok: false, code: 'PACKAGING', message: options.failureMessage.result });
+    return { ok: false, code: 'PACKAGING', message: options.failureMessage.result };
   }
   event(
     'BUILD_AND_PACKAGE',
@@ -486,7 +488,7 @@ export const replayDeploy = async (
         for (const entry of batch) startedAt.set(entry.id, Date.now());
         progress('rollback', batch, [], 'DELETE', removed);
         await sleep(160);
-        if (index >= 6) await holdAtOnce('rolling-back');
+        if (index >= 6) await holdAt('rolling-back');
         removed += batch.length;
         progress('rollback', [], batch, 'DELETE', removed);
       }
@@ -494,7 +496,7 @@ export const replayDeploy = async (
       return { ok: false, code: 'STACK_ERROR', message: options.failureMessage.result };
     }
     progress('create', inProgress, finishing, 'CREATE', done.size);
-    if (done.size / total >= 0.5) await holdAtOnce('creating');
+    if (done.size / total >= 0.5) await holdAt('creating');
   }
   event('DEPLOY', 'UPDATE_STACK', 'completed', 'Deployment successful.');
 
