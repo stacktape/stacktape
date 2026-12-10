@@ -128,6 +128,7 @@ const exerciseProject = async (sourceRoot: string, id: string): Promise<Syntheti
       filter: (path) => !['.git', 'node_modules', '.venv', 'vendor', 'target', 'obj'].includes(basename(path))
     });
     const { runInit } = await import('../src/init/run-init');
+    const { renderYaml } = await import('../src/init/write-config');
     const outcome = await runInit({
       repositoryRoot: projectRoot,
       projectName: id,
@@ -137,10 +138,14 @@ const exerciseProject = async (sourceRoot: string, id: string): Promise<Syntheti
       onOutput: (line) => output.push(line)
     });
     const analysis = outcome.result;
-    if (analysis === undefined || outcome.configFile === undefined) {
-      throw new Error('The terminal init flow returned without analysis or a generated configuration.');
+    if (analysis === undefined) {
+      throw new Error('The terminal init flow returned without analysis.');
     }
-    const generatedConfig = await readFile(outcome.configFile.path, 'utf8');
+    // A project with nothing to deploy gets no file.
+    const generatedConfig =
+      outcome.configFile === undefined
+        ? renderYaml(analysis.composition)
+        : await readFile(outcome.configFile.path, 'utf8');
     const validation = validateConfigYaml(generatedConfig);
     const resources = Object.entries(analysis.composition.config.resources).map(([name, resource]) => ({
       name,

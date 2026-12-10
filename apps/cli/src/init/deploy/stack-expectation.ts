@@ -11,6 +11,7 @@ import { readFile } from 'node:fs/promises';
 import { CliError } from '@utils/errors';
 import { isFirstDeployOfStack } from '@domain-services/cloudformation-stack-manager/first-deploy';
 import { getStackName, getStacktapeStackInfoFromTemplateDescription } from '@stacktape/naming/stacks';
+import { outputNames } from '@stacktape/naming/stack-output-names';
 import { tagNames } from '@stacktape/naming/tag-names';
 
 export const INIT_TARGET_CHECK_ENV = 'STACKTAPE_INIT_TARGET_CHECK';
@@ -46,6 +47,8 @@ export type DeployTargetObservation = TargetIdentity &
         stackStatus: string;
         createdAt?: string;
         updatedAt?: string;
+        /** The resources the stack runs now, by the names its configuration gave them. Absent when it does not say. */
+        resources?: Array<{ name: string; type: string }>;
       }
     | {
         status: 'blocked';
@@ -60,6 +63,23 @@ export type DeployTargetExpectation =
   | (TargetIdentity & { expected: 'update'; stackId: string });
 
 const tagValue = (stack: Stack, key: string): string | undefined => stack.Tags?.find((tag) => tag.Key === key)?.Value;
+
+/**
+ * The resources a deployed stack holds, from the description Stacktape keeps of itself in the stack's outputs. Names
+ * and types only. Undefined for a stack deployed by something older, or one that does not parse.
+ */
+const deployedResources = (stack: Stack): Array<{ name: string; type: string }> | undefined => {
+  const output = stack.Outputs?.find((entry) => entry.OutputKey === outputNames.stackInfoMap())?.OutputValue;
+  if (output === undefined) return undefined;
+  try {
+    const { resources } = JSON.parse(output) as { resources?: Record<string, { resourceType?: unknown }> };
+    return Object.entries(resources ?? {}).flatMap(([name, resource]) =>
+      typeof resource?.resourceType === 'string' ? [{ name, type: resource.resourceType }] : []
+    );
+  } catch {
+    return undefined;
+  }
+};
 
 /** Pure classification shared by the browser probe and the mutation-time assertion. */
 export const classifyDeployTarget = ({
@@ -120,11 +140,13 @@ export const classifyDeployTarget = ({
   // An earlier first deploy that failed after creating the artifact resources leaves a stack that holds nothing of the
   // application. Deploying is the stage's first deploy, so the user approves creating it, not updating it.
   if (isFirstDeployOfStack(stack)) return { ...identity, status: 'absent' };
+  const resources = deployedResources(stack);
   return {
     ...identity,
     status: 'updateable',
     stackId,
     stackStatus,
+    ...(resources === undefined ? {} : { resources }),
     ...(stack.CreationTime === undefined ? {} : { createdAt: stack.CreationTime.toISOString() }),
     ...(stack.LastUpdatedTime === undefined ? {} : { updatedAt: stack.LastUpdatedTime.toISOString() })
   };
@@ -135,7 +157,7 @@ const expectationError = (message: string): never => {
     category: 'STACK',
     code: 'INIT_STACK_EXPECTATION_MISMATCH',
     message,
-    hints: 'Return to the init wizard and review the freshly checked stack target before deploying.'
+    hints: 'Return to the init wizard, click Check again, and review the stack before deploying.'
   });
 };
 
@@ -163,12 +185,12 @@ export const parseDeployTargetExpectation = (raw: string | undefined): DeployTar
       (value.expected !== 'create' && value.expected !== 'update') ||
       (value.expected === 'update' && !nonEmptyString(value.stackId))
     ) {
-      return expectationError('The init deploy target expectation is malformed.');
+      return expectationError("Couldn't verify the stack check. Return to the wizard and click Check again.");
     }
     return value as DeployTargetExpectation;
   } catch (error) {
     if (error instanceof CliError) throw error;
-    return expectationError('The init deploy target expectation is not valid JSON.');
+    return expectationError("Couldn't read the stack check data. Return to the wizard and click Check again.");
   }
 };
 
@@ -185,24 +207,24 @@ export const assertDeployTargetExpectation = ({
   if (expectation === undefined) return;
   for (const key of ['accountId', 'stackName', 'projectName', 'stage', 'region'] as const) {
     if (expectation[key] !== observation[key]) {
-      return expectationError(`The deploy target changed (${key}) after it was reviewed.`);
+      return expectationError(`Couldn't deploy: ${key} changed after review. Check the stack again first.`);
     }
   }
   if (expectation.configSha256 !== observation.configSha256) {
-    return expectationError('The authored configuration changed after it was reviewed.');
+    return expectationError("Couldn't deploy: the config file changed after review. Review it again first.");
   }
   if (observation.status === 'blocked') {
-    return expectationError('The target stack is not safe for this wizard to modify.');
+    return expectationError("Couldn't deploy: this stack is blocked. Return to the wizard to see why.");
   }
   if (expectation.expected === 'create') {
     if (observation.status !== 'absent') {
-      return expectationError('A stack now exists where a new stack was approved.');
+      return expectationError("Couldn't deploy: a stack with this name now exists. Recheck it in the wizard.");
     }
     return;
   }
   if (expectation.expected === 'update') {
     if (observation.status !== 'updateable' || observation.stackId !== expectation.stackId) {
-      return expectationError('The existing stack is not the same stack that was approved for update.');
+      return expectationError("Couldn't deploy: this stack changed since you approved updating it. Check again.");
     }
     return;
   }

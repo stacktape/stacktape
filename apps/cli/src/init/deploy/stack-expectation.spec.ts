@@ -58,6 +58,30 @@ describe('classifying an init deploy target', () => {
     });
   });
 
+  it('names the resources a stack runs now, when the stack says', () => {
+    const described = JSON.stringify({
+      resources: { api: { resourceType: 'web-service' }, mainDatabase: { resourceType: 'relational-database' } }
+    });
+    const withOutputs = (value: string) =>
+      observation(
+        stack({
+          Outputs: [
+            { OutputKey: 'StpDeploymentVersion', OutputValue: 'v000001' },
+            { OutputKey: 'StpStackInfoMap', OutputValue: value }
+          ]
+        })
+      );
+    expect(withOutputs(described)).toMatchObject({
+      status: 'updateable',
+      resources: [
+        { name: 'api', type: 'web-service' },
+        { name: 'mainDatabase', type: 'relational-database' }
+      ]
+    });
+    expect(withOutputs('not json')).not.toHaveProperty('resources');
+    expect(observation()).not.toHaveProperty('resources');
+  });
+
   // A first deploy creates the artifact resources while the workloads build. When the build or the full update then
   // fails, the retry is still the stage's first deploy.
   it('treats a stack no deploy has completed as absent', () => {
@@ -131,23 +155,25 @@ describe('enforcing the reviewed target inside deploy', () => {
         expectation: approveUpdate(`${STACK_ID}-replacement`),
         observation: observation()
       })
-    ).toThrow('not the same stack');
+    ).toThrow('changed since you approved');
     expect(() =>
       assertDeployTargetExpectation({
         expectation: approveUpdate(STACK_ID),
         observation: { ...observation(), configSha256: 'b'.repeat(64) }
       })
-    ).toThrow('configuration changed');
+    ).toThrow('config file changed');
   });
 
   it('parses a closed expectation shape and rejects malformed input', () => {
     const expected = approveCreate();
     expect(parseDeployTargetExpectation(JSON.stringify(expected))).toEqual(expected);
-    expect(() => parseDeployTargetExpectation('{"expected":"anything"}')).toThrow('malformed');
-    expect(() => parseDeployTargetExpectation(JSON.stringify({ ...expected, accountId: ' ' }))).toThrow('malformed');
-    expect(() => parseDeployTargetExpectation(JSON.stringify({ ...expected, configSha256: 'not-a-digest' }))).toThrow(
-      'malformed'
+    expect(() => parseDeployTargetExpectation('{"expected":"anything"}')).toThrow('verify the stack check');
+    expect(() => parseDeployTargetExpectation(JSON.stringify({ ...expected, accountId: ' ' }))).toThrow(
+      'verify the stack check'
     );
-    expect(() => parseDeployTargetExpectation('not json')).toThrow('not valid JSON');
+    expect(() => parseDeployTargetExpectation(JSON.stringify({ ...expected, configSha256: 'not-a-digest' }))).toThrow(
+      'verify the stack check'
+    );
+    expect(() => parseDeployTargetExpectation('not json')).toThrow('read the stack check data');
   });
 });

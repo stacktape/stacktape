@@ -1,3 +1,5 @@
+import { isEnvironmentFile } from './file-tree';
+
 /**
  * What the agent is doing right now, said the way a person would, for the line under the code window: "is reading
  * lib/db/drizzle.ts", "is searching the code for process.env". The label is `<tool> <path or pattern>`, as the agent
@@ -9,7 +11,8 @@ export const scanActivity = (label: string): { text: string; subject?: string } 
   const subject = space < 0 ? '' : label.slice(space + 1);
   switch (tool) {
     case 'read_file':
-      return { text: 'is reading', subject };
+      // An environment file gives the agent the names of its variables, never their values.
+      return { text: isEnvironmentFile(subject) ? 'is reading names in' : 'is reading', subject };
     case 'list_dir':
       return { text: 'is looking around', subject: subject === '.' ? 'the project folder' : `${subject}/` };
     case 'glob':
@@ -19,8 +22,25 @@ export const scanActivity = (label: string): { text: string; subject?: string } 
     case 'get_project_brief':
       return { text: 'is getting an overview of the project' };
     case 'submit_facts':
-      return { text: 'is writing down what it found' };
+      return { text: 'is summarizing what it found' };
     default:
       return { text: 'is reading the project' };
   }
 };
+
+/** How long reading with a coding agent usually takes, as Start promises it. */
+const USUAL_SECONDS = 60;
+export const USUAL_TIME = 'about 1 min';
+
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
+/** Whether the analysis takes longer than Start said it would. Without an agent it is done in seconds. */
+export const isOverdue = (seconds: number): boolean => seconds > USUAL_SECONDS;
+
+/** "0:20 of about 1 min", then "1:12, longer than usual". */
+export const scanTime = (seconds: number, usesAgent: boolean): string =>
+  !usesAgent
+    ? clock(seconds)
+    : isOverdue(seconds)
+      ? `${clock(seconds)}, longer than usual`
+      : `${clock(seconds)} of ${USUAL_TIME}`;

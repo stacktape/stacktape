@@ -19,10 +19,12 @@ import { convertYamlToTypescript } from '@stacktape/config-authoring/converter';
 import { stringifyToYaml } from '@utils/yaml';
 import prettier from 'prettier';
 import type { CompositionResult } from '@stacktape/config-inference/compose';
+import { cliCommand } from './cli-command';
 
 export type ConfigFormat = 'yaml' | 'typescript';
 
-const CANDIDATE_FILENAMES = ['stacktape.yml', 'stacktape.yaml', 'stacktape.ts'] as const;
+/** Every file name the CLI reads a configuration from. */
+const CANDIDATE_FILENAMES = ['stacktape.yml', 'stacktape.yaml', 'stacktape.ts', 'stacktape.js'] as const;
 
 /** An existing configuration in the repository, if there is one. */
 export const findExistingConfig = (repositoryRoot: string): string | undefined =>
@@ -88,6 +90,18 @@ export type WriteConfigResult = {
   devDependency?: { specifier: string; previousVersion?: string; installCommand: string };
 };
 
+/** What the file says about itself to someone who finds it in the repository. */
+const fileHeader = (filename: string, existingPath: string | undefined): string => {
+  const comment = filename.endsWith('.ts') ? '//' : '#';
+  const config = existingPath === undefined ? '' : ` --config ${filename}`;
+  return [
+    `${comment} Written by \`stacktape init\`. Deploy: ${cliCommand()} deploy${config} --stage dev`,
+    `${comment} Reference: https://docs.stacktape.com/configuration/configuration-files`,
+    '',
+    ''
+  ].join('\n');
+};
+
 const CANONICAL: Record<ConfigFormat, string> = { yaml: 'stacktape.yml', typescript: 'stacktape.ts' };
 const ALONGSIDE: Record<ConfigFormat, string> = {
   yaml: 'stacktape.generated.yml',
@@ -141,7 +155,12 @@ export const writeComposedConfig = async ({
       : format === 'typescript'
         ? await renderTypeScript(composition, { region })
         : renderYaml(composition, { region });
-  await writeFile(path, contents, 'utf8');
+  // A file edited by hand is written as it is.
+  await writeFile(
+    path,
+    editedContents === undefined ? `${fileHeader(filename, existing)}${contents}` : contents,
+    'utf8'
+  );
   // Switching between YAML and TypeScript leaves exactly one file of ours behind.
   if (replaces !== undefined && replaces !== path) await rm(replaces, { force: true });
   const devDependency =

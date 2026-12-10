@@ -1,8 +1,12 @@
 import { Alert } from '@stacktape/ui-react/alert';
 import { Button } from '@stacktape/ui-react/button';
-import { BiCheck, BiGitBranch } from 'react-icons/bi';
+import { CommandLine } from '@stacktape/ui-react/command-line';
+import { CopyIconButton } from '@stacktape/ui-react/copy-button';
+import { BiGitBranch } from 'react-icons/bi';
+import { pipelineAccess } from '../pipeline-access';
 import type { WizardState } from '../session';
 import { Row } from './RowList';
+import { groupedAccount } from './TargetFacts';
 
 const HOST_NAMES: Record<string, string> = {
   github: 'GitHub',
@@ -16,23 +20,30 @@ const HOST_LABELS: Record<string, string> = {
   bitbucket: 'Bitbucket Pipelines'
 };
 
+/** The optional secret says so first in its description. */
+const isOptional = (secret: { description: string }) => secret.description.startsWith('Optional');
+
 /**
  * Deploying on every push, instead of from here.
  *
  * A row of the next steps after the first deploy. Offered only when the repository's remote says which host would run
- * it — a GitHub Actions workflow in a GitLab project is litter. The file is written; the credentials it needs are
- * listed and left to the user, because a tool that quietly creates deployment credentials is one nobody can audit.
+ * it — a GitHub Actions workflow in a GitLab project is litter. The file is written; what AWS has to allow is left to
+ * the user, as commands to read and run, because a tool that quietly creates deployment credentials is one nobody can
+ * audit.
  */
 export function PipelineCard({
   state,
   onWrite,
   isBusy,
+  isLocked,
   stage,
   region
 }: {
   state: WizardState;
   onWrite: (stage: string, region: string) => void;
   isBusy: boolean;
+  /** `stacktape init` has ended, so nothing can write the file. */
+  isLocked: boolean;
   stage: string;
   region: string;
 }) {
@@ -46,39 +57,13 @@ export function PipelineCard({
       <Row
         description={
           <>
-            Written to <span className="wizard-code">{written.filename}</span>. Commit it, and add{' '}
-            {written.requiredSecrets.length === 1 ? 'this secret' : 'these secrets'} in{' '}
-            {HOST_LABELS[written.host] ?? written.host}.
+            Finish these steps, and a push to the default branch deploys <span className="wizard-code">{stage}</span>.
           </>
         }
         icon={<BiGitBranch size={17} />}
-        title={
-          <span className="inline-flex items-center gap-2">
-            Deploy on every push
-            <span className="w-saved">
-              <BiCheck aria-hidden size={16} /> Added
-            </span>
-          </span>
-        }
+        title="Deploy on every push"
       >
-        {written.existingPath !== undefined && (
-          <Alert tone="info" title="You already had a pipeline">
-            <span className="wizard-code">{written.existingPath}</span> was left as it is. Merge the two yourself, or
-            delete the one you do not want.
-          </Alert>
-        )}
-        <ul className="w-well m-0 flex list-none flex-col gap-3 px-4 py-3">
-          {written.requiredSecrets.map((secret) => (
-            <li key={secret.name}>
-              <span className="wizard-code">{secret.name}</span>
-              <span className="w-quiet mt-1 block">{secret.description}</span>
-            </li>
-          ))}
-        </ul>
-        <p className="w-quiet">
-          {written.authSummary} It deploys <span className="wizard-code">{stage}</span> on every push to the default
-          branch.
-        </p>
+        <StepsLeft stage={stage} state={state} written={written} />
       </Row>
     );
   }
@@ -86,8 +71,13 @@ export function PipelineCard({
   return (
     <Row
       action={
-        <Button isLoading={isBusy} onClick={() => onWrite(stage, region)} variant="secondary">
-          Add a {HOST_LABELS[host!] ?? host} pipeline
+        <Button
+          disabled={isLocked}
+          isLoading={isBusy && !isLocked}
+          onClick={() => onWrite(stage, region)}
+          variant="secondary"
+        >
+          Write a {HOST_LABELS[host!] ?? host} file
         </Button>
       }
       description={
@@ -99,5 +89,109 @@ export function PipelineCard({
       icon={<BiGitBranch size={17} />}
       title="Deploy on every push"
     />
+  );
+}
+
+/** What is left after the file was written: the access first, because a push without it runs a pipeline that fails. */
+function StepsLeft({
+  state,
+  written,
+  stage
+}: {
+  state: WizardState;
+  written: NonNullable<WizardState['pipeline']>;
+  stage: string;
+}) {
+  const hostName = HOST_NAMES[written.host] ?? written.host;
+  const label = HOST_LABELS[written.host] ?? written.host;
+  const isGitHub = written.host === 'github';
+  const accountId = state.awsIdentity?.available === true ? state.awsIdentity.accountId : undefined;
+  const repository = state.gitRepository;
+  const access = pipelineAccess({
+    host: written.host,
+    projectName: state.projectName,
+    stage,
+    accountId,
+    repository,
+    profile: state.awsProfiles?.selected
+  });
+  const secrets = written.requiredSecrets.filter((secret) => !isOptional(secret));
+  const optional = written.requiredSecrets.filter(isOptional);
+  const place =
+    isGitHub && repository !== undefined ? (
+      <a
+        className="wizard-link"
+        href={`https://github.com/${repository}/settings/secrets/actions/new`}
+        rel="noreferrer"
+        target="_blank"
+      >
+        {label}
+      </a>
+    ) : (
+      label
+    );
+  return (
+    <>
+      <ol className="w-steps-left">
+        {access !== undefined && (
+          <li>
+            <span>
+              Let {hostName} deploy to AWS account {accountId === undefined ? '' : groupedAccount(accountId)}
+            </span>
+            <span className="w-quiet">
+              {isGitHub
+                ? `Creates a role with administrator access, which only pushes to the main branch of ${repository} can use. If AWS says the provider already exists, go on with the next line.`
+                : 'Creates a user with administrator access and its access key.'}
+            </span>
+            <CommandLine command={access.commands} fill label="Copy the commands that give it access" />
+          </li>
+        )}
+        <li>
+          <span>
+            Add{' '}
+            {secrets.map(({ name }, index) => (
+              <span key={name}>
+                {index > 0 ? ' and ' : ''}
+                <span className="wizard-code">{name}</span>
+              </span>
+            ))}{' '}
+            to {isGitHub ? <>the secrets of {place}</> : <>the variables of {place}</>}
+          </span>
+          {access?.roleArn !== undefined ? (
+            <span className="w-value">
+              <span className="wizard-code">{access.roleArn}</span>
+              <CopyIconButton label="Copy the role’s ARN" value={access.roleArn} />
+            </span>
+          ) : access !== undefined ? (
+            <span className="w-quiet">The last command prints both. Keep them masked.</span>
+          ) : (
+            secrets.map(({ name, description }) => (
+              <span className="w-quiet" key={name}>
+                {description}
+              </span>
+            ))
+          )}
+          {optional.map(({ name }) => (
+            <span className="w-quiet" key={name}>
+              To see these deploys in the Stacktape Console, add a Stacktape API key as{' '}
+              <span className="wizard-code">{name}</span> too.
+            </span>
+          ))}
+        </li>
+        <li>
+          <span>
+            Commit <span className="wizard-code">{written.filename}</span> and push it to the default branch
+          </span>
+        </li>
+      </ol>
+      {written.existingPath !== undefined && (
+        <Alert tone="info" title="You already had a pipeline">
+          <span className="wizard-code">{written.existingPath}</span> was left as it is.{' '}
+          {isGitHub
+            ? 'Both run on a push, so delete the one you do not want.'
+            : `${hostName} runs only that file, so copy the new steps into it.`}
+        </Alert>
+      )}
+    </>
   );
 }

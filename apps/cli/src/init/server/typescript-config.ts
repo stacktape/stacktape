@@ -71,7 +71,9 @@ export const evaluateTypescriptConfig = async ({
     module,
     require: (id: string) => {
       if (id === 'stacktape') return stacktapeAuthoringRuntime;
-      throw new Error(`The wizard can run a stacktape.ts that imports 'stacktape' only. This one imports '${id}'.`);
+      throw new Error(
+        `Couldn't run stacktape.ts here: it imports '${id}'. Only 'stacktape' imports work in the wizard.`
+      );
     },
     toYaml: (value: unknown) => {
       if (value === undefined) {
@@ -100,7 +102,7 @@ export const evaluateTypescriptConfig = async ({
     const message = error instanceof Error ? error.message : String(error);
     return {
       error: /timed out/i.test(message)
-        ? `stacktape.ts did not finish within ${EVALUATION_TIMEOUT_MS / 1000} seconds. Is there a loop that never ends?`
+        ? `Couldn't run stacktape.ts: timed out after ${EVALUATION_TIMEOUT_MS / 1000} seconds. Check for an infinite loop.`
         : message
     };
   } finally {

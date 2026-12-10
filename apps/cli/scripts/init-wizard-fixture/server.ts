@@ -21,7 +21,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import type { WizardServer } from '../../src/init/server/wizard-server';
 import { createInterface } from 'node:readline';
+import type { CompositionResult } from '@stacktape/config-inference/compose';
 import type { ProjectFacts } from '@stacktape/config-inference/facts';
 import { replayDeploy, type DeployHoldPoint } from './deploy-replay';
 
@@ -63,12 +65,17 @@ export type WizardFixtureScenario = {
   deployHolds?: DeployHoldPoint[];
   /** A failing deploy already stops while it builds, so nothing is created. */
   failsWhileBuilding?: boolean;
+  /** Whether the failed deploy fails in the hook after it, with the app already running. */
+  failsAfterDeploy?: boolean;
   /** What a failing deploy reports as its result, instead of an app that looks for its database on localhost. */
   deployError?: string;
   /** Whether the deploy logs warnings on the way. */
   deployWarnings?: boolean;
-  /** An agent looks into the failed deploy, until `repair` arrives on stdin: it fixes it, or finds nothing to change. */
-  repair?: 'fixed' | 'nothing' | 'fails-again';
+  /**
+   * An agent looks into the failed deploy, until `repair` arrives on stdin: it fixes it, fixes it with bigger
+   * instances (which waits for a click), or finds nothing to change.
+   */
+  repair?: 'fixed' | 'costs-more' | 'nothing' | 'fails-again';
   /** Whether the deploy has public addresses to show. Defaults to true. */
   publicAddresses?: boolean;
   /**
@@ -89,10 +96,20 @@ export type WizardFixtureScenario = {
   projectName?: string;
   /** What saving a secret from the Deploy step does. */
   secrets?: 'succeed' | 'fail';
-  /** What saving pasted AWS keys does; after a success the identity check finds the account. */
+  /** What saving pasted AWS keys does; after a success the identity check finds the account, or AWS refuses the keys. */
   awsKeys?: 'succeed' | 'fail' | 'not-accepted';
   /** Whether Docker answers on this machine (the release command of an SSR site needs it). Defaults to true. */
   docker?: boolean;
+  /** How the default AWS profile signs in. Defaults to access keys; `sso` has a session that can expire. */
+  profileKind?: 'keys' | 'sso';
+  /** What signing in to AWS from the page does: `held` waits for `aws-sign-in` on stdin. */
+  awsSignIn?: 'succeed' | 'fail' | 'held';
+  /** `false`: the AWS CLI is not on this machine. */
+  awsCli?: boolean;
+  /** Secrets that already exist in AWS; `denied` when these credentials may not list them. Defaults to none. */
+  existingSecrets?: string[] | 'denied';
+  /** What an `updateable` stack runs now. Defaults to what the configuration declares. */
+  deployed?: Array<{ name: string; type: string }>;
   /** Only the `default` profile on this machine, instead of three to switch between. */
   singleProfile?: boolean;
   /** What a failed scan (`scan: 'fail'`) says; by default Claude Code without credit. */
@@ -101,11 +118,33 @@ export type WizardFixtureScenario = {
   nearbyApps?: Record<string, string>;
   /** Open questions added to the recorded scan's own, for each decision Review can show. */
   uncertainties?: unknown[];
+  /** How Stacktape commands are typed on this machine, e.g. `npx stacktape`. Defaults to `stacktape`. */
+  cliCommand?: string;
+};
+
+/** A fix that changes neither the price nor a database: one more environment variable on the first workload with any. */
+const withDatabaseUrl = (composition: CompositionResult): CompositionResult => {
+  const { resources } = composition.config;
+  const name = Object.keys(resources).find((key) => Array.isArray(resources[key]!.properties.environment));
+  if (name === undefined) return composition;
+  const resource = resources[name]!;
+  const environment = [
+    { name: 'DATABASE_URL', value: "$ResourceParam('mainDatabase', 'connectionString')" },
+    ...(resource.properties.environment as unknown[])
+  ];
+  return {
+    ...composition,
+    config: {
+      ...composition.config,
+      resources: { ...resources, [name]: { ...resource, properties: { ...resource.properties, environment } } }
+    }
+  };
 };
 
 // Wrapped rather than top-level awaits: the CLI's TypeScript settings do not allow them in scripts.
-const main = async () => {
-  const scenario = JSON.parse(process.argv[2] ?? '{}') as WizardFixtureScenario;
+const main = async (
+  scenario: WizardFixtureScenario
+): Promise<{ server: WizardServer; close: () => Promise<void>; consoleOrigin: string }> => {
   const fixtureDirectory = import.meta.dir;
   const bundle = process.env.STACKTAPE_WIZARD_BUNDLE ?? join(fixtureDirectory, '..', '..', '..', 'init-ui', 'dist');
 
@@ -344,7 +383,9 @@ const main = async () => {
       arn: 'arn:aws:iam::112233445566:user/sam'
     }
   ] as const;
-  const profileNamed = (name: string | undefined) => PROFILES.find((entry) => entry.name === (name ?? 'default'))!;
+  const profileNamed = (name: string | undefined) => PROFILES.find((entry) => entry.name === name) ?? PROFILES[0];
+  /** The profile that keys pasted on the page were saved as. */
+  let savedProfile: string | undefined;
   const AGENT_VERSIONS = { 'claude-code': '2.1.296 (Claude Code)', codex: 'codex-cli 0.98.0' } as const;
   /** Timeline entries as `toTimelineEntry` labels a Claude Code session's tool calls: the tool, then its path or pattern. */
   const SCAN_TIMELINE: Array<{ kind: string; label: string }> = recordedFiles?.timeline ?? [
@@ -395,12 +436,13 @@ const main = async () => {
     repositoryPath,
     repositoryRoot,
     ...(scenario.existingConfig === true ? { existingConfig: 'stacktape.yml' } : {}),
+    ...(scenario.cliCommand === undefined ? {} : { cliCommand: scenario.cliCommand }),
     ...(scenario.price === false ? { estimateCost: async () => undefined } : {}),
     agents: agents.map((agent, index) =>
       index === 0 ? { ...agent, recommended: true } : { ...agent, recommended: undefined }
     ),
     timeline: [],
-    start: async (choice, onProgress) => {
+    start: async (choice, onProgress, { onDraft }) => {
       // Files only reads without an agent, so there are no tool calls to report.
       const timeline = choice.agentId === 'none' ? [] : SCAN_TIMELINE;
       const isPaced = (scenario.scan ?? 'paced') === 'paced';
@@ -412,6 +454,8 @@ const main = async () => {
           if (isPaced) await sleep(delays[index]!);
         }
       };
+      // What the scan finds by itself is there at once; an agent then takes its time.
+      if (choice.agentId !== 'none') onDraft(facts);
       await report(0, 3);
       if (scenario.scan === 'held') await waitFor('scan');
       await report(3, timeline.length);
@@ -447,7 +491,12 @@ const main = async () => {
     ...(scenario.project === 'empty'
       ? (() => {
           const nearbyAppKinds = scenario.nearbyApps ?? { web: 'Node.js', 'services/api': 'Go' };
-          return { nearbyApps: Object.keys(nearbyAppKinds), nearbyAppKinds };
+          return {
+            nearbyApps: Object.keys(nearbyAppKinds),
+            nearbyAppKinds,
+            // The folder's own run, which reads a project with an app.
+            openFolder: async () => (await main({ ...scenario, project: 'saas-starter' })).server
+          };
         })()
       : {}),
     setSecret: async ({ name }) => {
@@ -459,27 +508,71 @@ const main = async () => {
           }
         : { ok: true, detail: 'Saved in AWS Secrets Manager.' };
     },
+    findSecrets: async ({ names }) => {
+      await sleep(150);
+      if (scenario.existingSecrets === 'denied') return undefined;
+      return names.filter((name) => scenario.existingSecrets?.includes(name));
+    },
+    awsCliInstalled: async () => scenario.awsCli !== false,
+    signInToAws: ({ onPrompt }) => {
+      let stop: () => void = () => {};
+      const cancelled = new Promise<{ ok: boolean; detail: string }>((resolve) => {
+        stop = () => resolve({ ok: false, detail: 'Stopped.' });
+      });
+      const finished = (async () => {
+        await sleep(150);
+        onPrompt({ url: 'https://device.sso.eu-west-1.amazonaws.com/?user_code=WDJB-MJHT', code: 'WDJB-MJHT' });
+        if (scenario.awsSignIn === 'held') await waitFor('aws-sign-in');
+        else await sleep(800);
+        if (scenario.awsSignIn === 'fail') {
+          return { ok: false, detail: 'Error when retrieving token from sso: Token has expired and refresh failed' };
+        }
+        scenario.aws = 'available';
+        return { ok: true, detail: 'Signed in to AWS.' };
+      })();
+      return { finished: Promise.race([finished, cancelled]), cancel: stop };
+    },
     createAwsProfile: async () => {
       await sleep(250);
       if (scenario.awsKeys === 'fail') return { ok: false, detail: 'Could not write ~/.aws/credentials.' };
-      scenario.aws = scenario.awsKeys === 'not-accepted' ? 'invalid' : 'available';
-      return { ok: true, profile: 'default', detail: 'Saved as AWS profile default in ~/.aws/credentials.' };
+      // A machine with profiles keeps them: the keys become a profile of their own.
+      const profile = savedProfile ?? (scenario.aws === 'no-credentials' ? 'default' : 'stacktape');
+      savedProfile = profile;
+      if (scenario.aws === 'no-credentials') scenario.aws = 'available';
+      return { ok: true, profile, detail: `Saved as AWS profile ${profile} in ~/.aws/credentials.` };
     },
     // A machine without credentials has no AWS files either, so no profiles.
-    awsProfiles: async () =>
-      (scenario.aws === 'no-credentials' ? [] : scenario.singleProfile === true ? PROFILES.slice(0, 1) : PROFILES).map(
-        ({ name, kind, ...rest }) => ({
-          name,
-          kind,
-          ...('region' in rest ? { region: rest.region } : {})
-        })
-      ),
+    awsProfiles: async () => {
+      if (scenario.aws === 'no-credentials') return [];
+      const listed: Array<{ name: string; kind: 'keys' | 'sso'; region?: string }> = (
+        scenario.singleProfile === true ? PROFILES.slice(0, 1) : PROFILES
+      ).map(({ name, kind, ...rest }) => ({
+        name,
+        kind: name === 'default' ? (scenario.profileKind ?? kind) : kind,
+        ...('region' in rest ? { region: rest.region } : {})
+      }));
+      return savedProfile === undefined || listed.some((entry) => entry.name === savedProfile)
+        ? listed
+        : [...listed, { name: savedProfile, kind: 'keys' }];
+    },
     dockerAvailable: async () => scenario.docker !== false,
     awsIdentity: async ({ profile }) => {
       await sleep(150);
       if (scenario.aws === 'held') await waitFor('aws');
       if (scenario.aws === 'no-credentials') {
         return { available: false, reason: 'no-credentials', detail: 'No AWS credentials were found on this machine.' };
+      }
+      if (
+        scenario.awsKeys === 'not-accepted' &&
+        savedProfile !== undefined &&
+        (profile ?? 'default') === savedProfile
+      ) {
+        return {
+          available: false,
+          reason: 'rejected',
+          detail: 'The security token included in the request is invalid.',
+          profile: savedProfile
+        };
       }
       // Only the default profile's session expired; another profile still works.
       if (scenario.aws === 'rejected' && (profile === undefined || profile === 'default')) {
@@ -510,7 +603,7 @@ const main = async () => {
         accountId: picked.accountId,
         arn: picked.arn,
         region: 'eu-west-1',
-        profile: picked.name,
+        profile: profile ?? picked.name,
         ...('accountAlias' in picked ? { accountAlias: picked.accountAlias } : {})
       };
     },
@@ -545,6 +638,7 @@ const main = async () => {
       ? {}
       : {
           gitHost: scenario.gitHost,
+          gitRepository: `acme/${projectName}`,
           writePipeline: async ({ configFile, stage, region }) => {
             const written = await writePipeline({
               repositoryRoot,
@@ -598,7 +692,12 @@ const main = async () => {
           ...identity,
           status: 'updateable',
           stackId: `arn:aws:cloudformation:${region}:${identity.accountId}:stack/${identity.stackName}/0b6f7a10-5d2e-11f1-9c1e-0a1b2c3d4e5f`,
-          stackStatus: 'UPDATE_COMPLETE'
+          stackStatus: 'UPDATE_COMPLETE',
+          resources:
+            scenario.deployed ??
+            Object.entries(composeConfig({ facts, projectName, engineVersions: versionJson.rds }).config.resources).map(
+              ([name, resource]) => ({ name, type: resource.type })
+            )
         };
       }
       if (scenario.target === 'blocked') {
@@ -635,7 +734,9 @@ const main = async () => {
       deployAttempts += 1;
       // A repaired deploy works the second time.
       const outcome =
-        scenario.deploy === 'fail' && scenario.repair === 'fixed' && deployAttempts > 1
+        scenario.deploy === 'fail' &&
+        (scenario.repair === 'fixed' || scenario.repair === 'costs-more') &&
+        deployAttempts > 1
           ? 'succeed'
           : (scenario.deploy ?? 'succeed');
       const result = await replayDeploy({
@@ -646,6 +747,7 @@ const main = async () => {
         outcome,
         ...(deployAttempts === 1 && scenario.deployHolds !== undefined ? { holds: scenario.deployHolds } : {}),
         ...(scenario.failsWhileBuilding === true ? { failsWhileBuilding: true } : {}),
+        ...(scenario.failsAfterDeploy === true ? { failsAfterDeploy: true } : {}),
         ...(scenario.target === 'updateable' ? { updates: true } : {}),
         ...(scenario.deployWarnings === true ? { warnings: true } : {}),
         failedResource,
@@ -687,29 +789,35 @@ const main = async () => {
             const composition = composeConfig({
               facts: current,
               projectName,
-              // Any change the page can name will do: bigger instances.
-              preferences: scenario.repair === 'nothing' ? preferences : { ...preferences, capacity: 'performance' },
+              preferences: scenario.repair === 'costs-more' ? { ...preferences, capacity: 'performance' } : preferences,
               decisions,
               engineVersions: versionJson.rds
             });
-            return { facts: current, composition, changed: scenario.repair !== 'nothing' };
+            return {
+              facts: current,
+              composition:
+                scenario.repair === 'fixed' || scenario.repair === 'fails-again'
+                  ? withDatabaseUrl(composition)
+                  : composition,
+              changed: scenario.repair !== 'nothing'
+            };
           }
         }),
     staticRoot: bundle
   });
 
-  // The stand-in API also serves the stand-in Console device page, which the sign-in opens in a new tab.
-  console.log(JSON.stringify({ url: session.server.url, consoleOrigin: stacktapeApi.url }));
-
-  const shutDown = async () => {
+  const close = async () => {
     await session.close();
     stacktapeApi.close();
     await rm(repositoryRoot, { recursive: true, force: true });
-    process.exit(0);
   };
-  stdinLines.on('close', () => void shutDown());
-  process.on('SIGTERM', () => void shutDown());
-  process.on('SIGINT', () => void shutDown());
+  stdinLines.on('close', () => void close().then(() => process.exit(0)));
+  return { server: session.server, close, consoleOrigin: stacktapeApi.url };
 };
 
-void main();
+void main(JSON.parse(process.argv[2] ?? '{}') as WizardFixtureScenario).then(({ server, close, consoleOrigin }) => {
+  // The stand-in API also serves the stand-in Console device page, which the sign-in opens in a new tab.
+  console.log(JSON.stringify({ url: server.url, consoleOrigin }));
+  process.on('SIGTERM', () => void close().then(() => process.exit(0)));
+  process.on('SIGINT', () => void close().then(() => process.exit(0)));
+});

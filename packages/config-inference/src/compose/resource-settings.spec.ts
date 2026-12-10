@@ -27,7 +27,7 @@ const RESOURCES: Record<string, { type: string; properties: Record<string, unkno
       automatedBackupRetentionDays: 7,
       alarms: [
         {
-          description: 'Database has less than 2 GiB of free storage',
+          description: 'Database has less than 2 GB of free storage',
           trigger: { type: 'database-free-storage', properties: { thresholdMB: 2048 } },
           evaluation: { period: 300, evaluationPeriods: 3, breachedPeriods: 2 },
           includeInHistory: true
@@ -81,6 +81,24 @@ const valid = (resources: typeof RESOURCES): string | undefined =>
 describe('resource settings', () => {
   it('start from a file the schema accepts', () => {
     expect(valid(RESOURCES)).toBeUndefined();
+  });
+
+  it('shows delete protection as the file has it: off, production stages only, or every stage', () => {
+    const database = RESOURCES.mainDatabase!;
+    const read = (deletionProtection: unknown) =>
+      settingsForResource({ ...database, properties: { ...database.properties, deletionProtection } }, context).find(
+        (setting) => setting.id === 'deletionProtection'
+      )?.value;
+    // The composition writes `production`: a switch would have shown it as off.
+    expect([read('production'), read(true), read(false), read(undefined)]).toEqual([
+      'production',
+      'always',
+      'off',
+      'off'
+    ]);
+    const written = (value: string) =>
+      applySetting(database, { setting: 'deletionProtection', value }, context)?.deletionProtection;
+    expect([written('production'), written('always'), written('off')]).toEqual(['production', true, undefined]);
   });
 
   it('write only configuration the Stacktape schema accepts, for every option of every setting', () => {
@@ -205,14 +223,14 @@ describe('resource settings', () => {
   it('refuse anything it did not offer', () => {
     const database = RESOURCES.mainDatabase!;
     expect(settingWrites(database, { setting: 'instanceSize', value: 'db.x2iedn.32xlarge' })).toEqual({
-      refused: 'That is not one of the options.'
+      refused: 'Couldn’t apply that value. Choose one of the listed options.'
     });
     expect(settingWrites(database, { setting: 'masterUserPassword', value: 'x' })).toEqual({
       refused: 'That setting does not apply to this resource.'
     });
     expect('refused' in settingWrites(database, { setting: 'access', value: 'private' })).toBe(true);
     expect(settingWrites(RESOURCES.site!, { setting: 'customDomain', value: 'https://example.com' })).toEqual({
-      refused: 'https://example.com is not a domain name.'
+      refused: 'Couldn’t use https://example.com. Enter a valid domain, like app.example.com.'
     });
     expect(settingsForResource({ type: 'sns-topic', properties: {} })).toEqual([]);
   });

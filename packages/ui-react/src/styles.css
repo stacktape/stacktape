@@ -746,6 +746,8 @@
   .stp-ui-tab__label {
     min-width: 0;
     overflow: hidden;
+    /* Room for the descenders, which the tab's own line height of 1 would cut off. */
+    line-height: 1.35;
     text-overflow: ellipsis;
   }
 

@@ -171,7 +171,7 @@ export function DeployLog({
         role="log"
       >
         {visible.length === 0 && (
-          <p className="r-log-empty">{narrowed ? 'No line matches.' : 'The deploy has not written anything yet.'}</p>
+          <p className="r-log-empty">{narrowed ? 'No matching lines.' : 'No log output yet.'}</p>
         )}
         {visible.map((section, index) => {
           const phase = section.phase;
@@ -234,7 +234,7 @@ export function DeployLog({
       <div className="r-log-foot">
         <span>
           {narrowed ? `${shownLines} of ` : ''}
-          {model.log.filter((entry) => entry.kind === 'line').length} lines
+          {sections.reduce((sum, section) => sum + section.lines.length, 0)} lines
         </span>
         {live && !following && !narrowed && (
           <button
@@ -247,7 +247,7 @@ export function DeployLog({
             type="button"
           >
             <BiDownArrowAlt aria-hidden size={15} />
-            Latest
+            Jump to latest
           </button>
         )}
       </div>

@@ -17,6 +17,7 @@ import { AddressInfo, type Socket } from 'node:net';
 import { extname, join, normalize } from 'node:path';
 import type { DeployTargetObservation } from '../deploy/stack-expectation';
 import type { FileView } from './file-view';
+import type { ConfigProblem } from './config-check';
 import type { RepositoryTree } from './repository-tree';
 import type { EnvironmentValues } from './environment-values';
 import {
@@ -124,8 +125,16 @@ export type WizardDeployment = {
    * trying again — the same configuration would fail the same way. `changedResources` names what a
    * repair rewrote, computed by diffing the compositions — never the agent's own words — so the page
    * can say what was deployed the second time differs from what was reviewed, and where.
+   * `needsApproval` means the file changed but the user has not approved deploying it yet.
    */
-  repairs?: Array<{ attempt: number; applied: boolean; changedResources?: string[] }>;
+  repairs?: Array<{
+    attempt: number;
+    applied: boolean;
+    needsApproval?: true;
+    changedResources?: string[];
+    /** The estimated monthly price before and after, when the repair changed it. */
+    price?: { before: string; after: string };
+  }>;
   /**
    * Whether a failed deploy left its progress standing rather than rolling back.
    *
@@ -133,6 +142,8 @@ export type WizardDeployment = {
    * minutes is the point. The page must say so: resources that exist are resources that bill.
    */
   keptPartialProgress?: boolean;
+  /** While `repairing`: the agent reads the code, or its fix waits for AWS to clear the failed attempt. */
+  repairStep?: 'reading' | 'waiting';
   /** Typed deployed-resource URLs resolved after success, by resource; never scraped from repository output. */
   urls?: Array<{ resourceName: string; url: string }>;
 };
@@ -182,10 +193,21 @@ export type WizardState = {
   awsAccount?: string;
   /** The Console the CLI talks to, without a trailing slash. Links on the page go there, not always to production. */
   consoleUrl?: string;
+  /** How a Stacktape command is typed on this machine (`npx stacktape`). `stacktape` when absent. */
+  cliCommand?: string;
+  /** The project has a `package.json`, which saving a TypeScript configuration changes too. */
+  hasPackageJson?: boolean;
   /** How the project can be read, best first. Offered before anything runs. */
   agents?: WizardAgentOption[];
   /** What the user picked on the first screen. */
   choice?: { agentId: string; modelId: string };
+  /** When the latest analysis began (ISO time). A page that reloads during it counts from there. */
+  analysisStartedAt?: string;
+  /**
+   * What the scan found by itself, while the agent still works on the rest: the resources it would propose now and the
+   * services they run. Absent once the analysis has ended.
+   */
+  draft?: unknown;
   /** How much infrastructure this configuration is sized for. */
   mode?: 'low-cost' | 'standard' | 'production';
   /** Explicit choices shown beside the configuration and its current price. */
@@ -240,6 +262,8 @@ export type WizardState = {
   signIn?: WizardSignIn;
   /** The git host this project pushes to, when it is one we generate a pipeline for. */
   gitHost?: 'github' | 'gitlab' | 'bitbucket';
+  /** Its `owner/name` there. */
+  gitRepository?: string;
   /** The deployment pipeline, once one has been asked for. */
   pipeline?: {
     filename: string;
@@ -276,15 +300,48 @@ export type WizardState = {
    * A YAML edit is `yaml`. A TypeScript edit is `typescript`, with `yaml` the configuration it evaluated to last, which
    * the diagram, the price and the secrets read. `error` says why the text does not parse or evaluate, `errorLine`
    * where, when known.
+   *
+   * `check` is what compiling it says, `problems` what is wrong with it; absent when this session cannot compile.
+   * `workingYaml` is the last configuration that worked, present while this one does not: the page keeps showing it,
+   * and its price, beside the text. `lockedSettings` are the settings the file has no one place for, by resource.
+   * `refused` says why the last change asked for outside the text could not be made to it.
    */
-  configEdit?: { yaml: string; typescript?: string; error?: string; errorLine?: number };
-  /** Secrets set from the page in this session, by name, and whether the user said the rest already exist. */
-  secrets?: { set: string[]; confirmed: boolean; failure?: { name: string; detail: string } };
+  configEdit?: {
+    yaml: string;
+    typescript?: string;
+    error?: string;
+    errorLine?: number;
+    check?: 'checking' | 'valid' | 'invalid';
+    problems?: ConfigProblem[];
+    workingYaml?: string;
+    lockedSettings?: Record<string, string[]>;
+    refused?: string;
+  };
+  /**
+   * The secrets the page may save: which exist in AWS (found there, or saved from the page in this session), and
+   * whether the user said the rest do too. `lookup` says whether AWS was asked which exist; `unavailable` means these
+   * credentials may not list secrets. `failures` is what AWS said about each one that could not be saved.
+   */
+  secrets?: {
+    set: string[];
+    confirmed: boolean;
+    lookup?: 'checking' | 'done' | 'unavailable';
+    failures?: Record<string, string>;
+  };
   /**
    * Secrets the user removed from the configuration on the Deploy step, by name: the variables that read them are gone
    * from the file, until they are put back.
    */
   dismissedSecrets?: string[];
+  /** The variable the app reads each secret left out of the file as, by secret name. */
+  dismissedVariables?: Record<string, string>;
+  /**
+   * Signing in to AWS from the page (`aws sso login` on this machine): running, with the address and the code to
+   * approve when the AWS CLI printed them, or how it failed.
+   */
+  awsSignIn?: { status: 'running'; url?: string; code?: string } | { status: 'failed'; detail: string };
+  /** Whether the AWS CLI is on this machine. Asked only while no AWS credentials work. */
+  awsCli?: { installed: boolean };
   /** Saving pasted AWS access keys as a profile on this machine. Never carries the keys. */
   awsKeys?: { status: 'saving' | 'saved' | 'failed'; detail?: string; profile?: string };
   /** Folders below the project that look like apps of their own, for an analysis that found nothing to run. */
@@ -314,7 +371,13 @@ export type WizardServerHooks = {
     agentId: string;
     modelId: string;
     mode?: 'low-cost' | 'standard' | 'production';
+    /** Read a project that already has a proposed configuration once more, and replace it. */
+    again?: boolean;
   }) => Promise<void> | void;
+  /** Called when the user stops the analysis that runs. The page goes back to what it showed before it. */
+  onStopAnalysis: () => Promise<WizardState> | WizardState;
+  /** Called when the user picks one of `nearbyApps`. Answers with that folder's wizard, which this address serves next. */
+  onOpenFolder?: (folder: string) => Promise<WizardServer>;
   /** Legacy mode endpoint retained for headless clients. The browser uses `onPreference`. */
   onMode: (mode: 'low-cost' | 'standard' | 'production') => Promise<WizardState> | WizardState;
   /** Called when one explicit infrastructure preference changes. */
@@ -360,17 +423,26 @@ export type WizardServerHooks = {
    * `onSignIn`: signing in and connecting finish minutes after the click.
    */
   onConsoleConnection: (action: 'connect' | 'dismiss') => Promise<void> | void;
-  /** The configuration edited by hand, in either format, or `null` to go back to the generated one. */
-  onConfigText?: (edit: { yaml: string } | { typescript: string } | null) => Promise<WizardState> | WizardState;
+  /**
+   * The configuration edited by hand, in either format, or `null` to go back to the generated one. `format` rewrites
+   * the edited file in the other format.
+   */
+  onConfigText?: (
+    edit: { yaml: string } | { typescript: string } | { format: 'yaml' | 'typescript' } | null
+  ) => Promise<WizardState> | WizardState;
   /**
    * The CloudFormation template the configuration under review compiles to, for the page's read-only view. Compiled
    * on this machine without AWS; absent when the session cannot compile.
    */
   onTemplate?: () => Promise<WizardTemplatePreview>;
   /** Sets one secret the configuration reads, in the user's AWS account. The value is never stored or logged here. */
-  onSecret?: (input: { name: string; value: string }) => Promise<WizardState> | WizardState;
+  onSecret?: (input: { name: string; value: string; replace: boolean }) => Promise<WizardState> | WizardState;
   /** The user says the secrets the configuration reads already exist in their AWS account. */
-  onSecretsConfirmed?: () => Promise<WizardState> | WizardState;
+  onSecretsConfirmed?: (confirmed: boolean) => Promise<WizardState> | WizardState;
+  /** Asks AWS again which of the secrets the configuration reads exist. */
+  onSecretsCheck?: () => Promise<WizardState> | WizardState;
+  /** Starts signing in to AWS with the profile the deploy uses, or stops a sign-in still running. */
+  onAwsSignIn?: (action: 'start' | 'cancel') => Promise<WizardState> | WizardState;
   /** Saves pasted AWS access keys as a profile on this machine, then checks the identity again. */
   onAwsKeys?: (input: { accessKeyId: string; secretAccessKey: string }) => Promise<WizardState> | WizardState;
   /** Deploys with another AWS profile on this machine: checks who it is, then the target again. */
@@ -451,6 +523,8 @@ export type WizardServer = {
    * without it would otherwise just stop existing — no goodbye in the terminal, no telemetry.
    */
   whenClosed: Promise<'idle' | 'explicit'>;
+  /** Answers a request that arrived on another wizard's `port`, after that wizard handed its page over to this one. */
+  handle: (request: IncomingMessage, response: ServerResponse, port: number) => void;
 };
 
 /**
@@ -493,6 +567,12 @@ export const startWizardServer = async ({
   let state: WizardState = { ...initialState, revision: (revision += 1) };
   const streams = new Set<ServerResponse>();
 
+  /**
+   * The wizard of the app folder the page went on to. It answers everything from then on, under its own secrets, so
+   * the page keeps its address (which over SSH is the only one that is forwarded).
+   */
+  let successor: WizardServer | undefined;
+
   let idleTimer: NodeJS.Timeout | undefined;
   let server: Server;
   /** Every open connection, so shutting down does not depend on the browser losing interest first. */
@@ -514,6 +594,7 @@ export const startWizardServer = async ({
    * page may well have been closed to be reopened later.
    */
   const inUse = (): boolean =>
+    successor !== undefined ||
     streams.size > 0 ||
     state.phase === 'analysing' ||
     state.deployment?.status === 'running' ||
@@ -536,7 +617,8 @@ export const startWizardServer = async ({
     if (idleTimer) clearTimeout(idleTimer);
     if (reloadTimer) clearTimeout(reloadTimer);
     watcher?.close();
-    for (const stream of streams) stream.end();
+    // The goodbye tells an open page that nothing more will come, so it does not have to guess from a dead connection.
+    for (const stream of streams) stream.end('event: closed\ndata: {}\n\n');
     streams.clear();
     // `server.close()` stops accepting and then waits for every open connection — and a browser
     // holds its keep-alive socket open long after the last request. Without destroying them the CLI
@@ -585,11 +667,14 @@ export const startWizardServer = async ({
     return cookie !== undefined && secretsMatch(cookie, secrets.sessionToken);
   };
 
-  server = createServer((request, response) => {
+  const handle: WizardServer['handle'] = (request, response, port) => {
+    if (successor !== undefined) {
+      successor.handle(request, response, port);
+      return;
+    }
     resetIdleTimer();
 
     void (async () => {
-      const port = (server.address() as AddressInfo | null)?.port ?? 0;
       const url = new URL(request.url ?? '/', `http://127.0.0.1:${port}`);
       const isNavigation = request.method === 'GET' && request.headers.accept?.includes('text/html') === true;
 
@@ -754,6 +839,7 @@ export const startWizardServer = async ({
             agentId?: unknown;
             modelId?: unknown;
             mode?: unknown;
+            again?: unknown;
           };
           if (typeof body.agentId !== 'string' || typeof body.modelId !== 'string') {
             json(response, 400, { error: 'Expected an agentId and a modelId.' });
@@ -773,7 +859,8 @@ export const startWizardServer = async ({
           await hooks.onStart({
             agentId: body.agentId,
             modelId: body.modelId,
-            ...(body.mode === undefined ? {} : { mode: body.mode as 'low-cost' | 'standard' | 'production' })
+            ...(body.mode === undefined ? {} : { mode: body.mode as 'low-cost' | 'standard' | 'production' }),
+            ...(body.again === true ? { again: true } : {})
           });
           // Whatever the hook published, which may already be further along than "started".
           json(response, 200, state);
@@ -840,6 +927,40 @@ export const startWizardServer = async ({
         return;
       }
 
+      if (url.pathname === '/api/stop-analysis' && request.method === 'POST') {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        json(response, 200, await hooks.onStopAnalysis());
+        return;
+      }
+
+      if (url.pathname === '/api/open-folder' && request.method === 'POST') {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        try {
+          const body = JSON.parse(await readBody(request)) as { folder?: unknown };
+          // Only a folder this server offered itself, so no request can point the CLI at another place on the disk.
+          if (
+            hooks.onOpenFolder === undefined ||
+            typeof body.folder !== 'string' ||
+            !(state.nearbyApps ?? []).includes(body.folder)
+          ) {
+            json(response, 400, { error: 'That folder is not one of the apps found here.' });
+            return;
+          }
+          successor = await hooks.onOpenFolder(body.folder);
+          // The page loads again with the folder's own one-time token, from the address it already has.
+          json(response, 200, { hash: new URL(successor.url).hash });
+        } catch (error) {
+          json(response, 400, { error: error instanceof Error ? error.message : 'Bad request.' });
+        }
+        return;
+      }
+
       if (url.pathname === '/api/recheck' && request.method === 'POST') {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
           json(response, 403, { error: 'Missing or invalid CSRF token.' });
@@ -885,7 +1006,9 @@ export const startWizardServer = async ({
           const body: unknown = text.trim() === '' ? {} : JSON.parse(text);
           const action = parseSignInAction(url.pathname.slice('/api/sign-in/'.length), body);
           if (action === undefined) {
-            json(response, 400, { error: 'That is not a supported sign-in request.' });
+            json(response, 400, {
+              error: "Couldn't start sign-in. Reload this page and try again."
+            });
             return;
           }
           await hooks.onSignIn(action);
@@ -938,7 +1061,9 @@ export const startWizardServer = async ({
             typeof body.region !== 'string' ||
             !/^[a-z]{2}(-gov)?-[a-z]+-\d$/.test(body.region)
           ) {
-            json(response, 400, { error: 'Expected a stage of up to 12 lowercase characters and an AWS region.' });
+            json(response, 400, {
+              error: "Couldn't continue. Use a stage up to 12 lowercase characters and an AWS region."
+            });
             return;
           }
           const expected = body.expected;
@@ -956,7 +1081,9 @@ export const startWizardServer = async ({
               expected.stackId.length < 1 ||
               expected.stackId.length > 2_048
             ) {
-              json(response, 400, { error: 'Expected the reviewed stack id for an update.' });
+              json(response, 400, {
+                error: "Couldn't match this update to a reviewed stack. Reload and try again."
+              });
               return;
             }
             confirmedExpected = { kind: 'update', stackId: expected.stackId };
@@ -990,7 +1117,9 @@ export const startWizardServer = async ({
             typeof body.region !== 'string' ||
             !/^[a-z]{2}(-gov)?-[a-z]+-\d$/.test(body.region)
           ) {
-            json(response, 400, { error: 'Expected a stage of up to 12 lowercase characters and an AWS region.' });
+            json(response, 400, {
+              error: "Couldn't continue. Use a stage up to 12 lowercase characters and an AWS region."
+            });
             return;
           }
           await hooks.onPipeline({ stage: body.stage, region: body.region });
@@ -1045,16 +1174,23 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request, 512 * 1024)) as { yaml?: unknown; typescript?: unknown };
+          const body = JSON.parse(await readBody(request, 512 * 1024)) as {
+            yaml?: unknown;
+            typescript?: unknown;
+            format?: unknown;
+          };
           const edit =
             typeof body.typescript === 'string'
               ? { typescript: body.typescript }
               : typeof body.yaml === 'string'
                 ? { yaml: body.yaml }
-                : body.yaml === null
-                  ? null
-                  : undefined;
-          const text = edit === null || edit === undefined ? '' : 'yaml' in edit ? edit.yaml : edit.typescript;
+                : body.format === 'yaml' || body.format === 'typescript'
+                  ? { format: body.format as 'yaml' | 'typescript' }
+                  : body.yaml === null
+                    ? null
+                    : undefined;
+          const text =
+            edit === null || edit === undefined || 'format' in edit ? '' : 'yaml' in edit ? edit.yaml : edit.typescript;
           if (edit === undefined || text.length > 256 * 1024) {
             json(response, 400, { error: 'Expected the configuration text, or null.' });
             return;
@@ -1083,7 +1219,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { name?: unknown; value?: unknown };
+          const body = JSON.parse(await readBody(request)) as { name?: unknown; value?: unknown; replace?: unknown };
           if (
             typeof body.name !== 'string' ||
             !/^[A-Za-z0-9_./+=@-]{1,256}$/.test(body.name) ||
@@ -1091,10 +1227,14 @@ export const startWizardServer = async ({
             body.value.length === 0 ||
             body.value.length > 32 * 1024
           ) {
-            json(response, 400, { error: 'Expected a secret name and a value of up to 32 KB.' });
+            json(response, 400, { error: "Couldn't save the secret. Enter a name and a value up to 32 KB." });
             return;
           }
-          json(response, 200, await hooks.onSecret({ name: body.name, value: body.value }));
+          json(
+            response,
+            200,
+            await hooks.onSecret({ name: body.name, value: body.value, replace: body.replace === true })
+          );
         } catch {
           json(response, 400, { error: 'Bad request.' });
         }
@@ -1110,7 +1250,35 @@ export const startWizardServer = async ({
           json(response, 403, { error: 'Missing or invalid CSRF token.' });
           return;
         }
-        json(response, 200, await hooks.onSecretsConfirmed());
+        try {
+          const body = JSON.parse(await readBody(request)) as { confirmed?: unknown };
+          json(response, 200, await hooks.onSecretsConfirmed(body.confirmed !== false));
+        } catch {
+          json(response, 400, { error: 'Bad request.' });
+        }
+        return;
+      }
+
+      if (url.pathname === '/api/secrets/check' && request.method === 'POST' && hooks.onSecretsCheck !== undefined) {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        json(response, 200, await hooks.onSecretsCheck());
+        return;
+      }
+
+      if (
+        (url.pathname === '/api/aws-sign-in/start' || url.pathname === '/api/aws-sign-in/cancel') &&
+        request.method === 'POST' &&
+        hooks.onAwsSignIn !== undefined
+      ) {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, { error: 'Missing or invalid CSRF token.' });
+          return;
+        }
+        // Which profile signs in is the session's to say; nothing from the browser reaches an argument list.
+        json(response, 200, await hooks.onAwsSignIn(url.pathname.endsWith('/start') ? 'start' : 'cancel'));
         return;
       }
 
@@ -1153,7 +1321,7 @@ export const startWizardServer = async ({
           const body = JSON.parse(await readBody(request)) as { profile?: unknown };
           // Only a name the session listed is used; the shape check keeps anything else out of an argument list.
           if (typeof body.profile !== 'string' || !/^[A-Za-z0-9_.+=@-]{1,128}$/.test(body.profile)) {
-            json(response, 400, { error: 'Expected the name of an AWS profile on this machine.' });
+            json(response, 400, { error: "Couldn't use that profile. Pick an AWS profile on this machine." });
             return;
           }
           json(response, 200, await hooks.onAwsProfile(body.profile));
@@ -1210,7 +1378,11 @@ export const startWizardServer = async ({
     })().catch(() => {
       if (!response.headersSent) json(response, 500, { error: 'Internal error.' });
     });
-  });
+  };
+
+  server = createServer((request, response) =>
+    handle(request, response, (server.address() as AddressInfo | null)?.port ?? 0)
+  );
 
   server.on('connection', (socket) => {
     sockets.add(socket);
@@ -1234,6 +1406,7 @@ export const startWizardServer = async ({
     publish,
     current: () => state,
     close,
-    whenClosed
+    whenClosed,
+    handle
   };
 };

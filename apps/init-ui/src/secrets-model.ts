@@ -6,6 +6,7 @@
  * with tables rather than through a browser.
  */
 
+import { maybeUnneededReason } from '@stacktape/config-inference/compose/first-deploy';
 import { requiredSecrets } from '@stacktape/config-inference/compose/required-secrets';
 import type { WizardState } from './session';
 
@@ -32,7 +33,7 @@ export type SecretEntry = {
   canGenerate: boolean;
   /** One line about it from the analysis, for an outside service: "Your app needs a RabbitMQ broker…". */
   note?: string;
-  /** Why the app may well run without it, when it looks that way: removing it from the config is then offered first. */
+  /** Why the app may well run without it, when it looks that way. */
   maybeUnneeded?: string;
 };
 
@@ -185,30 +186,6 @@ const outsideNote = (state: WizardState, secretName: string): string | undefined
   return gap === undefined ? undefined : firstSentence(gap.message);
 };
 
-/** Words in a variable that name error reporting and analytics: keys the app usually runs without. */
-const MONITORING =
-  /(^|_)(SENTRY|DATADOG|NEWRELIC|NEW_RELIC|HONEYCOMB|BUGSNAG|ROLLBAR|POSTHOG|SEGMENT|MIXPANEL|AMPLITUDE|LOGROCKET)(_|$)/;
-
-/**
- * Why the app may run without this secret, when the analysis gives a reason to think so: the code has a fallback, only a
- * webhook handler reads it, or it is an error-reporting or analytics key. Undefined when nothing says so.
- */
-export const maybeUnneededReason = (
-  variable: string,
-  fact: { required?: unknown } | undefined,
-  source: { file: string } | undefined
-): string | undefined => {
-  if (fact?.required === false) return 'Your code has a fallback for it.';
-  const upper = variable.toUpperCase();
-  if (/(^|_)WEBHOOKS?(_|$)/.test(upper) || (source !== undefined && /(^|\/)webhooks?(\/|\.|$)/i.test(source.file))) {
-    return 'Only webhooks need it. Leave it out until you set one up.';
-  }
-  if (MONITORING.test(upper) || /(^|_)DSN$/.test(upper)) {
-    return 'It is for error reporting or analytics. The app usually runs without it.';
-  }
-  return undefined;
-};
-
 /** "Your app needs a RabbitMQ broker, which Stacktape does not create. Use a hosted one…" → the first sentence. */
 export const firstSentence = (text: string): string => {
   const match = /^(.+?[.!?])(?:\s+(?=[A-Z`"])|$)/s.exec(text.trim());
@@ -337,6 +314,23 @@ export const planSecrets = (state: WizardState, resources: Resources): SecretsPl
   };
 };
 
+/** A secret left out of the configuration, kept on the list so it can be added back. */
+export type LeftOutSecret = { name: string; variable: string; reason?: string | undefined };
+
+/** The secrets left out so far, each with why the app may run without it when the analysis gives a reason. */
+export const leftOutSecrets = (state: WizardState): LeftOutSecret[] => {
+  const variables = (state.facts?.services ?? []).flatMap(variablesOf);
+  return (state.dismissedSecrets ?? []).map((name) => {
+    const variable = state.dismissedVariables?.[name] ?? name.toUpperCase();
+    const fact = variables.find((entry) => entry.name === variable);
+    return {
+      name,
+      variable,
+      reason: maybeUnneededReason(variable, fact, fact === undefined ? undefined : readingLine(fact))
+    };
+  });
+};
+
 /** A value from the project's `.env`, as the CLI read it for this page. */
 export type EnvironmentValues = { file: string; values: ReadonlyMap<string, string> };
 
@@ -375,29 +369,59 @@ export const initialDraft = (
   return fromEnvironment.trim() === '' ? undefined : { value: fromEnvironment, origin: 'env' };
 };
 
-/** A draft "Save" may send along with the others: something is in it, and it does not point at this machine. */
-export const isReadyDraft = (draft: SecretDraft | undefined): boolean =>
-  draft !== undefined && draft.value.trim() !== '' && localValueReason(draft.value) === undefined;
+/** A value people read, type or check themselves, so it is shown as it is: an address, a setting, a sign-in password. */
+export const isShownValue = (entry: SecretEntry): boolean =>
+  entry.kind !== 'secret' ||
+  entry.variable
+    .toUpperCase()
+    .split(/[^A-Z0-9]+/)
+    .some((word) => word === 'PASSWORD' || word === 'PASSPHRASE');
 
-const values = (count: number) => (count === 1 ? 'value' : 'values');
+/** The address of a service Stacktape does not create cannot be on this machine: AWS could not reach it. */
+export const isUnreachable = (entry: SecretEntry, value: string): boolean =>
+  entry.kind === 'outside' && localValueReason(value) === 'local';
+
+/** Whether the deploy can use what is in the row: something is, and it is not an address AWS cannot reach. */
+export const hasUsableValue = (entry: SecretEntry, draft: SecretDraft | undefined): boolean =>
+  draft !== undefined && draft.value.trim() !== '' && !isUnreachable(entry, draft.value);
 
 /**
- * "Next: …" for the secrets: what is still empty, then what came from `.env` but points at this machine, then saving
- * the rest. A verb and a count, the same words as the control it points at.
+ * Whether a row asks for the customer when the list first shows it: nothing to start with, or a value that looks like
+ * one for this machine. These lead the list; the rest already have their value.
  */
-export const secretsNextText = (
-  remaining: readonly SecretEntry[],
-  drafts: Readonly<Record<string, SecretDraft | undefined>>
+export const startsOpen = (draft: SecretDraft | undefined): boolean =>
+  draft === undefined || draft.value.trim() === '' || localValueReason(draft.value) !== undefined;
+
+/** "4 random values, 5 from .env and 2 in AWS": where the values of some rows come from. */
+export const valueSources = (
+  entries: readonly SecretEntry[],
+  drafts: Readonly<Record<string, SecretDraft | undefined>>,
+  inAws: ReadonlySet<string>,
+  environmentFile: string | undefined
 ): string => {
-  const empty = remaining.filter((entry) => (drafts[entry.name]?.value ?? '').trim() === '');
-  if (empty.length === 1) return `enter ${empty[0]!.variable}`;
-  if (empty.length > 1) {
-    return empty.every((entry) => entry.kind === 'outside')
-      ? `enter ${empty.length} service URLs`
-      : `enter ${empty.length} values`;
-  }
-  const local = remaining.filter((entry) => !isReadyDraft(drafts[entry.name]));
-  if (local.length > 0) return `change ${local.length} local ${values(local.length)}`;
-  const secrets = remaining.every((entry) => entry.kind !== 'setting');
-  return `save ${remaining.length} ${secrets ? (remaining.length === 1 ? 'secret' : 'secrets') : values(remaining.length)}`;
+  const count = (matches: (entry: SecretEntry) => boolean) => entries.filter(matches).length;
+  const saved = count((entry) => inAws.has(entry.name));
+  const of = (origin: SecretDraft['origin']) =>
+    count((entry) => !inAws.has(entry.name) && drafts[entry.name]?.origin === origin);
+  const random = of('random');
+  const parts = [
+    ...(random === 0 ? [] : [`${random} random`]),
+    ...(of('env') === 0 ? [] : [`${of('env')} from ${environmentFile ?? '.env'}`]),
+    ...(of('typed') === 0 ? [] : [`${of('typed')} typed here`]),
+    ...(saved === 0 ? [] : [`${saved} already in AWS`])
+  ];
+  return parts.length <= 1 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
 };
+
+/** Where the code reads a variable, short enough for one line: the file, and the folder it is in. */
+export const shortPath = (file: string, line: number): string => {
+  const parts = file.split('/');
+  const short = parts.length <= 2 ? file : `…/${parts.slice(-2).join('/')}`;
+  return `${file.length <= 34 ? file : short}:${line}`;
+};
+
+/** Why a secret could not be saved, in plain words; `permission` when this AWS login is not allowed to. */
+export const secretFailure = (detail: string): { text: string; isPermission: boolean } =>
+  /not authorized|AccessDenied|access denied/i.test(detail)
+    ? { text: 'This AWS login is not allowed to save secrets.', isPermission: true }
+    : { text: detail, isPermission: false };

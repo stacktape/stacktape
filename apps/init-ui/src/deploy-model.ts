@@ -192,7 +192,7 @@ const usefulDetail = (
     return message.replace(/^AWS credentials loaded\s*/i, '').replace(/^\((.*)\)$/, '$1') || undefined;
   }
   if (eventType === 'RESOLVE_CONFIG') return /\((\d+ AWS resources?)\)/.exec(message)?.[1];
-  if (eventType === 'INVALIDATE_CACHE') return 'Invalidation started';
+  if (eventType === 'INVALIDATE_CACHE') return 'Cache clear started';
   if (
     /^(Building code|Artifact uploaded|Container image uploaded|Deployment artifacts uploaded|Stack data refreshed|AWS metadata loaded|Deployment successful\.)$/.test(
       message
@@ -273,6 +273,11 @@ export const buildDeployModel = (
   };
 
   const line = (entry: Omit<LogEntry, 'key' | 'kind' | 'phase'>) => {
+    const last = log.at(-1);
+    // The CLI says the same more than once (each upload of an artifact): once is enough. A build's output stays whole.
+    if (entry.level !== 'output' && last?.kind === 'line' && last.text === entry.text && last.source === entry.source) {
+      return;
+    }
     log.push({ key: `l${log.length}`, kind: 'line', ...(logPhase === undefined ? {} : { phase: logPhase }), ...entry });
   };
 
@@ -308,7 +313,7 @@ export const buildDeployModel = (
       line({
         ...(time === undefined ? {} : { time }),
         level: event.ok === true ? 'success' : 'error',
-        text: event.ok === true ? 'Deploy finished' : (event.message ?? 'The deploy failed.')
+        text: event.ok === true ? 'Deploy finished' : (event.message ?? 'Deploy failed')
       });
       continue;
     }
@@ -424,7 +429,9 @@ export const buildDeployModel = (
     const started = epoch(resource.startedAt);
     const ended = epoch(resource.endedAt);
     const source = resource.type;
-    if (started !== undefined) {
+    const isDone = resource.status === 'complete' && ended !== undefined;
+    // One line per resource: the one that says it is done takes the place of the one that said it started.
+    if (started !== undefined && !isDone) {
       resourceLines.push({
         key: `r-${resource.id}-start`,
         kind: 'line',
@@ -435,7 +442,7 @@ export const buildDeployModel = (
         text: `${verb[0]} ${resource.id}`
       });
     }
-    if (resource.status === 'complete' && ended !== undefined) {
+    if (isDone) {
       resourceLines.push({
         key: `r-${resource.id}-end`,
         kind: 'line',

@@ -95,7 +95,7 @@ export const plainNote = (gap: { subject: string; message: string }, configPath 
       key: subject,
       file,
       title: `\`${object}\` from ${file} is not deployed`,
-      body: `It uses ${keys}, which init could not carry over${consequence === undefined ? '' : `: ${consequence}`}. If you need it, add it to ${configPath} with an equivalent setting.`
+      body: `It uses ${keys}, which Stacktape couldn't carry over${consequence === undefined ? '' : `: ${consequence}`}. Add an equivalent setting in ${configPath} if you need it.`
     };
   }
   const first = /^(.+?[.!?])(?:\s+(?=[A-Z`"])|$)/s.exec(message.trim());

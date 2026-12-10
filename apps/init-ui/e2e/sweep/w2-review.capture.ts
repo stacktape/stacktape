@@ -2,7 +2,6 @@ import type { Locator, Page } from '@playwright/test';
 import type { WizardScenario } from '../fixtures';
 import { journey, type FlowContext, type Shot } from './shoot';
 import {
-  closeOverlay,
   editorStatus,
   failRequest,
   holdRequest,
@@ -17,6 +16,22 @@ import {
 } from './walk';
 
 const { flow } = journey('w2-review');
+
+/**
+ * Closes an open tooltip or menu. A resource's panel takes Escape as its way back, so the key is pressed only while
+ * something is open over the page.
+ */
+const closeOverlay = async (page: Page) => {
+  const overlay = page.locator('.stp-ui-tooltip, [role="listbox"]');
+  /* oxlint-disable no-await-in-loop -- each Escape closes one overlay */
+  for (let left = 4; left > 0 && (await overlay.count()) > 0; left -= 1) {
+    await page.keyboard.press('Escape');
+    await pause(page, 120);
+  }
+  /* oxlint-enable no-await-in-loop */
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+};
 
 /** The world of most flows: a new developer whose machine is set up, with no Stacktape account. */
 const NEWCOMER = { account: 'signed-out', agents: ['claude-code'] } as const satisfies Partial<WizardScenario>;
@@ -301,7 +316,7 @@ flow('The database, changed', SAAS, async (context) => {
     title: `${label}, deleting no longer blocked`,
     note: 'They turned off “Block deleting”.',
     sizes: DESKTOP,
-    reach: () => page.getByRole('switch', { name: 'Block deleting' }).click()
+    reach: () => page.getByRole('tablist', { name: 'Block deleting' }).getByRole('tab', { name: 'Off' }).click()
   });
   await shootChange(context, {
     title: `${label}, an alarm turned off`,
@@ -438,6 +453,15 @@ const replaceAll = async (page: Page, change: (text: string) => string) => {
   await page.keyboard.press('Control+V');
 };
 
+/** The panel names a problem, and the deploy waits for it. */
+const hasProblem = async (page: Page) => {
+  await editorStatus(page).locator('.ws-problem[data-tone="error"]:not([data-checking])').waitFor({ timeout: 25_000 });
+  await pause(page, 1500);
+};
+
+const cloudFormationTab = (page: Page) => page.getByRole('tab', { name: /^CloudFormation$/ });
+const fileTab = (page: Page) => page.getByRole('tab', { name: /^stacktape/ }).filter({ visible: true });
+
 flow('Editing the YAML', SAAS, async (context) => {
   const { page, shoot } = context;
   await reviewOf(context)();
@@ -525,27 +549,40 @@ flow('Editing the YAML', SAAS, async (context) => {
     .catch(() => {});
   await shoot({
     title: 'Settings while the file has hand edits',
-    note: 'After editing the file by hand they opened the database: the choice that would rewrite the file waits.',
+    note: 'After editing the file by hand they opened the database: its settings write into the edited file.',
     sizes: TWO,
     reach: () => openResource(page, 'Postgres database')
   });
   await shoot({
     title: 'All resources while the file has hand edits',
-    note: 'Back on all resources with a hand-edited file: the region waits too.',
+    note: 'Back on all resources with a hand-edited file.',
     sizes: TWO,
     reach: () => backToAll(page)
   });
   await shoot({
+    title: 'The file, edits discarded',
+    note: 'They pressed “Discard” in the line under the file.',
+    sizes: TWO,
+    viewportOnly: true,
+    reach: async () => {
+      await showFile(page);
+      await editorStatus(page).getByRole('button', { name: 'Discard' }).click();
+      await editorStatus(page).getByRole('button', { name: 'Undo' }).waitFor();
+      await pause(page, 800);
+    }
+  });
+  await editorStatus(page)
+    .getByRole('button', { name: 'Undo' })
+    .click()
+    .catch(() => {});
+  await shoot({
     title: 'The file, a key Stacktape does not know',
     note: 'They mistyped a property (“instanceSizee”) in stacktape.yml.',
-    sizes: TWO,
+    viewportOnly: true,
     reach: async () => {
       await showFile(page);
       await replaceAll(page, (text) => text.replace('instanceSize:', 'instanceSizee:'));
-      await editorStatus(page)
-        .getByText(/problem/)
-        .waitFor({ timeout: 15_000 });
-      await pause(page, 800);
+      await hasProblem(page);
     }
   });
   await shoot({
@@ -555,23 +592,25 @@ flow('Editing the YAML', SAAS, async (context) => {
       await replaceAll(page, (text) =>
         text.replace('resources:', 'resources: [').replaceAll('instanceSizee', 'instanceSize')
       );
-      await page.locator('.ws-editor-status[data-tone="error"]').waitFor();
-      await pause(page, 1500);
+      await hasProblem(page);
     }
   });
   await shoot({
+    title: 'Review while the file is broken',
+    note: 'The picture, the rows and the price are those of the last file that worked.',
+    reach: () => showPicture(page)
+  });
+  await showFile(page);
+  await shoot({
     title: 'CloudFormation while the file is broken',
     note: 'With the broken file they opened the CloudFormation tab.',
-    sizes: TWO,
     viewportOnly: true,
     reach: async () => {
-      await page.getByRole('tab', { name: /^(CloudFormation|Template)$/ }).click();
+      await cloudFormationTab(page).click();
       await pause(page, 2000);
     }
   });
-  await page
-    .getByRole('tab', { name: /^stacktape/ })
-    .last()
+  await fileTab(page)
     .click()
     .catch(() => {});
   await shoot({
@@ -588,7 +627,6 @@ flow('Editing the YAML', SAAS, async (context) => {
   });
 });
 
-// Its own flow: after “Changes” was opened once, the click does nothing (the editor it talks to is gone).
 flow('A problem in the YAML', SAAS, async (context) => {
   const { page, shoot } = context;
   await reviewOf(context)();
@@ -601,8 +639,7 @@ flow('A problem in the YAML', SAAS, async (context) => {
     hover: true,
     reach: async () => {
       await replaceAll(page, (text) => text.replace('instanceSize:', 'instanceSizee:'));
-      await editorStatus(page).locator('button.ws-statusbar-problem').click({ timeout: 15_000 });
-      await page.locator('#config-file .marker-widget').waitFor({ timeout: 5000 });
+      await editorStatus(page).locator('.ws-problem-go').click({ timeout: 15_000 });
       await pause(page, 600);
     }
   });
@@ -650,9 +687,9 @@ flow('Adding a resource by hand', SAAS, async (context) => {
     reach: async () => {
       await showFile(page);
       await replaceAll(page, (text) => text.replace('type: redis', 'type: redis-cache'));
+      await hasProblem(page);
+      await cloudFormationTab(page).click();
       await pause(page, 1500);
-      await page.getByRole('tab', { name: /^(CloudFormation|Template)$/ }).click();
-      await page.locator('.ws-cf-empty').waitFor({ timeout: 30_000 });
     }
   });
   await shoot({
@@ -661,10 +698,7 @@ flow('Adding a resource by hand', SAAS, async (context) => {
     sizes: TWO,
     viewportOnly: true,
     reach: async () => {
-      await page
-        .getByRole('tab', { name: /^stacktape/ })
-        .last()
-        .click();
+      await fileTab(page).click();
       await showPicture(page);
     }
   });
@@ -680,10 +714,7 @@ flow('Editing the TypeScript', SAAS, async (context) => {
     reach: async () => {
       await page.getByRole('tab', { name: /^(TypeScript|TS)$/ }).click();
       await page.locator('#config-file .view-lines', { hasText: 'defineConfig' }).waitFor({ timeout: 20_000 });
-      await editorStatus(page)
-        .getByText('No type errors')
-        .waitFor({ timeout: 20_000 })
-        .catch(() => {});
+      await pause(page, 2500);
     }
   });
   const editor = page.locator('#config-file .monaco-editor').first();
@@ -705,7 +736,7 @@ flow('Editing the TypeScript', SAAS, async (context) => {
   };
   await shoot({
     title: 'The TypeScript edited by hand',
-    note: 'They turned off deletionProtection in stacktape.ts. The YAML tab is off while there are edits.',
+    note: 'They turned off deletionProtection in stacktape.ts.',
     sizes: TWO,
     reach: async () => {
       await replaceLine('deletionProtection', 'deletionProtection: false,');
@@ -715,7 +746,7 @@ flow('Editing the TypeScript', SAAS, async (context) => {
   });
   await shoot({
     title: 'Settings while the TypeScript has edits',
-    note: 'With hand edits in stacktape.ts they opened the database: every setting is off and says why.',
+    note: 'With hand edits in stacktape.ts they opened the database: its settings write into their code.',
     sizes: TWO,
     viewportOnly: true,
     reach: () => openResource(page, 'Postgres database')
@@ -729,10 +760,8 @@ flow('Editing the TypeScript', SAAS, async (context) => {
       await backToAll(page);
       await showFile(page);
       await replaceLine('deletionProtection', "deletionProtection: 'no',");
-      await editorStatus(page)
-        .getByText(/problem/)
-        .waitFor({ timeout: 20_000 });
-      await pause(page, 2500);
+      await hasProblem(page);
+      await pause(page, 1500);
     }
   });
   await shoot({
@@ -742,8 +771,8 @@ flow('Editing the TypeScript', SAAS, async (context) => {
     viewportOnly: true,
     reach: async () => {
       await replaceLine('deletionProtection', 'deletionProtection: (');
-      await page.locator('.ws-editor-status[data-tone="error"]').waitFor({ timeout: 20_000 });
-      await pause(page, 2500);
+      await hasProblem(page);
+      await pause(page, 1500);
     }
   });
 });
@@ -752,7 +781,7 @@ flow('The CloudFormation view', SAAS, async (context) => {
   const { page, shoot } = context;
   await reviewOf(context)();
   await showFile(page);
-  const tab = page.getByRole('tab', { name: /^(CloudFormation|Template)$/ });
+  const tab = cloudFormationTab(page);
   const select = page.locator('#config-file .ws-cf-select').filter({ visible: true });
   const release = await holdRequest(page, '/api/template');
   await shoot({
@@ -878,12 +907,12 @@ flow('A Remix app with SQLite, from Fly.io', { project: 'epic-stack', ...NEWCOME
   });
   await shootDetails(context, 'SQLite disk');
   await shoot({
-    title: 'File storage, its settings',
-    note: 'They clicked the file storage’s row.',
+    title: 'Storage bucket, its settings',
+    note: 'They clicked the storage bucket’s row.',
     sizes: TWO,
-    reach: () => openResource(page, 'File storage')
+    reach: () => openResource(page, 'Storage bucket')
   });
-  await shootDetails(context, 'File storage');
+  await shootDetails(context, 'Storage bucket');
 });
 
 flow(

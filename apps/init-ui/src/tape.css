@@ -1,0 +1,209 @@
+/*
+ * The tape: Stacktape's logo is "stack" beside "tape" printed on a torn strip of teal tape, and the wizard reuses that
+ * strip where the Console does (`apps/console/ui/src/styles/tape.ts` is the original; keep the two alike). Menus are
+ * torn along the bottom, labels are label-maker tape, the selected segmented tab is a piece of grey tape, a one-line
+ * tooltip is a short piece of it. Buttons are not tape. Corners are square everywhere: the radius variables are 0
+ * and only true circles (`50%`) stay round.
+ *
+ * Unlayered on purpose: these rules are above the shared controls' `stacktape-ui` layer and the wizard's own
+ * `components` layer, like the Console's.
+ */
+
+/* Twice, to outrank the plain `:root` of the design tokens: the diagram's stylesheet brings them in again, later. */
+:root:root {
+  --stp-radius-small: 0;
+  --stp-radius-medium: 0;
+  --stp-radius-large: 0;
+  --stp-button-radius: 0;
+  --stp-field-radius: 0;
+  --stp-dialog-radius: 0;
+  --stp-tooltip-radius: 0;
+  --stp-menu-radius: 0;
+  --stp-menu-item-radius: 0;
+  --stp-selection-card-radius: 0;
+  --stp-tabs-radius: 0;
+  --stp-tab-radius: 0;
+  --stp-tab-indicator-radius: 0;
+  --stp-ui-command-radius: 0;
+
+  /* The logo's teeth: the distance between two tips and how deep they cut. */
+  --w-tape-pitch: 7.25px;
+  --w-tape-depth: 3.4px;
+  --w-tape-teal: linear-gradient(180deg, #1c8a85, #14706d);
+  --w-tape-teal-edge: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --w-tape-grey: var(--stp-control-surface, linear-gradient(180deg, rgb(52, 60, 60), rgb(44, 51, 51)));
+  --w-tape-grey-edge: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  /* A label: four small teeth at each end, sized to its text. */
+  --w-tape-label: polygon(
+    0.16em 0,
+    calc(100% - 0.16em) 0,
+    100% 12.5%,
+    calc(100% - 0.16em) 25%,
+    100% 37.5%,
+    calc(100% - 0.16em) 50%,
+    100% 62.5%,
+    calc(100% - 0.16em) 75%,
+    100% 87.5%,
+    calc(100% - 0.16em) 100%,
+    0.16em 100%,
+    0 87.5%,
+    0.16em 75%,
+    0 62.5%,
+    0.16em 50%,
+    0 37.5%,
+    0.16em 25%,
+    0 12.5%
+  );
+  /* Torn along the bottom, a whole number of teeth across. */
+  --w-tape-torn-bottom: conic-gradient(from -45deg at 50% 100%, #0000, #000 1deg 89deg, #0000 90deg) 0 0 /
+    var(--w-tape-pitch) 100% round;
+}
+
+/* ── Menus ─────────────────────────────────────────────────────────────────────────────────────── *
+ * A strip pulled off a roll: straight where it hangs from its field, torn along the bottom. The menu itself is not
+ * cut, so its shadow stays whole; two layers draw it, the border colour and 1 px inside it the fill. */
+
+html:root .stp-select__menu {
+  isolation: isolate;
+  padding-bottom: 8px;
+  border-color: transparent;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.3) 4.4px, transparent 4.4px);
+  box-shadow: 0 22px 52px rgba(0, 0, 0, 0.5);
+}
+
+html:root .stp-select__menu::before,
+html:root .stp-select__menu::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  mask: var(--w-tape-torn-bottom);
+}
+
+html:root .stp-select__menu::before {
+  inset: -1px;
+  background: rgb(47, 52, 52);
+}
+
+html:root .stp-select__menu::after {
+  inset: 0 0 0.4px;
+  background: rgb(34, 40, 40);
+  box-shadow: var(--w-tape-grey-edge);
+}
+
+/* ── Segmented tabs ────────────────────────────────────────────────────────────────────────────── *
+ * Pieces of one strip of tape, torn where they meet so neighbours fit, cut straight at the two outer ends. Only the
+ * selected piece is filled. */
+
+html:root .stp-ui-tabs--segmented .stp-ui-tab {
+  /* How far each end's teeth cut: both ends, unless the piece is first or last. */
+  --left: var(--w-tape-depth);
+  --right: var(--w-tape-depth);
+  background: transparent;
+  clip-path: polygon(
+    var(--left) 0,
+    100% 0,
+    calc(100% - var(--right)) 12.5%,
+    100% 25%,
+    calc(100% - var(--right)) 37.5%,
+    100% 50%,
+    calc(100% - var(--right)) 62.5%,
+    100% 75%,
+    calc(100% - var(--right)) 87.5%,
+    100% 100%,
+    var(--left) 100%,
+    0 87.5%,
+    var(--left) 75%,
+    0 62.5%,
+    var(--left) 50%,
+    0 37.5%,
+    var(--left) 25%,
+    0 12.5%
+  );
+}
+
+html:root .stp-ui-tabs--segmented:not(.stp-ui-tabs--grouped) .stp-ui-tab {
+  padding-inline: calc(var(--stp-tab-padding-x, 12px) + 5px);
+}
+
+html:root .stp-ui-tabs--segmented .stp-ui-tab:not(.stp-ui-tab ~ .stp-ui-tab) {
+  --left: 0px;
+}
+
+html:root .stp-ui-tabs--segmented .stp-ui-tab:not(:has(~ .stp-ui-tab)) {
+  --right: 0px;
+}
+
+html:root .stp-ui-tabs--segmented .stp-ui-tab:hover:not(:disabled, .stp-ui-tab--active) {
+  background: rgba(255, 255, 255, 0.045);
+}
+
+html:root .stp-ui-tabs--segmented .stp-ui-tabs__indicator {
+  display: none;
+}
+
+html:root .stp-ui-tabs--segmented .stp-ui-tab.stp-ui-tab--active::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--w-tape-grey);
+  box-shadow: var(--w-tape-grey-edge);
+  pointer-events: none;
+}
+
+/* ── Labels and one-line tooltips ──────────────────────────────────────────────────────────────── */
+
+html:root .stp-ui-badge {
+  padding-inline: 0.75em;
+  border-color: transparent;
+  border-radius: 0;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(0, 0, 0, 0.08));
+  background-origin: border-box;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  clip-path: var(--w-tape-label);
+}
+
+/* The wizard's own small label: a time, a state, a count. Colour comes from the rule that uses it. */
+.w-tape {
+  padding: 3px 0.85em;
+  clip-path: var(--w-tape-label);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(0, 0, 0, 0.08));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+html:root .stp-ui-tooltip--label {
+  padding-inline: 13px;
+  border-color: transparent;
+  background: var(--w-tape-grey);
+  background-origin: border-box;
+  box-shadow: var(--w-tape-grey-edge);
+  clip-path: polygon(
+    var(--w-tape-depth) 0,
+    calc(100% - var(--w-tape-depth)) 0,
+    100% 12.5%,
+    calc(100% - var(--w-tape-depth)) 25%,
+    100% 37.5%,
+    calc(100% - var(--w-tape-depth)) 50%,
+    100% 62.5%,
+    calc(100% - var(--w-tape-depth)) 75%,
+    100% 87.5%,
+    calc(100% - var(--w-tape-depth)) 100%,
+    var(--w-tape-depth) 100%,
+    0 87.5%,
+    var(--w-tape-depth) 75%,
+    0 62.5%,
+    var(--w-tape-depth) 50%,
+    0 37.5%,
+    var(--w-tape-depth) 25%,
+    0 12.5%
+  );
+}
+
+::selection {
+  background: rgba(28, 138, 133, 0.55);
+  color: #fff;
+}

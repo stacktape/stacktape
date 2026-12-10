@@ -1,0 +1,1156 @@
+/*
+ * The Deploy step: the card of what the deploy needs, and the summary that carries its button. Colours and sizes are
+ * the shared --w-* variables.
+ *
+ * From 1200 px up the summary sits beside the card; below that it follows the card, and the button is in the bar.
+ */
+
+@layer components {
+  /* ── Layout ──────────────────────────────────────────────────────────────────────────────── */
+
+  .w-deploy-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .w-deploy-main {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  .w-deploy-main > .w-terminal {
+    margin-top: 0;
+  }
+
+  .w-deploy-side {
+    display: none;
+  }
+
+  @media (min-width: 1200px) {
+    .w-main.is-form:has(.w-deploy) {
+      max-width: calc(var(--w-column) + 372px + 2 * var(--w-gutter));
+    }
+
+    .w-deploy .w-deploy-grid {
+      grid-template-columns: minmax(0, 1fr) 348px;
+      align-items: start;
+      gap: 24px;
+    }
+
+    /* It stays in view while the card scrolls; taller than the window, it scrolls by itself. */
+    .w-deploy .w-deploy-side {
+      display: block;
+      position: sticky;
+      top: calc(var(--w-header-h) + 24px);
+      max-height: calc(100vh - var(--w-header-h) - 48px);
+      overflow-y: auto;
+    }
+
+    .w-deploy .w-bar,
+    .w-deploy .w-deploy-main > .w-summary {
+      display: none;
+    }
+
+    .w-main.is-form:has(.w-deploy) {
+      padding-bottom: 48px;
+    }
+  }
+
+  /* ── The card's parts ────────────────────────────────────────────────────────────────────── */
+
+  .w-checks {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* A part: its mark, its title and "Change" on one row, then one line about it, or its controls. */
+  .w-check {
+    --w-check-x: 20px;
+    --w-check-y: 16px;
+    --w-check-gap: 14px;
+
+    scroll-margin: 96px;
+  }
+
+  .w-check + .w-check {
+    border-top: 1px solid var(--w-line);
+  }
+
+  .w-check-head {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: var(--w-check-gap);
+    padding: var(--w-check-y) var(--w-check-x) 0;
+  }
+
+  .w-check-body {
+    padding: 0 var(--w-check-x) var(--w-check-y) calc(var(--w-check-x) + 20px + var(--w-check-gap));
+  }
+
+  /* What is left to do is not a warning: its ring is grey. Red is for what stops the deploy. */
+  .w-deploy .w-status.is-todo {
+    border-color: var(--w-subtle);
+  }
+
+  .w-check-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    min-width: 0;
+    margin: 0;
+    color: var(--w-text);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+
+  .w-check-title > .w-info {
+    margin-left: -3px;
+  }
+
+  .w-check.is-waiting .w-check-title {
+    color: var(--w-muted);
+  }
+
+  .w-state {
+    color: var(--w-subtle);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+  }
+
+  .w-check-aside {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+  }
+
+  .w-check-content {
+    --w-expand-gap: 14px;
+
+    display: flex;
+    flex-direction: column;
+    gap: var(--w-expand-gap);
+    padding-top: 6px;
+  }
+
+  .w-check-content > .w-check-meta,
+  .w-path-body .w-check-meta,
+  .w-relogin .w-check-meta,
+  .w-target-another .w-check-meta,
+  .w-stack-problem .w-check-meta {
+    margin: 0;
+  }
+
+  /* A button that asks AWS again, and what it found. */
+  .w-check-again {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+  }
+
+  .w-check-again > .w-quiet:empty {
+    display: none;
+  }
+
+  /* A disclosure, or a choice, opens right under its own line: the column's gap is around it, not in it. */
+  .w-fold,
+  .w-choice-card {
+    --w-expand-gap: 0px;
+  }
+
+  .w-disclosure-body {
+    padding: 8px 0 2px;
+  }
+
+  /* ── Where it deploys ────────────────────────────────────────────────────────────────────── */
+
+  .w-target {
+    --w-target-label: 116px;
+
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 4px;
+  }
+
+  .w-target-row {
+    display: grid;
+    grid-template-columns: var(--w-target-label) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+
+  .w-target-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    color: var(--w-muted);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+  }
+
+  .w-target-control {
+    --w-expand-gap: 6px;
+
+    display: flex;
+    flex-direction: column;
+    gap: var(--w-expand-gap);
+    min-width: 0;
+  }
+
+  .w-target-region {
+    max-width: 320px;
+  }
+
+  /* The field is as narrow as a name; what is wrong with it has the whole line. */
+  .w-target-stage .stp-ui-text-field__surface {
+    max-width: 200px;
+  }
+
+  .w-target-hint {
+    margin: 0;
+    color: var(--w-subtle);
+    font-size: 12px;
+    line-height: 16px;
+    overflow-wrap: anywhere;
+  }
+
+  .w-target-hint .w-link {
+    color: var(--w-muted);
+  }
+
+  /* What cannot be picked here, said as text: no box around it. */
+  .w-target-static {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+  }
+
+  .w-acct-logo {
+    flex: none;
+    color: var(--w-muted);
+  }
+
+  /* The account in the control: the profile as a code chip, the alias, the ID quieter. One line, cut at the end. */
+  .w-acct {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .w-acct > * {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .w-acct-profile {
+    flex: 0 1 auto;
+    padding: 1px 6px;
+    background: var(--w-code-fill);
+    color: var(--w-muted);
+    font-family: var(--w-mono);
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  /* The account's own name is the last thing to be cut. */
+  .w-acct-name {
+    flex: none;
+    max-width: 100%;
+    color: var(--w-text-strong);
+    font-weight: 600;
+  }
+
+  .w-acct-name.is-id {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .w-acct-id {
+    flex: 0 9 auto;
+    color: var(--w-subtle);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .w-acct-id.is-problem {
+    color: var(--w-error);
+  }
+
+  .w-target-hint-id {
+    display: none;
+  }
+
+  /* What stops a deploy to this stack, lined up with the controls. */
+  .w-stack-busy,
+  .w-stack-problem {
+    margin: 4px 0 0 calc(var(--w-target-label) + 16px);
+  }
+
+  .w-stack-busy {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .w-stack-problem {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-left: 14px;
+    border-left: 2px solid var(--w-error);
+    scroll-margin: 96px;
+  }
+
+  .w-stack-title {
+    margin: 0;
+    color: var(--w-text);
+    font-weight: 600;
+  }
+
+  .w-stack-title + .w-check-meta {
+    margin-top: -6px;
+  }
+
+  /* ── Getting a working AWS login ─────────────────────────────────────────────────────────── */
+
+  .w-relogin,
+  .w-path-body,
+  .w-aws-other,
+  .w-target-another {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .w-keys {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .is-wrong .stp-ui-text-field__surface,
+  .is-wrong > .stp-ui-text-field__surface {
+    --stp-field-border: var(--w-error);
+  }
+
+  .w-steady {
+    min-width: 136px;
+  }
+
+  .w-steps-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: w-step;
+  }
+
+  .w-steps-list > li {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 10px;
+    color: var(--w-muted);
+    counter-increment: w-step;
+  }
+
+  .w-steps-list > li::before {
+    content: counter(w-step);
+    display: grid;
+    width: 20px;
+    height: 20px;
+    margin-top: 1px;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--w-code-fill);
+    color: var(--w-muted);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .w-step-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  /* ── Choices ─────────────────────────────────────────────────────────────────────────────── */
+
+  /* Each choice is a card, and what picking it asks for opens inside the card. */
+  .w-choice-cards {
+    --stp-checkbox-border: rgba(255, 255, 255, 0.42);
+
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+    scroll-margin: 96px;
+  }
+
+  .w-choice-cards > legend {
+    margin: 0 0 10px;
+    padding: 0;
+    color: var(--w-text);
+    font-weight: 600;
+    line-height: 22px;
+  }
+
+  .w-choice-card {
+    border: 1px solid var(--w-line-strong);
+    background: var(--w-well);
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease;
+  }
+
+  /* Hover only sharpens the outline: an unchosen card under the pointer must not look chosen. */
+  .w-choice-card:not(.is-disabled):hover {
+    border-color: rgba(255, 255, 255, 0.28);
+  }
+
+  .w-choice-card.is-checked,
+  .w-choice-card.is-checked:hover {
+    border-color: var(--w-brand-line);
+    background: var(--w-brand-soft);
+  }
+
+  .w-choice-card .stp-ui-radio {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 11px 14px;
+  }
+
+  .w-choice-card .stp-ui-radio__control {
+    margin-top: 1px;
+  }
+
+  .w-choice-card .stp-ui-radio__content {
+    flex: 1;
+    gap: 2px;
+    color: var(--w-text);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+
+  .w-choice-card .stp-ui-radio__description {
+    color: var(--w-muted);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+  }
+
+  .w-choice-label {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+
+  .w-choice-aside {
+    flex: none;
+  }
+
+  .w-choice-body,
+  .w-choice-footer {
+    padding: 2px 14px 14px 44px;
+  }
+
+  /* ── The secrets ─────────────────────────────────────────────────────────────────────────── */
+
+  .w-secrets {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .w-secret-list {
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid var(--w-line);
+    list-style: none;
+  }
+
+  /* A row: the variable and where the code reads it, its value, and the one thing to do instead. */
+  .w-secret {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 300px) 52px;
+    gap: 4px 12px;
+    align-items: start;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--w-line);
+    scroll-margin: 96px;
+  }
+
+  .w-secret-more {
+    margin-top: 8px;
+  }
+
+  .w-secret-label {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    min-height: 36px;
+  }
+
+  /* The whole name, wrapped if it must: a cut-off variable name cannot be matched against the code. */
+  .w-secret-name {
+    color: var(--w-text);
+    font-family: var(--w-mono);
+    font-size: 13px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+
+  .w-secret-source {
+    color: var(--w-subtle);
+    font-size: 12px;
+    line-height: 16px;
+    overflow-wrap: anywhere;
+  }
+
+  .w-secret-path {
+    font-family: var(--w-mono);
+    font-size: 11px;
+  }
+
+  .w-secret-source > span + .w-secret-random {
+    margin-left: 8px;
+  }
+
+  .w-secret-random {
+    color: var(--w-muted);
+    white-space: nowrap;
+  }
+
+  .w-secret-form {
+    min-width: 0;
+  }
+
+  .w-secret-form .stp-ui-text-field__message-slot {
+    padding-bottom: 2px;
+  }
+
+  .w-secret-eye {
+    display: grid;
+    width: 26px;
+    height: 26px;
+    margin-right: -8px;
+    padding: 0;
+    place-items: center;
+    border: none;
+    background: none;
+    color: var(--w-subtle);
+    cursor: pointer;
+  }
+
+  .w-secret-eye:hover {
+    color: var(--w-text);
+  }
+
+  .w-secret-saved {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 12px;
+    min-width: 0;
+    min-height: 36px;
+  }
+
+  .w-secret-value {
+    min-width: 0;
+    color: var(--w-muted);
+    font-family: var(--w-mono);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  .w-secret-kept {
+    flex-basis: 100%;
+    color: var(--w-muted);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .w-secret-action {
+    justify-self: end;
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .w-secret.is-left-out .w-secret-name {
+    color: var(--w-subtle);
+  }
+
+  .w-secret-out {
+    align-self: center;
+    margin: 0;
+    color: var(--w-subtle);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .w-secret-aside {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    color: var(--w-subtle);
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .w-secret-aside .w-code {
+    font-size: 11px;
+  }
+
+  .w-secret-request {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .w-secret-request-text {
+    margin: 0;
+    padding: 10px 14px;
+    background: var(--w-well);
+    box-shadow: var(--w-shadow-field);
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+
+  /* ── Notes ───────────────────────────────────────────────────────────────────────────────── */
+
+  .w-deploy-notes {
+    padding: 10px var(--w-check-x);
+  }
+
+  .w-deploy-notes > .w-disclosure {
+    gap: 0;
+    margin: 0;
+    text-align: left;
+  }
+
+  .w-deploy-notes > .w-disclosure > .w-chevron {
+    width: 20px;
+    margin-right: var(--w-check-gap);
+  }
+
+  .w-notes-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 2px 0 4px calc(20px + var(--w-check-gap));
+    list-style: none;
+  }
+
+  .w-notes-list li {
+    padding: 10px 0;
+  }
+
+  .w-notes-list li + li {
+    border-top: 1px solid var(--w-line);
+  }
+
+  .w-note-title {
+    margin: 0;
+    color: var(--w-text);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+
+  .w-note-body {
+    margin: 2px 0 0;
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+
+  /* ── The summary: what the click creates where, what it costs and how long it takes ──────── */
+
+  .w-summary {
+    display: flex;
+    flex-direction: column;
+    background: var(--w-panel-fill);
+    box-shadow: var(--w-shadow-rest);
+  }
+
+  .w-summary-head {
+    padding: 16px 20px 12px;
+    border-bottom: 1px solid var(--w-line);
+  }
+
+  .w-summary-eyebrow {
+    margin: 0;
+    color: var(--w-subtle);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .w-summary-stack {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 10px;
+    margin: 4px 0 0;
+    color: var(--w-text-strong);
+    font-family: var(--w-mono);
+    font-size: 15px;
+    line-height: 22px;
+    overflow-wrap: anywhere;
+  }
+
+  .w-summary-stack .stp-ui-badge {
+    font-family: Montserrat, sans-serif;
+  }
+
+  .w-summary-where {
+    margin: 2px 0 0;
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+
+  .w-summary-parts {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 4px 20px;
+    list-style: none;
+  }
+
+  .w-summary-parts li {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: center;
+    padding: 7px 0;
+  }
+
+  .w-summary-parts li + li {
+    border-top: 1px dashed var(--w-line);
+  }
+
+  .w-summary-key {
+    justify-self: center;
+    color: var(--w-subtle);
+  }
+
+  .w-summary-part {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .w-summary-part-name {
+    color: var(--w-text);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+  }
+
+  .w-summary-part-kind {
+    color: var(--w-subtle);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .w-summary-part-price {
+    color: var(--w-text);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .w-summary-part-price.is-usage {
+    color: var(--w-subtle);
+  }
+
+  .w-summary-totals {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 10px 20px 14px;
+    border-top: 1px solid var(--w-line);
+  }
+
+  .w-summary-totals > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .w-summary-totals dt {
+    flex: none;
+    color: var(--w-muted);
+    font-size: 13px;
+  }
+
+  .w-summary-totals dd {
+    min-width: 0;
+    margin: 0;
+    color: var(--w-muted);
+    font-size: 13px;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
+  .w-summary-totals strong {
+    margin-right: 1px;
+    color: var(--w-text-strong);
+    font-size: 18px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .w-summary-pending {
+    color: var(--w-subtle);
+  }
+
+  .w-summary-notice {
+    padding: 0 20px 14px;
+  }
+
+  .w-summary-action {
+    padding: 0 20px;
+  }
+
+  .w-summary-button.stp-ui-button {
+    --stp-control-height: 44px;
+
+    width: 100%;
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .w-summary-foot {
+    min-height: 36px;
+    padding: 10px 20px 16px;
+    color: var(--w-subtle);
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .w-summary-foot .w-bar-next {
+    display: inline;
+    white-space: normal;
+  }
+
+  .w-summary-foot .w-info,
+  .w-bar.is-deploy .w-bar-note .w-info {
+    margin-left: 5px;
+  }
+
+  /* A deploy that is starting keeps the button's colour: it is the one thing happening. */
+  .w-deploy-button.stp-ui-button[aria-busy='true'] {
+    opacity: 1;
+    filter: none;
+  }
+
+  /* ── An update ───────────────────────────────────────────────────────────────────────────── */
+
+  .w-update {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 14px;
+    border-top: 1px solid var(--w-line);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .w-update-title {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    gap: 10px;
+    margin: 0;
+    color: var(--w-text);
+  }
+
+  .w-update-title > svg {
+    margin-top: 2px;
+    color: var(--w-warn);
+  }
+
+  /* A name with hyphens goes to the next line whole, and breaks only where it is longer than a line. */
+  .w-nobreak {
+    display: inline-block;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    font-family: var(--w-mono);
+    font-size: 12px;
+  }
+
+  .w-update-line,
+  .w-update-list {
+    margin: 0;
+    padding: 0 0 0 26px;
+    color: var(--w-muted);
+    list-style: none;
+  }
+
+  .w-update-list li {
+    overflow-wrap: anywhere;
+  }
+
+  .w-update-list small {
+    color: var(--w-subtle);
+    font-size: 12px;
+  }
+
+  .w-update-list li > span:first-child {
+    color: var(--w-subtle);
+  }
+
+  .w-update-list.is-removed li > span:first-child {
+    color: var(--w-error);
+  }
+
+  .w-update-consent {
+    padding: 10px 12px;
+    border: 1px solid var(--w-line-strong);
+  }
+
+  .w-update-consent.is-wrong {
+    border-color: var(--w-error);
+  }
+
+  .w-update-consent .stp-ui-checkbox {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .w-update-consent .stp-ui-checkbox__control {
+    border-radius: 0;
+    margin-top: 1px;
+  }
+
+  /* ── The bar, below 1200 px ──────────────────────────────────────────────────────────────── */
+
+  /* The price keeps its line; the note wraps in what is left. */
+  .w-bar.is-deploy .w-bar-price {
+    flex: none;
+  }
+
+  .w-bar.is-deploy .w-bar-note {
+    display: block;
+    max-width: 380px;
+  }
+
+  .w-bar.is-deploy .w-bar-next {
+    display: inline;
+    white-space: normal;
+  }
+
+  .w-bar.is-deploy .w-deploy-button {
+    min-width: 148px;
+  }
+
+  /* ── Narrow windows ──────────────────────────────────────────────────────────────────────── */
+
+  @media (max-width: 760px) {
+    .w-check {
+      --w-check-x: 16px;
+      --w-check-y: 14px;
+      --w-check-gap: 12px;
+    }
+
+    .w-target {
+      gap: 16px;
+    }
+
+    /* Controls take the whole width: they start where the mark does, not under the title. */
+    .w-check-body {
+      padding-left: var(--w-check-x);
+    }
+
+    .w-notes-list {
+      padding-left: 0;
+    }
+
+    .w-target-row {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 6px;
+    }
+
+    .w-target-label {
+      min-height: 0;
+    }
+
+    .w-target-stage .stp-ui-text-field__surface,
+    .w-target-region {
+      max-width: none;
+    }
+
+    /* The control keeps the profile and the alias; the ID goes to the line under it. */
+    .w-acct-name + .w-acct-id {
+      display: none;
+    }
+
+    .w-target-hint-id {
+      display: inline;
+    }
+
+    .w-target-hint .w-link {
+      display: block;
+      margin-top: 4px;
+    }
+
+    .w-target-hint-dot {
+      display: none;
+    }
+
+    .w-stack-busy,
+    .w-stack-problem {
+      margin-left: 0;
+    }
+
+    .w-keys {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .w-choice-body,
+    .w-choice-footer {
+      padding-left: 14px;
+    }
+
+    /* The name and what can be done share the first line; the value takes the whole width under them. */
+    .w-secret {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 4px 8px;
+    }
+
+    .w-secret-label {
+      grid-row: 1;
+      grid-column: 1;
+    }
+
+    .w-secret-action {
+      grid-row: 1;
+      grid-column: 2;
+    }
+
+    .w-secret-form,
+    .w-secret-saved,
+    .w-secret-out {
+      grid-row: 2;
+      grid-column: 1 / -1;
+    }
+
+    .w-secret-out {
+      padding-bottom: 4px;
+    }
+
+    /* What the button does or waits for above it, then the price and the button on one line. */
+    .w-bar.is-deploy .w-bar-inner {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px 12px;
+      padding-block: 10px;
+    }
+
+    .w-bar.is-deploy .w-bar-end {
+      display: contents;
+    }
+
+    .w-bar.is-deploy .w-bar-note {
+      grid-row: 1;
+      grid-column: 1 / -1;
+      max-width: none;
+      text-align: left;
+    }
+
+    .w-bar.is-deploy .w-bar-price {
+      grid-row: 2;
+      grid-column: 1;
+    }
+
+    .w-bar.is-deploy .w-bar-actions {
+      grid-row: 2;
+      grid-column: 2;
+    }
+
+    /* The amount over "/month + usage", so the price takes the same space beside every button. */
+    .w-bar.is-deploy .w-bar-amount {
+      align-items: center;
+    }
+
+    .w-bar.is-deploy .w-bar-figure {
+      display: block;
+      line-height: 20px;
+    }
+
+    .w-bar.is-deploy .w-bar-figure small:last-child {
+      display: block;
+      font-size: 12px;
+      line-height: 15px;
+    }
+  }
+
+  /* Fingers: every control on this step is at least 44 px tall. */
+  @media (max-width: 760px), (pointer: coarse) {
+    .w-deploy {
+      --stp-control-height: 44px;
+    }
+
+    .w-deploy .w-check-change,
+    .w-deploy .w-secret-action {
+      position: relative;
+    }
+
+    .w-deploy .w-check-change::after,
+    .w-deploy .w-secret-action::after {
+      content: '';
+      position: absolute;
+      inset: -12px -10px;
+    }
+
+    .w-deploy .w-disclosure {
+      padding-block: 11px;
+    }
+
+    .w-secret-eye {
+      width: 40px;
+      height: 40px;
+    }
+  }
+}

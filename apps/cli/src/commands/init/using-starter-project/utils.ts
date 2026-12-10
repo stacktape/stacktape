@@ -7,6 +7,7 @@ import { shellQuote } from '../../../config/cli/public-names';
 import { sortObjectKeys } from '@utils/misc';
 import { stacktapePackageRange } from '@utils/versioning';
 import { pathExists, readFile, readJson, readJSON, remove, writeFile, writeJson } from 'fs-extra';
+import { cliCommand } from '../../../init/cli-command';
 import { yamlConfigToTypeScript } from '../../../init/write-config';
 import sortBy from 'lodash/sortBy';
 
@@ -101,21 +102,24 @@ export const starterCommands = ({
   projectName,
   region,
   awsAccount,
-  resources
+  resources,
+  cli = cliCommand()
 }: {
   projectName: string;
   region: string;
   awsAccount: string | undefined;
   resources: Record<string, unknown>;
+  /** How a Stacktape command is typed on this machine (`npx stacktape`). */
+  cli?: string;
 }) => {
   const account = awsAccount === undefined ? '' : ` --aws-account ${shellQuote(awsAccount)}`;
   const stack = (stage: string) => `--project ${shellQuote(projectName)} --stage ${stage} --region ${region}${account}`;
   return {
     secrets: requiredSecrets(resources).map(
-      (name) => `stacktape secret set ${shellQuote(name)} --region ${region}${account}`
+      (name) => `${cli} secret set ${shellQuote(name)} --region ${region}${account}`
     ),
-    dev: `stacktape dev ${stack('local')}`,
-    deploy: `stacktape deploy ${stack('dev')}`
+    dev: `${cli} dev ${stack('local')}`,
+    deploy: `${cli} deploy ${stack('dev')}`
   };
 };
 

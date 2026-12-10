@@ -1,60 +1,22 @@
-import { Alert } from '@stacktape/ui-react/alert';
+import { Button } from '@stacktape/ui-react/button';
 import { CommandLine } from '@stacktape/ui-react/command-line';
+import { CopyButton } from '@stacktape/ui-react/copy-button';
 import { Spinner } from '@stacktape/ui-react/spinner';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import logo from './assets/logo.svg';
-import { StepPath, type PathStep, type PathStepStatus } from './components/StepPath';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Frame, StoppedBar, type Layout } from './components/Frame';
+import { cli, stackCommand } from './deploy-commands';
 import { buildDeployModel, type DeployEvent } from './deploy-model';
-import { connect, SessionError, type Session, type WizardState } from './session';
+import { pathFor, screenFor, useNavigation, type Screen, type Step } from './navigation';
+import { documentTitle } from './page-title';
+import { connect, LinkUsedError, SessionError, type ConnectionState, type Session, type WizardState } from './session';
 import { AnalyzeFailedStep } from './steps/AnalyzeFailedStep';
 import { DeployStep } from './steps/DeployStep';
 import { EmptyStep } from './steps/EmptyStep';
-import { DeployFailedStep, DeployingStep, LiveStep } from './steps/RunStep';
+import { DeployFailedStep } from './steps/run/DeployFailedStep';
+import { RunStep } from './steps/RunStep';
+import { useNow } from './steps/run/use-now';
 import { StartStep } from './steps/StartStep';
 import { Workspace } from './workspace/Workspace';
-
-type Screen = 'start' | 'analyze' | 'analyze-failed' | 'empty' | 'review' | 'deploy' | 'deploying' | 'live' | 'failed';
-
-type Layout = 'start' | 'form' | 'workspace';
-
-/** Which of Review and Deploy the user is on, and whether a deploy's progress or result is in front. */
-type View = 'review' | 'deploy' | 'run';
-
-const screenFor = (state: WizardState, view: View): Screen => {
-  if (state.phase === 'ready') return 'start';
-  if (state.phase === 'analysing') return 'analyze';
-  if (state.phase === 'failed') return 'analyze-failed';
-  if (Object.keys(state.composition?.resources ?? {}).length === 0) return 'empty';
-  const deployment = state.deployment?.status;
-  if (view === 'run' && deployment !== undefined) {
-    return deployment === 'succeeded' ? 'live' : deployment === 'failed' ? 'failed' : 'deploying';
-  }
-  return view === 'deploy' ? 'deploy' : 'review';
-};
-
-const pathFor = (screen: Screen, onReview: () => void): PathStep[] => {
-  const position: Record<Screen, [number, PathStepStatus]> = {
-    start: [0, 'current'],
-    analyze: [0, 'working'],
-    'analyze-failed': [0, 'failed'],
-    // Nothing to review: the folder is the result of Analyze, and the way on is another folder.
-    empty: [0, 'current'],
-    review: [1, 'current'],
-    deploy: [2, 'current'],
-    deploying: [2, 'working'],
-    failed: [2, 'failed'],
-    live: [3, 'current']
-  };
-  const [at, status] = position[screen];
-  // Review can be opened again from Deploy, and after a deploy that stopped; not while one runs or once it is live.
-  const reviewIsOpen = screen === 'deploy' || screen === 'failed';
-  return (['analyze', 'review', 'deploy', 'live'] as const).map((id, index) => ({
-    id,
-    title: { analyze: 'Analyze', review: 'Review', deploy: 'Deploy', live: 'Live' }[id],
-    status: index < at ? 'done' : index === at ? status : 'pending',
-    onSelect: id === 'review' && reviewIsOpen ? onReview : undefined
-  }));
-};
 
 /**
  * How each screen sits under the header. Start is a wide page that fills the window; Deploy, Live and the failures are
@@ -68,9 +30,13 @@ const LAYOUT: Record<Screen, Layout> = {
   review: 'workspace',
   deploy: 'form',
   deploying: 'workspace',
-  live: 'form',
+  live: 'workspace',
   failed: 'form'
 };
+
+/** The format the file is saved in: the edited one while there is an edit, the picked one otherwise. */
+const writtenFormat = (state: WizardState, format: 'yaml' | 'typescript'): 'yaml' | 'typescript' =>
+  state.configEdit === undefined ? format : state.configEdit.typescript === undefined ? 'yaml' : 'typescript';
 
 /**
  * The wizard: four steps across the top, one step on the page at a time.
@@ -78,21 +44,20 @@ const LAYOUT: Record<Screen, Layout> = {
  * Each step shows only itself. What earlier steps decided is one line at most (who read the code, which file was
  * saved), because the user is looking at the result of those steps, not a record of them.
  */
-/** The format the file is saved in: the edited one while there is an edit, the picked one otherwise. */
-const writtenFormat = (state: WizardState, format: 'yaml' | 'typescript'): 'yaml' | 'typescript' =>
-  state.configEdit === undefined ? format : state.configEdit.typescript === undefined ? 'yaml' : 'typescript';
-
 export function App() {
   const [session, setSession] = useState<Session | undefined>();
   const [state, setState] = useState<WizardState | undefined>();
-  const [failure, setFailure] = useState<string | undefined>();
-  const [actionFailure, setActionFailure] = useState<string | undefined>();
-  const [connectionState, setConnectionState] = useState<'connected' | 'reconnecting'>('connected');
+  /** Why there is no session to show: the link was spent in another browser, or the CLI does not answer. */
+  const [failure, setFailure] = useState<'link-used' | 'unreachable' | undefined>();
+  /** What the last click could not do, and which action it was. */
+  const [actionFailure, setActionFailure] = useState<{ action: string; text: string } | undefined>();
+  const [connection, setConnection] = useState<ConnectionState>('connected');
   const [busy, setBusy] = useState<string | undefined>();
-  const [startedAt, setStartedAt] = useState<number>(() => Date.now());
-  const [view, setView] = useState<View>('review');
+  const { step, go, open } = useNavigation(state);
   const [format, setFormat] = useState<'yaml' | 'typescript'>('yaml');
   const [stage, setStage] = useState('dev');
+  /** The line of the file a failed deploy sends the person to. */
+  const [fileLine, setFileLine] = useState<number | undefined>();
   /** The analysis result is still being told on the workspace: the navigation stays on Analyze until it ends. */
   const [isRevealing, setRevealing] = useState(false);
 
@@ -103,33 +68,21 @@ export function App() {
         const connected = await connect();
         setSession(connected);
         setState(connected.state);
-        // A reload lands where the run is: on its deploy, its saved file, or the review.
-        setView(
-          connected.state.deployment !== undefined
-            ? 'run'
-            : connected.state.configFile !== undefined
-              ? 'deploy'
-              : 'review'
-        );
+        open(connected.state);
         if (connected.state.configFile !== undefined) setFormat(connected.state.configFile.format);
-        if (connected.state.deployment !== undefined) setStage(connected.state.deployment.stage);
-        unsubscribe = connected.subscribe(setState, setConnectionState);
+        // The stage that was typed survives a reload: the CLI remembers the one it looked at last.
+        const reached = connected.state.deployment?.stage ?? connected.state.deployTarget?.stage;
+        if (reached !== undefined) setStage(reached);
+        unsubscribe = connected.subscribe(setState, setConnection);
       } catch (error: unknown) {
-        setFailure(
-          error instanceof SessionError
-            ? error.message
-            : 'This page could not reach stacktape init. If you stopped it, run stacktape init in your project again.'
-        );
+        setFailure(error instanceof LinkUsedError ? 'link-used' : 'unreachable');
       }
     })();
     return () => unsubscribe?.();
-  }, []);
+  }, [open]);
 
   const deploymentStatus = state?.deployment?.status;
-  // A deploy that starts, from this tab or another, brings its progress to the front.
-  useEffect(() => {
-    if (deploymentStatus === 'running') setView('run');
-  }, [deploymentStatus]);
+  useEffect(() => setFileLine(undefined), [deploymentStatus]);
 
   const run = useCallback(async (label: string, action: () => Promise<unknown>, whenItFails: string) => {
     setBusy(label);
@@ -138,14 +91,15 @@ export function App() {
       await action();
       return true;
     } catch (error) {
-      setActionFailure(error instanceof SessionError ? error.message : whenItFails);
+      setActionFailure({ action: label, text: error instanceof SessionError ? error.message : whenItFails });
       return false;
     } finally {
       setBusy(undefined);
     }
   }, []);
 
-  const screen = state === undefined ? undefined : screenFor(state, view);
+  const screen = state === undefined || step === undefined ? undefined : screenFor(state, step);
+  const isStopped = connection === 'stopped';
 
   // A new step starts at its top: on a phone the deploy's progress is long, and Live must not open halfway down its
   // card. Analyze becoming Review is the one exception: it is the same workspace, changing in place.
@@ -163,12 +117,16 @@ export function App() {
   const rewroteFor = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (state === undefined || session === undefined || screen !== 'deploy') return;
-    if (state.configFile !== undefined || busy !== undefined || connectionState !== 'connected') return;
+    if (state.configFile !== undefined || busy !== undefined || connection !== 'connected') return;
     const key = `${state.region}|${state.configEdit?.typescript ?? state.configEdit?.yaml ?? state.composition?.configText?.yaml ?? ''}`;
     if (rewroteFor.current === key) return;
     rewroteFor.current = key;
-    void run('write', () => session.write(writtenFormat(state, format)), 'The file could not be saved.');
-  }, [state, session, screen, busy, connectionState, format, run]);
+    void run(
+      'write',
+      () => session.write(writtenFormat(state, format)),
+      "Couldn't save the file. Check the terminal, then try again."
+    );
+  }, [state, session, screen, busy, connection, format, run]);
 
   const model = useMemo(() => {
     const deployment = state?.deployment;
@@ -186,22 +144,35 @@ export function App() {
         );
   }, [state?.deployment]);
 
+  // The tab says where the run is, for someone who does something else while it works.
+  const isWorking = !isStopped && (deploymentStatus === 'running' || deploymentStatus === 'repairing');
+  const now = useNow(isWorking);
+  const title = documentTitle({ state, screen, isStopped, now });
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+
   if (failure !== undefined) {
     return (
       <Frame layout="form">
         <div className="w-enter">
           <header className="w-hero">
-            <h1 className="w-title">This wizard is no longer running</h1>
-            <p className="w-lede">{failure}</p>
+            <h1 className="w-title">
+              {failure === 'link-used' ? 'This link was already used' : 'stacktape init has stopped'}
+            </h1>
+            <p className="w-lede">
+              {failure === 'link-used'
+                ? 'The wizard is open in another browser. To use it here instead, run it again in your project:'
+                : 'Run it again in your project:'}
+            </p>
           </header>
-          <p className="w-field-label">Start it again in your project’s folder</p>
-          <CommandLine command="stacktape init" label="Copy the command" />
+          <CommandLine command={cli('init')} fill label="Copy the command" />
         </div>
       </Frame>
     );
   }
 
-  if (state === undefined || session === undefined || screen === undefined) {
+  if (state === undefined || session === undefined || screen === undefined || step === undefined) {
     return (
       <Frame layout="form">
         <Connecting />
@@ -209,62 +180,90 @@ export function App() {
     );
   }
 
-  const isLocked = connectionState === 'reconnecting';
+  const isLocked = connection !== 'connected';
+  const isDeployed = deploymentStatus !== undefined && deploymentStatus !== 'failed';
   const deployment = state.deployment;
   const startAnalysis = (agentId: string, modelId: string, label = 'start') => {
-    setStartedAt(Date.now());
-    void run(label, () => session.start(agentId, modelId), 'That analysis could not be started.');
+    const again = Object.keys(state.composition?.resources ?? {}).length > 0;
+    void run(
+      label,
+      () => session.start(agentId, modelId, again),
+      "Couldn't start the analysis. Check your terminal and try again."
+    );
   };
-  const deployTo = (deployStage: string, region: string, expected: Parameters<Session['deploy']>[2]) => {
+  /** `changed`: the deploy did not start, because AWS no longer has what the page showed. */
+  const deployTo = async (
+    deployStage: string,
+    region: string,
+    expected: Parameters<Session['deploy']>[2]
+  ): Promise<'started' | 'changed' | 'failed'> => {
+    let isStarted = false;
+    const isAnswered = await run(
+      'deploy',
+      async () => {
+        const next = await session.deploy(deployStage, region, expected);
+        isStarted = next.deployment !== undefined && next.deployment.startedAt !== state.deployment?.startedAt;
+      },
+      "Couldn't start the deploy. Check the terminal, then try again."
+    );
+    return isStarted ? 'started' : isAnswered ? 'changed' : 'failed';
+  };
+  /**
+   * Deploys again after a failure, to the target the last attempt had. The CLI starts only what the page showed, so it
+   * looks at AWS and stops when that changed: the file was edited, or the failed stack is gone. For a first deploy that
+   * needs no new answer, as there is nothing to replace, so it is asked once more; anything else goes to the Deploy
+   * step, which shows the target. A stack AWS is still working on is said on the failed screen.
+   */
+  const deployAgain = (deployStage: string, region: string) => {
+    const attempt = (from: WizardState) => {
+      const target = from.deployTarget;
+      return session.deploy(
+        deployStage,
+        region,
+        target?.status === 'absent'
+          ? { kind: 'create' }
+          : target?.status === 'updateable'
+            ? { kind: 'update', stackId: target.stackId }
+            : { kind: 'check' }
+      );
+    };
     void run(
       'deploy',
       async () => {
-        await session.deploy(deployStage, region, expected);
-        if (expected.kind !== 'check') setView('run');
+        let next = await attempt(state);
+        if (next.deployment?.status === 'failed' && next.deployTarget?.status === 'absent') next = await attempt(next);
+        const target = next.deployTarget;
+        const isAwsBusy = target?.status === 'blocked' && (target.stackStatus ?? '').endsWith('IN_PROGRESS');
+        if (next.deployment?.status === 'failed' && !isAwsBusy) go('deploy');
       },
-      'The deploy could not be started.'
+      "Couldn't start the deploy. Check the terminal, then try again."
     );
-  };
-  const backToReview = () => {
-    setView('review');
-    window.scrollTo({ top: 0 });
-  };
-  const retryExpectation = (): Parameters<Session['deploy']>[2] => {
-    const target = state.deployTarget;
-    return target?.status === 'absent'
-      ? { kind: 'create' }
-      : target?.status === 'updateable'
-        ? { kind: 'update', stackId: target.stackId }
-        : { kind: 'check' };
   };
 
   return (
     <Frame
-      connectionState={connectionState}
+      bar={
+        isStopped && screen !== 'empty' ? <Stopped go={go} screen={screen} stage={stage} state={state} /> : undefined
+      }
+      connection={connection}
+      // The deploy's own screens say what a stopped CLI means for them, and stay readable.
+      isFrozen={isStopped && step !== 'run' && screen !== 'empty'}
       layout={LAYOUT[screen]}
-      path={pathFor(screen === 'review' && isRevealing ? 'analyze' : screen, backToReview)}
+      notice={
+        // While the CLI does not answer, that is the only thing to say. Start and Deploy say a failure where it happened.
+        actionFailure !== undefined && connection === 'connected' && screen !== 'start' && screen !== 'deploy'
+          ? { text: actionFailure.text, onDismiss: () => setActionFailure(undefined) }
+          : undefined
+      }
+      // Analyze turns into Review in place, and Deploying into Live: one page each.
+      page={screen === 'analyze' ? 'review' : screen === 'live' ? 'deploying' : screen}
+      path={pathFor(state, step, isStopped ? undefined : go, isRevealing)}
       projectName={state.projectName}
       repositoryPath={state.repositoryPath}
     >
-      {(isLocked || actionFailure !== undefined) && (
-        <div className="w-banners">
-          {isLocked && (
-            <Alert tone="warning" title="Lost the connection to stacktape init">
-              It reconnects by itself while <span className="w-code">stacktape init</span> runs in your terminal. If you
-              stopped it, run it again. A saved file stays in your project.
-            </Alert>
-          )}
-          {actionFailure !== undefined && (
-            <Alert tone="danger" title={actionFailure}>
-              Nothing else changed. Try again, or look at the terminal running{' '}
-              <span className="w-code">stacktape init</span>.
-            </Alert>
-          )}
-        </div>
-      )}
-
       {screen === 'start' && (
         <StartStep
+          failure={actionFailure?.action === 'start' ? actionFailure.text : undefined}
           isBusy={busy === 'start'}
           isLocked={isLocked}
           onStart={(agentId, modelId) => startAnalysis(agentId, modelId)}
@@ -275,64 +274,92 @@ export function App() {
         <AnalyzeFailedStep
           busy={busy}
           onRetry={() => startAnalysis(state.choice?.agentId ?? 'none', state.choice?.modelId ?? 'default')}
+          onWithAgent={(agentId) => startAnalysis(agentId, 'default', 'start-agent')}
           onWithoutAi={() => startAnalysis('none', 'default', 'start-plain')}
           state={state}
         />
       )}
       {screen === 'empty' && (
-        <EmptyStep busy={busy} onAnalyzeWithAgent={(agentId) => startAnalysis(agentId, 'default')} state={state} />
+        <EmptyStep
+          busy={busy}
+          onAnalyzeWithAgent={(agentId) => startAnalysis(agentId, 'default')}
+          onOpenFolder={(folder) =>
+            void run(
+              `open:${folder}`,
+              () => session.openFolder(folder),
+              "Couldn't open the folder. Check your terminal and try again."
+            )
+          }
+          state={state}
+        />
       )}
       {(screen === 'analyze' || screen === 'review') && (
         // One element for both screens: Analyze turns into Review in place.
         <Workspace
           busy={busy}
           format={format}
-          isLocked={isLocked || deploymentStatus === 'running' || deploymentStatus === 'repairing'}
-          onConfigText={(yaml) =>
-            void run('config-text', () => session.setConfigText(yaml), 'The edited file could not be sent.')
+          isLocked={isLocked || isDeployed}
+          isStopped={isStopped}
+          onConfigText={(edit) =>
+            run('config-text', () => session.setConfigText(edit), 'The edited file could not be sent.')
           }
           onContinue={() =>
             void (async () => {
               const ok = await run(
                 'write',
                 () => session.write(writtenFormat(state, format)),
-                'The file could not be saved.'
+                "Couldn't save the file. Check the terminal, then try again."
               );
-              if (ok) {
-                setView('deploy');
-                window.scrollTo({ top: 0 });
-              }
+              if (ok) go('deploy');
             })()
           }
           onDecision={(id, value) => void run(id, () => session.answer(id, value), 'That change could not be applied.')}
           onFormatChange={setFormat}
+          openAtLine={fileLine}
           onSetting={(change) =>
             void run('setting', () => session.setSetting(change), 'That setting could not be applied.')
           }
           onRegion={(region) => void run('region', () => session.setRegion(region), 'That region could not be chosen.')}
+          onReturn={isDeployed ? () => go('run') : undefined}
           onRevealing={setRevealing}
+          onStop={() =>
+            void run(
+              'stop-analysis',
+              () => session.stopAnalysis(),
+              "Couldn't stop the analysis. Check your terminal and try again."
+            )
+          }
+          onWithoutAgent={() =>
+            void run(
+              'start-plain',
+              () => session.start('none', 'default', true),
+              "Couldn't start the analysis. Check your terminal and try again."
+            )
+          }
           session={session}
-          startedAt={startedAt}
           state={state}
         />
       )}
       {screen === 'deploy' && (
         <DeployStep
           busy={busy}
+          failure={
+            actionFailure === undefined ? undefined : { label: actionFailure.action, message: actionFailure.text }
+          }
           isLocked={isLocked}
           onAwsKeys={(id, secret) =>
-            void run('aws-keys', () => session.saveAwsKeys(id, secret), 'The keys could not be saved.')
+            void run(
+              'aws-keys',
+              () => session.saveAwsKeys(id, secret),
+              'Couldn’t save the access key. Check it, or set AWS up in a terminal.'
+            )
           }
           onAwsProfile={(profile) =>
-            void run('aws-profile', () => session.setAwsProfile(profile), 'That AWS profile could not be used.')
+            void run('aws-profile', () => session.setAwsProfile(profile), 'Couldn’t use that AWS profile.')
           }
-          onDismissSecret={async (name, dismissed) => {
-            await run(
-              `dismiss-${name}`,
-              () => session.dismissSecret(name, dismissed),
-              dismissed ? 'The secret could not be removed.' : 'The secret could not be put back.'
-            );
-          }}
+          onAwsSignIn={(action) =>
+            void run('aws-sign-in', () => session.signInToAws(action), 'Couldn’t start the AWS sign-in.')
+          }
           onCheckTarget={async (checkStage, region) => {
             try {
               await session.deploy(checkStage, region, { kind: 'check' });
@@ -340,18 +367,33 @@ export function App() {
               // The target line says "could not be checked" from the state; nothing more to show here.
             }
           }}
-          onConfirmSecrets={() => void run('secrets', () => session.confirmSecrets(), 'Could not record that.')}
+          onConfirmSecrets={(confirmed) =>
+            void run('secrets', () => session.confirmSecrets(confirmed), 'Couldn’t save that choice. Try again.')
+          }
           onDecision={(id, value) => void run(id, () => session.answer(id, value), 'That change could not be applied.')}
           onDeploy={deployTo}
+          onDismissSecret={async (name, dismissed) => {
+            await run(
+              `dismiss-${name}`,
+              () => session.dismissSecret(name, dismissed),
+              dismissed ? 'Couldn’t leave that secret out. Try again.' : 'Couldn’t add that secret back. Try again.'
+            );
+          }}
+          onEditFile={() => go('review')}
           onLoadEnvironment={session.readEnvironmentValues}
-          onRecheck={() => void run('recheck', () => session.recheck(), 'Could not check again.')}
-          onRegion={(region) => void run('region', () => session.setRegion(region), 'That region could not be chosen.')}
-          onSecret={async (name, value) => {
+          onRecheck={async () => {
+            await run('recheck', () => session.recheck(), 'Couldn’t check again. Try once more.');
+          }}
+          onRegion={(region) => void run('region', () => session.setRegion(region), 'Couldn’t switch to that region.')}
+          onSecret={async (name, value, replace) => {
             try {
-              const next = await session.setSecret(name, value);
-              return next.secrets?.set.includes(name) === true;
+              const next = await session.setSecret(name, value, replace);
+              return next.secrets?.set.includes(name) === true && next.secrets.failures?.[name] === undefined;
             } catch (error) {
-              setActionFailure(error instanceof SessionError ? error.message : 'The secret could not be saved.');
+              setActionFailure({
+                action: 'secret',
+                text: error instanceof SessionError ? error.message : 'Couldn’t save the secret. Try again.'
+              });
               return false;
             }
           }}
@@ -360,25 +402,31 @@ export function App() {
           state={state}
         />
       )}
-      {screen === 'deploying' && model !== undefined && <DeployingStep model={model} state={state} />}
       {screen === 'failed' && model !== undefined && deployment !== undefined && (
         <DeployFailedStep
           busy={busy}
           model={model}
-          onBackToFile={() => {
-            setView('review');
-            setTimeout(() => document.getElementById('config-file')?.scrollIntoView({ behavior: 'smooth' }), 50);
+          onBackToDeploy={() => go('deploy')}
+          onBackToFile={(line) => {
+            setFileLine(line);
+            go('review');
           }}
-          onDeployAgain={() => deployTo(deployment.stage, deployment.region, retryExpectation())}
+          isStopped={isStopped}
+          onDeployAgain={() => deployAgain(deployment.stage, deployment.region)}
           state={state}
         />
       )}
-      {screen === 'live' && model !== undefined && (
-        <LiveStep
+      {(screen === 'deploying' || screen === 'live') && model !== undefined && (
+        <RunStep
           busy={busy}
+          isStopped={isStopped}
           model={model}
           onConnectCodingAgent={() =>
-            void run('coding-agent', () => session.connectCodingAgent(), 'The coding agent could not be connected.')
+            void run(
+              'coding-agent',
+              () => session.connectCodingAgent(),
+              `Could not connect the coding agent. Try again or run ${cli('mcp add')}.`
+            )
           }
           onConsoleConnection={async (action) => {
             let next: WizardState | undefined;
@@ -388,15 +436,21 @@ export function App() {
                 next = await session.consoleConnection(action);
               },
               action === 'connect'
-                ? 'Connecting to the Console could not be started.'
-                : 'Could not set the offer aside.'
+                ? `Could not start Console connection. Try again or run ${cli('connect')}.`
+                : 'Could not dismiss the Console offer. Try again.'
             );
             return next;
           }}
           onPipeline={(pipelineStage, region) =>
-            void run('pipeline', () => session.pipeline(pipelineStage, region), 'The pipeline could not be written.')
+            void run(
+              'pipeline',
+              () => session.pipeline(pipelineStage, region),
+              'Could not write the pipeline file. Check folder permissions and try again.'
+            )
           }
-          onRecheck={() => void run('recheck', () => session.recheck(), 'Could not check again.')}
+          onRecheck={() =>
+            void run('recheck', () => session.recheck(), "Couldn't check AWS again. Check your terminal and try again.")
+          }
           onSignIn={(request) => session.signIn(request)}
           state={state}
         />
@@ -405,50 +459,74 @@ export function App() {
   );
 }
 
-function Frame({
-  path,
-  projectName,
-  repositoryPath,
-  connectionState,
-  layout,
-  children
+/** The bottom bar once the CLI has stopped. The deploy's own screens have none: they say themselves what is true. */
+function Stopped({
+  state,
+  screen,
+  stage,
+  go
 }: {
-  path?: PathStep[];
-  projectName?: string;
-  repositoryPath?: string | undefined;
-  connectionState?: 'connected' | 'reconnecting';
-  layout: Layout;
-  children: React.ReactNode;
-}) {
-  return (
-    <>
-      <header className="w-top">
-        <div className="w-top-inner">
-          <div className="w-brand">
-            <img alt="" src={logo} />
-            <span className="w-brand-name">Stacktape</span>
-            {projectName !== undefined && (
-              <span className="w-brand-project" title={repositoryPath ?? projectName}>
-                {projectName}
-              </span>
-            )}
-          </div>
-          {path !== undefined ? <StepPath steps={path} /> : <span />}
-          {connectionState === undefined ? (
-            <span />
-          ) : (
-            <span className={`w-top-side${connectionState === 'reconnecting' ? ' is-reconnecting' : ''}`}>
-              <span aria-hidden className="w-top-dot" />
-              {connectionState === 'reconnecting' ? 'Reconnecting to stacktape init…' : 'Running on this machine'}
-            </span>
-          )}
-        </div>
-      </header>
-      {/* One element per layout: a step that changes the layout replaces the page rather than moving it. */}
-      <main className={`w-main is-${layout}`} key={layout}>
-        {children}
-      </main>
-    </>
+  state: WizardState;
+  screen: Screen;
+  stage: string;
+  go: (step: Step) => void;
+}): ReactNode {
+  const file = state.configFile;
+  switch (screen) {
+    case 'start':
+    case 'analyze':
+    case 'analyze-failed':
+      return (
+        <StoppedBar text="Run it again to go on.">
+          <CommandLine command={cli('init')} fill label="Copy the command" />
+        </StoppedBar>
+      );
+    case 'review':
+      if (state.deployment !== undefined) {
+        return (
+          <StoppedBar text="Your deploy has its own page.">
+            <Button onClick={() => go('run')} variant="primary">
+              Back to the deploy
+            </Button>
+          </StoppedBar>
+        );
+      }
+      break;
+    case 'deploy':
+      if (file !== undefined) {
+        return (
+          <StoppedBar text={`${file.filename} is saved. You can deploy it from a terminal.`}>
+            <CopyButton
+              label="Copy the deploy command"
+              value={stackCommand('deploy', {
+                configPath: file.filename,
+                projectName: state.projectName,
+                stage: stage || 'dev',
+                region: state.region ?? file.region ?? '',
+                awsAccount: state.awsAccount,
+                profile: state.awsProfiles?.selected
+              })}
+              variant="primary"
+            />
+          </StoppedBar>
+        );
+      }
+      break;
+    default:
+      return null;
+  }
+  // Review, and Deploy while its file is being saved again: what was decided here is nowhere but on this page.
+  const edit = state.configEdit;
+  const text = edit?.typescript ?? edit?.yaml ?? state.composition?.configText?.yaml ?? '';
+  const name = file?.filename ?? (edit?.typescript === undefined ? 'stacktape.yml' : 'stacktape.ts');
+  return file !== undefined ? (
+    <StoppedBar text={`${file.filename} is saved. Run init again to go on.`}>
+      <CommandLine command={cli('init')} fill label="Copy the command" />
+    </StoppedBar>
+  ) : (
+    <StoppedBar text="This configuration is not saved yet.">
+      <CopyButton label={`Copy ${name}`} value={text} variant="primary" />
+    </StoppedBar>
   );
 }
 
@@ -464,7 +542,7 @@ function Connecting() {
   }, []);
   if (!isSlow) return null;
   return (
-    <div className="w-enter flex items-center gap-3 text-[var(--w-muted)]">
+    <div className="w-enter flex min-h-[50dvh] items-center justify-center gap-3 text-[var(--w-muted)]">
       <Spinner /> Connecting to stacktape init…
     </div>
   );

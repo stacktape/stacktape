@@ -4,7 +4,9 @@
  *
  * `monaco-editor`'s own entry registers every language and ships five language workers, all embedded in each CLI
  * release. This is that entry's list of editor features without the languages, plus the two the wizard edits; of the
- * workers only YAML's and TypeScript's (about 7 MB, loaded when a TypeScript file opens) are shipped. Regenerate it
+ * workers only YAML's and TypeScript's (about 7 MB, loaded when a TypeScript file opens) are shipped. Two features are
+ * left out on purpose: iPad's floating keyboard button covers the last lines (a tap into the code brings the keyboard
+ * up by itself), and the diff's breadcrumbs name YAML keys in a bar of their own. Regenerate it
  * from `monaco-editor/esm/vs/editor/editor.main.js` when Monaco is upgraded. The API itself is imported from
  * `monaco-editor/editor/editor.api.js` by `monaco-setup.ts`, after this module has registered the features.
  */
@@ -22,7 +24,6 @@ import 'monaco-esm/editor/contrib/comment/browser/comment.js';
 import 'monaco-esm/editor/contrib/contextmenu/browser/contextmenu.js';
 import 'monaco-esm/editor/contrib/cursorUndo/browser/cursorUndo.js';
 import 'monaco-esm/editor/browser/widget/diffEditor/diffEditor.contribution.js';
-import 'monaco-esm/editor/contrib/diffEditorBreadcrumbs/browser/contribution.js';
 import 'monaco-esm/editor/contrib/dnd/browser/dnd.js';
 import 'monaco-esm/editor/contrib/documentSymbols/browser/documentSymbols.js';
 import 'monaco-esm/editor/contrib/dropOrPasteInto/browser/dropIntoEditorContribution.js';
@@ -43,7 +44,6 @@ import 'monaco-esm/editor/contrib/inlineProgress/browser/inlineProgress.js';
 import 'monaco-esm/editor/contrib/inPlaceReplace/browser/inPlaceReplace.js';
 import 'monaco-esm/editor/contrib/insertFinalNewLine/browser/insertFinalNewLine.js';
 import 'monaco-esm/editor/standalone/browser/inspectTokens/inspectTokens.js';
-import 'monaco-esm/editor/standalone/browser/iPadShowKeyboard/iPadShowKeyboard.js';
 import 'monaco-esm/editor/contrib/lineSelection/browser/lineSelection.js';
 import 'monaco-esm/editor/contrib/linesOperations/browser/linesOperations.js';
 import 'monaco-esm/editor/contrib/linkedEditing/browser/linkedEditing.js';

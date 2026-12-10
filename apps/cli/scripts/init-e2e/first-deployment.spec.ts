@@ -16,6 +16,7 @@ import { existsSync } from 'node:fs';
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
+import { formatResourceType } from '../../src/commands/init/utils/output-formatting';
 import { validateConfigYaml } from '../code-generation/validate-config-string';
 import { runProcess } from '../qualification/process';
 import {
@@ -44,7 +45,8 @@ afterEach(async () => {
       failures.map((failure) => failure.reason),
       'Cleanup failed.'
     );
-});
+  // A test can have eight sandboxes to remove, through Docker.
+}, 30_000);
 
 const sandboxFor = async (...args: Parameters<typeof createInitSandbox>) => {
   const sandbox = await createInitSandbox(...args);
@@ -184,19 +186,18 @@ describe('stacktape init in the terminal: existing repository to a running artif
       expect(JSON.stringify(results.find((entry) => entry.tool === 'read_file')?.result)).toContain("PORT = '8080'");
       expect(results.find((entry) => entry.tool === 'submit_facts')?.result).toEqual({ accepted: true });
 
-      expect(init.output).toContain('Using claude-code');
-      expect(init.output).toContain('A container runs this exactly as your own start command does');
-      expect(init.output).toContain('not sent to Stacktape');
+      expect(init.output).toContain('Reading your project with Claude Code on your subscription.');
+      expect(init.output).toContain("isn't sent to Stacktape");
       // Priced locally from the prices bundled with the CLI.
-      expect(init.output).toMatch(/About \$[\d.]+\/mo( \+ pay-per-use costs)? in eu-west-1/);
-      expect(init.output).toContain(`Wrote ${join(sandbox.project, 'stacktape.yml')}`);
+      expect(init.output).toMatch(/Estimated AWS cost: \$[\d.]+\/mo( \+ pay-per-use costs)? in eu-west-1/);
+      expect(init.output).toContain('Saved stacktape.yml.');
 
       const configText = await readFile(join(sandbox.project, 'stacktape.yml'), 'utf8');
       expect(validateConfigYaml(configText).errors).toEqual([]);
       const written = parseYaml(configText) as { resources: Record<string, { type: string }> };
       expect(Object.keys(written.resources)).toHaveLength(1);
       for (const [name, resource] of Object.entries(written.resources)) {
-        expect(init.output).toContain(`${name}  ${resource.type}`);
+        expect(init.output).toContain(`${name}  ${formatResourceType(resource.type, resource)}`);
       }
       // The agent's classification reached the file as a secret reference, never as a value.
       expect(configText).toMatch(/name: PAYMENTS_API_TOKEN\n\s+value: \$Secret\('payments_api_token'\)/);
@@ -249,9 +250,9 @@ describe('stacktape init in the terminal: existing repository to a running artif
         agent: ordersAgentTranscript(`orders-${node.id}`)
       });
       expect(nodeInit.exitCode, nodeInit.output).toBe(0);
-      expect(nodeInit.output).toContain(`Wrote ${join(node.project, 'stacktape.ts')}`);
-      expect(nodeInit.output).toContain(`Added stacktape@${cliVersion} to devDependencies in package.json`);
-      expect(nodeInit.output).toContain('Run `npm install` before deploying.');
+      expect(nodeInit.output).toContain('Saved stacktape.ts.');
+      expect(nodeInit.output).toContain(`Added stacktape@${cliVersion} to package.json`);
+      expect(nodeInit.output).toContain('\n  npm install\n');
       expect(existsSync(join(node.project, 'stacktape.yml'))).toBe(false);
       const manifest = JSON.parse(await readFile(join(node.project, 'package.json'), 'utf8')) as {
         dependencies: Record<string, string>;
@@ -445,7 +446,7 @@ describe('stacktape init in the terminal: existing repository to a running artif
       expect(interrupted.exit, interrupted.output).toBeDefined();
       // Nothing keeps spending the user's subscription after they asked to stop.
       expect(interrupted.survivors).toEqual([]);
-      expect(interrupted.output).toContain('Received SIGINT');
+      expect(interrupted.output).toContain('Stopped.');
       expect(existsSync(join(sandbox.project, 'stacktape.yml'))).toBe(false);
       expect(existsSync(join(sandbox.project, 'stacktape.generated.yml'))).toBe(false);
     },
@@ -456,15 +457,16 @@ describe('stacktape init in the terminal: existing repository to a running artif
     const complete = await sandboxFor({ files: () => ({ 'index.html': '<!doctype html><html>hello</html>' }) });
     const scanned = await runSourceInit({ sandbox: complete, args: ['--codingAgent', 'claude-code'] });
     expect(scanned.exitCode, scanned.output).toBe(0);
-    expect(scanned.output).toContain('your agent was not needed, and no tokens were spent');
+    expect(scanned.output).toContain('no tokens were used');
     expect(scanned.agentLog.filter((entry) => entry.type !== 'exit')).toEqual([]);
     expect(await readFile(join(complete.project, 'stacktape.yml'), 'utf8')).toContain('type: hosting-bucket');
 
     const empty = await sandboxFor({ files: () => ({ 'README.md': '# Nothing to deploy\n' }) });
     const nothing = await runSourceInit({ sandbox: empty, args: ['--codingAgent', 'none'] });
-    expect(nothing.exitCode, nothing.output).toBe(0);
-    expect(nothing.output).toContain('Nothing here needs deploying');
-    expect(nothing.output).not.toContain('No coding agent found');
+    expect(nothing.exitCode, nothing.output).not.toBe(0);
+    expect(nothing.output).toContain('No deployable resources found in this folder.');
+    expect(existsSync(join(empty.project, 'stacktape.yml'))).toBe(false);
+    expect(nothing.output).not.toContain('Install Claude Code or Codex');
 
     const missing = await sandboxFor({ files: ordersApi });
     // Keep unavailable providers first on PATH so detection cannot expose the developer's live coding agents.
@@ -475,20 +477,20 @@ describe('stacktape init in the terminal: existing repository to a running artif
     }
     const fallback = await runSourceInit({ sandbox: missing });
     expect(fallback.exitCode, fallback.output).toBe(0);
-    expect(fallback.output).toContain('No coding agent found');
+    expect(fallback.output).toContain('Install Claude Code or Codex');
     expect(validateConfigYaml(await readFile(join(missing.project, 'stacktape.yml'), 'utf8')).errors).toEqual([]);
     expect(fallback.agentLog).toEqual([]);
     await rm(join(missing.project, 'stacktape.yml'));
     const declined = await runSourceInit({ sandbox: missing, args: ['--codingAgent', 'claude-code'] });
     expect(declined.exitCode, declined.output).not.toBe(0);
-    expect(declined.output).toContain('not installed');
+    expect(declined.output).toContain("Couldn't find Claude Code.");
     expect(existsSync(join(missing.project, 'stacktape.yml'))).toBe(false);
   }, 60_000);
 
   test('every supported handwritten config filename survives init in either output format', async () => {
-    for (const existingName of ['stacktape.yml', 'stacktape.yaml', 'stacktape.ts']) {
+    for (const existingName of ['stacktape.yml', 'stacktape.yaml', 'stacktape.ts', 'stacktape.js']) {
       for (const format of ['yaml', 'typescript']) {
-        const handwritten = existingName.endsWith('.ts')
+        const handwritten = /\.(ts|js)$/.test(existingName)
           ? 'export default {}; // authored\n'
           : '# authored\nresources: {}\n';
         const sandbox = await sandboxFor({
@@ -498,7 +500,7 @@ describe('stacktape init in the terminal: existing repository to a running artif
         expect(initialized.exitCode, initialized.output).toBe(0);
         expect(await readFile(join(sandbox.project, existingName), 'utf8')).toBe(handwritten);
         const generated = `stacktape.generated.${format === 'yaml' ? 'yml' : 'ts'}`;
-        expect(initialized.output).toContain(`Wrote ${join(sandbox.project, generated)}`);
+        expect(initialized.output).toContain(`Saved ${generated}. Left ${existingName} untouched.`);
         expect((await readdir(sandbox.project)).filter((name) => name.startsWith('stacktape')).toSorted()).toEqual(
           [existingName, generated].toSorted()
         );
@@ -528,7 +530,7 @@ describe('stacktape init in the terminal: existing repository to a running artif
 
       const first = await runSourceInit({ sandbox, args: ['--codingAgent', 'none'] });
       expect(first.exitCode, first.output).toBe(0);
-      expect(first.output).toContain('stacktape.yml was already here and has not been touched.');
+      expect(first.output).toContain('Left stacktape.yml untouched.');
       expect(first.output).toContain('--config stacktape.generated.yml');
       expect(await readFile(join(sandbox.project, 'stacktape.yml'), 'utf8')).toBe(handWritten);
       const generated = await readFile(join(sandbox.project, 'stacktape.generated.yml'), 'utf8');
@@ -685,7 +687,7 @@ describe('stacktape init in the terminal: existing repository to a running artif
         agent: { behavior: 'fail', exitCode: 1, stderr: 'Invalid API key · Please run /login\n' }
       });
       expect(failed.exitCode, failed.output).toBe(0);
-      expect(failed.output).toContain('The coding agent could not finish, so this result uses file scans only.');
+      expect(failed.output).toContain("The coding agent couldn't finish, so this config uses the file scan only.");
       expect(failed.output).toContain('Invalid API key');
       const scanned = await readFile(join(sandbox.project, 'stacktape.yml'), 'utf8');
       expect(validateConfigYaml(scanned).errors).toEqual([]);

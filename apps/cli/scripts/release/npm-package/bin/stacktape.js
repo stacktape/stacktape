@@ -82,7 +82,7 @@ ${green}   |_____/ \\__\\__,_|\\___|_|\\_\\\\__\\__,_| .__/ \\___| ${reset}
 ${green}                                      | |          ${reset}
 ${green}                                      |_|          ${reset}
 
-${bold}${green}Stacktape ${PACKAGE_VERSION} installed successfully!${reset}
+${bold}${green}Stacktape ${PACKAGE_VERSION} installed.${reset}
 
 ${dim}To get started, run:${reset}
 
@@ -123,7 +123,9 @@ function detectPlatform() {
   const platformKey = `${currentPlatform}-${currentArch}`;
 
   if (!PLATFORM_MAP[platformKey]) {
-    console.error(`${colors.red}Error: Unsupported platform ${currentPlatform}-${currentArch}${colors.reset}`);
+    console.error(
+      `${colors.red}Couldn't install Stacktape: ${currentPlatform}-${currentArch} isn't supported.${colors.reset}`
+    );
     console.error('Stacktape binaries are available for:');
     Object.keys(PLATFORM_MAP).forEach((key) => {
       console.error(`  - ${key}`);
@@ -147,7 +149,7 @@ async function downloadFile(url, destPath, retries = 3) {
           }
 
           if (response.statusCode !== 200) {
-            reject(new Error(`Failed to download: ${response.statusCode}`));
+            reject(new Error(`Couldn't download Stacktape (HTTP ${response.statusCode}).`));
             return;
           }
 
@@ -222,7 +224,7 @@ async function verifyFileChecksum({ filePath, fileName, manifestPath }) {
   const expectedBytes = Buffer.from(expected, 'hex');
   const actualBytes = Buffer.from(actual, 'hex');
   if (expectedBytes.length !== actualBytes.length || !timingSafeEqual(expectedBytes, actualBytes)) {
-    throw new Error(`Checksum verification failed for ${fileName}. The downloaded archive was not installed.`);
+    throw new Error(`Couldn't verify ${fileName}; nothing was installed. Run the command again.`);
   }
 }
 
@@ -428,7 +430,8 @@ async function ensureBinary() {
       }
 
       writeInstallMarker();
-      printLogo();
+      // `npx stacktape init` came to run init, so only a bare `stacktape` gets the welcome with its "run: stacktape init".
+      if (process.argv.length <= 2) printLogo();
 
       return binaryPath;
     } catch (error) {
@@ -511,6 +514,10 @@ function getGlobalBinaryPathIfVersionMatches() {
 }
 
 function executeBinary(binaryPath, args) {
+  // Ctrl+C reaches the CLI too, which finishes its work and prints its last words before it ends. The launcher waits
+  // for that instead of giving the shell its prompt back in the middle of it.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => {});
+
   const result = spawnSync(binaryPath, args, {
     stdio: 'inherit',
     env: process.env
@@ -540,7 +547,7 @@ async function main() {
 
     process.exit(executeBinary(binaryPath, args));
   } catch (error) {
-    console.error(`${colors.red}Unexpected error: ${error.message}${colors.reset}`);
+    console.error(`${colors.red}Couldn't start Stacktape: ${error.message}${colors.reset}`);
     process.exit(1);
   }
 }

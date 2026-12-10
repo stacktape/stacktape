@@ -6,7 +6,7 @@
  * below Tailwind's utilities — so a `className="w-full"` on a Button wins without `!important` and
  * without a specificity contest, while the control still arrives fully styled.
  *
- * The look is the Console's: Montserrat, the dark teal-grey page with its faint grid, raised panels
+ * The look is the Console's: Montserrat, the flat dark teal-grey page, square corners, raised panels
  * (a gradient fill, a top highlight, a soft drop) with flat areas inside them, and one brand colour
  * for what is current. Every colour is a variable in `:root`, so a new palette is one block of edits.
  * Motion is kept for what changes state: the step underline, the diagram filling in, a price moving.
@@ -16,6 +16,7 @@
 @import 'tailwindcss';
 @import '@stacktape/design-tokens/css';
 @import '@stacktape/ui-react/styles.css';
+@import './tape.css';
 
 /* Montserrat, bundled: the page works offline and its CSP allows fonts from itself only. */
 @font-face {
@@ -54,9 +55,8 @@
     --w-column: 720px;
 
     /* Colour. Nothing below names a colour of its own: the brand palette is swapped in here. */
-    --w-page: var(--stp-surface-page);
-    /* Kept faint: the grid is texture, and must never compete with small text. */
-    --w-page-grid: rgba(54, 190, 190, 0.012);
+    /* One flat colour, the Console's page. */
+    --w-page: #141919;
     --w-chrome: rgb(17, 22, 22);
     --w-panel: rgb(31, 37, 37);
     --w-panel-fill: linear-gradient(180deg, rgb(33, 39, 39), rgb(29, 35, 35));
@@ -99,9 +99,10 @@
     --w-shadow: var(--w-shadow-rest);
     --w-scrim: rgba(17, 22, 22, 0.88);
 
-    --w-radius: 10px;
-    --w-radius-small: 8px;
-    --w-radius-chip: 6px;
+    /* Square corners, as everywhere in Stacktape (`tape.css`). True circles say so with `50%`. */
+    --w-radius: 0;
+    --w-radius-small: 0;
+    --w-radius-chip: 0;
     --w-mono: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace;
     /* UI transitions are 150–250 ms and ease out. The slide is the ui-react Tabs indicator's own. */
     --w-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -117,10 +118,6 @@
     margin: 0;
     min-height: 100vh;
     background-color: var(--w-page);
-    background-image:
-      repeating-linear-gradient(0deg, transparent, transparent 2px, var(--w-page-grid) 3px, var(--w-page-grid) 5px),
-      repeating-linear-gradient(90deg, transparent, transparent 2px, var(--w-page-grid) 3px, var(--w-page-grid) 5px);
-    background-attachment: fixed;
     color: var(--w-text);
     font-family: Montserrat, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
     font-size: 14px;
@@ -136,11 +133,6 @@
   :focus-visible {
     outline: 2px solid var(--w-brand-line);
     outline-offset: 2px;
-  }
-
-  ::selection {
-    background: color-mix(in srgb, var(--w-brand) 32%, transparent);
-    color: var(--w-text);
   }
 
   code,
@@ -183,12 +175,12 @@
 
   .w-brand img {
     flex: none;
-    width: 20px;
-    height: 20px;
+    height: 22px;
   }
 
-  .w-brand-name {
-    flex: none;
+  /* The wordmark; a phone shows the icon alone. */
+  .w-brand-icon {
+    display: none;
   }
 
   .w-brand-project {
@@ -224,12 +216,15 @@
     background: var(--w-ok);
   }
 
-  .w-top-side.is-reconnecting {
+  .w-top-side:is(.is-reconnecting, .is-stopped) .w-top-dot {
+    background: var(--w-warn);
+  }
+
+  .w-top-side.is-stopped {
     color: var(--w-warn);
   }
 
   .w-top-side.is-reconnecting .w-top-dot {
-    background: var(--w-warn);
     animation: w-breathe 1.6s ease-in-out infinite;
   }
 
@@ -288,15 +283,54 @@
     min-height: 0;
   }
 
-  .w-banners {
+  /* Something the last click could not do: over the page, so nothing on it moves. */
+  .w-notice {
+    position: fixed;
+    top: calc(var(--w-header-h) + 16px);
+    right: 0;
+    left: 0;
+    z-index: 40;
     display: flex;
-    flex-direction: column;
+    align-items: flex-start;
     gap: 12px;
-    margin-bottom: 24px;
+    box-sizing: border-box;
+    width: fit-content;
+    max-width: min(560px, calc(100vw - 2 * var(--w-gutter)));
+    margin: 0 auto;
+    padding: 12px 12px 12px 16px;
+    border-left: 3px solid var(--w-error);
+    background: var(--w-panel-raised);
+    box-shadow: var(--w-shadow-float);
+    color: var(--w-text);
+    animation: w-rise 200ms var(--w-ease);
   }
 
-  .w-main.is-workspace .w-banners {
-    margin-bottom: 16px;
+  .w-notice p {
+    margin: 3px 0;
+  }
+
+  /* The CLI has stopped: the page can be read, and nothing on it works or moves. */
+  .w-main.is-frozen > * {
+    opacity: 0.4;
+    transition: opacity 300ms var(--w-ease);
+  }
+
+  .w-main.is-frozen *,
+  .w-main.is-frozen *::before,
+  .w-main.is-frozen *::after {
+    animation-play-state: paused !important;
+  }
+
+  /* A step that failed to draw. */
+  .w-broken {
+    max-width: var(--w-column);
+    margin: 0 auto;
+    padding-top: 8px;
+  }
+
+  .w-broken-detail {
+    display: inline-block;
+    margin: 16px 0 24px;
   }
 
   /* ── Step navigation ───────────────────────────────────────────────────────────────────────── *
@@ -316,6 +350,7 @@
     /* The centre of stop n is (n + 0.5) columns from the left. */
     --w-track-column: calc(var(--w-track-width) / var(--w-track-count));
     --w-track-current: calc((var(--w-track-at) + 0.5) * var(--w-track-column));
+    --w-track-end: calc((var(--w-track-reached) + 0.5) * var(--w-track-column));
 
     position: relative;
     justify-self: center;
@@ -333,7 +368,7 @@
     top: calc(var(--w-track-dot) / 2 - 1px);
     left: var(--w-track-overhang);
     height: 2px;
-    border-radius: 1px;
+    border-radius: var(--w-radius-chip);
   }
 
   .w-track-rail {
@@ -341,9 +376,9 @@
     background: var(--w-line-strong);
   }
 
-  /* Up to the edge of the current stop. */
+  /* Up to the edge of the stop the run has reached. */
   .w-track-fill {
-    width: max(0px, calc(var(--w-track-current) - var(--w-track-dot) / 2 - var(--w-track-overhang)));
+    width: max(0px, calc(var(--w-track-end) - var(--w-track-dot) / 2 - var(--w-track-overhang)));
     background: var(--w-brand);
     transition: width 300ms var(--w-ease);
   }
@@ -383,7 +418,7 @@
     gap: var(--w-track-gap);
     padding: 0;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--w-radius-chip);
     background: none;
     color: var(--w-faint);
     font: inherit;
@@ -446,24 +481,34 @@
     display: none;
   }
 
-  .w-stop.is-current,
-  .w-stop.is-working,
+  .w-stop:is(.is-current, .is-working, .is-failed) {
+    --w-stop-tone: var(--w-brand);
+    color: var(--w-text);
+  }
+
   .w-stop.is-failed {
+    --w-stop-tone: var(--w-error);
+    color: var(--w-error);
+  }
+
+  /* The step on the page. */
+  .w-stop.is-shown {
     color: var(--w-text-strong);
     font-weight: 600;
   }
 
+  .w-stop.is-shown.is-failed {
+    color: var(--w-error);
+  }
+
   /* A stop becomes current as the line reaches it. */
-  .w-stop.is-current .w-stop-dot,
-  .w-stop.is-working .w-stop-dot,
-  .w-stop.is-failed .w-stop-dot {
-    border-color: var(--w-track-tone);
+  .w-stop:is(.is-current, .is-working, .is-failed) .w-stop-dot {
+    border-color: var(--w-stop-tone);
     transition-delay: 150ms;
   }
 
-  .w-stop.is-current .w-stop-dot::after,
-  .w-stop.is-working .w-stop-dot::after,
-  .w-stop.is-failed .w-stop-dot::after {
+  .w-stop:is(.is-current, .is-working, .is-failed) .w-stop-dot::after {
+    background: var(--w-stop-tone);
     opacity: 1;
     transform: none;
     transition-delay: 200ms;
@@ -474,26 +519,65 @@
     animation: w-breathe 1.6s ease-in-out infinite;
   }
 
-  .w-stop.is-failed {
-    color: var(--w-error);
+  .w-top.is-stopped .w-stop-dot::after {
+    animation: none;
   }
 
   button.w-stop {
+    position: relative;
     cursor: pointer;
   }
 
+  /* A finger's room around the stop. */
+  button.w-stop::before {
+    content: '';
+    position: absolute;
+    inset: -12px -10px;
+  }
+
   button.w-stop:hover {
-    color: var(--w-text);
+    color: var(--w-text-strong);
+  }
+
+  button.w-stop.is-failed:hover {
+    color: var(--w-error);
   }
 
   button.w-stop:hover .w-stop-dot {
-    border-color: var(--w-brand-strong);
-    background: var(--w-brand-strong);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--w-stop-tone, var(--w-brand)) 22%, transparent);
+  }
+
+  button.w-stop:hover .w-stop-label {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
   }
 
   button.w-stop:focus-visible {
     outline: 2px solid var(--w-brand);
     outline-offset: 4px;
+  }
+
+  .w-path {
+    display: flex;
+    align-items: center;
+    justify-self: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  /* Back to the step before: on a phone, where the stops have no names. */
+  .w-path-back {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 44px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--w-muted);
+    cursor: pointer;
   }
 
   /* ── Type ──────────────────────────────────────────────────────────────────────────────────── */
@@ -541,7 +625,7 @@
 
   .w-code {
     padding: 1px 5px;
-    border-radius: 5px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-code-fill);
     color: var(--w-text);
     font-family: var(--w-mono);
@@ -721,12 +805,6 @@
     text-overflow: ellipsis;
   }
 
-  /* While something is missing the next step carries the bar, not the button that cannot be pressed yet. */
-  .w-bar.is-blocked .w-bar-actions .stp-ui-button:disabled {
-    opacity: 0.4;
-    filter: saturate(0.4);
-  }
-
   .w-bar-actions {
     display: flex;
     flex: none;
@@ -734,9 +812,28 @@
     gap: 12px;
   }
 
-  /* The next action as a button, for phones only: on a wide screen "Next:" beside the button says it. */
-  .w-bar-next-button.stp-ui-button {
-    display: none;
+  /* Once the CLI has stopped: over the step's own bar, which no longer works. */
+  .w-bar.w-stopped {
+    z-index: 26;
+    border-top-color: color-mix(in srgb, var(--w-warn) 45%, transparent);
+  }
+
+  .w-stopped-text {
+    min-width: 0;
+    margin: 0;
+    color: var(--w-muted);
+  }
+
+  .w-stopped-text strong {
+    color: var(--w-warn);
+    font-weight: 600;
+  }
+
+  .w-stopped-action {
+    flex: none;
+    min-width: min(320px, 100%);
+    max-width: 100%;
+    text-align: right;
   }
 
   .w-bar-amount {
@@ -798,7 +895,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 56px;
+    gap: 44px;
     margin-block: auto;
     padding-bottom: 6vh;
   }
@@ -815,7 +912,10 @@
     text-wrap: balance;
   }
 
+  /* The name is one unit: the line breaks before or after it, and inside it only when it is wider than the page. */
   .w-start-name {
+    display: inline-block;
+    max-width: 100%;
     overflow-wrap: anywhere;
   }
 
@@ -883,285 +983,157 @@
 
   .w-start-time {
     flex: none;
-    padding: 3px 10px;
-    border-radius: 999px;
-    background: var(--w-code-fill);
+    background-color: var(--w-code-fill);
     color: var(--w-muted);
     font-size: 12px;
-    font-weight: 600;
-    line-height: 16px;
-    white-space: nowrap;
   }
 
   .is-next .w-start-time {
-    background: var(--w-brand-soft);
+    background-color: var(--w-brand-soft);
     color: var(--w-brand-text);
   }
 
   .w-start-text {
     max-width: 230px;
+    /* Three lines, the most it takes: another analyzer says it in fewer, and nothing under it moves. */
+    min-height: 66px;
     margin: 0;
+    text-wrap: balance;
     color: var(--w-muted);
     font-size: 14px;
     line-height: 22px;
+  }
+
+  .w-start-go {
+    width: 100%;
   }
 
   /* How the project is analyzed, then the button, on one line at the button's height. */
   .w-start-action {
     --stp-control-height: 46px;
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: center;
     gap: 10px;
   }
 
   .w-analyzer-select {
-    width: 300px;
+    flex: 0 1 300px;
+    min-width: 0;
   }
 
   .w-model-select {
-    width: 200px;
+    flex: 0 1 200px;
+    min-width: 0;
   }
 
   .w-start-button {
+    flex: none;
     --stp-button-padding-x: 26px;
     --stp-button-font-weight: 600;
     font-size: 16px;
   }
 
+  /* What pressing the button does not do, or why it did not work. The room for both lines is always there. */
+  .w-start-notes {
+    min-height: 44px;
+    margin-top: 16px;
+    color: var(--w-muted);
+    font-size: 14px;
+    line-height: 22px;
+    text-align: center;
+  }
+
+  .w-start-notes p {
+    margin: 0;
+  }
+
+  .w-start-notes p + p {
+    color: var(--w-subtle);
+    font-size: 13px;
+  }
+
+  .w-start-notes .is-error {
+    color: var(--w-error);
+  }
+
   .w-start-foot {
     margin: 0;
     padding-top: 24px;
-    color: var(--w-subtle);
+    color: var(--w-faint);
     font-size: 12px;
     line-height: 20px;
     text-align: center;
   }
 
-  .w-start-foot-line {
-    display: block;
-  }
-
-  .w-field-label {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin: 0 0 8px;
-    color: var(--w-text);
-    font-size: 13px;
-    font-weight: 600;
-    line-height: 16px;
+  .w-mono-inline {
+    font-family: var(--w-mono);
+    font-size: 0.95em;
+    white-space: nowrap;
   }
 
   /* ── Editor hovers and detail lists ────────────────────────────────────────────────────────── */
 
   /* Monaco's hover widget, in the wizard's type and panel style. */
   .monaco-editor .monaco-hover {
-    max-width: 460px;
-    border: 1px solid var(--w-line-strong) !important;
-    border-radius: 8px;
-    background: var(--w-panel-raised) !important;
-    box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.6);
+    border: 0 !important;
+    border-radius: 0;
+    background: transparent !important;
     font-family: Montserrat, ui-sans-serif, system-ui, sans-serif;
-    font-size: 12.5px;
-    line-height: 1.55;
-  }
-
-  .w-detail-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    color: var(--w-muted);
-    font-size: 12.5px;
-  }
-
-  .w-detail-list li {
-    display: flex;
-    gap: 8px;
-  }
-
-  .w-detail-list svg {
-    flex: none;
-    margin-top: 3px;
-    color: var(--w-subtle);
-  }
-
-  /* ── Readiness rows (Deploy) ───────────────────────────────────────────────────────────────── */
-
-  .w-checks {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  /* A section: its mark, title and where it stands on one row, then a summary or its controls under the title. */
-  .w-check {
-    --w-check-x: 20px;
-    --w-check-y: 18px;
-    --w-check-gap: 14px;
-
-    position: relative;
-  }
-
-  .w-check + .w-check {
-    border-top: 1px solid var(--w-line);
-  }
-
-  .w-check-head {
-    display: grid;
-    grid-template-columns: 20px minmax(0, 1fr) auto;
-    align-items: start;
-    column-gap: var(--w-check-gap);
-    padding: var(--w-check-y) var(--w-check-x) 0;
-  }
-
-  .w-check-body {
-    padding: 0 var(--w-check-x) var(--w-check-y) calc(var(--w-check-x) + 20px + var(--w-check-gap));
-  }
-
-  .w-check-title {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 2px 8px;
-    min-width: 0;
-    margin: 0;
-    color: var(--w-text);
-    font-size: 15px;
-    font-weight: 600;
+    font-size: 13px;
     line-height: 20px;
   }
 
-  .w-check-title > .w-info {
-    margin-left: -3px;
+  .monaco-editor .monaco-resizable-hover {
+    border: 1px solid var(--w-line-strong) !important;
+    border-radius: 0;
+    background: var(--w-panel-raised) !important;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
   }
 
-  /* Where a section stands, in words beside its title. */
-  .w-state {
-    color: var(--w-subtle);
+  .monaco-editor .monaco-hover .hover-row:not(:first-child) {
+    border-top: 1px solid var(--w-line);
+  }
+
+  .monaco-editor .monaco-hover .hover-row hr {
+    display: none;
+  }
+
+  .monaco-editor .monaco-hover .hover-contents {
+    padding: 12px 14px !important;
+  }
+
+  .monaco-editor .monaco-hover .hover-contents :is(p, ul, h1, h2, h3, h4, h5, h6) {
+    margin: 0 0 8px !important;
+    font-size: inherit;
+    line-height: 20px;
+  }
+
+  .monaco-editor .monaco-hover .hover-contents ul {
+    padding-left: 18px !important;
+    list-style: disc;
+  }
+
+  .monaco-editor .monaco-hover .hover-contents li + li {
+    margin-top: 4px;
+  }
+
+  .monaco-editor .monaco-hover .hover-contents :is(p, ul):last-child {
+    margin-bottom: 0 !important;
+  }
+
+  .monaco-editor .monaco-hover code {
+    padding: 1px 5px;
+    border-radius: 0 !important;
+    background: rgba(0, 0, 0, 0.28);
     font-size: 12px;
-    font-weight: 500;
-    line-height: 16px;
   }
 
-  .w-state.is-ready {
-    color: var(--w-ok);
+  .monaco-editor .monaco-hover .hover-copy-button {
+    display: none;
   }
 
-  .w-state.is-needs-input {
-    color: var(--w-warn);
-  }
-
-  .w-state.is-blocked {
-    color: var(--w-error);
-  }
-
-  .w-state.is-note {
-    color: var(--w-warn);
-  }
-
-  .w-check-aside {
-    display: inline-flex;
-    align-items: center;
-    gap: 12px;
-    height: 20px;
-    color: var(--w-subtle);
-    font-size: 13px;
-  }
-
-  /*
-   * A section that opens and closes: the whole title row is its control, with the chevron at the end, as the steps
-   * on Deploying. Closed, the whole section is; the button stays the one thing keyboards and screen readers reach.
-   */
-  .w-check-toggle {
-    display: grid;
-    width: 20px;
-    height: 20px;
-    margin-right: -2px;
-    padding: 0;
-    place-items: center;
-    border: none;
-    background: none;
-    color: var(--w-subtle);
-    cursor: pointer;
-  }
-
-  .w-check-toggle::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    transition: background-color 160ms var(--w-ease);
-  }
-
-  .w-check.is-open .w-check-head:has(.w-check-toggle) {
-    position: relative;
-  }
-
-  .w-check.is-open .w-check-toggle::before {
-    bottom: -6px;
-  }
-
-  .w-check:last-child:not(.is-open) .w-check-toggle::before {
-    border-radius: 0 0 var(--w-radius) var(--w-radius);
-  }
-
-  .w-check-toggle:hover::before {
-    background: var(--w-hover);
-  }
-
-  .w-check-toggle:hover,
-  .w-check-toggle:focus-visible {
-    color: var(--w-text);
-  }
-
-  .w-check-toggle:focus-visible {
-    outline: none;
-  }
-
-  .w-check-toggle:focus-visible::before {
-    outline: 2px solid var(--w-brand-line);
-    outline-offset: -2px;
-  }
-
-  /* What sits on the title row and is its own control stays above it. */
-  .w-check-head .w-info {
-    position: relative;
-    z-index: 1;
-  }
-
-  /* A section waiting on an earlier one recedes. */
-  .w-check.is-waiting .w-check-title {
-    color: var(--w-muted);
-  }
-
-  .w-check-content {
-    --w-expand-gap: 14px;
-
-    display: flex;
-    flex-direction: column;
-    gap: var(--w-expand-gap);
-    padding-top: 6px;
-  }
-
-  .w-aws-paths-body {
-    display: flex;
-    flex-direction: column;
-    gap: var(--w-expand-gap);
-  }
-
-  .w-check-content > .w-check-meta:first-child {
-    margin-top: 0;
-  }
-
-  .w-check-meta {
-    margin: 4px 0 0;
-    color: var(--w-muted);
-  }
+  /* ── Marks, facts and quiet lines ──────────────────────────────────────────────────────────── */
 
   .w-status {
     box-sizing: border-box;
@@ -1247,24 +1219,8 @@
     height: 0;
   }
 
-  .w-problem {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin-top: 14px;
-    padding: 14px 16px;
-    border-radius: var(--w-radius-small);
-    background: var(--w-error-soft);
-  }
-
-  .w-problem-title {
-    margin: 0;
-    color: var(--w-text);
-    font-weight: 600;
-  }
-
-  .w-problem-text {
-    margin: 0;
+  .w-check-meta {
+    margin: 4px 0 0;
     color: var(--w-muted);
   }
 
@@ -1284,17 +1240,6 @@
     font-weight: 600;
   }
 
-  .w-switch-row {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    color: var(--w-text);
-  }
-
-  .w-switch-row .w-code {
-    font-size: 13px;
-  }
-
   .w-quiet {
     margin: 0;
     color: var(--w-subtle);
@@ -1311,299 +1256,9 @@
     margin-left: 6px;
   }
 
-  .w-path-tabs {
-    max-width: 100%;
-    overflow-x: auto;
-  }
-
-  /* Two explicit choices with what each one means right under them. */
-  .w-choice {
-    max-width: 100%;
-    overflow-x: auto;
-  }
-
-  .w-choice-effect {
-    margin: -4px 0 0;
-    color: var(--w-muted);
-    font-size: 13px;
-    line-height: 20px;
-  }
-
-  .w-choice-effect.is-warn {
-    color: var(--w-warn);
-  }
-
-  .w-path-body {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .w-path-body .w-check-meta {
-    margin: 0;
-  }
-
-  /* What the analysis noticed, under the checklist: one folded row; opened, each note leads with what it means. */
-  .w-notes {
-    margin-top: 16px;
-    border-radius: var(--w-radius);
-    background: var(--w-well);
-    box-shadow: var(--w-shadow-field);
-  }
-
-  .w-notes-head {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    padding: 14px 20px;
-    border: none;
-    border-radius: inherit;
-    background: none;
-    color: var(--w-text);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .w-notes-head:hover {
-    background: var(--w-hover);
-  }
-
-  .w-notes.is-open .w-notes-head {
-    border-radius: var(--w-radius) var(--w-radius) 0 0;
-  }
-
-  .w-notes-head:focus-visible {
-    outline: 2px solid var(--w-brand-line);
-    outline-offset: -2px;
-  }
-
-  .w-notes-head > .w-chevron {
-    color: var(--w-subtle);
-  }
-
-  .w-notes-head:hover > .w-chevron {
-    color: var(--w-text);
-  }
-
-  .w-notes-icon {
-    flex: none;
-    color: var(--w-warn);
-  }
-
-  .w-notes-title {
-    flex: 1;
-    min-width: 0;
-    color: var(--w-text);
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 20px;
-  }
-
-  .w-notes-title span {
-    margin-left: 8px;
-    color: var(--w-muted);
-    font-weight: 500;
-  }
-
-  .w-notes-list {
-    display: flex;
-    flex-direction: column;
-    margin: 0;
-    padding: 0 20px 6px 49px;
-    list-style: none;
-  }
-
-  .w-notes-list li {
-    padding: 12px 0 14px;
-    border-top: 1px solid var(--w-line);
-  }
-
-  .w-note-title {
-    margin: 0;
-    color: var(--w-text);
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 20px;
-    overflow-wrap: anywhere;
-  }
-
-  .w-note-body {
-    margin: 4px 0 0;
-    color: var(--w-muted);
-    font-size: 13px;
-    line-height: 20px;
-    overflow-wrap: anywhere;
-  }
-
-  /* Choices that are each a sentence: outlined rows, so an unchosen one still reads as something to click. */
-  .w-choices {
-    --stp-checkbox-border: rgba(255, 255, 255, 0.42);
-  }
-
-  .w-choices .stp-ui-radio-group__legend {
-    margin: 0 0 10px;
-    padding: 0;
-    color: var(--w-text);
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 20px;
-  }
-
-  .w-choices .stp-ui-radio-group__options {
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .w-choices .stp-ui-radio {
-    align-items: flex-start;
-    gap: 12px;
-    padding: 12px 14px;
-    border: 1px solid var(--w-line-strong);
-    border-radius: var(--w-radius-small);
-    background: var(--w-well);
-    transition:
-      background 140ms ease,
-      border-color 140ms ease;
-  }
-
-  /* Hover only sharpens the outline: an unchosen row under the pointer must not look chosen. */
-  .w-choices .stp-ui-radio:hover {
-    border-color: rgba(255, 255, 255, 0.28);
-  }
-
-  .w-choices .stp-ui-radio:has(:checked) {
-    border-color: var(--w-brand-line);
-    background: var(--w-brand-soft);
-  }
-
-  .w-choices .stp-ui-radio__control {
-    margin-top: 1px;
-  }
-
-  .w-choices .stp-ui-radio__content {
-    gap: 2px;
-    color: var(--w-text);
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 20px;
-  }
-
-  .w-choice-label {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 8px;
-  }
-
-  .w-choices .stp-ui-radio__description {
-    color: var(--w-muted);
-    font-size: 13px;
-    font-weight: 500;
-    line-height: 18px;
-  }
-
-  /* An expired session: the command, then the check, then the other ways in behind a link. */
-  .w-relogin {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .w-relogin .w-field-label {
-    margin: 4px 0 0;
-    font-size: 14px;
-  }
-
-  .w-relogin-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 14px;
-  }
-
-  .w-relogin-other {
-    align-self: flex-start;
-    margin-top: 2px;
-  }
-
-  /* No AWS account yet: a quiet disclosure under the two ways in, with the way there and the way back. */
-  .w-aws-new {
-    --w-expand-gap: 10px;
-
-    display: flex;
-    flex-direction: column;
-    gap: var(--w-expand-gap);
-    padding-top: 12px;
-    border-top: 1px solid var(--w-line);
-  }
-
-  .w-aws-new .w-path-body {
-    margin-left: 2px;
-  }
-
-  .w-hero-price {
-    display: none;
-    margin: 8px 0 0;
-    color: var(--w-muted);
-  }
-
-  .w-hero-price strong {
-    color: var(--w-text);
-    font-weight: 600;
-  }
-
-  .w-steps-list {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    counter-reset: w-step;
-  }
-
-  .w-steps-list > li {
-    display: grid;
-    grid-template-columns: 20px minmax(0, 1fr);
-    gap: 10px;
-    color: var(--w-muted);
-    counter-increment: w-step;
-  }
-
-  .w-steps-list > li::before {
-    content: counter(w-step);
-    display: grid;
-    width: 20px;
-    height: 20px;
-    margin-top: 1px;
-    place-items: center;
-    border-radius: 50%;
-    background: var(--w-code-fill);
-    color: var(--w-muted);
-    font-size: 11px;
-    font-weight: 600;
-  }
-
-  .w-step-body {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-width: 0;
-  }
-
-  .w-keys {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 12px;
-  }
-
   .w-terminal {
     margin-top: 16px;
   }
-
-  /* Old names other screens still print. */
 
   .w-log {
     max-height: 320px;
@@ -1621,424 +1276,6 @@
     overflow-wrap: anywhere;
   }
 
-  /* ── Deploy: where it deploys, the secrets, the summary ─────────────────────────────────────── *
-   * From 1200 px up the summary with the Deploy button sits beside the checklist; below that it follows the
-   * checklist and the button is in the bar. */
-
-  .w-deploy-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-  }
-
-  .w-deploy-main {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    min-width: 0;
-  }
-
-  .w-deploy-main > .w-terminal,
-  .w-deploy-main > .w-notes {
-    margin-top: 0;
-  }
-
-  .w-deploy-side {
-    display: none;
-  }
-
-  @media (min-width: 1200px) {
-    .w-main.is-form:has(.w-deploy) {
-      max-width: calc(var(--w-column) + 372px + 2 * var(--w-gutter));
-    }
-
-    .w-deploy .w-deploy-grid {
-      grid-template-columns: minmax(0, 1fr) 348px;
-      align-items: start;
-      gap: 24px;
-    }
-
-    .w-deploy .w-deploy-side {
-      display: block;
-      position: sticky;
-      top: calc(var(--w-header-h) + 24px);
-    }
-
-    /* The side summary carries the price, the next step and the button: the bar and the copies are not needed. */
-    .w-deploy .w-bar,
-    .w-deploy .w-deploy-main > .w-summary,
-    .w-deploy .w-hero-price {
-      display: none;
-    }
-  }
-
-  /* Where it deploys: the account, the region and the stage as labelled controls, then what that does to the stack. */
-  .w-target {
-    --w-target-label: 112px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin-top: 2px;
-  }
-
-  .w-target-row {
-    display: grid;
-    grid-template-columns: var(--w-target-label) minmax(0, 1fr);
-    gap: 16px;
-    align-items: start;
-  }
-
-  .w-target-label {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 35px;
-    color: var(--w-muted);
-    font-size: 13px;
-    font-weight: 500;
-    line-height: 18px;
-  }
-
-  .w-target-control {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    min-width: 0;
-  }
-
-  .w-target-stage {
-    max-width: 200px;
-  }
-
-  .w-target-region {
-    max-width: 320px;
-  }
-
-  .w-target-hint {
-    margin: 0;
-    padding-left: 2px;
-    color: var(--w-subtle);
-    font-size: 12px;
-    line-height: 16px;
-    overflow-wrap: anywhere;
-  }
-
-  /* Without a list of profiles to switch between: the account as a still field. */
-  .w-target-static {
-    box-sizing: border-box;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 35px;
-    padding: 0 12px;
-    border-radius: var(--stp-radius-large);
-    background: var(--w-well);
-    box-shadow: var(--w-shadow-field);
-  }
-
-  .w-acct-logo {
-    flex: none;
-    color: var(--w-muted);
-  }
-
-  /* The account in the control: the profile as a code chip, the alias, the ID quieter. One line, cut at the end. */
-  .w-acct {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-  }
-
-  .w-acct > * {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .w-acct-profile {
-    flex: none;
-    padding: 1px 6px;
-    border-radius: 5px;
-    background: var(--w-code-fill);
-    color: var(--w-muted);
-    font-family: var(--w-mono);
-    font-size: 12px;
-    line-height: 18px;
-  }
-
-  .w-acct-name {
-    flex: none;
-    max-width: 100%;
-    color: var(--w-text-strong);
-    font-weight: 600;
-  }
-
-  .w-target-hint-id {
-    display: none;
-  }
-
-  .w-acct-id {
-    color: var(--w-subtle);
-    font-size: 13px;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .w-acct-id.is-problem {
-    color: var(--w-warn);
-  }
-
-  /* What the three choices do to the stack: under the controls, lined up with them. */
-  .w-target > .w-target-line,
-  .w-target > .w-problem {
-    margin: 4px 0 0 calc(var(--w-target-label) + 16px);
-  }
-
-  .w-target-line {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    margin: 0;
-    color: var(--w-muted);
-    font-size: 13px;
-    line-height: 20px;
-  }
-
-  .w-target-line > svg {
-    flex: none;
-    margin-top: 2px;
-  }
-
-  .w-target-line.is-warn > svg {
-    color: var(--w-warn);
-  }
-
-  .w-target-line .w-code {
-    font-size: 12px;
-  }
-
-  .w-target-line .w-info {
-    margin-left: 6px;
-  }
-
-  .w-check-content > .w-target + .w-check-meta {
-    margin-top: 0;
-  }
-
-  /* "1 of 3 saved", beside a section's title. */
-  .w-check-count {
-    color: var(--w-subtle);
-    font-size: 12px;
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* The secrets: one list. A row is the variable and where the code reads it, its value, and the × that removes it. */
-  .w-secrets {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .w-secret-list {
-    margin: 0;
-    padding: 0;
-    border-top: 1px solid var(--w-line);
-    list-style: none;
-  }
-
-  .w-secret {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 330px) 30px;
-    gap: 4px 12px;
-    align-items: center;
-    padding: 10px 0;
-    border-bottom: 1px solid var(--w-line);
-    scroll-margin: 96px;
-  }
-
-  .w-secret-label {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    min-width: 0;
-  }
-
-  /* The whole name, wrapped if it must: a cut-off variable name cannot be matched against the code. */
-  .w-secret-name {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 2px 8px;
-    color: var(--w-text);
-    font-family: var(--w-mono);
-    font-size: 13px;
-    line-height: 20px;
-    overflow-wrap: anywhere;
-  }
-
-  .w-secret-source {
-    color: var(--w-subtle);
-    font-size: 12px;
-    line-height: 16px;
-    overflow-wrap: anywhere;
-  }
-
-  /* A secret the app may well run without: a quiet amber word that explains itself on hover. */
-  .w-secret-maybe {
-    padding: 0 7px;
-    border: none;
-    border-radius: 999px;
-    background: var(--w-warn-soft);
-    color: var(--w-warn);
-    font-family: Montserrat, sans-serif;
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 18px;
-    white-space: nowrap;
-    cursor: help;
-  }
-
-  .w-secret-form {
-    min-width: 0;
-  }
-
-  .w-secret-form .stp-ui-text-field__trailing {
-    padding-right: 5px;
-  }
-
-  .w-secret.is-local .stp-ui-text-field {
-    --stp-field-border: color-mix(in srgb, var(--w-warn) 55%, transparent);
-  }
-
-  /* Where the value in a field came from, at its right edge: a random value (click for another) or the .env file. */
-  .w-draft-tag {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    height: 24px;
-    padding: 0 8px;
-    border: none;
-    border-radius: 6px;
-    background: var(--w-code-fill);
-    color: var(--w-muted);
-    font: inherit;
-    font-size: 11px;
-    font-weight: 600;
-    white-space: nowrap;
-    cursor: default;
-    transition:
-      background 140ms ease,
-      color 140ms ease;
-  }
-
-  .w-draft-tag.is-action {
-    cursor: pointer;
-  }
-
-  .w-draft-tag.is-action:hover,
-  .w-draft-tag.is-action:focus-visible {
-    background: var(--w-brand-soft);
-    color: var(--w-brand-text);
-  }
-
-  .w-secret-saved {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 35px;
-  }
-
-  .w-secret-mask {
-    color: var(--w-subtle);
-    font-family: var(--w-mono);
-    font-size: 13px;
-    letter-spacing: 0.04em;
-  }
-
-  .w-secret-saved .w-link {
-    margin-left: auto;
-  }
-
-  .w-secret-remove {
-    display: inline-flex;
-    justify-self: end;
-  }
-
-  .w-secret-remove .stp-ui-button {
-    color: var(--w-subtle);
-  }
-
-  .w-secret-remove .stp-ui-button:hover:not([aria-disabled='true']) {
-    color: var(--w-text);
-  }
-
-  .w-secret-note {
-    display: flex;
-    grid-column: 1 / -1;
-    align-items: center;
-    gap: 6px;
-    margin: 0;
-    font-size: 12px;
-    line-height: 16px;
-  }
-
-  .w-secret-note.is-local {
-    color: var(--w-warn);
-  }
-
-  /* Removed from the config: struck through at the bottom of the list, with the way back. */
-  .w-secret.is-removed {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .w-secret.is-removed .w-secret-name {
-    color: var(--w-subtle);
-    text-decoration: line-through;
-    text-decoration-color: color-mix(in srgb, var(--w-subtle) 70%, transparent);
-  }
-
-  .w-secret.is-removed .w-secret-source {
-    color: var(--w-faint);
-  }
-
-  .w-secret-restore {
-    display: inline-flex;
-    align-items: center;
-    color: var(--w-muted);
-  }
-
-  .w-secret-aside {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin: 0;
-    color: var(--w-subtle);
-    font-size: 12px;
-    line-height: 18px;
-  }
-
-  .w-secret-aside .w-code {
-    font-size: 11px;
-  }
-
-  .w-secret-aside .w-info {
-    margin-left: 6px;
-  }
-
-  .w-secrets-foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    min-height: 35px;
-  }
-
-  .w-secrets-foot .w-link {
-    color: var(--w-muted);
-  }
-
   /* Commands on the code plane of the wizard: its mono face, its well, its accent. */
   .stp-ui-command-line {
     --stp-ui-code-font: var(--w-mono);
@@ -2053,233 +1290,12 @@
     margin-top: 10px;
   }
 
-  /* The summary: what the click creates where, what it costs and how long it takes, as a short receipt. */
-  .w-summary {
-    display: flex;
-    flex-direction: column;
-    border-radius: var(--w-radius);
-    background: var(--w-panel-fill);
-    box-shadow: var(--w-shadow-rest);
-    animation: w-rise 220ms var(--w-ease);
-  }
-
-  .w-summary-head {
-    padding: 18px 20px 14px;
-    border-bottom: 1px solid var(--w-line);
-  }
-
-  .w-summary-eyebrow {
-    margin: 0;
-    color: var(--w-subtle);
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 16px;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-  }
-
-  .w-summary-stack {
-    margin: 4px 0 0;
-    color: var(--w-text-strong);
-    font-family: var(--w-mono);
-    font-size: 15px;
-    line-height: 22px;
-    overflow-wrap: anywhere;
-  }
-
-  .w-summary-where {
-    margin: 2px 0 0;
-    color: var(--w-muted);
-    font-size: 13px;
-    line-height: 20px;
-    overflow-wrap: anywhere;
-  }
-
-  .w-summary-parts {
-    display: flex;
-    flex-direction: column;
-    margin: 0;
-    padding: 6px 20px;
-    list-style: none;
-  }
-
-  .w-summary-parts li {
-    display: grid;
-    grid-template-columns: 20px minmax(0, 1fr) auto;
-    gap: 12px;
-    align-items: center;
-    padding: 8px 0;
-  }
-
-  .w-summary-parts li + li {
-    border-top: 1px dashed var(--w-line);
-  }
-
-  .w-summary-part {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-
-  .w-summary-part-name {
-    color: var(--w-text);
-    font-size: 13px;
-    font-weight: 600;
-    line-height: 18px;
-    overflow-wrap: anywhere;
-  }
-
-  .w-summary-part-kind {
-    color: var(--w-subtle);
-    font-size: 12px;
-    line-height: 16px;
-  }
-
-  .w-summary-part-price {
-    color: var(--w-text);
-    font-size: 13px;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-
-  .w-summary-part-price.is-usage {
-    color: var(--w-subtle);
-  }
-
-  .w-summary-totals {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    margin: 0;
-    padding: 12px 20px 16px;
-    border-top: 1px solid var(--w-line);
-  }
-
-  .w-summary-totals > div {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .w-summary-totals dt {
-    color: var(--w-muted);
-    font-size: 13px;
-  }
-
-  .w-summary-totals dd {
-    margin: 0;
-    color: var(--w-muted);
-    font-size: 13px;
-    text-align: right;
-  }
-
-  .w-summary-totals strong {
-    margin-right: 1px;
-    color: var(--w-text-strong);
-    font-size: 18px;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .w-summary-pending {
-    color: var(--w-subtle);
-  }
-
-  .w-summary-action {
-    padding: 0 20px;
-  }
-
-  .w-summary-button.stp-ui-button {
-    --stp-control-height: 44px;
-    width: 100%;
-    font-size: 15px;
-    font-weight: 600;
-  }
-
-  .w-summary-foot {
-    padding: 10px 20px 18px;
-    color: var(--w-subtle);
-    font-size: 12px;
-    line-height: 18px;
-  }
-
-  .w-summary-foot .w-bar-next {
-    display: inline;
-    white-space: normal;
-  }
-
-  .w-summary-note {
-    display: block;
-    text-align: center;
-  }
-
-  @media (max-width: 760px) {
-    .w-target-row {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 6px;
-    }
-
-    .w-target-label {
-      min-height: 0;
-    }
-
-    .w-target-stage,
-    .w-target-region {
-      max-width: none;
-    }
-
-    /* The control keeps the profile and the alias; the ID goes to the line under it. */
-    .w-acct-name + .w-acct-id {
-      display: none;
-    }
-
-    .w-target-hint-id {
-      display: inline;
-    }
-
-    .w-target > .w-target-line,
-    .w-target > .w-problem {
-      margin-left: 0;
-    }
-
-    /* The name and the × share the first line; the value takes the whole width under them. */
-    .w-secret {
-      grid-template-columns: minmax(0, 1fr) 30px;
-      gap: 8px 8px;
-    }
-
-    .w-secret-label {
-      grid-row: 1;
-      grid-column: 1;
-    }
-
-    .w-secret-remove {
-      grid-row: 1;
-      grid-column: 2;
-    }
-
-    .w-secret-form,
-    .w-secret-saved {
-      grid-row: 2;
-      grid-column: 1 / -1;
-    }
-
-    .w-secrets-foot {
-      flex-direction: column-reverse;
-      align-items: stretch;
-    }
-
-    .w-secrets-foot .stp-ui-button {
-      width: 100%;
-    }
-
-    .w-secrets-foot .w-link {
-      align-self: center;
-    }
-  }
-
   /* ── Deploying ─────────────────────────────────────────────────────────────────────────────── */
+
+  /* The same height while it deploys and once it is live, so the picture under it stays where it is. */
+  .w-run-head {
+    min-height: 74px;
+  }
 
   .w-run-head .w-lede {
     margin: 4px 0 0;
@@ -2293,7 +1309,7 @@
     z-index: 2;
     margin: 0;
     padding: 4px 10px;
-    border-radius: 999px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-scrim);
     color: var(--w-muted);
     font-size: 13px;
@@ -2312,15 +1328,6 @@
     flex: 1;
     min-height: 0;
     overflow: hidden;
-  }
-
-  .w-run-diagram .stp-diagram:has(.stp-diagram__controls) .stp-diagram__hint {
-    right: 60px;
-  }
-
-  /* The legend says what faint and pulsing mean: it has to be read, not just seen. */
-  .w-run-diagram .stp-diagram__hint {
-    color: var(--w-muted);
   }
 
   .w-run-diagram .stp-diagram {
@@ -2342,30 +1349,45 @@
     border-bottom: 1px solid var(--w-line);
   }
 
+  /* Room for a long title or a long detail, whichever the moment needs, so nothing under it moves. */
+  .w-run-what {
+    min-height: 48px;
+  }
+
   .w-run-op {
     margin: 0;
-    overflow: hidden;
     color: var(--w-text-strong);
     font-size: 17px;
     font-weight: 600;
     line-height: 24px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
   }
 
   .w-run-op-detail {
+    display: -webkit-box;
     min-height: 20px;
     margin: 4px 0 0;
     overflow: hidden;
     color: var(--w-muted);
     font-size: 13px;
     line-height: 20px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+  }
+
+  /* A narrower panel gives the sentence its second line, and keeps it free when the sentence is short. */
+  @media (max-width: 1240px) {
+    .w-run-what {
+      min-height: 68px;
+    }
+
+    .w-run-op-detail {
+      -webkit-line-clamp: 2;
+    }
   }
 
   .w-run-time {
-    margin: 10px 0 0;
+    margin: 12px 0 10px;
     color: var(--w-muted);
     font-size: 13px;
     line-height: 20px;
@@ -2373,8 +1395,18 @@
   }
 
   .w-run-time strong {
+    margin-right: 8px;
     color: var(--w-text);
     font-weight: 600;
+  }
+
+  .w-run-time.is-late,
+  .w-run-time.is-late strong {
+    color: var(--w-warn);
+  }
+
+  .w-run-now.is-failed .w-run-op {
+    color: var(--w-error);
   }
 
   /* Whether the tab matters, at the foot of the panel: true, and only needed once. */
@@ -2383,7 +1415,7 @@
     align-items: flex-start;
     gap: 8px;
     margin: auto 0 0;
-    padding: 14px 20px 16px;
+    padding: 12px 20px;
     border-top: 1px solid var(--w-line);
     color: var(--w-subtle);
     font-size: 12px;
@@ -2395,10 +1427,6 @@
     margin-top: 1px;
   }
 
-  .w-run-progress {
-    padding: 14px 0 0;
-  }
-
   .w-run-meter {
     display: block;
     width: 100%;
@@ -2406,7 +1434,7 @@
     margin: 0;
     overflow: hidden;
     border: none;
-    border-radius: 999px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-code-fill);
     appearance: none;
   }
@@ -2416,49 +1444,28 @@
   }
 
   .w-run-meter::-webkit-progress-value {
-    border-radius: 999px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-brand);
     transition: width 600ms var(--w-ease);
   }
 
   .w-run-meter::-moz-progress-bar {
-    border-radius: 999px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-brand);
   }
 
-  .w-run-count {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin: 8px 0 0;
-    color: var(--w-subtle);
-    font-size: 12px;
-    line-height: 16px;
-    font-variant-numeric: tabular-nums;
+  .w-run-meter.is-failed::-webkit-progress-value {
+    background: var(--w-error);
+  }
+
+  .w-run-meter.is-failed::-moz-progress-bar {
+    background: var(--w-error);
   }
 
   /* ── Live ──────────────────────────────────────────────────────────────────────────────────── */
 
   .w-live {
-    position: relative;
-    padding: 28px;
-    overflow: hidden;
-    background: radial-gradient(90% 140% at 0% 0%, var(--w-ok-soft), transparent 55%), var(--w-panel-fill);
-  }
-
-  .w-live-title {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-
-  .w-live-dot {
-    flex: none;
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: var(--w-ok);
-    animation: w-beacon 2.2s ease-out infinite;
+    padding: 8px 24px 20px;
   }
 
   .w-live-url {
@@ -2488,7 +1495,7 @@
   .w-live-addresses {
     display: flex;
     flex-direction: column;
-    margin: 14px 0 0;
+    margin: 0;
     padding: 0;
     list-style: none;
   }
@@ -2500,7 +1507,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px 16px;
-    padding: 12px 0;
+    padding: 16px 0;
   }
 
   .w-live-where {
@@ -2538,19 +1545,6 @@
     --stp-control-height: 32px;
     --stp-button-padding-x: 12px;
     font-size: 13px;
-  }
-
-  /* Where it runs and what it costs, each part with its label, as on the Deploy step. */
-  .w-live-meta {
-    margin: 10px 0 0;
-    padding: 14px 0 0;
-    border-top: 1px solid var(--w-line);
-    font-size: 13px;
-    line-height: 20px;
-  }
-
-  .w-live-meta .w-info {
-    margin-left: -2px;
   }
 
   /* Removing the deployment: its own quiet row at the end, away from the routine links. */
@@ -2595,33 +1589,18 @@
   }
 
   .w-live-note {
-    margin: 14px 0 0;
+    margin: 16px 0 0;
     color: var(--w-muted);
     font-size: 13px;
     line-height: 20px;
   }
 
   .w-next-title {
-    margin: 36px 0 12px;
+    margin: 28px 0 12px;
     color: var(--w-text);
     font-size: 15px;
     font-weight: 600;
     line-height: 20px;
-  }
-
-  .w-next-optional {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 10px;
-    margin-top: 28px;
-  }
-
-  .w-next-optional span {
-    color: var(--w-subtle);
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 16px;
   }
 
   .w-next {
@@ -2634,7 +1613,7 @@
     display: grid;
     grid-template-columns: 32px minmax(0, 1fr);
     gap: 14px;
-    padding: 18px 20px;
+    padding: 16px 20px;
   }
 
   .w-next-row + .w-next-row {
@@ -2651,9 +1630,15 @@
     color: var(--w-muted);
   }
 
+  .w-next-icon.is-done {
+    background: var(--w-ok-soft);
+    color: var(--w-ok);
+  }
+
+  /* The action at the first line, whatever the text under the title wraps to. */
   .w-next-head {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
     gap: 8px 16px;
     min-height: 32px;
@@ -2661,6 +1646,29 @@
 
   .w-next-head > div {
     min-width: 0;
+    padding-top: 2px;
+  }
+
+  .w-next-row .stp-ui-button {
+    --stp-control-height: 32px;
+    --stp-button-padding-x: 12px;
+    font-size: 13px;
+  }
+
+  .w-next-actions {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+  }
+
+  .w-next-busy {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    color: var(--w-muted);
+    font-size: 13px;
   }
 
   .w-next-head > :last-child:not(:first-child) {
@@ -2674,6 +1682,12 @@
     font-size: 14px;
     font-weight: 600;
     line-height: 20px;
+  }
+
+  /* The help mark right after the title's last word. */
+  .w-next-row h3 .w-info {
+    margin-left: 6px;
+    vertical-align: -2px;
   }
 
   .w-next-row p {
@@ -2694,7 +1708,7 @@
 
   .wizard-code {
     padding: 1px 5px;
-    border-radius: 5px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-code-fill);
     font-family: var(--w-mono);
     font-size: 0.9em;
@@ -2792,16 +1806,6 @@
     line-height: 22px;
   }
 
-  /* The full error, on its own row under the diagnosis. */
-  .w-fail-more {
-    padding: 10px 20px 12px;
-    border-top: 1px solid var(--w-line);
-  }
-
-  .w-fail-more .w-log {
-    margin-top: 8px;
-  }
-
   /* The one expand animation: a part grows to its content's height and shrinks back, the content fading with it. */
   .w-expand {
     display: grid;
@@ -2823,7 +1827,8 @@
     min-height: 0;
     margin: -4px;
     padding: 4px;
-    overflow: hidden;
+    /* Not `hidden`: that can still be scrolled, by focusing a field in it, and the content stays cut off. */
+    overflow: clip;
     opacity: 0;
     transition: opacity 120ms var(--w-ease);
   }
@@ -2887,7 +1892,7 @@
   /* A name from the user's file inside a page title. */
   .w-title-code {
     padding: 0 6px;
-    border-radius: 6px;
+    border-radius: var(--w-radius-chip);
     background: var(--w-code-fill);
     font-family: var(--w-mono);
     font-size: 0.86em;
@@ -2949,7 +1954,11 @@
   }
 
   .w-fix-actions {
-    margin-top: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 20px;
+    margin-top: 16px;
   }
 
   .w-fix .w-quiet {
@@ -3030,35 +2039,20 @@
     color: var(--w-muted);
   }
 
-  /* Each way on: its button, and what it does in one column beside it, the same column for every row. */
+  /* The ways on after a failed scan, the one that works now first. */
   .w-ways {
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
   }
 
-  .w-way {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
-    align-items: center;
-    gap: 8px 20px;
-    padding: 18px 20px;
-  }
-
-  .w-way + .w-way {
-    border-top: 1px solid var(--w-line);
-  }
-
-  .w-way .stp-ui-button {
-    justify-self: stretch;
-  }
-
-  .w-way > p {
-    margin: 0;
+  .w-ways-note {
+    max-width: var(--w-measure);
+    margin: 14px 0 0;
     color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
   }
-
-  /* Superseded by the failure rows above; the analysis failure in AnalyzeStep still prints these. */
 
   /* ── Motion ────────────────────────────────────────────────────────────────────────────────── */
 
@@ -3167,9 +2161,25 @@
       padding-left: var(--w-gutter);
     }
 
-    /* One column: the settings come right after the picture, before the list and the file. */
-
     .w-top-side {
+      display: none;
+    }
+
+    /* A track that leaves the project's name its room. */
+    .w-track {
+      --w-track-width: 380px;
+      --w-track-overhang: 22px;
+    }
+
+    .w-brand-logo {
+      display: none;
+    }
+
+    .w-brand-icon {
+      display: block;
+    }
+
+    .w-brand-project::before {
       display: none;
     }
 
@@ -3211,47 +2221,40 @@
       overflow: visible;
     }
 
-    /* The steps open and fold while AWS works, so they come last and nothing under them moves: the progress, the
-     * note about the tab and the picture first, each on its own. */
-    .w-run:not(.is-log) .w-run-side {
+    /* What is happening now and every step of it come first, each on its own; the picture and the note about the tab
+     * are under them. */
+    .w-run .w-run-side {
       display: contents;
     }
 
-    .w-run:not(.is-log) .w-run-now,
-    .w-run:not(.is-log) .w-run-side > .r-activity {
+    .w-run .w-run-now,
+    .w-run .w-run-side > .r-activity {
       border: 1px solid transparent;
       border-radius: var(--w-radius);
       background: var(--w-panel-fill);
       box-shadow: var(--w-shadow-rest);
     }
 
-    .w-run:not(.is-log) .w-run-now {
+    .w-run .w-run-now {
       order: 1;
     }
 
-    .w-run:not(.is-log) .w-run-side > .w-run-tab {
+    .w-run .w-run-side > .r-activity {
       order: 2;
+      overflow: clip;
+    }
+
+    .w-run .w-run-diagram {
+      flex: none;
+      order: 3;
+      height: 340px;
+    }
+
+    .w-run .w-run-side > .w-run-tab {
+      order: 4;
+      margin-top: 0;
       padding: 0 4px;
       border-top: none;
-    }
-
-    .w-run:not(.is-log) .w-run-diagram {
-      order: 3;
-    }
-
-    .w-run:not(.is-log) .w-run-side > .r-activity {
-      order: 4;
-      overflow: hidden;
-    }
-
-    .w-run-diagram {
-      flex: none;
-      order: 2;
-      height: 300px;
-    }
-
-    .w-run-tab {
-      margin-top: 0;
     }
   }
 
@@ -3265,14 +2268,6 @@
       gap: 12px;
     }
 
-    .w-brand-name {
-      display: none;
-    }
-
-    .w-brand-project::before {
-      display: none;
-    }
-
     /* The same track, smaller, with only the current label. */
     .w-track {
       --w-track-width: 176px;
@@ -3280,6 +2275,10 @@
       --w-track-gap: 6px;
       --w-track-overhang: 8px;
       --w-track-ring: 3px;
+    }
+
+    .w-path-back {
+      display: flex;
     }
 
     .w-stop-dot svg {
@@ -3292,7 +2291,7 @@
       height: 5px;
     }
 
-    .w-stop:is(.is-done, .is-pending) .w-stop-label {
+    .w-stop:not(.is-shown) .w-stop-label {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -3379,6 +2378,29 @@
       grid-row: 2;
       grid-column: 2 / -1;
       max-width: none;
+      min-height: 44px;
+    }
+
+    /* The button is what the screen is for: first, above the steps, with how the project is analyzed under it. */
+    .w-start-go {
+      order: -1;
+    }
+
+    .w-starter {
+      --stp-tab-padding-x: 6px;
+    }
+
+    .w-starter .stp-ui-tabs,
+    .w-starter .stp-ui-tabs__list {
+      width: 100%;
+    }
+
+    .w-starter .stp-ui-tab {
+      flex: 1 1 auto;
+    }
+
+    .w-start-title {
+      order: -2;
     }
 
     .w-start-action {
@@ -3386,28 +2408,25 @@
       align-items: stretch;
     }
 
-    .w-analyzer-select,
-    .w-model-select,
     .w-start-button {
+      order: -1;
       width: 100%;
+    }
+
+    .w-analyzer-select,
+    .w-model-select {
+      flex: none;
+      width: 100%;
+    }
+
+    .w-start-notes {
+      min-height: 0;
+      margin-top: 12px;
+      text-align: left;
     }
 
     .w-start-foot {
       text-align: left;
-    }
-
-    .w-path-tabs .stp-ui-tab__label--full,
-    .w-choice .stp-ui-tab__label--full {
-      display: none;
-    }
-
-    .w-path-tabs .stp-ui-tab__label--compact,
-    .w-choice .stp-ui-tab__label--compact {
-      display: inline;
-    }
-
-    .w-problem {
-      padding: 12px;
     }
 
     .w-main.is-form:has(.w-bar) {
@@ -3416,102 +2435,6 @@
 
     .w-main.is-workspace:has(.w-bar) {
       padding-bottom: calc(var(--w-bar-space, 120px) + 24px);
-    }
-
-    .w-fact {
-      padding: 12px 16px;
-    }
-
-    .w-check {
-      --w-check-x: 16px;
-      --w-check-y: 16px;
-      --w-check-gap: 12px;
-    }
-
-    .w-hero-price {
-      display: block;
-    }
-
-    /* Blocked: one compact row, the next step and the button. The estimate is in the page until it is ready. */
-    .w-bar.is-blocked .w-bar-price {
-      display: none;
-    }
-
-    /* Blocked with something to do: the bar is that one action at full width; Deploy comes back once it can work. */
-    .w-bar.has-next .w-bar-note,
-    .w-bar.has-next .w-bar-actions > .w-big {
-      display: none;
-    }
-
-    .w-bar.has-next .w-bar-end,
-    .w-bar.has-next .w-bar-actions {
-      flex: 1 1 100%;
-    }
-
-    .w-bar.has-next .w-bar-next-button.stp-ui-button {
-      display: inline-flex;
-      flex: 1;
-      min-width: 0;
-      --stp-control-height: 44px;
-      font-size: 15px;
-    }
-
-    .w-bar.has-next .w-bar-next-button .stp-ui-button__label {
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    /* Ready: the amount with its words wrapped beside it, as on Review, and the button. */
-    .w-bar.is-ready .w-bar-price {
-      flex: 1 1 auto;
-    }
-
-    .w-bar.is-ready .w-bar-amount,
-    .w-bar.is-ready .w-bar-figure {
-      align-items: center;
-      white-space: normal;
-    }
-
-    .w-bar.is-ready .w-bar-amount small {
-      max-width: 9.4em;
-      font-size: 12px;
-      line-height: 15px;
-    }
-
-    .w-bar.is-blocked .w-bar-end {
-      flex-wrap: nowrap;
-      justify-content: space-between;
-    }
-
-    .w-bar.is-blocked .w-bar-note {
-      flex: 1 1 auto;
-      order: 0;
-      text-align: left;
-    }
-
-    /* Ready: one row, the price and the button. What the click creates is said in the page, right above the bar. */
-    .w-bar.is-ready .w-bar-inner {
-      flex-wrap: nowrap;
-    }
-
-    .w-bar.is-ready .w-bar-note {
-      display: none;
-    }
-
-    .w-bar.is-ready .w-bar-end {
-      flex: none;
-    }
-
-    .w-notes-head {
-      padding: 12px 16px;
-    }
-
-    .w-notes-list {
-      padding: 0 16px 4px;
-    }
-
-    .w-keys {
-      grid-template-columns: minmax(0, 1fr);
     }
 
     /* Labelled parts as a column of label and value: no dot left dangling at a line's end. */
@@ -3552,12 +2475,18 @@
       text-align: right;
     }
 
+    .w-stopped-action,
+    .w-stopped-action > * {
+      flex: 1 1 100%;
+      width: 100%;
+    }
+
     .w-bar-amount {
       font-size: 17px;
     }
 
     .w-live {
-      padding: 20px;
+      padding: 4px 16px 16px;
     }
 
     .w-next-row {
@@ -3569,17 +2498,18 @@
       display: none;
     }
 
+    .w-next-actions {
+      flex-direction: row;
+      align-items: center;
+      gap: 20px;
+    }
+
     .w-next-head {
       flex-wrap: wrap;
     }
 
-    .w-ways,
-    .w-way {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .w-way .stp-ui-button {
-      justify-self: start;
+    .w-ways .stp-ui-button {
+      flex: 1 1 100%;
     }
 
     .w-fail-row {
@@ -3592,32 +2522,7 @@
       padding: 16px;
     }
 
-    /* Each address: its name and its buttons on one line, the address under them at full width. */
-    .w-live-addresses li {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 6px 12px;
-    }
-
-    .w-live-where {
-      display: contents;
-    }
-
-    .w-live-addresses .w-live-label {
-      grid-row: 1;
-      grid-column: 1;
-    }
-
-    .w-live-addresses .w-live-row-actions {
-      grid-row: 1;
-      grid-column: 2;
-    }
-
-    .w-live-addresses .w-live-url {
-      grid-row: 2;
-      grid-column: 1 / -1;
-    }
-
+    /* Each address: its name and the address, then its buttons under them. */
     .w-live-addresses .w-live-url,
     .w-live-addresses li.is-primary .w-live-url {
       font-size: 15px;
@@ -3640,23 +2545,16 @@
       flex-direction: column;
     }
 
-    .w-run-diagram {
-      height: 260px;
-    }
-
     .w-run-now {
       padding: 16px 16px 14px;
     }
 
-    /* Up to two lines for what is happening on a phone; the room for both is kept under the detail. */
+    /* Two lines of title and of detail on a phone, so a longer one does not push what is under it. */
     .w-run-what {
-      min-height: 72px;
+      min-height: 92px;
     }
 
-    .w-run-op {
-      display: -webkit-box;
-      white-space: normal;
-      -webkit-box-orient: vertical;
+    .w-run-op-detail {
       -webkit-line-clamp: 2;
     }
 
