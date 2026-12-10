@@ -274,16 +274,16 @@ describe('without a browser', () => {
 
   it('ends with the command that deploys the file it wrote', async () => {
     const { output, outcome } = await runHeadless(app);
-    expect(output).toContain('Saved stacktape.yml.');
+    expect(output).toContain('Saved stacktape.yml. Nothing was deployed.');
     expect(output.at(-1)).toMatch(/stacktape deploy --stage dev$/);
-    expect(outcome.deployCommand).toEndWith(output.at(-1)!.trim());
+    expect(outcome.nextSteps!.deployCommand).toEndWith(output.at(-1)!.trim());
   });
 
   it.each(['stacktape.yml', 'stacktape.js'])(
     'names the file beside an existing %s in that command',
     async (existing) => {
       const { output } = await runHeadless({ ...app, [existing]: '' });
-      expect(output).toContain(`Saved stacktape.generated.yml. Left ${existing} untouched.`);
+      expect(output).toContain(`Saved stacktape.generated.yml. Left ${existing} untouched. Nothing was deployed.`);
       expect(output.at(-1)).toMatch(/stacktape deploy --config stacktape.generated.yml --stage dev$/);
     }
   );
